@@ -144,8 +144,26 @@ impl<'s> Queries<'s> {
         dialect: &str,
         schema: Option<&SchemaData>,
     ) -> Vec<(Range<usize>, Highlight)> {
+        self.highlights_within(dialect, schema, 0..self.source.len())
+    }
+
+    /// [`Queries::highlights`] of the queries whose strings overlap the bytes `within`:
+    /// only those are read.
+    pub fn highlights_within(
+        &self,
+        dialect: &str,
+        schema: Option<&SchemaData>,
+        within: Range<usize>,
+    ) -> Vec<(Range<usize>, Highlight)> {
+        // Queries do not overlap, so their ends are in order too.
+        let first = self
+            .sites
+            .partition_point(|(strings, _)| strings[strings.len() - 1].end <= within.start);
         let mut found = Vec::new();
-        for (strings, route) in &self.sites {
+        for (strings, route) in self.sites[first..]
+            .iter()
+            .take_while(|(strings, _)| strings[0].start < within.end)
+        {
             let Some(decoded) = self.decode(strings) else {
                 continue;
             };

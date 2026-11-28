@@ -14,11 +14,15 @@ export const COMPLETION_VERSION = "0.4.0";
 /** The first `sqlty server` with the `source.rewrite.sqlty` and `source.strip.sqlty` actions. */
 export const SOURCE_ACTIONS_VERSION = "0.6.0";
 
+/** The first `sqlty server` that sends semantic tokens only for `highlighting.languages`. */
+export const HIGHLIGHTING_VERSION = "0.9.1";
+
 export type Settings = {
   path: string[];
   interpreter: string[];
   breaking: { against: string; direction: "both" | "forward" | "backward" };
   completion: { enable: boolean };
+  highlighting: { enable: boolean };
 };
 
 export type Server = {
@@ -118,4 +122,15 @@ export function completionNotice(
     return undefined;
   }
   return `sqlty: completion needs sqlty ${COMPLETION_VERSION} or newer, found ${version}. Upgrade it: \`uv add --dev 'sqlty>=${COMPLETION_VERSION}'\` or \`pip install -U sqlty\`, or set sqlty.completion.enable to false.`;
+}
+
+/**
+ * The `highlighting` options for `version`: `.sql` files only, since VS Code shows one
+ * semantic-token provider per file and sqlty's would replace Pylance's. An older server
+ * ignores `languages`, so it gets none.
+ */
+export function highlighting(settings: Settings, version: string) {
+  const enable =
+    settings.highlighting.enable && compareVersions(version, HIGHLIGHTING_VERSION) >= 0;
+  return { enable, languages: ["sql"] };
 }
