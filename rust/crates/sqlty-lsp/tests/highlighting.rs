@@ -109,6 +109,17 @@ fn a_sql_file_is_colored_statement_by_statement() {
             (3, class),
         ]
     );
+    let range = json!({"start": {"line": 3, "character": 0}, "end": {"line": 4, "character": 0}});
+    let tokens = client.request(
+        "textDocument/semanticTokens/range",
+        json!({"textDocument": {"uri": "file:///work/q.sql"}, "range": range}),
+    );
+    let lines: Vec<_> = decoded(&tokens).into_iter().map(|token| token.0).collect();
+    assert_eq!(
+        lines,
+        [2, 3, 3, 3, 3],
+        "the second statement and its comment"
+    );
     client.shutdown();
 }
 
