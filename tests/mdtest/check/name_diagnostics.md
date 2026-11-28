@@ -61,6 +61,123 @@ e = SQL[tuple[int]]("--sql\nSELECT * FROM missing")
 f = SQL[tuple[int]]("--sql\nINSERT INTO missing (a) VALUES (1) RETURNING a")
 ```
 
+#### A qualifier no FROM item names
+
+PostgreSQL rejects a qualifier that names a schema table missing from `FROM`, and one that
+names a table under its alias ("invalid reference to FROM-clause entry for table",
+[Table and Column Aliases](https://www.postgresql.org/docs/17/queries-table-expressions.html#QUERIES-TABLE-ALIASES)).
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+a = SQL[tuple[int]]("--sql\nSELECT users.id FROM users AS u")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause"
+b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
+# error: [unknown-table] "`team` is not a table or alias in the FROM clause; did you mean `teams`?"
+c = SQL[tuple[int]]("--sql\nSELECT id FROM teams WHERE team.id = 1")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+d = SQL[tuple[int]]("--sql\nSELECT u.id FROM users u JOIN teams t ON t.id = users.team_id")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+e = SQL[tuple[int]]("--sql\nSELECT u.id FROM users u ORDER BY users.name")
+# error: [unknown-table] "`orders` is not a table or alias in the FROM clause"
+f = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' WHERE orders.id = 1 RETURNING id")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+g = SQL[tuple[int]]("--sql\nSELECT COUNT(*) FROM users u GROUP BY users.name")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+h = SQL[tuple[int | None]]("--sql\nSELECT u.team_id FROM users u GROUP BY u.team_id HAVING COUNT(users.id) > 1")
+# error: [unknown-table] "`teams` is not a table or alias in the FROM clause"
+i = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' RETURNING teams.id")
+# error: [unknown-table] "`teams` is not a table or alias in the FROM clause"
+j = SQL[tuple[int]]("--sql\nDELETE FROM users WHERE teams.id = 1")
+```
+
+The target of `UPDATE`, `DELETE` and `INSERT`, the items of `UPDATE ... FROM` and `DELETE ...
+USING`, and an enclosing query's items are in scope.
+
+```python
+from sqlty import SQL
+
+# error:
+a = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' FROM teams WHERE teams.id = users.team_id RETURNING users.id")
+b = SQL[tuple[int]]("--sql\nDELETE FROM users USING teams WHERE teams.id = users.team_id RETURNING users.id")
+c = SQL[tuple[int]]("--sql\nINSERT INTO users (id, name) VALUES (1, 'a') RETURNING users.id")
+d = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE EXISTS (SELECT 1 FROM teams WHERE teams.id = users.team_id)")
+```
+
+##### MySQL
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE teams (id INTEGER PRIMARY KEY);
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+a = SQL[tuple[int]]("-- sql\nSELECT users.id FROM users AS u")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause"
+b = SQL[tuple[int]]("-- sql\nSELECT users.id FROM teams")
+```
+
+##### SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE teams (id INTEGER PRIMARY KEY);
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
+a = SQL[tuple[int]]("--sql\nSELECT users.id FROM users AS u")
+# error: [unknown-table] "`users` is not a table or alias in the FROM clause"
+b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
+```
+
+##### DuckDB
+
+sqlty does not check names in DuckDB, so neither is reported.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE teams (id INTEGER PRIMARY KEY);
+```
+
+```python
+from sqlty import SQL
+
+# error:
+a = SQL[tuple[int]]("--sql\nSELECT users.id FROM users AS u")
+b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
+```
+
 #### Aggregates of unknown columns
 
 An aggregate of a column the table lacks is untyped, `SUM` like the others.
@@ -74,6 +191,17 @@ a = SQL[tuple[int]]("--sql\nSELECT SUM(totl) FROM orders")
 b = SQL[tuple[int]]("--sql\nSELECT AVG(totl) FROM orders")
 # error: [unknown-column] "column `totl` does not exist in `o`; did you mean `total`?"
 c = SQL[tuple[int]]("--sql\nSELECT SUM(o.totl) FROM orders o")
+```
+
+#### An unaliased subquery
+
+It has no name to show.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `x` does not exist in the subquery"
+q = SQL[tuple[int]]("--sql\nSELECT x FROM (SELECT 1)")
 ```
 
 #### The closest column
@@ -121,6 +249,72 @@ a = SQL[tuple[int, str]]("--sql\nSELECT id, phone FROM users")
 b = SQL[tuple[int]]("--sql\nSELECT xxxx_id FROM orders o JOIN users u ON u.id = o.user_id")
 # error: [unknown-column] "column `idd` does not exist in `t`, `u`"
 c = SQL[tuple[int]]("--sql\nSELECT idd FROM teams t JOIN users u ON u.team_id = t.id")
+```
+
+#### The closest table
+
+A table name close to one table, view or CTE gets a hint, and `sqlty check --fix`
+writes that name instead in a FROM or JOIN item, keeping its schema qualifier and
+quotes. Only names sharing the first two characters are compared. A name inside a
+longer one gets the hint but no fix: the table may be missing from the schema.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "table `userz` is not defined in the schema; did you mean `users`?"
+a = SQL[tuple[int]]("--sql\nSELECT id FROM userz")
+# error: [unknown-table] "table `public.ordrs` is not defined in the schema; did you mean `orders`?"
+b = SQL[tuple[int]]("--sql\nSELECT id FROM public.ordrs")
+# error: [unknown-table] "table `teamz` is not defined in the schema; did you mean `teams`?"
+c = SQL[tuple[int]]('--sql\nSELECT id FROM "teamz"')
+# error: [unknown-table] "table `recnt` is not defined in the schema; did you mean `recent`?"
+d = SQL[tuple[int]]("--sql\nWITH recent AS (SELECT id FROM users) SELECT id FROM recnt")
+# error: [unknown-table] "table `teams_archive` is not defined in the schema; did you mean `teams`?"
+e = SQL[tuple[int]]("--sql\nSELECT id FROM teams_archive")
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nSELECT id FROM userz")
+b = SQL[tuple[int]]("--sql\nSELECT id FROM public.ordrs")
+c = SQL[tuple[int]]('--sql\nSELECT id FROM "teamz"')
+e = SQL[tuple[int]]("--sql\nSELECT id FROM teams_archive")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: a = SQL[tuple[int]]("--sql\nSELECT id FROM users")
+# fixed: b = SQL[tuple[int | None]]("--sql\nSELECT id FROM public.orders")
+# fixed: c = SQL[tuple[int]]('--sql\nSELECT id FROM "teams"')
+# fixed: e = SQL[tuple[int]]("--sql\nSELECT id FROM teams_archive")
+```
+
+No table is suggested when none is close, or when two are equally close.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "table `customers` is not defined in the schema"
+a = SQL[tuple[int]]("--sql\nSELECT id FROM customers")
+# error: [unknown-table] "table `usera` is not defined in the schema"
+b = SQL[tuple[int]]("--sql\nWITH userx AS (SELECT id FROM users) SELECT id FROM usera")
+# error: [unknown-table] "table `u` is not defined in the schema"
+c = SQL[tuple[int]]("--sql\nSELECT id FROM u")
+```
+
+SQLite keeps the brackets of a quoted name:
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nSELECT id FROM [userz]")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: a = SQL[tuple[int]]("--sql\nSELECT id FROM [users]")
 ```
 
 #### Names a result column's type does not need
