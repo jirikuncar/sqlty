@@ -205,3 +205,20 @@ DROP SCHEMA ext CASCADE;
 SELECT akeys(tags::hstore) AS keys FROM items
 -- columns: keys: None (None)
 ```
+
+## Extensions sqlty does not type
+
+An extension sqlty has no rules for, and a `CREATE EXTENSION` it cannot read, add nothing.
+
+`schema.sql`:
+
+```sql
+CREATE EXTENSION citext;
+CREATE EXTENSION hstore FROM unpackaged;
+CREATE TABLE items (tags text NOT NULL);
+```
+
+```sql
+SELECT akeys(tags::hstore) AS keys FROM items
+-- columns: keys: None (None)
+```

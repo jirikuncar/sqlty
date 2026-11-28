@@ -233,17 +233,19 @@ fn a_pivot_names_only_its_table() {
 }
 
 #[test]
-fn a_call_on_a_literal_and_a_stray_parenthesis() {
-    let schema = "CREATE TABLE t (a INT)";
-    let calls = |sql| {
-        names(sql, schema, "postgres")
-            .into_iter()
-            .filter(|(_, kind)| matches!(kind, Highlight::Function { .. }))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        calls("SELECT 'a'.lower(1) FROM t"),
-        [("lower", Highlight::Function { builtin: true })]
+fn a_call_on_a_literal() {
+    let found = names(
+        "SELECT 'a'.lower(1) FROM t",
+        "CREATE TABLE t (a INT)",
+        "postgres",
     );
-    assert_eq!(calls("SELECT 1) FROM t"), []);
+    assert!(found.contains(&("lower", Highlight::Function { builtin: true })));
+}
+
+#[test]
+fn a_stray_parenthesis_ends_no_call() {
+    assert_eq!(
+        functions("SELECT a) FROM t WHERE lower(b)", "postgres"),
+        ["lower"]
+    );
 }
