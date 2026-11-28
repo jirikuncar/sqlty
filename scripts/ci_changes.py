@@ -208,6 +208,7 @@ IGNORED = [
     "zensical.toml",
     "wrangler.jsonc",
     "context7.json",
+    ".mergify.yml",
     ".gitignore",
     # The interpreter uv picks locally and the editor's recommendations: CI names its own.
     ".python-version",
