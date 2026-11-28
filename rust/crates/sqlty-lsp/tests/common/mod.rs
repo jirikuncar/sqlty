@@ -48,6 +48,9 @@ impl Workspace for Plain {
             dialect: "postgres".to_string(),
             import_style: None,
             helper_starts: Vec::new(),
+            schema_sql: None,
+            schema_files: Vec::new(),
+            query_format: None,
         })
     }
 }
