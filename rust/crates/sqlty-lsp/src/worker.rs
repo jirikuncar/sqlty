@@ -125,7 +125,7 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
         let index = LineIndex::new(&text, &shared.encoding);
         let published: Vec<_> = diagnostics
             .iter()
-            .map(|d| actions::diagnostic(d, &index))
+            .map(|d| actions::diagnostic(d, &uri, &index))
             .collect();
         shared.background().insert(uri.clone(), published.clone());
         if !shared.documents().contains_key(&uri) {
@@ -150,7 +150,8 @@ where
         return;
     };
     let settings = &workspaces.settings;
-    let enabled = (python && settings.completion) || settings.highlights(python);
+    let enabled =
+        settings.definition || (python && settings.completion) || settings.highlights(python);
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };
@@ -169,7 +170,7 @@ where
     let index = LineIndex::new(&text, &shared.encoding);
     let published = diagnostics
         .iter()
-        .map(|d| actions::diagnostic(d, &index))
+        .map(|d| actions::diagnostic(d, &uri, &index))
         .collect();
     document.diagnostics = Some((version, diagnostics));
     let schema = |document: &crate::Document| {

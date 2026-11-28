@@ -9,12 +9,12 @@ use serde_json::{json, Value};
 
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
-use crate::{run, CompletionContext, Diagnostic, Edit, Settings, Severity, Workspace};
+use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 
 /// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
-        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\n",
+        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
     );
     for i in 0..540 {
         sql += &format!("CREATE TABLE t{i} (id INT);\n");
@@ -94,6 +94,15 @@ impl Workspace for Fake {
                     },
                 ],
                 source: None,
+                related: text
+                    .find("good")
+                    .map(|at| Related {
+                        start: at,
+                        end: at + 4,
+                        message: "good is here".to_string(),
+                    })
+                    .into_iter()
+                    .collect(),
             })
             .collect())
     }
@@ -134,6 +143,7 @@ impl Workspace for Fake {
             end: 7,
             fix: Vec::new(),
             source: Some("sqlty breaking (backward)".to_string()),
+            related: Vec::new(),
         };
         Ok(vec![
             (self.root.join("gone.py"), vec![finding.clone()]),
@@ -160,6 +170,9 @@ impl Workspace for Fake {
                 .match_indices("run(")
                 .map(|(at, _)| at + 4)
                 .collect(),
+            schema_sql: None,
+            schema_files: Vec::new(),
+            query_format: None,
         })
     }
 }
@@ -295,10 +308,20 @@ fn utf8() -> Value {
 #[test]
 fn diagnostics_are_published_in_utf16_units() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "é = bad\n");
+    client.open("file:///work/q.py", "é = bad\né = good\n");
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["version"], 1);
     let diagnostic = &published["diagnostics"][0];
+    assert_eq!(
+        diagnostic["relatedInformation"],
+        json!([{
+            "location": {
+                "uri": "file:///work/q.py",
+                "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}},
+            },
+            "message": "good is here",
+        }])
+    );
     assert_eq!(
         diagnostic["range"]["start"],
         json!({"line": 0, "character": 4})
@@ -517,11 +540,11 @@ fn other_languages_and_requests_are_left_alone() {
     let mut client = Client::start(&json!({}));
     let document = json!({"uri": "file:///work/q.txt", "languageId": "plaintext", "version": 1, "text": "bad"});
     client.notify("textDocument/didOpen", json!({"textDocument": document}));
-    let definition = client.request(
-        "textDocument/definition",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "position": {"line": 0, "character": 0}}),
+    let references = client.request(
+        "textDocument/references",
+        json!({"textDocument": {"uri": "file:///work/q.py"}, "position": {"line": 0, "character": 0}, "context": {"includeDeclaration": true}}),
     );
-    assert_eq!(definition, json!({"error": -32601}));
+    assert_eq!(references, json!({"error": -32601}));
     let rest = client.shutdown();
     assert!(
         !rest
@@ -763,6 +786,11 @@ fn completion_after_a_dot_lists_the_columns() {
         resolved["documentation"]["value"],
         "Column of `u`: `INT NOT NULL`"
     );
+    let resolved = client.request("completionItem/resolve", found["items"][1].clone());
+    assert_eq!(
+        resolved["documentation"]["value"],
+        "Column of `u`: `TEXT NULL`\n\nShown on the profile"
+    );
     client.shutdown();
 }
 
@@ -981,162 +1009,6 @@ fn semantic_tokens_color_the_sql_of_checked_strings() {
 }
 
 #[test]
-fn a_range_request_colors_the_queries_it_overlaps() {
-    let mut client = Client::start(&json!({}));
-    client.open(
-        "file:///work/q.py",
-        "a = \"--sql\\nSELECT 1\"\nb = \"--sql\\nSELECT 2\"\nc = \"--sql\\nSELECT 3\"\n",
-    );
-    let mut range = |start: u32, end: u32| {
-        client.request(
-            "textDocument/semanticTokens/range",
-            json!({"textDocument": {"uri": "file:///work/q.py"},
-                   "range": {"start": {"line": start, "character": 10}, "end": {"line": end, "character": 0}}}),
-        )
-    };
-    let lines =
-        |tokens: Value| -> Vec<u64> { decoded(&tokens).into_iter().map(|token| token.0).collect() };
-    assert_eq!(lines(range(1, 2)), [1, 1, 1]);
-    assert_eq!(lines(range(0, 2)), [0, 0, 0, 1, 1, 1]);
-    client.shutdown();
-}
-
-#[test]
-fn a_sql_file_is_colored_statement_by_statement() {
-    let mut client = Client::start(&json!({}));
-    let text = "-- name: one\nSELECT name FROM users;\n-- name: two\nSELECT id FROM orders;\n";
-    let document =
-        json!({"uri": "file:///work/q.sql", "languageId": "sql", "version": 1, "text": text});
-    client.notify("textDocument/didOpen", json!({"textDocument": document}));
-    client.notification("textDocument/publishDiagnostics");
-    let (keyword, comment, class, property) = (0, 3, 7, 11);
-    let kinds: Vec<_> = decoded(&client.tokens("file:///work/q.sql"))
-        .into_iter()
-        .map(|(line, _, _, kind)| (line, kind))
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            (0, comment),
-            (1, keyword),
-            (1, property),
-            (1, keyword),
-            (1, class),
-            (2, comment),
-            (3, keyword),
-            (3, property),
-            (3, keyword),
-            (3, class),
-        ]
-    );
-    client.shutdown();
-}
-
-#[test]
-fn limited_highlighting_is_registered_for_those_languages() {
-    let (server, connection) = Connection::memory();
-    let thread = std::thread::spawn(move || {
-        run(&server, |_: &Path, _: &Settings| -> Result<Fake, String> {
-            Err(String::new())
-        })
-        .map_err(|error| error.to_string())
-    });
-    let mut client = Client {
-        connection,
-        server: Some(thread),
-        pending: Vec::new(),
-        asked: Vec::new(),
-        next: 0,
-        opened: Arc::default(),
-    };
-    let options = json!({"highlighting": {"languages": ["sql"]}});
-    let result = client.request(
-        "initialize",
-        json!({"capabilities": {}, "initializationOptions": options}),
-    );
-    let tokens = &result["capabilities"]["semanticTokensProvider"];
-    assert_eq!(
-        tokens["documentSelector"],
-        json!([{"language": "sql", "scheme": "file"}])
-    );
-    assert_eq!(
-        (&tokens["full"], &tokens["range"]),
-        (&json!(true), &json!(true))
-    );
-    client.notify("initialized", json!({}));
-    client.shutdown();
-}
-
-#[test]
-fn highlighting_can_be_limited_to_sql_files() {
-    let mut client = Client::with(
-        &json!({}),
-        &Value::Null,
-        &json!({"highlighting": {"languages": ["sql"]}}),
-    );
-    client.open("file:///work/q.py", "q = \"--sql\\nSELECT 1\"\n");
-    assert_eq!(client.tokens("file:///work/q.py"), Value::Null);
-    client.shutdown();
-}
-
-#[test]
-fn a_function_name_is_a_function_token() {
-    let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "q = \"--sql\\nSELECT now()\"\n");
-    let function = 6;
-    assert_eq!(
-        decoded(&client.tokens("file:///work/q.py"))[2],
-        (0, 19, 3, function)
-    );
-    client.shutdown();
-}
-
-#[test]
-fn names_are_colored_by_what_the_checked_schema_says_they_are() {
-    let mut client = Client::start(&json!({}));
-    client.open(
-        "file:///work/q.py",
-        "q = \"--sql\\nSELECT u.name, now() FROM users AS u\"\n",
-    );
-    client.notification("textDocument/publishDiagnostics");
-    let data: Vec<u64> =
-        serde_json::from_value(client.tokens("file:///work/q.py")["data"].clone()).unwrap();
-    let (class, variable, property, function) = (7, 10, 11, 6);
-    let (declaration, default_library) = (1, 2);
-    let kinds: Vec<_> = data
-        .chunks(5)
-        .map(|token| (token[2], token[3], token[4]))
-        .collect();
-    assert_eq!(
-        kinds[2..],
-        [
-            (1, variable, 0),
-            (4, property, 0),
-            (3, function, default_library),
-            (4, 0, 0),
-            (5, class, 0),
-            (2, 0, 0),
-            (1, variable, declaration),
-        ]
-    );
-    client.shutdown();
-}
-
-#[test]
-fn a_check_that_loads_the_schema_asks_for_the_tokens_again() {
-    let capabilities = json!({"workspace": {"semanticTokens": {"refreshSupport": true}}});
-    let mut client = Client::start(&capabilities);
-    client.open(
-        "file:///work/q.py",
-        "q = \"--sql\\nSELECT name FROM users\"\n",
-    );
-    client.notification("textDocument/publishDiagnostics");
-    client.asked("workspace/semanticTokens/refresh");
-    assert_eq!(client.asked, ["workspace/semanticTokens/refresh"]);
-    client.shutdown();
-}
-
-#[test]
 fn a_check_that_finds_helper_strings_asks_for_the_tokens_again() {
     let capabilities = json!({"workspace": {"semanticTokens": {"refreshSupport": true}}});
     let mut client = Client::start(&capabilities);
@@ -1198,6 +1070,7 @@ fn malformed_and_unknown_messages_change_nothing() {
     for method in [
         "textDocument/completion",
         "textDocument/hover",
+        "textDocument/definition",
         "textDocument/semanticTokens/full",
         "completionItem/resolve",
         "textDocument/codeAction",

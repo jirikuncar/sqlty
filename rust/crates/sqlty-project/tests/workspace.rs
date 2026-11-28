@@ -162,26 +162,34 @@ fn files_that_match_the_same_overrides_share_their_settings() {
 }
 
 #[test]
-fn a_sql_file_reads_the_schema_and_dialect_of_its_project() {
+fn a_query_file_has_a_completion_context_when_the_project_names_it() {
     let root = project(
-        "sql-completion",
+        "query-files",
         &[
             (
                 "pyproject.toml",
-                "[tool.sqlty]\nschema = \"schema.sql\"\ndialect = \"sqlite\"\n",
+                "[tool.sqlty]\nschema = [\"a.sql\", \"b.sql\"]\nqueries = [\"queries/\"]\n",
             ),
-            ("schema.sql", "CREATE TABLE users (id INTEGER);"),
-            ("queries/users.sql", "SELECT id FROM users;"),
+            ("a.sql", "CREATE TABLE users (id INT);"),
+            ("b.sql", "CREATE TABLE orders (id INT);"),
+            ("queries/q.sql", "-- name: q\nSELECT 1;\n"),
+            ("other.sql", "SELECT 1;\n"),
         ],
     );
     let mut workspace = open(&root);
-    let path = root.join("queries/users.sql");
-    workspace
-        .check(&path, "SELECT id FROM users;")
-        .expect("checks");
-    let completion = workspace.completion(&path).expect("completes");
-    assert!(completion.schema.is_some());
-    assert_eq!(completion.dialect, "sqlite");
-    assert!(completion.helper_starts.is_empty());
-    let _ = fs::remove_dir_all(root);
+    let context = workspace.completion(&root.join("queries/q.sql"));
+    let other = workspace.completion(&root.join("other.sql"));
+    let canonical = root.canonicalize().expect("canonical");
+    fs::remove_dir_all(&root).expect("removes");
+    let context = context.expect("names q.sql");
+    assert!(context.query_format.is_some());
+    assert_eq!(
+        context.schema_files,
+        [(canonical.join("a.sql"), 0), (canonical.join("b.sql"), 29)]
+    );
+    assert_eq!(
+        context.schema_sql.as_deref(),
+        Some("CREATE TABLE users (id INT);\nCREATE TABLE orders (id INT);")
+    );
+    assert!(other.is_none());
 }

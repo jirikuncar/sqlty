@@ -81,13 +81,12 @@ impl Visitor for Names<'_, '_> {
         let Some(kind) = self.relation(name) else {
             return ControlFlow::Continue(());
         };
-        let mut parts = name.0.iter().rev().filter_map(|part| part.as_ident());
-        if let Some(last) = parts.next() {
-            self.found.push((last.span, kind));
-        }
-        if let Some(schema) = parts.next() {
-            self.found.push((schema.span, Highlight::Schema));
-        }
+        let parts = name.0.iter().rev().filter_map(|part| part.as_ident());
+        self.found.extend(
+            parts
+                .zip([kind, Highlight::Schema])
+                .map(|(part, kind)| (part.span, kind)),
+        );
         ControlFlow::Continue(())
     }
 
@@ -136,15 +135,17 @@ impl Visitor for Names<'_, '_> {
             _ => return ControlFlow::Continue(()),
         };
         let key = table_key(table, self.dialect);
-        for column in columns {
-            let Some(ident) = column.0.last().and_then(|part| part.as_ident()) else {
-                continue;
-            };
-            if let Some(Some(_)) = self.schema.column(&key, &folded(ident, self.dialect)) {
-                self.found
-                    .push((ident.span, Highlight::Column { deprecated: false }));
-            }
-        }
+        let known = columns
+            .into_iter()
+            .filter_map(|column| column.0.last()?.as_ident())
+            .filter(|ident| {
+                matches!(
+                    self.schema.column(&key, &folded(ident, self.dialect)),
+                    Some(Some(_))
+                )
+            })
+            .map(|ident| (ident.span, Highlight::Column { deprecated: false }));
+        self.found.extend(known);
         ControlFlow::Continue(())
     }
 }

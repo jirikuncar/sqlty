@@ -1,4 +1,4 @@
-//! `highlight` against a schema: what names resolve to, and what stays uncolored.
+//! `highlight`: what names resolve to against a schema, which words are functions, and what stays uncolored.
 
 use sqlty_sql::analyzer::load_schema_with_skipped;
 use sqlty_sql::highlight::{highlight, Highlight};
@@ -94,4 +94,158 @@ fn many_names_in_one_long_line() {
     let schema = "CREATE TABLE t (id INT)";
     let sql = format!("SELECT {} FROM t", vec!["t.id"; 2_000].join(", "));
     assert_eq!(names(&sql, schema, "postgres").len(), 2 * 2_000 + 1);
+}
+
+fn functions<'a>(sql: &'a str, dialect: &str) -> Vec<&'a str> {
+    highlight(sql, dialect, None)
+        .into_iter()
+        .filter(|(_, kind)| matches!(kind, Highlight::Function { .. }))
+        .map(|(range, _)| &sql[range])
+        .collect()
+}
+
+#[test]
+fn a_word_called_is_a_function() {
+    for dialect in ["postgres", "mysql", "sqlite", "duckdb"] {
+        assert_eq!(
+            functions(
+                "SELECT count(*), coalesce(name, ''), count FROM t WHERE created < now()",
+                dialect
+            ),
+            ["count", "coalesce", "now"],
+            "{dialect}"
+        );
+    }
+    assert_eq!(
+        functions(
+            "SELECT pg_catalog.now(), \"my fn\"(1) FROM t WHERE id IN (1) AND EXISTS (SELECT 1)",
+            "postgres"
+        ),
+        ["now", "\"my fn\""]
+    );
+    assert_eq!(
+        functions(
+            "WITH c(a) AS (SELECT 1) INSERT INTO public.t(a) SELECT CAST(a AS numeric(10, 2)), \
+             a::varchar(3), count (a) FROM c AS x(a) JOIN u USING (a) VALUES (1)",
+            "postgres"
+        ),
+        Vec::<&str>::new()
+    );
+    for sql in [
+        "WITH a AS (SELECT 1), b(x) AS (SELECT 2) SELECT x FROM b",
+        "SELECT n FROM generate_series(1, 3) g(n)",
+        "SELECT id FROM unnest(%(ids)s::int[]) t(id)",
+        "CREATE TABLE IF NOT EXISTS t(a varchar(3), b numeric(10, 2))",
+        "COPY users(id) FROM STDIN",
+        "INSERT INTO /* c */ users(id) VALUES (1)",
+    ] {
+        assert!(
+            functions(sql, "postgres")
+                .iter()
+                .all(|name| ["generate_series", "unnest"].contains(name)),
+            "{sql}"
+        );
+    }
+    assert_eq!(
+        functions("SELECT count(*) AS n, lower(x) FROM t", "postgres"),
+        ["count", "lower"]
+    );
+}
+
+#[test]
+fn every_kind_has_its_token_type_and_modifiers() {
+    let kinds = [
+        (Highlight::Keyword, "keyword", &[][..]),
+        (
+            Highlight::Function { builtin: true },
+            "function",
+            &["defaultLibrary"],
+        ),
+        (Highlight::String, "string", &[]),
+        (Highlight::Number, "number", &[]),
+        (Highlight::Comment, "comment", &[]),
+        (Highlight::Operator, "operator", &[]),
+        (Highlight::Parameter, "parameter", &[]),
+        (Highlight::Table, "class", &[]),
+        (Highlight::View, "interface", &[]),
+        (Highlight::Schema, "namespace", &[]),
+        (
+            Highlight::Variable { declaration: true },
+            "variable",
+            &["declaration"],
+        ),
+        (
+            Highlight::Column { deprecated: true },
+            "property",
+            &["deprecated"],
+        ),
+        (
+            Highlight::Type { builtin: true },
+            "type",
+            &["defaultLibrary"],
+        ),
+        (Highlight::Type { builtin: false }, "type", &[]),
+    ];
+    for (kind, token_type, modifiers) in kinds {
+        assert_eq!(
+            (kind.token_type(), kind.modifiers()),
+            (token_type, modifiers)
+        );
+    }
+}
+
+#[test]
+fn a_view_and_the_columns_a_statement_writes() {
+    let schema = "CREATE TABLE t (a INT, b INT, c INT); CREATE VIEW v AS SELECT a FROM t;";
+    assert_eq!(
+        names("SELECT v.a FROM v", schema, "postgres"),
+        [
+            ("v", Highlight::View),
+            ("a", Highlight::Column { deprecated: false }),
+            ("v", Highlight::View),
+        ]
+    );
+    let column = Highlight::Column { deprecated: false };
+    assert_eq!(
+        names("UPDATE t SET a = 1, (b, x) = (2, 3)", schema, "postgres"),
+        [("t", Highlight::Table), ("a", column), ("b", column)]
+    );
+    assert_eq!(
+        names("INSERT INTO t (c, x) VALUES (1, 2)", schema, "postgres"),
+        [("t", Highlight::Table), ("c", column)]
+    );
+}
+
+#[test]
+fn a_pivot_names_only_its_table() {
+    let schema = "CREATE TABLE t (x INT, y TEXT)";
+    assert_eq!(
+        names(
+            "SELECT * FROM t PIVOT (sum(x) FOR y IN ('a'))",
+            schema,
+            "duckdb"
+        )
+        .into_iter()
+        .filter(|(_, kind)| !matches!(kind, Highlight::Function { .. }))
+        .collect::<Vec<_>>(),
+        [("t", Highlight::Table)]
+    );
+}
+
+#[test]
+fn a_call_on_a_literal() {
+    let found = names(
+        "SELECT 'a'.lower(1) FROM t",
+        "CREATE TABLE t (a INT)",
+        "postgres",
+    );
+    assert!(found.contains(&("lower", Highlight::Function { builtin: true })));
+}
+
+#[test]
+fn a_stray_parenthesis_ends_no_call() {
+    assert_eq!(
+        functions("SELECT a) FROM t WHERE lower(b)", "postgres"),
+        ["lower"]
+    );
 }
