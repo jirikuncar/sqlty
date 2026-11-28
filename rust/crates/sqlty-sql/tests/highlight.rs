@@ -57,3 +57,11 @@ fn a_word_called_is_a_function() {
         ["count", "lower"]
     );
 }
+
+#[test]
+fn a_stray_parenthesis_ends_no_call() {
+    assert_eq!(
+        functions("SELECT a) FROM t WHERE lower(b)", "postgres"),
+        ["lower"]
+    );
+}
