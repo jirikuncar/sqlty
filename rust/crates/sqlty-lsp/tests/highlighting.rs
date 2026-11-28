@@ -113,6 +113,17 @@ fn a_sql_file_is_colored_statement_by_statement() {
 }
 
 #[test]
+fn a_sql_file_the_queries_do_not_name_is_not_colored() {
+    let mut client = Client::start(&json!({}));
+    let document = json!({"uri": "file:///work/unnamed.sql", "languageId": "sql", "version": 1,
+                          "text": "SELECT 1;\n"});
+    client.notify("textDocument/didOpen", json!({"textDocument": document}));
+    client.notification("textDocument/publishDiagnostics");
+    assert_eq!(client.tokens("file:///work/unnamed.sql"), []);
+    client.shutdown();
+}
+
+#[test]
 fn limited_highlighting_is_registered_for_those_languages() {
     let client = Client::with(
         &json!({}),

@@ -1072,6 +1072,7 @@ fn malformed_and_unknown_messages_change_nothing() {
         "textDocument/hover",
         "textDocument/definition",
         "textDocument/semanticTokens/full",
+        "textDocument/semanticTokens/range",
         "completionItem/resolve",
         "textDocument/codeAction",
     ] {

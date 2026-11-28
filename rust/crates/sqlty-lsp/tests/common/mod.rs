@@ -12,7 +12,8 @@ use sqlty_lsp::{run, CompletionContext, Diagnostic, Settings, Workspace};
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
 /// A workspace whose files have no diagnostics and whose commands change nothing, checked
-/// against `schema` once a check has read them.
+/// against `schema` once a check has read them; its `queries` name every `.sql` file but
+/// `unnamed.sql`.
 pub struct Plain {
     schema: Option<Schema>,
 }
@@ -42,7 +43,10 @@ impl Workspace for Plain {
         Ok(Vec::new())
     }
 
-    fn completion(&mut self, _: &Path) -> Option<CompletionContext> {
+    fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
+        if path.ends_with("unnamed.sql") {
+            return None;
+        }
         Some(CompletionContext {
             schema: self.schema.clone(),
             dialect: "postgres".to_string(),

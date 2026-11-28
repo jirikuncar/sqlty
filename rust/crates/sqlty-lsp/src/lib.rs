@@ -1,5 +1,6 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover and SQL highlighting for Python files, and the diagnostics of `.sql` query files.
+//! hover and SQL highlighting for Python files, and the diagnostics and highlighting of `.sql`
+//! query files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
 //! owns a [`Workspace`] per project root: a breaking baseline is checked in Python, which
@@ -166,7 +167,8 @@ pub trait Workspace {
 
 /// What the client configures, from the `initializationOptions` of `initialize`:
 /// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
-/// "hover": {"enable": true}, "definition": {"enable": true}, "highlighting": {"enable": true}}`.
+/// "hover": {"enable": true}, "definition": {"enable": true},
+/// "highlighting": {"enable": true, "languages": ["python", "sql"]}}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// `sqlty.breaking.against`: the baseline of `sqlty breaking`; `None` checks no baseline.

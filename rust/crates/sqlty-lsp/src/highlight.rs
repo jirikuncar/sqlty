@@ -49,7 +49,7 @@ pub(crate) fn legend() -> SemanticTokensLegend {
 
 /// The tokens of `document` that overlap `within` (all of them for `None`), one per line of
 /// each colored range: of its checked strings for a Python buffer, of its statements for a
-/// `.sql` one.
+/// `.sql` one the project's `queries` name (others have no dialect to lex them by).
 pub(crate) fn tokens(
     document: &Document,
     encoding: &PositionEncodingKind,
@@ -70,8 +70,10 @@ pub(crate) fn tokens(
             return SemanticTokens::default();
         };
         Queries::new(text, &style, &starts).highlights_within(&dialect, schema, within)
-    } else {
+    } else if document.completion.is_some() {
         statements(text, &dialect, schema, within)
+    } else {
+        return SemanticTokens::default();
     };
     let mut data = Vec::new();
     let mut previous = lsp_types::Position::new(0, 0);
