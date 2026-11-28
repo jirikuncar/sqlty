@@ -268,6 +268,7 @@ b = SQL[tuple[int]]("--sql\nSELECT id FROM public.ordrs")
 # error: [unknown-table] "table `teamz` is not defined in the schema; did you mean `teams`?"
 c = SQL[tuple[int]]('--sql\nSELECT id FROM "teamz"')
 # error: [unknown-table] "table `recnt` is not defined in the schema; did you mean `recent`?"
+# error: [unused-cte] "CTE `recent` is never read"
 d = SQL[tuple[int]]("--sql\nWITH recent AS (SELECT id FROM users) SELECT id FROM recnt")
 # error: [unknown-table] "table `teams_archive` is not defined in the schema; did you mean `teams`?"
 e = SQL[tuple[int]]("--sql\nSELECT id FROM teams_archive")
@@ -296,6 +297,7 @@ from sqlty import SQL
 # error: [unknown-table] "table `customers` is not defined in the schema"
 a = SQL[tuple[int]]("--sql\nSELECT id FROM customers")
 # error: [unknown-table] "table `usera` is not defined in the schema"
+# error: [unused-cte] "CTE `userx` is never read"
 b = SQL[tuple[int]]("--sql\nWITH userx AS (SELECT id FROM users) SELECT id FROM usera")
 # error: [unknown-table] "table `u` is not defined in the schema"
 c = SQL[tuple[int]]("--sql\nSELECT id FROM u")

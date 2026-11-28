@@ -4,10 +4,12 @@ use std::str::FromStr;
 
 use lsp_types::{
     AnnotatedTextEdit, CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams,
-    CodeDescription, DiagnosticRelatedInformation, DiagnosticSeverity, DocumentChanges, Location,
-    NumberOrString, OneOf, OptionalVersionedTextDocumentIdentifier, PositionEncodingKind,
-    TextDocumentEdit, TextEdit, Uri, WorkspaceEdit,
+    CodeDescription, DiagnosticRelatedInformation, DiagnosticSeverity, DiagnosticTag,
+    DocumentChanges, Location, NumberOrString, OneOf, OptionalVersionedTextDocumentIdentifier,
+    PositionEncodingKind, TextDocumentEdit, TextEdit, Uri, WorkspaceEdit,
 };
+
+use sqlty_sql::diagnostics::Rule;
 
 use crate::text::LineIndex;
 use crate::{Diagnostic, Document, Severity};
@@ -47,6 +49,9 @@ pub(crate) fn diagnostic(
                 })
                 .collect()
         }),
+        // Code that can go, which editors fade.
+        tags: (Rule::parse(&diagnostic.rule) == Some(Rule::UnusedCte))
+            .then(|| vec![DiagnosticTag::UNNECESSARY]),
         ..lsp_types::Diagnostic::default()
     }
 }
