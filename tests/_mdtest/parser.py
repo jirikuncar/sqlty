@@ -35,6 +35,7 @@ Kind = Literal[
     "completions",
     "hover",
     "definition",
+    "signature",
     "highlighted",
 ]
 SQL_KINDS: tuple[Kind, ...] = (
@@ -57,10 +58,11 @@ PY_KINDS: tuple[Kind, ...] = (
     "completions",
     "hover",
     "definition",
+    "signature",
     "highlighted",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
-# Where `# completions:`, `# hover:` and `# definition:` ask; removed from the code every assertion reads.
+# Where `# completions:`, `# hover:`, `# definition:` and `# signature:` ask; removed from the code every assertion reads.
 CURSOR = "<CURSOR>"
 
 _PY_ASSERTION = re.compile(rf"^(\s*)#\s+({'|'.join(PY_KINDS)})(\[[^\]]*\])?:(?: (.*))?$")
