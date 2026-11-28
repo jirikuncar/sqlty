@@ -728,7 +728,7 @@ fn files_that_match_the_same_overrides_share_their_settings() {
 
 #[test]
 fn a_query_file_has_a_completion_context_when_the_project_names_it() {
-    let root = project(
+    let root = disk_project(
         "query-files",
         &[
             (
@@ -741,7 +741,7 @@ fn a_query_file_has_a_completion_context_when_the_project_names_it() {
             ("other.sql", "SELECT 1;\n"),
         ],
     );
-    let mut workspace = open(&root);
+    let mut workspace = open_disk(&root);
     let context = workspace.completion(&root.join("queries/q.sql"));
     let other = workspace.completion(&root.join("other.sql"));
     let canonical = root.canonicalize().expect("canonical");
