@@ -2,6 +2,7 @@
 # Each package's own tests on a coverage-instrumented build, gated on the lines they never run.
 #
 #   scripts/coverage.sh [PACKAGE...]   # python, or a directory of rust/crates; all by default
+#   COVERAGE_BUILD_ONLY=1 scripts/coverage.sh [PACKAGE...]   # build what they run, run nothing
 #
 # Python is the package of src/sqlty and the extension crate (rust/crates/sqlty-ext); every
 # other crate counts only its own tests. Needs a nightly toolchain with llvm-tools (for
@@ -23,6 +24,9 @@ trap summary EXIT
 (($#)) || set -- python $(grep -vx sqlty-ext <<<"$crates")
 runner=test tests=(test)
 if cargo nextest --version >/dev/null 2>&1; then runner=nextest tests=(nextest run); fi
+build_only=()
+if [[ -n ${COVERAGE_BUILD_ONLY:-} && $runner == nextest ]]; then build_only=(-E 'none()' --no-tests=pass)
+elif [[ -n ${COVERAGE_BUILD_ONLY:-} ]]; then build_only=(--no-run); fi
 
 # The JUnit report of the last nextest run (rust/.config/nextest.toml), as $reports/$1.xml.
 report() {
@@ -59,6 +63,10 @@ python_package() {
     eval "$(cd rust && cargo llvm-cov show-env --sh)"
     (cd rust && cargo llvm-cov clean --workspace)
     uv run --no-sync maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
+    if [[ -n ${COVERAGE_BUILD_ONLY:-} ]]; then
+      (cd rust && uv run --no-sync cargo "${tests[@]}" -p sqlty-core "${build_only[@]}")
+      return
+    fi
     local pytest=(uv run --no-sync pytest --cov --cov-append --cov-fail-under=0)
     "${pytest[@]}" -m "not timing and not pg" --junit-xml="$reports/python.xml"
     if [[ -n ${SQLTY_PG_DSN:-} ]]; then
@@ -75,7 +83,8 @@ python_package() {
 crate() {
   local package
   package=$(sed -n 's/^name = "\(.*\)"/\1/p;T;q' "rust/crates/$1/Cargo.toml")
-  (cd rust && cargo llvm-cov clean --profraw-only && cargo llvm-cov $runner --no-report -p "$package")
+  (cd rust && cargo llvm-cov clean --profraw-only && cargo llvm-cov $runner --no-report -p "$package" "${build_only[@]}")
+  [[ -z ${COVERAGE_BUILD_ONLY:-} ]] || return 0
   report "$1"
   gate "$1"
 }

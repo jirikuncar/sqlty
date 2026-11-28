@@ -122,8 +122,8 @@ Output backslashes read as `/`, so keep `\n` out of what a case prints.
 Each Rust crate under `rust/crates/` is a package, and so is the Python package
 (`src/sqlty` with the extension crate `sqlty-ext`). On a pull request,
 [`scripts/ci_changes.py`](scripts/ci_changes.py) picks the packages the changed files
-belong to, with every package that depends on one of them, and the Tests workflow runs
-only those; a push to `main` runs all of them. A change to a file no package owns runs
+belong to, with every package that depends on one of them (the crates the change
+touches only, in the pull request lanes below), and the Tests workflow runs only those. A change to a file no package owns runs
 everything, unless the script ignores it, as it does `plans/`; `tests/test_ci_changes.py`
 fails on a tracked file that is neither owned nor ignored, so each new file gets a rule.
 A change to
@@ -138,10 +138,17 @@ The Docs, VS Code extension and Compatibility workflows have no `paths:` filter:
 first job runs the same script and gates the rest on its `site`, `vscode` or `compat`
 output, so one list says what each reads.
 The required check is `CI`, which passes when every job the change needed passed.
+Pull requests run a light lane: lint and the Rust gates of the crates the change itself
+touches, the Python tests on the newest Python, the docs job and, once ready for review, the
+WebAssembly builds. The merge queue (its `mergify/merge-queue/` pull requests; `batch_size`
+in `.mergify.yml` keeps them from testing in place), the nightly run and a run by hand add
+every dependent crate and every other job. A push to `main`, tested in the queue already,
+only builds what the light lane builds, so its caches stay warm; the nightly run warms the
+others.
 Jobs that share their setup share a job: one `Rust` job runs the gate of each affected
 crate in a row on one target dir, with the doctests building beside it; the PostgreSQL
 and MySQL comparisons share a job and run at once; the performance budget and CodSpeed
-share a release build. A push to `main` runs 15 jobs.
+share a release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
