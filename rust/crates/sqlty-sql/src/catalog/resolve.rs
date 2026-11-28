@@ -16,11 +16,11 @@ use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
 use super::index::NameIndex;
-use super::loader::{Loader, RawFunction, RawReturn, Rel, TypeDef};
+use super::loader::{u32_range, Loader, RawFunction, RawReturn, Rel, TypeDef};
 use super::names::{lookup_key, type_key};
 use super::{
-    Catalog, CatalogData, Function, FunctionReturn, Relation, SchemaColumn, TableRelation,
-    TypeOverrides, UserType, BUILTIN_SCHEMAS,
+    Catalog, CatalogData, Comments, Function, FunctionReturn, Relation, SchemaColumn, Source,
+    TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
 };
 
 /// A catalog map, by `schema.name`.
@@ -35,6 +35,44 @@ thread_local! {
 }
 
 impl Loader {
+    /// Where the schema defines each relation of `catalog` it defines itself.
+    pub(super) fn sources(&self, catalog: &Catalog) -> FxHashMap<Arc<str>, Source> {
+        let mut found = FxHashMap::default();
+        let defined = self.defined.iter().filter_map(|(key, defined)| {
+            let (shared, _) = catalog.relations.get_key_value(key.as_str())?;
+            Some((shared, defined, self.relations.get(key)?))
+        });
+        for (shared, defined, rel) in defined {
+            let described = defined.comments.as_deref();
+            let (columns, mut comments): (Box<[_]>, Vec<_>) = match rel {
+                Rel::Table(table) => (
+                    table.columns.iter().map(|c| c.at.clone()).collect(),
+                    (0u32..)
+                        .zip(&table.columns)
+                        .filter_map(|(at, c)| Some((at, c.comment()?.into())))
+                        .collect(),
+                ),
+                Rel::View(columns) => (
+                    Box::default(),
+                    (described.iter().flat_map(|d| &d.view_columns))
+                        .filter_map(|(name, text)| {
+                            let at = columns.iter().position(|c| c.name == *name)?;
+                            Some((u32::try_from(at).ok()?, text.clone()))
+                        })
+                        .collect(),
+                ),
+            };
+            comments.sort_unstable_by_key(|(at, _)| *at);
+            let comments = Comments {
+                relation: described.and_then(|d| d.relation.clone()),
+                columns: comments.into(),
+            };
+            let source = Source::new(u32_range(&defined.at), columns, comments);
+            found.insert(Arc::clone(shared), source);
+        }
+        found
+    }
+
     /// The catalog as it stands now.
     pub(super) fn snapshot(&mut self) -> &Catalog {
         self.resolve_stale_relations();
@@ -128,6 +166,7 @@ impl Loader {
             overrides: Arc::clone(&self.overrides),
             index: NameIndex::default(),
             tenants: OnceLock::new(),
+            sources: FxHashMap::default(),
         };
         Catalog {
             data: Arc::new(data),
@@ -455,9 +494,9 @@ impl<'a> Resolver<'a> {
                                 invisible: c.invisible,
                                 default: c.default.clone(),
                                 generated: c
-                                    .generated
-                                    .clone()
-                                    .filter(|expr| !reads_generated(expr, &table.columns)),
+                                    .generated()
+                                    .filter(|expr| !reads_generated(expr, &table.columns))
+                                    .map(|expr| Box::new(expr.clone())),
                                 ..self.column(
                                     &c.name,
                                     &c.ident,
@@ -534,7 +573,7 @@ fn reads_generated(expr: &Expr, columns: &[RawColumn]) -> bool {
     let generated = |ident: &Ident| {
         columns
             .iter()
-            .any(|c| c.generated.is_some() && c.name.eq_ignore_ascii_case(&ident.value))
+            .any(|c| c.generated().is_some() && c.name.eq_ignore_ascii_case(&ident.value))
     };
     visit_expressions(expr, |expr| match expr {
         Expr::Identifier(ident) if generated(ident) => ControlFlow::Break(()),
