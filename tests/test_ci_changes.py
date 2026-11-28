@@ -63,6 +63,7 @@ def hit(*changed: str) -> set[str]:
     (["tests/conftest.py"], {"python", "docs", "free-threaded", *FIDELITY, "bench"}),
     (["benchmarks/synth.py"], {"python", "bench"}),
     (["tests/check_dist.py"], {"python", "package"}),
+    (["scripts/stage_skills.sh"], {"python", "package"}),
     (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "vscode", "playground", "site"}),
     (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
     (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat"}),
