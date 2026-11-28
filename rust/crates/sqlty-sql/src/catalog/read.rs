@@ -324,6 +324,15 @@ fn read_statement(
                     stmt.name_parts_after("function"),
                 )),
             }
+        } else if postgres && stmt.creates("extension") {
+            if let Some(Statement::CreateExtension(create)) =
+                parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next())
+            {
+                push(OpKind::Extension(
+                    fold(&create.name, dialect),
+                    create.schema.map(|schema| fold(&schema, dialect)),
+                ));
+            }
         } else if postgres && stmt.creates("policy") {
             match parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next()) {
                 Some(Statement::CreatePolicy(create)) => {
@@ -450,7 +459,8 @@ pub(super) fn read_alter_or_drop(
             Some(
                 drop @ (Statement::Drop { .. }
                 | Statement::DropFunction(_)
-                | Statement::DropDomain(_)),
+                | Statement::DropDomain(_)
+                | Statement::DropExtension(_)),
             ) => {
                 push(OpKind::Drop(Box::new(drop)));
             }
@@ -509,6 +519,7 @@ pub(crate) fn load_with(
         );
         loader.run(ops);
         loader.search_path = vec!["public".to_string()];
+        loader.defined.clear();
         loader
     });
     let dialect = SqlDialect::from_name(dialect);
@@ -533,6 +544,7 @@ pub(crate) fn load_with(
     loader.resolve_foreign_keys();
     skipped.append(&mut loader.skipped);
     let mut catalog = loader.build();
+    catalog.sources = loader.sources(&catalog);
     if catalog.search_path.is_empty() {
         catalog.search_path.push("public".to_string());
     }
