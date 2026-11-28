@@ -104,6 +104,8 @@ pub(super) struct Resolved<'r, 'c> {
     /// The column, as the resolver names it (case folded).
     pub(super) column: Cow<'r, str>,
     found: ColumnRef<'r, 'c>,
+    /// The identifiers of the reference, qualifiers first.
+    parts: &'r [Ident],
 }
 
 impl<'a> Analyzer<'a> {
@@ -267,43 +269,37 @@ impl<'a> Analyzer<'a> {
     ) -> Option<Resolved<'r, 'a>> {
         let resolved = self.find_reference(expr, scope)?;
         if self.diag.names_wanted() {
-            self.name_reference(expr, &resolved);
+            self.name_reference(&resolved);
         }
         Some(resolved)
     }
 
-    /// Records what the parts of the column reference `expr` name: the column, its
-    /// qualifier (an alias, CTE, table or view) and the qualifier's schema.
-    fn name_reference(&self, expr: &Expr, resolved: &Resolved<'_, '_>) {
-        let parts = match expr {
-            Expr::Identifier(ident) => std::slice::from_ref(ident),
-            Expr::CompoundIdentifier(parts) => parts.as_slice(),
-            _ => return,
-        };
+    /// Records what the parts of a column reference name: the column, its qualifier (an
+    /// alias, CTE, table or view) and the qualifier's schema.
+    fn name_reference(&self, resolved: &Resolved<'_, '_>) {
         let (table, column) = (&*resolved.table, &*resolved.column);
         let deprecated = matches!(resolved.found, ColumnRef::Schema(_))
             && self.schema.deprecation(table, column).is_some();
-        let mut parts = parts.iter().rev();
-        if let Some(name) = parts.next() {
-            self.diag
-                .name(name.span, || Highlight::Column { deprecated });
+        let names = [
+            Highlight::Column { deprecated },
+            self.qualifier(resolved),
+            Highlight::Schema,
+        ];
+        for (part, kind) in resolved.parts.iter().rev().zip(names) {
+            self.diag.name(part.span, kind);
         }
-        if let Some(qualifier) = parts.next() {
-            let named = table.rsplit('.').next().unwrap_or(table);
-            self.diag.name(qualifier.span, || {
-                if self.virtuals.contains_key(table)
-                    || !resolved.reference.eq_ignore_ascii_case(named)
-                {
-                    Highlight::Variable { declaration: false }
-                } else if self.schema.view(table).is_some() {
-                    Highlight::View
-                } else {
-                    Highlight::Table
-                }
-            });
-        }
-        if let Some(schema) = parts.next() {
-            self.diag.name(schema.span, || Highlight::Schema);
+    }
+
+    /// What the qualifier of `resolved` names.
+    fn qualifier(&self, resolved: &Resolved<'_, '_>) -> Highlight {
+        let table = &*resolved.table;
+        let named = table.rsplit('.').next().unwrap_or(table);
+        if self.virtuals.contains_key(table) || !resolved.reference.eq_ignore_ascii_case(named) {
+            Highlight::Variable { declaration: false }
+        } else if self.schema.view(table).is_some() {
+            Highlight::View
+        } else {
+            Highlight::Table
         }
     }
 
@@ -320,6 +316,7 @@ impl<'a> Analyzer<'a> {
                     table: Cow::Borrowed(table),
                     column,
                     found,
+                    parts: std::slice::from_ref(ident),
                 })
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
@@ -334,6 +331,7 @@ impl<'a> Analyzer<'a> {
                             table: Cow::Borrowed(table),
                             column,
                             found,
+                            parts,
                         });
                     }
                 }
@@ -343,6 +341,7 @@ impl<'a> Analyzer<'a> {
                     table: qualifier,
                     column,
                     found,
+                    parts,
                 })
             }
             _ => None,

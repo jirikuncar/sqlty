@@ -123,10 +123,12 @@ impl Diagnostics {
     }
 
     /// Record that the name sqlparser read at `span` is `kind`, when naming.
-    pub(crate) fn name(&self, span: Span, kind: impl FnOnce() -> crate::highlight::Highlight) {
-        if let Some(names) = &mut self.0.borrow_mut().names {
-            names.push((span, kind()));
-        }
+    pub(crate) fn name(&self, span: Span, kind: crate::highlight::Highlight) {
+        let mut inner = self.0.borrow_mut();
+        inner
+            .names
+            .iter_mut()
+            .for_each(|names| names.push((span, kind)));
     }
 
     /// Whether names are recorded.

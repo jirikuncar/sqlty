@@ -151,3 +151,83 @@ fn a_word_called_is_a_function() {
         ["count", "lower"]
     );
 }
+
+#[test]
+fn every_kind_has_its_token_type_and_modifiers() {
+    let kinds = [
+        (Highlight::Keyword, "keyword", &[][..]),
+        (
+            Highlight::Function { builtin: true },
+            "function",
+            &["defaultLibrary"],
+        ),
+        (Highlight::String, "string", &[]),
+        (Highlight::Number, "number", &[]),
+        (Highlight::Comment, "comment", &[]),
+        (Highlight::Operator, "operator", &[]),
+        (Highlight::Parameter, "parameter", &[]),
+        (Highlight::Table, "class", &[]),
+        (Highlight::View, "interface", &[]),
+        (Highlight::Schema, "namespace", &[]),
+        (
+            Highlight::Variable { declaration: true },
+            "variable",
+            &["declaration"],
+        ),
+        (
+            Highlight::Column { deprecated: true },
+            "property",
+            &["deprecated"],
+        ),
+        (
+            Highlight::Type { builtin: true },
+            "type",
+            &["defaultLibrary"],
+        ),
+        (Highlight::Type { builtin: false }, "type", &[]),
+    ];
+    for (kind, token_type, modifiers) in kinds {
+        assert_eq!(
+            (kind.token_type(), kind.modifiers()),
+            (token_type, modifiers)
+        );
+    }
+}
+
+#[test]
+fn a_view_and_the_columns_a_statement_writes() {
+    let schema = "CREATE TABLE t (a INT, b INT, c INT); CREATE VIEW v AS SELECT a FROM t;";
+    assert_eq!(
+        names("SELECT v.a FROM v", schema, "postgres"),
+        [
+            ("v", Highlight::View),
+            ("a", Highlight::Column { deprecated: false }),
+            ("v", Highlight::View),
+        ]
+    );
+    let column = Highlight::Column { deprecated: false };
+    assert_eq!(
+        names("UPDATE t SET a = 1, (b, x) = (2, 3)", schema, "postgres"),
+        [("t", Highlight::Table), ("a", column), ("b", column)]
+    );
+    assert_eq!(
+        names("INSERT INTO t (c, x) VALUES (1, 2)", schema, "postgres"),
+        [("t", Highlight::Table), ("c", column)]
+    );
+}
+
+#[test]
+fn a_pivot_names_only_its_table() {
+    let schema = "CREATE TABLE t (x INT, y TEXT)";
+    assert_eq!(
+        names(
+            "SELECT * FROM t PIVOT (sum(x) FOR y IN ('a'))",
+            schema,
+            "duckdb"
+        )
+        .into_iter()
+        .filter(|(_, kind)| !matches!(kind, Highlight::Function { .. }))
+        .collect::<Vec<_>>(),
+        [("t", Highlight::Table)]
+    );
+}
