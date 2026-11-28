@@ -32,6 +32,30 @@ pub struct NameDiagnostic {
     pub column: Option<String>,
     /// A rule reporting the same mistake: where it is on, this diagnostic is not shown.
     pub shadowed_by: Option<Rule>,
+    /// Other places of the query it is about, each with what is there: the tables an
+    /// ambiguous column is in.
+    pub related: Vec<Related>,
+}
+
+/// A place of the query a diagnostic points at besides its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Related {
+    /// What is there, for the user: "column `id` is here".
+    pub message: String,
+    /// Its bytes in the query, when known.
+    pub span: Option<Range<usize>>,
+    /// Where sqlparser read it, turned into `span` once the query's text is at hand.
+    pub(crate) at: Span,
+}
+
+impl Related {
+    pub(crate) fn new(at: Span, message: impl Into<String>) -> Self {
+        Related {
+            message: message.into(),
+            span: None,
+            at,
+        }
+    }
 }
 
 impl NameDiagnostic {
@@ -55,6 +79,8 @@ struct Inner {
     explained: usize,
     /// The columns the completion placeholder could name, once the analyzer reaches it.
     probe: Option<Vec<crate::analyzer::Candidate>>,
+    /// What each name resolved to, when highlighting asked for it.
+    names: Option<Vec<(Span, crate::highlight::Highlight)>>,
 }
 
 impl Inner {
@@ -111,6 +137,34 @@ impl Diagnostics {
         }
     }
 
+    /// A sink that also keeps what each name resolves to, for [`Diagnostics::names`].
+    pub(crate) fn naming() -> Self {
+        Diagnostics(Rc::new(RefCell::new(Inner {
+            enabled: true,
+            names: Some(Vec::new()),
+            ..Inner::default()
+        })))
+    }
+
+    /// Record that the name sqlparser read at `span` is `kind`, when naming.
+    pub(crate) fn name(&self, span: Span, kind: crate::highlight::Highlight) {
+        let mut inner = self.0.borrow_mut();
+        inner
+            .names
+            .iter_mut()
+            .for_each(|names| names.push((span, kind)));
+    }
+
+    /// Whether names are recorded.
+    pub(crate) fn names_wanted(&self) -> bool {
+        self.0.borrow().names.is_some()
+    }
+
+    /// The names recorded, in the order the analyzer resolved them.
+    pub(crate) fn names(&self) -> Vec<(Span, crate::highlight::Highlight)> {
+        self.0.borrow_mut().names.take().unwrap_or_default()
+    }
+
     /// Whether diagnostics are collected. Guard the building of messages with it.
     pub(crate) fn enabled(&self) -> bool {
         self.0.borrow().enabled
@@ -132,6 +186,21 @@ impl Diagnostics {
         self.push(NameDiagnostic {
             table: table.map(str::to_string),
             column: column.map(str::to_string),
+            ..found(rule, message.into())
+        });
+    }
+
+    /// [`Diagnostics::record_about`] pointing at `related` places too.
+    pub(crate) fn record_related(
+        &self,
+        rule: Rule,
+        message: impl Into<String>,
+        column: Option<&str>,
+        related: Vec<Related>,
+    ) {
+        self.push(NameDiagnostic {
+            column: column.map(str::to_string),
+            related,
             ..found(rule, message.into())
         });
     }
@@ -263,6 +332,7 @@ fn found(rule: Rule, message: String) -> NameDiagnostic {
         table: None,
         column: None,
         shadowed_by: None,
+        related: Vec::new(),
     }
 }
 
@@ -391,6 +461,8 @@ mod tests {
                 "unsupported-syntax",
                 "insert-missing-column",
                 "insert-value-count",
+                "set-column-count",
+                "position-out-of-range",
                 "literal-write",
                 "unmatched-literal",
                 "ungrouped-column",

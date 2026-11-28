@@ -35,11 +35,18 @@ from sqlty.core import Settings, highlight_source
 
 SQL_TOKENS: dict[str, _TokenType] = {
     "keyword": Keyword,
+    "function": Name.Function,
     "string": String.Single,
     "number": Number,
     "comment": Comment.Single,
     "operator": Operator,
     "parameter": Name.Variable,
+    "class": Name.Class,
+    "interface": Name.Class,
+    "namespace": Name.Namespace,
+    "variable": Name,
+    "property": Name.Attribute,
+    "type": Keyword.Type,
 }
 
 

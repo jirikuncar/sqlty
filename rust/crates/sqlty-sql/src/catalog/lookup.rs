@@ -29,6 +29,11 @@ impl<'a> Lookup<'a> {
         self.catalog
     }
 
+    /// The Python type the project sets for values of `sql_type`.
+    pub(crate) fn type_override(&self, sql_type: &str) -> Option<&'a str> {
+        self.catalog.overrides.for_type(sql_type)
+    }
+
     fn find(&self, name: &str) -> Option<&'a Relation> {
         if let Some(&found) = self.found.borrow().get(name) {
             return found;
@@ -36,6 +41,11 @@ impl<'a> Lookup<'a> {
         let found = self.catalog.find(name);
         self.found.borrow_mut().insert(name.into(), found);
         found
+    }
+
+    /// Where the schema defines the relation `name`, and its comments.
+    pub(crate) fn source(&self, name: &str) -> Option<&'a super::Source> {
+        self.catalog.source(name).map(|(_, source)| source)
     }
 
     /// Columns of the table `name`, or `None` for a view, an unknown name or a table of

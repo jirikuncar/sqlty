@@ -11,6 +11,7 @@ use std::sync::Arc;
 mod api;
 mod complete;
 mod databases;
+mod definition;
 mod dialect;
 mod dml;
 mod entities;
@@ -29,6 +30,7 @@ mod literals;
 mod memo;
 mod merged_star;
 mod names;
+mod naming;
 mod narrowing;
 mod nullability;
 mod operators;
@@ -70,6 +72,7 @@ pub use complete::{complete, Candidate, CandidateKind, Completions};
 pub use databases::{
     database_name, route, route_named, unknown_database, unknown_named, Databases, DEFAULT,
 };
+pub use definition::{definition, Definition};
 pub use dialect::{SqlDialect, UnknownDialect};
 pub use explain::{explain_select, ColumnRules};
 use expr::from_sql_type;
@@ -77,6 +80,7 @@ pub use hover::{hover, Hover};
 #[cfg(test)]
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
+pub(crate) use inference::{extension_bit, Extensions};
 pub(crate) use input::iso_types;
 pub use nullability::Nullability;
 pub use params::{analyze_params, Param};
