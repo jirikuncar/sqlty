@@ -1102,10 +1102,12 @@ impl Loader {
     /// Move the relation at `from`, if any, to `to`, replacing what is there: the statement
     /// being applied defines it under its new name.
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
-        if let Some(mut defined) = self.defined.remove(from) {
+        let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
-            self.defined.insert(to.clone(), defined);
-        }
+            defined
+        });
+        self.defined
+            .extend(moved.map(|defined| (to.clone(), defined)));
         let replaced = self
             .relations
             .remove(from)

@@ -46,6 +46,7 @@ def hit(*changed: str) -> set[str]:
     (["CONTRIBUTING.md"], {"docs"}),
     ([".vale/styles/config/vocabularies/SQLTy/accept.txt", ".vale.ini"], {"docs"}),
     ([".python-version", ".vscode/extensions.json"], set()),
+    ([".mergify.yml"], set()),
     ([".github/pull_request_template.md"], {"docs"}),
     (["tests/test_docs.py"], {"python", "docs"}),
     (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", *MDTEST}),
