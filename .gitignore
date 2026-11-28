@@ -30,7 +30,7 @@ rust/target/
 *.dylib
 src/sqlty/_core.cpython-*.so
 src/sqlty/_core.*.pyd
-# The Agent Skills of skills/, staged in the package by the release build
+# The Agent Skills of skills/, staged in the package by scripts/stage_skills.sh
 src/sqlty/.agents/
 
 # Docs build output

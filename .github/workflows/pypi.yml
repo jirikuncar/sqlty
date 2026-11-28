@@ -18,6 +18,7 @@ on:
       - rust/crates/*/Cargo.toml
       - rust-toolchain.toml
       - scripts/package_binaries.py
+      - scripts/stage_skills.sh
 
 permissions:
   contents: read
@@ -54,7 +55,7 @@ jobs:
           REUSE: ${{ github.event_name != 'pull_request' }}
         run: |
           key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md pyproject.toml \
-            rust rust-toolchain.toml skills src | git hash-object --stdin)
+            rust rust-toolchain.toml scripts/stage_skills.sh skills src | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
@@ -127,7 +128,7 @@ jobs:
       - name: Stage the Agent Skills in the package
         if: env.SKIP != 'true'
         shell: bash
-        run: mkdir -p src/sqlty/.agents && cp -R skills src/sqlty/.agents/skills
+        run: scripts/stage_skills.sh
 
       - name: Build wheels
         if: env.SKIP != 'true'
@@ -219,7 +220,7 @@ jobs:
           enable-cache: false
 
       - name: Stage the Agent Skills in the package
-        run: mkdir -p src/sqlty/.agents && cp -R skills src/sqlty/.agents/skills
+        run: scripts/stage_skills.sh
 
       - name: Build sdist
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0

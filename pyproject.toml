@@ -76,8 +76,8 @@ manifest-path = "rust/crates/sqlty-ext/Cargo.toml"
 # The path is relative to the project root (maturin >= 1.12.1): the wheel gets
 # it at the root (python-source prefix stripped), the sdist at src/.
 # The Agent Skills and rule pages are compiled into the extension, so only the sdist needs them.
-# The release build stages the skills at src/sqlty/.agents/skills (gitignored), where
-# library-skills finds them in the installed package.
+# scripts/stage_skills.sh copies the skills to src/sqlty/.agents/skills (gitignored), where
+# library-skills finds them in the installed package; run it before building.
 include = [
     "src/sqlty_magic.pth",
     "src/sqlty/.agents/skills/**/*",
