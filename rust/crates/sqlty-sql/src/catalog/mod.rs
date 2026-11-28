@@ -37,6 +37,7 @@ mod joins;
 mod loader;
 mod lookup;
 mod names;
+mod policies;
 mod read;
 mod resolve;
 
@@ -45,15 +46,16 @@ pub(crate) use index::visited;
 pub use index::{Columns, NameRef, RelationKind, RelationRef};
 pub use joins::Join;
 pub(crate) use lookup::Lookup;
-pub(crate) use names::fold;
+pub(crate) use names::{fold, folded, lowercase};
 pub(crate) use read::{load, load_with};
 
 use rustc_hash::FxHashMap;
-use std::sync::{Arc, LazyLock};
+use std::ops::Range;
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use sqlparser::ast::{DataType, Expr};
 
-use crate::analyzer::{Column, SqlDialect};
+use crate::analyzer::{Column, Extensions, SqlDialect};
 use crate::ddl::RowEvents;
 
 use index::NameIndex;
@@ -155,6 +157,8 @@ struct TableRelation {
     columns: Vec<SchemaColumn>,
     /// Groups of columns a `CHECK` keeps at least one of non-null.
     nonnull_groups: Vec<Vec<String>>,
+    /// Its `CHECK` constraints that tie columns to a discriminator.
+    checks: Vec<Expr>,
     /// The statements a `BEFORE` row trigger fires for.
     row_triggers: RowEvents,
     foreign_keys: Vec<ForeignKey>,
@@ -163,29 +167,45 @@ struct TableRelation {
     /// Columns of each `UNIQUE` constraint or unique index.
     unique: Vec<Vec<String>>,
     row_security: bool,
-    /// Positions in `columns`, by name and then position, so that a column is found in
-    /// O(log width).
-    by_name: Vec<u32>,
+    force_row_security: bool,
+    /// The bytes of the latest statement that changed `row_security` or `force_row_security`.
+    row_security_at: Range<usize>,
+    policies: Vec<policies::Policy>,
+    /// `(hash of the name, position in columns)`, sorted, so that a column is found in
+    /// O(log width) integer comparisons and one of names.
+    by_name: Vec<(u32, u32)>,
+}
+
+fn name_hash(name: &str) -> u32 {
+    let mut hasher = rustc_hash::FxHasher::default();
+    std::hash::Hash::hash(name, &mut hasher);
+    std::hash::Hasher::finish(&hasher) as u32
 }
 
 impl TableRelation {
     fn indexed(mut self) -> Self {
-        let mut by_name: Vec<u32> = (0..self.columns.len() as u32).collect();
-        by_name.sort_by(|&a, &b| {
-            self.columns[a as usize]
-                .name
-                .cmp(&self.columns[b as usize].name)
-        });
+        let mut by_name: Vec<(u32, u32)> = (0..self.columns.len() as u32)
+            .map(|at| (name_hash(&self.columns[at as usize].name), at))
+            .collect();
+        by_name.sort_unstable();
         self.by_name = by_name;
         self
     }
 
+    /// The first column named `name`.
     fn column(&self, name: &str) -> Option<&SchemaColumn> {
-        let at = self
-            .by_name
-            .partition_point(|&i| self.columns[i as usize].name.as_str() < name);
-        let column = &self.columns[*self.by_name.get(at)? as usize];
-        (column.name == name).then_some(column)
+        self.position(name).map(|at| &self.columns[at])
+    }
+
+    /// Where the first column named `name` is among the columns.
+    fn position(&self, name: &str) -> Option<usize> {
+        let hash = name_hash(name);
+        let at = self.by_name.partition_point(|&(h, _)| h < hash);
+        self.by_name[at..]
+            .iter()
+            .take_while(|&&(h, _)| h == hash)
+            .map(|&(_, at)| at as usize)
+            .find(|&at| self.columns[at].name == name)
     }
 }
 
@@ -198,9 +218,47 @@ enum Relation {
 }
 
 /// The resolved schema: what the analyzer reads. Built by `load`; shared, so caching it
-/// is cheap.
-#[derive(Default)]
+/// is cheap. Each named database shares the data of a schema it loads with another.
+#[derive(Clone, Default)]
 pub struct Catalog {
+    data: Arc<CatalogData>,
+    /// The named databases queries are routed to, when the schema was loaded with them.
+    pub(crate) databases: Option<Arc<crate::analyzer::Databases>>,
+}
+
+impl Catalog {
+    /// This catalog, routing queries to `databases`.
+    pub(crate) fn routed(&self, databases: crate::analyzer::Databases) -> Self {
+        Self {
+            data: Arc::clone(&self.data),
+            databases: Some(Arc::new(databases)),
+        }
+    }
+
+    /// Whether `other` shares this catalog's data.
+    pub fn shares_data(&self, other: &Catalog) -> bool {
+        Arc::ptr_eq(&self.data, &other.data)
+    }
+}
+
+impl std::ops::Deref for Catalog {
+    type Target = CatalogData;
+
+    fn deref(&self) -> &CatalogData {
+        &self.data
+    }
+}
+
+impl std::ops::DerefMut for Catalog {
+    /// Unique while the loader builds it, so this never copies.
+    fn deref_mut(&mut self) -> &mut CatalogData {
+        Arc::make_mut(&mut self.data)
+    }
+}
+
+/// What a [`Catalog`] reads, shared between the databases that load one schema.
+#[derive(Clone, Default)]
+pub struct CatalogData {
     /// `schema.name` -> relation.
     relations: FxHashMap<Arc<str>, Relation>,
     /// `schema.name` -> domain and enum types.
@@ -216,6 +274,10 @@ pub struct Catalog {
     type_names: FxHashMap<Arc<str>, ()>,
     /// Schemas a bare name is looked up in, in order.
     search_path: Vec<String>,
+    /// The extensions rules know that the schema creates.
+    extensions: Extensions,
+    /// The schemas those extensions are in.
+    extension_schemas: Vec<String>,
     /// Relations the schema itself defines, built-ins not counted.
     user_relations: usize,
     postgres: bool,
@@ -223,8 +285,60 @@ pub struct Catalog {
     overrides: Arc<TypeOverrides>,
     /// Sorted names for prefix lookups, sharing the keys above; built once by `load`.
     index: NameIndex,
-    /// The named databases queries are routed to, when the schema was loaded with them.
-    pub(crate) databases: Option<Arc<crate::analyzer::Databases>>,
+    /// The tenant keys of each table, built on first use; see [`Catalog::tenant_keys`].
+    tenants: OnceLock<FxHashMap<Arc<str>, Vec<Vec<String>>>>,
+    /// Where the schema defines each of its own relations, sharing the keys above.
+    sources: FxHashMap<Arc<str>, Source>,
+}
+
+/// Where the schema last defined a relation and its columns, and what `COMMENT` says of
+/// them: bytes of the schema text it was loaded from.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Source {
+    /// The statement that last defined or renamed it.
+    pub(crate) at: Range<u32>,
+    /// The statement that last defined each column of a table, in the table's order; a
+    /// view's columns are defined by its own statement.
+    columns: Box<[Range<u32>]>,
+    /// Behind a pointer: most relations have none.
+    comments: Option<Box<Comments>>,
+}
+
+/// What `COMMENT` says of a relation and its columns.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Comments {
+    pub(super) relation: Option<Box<str>>,
+    /// `(position, comment)` of the columns that have one, by position.
+    pub(super) columns: Box<[(u32, Box<str>)]>,
+}
+
+impl Source {
+    pub(super) fn new(at: Range<u32>, columns: Box<[Range<u32>]>, comments: Comments) -> Self {
+        let described = comments.relation.is_some() || !comments.columns.is_empty();
+        Self {
+            at,
+            columns,
+            comments: described.then(|| Box::new(comments)),
+        }
+    }
+
+    /// The statement that defines the column at `position`.
+    pub(crate) fn column_at(&self, position: usize) -> Range<u32> {
+        self.columns.get(position).unwrap_or(&self.at).clone()
+    }
+
+    pub(crate) fn comment(&self) -> Option<&str> {
+        self.comments.as_ref()?.relation.as_deref()
+    }
+
+    pub(crate) fn column_comment(&self, position: usize) -> Option<&str> {
+        let columns = &self.comments.as_ref()?.columns;
+        let position = u32::try_from(position).ok()?;
+        let found = columns
+            .binary_search_by_key(&position, |(at, _)| *at)
+            .ok()?;
+        Some(&columns[found].1)
+    }
 }
 
 /// Python types a project sets for SQL types or columns (`[tool.sqlty.types]`), for
@@ -237,6 +351,97 @@ pub struct TypeOverrides {
     types: FxHashMap<String, String>,
     /// `table.column`, folded -> Python type.
     columns: FxHashMap<String, String>,
+    /// `table.column`, folded -> the deprecation `[tool.sqlty.deprecated-columns]` gives it.
+    deprecated: FxHashMap<String, Deprecation>,
+    /// The tenant table and the tenant keys `[tool.sqlty.tenancy]` excludes or adds.
+    tenancy: Option<Tenancy>,
+}
+
+/// `[tool.sqlty.tenancy]`: the table whose rows are the tenants, as written (empty for
+/// none), the `table.column` keys it excludes or adds, folded and without a schema, and
+/// the functions whose result is the session's tenant, folded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Tenancy {
+    table: String,
+    exclude: Vec<String>,
+    columns: Vec<String>,
+    session_functions: Vec<String>,
+}
+
+/// The key of the tenancy among the `types` pairs of [`TypeOverrides::new`]; the value is
+/// `table\texclude\tcolumns\tsession-functions`, each list comma-separated.
+const TENANCY: &str = "&tenancy";
+
+/// The `types` pair [`TypeOverrides::new`] reads as `[tool.sqlty.tenancy]`: the tenant
+/// table (`""` for none), the `table.column` tenant keys it excludes and adds, and the
+/// functions a row-level security policy reads the session's tenant from.
+///
+/// ```
+/// use sqlty_sql::analyzer::tenancy_type;
+///
+/// let pair = tenancy_type("orgs", &["audit_log.org_id"], &["events.org"], &["auth.uid"]);
+/// assert_eq!(pair, ("&tenancy".to_string(), "orgs\taudit_log.org_id\tevents.org\tauth.uid".to_string()));
+/// ```
+pub fn tenancy_type(
+    table: &str,
+    exclude: &[&str],
+    columns: &[&str],
+    session_functions: &[&str],
+) -> (String, String) {
+    let value = format!(
+        "{table}\t{}\t{}\t{}",
+        exclude.join(","),
+        columns.join(","),
+        session_functions.join(",")
+    );
+    (TENANCY.to_string(), value)
+}
+
+/// `table.column` folded, without the table's schema.
+fn column_key(key: &str) -> String {
+    let (table, column) = key.rsplit_once('.').unwrap_or(("", key));
+    format!("{}.{}", short_name(table), column.to_lowercase())
+}
+
+/// A table name folded, without its schema.
+fn short_name(table: &str) -> String {
+    table.rsplit('.').next().unwrap_or(table).to_lowercase()
+}
+
+/// A column scheduled for removal: what replaces it and when it goes, as configured.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Deprecation {
+    /// The column to read instead.
+    pub replacement: Option<String>,
+    /// The date after which it is removed.
+    pub remove_after: Option<String>,
+}
+
+/// The key prefix of a deprecated column among the `types` pairs of
+/// [`TypeOverrides::new`]; the value is `replacement\tremove-after`, either part empty.
+const DEPRECATED: &str = "!";
+
+/// The `types` pair [`TypeOverrides::new`] reads as the deprecation of `table.column`: the
+/// column to use instead and the date it is removed after, as
+/// `[tool.sqlty.deprecated-columns]` gives them.
+///
+/// ```
+/// use sqlty_sql::analyzer::deprecated_type;
+///
+/// let pair = deprecated_type("users.legacy_email", Some("email"), None);
+/// assert_eq!(pair, ("!users.legacy_email".to_string(), "email\t".to_string()));
+/// ```
+pub fn deprecated_type(
+    column: &str,
+    replacement: Option<&str>,
+    remove_after: Option<&str>,
+) -> (String, String) {
+    let value = format!(
+        "{}\t{}",
+        replacement.unwrap_or_default(),
+        remove_after.unwrap_or_default()
+    );
+    (format!("{DEPRECATED}{column}"), value)
 }
 
 impl TypeOverrides {
@@ -247,6 +452,45 @@ impl TypeOverrides {
         let dialect = SqlDialect::from_name(dialect);
         let mut overrides = TypeOverrides::default();
         for (key, python) in entries {
+            if key == TENANCY {
+                let mut parts = python.split('\t');
+                let table = parts.next().unwrap_or_default().to_lowercase();
+                let mut list = || {
+                    let part = parts.next().unwrap_or_default();
+                    part.split(',')
+                        .filter(|key| !key.is_empty())
+                        .map(column_key)
+                        .collect()
+                };
+                let (exclude, columns) = (list(), list());
+                let functions = parts.next().unwrap_or_default().to_lowercase();
+                overrides.tenancy = Some(Tenancy {
+                    table,
+                    exclude,
+                    columns,
+                    session_functions: functions
+                        .split(',')
+                        .filter(|name| !name.is_empty())
+                        .map(String::from)
+                        .collect(),
+                });
+                continue;
+            }
+            if let Some((table, column)) = key
+                .strip_prefix(DEPRECATED)
+                .and_then(|key| key.rsplit_once('.'))
+            {
+                let table = table.rsplit('.').next().unwrap_or(table);
+                let key = format!("{}.{}", table.to_lowercase(), column.to_lowercase());
+                let (replacement, remove_after) = python.split_once('\t').unwrap_or((python, ""));
+                let given = |part: &str| (!part.is_empty()).then(|| part.to_string());
+                let deprecation = Deprecation {
+                    replacement: given(replacement),
+                    remove_after: given(remove_after),
+                };
+                overrides.deprecated.insert(key, deprecation);
+                continue;
+            }
             if let Some((table, column)) = key.rsplit_once('.') {
                 let table = table.rsplit('.').next().unwrap_or(table);
                 let key = format!("{}.{}", table.to_lowercase(), column.to_lowercase());
@@ -271,7 +515,10 @@ impl TypeOverrides {
 
     /// Whether there are none.
     pub fn is_empty(&self) -> bool {
-        self.types.is_empty() && self.columns.is_empty()
+        self.types.is_empty()
+            && self.columns.is_empty()
+            && self.deprecated.is_empty()
+            && self.tenancy.is_none()
     }
 
     /// The modules the Python types name, to import where a row type spells one:
@@ -297,6 +544,14 @@ impl TypeOverrides {
 
     fn for_type(&self, sql_type: &str) -> Option<&str> {
         self.types.get(base_name(sql_type)).map(String::as_str)
+    }
+
+    fn deprecation(&self, relation: &str, column: &str) -> Option<&Deprecation> {
+        if self.deprecated.is_empty() {
+            return None;
+        }
+        let table = relation.rsplit('.').next().unwrap_or(relation);
+        self.deprecated.get(&format!("{table}.{column}"))
     }
 
     fn for_column(&self, relation: &str, column: &str) -> Option<&str> {
@@ -329,6 +584,22 @@ impl Catalog {
         index::visit();
         lookup_key(&self.relations, &self.search_path, self.norm(name))
             .and_then(|key| self.relations.get(key))
+    }
+
+    /// The catalog key of the relation `name` the schema itself defines, and where.
+    pub(crate) fn source(&self, name: &str) -> Option<(&str, &Source)> {
+        let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
+        let (key, source) = self.sources.get_key_value(key)?;
+        Some((key, source))
+    }
+
+    /// The position of the column `column`, folded, among those of the relation `key`.
+    pub(crate) fn column_position(&self, key: &str, column: &str) -> Option<usize> {
+        match self.relations.get(key)? {
+            Relation::Table(table) => table.position(column),
+            Relation::View(columns) => columns.iter().position(|c| c.name == column),
+            Relation::Unknown => None,
+        }
     }
 
     /// The statements a `BEFORE ... FOR EACH ROW` trigger of the table `name` fires for:
@@ -383,6 +654,166 @@ impl Catalog {
         ))
     }
 
+    /// The tenant keys of the table `name`: the primary key of the tenant table of
+    /// `[tool.sqlty.tenancy]` and the columns of each foreign key to it, and each column a
+    /// PostgreSQL policy pins to a session value, less the keys `exclude` names, plus each
+    /// column of `columns`. Pinning every column of one key scopes a row. `None` for a table
+    /// that has none, and for one whose forced policies pin one for every command, which
+    /// the database scopes itself.
+    pub(crate) fn tenant_keys(&self, name: &str) -> Option<&[Vec<String>]> {
+        let key = self.table_id(name)?;
+        self.tenants().get(key).map(Vec::as_slice)
+    }
+
+    fn tenants(&self) -> &FxHashMap<Arc<str>, Vec<Vec<String>>> {
+        self.tenants.get_or_init(|| self.build_tenant_keys())
+    }
+
+    /// The tenant keys of every table, once per schema.
+    fn build_tenant_keys(&self) -> FxHashMap<Arc<str>, Vec<Vec<String>>> {
+        let mut found = FxHashMap::default();
+        let none = Tenancy::default();
+        let tenancy = self.overrides.tenancy.as_ref().unwrap_or(&none);
+        let tenant = self.table_id(&tenancy.table);
+        let functions = &tenancy.session_functions;
+        for (key, relation) in &self.relations {
+            let Relation::Table(table) = relation else {
+                continue;
+            };
+            if tenant.is_none() && table.policies.is_empty() && tenancy.columns.is_empty() {
+                continue;
+            }
+            let own = short_name(key);
+            let listed = |list: &[String], column: &str| {
+                let column = column.to_lowercase();
+                list.iter()
+                    .any(|listed| listed.split_once('.') == Some((own.as_str(), column.as_str())))
+            };
+            let primary: Vec<String> = table
+                .columns
+                .iter()
+                .filter(|column| column.primary_key)
+                .map(|column| column.name.clone())
+                .collect();
+            let referencing = table
+                .declared_foreign_keys
+                .iter()
+                .filter(|fk| Some(fk.table.as_str()) == tenant)
+                .map(|fk| fk.columns.clone());
+            let is_tenant = Some(&**key) == tenant;
+            // The tenant table's own keys to itself (`parent_id`) name another tenant.
+            let referencing = referencing.filter(|_| !is_tenant);
+            let own_key = (is_tenant && !primary.is_empty()).then_some(primary);
+            let names: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
+            let policed = (table.policies.iter())
+                .flat_map(|policy| policy.session_columns(&names, functions))
+                .map(|column| vec![column.clone()]);
+            let mut keys: Vec<Vec<String>> = own_key
+                .into_iter()
+                .chain(referencing)
+                .chain(policed)
+                .filter(|columns| !columns.iter().any(|c| listed(&tenancy.exclude, c)))
+                .collect();
+            let added = table
+                .columns
+                .iter()
+                .filter(|c| listed(&tenancy.columns, &c.name));
+            keys.extend(added.map(|column| vec![column.name.clone()]));
+            keys.sort();
+            keys.dedup();
+            let enforced = table.row_security
+                && table.force_row_security
+                && policies::enforce(&table.policies, &keys, functions);
+            if !keys.is_empty() && !enforced {
+                found.insert(Arc::clone(key), keys);
+            }
+        }
+        found
+    }
+
+    /// Why each tenant table with row-level security is not scoped by the database, at the
+    /// statement that leaves it so: `tenant-policy` findings, sorted by position. The table's
+    /// queries are judged by `tenant-scope` meanwhile.
+    pub fn tenant_policies(&self) -> Vec<crate::migrations::Finding> {
+        use crate::migrations::Finding;
+        let functions = self.overrides.tenancy.as_ref();
+        let functions = functions.map_or(&[][..], |tenancy| &tenancy.session_functions);
+        let mut found = Vec::new();
+        for (key, relation) in &self.relations {
+            let (Relation::Table(table), Some(keys)) = (relation, self.tenants().get(key)) else {
+                continue;
+            };
+            if !table.row_security {
+                continue;
+            }
+            let name = short_name(key);
+            let finding = |span, message| Finding {
+                rule: sqlty_rules::Rule::TenantPolicy,
+                message,
+                span,
+            };
+            if !table.force_row_security {
+                found.push(finding(
+                    table.row_security_at.clone(),
+                    format!("`{name}` has row-level security without `FORCE ROW LEVEL SECURITY`, so its owner sees every tenant"),
+                ));
+            }
+            let named: Vec<String> = keys
+                .iter()
+                .map(|key| format!("`{}`", key.join("`, `")))
+                .collect();
+            let named = named.join(" or ");
+            let gaps = policies::gaps(&table.policies, keys, functions);
+            let mut policies: Vec<&policies::Policy> = gaps.iter().map(|gap| gap.policy).collect();
+            policies.sort_by_key(|policy| policy.at().start);
+            policies.dedup_by(|a, b| std::ptr::eq(*a, *b));
+            for policy in policies {
+                let commands = |written: bool| {
+                    let listed: Vec<String> = gaps
+                        .iter()
+                        .filter(|gap| std::ptr::eq(gap.policy, policy) && gap.written == written)
+                        .map(|gap| gap.command.to_string())
+                        .collect();
+                    listed.join(", ")
+                };
+                let (read, written) = (commands(false), commands(true));
+                let message = match (policy.name(), read.is_empty(), written.is_empty()) {
+                    ("", ..) => format!("sqlty can't read this policy on `{name}`, so it counts as letting every tenant's rows through"),
+                    (own, false, true) => format!(
+                        "policy `{own}` on `{name}` does not filter {read} by {named}; compare it to the session in USING"
+                    ),
+                    (own, true, _) => format!(
+                        "policy `{own}` on `{name}` does not check {named} on {written}; compare it to the session in WITH CHECK"
+                    ),
+                    (own, false, false) => {
+                        let clauses = match policy.checks() {
+                            true => "USING and WITH CHECK",
+                            false => "USING",
+                        };
+                        format!("policy `{own}` on `{name}` does not filter {read} or check {written} by {named}; compare it to the session in {clauses}")
+                    }
+                };
+                found.push(finding(policy.at(), message));
+            }
+        }
+        found.sort_by_key(|finding| (finding.span.start, finding.message.clone()));
+        found
+    }
+
+    /// Whether `name` is the tenant table of `[tool.sqlty.tenancy]`.
+    pub(crate) fn is_tenant_table(&self, name: &str) -> bool {
+        let tenancy = self.overrides.tenancy.as_ref();
+        tenancy.is_some_and(|t| {
+            self.table_id(name)
+                .is_some_and(|key| Some(key) == self.table_id(&t.table))
+        })
+    }
+
+    /// Whether a table has a tenant key, configured or read from its policies.
+    pub(crate) fn has_tenancy(&self) -> bool {
+        !self.tenants().is_empty()
+    }
+
     /// The keys of the table `name`: its primary key, then each `UNIQUE` constraint or
     /// unique index. Two rows never share a non-null value of a key. `None` when `name` is
     /// not a table whose shape is known.
@@ -412,20 +843,18 @@ impl Catalog {
     /// The entity a column of the table `name` holds a key of: the primary or unique key
     /// column its foreign keys lead to, as `(table key, column)`. `None` when the column
     /// is no key and references none.
-    pub(crate) fn entity(&self, name: &str, column: &str) -> Option<(&str, String)> {
+    pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {
         let mut table = self.table_id(name)?;
-        let mut column = column.to_string();
+        let mut column = column;
         // A foreign key cycle has no root; stop after any chain a schema could hold.
         for _ in 0..32 {
             let next = self.table_at(table)?.foreign_keys.iter().find_map(|fk| {
                 let at = fk.columns.iter().position(|c| *c == column)?;
                 let (parent, _) = self.relations.get_key_value(fk.table.as_str())?;
-                Some((&**parent, fk.referred.get(at)?.clone()))
+                Some((&**parent, fk.referred.get(at)?.as_str()))
             });
             match next {
-                Some((parent, referred)) if (parent, &referred) != (table, &column) => {
-                    (table, column) = (parent, referred);
-                }
+                Some(found) if found != (table, column) => (table, column) = found,
                 _ => {
                     let keys = self.unique_keys(table)?;
                     let keyed = keys.iter().flatten().any(|c| *c == column);
@@ -504,6 +933,16 @@ impl Catalog {
             || lookup_key(&self.unknown_functions, &self.search_path, name).is_some()
     }
 
+    /// The extensions rules know that the schema creates.
+    pub(crate) fn extensions(&self) -> Extensions {
+        self.extensions
+    }
+
+    /// Whether an extension rules know is in `schema`, folded.
+    pub(crate) fn has_extension_schema(&self, schema: &str) -> bool {
+        self.extension_schemas.iter().any(|within| within == schema)
+    }
+
     /// Whether the schema defines a domain, enum or composite type `name`.
     pub(crate) fn defines_type(&self, name: &str) -> bool {
         lookup_key(&self.type_names, &self.search_path, self.norm(name)).is_some()
@@ -513,6 +952,11 @@ impl Catalog {
     /// type may need.
     pub fn type_modules(&self) -> Vec<String> {
         self.overrides.modules()
+    }
+
+    /// The deprecation of `column` of the table `relation` names, when it has one.
+    pub(crate) fn deprecation(&self, relation: &str, column: &str) -> Option<&Deprecation> {
+        self.overrides.deprecation(relation, column)
     }
 
     /// Whether the schema defines no table or view of its own.
@@ -1041,8 +1485,8 @@ mod tests {
              CREATE TABLE x (id int PRIMARY KEY, y_id int UNIQUE); \
              CREATE TABLE y (id int PRIMARY KEY, x_id int UNIQUE REFERENCES x (y_id)); \
              ALTER TABLE x ADD FOREIGN KEY (y_id) REFERENCES y (x_id);");
-        let root = |table: &str, column: &str| c.entity(table, column);
-        assert_eq!(root("c", "b_id"), Some(("public.a", "id".to_string())));
+        let root = |table: &str, column: &'static str| c.entity(table, column);
+        assert_eq!(root("c", "b_id"), Some(("public.a", "id")));
         assert_eq!(root("b", "a_id"), root("a", "id"));
         assert_eq!(root("a", "note"), None);
         assert_eq!(root("x", "y_id"), None, "a cycle has no root");
@@ -1615,5 +2059,19 @@ mod tests {
             DROP FUNCTION f();");
         // One build for the first view, one at the end of the load.
         assert_eq!(resolve::BUILDS.with(std::cell::Cell::get), 2);
+        // Views waiting under another `search_path` than the last switch it once.
+        let builds = |n: usize| {
+            let mut sql = String::from("CREATE SCHEMA app; SET search_path TO app, public;\n");
+            for i in 0..n {
+                sql += &format!("CREATE VIEW v{i} AS SELECT * FROM t{i};\n");
+            }
+            for i in 0..n {
+                sql += &format!("CREATE TABLE t{i} (id int);\n");
+            }
+            resolve::BUILDS.with(|count| count.set(0));
+            let _ = pg(&(sql + "SET search_path TO public;"));
+            resolve::BUILDS.with(std::cell::Cell::get)
+        };
+        assert_eq!(builds(4), builds(64));
     }
 }

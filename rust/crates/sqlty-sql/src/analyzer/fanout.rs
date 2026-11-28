@@ -178,9 +178,7 @@ impl Analyzer<'_> {
             return None;
         }
         let (reference, _, column) = self.locate_column(expr, scope)?;
-        let node = scope
-            .iter()
-            .position(|source| source.reference == reference)?;
+        let node = scope.position(&reference)?;
         Some((node, column))
     }
 
@@ -209,8 +207,7 @@ impl Analyzer<'_> {
     /// Records the equalities `JOIN right USING (columns)` makes, each with the source
     /// before `right` that has the column.
     fn using_pairs(&self, using: &[Ident], right: &TableFactor, scope: &Scope, graph: &mut Graph) {
-        let Some(right) = super::scope::relation_name(right)
-            .and_then(|name| scope.iter().position(|source| source.reference == name))
+        let Some(right) = super::scope::relation_name(right).and_then(|name| scope.position(&name))
         else {
             return;
         };
@@ -571,7 +568,7 @@ pub(super) fn join_conditions<'a>(
 }
 
 /// The terms of a condition joined by `AND`.
-pub(super) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
+pub(crate) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     match expr {
         Expr::BinaryOp {
             left,
@@ -587,7 +584,7 @@ pub(super) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     }
 }
 
-pub(super) fn strip(expr: &Expr) -> &Expr {
+pub(crate) fn strip(expr: &Expr) -> &Expr {
     match expr {
         Expr::Nested(inner) => strip(inner),
         other => other,

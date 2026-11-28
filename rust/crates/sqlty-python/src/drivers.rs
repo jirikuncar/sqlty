@@ -1,6 +1,6 @@
 //! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a receiver the file shows is a
 //! psycopg, sqlite3, aiosqlite or asyncpg connection or cursor, and the
-//! `sqlty.drivers.psycopg` helpers.
+//! `sqlty.drivers.psycopg` and `sqlty.drivers.asyncpg` helpers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,6 +37,7 @@ const CURSORS: [(&str, &str); 4] = [
     ("aiosqlite.Cursor", "aiosqlite"),
 ];
 const BUNDLED_MODULE: &str = "sqlty.drivers.psycopg.";
+const BUNDLED_ASYNCPG: &str = "sqlty.drivers.asyncpg.";
 fn methods(driver: &str) -> &'static [&'static str] {
     match driver {
         "psycopg" | "sqlite3" => &["execute", "executemany"],
@@ -126,7 +127,9 @@ pub fn find_in<'a>(
 ) -> Vec<DriverCall> {
     let helpers = imported.values().any(|name| {
         let dotted = format!("{name}.");
-        dotted.starts_with(BUNDLED_MODULE) || BUNDLED_MODULE.starts_with(&dotted)
+        [BUNDLED_MODULE, BUNDLED_ASYNCPG]
+            .iter()
+            .any(|module| dotted.starts_with(module) || module.starts_with(&dotted))
     });
     let mut finder = Finder {
         scan,
@@ -170,6 +173,20 @@ impl<'a> Finder<'a, '_> {
             for (first, arg) in bundled {
                 let query = self.query_of(first, &chain);
                 self.calls(call, first, arg, "psycopg", query, stack, false);
+            }
+            return;
+        }
+        if let Some((first, items)) = self.bundled_asyncpg(call) {
+            if let Some(query) = self.query_of(first, &chain) {
+                let params = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| Param {
+                        key: Key::Index(i + 1),
+                        kind: self.types.arg_type(item, stack),
+                    })
+                    .collect();
+                self.push(call, first, query, Some(params), "asyncpg", None);
             }
             return;
         }
@@ -346,6 +363,18 @@ impl<'a> Finder<'a, '_> {
         Some(vec![(&args[1], rest.last().or(params))])
     }
 
+    /// The query and arguments of a call to a `sqlty.drivers.asyncpg` helper, which passes
+    /// them as asyncpg does: `fetch(conn, query, *args)`. A starred argument hides them.
+    fn bundled_asyncpg(&self, call: &'a ExprCall) -> Option<(&'a Expr, &'a [Expr])> {
+        let name = self.types.qualified(&call.func)?;
+        let method = name.strip_prefix(BUNDLED_ASYNCPG)?;
+        let args = &call.arguments.args;
+        (matches!(method, "execute" | "fetch" | "fetchrow" | "fetchval")
+            && args.len() >= 2
+            && !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
+        .then(|| (&args[1], &args[2..]))
+    }
+
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
         if !self.bindings.contains_key(&scope) {
             let mut binder = Binder::default();
@@ -415,6 +444,47 @@ impl<'a> Finder<'a, '_> {
         }
     }
 
+    /// The qualified class the annotation `expr` names, through the aliases and `NewType`s
+    /// of `chain` that bind it once: `psycopg.Connection` for `Conn` after
+    /// `Conn = psycopg.Connection` or `Conn = NewType("Conn", psycopg.Connection)`.
+    fn class_of(&mut self, expr: &'a Expr, chain: &[Scope]) -> Option<String> {
+        let mut expr = expr;
+        let mut seen = HashSet::new();
+        loop {
+            let Expr::Name(name) = expr else {
+                return self.types.qualified(expr);
+            };
+            let name = name.id.as_str();
+            if !seen.insert(name) {
+                return None;
+            }
+            let value = match self.lookup(name, chain).as_deref() {
+                Some(&[(Some(value), None)]) => value,
+                Some(&[(Some(value), Some(annotation))])
+                    if matches!(
+                        self.types.qualified(annotation).as_deref(),
+                        Some("typing.TypeAlias" | "typing_extensions.TypeAlias")
+                    ) =>
+                {
+                    value
+                }
+                _ => return self.types.qualified(expr),
+            };
+            expr = match value {
+                Expr::Call(call)
+                    if matches!(
+                        self.types.qualified(&call.func).as_deref(),
+                        Some("typing.NewType" | "typing_extensions.NewType")
+                    ) =>
+                {
+                    call.arguments.args.get(1)?
+                }
+                Expr::Name(_) | Expr::Attribute(_) => value,
+                _ => return None,
+            };
+        }
+    }
+
     fn kind(
         &mut self,
         value: Option<&'a Expr>,
@@ -422,7 +492,7 @@ impl<'a> Finder<'a, '_> {
         chain: &[Scope],
     ) -> Option<&'static str> {
         if let Some(annotation) = annotation {
-            if let Some(name) = self.types.qualified(annotation) {
+            if let Some(name) = self.class_of(annotation, chain) {
                 if let Some((_, driver)) = CONNECTIONS
                     .iter()
                     .chain(&CURSORS)
@@ -661,6 +731,25 @@ mod tests {
                 kind: Some("float".into())
             }])
         );
+    }
+
+    #[test]
+    fn annotations_through_aliases_and_newtypes() {
+        let header = "import psycopg\nfrom typing import NewType, TypeAlias\n";
+        let receiver = |aliases: &str| {
+            let source =
+                format!("{header}{aliases}\ndef f(c: C):\n    c.execute('SELECT %s', (1,))\n");
+            calls(&source).first().map(|call| call.driver)
+        };
+        assert_eq!(
+            receiver("B = psycopg.Connection\nC = NewType('C', B)"),
+            Some("psycopg")
+        );
+        assert_eq!(receiver("C: TypeAlias = psycopg.Cursor"), Some("psycopg"));
+        assert_eq!(receiver("C = D\nD = C"), None);
+        assert_eq!(receiver("C = NewType('C')"), None);
+        assert_eq!(receiver("C = psycopg.Connection | None"), None);
+        assert_eq!(receiver("C: object = psycopg.Connection"), None);
     }
 
     #[test]

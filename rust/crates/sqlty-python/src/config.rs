@@ -30,7 +30,7 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 19] = [
+pub const TOOL_KEYS: [&str; 21] = [
     "dialect",
     "driver",
     "schema",
@@ -47,6 +47,8 @@ pub const TOOL_KEYS: [&str; 19] = [
     "coerce-row-types",
     "functions",
     "types",
+    "deprecated-columns",
+    "tenancy",
     "format-command",
     "extend",
     "databases",
@@ -54,7 +56,9 @@ pub const TOOL_KEYS: [&str; 19] = [
 
 /// The `types` a `driver` adds in PostgreSQL, under the project's own: psycopg loads ranges
 /// and multiranges as its own classes
-/// (<https://www.psycopg.org/psycopg3/docs/basic/pgtypes.html>).
+/// (<https://www.psycopg.org/psycopg3/docs/basic/pgtypes.html>); asyncpg also loads
+/// `json`/`jsonb` as `str` and bit strings and geometric types as its own classes
+/// (<https://magicstack.github.io/asyncpg/current/usage.html#type-conversion>).
 pub fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
     const RANGES: [(&str, &str); 6] = [
         ("INT4", "int"),
@@ -64,24 +68,46 @@ pub fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
         ("TS", "datetime.datetime"),
         ("TSTZ", "datetime.datetime"),
     ];
-    if driver != "psycopg" || dialect != "postgres" {
+    const ASYNCPG: [(&str, &str); 11] = [
+        ("JSON", "str"),
+        ("JSONB", "str"),
+        ("BIT", "asyncpg.BitString"),
+        ("VARBIT", "asyncpg.BitString"),
+        ("POINT", "asyncpg.Point"),
+        ("LINE", "asyncpg.Line"),
+        ("LSEG", "asyncpg.LineSegment"),
+        ("BOX", "asyncpg.Box"),
+        ("PATH", "asyncpg.Path"),
+        ("POLYGON", "asyncpg.Polygon"),
+        ("CIRCLE", "asyncpg.Circle"),
+    ];
+    if dialect != "postgres" {
         return Vec::new();
     }
-    RANGES
+    // asyncpg loads a multirange as a list of ranges.
+    let (range, multirange) = match driver {
+        "psycopg" => (
+            "psycopg.types.range.Range",
+            Some("psycopg.types.multirange.Multirange"),
+        ),
+        "asyncpg" => ("asyncpg.Range", None),
+        _ => return Vec::new(),
+    };
+    let ranges = RANGES.iter().flat_map(|(base, python)| {
+        let multi = match multirange {
+            Some(multirange) => format!("{multirange}[{python}]"),
+            None => format!("list[{range}[{python}]]"),
+        };
+        [
+            (format!("{base}RANGE"), format!("{range}[{python}]")),
+            (format!("{base}MULTIRANGE"), multi),
+        ]
+    });
+    let own = ASYNCPG
         .iter()
-        .flat_map(|(base, python)| {
-            [
-                (
-                    format!("{base}RANGE"),
-                    format!("psycopg.types.range.Range[{python}]"),
-                ),
-                (
-                    format!("{base}MULTIRANGE"),
-                    format!("psycopg.types.multirange.Multirange[{python}]"),
-                ),
-            ]
-        })
-        .collect()
+        .filter(|_| driver == "asyncpg")
+        .map(|(sql, python)| (sql.to_string(), python.to_string()));
+    ranges.chain(own).collect()
 }
 
 /// Keys of `[tool.sqlty]` that pick the files to process.
@@ -95,13 +121,14 @@ pub const OVERRIDE_KEYS: [&str; 3] = ["include", "exclude", "rules"];
 
 /// Keys of a `[tool.sqlty.databases.NAME]` table: what names a catalog, and the files it
 /// applies to. The rest of `[tool.sqlty]` is shared by every database.
-pub const DATABASE_KEYS: [&str; 9] = [
+pub const DATABASE_KEYS: [&str; 10] = [
     "dialect",
     "schema",
     "queries",
     "query-format",
     "rules",
     "types",
+    "deprecated-columns",
     "functions",
     "include",
     "exclude",
@@ -214,9 +241,9 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     }
     if table
         .get("driver")
-        .is_some_and(|driver| driver.as_str() != Some("psycopg"))
+        .is_some_and(|driver| !matches!(driver.as_str(), Some("psycopg" | "asyncpg")))
     {
-        return fail("[tool.sqlty] driver must be \"psycopg\"".into());
+        return fail("[tool.sqlty] driver must be \"psycopg\" or \"asyncpg\"".into());
     }
     if let Some(dialect) = table.get("dialect").and_then(Value::as_str) {
         if dialect.parse::<Dialect>().is_err() {
@@ -376,6 +403,12 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
             table.insert("functions".into(), Value::Array(kept));
         }
     }
+    if let Some(columns) = table.get("deprecated-columns") {
+        check_deprecated(columns).map_err(named)?;
+    }
+    if let Some(tenancy) = table.get("tenancy") {
+        check_tenancy(tenancy).map_err(named)?;
+    }
     if table.get("types").is_some_and(|types| {
         types
             .as_table()
@@ -434,14 +467,44 @@ fn check_rules(rules: &Value, key: &str, place: &str) -> Result<(), String> {
         return Err(format!("{key} must be a table of rule = severity"));
     };
     let names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
-    for (rule, severity) in rules {
+    for (rule, value) in rules {
         if Rule::parse(rule).is_none() {
             return Err(format!(
                 "unknown rule '{rule}' in {place}{}; run `sqlty rule` for the list",
                 suggest(rule, &names)
             ));
         }
-        if severity.as_str().and_then(Severity::parse).is_none() {
+        let options = match rule.as_str() {
+            "missing-lock-timeout" => &["severity", "max"][..],
+            _ => &["severity"][..],
+        };
+        let severity = match value.as_table() {
+            Some(table) => {
+                if let Some(key) = table.keys().find(|key| !options.contains(&key.as_str())) {
+                    return Err(format!(
+                        "unknown key '{key}' in {}.{rule}]; expected one of: {}",
+                        place.trim_end_matches(']'),
+                        options.join(", ")
+                    ));
+                }
+                if let Some(max) = table.get("max").filter(|max| {
+                    max.as_str()
+                        .and_then(sqlty_sql::migrations::lock_timeout_ms)
+                        .is_none()
+                }) {
+                    let max = max
+                        .as_str()
+                        .map_or_else(|| max.to_string(), |s| format!("'{s}'"));
+                    return Err(format!(
+                        "invalid max {max} for rule '{rule}' in {place}; expected a duration such as '2s'"
+                    ));
+                }
+                table.get("severity")
+            }
+            None => Some(value),
+        };
+        if let Some(severity) = severity.filter(|s| s.as_str().and_then(Severity::parse).is_none())
+        {
             let severity = severity
                 .as_str()
                 .map_or_else(|| severity.to_string(), |s| format!("'{s}'"));
@@ -451,6 +514,172 @@ fn check_rules(rules: &Value, key: &str, place: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `over` merged into the `rules` table `under`, rule by rule: a severity, plain or in
+/// `severity`, keeps the options `under` gives the rule, and an option keeps its severity.
+///
+/// Example:
+///
+/// ```
+/// use sqlty_python::config::merge_rules;
+///
+/// let mut under: toml::Table = "[missing-lock-timeout]\nmax = '2s'".parse().unwrap();
+/// merge_rules(&mut under, "missing-lock-timeout = 'error'".parse().unwrap());
+/// assert_eq!(under.to_string(), "[missing-lock-timeout]\nmax = \"2s\"\nseverity = \"error\"\n");
+/// ```
+pub fn merge_rules(under: &mut Table, over: Table) {
+    let options = |value: Value| match value {
+        Value::Table(options) => options,
+        severity => Table::from_iter([("severity".to_string(), severity)]),
+    };
+    for (rule, value) in over {
+        let merged = match under.remove(&rule) {
+            Some(Value::Table(mut own)) => {
+                own.extend(options(value));
+                Value::Table(own)
+            }
+            Some(severity) if value.is_table() => {
+                let mut own = options(severity);
+                own.extend(options(value));
+                Value::Table(own)
+            }
+            _ => value,
+        };
+        under.insert(rule, merged);
+    }
+}
+
+/// The entries of a checked `rules` table as hosts pass them, rule to severity: a rule's
+/// table gives its `severity`, and its `max` as `missing-lock-timeout.max`.
+pub fn rule_entries(rules: Option<&Value>) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    for (rule, value) in rules.and_then(Value::as_table).into_iter().flatten() {
+        let Some(table) = value.as_table() else {
+            entries.extend(
+                value
+                    .as_str()
+                    .map(|severity| (rule.clone(), severity.to_string())),
+            );
+            continue;
+        };
+        for (key, value) in table {
+            let name = match key.as_str() {
+                "severity" => rule.clone(),
+                _ => format!("{rule}.{key}"),
+            };
+            entries.extend(value.as_str().map(|value| (name, value.to_string())));
+        }
+    }
+    entries
+}
+
+/// Keys of a `[tool.sqlty.deprecated-columns]` entry.
+pub const DEPRECATED_KEYS: [&str; 2] = ["use", "remove-after"];
+
+fn check_deprecated(columns: &Value) -> Result<(), String> {
+    let place = "[tool.sqlty.deprecated-columns]";
+    let Some(columns) = columns.as_table() else {
+        return Err(format!(
+            "{place} must be a table of table.column = {{ use = \"column\", remove-after = \"date\" }}"
+        ));
+    };
+    for (key, entry) in columns {
+        if !key.contains('.') {
+            return Err(format!("{place} '{key}' must be table.column"));
+        }
+        let Some(entry) = entry.as_table() else {
+            return Err(format!(
+                "{place} '{key}' must be a table of use and remove-after"
+            ));
+        };
+        for (option, value) in entry {
+            if !DEPRECATED_KEYS.contains(&option.as_str()) {
+                return Err(format!(
+                    "unknown key '{option}' in {place} '{key}'{}; expected one of: {}",
+                    suggest(option, &DEPRECATED_KEYS),
+                    DEPRECATED_KEYS.join(", ")
+                ));
+            }
+            if !value.is_str() {
+                return Err(format!("{place} '{key}' {option} must be a string"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Keys of `[tool.sqlty.tenancy]`.
+pub const TENANCY_KEYS: [&str; 4] = ["table", "exclude", "columns", "session-functions"];
+
+fn check_tenancy(tenancy: &Value) -> Result<(), String> {
+    let place = "[tool.sqlty.tenancy]";
+    let Some(tenancy) = tenancy.as_table() else {
+        return Err(format!(
+            "{place} must be a table of table, exclude, columns and session-functions"
+        ));
+    };
+    for (key, value) in tenancy {
+        if !TENANCY_KEYS.contains(&key.as_str()) {
+            return Err(format!(
+                "unknown key '{key}' in {place}{}; expected one of: {}",
+                suggest(key, &TENANCY_KEYS),
+                TENANCY_KEYS.join(", ")
+            ));
+        }
+        let named = |name: &str| !name.is_empty() && !name.contains(['\t', ',']);
+        let names = || value.as_array().into_iter().flatten().map(Value::as_str);
+        let listed = |valid: &dyn Fn(&str) -> bool| {
+            value.is_array() && names().all(|name| name.is_some_and(valid))
+        };
+        match key.as_str() {
+            "table" if !value.as_str().is_some_and(named) => {
+                return Err(format!("{place} table must name the tenant table"));
+            }
+            "session-functions" if !listed(&named) => {
+                return Err(format!("{place} {key} must be a list of function names"));
+            }
+            "exclude" | "columns" if !listed(&|name| named(name) && name.contains('.')) => {
+                return Err(format!("{place} {key} must be a list of table.column"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The `deprecated-columns` and `tenancy` of a checked table as the `types` pairs
+/// `TypeOverrides::new` reads.
+pub fn deprecated_types(table: &Table) -> Vec<(String, String)> {
+    let columns = table.get("deprecated-columns").and_then(Value::as_table);
+    let mut types: Vec<(String, String)> = columns
+        .into_iter()
+        .flatten()
+        .map(|(key, entry)| {
+            let part = |name: &str| entry.get(name).and_then(Value::as_str);
+            sqlty_sql::analyzer::deprecated_type(key, part("use"), part("remove-after"))
+        })
+        .collect();
+    if let Some(tenancy) = table.get("tenancy").and_then(Value::as_table) {
+        let list = |key: &str| -> Vec<&str> {
+            let listed = tenancy.get(key).and_then(Value::as_array);
+            listed
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect()
+        };
+        types.push(sqlty_sql::analyzer::tenancy_type(
+            tenancy
+                .get("table")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            &list("exclude"),
+            &list("columns"),
+            &list("session-functions"),
+        ));
+    }
+    types
 }
 
 fn is_strings(value: &Value) -> bool {
@@ -527,6 +756,92 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_table_gives_its_severity_and_options() {
+        let config = validate(
+            "[rules]\nselect-star = 'error'\nmissing-lock-timeout = { max = '2s' }\n\
+             [rules.unknown-column]\nseverity = 'warn'"
+                .parse()
+                .unwrap(),
+            "sqlty.toml",
+        )
+        .unwrap();
+        assert_eq!(
+            rule_entries(config.table.get("rules")),
+            [
+                ("select-star".to_string(), "error".to_string()),
+                ("missing-lock-timeout.max".to_string(), "2s".to_string()),
+                ("unknown-column".to_string(), "warn".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn deprecated_columns_are_carried_with_the_types() {
+        let table = "[deprecated-columns]\n'users.a' = { use = 'b', remove-after = 'soon' }\n\
+                     'users.c' = {}";
+        let table = validate(table.parse().unwrap(), "sqlty.toml")
+            .unwrap()
+            .table;
+        assert_eq!(
+            deprecated_types(&table),
+            [
+                ("!users.a".to_string(), "b\tsoon".to_string()),
+                ("!users.c".to_string(), "\t".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn tenancy_is_carried_with_the_types() {
+        let table = "[tenancy]\ntable = 'public.orgs'\nexclude = ['a.b', 'c.d']";
+        let table = validate(table.parse().unwrap(), "sqlty.toml")
+            .unwrap()
+            .table;
+        assert_eq!(
+            deprecated_types(&table),
+            [(
+                "&tenancy".to_string(),
+                "public.orgs\ta.b,c.d\t\t".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn rules_merge_rule_by_rule() {
+        let merged = |under: &str, over: &str| {
+            let mut under: Table = under.parse().unwrap();
+            merge_rules(&mut under, over.parse().unwrap());
+            rule_entries(Some(&Value::Table(under)))
+        };
+        let entries = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            let pair = |(key, value): &(&str, &str)| (key.to_string(), value.to_string());
+            pairs.iter().map(pair).collect()
+        };
+        let max = "missing-lock-timeout = { max = '1s' }";
+        let error = "missing-lock-timeout = 'error'";
+        let both = [
+            ("missing-lock-timeout.max", "1s"),
+            ("missing-lock-timeout", "error"),
+        ];
+        assert_eq!(merged(max, error), entries(&both));
+        assert_eq!(
+            merged(error, max),
+            entries(&[
+                ("missing-lock-timeout", "error"),
+                ("missing-lock-timeout.max", "1s")
+            ])
+        );
+        assert_eq!(
+            merged(error, "missing-lock-timeout = 'warn'"),
+            entries(&[("missing-lock-timeout", "warn")])
+        );
+        assert_eq!(
+            merged("", max),
+            entries(&[("missing-lock-timeout.max", "1s")])
+        );
+    }
+
+    #[test]
     fn suggests_like_difflib() {
         assert_eq!(suggest("dialet", &TOOL_KEYS), " (did you mean 'dialect'?)");
         assert_eq!(
@@ -552,6 +867,57 @@ mod tests {
         assert!(invalid("[rules]\nstale-typ = 'warn'").contains("did you mean 'stale-type'?"));
         assert!(invalid("[rules]\nstale-type = 'loud'").contains("invalid severity 'loud'"));
         assert!(invalid("[rules]\nstale-type = 1").contains("invalid severity 1"));
+        assert!(invalid("[rules.missing-lock-timeout]\nmax = 2").contains("invalid max 2"));
+        for (toml, message) in [
+            (
+                "deprecated-columns = 1",
+                "deprecated-columns] must be a table",
+            ),
+            (
+                "[deprecated-columns]\nemail = {}",
+                "'email' must be table.column",
+            ),
+            (
+                "[deprecated-columns]\n'u.e' = 'x'",
+                "'u.e' must be a table of use",
+            ),
+            (
+                "[deprecated-columns]\n'u.e' = { uses = 'f' }",
+                "did you mean 'use'?",
+            ),
+            (
+                "[deprecated-columns]\n'u.e' = { use = 1 }",
+                "'u.e' use must be a string",
+            ),
+            ("tenancy = 'orgs'", "tenancy] must be a table"),
+            ("[tenancy]\ntabel = 'orgs'", "did you mean 'table'?"),
+            ("[tenancy]\ntable = ''", "table must name the tenant table"),
+            (
+                "[tenancy]\nsession-functions = ['']",
+                "session-functions must be a list of function names",
+            ),
+            (
+                "[tenancy]\ntable = 'a,b'",
+                "table must name the tenant table",
+            ),
+            (
+                "[tenancy]\ntable = 'orgs'\ncolumns = ['org']",
+                "columns must be a list of table.column",
+            ),
+            (
+                "[tenancy]\ntable = 'orgs'\nexclude = 'a.b'",
+                "exclude must be a list of table.column",
+            ),
+        ] {
+            assert!(invalid(toml).contains(message), "{toml}");
+        }
+        assert_eq!(
+            invalid("[rules.select-star]\nmax = '2s'"),
+            "sqlty.toml: unknown key 'max' in [tool.sqlty.rules.select-star]; expected one of: severity"
+        );
+        assert!(
+            invalid("[rules.missing-lock-timeout]\nseverity = 1").contains("invalid severity 1")
+        );
         assert!(invalid("[[overrides]]\nrule = {}").contains("did you mean 'rules'?"));
         assert!(invalid("[[functions]]\nquery = 'q'").contains("unknown key 'query'"));
         assert!(invalid("dialect = 'postgress'").contains("did you mean 'postgres'?"));
@@ -560,7 +926,7 @@ mod tests {
         assert!(invalid("schema = 1").contains("schema must be a path"));
         assert!(invalid("max-query-variants = 0").contains("positive integer"));
         assert!(invalid("coerce-row-types = \"app.User\"").contains("list of row type names"));
-        assert!(invalid("driver = \"asyncpg\"").contains("must be \"psycopg\""));
+        assert!(invalid("driver = \"psycopg2\"").contains("must be \"psycopg\" or \"asyncpg\""));
         assert!(invalid("types = { DATE = 1 }").contains("types must be a table"));
         assert!(invalid("databases = 1").contains("databases must be a table of tables"));
         assert_eq!(
@@ -572,8 +938,8 @@ mod tests {
         assert_eq!(
             invalid("[databases.analytics]\nimport-style = 'import sqlty'"),
             "sqlty.toml: unknown key 'import-style' in [tool.sqlty.databases.analytics]; \
-             expected one of: dialect, schema, queries, query-format, rules, types, functions, \
-             include, exclude"
+             expected one of: dialect, schema, queries, query-format, rules, types, \
+             deprecated-columns, functions, include, exclude"
         );
         assert!(invalid("[databases.a]\ninclude = 'x'").contains("include must be a list"));
         assert!(invalid("[databases.a]\ndialect = 'duck'").starts_with(
@@ -664,6 +1030,7 @@ mod tests {
     fn rarer_configs() {
         assert!(invalid("query-format = 1").contains("query-format must be a string"));
         assert!(driver_types("psycopg", "mysql").is_empty());
+        assert!(driver_types("psycopg2", "postgres").is_empty());
         let loaded = load(
             b"[tool]\nsqlty = 1\n",
             "pyproject.toml",

@@ -105,6 +105,19 @@ pub struct Diagnostic {
     pub span: Range<usize>,
     /// The edits `sqlty check --fix` makes for it; empty when it has no fix.
     pub fix: Vec<Edit>,
+    /// Other places it is about: the tables an ambiguous column is in.
+    pub related: Vec<Related>,
+}
+
+/// A place of the source a [`Diagnostic`] points at besides its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Related {
+    /// What is there, for the user.
+    pub message: String,
+    /// 1-based line of the source it starts on.
+    pub line: usize,
+    /// Its byte range in the source.
+    pub span: Range<usize>,
 }
 
 /// Check Python source code for SQL type issues.
@@ -248,6 +261,17 @@ impl Checker<'_> {
     }
 
     fn report_fix(&mut self, rule: Rule, message: String, at: &At, fix: Vec<Edit>) {
+        self.report_related(rule, message, at, fix, Vec::new());
+    }
+
+    fn report_related(
+        &mut self,
+        rule: Rule,
+        message: String,
+        at: &At,
+        fix: Vec<Edit>,
+        related: Vec<Related>,
+    ) {
         if self.rules.is_enabled(rule) {
             self.diagnostics.push(Diagnostic {
                 rule,
@@ -256,6 +280,7 @@ impl Checker<'_> {
                 line: at.line,
                 span: at.span.clone(),
                 fix,
+                related,
             });
         }
     }
@@ -466,14 +491,27 @@ impl Checker<'_> {
         }
         let source = self.scan.source();
         let analysis = self.analysis(query);
+        let locate = |span: &Range<usize>| {
+            let start = query_offset(source, literals, span.start, false)?;
+            Some(start..query_offset(source, literals, span.end, true)?)
+        };
         for found in &analysis.diagnostics {
             if !self.rules.shows(found) {
                 continue;
             }
-            let name = found.span.as_ref().and_then(|span| {
-                let start = query_offset(source, literals, span.start, false)?;
-                Some(start..query_offset(source, literals, span.end, true)?)
-            });
+            let name = found.span.as_ref().and_then(locate);
+            let related = found
+                .related
+                .iter()
+                .filter_map(|related| {
+                    let span = locate(related.span.as_ref()?)?;
+                    Some(Related {
+                        message: related.message.clone(),
+                        line: self.scan.lines.line_at(span.start),
+                        span,
+                    })
+                })
+                .collect();
             let name = name.map(|span| At::at_line(at.line, span));
             let fix = found
                 .replacement
@@ -495,11 +533,12 @@ impl Checker<'_> {
                         && quote.is_some_and(|quote| !replacement.contains(quote))
                 })
                 .map(|(replacement, (_, name))| Edit::new(name.span.clone(), replacement.clone()));
-            self.report_fix(
+            self.report_related(
                 found.rule,
                 found.message.clone(),
                 name.as_ref().unwrap_or(at),
                 fix.into_iter().collect(),
+                related,
             );
         }
     }
@@ -569,7 +608,23 @@ impl Checker<'_> {
 
     /// `untyped-query`, `stale-type` and the literal rules, against the inferred row type.
     fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
-        let annotated = call.row_type(self.scan.source());
+        let written = call.row_type(self.scan.source());
+        let annotated = without_none(written).unwrap_or(written);
+        if annotated != written {
+            let wrapper = if call.template { "SQLTemplate" } else { "SQL" };
+            let source = &self.scan.source()[call.annotation.clone()];
+            self.report_fix(
+                Rule::OptionalRow,
+                format!(
+                    "{wrapper}[{written}] should be {wrapper}[{annotated}]: a row is never None"
+                ),
+                at,
+                vec![Edit::new(
+                    call.annotation.clone(),
+                    source.replacen(written, annotated, 1),
+                )],
+            );
+        }
         let wrapper = if call.template {
             self.options.style.template_name()
         } else {
@@ -608,6 +663,14 @@ impl Checker<'_> {
                     vec![Edit::new(call.annotation.clone(), current)],
                 );
             }
+            return;
+        }
+        if let Some(form) = unchecked_form(annotated).filter(|_| !call.is_any(&self.any_calls)) {
+            self.report(
+                Rule::UncheckedRowType,
+                unchecked_message(annotated, form),
+                at,
+            );
             return;
         }
         let literals = self.rules.is_enabled(Rule::LiteralMismatch)
@@ -878,7 +941,10 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
             });
             (
                 scan.lines.line_at(call.span.start),
-                call.row_type(source).to_string(),
+                {
+                    let written = call.row_type(source);
+                    without_none(written).unwrap_or(written).to_string()
+                },
                 query,
                 (call.annotation.start, call.annotation.end),
             )
@@ -1002,6 +1068,59 @@ fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
         }
     }
     out
+}
+
+/// What makes `row_type` a form sqlty cannot check against a query: `"a union"` or `"Annotated"`.
+pub(crate) fn unchecked_form(row_type: &str) -> Option<&'static str> {
+    let bare = row_type.strip_prefix("typing.").unwrap_or(row_type);
+    if split_top(row_type, '|').len() > 1 || bare.starts_with("Union[") {
+        Some("a union")
+    } else if bare.starts_with("Annotated[") {
+        Some("Annotated")
+    } else {
+        None
+    }
+}
+
+/// The `unchecked-row-type` message for the row type `written`, of the [`unchecked_form`] `form`.
+pub(crate) fn unchecked_message(written: &str, form: &str) -> String {
+    format!("row type {written} is {form}, which sqlty cannot check against the query")
+}
+
+/// `X` of a row type `X | None`, `None | X`, `Optional[X]` or `Union[X, None]`.
+pub(crate) fn without_none(row_type: &str) -> Option<&str> {
+    let top = split_top(row_type, '|');
+    let bare = row_type.strip_prefix("typing.").unwrap_or(row_type);
+    let bare = if top.len() == 1 { bare } else { "" };
+    if let Some(inner) = bare
+        .strip_prefix("Optional[")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return Some(inner.trim());
+    }
+    let (members, sep) = match bare
+        .strip_prefix("Union[")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        Some(inner) => (split_top(inner, ','), ','),
+        None => (top, '|'),
+    };
+    let [first, .., last] = members.as_slice() else {
+        return None;
+    };
+    let kept = if *last == "None" {
+        &members[..members.len() - 1]
+    } else if *first == "None" {
+        &members[1..]
+    } else {
+        return None;
+    };
+    if kept.contains(&"None") || (sep == ',' && kept.len() > 1) {
+        return None;
+    }
+    let (head, tail) = (kept[0], kept[kept.len() - 1]);
+    let offset = |member: &str| member.as_ptr() as usize - row_type.as_ptr() as usize;
+    Some(&row_type[offset(head)..offset(tail) + tail.len()])
 }
 
 /// `text` split at `sep` outside brackets and quotes.

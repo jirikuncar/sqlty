@@ -3,7 +3,8 @@
 Generated modules nest imports, aliases, driver bindings and calls in every block kind; the
 corpus is every Python file of the repository and every Python block of the Markdown tests.
 Driver calls are left to the driver tests. Raise the number of generated examples with
-``SQLTY_FUZZ_EXAMPLES``.
+``SQLTY_FUZZ_EXAMPLES``
+under ``--hypothesis-profile=fuzz``.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from sqlty._source import ParsedSource
+from sqlty.core import ParsedSource
 
 EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 ROOT = Path(__file__).parent.parent

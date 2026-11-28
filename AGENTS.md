@@ -27,6 +27,14 @@ agent, and say in the pull request description which agent was used and for what
 
 ## Writing tests
 
+Tests go through the public API of the package they test: a Rust crate's from its
+`tests/` against its `pub` items, sqlty's from `sqlty`, `sqlty.core`, the CLI or
+`sqlty._core` (sqlty-ext's API), never a private `sqlty._*` module. Keep a test in `src/`
+only for what no public call can observe, such as an allocation or a catalog-entry count.
+`scripts/internal-tests.txt` counts what does not yet, per package (`#[test]`s in `src/`,
+private uses in pytest files);
+`tests/test_public_api_tests.py` fails when one rises and asks to lower it when one falls.
+
 Tests run in parallel and in random order. A test must not depend on another
 having run, nor on the working directory or global state another changes.
 A test that measures wall time is marked `timing`.
@@ -83,7 +91,7 @@ pass over the module, as a lint does.
 
 | Inference | Measured as | Budget | Guarded by |
 |-----------|-------------|--------|------------|
-| SQL, per query | `analyze_select` + `analyze_params`, schema loaded | 100 µs | `bench-ci` (fails) |
+| SQL, per query | `analyze_query`: one parse typed for columns and parameters, as `check` does, schema loaded | 100 µs | `bench-ci` (fails) |
 | Python, per file | `check_source` minus the SQL of its queries, schema loaded | `ruff check` per file | `bench-ci` `python_us_per_file` mean (fails) |
 
 Cost grows at most linearly with input size: files, queries, tables, columns, statements,
@@ -171,6 +179,7 @@ its row to the table of `docs/reference/rules.md`.
 | `.sql` query files | `tests/mdtest/queries/` | `named_queries.md` |
 | Completion | `tests/mdtest/completion/` | `completion.md` |
 | Hover | `tests/mdtest/hover/` | `hover.md` |
+| Go to definition | `tests/mdtest/definition/` | `definition.md` |
 | Highlighting | `tests/mdtest/highlighting/` | `highlighting.md` |
 
 ### Structure
@@ -193,6 +202,8 @@ its row to the table of `docs/reference/rules.md`.
   In a ```` ```sql migration ```` block, `-- error:` asserts what the migration
   rules report for the block's statements that `against.sql` does not have
   (`_core.check_migrations()`).
+- In a ```` ```sql schema ```` block, `-- error:` asserts what `sqlty check` reports on
+  the block as the schema itself (`migrations::check_schema`), such as `tenant-policy`.
 
 ````markdown
 ## Schema-based TypedDict mismatch
@@ -237,6 +248,7 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 | `# decoded:` | `python`, whole code | magic codec `decode()` without imports or the `# coding:` line |
 | `# completions:` | `python`, at its `<CURSOR>` | `locate::complete`: `label kind detail` per item, the first ten then `...`; `None` for none |
 | `# hover:` | `python`, at its `<CURSOR>` | `locate::hover`: the Markdown contents; `None` for none |
+| `# definition:` | `python`, at its `<CURSOR>` | `locate::definition`: `file:line text` in the schema, `query text` in the query; `None` for none |
 | `# highlighted:` | `python`, whole code | `Queries::highlights`: `kind text` per colored token, a line each; `None` for none |
 | `# error: [rule] "message"` | end of its line, or on the line above | `sqlty check`; `sqlty breaking` with an `against.sql` |
 

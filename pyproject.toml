@@ -93,8 +93,8 @@ dev = [
     "pytest-cov>=6.0.0",
     "pytest-randomly>=3.16.0",
     "pyyaml>=6.0.2",
-    "ruff>=0.16.10",
-    "ty>=0.0.85",
+    "ruff>=0.17.6",
+    "ty>=0.0.110",
     "rumdl>=0.3.0",
     "vale>=3.22.0.0",
     "zizmor>=1.31.1",
@@ -108,6 +108,8 @@ duckdb = ["duckdb>=1.4.0"]
 psycopg = ["psycopg>=3.2.12"]
 # The aiosqlite calls sqlty checks, run against aiosqlite (tests/test_aiosqlite.py).
 aiosqlite = ["aiosqlite>=0.22.1"]
+# The asyncpg values its driver types are checked against (tests/test_driver_values.py).
+asyncpg = ["asyncpg>=0.30.0"]
 fuzz = [
     "hypothesis>=6.140",
 ]
@@ -160,6 +162,10 @@ warn_no_return = true
 
 [[tool.mypy.overrides]]
 module = "psycopg.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "asyncpg.*"
 ignore_missing_imports = true
 
 [tool.ty.environment]

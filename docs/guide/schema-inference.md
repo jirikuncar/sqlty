@@ -95,7 +95,11 @@ What makes a column nullable or not:
   SQLite a `PRIMARY KEY` column is non-null only if it is `INTEGER`, `NOT NULL`, or in a
   `WITHOUT ROWID` or `STRICT` table. A `CHECK (x IS NOT NULL)` makes `x` non-null too, and
   `CHECK (num_nonnulls(a, b) = 1)` or `CHECK (a IS NOT NULL OR b IS NOT NULL)` makes
-  `COALESCE(a, b)` non-null.
+  `COALESCE(a, b)` non-null. A `CHECK` that ties columns to a discriminator, an `OR` of
+  `AND`s of `kind = 'card'`, `kind IN (...)` and `col IS [NOT] NULL`, narrows them where a
+  `WHERE` or a `CASE` branch picks one of its arms: under `kind = 'card'`, the columns that
+  arm requires are non-null. The same `CHECK` written as `CASE kind WHEN 'card' THEN ...
+  END`, or with `num_nonnulls(a, b) = 1` and `num_nulls(a, b) = 2` in an arm, narrows too.
   A generated column is as nullable as its expression, unless it reads another generated
   column.
 - **Outer joins.** The optional side of `LEFT`, `RIGHT` and `FULL` joins (also nested)
@@ -141,9 +145,17 @@ What makes a column nullable or not:
   or function around the argument, is of unknown type, and so is a `NewType` made with a
   `NewType` the module binds again. Importing what a name already holds (in `try` and
   `except`, or another submodule of a package) and the `else` of `if TYPE_CHECKING` do not
-  count. A function that rebinds the name through `global`, binds it locally other than by
-  an assignment, parameter or type parameter (an import, `for`, `def`), or a star import
-  that binds it, is not seen.
+  count. A binding counts however it is made: through `global` in another function, by an
+  import, `for`, `with`, `def`, `class`, `except`, `match` or `:=` in a function or class
+  around the argument, and by a star import, which may bind any name.
+
+!!! note "A checked module is one in the same run"
+    A type imported from another module is read only when that module is checked
+    too. With `OwnerId = NewType("OwnerId", int)` in `ids.py`, `sqlty check .` reads an
+    argument `x: OwnerId` of `app.py` as an `int`; `sqlty check app.py` alone does not
+    read `ids.py`, so `x` is of unknown type there and gets no `param-type-mismatch`.
+    Check the whole project, `sqlty check .`, to get the same diagnostics for each
+    file.
 
 [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) reports a row type field
 that is not optional for a nullable column;
@@ -443,6 +455,36 @@ MySQL and SQLite follow `ALTER TABLE` (`ADD`, `DROP` and `RENAME COLUMN`,
 `RENAME TO`, MySQL's `MODIFY` and `CHANGE` with `FIRST` / `AFTER`) and `DROP`
 too; other dialects read `CREATE` statements only. A MySQL `MODIFY` or `CHANGE`
 replaces the whole column definition, `NOT NULL` and `ENUM` labels included.
+
+### Extensions
+
+`CREATE EXTENSION hstore` makes the functions of `hstore` known: `akeys(tags)` is a
+`list[str]`, strict functions are nullable only when an argument is, and a call
+qualified with the extension's schema (`ext.akeys(tags)`) is the same function. Without
+the statement, `unknown-function` names the extension the call needs. `DROP EXTENSION`
+and `DROP SCHEMA ... CASCADE` remove it again. An `hstore` value is
+`dict[str, str | None]`, as psycopg's `register_hstore` loads it, and its operators
+(`->`, `?`, `@>`, `||`, ...) are typed whatever the schema says; `[tool.sqlty.types]`
+changes the Python type (`HSTORE = "str"` without the adapter). Other extensions keep
+their functions unknown.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE EXTENSION hstore;
+CREATE TABLE items (id INTEGER PRIMARY KEY, tags hstore NOT NULL);
+```
+
+```python
+keys = "--sql\nSELECT akeys(tags), tags -> 'color' FROM items"
+# rewritten: keys = SQL[tuple[list[str], str | None]]("--sql\nSELECT akeys(tags), tags -> 'color' FROM items")
+```
 
 ## Where the schema comes from
 

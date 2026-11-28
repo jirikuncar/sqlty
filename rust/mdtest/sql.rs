@@ -102,6 +102,36 @@ pub fn types(section: &Section, defaults: Vec<(String, String)>) -> Vec<(String,
             None => types.push((key.clone(), value)),
         }
     }
+    let deprecated = section
+        .setting("deprecated-columns")
+        .and_then(toml::Value::as_table);
+    for (column, options) in deprecated.into_iter().flatten() {
+        let part = |name: &str| options.get(name).and_then(toml::Value::as_str);
+        types.push(analyzer::deprecated_type(
+            column,
+            part("use"),
+            part("remove-after"),
+        ));
+    }
+    if let Some(tenancy) = section.setting("tenancy").and_then(toml::Value::as_table) {
+        let list = |key: &str| -> Vec<&str> {
+            let listed = tenancy.get(key).and_then(toml::Value::as_array);
+            listed
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .collect()
+        };
+        types.push(analyzer::tenancy_type(
+            tenancy
+                .get("table")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default(),
+            &list("exclude"),
+            &list("columns"),
+            &list("session-functions"),
+        ));
+    }
     types
 }
 
@@ -142,7 +172,9 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
         absent: sql.is_none(),
         others,
     };
-    Ok(analyzer::SchemaData::with_databases(schema, databases))
+    Ok(Some(analyzer::SchemaData::with_databases(
+        &schema, databases,
+    )))
 }
 
 /// A JSON shape as `sqlty._json_shape.render` writes it.

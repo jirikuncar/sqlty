@@ -100,11 +100,11 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | Key | Type | Default | Used by | Summary |
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
-| [`driver`](#driver) | `"psycopg"` | none | `rewrite`, `check` | Driver whose own classes type the columns the default mapping leaves untyped: PostgreSQL ranges |
+| [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
-| [`rules`](#rules) | table of rule = severity | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"` |
+| [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
 | [`overrides`](#overrides) | array of tables | `[]` | `check` | Rule severities for the files `include` matches and `exclude` does not, on top of `rules` |
 | [`import-style`](#import-style) | string | `"from sqlty import SQL"` | `rewrite`, `strip`, `check`, magic codec | How rewritten code imports and spells the wrapper |
 | [`untyped`](#untyped) | `"skip"`, `"sentinel"` | `"skip"` | `rewrite` | Whether queries of unknown row type are wrapped as `SQL[UNTYPED]` |
@@ -115,6 +115,8 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`coerce-row-types`](#coerce-row-types) | list of strings | `[]` | `check` | `TypedDict`, `NamedTuple` and dataclass rows, as `module.Name`, the code validates with Pydantic |
 | [`functions`](#functions) | array of tables | `[]` | `check` | Helper functions whose string argument is a query |
 | [`types`](#types) | table of SQL type or `table.column` = Python type | `{}` | `rewrite`, `check` | Python types a converter above the driver gives a SQL type or a column |
+| [`deprecated-columns`](#deprecated-columns) | table of `table.column` = `{ use, remove-after }` | `{}` | `check` | Columns scheduled for removal: `deprecated-column` reports every read |
+| [`tenancy`](#tenancy) | table of `table`, `exclude`, `columns`, `session-functions` | none | `check` | The tenant table: `tenant-scope` reports queries that do not filter by its key |
 | [`format-command`](#format-command) | list of strings | none | `rewrite`, `check --fix` | Formatter run on each file `rewrite` or `check --fix` changes, with the path appended |
 | [`extend`](#extend) | string | none | `rewrite`, `strip`, `check`, magic codec | Another configuration file this one is applied on top of, relative to this file |
 | [`databases`](#databases) | table of tables | `{}` | `rewrite`, `check` | Named databases, each with its own `dialect`, `schema` and the files it applies to |
@@ -132,8 +134,8 @@ SQL dialect for queries and the schema: `"postgres"` (default), `"sqlite"`,
 
 ## `driver`
 
-The driver your code reads rows with, when its own classes type columns that the
-default mapping leaves unknown. `"psycopg"` types PostgreSQL ranges and multiranges as
+The driver your code reads rows with, when it loads PostgreSQL values as its own classes
+or other than the default mapping does. `"psycopg"` types ranges and multiranges as
 psycopg loads them:
 
 | SQL | Python |
@@ -149,9 +151,22 @@ psycopg loads them:
 driver = "psycopg"
 ```
 
+`"asyncpg"` types them as [asyncpg](https://magicstack.github.io/asyncpg/current/usage.html#type-conversion)
+loads them, and its other codecs too:
+
+| SQL | Python |
+|-----|--------|
+| `json`, `jsonb` | `str`, columns and expressions alike (`doc -> 'a'`, `jsonb_build_object(...)`) |
+| `bit`, `varbit` | `asyncpg.BitString` |
+| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | `asyncpg.Point`, `asyncpg.Line`, `asyncpg.LineSegment`, `asyncpg.Box`, `asyncpg.Path`, `asyncpg.Polygon`, `asyncpg.Circle` |
+| `int4range`, ... | `asyncpg.Range[int]`, ... |
+| `int4multirange`, ... | `list[asyncpg.Range[int]]`, ... |
+
+asyncpg also loads `"char"` as `bytes`, which sqlty cannot tell from `char(n)`: annotate it.
+
 The entries sit under [`types`](#types), which can replace any of them. Without
 `driver`, every type the mapping names is from the standard library, so a project
-that does not use psycopg never gets a psycopg import from `rewrite`. Other dialects
+that does not use a driver's classes never gets its import from `rewrite`. Other dialects
 ignore it.
 
 ## `schema`
@@ -198,6 +213,18 @@ An unknown rule name or severity is an error.
 select-star = "ignore"
 column-name-mismatch = "error"
 ```
+
+A rule with options takes a table, its severity in `severity`:
+
+```toml
+[tool.sqlty.rules.missing-lock-timeout]
+severity = "error"
+max = "2s"
+```
+
+| Rule | Option | Value |
+|------|--------|-------|
+| [`missing-lock-timeout`](rules/missing-lock-timeout.md#max) | `max` | The longest `lock_timeout` that counts as set, such as `"2s"` |
 
 ## `overrides`
 
@@ -376,8 +403,9 @@ BOOLEAN = "bool"
 
 A key with a dot is `table.column`; any other is a SQL type name, read in the
 project's dialect (`NUMERIC` covers `DECIMAL(10, 2)`). The type applies to
-schema columns and casts; an expression over a column keeps its type when it
-returns the column's values (`MAX(day)`). See
+every value of that SQL type a query returns: a column, a cast or an expression
+(`MAX(day)`, `doc -> 'a'`). An array takes `ARRAY`'s, or is a list of its elements'
+(`array_agg(price)`), and a column named by `table.column` keeps its own. See
 [Drivers and ORMs](../guide/drivers-and-orms.md#what-to-annotate).
 
 `ARRAY = "list"` types every array column as a list of its element's type, with
@@ -388,6 +416,56 @@ with `DATE = "datetime.date"`.
 `rewrite` and `check --fix` import the module a type names (`import app.models` for
 `app.models.Status`), as they import `datetime`. `strip` leaves that import, since
 it reads no configuration.
+
+## `deprecated-columns`
+
+Columns scheduled for removal, keyed by `table.column`. The
+[`deprecated-column`](rules/deprecated-column.md) rule reports every query that
+reads one; writing it stays allowed until the migration that drops it.
+
+```toml
+[tool.sqlty.deprecated-columns]
+"users.legacy_email" = { use = "email", remove-after = "2027-02-20" }
+"orders.note" = {}
+```
+
+| Key | Value |
+|-----|-------|
+| `use` | The column to read instead, shown in the message |
+| `remove-after` | The date the column goes, shown in the message |
+
+Both are optional. A schema in the key is dropped, as in [`types`](#types).
+
+## `tenancy`
+
+The tenant table of a multi-tenant schema. The
+[`tenant-scope`](rules/tenant-scope.md) rule reports every query that reads, updates
+or deletes rows of a tenant table without filtering by its tenant key.
+
+```toml
+[tool.sqlty.tenancy]
+table = "orgs"
+exclude = ["audit_log.org_id"]
+columns = ["events.org"]
+session-functions = ["auth.uid"]
+```
+
+| Key | Value |
+|-----|-------|
+| `table` | The tenant table |
+| `exclude` | `table.column` keys of data shared across tenants |
+| `columns` | `table.column` tenant ids without a foreign key to `table` |
+| `session-functions` | Functions a PostgreSQL row-level security policy reads the session's tenant from |
+
+The tenant keys are the primary key of `table` and each foreign key to it, less
+those with a column in `exclude`, plus each column of `columns` and each column a
+PostgreSQL policy compares to a session value (see
+[Row-level security](rules/tenant-scope.md#row-level-security)). `table` is looked
+up as a query names it; a schema in an `exclude` or `columns` key is dropped, as in
+[`types`](#types).
+
+[`tenant-policy`](rules/tenant-policy.md) reports, on the schema files, a tenant
+table whose row-level security does not scope every role and command to one tenant.
 
 ## `format-command`
 
@@ -440,7 +518,7 @@ select-star = "error"
 
 The package's settings are applied on top of the extended file's:
 
-- `rules` and `types` merge key by key, so the package adds or changes single entries.
+- `rules`, `types` and `deprecated-columns` merge key by key, so the package adds or changes single entries.
 - Any other key the package sets replaces the extended one, `functions` and `overrides` included.
 - `schema` and `queries` of the extended file keep pointing at the files it names.
 - `exclude`, `extend-exclude` and `overrides` globs match paths relative to the package's file.
@@ -480,9 +558,9 @@ A file is checked against the first database that names it:
    [`overrides`](#overrides) match.
 3. Any other file uses the default database.
 
-A database takes `dialect`, `schema`, `queries`, `query-format`, `rules`, `types` and
-`functions`. A key it leaves unset is the top-level one; `rules` and `types` merge key by
-key, so a database changes single entries. Every other setting, such as `import-style`,
+A database takes `dialect`, `schema`, `queries`, `query-format`, `rules`, `types`,
+`deprecated-columns` and `functions`. A key it leaves unset is the top-level one; `rules`,
+`types` and `deprecated-columns` merge key by key, so a database changes single entries. Every other setting, such as `import-style`,
 applies to all databases. Its paths and globs are relative to the configuration file.
 
 `--dialect` and `--schema` apply to the default database and to a database that names

@@ -145,9 +145,14 @@ impl Facts {
             .any(|(r, c)| r == reference && c == column)
     }
 
-    /// Whether no row can satisfy these facts: a column is proven both NULL and not NULL.
+    /// Whether no row can satisfy these facts: a column is proven both NULL and not NULL,
+    /// or proven not NULL and limited to no values (a NULL one is left by `CASE` arms).
     pub(super) fn contradicts(&self) -> bool {
         self.null.iter().any(|(r, c)| self.is_non_null(r, c))
+            || self
+                .values
+                .iter()
+                .any(|(r, c, values)| values.is_empty() && self.is_non_null(r, c))
     }
 
     /// Nullability of a column of `reference`, given what its source declares. `column` is
@@ -176,7 +181,7 @@ impl Facts {
 
     /// Forget what is known about relations a nested SELECT defines itself.
     pub(super) fn without(&mut self, scope: &Scope) {
-        let shadowed = |r: &String| scope.iter().any(|source| source.reference == *r);
+        let shadowed = |r: &String| scope.reads(r);
         // Rebuilding a list only when it has something to forget keeps shared ones shared.
         fn forget<T: Clone>(list: &mut Rc<Vec<T>>, gone: impl Fn(&T) -> bool) {
             if list.iter().any(&gone) {
@@ -191,6 +196,7 @@ impl Facts {
         });
         forget(&mut self.rolled_up, |(r, _)| shadowed(r));
         forget(&mut self.values, |(r, _, _)| shadowed(r));
+        forget(&mut self.null, |(r, _)| shadowed(r));
         // An expression does not say which relation its names belong to, and the nested
         // SELECT may bind them to its own: none of them carries over.
         self.non_null_exprs = Rc::default();
@@ -952,30 +958,29 @@ impl<'a> Analyzer<'a> {
     /// also non-null where the others of a group a `CHECK` keeps one of are proven NULL
     /// (`CASE WHEN a IS NOT NULL THEN a ELSE b END`).
     fn column_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
-        let Some((reference, table, column)) = self.locate_column(expr, scope) else {
+        let Some(resolved) = self.resolve_reference(expr, scope) else {
             return Nullability::Unknown;
         };
-        let nullability = facts.column(
-            &reference,
-            &column,
-            self.declared_nullability(&table, &column),
-        );
+        let declared = self.declared_nullability(&resolved);
+        let (reference, table, column) =
+            (&*resolved.reference, &*resolved.table, &*resolved.column);
+        let nullability = facts.column(reference, column, declared);
         if nullability == Nullability::NonNull
-            || facts.column(&reference, &column, Nullability::NonNull) != Nullability::NonNull
+            || facts.column(reference, column, Nullability::NonNull) != Nullability::NonNull
         {
             return nullability;
         }
         let mut columns: Vec<&str> = facts
             .null
             .iter()
-            .filter(|(r, _)| *r == reference)
+            .filter(|(r, _)| r == reference)
             .map(|(_, c)| c.as_str())
             .collect();
         if columns.is_empty() {
             return nullability;
         }
-        columns.push(&column);
-        if self.checked_non_null(&table, &columns) {
+        columns.push(column);
+        if self.checked_non_null(table, &columns) {
             Nullability::NonNull
         } else {
             nullability
@@ -1057,7 +1062,7 @@ impl<'a> Analyzer<'a> {
         }
         let mut rules = binary_rules(op)
             .iter()
-            .filter(|rule| rule.in_dialect(self.dialect));
+            .filter(|rule| rule.in_dialect(self.dialect, self.schema.extensions()));
         // Rules that agree on the nullability, the last for any operands, need no types.
         let agreed = rules.next().filter(|first| {
             let mut last = *first;
@@ -1215,18 +1220,43 @@ impl<'a> Analyzer<'a> {
             };
             let taken = skipped.with(self.learn(&condition, true, scope));
             if reached(&taken) {
-                results.push(self.nullability(&when.result, scope, &taken));
+                results.push(self.branch_nullability(&when.result, scope, &taken));
             }
             let unmatched = self.learn_not_true(&condition, scope, &skipped);
-            skipped = skipped.with(unmatched);
+            skipped = skipped
+                .with(unmatched)
+                .with(self.learn_skipped(&condition, scope));
         }
         // Without ELSE, a row no WHEN matches yields NULL.
         if reached(&skipped) {
             results.push(else_result.map_or(Nullability::Nullable, |expr| {
-                self.nullability(expr, scope, &skipped)
+                self.branch_nullability(expr, scope, &skipped)
             }));
         }
         any_nullable(results)
+    }
+
+    /// Nullability of the result of a `CASE` branch read under `facts`, in each arm of the
+    /// `CHECK`s of `scope` they leave: `CASE WHEN kind = 'card' THEN card_last4 END` where a
+    /// `CHECK` ties `card_last4` to `kind = 'card'`.
+    fn branch_nullability(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+        let nullability = self.nullability(result, scope, facts);
+        let checked = self.checked(vec![Learned::default()], scope, facts);
+        if nullability == Nullability::NonNull || checked.len() < 2 {
+            return nullability;
+        }
+        let arms = checked
+            .into_iter()
+            .map(|arm| facts.with(arm))
+            .filter(|arm| !arm.contradicts());
+        let mut arms = arms.peekable();
+        if arms.peek().is_some()
+            && arms.all(|arm| self.nullability(result, scope, &arm) == Nullability::NonNull)
+        {
+            Nullability::NonNull
+        } else {
+            nullability
+        }
     }
 
     fn function_nullability(
@@ -1374,7 +1404,7 @@ impl<'a> Analyzer<'a> {
                     _ => Nullability::Nullable,
                 }
             }
-            _ if typed_by_rule(&name, self.dialect) && all_positional => {
+            _ if typed_by_rule(&name, self.dialect, self.schema.extensions()) && all_positional => {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }
             _ => match self

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use sqlparser::ast::{
     AccessExpr, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
-    SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement, TableAlias, TableWithJoins,
-    Value,
+    SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
+    TableAlias, TableWithJoins, Value,
 };
 
 use sqlparser::tokenizer::Location;
@@ -30,6 +30,7 @@ use super::names::{alias_name, column_name, object_name};
 use super::nullability::{Facts, Nullability};
 use super::operators::{common_of, common_type};
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
+use super::tenancy::TenantSink;
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
@@ -129,6 +130,8 @@ pub(super) struct Analyzer<'a> {
     pub(super) source: Option<Rc<str>>,
     /// The names of the wide schema views read so far.
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
+    /// Where the SELECTs a CTE or derived table returns leave their tenant tables.
+    pub(super) tenant_sink: Option<Rc<TenantSink>>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -144,6 +147,7 @@ impl<'a> Analyzer<'a> {
             explain: None,
             source: None,
             view_names: Rc::default(),
+            tenant_sink: None,
         }
     }
 
@@ -173,7 +177,7 @@ impl<'a> Analyzer<'a> {
                                 analyzer.facts.join(analyzer.null_extended(from));
                                 analyzer.facts.join(unmatched_sources(stmt, self.dialect));
                                 if merged.is_some() {
-                                    scope.rotate_left(1);
+                                    scope.rotate_first_last();
                                 }
                                 (analyzer, scope)
                             }
@@ -203,11 +207,25 @@ impl<'a> Analyzer<'a> {
                     (with.recursive, cte.query.body.as_ref())
                 {
                     if let Some(mut seed) = inner.anchor_columns(left)? {
+                        // The leftmost branch alone misses the values of the other branches.
+                        if !matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_)) {
+                            for column in &mut seed {
+                                let plain = strip(column.typed(), self.dialect);
+                                (column.python_type, column.sql_type) = plain.into_strings();
+                                column.values = None;
+                            }
+                        }
                         rename_columns(&mut seed, &cte.alias, self.dialect);
                         inner.virtuals.insert(name.clone(), seed);
                         recursive = true;
                     }
                 }
+                let mut body = inner.clone();
+                // MERGE is not judged, so its CTEs are judged by their bodies.
+                let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
+                body.tenant_sink = (!recursive && !merge)
+                    .then(|| inner.tenant_sink(&cte.query))
+                    .flatten();
                 let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
                     let mut columns = inner
                         .query_columns(&cte.query)?
@@ -215,7 +233,8 @@ impl<'a> Analyzer<'a> {
                     rename_columns(&mut columns, &cte.alias, self.dialect);
                     Ok(columns)
                 };
-                let mut columns = columns_of(&inner)?;
+                let mut columns = columns_of(&body)?;
+                let carried = body.carried(&columns);
                 // A column of a recursive CTE is non-null only if it is in the anchor and in
                 // the recursive term reading the rows so far: repeat until nothing changes.
                 for _ in 0..=columns.len() + 1 {
@@ -241,6 +260,7 @@ impl<'a> Analyzer<'a> {
                     .flatten();
                 inner.virtuals.insert(name.clone(), columns);
                 inner.virtuals.set_key(&name, key);
+                inner.virtuals.set_carried(&name, carried);
             }
             return inner.query_body(query);
         }
@@ -381,6 +401,10 @@ impl<'a> Analyzer<'a> {
             analyzer.check_grouping(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_comparisons(select, &scope);
+            analyzer.check_tenant_select(select, &scope);
+            if let Some(selection) = &select.selection {
+                analyzer.check_unmatched(selection, &scope);
+            }
         }
         analyzer.facts = analyzer.select_facts(select, &scope);
         let keyword = select.select_token.0.span.start;
@@ -414,6 +438,9 @@ impl<'a> Analyzer<'a> {
                     None
                 }
             });
+        }
+        if self.diag.enabled() {
+            self.check_set_widths(body, &branches);
         }
         let shapes: Vec<Option<Vec<Nullability>>> = branches
             .iter()
@@ -459,6 +486,39 @@ impl<'a> Analyzer<'a> {
             column.json = shape;
         }
         Ok(Some(columns))
+    }
+
+    /// `set-column-count`: a branch of a set operation returning another number of columns
+    /// than the first. A branch of unknown width (an unexpanded `*`) is not judged.
+    fn check_set_widths(&self, body: &SetExpr, branches: &[Option<Vec<Column>>]) {
+        let width = |columns: &Option<Vec<Column>>| {
+            columns
+                .as_ref()
+                .filter(|columns| !columns.iter().any(Column::is_unknown_star))
+                .map(Vec::len)
+        };
+        let Some((known, first)) = branches
+            .iter()
+            .enumerate()
+            .find_map(|(i, columns)| Some((i, width(columns)?)))
+        else {
+            return;
+        };
+        let mut operators = Vec::new();
+        set_operators(body, None, &mut operators);
+        for ((branch, operator), columns) in operators.into_iter().zip(branches).skip(known + 1) {
+            let Some(found) = width(columns).filter(|found| *found != first) else {
+                continue;
+            };
+            let _at = self.diag.at(branch.span());
+            self.diag.record(
+                Rule::SetColumnCount,
+                format!(
+                    "each {operator} branch must return {}, this one returns {found}",
+                    plural(first, "column")
+                ),
+            );
+        }
     }
 
     /// Whether the dialect's `VALUES` lists are typed: those whose column names are known.
@@ -511,6 +571,37 @@ impl<'a> Analyzer<'a> {
     /// One column per result column; a star may yield several, or one unknown `*`
     /// column when the schema cannot resolve it. `from` is the SELECT's FROM clause, and
     /// `keyword` where its `SELECT` is (`None` for `RETURNING`).
+    /// The Python type the project sets for an expression's SQL type, as a converter reads
+    /// it (`payload->'a'` of a `JSONB` the driver loads as `str`). A column reference keeps the
+    /// type its table gives it, a `table.column` type included. An array takes the `ARRAY` type,
+    /// or is a list of its elements' set type.
+    fn converted(&self, expr: &Expr, sql_type: Option<&str>) -> Option<String> {
+        let mut column = expr;
+        while let Expr::Nested(inner) = column {
+            column = inner;
+        }
+        if matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+            return None;
+        }
+        self.converted_type(sql_type?)
+    }
+
+    fn converted_type(&self, sql_type: &str) -> Option<String> {
+        let Some(element) = sql_type
+            .strip_prefix("ARRAY<")
+            .and_then(|rest| rest.strip_suffix('>'))
+        else {
+            return self.schema.type_override(sql_type).map(str::to_string);
+        };
+        match self.schema.type_override("ARRAY") {
+            Some(converted) if converted != "list" => Some(converted.to_string()),
+            None if self.dialect == SqlDialect::Sqlite => None,
+            _ => self
+                .converted_type(element)
+                .map(|python| format!("list[{python}]")),
+        }
+    }
+
     pub(super) fn projection(
         &self,
         items: &[SelectItem],
@@ -643,8 +734,13 @@ impl<'a> Analyzer<'a> {
             }
             let sql_type = typed.sql.clone();
             let known = typed.is_known();
-            let values = typed.values.clone();
-            let (python_type, _) = typed.into_strings();
+            let mut values = typed.values.clone();
+            let (mut python_type, _) = typed.into_strings();
+            let converted = self.converted(expr, sql_type.as_deref());
+            if converted.is_some() {
+                python_type = converted.clone();
+                values = None;
+            }
             if !known && self.diag.enabled() && self.diag.explained() == explained && !is_wild(expr)
             {
                 self.diag.record(
@@ -652,7 +748,10 @@ impl<'a> Analyzer<'a> {
                     format!("expression `{}` is not typed", shorten(&expr.to_string())),
                 );
             }
-            self.check_references(expr, scope);
+            // A bare column was checked by typing it.
+            if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+                self.check_references(expr, scope);
+            }
             let mut nullability = self.nullability(expr, scope, facts);
             // Not NULL whichever way the conditions hold: `COALESCE(a, c)` under
             // `a IS NOT NULL OR c IS NOT NULL`.
@@ -671,7 +770,10 @@ impl<'a> Analyzer<'a> {
             {
                 nullability = Nullability::Nullable;
             }
-            let json = self.column_json(expr, sql_type.as_deref(), scope)?;
+            let json = match converted {
+                Some(_) => None,
+                None => self.column_json(expr, sql_type.as_deref(), scope)?,
+            };
             columns.push(Column {
                 name,
                 python_type,
@@ -725,6 +827,7 @@ impl<'a> Analyzer<'a> {
             Some((_, fields)) => {
                 // The composite itself needs no Python type, only its fields.
                 self.diag.rewind(mark);
+                self.check_references(root, scope);
                 fields
                     .iter()
                     .filter(|field| !field.invisible)
@@ -826,6 +929,34 @@ pub(super) fn set_branches(body: &SetExpr) -> Vec<&SetExpr> {
         }
         SetExpr::Query(query) if query.with.is_none() => set_branches(&query.body),
         branch => vec![branch],
+    }
+}
+
+/// The branches of [`set_branches`], each with the operator that joins it to the first
+/// branch: that of the operation whose left side holds the first branch. `joined` is that
+/// operator once the walk is right of the first branch.
+fn set_operators<'b>(
+    body: &'b SetExpr,
+    joined: Option<&SetOperator>,
+    into: &mut Vec<(&'b SetExpr, String)>,
+) {
+    match body {
+        SetExpr::SetOperation {
+            left, right, op, ..
+        } => {
+            set_operators(left, joined, into);
+            set_operators(right, joined.or(Some(op)), into);
+        }
+        SetExpr::Query(query) if query.with.is_none() => set_operators(&query.body, joined, into),
+        branch => into.push((branch, joined.map_or_else(String::new, ToString::to_string))),
+    }
+}
+
+/// `count` `noun`s, the noun plural unless the count is one.
+fn plural(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        _ => format!("{count} {noun}s"),
     }
 }
 

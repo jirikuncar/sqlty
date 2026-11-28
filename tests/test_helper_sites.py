@@ -3,7 +3,8 @@
 The corner cases pin down how a call is resolved where a name is bound more than once or
 an import is unusual; the expected calls document the behaviour. Generated modules then mix
 those imports and calls in every block kind. Raise the number of generated examples with
-``SQLTY_FUZZ_EXAMPLES``.
+``SQLTY_FUZZ_EXAMPLES``
+under ``--hypothesis-profile=fuzz``.
 """
 
 from __future__ import annotations
@@ -15,9 +16,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from sqlty._helpers import HelperIndex
-from sqlty._source import ParsedSource
-from sqlty.core import _helper_sites
+from sqlty.core import HelperIndex, ParsedSource, helper_sites
 
 EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 HEADER = "from typing import Annotated\nfrom sqlty import SQL\n"
@@ -53,7 +52,7 @@ def both(text: str, index: HelperIndex, module: str = "app.use") -> list[tuple[i
             parsed.position(start)[0] if start is not None else lines and lines[0],
             next(iter(queries), None),
         )
-        for lines, queries, _, start in _helper_sites(parsed, index)
+        for lines, queries, _, start in helper_sites(parsed, index)
     ]
 
 
@@ -113,6 +112,10 @@ CASES = {
     # `sqlty.drivers.psycopg.execute` is not the helper `execute` of the index.
     "driver helper of the same name": (
         "from sqlty.drivers.psycopg import execute\nexecute(conn, 'SELECT 1')\n",
+        [],
+    ),
+    "asyncpg driver helper of the same name": (
+        "from sqlty.drivers.asyncpg import execute\nexecute(conn, 'SELECT 1')\n",
         [],
     ),
     "methods": (

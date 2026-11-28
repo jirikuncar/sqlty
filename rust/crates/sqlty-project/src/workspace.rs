@@ -36,6 +36,9 @@ type Configured = Vec<(
     Result<Arc<Directory>, String>,
 )>;
 
+/// A schema file, its diagnostics and its text.
+type CheckedSchema = (PathBuf, Vec<Diagnostic>, Arc<str>);
+
 /// A module with its settings and helpers.
 type Prepared = (PathBuf, Arc<FileSettings>, Arc<HelperIndex>);
 
@@ -116,6 +119,13 @@ pub struct Completion {
     pub import_style: Option<String>,
     /// Where the helper calls of the buffer pass a query: byte offsets of the literals.
     pub helper_starts: Vec<usize>,
+    /// The SQL the schema was loaded from.
+    pub schema_sql: Option<Arc<str>>,
+    /// Each file of `schema_sql`, and where it starts in it.
+    pub schema_files: Vec<(PathBuf, usize)>,
+    /// How the buffer names its queries, when it is a `.sql` file the project's `queries`
+    /// name; `None` for a Python module.
+    pub query_format: Option<queries::Format>,
 }
 
 impl Workspace {
@@ -201,7 +211,7 @@ impl Workspace {
         for (path, read) in collected.into_iter().zip(read) {
             match read {
                 Ok(module) => {
-                    workspace.settings_at(&module.resolved)?;
+                    workspace.directory_at(parent(&module.resolved))?;
                     workspace.order.push(path.clone());
                     workspace.modules.insert(path, module);
                 }
@@ -249,6 +259,8 @@ impl Workspace {
             return;
         }
         let module = self.module(path, Arc::from(text), true);
+        // Loaded now, as `open` loads it; a failure is reported with the module's settings.
+        let _ = self.directory_at(parent(&module.resolved));
         if self.modules.insert(path.to_path_buf(), module).is_none() {
             self.order.push(path.to_path_buf());
         }
@@ -467,6 +479,67 @@ impl Workspace {
         Ok(sources)
     }
 
+    /// The schema checks (`tenant-policy`) of the schema files of the configurations under
+    /// the paths, or of those that load `only`: each file once, as `(path, diagnostics,
+    /// text)`, the path resolved. A file changed on disk since its schema was loaded is left
+    /// out.
+    fn schema_checks(&mut self, only: Option<&Path>) -> Result<Vec<CheckedSchema>, String> {
+        let mut seen = HashSet::new();
+        let mut found = Vec::new();
+        for source in self.schema_sources()? {
+            let settings = &source.settings;
+            let loads = |only: &Path| {
+                let mut files = settings.schema_files.iter();
+                files.any(|path| self.files.canonical(path) == only)
+            };
+            if settings.dialect != "postgres"
+                || only.is_some_and(|only| !loads(only))
+                || !seen.insert(settings.schema_files.clone())
+            {
+                continue;
+            }
+            let texts: Option<Vec<Arc<str>>> = (settings.schema_files.iter())
+                .map(|path| self.files.text(path).map(Arc::from))
+                .collect();
+            let loaded =
+                |texts: &Vec<Arc<str>>| Some(&*texts.join("\n")) == settings.schema_sql.as_deref();
+            let (Some(schema), Some(texts)) = (&settings.schema, texts.filter(loaded)) else {
+                continue;
+            };
+            let rules: Vec<_> = (source.files.iter())
+                .map(|settings| Checker::of(settings, None).rules)
+                .collect();
+            let files: Vec<(&str, &_)> = texts.iter().map(|text| &**text).zip(&rules).collect();
+            let checked = sqlty_python::migrations::check_schema(schema, &files);
+            for ((path, text), diagnostics) in settings.schema_files.iter().zip(&texts).zip(checked)
+            {
+                found.push((self.files.canonical(path), diagnostics, Arc::clone(text)));
+            }
+        }
+        Ok(found)
+    }
+
+    /// The schema checks of the schema files under the paths, relative to the current
+    /// directory when under it, sorted: `(path, diagnostics, text)`.
+    pub fn schema_diagnostics(&mut self) -> Result<Vec<CheckedSchema>, String> {
+        let roots: Vec<PathBuf> = self.paths.iter().map(|path| self.resolved(path)).collect();
+        let cwd = self.files.canonical(&self.flags.cwd);
+        let mut found: Vec<_> = self
+            .schema_checks(None)?
+            .into_iter()
+            .filter(|(path, ..)| roots.iter().any(|root| path.starts_with(root)))
+            .map(|(path, diagnostics, text)| {
+                let shown = path
+                    .strip_prefix(&cwd)
+                    .map_or(path.clone(), Path::to_path_buf);
+                (shown, diagnostics, text)
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found.dedup_by(|a, b| a.0 == b.0);
+        Ok(found)
+    }
+
     /// The databases of the configuration of the directory of `path`, each with its
     /// settings: the project's own first, under [`analyzer::DEFAULT`].
     pub fn databases(&mut self, path: &Path) -> Result<Vec<(String, Arc<FileSettings>)>, String> {
@@ -527,9 +600,12 @@ impl Workspace {
     }
 
     fn index(&mut self) -> Arc<HelperIndex> {
-        if let Some(index) = &self.index {
-            return Arc::clone(index);
-        }
+        let index = self.index.clone().unwrap_or_else(|| self.built_index());
+        self.index = Some(Arc::clone(&index));
+        index
+    }
+
+    fn built_index(&self) -> Arc<HelperIndex> {
         let mut builder = Builder::new(self.version);
         for path in &self.order {
             let module = &self.modules[path];
@@ -538,9 +614,7 @@ impl Workspace {
                 builder.add_found(name, Arc::clone(source), &module.helpers);
             }
         }
-        let index = builder.build();
-        self.index = Some(Arc::clone(&index));
-        index
+        builder.build()
     }
 
     /// The index with the `functions` of `settings` registered.
@@ -606,15 +680,16 @@ impl Workspace {
     fn load_directory(&self, directory: &Path) -> Result<Arc<Directory>, String> {
         let mut warn = |warning| self.schemas.warn(warning);
         let loaded = self.flags.load(directory, &self.discovery, &mut warn)?;
-        let mut configs = self.configs.lock().unwrap_or_else(PoisonError::into_inner);
         let key = (
             loaded.label.clone(),
             loaded.base.clone(),
             loaded.table.clone(),
         );
-        if let Some((_, made)) = configs.iter().find(|(known, _)| *known == key) {
+        let configs = || self.configs.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, made)) = configs().iter().find(|(known, _)| *known == key) {
             return made.clone();
         }
+        // Not under the lock: a schema load waits on the pool, which may run another load.
         let made = Directory::new(
             loaded,
             &self.flags,
@@ -623,7 +698,7 @@ impl Workspace {
             self.version,
         )
         .map(Arc::new);
-        configs.push((key, made.clone()));
+        configs().push((key, made.clone()));
         made
     }
 
@@ -651,7 +726,7 @@ impl Workspace {
     /// The settings of the file at the resolved path `resolved`.
     fn settings_at(&mut self, resolved: &Path) -> Result<Arc<FileSettings>, String> {
         let directory = self.directory_at(parent(resolved))?;
-        Ok(directory.file(resolved, &self.discovery))
+        Ok(directory.file(resolved))
     }
 
     /// The diagnostics of every module, in order, on all cores, without the
@@ -789,26 +864,59 @@ impl Workspace {
         Ok(lines)
     }
 
-    /// Every module with its settings and helpers.
+    /// Every module with its settings and helpers: the index is built while the settings
+    /// of the modules are found, on all cores.
     fn prepared(&mut self) -> Result<Vec<Prepared>, String> {
-        self.order
-            .clone()
+        let this = &*self;
+        let (index, found) = pool().install(|| {
+            rayon::join(
+                || this.index.clone().unwrap_or_else(|| this.built_index()),
+                || {
+                    this.order
+                        .par_iter()
+                        .map(|path| {
+                            // `open` and `update` load the directory of every module.
+                            let resolved = &this.modules[path].resolved;
+                            let directory = this.directories[parent(resolved)].clone();
+                            let settings = directory.map(|directory| directory.file(resolved));
+                            (path.clone(), settings)
+                        })
+                        .collect::<Vec<_>>()
+                },
+            )
+        });
+        self.index = Some(index);
+        let mut helpers: HashMap<*const FileSettings, Arc<HelperIndex>> = HashMap::new();
+        found
             .into_iter()
-            .map(|path| {
-                let resolved = self.modules[&path].resolved.clone();
-                let settings = self.settings_at(&resolved)?;
-                let helpers = self.helpers(&settings);
+            .map(|(path, settings)| {
+                let settings = settings?;
+                let helpers = match helpers.get(&Arc::as_ptr(&settings)) {
+                    Some(found) => Arc::clone(found),
+                    None => {
+                        let found = self.helpers(&settings);
+                        helpers.insert(Arc::as_ptr(&settings), Arc::clone(&found));
+                        found
+                    }
+                };
                 Ok((path, settings, helpers))
             })
             .collect()
     }
 
     /// The diagnostics of `text`, the buffer of `path`: a Python module, or a `.sql` file
-    /// whose project's `queries` name it (any other has none).
+    /// of named queries or of a schema while it is saved (any other has none).
     pub fn check(&mut self, path: &Path, text: &str) -> Result<Vec<Diagnostic>, String> {
         let settings = self.settings(path)?;
         if path.extension().is_some_and(|extension| extension == "sql") {
-            return self.check_queries(path, text);
+            let mut found = self.check_queries(path, text)?;
+            let resolved = self.resolved(path);
+            let schema = self.schema_checks(Some(&resolved))?;
+            let schema = schema.into_iter().find(|(file, ..)| *file == resolved);
+            if let Some((_, diagnostics, _)) = schema.filter(|(.., checked)| **checked == *text) {
+                found.extend(diagnostics);
+            }
+            return Ok(found);
         }
         self.update(path, text);
         let helpers = self.helpers(&settings);
@@ -828,16 +936,7 @@ impl Workspace {
     /// project's `queries` do not name it.
     pub fn check_queries(&mut self, path: &Path, text: &str) -> Result<Vec<Diagnostic>, String> {
         let settings = self.settings(path)?;
-        let resolved = self.resolved(path);
-        let named = settings.base.as_ref().is_some_and(|base| {
-            project::names_query_file(
-                path,
-                &resolved,
-                &self.files.canonical(base),
-                &settings.queries,
-            )
-        });
-        if !named {
+        if !self.names_query_file(path, &settings) {
             return Ok(Vec::new());
         }
         let name = path
@@ -941,20 +1040,47 @@ impl Workspace {
     }
 
     /// What completion reads of the buffer [`Workspace::check`] last read for `path`.
+    /// A `.sql` file gets it only when the project's `queries` name it.
     pub fn completion(&mut self, path: &Path) -> Option<Completion> {
         let settings = self.settings(path).ok()?;
-        let helpers = self.helpers(&settings);
-        let module = self.modules.get(path)?;
-        let checker = Checker::of(&settings, Some(&helpers));
-        let helper_starts = match &module.parsed() {
-            Some(parsed) => module::helper_starts(parsed, parsed.module.as_deref(), &checker),
-            None => Vec::new(),
+        let (helper_starts, query_format) = if path.extension().is_some_and(|ext| ext == "sql") {
+            self.names_query_file(path, &settings)
+                .then_some((Vec::new(), Some(settings.query_format)))?
+        } else {
+            let helpers = self.helpers(&settings);
+            let module = self.modules.get(path)?;
+            let checker = Checker::of(&settings, Some(&helpers));
+            let starts = match &module.parsed() {
+                Some(parsed) => module::helper_starts(parsed, parsed.module.as_deref(), &checker),
+                None => Vec::new(),
+            };
+            (starts, None)
         };
+        let schema_files = (settings.schema_files.iter())
+            .map(|path| self.files.canonical(path))
+            .zip(settings.schema_starts.iter().copied())
+            .collect();
         Some(Completion {
             schema: settings.schema.clone(),
             dialect: settings.dialect,
             import_style: settings.import_style.clone(),
             helper_starts,
+            schema_sql: settings.schema_sql.clone(),
+            schema_files,
+            query_format,
+        })
+    }
+
+    /// Whether the project's `queries` name the `.sql` file `path`.
+    fn names_query_file(&self, path: &Path, settings: &FileSettings) -> bool {
+        let resolved = self.resolved(path);
+        settings.base.as_ref().is_some_and(|base| {
+            project::names_query_file(
+                path,
+                &resolved,
+                &self.files.canonical(base),
+                &settings.queries,
+            )
         })
     }
 }
@@ -1293,6 +1419,7 @@ mod tests {
             sources[1].files[0].schema_files,
             sources[1].settings.schema_files
         );
+        assert!(Arc::ptr_eq(&sources[1].files[0], &sources[1].settings));
         assert!(workspace
             .database(Path::new("/repo/app/_"), "events")
             .expect("reads")
@@ -1313,7 +1440,7 @@ mod tests {
 
     #[test]
     fn queries_of_another_dialect_are_counted_and_typed() {
-        const CONFIG: &str = "[project]\nrequires-python = \">=3.15\"\n\n[tool.sqlty]\nschema = \"app.sql\"\n\n[tool.sqlty.databases.lite]\ndialect = \"sqlite\"\nschema = \"lite.sql\"\n";
+        const CONFIG: &str = "[project]\nrequires-python = \">=3.15\"\n\n[tool.sqlty]\nschema = \"app.sql\"\n\n[tool.sqlty.databases.lite]\ndialect = \"sqlite\"\nschema = \"lite.sql\"\n\n[tool.sqlty.databases.copy]\ninclude = [\"copy/**\"]\n";
         let mut workspace = opened(&[
             ("/repo/pyproject.toml", CONFIG),
             ("/repo/app.sql", "CREATE TABLE users (id INT NOT NULL);"),
@@ -1323,6 +1450,14 @@ mod tests {
                 "q = \"--sql sqlty: db=lite\\nSELECT n FROM events\"\nu = \"--sql sqlty: db=lite\\nSELECT nope FROM events\"\n",
             ),
         ]);
+        let schemas: Vec<_> = workspace
+            .databases(Path::new("/repo/q.py"))
+            .expect("reads")
+            .into_iter()
+            .map(|(_, settings)| settings.schema.clone().expect("loaded"))
+            .collect();
+        assert_eq!(schemas.len(), 3);
+        assert!(schemas[2].shares_data(&schemas[0]) && !schemas[1].shares_data(&schemas[0]));
         let counts = workspace.statistics_all().expect("counts");
         assert_eq!(counts[0].get("typed"), Some(&1));
         assert_eq!(counts[0].get("partially typed"), Some(&1));
@@ -1343,6 +1478,7 @@ mod tests {
             (
                 "/repo/pyproject.toml",
                 "[tool.sqlty]\nschema = [\"schema.sql\", \"gone.sql\", \"none/*.sql\"]\n\
+                 types = { DATE = \"str\" }\n\
                  [tool.sqlty.databases.logs]\ntypes = { \"t.c\" = \"int\" }\n",
             ),
             (

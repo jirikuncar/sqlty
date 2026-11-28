@@ -2,7 +2,8 @@
 
 Generated packages define helpers, row types and aliases, re-export them, import each
 other in cycles and register configured functions; a module using them is checked with
-their ``index``. Raise the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``.
+their ``index``. Raise the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
+under ``--hypothesis-profile=fuzz``.
 """
 
 from __future__ import annotations
@@ -17,9 +18,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from sqlty import _core
-from sqlty._helpers import HelperIndex
-from sqlty._source import ParsedSource
-from sqlty.core import Settings, check_source
+from sqlty.core import HelperIndex, ParsedSource, Settings, check_source
 from tests.test_rust_check import QUERIES, RULES, SCHEMAS, arguments
 from tests.test_rust_types import FUZZ, parses
 

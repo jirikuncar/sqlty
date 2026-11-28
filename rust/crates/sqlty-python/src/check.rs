@@ -30,10 +30,13 @@ use crate::rows::{
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::generic::is_word;
 use crate::types::info::{Dict, Kind, TypeInfo};
-use crate::types::resolve::slice_items;
+use crate::types::pydantic::Known;
+use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{bound_names, Source};
+use crate::types::ty::Lit;
 use crate::unparse::unparse;
 use crate::{drivers, module, templates};
 
@@ -393,6 +396,11 @@ fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
     }
 }
 
+/// `n parameter(s)`.
+fn parameters(n: usize) -> String {
+    format!("{n} parameter{}", plural(n))
+}
+
 /// The type a value annotated `expr` has, as argument
 /// types are spelled.
 fn annotation_type(expr: Option<&Expr>, imported: &Table) -> Option<String> {
@@ -520,6 +528,12 @@ impl<'a> Module<'a, '_> {
             || self.enabled(Rule::ExtraParam))
         {
             return;
+        }
+        // `select_star` analyzes these anyway: analyzed first, their parameters reuse the tree.
+        for (call, _) in self.calls() {
+            if let Some(query) = call.query.as_deref().filter(|query| !query.is_empty()) {
+                self.ctx.analyses.of(query);
+            }
         }
         let mut reports = Vec::new();
         if self.enabled(Rule::ParamTypeMismatch) {
@@ -749,15 +763,51 @@ impl<'a> Module<'a, '_> {
         params: &[analyzer::Param],
     ) -> Vec<String> {
         let name = unparse(declared, &self.source.text);
-        let (declared, source) = if shadowed {
+        let (resolved, source) = if shadowed {
             (declared, self.source)
         } else {
             self.unaliased(declared, self.source)
         };
+        let is_no_params =
+            dotted(declared).is_some_and(|d| d.rsplit('.').next() == Some("NoParams"));
+        match union_members(resolved).as_slice() {
+            members @ [_, _, ..] if !is_no_params => {
+                let mut found: Vec<String> = members
+                    .iter()
+                    .flat_map(|member| match member {
+                        Some(member) => self.member_params_diagnostics(
+                            &unparse(member, &source.text),
+                            member,
+                            source,
+                            params,
+                        ),
+                        None if !params.is_empty() => vec![format!(
+                            "None takes none but the query has {}",
+                            parameters(params.len())
+                        )],
+                        None => Vec::new(),
+                    })
+                    .collect();
+                found.dedup();
+                found
+            }
+            _ => self.member_params_diagnostics(&name, resolved, source, params),
+        }
+    }
+
+    /// [`Self::declared_params_diagnostics`] of `declared`, a type in `source` named `name`
+    /// that is not a union.
+    fn member_params_diagnostics(
+        &self,
+        name: &str,
+        declared: &Expr,
+        source: &Source,
+        params: &[analyzer::Param],
+    ) -> Vec<String> {
         let text = &source.text;
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let dotted_name = dotted(declared).unwrap_or_default();
-        let count = |n: usize| format!("{n} parameter{}", plural(n));
+        let count = parameters;
         // `(label, annotation, parameter, key)`
         let mut pairs: Vec<(String, &Expr, &analyzer::Param, String)> = Vec::new();
         let info = self.row_type_in(&unparse(declared, text), source, &self.ctx.type_defs);
@@ -861,7 +911,36 @@ impl<'a> Module<'a, '_> {
         let typed = dialect != "sqlite";
         let postgres = dialect == "postgres" || dialect == "postgresql";
         let mut found = Vec::new();
+        let resolver = Resolver {
+            aliases: &source.aliases,
+            imports: None,
+            known: Known::Imported,
+            version: source.version,
+        };
         for (label, annotation, param, key) in pairs {
+            // The annotation of a key of a TypedDict is of the source that defines it.
+            let defined = info.and_then(|info| {
+                info.annotations
+                    .values()
+                    .find(|a| std::ptr::eq(&a.expr, annotation))
+            });
+            let annotation_text = defined.map_or(text.as_ref(), |a| a.source.as_ref());
+            // MySQL compares with case-insensitive collations by default.
+            let exact = postgres || dialect == "sqlite";
+            let column = param.literal.as_deref().filter(|_| exact);
+            let column = column.and_then(column_literal_values);
+            let declared = resolver.resolve(annotation, annotation_text, &NoNames);
+            if let (Some(column), Some(declared)) = (column, declared) {
+                let extra = extra_literals(&declared, &column);
+                if !extra.is_empty() {
+                    let spelled = unparse(annotation, annotation_text);
+                    let extra: Vec<String> = extra.iter().map(Lit::repr).collect();
+                    found.push(format!(
+                        "{label} is {spelled} but query parameter {key} is never {}",
+                        extra.join(", ")
+                    ));
+                }
+            }
             for member in union_members(annotation) {
                 let actual = annotation_type(member, &source.imports);
                 if actual.as_deref() != Some("None") && !(typed && !param.cast) {
@@ -875,15 +954,7 @@ impl<'a> Module<'a, '_> {
                     false,
                 ) {
                     let expected = problem.split(", got ").next().unwrap_or(&problem);
-                    // The annotation of a key of a TypedDict is of the source that defines it.
-                    let spelled = match info.and_then(|info| {
-                        info.annotations
-                            .values()
-                            .find(|a| std::ptr::eq(&a.expr, annotation))
-                    }) {
-                        Some(annotation) => annotation.unparse(),
-                        None => unparse(annotation, text),
-                    };
+                    let spelled = unparse(annotation, annotation_text);
                     found.push(format!(
                         "{label} is {spelled} but query parameter {key} {expected}"
                     ));
@@ -1206,6 +1277,7 @@ pub fn crashed(cause: &str, rules: &RuleConfig) -> Found {
         line: 1,
         span: 0..0,
         fix: Vec::new(),
+        related: Vec::new(),
     };
     Found {
         diagnostics: rules
@@ -1240,6 +1312,7 @@ pub fn unparsed(text: &str, run: &Run<'_>) -> Found {
             line: lines.line(lint.query_start),
             span: lint.span,
             fix: Vec::new(),
+            related: Vec::new(),
         }));
     }
     found.sort_by_key(|diagnostic| diagnostic.line);
@@ -1426,6 +1499,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             line: source.lines.line(lint.query_start),
             span: lint.span,
             fix: Vec::new(),
+            related: Vec::new(),
         }));
     }
     let queries: Vec<RowQuery> = if may_wrap(text, import_line) {

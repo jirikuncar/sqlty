@@ -123,6 +123,44 @@ def remove(cur: psycopg.Cursor, age: bytes) -> None:
     cur.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
+### Through an alias or a `NewType`
+
+A receiver annotated with a name the module binds once to a driver class, or to a
+`NewType` of one, is that driver's.
+
+```python
+from typing import NewType, TypeAlias
+import psycopg
+
+Conn = psycopg.Connection
+PgConn = NewType("PgConn", psycopg.Connection)
+Wrapped = NewType("Wrapped", Conn)
+Cur: TypeAlias = psycopg.Cursor
+
+def remove(conn: Conn, c2: PgConn, c3: Wrapped, cur: Cur, age: bytes) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    c2.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    c3.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    cur.execute("DELETE FROM users WHERE age = %s", (age,))
+```
+
+#### Not when the name is bound twice
+
+```python
+import psycopg
+
+Conn = psycopg.Connection
+Conn = object
+
+def remove(conn: Conn, age: bytes) -> None:
+    # error:
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+```
+
 ## Unrecognised receivers and unknown arguments are skipped
 
 ```python
@@ -195,6 +233,27 @@ async def main(rows: list[tuple[int, str]]) -> None:
     await conn.fetchmany("INSERT INTO users (id, name) VALUES ($1, $2) RETURNING id", [(1,)])
     # error: [param-type-mismatch] "parameter 2 expects str, got int"
     await conn.fetchmany("INSERT INTO users (id, name) VALUES ($1, $2) RETURNING id", args=[[1, 2]])
+```
+
+### `sqlty.drivers.asyncpg` helpers
+
+The helpers pass the arguments after the query as asyncpg does.
+
+```python
+import asyncpg
+
+from sqlty import SQL
+from sqlty.drivers.asyncpg import execute, fetch, fetchrow, fetchval
+
+async def main() -> None:
+    conn = await asyncpg.connect("postgres://x")
+    await fetch(conn, SQL[tuple[int]]("SELECT id FROM users WHERE id = $1"), 1)
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    await fetchrow(conn, SQL[tuple[int]]("SELECT id FROM users WHERE id = $1"), b"1")
+    # error: [param-type-mismatch] "parameter 1 expects int, got str"
+    await fetchval(conn, SQL[tuple[int]]("SELECT id FROM users WHERE id = $1"), "1")
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    await execute(conn, "DELETE FROM users WHERE id = $1 AND age = $2", 1)
 ```
 
 ### asyncpg does not convert text

@@ -29,6 +29,11 @@ impl<'a> Lookup<'a> {
         self.catalog
     }
 
+    /// The Python type the project sets for values of `sql_type`.
+    pub(crate) fn type_override(&self, sql_type: &str) -> Option<&'a str> {
+        self.catalog.overrides.for_type(sql_type)
+    }
+
     fn find(&self, name: &str) -> Option<&'a Relation> {
         if let Some(&found) = self.found.borrow().get(name) {
             return found;
@@ -36,6 +41,11 @@ impl<'a> Lookup<'a> {
         let found = self.catalog.find(name);
         self.found.borrow_mut().insert(name.into(), found);
         found
+    }
+
+    /// Where the schema defines the relation `name`, and its comments.
+    pub(crate) fn source(&self, name: &str) -> Option<&'a super::Source> {
+        self.catalog.source(name).map(|(_, source)| source)
     }
 
     /// Columns of the table `name`, or `None` for a view, an unknown name or a table of
@@ -50,6 +60,8 @@ impl<'a> Lookup<'a> {
     /// The column `column` of the table `name`: `None` when `table` would be, `Some(None)`
     /// when the table has no such column.
     pub(crate) fn column(&self, name: &str, column: &str) -> Option<Option<&'a SchemaColumn>> {
+        #[cfg(test)]
+        tests::COLUMNS.with(|count| count.set(count.get() + 1));
         match self.find(name)? {
             Relation::Table(table) => Some(table.column(column)),
             _ => None,
@@ -61,6 +73,14 @@ impl<'a> Lookup<'a> {
     pub(crate) fn nonnull_groups(&self, name: &str) -> &'a [Vec<String>] {
         match self.find(name) {
             Some(Relation::Table(table)) => &table.nonnull_groups,
+            _ => &[],
+        }
+    }
+
+    /// The conditions of the `CHECK` constraints of the table `name`, by bare column names.
+    pub(crate) fn checks(&self, name: &str) -> &'a [sqlparser::ast::Expr] {
+        match self.find(name) {
+            Some(Relation::Table(table)) => &table.checks,
             _ => &[],
         }
     }
@@ -95,22 +115,36 @@ impl Deref for Lookup<'_> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use crate::analyzer::{analyze_select, load_schema};
+    use std::cell::Cell;
+
+    use crate::analyzer::{analyze_with_diagnostics, load_schema};
     use crate::catalog::visited;
 
+    thread_local! {
+        /// How many columns [`super::Lookup::column`] looked up on this thread.
+        pub(super) static COLUMNS: Cell<usize> = const { Cell::new(0) };
+    }
+
     #[test]
-    fn an_analysis_finds_each_table_once_whatever_it_reads_of_it() {
-        let columns: Vec<String> = (0..32).map(|i| format!("c{i}")).collect();
+    fn an_analysis_finds_each_table_once_and_each_selected_column_twice() {
+        let columns: Vec<String> = (0..64).map(|i| format!("c{i}")).collect();
         let schema = load_schema(
             &format!("CREATE TABLE t ({} INTEGER);", columns.join(" INTEGER, ")),
             "postgres",
         );
         let lookups = |n: usize| {
             let sql = format!("SELECT {} FROM t WHERE c0 = 1", columns[..n].join(", "));
-            visited(|| {
-                analyze_select(&sql, "postgres", Some(&schema)).unwrap();
-            })
+            COLUMNS.with(|count| count.set(0));
+            let tables = visited(|| {
+                analyze_with_diagnostics(&sql, "postgres", Some(&schema));
+            });
+            (tables, COLUMNS.with(Cell::get))
         };
-        assert_eq!(lookups(1), lookups(32));
+        let (one, _) = lookups(1);
+        let (tables, half) = lookups(32);
+        let (_, all) = lookups(64);
+        assert_eq!(one, tables);
+        // Once for its type, once for its nullability.
+        assert_eq!(all - half, 2 * 32);
     }
 }

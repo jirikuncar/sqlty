@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
 use sqlparser::tokenizer::Span;
 
 pub use sqlty_rules::Rule;
@@ -31,6 +32,37 @@ pub struct NameDiagnostic {
     pub column: Option<String>,
     /// A rule reporting the same mistake: where it is on, this diagnostic is not shown.
     pub shadowed_by: Option<Rule>,
+    /// Other places of the query it is about, each with what is there: the tables an
+    /// ambiguous column is in.
+    pub related: Vec<Related>,
+}
+
+/// A place of the query a diagnostic points at besides its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Related {
+    /// What is there, for the user: "column `id` is here".
+    pub message: String,
+    /// Its bytes in the query, when known.
+    pub span: Option<Range<usize>>,
+    /// Where sqlparser read it, turned into `span` once the query's text is at hand.
+    pub(crate) at: Span,
+}
+
+impl Related {
+    pub(crate) fn new(at: Span, message: impl Into<String>) -> Self {
+        Related {
+            message: message.into(),
+            span: None,
+            at,
+        }
+    }
+}
+
+impl NameDiagnostic {
+    /// A diagnostic of `rule` saying `message`, about no name.
+    pub(crate) fn new(rule: Rule, message: impl Into<String>) -> Self {
+        found(rule, message.into())
+    }
 }
 
 #[derive(Default)]
@@ -39,12 +71,41 @@ struct Inner {
     enabled: bool,
     /// Each diagnostic with where sqlparser read its node, empty when unknown.
     items: Vec<(NameDiagnostic, Span)>,
+    /// The rules of `items` by message, each pair recorded once.
+    recorded: FxHashMap<String, Vec<Rule>>,
     /// The spans of the nodes being analyzed, innermost last; see [`Diagnostics::at`].
     at: Vec<Span>,
     /// Untyped results accounted for so far, recorded or deliberately silent.
     explained: usize,
     /// The columns the completion placeholder could name, once the analyzer reaches it.
     probe: Option<Vec<crate::analyzer::Candidate>>,
+}
+
+impl Inner {
+    /// Drop the items from `start` on that `keep` rejects.
+    fn drop_since(&mut self, start: usize, keep: impl Fn(Rule) -> bool) {
+        if self
+            .items
+            .get(start..)
+            .is_none_or(|tail| tail.iter().all(|(item, _)| keep(item.rule)))
+        {
+            return;
+        }
+        for (item, span) in self.items.split_off(start) {
+            if keep(item.rule) {
+                self.items.push((item, span));
+            } else if self
+                .recorded
+                .get_mut(item.message.as_str())
+                .is_none_or(|rules| {
+                    rules.retain(|rule| *rule != item.rule);
+                    rules.is_empty()
+                })
+            {
+                self.recorded.remove(item.message.as_str());
+            }
+        }
+    }
 }
 
 /// A shared, append-only list of diagnostics; clones record into the same list.
@@ -99,6 +160,21 @@ impl Diagnostics {
         });
     }
 
+    /// [`Diagnostics::record_about`] pointing at `related` places too.
+    pub(crate) fn record_related(
+        &self,
+        rule: Rule,
+        message: impl Into<String>,
+        column: Option<&str>,
+        related: Vec<Related>,
+    ) {
+        self.push(NameDiagnostic {
+            column: column.map(str::to_string),
+            related,
+            ..found(rule, message.into())
+        });
+    }
+
     /// [`Diagnostics::record`], not shown where the rule `by` is on.
     pub(crate) fn record_shadowed(&self, rule: Rule, message: impl Into<String>, by: Rule) {
         self.push(NameDiagnostic {
@@ -109,15 +185,33 @@ impl Diagnostics {
 
     /// Record `item` unless one of its rule and message is recorded already.
     pub(crate) fn push(&self, item: NameDiagnostic) {
+        self.add(item, 1);
+    }
+
+    /// [`Diagnostics::push`] of a finding about a column that is typed, which explains
+    /// no untyped result.
+    pub(crate) fn warn(&self, item: NameDiagnostic) {
+        self.add(item, 0);
+    }
+
+    fn add(&self, item: NameDiagnostic, explains: usize) {
         let mut inner = self.0.borrow_mut();
         if !inner.enabled {
             return;
         }
-        inner.explained += 1;
-        let known = |(found, _): &(NameDiagnostic, Span)| {
-            found.rule == item.rule && found.message == item.message
+        inner.explained += explains;
+        let new = match inner.recorded.get_mut(item.message.as_str()) {
+            Some(rules) if rules.contains(&item.rule) => false,
+            Some(rules) => {
+                rules.push(item.rule);
+                true
+            }
+            None => {
+                inner.recorded.insert(item.message.clone(), vec![item.rule]);
+                true
+            }
         };
-        if !inner.items.iter().any(known) {
+        if new {
             let at = inner.at.last().copied().unwrap_or(Span::empty());
             inner.items.push((item, at));
         }
@@ -167,18 +261,13 @@ impl Diagnostics {
     /// whole turned out typed needs no explanation.
     pub(crate) fn rewind(&self, (items, explained): (usize, usize)) {
         let mut inner = self.0.borrow_mut();
-        inner.items.truncate(items);
+        inner.drop_since(items, |_| false);
         inner.explained = explained;
     }
 
     /// Drop what was recorded after `mark` under a rule `keep` rejects.
     pub(crate) fn retain_since(&self, (items, _): (usize, usize), keep: impl Fn(Rule) -> bool) {
-        let mut inner = self.0.borrow_mut();
-        let mut index = 0;
-        inner.items.retain(|(item, _)| {
-            index += 1;
-            index <= items || keep(item.rule)
-        });
+        self.0.borrow_mut().drop_since(items, keep);
     }
 
     /// Everything recorded so far, in order, without spans.
@@ -213,6 +302,7 @@ fn found(rule: Rule, message: String) -> NameDiagnostic {
         table: None,
         column: None,
         shadowed_by: None,
+        related: Vec::new(),
     }
 }
 
@@ -278,6 +368,23 @@ mod tests {
         diag.rewind(mark);
         assert_eq!(diag.items(), [found(Rule::UnknownType, "kept")]);
         assert_eq!(diag.explained(), 1);
+        diag.record(Rule::UnknownType, "dropped");
+        let mark = diag.mark();
+        diag.record(Rule::UnknownColumn, "dropped");
+        diag.record(Rule::UnknownTable, "kept too");
+        diag.retain_since(mark, |rule| rule == Rule::UnknownTable);
+        diag.record(Rule::UnknownColumn, "dropped");
+        let rules: Vec<_> = diag.items().into_iter().map(|d| d.rule).collect();
+        assert_eq!(
+            rules,
+            [
+                Rule::UnknownType,
+                Rule::UnknownType,
+                Rule::UnknownTable,
+                Rule::UnknownColumn
+            ],
+            "what was dropped is recorded again"
+        );
     }
 
     #[test]
@@ -316,6 +423,7 @@ mod tests {
             [
                 "unknown-table",
                 "unknown-column",
+                "deprecated-column",
                 "ambiguous-column",
                 "duplicate-alias",
                 "unknown-function",
@@ -323,12 +431,16 @@ mod tests {
                 "unsupported-syntax",
                 "insert-missing-column",
                 "insert-value-count",
+                "set-column-count",
+                "literal-write",
+                "unmatched-literal",
                 "ungrouped-column",
                 "fanout-aggregate",
                 "chasm-join",
                 "unproven-join",
                 "entity-mismatch",
                 "foreign-key-mismatch",
+                "tenant-scope",
                 "rejected-query",
             ]
         );

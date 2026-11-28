@@ -1,7 +1,10 @@
 //! Name resolution: table scopes, CTE and view sources, `*` expansion and column lookup.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+use rustc_hash::FxHashMap;
 
 use sqlparser::ast::{
     DataType, Expr, Join, JoinConstraint, JoinOperator, JsonTableColumn, ObjectName, TableFactor,
@@ -19,6 +22,7 @@ use super::names::{alias_name, object_name, table_key};
 use super::nullability::Nullability;
 use super::query::{rename_columns, Analyzer, Column};
 use super::table_functions::table_args;
+use super::tenancy::Carried;
 use super::typed::Typed;
 use super::{Inferred, SchemaColumn};
 
@@ -29,6 +33,8 @@ pub(super) struct Source {
     /// cannot be named.
     pub(super) reference: String,
     pub(super) table: Table,
+    /// Where the query names it: its alias, else its table name; empty when unknown.
+    pub(super) span: Span,
 }
 
 /// The relation behind a [`Source`].
@@ -69,15 +75,155 @@ impl Source {
         Source {
             reference,
             table: Table::Named(key),
+            span: Span::empty(),
+        }
+    }
+
+    /// This source, written at `span`.
+    pub(super) fn at(self, span: Span) -> Self {
+        Source { span, ..self }
+    }
+}
+
+/// The sources a statement reads, in query order, found by reference without a scan once
+/// there are more than [`SCANNED`].
+#[derive(Clone, Debug, Default)]
+pub(super) struct Scope {
+    sources: Vec<Source>,
+    /// The position of the first source of each reference, built on the first lookup.
+    index: OnceCell<FxHashMap<Box<str>, usize>>,
+    /// These sources followed by an outer scope, kept for the subqueries that read both.
+    correlated: OnceCell<(Rc<Scope>, Rc<Scope>)>,
+}
+
+/// The most sources [`Scope::position`] scans.
+const SCANNED: usize = 8;
+
+impl Scope {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn push(&mut self, source: Source) {
+        if let Some(index) = self.index.get_mut() {
+            index
+                .entry(source.reference.as_str().into())
+                .or_insert(self.sources.len());
+        }
+        self.correlated = OnceCell::new();
+        self.sources.push(source);
+    }
+
+    /// Moves the first source to the end.
+    pub(super) fn rotate_first_last(&mut self) {
+        self.sources.rotate_left(1);
+        self.index = OnceCell::new();
+        self.correlated = OnceCell::new();
+    }
+
+    /// These sources, then those of `outer`: what a subquery correlated to them reads.
+    /// Built once per outer scope, so subqueries of one clause share it.
+    pub(super) fn with_outer(&self, outer: &Rc<Scope>) -> Rc<Scope> {
+        if let Some((seen, combined)) = self.correlated.get() {
+            if Rc::ptr_eq(seen, outer) {
+                return Rc::clone(combined);
+            }
+        }
+        let combined = Rc::new(Scope::from([&self[..], &outer[..]].concat()));
+        // A second outer scope is rare: only the first is kept.
+        let _ = self
+            .correlated
+            .set((Rc::clone(outer), Rc::clone(&combined)));
+        combined
+    }
+
+    /// The position of the first source read by `reference`.
+    pub(super) fn position(&self, reference: &str) -> Option<usize> {
+        if self.sources.len() <= SCANNED {
+            return self
+                .sources
+                .iter()
+                .position(|source| source.reference == reference);
+        }
+        let index = self.index.get_or_init(|| {
+            let mut index = FxHashMap::default();
+            for (at, source) in self.sources.iter().enumerate() {
+                index.entry(source.reference.as_str().into()).or_insert(at);
+            }
+            index
+        });
+        index.get(reference).copied()
+    }
+
+    /// The first source read by `reference`.
+    pub(super) fn find(&self, reference: &str) -> Option<&Source> {
+        self.position(reference).map(|at| &self.sources[at])
+    }
+
+    /// Whether a source is read by `reference`.
+    pub(super) fn reads(&self, reference: &str) -> bool {
+        self.position(reference).is_some()
+    }
+}
+
+impl std::ops::Deref for Scope {
+    type Target = [Source];
+
+    fn deref(&self) -> &[Source] {
+        &self.sources
+    }
+}
+
+impl From<Vec<Source>> for Scope {
+    fn from(sources: Vec<Source>) -> Self {
+        Self {
+            sources,
+            index: OnceCell::new(),
+            correlated: OnceCell::new(),
         }
     }
 }
 
-/// The sources a statement reads, in query order.
-pub(super) type Scope = Vec<Source>;
+impl FromIterator<Source> for Scope {
+    fn from_iter<I: IntoIterator<Item = Source>>(sources: I) -> Self {
+        Vec::from_iter(sources).into()
+    }
+}
+
+impl Extend<Source> for Scope {
+    fn extend<I: IntoIterator<Item = Source>>(&mut self, sources: I) {
+        for source in sources {
+            self.push(source);
+        }
+    }
+}
+
+impl IntoIterator for Scope {
+    type Item = Source;
+    type IntoIter = std::vec::IntoIter<Source>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.sources.into_iter()
+    }
+}
+
+impl<'s> IntoIterator for &'s Scope {
+    type Item = &'s Source;
+    type IntoIter = std::slice::Iter<'s, Source>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.sources.iter()
+    }
+}
+
+impl PartialEq for Scope {
+    fn eq(&self, other: &Self) -> bool {
+        self.sources == other.sources
+    }
+}
 
 pub(super) fn table_scope(factor: &TableFactor, dialect: SqlDialect) -> Scope {
-    vec![table_source(factor, dialect)]
+    vec![table_source(factor, dialect)].into()
 }
 
 /// The one source a table factor of FROM gives.
@@ -93,9 +239,38 @@ pub(super) fn table_source(factor: &TableFactor, dialect: SqlDialect) -> Source 
                 || object_name(name),
                 |alias| alias.name.value.to_lowercase(),
             );
-            Source::named(reference, table_key(name, dialect))
+            Source::named(reference, table_key(name, dialect).into_owned()).at(written_at(factor))
         }
         other => opaque_source(other),
+    }
+}
+
+/// Where a FROM item is written: its table and alias, or the alias of a subquery.
+/// O(1): neither spans a subquery nor a function's arguments.
+pub(super) fn written_at(factor: &TableFactor) -> Span {
+    let alias = match factor {
+        TableFactor::Table { name, alias, .. } => {
+            let name = name.0.iter().map(Spanned::span);
+            return Span::union_iter(name.chain(alias.iter().map(|alias| alias.name.span)));
+        }
+        TableFactor::Derived { alias, .. }
+        | TableFactor::TableFunction { alias, .. }
+        | TableFactor::Function { alias, .. }
+        | TableFactor::UNNEST { alias, .. }
+        | TableFactor::JsonTable { alias, .. }
+        | TableFactor::NestedJoin { alias, .. } => alias,
+        _ => &None,
+    };
+    alias
+        .as_ref()
+        .map_or(Span::empty(), |alias| alias.name.span)
+}
+
+/// The last part of a table's name, as the query writes it.
+fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
+    match factor {
+        TableFactor::Table { name, .. } => name.0.last()?.as_ident(),
+        _ => None,
     }
 }
 
@@ -137,6 +312,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
     Source {
         reference,
         table: Table::Opaque(description),
+        span: written_at(factor),
     }
 }
 
@@ -286,8 +462,7 @@ pub(super) fn join_constraint(join: &Join) -> Option<&JoinConstraint> {
 pub(super) fn resolve(reference: &str, scope: &Scope) -> Table {
     let reference = reference.to_lowercase();
     scope
-        .iter()
-        .find(|source| source.reference == reference)
+        .find(&reference)
         .map_or(Table::Named(reference), |source| source.table.clone())
 }
 
@@ -303,6 +478,8 @@ pub(super) struct Virtuals {
     names: Rc<HashMap<String, Rc<NameIndex>>>,
     /// Output columns no two rows of a table share, when known (see `output_key`).
     keys: Rc<HashMap<String, Vec<String>>>,
+    /// What a CTE or derived table tells the query reading it about tenant keys.
+    tenancy: Rc<HashMap<String, Rc<Carried>>>,
     /// Subqueries analyzed against exactly these tables; any insert starts a fresh memo.
     pub(super) memo: SubqueryMemo,
 }
@@ -312,12 +489,23 @@ impl Virtuals {
         self.tables.get(table).map(|columns| &**columns)
     }
 
+    /// The names of the CTEs in scope.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.tables
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !name.starts_with('('))
+    }
+
     pub(super) fn contains_key(&self, table: &str) -> bool {
         self.tables.contains_key(table)
     }
 
     pub(super) fn insert(&mut self, table: String, columns: Vec<Column>) {
         self.set_key(&table, None);
+        if self.tenancy.contains_key(&table) {
+            Rc::make_mut(&mut self.tenancy).remove(&table);
+        }
         match NameIndex::of(&columns) {
             Some(index) => {
                 Rc::make_mut(&mut self.names).insert(table.clone(), Rc::new(index));
@@ -333,6 +521,16 @@ impl Virtuals {
 
     pub(super) fn key(&self, table: &str) -> Option<&[String]> {
         self.keys.get(table).map(Vec::as_slice)
+    }
+
+    pub(super) fn carried(&self, table: &str) -> Option<&Carried> {
+        self.tenancy.get(table).map(|carried| &**carried)
+    }
+
+    pub(super) fn set_carried(&mut self, table: &str, carried: Option<Carried>) {
+        if let Some(carried) = carried {
+            Rc::make_mut(&mut self.tenancy).insert(table.to_string(), Rc::new(carried));
+        }
     }
 
     pub(super) fn set_key(&mut self, table: &str, key: Option<Vec<String>>) {
@@ -494,7 +692,7 @@ impl<'a> Analyzer<'a> {
     /// An analyzer for a subquery of an expression: its names may refer to `scope`.
     pub(super) fn correlated(&self, scope: &Scope) -> Analyzer<'a> {
         let mut inner = self.clone();
-        inner.outer = Rc::new([scope.as_slice(), self.outer.as_slice()].concat());
+        inner.outer = scope.with_outer(&self.outer);
         inner
     }
 
@@ -509,7 +707,7 @@ impl<'a> Analyzer<'a> {
             if let Some((reference, columns)) = analyzer.defined_columns(factor) {
                 let table = format!("({reference})");
                 analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table));
+                scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
             // A built-in set-returning function, which may read the relations before it.
@@ -558,7 +756,7 @@ impl<'a> Analyzer<'a> {
                     .map_or(function, |alias| alias.name.value.to_lowercase());
                 let table = format!("({reference})");
                 analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table));
+                scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
             // `LATERAL f(x)` is a `Function`, `f(x)` a `Table` with arguments.
@@ -588,7 +786,7 @@ impl<'a> Analyzer<'a> {
                 );
                 let table = format!("({reference})");
                 analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table));
+                scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
             match factor {
@@ -598,36 +796,40 @@ impl<'a> Analyzer<'a> {
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    scope.push(Source::named(reference, table));
+                    scope.push(Source::named(reference, table.into_owned()).at(written_at(factor)));
                 }
                 TableFactor::Derived {
                     subquery, alias, ..
                 } => {
                     // A LATERAL subquery reads the relations before it.
                     let mut inner = analyzer.clone();
-                    inner.outer = Rc::new([scope.as_slice(), analyzer.outer.as_slice()].concat());
+                    inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
+                    // Without an alias its columns are no nodes a pin can name.
+                    inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner
                         .query_columns(subquery)?
                         .unwrap_or_else(|| vec![Column::unknown("*")]);
                     if let Some(alias) = alias {
                         rename_columns(&mut columns, alias, analyzer.dialect);
                     }
+                    let carried = inner.carried(&columns);
                     let table = derived_table(factor);
                     let key = analyzer.output_key(subquery, &columns);
                     analyzer.virtuals.insert(table.clone(), columns);
                     analyzer.virtuals.set_key(&table, key);
+                    analyzer.virtuals.set_carried(&table, carried);
                     // Without an alias (SQLite, PostgreSQL 16) its columns are read unqualified.
                     let reference = alias
                         .as_ref()
                         .map(|alias| alias.name.value.to_lowercase())
                         .unwrap_or_default();
-                    scope.push(Source::named(reference, table));
+                    scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 other => {
                     let entries = match other {
                         TableFactor::Table {
                             name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => vec![opaque_source(other)],
+                        } if analyzer.is_system_catalog(name) => vec![opaque_source(other)].into(),
                         _ => table_scope(other, analyzer.dialect),
                     };
                     let name = match other {
@@ -636,7 +838,7 @@ impl<'a> Analyzer<'a> {
                     };
                     let _at = analyzer.diag.at(name);
                     for source in &entries {
-                        analyzer.check_table(&source.table);
+                        analyzer.check_table(&source.table, written_name(other));
                     }
                     scope.extend(entries);
                 }
@@ -783,6 +985,7 @@ impl<'a> Analyzer<'a> {
             Some(reference) => vec![Source {
                 reference: reference.to_lowercase(),
                 table: resolve(reference, scope),
+                span: Span::empty(),
             }],
             None => scope
                 .iter()
@@ -809,7 +1012,10 @@ impl<'a> Analyzer<'a> {
     ) -> Option<Vec<Column>> {
         let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
         let mut star = Vec::new();
-        for Source { reference, table } in &sources {
+        for Source {
+            reference, table, ..
+        } in &sources
+        {
             if star.len() > MAX_COLUMNS {
                 break;
             }
@@ -990,13 +1196,15 @@ mod tests {
 
     #[test]
     fn resolve_finds_an_alias_or_falls_back_to_the_name() {
-        let scope = vec![
+        let scope: Scope = vec![
             Source::named("u".into(), "users".into()),
             Source {
                 reference: "g".into(),
                 table: Table::Opaque("table function".into()),
+                span: Span::empty(),
             },
-        ];
+        ]
+        .into();
         assert_eq!(resolve("U", &scope), Table::Named("users".into()));
         assert_eq!(resolve("g", &scope), Table::Opaque("table function".into()));
         assert_eq!(resolve("Other", &scope), Table::Named("other".into()));

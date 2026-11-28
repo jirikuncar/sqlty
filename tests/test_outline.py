@@ -2,7 +2,8 @@
 
 Each case and generated module must give the same row types in Rust as in the oracle, and
 the outline must keep every class ``ast.parse`` finds, in ``ast.walk`` order. Raise the
-number of generated examples with ``SQLTY_FUZZ_EXAMPLES``.
+number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
+under ``--hypothesis-profile=fuzz``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from hypothesis import strategies as st
 
 import sqlty
 from sqlty._core import type_definitions
-from sqlty._source import ParsedSource
+from sqlty.core import ParsedSource
 from tests.test_rust_types import VERSION, python_definitions
 from tests.type_oracle import extract_type_definitions
 from tests.type_oracle.info import TypeInfo

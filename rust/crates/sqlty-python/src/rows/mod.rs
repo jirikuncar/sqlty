@@ -16,15 +16,17 @@ use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::JsonShape;
 
 use crate::analyses::Analyses;
-use crate::checker::{wrapped_queries, Diagnostic};
+use crate::checker::{
+    unchecked_form, unchecked_message, without_none, wrapped_queries, Diagnostic,
+};
 use crate::frozen::Table;
 use crate::options::Options;
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
 use crate::scopes::{Key, Param};
 use crate::types::compat::{
-    accepts, check_type_compatibility, column_literal_values, declared_literal_values, field_type,
-    set_member,
+    accepts, check_type_compatibility, column_literal_values, declared_literal_values,
+    extra_literals, field_type, set_member,
 };
 use crate::types::extract::extract_type_definitions;
 use crate::types::generic::specialize;
@@ -139,6 +141,7 @@ impl Check<'_> {
                 line,
                 span: start..end,
                 fix: Vec::new(),
+                related: Vec::new(),
             },
             redundant: None,
         });
@@ -508,6 +511,12 @@ fn check_structural(
 fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
+        let written = unparse(target, &ctx.source.text);
+        if let Some(form) = unchecked_form(without_none(&written).unwrap_or(&written)) {
+            let message = unchecked_message(name, form);
+            ctx.report(Rule::UncheckedRowType, message, *line, Some(*span));
+            continue;
+        }
         let Some(columns) = ctx.columns(query.as_deref()) else {
             continue;
         };
@@ -590,10 +599,12 @@ fn literal_diagnostics(
     if !missing.is_empty() && rules.is_enabled(Rule::LiteralMismatch) {
         return vec![(Rule::LiteralMismatch, message("can be", &missing))];
     }
-    let mut extra: Vec<&Lit> = admitted.iter().filter(|v| !holds(&inferred, v)).collect();
-    extra.sort_by_key(|value| value.repr());
+    let extra = extra_literals(declared, &inferred);
     if missing.is_empty() && !extra.is_empty() && rules.is_enabled(Rule::RedundantLiteral) {
-        return vec![(Rule::RedundantLiteral, message("is never", &extra))];
+        return vec![(
+            Rule::RedundantLiteral,
+            message("is never", &extra.iter().collect::<Vec<_>>()),
+        )];
     }
     Vec::new()
 }

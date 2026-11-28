@@ -142,7 +142,8 @@ receivers, `execute_fetchall` and `execute_insert` on aiosqlite ones, and
 row) on asyncpg ones. The receiver must be evident in the file: bound to
 `psycopg.connect(...)`, `sqlite3.connect(...)`, `aiosqlite.connect(...)`,
 `asyncpg.connect(...)`, `<connection>.cursor()` (also as `with ... as name` and
-awaited), or annotated with a driver class. The `execute` and `scalar` helpers
+awaited), or annotated with a driver class, directly or through an alias or a
+`NewType` the file binds once. The `execute` and `scalar` helpers
 of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
 The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
 A call with no parameters is a `param-count-mismatch` when the query has
@@ -222,6 +223,8 @@ count = "--sql\nSELECT count(*) FROM users"
   accept only `()`, `{}` or nothing.
 - A parameter is `T | None` unless a `NOT NULL` column stores it, and
   `typing.Any` when its type is unknown or cast (`%s::int` takes anything).
+- A parameter stored in, or compared by `=` or `IN` with, a column of known
+  values (an enum or a `CHECK` list) is a `typing.Literal` of those values.
 
 `rewrite` writes `P` for every `SQL[R]` call that has none, and keeps a `P`
 you wrote. `sqlty check` compares a `P` you wrote with the query
@@ -239,8 +242,20 @@ by_name = SQL[tuple[int], tuple[int, int]]("--sql\nSELECT id FROM users WHERE na
 
 `P` defaults to `Any`, so `SQL[R]` takes any parameters and every `SQL[R]` you
 already have stays valid. A query is typed like a function from `P` to `R`: a
-query that takes `str | None` fits where one that takes `str` is expected, not
-the other way around.
+query that takes `int | None` fits where one that takes `int` is expected, and
+one whose rows are `tuple[str]` fits where `tuple[str | None]` rows are
+expected, not the other way around:
+
+```python
+from sqlty import SQL
+
+
+def names(query: SQL[tuple[str | None], tuple[int]]) -> None: ...
+
+
+names(SQL[tuple[str], tuple[int | None]]("--sql\nSELECT name FROM users WHERE age = %s"))
+# error:
+```
 
 !!! warning "Type checkers become stricter than the driver"
     `P` says what the query needs, not everything psycopg accepts. A type

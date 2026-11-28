@@ -6,8 +6,8 @@
 Only the text between ``<!-- generated:NAME -->`` and ``<!-- /generated:NAME -->``
 is owned by this script; everything else in the pages is hand-written. The
 sources are ``KEY_DOCS`` / ``FUNCTION_KEY_DOCS`` below, ``DEFAULT_EXCLUDE`` in
-``sqlty._config``, the clap commands of ``sqlty-cli`` (``sqlty._core.cli_reference``) and
-the rule pages' front matter (``sqlty._lint.RULES``).
+``sqlty._core``, the clap commands of ``sqlty-cli`` (``sqlty._core.cli_reference``) and
+the rule pages' front matter (``sqlty._core.rules``).
 ``tests/test_docs.py`` runs the ``--check`` comparison.
 """
 
@@ -62,10 +62,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "SQL dialect of queries and schema",
     ),
     "driver": KeyDoc(
-        '`"psycopg"`',
+        '`"psycopg"`, `"asyncpg"`',
         "none",
         "`rewrite`, `check`",
-        "Driver whose own classes type the columns the default mapping leaves untyped: PostgreSQL ranges",
+        "Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types",
     ),
     "schema": KeyDoc(
         "string or list of strings",
@@ -86,10 +86,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "How `queries` files name their queries; `auto` reads each file's first header",
     ),
     "rules": KeyDoc(
-        "table of rule = severity",
+        "table of rule = severity or options",
         "per-rule defaults",
         "`check`",
-        'Severity per lint rule: `"error"`, `"warn"` or `"ignore"`',
+        'Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule\'s options',
     ),
     "overrides": KeyDoc(
         "array of tables",
@@ -150,6 +150,18 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`{}`",
         "`rewrite`, `check`",
         "Python types a converter above the driver gives a SQL type or a column",
+    ),
+    "deprecated-columns": KeyDoc(
+        "table of `table.column` = `{ use, remove-after }`",
+        "`{}`",
+        "`check`",
+        "Columns scheduled for removal: `deprecated-column` reports every read",
+    ),
+    "tenancy": KeyDoc(
+        "table of `table`, `exclude`, `columns`, `session-functions`",
+        "none",
+        "`check`",
+        "The tenant table: `tenant-scope` reports queries that do not filter by its key",
     ),
     "format-command": KeyDoc(
         "list of strings",
@@ -236,11 +248,7 @@ def _anchor(key: str) -> str:
 
 
 def config_blocks() -> dict[str, str]:
-    from sqlty._config import (
-        DEFAULT_EXCLUDE,
-        DISCOVERY_KEYS,
-        TOOL_KEYS,
-    )
+    from sqlty._core import DEFAULT_EXCLUDE, DISCOVERY_KEYS, TOOL_KEYS
 
     assert set(KEY_DOCS) == {*TOOL_KEYS, *DISCOVERY_KEYS}, "KEY_DOCS is out of sync with the keys"
     keys = _table(
@@ -312,20 +320,20 @@ def _options(options: Iterable[tuple[str, str]]) -> str:
 
 
 def rules_blocks() -> dict[str, str]:
-    from sqlty._lint import RULES
+    from sqlty._core import rules
 
     return {
         "rules": _table(
             ("Rule", "Group", "Default", "Fixable", "Reports"),
             [
                 (
-                    f"[`{r.name}`](rules/{r.name}.md)",
-                    r.group,
-                    r.default_severity.value,
-                    "yes" if r.fixable else "no",
-                    r.description,
+                    f"[`{name}`](rules/{name}.md)",
+                    group,
+                    severity,
+                    "yes" if fixable else "no",
+                    summary,
                 )
-                for r in RULES.values()
+                for name, severity, fixable, summary, group in rules()
             ],
         )
     }

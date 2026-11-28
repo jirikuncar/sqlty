@@ -34,6 +34,7 @@ Kind = Literal[
     "decoded",
     "completions",
     "hover",
+    "definition",
     "highlighted",
 ]
 SQL_KINDS: tuple[Kind, ...] = (
@@ -55,10 +56,11 @@ PY_KINDS: tuple[Kind, ...] = (
     "decoded",
     "completions",
     "hover",
+    "definition",
     "highlighted",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
-# Where `# completions:` and `# hover:` ask; removed from the code every assertion reads.
+# Where `# completions:`, `# hover:` and `# definition:` ask; removed from the code every assertion reads.
 CURSOR = "<CURSOR>"
 
 _PY_ASSERTION = re.compile(rf"^(\s*)#\s+({'|'.join(PY_KINDS)})(\[[^\]]*\])?:(?: (.*))?$")
@@ -107,6 +109,8 @@ class Unit:
     assertions: list[Assertion]
     # A ```` ```sql migration ```` block: a migration run on top of `against.sql`.
     migration: bool = False
+    # A ```` ```sql schema ```` block: the schema itself, whose `-- error:` `sqlty check` reports.
+    schema: bool = False
 
     @property
     def code(self) -> Code:
@@ -175,7 +179,9 @@ class Section:
 
 def parse(path: Path, text: str | None = None) -> list[Section]:
     """Parse a Markdown file into sections that carry assertions."""
-    lines = (path.read_text() if text is None else text).splitlines()
+    # Lines end at `\n` only, as the updater and the Rust harness count them: `splitlines`
+    # also breaks at form feeds and other separators a code block may hold.
+    lines = (path.read_text() if text is None else text).removesuffix("\n").split("\n")
     root = Section(path=path, titles=[], level=0, line=0)
     stack = [root]
     sections: list[Section] = []
@@ -257,7 +263,7 @@ def _add_block(
     elif lang == "python":
         _add_python(section, body, start, fail)
     elif lang == "sql":
-        _add_sql(section, body, start, migration="migration" in tags)
+        _add_sql(section, body, start, migration="migration" in tags, schema="schema" in tags)
 
 
 def _add_python(section: Section, body: list[str], start: int, fail: Fail) -> None:
@@ -305,7 +311,9 @@ def _add_python(section: Section, body: list[str], start: int, fail: Fail) -> No
     section.setup = []
 
 
-def _add_sql(section: Section, body: list[str], start: int, *, migration: bool = False) -> None:
+def _add_sql(
+    section: Section, body: list[str], start: int, *, migration: bool = False, schema: bool = False
+) -> None:
     lines: list[tuple[int, str]] = []
     assertions: list[Assertion] = []
     pending: list[Assertion] = []
@@ -329,7 +337,7 @@ def _add_sql(section: Section, body: list[str], start: int, *, migration: bool =
                 pending.clear()
             lines.append((start + offset, text))
     if assertions:
-        section.units.append(Unit("sql", lines, assertions, migration=migration))
+        section.units.append(Unit("sql", lines, assertions, migration=migration, schema=schema))
 
 
 def _append(assertions: list[Assertion], new: Assertion) -> None:

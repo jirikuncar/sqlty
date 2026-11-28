@@ -11,12 +11,13 @@ use std::sync::Arc;
 mod api;
 mod complete;
 mod databases;
+mod definition;
 mod dialect;
 mod dml;
 mod entities;
 mod explain;
 mod expr;
-mod fanout;
+pub(crate) mod fanout;
 mod foreign_keys;
 mod functions;
 mod grouping;
@@ -46,6 +47,7 @@ mod star_expand;
 mod suggest;
 mod table_functions;
 mod tables;
+mod tenancy;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod test_support;
@@ -59,15 +61,16 @@ mod typed;
 #[cfg(test)]
 pub(crate) use api::load_schema;
 pub use api::{
-    analyze_select, analyze_with_diagnostics, composite_columns, infer_type,
-    load_schema_with_overrides, load_schema_with_skipped, parse, parse_error, returns_rows,
-    row_type, statement_ranges, Parsed,
+    analyze_query, analyze_select, analyze_with_diagnostics, composite_columns, infer_type,
+    load_schema_on_pool, load_schema_with_overrides, load_schema_with_skipped, parse, parse_error,
+    returns_rows, row_type, statement_ranges, Parsed,
 };
 pub(crate) use api::{typed, view_columns};
 pub use complete::{complete, Candidate, CandidateKind, Completions};
 pub use databases::{
     database_name, route, route_named, unknown_database, unknown_named, Databases, DEFAULT,
 };
+pub use definition::{definition, Definition};
 pub use dialect::{SqlDialect, UnknownDialect};
 pub use explain::{explain_select, ColumnRules};
 use expr::from_sql_type;
@@ -75,10 +78,11 @@ pub use hover::{hover, Hover};
 #[cfg(test)]
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
+pub(crate) use inference::{extension_bit, Extensions};
 pub(crate) use input::iso_types;
 pub use nullability::Nullability;
 pub use params::{analyze_params, Param};
-pub(crate) use preprocess::{parse_ddl, parse_function_without_hints};
+pub(crate) use preprocess::{parse_ddl, parse_function_without_hints, parse_query};
 pub use query::Column;
 pub(crate) use sql_type::canonical_type;
 pub use sql_type::python_types;
@@ -88,8 +92,8 @@ pub use tables::{query_tables, TableRef};
 use typed::Typed;
 
 pub use crate::catalog::{
-    Catalog as SchemaData, Columns, Join, NameRef, RelationKind, RelationRef, SchemaColumn,
-    TypeOverrides,
+    deprecated_type, tenancy_type, Catalog as SchemaData, Columns, Join, NameRef, RelationKind,
+    RelationRef, SchemaColumn, TypeOverrides,
 };
 
 /// A loaded schema, shared so callers can cache it across queries.

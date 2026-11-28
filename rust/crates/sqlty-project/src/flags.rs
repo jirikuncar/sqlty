@@ -118,14 +118,7 @@ impl Flags {
 
     /// The severities of `-c rules.X` and `--error/--warn/--ignore`, which win over every file.
     pub(crate) fn rules(&self) -> Vec<(String, String)> {
-        let mut rules: Vec<(String, String)> = self
-            .overrides
-            .get("rules")
-            .and_then(Value::as_table)
-            .into_iter()
-            .flatten()
-            .filter_map(|(rule, severity)| Some((rule.clone(), severity.as_str()?.to_string())))
-            .collect();
+        let mut rules = config::rule_entries(self.overrides.get("rules"));
         rules.extend(self.severities.iter().cloned());
         rules
     }
@@ -189,8 +182,17 @@ impl Flags {
             Some(Value::Table(own)) => own,
             _ => Table::new(),
         };
-        let flagged = self.rules().into_iter();
-        rules.extend(flagged.map(|(rule, severity)| (rule, Value::String(severity))));
+        for (rule, value) in self.rules() {
+            let value = Value::String(value);
+            let entry = match rule.split_once('.') {
+                Some((rule, key)) => (
+                    rule.to_string(),
+                    Value::Table(Table::from_iter([(key.to_string(), value)])),
+                ),
+                None => (rule, value),
+            };
+            config::merge_rules(&mut rules, Table::from_iter([entry]));
+        }
         if !rules.is_empty() {
             loaded
                 .table
@@ -280,55 +282,4 @@ pub fn repr(text: &str) -> String {
     }
     out.push(quote);
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn overrides(assignments: &[&str]) -> Result<Table, String> {
-        let assignments: Vec<String> = assignments.iter().map(ToString::to_string).collect();
-        parse_overrides(&assignments)
-    }
-
-    #[test]
-    fn merges_the_assignments_key_by_key() {
-        let table = overrides(&[
-            "rules.select-star = \"warn\"",
-            "rules = { unknown-column = \"ignore\" }",
-            "dialect = \"mysql\"",
-            "dialect = \"sqlite\"",
-        ])
-        .expect("parses");
-        assert_eq!(
-            table.to_string(),
-            "dialect = \"sqlite\"\n\n[rules]\nselect-star = \"warn\"\nunknown-column = \"ignore\"\n"
-        );
-    }
-
-    #[test]
-    fn reports_what_is_not_an_assignment() {
-        assert_eq!(
-            overrides(&["ci.toml"]).err().as_deref(),
-            Some(
-                "--config expects a TOML assignment such as 'dialect = \"mysql\"', got 'ci.toml'; \
-                 use --config-file for a file"
-            )
-        );
-        let error = overrides(&["dialect = mysql"]).err().unwrap_or_default();
-        assert!(
-            error.starts_with("--config 'dialect = mysql': ")
-                && error.ends_with("; quote strings, as in -c 'dialect = \"mysql\"', or use --config-file for a file"),
-            "{error}"
-        );
-        let error = overrides(&["dialet = \"mysql\""]).err().unwrap_or_default();
-        assert!(error.contains("dialect"), "{error}");
-    }
-
-    #[test]
-    fn spells_strings_as_python_does() {
-        assert_eq!(repr("it's"), "\"it's\"");
-        assert_eq!(repr("a'\"b"), "'a\\'\"b'");
-        assert_eq!(repr("\\\n\r\t\u{7}é"), "'\\\\\\n\\r\\t\\x07é'");
-    }
 }

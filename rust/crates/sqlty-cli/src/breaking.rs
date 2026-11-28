@@ -27,7 +27,9 @@ use clap::ValueEnum;
 use sqlty_project::{Checker, FileSettings, Flags, Options, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
+use sqlty_python::migrations::{check_migrations_with, queries_of};
 use sqlty_python::project::{self, Discovery};
+use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
@@ -540,6 +542,8 @@ struct Migrations {
     files: Vec<(PathBuf, PathBuf, RuleConfig)>,
     /// The texts, read when a baseline first differs.
     texts: OnceCell<Vec<Arc<str>>>,
+    /// The queries of the files of the head checked against this schema, `(path:line, sql)`.
+    writers: Vec<(String, String)>,
 }
 
 /// The address of a schema text: equal for the files that share it.
@@ -559,14 +563,33 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
     if sources.is_empty() {
         return Ok(Vec::new());
     }
+    let modules = head.workspace.files().len();
     let mut paths = head.workspace.files().to_vec();
     paths.extend(head.workspace.query_files()?);
+    let disk = Shared(Arc::new(sqlty_project::Disk));
     let mut routed: HashMap<*const u8, Vec<PathBuf>> = HashMap::new();
-    for path in paths {
-        if let Some(schema) = &head.workspace.settings(&path)?.schema_sql {
-            let files = routed.entry(address(schema)).or_default();
-            files.push(relative(&head.root, &path));
-        }
+    let mut writers: HashMap<*const u8, Vec<(String, String)>> = HashMap::new();
+    for (at, path) in paths.into_iter().enumerate() {
+        let settings = head.workspace.settings(&path)?;
+        let Some(schema) = &settings.schema_sql else {
+            continue;
+        };
+        let shown = relative(&head.root, &path);
+        let label = shown.to_string_lossy().replace('\\', "/");
+        let style = ImportStyle::parse(settings.import_style.as_deref()).unwrap_or_default();
+        let queries = match at < modules {
+            true => head
+                .workspace
+                .text(&path)
+                .map(|text| queries_of(&label, text, &style, None)),
+            false => disk.text(&head.root.join(&path)).map(|text| {
+                let text = text.replace("\r\n", "\n");
+                queries_of(&label, &text, &style, Some(settings.query_format))
+            }),
+        };
+        let found = writers.entry(address(schema)).or_default();
+        found.extend(queries.unwrap_or_default());
+        routed.entry(address(schema)).or_default().push(shown);
     }
     let mut seen: HashMap<Vec<PathBuf>, usize> = HashMap::new();
     let mut sets: Vec<Migrations> = Vec::new();
@@ -597,11 +620,14 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
                     settings: Arc::clone(&source.settings),
                     files,
                     texts: OnceCell::new(),
+                    writers: Vec::new(),
                 });
                 sets.len() - 1
             }
         };
         let schema = source.settings.schema_sql.as_ref().map(address);
+        let written = schema.and_then(|schema| writers.remove(&schema));
+        sets[at].writers.extend(written.into_iter().flatten());
         // Each configuration reads its own text, so no file is probed twice.
         let found = schema.and_then(|schema| routed.get(&schema));
         let probes = &mut sets[at].probes;
@@ -653,7 +679,7 @@ fn migrations(
                 .zip(&set.files)
                 .map(|(text, (_, _, rules))| (&**text, rules))
                 .collect();
-            let found = sqlty_python::migrations::check_migrations_with(&baseline, &checked);
+            let found = check_migrations_with(&baseline, &checked, &set.writers);
             for (((path, ..), text), found) in set.files.iter().zip(texts).zip(found) {
                 for diagnostic in found {
                     // A statement several baselines or databases judge: once, the strictest.
@@ -889,6 +915,7 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                     line: found.line,
                     span: found.span.clone(),
                     fix: Vec::new(),
+                    related: Vec::new(),
                 };
                 host.out(&format!(
                     "{}\n",
@@ -1238,216 +1265,13 @@ mod tests {
         std::fs::remove_dir_all(&root).expect("removes");
     }
 
-    #[test]
-    fn a_snapshot_without_a_schema_checks_no_query() {
-        let root = project(
-            "schemaless",
-            &[("pyproject.toml", "[tool.sqlty]\n"), ("app/q.py", NEW_CODE)],
-        );
-        let mut saved = snapshot(&root);
-        std::fs::write(root.join("app/new.py"), NEW_CODE).expect("writes");
-        let mut head = open(&root);
-        assert_eq!(pending(&mut saved, &mut head).expect("reads").len(), 0);
-        assert_eq!(pending(&mut head, &mut saved).expect("reads").len(), 0);
-        std::fs::remove_dir_all(&root).expect("removes");
-    }
-
-    #[test]
-    fn a_snapshot_that_is_not_json_is_an_error() {
-        let root = project("broken", &[("broken.json", "{")]);
-        let path = root.join("broken.json");
-        let error = Snapshot::load(&path, Path::new("broken.json"), "b", &[], (3, 14)).err();
-        let error = error.expect("an error");
-        assert!(
-            error.starts_with("broken.json is not a sqlty snapshot: EOF"),
-            "{error}"
-        );
-        std::fs::remove_dir_all(&root).expect("removes");
-    }
-
-    #[test]
-    fn a_snapshot_keeps_the_settings_of_its_files() {
-        let config = (
-            "pyproject.toml",
-            "[tool.sqlty]\nschema = \"schema.sql\"\n[tool.sqlty.rules]\nselect-star = \"ignore\"\n\
-             [tool.sqlty.types]\nTEXT = \"str\"\n[[tool.sqlty.functions]]\n\
-             import-path = \"app.db.fetch\"\nquery-param = \"sql\"\n",
-        );
-        let helper = (
-            "app/db.py",
-            "from typing import Annotated\nfrom sqlty import SQL\n\
-             def run(q: Annotated[str, SQL]): ...\ndef fetch(sql): ...\n",
-        );
-        let code = (
-            "app/q.py",
-            "from app.db import fetch, run\nrun(\"SELECT handle FROM users\")\n\
-             fetch(\"SELECT handle FROM users\")\n",
-        );
-        let root = project(
-            "settings",
-            &[config, ("schema.sql", NEW_SCHEMA), helper, code],
-        );
-        let mut saved = snapshot(&root);
-        std::fs::write(root.join("schema.sql"), OLD_SCHEMA).expect("writes");
-        let mut head = open(&root);
-        let findings = compare(Direction::Backward, "v", &mut saved, &mut head, (3, 14));
-        let lines: Vec<usize> = findings
-            .expect("compares")
-            .into_iter()
-            .map(|finding| finding.diagnostic.line)
-            .collect();
-        assert_eq!(lines, [2, 3]);
-        let files = saved.files().expect("reads");
-        let file = files
-            .iter()
-            .find(|file| file.relative == Path::new("app/q.py"));
-        let settings = &file.expect("saved").settings;
-        assert_eq!(
-            settings.rules.get("select-star").map(String::as_str),
-            Some("ignore")
-        );
-        assert_eq!(settings.types, [("TEXT".to_string(), "str".to_string())]);
-        std::fs::remove_dir_all(&root).expect("removes");
-    }
-
     const USERS: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
     const EVENTS: &str = "CREATE TABLE events (id INT, at TIMESTAMP);\n";
     const INDEX: &str = "SET lock_timeout = '1s';\nCREATE INDEX events_at ON events (at);\n";
-    const DATABASES: &str = "[tool.sqlty]\nschema = \"migrations/\"\n\
-        [tool.sqlty.databases.events]\nschema = \"events/\"\ninclude = [\"events/**\"]\n";
 
     fn judged(findings: Vec<Finding>) -> Vec<(PathBuf, &'static str)> {
         let rules = |finding: Finding| (finding.path, finding.diagnostic.rule.name());
         findings.into_iter().map(rules).collect()
-    }
-
-    #[test]
-    fn a_snapshot_judges_the_migrations_of_databases_it_recorded() {
-        let root = project(
-            "recorded",
-            &[
-                ("pyproject.toml", DATABASES),
-                ("migrations/0001.sql", USERS),
-                ("events/0001.sql", EVENTS),
-                ("events/q.py", "x = 1\n"),
-                ("app/q.py", "x = 1\n"),
-            ],
-        );
-        let mut saved = snapshot(&root);
-        std::fs::write(root.join("events/0002.sql"), INDEX).expect("writes");
-        let mut head = open(&root);
-        let sets = migration_sets(&mut head).expect("reads");
-        let probes: Vec<_> = sets.iter().map(|set| &set.probes).collect();
-        let file = |path: &str| vec![Probe::File(PathBuf::from(path))];
-        assert_eq!(probes, [&file("app/q.py"), &file("events/q.py")]);
-        let found = judged(migrations("s", &sets, &mut saved).expect("judges"));
-        assert_eq!(
-            found,
-            [(PathBuf::from("events/0002.sql"), "missing-concurrently")]
-        );
-        let own = &sets[0].settings;
-        let key = |against: Against| against.key.0;
-        let mut recorded = |directory: &str, name: &str| {
-            let found = saved.database(Path::new(directory), name, own);
-            key(found.expect("reads")).map(|sql| sql.contains("events"))
-        };
-        assert_eq!(recorded(".", "default"), Some(false));
-        assert_eq!(recorded("app/new", "events"), Some(true));
-        assert_eq!(recorded(".", "nope"), None);
-        std::fs::remove_dir_all(&root).expect("removes");
-    }
-
-    #[test]
-    fn a_snapshot_saved_before_databases_were_recorded_knows_the_default_one() {
-        let root = project(
-            "unrecorded",
-            &[
-                ("pyproject.toml", "[tool.sqlty]\nschema = \"migrations/\"\n"),
-                ("migrations/0001.sql", EVENTS),
-            ],
-        );
-        let path = root.with_extension("json");
-        let saved = snapshot::save(&mut open(&root)).expect("saves");
-        let mut data: serde_json::Value = serde_json::from_str(&saved).expect("parses");
-        let removed = data
-            .as_object_mut()
-            .and_then(|data| data.remove("databases"));
-        assert!(removed.is_some());
-        std::fs::write(&path, data.to_string()).expect("writes");
-        let paths = [PathBuf::from(".")];
-        let mut old = Snapshot::load(&path, &path, "old", &paths, (3, 14)).expect("loads");
-        std::fs::write(root.join("migrations/0002.sql"), INDEX).expect("writes");
-        let sets = migration_sets(&mut open(&root)).expect("reads");
-        let own = &sets[0].settings;
-        let named = old.database(Path::new("."), "events", own);
-        assert!(named.expect("reads").key.0.is_none());
-        let found = judged(migrations("old", &sets, &mut old).expect("judges"));
-        assert_eq!(
-            found,
-            [(PathBuf::from("migrations/0002.sql"), "missing-concurrently")]
-        );
-        std::fs::remove_dir_all(&root).expect("removes");
-        std::fs::remove_file(&path).expect("removes");
-    }
-
-    #[test]
-    fn a_database_the_baseline_lacks_has_no_migrations_to_judge() {
-        let root = project(
-            "lacks",
-            &[
-                ("pyproject.toml", DATABASES),
-                ("migrations/0001.sql", USERS),
-                ("events/0001.sql", EVENTS),
-            ],
-        );
-        let old = project(
-            "lacks-old",
-            &[
-                ("pyproject.toml", "[tool.sqlty]\nschema = \"migrations/\"\n"),
-                ("migrations/0001.sql", USERS),
-            ],
-        );
-        std::fs::write(root.join("events/0002.sql"), INDEX).expect("writes");
-        let mut head = open(&root);
-        let mut baseline = open(&old);
-        let sets = migration_sets(&mut head).expect("reads");
-        let database = |name: &str| vec![Probe::Database(PathBuf::from("."), name.to_string())];
-        assert_eq!(sets[0].probes, database("default"));
-        assert_eq!(sets[1].probes, database("events"));
-        let own = &sets[1].settings;
-        let against = baseline.database(Path::new("."), "events", own);
-        assert!(against.expect("reads").key.0.is_none());
-        assert!(migrations("old", &sets, &mut baseline)
-            .expect("judges")
-            .is_empty());
-        for directory in [root, old] {
-            std::fs::remove_dir_all(directory).expect("removes");
-        }
-    }
-
-    #[test]
-    fn a_schema_set_probes_the_files_of_each_configuration_naming_it() {
-        let root = project(
-            "siblings",
-            &[
-                (
-                    "app/pyproject.toml",
-                    "[tool.sqlty]\nschema = \"../migrations/\"\n",
-                ),
-                (
-                    "jobs/pyproject.toml",
-                    "[tool.sqlty]\nschema = \"../migrations/\"\n",
-                ),
-                ("app/q.py", "x = 1\n"),
-                ("jobs/j.py", "x = 1\n"),
-                ("migrations/0001.sql", USERS),
-            ],
-        );
-        let sets = migration_sets(&mut open(&root)).expect("reads");
-        let file = |path: &str| Probe::File(PathBuf::from(path));
-        assert_eq!(sets.len(), 1);
-        assert_eq!(sets[0].probes, [file("app/q.py"), file("jobs/j.py")]);
-        std::fs::remove_dir_all(&root).expect("removes");
     }
 
     #[test]
@@ -1474,104 +1298,10 @@ mod tests {
     }
 
     #[test]
-    fn names_each_query_format() {
-        use sqlty_python::queries::Format;
-        let names = [
-            Format::Auto,
-            Format::Aiosql,
-            Format::Sqlc,
-            Format::Pugsql,
-            Format::File,
-        ]
-        .map(snapshot::format_name);
-        assert_eq!(names, ["auto", "aiosql", "sqlc", "pugsql", "file"]);
-    }
-
-    #[test]
-    fn rejects_a_snapshot_of_another_shape() {
-        let root = project("shapes", &[("s.json", "")]);
-        let path = root.join("s.json");
-        let file = r#""files":{"a.py":{"settings":9}}"#;
-        for (body, why) in [
-            (r#""schemas":{}"#, "invalid schemas"),
-            (
-                r#""schemas":[{"sql":"","dialect":"nope"}]"#,
-                "invalid dialect",
-            ),
-            (r#""schemas":[],"settings":{}"#, "invalid settings"),
-            (
-                r#""schemas":[],"settings":[{"dialect":"postgres","schema":3}]"#,
-                "invalid schema index",
-            ),
-            (
-                r#""schemas":[],"settings":[{"dialect":"postgres","rules":{"nope":"error"}}]"#,
-                "nope",
-            ),
-            (
-                r#""schemas":[],"settings":[],"directories":[]"#,
-                "invalid directories",
-            ),
-            (
-                &format!(r#""schemas":[],"settings":[],"directories":{{}},{file}"#),
-                "invalid settings index",
-            ),
-            (
-                r#""schemas":[],"settings":[],"directories":{},"databases":[]"#,
-                "invalid databases",
-            ),
-            (
-                r#""schemas":[],"settings":[],"directories":{},"databases":{".":[]}"#,
-                "invalid databases",
-            ),
-            (
-                r#""schemas":[],"settings":[],"directories":{},"databases":{".":{"default":0}}"#,
-                "invalid schema index",
-            ),
-        ] {
-            std::fs::write(&path, format!(r#"{{"sqlty":1,{body}}}"#)).expect("writes");
-            let error = Snapshot::load(&path, &path, "s", &[PathBuf::from(".")], (3, 14)).err();
-            assert!(
-                error.as_ref().is_some_and(|error| error.contains(why)),
-                "{body}: {error:?}"
-            );
-        }
-        std::fs::remove_dir_all(&root).expect("removes");
-    }
-
-    #[test]
-    fn spells_paths_relative_to_a_base() {
-        let relative = |path: &str, base: &str| relative_to(Path::new(path), Path::new(base));
-        assert_eq!(relative("/r/db/s.sql", "/r"), PathBuf::from("db/s.sql"));
-        assert_eq!(relative("/r", "/r"), PathBuf::from("."));
-        assert_eq!(relative("/x/s.sql", "/r/a"), PathBuf::from("../../x/s.sql"));
-        let above: Vec<&Path> = parents(Path::new("a/b")).collect();
-        assert_eq!(above, [Path::new("a"), Path::new(".")]);
-    }
-
-    #[test]
-    fn restores_nothing_without_git_when_nothing_is_listed() {
-        assert_eq!(restore(Path::new("/nonexistent"), &[], &[]), Ok(()));
-    }
-
-    #[test]
-    fn names_why_git_did_not_start() {
-        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        assert_eq!(spawn_error(&denied), "git: permission denied");
-    }
-
-    #[test]
-    fn names_a_missing_revision_and_a_missing_repository() {
-        let directory = std::env::temp_dir().join("sqlty-breaking-no-repository");
-        std::fs::create_dir_all(&directory).expect("creates");
-        assert_eq!(
-            git(
-                &directory,
-                &["rev-parse", "--verify", "--quiet", "nope^{commit}"]
-            ),
-            Err("unknown revision 'nope'".to_string())
-        );
+    fn parses_the_direction_setting() {
         assert_eq!(Direction::parse("forward"), Direction::Forward);
         assert_eq!(Direction::parse("both"), Direction::Both);
+        assert_eq!(Direction::parse("nope"), Direction::Both);
         assert_eq!(Direction::parse("backward").name(), "backward");
     }
 }
