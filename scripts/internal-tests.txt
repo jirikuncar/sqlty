@@ -5,6 +5,6 @@
 sqlty-cli 4
 sqlty-ext 6
 sqlty-lsp 44
-sqlty-project 27
+sqlty-project 8
 sqlty-python 207
 sqlty-sql 422
