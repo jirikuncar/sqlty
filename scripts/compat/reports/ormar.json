@@ -2,7 +2,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "INTEGER",
@@ -17,7 +17,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "INTEGER",
@@ -32,7 +32,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "INTEGER",
@@ -47,7 +47,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "BIGINT",
@@ -62,7 +62,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "BIGINT",
@@ -77,7 +77,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "BIGINT",
@@ -92,7 +92,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "SMALLINT",
@@ -107,7 +107,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "SMALLINT",
@@ -122,7 +122,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "SMALLINT",
@@ -137,7 +137,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "VARCHAR(100)",
@@ -152,7 +152,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "VARCHAR(100)",
@@ -167,7 +167,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "VARCHAR(100)",
@@ -182,7 +182,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "TEXT",
@@ -197,7 +197,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "TEXT",
@@ -212,7 +212,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "TEXT",
@@ -227,7 +227,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "FLOAT",
@@ -242,7 +242,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "FLOAT",
@@ -257,7 +257,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "FLOAT",
@@ -272,7 +272,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "DECIMAL(10, 2)",
@@ -287,7 +287,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "DECIMAL(10, 2)",
@@ -302,7 +302,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "DECIMAL(10, 2)",
@@ -317,7 +317,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "BOOLEAN",
@@ -332,7 +332,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "BOOL",
@@ -347,7 +347,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "BOOLEAN",
@@ -362,7 +362,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "DATE",
@@ -377,7 +377,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "DATE",
@@ -392,7 +392,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "DATE",
@@ -407,7 +407,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "TIMESTAMP WITHOUT TIME ZONE",
@@ -422,7 +422,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "DATETIME",
@@ -437,7 +437,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "DATETIME",
@@ -452,7 +452,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "TIME WITHOUT TIME ZONE",
@@ -467,7 +467,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "TIME",
@@ -482,7 +482,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "TIME",
@@ -497,7 +497,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "JSON",
@@ -512,7 +512,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "JSON",
@@ -527,7 +527,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "JSON",
@@ -542,7 +542,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "VARCHAR(32)",
@@ -557,7 +557,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "CHAR(32)",
@@ -572,7 +572,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "CHAR(32)",
@@ -587,7 +587,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "postgres",
    "kind": "column",
    "sql": "BYTEA",
@@ -602,7 +602,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "mysql",
    "kind": "column",
    "sql": "BLOB(100)",
@@ -617,7 +617,7 @@
  {
   "row": {
    "source": "ormar",
-   "version": "0.26.0",
+   "version": "0.30.0",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "BLOB",
