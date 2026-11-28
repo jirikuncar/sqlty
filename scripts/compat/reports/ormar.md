@@ -1,4 +1,4 @@
-# ormar 0.26.0 vs sqlty
+# ormar 0.30.0 vs sqlty
 
 | Dialect | Kind | Match | Mismatch | sqlty gap | Not comparable |
 |---------|------|-------|----------|-----------|----------------|

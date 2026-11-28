@@ -8,12 +8,14 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use sqlparser::ast::{Expr, Ident, TableFactor, TableWithJoins};
+use sqlparser::tokenizer::Span;
 
 use crate::catalog::{fold, folded, lowercase};
-use crate::diagnostics::{NameDiagnostic, Rule};
+use crate::diagnostics::{NameDiagnostic, Related, Rule};
+use crate::highlight::Highlight;
 
 use super::dialect::SqlDialect;
 use super::literals::value_set;
@@ -25,6 +27,10 @@ use super::suggest;
 use super::typed::Typed;
 use super::Candidate;
 use super::SchemaColumn;
+
+/// Where a name of a FROM clause is taken: by an alias or a derived table, its first use,
+/// and each table read by it.
+type Taken<'a> = (Option<Span>, Span, FxHashMap<Cow<'a, str>, Span>);
 
 /// The first characters a misspelled table shares with the names [`Analyzer::meant_table`]
 /// considers.
@@ -103,6 +109,8 @@ pub(super) struct Resolved<'r, 'c> {
     /// The column, as the resolver names it (case folded).
     pub(super) column: Cow<'r, str>,
     found: ColumnRef<'r, 'c>,
+    /// The identifiers of the reference, qualifiers first.
+    parts: &'r [Ident],
 }
 
 impl<'a> Analyzer<'a> {
@@ -173,7 +181,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         // Per name: whether an alias or a derived table took it, and the tables read by it.
-        let mut seen: FxHashMap<String, (bool, FxHashSet<Cow<'_, str>>)> = FxHashMap::default();
+        let mut seen: FxHashMap<String, Taken<'_>> = FxHashMap::default();
         let names = relations(from).filter_map(|factor| match factor {
             TableFactor::Table {
                 alias: None, name, ..
@@ -193,22 +201,31 @@ impl<'a> Analyzer<'a> {
             _ => None,
         });
         for (ident, key) in names {
-            let (aliased, keys) = seen.entry(fold(ident, self.dialect)).or_default();
+            let (aliased, first, keys) = seen
+                .entry(fold(ident, self.dialect))
+                .or_insert_with(|| (None, ident.span, FxHashMap::default()));
             let clash = match &key {
-                None => *aliased || !keys.is_empty(),
-                Some(key) => *aliased || keys.contains(key),
+                None => aliased.or((!keys.is_empty()).then_some(*first)),
+                Some(key) => aliased.or_else(|| keys.get(key).copied()),
             };
-            if clash {
+            if let Some(earlier) = clash {
                 let _at = self.diag.at(ident.span);
-                self.diag.record(
+                self.diag.record_related(
                     Rule::DuplicateAlias,
                     format!("table name `{}` is specified more than once", ident.value),
+                    None,
+                    vec![Related::new(
+                        earlier,
+                        format!("`{}` is first used here", ident.value),
+                    )],
                 );
             }
             match key {
-                None => *aliased = true,
+                None => {
+                    aliased.get_or_insert(ident.span);
+                }
                 Some(key) => {
-                    keys.insert(key);
+                    keys.entry(key).or_insert(ident.span);
                 }
             }
         }
@@ -264,6 +281,43 @@ impl<'a> Analyzer<'a> {
         expr: &'r Expr,
         scope: &'r Scope,
     ) -> Option<Resolved<'r, 'a>> {
+        let resolved = self.find_reference(expr, scope)?;
+        if self.diag.names_wanted() {
+            self.name_reference(&resolved);
+        }
+        Some(resolved)
+    }
+
+    /// Records what the parts of a column reference name: the column, its qualifier (an
+    /// alias, CTE, table or view) and the qualifier's schema.
+    fn name_reference(&self, resolved: &Resolved<'_, '_>) {
+        let (table, column) = (&*resolved.table, &*resolved.column);
+        let deprecated = matches!(resolved.found, ColumnRef::Schema(_))
+            && self.schema.deprecation(table, column).is_some();
+        let names = [
+            Highlight::Column { deprecated },
+            self.qualifier(resolved),
+            Highlight::Schema,
+        ];
+        for (part, kind) in resolved.parts.iter().rev().zip(names) {
+            self.diag.name(part.span, kind);
+        }
+    }
+
+    /// What the qualifier of `resolved` names.
+    fn qualifier(&self, resolved: &Resolved<'_, '_>) -> Highlight {
+        let table = &*resolved.table;
+        let named = table.rsplit('.').next().unwrap_or(table);
+        if self.virtuals.contains_key(table) || !resolved.reference.eq_ignore_ascii_case(named) {
+            Highlight::Variable { declaration: false }
+        } else if self.schema.view(table).is_some() {
+            Highlight::View
+        } else {
+            Highlight::Table
+        }
+    }
+
+    fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
         match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
@@ -276,6 +330,7 @@ impl<'a> Analyzer<'a> {
                     table: Cow::Borrowed(table),
                     column,
                     found,
+                    parts: std::slice::from_ref(ident),
                 })
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
@@ -290,6 +345,7 @@ impl<'a> Analyzer<'a> {
                             table: Cow::Borrowed(table),
                             column,
                             found,
+                            parts,
                         });
                     }
                 }
@@ -448,6 +504,7 @@ impl<'a> Analyzer<'a> {
             table: Some(name.to_string()),
             column: Some(column.to_string()),
             shadowed_by: None,
+            related: Vec::new(),
         });
     }
 
@@ -501,7 +558,7 @@ impl<'a> Analyzer<'a> {
         {
             return;
         }
-        let mut references: Vec<&str> = scope
+        let mut having: Vec<&Source> = scope
             .iter()
             .filter(|source| {
                 source
@@ -509,19 +566,23 @@ impl<'a> Analyzer<'a> {
                     .named()
                     .is_some_and(|table| self.find_column(table, &column).is_some())
             })
-            .map(|source| source.reference.as_str())
             .collect();
-        references.dedup();
-        if references.len() > 1 {
-            self.diag.record_about(
+        having.dedup_by(|a, b| a.reference == b.reference);
+        if having.len() > 1 {
+            let references: Vec<&str> = having.iter().map(|s| s.reference.as_str()).collect();
+            let here = format!("column `{}` is here", ident.value);
+            self.diag.record_related(
                 Rule::AmbiguousColumn,
                 format!(
                     "column reference `{}` is ambiguous: {} all have it",
                     ident.value,
                     list(&references)
                 ),
-                None,
                 Some(&ident.value),
+                having
+                    .iter()
+                    .map(|source| Related::new(source.span, here.clone()))
+                    .collect(),
             );
         }
     }
@@ -663,6 +724,7 @@ impl<'a> Analyzer<'a> {
             table: table.map(str::to_string),
             column: Some(column.value.clone()),
             shadowed_by: None,
+            related: Vec::new(),
         });
     }
 
@@ -769,27 +831,34 @@ impl<'a> Analyzer<'a> {
         for (source, table) in named {
             let reference = &source.reference;
             if let Some(columns) = self.virtual_columns(table) {
+                let view = (!self.virtuals.contains_key(table))
+                    .then(|| self.schema.source(table))
+                    .flatten();
                 found.extend(
                     columns
                         .iter()
-                        .filter(|col| !col.is_unknown_star())
-                        .map(|col| {
+                        .enumerate()
+                        .filter(|(_, col)| !col.is_unknown_star())
+                        .map(|(at, col)| {
                             Candidate::column(
                                 &col.name,
                                 reference,
                                 col.sql_type.as_deref(),
                                 col.nullability,
                             )
+                            .described(view.and_then(|view| view.column_comment(at)))
                         }),
                 );
             } else if let Some(columns) = self.schema.table(table) {
-                found.extend(columns.iter().map(|col| {
+                let source = self.schema.source(table);
+                found.extend(columns.iter().enumerate().map(|(at, col)| {
                     Candidate::column(
                         &col.ident,
                         reference,
                         Some(&col.sql_type),
                         Nullability::declared(col.not_null),
                     )
+                    .described(source.and_then(|source| source.column_comment(at)))
                 }));
             }
         }
