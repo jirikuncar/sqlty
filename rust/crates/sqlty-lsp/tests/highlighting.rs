@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::Client;
+use common::{decoded, Client};
 use serde_json::json;
 
 #[test]
@@ -56,5 +56,115 @@ fn a_check_that_loads_the_schema_asks_for_the_tokens_again() {
         "q = \"--sql\\nSELECT name FROM users\"\n",
     );
     client.asked("workspace/semanticTokens/refresh");
+    client.shutdown();
+}
+
+#[test]
+fn a_range_request_colors_the_queries_it_overlaps() {
+    let mut client = Client::start(&json!({}));
+    client.open(
+        "file:///work/q.py",
+        "a = \"--sql\\nSELECT 1\"\nb = \"--sql\\nSELECT 2\"\nc = \"--sql\\nSELECT 3\"\n",
+    );
+    let mut lines = |start: u32, end: u32| -> Vec<u64> {
+        let range = json!({"start": {"line": start, "character": 10}, "end": {"line": end, "character": 0}});
+        let tokens = client.request(
+            "textDocument/semanticTokens/range",
+            json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range}),
+        );
+        decoded(&tokens).into_iter().map(|token| token.0).collect()
+    };
+    assert_eq!(lines(1, 2), [1, 1, 1]);
+    assert_eq!(lines(0, 2), [0, 0, 0, 1, 1, 1]);
+    client.shutdown();
+}
+
+#[test]
+fn a_sql_file_is_colored_statement_by_statement() {
+    let schema = "CREATE TABLE users (name TEXT); CREATE TABLE orders (id INT);";
+    let mut client = Client::with(&json!({}), &json!({}), Some(schema));
+    let text = "-- name: one\nSELECT name FROM users;\n-- name: two\nSELECT id FROM orders;\n";
+    let document =
+        json!({"uri": "file:///work/q.sql", "languageId": "sql", "version": 1, "text": text});
+    client.notify("textDocument/didOpen", json!({"textDocument": document}));
+    client.notification("textDocument/publishDiagnostics");
+    let (keyword, comment, class, property) = (0, 3, 7, 11);
+    let kinds: Vec<_> = client
+        .tokens("file:///work/q.sql")
+        .into_iter()
+        .map(|(line, _, _, kind, _)| (line, kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (0, comment),
+            (1, keyword),
+            (1, property),
+            (1, keyword),
+            (1, class),
+            (2, comment),
+            (3, keyword),
+            (3, property),
+            (3, keyword),
+            (3, class),
+        ]
+    );
+    let range = json!({"start": {"line": 3, "character": 0}, "end": {"line": 4, "character": 0}});
+    let tokens = client.request(
+        "textDocument/semanticTokens/range",
+        json!({"textDocument": {"uri": "file:///work/q.sql"}, "range": range}),
+    );
+    let lines: Vec<_> = decoded(&tokens).into_iter().map(|token| token.0).collect();
+    assert_eq!(
+        lines,
+        [2, 3, 3, 3, 3],
+        "the second statement and its comment"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_sql_file_the_queries_do_not_name_is_not_colored() {
+    let mut client = Client::start(&json!({}));
+    let document = json!({"uri": "file:///work/unnamed.sql", "languageId": "sql", "version": 1,
+                          "text": "SELECT 1;\n"});
+    client.notify("textDocument/didOpen", json!({"textDocument": document}));
+    client.notification("textDocument/publishDiagnostics");
+    assert_eq!(client.tokens("file:///work/unnamed.sql"), []);
+    client.shutdown();
+}
+
+#[test]
+fn limited_highlighting_is_registered_for_those_languages() {
+    let client = Client::with(
+        &json!({}),
+        &json!({"highlighting": {"languages": ["sql"]}}),
+        None,
+    );
+    let tokens = &client.initialized["capabilities"]["semanticTokensProvider"];
+    assert_eq!(
+        tokens["documentSelector"],
+        json!([{"language": "sql", "scheme": "file"}])
+    );
+    assert_eq!(
+        (&tokens["full"], &tokens["range"]),
+        (&json!(true), &json!(true))
+    );
+    client.shutdown();
+}
+
+#[test]
+fn highlighting_can_be_limited_to_sql_files() {
+    let mut client = Client::with(
+        &json!({}),
+        &json!({"highlighting": {"languages": ["sql"]}}),
+        None,
+    );
+    client.open("file:///work/q.py", "q = \"--sql\\nSELECT 1\"\n");
+    let tokens = client.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument": {"uri": "file:///work/q.py"}}),
+    );
+    assert_eq!(tokens, serde_json::Value::Null);
     client.shutdown();
 }

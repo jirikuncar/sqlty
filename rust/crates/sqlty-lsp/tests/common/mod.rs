@@ -12,7 +12,8 @@ use sqlty_lsp::{run, CompletionContext, Diagnostic, Settings, Workspace};
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
 /// A workspace whose files have no diagnostics and whose commands change nothing, checked
-/// against `schema` once a check has read them.
+/// against `schema` once a check has read them; its `queries` name every `.sql` file but
+/// `unnamed.sql`.
 pub struct Plain {
     schema: Option<Schema>,
 }
@@ -42,7 +43,10 @@ impl Workspace for Plain {
         Ok(Vec::new())
     }
 
-    fn completion(&mut self, _: &Path) -> Option<CompletionContext> {
+    fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
+        if path.ends_with("unnamed.sql") {
+            return None;
+        }
         Some(CompletionContext {
             schema: self.schema.clone(),
             dialect: "postgres".to_string(),
@@ -162,19 +166,7 @@ impl Client {
             "textDocument/semanticTokens/full",
             json!({"textDocument": {"uri": uri}}),
         );
-        let data: Vec<u64> = serde_json::from_value(tokens["data"].clone()).unwrap();
-        let (mut line, mut character) = (0, 0);
-        data.chunks(5)
-            .map(|token| {
-                line += token[0];
-                character = if token[0] == 0 {
-                    character + token[1]
-                } else {
-                    token[1]
-                };
-                (line, character, token[2], token[3], token[4])
-            })
-            .collect()
+        decoded(&tokens)
     }
 
     pub fn shutdown(mut self) {
@@ -182,4 +174,22 @@ impl Client {
         self.notify("exit", Value::Null);
         assert_eq!(self.server.take().unwrap().join().unwrap(), Ok(()));
     }
+}
+
+/// The `data` of semantic tokens as `(line, character, length, type, modifiers)`, positions
+/// absolute.
+pub fn decoded(tokens: &Value) -> Vec<(u64, u64, u64, u64, u64)> {
+    let data: Vec<u64> = serde_json::from_value(tokens["data"].clone()).unwrap();
+    let (mut line, mut character) = (0, 0);
+    data.chunks(5)
+        .map(|token| {
+            line += token[0];
+            character = if token[0] == 0 {
+                character + token[1]
+            } else {
+                token[1]
+            };
+            (line, character, token[2], token[3], token[4])
+        })
+        .collect()
 }
