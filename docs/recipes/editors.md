@@ -1,5 +1,5 @@
 ---
-description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover, signature help and go to definition in Python strings.
+description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover, signatures and definitions.
 ---
 
 # Neovim, Vim, Helix and Emacs

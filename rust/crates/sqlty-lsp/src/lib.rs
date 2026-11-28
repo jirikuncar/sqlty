@@ -35,8 +35,8 @@ use lsp_types::{
     PositionEncodingKind, PublishDiagnosticsParams, SemanticTokensFullOptions,
     SemanticTokensOptions, SemanticTokensParams, SemanticTokensServerCapabilities,
     ServerCapabilities, ServerInfo, ShowMessageParams, SignatureHelpOptions, SignatureHelpParams,
-    TextDocumentSyncCapability,
-    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
+    TextDocumentSyncSaveOptions, Uri,
 };
 
 mod actions;
