@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
-use crate::{run, CompletionContext, Diagnostic, Edit, Settings, Severity, Workspace};
+use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 
 /// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
@@ -94,6 +94,15 @@ impl Workspace for Fake {
                     },
                 ],
                 source: None,
+                related: text
+                    .find("good")
+                    .map(|at| Related {
+                        start: at,
+                        end: at + 4,
+                        message: "good is here".to_string(),
+                    })
+                    .into_iter()
+                    .collect(),
             })
             .collect())
     }
@@ -134,6 +143,7 @@ impl Workspace for Fake {
             end: 7,
             fix: Vec::new(),
             source: Some("sqlty breaking (backward)".to_string()),
+            related: Vec::new(),
         };
         Ok(vec![
             (self.root.join("gone.py"), vec![finding.clone()]),
@@ -160,6 +170,9 @@ impl Workspace for Fake {
                 .match_indices("run(")
                 .map(|(at, _)| at + 4)
                 .collect(),
+            schema_sql: None,
+            schema_files: Vec::new(),
+            query_format: None,
         })
     }
 }
@@ -295,10 +308,20 @@ fn utf8() -> Value {
 #[test]
 fn diagnostics_are_published_in_utf16_units() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "é = bad\n");
+    client.open("file:///work/q.py", "é = bad\né = good\n");
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["version"], 1);
     let diagnostic = &published["diagnostics"][0];
+    assert_eq!(
+        diagnostic["relatedInformation"],
+        json!([{
+            "location": {
+                "uri": "file:///work/q.py",
+                "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}},
+            },
+            "message": "good is here",
+        }])
+    );
     assert_eq!(
         diagnostic["range"]["start"],
         json!({"line": 0, "character": 4})
@@ -517,11 +540,11 @@ fn other_languages_and_requests_are_left_alone() {
     let mut client = Client::start(&json!({}));
     let document = json!({"uri": "file:///work/q.txt", "languageId": "plaintext", "version": 1, "text": "bad"});
     client.notify("textDocument/didOpen", json!({"textDocument": document}));
-    let definition = client.request(
-        "textDocument/definition",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "position": {"line": 0, "character": 0}}),
+    let references = client.request(
+        "textDocument/references",
+        json!({"textDocument": {"uri": "file:///work/q.py"}, "position": {"line": 0, "character": 0}, "context": {"includeDeclaration": true}}),
     );
-    assert_eq!(definition, json!({"error": -32601}));
+    assert_eq!(references, json!({"error": -32601}));
     let rest = client.shutdown();
     assert!(
         !rest
@@ -1033,6 +1056,7 @@ fn malformed_and_unknown_messages_change_nothing() {
     for method in [
         "textDocument/completion",
         "textDocument/hover",
+        "textDocument/definition",
         "textDocument/semanticTokens/full",
         "completionItem/resolve",
         "textDocument/codeAction",
