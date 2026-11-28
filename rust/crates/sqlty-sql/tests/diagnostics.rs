@@ -86,7 +86,7 @@ const CASES: &[Case] = &[
     ("postgres", "WITH RECURSIVE t(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", &[]),
     ("duckdb", "SELECT 1 AS n UNION ALL VALUES (2)", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 1 AS n UNION ALL (SELECT 2)", &[]),
-    ("postgres", "SELECT id FROM orders UNION TABLE orders", &[]),
+    ("postgres", "SELECT id FROM orders UNION TABLE orders", &["[set-column-count] each UNION branch must return 1 column, this one returns 3"]),
     ("postgres", "SELECT o.note FROM orders o ORDER BY note, nope", &["[unknown-column] column `nope` does not exist in `o`; did you mean `note`?"]),
     ("postgres", "SELECT note AS n FROM orders ORDER BY n, 1", &[]),
     ("postgres", "SELECT unknown_fn(1).* FROM orders", &["[unknown-function] function `unknown_fn` is not known to sqlty, so its result is untyped"]),
@@ -96,6 +96,9 @@ const CASES: &[Case] = &[
     ("mysql", "INSERT INTO tags SET order_id = 1, nope = 2", &["[unknown-column] column `nope` does not exist in `tags`"]),
     ("mysql", "INSERT INTO tags VALUES (1)", &["[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
     ("sqlite", "INSERT INTO tags VALUES (1, 'a'), (2)", &["[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
+    ("postgres", "SELECT id, note FROM orders UNION SELECT id FROM customers", &["[set-column-count] each UNION branch must return 2 columns, this one returns 1"]),
+    ("postgres", "SELECT (SELECT id FROM orders EXCEPT SELECT id, name FROM customers)", &["[set-column-count] each EXCEPT branch must return 1 column, this one returns 2"]),
+    ("postgres", "SELECT * FROM tags UNION SELECT order_id, label FROM tags UNION SELECT * FROM nowhere", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("postgres", "INSERT INTO tags (nope) VALUES (1)", &["[unknown-column] column `nope` does not exist in `tags`"]),
     ("postgres", "INSERT INTO orders AS o (id, customer_id) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note WHERE o.nope = 1 RETURNING o.id", &["[unknown-column] column `nope` does not exist in `o`; did you mean `note`?"]),
     ("postgres", "INSERT INTO orders (id, customer_id, note) VALUES (1, 2, 'x') ON CONFLICT DO NOTHING RETURNING note", &[]),
@@ -139,6 +142,10 @@ const CASES: &[Case] = &[
     ("mysql", "TABLE orders UNION TABLE orders", &[]),
     ("sqlite", "VALUES (1) UNION ALL VALUES (2)", &[]),
     ("postgres", "SELECT \"MyFn\"(1)", &["[unknown-function] function `\"MyFn\"` is not known to sqlty, so its result is untyped"]),
+    ("postgres", "SELECT akeys(note::hstore) FROM orders", &["[unknown-function] function `akeys` is not known to sqlty, so its result is untyped; it comes with `CREATE EXTENSION hstore`, which the schema lacks"]),
+    ("mysql", "SELECT akeys(note) FROM orders", &["[unknown-function] function `akeys` is not known to sqlty, so its result is untyped"]),
+    ("mysql", "UPDATE orders SET note = 'x' WHERE akeys(note) IS NULL", &["[unknown-function] function `akeys` is not known to sqlty, so its result is untyped"]),
+    ("mysql", "UPDATE orders SET note = 'x' WHERE to_tsvector(note) IS NULL", &[]),
     ("mysql", "SELECT MyFn(1)", &["[unknown-function] function `myfn` is not known to sqlty, so its result is untyped"]),
     ("postgres", "SELECT * FROM lost", &["[unsupported-syntax] `*` reads view `lost`, whose columns are not typed"]),
     ("postgres", "SELECT 1 FROM orders o WHERE (o).* IS NOT NULL", &[]),
@@ -556,4 +563,43 @@ fn defined(dialect: &str, ddl: &str) -> Vec<String> {
 #[test]
 fn each_schema_defines_its_table() {
     check(SCHEMAS, defined);
+}
+
+#[test]
+fn a_table_is_suggested_only_when_every_candidate_is_compared() {
+    let suggested = |fillers: usize| {
+        let ddl: String = ["abca", "abcz"]
+            .into_iter()
+            .map(str::to_string)
+            .chain((0..fillers).map(|i| format!("abcb{i:02}")))
+            .map(|table| format!("CREATE TABLE {table} (id INT);"))
+            .collect();
+        let schema = analyzer::load_schema_with_skipped(&ddl, "postgres").0;
+        let (_, found) =
+            analyzer::analyze_with_diagnostics("SELECT 1 FROM abcd", "postgres", Some(&schema));
+        found[0].message.contains("did you mean")
+    };
+    assert!(!suggested(0), "abca and abcz tie");
+    assert!(!suggested(70), "the tie lies past the names compared");
+}
+
+#[test]
+fn a_quoted_table_is_fixed_in_its_quotes_and_a_cte_is_suggested() {
+    let replaced = |sql: &str, dialect: &str| {
+        let schema = analyzer::load_schema_with_skipped("CREATE TABLE users (id INT);", dialect).0;
+        let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+        (found[0].message.clone(), found[0].replacement.clone())
+    };
+    assert_eq!(
+        replaced("SELECT 1 FROM \"userz\"", "postgres").1.as_deref(),
+        Some("\"users\"")
+    );
+    assert_eq!(
+        replaced("SELECT 1 FROM [userz]", "sqlite").1.as_deref(),
+        Some("[users]")
+    );
+    let (message, replacement) =
+        replaced("WITH recent AS (SELECT 1) SELECT 1 FROM recnt", "postgres");
+    assert!(message.ends_with("did you mean `recent`?"), "{message}");
+    assert_eq!(replacement.as_deref(), Some("recent"));
 }
