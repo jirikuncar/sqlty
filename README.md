@@ -26,11 +26,18 @@ migration that changes a column is caught in review, not in production.
 **Documentation: [sqlty.kuncar.dev](https://sqlty.kuncar.dev/)** ·
 **Try it in your browser: [Playground](https://sqlty.kuncar.dev/playground/)**
 
-**Fits if** you write SQL as string literals on Python 3.14+, against
-PostgreSQL, SQLite or MySQL, with a schema dump or SQL migrations in the
-repository. Rows are typed end to end with psycopg 3; with other drivers sqlty
-checks the query and its parameters, and you annotate what the cursor returns
-([Drivers](https://sqlty.kuncar.dev/guide/drivers-and-orms/)).
+**Fits if** you write raw SQL against PostgreSQL, SQLite or MySQL, with a schema
+dump or SQL migrations in the repository. Rows are typed end to end with psycopg 3;
+with other drivers sqlty checks the query and its parameters, and you annotate what
+the cursor returns ([Drivers](https://sqlty.kuncar.dev/guide/drivers-and-orms/)).
+
+| | |
+|---|---|
+| SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
+| Python | 3.14+ for the `sqlty` package; the native executable (Homebrew, `npx @sqlty/cli`) needs no Python and checks code for any version |
+| Lint | [over 70 rules](https://sqlty.kuncar.dev/reference/rules/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
+| Editors | Language server for VS Code, Neovim, Vim, Helix and Emacs |
+| Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |
 
 > **Beta.** APIs and configuration may change before 1.0. Feedback welcome in
 > [GitHub Issues](https://github.com/jirikuncar/sqlty/issues).
@@ -173,7 +180,8 @@ sqlty one module at a time and back out. New project:
 with `pg_dump --schema-only app > schema.sql`. In the editor:
 [VS Code](https://sqlty.kuncar.dev/recipes/vscode/).
 
-Not a fit for ORMs, SQL built at runtime, or runtime validation;
+Not a fit for ORM query builders, SQL assembled from arbitrary runtime strings, dbt or
+Jinja templates, or runtime validation;
 [Why SQLTy?](https://sqlty.kuncar.dev/motivation/) compares it with
 sqlc, sqlx, PgTyped and others.
 

@@ -8,7 +8,10 @@ To try sqlty first, the [playground](playground.md) runs it in your browser.
 
 ## Requirements
 
-- Python 3.14 or 3.15, see [Supported Python versions](#supported-python-versions)
+- Python 3.14 or 3.15 for the `sqlty` package, see
+  [Supported Python versions](#supported-python-versions). The
+  [native executable](#the-sqlty-command-alone) needs no Python and checks code
+  written for any Python version.
 - A [Rust toolchain](https://rustup.rs/) 1.99 or newer, only when no wheel
   matches your platform, or when installing from a git checkout
 

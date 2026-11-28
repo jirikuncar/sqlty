@@ -23,8 +23,10 @@ and notebooks, and SQL written by AI assistants. See [Use cases](use-cases.md).
 
 ## When should I not use sqlty?
 
-When the SQL is not a literal: a query built at run time, by string operations
-or a query builder, is not read. When you use an ORM's query API, use the ORM's
+When the SQL is assembled from arbitrary runtime strings, comes from a query
+builder, or is a dbt or Jinja template: none of these is read. A query built from
+literals in `if`/`else` branches is read with
+[query variants](guide/query-variants.md). When you use an ORM's query API, use the ORM's
 typing support instead. sqlty checks statically, so if you need rows validated
 as they arrive, use Pydantic. See
 [When to use something else](motivation.md#when-to-use-something-else).
@@ -153,8 +155,24 @@ See [asyncpg_typed](motivation.md#asyncpg_typed).
 
 ## Which Python versions are supported?
 
-Python 3.14 and 3.15. Install with `pip install sqlty` or `uv add sqlty`. See
+The `sqlty` package, with `SQL[T]` and the psycopg helpers, runs on Python 3.14 and
+3.15. The native executable needs no Python and checks code written for any Python
+version: `brew install jirikuncar/sqlty/sqlty` or `npx @sqlty/cli check`. See
 [Installation](installation.md).
+
+## Is sqlty a SQL linter?
+
+Yes. Besides types, `sqlty check` has [over 70 rules](reference/rules.md): `select-star`,
+`unknown-column`, `ambiguous-column`, `duplicate-alias`, `unused-cte`, joins that count
+totals twice, parameter mismatches and migration safety among them. The
+[`sqruff`](reference/rules/sqruff.md) rule adds sqruff's style rules, and
+`sqlty format` lays queries out.
+
+## Does sqlty read SQL outside Python strings?
+
+Yes: named queries in [`.sql` files](guide/sql-files.md), TypeScript and JavaScript
+`sql` templates through the [ESLint plugin](recipes/eslint.md), and migrations with
+[`sqlty breaking`](guide/breaking-changes.md). dbt and Jinja templates are not read.
 
 ## Is there training for sqlty?
 

@@ -30,6 +30,7 @@ CPython
 CTEs
 Danilchenko
 dataclass
+dbt
 dataclasses
 Datatypes
 Dependabot
