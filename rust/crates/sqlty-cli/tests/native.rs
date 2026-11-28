@@ -141,6 +141,21 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
 }
 
 #[test]
+fn reports_a_breaking_change_as_a_github_annotation() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-github", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--output-format", "github"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
+    assert!(out.contains("column `handle` does not exist"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_snapshot_without_a_schema_has_nothing_to_report() {
     let files = [("pyproject.toml", "[tool.sqlty]\n"), ("app/q.py", NEW_CODE)];
     let root = project("schemaless", &files);
