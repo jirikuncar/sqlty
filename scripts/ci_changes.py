@@ -114,6 +114,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "README.md",
             "LICENSE",
             "tests/check_dist.py",
+            "scripts/stage_skills.sh",
             ".github/workflows/pypi.yml",
         ],
         ["sqlty-ext"],
