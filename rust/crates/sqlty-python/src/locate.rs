@@ -20,7 +20,7 @@
 
 use std::ops::Range;
 
-use sqlty_sql::analyzer::{self, Completions, Hover, SchemaData, SignatureHelp};
+use sqlty_sql::analyzer::{self, Completions, Definition, Hover, SchemaData, SignatureHelp};
 use sqlty_sql::highlight::{highlight, Highlight};
 
 use crate::rewriter::{after_marker, escapes, extract_string_content, ImportStyle};
@@ -137,8 +137,13 @@ impl<'s> Queries<'s> {
     }
 
     /// What to color in every query, as source byte ranges in order: a token written
-    /// across string literals or escape sequences is split at them.
-    pub fn highlights(&self, dialect: &str) -> Vec<(Range<usize>, Highlight)> {
+    /// across string literals or escape sequences is split at them. Names are colored by
+    /// what they resolve to in `schema`.
+    pub fn highlights(
+        &self,
+        dialect: &str,
+        schema: Option<&SchemaData>,
+    ) -> Vec<(Range<usize>, Highlight)> {
         let mut found = Vec::new();
         for (strings, route) in &self.sites {
             let Some(decoded) = self.decode(strings) else {
@@ -156,7 +161,7 @@ impl<'s> Queries<'s> {
                     (Some((start..end, Highlight::Comment)), end)
                 }
             };
-            let tokens = highlight(&value[sql..], dialect)
+            let tokens = highlight(&value[sql..], dialect, schema)
                 .into_iter()
                 .map(|(range, kind)| (range.start + sql..range.end + sql, kind));
             for (range, kind) in marker.into_iter().chain(tokens) {
@@ -292,6 +297,27 @@ pub fn hover(
     let mut found = analyzer::hover(&at.text, at.offset, dialect, schema)?;
     found.range = at.source_offset(found.range.start)?..at.source_offset(found.range.end)?;
     Some(found)
+}
+
+/// Where the name at byte `offset` of `source` is defined, `None` outside a query `check`
+/// reads: [`Queries::at`], then [`definition`](sqlty_sql::analyzer::definition) on the query,
+/// with a [`Definition::Query`] mapped back to the bytes of the source.
+pub fn definition(
+    queries: &Queries<'_>,
+    offset: usize,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+    schema_sql: Option<&str>,
+) -> Option<Definition> {
+    let at = queries.at(offset)?;
+    Some(
+        match analyzer::definition(&at.text, at.offset, dialect, schema, schema_sql)? {
+            Definition::Query(range) => {
+                Definition::Query(at.source_offset(range.start)?..at.source_offset(range.end)?)
+            }
+            found => found,
+        },
+    )
 }
 
 /// The call of a built-in function at byte `offset` of `source`, `None` outside a query
@@ -484,7 +510,7 @@ mod tests {
     fn colored(source: &str, helpers: &[&str]) -> Vec<(String, Highlight)> {
         let starts: Vec<usize> = helpers.iter().map(|h| source.find(h).unwrap()).collect();
         Queries::new(source, &ImportStyle::parse(None).unwrap(), &starts)
-            .highlights("postgres")
+            .highlights("postgres", None)
             .into_iter()
             .map(|(range, kind)| (source[range].to_string(), kind))
             .collect()
