@@ -26,16 +26,17 @@ use lsp_types::notification::{
 };
 use lsp_types::request::{
     CodeActionRequest, Completion, HoverRequest, Request as _, ResolveCompletionItem,
-    SemanticTokensFullRequest, SemanticTokensRefresh,
+    SemanticTokensFullRequest, SemanticTokensRangeRequest, SemanticTokensRefresh,
 };
 use lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
-    CompletionItem, CompletionOptions, CompletionParams, HoverParams, HoverProviderCapability,
-    InitializeParams, LogMessageParams, MessageType, PositionEncodingKind,
+    CompletionItem, CompletionOptions, CompletionParams, DocumentFilter, HoverParams,
+    HoverProviderCapability, InitializeParams, LogMessageParams, MessageType, PositionEncodingKind,
     PublishDiagnosticsParams, SemanticTokensFullOptions, SemanticTokensOptions,
-    SemanticTokensParams, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-    ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
-    TextDocumentSyncSaveOptions, Uri,
+    SemanticTokensParams, SemanticTokensRangeParams, SemanticTokensRegistrationOptions,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, ShowMessageParams,
+    StaticRegistrationOptions, TextDocumentRegistrationOptions, TextDocumentSyncCapability,
+    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
 mod actions;
@@ -157,6 +158,9 @@ pub struct Settings {
     /// `highlighting.enable`: whether to send the SQL of checked strings as semantic
     /// tokens; on unless `false`.
     pub highlighting: bool,
+    /// `highlighting.languages`: the languages of the buffers to send tokens for, among
+    /// `python` and `sql`; `None` for both.
+    pub highlighted: Option<Vec<String>>,
 }
 
 impl Settings {
@@ -180,7 +184,27 @@ impl Settings {
             completion: enabled("/completion/enable"),
             hover: enabled("/hover/enable"),
             highlighting: enabled("/highlighting/enable"),
+            highlighted: options
+                .and_then(|options| options.pointer("/highlighting/languages"))
+                .and_then(serde_json::Value::as_array)
+                .map(|languages| {
+                    languages
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                }),
         }
+    }
+
+    /// Whether to send semantic tokens for a Python buffer, or a `.sql` one.
+    pub fn highlights(&self, python: bool) -> bool {
+        let language = if python { "python" } else { "sql" };
+        self.highlighting
+            && self
+                .highlighted
+                .as_ref()
+                .is_none_or(|languages| languages.iter().any(|known| known == language))
     }
 }
 
@@ -232,7 +256,7 @@ where
         requests: Arc::default(),
         completion: settings.completion,
         hover: settings.hover,
-        highlighting: settings.highlighting,
+        highlighting: [settings.highlights(false), settings.highlights(true)],
     };
     let (jobs, queue) = mpsc::channel();
     let (finished, done) = mpsc::channel::<()>();
@@ -298,10 +322,15 @@ struct Shared {
     requests: Arc<AtomicI32>,
     completion: bool,
     hover: bool,
-    highlighting: bool,
+    /// [`Settings::highlights`] of a `.sql` buffer, then of a Python one.
+    highlighting: [bool; 2],
 }
 
 impl Shared {
+    fn highlights(&self, document: &Document) -> bool {
+        self.highlighting[usize::from(document.python)]
+    }
+
     fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {
         self.documents
             .lock()
@@ -480,8 +509,23 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document.uri)
-                    .filter(|document| self.highlighting && document.python)
-                    .map(|document| highlight::tokens(document, &self.encoding));
+                    .filter(|document| self.highlights(document))
+                    .map(|document| highlight::tokens(document, &self.encoding, None));
+                self.send(Response::new_ok(request.id, found));
+            }
+            SemanticTokensRangeRequest::METHOD => {
+                let Ok(params) =
+                    serde_json::from_value::<SemanticTokensRangeParams>(request.params)
+                else {
+                    return self.invalid(request.id, "semantic tokens");
+                };
+                let found = self
+                    .documents()
+                    .get(&params.text_document.uri)
+                    .filter(|document| self.highlights(document))
+                    .map(|document| {
+                        highlight::tokens(document, &self.encoding, Some(params.range))
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             ResolveCompletionItem::METHOD => {
@@ -577,11 +621,29 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
             ..CodeActionOptions::default()
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
-            SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
+            let options = SemanticTokensOptions {
                 legend: highlight::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
+                range: Some(true),
                 ..SemanticTokensOptions::default()
-            })
+            };
+            let Some(languages) = &settings.highlighted else {
+                return SemanticTokensServerCapabilities::SemanticTokensOptions(options);
+            };
+            let filters = languages.iter().map(|language| DocumentFilter {
+                language: Some(language.clone()),
+                scheme: Some("file".to_string()),
+                pattern: None,
+            });
+            SemanticTokensServerCapabilities::SemanticTokensRegistrationOptions(
+                SemanticTokensRegistrationOptions {
+                    text_document_registration_options: TextDocumentRegistrationOptions {
+                        document_selector: Some(filters.collect()),
+                    },
+                    semantic_tokens_options: options,
+                    static_registration_options: StaticRegistrationOptions::default(),
+                },
+            )
         }),
         completion_provider: settings.completion.then(|| CompletionOptions {
             trigger_characters: Some(vec![".".to_string()]),

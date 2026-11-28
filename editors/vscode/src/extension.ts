@@ -117,7 +117,7 @@ async function start(): Promise<void> {
       breaking: settings.breaking,
       completion: settings.completion,
       // VS Code shows one semantic-token provider per file: sqlty's would replace Pylance's.
-      highlighting: { enable: false },
+      highlighting: { enable: true, languages: ["sql"] },
     },
     outputChannel: output,
     synchronize: {

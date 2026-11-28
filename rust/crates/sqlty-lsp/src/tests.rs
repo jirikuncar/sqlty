@@ -729,10 +729,9 @@ fn a_request_before_initialized_is_answered() {
         opened: Arc::default(),
     };
     client.request("initialize", json!({"capabilities": {}}));
-    let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}});
     let answer = client.request(
-        "textDocument/semanticTokens/range",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range}),
+        "textDocument/documentLink",
+        json!({"textDocument": {"uri": "file:///work/q.py"}}),
     );
     assert_eq!(answer, json!({"error": -32601}), "method not found");
     client.notify("initialized", json!({}));
@@ -978,6 +977,105 @@ fn semantic_tokens_color_the_sql_of_checked_strings() {
     assert_eq!(client.tokens("file:///nowhere/q.py"), Value::Null);
     client.notification("textDocument/publishDiagnostics");
     assert!(client.asked.is_empty(), "the check found nothing new");
+    client.shutdown();
+}
+
+#[test]
+fn a_range_request_colors_the_queries_it_overlaps() {
+    let mut client = Client::start(&json!({}));
+    client.open(
+        "file:///work/q.py",
+        "a = \"--sql\\nSELECT 1\"\nb = \"--sql\\nSELECT 2\"\nc = \"--sql\\nSELECT 3\"\n",
+    );
+    let mut range = |start: u32, end: u32| {
+        client.request(
+            "textDocument/semanticTokens/range",
+            json!({"textDocument": {"uri": "file:///work/q.py"},
+                   "range": {"start": {"line": start, "character": 10}, "end": {"line": end, "character": 0}}}),
+        )
+    };
+    let lines =
+        |tokens: Value| -> Vec<u64> { decoded(&tokens).into_iter().map(|token| token.0).collect() };
+    assert_eq!(lines(range(1, 2)), [1, 1, 1]);
+    assert_eq!(lines(range(0, 2)), [0, 0, 0, 1, 1, 1]);
+    client.shutdown();
+}
+
+#[test]
+fn a_sql_file_is_colored_statement_by_statement() {
+    let mut client = Client::start(&json!({}));
+    let text = "-- name: one\nSELECT name FROM users;\n-- name: two\nSELECT id FROM orders;\n";
+    let document =
+        json!({"uri": "file:///work/q.sql", "languageId": "sql", "version": 1, "text": text});
+    client.notify("textDocument/didOpen", json!({"textDocument": document}));
+    client.notification("textDocument/publishDiagnostics");
+    let (keyword, comment, class, property) = (0, 3, 7, 11);
+    let kinds: Vec<_> = decoded(&client.tokens("file:///work/q.sql"))
+        .into_iter()
+        .map(|(line, _, _, kind)| (line, kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (0, comment),
+            (1, keyword),
+            (1, property),
+            (1, keyword),
+            (1, class),
+            (2, comment),
+            (3, keyword),
+            (3, property),
+            (3, keyword),
+            (3, class),
+        ]
+    );
+    client.shutdown();
+}
+
+#[test]
+fn limited_highlighting_is_registered_for_those_languages() {
+    let (server, connection) = Connection::memory();
+    let thread = std::thread::spawn(move || {
+        run(&server, |_: &Path, _: &Settings| -> Result<Fake, String> {
+            Err(String::new())
+        })
+        .map_err(|error| error.to_string())
+    });
+    let mut client = Client {
+        connection,
+        server: Some(thread),
+        pending: Vec::new(),
+        asked: Vec::new(),
+        next: 0,
+        opened: Arc::default(),
+    };
+    let options = json!({"highlighting": {"languages": ["sql"]}});
+    let result = client.request(
+        "initialize",
+        json!({"capabilities": {}, "initializationOptions": options}),
+    );
+    let tokens = &result["capabilities"]["semanticTokensProvider"];
+    assert_eq!(
+        tokens["documentSelector"],
+        json!([{"language": "sql", "scheme": "file"}])
+    );
+    assert_eq!(
+        (&tokens["full"], &tokens["range"]),
+        (&json!(true), &json!(true))
+    );
+    client.notify("initialized", json!({}));
+    client.shutdown();
+}
+
+#[test]
+fn highlighting_can_be_limited_to_sql_files() {
+    let mut client = Client::with(
+        &json!({}),
+        &Value::Null,
+        &json!({"highlighting": {"languages": ["sql"]}}),
+    );
+    client.open("file:///work/q.py", "q = \"--sql\\nSELECT 1\"\n");
+    assert_eq!(client.tokens("file:///work/q.py"), Value::Null);
     client.shutdown();
 }
 

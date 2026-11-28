@@ -1041,15 +1041,20 @@ impl Workspace {
         Ok(module::format(text, &Checker::of(&settings, None)))
     }
 
-    /// What completion reads of the buffer [`Workspace::check`] last read for `path`.
+    /// What completion and highlighting read of the buffer [`Workspace::check`] last read
+    /// for `path`; a `.sql` file has no helper calls.
     pub fn completion(&mut self, path: &Path) -> Option<Completion> {
         let settings = self.settings(path).ok()?;
-        let helpers = self.helpers(&settings);
-        let module = self.modules.get(path)?;
-        let checker = Checker::of(&settings, Some(&helpers));
-        let helper_starts = match &module.parsed() {
-            Some(parsed) => module::helper_starts(parsed, parsed.module.as_deref(), &checker),
-            None => Vec::new(),
+        let helper_starts = if path.extension().is_some_and(|extension| extension == "sql") {
+            Vec::new()
+        } else {
+            let helpers = self.helpers(&settings);
+            let module = self.modules.get(path)?;
+            let checker = Checker::of(&settings, Some(&helpers));
+            match &module.parsed() {
+                Some(parsed) => module::helper_starts(parsed, parsed.module.as_deref(), &checker),
+                None => Vec::new(),
+            }
         };
         Some(Completion {
             schema: settings.schema.clone(),

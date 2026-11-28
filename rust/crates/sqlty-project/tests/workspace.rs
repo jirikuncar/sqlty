@@ -160,3 +160,28 @@ fn files_that_match_the_same_overrides_share_their_settings() {
     };
     assert_eq!([&a, &c, &e, &f].map(ignored), [false, true, false, true]);
 }
+
+#[test]
+fn a_sql_file_reads_the_schema_and_dialect_of_its_project() {
+    let root = project(
+        "sql-completion",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\nschema = \"schema.sql\"\ndialect = \"sqlite\"\n",
+            ),
+            ("schema.sql", "CREATE TABLE users (id INTEGER);"),
+            ("queries/users.sql", "SELECT id FROM users;"),
+        ],
+    );
+    let mut workspace = open(&root);
+    let path = root.join("queries/users.sql");
+    workspace
+        .check(&path, "SELECT id FROM users;")
+        .expect("checks");
+    let completion = workspace.completion(&path).expect("completes");
+    assert!(completion.schema.is_some());
+    assert_eq!(completion.dialect, "sqlite");
+    assert!(completion.helper_starts.is_empty());
+    let _ = fs::remove_dir_all(root);
+}
