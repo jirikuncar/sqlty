@@ -678,7 +678,8 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
                     "number",
                     "comment",
                     "operator",
-                    "parameter"
+                    "parameter",
+                    "function"
                 ])
             );
         } else {
