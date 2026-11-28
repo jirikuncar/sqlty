@@ -123,11 +123,14 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ["editors/vscode/**", "src/sqlty/**", "npm/wasm/**", ".github/workflows/vscode.yml"],
         ["sqlty-wasm", "sqlty-ext"],
     ),
-    # The engine on WebAssembly: the docs playground and @sqlty/wasm, checking each example.
+    # The engine on WebAssembly: the docs playground, @sqlty/wasm and @sqlty/eslint-plugin,
+    # checking each example.
     "playground": (
         [
             "docs/assets/playground/**",
             "npm/wasm/**",
+            "npm/eslint-plugin/**",
+            "npm/package*.json",
             "tests/*.test.mjs",
             "examples/**",
             "scripts/generate_playground_examples.py",
@@ -205,6 +208,7 @@ IGNORED = [
     "zensical.toml",
     "wrangler.jsonc",
     "context7.json",
+    ".mergify.yml",
     ".gitignore",
     # The interpreter uv picks locally and the editor's recommendations: CI names its own.
     ".python-version",
