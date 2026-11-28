@@ -412,7 +412,12 @@ impl Parsed {
             }
         }
         let found = analyzer.diag.located().into_iter().map(|(mut found, at)| {
-            found.span = self.as_written.then(|| self.bytes(at)).flatten();
+            if self.as_written {
+                found.span = self.bytes(at);
+                for related in &mut found.related {
+                    related.span = self.bytes(related.at);
+                }
+            }
             found
         });
         (columns, found.collect())

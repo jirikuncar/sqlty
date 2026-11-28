@@ -84,6 +84,92 @@ fn keeps_json_output_apart_from_what_fix_reports() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
+#[test]
+fn writes_ascii_json_and_sarif_uris_for_any_file_name() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let query = "q = \"--sql\\nSELECT é😀 FROM users\"\n";
+    let root = project("escapes", &[config, SCHEMA, ("a b%.py", query)]);
+    let (code, out, _) = sqlty(&root, &["check", "--output-format", "json"], &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains(r#""message": "column `\u00e9\ud83d\ude00` does not exist in `users`""#),
+        "{out}"
+    );
+    assert!(out.is_ascii(), "{out}");
+    // An absolute path is a file URI with the characters of a URI escaped.
+    let absolute = root.join("a b%.py");
+    let args = [
+        "check",
+        "--output-format",
+        "sarif",
+        absolute.to_str().expect("UTF-8"),
+    ];
+    let (_, out, _) = sqlty(&root, &args, &[]);
+    let uri = format!("\"uri\": \"file://{}/a%20b%25.py\"", root.display());
+    assert!(out.contains(&uri), "{uri}\n{out}");
+    assert!(!out.contains("\"fixes\""), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+/// A backslash in a file name is a character on Unix, and a separator in a relative URI.
+#[cfg(unix)]
+#[test]
+fn escapes_a_backslash_in_a_file_name_and_writes_it_as_a_slash_in_sarif() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let root = project("backslash", &[config, SCHEMA, (r"app\q.py", QUERIES.1)]);
+    let (_, out, _) = sqlty(&root, &["check", "--output-format", "json"], &[]);
+    assert!(out.contains(r#""file": "app\\q.py""#), "{out}");
+    let (_, out, _) = sqlty(&root, &["check", "--output-format", "sarif"], &[]);
+    assert!(out.contains(r#""uri": "app/q.py""#), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn walks_as_the_discovery_flags_say() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let generated = ("app/gen.py", "q = \"--sql\\nSELECT nope FROM users\"\n");
+    let files = [
+        config,
+        SCHEMA,
+        ("app/q.py", "q = \"--sql\\nSELECT id FROM users\"\n"),
+        ("app/.gitignore", "gen.py\n"),
+        generated,
+        // A directory with a `.git` is a repository, whose `.gitignore` files apply.
+        ("app/.git/HEAD", ""),
+    ];
+    let root = project("walk", &files);
+    for (args, found) in [
+        (&["check", "--respect-gitignore"][..], 0),
+        (&["check", "--no-respect-gitignore"][..], 1),
+        (&["check", "--exclude", "gen.py"][..], 0),
+        (&["check", "-c", "exclude = [\"gen.py\"]"][..], 0),
+        (&["check", "-c", "extend-exclude = [\"gen.py\"]"][..], 0),
+    ] {
+        let (code, out, err) = sqlty(&root, args, &[]);
+        assert_eq!(code, found, "{args:?}: {out}{err}");
+    }
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_diff_marks_a_missing_last_newline_with_a_backslash() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [
+        config,
+        SCHEMA,
+        ("q.py", "q = \"--sql\\nSELECT id FROM users\""),
+    ];
+    let root = project("no-newline", &files);
+    let (code, out, _) = sqlty(&root, &["rewrite", "--diff"], &[]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        out.matches("\n\\ No newline at end of file\n").count(),
+        2,
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
 const OLD_SCHEMA: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
 const NEW_SCHEMA: &str = "CREATE TABLE users (id INT, handle TEXT);\n";
 const NEW_CODE: &str = "handles = \"--sql\\nSELECT handle FROM users\"\n";
@@ -137,6 +223,21 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
         &["--against", "snapshot.json", "--direction", "forward"],
     );
     assert_eq!(forward, (0, String::new(), String::new()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reports_a_breaking_change_as_a_github_annotation() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-github", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--output-format", "github"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
+    assert!(out.contains("column `handle` does not exist"), "{out}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
@@ -607,6 +708,69 @@ fn serves_the_language_server() {
 }
 
 #[test]
+fn sends_related_locations_as_related_information() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let schema = (
+        "schema.sql",
+        "CREATE TABLE users (id INT NOT NULL); CREATE TABLE orders (id INT NOT NULL);",
+    );
+    let query = (
+        "app/a.py",
+        "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT id FROM users, orders\")\n",
+    );
+    let root = project("related", &[config, schema, query]);
+    let root = root.canonicalize().expect("exists");
+    let open = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file://{}/app/a.py","languageId":"python","version":1,"text":{:?}}}}}}}"#,
+        root.display(),
+        query.1
+    );
+    let initialized = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_string();
+    let (messages, code) = serve(
+        &root,
+        &[initialize(&root, "null"), initialized, open],
+        "ambiguous-column",
+    );
+    assert_eq!(code, 0);
+    let published = messages.last().expect("diagnostics");
+    let related = format!(
+        r#""relatedInformation":[{{"location":{{"range":{{"end":{{"character":48,"line":1}},"start":{{"character":43,"line":1}}}},"uri":"file://{0}/app/a.py"}},"message":"column `id` is here"}},{{"location":{{"range":{{"end":{{"character":56,"line":1}},"start":{{"character":50,"line":1}}}},"uri":"file://{0}/app/a.py"}},"message":"column `id` is here"}}]"#,
+        root.display()
+    );
+    assert!(published.contains(&related), "{published}");
+    let (code, sarif, _) = sqlty(&root, &["check", "--output-format", "sarif"], &[]);
+    assert_eq!(code, 1);
+    let located = r#""relatedLocations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/a.py"
+                },
+                "region": {
+                  "startLine": 2,
+                  "startColumn": 44,
+                  "endLine": 2,
+                  "endColumn": 49
+                }
+              },
+              "message": {
+                "text": "column `id` is here"
+              }
+            },"#;
+    assert!(sarif.contains(located), "{sarif}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reports_a_server_without_a_client() {
+    let root = project("no-client", &[]);
+    let (code, out, err) = sqlty(&root, &["server"], &[]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.starts_with("sqlty: error: "), "{err}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn fades_an_unused_cte() {
     let file = (
         "app/a.py",
@@ -628,14 +792,5 @@ fn fades_an_unused_cte() {
     assert_eq!(code, 0);
     let published = messages.last().expect("diagnostics");
     assert!(published.contains(r#""tags":[1]"#), "{published}");
-    std::fs::remove_dir_all(&root).expect("removes");
-}
-
-#[test]
-fn reports_a_server_without_a_client() {
-    let root = project("no-client", &[]);
-    let (code, out, err) = sqlty(&root, &["server"], &[]);
-    assert_eq!((code, out.as_str()), (2, ""));
-    assert!(err.starts_with("sqlty: error: "), "{err}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
