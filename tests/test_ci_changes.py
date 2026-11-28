@@ -46,6 +46,7 @@ def hit(*changed: str) -> set[str]:
     (["CONTRIBUTING.md"], {"docs"}),
     ([".vale/styles/config/vocabularies/SQLTy/accept.txt", ".vale.ini"], {"docs"}),
     ([".python-version", ".vscode/extensions.json"], set()),
+    ([".mergify.yml"], set()),
     ([".github/pull_request_template.md"], {"docs"}),
     (["tests/test_docs.py"], {"python", "docs"}),
     (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", *MDTEST}),
@@ -112,7 +113,15 @@ def test_the_extension_crate_runs_with_the_python_package(
     assert crates == [name for name in CRATES if name != "sqlty-ext"]
     packages = lines.pop("packages").split()
     assert dict(zip(crates, packages, strict=True))["sqlty-sql"] == "sqlty-sql"
+    assert lines.pop("own-crates").split() == crates
+    assert lines.pop("own-packages").split() == packages
     assert lines == dict.fromkeys(ci_changes.PACKAGES, "true")
+
+
+def test_own_crates_leave_out_their_dependents() -> None:
+    own = ci_changes.affected(["rust/crates/sqlty-sql/src/lib.rs"], dependents=False)
+    assert {name for name, hit in own.items() if hit} == {"sqlty-sql"}
+    assert hit("rust/crates/sqlty-sql/src/lib.rs") > {"sqlty-sql", "sqlty-python", "python"}
 
 
 LOCK = """\

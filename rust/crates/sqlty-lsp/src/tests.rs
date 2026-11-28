@@ -9,12 +9,12 @@ use serde_json::{json, Value};
 
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
-use crate::{run, CompletionContext, Diagnostic, Edit, Settings, Severity, Workspace};
+use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 
 /// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
-        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\n",
+        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
     );
     for i in 0..540 {
         sql += &format!("CREATE TABLE t{i} (id INT);\n");
@@ -94,6 +94,15 @@ impl Workspace for Fake {
                     },
                 ],
                 source: None,
+                related: text
+                    .find("good")
+                    .map(|at| Related {
+                        start: at,
+                        end: at + 4,
+                        message: "good is here".to_string(),
+                    })
+                    .into_iter()
+                    .collect(),
             })
             .collect())
     }
@@ -134,6 +143,7 @@ impl Workspace for Fake {
             end: 7,
             fix: Vec::new(),
             source: Some("sqlty breaking (backward)".to_string()),
+            related: Vec::new(),
         };
         Ok(vec![
             (self.root.join("gone.py"), vec![finding.clone()]),
@@ -298,10 +308,20 @@ fn utf8() -> Value {
 #[test]
 fn diagnostics_are_published_in_utf16_units() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "é = bad\n");
+    client.open("file:///work/q.py", "é = bad\né = good\n");
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["version"], 1);
     let diagnostic = &published["diagnostics"][0];
+    assert_eq!(
+        diagnostic["relatedInformation"],
+        json!([{
+            "location": {
+                "uri": "file:///work/q.py",
+                "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}},
+            },
+            "message": "good is here",
+        }])
+    );
     assert_eq!(
         diagnostic["range"]["start"],
         json!({"line": 0, "character": 4})
@@ -681,7 +701,8 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
                     "number",
                     "comment",
                     "operator",
-                    "parameter"
+                    "parameter",
+                    "function"
                 ])
             );
         } else {
@@ -755,6 +776,11 @@ fn completion_after_a_dot_lists_the_columns() {
     assert_eq!(
         resolved["documentation"]["value"],
         "Column of `u`: `INT NOT NULL`"
+    );
+    let resolved = client.request("completionItem/resolve", found["items"][1].clone());
+    assert_eq!(
+        resolved["documentation"]["value"],
+        "Column of `u`: `TEXT NULL`\n\nShown on the profile"
     );
     client.shutdown();
 }

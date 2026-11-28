@@ -45,8 +45,8 @@ vim.api.nvim_create_autocmd("FileType", {
 
 ### Highlighting
 
-The server sends the SQL of each checked string as semantic tokens: keywords, strings,
-numbers, comments, operators and placeholders. Neovim colors them with its default
+The server sends the SQL of each checked string as semantic tokens: keywords, function
+names, strings, numbers, comments, operators and placeholders. Neovim colors them with its default
 `@lsp.type.keyword`, `@lsp.type.string`, ... highlight groups, so a theme needs no change.
 
 ```python
@@ -147,7 +147,7 @@ init_options = {
 | `breaking.against` | none | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `breaking.direction` | `both` | `both`, `forward` or `backward` |
 | `completion.enable` | `true` | Complete table and column names in query strings |
-| `hover.enable` | `true` | Say what a word of a query string is: a column's type, a table's columns, a result column's inference rule |
+| `hover.enable` | `true` | Say what a word of a query string is: a column's type, a table's columns, a result column's inference rule, and what the schema's `COMMENT` says of it |
 | `definition.enable` | `true` | Go from a table, column or alias of a query to the schema statement or query text that defines it |
 | `highlighting.enable` | `true` | Send the SQL of checked strings as semantic tokens |
 
