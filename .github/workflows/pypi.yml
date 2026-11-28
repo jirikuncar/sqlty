@@ -123,6 +123,12 @@ jobs:
             3.15
             3.15t
 
+      # library-skills finds a package's skills at <package>/.agents/skills/ (sqlty/ in the wheel).
+      - name: Stage the Agent Skills in the package
+        if: env.SKIP != 'true'
+        shell: bash
+        run: mkdir -p src/sqlty/.agents && cp -R skills src/sqlty/.agents/skills
+
       - name: Build wheels
         if: env.SKIP != 'true'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
@@ -211,6 +217,9 @@ jobs:
         with:
           version: "0.13.7"
           enable-cache: false
+
+      - name: Stage the Agent Skills in the package
+        run: mkdir -p src/sqlty/.agents && cp -R skills src/sqlty/.agents/skills
 
       - name: Build sdist
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
