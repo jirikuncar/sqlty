@@ -231,3 +231,19 @@ fn a_pivot_names_only_its_table() {
         [("t", Highlight::Table)]
     );
 }
+
+#[test]
+fn a_call_on_a_literal_and_a_stray_parenthesis() {
+    let schema = "CREATE TABLE t (a INT)";
+    let calls = |sql| {
+        names(sql, schema, "postgres")
+            .into_iter()
+            .filter(|(_, kind)| matches!(kind, Highlight::Function { .. }))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        calls("SELECT 'a'.lower(1) FROM t"),
+        [("lower", Highlight::Function { builtin: true })]
+    );
+    assert_eq!(calls("SELECT 1) FROM t"), []);
+}
