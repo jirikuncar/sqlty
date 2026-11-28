@@ -31,7 +31,7 @@ fits before editing there.
 
 | Rule | When |
 |------|------|
-| [inference-rules](.claude/rules/inference-rules.md) | Typing an operator, function or aggregate |
+| [inference-rules](.claude/rules/inference-rules.md) | Typing an operator, function or aggregate; the function catalog |
 | [completion-budget](.claude/rules/completion-budget.md) | Completion, hover, catalog index, language server |
 | [mdtest](.claude/rules/mdtest.md) | Writing or changing an mdtest |
 | [documentation](.claude/rules/documentation.md) | Docstrings, `--help`, README, `docs/` |
