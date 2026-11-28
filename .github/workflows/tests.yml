@@ -490,6 +490,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
           rust-cache-key: python-${{ matrix.python-version }}
 
+      - name: Stage the Agent Skills in the package
+        run: scripts/stage_skills.sh
+
       # Build at the lowest supported maturin: before 1.12.1 `include` resolved against
       # python-source and dropped sqlty_magic.pth from the wheel; before 1.15 abi3t broke.
       - name: Build sdist, then wheel from sdist (maturin floor)
