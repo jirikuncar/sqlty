@@ -146,6 +146,34 @@ generate-duckdb-rules:  ## Regenerate the DuckDB function rules from DuckDB itse
 docs-serve: playground  ## Serve the docs locally with live reload
 	$(ZENSICAL) serve
 
+# --- Go ---
+
+GO_VET := $(CURDIR)/rust/target/go/sqlty-vet
+GO_COVER := $(CURDIR)/rust/target/go/cover.out
+
+.PHONY: go-lib
+go-lib:  ## The engine as a static library for the Go module (rust/target/release/libsqlty_ffi.a)
+	cargo build --manifest-path rust/Cargo.toml --release -p sqlty-ffi
+
+.PHONY: go-test
+go-test: go-lib  ## The Go module's tests; fails on any statement they leave unrun
+	mkdir -p $(dir $(GO_COVER))
+	cd go && go vet ./... && go test -count=1 -coverpkg=./... -coverprofile=$(GO_COVER) ./...
+	cd go && go tool cover -func=$(GO_COVER) | awk '!/100.0%$$/ { short = 1; print } END { exit short }'
+
+.PHONY: go-vet
+go-vet: go-lib  ## Build sqlty-vet and run it under go vet on go/example
+	cd go && go build -o $(GO_VET) ./cmd/sqlty-vet
+	cd go/example && go vet -vettool=$(GO_VET) ./...
+
+.PHONY: go-example
+go-example: go-vet  ## Vet, then build go/example (run it: cd go/example && DATABASE_URL=... ./app)
+	cd go/example && go build -o app ./cmd/app
+
+.PHONY: go-lint
+go-lint: go-lib  ## Build a golangci-lint with the sqlty plugin and run it on go/example (needs golangci-lint v2)
+	cd go/example && golangci-lint custom && $(CURDIR)/rust/target/go/golangci-sqlty run ./...
+
 # --- Examples ---
 
 .PHONY: check-examples

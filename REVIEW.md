@@ -55,7 +55,7 @@ Also Important: code the change adds or grows that makes the next change harder 
   (`panic=abort`) traps, so the playground and VS Code web restart the engine. Prefer
   `Option`/`Result` combinators.
 - **Parity.** A behavior change lands in every host that runs it (`sqlty-cli`,
-  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `editors/vscode`, the playground
+  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty-ffi` and `go/`, `editors/vscode`, the playground
   settings it reads). Differences on purpose are listed in the plan, not silent.
 - **CPython parity.** `unparse` and anything that rebuilds Python text matches
   `ast.unparse`/the interpreter, including `LEGACY_FIELD_TEXT` for t-/f-string
