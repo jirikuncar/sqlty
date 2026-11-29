@@ -200,6 +200,10 @@ database rejects is skipped, with the reason.
 - `newtypes`: chains of `NewType` arguments across modules and packages, spelled every
   way `typing` allows, bind a query as their supertype does, and stay unknown when the
   module binds a name again; Python resolves each.
+- `editor`: random schemas (quoted, schema-qualified, enum columns) and queries (CTEs with
+  column lists, subqueries, set-returning functions, `ORDER BY` aliases) that record what
+  each name is; highlighting, completion, hover, go-to-definition and signature help must
+  find it at every offset, and the same query in a Python string must answer the same.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \
