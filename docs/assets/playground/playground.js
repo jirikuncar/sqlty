@@ -350,14 +350,21 @@ monaco.languages.registerCompletionItemProvider("python", {
     );
     const kinds = monaco.languages.CompletionItemKind;
     return {
-      suggestions: found.items.map((item, rank) => ({
-        label: item.label,
-        kind: { column: kinds.Field, cte: kinds.Module, function: kinds.Function }[item.kind] ?? kinds.Struct,
-        detail: [item.kind, item.sql_type, item.detail].filter(Boolean).join(" "),
-        insertText: item.kind === "function" ? `${item.label}(` : item.label,
-        sortText: String(rank).padStart(4, "0"),
-        range,
-      })),
+      suggestions: found.items.map((item, rank) => {
+        const snippet = item.kind === "keyword" && item.detail;
+        return {
+          label: item.label,
+          kind:
+            { column: kinds.Field, cte: kinds.Module, function: kinds.Function, keyword: kinds.Keyword }[
+              item.kind
+            ] ?? kinds.Struct,
+          detail: snippet ? "clause" : [item.kind, item.sql_type, item.detail].filter(Boolean).join(" "),
+          insertText: snippet || (item.kind === "function" ? `${item.label}(` : item.label),
+          insertTextRules: snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
+          sortText: String(rank).padStart(4, "0"),
+          range,
+        };
+      }),
     };
   },
 });

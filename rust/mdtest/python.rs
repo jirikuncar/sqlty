@@ -614,6 +614,7 @@ fn candidate_kind(kind: CandidateKind) -> &'static str {
         CandidateKind::Column => "column",
         CandidateKind::Join => "join",
         CandidateKind::Function => "function",
+        CandidateKind::Keyword => "keyword",
     }
 }
 

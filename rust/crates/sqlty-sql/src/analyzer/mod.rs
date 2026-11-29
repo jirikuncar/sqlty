@@ -28,6 +28,7 @@ mod hover;
 mod inference;
 mod input;
 mod json;
+mod keywords;
 mod literals;
 mod memo;
 mod merged_star;

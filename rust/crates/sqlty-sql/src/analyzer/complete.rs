@@ -37,6 +37,7 @@
 
 use std::ops::Range;
 
+use super::keywords::keywords;
 use super::nullability::Nullability;
 use super::{parse, SchemaData, SqlDialect};
 use crate::catalog::{ColumnOf, Columns, RelationKind, RelationRef};
@@ -60,6 +61,8 @@ pub enum CandidateKind {
     Join,
     /// A function: one the schema defines, or a built-in of the dialect.
     Function,
+    /// A keyword or a clause skeleton, whose detail is the snippet it inserts.
+    Keyword,
 }
 
 /// One completion.
@@ -69,8 +72,8 @@ pub struct Candidate {
     pub label: String,
     /// What it is.
     pub kind: CandidateKind,
-    /// A relation's or a function's schema, the alias or table a column belongs to, or a
-    /// built-in function's first overload.
+    /// A relation's or a function's schema, the alias or table a column belongs to, a
+    /// built-in function's first overload, or a keyword's snippet in LSP syntax.
     pub detail: Option<String>,
     /// A column's SQL type, when known.
     pub sql_type: Option<String>,
@@ -126,8 +129,8 @@ pub struct Completions {
 /// tables the schema has; after `JOIN`, also O(K + log F + k) per table in scope for the
 /// tables its K foreign keys and the F of the schema link to it. After the columns, the
 /// functions whose name starts with a typed word, O(log n + k) in each function catalog.
-/// Nothing completes in a string, a comment, after a name that already ends an expression,
-/// or without a context this module knows.
+/// Then the keywords and clause skeletons that fit there. Nothing completes in a string
+/// or a comment.
 pub fn complete(
     query: &str,
     cursor: usize,
@@ -142,7 +145,13 @@ pub fn complete(
         return Completions::default();
     };
     let Some((context, prefix)) = context(&before, cursor) else {
-        return Completions::default();
+        let replace = word(&before, cursor);
+        let typed = &query[replace.clone()];
+        let found = Completions {
+            replace,
+            ..Completions::default()
+        };
+        return with_keywords(found, &before, typed, dialect, limit);
     };
     let typed = &query[prefix.clone()];
     let mut ranked = Vec::new();
@@ -200,7 +209,7 @@ pub fn complete(
             let blank = qualifier.is_none() && typed.is_empty();
             if found.is_empty() && qualifier.is_none() && !blank && unscoped(query, &before, schema)
             {
-                return finish(
+                let found = finish(
                     everywhere(typed, schema, dialect, limit + 1)
                         .chain(functions(typed, schema, dialect, limit + 1))
                         .collect(),
@@ -209,6 +218,7 @@ pub fn complete(
                     prefix,
                     limit,
                 );
+                return with_keywords(found, &before, typed, dialect, limit);
             }
             let qualifier = qualifier.map(|q| q.trim_matches(['"', '`']).to_lowercase());
             let mut found: Vec<Candidate> = found
@@ -233,7 +243,41 @@ pub fn complete(
             found
         }
     };
-    finish_ranked(ranked, candidates, typed, schema, prefix, limit)
+    let found = finish_ranked(ranked, candidates, typed, schema, prefix, limit);
+    with_keywords(found, &before, typed, dialect, limit)
+}
+
+/// `found`, then up to `limit` in all the keywords that fit after `before` and start with
+/// `typed`, the word before the cursor.
+fn with_keywords(
+    mut found: Completions,
+    before: &[Tok],
+    typed: &str,
+    dialect: SqlDialect,
+    limit: usize,
+) -> Completions {
+    let scope = &before[..before.len() - usize::from(!typed.is_empty())];
+    let mut fitting = keywords(scope, dialect).into_iter().filter(|(label, _)| {
+        label
+            .get(..typed.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(typed))
+    });
+    let room = limit.saturating_sub(found.candidates.len());
+    found.candidates.extend(
+        fitting
+            .by_ref()
+            .take(room)
+            .map(|(label, snippet)| Candidate {
+                label: label.to_string(),
+                kind: CandidateKind::Keyword,
+                detail: snippet.map(str::to_string),
+                sql_type: None,
+                nullable: None,
+                description: None,
+            }),
+    );
+    found.incomplete |= fitting.next().is_some();
+    found
 }
 
 /// A relation as a candidate.
@@ -606,14 +650,8 @@ const OPERATOR_WORDS: [&str; 10] = [
 
 /// The context of the cursor at the end of `tokens`, and the bytes of the word it is in.
 fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
-    let mut end = tokens.len();
-    let prefix = match tokens.last() {
-        Some(last) if last.word && last.span.end == cursor => {
-            end -= 1;
-            last.span.clone()
-        }
-        _ => cursor..cursor,
-    };
+    let prefix = word(tokens, cursor);
+    let mut end = tokens.len() - usize::from(!prefix.is_empty());
     let qualifier = match end.checked_sub(2).map(|i| (&tokens[i], &tokens[i + 1])) {
         Some((name, dot)) if name.word && dot.text == "." => {
             end -= 2;
@@ -658,6 +696,14 @@ fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
         Context::Column(qualifier)
     };
     Some((context, prefix))
+}
+
+/// The bytes of the word that ends at `cursor`, the last of `tokens`, or `cursor..cursor`.
+fn word(tokens: &[Tok], cursor: usize) -> Range<usize> {
+    match tokens.last() {
+        Some(last) if last.word && last.span.end == cursor => last.span.clone(),
+        _ => cursor..cursor,
+    }
 }
 
 /// The nearest clause keyword before the end of `tokens` at `depth` or around it, and
@@ -939,7 +985,14 @@ pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
         } else if rest.starts_with("/*") {
             skip_to(rest.find("*/").map(|n| n + 2))
         } else if c == '\'' {
-            skip_to(rest[1..].find('\'').map(|n| n + 2))
+            let end = skip_to(rest[1..].find('\'').map(|n| n + 2))?;
+            tokens.push(Tok {
+                text: text[start..end].to_string(),
+                word: false,
+                span: start..end,
+                depth,
+            });
+            Some(end)
         } else if c == '"' || c == '`' {
             let end = rest[1..].find(c).map_or(text.len(), |n| start + n + 2);
             tokens.push(Tok {
@@ -993,7 +1046,8 @@ mod tests {
         CREATE VIEW user_names AS SELECT id, name FROM users;
         CREATE TABLE legacy (LIKE missing);";
 
-    /// The labels completing at the `|` of `sql`, as `label:detail`, functions left out.
+    /// The labels completing at the `|` of `sql`, as `label:detail`, functions and keywords
+    /// left out.
     fn labels(sql: &str, catalog: &Catalog, dialect: &str) -> Vec<String> {
         let cursor = sql.find('|').expect("a cursor");
         let sql = sql.replacen('|', "", 1);
@@ -1005,7 +1059,7 @@ mod tests {
         found
             .candidates
             .iter()
-            .filter(|c| c.kind != CandidateKind::Function)
+            .filter(|c| !matches!(c.kind, CandidateKind::Function | CandidateKind::Keyword))
             .map(|c| format!("{}:{}", c.label, c.detail.as_deref().unwrap_or("")))
             .collect()
     }

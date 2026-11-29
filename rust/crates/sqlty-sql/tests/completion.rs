@@ -228,8 +228,12 @@ fn columns_and_ctes_match_by_subsequence() {
         pg("SELECT u_i| FROM orders, (SELECT 1 AS ua_xi) s"),
         ["user_id:Column:orders", "ua_xi:Column:s"]
     );
-    assert!(
-        pg("SELECT d| FROM orders").is_empty(),
+    assert_eq!(
+        pg("SELECT d| FROM orders"),
+        [
+            "DISTINCT:Keyword:",
+            "DISTINCT ON (…):Keyword:DISTINCT ON (${1})"
+        ],
         "the first letter starts a word"
     );
     assert_eq!(
