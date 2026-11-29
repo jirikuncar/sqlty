@@ -8,6 +8,8 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -95,43 +97,92 @@ func checkQuery(pass *analysis.Pass, lit ast.Expr, r, p types.Type) {
 		pass.Reportf(lit.Pos(), "[internal-error] %v", err)
 		return
 	}
-	at := func(offset int) token.Pos {
-		if b, ok := lit.(*ast.BasicLit); ok && strings.HasPrefix(b.Value, "`") {
-			return b.Pos() + 1 + token.Pos(offset)
-		}
-		return lit.Pos()
-	}
 	for _, d := range q.Diagnostics {
-		pass.Reportf(at(d.Start), "[%s] %s", d.Rule, d.Message)
+		pass.Reportf(position(pass.Fset, lit, d.Start), "[%s] %s", d.Rule, d.Message)
+	}
+	if q.ReturnsRows && q.Columns == nil {
+		return
 	}
 	checkRow(pass, lit, q, r)
 	checkParams(pass, lit, q, p)
 }
 
-// fieldFor finds the field pgx.RowToStructByName scans column into: by db tag, else by
-// name ignoring case and underscores.
-func fieldFor(fields []*types.Var, tags []string, column string) int {
-	for i, f := range fields {
-		if tags[i] != "" {
-			if strings.EqualFold(tags[i], column) {
-				return i
-			}
-		} else if strings.EqualFold(strings.ReplaceAll(f.Name(), "_", ""), strings.ReplaceAll(column, "_", "")) {
-			return i
-		}
+// position is where byte offset of the query's value lies in a raw string; elsewhere the
+// literal itself. It counts lines, as the value of a raw string has no carriage returns.
+func position(fset *token.FileSet, lit ast.Expr, offset int) token.Pos {
+	b, ok := lit.(*ast.BasicLit)
+	if !ok || !strings.HasPrefix(b.Value, "`") {
+		return lit.Pos()
 	}
-	return -1
+	value := b.Value[1:min(1+offset, len(b.Value))]
+	newline := strings.LastIndexByte(value, '\n')
+	if newline < 0 {
+		return b.Pos() + 1 + token.Pos(len(value))
+	}
+	file := fset.File(b.Pos())
+	line := file.Line(b.Pos()) + strings.Count(value, "\n")
+	return file.LineStart(line) + token.Pos(len(value)-newline-1)
 }
 
-func snake(name string) string {
+// field is a struct field pgx.RowToStructByName scans into.
+type field struct {
+	v      *types.Var
+	column string
+	tagged bool
+}
+
+// wanted is the column name f matches, as a query would spell it.
+func (f field) wanted() string {
+	if f.tagged {
+		return f.column
+	}
 	var b strings.Builder
-	for i, c := range name {
-		if unicode.IsUpper(c) && i > 0 && !unicode.IsUpper(rune(name[i-1])) {
+	for i, c := range f.column {
+		if unicode.IsUpper(c) && i > 0 && !unicode.IsUpper(rune(f.column[i-1])) {
 			b.WriteByte('_')
 		}
 		b.WriteRune(unicode.ToLower(c))
 	}
 	return b.String()
+}
+
+// fields flattens st as pgx does: embedded structs inline, unexported and `db:"-"` fields skipped.
+func fields(st *types.Struct) []field {
+	var out []field
+	for i := range st.NumFields() {
+		f := st.Field(i)
+		if inner, ok := f.Type().Underlying().(*types.Struct); ok && f.Embedded() {
+			if _, ptr := f.Type().(*types.Pointer); !ptr {
+				out = append(out, fields(inner)...)
+				continue
+			}
+		}
+		if !f.Exported() {
+			continue
+		}
+		tag, tagged := reflect.StructTag(st.Tag(i)).Lookup("db")
+		tag, _, _ = strings.Cut(tag, ",")
+		if tag == "-" {
+			continue
+		}
+		if !tagged {
+			tag = f.Name()
+		}
+		out = append(out, field{f, tag, tagged})
+	}
+	return out
+}
+
+// columnFor is the column pgx scans into f: a db tag by exact name first, then any name
+// ignoring case, and ignoring underscores for an untagged field.
+func columnFor(columns []engine.Column, f field) int {
+	normal := func(s string) string { return s }
+	if !f.tagged {
+		normal = func(s string) string { return strings.ReplaceAll(s, "_", "") }
+	} else if i := slices.IndexFunc(columns, func(c engine.Column) bool { return c.Name == f.column }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(columns, func(c engine.Column) bool { return strings.EqualFold(normal(c.Name), normal(f.column)) })
 }
 
 func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
@@ -149,58 +200,39 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 		pass.Reportf(at.Pos(), "[column-count-mismatch] statement returns no rows: use sqlty.NoRows for %s", typeName(r))
 		return
 	}
-	var fields []*types.Var
-	var tags []string
-	for i := range st.NumFields() {
-		f := st.Field(i)
-		tag := reflectTag(st.Tag(i))
-		if !f.Exported() || tag == "-" {
-			continue
-		}
-		fields, tags = append(fields, f), append(tags, tag)
+	if slices.ContainsFunc(q.Columns, func(c engine.Column) bool { return c.Name == "*" }) {
+		return
 	}
-	used := make([]bool, len(fields))
-	for _, c := range q.Columns {
-		i := fieldFor(fields, tags, c.Name)
+	used := make([]bool, len(q.Columns))
+	for _, f := range fields(st) {
+		i := columnFor(q.Columns, f)
 		if i < 0 {
-			pass.Reportf(at.Pos(), "[column-name-mismatch] column `%s` has no field in %s", c.Name, typeName(r))
+			pass.Reportf(at.Pos(), "[column-name-mismatch] %s.%s matches no column of the query (looked for `%s`)", typeName(r), f.v.Name(), f.wanted())
 			continue
 		}
 		used[i] = true
-		f := fields[i]
-		base, canNull := nullable(f.Type())
-		if c.Nullable != nil && *c.Nullable && !canNull {
-			pass.Reportf(f.Pos(), "[nullable-mismatch] column `%s` can be NULL, but %s.%s is %s: use *%s", c.Name, typeName(r), f.Name(), typeName(f.Type()), typeName(f.Type()))
-		}
-		if c.Nullable != nil && !*c.Nullable && canNull {
-			if _, ptr := f.Type().(*types.Pointer); ptr {
-				pass.Reportf(f.Pos(), "[redundant-optional] column `%s` is never NULL: %s.%s can be %s", c.Name, typeName(r), f.Name(), typeName(base))
-			}
-		}
-		if c.SQLType != nil {
-			if ok, want := accepts(base, *c.SQLType); !ok {
-				pass.Reportf(f.Pos(), "[column-type-mismatch] column `%s` is %s, but %s.%s is %s: use %s", c.Name, *c.SQLType, typeName(r), f.Name(), typeName(base), strings.Join(want, " or "))
-			}
-		}
+		checkField(pass, at, q.Columns[i], r, f.v)
 	}
-	for i, f := range fields {
+	for i, c := range q.Columns {
 		if !used[i] {
-			name := tags[i]
-			if name == "" {
-				name = snake(f.Name())
-			}
-			pass.Reportf(f.Pos(), "[column-name-mismatch] %s.%s matches no column of the query (looked for `%s`)", typeName(r), f.Name(), name)
+			pass.Reportf(at.Pos(), "[column-name-mismatch] column `%s` has no field in %s", c.Name, typeName(r))
 		}
 	}
 }
 
-func reflectTag(tag string) string {
-	for _, part := range strings.Fields(tag) {
-		if v, ok := strings.CutPrefix(part, `db:"`); ok {
-			return strings.SplitN(strings.TrimSuffix(v, `"`), ",", 2)[0]
+func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, r types.Type, f *types.Var) {
+	base, canNull := nullable(f.Type())
+	if c.Nullable != nil && *c.Nullable && !canNull {
+		pass.Reportf(at.Pos(), "[nullable-mismatch] column `%s` can be NULL, but %s.%s is %s: use *%s", c.Name, typeName(r), f.Name(), typeName(f.Type()), typeName(f.Type()))
+	}
+	if _, ptr := f.Type().(*types.Pointer); ptr && c.Nullable != nil && !*c.Nullable {
+		pass.Reportf(at.Pos(), "[redundant-optional] column `%s` is never NULL: %s.%s can be %s", c.Name, typeName(r), f.Name(), typeName(base))
+	}
+	if c.SQLType != nil {
+		if ok, want := accepts(base, *c.SQLType); !ok {
+			pass.Reportf(at.Pos(), "[column-type-mismatch] column `%s` is %s, but %s.%s is %s: use %s", c.Name, *c.SQLType, typeName(r), f.Name(), typeName(base), strings.Join(want, " or "))
 		}
 	}
-	return ""
 }
 
 func params(p types.Type) (*types.Tuple, bool) {
@@ -257,12 +289,54 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 			return
 		}
 		for j, a := range args {
-			if t := pass.TypesInfo.TypeOf(a); t != nil && !types.AssignableTo(t, tuple.At(j).Type()) {
+			if t := pass.TypesInfo.TypeOf(a); t != nil && !fits(pass, a, tuple.At(j).Type()) {
 				pass.Reportf(a.Pos(), "[param-type-mismatch] argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
 			}
 		}
 		return
 	}
+}
+
+// fits tells whether arg can be passed as a parameter of type want. An untyped constant
+// reaches the helper's ...any as its default type, so its kind is compared instead.
+func fits(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {
+	tv := pass.TypesInfo.Types[arg]
+	basic, isBasic := want.Underlying().(*types.Basic)
+	if tv.Value == nil || !isBasic || !untyped(pass, arg) {
+		return types.AssignableTo(tv.Type, want)
+	}
+	info := basic.Info()
+	switch tv.Value.Kind() {
+	case constant.Int:
+		return info&types.IsNumeric != 0
+	case constant.Float:
+		return info&(types.IsFloat|types.IsComplex) != 0
+	case constant.String:
+		return info&types.IsString != 0
+	case constant.Bool:
+		return info&types.IsBoolean != 0
+	}
+	return types.AssignableTo(tv.Type, want)
+}
+
+// untyped tells whether arg is a constant expression without a type of its own.
+func untyped(pass *analysis.Pass, arg ast.Expr) bool {
+	switch e := ast.Unparen(arg).(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.UnaryExpr:
+		return untyped(pass, e.X)
+	case *ast.BinaryExpr:
+		return untyped(pass, e.X) && untyped(pass, e.Y)
+	case *ast.Ident, *ast.SelectorExpr:
+		c, ok := object(pass, e).(*types.Const)
+		if !ok {
+			return false
+		}
+		b, ok := c.Type().(*types.Basic)
+		return ok && b.Info()&types.IsUntyped != 0
+	}
+	return false
 }
 
 func callee(pass *analysis.Pass, call *ast.CallExpr) types.Object {
@@ -273,11 +347,15 @@ func callee(pass *analysis.Pass, call *ast.CallExpr) types.Object {
 	if ix, ok := fun.(*ast.IndexListExpr); ok {
 		fun = ix.X
 	}
-	switch f := fun.(type) {
+	return object(pass, fun)
+}
+
+func object(pass *analysis.Pass, e ast.Expr) types.Object {
+	switch e := e.(type) {
 	case *ast.Ident:
-		return pass.TypesInfo.Uses[f]
+		return pass.TypesInfo.Uses[e]
 	case *ast.SelectorExpr:
-		return pass.TypesInfo.Uses[f.Sel]
+		return pass.TypesInfo.Uses[e.Sel]
 	}
 	return nil
 }

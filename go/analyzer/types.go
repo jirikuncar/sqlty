@@ -49,35 +49,42 @@ func typeName(t types.Type) string {
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 
-// nullable unwraps the types that hold NULL: *T, sql.NullX and pgtype.X.
+// nullable unwraps the types that hold NULL: *T, sql.NullX (to its value field) and pgtype.X.
 func nullable(t types.Type) (types.Type, bool) {
 	if p, ok := t.(*types.Pointer); ok {
 		return p.Elem(), true
 	}
-	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
-		switch n.Obj().Pkg().Path() {
-		case "database/sql", "github.com/jackc/pgx/v5/pgtype":
-			if strings.HasPrefix(n.Obj().Name(), "Null") || n.Obj().Pkg().Name() == "pgtype" {
-				return t, true
-			}
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok || n.Obj().Pkg() == nil {
+		return t, false
+	}
+	switch n.Obj().Pkg().Path() {
+	case "github.com/jackc/pgx/v5/pgtype":
+		return t, true
+	case "database/sql":
+		if st, ok := n.Underlying().(*types.Struct); ok && strings.HasPrefix(n.Obj().Name(), "Null") && st.NumFields() > 0 {
+			return st.Field(0).Type(), true
 		}
 	}
 	return t, false
 }
 
-// accepts tells whether a Go value of type t takes a non-null sqlType; unknown types do.
+// accepts tells whether a Go value of type t takes a non-null sqlType; unknown types,
+// interfaces and pgtype types do.
 func accepts(t types.Type, sqlType string) (bool, []string) {
 	want := goTypes(sqlType)
-	if want == nil {
-		return true, nil
+	if want == nil || types.IsInterface(t) {
+		return true, want
 	}
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Name() == "pgtype" {
 		return true, want
 	}
-	got := typeName(t)
+	got := []string{typeName(t), typeName(t.Underlying())}
 	for _, w := range want {
-		if got == w || strings.HasSuffix(w, "UUID") && strings.HasSuffix(got, "UUID") {
-			return true, want
+		for _, g := range got {
+			if g == w || strings.HasSuffix(w, "UUID") && strings.HasSuffix(g, "UUID") {
+				return true, want
+			}
 		}
 	}
 	return false, want

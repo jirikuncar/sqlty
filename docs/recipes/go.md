@@ -99,10 +99,10 @@ From a checkout of the repository, `make go-vet` builds the engine and `sqlty-ve
 ```console
 $ go vet -vettool=/path/to/sqlty/rust/target/go/sqlty-vet ./...
 broken/broken.go:18:60: [unknown-column] column `emial` does not exist in `users`; did you mean `email`?
-broken/broken.go:13:2: [column-type-mismatch] column `id` is BIGINT, but broken.User.ID is int32: use int64 or int
-broken/broken.go:15:2: [nullable-mismatch] column `nick` can be NULL, but broken.User.Nick is string: use *string
+broken/broken.go:18:48: [column-type-mismatch] column `id` is BIGINT, but broken.User.ID is int32: use int64 or int
+broken/broken.go:18:48: [nullable-mismatch] column `nick` can be NULL, but broken.User.Nick is string: use *string
 broken/broken.go:18:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` in P is string: use int64 or int
-broken/broken.go:39:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
+broken/broken.go:43:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
 What it reports:
@@ -110,9 +110,9 @@ What it reports:
 | Rule | When |
 |------|------|
 | [`unknown-table`](../reference/rules/unknown-table.md), [`unknown-column`](../reference/rules/unknown-column.md), ... | The SQL rules of `sqlty check`, with the severities of `[rules]` |
-| [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) | A column has no field of `R`, or a field matches no column. Fields match columns as `pgx.RowToStructByName` matches them: the `db` tag, else the name ignoring case and underscores |
+| [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) | A column has no field of `R`, or a field matches no column. Fields match columns as `pgx.RowToStructByName` matches them: the `db` tag, else the name ignoring case and underscores, with the fields of embedded structs |
 | [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold the column's type: an `int32` for a `BIGINT` |
-| [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type |
+| [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type. |
 | [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer |
 | [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or a struct for one without |
 | [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq` call passes another number of arguments than `P` |

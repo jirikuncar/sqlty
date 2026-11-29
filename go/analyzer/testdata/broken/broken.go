@@ -10,18 +10,22 @@ import (
 )
 
 type User struct {
-	ID    int32  // want "\\[column-type-mismatch\\] column `id` is BIGINT, but broken\\.User\\.ID is int32: use int64 or int"
-	Email string // want "\\[column-name-mismatch\\] broken\\.User\\.Email matches no column of the query \\(looked for `email`\\)"
-	Nick  string // want "\\[nullable-mismatch\\] column `nick` can be NULL, but broken\\.User\\.Nick is string: use \\*string"
+	ID    int32
+	Email string
+	Nick  string
 }
 
-var GetUser = sqlty.SQL[User, func(id string)](`SELECT id, emial, name AS nick FROM users WHERE id = $1`) // want "\\[column-name-mismatch\\] column `emial` has no field in broken\\.User" "\\[param-type-mismatch\\] parameter \\$1 is BIGINT, but `id` in P is string: use int64 or int" "\\[unknown-column\\] column `emial` does not exist in `users`; did you mean `email`\\?"
+var GetUser = sqlty.SQL[User, func(id string)](`SELECT id, emial, name AS nick FROM users WHERE id = $1`) // want "\\[column-type-mismatch\\] column `id` is BIGINT, but broken\\.User\\.ID is int32: use int64 or int" "\\[column-name-mismatch\\] broken\\.User\\.Email matches no column of the query \\(looked for `email`\\)" "\\[nullable-mismatch\\] column `nick` can be NULL, but broken\\.User\\.Nick is string: use \\*string" "\\[column-name-mismatch\\] column `emial` has no field in broken\\.User" "\\[param-type-mismatch\\] parameter \\$1 is BIGINT, but `id` in P is string: use int64 or int" "\\[unknown-column\\] column `emial` does not exist in `users`; did you mean `email`\\?"
 
 type Owner struct {
-	Email *string // want "\\[redundant-optional\\] column `email` is never NULL: broken\\.Owner\\.Email can be string"
+	Email *string
 }
 
-var ListOwners = sqlty.SQL[Owner, sqlty.NoParams]("SELECT email FROM users")
+var ListOwners = sqlty.SQL[Owner, sqlty.NoParams]("SELECT email FROM users") // want "\\[redundant-optional\\] column `email` is never NULL: broken\\.Owner\\.Email can be string"
+
+var Unparsed = sqlty.SQL[Owner, func(id int64)]("SELEC email FROM users WHERE id = $1") // want "\\[unparsed-query\\] query does not parse"
+
+var Unknown = sqlty.SQL[Owner, sqlty.NoParams]("SELECT * FROM nope") // want "\\[unknown-table\\]"
 
 var Rename = sqlty.SQL[User, func(name string, id int64)]("UPDATE users SET name = $1 WHERE id = $2") // want "\\[column-count-mismatch\\] statement returns no rows: use sqlty\\.NoRows for broken\\.User"
 
