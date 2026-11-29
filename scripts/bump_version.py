@@ -28,13 +28,15 @@ PLACES: list[tuple[str, re.Pattern[str], int]] = [
     (
         "rust/Cargo.lock",
         re.compile(rf'name = "sqlty[\w-]*"\nversion = "{VERSION}"\n(?!source)'),
-        10,
+        11,
     ),
     (".claude-plugin/plugin.json", JSON_VERSION, 1),
     (".claude-plugin/marketplace.json", JSON_VERSION, 2),
     (".codex-plugin/plugin.json", JSON_VERSION, 1),
     (".cursor-plugin/plugin.json", JSON_VERSION, 1),
     ("docs/recipes/ci.md", PRE_COMMIT_REV, 1),
+    ("docs/recipes/go.md", re.compile(rf"uses: jirikuncar/sqlty/go@v{VERSION}\n"), 2),
+    ("go/action.yml", re.compile(rf"default: {VERSION} # scripts/bump_version.py\n"), 1),
     ("skills/sqlty-ci/SKILL.md", PRE_COMMIT_REV, 1),
     # The package and the platform packages it depends on.
     ("npm/sqlty/package.json", re.compile(rf'"(?:version|@sqlty/cli-[\w-]+)": "{VERSION}"'), 7),
