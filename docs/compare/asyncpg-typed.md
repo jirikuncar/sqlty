@@ -23,15 +23,15 @@ and checks them statically, before the code runs and without a database.
 |---|---|---|
 | Types come from | Annotations you write | Casts or a schema; `sqlty rewrite` writes them |
 | Checked | At runtime, on every call, against the live server | Statically, with no database |
-| Databases | PostgreSQL through asyncpg | PostgreSQL, MySQL, SQLite, DuckDB and other dialects |
+| Databases | PostgreSQL through asyncpg | PostgreSQL, MySQL, SQLite; DuckDB best effort |
 | Nullability | Not reported by prepared statements: an unexpected `NULL` raises `NoneTypeError` | Inferred from `NOT NULL`, joins and expressions |
 | Parameters | Declared; the type checker checks `*args` | Typed from where they sit, checked at call sites; `SQL[R, P]` with [`param-types`](../reference/configuration.md#param-types) |
-| Rows seen by the type checker | `list[T]`, `T \| None`, `R1` | `T` through the psycopg helpers; asyncpg's `Record` stays `Any` |
+| Rows seen by the type checker | `list[T]`, `T \| None`, `R1` | `T` through the [`sqlty.drivers.asyncpg`](../guide/execute-raw-sql.md) helpers; a plain `conn.fetch` returns asyncpg's untyped `Record` |
 | Row types | `tuple`, `NamedTuple` | `TypedDict`, `NamedTuple`, dataclass, Pydantic, `Protocol` |
 | Column names | `NameMismatchError` for a `NamedTuple` | [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) |
 | Enums | `StrEnum` values compared with `pg_enum` | A `Literal` of the values; `StrEnum` fields accepted without comparing values |
-| JSON | `JsonType`, decoded with `json` or orjson | `Any`, or a declared JSON shape |
-| Ranges, geometric types | `asyncpg.Range[T]`, `asyncpg.Point` | `unknown-type`, and `str` |
+| JSON | `JsonType`, decoded with `json` or orjson | `str` with [`driver = "asyncpg"`](../reference/configuration.md#driver), as asyncpg loads it |
+| Ranges, geometric types | `asyncpg.Range[T]`, `asyncpg.Point` | `asyncpg.Range[T]`, `asyncpg.Point` and the like, with `driver = "asyncpg"` |
 | t-strings | `{1}` is the ordinal of `$1` | `{value}` is a parameter |
 | SQL built at runtime | `unsafe_sql` takes any `str`, checked when it runs | Not checked |
 
@@ -48,17 +48,15 @@ and checks them statically, before the code runs and without a database.
 
 ## Where asyncpg_typed is stronger
 
-- **Typed asyncpg rows.** You get `T` back from `fetch`, while SQLTy stops at asyncpg's untyped
-  `Record`.
-- **asyncpg's own type mapping:** JSON, ranges and geometric types as asyncpg returns them.
-  SQLTy follows psycopg's mapping.
+- **Typed rows from asyncpg's own methods.** `conn.fetch` returns `T`, while SQLTy types rows
+  only through its helpers, `fetch(conn, query, ...)`.
 - **The live server is checked,** so schema drift in production is caught at runtime.
 - **`StrEnum` values** are compared with the database enum.
 
 ## Which should you choose?
 
-Choose asyncpg_typed if you are on asyncpg only, want typed `Record` results today, and can
-afford a prepare on each call.
+Choose asyncpg_typed if you are on asyncpg only, want typed results from asyncpg's own methods,
+and can afford a prepare on each call.
 
 Choose SQLTy if you want mistakes caught before the code runs, with no database in CI, or you
 use psycopg, sqlite3 or MySQL drivers.
@@ -69,8 +67,8 @@ because its parameter is a `LiteralString`.
 
 ## What SQLTy is missing
 
-- Typed asyncpg rows ([#1355](https://github.com/jirikuncar/sqlty/issues/1355)).
-- asyncpg's type mapping (JSON as `str` without a codec, `asyncpg.Range`, geometric types).
+- Typed rows from asyncpg's own methods: `conn.fetch` returns `Record`, so typed rows need the
+  `sqlty.drivers.asyncpg` helpers.
 - Comparing `StrEnum` values with `CREATE TYPE ... AS ENUM`.
 - A check against the live database.
 
@@ -79,7 +77,9 @@ because its parameter is a `LiteralString`.
 ### Does SQLTy check asyncpg calls?
 
 Yes. The parameters of `fetch`, `fetchrow`, `fetchval`, `execute`, `executemany` and `fetchmany`
-are checked against the query. Only the rows are untyped.
+are checked against the query, and the `sqlty.drivers.asyncpg` helpers (`fetch`, `fetchrow`,
+`fetchval`, `execute`) return typed rows. asyncpg takes only an exact `str`, so pass an `SQL[T]`
+through those helpers.
 
 ## Sources
 

@@ -24,7 +24,7 @@ parameters, and reports mismatches. SQLTy runs sqlglot's own type tests to find 
 | What it is | A library you call | A CLI, language server and type checker |
 | Output | SQL types on an AST (`DOUBLE`, `ARRAY<STRING>`) | Python types (`float`, `list[str]`, `X \| None`) and diagnostics |
 | Nullability | Not tracked | Inferred through joins, filters and expressions |
-| Finds queries in code | No: you pass it SQL | Yes: strings in Python, `.sql` files, TypeScript templates |
+| Finds queries in code | No: you pass it SQL | Yes: strings in Python, `.sql` files |
 | Transpiles between dialects | Yes, its main feature | No |
 | Dialects | 33 | PostgreSQL, MySQL, SQLite; DuckDB and others best effort |
 | Written in | Python (optional compiled tokenizer) | Rust |

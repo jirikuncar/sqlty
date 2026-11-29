@@ -5,6 +5,6 @@
     // Pages that moved under compare/.
     const base = new URL({{ config.site_url | tojson }}).pathname;
     const page = location.pathname.slice(base.length).replace(/(index\.html)?$/, "").replace(/([^/])$/, "$1/");
-    if (location.pathname.startsWith(base) && ["sqlc/", "sqlx/"].includes(page)) location.replace(`${base}compare/${page}${location.hash}`);
+    if (location.pathname.startsWith(base) && ["sqlc/", "sqlx/"].includes(page)) location.replace(`${base}compare/${page}${location.search}${location.hash}`);
   </script>
 {% endblock %}

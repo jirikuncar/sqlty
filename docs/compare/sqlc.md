@@ -27,7 +27,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Where queries live | Annotated `.sql` files (`-- name: GetUser :one`) | String literals in Python, or the same annotated `.sql` files |
 | Output | Generated Python modules, regenerated on every change | No generated code: `SQL[T]` annotations that `sqlty rewrite` writes into your source |
 | Row type | A generated dataclass, or a Pydantic, attrs or msgspec model | Your own tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model |
-| Driver | sqlc-gen-python: SQLAlchemy; sqlc-gen-better-python: asyncpg, psycopg, sqlite3, aiosqlite, asyncmy, PyMySQL | Any driver that takes a `str`: sqlite3, psycopg, asyncpg, rustmy, SQLAlchemy `text()`, Django |
+| Driver | sqlc-gen-python: SQLAlchemy; sqlc-gen-better-python: asyncpg, psycopg, sqlite3, aiosqlite, asyncmy, PyMySQL | Any driver that takes a `str`: sqlite3, psycopg, rustmy, SQLAlchemy `text()`, Django; asyncpg through `sqlty.drivers.asyncpg` |
 | Types come from | `CREATE TABLE`; optionally a PostgreSQL database for harder queries | `CREATE TABLE`, migrations and casts; never a database |
 | Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`) | PostgreSQL, MySQL, SQLite; DuckDB best effort |
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](../guide/query-variants.md) (preview) |
@@ -81,7 +81,7 @@ GET_USER = SQL[User]("--sql\nSELECT id, name, email FROM users WHERE id = %s")
 ## Where SQLTy is stronger
 
 - **No build step.** Nothing to regenerate, review or keep in sync, and one calling convention
-  for all your queries: the query is a `str` subclass, so any driver or helper takes it.
+  for all your queries: the query is a `str` subclass, so almost any driver takes it.
 - **Your types, your drivers.** Rows are whatever class you already use, and mypy, Pyright and
   ty see them through the [psycopg helpers](../guide/psycopg.md).
 - **Checks beyond types.** Fan-out aggregates, joins on the wrong key, nullability through
@@ -118,7 +118,6 @@ polyglot repo can check the same `.sql` files sqlc generates Go from.
 ## What SQLTy is missing
 
 - Code generation: there is no function to call, so you pass the query to your driver.
-- Typed asyncpg rows: asyncpg `Record` rows stay untyped ([#1355](https://github.com/jirikuncar/sqlty/issues/1355)).
 - Named row classes from `rewrite`: it writes tuples, so you write the class yourself ([#1354](https://github.com/jirikuncar/sqlty/issues/1354)).
 - Cardinality: sqlc's `:one`/`:many` is declared, while SQLTy doesn't yet report `fetchone()` on a
   query that returns many rows.

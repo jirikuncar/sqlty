@@ -55,7 +55,6 @@ findings on tables the migration just created.
 - Fixes for migration rules.
 - An `in-transaction` setting for tools that wrap each migration.
 - A warning for defaults that call unknown functions.
-- `LOCK TABLE` without a lock timeout has no rule of its own.
 
 ## Common questions
 

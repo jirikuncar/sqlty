@@ -129,6 +129,29 @@ def test_structured_data_lists_the_problems_a_page_solves() -> None:
     ]
 
 
+def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
+    """A comparison page gets a TechArticle with its keywords and its common questions as FAQ."""
+    script = _script("structured_data")
+    root = "https://example.com/"
+    (tmp_path / "compare" / "x").mkdir(parents=True)
+    (tmp_path / "index.html").write_text(
+        f'<link rel="canonical" href="{root}"><meta property="og:site_name" content="SQLTy">'
+    )
+    page = tmp_path / "compare" / "x" / "index.html"
+    page.write_text(
+        f'<head><title>SQLTy vs X - SQLTy</title><link rel="canonical" href="{root}compare/x/">'
+        '<meta name="keywords" content="x alternative, typed SQL"></head>'
+        '<a href="https://github.com/o/r/edit/main/docs/compare/x.md">Edit</a><article>'
+        '<h1>SQLTy vs X</h1><h2 id="common-questions">Common questions</h2>'
+        '<h3 id="both">Can I use both?</h3><p>Yes.</p></article>'
+    )
+    script.json_ld(tmp_path, {})
+    blocks = [json.loads(b) for b in re.findall(r"<script[^>]*>(.*?)</script>", page.read_text())]
+    assert [b["@type"] for b in blocks] == ["BreadcrumbList", "TechArticle", "FAQPage"]
+    assert blocks[1]["keywords"] == "x alternative, typed SQL"
+    assert blocks[2]["mainEntity"][0]["name"] == "Can I use both?"
+
+
 def test_structured_data_groups_rules_in_llms_txt() -> None:
     script = _script("structured_data")
     root = "https://example.com/"
@@ -454,9 +477,11 @@ def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
     """A release re-verifies each comparison page, then sets its `verified` to the new version."""
     import yaml
 
-    version = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())["workspace"]["package"]
+    cargo = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())
     meta = yaml.safe_load(page.read_text().split("---\n", 2)[1])
-    assert meta["verified"] == version["version"], "see the release skill: re-verify the page"
+    assert meta["verified"] == cargo["workspace"]["package"]["version"], (
+        "see the release skill: re-verify the page"
+    )
 
 
 @pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)

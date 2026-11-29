@@ -31,7 +31,7 @@ migration runs.
 | Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
 | PostgreSQL version | `--pg-version` | Not configurable |
 | Python code | Not read | Queries checked against both schemas |
-| MigrationPilot benchmark, 33 hazards (strict) | 20, with 1 false positive in 17 safe files | 28 (33 with query-aware `breaking`), no false positives |
+| MigrationPilot benchmark, 33 hazards (strict) | 20 (Squawk 2.62), with 1 false positive in 17 safe cases | 28 (33 with query-aware `breaking`), no false positives |
 
 ## Where SQLTy is stronger
 
@@ -74,4 +74,4 @@ No. It replays the migrations at the baseline revision and at your working tree.
 
 - [Squawk rules](https://squawkhq.com/docs/rules), [CLI and `.squawk.toml`](https://squawkhq.com/docs/cli)
   and [Alembic usage](https://squawkhq.com/docs/web-frameworks), Squawk 2.74.0
-- [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5: 56 labelled files. SQLTy was measured on the rule branches released in 0.9.0 (2026-11-20); Squawk's score comes from the benchmark's own table.
+- [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5: 56 labelled files. SQLTy was measured on the rule branches released in 0.9.0 (2026-11-20); Squawk 2.62.0's score comes from the benchmark's own table.

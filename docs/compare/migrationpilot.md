@@ -22,7 +22,7 @@ same tables. This page runs SQLTy on MigrationPilot's own benchmark.
 | | MigrationPilot 1.6 | SQLTy 0.9 |
 |---|---|---|
 | Benchmark hazards caught, strict (33) | 31 | 28; 33 with query-aware `breaking` for drops and renames |
-| False positives (17 safe files) | 1 | 0 |
+| False positives (17 safe cases) | 1 | 0 |
 | Knows the existing schema | No: each file on its own | Yes: the baseline revision |
 | Drops and renames | Flags each one | Flags one only when a query still reads the object |
 | Table sizes | Not known | Not known: flags a small-table backfill too |
@@ -66,5 +66,5 @@ No. It replays the migrations at the baseline revision and at your working tree.
 
 ## Sources
 
-- [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5 (MIT), 56 files: 26 unsafe, 16 safe, 6 context, 8 agent-written
+- [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5 (MIT), 56 labelled files, scored with the benchmark's own rule map
 - npm `migrationpilot` 1.6.4 (2026-11-29)
