@@ -86,7 +86,7 @@ const CASES: &[Case] = &[
     ("postgres", "WITH RECURSIVE t(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", &[]),
     ("duckdb", "SELECT 1 AS n UNION ALL VALUES (2)", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 1 AS n UNION ALL (SELECT 2)", &[]),
-    ("postgres", "SELECT id FROM orders UNION TABLE orders", &[]),
+    ("postgres", "SELECT id FROM orders UNION TABLE orders", &["[set-column-count] each UNION branch must return 1 column, this one returns 3"]),
     ("postgres", "SELECT o.note FROM orders o ORDER BY note, nope", &["[unknown-column] column `nope` does not exist in `o`; did you mean `note`?"]),
     ("postgres", "SELECT note AS n FROM orders ORDER BY n, 1", &[]),
     ("postgres", "SELECT unknown_fn(1).* FROM orders", &["[unknown-function] function `unknown_fn` is not known to sqlty, so its result is untyped"]),
@@ -96,11 +96,22 @@ const CASES: &[Case] = &[
     ("mysql", "INSERT INTO tags SET order_id = 1, nope = 2", &["[unknown-column] column `nope` does not exist in `tags`"]),
     ("mysql", "INSERT INTO tags VALUES (1)", &["[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
     ("sqlite", "INSERT INTO tags VALUES (1, 'a'), (2)", &["[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
+    ("postgres", "SELECT id, note FROM orders UNION SELECT id FROM customers", &["[set-column-count] each UNION branch must return 2 columns, this one returns 1"]),
+    ("postgres", "SELECT (SELECT id FROM orders EXCEPT SELECT id, name FROM customers)", &["[set-column-count] each EXCEPT branch must return 1 column, this one returns 2"]),
+    ("postgres", "SELECT * FROM tags UNION SELECT order_id, label FROM tags UNION SELECT * FROM nowhere", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("postgres", "INSERT INTO tags (nope) VALUES (1)", &["[unknown-column] column `nope` does not exist in `tags`"]),
     ("postgres", "INSERT INTO orders AS o (id, customer_id) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note WHERE o.nope = 1 RETURNING o.id", &["[unknown-column] column `nope` does not exist in `o`; did you mean `note`?"]),
     ("postgres", "INSERT INTO orders (id, customer_id, note) VALUES (1, 2, 'x') ON CONFLICT DO NOTHING RETURNING note", &[]),
     ("postgres", "INSERT INTO orders (id, customer_id) SELECT 1, 2 RETURNING *", &[]),
-    ("postgres", "WITH v AS (SELECT 1) INSERT INTO tags (order_id) VALUES (1) RETURNING *", &[]),
+    ("postgres", "WITH a AS (SELECT 1 AS x) TABLE a", &[]),
+    ("postgres", "WITH a AS (SELECT 1 AS x) SELECT 1 UNION TABLE a", &[]),
+    ("postgres", "WITH a AS (SELECT 1 AS x) SELECT x FROM a UNION TABLE public.a", &["[unknown-table] table `public.a` is not defined in the schema"]),
+    ("postgres", "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT 1", &["[unused-cte] CTE `r` is never read"]),
+    ("postgres", "WITH gone AS (DELETE FROM tags RETURNING order_id) SELECT 1", &[]),
+    ("postgres", "WITH c AS (SELECT 1 AS x) SELECT (WITH c AS (SELECT 2 AS x) SELECT x FROM c)", &["[unused-cte] CTE `c` is never read"]),
+    ("postgres", "WITH generate_series AS (SELECT 1 AS n) SELECT * FROM generate_series(1, 3)", &["[unused-cte] CTE `generate_series` is never read"]),
+    ("postgres", "WITH a AS (SELECT 1 AS x) SELECT x FROM public.a", &["[unknown-table] table `public.a` is not defined in the schema", "[unused-cte] CTE `a` is never read"]),
+    ("postgres", "WITH v AS (SELECT 1) INSERT INTO tags (order_id) VALUES (1) RETURNING *", &["[unused-cte] CTE `v` is never read"]),
     ("postgres", "MERGE INTO orders o USING customers c ON c.id = o.customer_id WHEN MATCHED THEN UPDATE SET note = c.name", &[]),
     ("postgres", "UPDATE orders SET note = 'x' WHERE note IS NOT NULL RETURNING note", &[]),
     ("postgres", "DELETE FROM orders WHERE note IS NOT NULL RETURNING note", &[]),
@@ -122,12 +133,21 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY ALL) d ON d.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT p.order_id, p.amount FROM payments p JOIN orders x ON x.id = p.order_id) d ON d.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT p.order_id, SUM(p.amount) AS t FROM payments p GROUP BY order_id) d ON d.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
-    ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY 9) d ON d.order_id = o.id GROUP BY o.id", &["[ungrouped-column] column `payments.order_id` must appear in GROUP BY or be used in an aggregate function", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
+    ("postgres", "SELECT id FROM orders ORDER BY (5)", &["[position-out-of-range] ORDER BY position 5 is not in the select list (1 column)"]),
+    ("postgres", "SELECT id FROM orders ORDER BY -1", &["[position-out-of-range] ORDER BY position -1 is not in the select list (1 column)"]),
+    ("postgres", "SELECT id FROM orders ORDER BY 3000000000", &[]),
+    ("postgres", "SELECT id FROM orders UNION SELECT id FROM customers ORDER BY 2", &["[position-out-of-range] ORDER BY position 2 is not in the select list (1 column)"]),
+    ("postgres", "SELECT id, note FROM orders GROUP BY ROLLUP(id, 5)", &["[position-out-of-range] GROUP BY position 5 is not in the select list (2 columns)"]),
+    ("postgres", "SELECT * FROM missing ORDER BY 9", &["[unknown-table] table `missing` is not defined in the schema"]),
+    ("sqlite", "SELECT id FROM orders ORDER BY +5", &["[position-out-of-range] ORDER BY position 5 is not in the select list (1 column)"]),
+    ("duckdb", "SELECT id FROM orders ORDER BY 3000000000", &["[position-out-of-range] ORDER BY position 3000000000 is not in the select list (1 column)"]),
+    ("mysql", "SELECT id FROM orders ORDER BY -1", &[]),
+    ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY 9) d ON d.order_id = o.id GROUP BY o.id", &["[position-out-of-range] GROUP BY position 9 is not in the select list (2 columns)", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY $1) d ON d.order_id = o.id GROUP BY o.id", &["[ungrouped-column] column `payments.order_id` must appear in GROUP BY or be used in an aggregate function", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT DISTINCT * FROM payments) d ON d.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT amount FROM unnest(ARRAY[1]) AS amount) d ON true GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(d.n) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT COUNT(*) AS n FROM payments) d ON true GROUP BY o.id", &["[fanout-aggregate] SUM(d.n) aggregates d, whose rows repeat once per orders row"]),
-    ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (WITH x AS (SELECT 1) SELECT id, amount FROM payments) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
+    ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (WITH x AS (SELECT 1) SELECT id, amount FROM payments) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row", "[unused-cte] CTE `x` is never read"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT id, amount FROM payments UNION SELECT 1, 2) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "WITH c AS (SELECT DISTINCT ON (order_id) order_id, amount FROM payments) SELECT o.id, SUM(c.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN c ON c.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(c.amount) aggregates c, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(o2.customer_id) FROM orders o JOIN orders o2 ON o2.customer_id = o.customer_id JOIN order_items i ON i.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(o2.customer_id) aggregates o2, whose rows repeat once per order_items row", "[unproven-join] the join of o and o2 matches no primary or unique key, so how often it repeats their rows is unknown"]),
@@ -139,6 +159,10 @@ const CASES: &[Case] = &[
     ("mysql", "TABLE orders UNION TABLE orders", &[]),
     ("sqlite", "VALUES (1) UNION ALL VALUES (2)", &[]),
     ("postgres", "SELECT \"MyFn\"(1)", &["[unknown-function] function `\"MyFn\"` is not known to sqlty, so its result is untyped"]),
+    ("postgres", "SELECT akeys(note::hstore) FROM orders", &["[unknown-function] function `akeys` is not known to sqlty, so its result is untyped; it comes with `CREATE EXTENSION hstore`, which the schema lacks"]),
+    ("mysql", "SELECT akeys(note) FROM orders", &["[unknown-function] function `akeys` is not known to sqlty, so its result is untyped"]),
+    ("mysql", "UPDATE orders SET note = 'x' WHERE akeys(note) IS NULL", &["[unknown-function] function `akeys` is not known to sqlty, so its result is untyped"]),
+    ("mysql", "UPDATE orders SET note = 'x' WHERE to_tsvector(note) IS NULL", &[]),
     ("mysql", "SELECT MyFn(1)", &["[unknown-function] function `myfn` is not known to sqlty, so its result is untyped"]),
     ("postgres", "SELECT * FROM lost", &["[unsupported-syntax] `*` reads view `lost`, whose columns are not typed"]),
     ("postgres", "SELECT 1 FROM orders o WHERE (o).* IS NOT NULL", &[]),
@@ -556,4 +580,43 @@ fn defined(dialect: &str, ddl: &str) -> Vec<String> {
 #[test]
 fn each_schema_defines_its_table() {
     check(SCHEMAS, defined);
+}
+
+#[test]
+fn a_table_is_suggested_only_when_every_candidate_is_compared() {
+    let suggested = |fillers: usize| {
+        let ddl: String = ["abca", "abcz"]
+            .into_iter()
+            .map(str::to_string)
+            .chain((0..fillers).map(|i| format!("abcb{i:02}")))
+            .map(|table| format!("CREATE TABLE {table} (id INT);"))
+            .collect();
+        let schema = analyzer::load_schema_with_skipped(&ddl, "postgres").0;
+        let (_, found) =
+            analyzer::analyze_with_diagnostics("SELECT 1 FROM abcd", "postgres", Some(&schema));
+        found[0].message.contains("did you mean")
+    };
+    assert!(!suggested(0), "abca and abcz tie");
+    assert!(!suggested(70), "the tie lies past the names compared");
+}
+
+#[test]
+fn a_quoted_table_is_fixed_in_its_quotes_and_a_cte_is_suggested() {
+    let replaced = |sql: &str, dialect: &str| {
+        let schema = analyzer::load_schema_with_skipped("CREATE TABLE users (id INT);", dialect).0;
+        let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+        (found[0].message.clone(), found[0].replacement.clone())
+    };
+    assert_eq!(
+        replaced("SELECT 1 FROM \"userz\"", "postgres").1.as_deref(),
+        Some("\"users\"")
+    );
+    assert_eq!(
+        replaced("SELECT 1 FROM [userz]", "sqlite").1.as_deref(),
+        Some("[users]")
+    );
+    let (message, replacement) =
+        replaced("WITH recent AS (SELECT 1) SELECT 1 FROM recnt", "postgres");
+    assert!(message.ends_with("did you mean `recent`?"), "{message}");
+    assert_eq!(replacement.as_deref(), Some("recent"));
 }

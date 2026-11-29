@@ -100,6 +100,7 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
     for name in ("@sqlty/cli", "sqlty"):
         package = out / name
         shutil.copytree(ROOT / "npm/sqlty", package)
+        shutil.copytree(ROOT / "skills", package / ".agents" / "skills")
         shutil.copy2(ROOT / "LICENSE", package / "LICENSE")
         (package / "package.json").write_text(json.dumps({**main, "name": name}, indent=2) + "\n")
         written.append(package)

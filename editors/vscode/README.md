@@ -16,6 +16,23 @@ the engine compiled to WebAssembly: diagnostics, quick fixes, completion, hover 
 checks that read Python row types. The [documentation](https://sqlty.kuncar.dev/recipes/vscode/) covers the setup,
 Restricted Mode, VS Code for the Web and other editors.
 
+## Highlighting
+
+A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, function names, strings,
+numbers, comments, operators and placeholders. The replacement fields of t-strings and
+f-strings keep Python's colors, and in a triple-quoted string the marker may sit on the
+first line that is not blank. The highlighting is a TextMate grammar, so it needs no
+`sqlty server` and works on vscode.dev too.
+
+```python
+q = "--sql\nSELECT name FROM users WHERE id = %(id)s"  # SQL
+query = t"--sql\nSELECT name FROM users WHERE id = {user_id}"  # SQL, {user_id} as Python
+```
+
+In a `.sql` file that [`queries`](https://sqlty.kuncar.dev/guide/sql-files/) names, the server
+(sqlty 0.9.1 or newer) colors tables, views, schemas, aliases, CTEs and columns by what they
+resolve to in the schema. `sqlty.highlighting.enable` turns it off.
+
 ## Coming from another SQL highlighter
 
 [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
@@ -35,6 +52,7 @@ colors each string.
 | `sqlty.breaking.against` | empty | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `sqlty.breaking.direction` | `both` | `both`, `forward` or `backward`, as `sqlty breaking --direction` |
 | `sqlty.completion.enable` | `true` | Complete table and column names in query strings; needs sqlty 0.4.0 or newer |
+| `sqlty.highlighting.enable` | `true` | Color `.sql` query files by the schema; needs sqlty 0.9.1 or newer |
 | `sqlty.trace.server` | `off` | Log the protocol messages in the output channel |
 
 `sqlty` is looked up in `sqlty.path`, then in the interpreter's environment, then on `PATH`.
