@@ -12,6 +12,6 @@ metadata:
 3. Bump: `uv run python scripts/bump_version.py X.Y.Z`, then `--check`. Add any versioned file it missed to `PLACES`.
 4. Notes (the GitHub Release body is hand-written): highlights, breaking changes with migration, features, fixes, perf with numbers, contributors. Leave out tests, CI and dependency-only PRs. Save the draft as a file for review.
 5. Branch `release/X.Y.Z`, push. Open the PR only when asked.
-6. After merge the maintainer publishes the GitHub Release; check `pypi.yml` and the binary, npm and VS Code jobs, and which channels actually published.
+6. After merge the maintainer publishes the GitHub Release; check `pypi.yml` and the binary, sqlty-vet, npm, Go tag (`go/vX.Y.Z`) and VS Code jobs, and which channels actually published.
 
 Never tag, publish or upload yourself.

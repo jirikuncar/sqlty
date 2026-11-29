@@ -17,6 +17,8 @@ on:
       - rust/Cargo.toml
       - rust/crates/*/Cargo.toml
       - rust-toolchain.toml
+      - go/go.mod
+      - scripts/build_sqlty_vet.sh
       - scripts/package_binaries.py
       - scripts/stage_skills.sh
 
@@ -54,8 +56,8 @@ jobs:
           REPO: ${{ github.repository }}
           REUSE: ${{ github.event_name != 'pull_request' }}
         run: |
-          key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md pyproject.toml \
-            rust rust-toolchain.toml scripts/stage_skills.sh skills src | git hash-object --stdin)
+          key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
+            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/stage_skills.sh skills src | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
@@ -308,10 +310,91 @@ jobs:
           name: binary-${{ matrix.target }}
           path: dist/
 
+  # The go vet tool, beside sqlty in the npm and Homebrew packages of each platform it is
+  # built for. cgo links the build machine's C library: glibc of the oldest Linux runner.
+  build-sqlty-vet:
+    name: Build sqlty-vet (${{ matrix.target }})
+    needs: reuse
+    if: needs.reuse.outputs.run-id == ''
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            package: x86_64-unknown-linux-musl
+            pr: true
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            package: aarch64-unknown-linux-musl
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            package: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+            package: aarch64-apple-darwin
+      fail-fast: false
+
+    env:
+      SKIP: ${{ github.event_name == 'pull_request' && !matrix.pr }}
+      TARGET: ${{ matrix.target }}
+      PACKAGE: ${{ matrix.package }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SKIP != 'true'
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        if: env.SKIP != 'true'
+        run: rustup toolchain install && rustup target add "$TARGET"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: env.SKIP != 'true'
+        with:
+          go-version-file: go/go.mod
+          # A release builds from a clean cache: one a pull request wrote could poison it.
+          cache: false
+
+      - name: Build
+        if: env.SKIP != 'true'
+        run: scripts/build_sqlty_vet.sh "$TARGET" "dist/bin/$PACKAGE/sqlty-vet"
+
+      - name: Check the binary
+        if: env.SKIP != 'true'
+        run: |
+          "dist/bin/$PACKAGE/sqlty-vet" -V=full
+          cd go/example && go vet -vettool="$GITHUB_WORKSPACE/dist/bin/$PACKAGE/sqlty-vet" ./...
+
+      - name: Upload binary
+        if: env.SKIP != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-vet-${{ matrix.package }}
+          path: dist/
+
+  # pkg.go.dev and `go get` find the Go module of a release by its go/ tag.
+  tag-go-module:
+    name: Tag the Go module
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: [publish-to-npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Push go/${{ github.event.release.tag_name }}
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/git/refs" -f ref="refs/tags/go/$TAG" -f sha="$GITHUB_SHA"
+
   record:
     name: Record the build of these inputs
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    needs: [reuse, build-wheels, build-sdist, build-binaries]
+    needs: [reuse, build-wheels, build-sdist, build-binaries, build-sqlty-vet]
     runs-on: ubuntu-latest
     steps:
       - run: echo "$GITHUB_SHA" > build.txt
@@ -373,7 +456,7 @@ jobs:
   publish-to-npm:
     name: Publish to npm
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-binaries]
+    needs: [reuse, build-binaries, build-sqlty-vet]
     runs-on: ubuntu-latest
     environment:
       name: npm

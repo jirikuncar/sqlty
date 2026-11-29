@@ -240,6 +240,9 @@ def test_binary_targets_agree() -> None:
     targets = _package_binaries().TARGETS
     jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "pypi.yml").read_text())["jobs"]
     built = [entry["target"] for entry in jobs["build-binaries"]["strategy"]["matrix"]["include"]]
+    vet = [entry["package"] for entry in jobs["build-sqlty-vet"]["strategy"]["matrix"]["include"]]
+
+    assert sorted(vet) == sorted(t for t, (platform, _) in targets.items() if platform != "win32")
     main = json.loads((ROOT / "npm" / "sqlty" / "package.json").read_text())
     names = [f"@sqlty/cli-{platform}-{arch}" for platform, arch in targets.values()]
 
@@ -267,6 +270,8 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
         executable = tmp_path / "bin" / target / ("sqlty.exe" if platform == "win32" else "sqlty")
         executable.parent.mkdir(parents=True)
         executable.write_text('#!/bin/sh\necho "$@"\nexit 3\n')
+        if platform != "win32":
+            (executable.parent / "sqlty-vet").write_text("#!/bin/sh\n")
     modules = tmp_path / "node_modules"
     packages = package_binaries.npm("1.2.3", tmp_path / "bin", modules)
     main = json.loads((modules / "@sqlty" / "cli" / "package.json").read_text())
@@ -281,7 +286,9 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
         packaged = modules / name / ".agents" / "skills"
         assert {p.relative_to(packaged) for p in packaged.rglob("SKILL.md")} == skills
     assert ".agents/skills" in main["files"]
-    assert (linux["os"], linux["cpu"], linux["files"]) == (["linux"], ["x64"], ["bin/sqlty"])
+    windows = json.loads((modules / "@sqlty" / "cli-win32-x64" / "package.json").read_text())
+    assert (linux["os"], linux["cpu"]) == (["linux"], ["x64"])
+    assert (linux["files"], windows["files"]) == (["bin/sqlty", "bin/sqlty-vet"], ["bin/sqlty.exe"])
     readme = (modules / "@sqlty" / "cli-linux-x64" / "README.md").read_text()
     assert "for Linux x64" in readme
     assert "sqlty-wordmark-light.svg" in readme
@@ -323,5 +330,5 @@ def test_homebrew_formula_downloads_the_npm_packages(tmp_path: Path) -> None:
         f'\n      sha256 "{digest}"'
     ) in formula
     assert "win32" not in formula
-    assert 'bin.install "bin/sqlty"' in formula
+    assert 'bin.install "bin/sqlty", "bin/sqlty-vet"' in formula
     assert 'shell_output("#{bin}/sqlty version")' in formula

@@ -3,7 +3,8 @@
     python scripts/package_binaries.py npm 0.7.1 dist/bin dist/npm
     python scripts/package_binaries.py homebrew 0.7.1 dist/tarballs > sqlty.rb
 
-``dist/bin/<target>/`` holds the executable built for each Rust target, and
+``dist/bin/<target>/`` holds the executable built for each Rust target, with ``sqlty-vet``
+(the go vet tool) beside it on Linux and macOS, and
 ``dist/tarballs/`` the ``npm pack`` tarballs of the platform packages: the formula
 downloads them from the npm registry, since an immutable GitHub Release takes no assets
 once it is published.
@@ -57,11 +58,12 @@ class Sqlty < Formula
   end
 
   def install
-    bin.install "bin/sqlty"
+    bin.install "bin/sqlty", "bin/sqlty-vet"
   end
 
   test do
     assert_equal "sqlty #{{version}}\\n", shell_output("#{{bin}}/sqlty version")
+    assert_match "sqlty-vet version", shell_output("#{{bin}}/sqlty-vet -V=full")
   end
 end
 """
@@ -76,8 +78,12 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
         executable = "sqlty.exe" if platform == "win32" else "sqlty"
         package = out / name
         (package / "bin").mkdir(parents=True)
-        shutil.copy2(binaries / target / executable, package / "bin" / executable)
-        (package / "bin" / executable).chmod(0o755)
+        executables = [executable]
+        if (binaries / target / "sqlty-vet").is_file():
+            executables.append("sqlty-vet")
+        for file in executables:
+            shutil.copy2(binaries / target / file, package / "bin" / file)
+            (package / "bin" / file).chmod(0o755)
         manifest = {
             "name": name,
             "version": version,
@@ -87,7 +93,7 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
             "license": main["license"],
             "os": [platform],
             "cpu": [arch],
-            "files": [f"bin/{executable}"],
+            "files": [f"bin/{file}" for file in executables],
         }
         (package / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
         readme = (ROOT / "npm/cli/README.md").read_text()

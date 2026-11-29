@@ -5,8 +5,9 @@ description: Type raw SQL in Go as a generic SQL[R, P] string and check each que
 # Go (go vet and golangci-lint)
 
 !!! warning "Preview"
-    The Go module builds from a checkout of the repository for now: it links the engine as
-    a static library that `make go-lib` builds. Prebuilt libraries come with a release.
+    `go get github.com/jirikuncar/sqlty/go` gives `sqlty.SQL` and `pgxq`, which need no
+    engine. The analyzer links the engine: `sqlty-vet` comes prebuilt with the native
+    `sqlty` for Linux and macOS, and the golangci-lint plugin builds from a checkout.
 
 A query in Go is a string, and the struct you scan it into is a guess. pgx reports a
 wrong guess when the query runs, here on the row of a user without posts:
@@ -119,11 +120,12 @@ A schema file that cannot be read is reported at the first query, as `sqlty: ...
 
 ## Run it in go vet
 
-From a checkout of the repository, `make go-vet` builds the engine and `sqlty-vet`
-(into `rust/target/go/`); then run it on your module:
+`brew install jirikuncar/sqlty/sqlty` installs `sqlty-vet` beside `sqlty`. From a
+checkout of the repository, `make go-vet` builds it into `rust/target/go/`. Then run it
+on your module:
 
 ```console
-$ go vet -vettool=/path/to/sqlty/rust/target/go/sqlty-vet ./...
+$ go vet -vettool=$(which sqlty-vet) ./...
 broken/broken.go:19:60: [unknown-column] column `emial` does not exist in `users`; did you mean `email`?
 broken/broken.go:19:48: [column-type-mismatch] column `id` is BIGINT, but broken.User.ID is int32: use int64 or int
 broken/broken.go:19:48: [column-name-mismatch] broken.User.Email matches no column of the query (looked for `email`)

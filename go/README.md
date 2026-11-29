@@ -13,14 +13,15 @@ user, err := pgxq.One(ctx, conn, GetUser, "ada@example.com") // user is User
 | Package | What it is |
 |---------|------------|
 | `github.com/jirikuncar/sqlty/go` | `SQL[R, P]`, `NoParams`, `NoRows`: types only, no dependencies at run time |
-| `.../go/pgxq` | `All`, `One` and `Exec` with pgx v5 |
+| `.../go/pgxq` | `All`, `One`, `Exec`, `Each` and the `Queue*` batch helpers with pgx v5 |
 | `.../go/analyzer` | The `go/analysis` analyzer |
 | `.../go/cmd/sqlty-vet` | The analyzer for `go vet -vettool` |
 | `.../go/golangci` | The analyzer as a golangci-lint module plugin |
 | `.../go/engine` | The sqlty engine, linked from `rust/target/release/libsqlty_ffi.a` |
 
-The analyzer links the engine as a static library, so it builds from a checkout of this
-repository for now:
+`sqlty` and `pgxq` need no engine. The analyzer links it as a static library: `sqlty-vet`
+comes prebuilt with the native `sqlty` (`brew install jirikuncar/sqlty/sqlty`, Linux and
+macOS), and from a checkout of this repository:
 
 ```console
 make go-vet       # build the engine and rust/target/go/sqlty-vet, go vet the example
