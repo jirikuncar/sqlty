@@ -32,6 +32,7 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: |
+        if [[ ! $VERSION =~ ^[0-9A-Za-z.+-]+$ ]]; then echo "::error::version $VERSION is not a release"; exit 1; fi
         bin=$RUNNER_TOOL_CACHE/sqlty-vet/$VERSION/$RUNNER_ARCH
         if [[ ! -x $bin/sqlty-vet ]]; then
           if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
@@ -48,7 +49,8 @@ runs:
         echo "$bin" >>"$GITHUB_PATH"
         echo "path=$bin/sqlty-vet" >>"$GITHUB_OUTPUT"
 
-    # go vet prints paths relative to the module; annotations need them from the repository.
+    # go vet prints paths relative to the module, annotations need them from the repository:
+    # each finding becomes an annotation whose message keeps the line go vet printed.
     - name: go vet
       if: inputs.install-only != 'true'
       shell: bash
@@ -59,5 +61,12 @@ runs:
         VETTOOL: ${{ steps.install.outputs.path }}
       run: |
         read -ra args <<<"$ARGS"
-        go vet -vettool="$VETTOOL" "${args[@]}" 2>&1 |
-          sed -E "/^[^/ ][^ ]*\.go:[0-9]+:[0-9]+: /{s/%/%25/g;s#^([^ ]+\.go):([0-9]+):([0-9]+): (.*)#::error file=$DIR/\1,line=\2,col=\3,title=sqlty::\4#;}"
+        go vet -vettool="$VETTOOL" "${args[@]}" 2>&1 | DIR=${DIR#./} awk '
+          !/^[^ \/][^ ]*\.go:[0-9]+:[0-9]+: / { print; next }
+          {
+            split(substr($0, 1, index($0, ": ") - 1), at, ":")
+            file = at[1]; sub(/^\.\//, "", file)
+            if (ENVIRON["DIR"] !~ /^\.?$/) file = ENVIRON["DIR"] "/" file
+            line = $0; gsub(/%/, "%25", line)
+            printf "::error file=%s,line=%s,col=%s,title=sqlty::%s\n", file, at[2], at[3], line
+          }'
