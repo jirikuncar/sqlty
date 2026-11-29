@@ -72,11 +72,16 @@ impl Workspace for Fake {
         } else {
             Severity::Error
         };
+        let rule = if text.contains("unused") {
+            "unused-cte"
+        } else {
+            "stale-type"
+        };
         self.checked = text.to_string();
         Ok(text
             .match_indices("bad")
             .map(|(at, _)| Diagnostic {
-                rule: "stale-type".to_string(),
+                rule: rule.to_string(),
                 message: "bad should be good".to_string(),
                 severity,
                 start: at,
@@ -337,6 +342,10 @@ fn diagnostics_are_published_in_utf16_units() {
         diagnostic["codeDescription"]["href"],
         "https://sqlty.kuncar.dev/reference/rules/stale-type/"
     );
+    assert_eq!(diagnostic["tags"], Value::Null);
+    client.open("file:///work/u.py", "unused = bad\n");
+    let published = client.notification("textDocument/publishDiagnostics");
+    assert_eq!(published["diagnostics"][0]["tags"], json!([1]));
     client.shutdown();
 }
 
@@ -702,8 +711,18 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
                     "comment",
                     "operator",
                     "parameter",
-                    "function"
+                    "function",
+                    "class",
+                    "interface",
+                    "namespace",
+                    "variable",
+                    "property",
+                    "type"
                 ])
+            );
+            assert_eq!(
+                tokens["legend"]["tokenModifiers"],
+                json!(["declaration", "defaultLibrary", "deprecated"])
             );
         } else {
             assert!(tokens.is_null(), "{tokens}");
@@ -742,10 +761,9 @@ fn a_request_before_initialized_is_answered() {
         opened: Arc::default(),
     };
     client.request("initialize", json!({"capabilities": {}}));
-    let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}});
     let answer = client.request(
-        "textDocument/semanticTokens/range",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range}),
+        "textDocument/documentLink",
+        json!({"textDocument": {"uri": "file:///work/q.py"}}),
     );
     assert_eq!(answer, json!({"error": -32601}), "method not found");
     client.notify("initialized", json!({}));
@@ -1063,6 +1081,7 @@ fn malformed_and_unknown_messages_change_nothing() {
         "textDocument/hover",
         "textDocument/definition",
         "textDocument/semanticTokens/full",
+        "textDocument/semanticTokens/range",
         "completionItem/resolve",
         "textDocument/codeAction",
     ] {

@@ -240,7 +240,9 @@ VS Code shows the hovers of every extension together, so sqlty's sits next to Py
 
 Go to Definition (F12) on a table, view or column of a query string opens the schema file
 at the statement that last defined it: the `CREATE TABLE`, or the `ALTER TABLE` that added
-or renamed the column. On an alias or a CTE it goes to where the query names it. It works
+or renamed the column. On an alias or a CTE it goes to where the query names it, and on a
+column of a CTE or a subquery, or an `ORDER BY` or `GROUP BY` alias or position, to the
+select item that gives it. It works
 in the `.sql` files `queries` names too, and needs `sqlty server`: Restricted Mode and VS
 Code for the web have no go to definition.
 
@@ -282,6 +284,11 @@ grammar sees the text of one string only, so a string checked without a marker s
 a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]`
 function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
 highlighted in its first literal only.
+
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
+newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
+CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
+semantic tokens, since VS Code shows one provider per file.
 
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),

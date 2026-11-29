@@ -14,6 +14,8 @@ DEFAULTS = {
     "insert-missing-column": "error",
     "insert-value-count": "error",
     "set-column-count": "error",
+    "position-out-of-range": "error",
+    "unused-cte": "warn",
     "literal-write": "error",
     "unmatched-literal": "warn",
     "ungrouped-column": "error",
