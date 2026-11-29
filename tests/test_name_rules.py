@@ -16,6 +16,7 @@ DEFAULTS = {
     "set-column-count": "error",
     "position-out-of-range": "error",
     "unused-cte": "warn",
+    "column-alias-count": "error",
     "literal-write": "error",
     "unmatched-literal": "warn",
     "ungrouped-column": "error",
