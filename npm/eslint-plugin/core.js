@@ -11,6 +11,7 @@ export const fields = {
   "screaming snake": (name) => fields.snake(name).toUpperCase(),
 };
 
+const same = (name) => name;
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
 /**
@@ -18,7 +19,7 @@ const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(n
  * when two columns would share a key.
  */
 export function rowType(columns, target, driver, overrides = {}) {
-  const rename = fields[target.fieldTransform] ?? ((name) => name);
+  const rename = fields[target.fieldTransform] ?? same;
   const keys = columns.map(({ name }) => key(rename(name)));
   if (new Set(keys).size < keys.length) return undefined;
   const members = columns.map(({ sql_type, nullable }, i) => {
@@ -31,7 +32,7 @@ export function rowType(columns, target, driver, overrides = {}) {
 
 /** The first two of `columns` that `target`'s `fieldTransform` gives one key, as `[first, second, key]`. */
 function sharedKey(columns, target) {
-  const rename = fields[target.fieldTransform] ?? ((name) => name);
+  const rename = fields[target.fieldTransform] ?? same;
   const seen = new Map();
   for (const { name } of columns) {
     const shared = key(rename(name));

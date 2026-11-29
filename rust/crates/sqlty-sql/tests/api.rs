@@ -158,6 +158,16 @@ fn duplicate_columns_name_their_projection_items() {
           alias one, as in `id AS id_2`"
         ],
     );
+    assert_eq!(
+        duplicates(
+            &["id", "id"],
+            "WITH s AS (SELECT 1 AS id) SELECT *, id FROM s"
+        ),
+        [
+            "columns 1 and 2 are both named `id`, and a row mapped by name keeps only the last: \
+          alias one, as in `id AS id_2`"
+        ],
+    );
 }
 
 #[test]
