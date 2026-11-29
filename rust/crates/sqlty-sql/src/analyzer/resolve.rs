@@ -321,38 +321,41 @@ impl<'a> Analyzer<'a> {
         match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
-                let (source, table, found) = sources(scope, &self.outer).find_map(|source| {
-                    let table = source.table.named()?;
-                    Some((source, table, self.find_column(table, &column)?))
-                })?;
-                Some(Resolved {
-                    reference: Cow::Borrowed(&source.reference),
-                    table: Cow::Borrowed(table),
-                    column,
-                    found,
-                    parts: std::slice::from_ref(ident),
+                sources(scope, &self.outer).find_map(|source| {
+                    self.read_column(source, column.clone(), std::slice::from_ref(ident))
                 })
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
                 let qualifier = lowercase(&parts[parts.len() - 2].value);
                 let column = folded(&parts[parts.len() - 1], self.dialect);
-                for sources in [scope, &*self.outer] {
-                    if let Some(source) = sources.find(&qualifier) {
-                        let table = source.table.named()?;
-                        let found = self.find_column(table, &column)?;
-                        return Some(Resolved {
-                            reference: Cow::Borrowed(&source.reference),
-                            table: Cow::Borrowed(table),
-                            column,
-                            found,
-                            parts,
-                        });
-                    }
-                }
-                None
+                let source = [scope, &*self.outer]
+                    .into_iter()
+                    .find_map(|sources| sources.find(&qualifier))?;
+                self.read_column(source, column, parts)
             }
             _ => None,
         }
+    }
+
+    /// The column of `source` that `column` names, through the source's alias list.
+    fn read_column<'r>(
+        &'r self,
+        source: &'r Source,
+        column: Cow<'r, str>,
+        parts: &'r [Ident],
+    ) -> Option<Resolved<'r, 'a>> {
+        let table = source.table.named()?;
+        let column = self
+            .original_column(source, &column)?
+            .map_or(column, Cow::Borrowed);
+        let found = self.find_column(table, &column)?;
+        Some(Resolved {
+            reference: Cow::Borrowed(&source.reference),
+            table: Cow::Borrowed(table),
+            column,
+            found,
+            parts,
+        })
     }
 
     /// The name the source a column reference reads gives that column; `None` for a
@@ -561,10 +564,8 @@ impl<'a> Analyzer<'a> {
         let mut having: Vec<&Source> = scope
             .iter()
             .filter(|source| {
-                source
-                    .table
-                    .named()
-                    .is_some_and(|table| self.find_column(table, &column).is_some())
+                self.read_column(source, column.clone(), std::slice::from_ref(ident))
+                    .is_some()
             })
             .collect();
         having.dedup_by(|a, b| a.reference == b.reference);
@@ -802,6 +803,7 @@ impl<'a> Analyzer<'a> {
         let mut names: Vec<(&str, Option<&str>)> = Vec::new();
         for source in candidates {
             let table = source.table.named()?;
+            let start = names.len();
             if let Some(columns) = self.virtual_columns(table) {
                 names.extend(columns.iter().map(|col| {
                     let name = col.name.as_str();
@@ -814,6 +816,11 @@ impl<'a> Analyzer<'a> {
                         .iter()
                         .map(|col| (col.name.as_str(), Some(col.ident.as_str()))),
                 );
+            }
+            for (alias, original) in source.renames.iter().flat_map(|r| r.iter()) {
+                if let Some(name) = names[start..].iter_mut().find(|(name, _)| name == original) {
+                    *name = (alias, plain(alias).then_some(alias));
+                }
             }
         }
         let keys: Vec<&str> = names.iter().map(|(name, _)| *name).collect();

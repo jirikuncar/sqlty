@@ -1,11 +1,14 @@
 //! `column-alias-count`: a column alias list that does not fit the relation it renames.
 
+use std::rc::Rc;
+
 use sqlparser::ast::TableAlias;
 use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
-use super::query::{rename_columns, Analyzer, Column};
-use super::scope::{Source, Table};
+use super::names::alias_name;
+use super::query::{Analyzer, Column};
+use super::scope::Source;
 use crate::diagnostics::Rule;
 
 /// What a column alias list renames.
@@ -68,29 +71,59 @@ impl Analyzer<'_> {
         );
     }
 
-    /// Checks the alias list of a schema table read under `alias`, then points `source` at
-    /// its columns under the names the list gives.
-    pub(super) fn rename_schema_table(&mut self, alias: &TableAlias, source: &mut Source) {
-        if alias.columns.is_empty() {
-            return;
-        }
+    /// Checks the alias list of a schema table read under `alias` and renames the columns
+    /// of `source` by it.
+    pub(super) fn rename_schema_table(&self, alias: &TableAlias, source: &mut Source) {
         let Some(columns) = source
             .table
             .named()
-            .and_then(|table| self.schema_columns(table))
+            .and_then(|table| self.schema.table(table))
         else {
             return;
         };
         self.check_alias_width(alias, columns.len(), Renamed::Table);
-        source.table = Table::Named(self.renamed(alias, columns));
+        let visible = columns.iter().filter(|column| !column.invisible);
+        source.renames = self.renames(alias, visible.map(|column| column.name.clone()));
     }
 
-    /// The key of a relation of `columns` under the names `alias` lists.
-    pub(super) fn renamed(&mut self, alias: &TableAlias, mut columns: Vec<Column>) -> String {
-        rename_columns(&mut columns, alias, self.dialect);
-        let table = format!("({})", alias.name.value.to_lowercase());
-        self.virtuals.insert(table.clone(), columns);
-        table
+    /// The `(alias, column)` pairs `alias` renames the columns named `columns` by, in order;
+    /// `None` without an alias list.
+    pub(super) fn renames(
+        &self,
+        alias: &TableAlias,
+        columns: impl Iterator<Item = String>,
+    ) -> Option<Rc<[(String, String)]>> {
+        if alias.columns.is_empty() {
+            return None;
+        }
+        let names = alias
+            .columns
+            .iter()
+            .map(|c| alias_name(&c.name, self.dialect));
+        Some(names.zip(columns).collect())
+    }
+
+    /// The column of `source` that `column` names through its alias list: `Some(None)` for
+    /// the column of that name, `Some(Some(original))` for one the list renamed, `None` for
+    /// a name the list replaced.
+    pub(super) fn original_column<'s>(
+        &self,
+        source: &'s Source,
+        column: &str,
+    ) -> Option<Option<&'s str>> {
+        let Some(renames) = &source.renames else {
+            return Some(None);
+        };
+        if let Some((_, original)) = renames
+            .iter()
+            .find(|(alias, _)| self.same_column(alias, column))
+        {
+            return Some(Some(original));
+        }
+        let replaced = renames
+            .iter()
+            .any(|(_, original)| self.same_column(original, column));
+        (!replaced).then_some(None)
     }
 }
 

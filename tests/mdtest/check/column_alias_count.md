@@ -146,3 +146,11 @@ d = SQL[tuple[int]]("--sql\nWITH t AS (SELECT id FROM users) SELECT x FROM t AS 
 # error: [unknown-column] "column `id` does not exist in `u`"
 e = SQL[tuple[int]]("--sql\nSELECT id FROM users AS u(a)")
 ```
+
+A star names the columns as the list renames them:
+
+```sql
+SELECT * FROM users AS u(n)
+-- columns: n: int (INT)
+-- columns: name: str (TEXT)
+```

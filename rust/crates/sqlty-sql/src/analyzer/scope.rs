@@ -36,6 +36,8 @@ pub(super) struct Source {
     pub(super) table: Table,
     /// Where the query names it: its alias, else its table name; empty when unknown.
     pub(super) span: Span,
+    /// The names its alias list gives the columns, as `(alias, column)` pairs.
+    pub(super) renames: Option<Rc<[(String, String)]>>,
 }
 
 /// The relation behind a [`Source`].
@@ -77,12 +79,18 @@ impl Source {
             reference,
             table: Table::Named(key),
             span: Span::empty(),
+            renames: None,
         }
     }
 
     /// This source, written at `span`.
     pub(super) fn at(self, span: Span) -> Self {
         Source { span, ..self }
+    }
+
+    /// This source, its columns renamed by `renames`.
+    pub(super) fn renamed(self, renames: Option<Rc<[(String, String)]>>) -> Self {
+        Source { renames, ..self }
     }
 }
 
@@ -314,6 +322,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         reference,
         table: Table::Opaque(description),
         span: written_at(factor),
+        renames: None,
     }
 }
 
@@ -796,21 +805,19 @@ impl<'a> Analyzer<'a> {
             }
             match factor {
                 TableFactor::Table { name, alias, .. } if analyzer.is_virtual(name) => {
-                    let mut table = table_key(name, self.dialect).into_owned();
-                    if let Some(alias) = alias {
-                        if let Some(columns) = analyzer.virtual_columns(&table) {
-                            analyzer.check_alias_count(alias, columns, Renamed::Table);
-                            if !alias.columns.is_empty() {
-                                let columns = columns.to_vec();
-                                table = analyzer.renamed(alias, columns);
-                            }
-                        }
+                    let table = table_key(name, self.dialect);
+                    let mut renames = None;
+                    if let (Some(alias), Some(columns)) = (alias, analyzer.virtual_columns(&table))
+                    {
+                        analyzer.check_alias_count(alias, columns, Renamed::Table);
+                        renames = analyzer.renames(alias, columns.iter().map(|c| c.name.clone()));
                     }
                     let reference = alias.as_ref().map_or_else(
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    scope.push(Source::named(reference, table).at(written_at(factor)));
+                    let source = Source::named(reference, table.into_owned());
+                    scope.push(source.renamed(renames).at(written_at(factor)));
                 }
                 TableFactor::Derived {
                     subquery, alias, ..
@@ -841,18 +848,20 @@ impl<'a> Analyzer<'a> {
                     scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 other => {
-                    let mut source = match other {
+                    let mut entries: Vec<Source> = match other {
                         TableFactor::Table {
                             name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => opaque_source(other),
-                        _ => table_source(other, analyzer.dialect),
+                        } if analyzer.is_system_catalog(name) => vec![opaque_source(other)],
+                        _ => vec![table_source(other, analyzer.dialect)],
                     };
                     let name = match other {
                         TableFactor::Table { name, .. } => name.span(),
                         _ => Span::empty(),
                     };
                     let _at = analyzer.diag.at(name);
-                    analyzer.check_table(&source.table, written_name(other));
+                    for source in &entries {
+                        analyzer.check_table(&source.table, written_name(other));
+                    }
                     drop(_at);
                     if let TableFactor::Table {
                         alias: Some(alias),
@@ -860,9 +869,11 @@ impl<'a> Analyzer<'a> {
                         ..
                     } = other
                     {
-                        analyzer.rename_schema_table(alias, &mut source);
+                        for source in &mut entries {
+                            analyzer.rename_schema_table(alias, source);
+                        }
                     }
-                    scope.push(source);
+                    scope.extend(entries);
                 }
             }
         }
@@ -1004,11 +1015,11 @@ impl<'a> Analyzer<'a> {
     /// Sources a star reads: the one `reference` names, or every scope table.
     pub(super) fn star_sources(reference: Option<&str>, scope: &Scope) -> Vec<Source> {
         match reference {
-            Some(reference) => vec![Source {
-                reference: reference.to_lowercase(),
-                table: resolve(reference, scope),
-                span: Span::empty(),
-            }],
+            Some(reference) => {
+                let reference = reference.to_lowercase();
+                let source = scope.find(&reference).cloned();
+                vec![source.unwrap_or_else(|| Source::named(reference.clone(), reference))]
+            }
             None => scope
                 .iter()
                 .filter(|source| source.table != Table::ExtraSources)
@@ -1035,7 +1046,10 @@ impl<'a> Analyzer<'a> {
         let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
         let mut star = Vec::new();
         for Source {
-            reference, table, ..
+            reference,
+            table,
+            renames,
+            ..
         } in &sources
         {
             if star.len() > MAX_COLUMNS {
@@ -1045,31 +1059,31 @@ impl<'a> Analyzer<'a> {
             let mut columns = self
                 .virtual_columns(table)
                 .map(<[Column]>::to_vec)
-                .or_else(|| self.schema_columns(table))?;
+                .or_else(|| {
+                    self.schema.table(table).map(|columns| {
+                        columns
+                            .iter()
+                            .filter(|col| !col.invisible)
+                            .map(|col| {
+                                Column::from_typed(
+                                    col.output_name(),
+                                    col.typed(self.dialect),
+                                    Nullability::declared(col.not_null),
+                                )
+                            })
+                            .collect()
+                    })
+                })?;
             for column in &mut columns {
                 let key = self.column_key(&column.name);
                 column.nullability = self.facts.column(reference, &key, column.nullability);
             }
+            for ((alias, _), column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {
+                column.name.clone_from(alias);
+            }
             star.append(&mut columns);
         }
         Some(star)
-    }
-
-    /// The visible columns of schema table `table`, as `SELECT *` reads them.
-    pub(super) fn schema_columns(&self, table: &str) -> Option<Vec<Column>> {
-        let columns = self.schema.table(table)?;
-        let visible = columns.iter().filter(|col| !col.invisible);
-        Some(
-            visible
-                .map(|col| {
-                    Column::from_typed(
-                        col.output_name(),
-                        col.typed(self.dialect),
-                        Nullability::declared(col.not_null),
-                    )
-                })
-                .collect(),
-        )
     }
 
     /// Expand `*` or `t.*` into schema columns, as `SELECT *` rewriting writes them.
@@ -1227,6 +1241,7 @@ mod tests {
                 reference: "g".into(),
                 table: Table::Opaque("table function".into()),
                 span: Span::empty(),
+                renames: None,
             },
         ]
         .into();
