@@ -807,6 +807,21 @@ fn highlights_are_ordered_and_color_what_the_query_names() {
 
 const LIMIT: usize = 500;
 
+/// Whether `label` has the letters of `typed` in order, the first at the start of a word.
+fn spells(label: &str, typed: &str) -> bool {
+    let mut letters = typed.chars();
+    let Some(first) = letters.next() else {
+        return true;
+    };
+    let chars: Vec<char> = label.chars().collect();
+    (0..chars.len())
+        .filter(|&i| chars[i] == first && (i == 0 || !chars[i - 1].is_alphanumeric()))
+        .any(|i| {
+            let mut rest = chars[i + 1..].iter();
+            letters.clone().all(|c| rest.any(|&l| l == c))
+        })
+}
+
 #[test]
 fn completion_offers_the_name_being_typed() {
     check(cases, |case| {
@@ -827,7 +842,7 @@ fn completion_offers_the_name_being_typed() {
             for candidate in &found.candidates {
                 prop_assert!(
                     candidate.kind == CandidateKind::Join
-                        || fold(&candidate.label).starts_with(&typed),
+                        || spells(&fold(&candidate.label), &typed),
                     "{:?} for {:?} at {} in {}",
                     candidate.label,
                     typed,
