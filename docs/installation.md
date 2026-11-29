@@ -8,7 +8,10 @@ To try sqlty first, the [playground](playground.md) runs it in your browser.
 
 ## Requirements
 
-- Python 3.14 or 3.15, see [Supported Python versions](#supported-python-versions)
+- Python 3.14 or 3.15 for the `sqlty` package, see
+  [Supported Python versions](#supported-python-versions). The
+  [native executable](#the-sqlty-command-alone) needs no Python and runs
+  `sqlty check` on code for any Python 3 version.
 - A [Rust toolchain](https://rustup.rs/) 1.99 or newer, only when no wheel
   matches your platform, or when installing from a git checkout
 
@@ -61,6 +64,7 @@ for Linux (static, x86_64 and aarch64), macOS and Windows.
 
 - `sqlty[psycopg]` installs psycopg 3 for the
   [psycopg helpers](guide/psycopg.md).
+- `sqlty[rustmy]` installs rustmy for the [rustmy helpers](guide/rustmy.md).
 
 ### Rust extension
 
@@ -82,6 +86,10 @@ on 3.15, 3.15t and later.
 | 3.15 | Supported |
 | 3.14 | Supported |
 | 3.13 and older | Not supported |
+
+These are the versions the `sqlty` package installs on, which code with `SQL[T]`
+imports. The [native executable](#the-sqlty-command-alone) runs `sqlty check` on code
+for any Python 3 version.
 
 When a new CPython is released, sqlty adds it and drops the oldest supported one.
 The reason is maintenance cost. sqlty's checks follow Python's typing features,

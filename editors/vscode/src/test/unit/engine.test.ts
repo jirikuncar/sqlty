@@ -11,6 +11,7 @@ import {
   CodeActionKind,
   Diagnostic,
   DiagnosticSeverity,
+  DiagnosticTag,
   document,
   fire,
   languages,
@@ -103,6 +104,17 @@ test("signature help comes from the engine", async () => {
   disposable.dispose();
 });
 
+test("an unused CTE is faded as unnecessary", async () => {
+  const text =
+    'from sqlty import SQL\n\nq = SQL[tuple[int]]("--sql\\nWITH unused AS (SELECT 1) SELECT 2")\n';
+  const unused = document(resolve("fixture", "unused.py"), text);
+  const { disposable, collection } = await started(unused);
+  const [found] = collection.entries.get(unused.uri.toString())!;
+  assert.equal(found.message, "CTE `unused` is never read");
+  assert.deepEqual(found.tags, [DiagnosticTag.Unnecessary]);
+  disposable.dispose();
+});
+
 test("a broken project or engine answer is logged, and checks nothing", async () => {
   const broken = mkdtempSync(join(tmpdir(), "sqlty-engine-"));
   writeFileSync(join(broken, "sqlty.toml"), "schema = [");
@@ -145,6 +157,12 @@ test("completion, hover and quick fixes come from the engine", async () => {
     ],
   );
   assert.equal(await completion.provideCompletionItems(q, new Position(0, 0)), undefined);
+  const upper = document(resolve("fixture", "upper.py"), 'q = "--sql\\nSELECT uppe"');
+  const [called] = await completion.provideCompletionItems(upper, upper.positionAt(22));
+  assert.deepEqual(
+    [called.label, called.kind, called.insertText, called.detail],
+    ["upper", 2, "upper(", "upper(text) -> text (+2 more)"],
+  );
 
   const [hover] = providers.hover;
   const shown = await hover.provideHover(q, q.positionAt(70));

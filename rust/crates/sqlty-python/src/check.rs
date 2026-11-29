@@ -437,6 +437,26 @@ fn nullable(nullability: Nullability) -> Option<bool> {
     }
 }
 
+/// Why PostgreSQL rejects `text` for `param`: a value its column never holds, or text the
+/// input function of its type does not read.
+fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
+    let spelled = crate::unparse::repr_str(text);
+    let values = param.literal.as_deref().and_then(column_literal_values);
+    if let Some(values) = values.filter(|values| values.iter().all(|v| matches!(v, Lit::Str(_)))) {
+        if values
+            .iter()
+            .any(|value| *value == Lit::Str(text.to_string()))
+        {
+            return None;
+        }
+        let mut values: Vec<String> = values.iter().map(Lit::repr).collect();
+        values.sort();
+        return Some(format!("is {spelled}, not one of {}", values.join(", ")));
+    }
+    let name = crate::input::rejected(param.sql_type.as_deref()?, text)?;
+    Some(format!("is {spelled}, which is not valid input for {name}"))
+}
+
 fn key_text(key: &Key) -> String {
     match key {
         Key::Index(index) => index.to_string(),
@@ -550,14 +570,12 @@ impl<'a> Module<'a, '_> {
             }
             singles.sort_by_key(|(line, single, driver, _)| (*line, *single, *driver));
             for (line, single, driver, span) in singles {
-                reports.push((
-                    Rule::ParamTypeMismatch,
-                    format!(
-                        "parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`"
-                    ),
-                    line,
-                    span,
-                ));
+                let message = if driver == "rustmy" {
+                    format!("parameters are a single {single}, which rustmy binds only to `%s`: pass a mapping")
+                } else {
+                    format!("parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`")
+                };
+                reports.push((Rule::ParamTypeMismatch, message, line, span));
             }
         }
         let calls = self.calls().map(|(call, _)| call).chain(&self.driver_calls);
@@ -707,6 +725,13 @@ impl<'a> Module<'a, '_> {
                     postgres,
                     asyncpg,
                 ) {
+                    found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
+                } else if let Some(problem) = arg
+                    .text
+                    .as_deref()
+                    .filter(|_| postgres && !param.cast && arg.kind.as_deref() == Some("str"))
+                    .and_then(|text| rejected_text(param, text))
+                {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 }
             }
@@ -1145,7 +1170,11 @@ impl<'a> Module<'a, '_> {
                         1 => types.into_iter().next().flatten(),
                         _ => None,
                     };
-                    Param { key, kind }
+                    Param {
+                        key,
+                        kind,
+                        text: None,
+                    }
                 })
                 .collect();
             bindings.push((call.span, params));
@@ -1277,6 +1306,7 @@ pub fn crashed(cause: &str, rules: &RuleConfig) -> Found {
         line: 1,
         span: 0..0,
         fix: Vec::new(),
+        related: Vec::new(),
     };
     Found {
         diagnostics: rules
@@ -1311,6 +1341,7 @@ pub fn unparsed(text: &str, run: &Run<'_>) -> Found {
             line: lines.line(lint.query_start),
             span: lint.span,
             fix: Vec::new(),
+            related: Vec::new(),
         }));
     }
     found.sort_by_key(|diagnostic| diagnostic.line);
@@ -1436,6 +1467,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
                         .map(|(i, kind)| Param {
                             key: Key::Index(i + 1),
                             kind,
+                            text: None,
                         })
                         .collect(),
                 ),
@@ -1497,6 +1529,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             line: source.lines.line(lint.query_start),
             span: lint.span,
             fix: Vec::new(),
+            related: Vec::new(),
         }));
     }
     let queries: Vec<RowQuery> = if may_wrap(text, import_line) {

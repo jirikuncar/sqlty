@@ -58,6 +58,9 @@ impl Analyzer<'_> {
                     | Rule::EntityMismatch
                     | Rule::DeprecatedColumn
                     | Rule::TenantScope
+                    | Rule::SetColumnCount
+                    | Rule::PositionOutOfRange
+                    | Rule::ColumnAliasCount
             )
         });
     }
@@ -122,7 +125,12 @@ impl Visitor for References<'_, '_> {
         }
         if let (Expr::Function(function), 0) = (expr, self.depth) {
             let analyzer = self.analyzer;
-            let unknown = function_rules(&analyzer.builtin_name(&function.name)).is_empty()
+            let unknown = !function_rules(&analyzer.builtin_name(&function.name))
+                .iter()
+                .any(|rule| {
+                    rule.extension == 0
+                        || rule.available(analyzer.dialect, analyzer.schema.extensions())
+                })
                 && !analyzer.schema.is_empty()
                 && !analyzer
                     .schema
@@ -145,6 +153,9 @@ impl Visitor for References<'_, '_> {
         };
         if self.depth == 0 && column {
             let _ = self.analyzer.expr(expr, self.scope);
+        }
+        if self.depth == 0 {
+            self.analyzer.name_compared_members(expr, self.scope);
         }
         ControlFlow::Continue(())
     }

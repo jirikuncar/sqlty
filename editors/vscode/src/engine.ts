@@ -95,6 +95,9 @@ export async function startEngine(
           );
           return answer.items.map((item: Candidate, index: number) => {
             const completion = new vscode.CompletionItem(item.label, KINDS[item.kind]);
+            if (item.kind === "function") {
+              completion.insertText = `${item.label}(`;
+            }
             completion.detail = item.detail;
             completion.range = range;
             completion.sortText = String(index).padStart(4, "0");
@@ -244,6 +247,7 @@ type Found = {
   start: number;
   end: number;
   fix: Edit[];
+  related?: { start: number; end: number; message: string }[];
 };
 type Candidate = { label: string; kind: string; detail: string };
 
@@ -253,6 +257,7 @@ const KINDS: Record<string, vscode.CompletionItemKind> = {
   cte: vscode.CompletionItemKind.Variable,
   column: vscode.CompletionItemKind.Field,
   join: vscode.CompletionItemKind.Snippet,
+  function: vscode.CompletionItemKind.Function,
 };
 
 function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnostic {
@@ -263,10 +268,23 @@ function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnos
       : vscode.DiagnosticSeverity.Warning;
   const diagnostic = new vscode.Diagnostic(range, found.message, severity);
   diagnostic.source = "sqlty";
+  diagnostic.relatedInformation = found.related?.map(
+    (related) =>
+      new vscode.DiagnosticRelatedInformation(
+        new vscode.Location(
+          document.uri,
+          new vscode.Range(document.positionAt(related.start), document.positionAt(related.end)),
+        ),
+        related.message,
+      ),
+  );
   diagnostic.code = {
     value: found.rule,
     target: vscode.Uri.parse(`https://sqlty.kuncar.dev/reference/rules/${found.rule}/`),
   };
+  if (found.rule === "unused-cte") {
+    diagnostic.tags = [vscode.DiagnosticTag.Unnecessary];
+  }
   return diagnostic;
 }
 

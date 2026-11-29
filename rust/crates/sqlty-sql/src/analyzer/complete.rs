@@ -9,7 +9,11 @@
 //! subqueries, `JOIN ... USING` included). When the query does not parse that way, a
 //! token scan of its `FROM` and `JOIN` items stands in. After `JOIN`, the tables a foreign
 //! key links to one already in scope come first, with their `ON` clause. An unqualified
-//! column with nothing typed is offered as `alias.column` when several relations are in scope.
+//! column with nothing typed is offered as `alias.column` when several relations are in scope;
+//! with none in scope, a typed one comes from the catalog's column index, O(log C + k).
+//! A typed word in an expression also completes to the functions the schema defines and the
+//! dialect's built-ins (see [`crate::signatures`]), after the columns; one in `FROM` or
+//! after `JOIN`, to the built-ins that return rows, after the relations.
 //!
 //! ```
 //! use sqlty_sql::analyzer::{complete, load_schema_with_skipped, CandidateKind};
@@ -32,7 +36,8 @@ use std::ops::Range;
 
 use super::nullability::Nullability;
 use super::{parse, SchemaData, SqlDialect};
-use crate::catalog::{Columns, RelationKind};
+use crate::catalog::{ColumnOf, Columns, RelationKind};
+use crate::signatures::Signature;
 
 /// The column name the cursor's word is replaced by, which no schema defines.
 pub(super) const PLACEHOLDER: &str = "__sqlty_cursor__";
@@ -50,6 +55,8 @@ pub enum CandidateKind {
     Column,
     /// A table a foreign key links to one in scope, with the `ON` clause that joins them.
     Join,
+    /// A function: one the schema defines, or a built-in of the dialect.
+    Function,
 }
 
 /// One completion.
@@ -59,15 +66,23 @@ pub struct Candidate {
     pub label: String,
     /// What it is.
     pub kind: CandidateKind,
-    /// A relation's schema, or the alias or table a column belongs to.
+    /// A relation's or a function's schema, the alias or table a column belongs to, or a
+    /// built-in function's first overload.
     pub detail: Option<String>,
     /// A column's SQL type, when known.
     pub sql_type: Option<String>,
     /// Whether a column can be NULL, when known.
     pub nullable: Option<bool>,
+    /// What the schema's `COMMENT` says of a table, view or column.
+    pub description: Option<String>,
 }
 
 impl Candidate {
+    pub(super) fn described(mut self, description: Option<&str>) -> Self {
+        self.description = description.map(str::to_string);
+        self
+    }
+
     pub(super) fn column(
         label: &str,
         source: &str,
@@ -84,6 +99,7 @@ impl Candidate {
                 Nullability::NonNull => Some(false),
                 Nullability::Unknown => None,
             },
+            description: None,
         }
     }
 }
@@ -104,8 +120,10 @@ pub struct Completions {
 /// Costs O(length of the query) to read the context, then O(log N + k) for relations,
 /// or the widths of the relations in scope for columns: never a function of how many
 /// tables the schema has; after `JOIN`, also O(K + log F + k) per table in scope for the
-/// tables its K foreign keys and the F of the schema link to it. Nothing completes in a string, a comment, after a name that
-/// already ends an expression, or without a context this module knows.
+/// tables its K foreign keys and the F of the schema link to it. After the columns, the
+/// functions whose name starts with a typed word, O(log n + k) in each function catalog.
+/// Nothing completes in a string, a comment, after a name that already ends an expression,
+/// or without a context this module knows.
 pub fn complete(
     query: &str,
     cursor: usize,
@@ -124,8 +142,8 @@ pub fn complete(
     };
     let typed = &query[prefix.clone()];
     let folded = schema.fold_typed(typed);
-    let mut candidates = match context {
-        Context::Relation(qualifier, join) => {
+    let candidates = match context {
+        Context::Relation(qualifier, join, rows) => {
             let relations = match &qualifier {
                 Some(qualifier) => schema.relations_with_prefix(typed, Some(qualifier), limit + 1),
                 None => schema.visible_relations_with_prefix(typed, limit + 1),
@@ -141,11 +159,17 @@ pub fn complete(
                     detail: relation.name.schema.map(str::to_string),
                     sql_type: None,
                     nullable: None,
+                    description: (schema.source(relation.name.key))
+                        .and_then(|(_, source)| source.comment())
+                        .map(str::to_string),
                 })
                 .collect();
             if join {
                 let scope = &before[..before.len() - usize::from(!prefix.is_empty())];
                 found.extend(joins(scope, typed, schema, dialect, limit + 1));
+            }
+            if rows {
+                found.extend(table_functions(typed, schema, dialect, limit + 1));
             }
             if qualifier.is_none() {
                 found.extend(
@@ -158,11 +182,13 @@ pub fn complete(
                             detail: None,
                             sql_type: None,
                             nullable: None,
+                            description: None,
                         }),
                 );
             }
             found
         }
+        Context::Function => table_functions(typed, schema, dialect, limit + 1).collect(),
         Context::Column(qualifier) => {
             let mut probe = query[..prefix.start].to_string();
             probe.push_str(PLACEHOLDER);
@@ -171,7 +197,17 @@ pub fn complete(
                 .probe(schema)
                 .unwrap_or_else(|| scanned_columns(query, &before, schema));
             let blank = qualifier.is_none() && typed.is_empty();
-            let qualifier = qualifier.map(|q| q.to_lowercase());
+            if found.is_empty() && qualifier.is_none() && !blank && unscoped(query, &before, schema)
+            {
+                return finish(
+                    everywhere(typed, schema, dialect, limit + 1)
+                        .chain(functions(typed, schema, dialect, limit + 1))
+                        .collect(),
+                    prefix,
+                    limit,
+                );
+            }
+            let qualifier = qualifier.map(|q| q.trim_matches(['"', '`']).to_lowercase());
             let mut found: Vec<Candidate> = found
                 .into_iter()
                 .filter(|candidate| {
@@ -192,20 +228,34 @@ pub fn complete(
                     }
                 }
             }
+            if qualifier.is_none() && !typed.is_empty() {
+                found.extend(functions(typed, schema, dialect, limit + 1));
+            }
             found
         }
     };
-    // The schema's own relations before PostgreSQL's system catalogs.
-    let builtin = |c: &Candidate| {
-        matches!(
-            c.detail.as_deref(),
-            Some("pg_catalog" | "information_schema")
-        ) && c.kind != CandidateKind::Column
+    finish(candidates, prefix, limit)
+}
+
+/// `candidates` in the order completion lists them, at most `limit`.
+fn finish(mut candidates: Vec<Candidate>, replace: Range<usize>, limit: usize) -> Completions {
+    // The schema's own relations before PostgreSQL's system catalogs, whose columns name
+    // their relation `schema.name`.
+    let builtin = |c: &Candidate| match (c.kind, c.detail.as_deref()) {
+        (CandidateKind::Column, Some(detail)) => {
+            detail.starts_with("pg_catalog.") || detail.starts_with("information_schema.")
+        }
+        (_, detail) => matches!(detail, Some("pg_catalog" | "information_schema")),
+    };
+    // A built-in function's detail is its first overload, `name(...)`.
+    let signature = |c: &Candidate| {
+        c.kind == CandidateKind::Function && c.detail.as_deref().is_some_and(|d| d.contains('('))
     };
     candidates.sort_by_cached_key(|c| {
         (
             c.kind != CandidateKind::Join,
-            builtin(c),
+            c.kind == CandidateKind::Function,
+            builtin(c) || signature(c),
             c.label.to_lowercase(),
             c.detail.clone(),
             c.label.clone(),
@@ -217,23 +267,147 @@ pub fn complete(
     candidates.truncate(limit);
     Completions {
         candidates,
-        replace: prefix,
+        replace,
         incomplete,
+    }
+}
+
+/// Whether no relation is in scope at the end of `before`: no `FROM` or `JOIN` item of
+/// `query` around it names one.
+fn unscoped(query: &str, before: &[Tok], schema: &SchemaData) -> bool {
+    lex(query)
+        .is_some_and(|tokens| named_relations(&tokens, cursor_depth(before), schema).is_empty())
+}
+
+/// The columns of every table and view whose name starts with `typed`, at most `limit`,
+/// each naming its relation: what a column completes to before the query has a `FROM`.
+/// O(log C + k) in the catalog's column index.
+fn everywhere<'a>(
+    typed: &str,
+    schema: &'a SchemaData,
+    dialect: SqlDialect,
+    limit: usize,
+) -> impl Iterator<Item = Candidate> + 'a {
+    schema
+        .columns_with_prefix(typed, limit)
+        .into_iter()
+        .map(move |found| {
+            let relation = match (found.qualified, found.relation.schema) {
+                (true, Some(owner)) => format!(
+                    "{}.{}",
+                    spelled(owner, dialect),
+                    spelled(found.relation.name, dialect)
+                ),
+                _ => spelled(found.relation.name, dialect),
+            };
+            match found.column {
+                ColumnOf::Table(column) => Candidate::column(
+                    &column.ident,
+                    &relation,
+                    Some(&column.sql_type),
+                    Nullability::declared(column.not_null),
+                ),
+                ColumnOf::View(column) => Candidate::column(
+                    &spelled(&column.name, dialect),
+                    &relation,
+                    column.sql_type.as_deref(),
+                    column.nullability,
+                ),
+            }
+        })
+}
+
+/// The functions whose name starts with `typed`, at most `limit` of each: the schema's, then
+/// the dialect's built-ins. O(log n + k) in each catalog.
+fn functions<'a>(
+    typed: &'a str,
+    schema: &'a SchemaData,
+    dialect: SqlDialect,
+    limit: usize,
+) -> impl Iterator<Item = Candidate> + 'a {
+    let defined = schema
+        .functions_with_prefix(typed, None, limit)
+        .into_iter()
+        .map(move |function| Candidate {
+            label: spelled(function.name, dialect),
+            kind: CandidateKind::Function,
+            detail: function.schema.map(str::to_string),
+            sql_type: None,
+            nullable: None,
+            description: None,
+        });
+    let builtin = crate::signatures::with_prefix(dialect, typed)
+        .take(limit)
+        .map(|overloads| builtin(&overloads.iter().collect::<Vec<_>>()));
+    defined.chain(builtin)
+}
+
+/// The dialect's built-in functions whose name starts with `typed` and that return rows, at
+/// most `limit`, each with its first such overload. O(log n + m) in the function catalog,
+/// for the m names that start with `typed`.
+fn table_functions<'a>(
+    typed: &'a str,
+    schema: &'a SchemaData,
+    dialect: SqlDialect,
+    limit: usize,
+) -> impl Iterator<Item = Candidate> + 'a {
+    let rows = |s: &&Signature| {
+        ["setof ", "TABLE", "record"]
+            .iter()
+            .any(|kind| s.returns.starts_with(kind))
+    };
+    let defined = schema
+        .functions_with_prefix(typed, None, limit)
+        .into_iter()
+        .filter(|function| schema.returns_rows(function.key))
+        .map(move |function| Candidate {
+            label: spelled(function.name, dialect),
+            kind: CandidateKind::Function,
+            detail: function.schema.map(str::to_string),
+            sql_type: None,
+            nullable: None,
+            description: None,
+        });
+    let builtin = crate::signatures::with_prefix(dialect, typed)
+        .filter(move |overloads| overloads.iter().any(|s| rows(&s)))
+        .take(limit)
+        .map(move |overloads| builtin(&overloads.iter().filter(rows).collect::<Vec<_>>()));
+    (!typed.is_empty())
+        .then(|| defined.chain(builtin))
+        .into_iter()
+        .flatten()
+}
+
+/// A built-in function, its first overload as detail.
+fn builtin(overloads: &[&Signature]) -> Candidate {
+    Candidate {
+        label: overloads[0].name.to_string(),
+        kind: CandidateKind::Function,
+        detail: Some(match overloads.len() {
+            1 => overloads[0].label.to_string(),
+            n => format!("{} (+{} more)", overloads[0].label, n - 1),
+        }),
+        sql_type: None,
+        nullable: None,
+        description: None,
     }
 }
 
 /// What the cursor stands for; the qualifier is the schema of a relation, the alias or
 /// table of a column.
 enum Context {
-    /// Also whether it follows `JOIN`.
-    Relation(Option<String>, bool),
+    /// Also whether it follows `JOIN`, and whether a table function can go there: in `FROM`
+    /// or after `JOIN`, unqualified.
+    Relation(Option<String>, bool, bool),
+    /// After `LATERAL`, where only a function or a subquery can go.
+    Function,
     Column(Option<String>),
 }
 
 /// Clauses whose items are relations.
-const RELATION_CLAUSES: [&str; 5] = ["FROM", "JOIN", "UPDATE", "INTO", "TABLE"];
+pub(super) const RELATION_CLAUSES: [&str; 5] = ["FROM", "JOIN", "UPDATE", "INTO", "TABLE"];
 /// Clauses whose items are expressions over columns.
-const COLUMN_CLAUSES: [&str; 8] = [
+pub(super) const COLUMN_CLAUSES: [&str; 8] = [
     "SELECT",
     "WHERE",
     "ON",
@@ -261,7 +435,8 @@ fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
     let qualifier = match end.checked_sub(2).map(|i| (&tokens[i], &tokens[i + 1])) {
         Some((name, dot)) if name.word && dot.text == "." => {
             end -= 2;
-            Some(name.text.trim_matches(['"', '`']).to_string())
+            // Quotes stay: the catalog keeps the case of a quoted schema and folds the rest.
+            Some(name.text.clone())
         }
         _ => None,
     };
@@ -275,11 +450,21 @@ fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
         .iter()
         .any(|w| clause.eq_ignore_ascii_case(w))
     {
+        let rows = qualifier.is_none()
+            && ["FROM", "JOIN"]
+                .iter()
+                .any(|w| clause.eq_ignore_ascii_case(w));
+        if !crossed && rows && is(prev, &["LATERAL"]) {
+            return Some((Context::Function, prefix));
+        }
         if crossed || !(is(prev, &RELATION_CLAUSES) || prev.is_some_and(|tok| tok.text == ",")) {
             return None;
         }
         let join = qualifier.is_none() && is(prev, &["JOIN"]);
-        Context::Relation(qualifier, join)
+        let deleted =
+            is(prev, &["FROM"]) && is(end.checked_sub(2).map(|i| &tokens[i]), &["DELETE"]);
+        let rows = rows && !deleted;
+        Context::Relation(qualifier, join, rows)
     } else {
         let after_name = prev.is_some_and(|tok| {
             (tok.word && !is(Some(tok), &COLUMN_CLAUSES) && !is(Some(tok), &OPERATOR_WORDS))
@@ -385,6 +570,9 @@ fn joins(
                 detail: join.table.schema.map(str::to_string),
                 sql_type: None,
                 nullable: None,
+                description: (schema.source(join.table.key))
+                    .and_then(|(_, source)| source.comment())
+                    .map(str::to_string),
             });
         }
     }
@@ -403,18 +591,26 @@ fn scanned_columns(query: &str, before: &[Tok], schema: &SchemaData) -> Vec<Cand
             Some(alias) => alias.to_lowercase(),
             None => schema.fold_typed(written),
         };
+        let source = schema.source(&name).map(|(_, source)| source);
+        let described = |at: usize| source.and_then(|source| source.column_comment(at));
         match schema.columns_of(&name) {
-            Some(Columns::Table(columns)) => found.extend(columns.iter().map(|col| {
-                Candidate::column(
-                    &col.ident,
-                    &alias,
-                    Some(&col.sql_type),
-                    Nullability::declared(col.not_null),
-                )
-            })),
-            Some(Columns::View(columns)) => found.extend(columns.iter().map(|col| {
-                Candidate::column(&col.name, &alias, col.sql_type.as_deref(), col.nullability)
-            })),
+            Some(Columns::Table(columns)) => {
+                found.extend(columns.iter().enumerate().map(|(at, col)| {
+                    Candidate::column(
+                        &col.ident,
+                        &alias,
+                        Some(&col.sql_type),
+                        Nullability::declared(col.not_null),
+                    )
+                    .described(described(at))
+                }));
+            }
+            Some(Columns::View(columns)) => {
+                found.extend(columns.iter().enumerate().map(|(at, col)| {
+                    Candidate::column(&col.name, &alias, col.sql_type.as_deref(), col.nullability)
+                        .described(described(at))
+                }));
+            }
             None => {}
         }
     }
@@ -479,7 +675,7 @@ fn named_relations<'t>(
 }
 
 /// Whether `word` is a keyword that can follow a `FROM` item, so it is no alias.
-fn is_keyword(word: &str) -> bool {
+pub(super) fn is_keyword(word: &str) -> bool {
     [
         "WHERE",
         "JOIN",
@@ -490,6 +686,7 @@ fn is_keyword(word: &str) -> bool {
         "CROSS",
         "ON",
         "USING",
+        "TABLESAMPLE",
         "GROUP",
         "ORDER",
         "HAVING",
@@ -614,7 +811,7 @@ mod tests {
         CREATE VIEW user_names AS SELECT id, name FROM users;
         CREATE TABLE legacy (LIKE missing);";
 
-    /// The labels completing at the `|` of `sql`, as `label:detail`.
+    /// The labels completing at the `|` of `sql`, as `label:detail`, functions left out.
     fn labels(sql: &str, catalog: &Catalog, dialect: &str) -> Vec<String> {
         let cursor = sql.find('|').expect("a cursor");
         let sql = sql.replacen('|', "", 1);
@@ -626,6 +823,7 @@ mod tests {
         found
             .candidates
             .iter()
+            .filter(|c| c.kind != CandidateKind::Function)
             .map(|c| format!("{}:{}", c.label, c.detail.as_deref().unwrap_or("")))
             .collect()
     }
@@ -920,6 +1118,7 @@ mod tests {
             ("SELECT o.| FROM users u JOIN t7 o ON", 50),
             ("SELECT * FROM users u JOIN t1|", 5),
             ("SELECT * FROM t7 x JOIN |", 5),
+            ("SELECT no|", 5),
         ];
         let runs: Vec<Vec<(usize, Vec<String>)>> = [50, 540, 5000]
             .into_iter()
@@ -961,6 +1160,7 @@ mod tests {
             ["t1 ON t1.user_id = u.id", "t10 ON t10.user_id = u.id"]
         );
         assert_eq!(runs[2][6].1[0], "users ON users.id = x.user_id");
+        assert_eq!(runs[2][7].1, ["note", "note", "note", "note", "note"]);
         assert!(
             runs[2].iter().all(|(visited, _)| *visited <= 64),
             "{:?}",

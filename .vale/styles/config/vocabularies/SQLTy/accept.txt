@@ -32,6 +32,7 @@ Danilchenko
 dataclass
 dataclasses
 Datatypes
+dbt
 Dependabot
 dicts
 docstring
@@ -88,6 +89,7 @@ querky
 recurses
 rewriter
 rumdl
+rustmy
 schema
 sdist
 sdists

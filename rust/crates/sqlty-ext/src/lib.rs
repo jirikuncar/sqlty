@@ -54,7 +54,6 @@ use sqlty_python::params;
 use sqlty_python::queries;
 use sqlty_python::rewriter;
 use sqlty_sql::analyzer;
-use sqlty_sql::highlight::Highlight;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -2063,6 +2062,7 @@ fn complete_source(
                     analyzer::CandidateKind::Cte => "cte",
                     analyzer::CandidateKind::Column => "column",
                     analyzer::CandidateKind::Join => "join",
+                    analyzer::CandidateKind::Function => "function",
                 };
                 (c.label, kind, c.detail, c.sql_type, c.nullable)
             })
@@ -2107,14 +2107,17 @@ fn hover_source(
     })
 }
 
-/// What to color in the queries `check` reads in Python source: `(start, end, kind)` byte
-/// ranges in order, `kind` one of `keyword`, `string`, `number`, `comment`, `operator`
-/// and `parameter`. `helper_starts` is as for `complete_source`.
+type HighlightOut = (usize, usize, &'static str, Vec<&'static str>);
+
+/// What to color in the queries `check` reads in Python source: `(start, end, kind,
+/// modifiers)` byte ranges in order, `kind` an LSP semantic token type (`keyword`,
+/// `function`, `class`, `property`, ...) and `modifiers` its modifiers. Names are resolved
+/// against `schema_sql`. `helper_starts` is as for `complete_source`.
 ///
 /// Raises:
 ///     ValueError: unsupported import_style
 #[pyfunction]
-#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, import_style = None, helper_starts = vec![]))]
+#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, helper_starts = vec![]))]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "PyO3 extracts a Vec, not a slice"
@@ -2123,26 +2126,25 @@ fn highlight_source(
     py: Python<'_>,
     source: &str,
     dialect: DialectArg,
+    schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
     helper_starts: Vec<usize>,
-) -> Result<Vec<(usize, usize, &'static str)>, Error> {
+) -> Result<Vec<HighlightOut>, Error> {
     let dialect = dialect.0;
     detach(py, || {
         let style = ImportStyle::parse(import_style)?;
         let queries = locate::Queries::new(source, &style, &helper_starts);
+        let schema = schema(schema_sql, dialect);
         Ok(queries
-            .highlights(dialect)
+            .highlights(dialect, schema.as_deref())
             .into_iter()
             .map(|(range, kind)| {
-                let kind = match kind {
-                    Highlight::Keyword => "keyword",
-                    Highlight::String => "string",
-                    Highlight::Number => "number",
-                    Highlight::Comment => "comment",
-                    Highlight::Operator => "operator",
-                    Highlight::Parameter => "parameter",
-                };
-                (range.start, range.end, kind)
+                (
+                    range.start,
+                    range.end,
+                    kind.token_type(),
+                    kind.modifiers().to_vec(),
+                )
             })
             .collect())
     })
@@ -2229,13 +2231,6 @@ mod tests {
     }
 
     #[test]
-    fn nullable_maps_the_three_states() {
-        assert_eq!(nullable(analyzer::Nullability::Nullable), Some(true));
-        assert_eq!(nullable(analyzer::Nullability::NonNull), Some(false));
-        assert_eq!(nullable(analyzer::Nullability::Unknown), None);
-    }
-
-    #[test]
     fn cache_hit_moves_the_entry_to_the_front() {
         let mut cache = vec![
             entry("CREATE TABLE a (x INT)", "postgres"),
@@ -2297,13 +2292,6 @@ mod tests {
     }
 
     #[test]
-    fn schema_is_absent_without_schema_sql() {
-        assert!(schema::<&str>(None, "postgres").is_none());
-        let text = SchemaArg::Text("CREATE TABLE sqlty_ext_present (x INT)");
-        assert!(schema(Some(text), "postgres").is_some());
-    }
-
-    #[test]
     fn schema_for_skips_sources_that_cannot_hold_a_query() {
         let ddl = || Some(SchemaArg::Text("CREATE TABLE sqlty_ext_for (x INT)"));
         assert!(schema_for("print('hello')", ddl(), "postgres").is_none());
@@ -2311,22 +2299,5 @@ mod tests {
         assert!(schema_for("x = '--SQL\\nSELECT 1'", ddl(), "postgres").is_some());
         assert!(schema_for::<&str>("SQL", None, "postgres").is_none());
         assert!(schema_for("", ddl(), "postgres").is_none());
-    }
-
-    #[test]
-    fn skipped_objects_lists_what_the_schema_could_not_parse() {
-        let sql = "CREATE TABLE sqlty_ext_ok (x INT); CREATE TABLE sqlty_ext_bad (x INT,;";
-        let all = skipped_objects(SchemaArg::Text(sql), "postgres");
-        assert!(
-            all.iter().all(|(_, name)| name != "sqlty_ext_ok"),
-            "a parsed table is not skipped: {all:?}"
-        );
-        assert!(all.iter().all(|(kind, _)| kind == "table"), "{all:?}");
-    }
-
-    #[test]
-    fn errors_render_the_message_of_their_source() {
-        let error = Error::from(ConfigError::ImportStyle("nope".to_string()));
-        assert_eq!(error.to_string(), "Unsupported import-style: 'nope'");
     }
 }

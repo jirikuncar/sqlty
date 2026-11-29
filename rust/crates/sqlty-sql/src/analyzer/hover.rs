@@ -3,7 +3,9 @@
 //!
 //! A word at the top level of a select item (`total` in `SUM(x) AS total`, `SUM`) shows the
 //! result column: its Python and SQL types and the inference rules behind them, as
-//! `sqlty check --explain` reads them. Any other name is looked up as completion would
+//! `sqlty check --explain` reads them. A function name before `(` shows the overloads that
+//! take as many arguments as the call passes, with their documentation (below the result
+//! column of a whole select item). Any other name is looked up as completion would
 //! offer it at the end of the word, so it costs what completion does; a word before `.`
 //! lists the columns of that relation.
 //!
@@ -22,8 +24,10 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use super::complete::{complete, lex, Candidate, CandidateKind, Tok};
+use super::signature_help::unquoted;
 use super::{analyze_select, explain_select, SchemaData, SqlDialect};
 use crate::catalog::Columns;
+use crate::signatures::signatures;
 
 /// What a word of a query is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,15 +56,43 @@ pub fn hover(
         .iter()
         .position(|tok| tok.word && tok.span.start <= cursor && cursor <= tok.span.end)?;
     let word = &tokens[at];
+    let called = tokens.get(at + 1).is_some_and(|tok| tok.text == "(");
+    let function = || {
+        called
+            .then(|| function(word, Some(arguments(&tokens, at + 1)), dialect, schema))
+            .flatten()
+    };
     let contents = if tokens.get(at + 1).is_some_and(|tok| tok.text == ".") {
         qualifier(query, &tokens[at + 1], dialect, schema)
     } else {
         match select_item(&tokens, at) {
-            Some(item) if word.depth == item.depth => result_column(query, &item, dialect, schema)
-                .or_else(|| named(query, word, dialect, schema)),
-            Some(item) => named(query, word, dialect, schema)
+            Some(item) if word.depth == item.depth => {
+                let column = match result_column(query, &item, dialect, schema) {
+                    Some(text) if reads_only(&tokens, at) => {
+                        Some(match candidate(query, word, dialect, schema) {
+                            Some(Candidate {
+                                kind: CandidateKind::Column,
+                                description: Some(description),
+                                ..
+                            }) => format!("{text}\n\n{description}"),
+                            _ => text,
+                        })
+                    }
+                    column => column,
+                };
+                match (column, function()) {
+                    (Some(column), Some(function)) => {
+                        Some(format!("{column}\n\n---\n\n{function}"))
+                    }
+                    (column, function) => column
+                        .or(function)
+                        .or_else(|| named(query, word, dialect, schema)),
+                }
+            }
+            Some(item) => function()
+                .or_else(|| named(query, word, dialect, schema))
                 .or_else(|| result_column(query, &item, dialect, schema)),
-            None => named(query, word, dialect, schema),
+            None => function().or_else(|| named(query, word, dialect, schema)),
         }
     }?;
     Some(Hover {
@@ -69,15 +101,38 @@ pub fn hover(
     })
 }
 
+/// Whether the select item of the word at `at` is that column alone: `name` or `t.name`,
+/// then an alias or nothing.
+fn reads_only(tokens: &[Tok], at: usize) -> bool {
+    let is = |at: usize, words: &[&str]| {
+        tokens
+            .get(at)
+            .is_some_and(|tok| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w)))
+    };
+    let start = match at.checked_sub(2) {
+        Some(qualifier) if is(at - 1, &["."]) => qualifier,
+        _ => at,
+    };
+    let starts = start == 0 || is(start - 1, &[",", "SELECT", "DISTINCT", "ALL"]);
+    let ends =
+        at + 1 == tokens.len() || is(at + 1, &[",", "AS", ")", ";"]) || is(at + 1, &AFTER_SELECT);
+    starts && ends
+}
+
 /// The column, table, view or CTE completion offers for exactly `word`.
-fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<String> {
+fn candidate(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<Candidate> {
     let found = complete(query, word.span.end, dialect, Some(schema), SHOWN);
     let typed = schema.fold_typed(&word.text);
-    let candidate = found
+    found
         .candidates
-        .iter()
-        .find(|c| schema.fold_typed(&c.label) == typed)?;
-    Some(match candidate.kind {
+        .into_iter()
+        .find(|c| schema.fold_typed(&c.label) == typed)
+}
+
+/// What [`candidate`] is, in Markdown.
+fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<String> {
+    let candidate = &candidate(query, word, dialect, schema)?;
+    let mut text = match candidate.kind {
         CandidateKind::Column => {
             let source = candidate.detail.as_deref().unwrap_or("?");
             match &candidate.sql_type {
@@ -90,6 +145,7 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
             }
         }
         CandidateKind::Cte => format!("CTE `{}` of the query", candidate.label),
+        CandidateKind::Function => function(word, None, dialect, schema)?,
         // No word is a join, whose label holds its `ON`.
         CandidateKind::Table | CandidateKind::View | CandidateKind::Join => {
             let name = match &candidate.detail {
@@ -121,9 +177,91 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
                         })
                         .collect(),
                 };
-            listed(format!("{kind} `{name}`"), &columns, columns.len() > SHOWN)
+            let title = match &candidate.description {
+                Some(text) => format!("{kind} `{name}`\n\n{text}\n"),
+                None => format!("{kind} `{name}`"),
+            };
+            return Some(listed(title, &columns, columns.len() > SHOWN));
         }
-    })
+    };
+    if let Some(description) = &candidate.description {
+        text.push_str("\n\n");
+        text.push_str(description);
+    }
+    Some(text)
+}
+
+/// The function a word names: whether the schema defines it, and the overloads of the
+/// dialect's built-in that take `arguments` (all of them when none does or the count is
+/// unknown), with the documentation of the first.
+fn function(
+    word: &Tok,
+    arguments: Option<usize>,
+    dialect: &str,
+    schema: &SchemaData,
+) -> Option<String> {
+    let folded = schema.fold_typed(&word.text);
+    let defined = schema.defines_function(&folded);
+    let overloads = unquoted(&word.text).map_or(&[][..], |name| {
+        signatures(SqlDialect::from_name(dialect), name)
+    });
+    if overloads.is_empty() && !defined {
+        return None;
+    }
+    let mut text = String::new();
+    if defined {
+        let _ = write!(text, "Function `{folded}` the schema defines");
+    }
+    let fitting: Vec<_> = overloads
+        .iter()
+        .filter(|s| arguments.is_none_or(|count| s.accepts(count)))
+        .collect();
+    let shown = if fitting.is_empty() {
+        overloads.iter().collect()
+    } else {
+        fitting
+    };
+    if shown.is_empty() {
+        return Some(text);
+    }
+    if defined {
+        text.push_str("\n\nBuilt-in:\n\n");
+    }
+    text.push_str("```sql\n");
+    for overload in &shown {
+        let _ = writeln!(text, "{}", overload.label);
+    }
+    let _ = write!(text, "```\n\n[Documentation]({})", shown[0].url());
+    Some(text)
+}
+
+/// How many arguments the call whose `(` is token `open` passes, up to its `ORDER BY`, `)` or
+/// the end.
+fn arguments(tokens: &[Tok], open: usize) -> usize {
+    let inner = tokens[open].depth + 1;
+    let mut brackets = 0usize;
+    let mut commas = 0;
+    let mut empty = true;
+    for tok in &tokens[open + 1..] {
+        if tok.depth < inner {
+            break;
+        }
+        if tok.depth == inner && brackets == 0 && tok.text.eq_ignore_ascii_case("ORDER") {
+            break;
+        }
+        empty = false;
+        match tok.text.as_str() {
+            "[" | "{" => brackets += 1,
+            "]" | "}" => brackets = brackets.saturating_sub(1),
+            "," if tok.depth == inner && brackets == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    if empty {
+        0
+    } else {
+        commas + 1
+    }
 }
 
 /// The columns of the relation a word before `dot` names: an alias, a table or a CTE.
@@ -212,7 +350,7 @@ struct SelectItem {
 }
 
 /// Words that end a select list.
-const AFTER_SELECT: [&str; 14] = [
+pub(super) const AFTER_SELECT: [&str; 14] = [
     "FROM",
     "INTO",
     "WHERE",

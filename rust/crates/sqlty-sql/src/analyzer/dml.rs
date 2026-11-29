@@ -374,7 +374,7 @@ impl Analyzer<'_> {
         }
         let scope = dml_scope(stmt, self.dialect);
         for source in &scope {
-            self.check_table(&source.table);
+            self.check_table(&source.table, None);
         }
         self.check_tenant_dml(stmt);
         // Conditions and values may also read the tables of UPDATE's FROM and DELETE's USING,
@@ -433,6 +433,7 @@ impl Analyzer<'_> {
                         for row in rows {
                             for (column, value) in listed.iter().zip(row) {
                                 self.check_written_value(name, column.as_deref(), value);
+                                self.name_written_members(name, column.as_deref(), value);
                             }
                         }
                     }
@@ -607,6 +608,7 @@ impl Analyzer<'_> {
                 for (column, value) in targets.iter().zip(values) {
                     let column = self.target_name(column);
                     self.check_written_value(table, column.as_deref(), value);
+                    self.name_written_members(table, column.as_deref(), value);
                 }
             }
         }
@@ -685,6 +687,7 @@ fn other_sources() -> Source {
     Source {
         reference: String::new(),
         table: Table::ExtraSources,
+        span: sqlparser::tokenizer::Span::empty(),
     }
 }
 

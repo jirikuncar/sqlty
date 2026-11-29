@@ -1,6 +1,6 @@
 //! The function catalog through `sqlty_sql::signatures`.
 
-use sqlty_sql::signatures::signatures;
+use sqlty_sql::signatures::{signatures, with_prefix};
 use sqlty_sql::Dialect;
 
 #[test]
@@ -13,6 +13,7 @@ fn arity() {
     let left = &signatures(Dialect::Postgres, "left")[0];
     assert_eq!(left.parameter(1), Some(1));
     assert_eq!(left.parameter(2), None);
+    assert_eq!(left.parameter_label(1), Some("n: integer"));
 
     let coalesce = &signatures(Dialect::Postgres, "Coalesce")[0];
     assert!(coalesce.accepts(1) && coalesce.accepts(9) && !coalesce.accepts(0));
@@ -41,6 +42,25 @@ fn dialects() {
         "https://dev.mysql.com/doc/refman/8.4/en/string-functions.html"
     );
     assert!(signatures(Dialect::Postgres, "no_such_function").is_empty());
+}
+
+#[test]
+fn functions_by_prefix() {
+    let names = |prefix| -> Vec<_> {
+        with_prefix(Dialect::Postgres, prefix)
+            .map(|overloads| (overloads[0].name, overloads.len()))
+            .collect()
+    };
+    assert_eq!(names("COAL"), [("coalesce", 1)]);
+    assert_eq!(names("ltri"), [("ltrim", 2)]);
+    assert!(names("zzz").is_empty());
+    assert!(names("é").is_empty());
+    let all = names("");
+    assert!(
+        all.windows(2).all(|w| w[0].0 < w[1].0),
+        "one entry per name, in order"
+    );
+    assert_eq!(with_prefix(Dialect::ClickHouse, "").count(), 0);
 }
 
 #[test]
@@ -120,6 +140,8 @@ fn signature_help_cases() {
         ("INSERT INTO point VALUES (1, |", None),
         ("CREATE TABLE IF NOT EXISTS point (|", None),
         ("SELECT 1 + upper(|", Some("upper(**text**) -> text")),
+        ("SELECT left(lower(name), |", Some("left(string: text, **n: integer**) -> text")),
+        ("SELECT a, upper(|", Some("upper(**text**) -> text")),
     ] {
         assert_eq!(active(sql).as_deref(), expected, "{sql}");
     }

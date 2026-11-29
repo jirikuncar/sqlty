@@ -9,7 +9,7 @@ Reserve Important for findings that break behavior users rely on:
 
 - Wrong inferred types, or `sqlty check` missing or inventing a diagnostic.
 - `rewrite`/`strip` changing string content, or breaking
-  `strip(rewrite(x)) == x` (see the import-line exception in AGENTS.md).
+  `strip(rewrite(x)) == x` (see the import-line exception in [sql-marker](.claude/rules/sql-marker.md)).
 - Non-idempotent `rewrite`, `strip` or `check --fix`.
 - Rust engine panics reachable from Python input.
 - The magic codec or `sqlty_magic.pth` affecting files without `# coding: sqlty`,
@@ -25,7 +25,8 @@ Reserve Important for findings that break behavior users rely on:
   assertion removed or loosened, a test skipped, xfailed or deleted to get green.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
-Style, naming and refactoring suggestions are Nit at most.
+Also Important: code the change adds or grows that makes the next change harder (see
+[Maintainability](#maintainability)). Other style and naming suggestions are Nit at most.
 
 ## Always check
 
@@ -81,7 +82,7 @@ Style, naming and refactoring suggestions are Nit at most.
 ## Tests
 
 - A bug fix comes with a test that fails without it. Name the failing input.
-- Tests call the package's public API ([AGENTS.md](AGENTS.md#writing-tests)): a new
+- Tests call the package's public API ([writing-tests](.claude/rules/writing-tests.md)): a new
   `#[test]` in `src/` or a test importing a private `sqlty._*` module needs a reason no
   public call can give.
 - mdtest for behavior, unit tests only for what mdtest cannot express. No duplicate
@@ -92,8 +93,8 @@ Style, naming and refactoring suggestions are Nit at most.
   real tests, not `#[coverage(off)]` (test modules and Debug impls only) or Hypothesis luck (tests
   run explicit examples only). Restructure dead branches: a `?`
   alone on a line or an unreachable `Err` arm counts as missed.
-- No `pytest.importorskip`, no skips or xfails beyond what AGENTS.md
-  "Writing tests" allows, no wall-time assertions outside
+- No `pytest.importorskip`, no skips or xfails beyond what
+  [writing-tests](.claude/rules/writing-tests.md) allows, no wall-time assertions outside
   `-m timing`. Hypothesis strategies are built once (`functools.cache`), not per
   example.
 - Snapshots (`inline-snapshot`, `make update-mdtest`) are read, not trusted: a
@@ -113,12 +114,27 @@ Style, naming and refactoring suggestions are Nit at most.
 - **Rust**: no I/O in `sqlty-sql`/`sqlty-python` (host traits instead), no `clone`
   to satisfy the borrow checker where a borrow works, no allocation in hot lookups
   (`rule_dispatch_does_not_allocate`), completion stays sub-linear in the number of
-  tables (see AGENTS.md "Completion budget").
+  tables (see `.claude/rules/completion-budget.md`).
 - **Performance claims** and changes on a check path come with numbers from
   `make bench-ci`, `bench-rust` or a script in the PR, against the merge base, same machine, and identical output.
 - **Public surface**: new API in `sqlty.core.__all__` and
   `docs/reference/python-api.md`; new config keys in `KEY_DOCS` (`scripts/generate_docs.py`) and the playground
   and VS Code settings; generated docs current (`make generate-docs`).
+
+## Maintainability
+
+Judge the change against AGENTS.md "How to work" and the [performance](.claude/rules/performance.md)
+rule, reading the code before and after.
+
+- **The new branch.** Would the old code have been fine without the added `if`, flag or
+  `bool` parameter? Name the variant, type or function it stands in for.
+- **Abstraction and place.** Each changed function stays at one level of abstraction; its
+  name and module still fit what it now does.
+- **Unmeasured cost.** A new per-item field, allocation, clone, regex compile or lock on a
+  check path without before/after CPU and RSS. "Should be cheap" is not a number.
+- **Wrong scope.** Work per query that could run once per file or schema, a cache keyed by
+  address, an index invalidated by unrelated input (time a mixed input).
+- **Bundled fixes.** A bug found on the way and fixed without its own test.
 
 ## Do not report
 

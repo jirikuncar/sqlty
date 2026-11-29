@@ -72,8 +72,13 @@ export enum DiagnosticSeverity {
   Warning = 1,
 }
 
+export enum DiagnosticTag {
+  Unnecessary = 1,
+}
+
 export class Diagnostic {
   source?: string;
+  tags?: DiagnosticTag[];
   code?: string | number | { value: string | number; target: Uri };
   constructor(
     readonly range: Range,
@@ -122,6 +127,7 @@ export class Disposable {
 }
 
 export enum CompletionItemKind {
+  Function = 2,
   Field = 4,
   Variable = 5,
   Class = 6,
@@ -131,6 +137,7 @@ export enum CompletionItemKind {
 
 export class CompletionItem {
   detail?: string;
+  insertText?: string;
   range?: Range;
   sortText?: string;
   constructor(

@@ -134,10 +134,14 @@ Inside a query string, the editor completes table names after `FROM` and `JOIN`,
 columns of the tables in scope after `alias.` and in `SELECT`, `WHERE`, `ON`,
 `GROUP BY` and `ORDER BY`. Each column shows its table or alias, and its type and
 nullability once selected. With nothing typed and several tables in scope, columns come
-qualified, `o.user_id` and `u.id`, so the inserted name is never ambiguous. Typing `.`
+qualified, `o.user_id` and `u.id`, so the inserted name is never ambiguous. Before the
+query has a `FROM`, a typed column name completes from every table that has it, each
+naming its table, so a query can be written columns first. Typing `.`
 opens the list. After `JOIN`, the tables a foreign
 key links to one in scope come first, with the `ON` clause that joins them:
-`orders ON orders.user_id = u.id`.
+`orders ON orders.user_id = u.id`. A typed word in an expression also completes to the
+functions the schema defines and the dialect's built-ins, after the columns, and inserts
+`name(`.
 
 A string completes exactly when `sqlty check` checks it, by the same rules:
 
@@ -212,7 +216,8 @@ work. It needs sqlty 0.4.0 or newer, and with an older one the output channel sa
 Hover a word of a query string to see what it is. A column shows its SQL type, whether
 it can be NULL and where it comes from; a table or view lists its columns; a word at the
 top level of a select item shows the result column, with the inference rule that typed
-it, as `sqlty check --explain` does:
+it, as `sqlty check --explain` does; a function name before `(` shows the overloads that
+take as many arguments as the call passes, with a link to its documentation:
 
 ```toml
 [tool.sqlty]
@@ -249,11 +254,21 @@ q = "--sql\nSELECT left(name, <CURSOR>) FROM users"
 
 PostgreSQL's and MySQL's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's names parameters without types. SQLite shows none yet.
 
+## Go to definition
+
+Go to Definition (F12) on a table, view or column of a query string opens the schema file
+at the statement that last defined it: the `CREATE TABLE`, or the `ALTER TABLE` that added
+or renamed the column. On an alias or a CTE it goes to where the query names it, and on a
+column of a CTE or a subquery, or an `ORDER BY` or `GROUP BY` alias or position, to the
+select item that gives it. It works
+in the `.sql` files `queries` names too, and needs `sqlty server`: Restricted Mode and VS
+Code for the web have no go to definition.
+
 ## Highlighting
 
-A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, strings, numbers,
-comments, operators and placeholders. Other strings stay Python strings, and so do
-raw strings and bytes:
+A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, function names,
+strings, numbers, comments, operators and placeholders. Other strings stay Python
+strings, and so do raw strings and bytes:
 
 ```python
 q = "--sql\nSELECT name FROM users WHERE id = %(id)s"  # SQL
@@ -287,6 +302,11 @@ grammar sees the text of one string only, so a string checked without a marker s
 a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]`
 function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
 highlighted in its first literal only.
+
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
+newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
+CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
+semantic tokens, since VS Code shows one provider per file.
 
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
@@ -327,7 +347,7 @@ fix belongs to the migration or the code, depending on which ships first.
 | `sqlty.interpreter` | `[]` | The interpreter whose `sqlty` runs; empty is the one selected in the Python extension |
 | `sqlty.breaking.against` | empty | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `sqlty.breaking.direction` | `both` | `both`, `forward` or `backward` |
-| `sqlty.completion.enable` | `true` | Complete table and column names in query strings |
+| `sqlty.completion.enable` | `true` | Complete table, column and function names in query strings |
 | `sqlty.trace.server` | `off` | Log the protocol messages in the **sqlty** output channel |
 
 ## Restricted Mode

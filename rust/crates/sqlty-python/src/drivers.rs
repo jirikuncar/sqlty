@@ -1,6 +1,6 @@
 //! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a receiver the file shows is a
-//! psycopg, sqlite3, aiosqlite or asyncpg connection or cursor, and the
-//! `sqlty.drivers.psycopg` helpers.
+//! psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or cursor, and the
+//! `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` helpers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +14,7 @@ use crate::arg_types::{ArgTypes, SourceTypes};
 use crate::frozen::Table;
 use crate::scopes::{dotted, is_scalar, Lines, Node, Scan, Scope};
 pub use crate::scopes::{Key, Param};
+use sqlty_sql::placeholders::percent_placeholders;
 
 const CONNECTIONS: [(&str, &str); 13] = [
     ("psycopg.connect", "psycopg"),
@@ -30,16 +31,33 @@ const CONNECTIONS: [(&str, &str); 13] = [
     ("asyncpg.create_pool", "asyncpg"),
     ("asyncpg.Pool", "asyncpg"),
 ];
+/// rustmy's classes, by the names its modules export them under: `rustmy.aio.Pool`,
+/// `rustmy.cursors.DictCursor`.
+const RUSTMY: [&str; 8] = [
+    "Connection",
+    "Pool",
+    "Cursor",
+    "DictCursor",
+    "SSCursor",
+    "SSDictCursor",
+    "PreparedCursor",
+    "PreparedDictCursor",
+];
 const CURSORS: [(&str, &str); 4] = [
     ("psycopg.Cursor", "psycopg"),
     ("psycopg.AsyncCursor", "psycopg"),
     ("sqlite3.Cursor", "sqlite3"),
     ("aiosqlite.Cursor", "aiosqlite"),
 ];
-const BUNDLED_MODULE: &str = "sqlty.drivers.psycopg.";
+/// The helper modules taking DB-API parameters, and the driver each runs its queries on.
+const BUNDLED: [(&str, &str); 2] = [
+    ("sqlty.drivers.psycopg.", "psycopg"),
+    ("sqlty.drivers.rustmy.", "rustmy"),
+];
+const BUNDLED_ASYNCPG: &str = "sqlty.drivers.asyncpg.";
 fn methods(driver: &str) -> &'static [&'static str] {
     match driver {
-        "psycopg" | "sqlite3" => &["execute", "executemany"],
+        "psycopg" | "sqlite3" | "rustmy" => &["execute", "executemany"],
         "aiosqlite" => &[
             "execute",
             "executemany",
@@ -72,7 +90,7 @@ pub struct DriverCall {
     pub query: String,
     /// The arguments for the placeholders, empty when none are passed, `None` when not spelled out.
     pub params: Option<Vec<Param>>,
-    /// `psycopg`, `sqlite3`, `aiosqlite` or `asyncpg`.
+    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg` or `rustmy`.
     pub driver: &'static str,
     /// The type of a single value passed where the driver takes a sequence or mapping.
     pub single: Option<String>,
@@ -80,9 +98,27 @@ pub struct DriverCall {
     pub query_span: (usize, usize),
 }
 
+/// The driver of the connection, cursor or pool class `name`.
+fn class_driver(name: &str) -> Option<&'static str> {
+    if let Some((_, driver)) = CONNECTIONS
+        .iter()
+        .chain(&CURSORS)
+        .find(|(known, _)| *known == name)
+    {
+        return Some(driver);
+    }
+    let name = name.strip_prefix("rustmy.")?;
+    let name = name.strip_prefix("aio.").unwrap_or(name);
+    let name = ["connections.", "cursors.", "pool."]
+        .iter()
+        .find_map(|module| name.strip_prefix(module))
+        .unwrap_or(name);
+    RUSTMY.contains(&name).then_some("rustmy")
+}
+
 /// Whether `text` can hold a driver call at all, checked before parsing.
 pub fn may_hold(text: &str) -> bool {
-    ["psycopg", "sqlite3", "aiosqlite", "asyncpg"]
+    ["psycopg", "sqlite3", "aiosqlite", "asyncpg", "rustmy"]
         .iter()
         .any(|driver| text.contains(driver))
         && ["execute", "fetch", "scalar"]
@@ -126,7 +162,11 @@ pub fn find_in<'a>(
 ) -> Vec<DriverCall> {
     let helpers = imported.values().any(|name| {
         let dotted = format!("{name}.");
-        dotted.starts_with(BUNDLED_MODULE) || BUNDLED_MODULE.starts_with(&dotted)
+        BUNDLED
+            .iter()
+            .map(|(module, _)| *module)
+            .chain([BUNDLED_ASYNCPG])
+            .any(|module| dotted.starts_with(module) || module.starts_with(&dotted))
     });
     let mut finder = Finder {
         scan,
@@ -166,10 +206,21 @@ impl<'a> Finder<'a, '_> {
         let chain: Vec<Scope> = std::iter::once(0)
             .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
             .collect();
-        if let Some(bundled) = self.bundled(call) {
+        if let Some((driver, bundled)) = self.bundled(call, stack) {
             for (first, arg) in bundled {
                 let query = self.query_of(first, &chain);
-                self.calls(call, first, arg, "psycopg", query, stack, false);
+                self.calls(call, first, arg, driver, query, stack, false);
+            }
+            return;
+        }
+        if let Some((first, items)) = self.bundled_asyncpg(call) {
+            if let Some(query) = self.query_of(first, &chain) {
+                let params = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
+                    .collect();
+                self.push(call, first, query, Some(params), "asyncpg", None);
             }
             return;
         }
@@ -214,19 +265,17 @@ impl<'a> Finder<'a, '_> {
                 let params = items
                     .iter()
                     .enumerate()
-                    .map(|(i, item)| Param {
-                        key: Key::Index(i + 1),
-                        kind: self.types.arg_type(item, stack),
-                    })
+                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
                 self.push(call, first, query.clone(), Some(params), driver, None);
             }
             return;
         }
-        let name = if driver == "psycopg" {
-            "params"
-        } else {
-            "parameters"
+        let name = match driver {
+            "psycopg" => "params",
+            "rustmy" if attr == "executemany" => "seq_of_args",
+            "rustmy" => "args",
+            _ => "parameters",
         };
         let mut arg = args.get(1);
         if arg.is_none() {
@@ -273,14 +322,20 @@ impl<'a> Finder<'a, '_> {
         let Some(query) = query else {
             return;
         };
-        let params = match arg {
+        let mut params = match arg {
             None => Some(Vec::new()),
+            Some(Expr::NoneLiteral(_)) if driver == "rustmy" && !many => Some(Vec::new()),
             Some(arg) => self.types.literal_params(arg, stack),
         };
-        let kind = match (arg, &params) {
+        let mut kind = match (arg, &params) {
             (Some(arg), None) => self.types.arg_type(arg, stack),
             _ => None,
         };
+        // rustmy binds a single value to a `%s` placeholder: `execute(query, 1)`.
+        if driver == "rustmy" && kind.as_deref().is_some_and(is_scalar) && !has_named(&query) {
+            kind = None;
+            params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
+        }
         let sequence = matches!(driver, "sqlite3" | "aiosqlite");
         let single = kind.filter(|kind| {
             is_scalar(kind) && !(sequence && matches!(kind.as_str(), "str" | "bytes"))
@@ -318,12 +373,20 @@ impl<'a> Finder<'a, '_> {
             .line(offset)
     }
 
-    /// The query and parameters of a call to a `sqlty.drivers.psycopg` helper.
-    fn bundled(&self, call: &'a ExprCall) -> Option<Vec<(&'a Expr, Option<&'a Expr>)>> {
+    /// The driver, query and parameters of a call to a `sqlty.drivers` helper.
+    #[allow(clippy::type_complexity)]
+    fn bundled(
+        &self,
+        call: &'a ExprCall,
+        stack: &[Scope],
+    ) -> Option<(&'static str, Vec<(&'a Expr, Option<&'a Expr>)>)> {
         let name = self.types.qualified(&call.func)?;
-        let scalar = match name.strip_prefix(BUNDLED_MODULE)? {
-            "execute" => false,
-            "scalar" => true,
+        let (helper, driver) = BUNDLED
+            .iter()
+            .find_map(|(module, driver)| Some((name.strip_prefix(module)?, *driver)))?;
+        let scalar = match (helper, driver) {
+            ("execute", _) | ("execute_async", "rustmy") => false,
+            ("scalar", _) | ("scalar_async", "rustmy") => true,
             _ => return None,
         };
         let args = &call.arguments.args;
@@ -332,18 +395,42 @@ impl<'a> Finder<'a, '_> {
             || args.iter().any(|arg| matches!(arg, Expr::Starred(_)))
             || (params.is_none() && call.arguments.keywords.iter().any(|k| k.arg.is_none()))
         {
-            return Some(Vec::new());
+            return Some((driver, Vec::new()));
         }
         let mut rest = &args[2..];
-        if scalar && rest.len() == 1 {
+        if scalar
+            && rest.len() == 1
+            && !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_))
+            && !self.binds_lone_value(driver, &rest[0], stack)
+        {
             if matches!(rest[0], Expr::Name(_)) && params.is_none() {
-                return Some(Vec::new());
+                return Some((driver, Vec::new()));
             }
-            if !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_)) {
-                rest = &[];
-            }
+            rest = &[];
         }
-        Some(vec![(&args[1], rest.last().or(params))])
+        Some((driver, vec![(&args[1], rest.last().or(params))]))
+    }
+
+    /// Whether the one argument after the query of a `scalar` helper is its parameters, not
+    /// its row type: rustmy's binds a value such as `scalar(conn, query, user_id)`.
+    fn binds_lone_value(&self, driver: &str, arg: &'a Expr, stack: &[Scope]) -> bool {
+        driver == "rustmy"
+            && self
+                .types
+                .arg_type(arg, stack)
+                .is_some_and(|kind| is_scalar(&kind))
+    }
+
+    /// The query and arguments of a call to a `sqlty.drivers.asyncpg` helper, which passes
+    /// them as asyncpg does: `fetch(conn, query, *args)`. A starred argument hides them.
+    fn bundled_asyncpg(&self, call: &'a ExprCall) -> Option<(&'a Expr, &'a [Expr])> {
+        let name = self.types.qualified(&call.func)?;
+        let method = name.strip_prefix(BUNDLED_ASYNCPG)?;
+        let args = &call.arguments.args;
+        (matches!(method, "execute" | "fetch" | "fetchrow" | "fetchval")
+            && args.len() >= 2
+            && !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
+        .then(|| (&args[1], &args[2..]))
     }
 
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
@@ -463,14 +550,12 @@ impl<'a> Finder<'a, '_> {
         chain: &[Scope],
     ) -> Option<&'static str> {
         if let Some(annotation) = annotation {
-            if let Some(name) = self.class_of(annotation, chain) {
-                if let Some((_, driver)) = CONNECTIONS
-                    .iter()
-                    .chain(&CURSORS)
-                    .find(|(known, _)| *known == name)
-                {
-                    return Some(driver);
-                }
+            if let Some(driver) = self
+                .class_of(annotation, chain)
+                .as_deref()
+                .and_then(class_driver)
+            {
+                return Some(driver);
             }
         }
         let mut value = value?;
@@ -484,12 +569,17 @@ impl<'a> Finder<'a, '_> {
             if let Some((_, driver)) = CONNECTIONS.iter().find(|(known, _)| *known == name) {
                 return Some(driver);
             }
+            if let Some(driver) = rustmy_connect(&name) {
+                return Some(driver);
+            }
         }
         match call.func.as_ref() {
-            Expr::Attribute(attr) if attr.attr.as_str() == "cursor" => match attr.value.as_ref() {
-                Expr::Name(base) => self.driver(base.id.as_str(), chain),
-                _ => None,
-            },
+            Expr::Attribute(attr) if matches!(attr.attr.as_str(), "cursor" | "acquire") => {
+                match attr.value.as_ref() {
+                    Expr::Name(base) => self.driver(base.id.as_str(), chain),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -501,6 +591,20 @@ impl<'a> Finder<'a, '_> {
             _ => None,
         }
     }
+}
+
+/// The driver of a call opening a rustmy connection or pool: `rustmy.connect(...)`,
+/// `rustmy.aio.create_pool(...)`.
+fn rustmy_connect(name: &str) -> Option<&'static str> {
+    let call = name.strip_prefix("rustmy.")?;
+    let call = call.strip_prefix("aio.").unwrap_or(call);
+    let call = ["connections.", "pool."]
+        .iter()
+        .find_map(|module| call.strip_prefix(module))
+        .unwrap_or(call);
+    matches!(call, "connect" | "create_pool")
+        .then_some("rustmy")
+        .or_else(|| class_driver(name))
 }
 
 fn keyword<'a>(call: &'a ExprCall, name: &str) -> Option<&'a Expr> {
@@ -663,6 +767,13 @@ fn elements(expr: &Expr) -> Option<&[Expr]> {
     }
 }
 
+/// Whether `sql` has a `%(name)s` placeholder, outside strings and comments.
+fn has_named(sql: &str) -> bool {
+    percent_placeholders(sql)
+        .into_iter()
+        .any(|range| sql[range].starts_with("%("))
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -683,7 +794,8 @@ mod tests {
             found[0].params,
             Some(vec![Param {
                 key: Key::Index(1),
-                kind: Some("int".into())
+                kind: Some("int".into()),
+                text: None
             }])
         );
     }
@@ -699,7 +811,8 @@ mod tests {
             found[0].params,
             Some(vec![Param {
                 key: Key::Name("a".into()),
-                kind: Some("float".into())
+                kind: Some("float".into()),
+                text: None
             }])
         );
     }
