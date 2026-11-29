@@ -113,9 +113,8 @@ fn takes(overloads: &[Signature]) -> String {
         "s"
     };
     let text = match words.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
-        None => String::new(),
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => words.concat(),
     };
     format!("{text} argument{plural}")
 }
