@@ -37,7 +37,7 @@ stale-type = "error"
 | [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
 | [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's core lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
-| [`unknown-table`](rules/unknown-table.md) | Names | error | no | Table the schema does not define |
+| [`unknown-table`](rules/unknown-table.md) | Names | error | yes | Table the schema does not define |
 | [`unknown-column`](rules/unknown-column.md) | Names | error | yes | Column the table does not have |
 | [`deprecated-column`](rules/deprecated-column.md) | Names | warn | no | Query reads a column scheduled for removal |
 | [`ambiguous-column`](rules/ambiguous-column.md) | Names | error | no | Unqualified column that more than one table of the query has |
@@ -47,6 +47,9 @@ stale-type = "error"
 | [`unsupported-syntax`](rules/unsupported-syntax.md) | Names | warn | no | Construct that parses but is not typed |
 | [`insert-missing-column`](rules/insert-missing-column.md) | Names | error | no | INSERT that leaves out a NOT NULL column without a default |
 | [`insert-value-count`](rules/insert-value-count.md) | Names | error | no | INSERT that gives a different number of values than the columns it writes |
+| [`set-column-count`](rules/set-column-count.md) | Names | error | no | UNION, INTERSECT or EXCEPT branch with a different number of columns than the first |
+| [`position-out-of-range`](rules/position-out-of-range.md) | Names | error | no | ORDER BY or GROUP BY position that names no column of the select list |
+| [`unused-cte`](rules/unused-cte.md) | Names | warn | no | CTE that no later CTE or the statement reads |
 | [`literal-write`](rules/literal-write.md) | Names | error | no | INSERT or UPDATE writes a constant an enum or CHECK list does not allow |
 | [`unmatched-literal`](rules/unmatched-literal.md) | Names | warn | no | WHERE compares a column with a constant its enum or CHECK list never holds |
 | [`ungrouped-column`](rules/ungrouped-column.md) | Names | error | no | Grouped query selects a column it neither groups by nor aggregates |
