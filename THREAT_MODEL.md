@@ -16,7 +16,9 @@ database and never runs the queries or the code it analyzes. The engine is Rust
   runtime library (`SQL`, `SQLTemplate`, `Bound`, `sqlty.drivers.psycopg`);
 - the native `sqlty` executable on npm and Homebrew (`sqlty-cli`);
 - the language server (`sqlty server`, `sqlty-lsp`);
-- WebAssembly in `@sqlty/wasm`, the docs playground and the VS Code extension.
+- WebAssembly in `@sqlty/wasm`, the docs playground and the VS Code extension;
+- the Go module (`go/`, preview): the analyzer under `go vet` and golangci-lint, linking
+  the engine through the C ABI of `sqlty-ffi`, and the `pgxq` runtime helpers.
 
 ## Trust boundaries
 
@@ -29,6 +31,7 @@ Untrusted:
 - Python source, and the SQL strings, t-strings and comments in it. Developers
   run `sqlty check` or open an editor on code they did not write: a pull
   request, a dependency, a cloned repository.
+- Go source and the query constants in it, which `go vet` runs the analyzer on.
 - SQL schema and migration files named by `schema` and `queries`.
 - Everything the playground reads from its URL: the session in the hash, the
   `?steps=` deck and the engine version.
@@ -49,6 +52,7 @@ Untrusted:
 | `sqlty breaking` | `breaking.rs` | a ref, path or file name becoming a git option or a pathspec other than a literal path |
 | Language server | `sqlty-lsp`, `sqlty-cli/src/server.rs`, `sqlty-ext/src/server.rs` | a document crashing or stalling the server; a URI that reads or writes outside the workspace |
 | Playground | `docs/assets/playground/`, `sqlty-wasm` | script injection from a share link or a deck; a link loading a deck, engine or model from another origin |
+| Go analyzer | `go/analyzer/`, `go/engine/`, `sqlty-ffi`, `go/action.yml` | a query, struct or schema crashing `go vet` through the C ABI (a panic must come back as `internal-error`), the analyzer running or importing the code it checks, or a finding spanning lines and starting a workflow command in the action |
 | VS Code extension | `editors/vscode/src/` | running a binary or interpreter from the workspace (`sqlty.path`, `sqlty.interpreter`) before the workspace is trusted |
 | Runtime library | `src/sqlty/__init__.py`, `src/sqlty/drivers/` | a parameter value reaching SQL text instead of being bound; `row_factory` constructing anything other than the declared row type |
 | Releases | `.github/workflows/pypi.yml`, `vscode.yml` | a pull request or workflow input that reaches publishing credentials, or a published artifact not built from the tagged commit |

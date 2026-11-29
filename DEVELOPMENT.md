@@ -154,7 +154,7 @@ A package's coverage counts its own tests only: a crate's Rust tests, or for the
 package pytest and the extension crate's Rust tests. Each must run every line of its
 package, except the crates in `scripts/coverage-floors.txt`, whose tests may not miss
 more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
-of one package.
+of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
 
 A release publishes the wheels and binaries `main` built from the same inputs (the
 `Release` workflow finds them by a hash of those inputs), and builds them only when
@@ -322,8 +322,10 @@ rust/
     ├── sqlty-lsp/       # The language server of sqlty server
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
+    ├── sqlty-ffi/       # C ABI the Go module links: settings as check reads them, the query op
     └── sqlty-bench/     # Criterion benchmarks (make bench-rust)
 editors/vscode/          # VS Code client of sqlty server; see its README
+go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go vet analyzer
 tests/
 ├── _mdtest/             # mdtest plugin: parser, the codec's `# decoded:`, --update-mdtest
 ├── mdtest/              # The specification, as Markdown tests
