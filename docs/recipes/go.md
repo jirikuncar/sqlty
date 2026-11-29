@@ -175,7 +175,7 @@ The analyzer is a golangci-lint [module plugin](https://golangci-lint.run/docs/p
 at the `go` directory of a checkout whose engine `make go-lib` built:
 
 ```yaml
-version: v2.5.0
+version: v2.12.2
 name: golangci-sqlty
 plugins:
   - module: github.com/jirikuncar/sqlty/go

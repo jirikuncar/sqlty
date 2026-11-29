@@ -1,4 +1,4 @@
-version: v2.5.0
+version: v2.12.2
 name: golangci-sqlty
 destination: ../../rust/target/go
 plugins:
