@@ -34,10 +34,7 @@ pub trait ArgTypes {
     fn qualified(&self, expr: &Expr) -> Option<String>;
 
     /// The text of `expr` when it is a `str` literal, or a name `stack` binds once to one.
-    fn arg_text(&self, expr: &Expr, _stack: &[Scope]) -> Option<String> {
-        expr.as_string_literal_expr()
-            .map(|text| text.value.to_str().to_string())
-    }
+    fn arg_text(&self, expr: &Expr, stack: &[Scope]) -> Option<String>;
 
     /// `expr` passed for the parameter `key`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
