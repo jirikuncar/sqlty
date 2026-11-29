@@ -118,7 +118,7 @@ export type Completions = {
   end: number;
   items: {
     label: string;
-    kind: "table" | "view" | "cte" | "column" | "join" | "function" | "keyword";
+    kind: "table" | "view" | "cte" | "column" | "join" | "function" | "keyword" | "result";
     detail: string;
     sql_type: string | null;
     nullable: boolean | null;

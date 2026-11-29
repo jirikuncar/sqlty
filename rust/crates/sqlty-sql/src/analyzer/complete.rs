@@ -64,6 +64,9 @@ pub enum CandidateKind {
     Function,
     /// A keyword or a clause skeleton, whose detail is the snippet it inserts.
     Keyword,
+    /// A result column an `ORDER BY` or `GROUP BY` key names by alias or position, whose
+    /// detail is its select item.
+    Result,
 }
 
 /// One completion.
@@ -161,15 +164,13 @@ pub fn complete(
     let keys = match context {
         Context::Column(None) => {
             let scope = &before[..before.len() - usize::from(!prefix.is_empty())];
-            result_keys(query, scope, dialect.name(), schema, |label| {
-                matched(label, typed, schema).is_some()
-            })
+            result_keys(query, scope, dialect.name(), schema)
         }
         _ => None,
     };
-    let only_keys = keys.as_ref().is_some_and(|(_, only)| *only);
-    if let Some((keys, _)) = keys {
-        ranked = keys;
+    let only_keys = keys.as_ref().is_some_and(|keys| keys.only_results);
+    if let Some(keys) = keys {
+        ranked = keys.candidates(|label| matched(label, typed, schema).is_some());
     }
     let candidates = match context {
         Context::Column(_) if only_keys => Vec::new(),

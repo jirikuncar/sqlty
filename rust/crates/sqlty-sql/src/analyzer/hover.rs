@@ -24,9 +24,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use super::complete::{complete, lex, Candidate, CandidateKind, Tok};
-use super::result_keys::{named_item, select_list, SelectList};
+use super::result_keys::{result_keys, select_list, SelectList};
 use super::signature_help::unquoted;
-use super::{analyze_select, explain_select, SchemaData, SqlDialect};
+use super::{analyze_select, explain_select, Column, SchemaData, SqlDialect};
 use crate::catalog::Columns;
 use crate::signatures::signatures;
 
@@ -65,8 +65,8 @@ pub fn hover(
     };
     let contents = if tokens.get(at + 1).is_some_and(|tok| tok.text == ".") {
         qualifier(query, &tokens[at + 1], dialect, schema)
-    } else if let Some(item) = named_select_item(&tokens, at) {
-        result_column(query, &item, dialect, schema).or_else(|| named(query, word, dialect, schema))
+    } else if let Some(text) = result_key(query, &tokens, at, dialect, schema) {
+        Some(text)
     } else {
         match select_item(&tokens, at) {
             Some(item) if word.depth == item.depth => {
@@ -122,14 +122,15 @@ fn reads_only(tokens: &[Tok], at: usize) -> bool {
     starts && ends
 }
 
-/// The column, table, view or CTE completion offers for exactly `word`.
+/// The column, table, view or CTE completion offers for exactly `word`; a result key is
+/// [`result_key`]'s.
 fn candidate(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<Candidate> {
     let found = complete(query, word.span.end, dialect, Some(schema), SHOWN);
     let typed = schema.fold_typed(&word.text);
     found
         .candidates
         .into_iter()
-        .find(|c| schema.fold_typed(&c.label) == typed)
+        .find(|c| c.kind != CandidateKind::Result && schema.fold_typed(&c.label) == typed)
 }
 
 /// What [`candidate`] is, in Markdown.
@@ -149,7 +150,7 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
         }
         CandidateKind::Cte => format!("CTE `{}` of the query", candidate.label),
         CandidateKind::Function => function(word, None, dialect, schema)?,
-        CandidateKind::Keyword => return None,
+        CandidateKind::Keyword | CandidateKind::Result => return None,
         // No word is a join, whose label holds its `ON`.
         CandidateKind::Table | CandidateKind::View | CandidateKind::Join => {
             let name = match &candidate.detail {
@@ -320,6 +321,17 @@ fn result_column(
         Some(star) => star > item.index && columns.len() >= item.count,
     };
     let column = columns.get(item.index).filter(|_| fits)?;
+    Some(described(query, item.index, column, dialect, schema))
+}
+
+/// The result column at `index` of `query`, with the rule that typed it.
+fn described(
+    query: &str,
+    index: usize,
+    column: &Column,
+    dialect: &str,
+    schema: &SchemaData,
+) -> String {
     let mut text = format!("Result column `{}`", column.name);
     let _ = match (column.display_type(), &column.sql_type) {
         (Some(python), Some(sql)) => write!(text, ": `{python}` (`{sql}`)"),
@@ -329,7 +341,7 @@ fn result_column(
     };
     // Each rule decides both type and nullability.
     let rule = explain_select(query, dialect, Some(schema))
-        .and_then(|rules| rules.into_iter().nth(item.index))
+        .and_then(|rules| rules.into_iter().nth(index))
         .and_then(|rules| rules.type_rule);
     if let Some(rule) = rule {
         let _ = write!(
@@ -338,7 +350,7 @@ fn result_column(
             rule.id, rule.reasoning, rule.reference
         );
     }
-    Some(text)
+    text
 }
 
 /// A top-level select item of the query's first `SELECT`.
@@ -390,13 +402,51 @@ fn select_item(tokens: &[Tok], at: usize) -> Option<SelectItem> {
     Some(SelectItem::of(index, &list))
 }
 
-/// The select item of the first `SELECT` at the top level that the `ORDER BY` or
-/// `GROUP BY` key at `tokens[at]` names by alias or position.
-fn named_select_item(tokens: &[Tok], at: usize) -> Option<SelectItem> {
-    let (select, index) = named_item(tokens, at)?;
-    (Some(select) == first_select(tokens))
-        .then(|| SelectItem::of(index, &select_list(tokens, select)))
+/// The result column a whole `ORDER BY` or `GROUP BY` key at `tokens[at]` names by alias
+/// or position. In `GROUP BY`, a column in scope wins over an alias, as in PostgreSQL.
+fn result_key(
+    query: &str,
+    tokens: &[Tok],
+    at: usize,
+    dialect: &str,
+    schema: &SchemaData,
+) -> Option<String> {
+    let word = &tokens[at];
+    let ends = tokens.get(at + 1).is_none_or(|next| {
+        next.depth < word.depth
+            || matches!(next.text.as_str(), "," | ";")
+            || (next.word && AFTER_KEY.iter().any(|w| next.text.eq_ignore_ascii_case(w)))
+    });
+    let keys = ends.then(|| result_keys(query, &tokens[..at], dialect, schema))??;
+    let index = keys.named(&word.text)?;
+    let position = word.text.starts_with(|c: char| c.is_ascii_digit());
+    let shadowed =
+        || candidate(query, word, dialect, schema).is_some_and(|c| c.kind == CandidateKind::Column);
+    if !keys.order && !position && shadowed() {
+        return None;
+    }
+    let column = keys.results[index].column.as_ref()?;
+    Some(described(keys.analyzed, index, column, dialect, schema))
 }
+
+/// Words that may follow a whole key.
+const AFTER_KEY: [&str; 15] = [
+    "ASC",
+    "DESC",
+    "NULLS",
+    "COLLATE",
+    "LIMIT",
+    "OFFSET",
+    "FETCH",
+    "HAVING",
+    "ORDER",
+    "WINDOW",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "FOR",
+    "QUALIFY",
+];
 
 /// The first `SELECT` at the top level, when the statement is a query.
 fn first_select(tokens: &[Tok]) -> Option<usize> {

@@ -2,11 +2,12 @@
 //! scope: a select item, by its alias or its position (`1`, `2` ...).
 //!
 //! In a set operation, `ORDER BY` names the result columns of its first branch, and the
-//! columns of the branches' tables are not in scope.
+//! columns of the branches' tables are not in scope. A name or position is a key only as a
+//! whole key, never inside an expression.
 
 use std::ops::Range;
 
-use super::complete::{Candidate, Tok};
+use super::complete::{ends_item, is_keyword, Candidate, CandidateKind, Tok};
 use super::hover::AFTER_SELECT;
 use super::keywords::clause;
 use super::nullability::Nullability;
@@ -62,19 +63,93 @@ pub(super) fn select_list(tokens: &[Tok], select: usize) -> SelectList {
     SelectList { depth, items, star }
 }
 
-/// The aliases and positions of the select list an `ORDER BY` or `GROUP BY` key at the end
-/// of `tokens` may name, that match `typed`, with whether the columns of the relations in
-/// scope are out of it (`ORDER BY` of a set operation).
-pub(super) fn result_keys(
-    query: &str,
+/// The result columns an `ORDER BY` or `GROUP BY` key that starts at the end of `tokens`
+/// may name, in order: under a `*`, the columns it expands to.
+pub(super) struct Keys<'q> {
+    pub(super) results: Vec<Output>,
+    /// The statement before the clause, which types the results.
+    pub(super) analyzed: &'q str,
+    /// Whether the key is in `ORDER BY`, where an alias wins over a column in scope.
+    pub(super) order: bool,
+    /// Whether the columns of the relations in scope are out of it: `ORDER BY` of a set
+    /// operation.
+    pub(super) only_results: bool,
+}
+
+/// A result column: its select item (or name, under a `*`), its type when known, and the
+/// name a key may say.
+pub(super) struct Output {
+    pub(super) shown: Option<String>,
+    pub(super) column: Option<Column>,
+    pub(super) name: Option<String>,
+}
+
+impl Keys<'_> {
+    /// The position of the result `key` names: a position, or a name.
+    pub(super) fn named(&self, key: &str) -> Option<usize> {
+        match key.parse::<usize>() {
+            Ok(position) => position.checked_sub(1).filter(|&i| i < self.results.len()),
+            Err(_) => self.results.iter().position(|result| {
+                result
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(key))
+            }),
+        }
+    }
+
+    /// The names and positions that match `typed`.
+    pub(super) fn candidates(&self, typed: impl Fn(&str) -> bool) -> Vec<Candidate> {
+        let candidate = |label: String, output: &Output| Candidate {
+            label,
+            kind: CandidateKind::Result,
+            detail: output.shown.clone(),
+            sql_type: output.column.as_ref().and_then(|c| c.sql_type.clone()),
+            nullable: output.column.as_ref().and_then(|c| match c.nullability {
+                Nullability::Nullable => Some(true),
+                Nullability::NonNull => Some(false),
+                Nullability::Unknown => None,
+            }),
+            description: None,
+        };
+        let named = self
+            .results
+            .iter()
+            .filter_map(|result| Some(candidate(result.name.clone()?, result)));
+        let positions = self
+            .results
+            .iter()
+            .enumerate()
+            .map(|(at, result)| candidate((at + 1).to_string(), result));
+        named
+            .chain(positions)
+            .filter(|candidate| typed(&candidate.label))
+            .collect()
+    }
+}
+
+/// What a whole key that starts at the end of `tokens` may name; `None` outside the start
+/// of an `ORDER BY` or `GROUP BY` key.
+pub(super) fn result_keys<'q>(
+    query: &'q str,
     tokens: &[Tok],
     dialect: &str,
     schema: &SchemaData,
-    typed: impl Fn(&str) -> bool,
-) -> Option<(Vec<Candidate>, bool)> {
+) -> Option<Keys<'q>> {
     let keyed = Keyed::at_end(tokens)?;
+    let starts = tokens.last().is_some_and(|tok| {
+        tok.depth == tokens[keyed.keyword].depth
+            && (tok.text == "," || tok.text.eq_ignore_ascii_case("BY"))
+    });
+    if !starts {
+        return None;
+    }
     let list = select_list(tokens, keyed.select);
-    let columns = keyed.columns(query, tokens, dialect, schema);
+    let analyzed = &query[tokens[keyed.start].span.start..tokens[keyed.keyword].span.start];
+    let columns = keyed
+        .names_first_list(tokens)
+        .then(|| analyze_select(analyzed, dialect, Some(schema)))
+        .flatten();
     let only_results = keyed.set_operation && keyed.order;
     let aliases: Vec<Option<&str>> = list.items.iter().map(|item| alias(tokens, item)).collect();
     let shown = |item: &Range<usize>| {
@@ -84,104 +159,70 @@ pub(super) fn result_keys(
         );
         Some(query[first.span.start..last.span.end].to_string())
     };
-    let results: Vec<Output> = match list.star {
-        Some(_) => columns
-            .iter()
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut unique = |name: Option<String>| name.filter(|name| seen.insert(name.to_lowercase()));
+    let results: Vec<Output> = match (list.star, columns) {
+        (Some(_), columns) => columns
+            .into_iter()
             .flatten()
             .map(|column| {
                 let aliased = aliases
                     .iter()
                     .flatten()
                     .any(|a| a.eq_ignore_ascii_case(&column.name));
-                let name = (only_results || aliased).then(|| column.name.clone());
                 Output {
                     shown: Some(column.name.clone()),
+                    name: unique((only_results || aliased).then(|| column.name.clone())),
                     column: Some(column),
-                    name,
                 }
             })
             .collect(),
-        None => {
-            let per_item = columns.as_ref().filter(|c| c.len() == list.items.len());
+        (None, columns) => {
+            let mut per_item = columns
+                .filter(|c| c.len() == list.items.len())
+                .map(Vec::into_iter);
             list.items
                 .iter()
-                .enumerate()
-                .map(|(at, item)| {
-                    let column = per_item.map(|columns| &columns[at]);
-                    let name = aliases[at]
-                        .map(str::to_string)
-                        .or_else(|| column.filter(|_| only_results).map(|c| c.name.clone()));
+                .zip(aliases)
+                .map(|(item, alias)| {
+                    let column = per_item.as_mut().and_then(Iterator::next);
+                    let name = alias.map(str::to_string).or_else(|| {
+                        column
+                            .as_ref()
+                            .filter(|_| only_results)
+                            .map(|c| c.name.clone())
+                    });
                     Output {
                         shown: shown(item),
+                        name: unique(name),
                         column,
-                        name,
                     }
                 })
                 .collect()
         }
     };
-    let candidate = |label: String, output: &Output| {
-        Candidate::column(
-            &label,
-            output.shown.as_deref().unwrap_or_default(),
-            output.column.and_then(|c| c.sql_type.as_deref()),
-            output
-                .column
-                .map_or(Nullability::Unknown, |c| c.nullability),
-        )
-    };
-    let named = results
-        .iter()
-        .filter_map(|result| Some(candidate(result.name.clone()?, result)));
-    let positions = results
-        .iter()
-        .enumerate()
-        .map(|(at, result)| candidate((at + 1).to_string(), result));
-    let found = named
-        .chain(positions)
-        .filter(|candidate| typed(&candidate.label))
-        .collect();
-    Some((found, only_results))
+    Some(Keys {
+        results,
+        analyzed,
+        order: keyed.order,
+        only_results,
+    })
 }
 
-/// A result column a key may name: its item, or under a `*` its name, with the name a key
-/// may say.
-struct Output<'c> {
-    shown: Option<String>,
-    column: Option<&'c Column>,
-    name: Option<String>,
-}
-
-/// The `SELECT` token and the position of the select item a whole `ORDER BY` or
-/// `GROUP BY` key at token `at` names, by alias or position.
-pub(super) fn named_item(tokens: &[Tok], at: usize) -> Option<(usize, usize)> {
-    let key = &tokens[at];
-    let starts = at
-        .checked_sub(1)
-        .is_some_and(|i| tokens[i].text == "," || tokens[i].text.eq_ignore_ascii_case("BY"));
-    let ends = tokens
-        .get(at + 1)
-        .is_none_or(|next| next.depth < key.depth || !matches!(next.text.as_str(), "." | "("));
-    if !(key.word && starts && ends) {
-        return None;
-    }
-    let keyed = Keyed::at_end(&tokens[..at])?;
-    let list = select_list(tokens, keyed.select);
-    let index = match key.text.parse::<usize>() {
-        Ok(position) => position.checked_sub(1).filter(|&i| i < list.items.len())?,
-        Err(_) => list.items.iter().position(|item| {
-            alias(tokens, item).is_some_and(|alias| alias.eq_ignore_ascii_case(&key.text))
-        })?,
-    };
-    Some((keyed.select, index))
-}
-
-/// The alias an item names itself with `AS`.
+/// The alias an item names itself with: after `AS`, or a name right after the expression.
 fn alias<'t>(tokens: &'t [Tok], item: &Range<usize>) -> Option<&'t str> {
-    let [.., as_, name] = tokens.get(item.clone())? else {
+    let [.., before, name] = tokens.get(item.clone())? else {
         return None;
     };
-    (as_.text.eq_ignore_ascii_case("AS") && name.word).then_some(name.text.as_str())
+    let one_of = |tok: &Tok, words: &[&str]| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w));
+    let named = name.word
+        && !name.text.starts_with(|c: char| c.is_ascii_digit())
+        && !is_keyword(&name.text)
+        && !one_of(name, &["NULL", "TRUE", "FALSE", "END", "ASC", "DESC"]);
+    let implicit = before.depth == name.depth
+        && ends_item(before)
+        && !one_of(before, &["IS", "NOT", "DISTINCT", "ALL", "INTERVAL"]);
+    (named && (one_of(before, &["AS"]) || implicit)).then_some(name.text.as_str())
 }
 
 /// The `ORDER BY` or `GROUP BY` clause the end of some tokens is in.
@@ -225,7 +266,9 @@ impl Keyed {
         } else {
             selects.next_back().unwrap_or(first)
         };
-        let set_operation = at_depth(&["UNION", "INTERSECT", "EXCEPT"]).next().is_some();
+        // `* EXCEPT (col)` in BigQuery and Databricks leaves out columns.
+        let set_operation =
+            at_depth(&["UNION", "INTERSECT", "EXCEPT"]).any(|i| tokens[i - 1].text != "*");
         Some(Keyed {
             order,
             keyword,
@@ -235,23 +278,12 @@ impl Keyed {
         })
     }
 
-    /// The result columns of the statement up to the clause, when it names the list of its
-    /// first `SELECT`.
-    fn columns(
-        &self,
-        query: &str,
-        tokens: &[Tok],
-        dialect: &str,
-        schema: &SchemaData,
-    ) -> Option<Vec<Column>> {
+    /// Whether the list it names is its statement's first, which types its results.
+    fn names_first_list(&self, tokens: &[Tok]) -> bool {
         let depth = tokens[self.select].depth;
-        let first = tokens[self.start..self.keyword]
+        tokens[self.start..self.keyword]
             .iter()
-            .position(|t| t.depth == depth && t.text.eq_ignore_ascii_case("SELECT"))?;
-        if self.start + first != self.select {
-            return None;
-        }
-        let text = &query[tokens[self.start].span.start..tokens[self.keyword].span.start];
-        analyze_select(text, dialect, Some(schema))
+            .position(|t| t.depth == depth && t.text.eq_ignore_ascii_case("SELECT"))
+            .is_some_and(|first| self.start + first == self.select)
     }
 }

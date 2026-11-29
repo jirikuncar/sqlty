@@ -267,6 +267,32 @@ q = "--sql\nSELECT id, name FROM users UNION SELECT id, email FROM users ORDER B
 # hover: Result column `name`: `str | None` (`TEXT`)
 ```
 
+Under a `*`, a position counts the columns it expands to.
+
+```python
+q = "--sql\nSELECT *, name AS n FROM users ORDER BY <CURSOR>2"
+# hover: Result column `name`: `str` (`TEXT`)
+```
+
+```python
+q = "--sql\nSELECT *, name AS n FROM users ORDER BY <CURSOR>n"
+# hover: Result column `n`: `str` (`TEXT`)
+```
+
+Inside an expression, a name is a column in scope and a number a constant.
+
+```python
+q = "--sql\nSELECT user_id, SUM(total) AS spent FROM orders ORDER BY <CURSOR>1 + 0"
+# hover: None
+```
+
+In `GROUP BY`, a column in scope wins over an alias of the same name.
+
+```python
+q = "--sql\nSELECT name AS id FROM users GROUP BY <CURSOR>id"
+# hover: Column `id` of `users`: `INT NOT NULL`
+```
+
 A position past the select list names nothing.
 
 ```python
