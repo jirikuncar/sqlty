@@ -4,8 +4,8 @@ use sqlparser::ast::TableAlias;
 use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
-use super::query::{Analyzer, Column};
-use super::scope::Table;
+use super::query::{rename_columns, Analyzer, Column};
+use super::scope::{Source, Table};
 use crate::diagnostics::Rule;
 
 /// What a column alias list renames.
@@ -68,11 +68,29 @@ impl Analyzer<'_> {
         );
     }
 
-    /// [`Self::check_alias_width`] of a schema table read under `alias`.
-    pub(super) fn check_table_aliases(&self, alias: &TableAlias, table: &Table) {
-        if let Some(columns) = table.named().and_then(|table| self.schema.table(table)) {
-            self.check_alias_width(alias, columns.len(), Renamed::Table);
+    /// Checks the alias list of a schema table read under `alias`, then points `source` at
+    /// its columns under the names the list gives.
+    pub(super) fn rename_schema_table(&mut self, alias: &TableAlias, source: &mut Source) {
+        if alias.columns.is_empty() {
+            return;
         }
+        let Some(columns) = source
+            .table
+            .named()
+            .and_then(|table| self.schema_columns(table))
+        else {
+            return;
+        };
+        self.check_alias_width(alias, columns.len(), Renamed::Table);
+        source.table = Table::Named(self.renamed(alias, columns));
+    }
+
+    /// The key of a relation of `columns` under the names `alias` lists.
+    pub(super) fn renamed(&mut self, alias: &TableAlias, mut columns: Vec<Column>) -> String {
+        rename_columns(&mut columns, alias, self.dialect);
+        let table = format!("({})", alias.name.value.to_lowercase());
+        self.virtuals.insert(table.clone(), columns);
+        table
     }
 }
 

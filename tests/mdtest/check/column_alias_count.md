@@ -131,3 +131,18 @@ from sqlty import SQL
 # error:
 a = SQL("--sql\nWITH t(a, b) AS (SELECT 1) SELECT a FROM t")
 ```
+
+## An alias list renames the columns
+
+The list renames the columns it names, in order; PostgreSQL keeps the names of the rest.
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int, str]]("--sql\nSELECT u.a, b FROM users AS u(a, b)")
+b = SQL[tuple[int, str]]("--sql\nSELECT n, u.name FROM users AS u(n)")
+c = SQL[tuple[int]]("--sql\nSELECT i FROM ids AS v(i)")
+d = SQL[tuple[int]]("--sql\nWITH t AS (SELECT id FROM users) SELECT x FROM t AS r(x)")
+# error: [unknown-column] "column `id` does not exist in `u`"
+e = SQL[tuple[int]]("--sql\nSELECT id FROM users AS u(a)")
+```

@@ -796,16 +796,21 @@ impl<'a> Analyzer<'a> {
             }
             match factor {
                 TableFactor::Table { name, alias, .. } if analyzer.is_virtual(name) => {
-                    let table = table_key(name, self.dialect);
-                    if let (Some(alias), Some(columns)) = (alias, analyzer.virtual_columns(&table))
-                    {
-                        analyzer.check_alias_count(alias, columns, Renamed::Table);
+                    let mut table = table_key(name, self.dialect).into_owned();
+                    if let Some(alias) = alias {
+                        if let Some(columns) = analyzer.virtual_columns(&table) {
+                            analyzer.check_alias_count(alias, columns, Renamed::Table);
+                            if !alias.columns.is_empty() {
+                                let columns = columns.to_vec();
+                                table = analyzer.renamed(alias, columns);
+                            }
+                        }
                     }
                     let reference = alias.as_ref().map_or_else(
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    scope.push(Source::named(reference, table.into_owned()).at(written_at(factor)));
+                    scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 TableFactor::Derived {
                     subquery, alias, ..
@@ -836,20 +841,18 @@ impl<'a> Analyzer<'a> {
                     scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 other => {
-                    let entries = match other {
+                    let mut source = match other {
                         TableFactor::Table {
                             name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => vec![opaque_source(other)].into(),
-                        _ => table_scope(other, analyzer.dialect),
+                        } if analyzer.is_system_catalog(name) => opaque_source(other),
+                        _ => table_source(other, analyzer.dialect),
                     };
                     let name = match other {
                         TableFactor::Table { name, .. } => name.span(),
                         _ => Span::empty(),
                     };
                     let _at = analyzer.diag.at(name);
-                    for source in &entries {
-                        analyzer.check_table(&source.table, written_name(other));
-                    }
+                    analyzer.check_table(&source.table, written_name(other));
                     drop(_at);
                     if let TableFactor::Table {
                         alias: Some(alias),
@@ -857,11 +860,9 @@ impl<'a> Analyzer<'a> {
                         ..
                     } = other
                     {
-                        for source in &entries {
-                            analyzer.check_table_aliases(alias, &source.table);
-                        }
+                        analyzer.rename_schema_table(alias, &mut source);
                     }
-                    scope.extend(entries);
+                    scope.push(source);
                 }
             }
         }
@@ -1044,21 +1045,7 @@ impl<'a> Analyzer<'a> {
             let mut columns = self
                 .virtual_columns(table)
                 .map(<[Column]>::to_vec)
-                .or_else(|| {
-                    self.schema.table(table).map(|columns| {
-                        columns
-                            .iter()
-                            .filter(|col| !col.invisible)
-                            .map(|col| {
-                                Column::from_typed(
-                                    col.output_name(),
-                                    col.typed(self.dialect),
-                                    Nullability::declared(col.not_null),
-                                )
-                            })
-                            .collect()
-                    })
-                })?;
+                .or_else(|| self.schema_columns(table))?;
             for column in &mut columns {
                 let key = self.column_key(&column.name);
                 column.nullability = self.facts.column(reference, &key, column.nullability);
@@ -1066,6 +1053,23 @@ impl<'a> Analyzer<'a> {
             star.append(&mut columns);
         }
         Some(star)
+    }
+
+    /// The visible columns of schema table `table`, as `SELECT *` reads them.
+    pub(super) fn schema_columns(&self, table: &str) -> Option<Vec<Column>> {
+        let columns = self.schema.table(table)?;
+        let visible = columns.iter().filter(|col| !col.invisible);
+        Some(
+            visible
+                .map(|col| {
+                    Column::from_typed(
+                        col.output_name(),
+                        col.typed(self.dialect),
+                        Nullability::declared(col.not_null),
+                    )
+                })
+                .collect(),
+        )
     }
 
     /// Expand `*` or `t.*` into schema columns, as `SELECT *` rewriting writes them.
