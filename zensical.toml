@@ -123,7 +123,8 @@ code it checks.
 Not read: dbt or Jinja templates, and SQL assembled from arbitrary runtime strings.
 - **Python version:** the `sqlty` package (`SQL[T]`, the psycopg helpers) needs Python 3.14+. \
 The native executable (`brew install jirikuncar/sqlty/sqlty`, `npx @sqlty/cli`) needs no \
-Python and checks code written for any Python version and `.sql` files.
+Python and runs `sqlty check` on code for any Python 3 version and on `.sql` files; \
+writing `SQL[T]` annotations into code needs the package.
 - **Linting:** over 70 rules, including `select-star`, `unknown-column`, `ambiguous-column`, \
 `duplicate-alias`, `unused-cte`, join fan-out (`fanout-aggregate`, `chasm-join`), parameter \
 checks, and migration safety (locks, table rewrites, backfills). The `sqruff` rule adds \

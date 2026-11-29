@@ -30,9 +30,9 @@ CPython
 CTEs
 Danilchenko
 dataclass
-dbt
 dataclasses
 Datatypes
+dbt
 Dependabot
 dicts
 docstring

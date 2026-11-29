@@ -156,8 +156,8 @@ See [asyncpg_typed](motivation.md#asyncpg_typed).
 ## Which Python versions are supported?
 
 The `sqlty` package, with `SQL[T]` and the psycopg helpers, runs on Python 3.14 and
-3.15. The native executable needs no Python and checks code written for any Python
-version: `brew install jirikuncar/sqlty/sqlty` or `npx @sqlty/cli check`. See
+3.15. The native executable needs no Python and runs `sqlty check` on code for any
+Python 3 version, while `SQL[T]` annotations need the package: `brew install jirikuncar/sqlty/sqlty` or `npx @sqlty/cli check`. See
 [Installation](installation.md).
 
 ## Is sqlty a SQL linter?

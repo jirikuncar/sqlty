@@ -34,7 +34,7 @@ the cursor returns ([Drivers](https://sqlty.kuncar.dev/guide/drivers-and-orms/))
 | | |
 |---|---|
 | SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
-| Python | 3.14+ for the `sqlty` package; the native executable (Homebrew, `npx @sqlty/cli`) needs no Python and checks code for any version |
+| Python | 3.14+ for the `sqlty` package; the native executable (Homebrew, `npx @sqlty/cli`) needs no Python and runs `sqlty check` on code for any Python 3; `SQL[T]` annotations need the package |
 | Lint | [over 70 rules](https://sqlty.kuncar.dev/reference/rules/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
 | Editors | Language server for VS Code, Neovim, Vim, Helix and Emacs |
 | Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |
