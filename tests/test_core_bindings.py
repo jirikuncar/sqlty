@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from sqlty import _core
+from sqlty.core import highlight_source
 
 VERSION = sys.version_info[:2]
 UNPARSABLE = "x = (\n"
@@ -86,14 +87,20 @@ def test_cursor_defaults() -> None:
     assert _core.complete_source(QUERY, 15) == (15, 15, False, [])
     assert _core.hover_source(QUERY, 18) is None
     assert _core.highlight_source(QUERY) == [
-        (5, 10, "comment"),
-        (12, 18, "keyword"),
-        (19, 20, "number"),
+        (5, 10, "comment", []),
+        (12, 18, "keyword", []),
+        (19, 20, "number", []),
     ]
     source = 'q = "--sql\\nSELECT * FROM "\n'
     found = _core.complete_source(source, 26, schema_sql="CREATE VIEW v AS SELECT 1 AS a;")
     assert found is not None
     assert found[3][0] == ("v", "view", "public", None, None)
+
+
+def test_a_function_call_is_highlighted() -> None:
+    source = 'q = "--sql\\nSELECT now()"\n'
+    found = [(source[h.start : h.end], h.kind) for h in highlight_source(source)]
+    assert ("now", "function") in found
 
 
 def test_completion_of_a_cte() -> None:

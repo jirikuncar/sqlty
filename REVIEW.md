@@ -25,7 +25,8 @@ Reserve Important for findings that break behavior users rely on:
   assertion removed or loosened, a test skipped, xfailed or deleted to get green.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
-Style, naming and refactoring suggestions are Nit at most.
+Also Important: code the change adds or grows that makes the next change harder (see
+[Maintainability](#maintainability)). Other style and naming suggestions are Nit at most.
 
 ## Always check
 
@@ -113,12 +114,26 @@ Style, naming and refactoring suggestions are Nit at most.
 - **Rust**: no I/O in `sqlty-sql`/`sqlty-python` (host traits instead), no `clone`
   to satisfy the borrow checker where a borrow works, no allocation in hot lookups
   (`rule_dispatch_does_not_allocate`), completion stays sub-linear in the number of
-  tables (see AGENTS.md "Completion budget").
+  tables (see `.claude/rules/completion-budget.md`).
 - **Performance claims** and changes on a check path come with numbers from
   `make bench-ci`, `bench-rust` or a script in the PR, against the merge base, same machine, and identical output.
 - **Public surface**: new API in `sqlty.core.__all__` and
   `docs/reference/python-api.md`; new config keys in `KEY_DOCS` (`scripts/generate_docs.py`) and the playground
   and VS Code settings; generated docs current (`make generate-docs`).
+
+## Maintainability
+
+Judge the change against AGENTS.md "Beyond the task", reading the code before and after.
+
+- **The new branch.** Would the old code have been fine without the added `if`, flag or
+  `bool` parameter? Name the variant, type or function it stands in for.
+- **Abstraction and place.** Each changed function stays at one level of abstraction; its
+  name and module still fit what it now does.
+- **Unmeasured cost.** A new per-item field, allocation, clone, regex compile or lock on a
+  check path without before/after CPU and RSS. "Should be cheap" is not a number.
+- **Wrong scope.** Work per query that could run once per file or schema, a cache keyed by
+  address, an index invalidated by unrelated input (time a mixed input).
+- **Bundled fixes.** A bug found on the way and fixed without its own test.
 
 ## Do not report
 

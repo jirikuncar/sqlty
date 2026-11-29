@@ -66,7 +66,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, the bundled engine gives diagnostics, completion and hover, as on the web. sqlty server starts once the workspace is trusted, since it comes from the workspace's environment."
+      "description": "In Restricted Mode, the bundled engine gives diagnostics, completion, hover and signature help, as on the web. sqlty server starts once the workspace is trusted, since it comes from the workspace's environment."
     }
   },
   "contributes": {
@@ -118,6 +118,12 @@
           "default": true,
           "scope": "resource",
           "markdownDescription": "Complete table and column names in the query strings `sqlty check` checks. Needs sqlty 0.4.0 or newer; off, the server does no completion work."
+        },
+        "sqlty.highlighting.enable": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Color the statements of `.sql` files by what their names are in the schema. Needs sqlty 0.9.1 or newer; Python files keep the colors of their language server."
         },
         "sqlty.trace.server": {
           "type": "string",

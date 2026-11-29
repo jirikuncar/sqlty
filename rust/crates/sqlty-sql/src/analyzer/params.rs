@@ -835,10 +835,10 @@ impl<'a> Analyzer<'a> {
         };
         let Ok(typed) = self.expr(other, scope);
         let other_type = operand_type(&typed);
-        let other = operand(other_type);
+        let other = operand(typed.sql().or(other_type));
         let ruled = binary_rules(op)
             .iter()
-            .find_map(|rule| rule.parameter(self.dialect, left, other));
+            .find_map(|rule| rule.parameter(self.dialect, self.schema.extensions(), left, other));
         if let Some(sql_type) = ruled {
             return out.add(index, self.param_typed(sql_type), Nullability::Unknown);
         }

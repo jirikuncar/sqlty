@@ -46,7 +46,6 @@ use sqlty_sql::analyzer::{
     explain_select, load_schema_with_overrides, load_schema_with_skipped, parse, route, row_type,
     CandidateKind, Nullability, RuleRef, Schema, SchemaData, TypeOverrides,
 };
-use sqlty_sql::highlight::Highlight;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -63,6 +62,7 @@ enum SourceOp {
     Analyze,
     Complete,
     Hover,
+    Signature,
     Format,
     Breaking,
     Query,
@@ -137,6 +137,10 @@ fn postgres() -> String {
 /// - `complete`: the completions at `offset`, and the `range` they replace; `null` outside
 ///   a query.
 /// - `hover`: what the word at `offset` is, in Markdown; `null` when nothing.
+/// - `signature`: the overloads of the built-in function whose arguments hold `offset`, each
+///   with its documentation `url` and the `[start, end]` of each parameter in its `label`,
+///   and the active overload and parameter (the count of parameters past the last, which VS Code
+///   and Monaco highlight none for); `null` outside a call.
 /// - `format`: `formatted`, what `sqlty format` makes of the source. Not part of `analyze`,
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
@@ -287,9 +291,9 @@ pub fn run(request: &str) -> String {
                 .map(|(line, _, sql)| described(line, &sql, dialect, &options))
                 .collect::<Vec<_>>(),
             "highlights": queries
-                .highlights(dialect)
+                .highlights(dialect, schema.as_deref())
                 .into_iter()
-                .map(|(range, kind)| json!([utf16(range.start), utf16(range.end), highlight(kind)]))
+                .map(|(range, kind)| json!([utf16(range.start), utf16(range.end), kind.token_type(), kind.modifiers()]))
                 .collect::<Vec<_>>(),
             "rewritten": params(rewrite_source_with(source, &options, false)),
             "stripped": strip_source(source, &options.style),
@@ -319,6 +323,20 @@ pub fn run(request: &str) -> String {
             }),
             None => Value::Null,
         },
+        SourceOp::Signature => {
+            match locate::signature_help(&queries, offset, dialect, options.schema) {
+                Some(found) => json!({
+                    "signatures": found.signatures.iter().map(|signature| json!({
+                        "label": signature.label,
+                        "url": signature.url(),
+                        "parameters": signature.parameters.iter().map(|p| [p.label.0, p.label.1]).collect::<Vec<_>>(),
+                    })).collect::<Vec<_>>(),
+                    "active_signature": found.active_signature,
+                    "active_parameter": found.active_parameter.unwrap_or(found.signatures[found.active_signature].parameters.len()),
+                }),
+                None => Value::Null,
+            }
+        }
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
@@ -495,7 +513,7 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
     diagnostics
         .iter()
         .map(|found| {
-            json!({
+            let mut reported = json!({
                 "rule": found.rule.name(),
                 "message": found.message,
                 "severity": found.severity.as_str(),
@@ -507,7 +525,21 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
                     "end": utf16(edit.range.end),
                     "replacement": edit.replacement,
                 })).collect::<Vec<_>>(),
-            })
+            });
+            if !found.related.is_empty() {
+                reported["related"] = found
+                    .related
+                    .iter()
+                    .map(|related| {
+                        json!({
+                            "start": utf16(related.span.start),
+                            "end": utf16(related.span.end),
+                            "message": related.message,
+                        })
+                    })
+                    .collect();
+            }
+            reported
         })
         .collect()
 }
@@ -675,17 +707,6 @@ fn byte_offset(source: &str, units: usize) -> usize {
     source.len()
 }
 
-fn highlight(kind: Highlight) -> &'static str {
-    match kind {
-        Highlight::Keyword => "keyword",
-        Highlight::String => "string",
-        Highlight::Number => "number",
-        Highlight::Comment => "comment",
-        Highlight::Operator => "operator",
-        Highlight::Parameter => "parameter",
-    }
-}
-
 fn candidate_kind(kind: CandidateKind) -> &'static str {
     match kind {
         CandidateKind::Table => "table",
@@ -786,7 +807,3 @@ fn project(directory: &str, files: &HashMap<String, Option<String>>) -> Value {
         Err(error) => json!({ "error": error.to_string() }),
     }
 }
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests;

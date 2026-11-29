@@ -1,12 +1,13 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover and SQL highlighting for Python files, and the diagnostics of `.sql` query files.
+//! hover, signature help and SQL highlighting for Python files, and the diagnostics and
+//! highlighting of `.sql` query files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
 //! owns a [`Workspace`] per project root: a breaking baseline is checked in Python, which
 //! holds the GIL, so two checks could not overlap anyway. The worker checks the newest text of each buffer and publishes the
 //! result only while that text is current. Completion is answered on the protocol thread
 //! from what the buffer's last check left (see [`CompletionContext`]), never behind a check;
-//! so are hover and semantic tokens.
+//! so are hover, signature help and semantic tokens.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
@@ -25,23 +26,28 @@ use lsp_types::notification::{
     DidSaveTextDocument, LogMessage, Notification as _, PublishDiagnostics, ShowMessage,
 };
 use lsp_types::request::{
-    CodeActionRequest, Completion, HoverRequest, Request as _, ResolveCompletionItem,
-    SemanticTokensFullRequest, SemanticTokensRefresh,
+    CodeActionRequest, Completion, GotoDefinition, HoverRequest, Request as _,
+    ResolveCompletionItem, SemanticTokensFullRequest, SemanticTokensRangeRequest,
+    SemanticTokensRefresh, SignatureHelpRequest,
 };
 use lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
-    CompletionItem, CompletionOptions, CompletionParams, HoverParams, HoverProviderCapability,
-    InitializeParams, LogMessageParams, MessageType, PositionEncodingKind,
-    PublishDiagnosticsParams, SemanticTokensFullOptions, SemanticTokensOptions,
-    SemanticTokensParams, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-    ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
-    TextDocumentSyncSaveOptions, Uri,
+    CompletionItem, CompletionOptions, CompletionParams, DocumentFilter, GotoDefinitionParams,
+    HoverParams, HoverProviderCapability, InitializeParams, LogMessageParams, MessageType, OneOf,
+    PositionEncodingKind, PublishDiagnosticsParams, SemanticTokensFullOptions,
+    SemanticTokensOptions, SemanticTokensParams, SemanticTokensRangeParams,
+    SemanticTokensRegistrationOptions, SemanticTokensServerCapabilities, ServerCapabilities,
+    ServerInfo, ShowMessageParams, SignatureHelpOptions, SignatureHelpParams,
+    StaticRegistrationOptions, TextDocumentRegistrationOptions, TextDocumentSyncCapability,
+    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
 mod actions;
 mod completion;
+mod definition;
 mod highlight;
 mod hover;
+mod signature;
 mod text;
 mod uri;
 mod worker;
@@ -80,6 +86,19 @@ pub struct Diagnostic {
     pub fix: Vec<Edit>,
     /// The check it comes from, when that is not `sqlty check`.
     pub source: Option<String>,
+    /// Other places of the buffer it is about, sent as `relatedInformation`.
+    pub related: Vec<Related>,
+}
+
+/// A place of the buffer a [`Diagnostic`] points at besides its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Related {
+    /// The first byte.
+    pub start: usize,
+    /// The byte after the last.
+    pub end: usize,
+    /// What is there.
+    pub message: String,
 }
 
 /// How a rule is configured to report.
@@ -102,7 +121,7 @@ pub struct Edit {
     pub replacement: String,
 }
 
-/// What completion and highlighting read of a project for a buffer, as its last check left
+/// What completion, hover, go to definition and highlighting read of a project for a buffer, as its last check left
 /// it: the schema, how the file is read, and where its helper calls pass a query.
 #[derive(Clone)]
 pub struct CompletionContext {
@@ -115,6 +134,12 @@ pub struct CompletionContext {
     /// Byte offsets, in the text last checked, of the string literals helper calls pass
     /// as their query.
     pub helper_starts: Vec<usize>,
+    /// The SQL `schema` was loaded from, which go to definition reads names in.
+    pub schema_sql: Option<Arc<str>>,
+    /// Each file of `schema_sql`, and where it starts in it.
+    pub schema_files: Vec<(PathBuf, usize)>,
+    /// How the buffer names its queries, when it is a `.sql` query file; `None` for Python.
+    pub query_format: Option<sqlty_python::queries::Format>,
 }
 
 /// The checks of one project, as `sqlty check ROOT` would run them on its buffers.
@@ -134,8 +159,8 @@ pub trait Workspace {
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
-    /// What completion in the buffer of `path` reads, after [`Workspace::check`] read it;
-    /// `None` offers no completion.
+    /// What completion, hover and go to definition in the buffer of `path` read, after
+    /// [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
         None
     }
@@ -143,7 +168,8 @@ pub trait Workspace {
 
 /// What the client configures, from the `initializationOptions` of `initialize`:
 /// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
-/// "hover": {"enable": true}, "highlighting": {"enable": true}}`.
+/// "hover": {"enable": true}, "signatureHelp": {"enable": true}, "definition": {"enable":
+/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// `sqlty.breaking.against`: the baseline of `sqlty breaking`; `None` checks no baseline.
@@ -154,9 +180,18 @@ pub struct Settings {
     pub completion: bool,
     /// `hover.enable`: whether to say what a word of a query is; on unless `false`.
     pub hover: bool,
+    /// `signatureHelp.enable`: whether to show the overloads of a built-in function while
+    /// its arguments are typed; on unless `false`.
+    pub signature_help: bool,
+    /// `definition.enable`: whether to go to where the schema or the query defines a name;
+    /// on unless `false`.
+    pub definition: bool,
     /// `highlighting.enable`: whether to send the SQL of checked strings as semantic
     /// tokens; on unless `false`.
     pub highlighting: bool,
+    /// `highlighting.languages`: the languages of the buffers to send tokens for, among
+    /// `python` and `sql`; `None` for both.
+    pub highlighted: Option<Vec<String>>,
 }
 
 impl Settings {
@@ -179,8 +214,30 @@ impl Settings {
             direction: text("/breaking/direction"),
             completion: enabled("/completion/enable"),
             hover: enabled("/hover/enable"),
+            signature_help: enabled("/signatureHelp/enable"),
+            definition: enabled("/definition/enable"),
             highlighting: enabled("/highlighting/enable"),
+            highlighted: options
+                .and_then(|options| options.pointer("/highlighting/languages"))
+                .and_then(serde_json::Value::as_array)
+                .map(|languages| {
+                    languages
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                }),
         }
+    }
+
+    /// Whether to send semantic tokens for a Python buffer, or a `.sql` one.
+    pub fn highlights(&self, python: bool) -> bool {
+        let language = if python { "python" } else { "sql" };
+        self.highlighting
+            && self
+                .highlighted
+                .as_ref()
+                .is_none_or(|languages| languages.iter().any(|known| known == language))
     }
 }
 
@@ -232,7 +289,9 @@ where
         requests: Arc::default(),
         completion: settings.completion,
         hover: settings.hover,
-        highlighting: settings.highlighting,
+        signature_help: settings.signature_help,
+        definition: settings.definition,
+        highlighting: [settings.highlights(false), settings.highlights(true)],
     };
     let (jobs, queue) = mpsc::channel();
     let (finished, done) = mpsc::channel::<()>();
@@ -298,10 +357,17 @@ struct Shared {
     requests: Arc<AtomicI32>,
     completion: bool,
     hover: bool,
-    highlighting: bool,
+    signature_help: bool,
+    definition: bool,
+    /// [`Settings::highlights`] of a `.sql` buffer, then of a Python one.
+    highlighting: [bool; 2],
 }
 
 impl Shared {
+    fn highlights(&self, document: &Document) -> bool {
+        self.highlighting[usize::from(document.python)]
+    }
+
     fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {
         self.documents
             .lock()
@@ -461,6 +527,18 @@ impl Shared {
                     .and_then(|document| completion::complete(document, &params, &self.encoding));
                 self.send(Response::new_ok(request.id, found));
             }
+            GotoDefinition::METHOD => {
+                let Ok(params) = serde_json::from_value::<GotoDefinitionParams>(request.params)
+                else {
+                    return self.invalid(request.id, "definition");
+                };
+                let found = self
+                    .documents()
+                    .get(&params.text_document_position_params.text_document.uri)
+                    .filter(|_| self.definition)
+                    .and_then(|document| definition::definition(document, &params, &self.encoding));
+                self.send(Response::new_ok(request.id, found));
+            }
             HoverRequest::METHOD => {
                 let Ok(params) = serde_json::from_value::<HoverParams>(request.params) else {
                     return self.invalid(request.id, "hover");
@@ -472,6 +550,20 @@ impl Shared {
                     .and_then(|document| hover::hover(document, &params, &self.encoding));
                 self.send(Response::new_ok(request.id, found));
             }
+            SignatureHelpRequest::METHOD => {
+                let Ok(params) = serde_json::from_value::<SignatureHelpParams>(request.params)
+                else {
+                    return self.invalid(request.id, "signature help");
+                };
+                let found = self
+                    .documents()
+                    .get(&params.text_document_position_params.text_document.uri)
+                    .filter(|document| self.signature_help && document.python)
+                    .and_then(|document| {
+                        signature::signature_help(document, &params, &self.encoding)
+                    });
+                self.send(Response::new_ok(request.id, found));
+            }
             SemanticTokensFullRequest::METHOD => {
                 let Ok(params) = serde_json::from_value::<SemanticTokensParams>(request.params)
                 else {
@@ -480,8 +572,23 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document.uri)
-                    .filter(|document| self.highlighting && document.python)
-                    .map(|document| highlight::tokens(document, &self.encoding));
+                    .filter(|document| self.highlights(document))
+                    .map(|document| highlight::tokens(document, &self.encoding, None));
+                self.send(Response::new_ok(request.id, found));
+            }
+            SemanticTokensRangeRequest::METHOD => {
+                let Ok(params) =
+                    serde_json::from_value::<SemanticTokensRangeParams>(request.params)
+                else {
+                    return self.invalid(request.id, "semantic tokens");
+                };
+                let found = self
+                    .documents()
+                    .get(&params.text_document.uri)
+                    .filter(|document| self.highlights(document))
+                    .map(|document| {
+                        highlight::tokens(document, &self.encoding, Some(params.range))
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             ResolveCompletionItem::METHOD => {
@@ -553,8 +660,8 @@ fn encoding(params: &InitializeParams) -> PositionEncodingKind {
     }
 }
 
-/// What the server does; completion, hover and highlighting only when the client did not
-/// turn them off.
+/// What the server does; completion, hover, signature help and highlighting only when the
+/// client did not turn them off.
 fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCapabilities {
     ServerCapabilities {
         position_encoding: Some(encoding),
@@ -577,11 +684,29 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
             ..CodeActionOptions::default()
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
-            SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
+            let options = SemanticTokensOptions {
                 legend: highlight::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
+                range: Some(true),
                 ..SemanticTokensOptions::default()
-            })
+            };
+            let Some(languages) = &settings.highlighted else {
+                return SemanticTokensServerCapabilities::SemanticTokensOptions(options);
+            };
+            let filters = languages.iter().map(|language| DocumentFilter {
+                language: Some(language.clone()),
+                scheme: Some("file".to_string()),
+                pattern: None,
+            });
+            SemanticTokensServerCapabilities::SemanticTokensRegistrationOptions(
+                SemanticTokensRegistrationOptions {
+                    text_document_registration_options: TextDocumentRegistrationOptions {
+                        document_selector: Some(filters.collect()),
+                    },
+                    semantic_tokens_options: options,
+                    static_registration_options: StaticRegistrationOptions::default(),
+                },
+            )
         }),
         completion_provider: settings.completion.then(|| CompletionOptions {
             trigger_characters: Some(vec![".".to_string()]),
@@ -591,6 +716,12 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
         hover_provider: settings
             .hover
             .then_some(HoverProviderCapability::Simple(true)),
+        signature_help_provider: settings.signature_help.then(|| SignatureHelpOptions {
+            trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
+            retrigger_characters: Some(vec![",".to_string()]),
+            ..SignatureHelpOptions::default()
+        }),
+        definition_provider: settings.definition.then_some(OneOf::Left(true)),
         ..ServerCapabilities::default()
     }
 }

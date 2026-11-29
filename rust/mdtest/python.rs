@@ -22,11 +22,11 @@ use sqlty_python::types::symbols::Source;
 use sqlty_python::{
     breaking, check, config, fixer, json_types, locate, params, queries, rewriter, rows,
 };
-use sqlty_sql::analyzer::{self, CandidateKind, Schema};
+use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
 
 const VERSION: (u8, u8) = (3, 14);
-const PYTHON: [&str; 8] = [
+const PYTHON: [&str; 10] = [
     "error",
     "rewritten",
     "rewritten-file",
@@ -34,6 +34,8 @@ const PYTHON: [&str; 8] = [
     "stripped",
     "completions",
     "hover",
+    "definition",
+    "signature",
     "highlighted",
 ];
 /// `# completions:` lists the first ones, then `...`: the system catalogs make lists long.
@@ -132,10 +134,19 @@ impl harness::Runner for Python {
         Ok(found
             .into_iter()
             .map(|d| {
+                let mut message = d.message;
+                for related in &d.related {
+                    message.push_str(&format!(
+                        " | related[{}:{}]: {}",
+                        column(related.span.start, d.line),
+                        column(related.span.end, d.line),
+                        related.message
+                    ));
+                }
                 (
                     md_lines[d.line - 1],
                     d.rule.name().to_string(),
-                    d.message,
+                    message,
                     format!(
                         "[{}:{}]",
                         column(d.span.start, d.line),
@@ -317,10 +328,27 @@ impl<'s> Run<'s> {
                 locate::hover(&queries, offset, self.dialect, self.schema.as_deref())
                     .map_or_else(|| "None".to_string(), |found| found.contents)
             }
+            "definition" => {
+                let offset = self.cursor(unit, kind)?;
+                let queries = self.queries_of(text)?;
+                let sql = self.section.schema_sql();
+                let schema = self.schema.as_deref();
+                match locate::definition(&queries, offset, self.dialect, schema, sql.as_deref()) {
+                    Some(Definition::Query(range)) => format!("query {}", &text[range]),
+                    Some(Definition::Schema(range)) => self.in_schema(range),
+                    None => "None".to_string(),
+                }
+            }
+            "signature" => {
+                let offset = self.cursor(unit, kind)?;
+                let queries = self.queries_of(text)?;
+                locate::signature_help(&queries, offset, self.dialect, self.schema.as_deref())
+                    .map_or_else(|| "None".to_string(), |help| signature_lines(&help))
+            }
             "highlighted" => {
                 let queries = self.queries_of(text)?;
                 let lines: Vec<String> = queries
-                    .highlights(self.dialect)
+                    .highlights(self.dialect, self.schema.as_deref())
                     .into_iter()
                     .flat_map(|(range, kind)| {
                         text[range]
@@ -450,6 +478,21 @@ impl<'s> Run<'s> {
         Ok(locate::Queries::new(text, &self.style()?, &starts))
     }
 
+    /// `file:line text` of `range` of the joined schema files.
+    fn in_schema(&self, range: std::ops::Range<usize>) -> String {
+        let mut start = 0;
+        for (name, text) in self.section.schema_files() {
+            let end = start + text.len();
+            if range.start <= end {
+                let at = range.start - start;
+                let line = text[..at].matches('\n').count() + 1;
+                return format!("{name}:{line} {}", &text[at..range.end - start]);
+            }
+            start = end + 1;
+        }
+        "None".to_string()
+    }
+
     fn cursor(&self, unit: &Unit, kind: &str) -> Result<usize, String> {
         let (line, column) = unit
             .cursor()
@@ -573,15 +616,12 @@ fn candidate_kind(kind: CandidateKind) -> &'static str {
     }
 }
 
-fn highlight_kind(kind: Highlight) -> &'static str {
-    match kind {
-        Highlight::Keyword => "keyword",
-        Highlight::String => "string",
-        Highlight::Number => "number",
-        Highlight::Comment => "comment",
-        Highlight::Operator => "operator",
-        Highlight::Parameter => "parameter",
-    }
+/// `type` or `type.modifier`, as the LSP legend names them.
+fn highlight_kind(kind: Highlight) -> String {
+    std::iter::once(kind.token_type())
+        .chain(kind.modifiers().iter().copied())
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// `output`, which must be valid Python with the same comments when `source` is; with
@@ -677,4 +717,33 @@ fn without_imports(source: &str, imports: &HashSet<String>) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `# signature:` lines: each overload, the active one after `> ` with its active parameter
+/// in `**`.
+fn signature_lines(help: &analyzer::SignatureHelp) -> String {
+    let lines: Vec<String> = help
+        .signatures
+        .iter()
+        .enumerate()
+        .map(|(at, signature)| {
+            if at != help.active_signature {
+                return signature.label.to_string();
+            }
+            let label = match help.active_parameter.map(|p| signature.parameters[p].label) {
+                Some((start, end)) => {
+                    let label = signature.label;
+                    format!(
+                        "{}**{}**{}",
+                        &label[..start],
+                        &label[start..end],
+                        &label[end..]
+                    )
+                }
+                None => signature.label.to_string(),
+            };
+            format!("> {label}")
+        })
+        .collect();
+    lines.join("\n")
 }
