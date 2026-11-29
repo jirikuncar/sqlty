@@ -42,6 +42,8 @@ maximum of `--repeats` runs (RSS from `wait4` of that child).
   median and p95 of 20 edits.
 - `lsp_hover`, `lsp_completion`: request to response on a table name, total of 100
   hovers and 20 completions.
+- The `lsp_*` times are the median of 3 servers, since one server's
+  latency varies by up to 60% from run to run on a CI runner; `lsp_open`'s RSS is the largest.
 - `schema_load`: parse the 400-500 table schema through one `analyze_select`.
 - `schema_load_unresolved_alters`: 2000 tables plus 2000 `ALTER TABLE` on tables
   that do not exist.
