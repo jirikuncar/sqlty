@@ -720,9 +720,9 @@ impl<'a> Visitor<'a> for Binder<'a> {
             }
             Stmt::TypeAlias(node) => {
                 self.bind(&node.name, (None, None));
-                if let Expr::Name(name) = node.name.as_ref() {
-                    self.aliases.insert(name.id.as_str(), &node.value);
-                }
+                let name = node.name.as_name_expr().map(|name| name.id.as_str());
+                self.aliases
+                    .extend(name.map(|name| (name, node.value.as_ref())));
             }
             Stmt::For(node) => self.bind(&node.target, (None, None)),
             Stmt::AugAssign(node) => self.bind(&node.target, (None, None)),
