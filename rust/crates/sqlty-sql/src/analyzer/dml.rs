@@ -616,19 +616,18 @@ impl Analyzer<'_> {
     /// (an enum, or a `CHECK (column IN (...))`) leave out. Comparison is exact only in
     /// PostgreSQL and SQLite: MySQL compares with case-insensitive collations by default.
     fn check_written_value(&self, table: &ObjectName, column: Option<&str>, value: &Expr) {
-        if !self.judges_names()
-            || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite)
-        {
+        if !self.judges_names() {
             return;
         }
         let key = table_key(table, self.dialect);
         let Some(schema_column) = column.and_then(|c| self.schema.column(&key, c).flatten()) else {
             return;
         };
-        let (Some(allowed), Some(written)) = (
-            schema_column.values.as_deref(),
-            crate::values::constant(value),
-        ) else {
+        let allowed = schema_column.values.as_deref().unwrap_or_default();
+        self.name_members(allowed, [value]);
+        let Some(written) = crate::values::constant(value)
+            .filter(|_| matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite))
+        else {
             return;
         };
         if !crate::values::excludes(allowed, std::slice::from_ref(&written)) {

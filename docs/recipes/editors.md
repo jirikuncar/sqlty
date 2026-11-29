@@ -52,7 +52,8 @@ resolve against the schema only when `queries` names it): keywords, function
 names, strings, numbers, comments, operators, placeholders and cast types, and each name by
 what it resolves to in the schema: `class` for a table, `interface` for a view, `namespace`
 for a schema, `variable` for an alias or CTE (`declaration` where the query defines it),
-`property` for a column (`deprecated` when the project deprecates it). A function or type
+`property` for a column (`deprecated` when the project deprecates it), `enumMember` for a
+string compared with or written to a column whose enum or `CHECK` list holds it. A function or type
 the schema does not define is `defaultLibrary`. Neovim colors them with its default `@lsp.type.keyword`,
 `@lsp.type.property`, ... highlight groups, so a theme needs no change.
 

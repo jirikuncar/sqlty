@@ -19,6 +19,7 @@ const LEGEND = [
   "variable",
   "property",
   "type",
+  "enumMember",
 ];
 const MODIFIERS = ["declaration", "defaultLibrary", "deprecated"];
 
@@ -134,6 +135,7 @@ for (const [name, base] of [["sqlty-light", "vs"], ["sqlty-dark", "vs-dark"]]) {
         foreground: base === "vs" ? "001080" : "9cdcfe",
       })),
       { token: "property.deprecated", fontStyle: "strikethrough" },
+      { token: "enumMember", foreground: base === "vs" ? "0070c1" : "4fc1ff" },
       { token: "string", foreground: base === "vs" ? "a31515" : "ce9178" },
     ],
     colors: {},

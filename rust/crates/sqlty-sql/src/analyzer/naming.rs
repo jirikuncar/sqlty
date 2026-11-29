@@ -1,21 +1,91 @@
 //! What the relation names of a statement stand for, for highlighting: a schema table or
 //! view, a CTE, an alias where it is defined, the schema that qualifies a table, and the
 //! columns an `INSERT` lists or an `UPDATE` sets. Column references in expressions are named by the analyzer
-//! as it resolves them ([`Analyzer::resolve_reference`](super::query::Analyzer)).
+//! as it resolves them ([`Analyzer::resolve_reference`](super::query::Analyzer)), and the
+//! strings it compares or writes them with that their known values hold.
 
 use std::ops::ControlFlow;
 
 use rustc_hash::FxHashSet;
 use sqlparser::ast::{
-    AssignmentTarget, Insert, ObjectName, Query, Statement, TableAlias, TableFactor, TableObject,
-    TableWithJoins, Update, Visit, Visitor,
+    AssignmentTarget, BinaryOperator, Expr, InTarget, Insert, ObjectName, Query, Statement,
+    TableAlias, TableFactor, TableObject, TableWithJoins, Update, Value as SqlValue, ValueWithSpan,
+    Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
 use super::names::table_key;
+use super::query::Analyzer;
+use super::scope::Scope;
 use crate::catalog::{fold, folded, Lookup};
 use crate::highlight::Highlight;
+use crate::values::Value;
+
+impl Analyzer<'_> {
+    /// Names the strings that `expr` compares a column with and the column's known values
+    /// hold: `'paid'` in `status = 'paid'`, `'paid' <> status` or `status IN ('paid')`.
+    pub(super) fn name_compared_members(&self, expr: &Expr, scope: &Scope) {
+        if !self.diag.names_wanted() {
+            return;
+        }
+        match expr {
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Eq | BinaryOperator::NotEq,
+                right,
+            } => {
+                self.name_members_of(left, [&**right], scope);
+                self.name_members_of(right, [&**left], scope);
+            }
+            Expr::In {
+                expr,
+                target: InTarget::List(list),
+                ..
+            } => self.name_members_of(expr, list, scope),
+            _ => {}
+        }
+    }
+
+    fn name_members_of<'e>(
+        &self,
+        column: &Expr,
+        constants: impl IntoIterator<Item = &'e Expr>,
+        scope: &Scope,
+    ) {
+        let values = matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
+            .then(|| self.resolve_column(column, scope))
+            .flatten()
+            .and_then(|typed| typed.values);
+        self.name_members(values.as_deref().unwrap_or_default(), constants);
+    }
+
+    /// Names each string of `constants` that `values` hold as an enum member.
+    pub(super) fn name_members<'e>(
+        &self,
+        values: &[Value],
+        constants: impl IntoIterator<Item = &'e Expr>,
+    ) {
+        if !self.diag.names_wanted() {
+            return;
+        }
+        constants
+            .into_iter()
+            .filter_map(|constant| match constant {
+                Expr::Value(ValueWithSpan {
+                    value: SqlValue::SingleQuotedString(text),
+                    span,
+                }) => Some((text, span)),
+                _ => None,
+            })
+            .filter(|(text, _)| {
+                values
+                    .iter()
+                    .any(|value| matches!(value, Value::Str(held) if held == *text))
+            })
+            .for_each(|(_, span)| self.diag.name(*span, Highlight::EnumMember));
+    }
+}
 
 /// The names `stmt` defines or reads relations by, one pass over its tree.
 pub(super) fn relation_names(

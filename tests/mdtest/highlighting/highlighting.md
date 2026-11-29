@@ -286,7 +286,7 @@ schema = "schema.sql"
 `schema.sql`:
 
 ```sql
-CREATE TABLE users (id INT, name TEXT, users INT, legacy_email TEXT);
+CREATE TABLE users (id INT, name TEXT, users INT, legacy_email TEXT, feeling mood);
 CREATE TABLE orders (user_id INT, total NUMERIC);
 CREATE VIEW active AS SELECT id FROM users;
 CREATE TYPE mood AS ENUM ('happy', 'sad');
@@ -391,6 +391,36 @@ b = "--sql\nUPDATE users AS u SET name = 'x' WHERE u.id = 1"
 # highlighted: property id
 # highlighted: operator =
 # highlighted: number 1
+```
+
+A string compared with or written to a column is a member of its enum or `CHECK` list
+when the column holds it. Every statement of a query is colored, and every word of a
+type.
+
+```python
+q = "--sql\nUPDATE users SET feeling = 'sad' WHERE feeling = 'happy'; SELECT id::double precision FROM users WHERE feeling <> 'meh'"
+# highlighted: comment --sql
+# highlighted: keyword UPDATE
+# highlighted: class users
+# highlighted: keyword SET
+# highlighted: property feeling
+# highlighted: operator =
+# highlighted: enumMember 'sad'
+# highlighted: keyword WHERE
+# highlighted: property feeling
+# highlighted: operator =
+# highlighted: enumMember 'happy'
+# highlighted: keyword SELECT
+# highlighted: property id
+# highlighted: operator ::
+# highlighted: type.defaultLibrary double
+# highlighted: type.defaultLibrary precision
+# highlighted: keyword FROM
+# highlighted: class users
+# highlighted: keyword WHERE
+# highlighted: property feeling
+# highlighted: operator <>
+# highlighted: string 'meh'
 ```
 
 A query being typed keeps the colors its tokens give.
