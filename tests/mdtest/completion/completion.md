@@ -289,6 +289,27 @@ SELECT r.<CURSOR> FROM recent r
 # completions: id column r
 ```
 
+A CTE with column aliases, a recursive one or a materialized one completes after `FROM` too.
+
+```python
+q = """--sql
+WITH RECURSIVE totals (amount) AS (SELECT total FROM orders),
+kept AS MATERIALIZED (SELECT 1)
+SELECT * FROM <CURSOR>
+"""
+# completions: kept cte -
+# completions: orders table public
+# completions: totals cte -
+# completions: user_names view public
+# completions: users table public
+# completions: pg_attrdef table pg_catalog
+# completions: pg_attribute table pg_catalog
+# completions: pg_available_extension_versions table pg_catalog
+# completions: pg_available_extensions table pg_catalog
+# completions: pg_backend_memory_contexts table pg_catalog
+# completions: ...
+```
+
 A cursor before a quoted name completes in the scope of its own query, as before an
 unquoted one.
 

@@ -649,18 +649,38 @@ fn clause(tokens: &[Tok], mut depth: usize) -> Option<(&str, bool)> {
     None
 }
 
-/// The names of the CTEs `WITH name AS (` and `, name AS (` declare.
+/// The names of the CTEs `WITH [RECURSIVE] name [(columns)] AS [[NOT] MATERIALIZED] (` and
+/// `, name ... AS (` declare.
 fn ctes(tokens: &[Tok]) -> Vec<&str> {
-    tokens
-        .windows(4)
-        .filter(|w| {
-            (w[0].text.eq_ignore_ascii_case("WITH") || w[0].text == ",")
-                && w[1].word
-                && w[2].text.eq_ignore_ascii_case("AS")
-                && w[3].text == "("
-        })
-        .map(|w| w[1].text.as_str())
-        .collect()
+    let is = |at: usize, word: &str| tokens.get(at).is_some_and(|t| t.text.eq_ignore_ascii_case(word));
+    let mut found = Vec::new();
+    for (at, tok) in tokens.iter().enumerate() {
+        if !(tok.text.eq_ignore_ascii_case("WITH") || tok.text == ",") {
+            continue;
+        }
+        let name = at + 1 + usize::from(is(at + 1, "RECURSIVE") && is(at, "WITH"));
+        if !tokens.get(name).is_some_and(|t| t.word) {
+            continue;
+        }
+        let mut next = name + 1;
+        if is(next, "(") {
+            let depth = tokens[next].depth;
+            next += 1 + tokens[next + 1..]
+                .iter()
+                .position(|t| t.text == ")" && t.depth == depth)
+                .unwrap_or(tokens.len());
+            next += 1;
+        }
+        if !is(next, "AS") {
+            continue;
+        }
+        next += 1 + usize::from(is(next + 1, "NOT"));
+        next += usize::from(is(next, "MATERIALIZED"));
+        if is(next, "(") {
+            found.push(tokens[name].text.as_str());
+        }
+    }
+    found
 }
 
 /// The tables a foreign key links to those the `FROM` and `JOIN` items of `scope` name,
