@@ -138,7 +138,8 @@ broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id 
 
 In GitHub Actions, the action in the repository's `go` directory installs the
 `sqlty-vet` of its release, checked against the npm registry's digest, and runs it under
-`go vet`. Each finding fails the job and is annotated on its line:
+`go vet`. Each finding fails the job and stays in the log; GitHub annotates the first ones
+on their lines:
 
 ```yaml
 - uses: actions/setup-go@v7

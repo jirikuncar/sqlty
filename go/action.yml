@@ -43,6 +43,7 @@ runs:
           want=$(curl -fsSL "https://registry.npmjs.org/@sqlty/$package/$VERSION" | jq -r .dist.integrity)
           got=sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 | tr -d '\n')
           if [[ $got != "$want" ]]; then echo "::error::$package $VERSION: $got is not $want"; exit 1; fi
+          if ! tar -tzf "$tarball" package/bin/sqlty-vet >/dev/null 2>&1; then echo "::error::sqlty $VERSION does not ship sqlty-vet"; exit 1; fi
           mkdir -p "$bin"
           tar -xzf "$tarball" -C "$bin" --strip-components=2 package/bin/sqlty-vet
         fi
@@ -61,7 +62,7 @@ runs:
         VETTOOL: ${{ steps.install.outputs.path }}
       run: |
         read -ra args <<<"$ARGS"
-        go vet -vettool="$VETTOOL" "${args[@]}" 2>&1 | DIR=${DIR#./} awk '
+        go vet -vettool="$VETTOOL" "${args[@]}" 2>&1 | DIR=${DIR#./} DIR=${DIR%/} awk '
           !/^[^ \/][^ ]*\.go:[0-9]+:[0-9]+: / { print; next }
           {
             split(substr($0, 1, index($0, ": ") - 1), at, ":")
