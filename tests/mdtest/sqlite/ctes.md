@@ -34,6 +34,34 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nWITH a AS (SELECT x FROM b), b AS (SELECT id AS x FROM users) SELECT x FROM a")
 ```
 
+A CTE moved ahead of earlier ones still comes after the earlier ones it reads:
+
+```sql
+WITH a AS (SELECT x FROM c), b AS (SELECT id AS x FROM users), c AS (SELECT x FROM b) SELECT x FROM a
+-- inferred: tuple[int]
+```
+
+A name a nested `WITH` binds, or a qualified table name, reads no CTE of the outer one:
+
+```sql
+WITH a AS (WITH b AS (SELECT 1 AS x) SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM b
+-- inferred: tuple[int]
+```
+
+```sql
+WITH a AS (SELECT id AS x FROM main.users), users AS (SELECT x FROM a) SELECT x FROM users
+-- inferred: tuple[int]
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int]]("--sql\nWITH a AS (SELECT x FROM c), b AS (SELECT id AS x FROM users), c AS (SELECT x FROM b) SELECT x FROM a")
+r = SQL[tuple[int]]("--sql\nWITH a AS (WITH b AS (SELECT 1 AS x) SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM b")
+s = SQL[tuple[int]]("--sql\nWITH a AS (SELECT id AS x FROM main.users), users AS (SELECT x FROM a) SELECT x FROM users")
+```
+
 ## A parameter compared with a later CTE's column
 
 ```sql

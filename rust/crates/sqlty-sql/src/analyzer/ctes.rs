@@ -5,17 +5,16 @@ use std::ops::ControlFlow;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
-    visit_relations, Cte, ObjectName, Query, SetExpr, Statement, TableFactor, Visit, Visitor, With,
+    Cte, ObjectName, Query, SetExpr, Statement, TableFactor, Visit, Visitor, With,
 };
 use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
-use super::names::object_name;
 use crate::catalog::fold;
 
 /// The CTEs of `with` in the order they are typed: as written, but in SQLite, which lets a
-/// CTE read one written after it, each after the later ones it reads. A cycle, which SQLite
-/// rejects, keeps the written order.
+/// CTE read any other of its `WITH`, each after the CTEs it reads. CTEs that read each other,
+/// which SQLite rejects, are typed in the order the search meets them.
 pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
     let ctes = &with.cte_tables;
     if dialect != SqlDialect::Sqlite || ctes.len() < 2 {
@@ -24,18 +23,22 @@ pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
     let index: FxHashMap<String, usize> = ctes
         .iter()
         .enumerate()
-        .map(|(at, cte)| (cte.alias.name.value.to_lowercase(), at))
+        .map(|(at, cte)| (fold(&cte.alias.name, dialect), at))
         .collect();
-    let later: Vec<Vec<usize>> = ctes
+    let reads: Vec<Vec<usize>> = ctes
         .iter()
         .enumerate()
         .map(|(at, cte)| {
-            let mut read = Vec::new();
-            let _ = visit_relations(&*cte.query, |name| {
-                read.extend(index.get(&object_name(name)).filter(|&&other| other > at));
-                ControlFlow::<()>::Continue(())
-            });
-            read
+            let mut sibling = Siblings {
+                index: &index,
+                frames: Vec::new(),
+                shadowed: FxHashMap::default(),
+                dialect,
+                read: Vec::new(),
+            };
+            let _ = cte.query.visit(&mut sibling);
+            sibling.read.retain(|&read| read != at);
+            sibling.read
         })
         .collect();
     // Depth first without recursion, so a long chain of CTEs cannot overflow the stack.
@@ -48,7 +51,7 @@ pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
         seen[root] = true;
         let mut stack = vec![(root, 0)];
         while let Some((at, next)) = stack.pop() {
-            match later[at].get(next) {
+            match reads[at].get(next) {
                 Some(&read) => {
                     stack.push((at, next + 1));
                     if !seen[read] {
@@ -61,6 +64,51 @@ pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
         }
     }
     order
+}
+
+/// The CTEs of one `WITH` that a CTE body reads: by unqualified name, unless a `WITH`
+/// inside the body binds that name.
+struct Siblings<'i> {
+    index: &'i FxHashMap<String, usize>,
+    /// The names nested `WITH`s bind, innermost last, and how many bind each.
+    frames: Vec<Vec<String>>,
+    shadowed: FxHashMap<String, usize>,
+    dialect: SqlDialect,
+    read: Vec<usize>,
+}
+
+impl Visitor for Siblings<'_> {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        let names = query.with.iter().flat_map(|with| &with.cte_tables);
+        let frame: Vec<String> = names
+            .map(|cte| fold(&cte.alias.name, self.dialect))
+            .collect();
+        for name in &frame {
+            *self.shadowed.entry(name.clone()).or_default() += 1;
+        }
+        self.frames.push(frame);
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        for name in self.frames.pop().into_iter().flatten() {
+            self.shadowed.entry(name).and_modify(|count| *count -= 1);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_relation(&mut self, relation: &ObjectName) -> ControlFlow<()> {
+        let name = match relation.0.as_slice() {
+            [part] => part.as_ident().map(|ident| fold(ident, self.dialect)),
+            _ => None,
+        };
+        let unshadowed = name.filter(|name| self.shadowed.get(name).is_none_or(|&n| n == 0));
+        self.read
+            .extend(unshadowed.and_then(|name| self.index.get(&name)));
+        ControlFlow::Continue(())
+    }
 }
 
 /// The name and span of each CTE of `stmt` that nothing reads, innermost first. A
