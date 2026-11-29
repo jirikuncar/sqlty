@@ -6,8 +6,8 @@ description: How to set up the sqlty language server in Neovim, Vim, Helix and E
 
 `sqlty server` is a language server on standard input and output. Any LSP client runs it
 for Python files and gets what `sqlty check` reports as you type, the fix of
-`sqlty check --fix` as a quick fix, completion of table and column names, hover, signature
-help for built-in functions, go to definition, and SQL highlighting in the strings
+`sqlty check --fix` as a quick fix, completion of table, column and function names, hover,
+signature help for built-in functions, go to definition, and SQL highlighting in the strings
 `sqlty check` checks.
 
 Add sqlty to the project's environment (`uv add --dev sqlty`) and start the editor from
@@ -52,7 +52,8 @@ resolve against the schema only when `queries` names it): keywords, function
 names, strings, numbers, comments, operators, placeholders and cast types, and each name by
 what it resolves to in the schema: `class` for a table, `interface` for a view, `namespace`
 for a schema, `variable` for an alias or CTE (`declaration` where the query defines it),
-`property` for a column (`deprecated` when the project deprecates it). A function or type
+`property` for a column (`deprecated` when the project deprecates it), `enumMember` for a
+string compared with or written to a column whose enum or `CHECK` list holds it. A function or type
 the schema does not define is `defaultLibrary`. Neovim colors them with its default `@lsp.type.keyword`,
 `@lsp.type.property`, ... highlight groups, so a theme needs no change.
 
@@ -154,7 +155,7 @@ init_options = {
 |--------|---------|---------|
 | `breaking.against` | none | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `breaking.direction` | `both` | `both`, `forward` or `backward` |
-| `completion.enable` | `true` | Complete table and column names in query strings |
+| `completion.enable` | `true` | Complete table, column and function names in query strings |
 | `hover.enable` | `true` | Say what a word of a query string is: a column's type, a table's columns, a result column's inference rule, and what the schema's `COMMENT` says of it |
 | `signatureHelp.enable` | `true` | Show the overloads of a built-in function while its arguments are typed, the parameter under the cursor highlighted |
 | `definition.enable` | `true` | Go from a table, column or alias of a query to the schema statement or query text that defines it |

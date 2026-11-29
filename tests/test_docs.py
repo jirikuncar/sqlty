@@ -58,6 +58,16 @@ def test_rules_table() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "path",
+    [ROOT / "AGENTS.md", *sorted((ROOT / ".claude" / "rules").glob("*.md"))],
+    ids=lambda p: p.name,
+)
+def test_agent_instructions_fit_the_recommended_size(path: Path) -> None:
+    """Agent instructions stay under the 200 lines Claude Code recommends."""
+    assert len(path.read_text().splitlines()) < 200
+
+
 def test_generated_reference_is_current() -> None:
     """The generated tables of ``docs/reference`` match the code (``make generate-docs``)."""
     stale = [p.name for p in _script("generate_docs").generate(check=True)]

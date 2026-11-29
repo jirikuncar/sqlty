@@ -9,6 +9,18 @@ orders	table	public
 
 $ sqlty complete q.py:2:32
 id	column	active_users	INT
+icu_unicode_version	function	icu_unicode_version() -> text	
+inet_client_addr	function	inet_client_addr() -> inet	
+inet_client_port	function	inet_client_port() -> integer	
+inet_merge	function	inet_merge(inet, inet) -> cidr	
+inet_same_family	function	inet_same_family(inet, inet) -> boolean	
+inet_server_addr	function	inet_server_addr() -> inet	
+inet_server_port	function	inet_server_port() -> integer	
+initcap	function	initcap(text) -> text	
+isclosed	function	isclosed(path) -> boolean	
+isempty	function	isempty(anyrange) -> boolean (+1 more)	
+isfinite	function	isfinite(date) -> boolean (+2 more)	
+isopen	function	isopen(path) -> boolean	
 
 $ sqlty complete q.py:3:70
 recent	cte		

@@ -169,6 +169,7 @@ fn every_kind_has_its_token_type_and_modifiers() {
         (Highlight::Table, "class", &[]),
         (Highlight::View, "interface", &[]),
         (Highlight::Schema, "namespace", &[]),
+        (Highlight::EnumMember, "enumMember", &[]),
         (
             Highlight::Variable { declaration: true },
             "variable",
@@ -248,4 +249,114 @@ fn a_stray_parenthesis_ends_no_call() {
         functions("SELECT a) FROM t WHERE lower(b)", "postgres"),
         ["lower"]
     );
+}
+
+#[test]
+fn every_statement_names_its_tables() {
+    let schema = "CREATE TABLE a (x INT); CREATE TABLE b (y INT)";
+    assert_eq!(
+        names(
+            "SELECT x FROM a; DELETE FROM b WHERE y = 1",
+            schema,
+            "postgres"
+        ),
+        [
+            ("x", Highlight::Column { deprecated: false }),
+            ("a", Highlight::Table),
+            ("b", Highlight::Table),
+            ("y", Highlight::Column { deprecated: false }),
+        ]
+    );
+}
+
+#[test]
+fn a_type_of_many_words_colors_each() {
+    let types: Vec<_> = names(
+        "SELECT x::double precision, CAST(x AS timestamp(3) with time zone), \
+         x::character varying(9), x::interval day to second, x::time without time zone, \
+         x::bit varying FROM t",
+        "CREATE TABLE t (x TEXT)",
+        "postgres",
+    )
+    .into_iter()
+    .filter(|(_, kind)| matches!(kind, Highlight::Type { .. }))
+    .map(|(text, _)| text)
+    .collect();
+    assert_eq!(
+        types.join(" "),
+        "double precision timestamp with time zone character varying interval day to second \
+         time without time zone bit varying"
+    );
+}
+
+#[test]
+fn a_mysql_cast_to_an_unsigned_integer() {
+    let types: Vec<_> = names(
+        "SELECT CAST(x AS UNSIGNED INTEGER), CAST(x AS SIGNED) FROM t",
+        "CREATE TABLE t (x TEXT)",
+        "mysql",
+    )
+    .into_iter()
+    .filter(|(_, kind)| matches!(kind, Highlight::Type { .. }))
+    .map(|(text, _)| text)
+    .collect();
+    assert_eq!(types, ["UNSIGNED", "INTEGER", "SIGNED"]);
+}
+
+#[test]
+fn labels_of_an_enum_are_its_members() {
+    let schema = "CREATE TYPE mood AS ENUM ('ok', 'sad'); \
+                  CREATE TABLE t (m mood, n TEXT CHECK (n IN ('a', 'b')), s TEXT)";
+    let members = |sql| -> Vec<&str> {
+        names(sql, schema, "postgres")
+            .into_iter()
+            .filter(|(_, kind)| *kind == Highlight::EnumMember)
+            .map(|(text, _)| text)
+            .collect()
+    };
+    assert_eq!(
+        members("SELECT m FROM t WHERE m = 'ok' OR 'sad' <> m OR n IN ('a', 'z') OR s = 'ok'"),
+        ["'ok'", "'sad'", "'a'"]
+    );
+    assert_eq!(
+        members("SELECT m = 'sad' AS b FROM t JOIN t AS u ON u.m = 'ok'"),
+        ["'sad'", "'ok'"]
+    );
+    assert_eq!(
+        members("INSERT INTO t (m, s) VALUES ('ok', 'ok'), ('meh', 'sad')"),
+        ["'ok'"]
+    );
+    assert_eq!(
+        members("UPDATE t SET m = 'sad' WHERE m = 'ok'"),
+        ["'sad'", "'ok'"]
+    );
+}
+
+#[test]
+fn a_duckdb_enum_written_or_compared() {
+    let members: Vec<_> = names(
+        "INSERT INTO t (m) VALUES ('ok'); UPDATE t SET m = 'sad' WHERE m = 'ok'",
+        "CREATE TYPE mood AS ENUM ('ok', 'sad'); CREATE TABLE t (m mood)",
+        "duckdb",
+    )
+    .into_iter()
+    .filter(|(_, kind)| *kind == Highlight::EnumMember)
+    .map(|(text, _)| text)
+    .collect();
+    assert_eq!(members, ["'ok'", "'sad'", "'ok'"]);
+}
+
+#[test]
+fn a_keyword_after_a_cast_being_typed_stays_a_keyword() {
+    for sql in ["SELECT x:: FROM t", "SELECT CAST(x AS FROM t"] {
+        let found = highlight(sql, "postgres", None);
+        let from = found
+            .iter()
+            .find(|(range, _)| &sql[range.clone()] == "FROM");
+        assert_eq!(
+            from.map(|(_, kind)| *kind),
+            Some(Highlight::Keyword),
+            "{sql}"
+        );
+    }
 }

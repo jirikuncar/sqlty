@@ -79,11 +79,15 @@ pub enum Highlight {
         /// The project deprecates it.
         deprecated: bool,
     },
-    /// A cast's type: `int` in `x::int` or `CAST(x AS int)`.
+    /// A cast's type: `int` in `x::int` or `CAST(x AS int)`, each word of
+    /// `double precision`.
     Type {
         /// A schema is loaded and does not define it.
         builtin: bool,
     },
+    /// A string a column of known values is compared with or set to, and holds: `'paid'`
+    /// in `status = 'paid'`, for an enum or a `CHECK (status IN (...))`.
+    EnumMember,
 }
 
 impl Highlight {
@@ -105,6 +109,7 @@ impl Highlight {
             Highlight::Variable { .. } => "variable",
             Highlight::Column { .. } => "property",
             Highlight::Type { .. } => "type",
+            Highlight::EnumMember => "enumMember",
         }
     }
 
@@ -125,7 +130,7 @@ impl Highlight {
 /// middle of a token, as it does while typed, is colored up to that token.
 ///
 /// Names are colored by what they resolve to in the query and `schema`, as `sqlty check`
-/// reads them: one parse and one analysis of the first statement. A query that does not
+/// reads them: one parse and one analysis of each statement. A query that does not
 /// parse keeps the colors its tokens give: keywords, functions and cast types.
 pub fn highlight(
     sql: &str,
@@ -166,7 +171,17 @@ pub fn highlight(
             ) => Some(Highlight::Comment),
             Token::Whitespace(_) => continue,
             Token::Word(word) => {
-                if word.quote_style.is_none()
+                let typed = types
+                    .binary_search_by_key(&at, |(at, _)| *at)
+                    .ok()
+                    .map(|found| types[found].1);
+                let cast_type = |first: usize| Highlight::Type {
+                    builtin: builtin(qualified(&tokens, first, schema), SchemaData::defines_type),
+                };
+                // `with` of `timestamp with time zone` is a type; `FROM` of `x:: FROM` is not.
+                if let Some(first) = typed.filter(|&first| first != at) {
+                    Some(cast_type(first))
+                } else if word.quote_style.is_none()
                     && !after_period
                     && KEYWORDS
                         .binary_search(&word.value.to_ascii_uppercase().as_str())
@@ -180,12 +195,8 @@ pub fn highlight(
                             SchemaData::defines_function,
                         ),
                     })
-                } else if types.binary_search(&at).is_ok() {
-                    Some(Highlight::Type {
-                        builtin: builtin(qualified(&tokens, at, schema), SchemaData::defines_type),
-                    })
                 } else {
-                    None
+                    typed.map(cast_type)
                 }
             }
             Token::Number(..) => Some(Highlight::Number),
@@ -215,7 +226,7 @@ pub fn highlight(
             .next_if(|(range, _)| *range == (start..end))
             .map(|(_, name)| name);
         let kind = match (kind, name) {
-            (None | Some(Highlight::Type { .. }), Some(name)) => name,
+            (None | Some(Highlight::Type { .. } | Highlight::String), Some(name)) => name,
             (Some(kind), _) => kind,
             (None, None) => continue,
         };
@@ -245,22 +256,23 @@ fn qualified(tokens: &[TokenWithSpan], at: usize, schema: &SchemaData) -> String
     parts.join(".")
 }
 
-/// The indexes of the words that name a cast's type, in order: the first word after `::`,
-/// and after the `AS` of `CAST(`, `TRY_CAST(` or `SAFE_CAST(`. A qualified type colors its
-/// last part.
-fn cast_types(tokens: &[TokenWithSpan]) -> Vec<usize> {
+/// The indexes of the words that name a cast's type, in order, each with the index of the
+/// type's first word: the type after `::`, and after the `AS` of `CAST(`, `TRY_CAST(` or
+/// `SAFE_CAST(`. A qualified type colors its last part, a type of many words each.
+fn cast_types(tokens: &[TokenWithSpan]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut casts = Vec::new();
     let (mut cast, mut typed) = (false, false);
     for (at, TokenWithSpan { token, .. }) in tokens.iter().enumerate() {
         match token {
             Token::Whitespace(_) => continue,
-            Token::Word(_) if typed => {
+            Token::Word(word) if typed => {
                 if tokens
                     .get(at + 1)
                     .is_none_or(|next| next.token != Token::Period)
                 {
-                    found.push(at);
+                    found.push((at, at));
+                    found.extend(type_words(tokens, at, &word.value).map(|word| (word, at)));
                     typed = false;
                 }
                 continue;
@@ -282,6 +294,78 @@ fn cast_types(tokens: &[TokenWithSpan]) -> Vec<usize> {
         cast = false;
     }
     found
+}
+
+/// The type names of more than one word: PostgreSQL's
+/// (<https://www.postgresql.org/docs/17/datatype.html#DATATYPE-TABLE>) and the `SIGNED` and
+/// `UNSIGNED` of MySQL's `CAST` (<https://dev.mysql.com/doc/refman/8.4/en/cast-functions.html>).
+const TYPE_WORDS: &[&[&str]] = &[
+    &["bit", "varying"],
+    &["char", "varying"],
+    &["character", "varying"],
+    &["double", "precision"],
+    &["interval", "day", "to", "hour"],
+    &["interval", "day", "to", "minute"],
+    &["interval", "day", "to", "second"],
+    &["interval", "day"],
+    &["interval", "hour", "to", "minute"],
+    &["interval", "hour", "to", "second"],
+    &["interval", "hour"],
+    &["interval", "minute", "to", "second"],
+    &["interval", "minute"],
+    &["interval", "month"],
+    &["interval", "second"],
+    &["interval", "year", "to", "month"],
+    &["interval", "year"],
+    &["national", "char", "varying"],
+    &["national", "character", "varying"],
+    &["national", "character"],
+    &["signed", "integer"],
+    &["time", "with", "time", "zone"],
+    &["time", "without", "time", "zone"],
+    &["timestamp", "with", "time", "zone"],
+    &["timestamp", "without", "time", "zone"],
+    &["unsigned", "integer"],
+];
+
+/// The indexes of the words after `tokens[first]`, `spelled`, that continue its type's name, as
+/// `precision` does `double`, past a precision after the first word: `timestamp(3) with
+/// time zone`.
+fn type_words<'t>(
+    tokens: &'t [TokenWithSpan],
+    first: usize,
+    spelled: &str,
+) -> impl Iterator<Item = usize> + 't {
+    let mut next = (first + 1..tokens.len())
+        .filter(|&at| !matches!(tokens[at].token, Token::Whitespace(_)))
+        .peekable();
+    if next
+        .peek()
+        .is_some_and(|&at| tokens[at].token == Token::LParen)
+    {
+        next.find(|&at| tokens[at].token == Token::RParen);
+    }
+    let words: Vec<(usize, &str)> = next
+        .take(3)
+        .map_while(|at| match &tokens[at].token {
+            Token::Word(word) if word.quote_style.is_none() => Some((at, word.value.as_str())),
+            _ => None,
+        })
+        .collect();
+    let longest = TYPE_WORDS
+        .iter()
+        .filter(|name| {
+            name[0].eq_ignore_ascii_case(spelled)
+                && name.len() <= words.len() + 1
+                && name[1..]
+                    .iter()
+                    .zip(&words)
+                    .all(|(part, (_, word))| part.eq_ignore_ascii_case(word))
+        })
+        .map(|name| name.len() - 1)
+        .max()
+        .unwrap_or(0);
+    words.into_iter().take(longest).map(|(at, _)| at)
 }
 
 /// The indexes of the words called as functions, in order: each directly followed by `(`, and
