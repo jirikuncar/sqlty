@@ -173,6 +173,7 @@ fn completions_qualify_columns_of_several_relations() {
     };
     assert_eq!(labels("SELECT | FROM t, u"), ["t.a", "u.b"]);
     assert_eq!(labels("SELECT | FROM v, nope WHERE ("), ["a"]);
+    assert_eq!(labels("SELECT | FROM t AS x(c), v AS w(d)"), ["w.d", "x.c"]);
 }
 
 /// On a pool, schema statements are parsed in batches while the batch before them is

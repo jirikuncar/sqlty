@@ -134,6 +134,13 @@ SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 -- inferred: tuple[str]
 ```
 
+The columns of an alias list are matched to the `CHECK` by position:
+
+```sql
+SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
+-- inferred: tuple[str, str | None]
+```
+
 ### CASE
 
 ```sql
@@ -496,4 +503,18 @@ from sqlty import SQL
 
 # error: [stale-type] "SQL[tuple[str | None]] should be SQL[tuple[str]]"
 cards = SQL[tuple[str | None]]("--sql\nSELECT card_last4 FROM payments WHERE kind = 'card'")
+```
+
+## Through an alias list
+
+A `CHECK` holds for the column it names, whatever the alias list calls it.
+
+```sql
+SELECT z, c FROM items AS r(i, a, b, z, x, y, c)
+-- inferred: tuple[str | None, int]
+```
+
+```sql
+SELECT COALESCE(p, q) FROM items AS r(i, a, b, n, p, q)
+-- inferred: tuple[int]
 ```
