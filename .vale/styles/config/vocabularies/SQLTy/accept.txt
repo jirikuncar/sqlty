@@ -32,6 +32,7 @@ Danilchenko
 dataclass
 dataclasses
 Datatypes
+dbt
 Dependabot
 dicts
 docstring
