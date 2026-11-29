@@ -61,6 +61,7 @@ mod tests;
 mod text_names;
 mod tokens;
 mod typed;
+mod writes;
 
 #[cfg(test)]
 pub(crate) use api::load_schema;

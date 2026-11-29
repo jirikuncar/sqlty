@@ -451,6 +451,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "missing-where",
                 "unknown-table",
                 "unknown-column",
                 "deprecated-column",
