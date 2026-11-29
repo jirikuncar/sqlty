@@ -506,3 +506,8 @@ A `CHECK` holds for the column it names, whatever the alias list calls it.
 SELECT z, c FROM items AS r(i, a, b, z, x, y, c)
 -- inferred: tuple[str | None, int]
 ```
+
+```sql
+SELECT COALESCE(p, q) FROM items AS r(i, a, b, n, p, q)
+-- inferred: tuple[int]
+```

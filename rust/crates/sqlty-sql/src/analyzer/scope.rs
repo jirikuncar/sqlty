@@ -199,14 +199,6 @@ impl FromIterator<Source> for Scope {
     }
 }
 
-impl Extend<Source> for Scope {
-    fn extend<I: IntoIterator<Item = Source>>(&mut self, sources: I) {
-        for source in sources {
-            self.push(source);
-        }
-    }
-}
-
 impl IntoIterator for Scope {
     type Item = Source;
     type IntoIter = std::vec::IntoIter<Source>;
