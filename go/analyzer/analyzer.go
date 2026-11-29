@@ -112,11 +112,14 @@ func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any
 var severitiesOf sync.Map
 
 // severities are the severities of the rules in the settings of the file at pos, read once;
-// what the configuration could not read is reported at pos.
+// what the configuration could not read is reported at pos, and nil when it could not be read.
 func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 	file := pass.Fset.Position(pos).Filename
 	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
-		s, warnings, _ := projectFor(filepath.Dir(file)).Severities(file)
+		s, warnings, err := projectFor(filepath.Dir(file)).Severities(file)
+		if err != nil {
+			pass.Report(analysis.Diagnostic{Pos: pos, Category: "internal-error", Message: "[internal-error] " + err.Error()})
+		}
 		warn(pass, pos, warnings)
 		return s
 	}))
@@ -142,7 +145,9 @@ func warn(pass *analysis.Pass, pos token.Pos, warnings []string) {
 func checkQuery(pass *analysis.Pass, lit ast.Expr, sql string, r, p types.Type) {
 	q, err := ask(pass, lit.Pos(), sql)
 	if err != nil {
-		report(pass, lit.Pos(), "internal-error", "%v", err)
+		if severities(pass, lit.Pos()) != nil {
+			report(pass, lit.Pos(), "internal-error", "%v", err)
+		}
 		return
 	}
 	for _, d := range q.Diagnostics {
