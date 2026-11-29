@@ -23,7 +23,7 @@ use crate::{CompletionContext, Document};
 
 /// The token types and modifiers [`Highlight`] names, in legend order: indices already
 /// sent never change.
-const TYPES: [&str; 13] = [
+const TYPES: [&str; 14] = [
     "keyword",
     "string",
     "number",
@@ -37,6 +37,7 @@ const TYPES: [&str; 13] = [
     "variable",
     "property",
     "type",
+    "enumMember",
 ];
 const MODIFIERS: [&str; 3] = ["declaration", "defaultLibrary", "deprecated"];
 
