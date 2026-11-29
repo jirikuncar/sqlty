@@ -1,5 +1,6 @@
 //! `column-alias-count`: a column alias list that does not fit the relation it renames.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use sqlparser::ast::TableAlias;
@@ -83,47 +84,83 @@ impl Analyzer<'_> {
         };
         self.check_alias_width(alias, columns.len(), Renamed::Table);
         let visible = columns.iter().filter(|column| !column.invisible);
-        source.renames = self.renames(alias, visible.map(|column| column.name.clone()));
+        source.renames = Renames::new(alias, visible.map(|c| c.name.clone()), self.dialect);
     }
+}
 
-    /// The `(alias, column)` pairs `alias` renames the columns named `columns` by, in order;
-    /// `None` without an alias list.
-    pub(super) fn renames(
-        &self,
+/// The names an alias list gives the columns of a FROM item, indexed both ways.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Renames {
+    /// Each renamed column, in order.
+    columns: Vec<Rename>,
+    /// The position in `columns` of each alias and each original name, by lookup key.
+    by_alias: HashMap<String, usize>,
+    by_original: HashMap<String, usize>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Rename {
+    /// The output name the list gives the column.
+    pub(super) alias: String,
+    /// The name of the column in its relation.
+    pub(super) original: String,
+    /// The alias as SQL spells it, quotes kept.
+    pub(super) spelling: String,
+}
+
+impl Renames {
+    /// The renames `alias` gives the columns named `originals`, in order; `None` without a
+    /// column list.
+    pub(super) fn new(
         alias: &TableAlias,
-        columns: impl Iterator<Item = String>,
-    ) -> Option<Rc<[(String, String)]>> {
+        originals: impl Iterator<Item = String>,
+        dialect: SqlDialect,
+    ) -> Option<Rc<Self>> {
         if alias.columns.is_empty() {
             return None;
         }
-        let names = alias
-            .columns
-            .iter()
-            .map(|c| alias_name(&c.name, self.dialect));
-        Some(names.zip(columns).collect())
+        let key = |name: &str| match dialect {
+            SqlDialect::Postgres => name.to_string(),
+            _ => name.to_lowercase(),
+        };
+        let mut renames = Renames {
+            columns: Vec::with_capacity(alias.columns.len()),
+            by_alias: HashMap::with_capacity(alias.columns.len()),
+            by_original: HashMap::with_capacity(alias.columns.len()),
+        };
+        for (index, (column, original)) in alias.columns.iter().zip(originals).enumerate() {
+            let alias = alias_name(&column.name, dialect);
+            renames.by_alias.entry(key(&alias)).or_insert(index);
+            renames.by_original.entry(key(&original)).or_insert(index);
+            let spelling = column.name.to_string();
+            renames.columns.push(Rename {
+                alias,
+                original,
+                spelling,
+            });
+        }
+        Some(Rc::new(renames))
     }
 
-    /// The column of `source` that `column` names through its alias list: `Some(None)` for
-    /// the column of that name, `Some(Some(original))` for one the list renamed, `None` for
-    /// a name the list replaced.
-    pub(super) fn original_column<'s>(
-        &self,
-        source: &'s Source,
-        column: &str,
-    ) -> Option<Option<&'s str>> {
-        let Some(renames) = &source.renames else {
-            return Some(None);
-        };
-        if let Some((_, original)) = renames
-            .iter()
-            .find(|(alias, _)| self.same_column(alias, column))
-        {
-            return Some(Some(original));
+    /// The column that `column` (case folded) names: `Some(None)` for the column of that
+    /// name, `Some(Some(original))` for one the list renamed, `None` for a name it replaced.
+    pub(super) fn original(&self, column: &str) -> Option<Option<&str>> {
+        match self.by_alias.get(column) {
+            Some(&index) => Some(Some(&self.columns[index].original)),
+            None => (!self.by_original.contains_key(column)).then_some(None),
         }
-        let replaced = renames
-            .iter()
-            .any(|(_, original)| self.same_column(original, column));
-        (!replaced).then_some(None)
+    }
+
+    /// The rename of the column named `original` in its relation.
+    pub(super) fn of(&self, original: &str) -> Option<&Rename> {
+        self.by_original
+            .get(original)
+            .map(|&index| &self.columns[index])
+    }
+
+    /// The renames in order.
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Rename> {
+        self.columns.iter()
     }
 }
 

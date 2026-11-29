@@ -497,3 +497,12 @@ from sqlty import SQL
 # error: [stale-type] "SQL[tuple[str | None]] should be SQL[tuple[str]]"
 cards = SQL[tuple[str | None]]("--sql\nSELECT card_last4 FROM payments WHERE kind = 'card'")
 ```
+
+## Through an alias list
+
+A `CHECK` holds for the column it names, whatever the alias list calls it.
+
+```sql
+SELECT z, c FROM items AS r(i, a, b, z, x, y, c)
+-- inferred: tuple[str | None, int]
+```

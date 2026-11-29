@@ -37,7 +37,7 @@ use super::nullability::{rows_pass_where, Facts, Nullability};
 use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
 use super::scope::Scope;
-use crate::catalog::fold;
+use crate::catalog::{fold, folded};
 use crate::diagnostics::Rule;
 use crate::values::Value;
 use rustc_hash::FxHashSet;
@@ -382,7 +382,12 @@ impl<'a> Analyzer<'a> {
                 let _ = visit_expressions_mut(&mut check, |expr| {
                     if let Expr::Identifier(ident) = expr {
                         let qualifier = Ident::with_quote('"', source.reference.clone());
-                        *expr = Expr::CompoundIdentifier(vec![qualifier, ident.clone()]);
+                        let renamed = source.renames.as_ref().and_then(|renames| {
+                            let rename = renames.of(&folded(ident, self.dialect))?;
+                            Some(Ident::with_quote('"', rename.alias.clone()))
+                        });
+                        let column = renamed.unwrap_or_else(|| ident.clone());
+                        *expr = Expr::CompoundIdentifier(vec![qualifier, column]);
                     }
                     ControlFlow::<()>::Continue(())
                 });

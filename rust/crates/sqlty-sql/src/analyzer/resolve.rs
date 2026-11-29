@@ -318,12 +318,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
-        match expr {
+        let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
-                sources(scope, &self.outer).find_map(|source| {
-                    self.read_column(source, column.clone(), std::slice::from_ref(ident))
-                })
+                let (source, read) = sources(scope, &self.outer)
+                    .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
+                (source, column, std::slice::from_ref(ident), read)
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
                 let qualifier = lowercase(&parts[parts.len() - 2].value);
@@ -331,31 +331,34 @@ impl<'a> Analyzer<'a> {
                 let source = [scope, &*self.outer]
                     .into_iter()
                     .find_map(|sources| sources.find(&qualifier))?;
-                self.read_column(source, column, parts)
+                let read = self.source_column(source, &column)?;
+                (source, column, parts.as_slice(), read)
             }
-            _ => None,
-        }
-    }
-
-    /// The column of `source` that `column` names, through the source's alias list.
-    fn read_column<'r>(
-        &'r self,
-        source: &'r Source,
-        column: Cow<'r, str>,
-        parts: &'r [Ident],
-    ) -> Option<Resolved<'r, 'a>> {
-        let table = source.table.named()?;
-        let column = self
-            .original_column(source, &column)?
-            .map_or(column, Cow::Borrowed);
-        let found = self.find_column(table, &column)?;
+            _ => return None,
+        };
         Some(Resolved {
             reference: Cow::Borrowed(&source.reference),
             table: Cow::Borrowed(table),
-            column,
+            column: original.map_or(column, Cow::Borrowed),
             found,
             parts,
         })
+    }
+
+    /// The column of `source` that `column` names: its table, the name an alias list
+    /// renamed it from, and the column.
+    fn source_column<'r>(
+        &'r self,
+        source: &'r Source,
+        column: &str,
+    ) -> Option<(&'r str, Option<&'r str>, ColumnRef<'r, 'a>)> {
+        let table = source.table.named()?;
+        let original = match &source.renames {
+            Some(renames) => renames.original(column)?,
+            None => None,
+        };
+        let found = self.find_column(table, original.unwrap_or(column))?;
+        Some((table, original, found))
     }
 
     /// The name the source a column reference reads gives that column; `None` for a
@@ -563,10 +566,7 @@ impl<'a> Analyzer<'a> {
         }
         let mut having: Vec<&Source> = scope
             .iter()
-            .filter(|source| {
-                self.read_column(source, column.clone(), std::slice::from_ref(ident))
-                    .is_some()
-            })
+            .filter(|source| self.source_column(source, &column).is_some())
             .collect();
         having.dedup_by(|a, b| a.reference == b.reference);
         if having.len() > 1 {
@@ -817,9 +817,11 @@ impl<'a> Analyzer<'a> {
                         .map(|col| (col.name.as_str(), Some(col.ident.as_str()))),
                 );
             }
-            for (alias, original) in source.renames.iter().flat_map(|r| r.iter()) {
-                if let Some(name) = names[start..].iter_mut().find(|(name, _)| name == original) {
-                    *name = (alias, plain(alias).then_some(alias));
+            if let Some(renames) = &source.renames {
+                for name in &mut names[start..] {
+                    if let Some(rename) = renames.of(name.0) {
+                        *name = (&rename.alias, Some(&rename.spelling));
+                    }
                 }
             }
         }
@@ -848,7 +850,7 @@ impl<'a> Analyzer<'a> {
                         .filter(|(_, col)| !col.is_unknown_star())
                         .map(|(at, col)| {
                             Candidate::column(
-                                &col.name,
+                                renamed_label(source, &col.name, &col.name),
                                 reference,
                                 col.sql_type.as_deref(),
                                 col.nullability,
@@ -857,15 +859,15 @@ impl<'a> Analyzer<'a> {
                         }),
                 );
             } else if let Some(columns) = self.schema.table(table) {
-                let source = self.schema.source(table);
+                let declared = self.schema.source(table);
                 found.extend(columns.iter().enumerate().map(|(at, col)| {
                     Candidate::column(
-                        &col.ident,
+                        renamed_label(source, &col.name, &col.ident),
                         reference,
                         Some(&col.sql_type),
                         Nullability::declared(col.not_null),
                     )
-                    .described(source.and_then(|source| source.column_comment(at)))
+                    .described(declared.and_then(|declared| declared.column_comment(at)))
                 }));
             }
         }
@@ -1000,6 +1002,14 @@ fn untyped_column_message(column: &str, sql_type: &str) -> String {
         format!("column `{column}` has no declared type, so it has no Python type")
     } else {
         format!("column `{column}` has type `{sql_type}`, which has no Python type")
+    }
+}
+
+/// `label` of the column `name` of `source`, or the name its alias list gives it.
+fn renamed_label<'s>(source: &'s Source, name: &str, label: &'s str) -> &'s str {
+    match &source.renames {
+        Some(renames) => renames.of(name).map_or(label, |r| r.spelling.as_str()),
+        None => label,
     }
 }
 

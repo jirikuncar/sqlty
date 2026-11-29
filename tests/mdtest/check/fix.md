@@ -205,6 +205,17 @@ WHERE id = 1
 # fixed: """)
 ```
 
+### Star over an alias list uses its names
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users AS u(n)")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: q = SQL[tuple[int | None, str | None]]("--sql\nSELECT n::INT, name::TEXT FROM users AS u(n)")
+```
+
 ### Unwrapped star query is wrapped and expanded
 
 ```python

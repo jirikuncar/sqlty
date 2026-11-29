@@ -16,7 +16,7 @@ use crate::MAX_COLUMNS;
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
-use super::aliases::Renamed;
+use super::aliases::{Renamed, Renames};
 use super::dialect::SqlDialect;
 use super::memo::SubqueryMemo;
 use super::names::{alias_name, object_name, table_key};
@@ -37,7 +37,7 @@ pub(super) struct Source {
     /// Where the query names it: its alias, else its table name; empty when unknown.
     pub(super) span: Span,
     /// The names its alias list gives the columns, as `(alias, column)` pairs.
-    pub(super) renames: Option<Rc<[(String, String)]>>,
+    pub(super) renames: Option<Rc<Renames>>,
 }
 
 /// The relation behind a [`Source`].
@@ -89,7 +89,7 @@ impl Source {
     }
 
     /// This source, its columns renamed by `renames`.
-    pub(super) fn renamed(self, renames: Option<Rc<[(String, String)]>>) -> Self {
+    pub(super) fn renamed(self, renames: Option<Rc<Renames>>) -> Self {
         Source { renames, ..self }
     }
 }
@@ -810,7 +810,8 @@ impl<'a> Analyzer<'a> {
                     if let (Some(alias), Some(columns)) = (alias, analyzer.virtual_columns(&table))
                     {
                         analyzer.check_alias_count(alias, columns, Renamed::Table);
-                        renames = analyzer.renames(alias, columns.iter().map(|c| c.name.clone()));
+                        let names = columns.iter().map(|c| c.name.clone());
+                        renames = Renames::new(alias, names, analyzer.dialect);
                     }
                     let reference = alias.as_ref().map_or_else(
                         || object_name(name),
@@ -1078,8 +1079,8 @@ impl<'a> Analyzer<'a> {
                 let key = self.column_key(&column.name);
                 column.nullability = self.facts.column(reference, &key, column.nullability);
             }
-            for ((alias, _), column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {
-                column.name.clone_from(alias);
+            for (rename, column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {
+                column.name.clone_from(&rename.alias);
             }
             star.append(&mut columns);
         }
@@ -1092,19 +1093,23 @@ impl<'a> Analyzer<'a> {
         reference: Option<&str>,
         scope: &Scope,
     ) -> Option<Vec<SchemaColumn>> {
-        let tables = Some(Self::star_tables(reference, scope)).filter(|t| !t.is_empty())?;
-        let columns = tables
-            .iter()
-            .map(|table| self.schema.table(table.named()?))
-            .collect::<Option<Vec<_>>>()?;
-        Some(
-            columns
-                .into_iter()
-                .flatten()
-                .filter(|col| !col.invisible)
-                .cloned()
-                .collect(),
-        )
+        let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
+        let mut star = Vec::new();
+        for source in &sources {
+            let columns = self.schema.table(source.table.named()?)?;
+            let start = star.len();
+            star.extend(columns.iter().filter(|col| !col.invisible).cloned());
+            for (rename, column) in source
+                .renames
+                .iter()
+                .flat_map(|r| r.iter())
+                .zip(&mut star[start..])
+            {
+                column.name.clone_from(&rename.alias);
+                column.ident.clone_from(&rename.spelling);
+            }
+        }
+        Some(star)
     }
 }
 
