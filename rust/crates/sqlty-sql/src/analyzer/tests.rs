@@ -930,7 +930,7 @@ fn reads_of_a_deprecated_column_are_reported_writes_are_not() {
             ),
         ]
     );
-    assert_eq!(found("UPDATE a SET n = 1 RETURNING id"), []);
+    assert_eq!(found("UPDATE a SET n = 1 WHERE id = 1 RETURNING id"), []);
     assert_eq!(found("INSERT INTO b (id, t) VALUES (1, 'x')"), []);
     assert!(!TypeOverrides::new(&types, "postgres").unwrap().is_empty());
 }

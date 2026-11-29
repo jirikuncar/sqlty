@@ -399,12 +399,30 @@ impl Parsed {
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(columns) = analyzer.statement_columns(stmt);
-        if contains_with(self.input.text()) {
+        if contains_ignore_case(self.input.text(), b"with") {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
                     rule: Rule::UnusedCte,
                     message: format!("CTE `{name}` is never read"),
+                    span: None,
+                    replacement: None,
+                    table: None,
+                    column: None,
+                    shadowed_by: None,
+                    related: Vec::new(),
+                });
+            }
+        }
+        if [b"update".as_slice(), b"delete"]
+            .iter()
+            .any(|word| contains_ignore_case(self.input.text(), word))
+        {
+            for (message, span) in super::writes::missing_where(stmt) {
+                let _at = analyzer.diag.at(span);
+                analyzer.diag.warn(NameDiagnostic {
+                    rule: Rule::MissingWhere,
+                    message,
                     span: None,
                     replacement: None,
                     table: None,
@@ -545,11 +563,11 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::R
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| std::rc::Rc::from(input))
 }
 
-/// Whether `text` has `WITH` in any case: a statement without it has no CTE.
-fn contains_with(text: &str) -> bool {
+/// Whether `text` has `word` in any case: a statement without `with` has no CTE.
+fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
-        .windows(4)
-        .any(|word| word.eq_ignore_ascii_case(b"with"))
+        .windows(word.len())
+        .any(|found| found.eq_ignore_ascii_case(word))
 }
 
 #[cfg(test)]

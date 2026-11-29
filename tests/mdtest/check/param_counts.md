@@ -25,6 +25,7 @@ execute("DELETE FROM users WHERE id = %s AND name = %s", (1, "a"))
 execute("DELETE FROM users WHERE id = %s AND name = %s", (1,))
 # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
 execute("DELETE FROM users WHERE id = %s", (1, 2))
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [param-count-mismatch] "query has 0 parameters, the call passes 1"
 execute("DELETE FROM users", (1,))
 ```
@@ -41,10 +42,13 @@ from sqlty import SQL
 
 def execute(query: Annotated[LiteralString, SQL], params: dict[str, object], /) -> None: ...
 
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 execute("DELETE FROM users", {})
 # error: [extra-param] "call passes extra parameter 'id'"
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 execute("DELETE FROM users", {"id": 1})
 # error: [extra-param] "call passes extra parameters 'id', 'name'"
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 execute("DELETE FROM users", {"id": 1, "name": "a"})
 ```
 

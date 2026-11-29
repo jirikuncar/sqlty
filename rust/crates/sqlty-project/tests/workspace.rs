@@ -690,7 +690,10 @@ fn reads_the_paths_of_a_command_line() {
         "fstring-skipped",
         "stale-rewrite",
     ];
-    assert_eq!(found, [a, vec![], vec!["unparsed-query"], vec![]]);
+    assert_eq!(
+        found,
+        [a, vec![], vec!["unparsed-query", "missing-where"], vec![]]
+    );
     let fixed = workspace.fix_all().expect("fixes");
     assert!(fixed[0].contains("SQL["), "{}", fixed[0]);
     let counts: Vec<Vec<_>> = workspace
