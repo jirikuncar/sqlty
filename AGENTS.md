@@ -23,7 +23,7 @@ Don't assume. Don't hide confusion. Surface tradeoffs.
 Minimum code that solves the problem. Nothing speculative.
 
 - No features, options or configurability beyond what was asked.
-- No abstraction for single-use code; no error handling for impossible states.
+- No abstraction for single-use code; no error handling for states input cannot reach.
 - If 200 lines could be 50, rewrite them.
 - A new `if` for a special case may stand for a missing variant, type or pass. Fix the
   cause where it arises rather than adding a flag, a boolean parameter or a caller check.
@@ -37,7 +37,8 @@ Touch only what you must. Clean up only your own mess.
 - Within a function you change, keep one level of abstraction and a name that says what
   it does. Rename or move it only when your change makes the name or home wrong.
 - Remove what your change made unused. Mention unrelated dead code; don't delete it.
-- A bug found on the way gets its own commit with a regression test. CI red that the
+- A bug found on the way gets its own commit with a regression test, before the
+  refactor or speedup that exposed it. CI red that the
   change did not cause is fixed in a separate pull request.
 
 Every changed line should trace to the request.
@@ -49,7 +50,8 @@ Define success criteria. Loop until verified.
 - A fix starts with a test that reproduces it; a feature with a test that specifies it.
   Every change gets an [mdtest](.claude/rules/mdtest.md).
 - For multi-step work, state each step with its check.
-- Run `uv run prek run --all-files` before every commit and fix what it reports.
+- Run `uv run prek run --all-files` before every commit and fix what it reports
+  ([hooks](DEVELOPMENT.md#hooks)).
 - Done means: prek passes, the
   [performance objectives](#check-budget) hold (measured, not assumed), and a separate
   agent has reviewed the branch with the [`review` skill](.claude/skills/review/SKILL.md),
@@ -88,7 +90,8 @@ CI by design and needs a maintainer. The harness: [no-exec](.claude/rules/no-exe
 
 ## Repository
 
-- Never force-push, `--force-with-lease` included.
+- Never force-push, `--force-with-lease` included: resolve a rejected push without
+  rewriting remote history.
 - Follow the [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions)
   policy: a `Co-Authored-By:` trailer naming the agent on every commit, and the agent
   and its use in the pull request description.
@@ -105,7 +108,7 @@ fits before editing there.
 
 | Rule | When |
 |------|------|
-| [writing-tests](.claude/rules/writing-tests.md) | Any test |
+| [writing-tests](.claude/rules/writing-tests.md) | Python and Rust tests |
 | [mdtest](.claude/rules/mdtest.md) | Writing or changing an mdtest |
 | [sql-marker](.claude/rules/sql-marker.md) | Writing SQL strings in tests, docs or examples |
 | [performance](.claude/rules/performance.md) | Rust check paths, benchmarks |

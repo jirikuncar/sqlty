@@ -1,12 +1,17 @@
 ---
 paths:
   - "tests/**"
+  - "src/sqlty/**"
+  - "rust/crates/*/tests/**"
+  - "rust/crates/*/src/**"
+  - "rust/fuzz/**"
+  - "editors/vscode/fixture/**"
+  - "docs/assets/playground/**"
+  - "npm/wasm/example/**"
   - "docs/**/*.md"
   - "README.md"
   - "examples/**"
   - "skills/**"
-  - "rust/crates/sqlty-python/**"
-  - "rust/crates/sqlty-format/**"
 ---
 
 # The `--sql\n` convention

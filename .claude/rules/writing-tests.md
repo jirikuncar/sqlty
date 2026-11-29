@@ -3,6 +3,8 @@ paths:
   - "tests/**"
   - "rust/crates/*/tests/**"
   - "rust/crates/*/src/**"
+  - "rust/fuzz/tests/**"
+  - "benchmarks/test_*.py"
   - "pyproject.toml"
   - "scripts/internal-tests.txt"
 ---
