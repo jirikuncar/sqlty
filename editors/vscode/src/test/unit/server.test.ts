@@ -4,13 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { compareVersions, completionNotice, findServer, type Settings } from "../../server";
+import {
+  compareVersions,
+  completionNotice,
+  findServer,
+  highlighting,
+  type Settings,
+} from "../../server";
 
 const settings: Settings = {
   path: [],
   interpreter: [],
   breaking: { against: "", direction: "both" },
   completion: { enable: true },
+  highlighting: { enable: true },
 };
 
 /** An executable in a new directory that prints `output` for `--version`. */
@@ -76,5 +83,14 @@ test("completion is noticed only when it is on and not advertised", () => {
   assert.equal(
     completionNotice({ ...settings, completion: { enable: false } }, false, "0.3.0"),
     undefined,
+  );
+});
+
+test("only a server that limits highlighting to .sql files gets it", () => {
+  assert.deepEqual(highlighting(settings, "0.9.1"), { enable: true, languages: ["sql"] });
+  assert.equal(highlighting(settings, "0.9.0").enable, false);
+  assert.equal(
+    highlighting({ ...settings, highlighting: { enable: false } }, "1.0.0").enable,
+    false,
   );
 });

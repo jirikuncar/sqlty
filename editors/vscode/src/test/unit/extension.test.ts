@@ -113,6 +113,7 @@ test("Restricted Mode checks with the engine until the workspace is trusted", as
       "sqlty.interpreter: []",
       'sqlty.breaking: {"against":"","direction":"both"}',
       "sqlty.completion.enable: true",
+      "sqlty.highlighting.enable: true",
       "Code actions: source.fixAll.sqlty",
       `Workspace folders: ${workspace.workspaceFolders![0].uri.fsPath}`,
     ].join("\n"),
