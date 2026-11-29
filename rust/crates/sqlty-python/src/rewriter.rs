@@ -916,39 +916,48 @@ impl Spelling {
 
     /// `row_type` spelled as the module can evaluate it.
     pub(crate) fn respell(&self, row_type: String) -> String {
+        self.respell_noting(row_type, &mut Vec::new())
+    }
+
+    /// [`Spelling::respell`], adding each spelling it writes to `used`.
+    pub(crate) fn respell_noting<'s>(
+        &'s self,
+        row_type: String,
+        used: &mut Vec<&'s str>,
+    ) -> String {
         if self.names.is_empty() || !row_type.contains("datetime.") {
             return row_type;
         }
         DATETIME_TYPE
             .replace_all(&row_type, |caps: &regex::Captures| {
                 let canonical = &caps[0];
-                self.names
-                    .iter()
-                    .find(|(name, _)| name == canonical)
-                    .map_or_else(|| canonical.to_string(), |(_, spelled)| spelled.clone())
+                let found = self.names.iter().find(|(name, _)| name == canonical);
+                used.extend(found.map(|(_, spelled)| spelled.as_str()));
+                found.map_or(canonical, |(_, spelled)| spelled).to_string()
             })
             .into_owned()
     }
 
     /// The import lines the respelled `wrapped` calls need.
     pub(crate) fn imports_for(&self, wrapped: &[&str]) -> Vec<String> {
-        self.imports_where(|word| {
-            wrapped.iter().any(|text| {
-                text.split_once('(')
-                    .is_some_and(|(head, _)| word.is_match(head))
-            })
-        })
-    }
-
-    /// The import lines the respelled `types` need.
-    pub(crate) fn imports_in(&self, types: &[String]) -> Vec<String> {
-        self.imports_where(|word| types.iter().any(|text| word.is_match(text)))
-    }
-
-    fn imports_where(&self, names: impl Fn(&Regex) -> bool) -> Vec<String> {
         self.imports
             .iter()
-            .filter(|(spelled, _)| names(&word_regex(spelled)))
+            .filter(|(spelled, _)| {
+                let word = word_regex(spelled);
+                wrapped.iter().any(|text| {
+                    text.split_once('(')
+                        .is_some_and(|(head, _)| word.is_match(head))
+                })
+            })
+            .map(|(_, line)| line.clone())
+            .collect()
+    }
+
+    /// The import lines of the `used` spellings.
+    pub(crate) fn imports_of(&self, used: &[&str]) -> Vec<String> {
+        self.imports
+            .iter()
+            .filter(|(spelled, _)| used.contains(&spelled.as_str()))
             .map(|(_, line)| line.clone())
             .collect()
     }

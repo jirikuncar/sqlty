@@ -71,7 +71,7 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
     let scan = Scan::new(source, &options.style.wrapper_name);
     let mut module = Module::of(&scan, closed);
     let spelling = Spelling::of(&scan);
-    let mut written = Vec::new();
+    let mut used = Vec::new();
     let mut edits = Vec::new();
     for call in &scan.calls {
         let row_end = source[..call.annotation.end].trim_end().len();
@@ -93,9 +93,11 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
         }
         let types: Vec<(Option<String>, String)> = params
             .iter()
-            .map(|param| (param.name.clone(), spelling.respell(param_type(param))))
+            .map(|param| {
+                let text = spelling.respell_noting(param_type(param), &mut used);
+                (param.name.clone(), text)
+            })
             .collect();
-        written.extend(types.iter().map(|(_, text)| text.clone()));
         let text = if types.iter().any(|(name, _)| name.is_none()) {
             let items: Vec<&str> = types.iter().map(|(_, text)| text.as_str()).collect();
             format!("tuple[{}]", items.join(", "))
@@ -117,7 +119,7 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
         return source.to_string();
     }
     let changed = with_imports(source, &module.with_classes(&apply_edits(source, edits).0));
-    match spelling.imports_in(&written) {
+    match spelling.imports_of(&used) {
         imports if imports.is_empty() => changed,
         imports => insert_imports(&changed, &imports),
     }

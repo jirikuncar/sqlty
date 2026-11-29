@@ -371,6 +371,32 @@ born = "--sql\nSELECT name FROM users WHERE born = %(born)s"
 # rewritten-file: born = SQL[tuple[str], BornParams]("--sql\nSELECT name FROM users WHERE born = %(born)s")
 ```
 
+### A `Literal` value named like a class imports nothing
+
+`schema.sql`:
+
+```sql
+CREATE TABLE events (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('date', 'time')));
+```
+
+```python
+from datetime import datetime
+
+q = "--sql\nSELECT id FROM events WHERE kind = %(kind)s"
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from datetime import datetime
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class QParams(typing.TypedDict):
+# rewritten-file:     kind: typing.Literal['date', 'time'] | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: q = SQL[tuple[int], QParams]("--sql\nSELECT id FROM events WHERE kind = %(kind)s")
+```
+
 ## Strip removes a `NoParams` import from an older rewrite
 
 ```python
