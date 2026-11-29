@@ -17,6 +17,7 @@ use crate::catalog::{fold, folded, lowercase};
 use crate::diagnostics::{NameDiagnostic, Related, Rule};
 use crate::highlight::Highlight;
 
+use super::aliases::Named;
 use super::dialect::SqlDialect;
 use super::literals::value_set;
 use super::names::table_key;
@@ -111,6 +112,8 @@ pub(super) struct Resolved<'r, 'c> {
     found: ColumnRef<'r, 'c>,
     /// The identifiers of the reference, qualifiers first.
     parts: &'r [Ident],
+    /// Whether the source's alias list gives more than one column this name.
+    ambiguous: bool,
 }
 
 impl<'a> Analyzer<'a> {
@@ -318,41 +321,52 @@ impl<'a> Analyzer<'a> {
     }
 
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
-        match expr {
+        let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
-                let (source, table, found) = sources(scope, &self.outer).find_map(|source| {
-                    let table = source.table.named()?;
-                    Some((source, table, self.find_column(table, &column)?))
-                })?;
-                Some(Resolved {
-                    reference: Cow::Borrowed(&source.reference),
-                    table: Cow::Borrowed(table),
-                    column,
-                    found,
-                    parts: std::slice::from_ref(ident),
-                })
+                let (source, read) = sources(scope, &self.outer)
+                    .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
+                (source, column, std::slice::from_ref(ident), read)
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
                 let qualifier = lowercase(&parts[parts.len() - 2].value);
                 let column = folded(&parts[parts.len() - 1], self.dialect);
-                for sources in [scope, &*self.outer] {
-                    if let Some(source) = sources.find(&qualifier) {
-                        let table = source.table.named()?;
-                        let found = self.find_column(table, &column)?;
-                        return Some(Resolved {
-                            reference: Cow::Borrowed(&source.reference),
-                            table: Cow::Borrowed(table),
-                            column,
-                            found,
-                            parts,
-                        });
-                    }
-                }
-                None
+                let source = [scope, &*self.outer]
+                    .into_iter()
+                    .find_map(|sources| sources.find(&qualifier))?;
+                let read = self.source_column(source, &column)?;
+                (source, column, parts.as_slice(), read)
             }
-            _ => None,
-        }
+            _ => return None,
+        };
+        Some(Resolved {
+            reference: Cow::Borrowed(&source.reference),
+            table: Cow::Borrowed(table),
+            ambiguous: source
+                .renames
+                .as_ref()
+                .is_some_and(|renames| renames.is_ambiguous(&column)),
+            column: original.map_or(column, Cow::Borrowed),
+            found,
+            parts,
+        })
+    }
+
+    /// The column of `source` that `column` names: its table, the name an alias list
+    /// renamed it from, and the column.
+    fn source_column<'r>(
+        &'r self,
+        source: &'r Source,
+        column: &str,
+    ) -> Option<(&'r str, Option<&'r str>, ColumnRef<'r, 'a>)> {
+        let table = source.table.named()?;
+        let original = match source.renames.as_ref().map(|renames| renames.named(column)) {
+            None | Some(Named::Own) => None,
+            Some(Named::From(original)) => Some(original),
+            Some(Named::Replaced) => return None,
+        };
+        let found = self.find_column(table, original.unwrap_or(column))?;
+        Some((table, original, found))
     }
 
     /// The name the source a column reference reads gives that column; `None` for a
@@ -442,6 +456,9 @@ impl<'a> Analyzer<'a> {
         }
         match self.resolve_reference(expr, scope) {
             Some(resolved) => {
+                if resolved.ambiguous {
+                    self.report_repeated_alias(&resolved);
+                }
                 // `EXCLUDED` of an upsert is the row being written, not a read.
                 if matches!(resolved.found, ColumnRef::Schema(_))
                     && resolved.reference != "excluded"
@@ -560,12 +577,7 @@ impl<'a> Analyzer<'a> {
         }
         let mut having: Vec<&Source> = scope
             .iter()
-            .filter(|source| {
-                source
-                    .table
-                    .named()
-                    .is_some_and(|table| self.find_column(table, &column).is_some())
-            })
+            .filter(|source| self.source_column(source, &column).is_some())
             .collect();
         having.dedup_by(|a, b| a.reference == b.reference);
         if having.len() > 1 {
@@ -585,6 +597,18 @@ impl<'a> Analyzer<'a> {
                     .collect(),
             );
         }
+    }
+
+    /// `ambiguous-column`: a name an alias list gives more than one column of its source.
+    fn report_repeated_alias(&self, resolved: &Resolved<'_, '_>) {
+        let column = resolved.parts.last().map_or("", |part| part.value.as_str());
+        self.diag.record(
+            Rule::AmbiguousColumn,
+            format!(
+                "column reference `{column}` is ambiguous: `{}` has more than one column of that name",
+                resolved.reference
+            ),
+        );
     }
 
     /// Records the reason a column reference found no column.
@@ -802,6 +826,7 @@ impl<'a> Analyzer<'a> {
         let mut names: Vec<(&str, Option<&str>)> = Vec::new();
         for source in candidates {
             let table = source.table.named()?;
+            let start = names.len();
             if let Some(columns) = self.virtual_columns(table) {
                 names.extend(columns.iter().map(|col| {
                     let name = col.name.as_str();
@@ -814,6 +839,13 @@ impl<'a> Analyzer<'a> {
                         .iter()
                         .map(|col| (col.name.as_str(), Some(col.ident.as_str()))),
                 );
+            }
+            if let Some(renames) = &source.renames {
+                for name in &mut names[start..] {
+                    if let Some(rename) = renames.of(name.0) {
+                        *name = (&rename.alias, Some(&rename.spelling));
+                    }
+                }
             }
         }
         let keys: Vec<&str> = names.iter().map(|(name, _)| *name).collect();
@@ -841,7 +873,7 @@ impl<'a> Analyzer<'a> {
                         .filter(|(_, col)| !col.is_unknown_star())
                         .map(|(at, col)| {
                             Candidate::column(
-                                &col.name,
+                                renamed_label(source, &col.name, &col.name),
                                 reference,
                                 col.sql_type.as_deref(),
                                 col.nullability,
@@ -850,15 +882,15 @@ impl<'a> Analyzer<'a> {
                         }),
                 );
             } else if let Some(columns) = self.schema.table(table) {
-                let source = self.schema.source(table);
+                let declared = self.schema.source(table);
                 found.extend(columns.iter().enumerate().map(|(at, col)| {
                     Candidate::column(
-                        &col.ident,
+                        renamed_label(source, &col.name, &col.ident),
                         reference,
                         Some(&col.sql_type),
                         Nullability::declared(col.not_null),
                     )
-                    .described(source.and_then(|source| source.column_comment(at)))
+                    .described(declared.and_then(|declared| declared.column_comment(at)))
                 }));
             }
         }
@@ -993,6 +1025,14 @@ fn untyped_column_message(column: &str, sql_type: &str) -> String {
         format!("column `{column}` has no declared type, so it has no Python type")
     } else {
         format!("column `{column}` has type `{sql_type}`, which has no Python type")
+    }
+}
+
+/// `label` of the column `name` of `source`, or the name its alias list gives it.
+fn renamed_label<'s>(source: &'s Source, name: &str, label: &'s str) -> &'s str {
+    match &source.renames {
+        Some(renames) => renames.of(name).map_or(label, |r| r.spelling.as_str()),
+        None => label,
     }
 }
 

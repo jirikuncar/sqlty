@@ -63,6 +63,17 @@ fetch_all(query="SELECT o.<CURSOR> FROM users u JOIN orders o ON o.user_id = u.i
 # completions: user_id column o
 ```
 
+An alias list renames the columns it lists:
+
+```python
+from pkg.db import fetch_all
+
+fetch_all(query="SELECT o.<CURSOR> FROM orders AS o(oid)", form=tuple[int])
+# completions: oid column o
+# completions: total column o
+# completions: user_id column o
+```
+
 ## Method
 
 A method marked on its class is a query on a receiver whose class is evident.

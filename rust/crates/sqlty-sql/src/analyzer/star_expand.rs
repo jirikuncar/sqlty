@@ -9,7 +9,7 @@ use super::dialect::SqlDialect;
 use super::names::object_name;
 use super::preprocess::parse_first;
 use super::query::{leftmost_select, Analyzer};
-use super::scope::{relation_name, relations, table_scope, Scope};
+use super::scope::{relation_name, relations, table_source, Scope};
 use super::{SchemaColumn, SchemaData};
 
 pub(super) static STAR_ITEM: LazyLock<Regex> =
@@ -35,7 +35,16 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
         .collect();
     let scope: Scope = sources
         .iter()
-        .flat_map(|factor| table_scope(factor, dialect))
+        .map(|factor| {
+            let mut source = table_source(factor, dialect);
+            if let TableFactor::Table {
+                alias: Some(alias), ..
+            } = factor
+            {
+                analyzer.rename_schema_table(alias, &mut source);
+            }
+            source
+        })
         .collect();
 
     let upper = sql.to_ascii_uppercase();
