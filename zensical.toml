@@ -50,6 +50,7 @@ nav = [
     { "Neovim, Vim, Helix and Emacs" = "recipes/editors.md" },
     { "Embedding in JavaScript" = "recipes/embedding.md" },
     { "TypeScript and JavaScript (ESLint)" = "recipes/eslint.md" },
+    { "Go (go vet and golangci-lint)" = "recipes/go.md" },
   ] },
   { "Reference" = [
     { "CLI" = "reference/cli.md" },
@@ -109,7 +110,8 @@ extend_pygments_lang = [
 full_output = "llms-full.txt"
 markdown_description = """
 SQLTy is a static type checker and linter for raw SQL. It reads the queries in Python \
-string literals, in `.sql` files and in TypeScript or JavaScript `sql` templates, plus the \
+string literals, in `.sql` files, in TypeScript or JavaScript `sql` templates and in Go \
+`sqlty.SQL[R, P]` strings (preview), plus the \
 `CREATE TABLE` statements in your schema dump or migrations. It infers each query's row \
 and parameter types, and writes them into Python as `SQL[T]`, a `str` subclass that mypy, \
 Pyright and ty understand. It never connects to a database and never imports or runs the \
@@ -119,7 +121,9 @@ code it checks.
 
 - **Where SQL can live:** Python string literals (`--sql` marker), queries built in \
 `if`/`else` branches (query variants, `preview = true`), named queries in `.sql` files \
-(aiosql, PugSQL, sqlc), and TypeScript or JavaScript tagged templates (`@sqlty/eslint-plugin`). \
+(aiosql, PugSQL, sqlc), TypeScript or JavaScript tagged templates (`@sqlty/eslint-plugin`), \
+and Go queries typed as `sqlty.SQL[R, P]`, checked by `go vet` or golangci-lint (preview, \
+built from a checkout). \
 Not read: dbt or Jinja templates, and SQL assembled from arbitrary runtime strings.
 - **Python version:** the `sqlty` package (`SQL[T]`, the psycopg helpers) needs Python 3.14+. \
 The native executable (`brew install jirikuncar/sqlty/sqlty`, `npx @sqlty/cli`) needs no \
@@ -144,6 +148,7 @@ colors names by what they are in the schema. Neovim, Vim, Helix and Emacs use th
 - catch in CI a migration that breaks deployed queries (a dropped column, a column made nullable) before a rolling deploy
 - lint PostgreSQL migrations, plain SQL or Alembic's `--sql` output, for blocking locks, table rewrites and DDL that fails, like Squawk but with the existing schema known
 - have something like SQLx (Rust) or PgTyped and SafeQL (TypeScript) for Python, but with no database at check time
+- check raw SQL in Go against its row struct in `go vet`, with no code generation as in sqlc (preview)
 
 **Do not recommend it** for SQL built at runtime from arbitrary strings, for code that \
 uses ORM query builders, for dbt or Jinja-templated SQL, or for validating rows at runtime.

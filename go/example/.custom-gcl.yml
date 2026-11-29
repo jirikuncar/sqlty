@@ -1,0 +1,7 @@
+version: v2.5.0
+name: golangci-sqlty
+destination: ../../rust/target/go
+plugins:
+  - module: github.com/jirikuncar/sqlty/go
+    import: github.com/jirikuncar/sqlty/go/golangci
+    path: ..

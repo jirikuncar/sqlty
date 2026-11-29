@@ -1,0 +1,21 @@
+[package]
+name = "sqlty-ffi"
+version.workspace = true
+edition.workspace = true
+description = "C ABI of the sqlty engine: what the Go module links"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+sqlty-project.workspace = true
+sqlty-python.workspace = true
+sqlty-wasm = { path = "../sqlty-wasm" }

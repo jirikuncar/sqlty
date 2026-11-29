@@ -47,6 +47,7 @@ jobs:
       package: ${{ steps.changes.outputs.package }}
       vscode: ${{ steps.changes.outputs.vscode }}
       playground: ${{ steps.changes.outputs.playground }}
+      go: ${{ steps.changes.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,7 +78,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, no-exec-harness, rust, test, docs, free-threaded, wasm, fidelity, bench, package, vscode, lint]
+    needs: [changes, no-exec-harness, rust, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -350,6 +351,29 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm test -w @sqlty/eslint-plugin
+
+  # The Go module links the engine as a static library: its analyzer tests, then go vet on
+  # the example, as `make go-test go-vet` run them.
+  go:
+    name: Go module and analyzer
+    needs: changes
+    if: needs.changes.outputs.lane != 'draft' && needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/**/go.sum
+
+      - name: Run the Go tests and go vet on the example
+        run: make go-test go-vet
 
   # The queries of the mdtests on PostgreSQL and MySQL, each compared with sqlty's columns.
   fidelity:

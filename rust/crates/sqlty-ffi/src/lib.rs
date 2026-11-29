@@ -1,0 +1,125 @@
+//! The C ABI of the sqlty engine, which the Go module (`go/` in the repository) links.
+//!
+//! A [`Project`] is the configuration and schemas of a directory tree, read as `sqlty check`
+//! reads them; [`sqlty_query`] answers the `query` op of the wasm engine for one query of
+//! one file, as JSON. Every string crosses as a pointer and a length of UTF-8.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde_json::json;
+use sqlty_project::{Checker, Disk, Workspace};
+
+/// The configuration and schemas under a directory.
+pub struct Project(Mutex<Result<Workspace, String>>);
+
+/// A JSON answer, owned by the engine until [`sqlty_answer_free`].
+pub struct Answer(Vec<u8>);
+
+/// The UTF-8 text at `ptr`, or `""` for none.
+///
+/// # Safety
+///
+/// `ptr` points at `len` bytes, or `len` is 0.
+unsafe fn text<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
+    if len == 0 {
+        return Ok("");
+    }
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(ptr, len) })
+        .map_err(|error| error.to_string())
+}
+
+/// What `run` returns, or why it could not: its error, or the panic it raised, which must
+/// not unwind into the caller of a C function.
+pub fn guarded<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|payload| {
+        let cause = sqlty_python::report::cause(&*payload);
+        Err(format!(
+            "sqlty crashed: {cause}; please report it at {}",
+            sqlty_python::report::issue_url(cause)
+        ))
+    })
+}
+
+/// The project of the directory `root`: its files are read on demand, the nearest
+/// configuration of each, as the language server reads them.
+///
+/// # Safety
+///
+/// `root` points at `len` bytes. Close the project with [`sqlty_close`].
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project {
+    let workspace = unsafe { text(root, len) }.and_then(|root| {
+        guarded(|| Workspace::root(Path::new(root), Arc::new(Disk), (3, 14), Vec::new()))
+    });
+    Box::into_raw(Box::new(Project(Mutex::new(workspace))))
+}
+
+/// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
+/// that file's settings: what the wasm engine's `query` op answers, offsets in UTF-16 code
+/// units of `sql`; `{"error": ...}` when the project or the query could not be read.
+///
+/// # Safety
+///
+/// `project` comes from [`sqlty_open`]; `path` and `sql` point at their lengths of bytes.
+/// Free the answer with [`sqlty_answer_free`].
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_query(
+    project: *const Project,
+    path: *const u8,
+    path_len: usize,
+    sql: *const u8,
+    sql_len: usize,
+) -> *mut Answer {
+    let project = unsafe { &*project };
+    let request = unsafe { text(path, path_len).and_then(|path| Ok((path, text(sql, sql_len)?))) };
+    let answer = request.and_then(|(path, sql)| {
+        let mut workspace = project.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let workspace = workspace.as_mut().map_err(|error| error.clone())?;
+        guarded(|| {
+            let settings = workspace.settings(Path::new(path))?;
+            let checker = Checker::of(&settings, None);
+            Ok(sqlty_wasm::query(
+                sql,
+                settings.dialect,
+                settings.schema.as_deref(),
+                &checker.rules,
+            ))
+        })
+    });
+    let answer = answer.unwrap_or_else(|error| json!({ "error": error }));
+    Box::into_raw(Box::new(Answer(answer.to_string().into_bytes())))
+}
+
+/// The bytes of `answer`, and their number in `len`.
+///
+/// # Safety
+///
+/// `answer` comes from [`sqlty_query`] and `len` points at a `usize`.
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usize) -> *const u8 {
+    let answer = unsafe { &*answer };
+    unsafe { *len = answer.0.len() };
+    answer.0.as_ptr()
+}
+
+/// Free an answer of [`sqlty_query`].
+///
+/// # Safety
+///
+/// `answer` comes from [`sqlty_query`] and is not used after.
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_answer_free(answer: *mut Answer) {
+    drop(unsafe { Box::from_raw(answer) });
+}
+
+/// Close a project of [`sqlty_open`].
+///
+/// # Safety
+///
+/// `project` comes from [`sqlty_open`] and is not used after.
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_close(project: *mut Project) {
+    drop(unsafe { Box::from_raw(project) });
+}
