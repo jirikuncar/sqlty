@@ -20,6 +20,7 @@ use crate::values;
 use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
+use super::ctes::typing_order;
 use super::dialect::SqlDialect;
 use super::dml::{
     dml_scope, joined_tables, merge_source, returning, selects_into, unmatched_sources,
@@ -202,7 +203,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn query_columns(&self, query: &Query) -> Inferred<Option<Vec<Column>>> {
         if let Some(with) = &query.with {
             let mut inner = self.clone();
-            for cte in &with.cte_tables {
+            for cte in typing_order(with, self.dialect) {
                 let name = fold(&cte.alias.name, self.dialect);
                 let mut recursive = false;
                 if let (true, SetExpr::SetOperation { left, .. }) =

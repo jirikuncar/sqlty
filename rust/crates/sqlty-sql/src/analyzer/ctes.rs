@@ -1,13 +1,67 @@
-//! `unused-cte`: a CTE that neither a later CTE nor the statement reads.
+//! The CTEs of a `WITH`: the order they are typed in, and `unused-cte`, a CTE that neither
+//! another CTE nor the statement reads.
 
 use std::ops::ControlFlow;
 
 use rustc_hash::FxHashMap;
-use sqlparser::ast::{ObjectName, Query, SetExpr, Statement, TableFactor, Visit, Visitor};
+use sqlparser::ast::{
+    visit_relations, Cte, ObjectName, Query, SetExpr, Statement, TableFactor, Visit, Visitor, With,
+};
 use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
+use super::names::object_name;
 use crate::catalog::fold;
+
+/// The CTEs of `with` in the order they are typed: as written, but in SQLite, which lets a
+/// CTE read one written after it, each after the later ones it reads. A cycle, which SQLite
+/// rejects, keeps the written order.
+pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
+    let ctes = &with.cte_tables;
+    if dialect != SqlDialect::Sqlite || ctes.len() < 2 {
+        return ctes.iter().collect();
+    }
+    let index: FxHashMap<String, usize> = ctes
+        .iter()
+        .enumerate()
+        .map(|(at, cte)| (cte.alias.name.value.to_lowercase(), at))
+        .collect();
+    let later: Vec<Vec<usize>> = ctes
+        .iter()
+        .enumerate()
+        .map(|(at, cte)| {
+            let mut read = Vec::new();
+            let _ = visit_relations(&*cte.query, |name| {
+                read.extend(index.get(&object_name(name)).filter(|&&other| other > at));
+                ControlFlow::<()>::Continue(())
+            });
+            read
+        })
+        .collect();
+    // Depth first without recursion, so a long chain of CTEs cannot overflow the stack.
+    let mut seen = vec![false; ctes.len()];
+    let mut order = Vec::with_capacity(ctes.len());
+    for root in 0..ctes.len() {
+        if seen[root] {
+            continue;
+        }
+        seen[root] = true;
+        let mut stack = vec![(root, 0)];
+        while let Some((at, next)) = stack.pop() {
+            match later[at].get(next) {
+                Some(&read) => {
+                    stack.push((at, next + 1));
+                    if !seen[read] {
+                        seen[read] = true;
+                        stack.push((read, 0));
+                    }
+                }
+                None => order.push(&ctes[at]),
+            }
+        }
+    }
+    order
+}
 
 /// The name and span of each CTE of `stmt` that nothing reads, innermost first. A
 /// data-modifying CTE runs unread; a recursive one reading only itself never runs.
