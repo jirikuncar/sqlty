@@ -64,6 +64,7 @@ for Linux (static, x86_64 and aarch64), macOS and Windows.
 
 - `sqlty[psycopg]` installs psycopg 3 for the
   [psycopg helpers](guide/psycopg.md).
+- `sqlty[rustmy]` installs rustmy for the [rustmy helpers](guide/rustmy.md).
 
 ### Rust extension
 
