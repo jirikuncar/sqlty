@@ -10,7 +10,8 @@ site-packages) and listed in RECORD; an sdist must contain
 before 1.12.1 resolved ``[tool.maturin] include`` against ``python-source``
 and silently left the file out of the wheel. The sdist must also contain the
 Agent Skills of ``skills/``, which the extension built from it compiles in for
-``sqlty skill``. Standard library only.
+``sqlty skill``, and both must ship them in the package at ``sqlty/.agents/skills/``,
+where library-skills looks for them. Standard library only.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import zipfile
 
 PTH = "sqlty_magic.pth"
 SKILL = "skills/sqlty/SKILL.md"
+PACKAGED_SKILL = f"sqlty/.agents/{SKILL}"
 
 
 def check(path: str) -> None:
@@ -32,12 +34,18 @@ def check(path: str) -> None:
             rows = wheel.read(record).decode().splitlines()
         assert PTH in names, f"{path}: {PTH} missing from the wheel root"
         assert any(row.startswith(f"{PTH},") for row in rows), f"{path}: {PTH} missing from RECORD"
+        assert any(row.startswith(f"{PACKAGED_SKILL},") for row in rows), (
+            f"{path}: {PACKAGED_SKILL} missing from RECORD"
+        )
     elif path.endswith(".tar.gz"):
         with tarfile.open(path) as sdist:
             names = sdist.getnames()
         assert any(n.endswith(f"/src/{PTH}") for n in names), f"{path}: src/{PTH} missing"
         assert any(n.endswith(f"/{SKILL}") for n in names), (
             f"{path}: {SKILL} missing, so the build fails"
+        )
+        assert any(n.endswith(f"/src/{PACKAGED_SKILL}") for n in names), (
+            f"{path}: src/{PACKAGED_SKILL} missing"
         )
     else:
         raise AssertionError(f"{path}: not a wheel or sdist")

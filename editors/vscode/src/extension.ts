@@ -11,6 +11,7 @@ import { loadEngine, startEngine } from "./engine";
 import {
   completionNotice,
   findServer,
+  highlighting,
   type Server,
   type Settings,
   SOURCE_ACTIONS_VERSION,
@@ -116,8 +117,7 @@ async function start(): Promise<void> {
     initializationOptions: {
       breaking: settings.breaking,
       completion: settings.completion,
-      // VS Code shows one semantic-token provider per file: sqlty's would replace Pylance's.
-      highlighting: { enable: false },
+      highlighting: highlighting(settings, server.version),
     },
     outputChannel: output,
     synchronize: {
@@ -161,6 +161,7 @@ function readSettings(): Settings {
       direction: config.get<Settings["breaking"]["direction"]>("breaking.direction", "both"),
     },
     completion: { enable: config.get<boolean>("completion.enable", true) },
+    highlighting: { enable: config.get<boolean>("highlighting.enable", true) },
   };
 }
 
@@ -232,6 +233,7 @@ function describe(): string[] {
     `sqlty.interpreter: ${JSON.stringify(settings.interpreter)}`,
     `sqlty.breaking: ${JSON.stringify(settings.breaking)}`,
     `sqlty.completion.enable: ${settings.completion.enable}`,
+    `sqlty.highlighting.enable: ${settings.highlighting.enable}`,
     `Code actions: ${kinds.join(", ")}`,
     `Workspace folders: ${(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath).join(", ")}`,
   ];

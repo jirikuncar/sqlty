@@ -16,6 +16,7 @@ use crate::MAX_COLUMNS;
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
+use super::aliases::Renamed;
 use super::dialect::SqlDialect;
 use super::memo::SubqueryMemo;
 use super::names::{alias_name, object_name, table_key};
@@ -33,6 +34,8 @@ pub(super) struct Source {
     /// cannot be named.
     pub(super) reference: String,
     pub(super) table: Table,
+    /// Where the query names it: its alias, else its table name; empty when unknown.
+    pub(super) span: Span,
 }
 
 /// The relation behind a [`Source`].
@@ -73,7 +76,13 @@ impl Source {
         Source {
             reference,
             table: Table::Named(key),
+            span: Span::empty(),
         }
+    }
+
+    /// This source, written at `span`.
+    pub(super) fn at(self, span: Span) -> Self {
+        Source { span, ..self }
     }
 }
 
@@ -231,9 +240,38 @@ pub(super) fn table_source(factor: &TableFactor, dialect: SqlDialect) -> Source 
                 || object_name(name),
                 |alias| alias.name.value.to_lowercase(),
             );
-            Source::named(reference, table_key(name, dialect).into_owned())
+            Source::named(reference, table_key(name, dialect).into_owned()).at(written_at(factor))
         }
         other => opaque_source(other),
+    }
+}
+
+/// Where a FROM item is written: its table and alias, or the alias of a subquery.
+/// O(1): neither spans a subquery nor a function's arguments.
+pub(super) fn written_at(factor: &TableFactor) -> Span {
+    let alias = match factor {
+        TableFactor::Table { name, alias, .. } => {
+            let name = name.0.iter().map(Spanned::span);
+            return Span::union_iter(name.chain(alias.iter().map(|alias| alias.name.span)));
+        }
+        TableFactor::Derived { alias, .. }
+        | TableFactor::TableFunction { alias, .. }
+        | TableFactor::Function { alias, .. }
+        | TableFactor::UNNEST { alias, .. }
+        | TableFactor::JsonTable { alias, .. }
+        | TableFactor::NestedJoin { alias, .. } => alias,
+        _ => &None,
+    };
+    alias
+        .as_ref()
+        .map_or(Span::empty(), |alias| alias.name.span)
+}
+
+/// The last part of a table's name, as the query writes it.
+fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
+    match factor {
+        TableFactor::Table { name, .. } => name.0.last()?.as_ident(),
+        _ => None,
     }
 }
 
@@ -275,6 +313,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
     Source {
         reference,
         table: Table::Opaque(description),
+        span: written_at(factor),
     }
 }
 
@@ -449,6 +488,14 @@ pub(super) struct Virtuals {
 impl Virtuals {
     pub(super) fn get(&self, table: &str) -> Option<&[Column]> {
         self.tables.get(table).map(|columns| &**columns)
+    }
+
+    /// The names of the CTEs in scope.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.tables
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !name.starts_with('('))
     }
 
     pub(super) fn contains_key(&self, table: &str) -> bool {
@@ -662,7 +709,7 @@ impl<'a> Analyzer<'a> {
             if let Some((reference, columns)) = analyzer.defined_columns(factor) {
                 let table = format!("({reference})");
                 analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table));
+                scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
             // A built-in set-returning function, which may read the relations before it.
@@ -706,12 +753,15 @@ impl<'a> Analyzer<'a> {
             };
             if let Some((function, alias, rows, ordinality)) = builtin {
                 let columns = rows.named(alias.as_ref(), ordinality, analyzer.dialect);
+                if let Some(alias) = alias {
+                    analyzer.check_alias_count(alias, &columns, Renamed::Function);
+                }
                 let reference = alias
                     .as_ref()
                     .map_or(function, |alias| alias.name.value.to_lowercase());
                 let table = format!("({reference})");
                 analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table));
+                scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
             // `LATERAL f(x)` is a `Function`, `f(x)` a `Table` with arguments.
@@ -733,6 +783,7 @@ impl<'a> Analyzer<'a> {
             };
             if let Some((name, alias, mut columns)) = schema_function {
                 if let Some(alias) = alias {
+                    analyzer.check_alias_count(alias, &columns, Renamed::Function);
                     rename_columns(&mut columns, alias, analyzer.dialect);
                 }
                 let reference = alias.as_ref().map_or_else(
@@ -741,17 +792,21 @@ impl<'a> Analyzer<'a> {
                 );
                 let table = format!("({reference})");
                 analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table));
+                scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
             match factor {
                 TableFactor::Table { name, alias, .. } if analyzer.is_virtual(name) => {
                     let table = table_key(name, self.dialect);
+                    if let (Some(alias), Some(columns)) = (alias, analyzer.virtual_columns(&table))
+                    {
+                        analyzer.check_alias_count(alias, columns, Renamed::Table);
+                    }
                     let reference = alias.as_ref().map_or_else(
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    scope.push(Source::named(reference, table.into_owned()));
+                    scope.push(Source::named(reference, table.into_owned()).at(written_at(factor)));
                 }
                 TableFactor::Derived {
                     subquery, alias, ..
@@ -765,6 +820,7 @@ impl<'a> Analyzer<'a> {
                         .query_columns(subquery)?
                         .unwrap_or_else(|| vec![Column::unknown("*")]);
                     if let Some(alias) = alias {
+                        analyzer.check_alias_count(alias, &columns, Renamed::Derived);
                         rename_columns(&mut columns, alias, analyzer.dialect);
                     }
                     let carried = inner.carried(&columns);
@@ -778,7 +834,7 @@ impl<'a> Analyzer<'a> {
                         .as_ref()
                         .map(|alias| alias.name.value.to_lowercase())
                         .unwrap_or_default();
-                    scope.push(Source::named(reference, table));
+                    scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 // A misspelled function reads as a relation sqlty does not know, which nothing
                 // else reports.
@@ -800,7 +856,18 @@ impl<'a> Analyzer<'a> {
                     };
                     let _at = analyzer.diag.at(name);
                     for source in &entries {
-                        analyzer.check_table(&source.table);
+                        analyzer.check_table(&source.table, written_name(other));
+                    }
+                    drop(_at);
+                    if let TableFactor::Table {
+                        alias: Some(alias),
+                        args: None,
+                        ..
+                    } = other
+                    {
+                        for source in &entries {
+                            analyzer.check_table_aliases(alias, &source.table);
+                        }
                     }
                     scope.extend(entries);
                 }
@@ -947,6 +1014,7 @@ impl<'a> Analyzer<'a> {
             Some(reference) => vec![Source {
                 reference: reference.to_lowercase(),
                 table: resolve(reference, scope),
+                span: Span::empty(),
             }],
             None => scope
                 .iter()
@@ -973,7 +1041,10 @@ impl<'a> Analyzer<'a> {
     ) -> Option<Vec<Column>> {
         let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
         let mut star = Vec::new();
-        for Source { reference, table } in &sources {
+        for Source {
+            reference, table, ..
+        } in &sources
+        {
             if star.len() > MAX_COLUMNS {
                 break;
             }
@@ -1159,6 +1230,7 @@ mod tests {
             Source {
                 reference: "g".into(),
                 table: Table::Opaque("table function".into()),
+                span: Span::empty(),
             },
         ]
         .into();
