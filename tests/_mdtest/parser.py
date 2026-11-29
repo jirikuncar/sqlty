@@ -34,6 +34,7 @@ Kind = Literal[
     "decoded",
     "completions",
     "hover",
+    "definition",
     "signature",
     "highlighted",
 ]
@@ -56,11 +57,12 @@ PY_KINDS: tuple[Kind, ...] = (
     "decoded",
     "completions",
     "hover",
+    "definition",
     "signature",
     "highlighted",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
-# Where `# completions:`, `# hover:` and `# signature:` ask; removed from the code every assertion reads.
+# Where `# completions:`, `# hover:`, `# definition:` and `# signature:` ask; removed from the code every assertion reads.
 CURSOR = "<CURSOR>"
 
 _PY_ASSERTION = re.compile(rf"^(\s*)#\s+({'|'.join(PY_KINDS)})(\[[^\]]*\])?:(?: (.*))?$")
@@ -179,7 +181,9 @@ class Section:
 
 def parse(path: Path, text: str | None = None) -> list[Section]:
     """Parse a Markdown file into sections that carry assertions."""
-    lines = (path.read_text() if text is None else text).splitlines()
+    # Lines end at `\n` only, as the updater and the Rust harness count them: `splitlines`
+    # also breaks at form feeds and other separators a code block may hold.
+    lines = (path.read_text() if text is None else text).removesuffix("\n").split("\n")
     root = Section(path=path, titles=[], level=0, line=0)
     stack = [root]
     sections: list[Section] = []

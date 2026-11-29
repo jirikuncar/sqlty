@@ -11,6 +11,7 @@ import {
   CodeActionKind,
   Diagnostic,
   DiagnosticSeverity,
+  DiagnosticTag,
   document,
   fire,
   languages,
@@ -100,6 +101,17 @@ test("signature help comes from the engine", async () => {
   assert.equal(help.activeParameter, 1);
   assert.equal((await signature.provideSignatureHelp(call, at("4"))).activeParameter, 2);
   assert.equal(await signature.provideSignatureHelp(q, new Position(0, 0)), undefined);
+  disposable.dispose();
+});
+
+test("an unused CTE is faded as unnecessary", async () => {
+  const text =
+    'from sqlty import SQL\n\nq = SQL[tuple[int]]("--sql\\nWITH unused AS (SELECT 1) SELECT 2")\n';
+  const unused = document(resolve("fixture", "unused.py"), text);
+  const { disposable, collection } = await started(unused);
+  const [found] = collection.entries.get(unused.uri.toString())!;
+  assert.equal(found.message, "CTE `unused` is never read");
+  assert.deepEqual(found.tags, [DiagnosticTag.Unnecessary]);
   disposable.dispose();
 });
 
