@@ -2,13 +2,18 @@
 
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{visit_statements, FromTable, Statement, TableFactor, TableWithJoins};
+use sqlparser::ast::{
+    visit_statements, FromTable, ObjectName, Statement, TableFactor, TableWithJoins,
+};
 use sqlparser::tokenizer::Span;
 
 /// The message and keyword span of each `UPDATE` or `DELETE` of `stmt`, CTEs included,
-/// with neither `WHERE` nor `LIMIT`.
+/// with neither `WHERE` nor `LIMIT`. An `EXPLAIN` without `ANALYZE` runs none.
 pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
     let mut found = Vec::new();
+    if matches!(stmt, Statement::Explain { analyze: false, .. }) {
+        return found;
+    }
     let _ = visit_statements(stmt, |stmt| {
         let (keyword, verb, target, token) = match stmt {
             Statement::Update(update) if update.selection.is_none() && update.limit.is_none() => {
@@ -19,7 +24,7 @@ pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
                 let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) =
                     &delete.from;
                 let target = match &delete.tables[..] {
-                    [table, ..] => Some(aliased(from, &table.to_string())),
+                    [table, ..] => Some(aliased(from, table)),
                     [] => from.first().and_then(|table| name(&table.relation)),
                 };
                 ("DELETE", "removes", target, &delete.delete_token)
@@ -40,7 +45,8 @@ pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
 }
 
 /// The table `written` names among `from`: its alias's table, else itself.
-fn aliased(from: &[TableWithJoins], written: &str) -> String {
+fn aliased(from: &[TableWithJoins], written: &ObjectName) -> String {
+    let last = written.0.last().and_then(|part| part.as_ident());
     let relations = from.iter().flat_map(|table| {
         std::iter::once(&table.relation).chain(table.joins.iter().map(|join| &join.relation))
     });
@@ -51,7 +57,7 @@ fn aliased(from: &[TableWithJoins], written: &str) -> String {
             ..
         } = relation
         {
-            if alias.name.value == written {
+            if last.is_some_and(|ident| ident.value == alias.name.value) {
                 return name.to_string();
             }
         }

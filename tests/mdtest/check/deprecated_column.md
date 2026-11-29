@@ -21,7 +21,7 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY, user_id BIGINT, note TEXT);
 ```python
 from sqlty import SQL
 
-# error: [deprecated-column] "`users.legacy_email` is deprecated"
+# error: [deprecated-column] "`users.legacy_email` is deprecated: read `email` instead, it is removed after 2027-02-20"
 by_old = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE legacy_email = %s")
 ```
 

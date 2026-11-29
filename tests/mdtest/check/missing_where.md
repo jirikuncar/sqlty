@@ -39,6 +39,7 @@ b = SQL("--sql\nUPDATE users SET name = 'x' WHERE id = 1")
 c = SQL("--sql\nWITH d AS (DELETE FROM users WHERE id = 1 RETURNING id) SELECT id FROM d")
 d = SQL("--sql\nSELECT 1")
 e = SQL("--sql\nINSERT INTO users (id) VALUES (1)")
+f = SQL("--sql\nEXPLAIN DELETE FROM sessions")
 # error:
 ```
 
@@ -96,6 +97,8 @@ b = SQL("-- sql\nUPDATE users SET name = 'x' ORDER BY id LIMIT 1")
 c = SQL("-- sql\nDELETE FROM sessions")
 # error: [missing-where] "`DELETE` without `WHERE` removes every row of `sessions`: add a `WHERE`, or `WHERE true` to mean it"
 d = SQL("-- sql\nDELETE s FROM sessions AS s JOIN users AS u ON u.id = s.user_id")
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `sessions`: add a `WHERE`, or `WHERE true` to mean it"
+f = SQL("-- sql\nDELETE `s` FROM sessions AS `s`")
 # error: [missing-where] "`UPDATE` without `WHERE` changes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 e = SQL("-- sql\nUPDATE users AS u JOIN old AS o ON o.id = u.id SET u.name = o.name")
 ```
