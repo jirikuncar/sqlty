@@ -113,6 +113,8 @@ psycopg = ["psycopg>=3.2.12"]
 aiosqlite = ["aiosqlite>=0.22.1"]
 # The asyncpg values its driver types are checked against (tests/test_driver_values.py).
 asyncpg = ["asyncpg>=0.30.0"]
+# The rustmy calls sqlty checks and the values it returns, run with SQLTY_MYSQL_DSN.
+rustmy = ["rustmy>=1.5.1"]
 fuzz = [
     "hypothesis>=6.140",
 ]

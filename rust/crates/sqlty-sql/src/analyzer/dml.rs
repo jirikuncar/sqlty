@@ -433,6 +433,7 @@ impl Analyzer<'_> {
                         for row in rows {
                             for (column, value) in listed.iter().zip(row) {
                                 self.check_written_value(name, column.as_deref(), value);
+                                self.name_written_members(name, column.as_deref(), value);
                             }
                         }
                     }
@@ -607,6 +608,7 @@ impl Analyzer<'_> {
                 for (column, value) in targets.iter().zip(values) {
                     let column = self.target_name(column);
                     self.check_written_value(table, column.as_deref(), value);
+                    self.name_written_members(table, column.as_deref(), value);
                 }
             }
         }

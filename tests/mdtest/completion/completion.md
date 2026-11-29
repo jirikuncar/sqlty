@@ -218,6 +218,66 @@ q = "--sql\nSELECT <CURSOR> FROM users, users"
 # completions: name column users
 ```
 
+## Columns before FROM
+
+With no relation in scope yet, a typed column name completes from every table and view
+that has it, each naming its relation, the schema's own before the system catalogs.
+
+```python
+q = "--sql\nSELECT na<CURSOR>"
+# completions: name column user_names
+# completions: name column users
+# completions: name column pg_catalog.pg_available_extension_versions
+# completions: name column pg_catalog.pg_available_extensions
+# completions: name column pg_catalog.pg_backend_memory_contexts
+# completions: name column pg_catalog.pg_config
+# completions: name column pg_catalog.pg_cursors
+# completions: name column pg_catalog.pg_file_settings
+# completions: name column pg_catalog.pg_prepared_statements
+# completions: name column pg_catalog.pg_settings
+# completions: ...
+```
+
+```python
+q = "--sql\nSELECT id, user_<CURSOR>"
+# completions: user_id column orders
+# completions: user_defined_type_catalog column information_schema.tables
+# completions: user_defined_type_name column information_schema.tables
+# completions: user_defined_type_schema column information_schema.tables
+# completions: user_name column pg_catalog.pg_hba_file_rules
+```
+
+### Names without case
+
+Outside PostgreSQL, names compare without case, those of view columns too.
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "views.sql"
+```
+
+`views.sql`:
+
+```sql
+CREATE TABLE orders (id INT, user_id INT, total DECIMAL(10, 2));
+CREATE VIEW Totals AS SELECT user_id AS OwnerId, SUM(total) AS Spent FROM orders GROUP BY user_id;
+```
+
+```python
+q = "-- sql\nSELECT own<CURSOR>"
+# completions: OwnerId column totals
+```
+
+### With a FROM
+
+Once the query has a `FROM`, only the columns in scope complete.
+
+```python
+q = "--sql\nSELECT user_<CURSOR> FROM users"
+# completions: None
+```
+
 ## CTE and subquery scope
 
 ```python
@@ -240,6 +300,7 @@ overload). Editors insert `name(`.
 ```sql
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);
 CREATE FUNCTION normalize_email(email TEXT) RETURNS TEXT LANGUAGE sql AS $$ SELECT lower(email) $$;
+CREATE FUNCTION user_rows() RETURNS SETOF users LANGUAGE sql AS $$ SELECT * FROM users $$;
 ```
 
 ```python
@@ -255,6 +316,44 @@ q = "--sql\nSELECT id FROM users WHERE NOR<CURSOR>"
 ```python
 q = "--sql\nSELECT id FROM users ORDER BY na<CURSOR>"
 # completions: name column users
+```
+
+In `FROM`, after `JOIN` and after `LATERAL`, a typed word also completes to the functions that
+return rows, the schema's then the built-ins, after the relations.
+
+```python
+q = "--sql\nSELECT * FROM users, gen<CURSOR>"
+# completions: generate_series function generate_series(start: integer, stop: integer[, step: integer]) -> setof integer (+4 more)
+# completions: generate_subscripts function generate_subscripts(array: anyarray, dim: integer) -> setof integer (+1 more)
+```
+
+```python
+q = "--sql\nSELECT * FROM users u CROSS JOIN LATERAL jsonb_each<CURSOR>"
+# completions: jsonb_each function jsonb_each(jsonb) -> setof record(key text, value jsonb)
+# completions: jsonb_each_text function jsonb_each_text(jsonb) -> setof record(key text, value text)
+```
+
+```python
+q = "--sql\nSELECT * FROM jsonb_to_rec<CURSOR>"
+# completions: jsonb_to_record function jsonb_to_record(jsonb) -> record
+# completions: jsonb_to_recordset function jsonb_to_recordset(jsonb) -> setof record
+```
+
+```python
+q = "--sql\nSELECT * FROM user_r<CURSOR>"
+# completions: user_rows function public
+```
+
+A function cannot go after `UPDATE` or `DELETE FROM`.
+
+```python
+q = "--sql\nUPDATE gen<CURSOR>"
+# completions: None
+```
+
+```python
+q = "--sql\nDELETE FROM user_r<CURSOR>"
+# completions: None
 ```
 
 Nothing typed, or a qualified name, offers no function.
@@ -327,6 +426,19 @@ dialect = "sqlite"
 q = "--sql\nSELECT * FROM US<CURSOR>"
 # completions: user_names view -
 # completions: users table -
+```
+
+## DuckDB table functions
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+```python
+q = "--sql\nSELECT * FROM read_cs<CURSOR>"
+# completions: read_csv function read_csv(path: VARCHAR) -> TABLE (+2 more)
+# completions: read_csv_auto function read_csv_auto(path: VARCHAR) -> TABLE (+2 more)
 ```
 
 ## Quoted schema qualifier
