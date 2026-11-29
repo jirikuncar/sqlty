@@ -429,3 +429,33 @@ q = "--sql\nSELECT * FROM read_cs<CURSOR>"
 # completions: read_csv function read_csv(path: VARCHAR) -> TABLE (+2 more)
 # completions: read_csv_auto function read_csv_auto(path: VARCHAR) -> TABLE (+2 more)
 ```
+
+## Quoted schema qualifier
+
+PostgreSQL keeps the case of a quoted name and folds an unquoted one: `"Other".` lists
+the tables of the schema `Other`, `other.` and `OTHER.` those of `other`.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "quoted.sql"
+```
+
+`quoted.sql`:
+
+```sql
+CREATE SCHEMA other;
+CREATE SCHEMA "Other";
+CREATE TABLE other.lower_table (id INTEGER);
+CREATE TABLE "Other".upper_table (id INTEGER);
+```
+
+```python
+q = "--sql\nSELECT * FROM \"Other\".<CURSOR>"
+# completions: upper_table table Other
+```
+
+```python
+q = "--sql\nSELECT * FROM OTHER.<CURSOR>"
+# completions: lower_table table other
+```

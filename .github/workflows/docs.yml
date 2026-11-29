@@ -120,7 +120,8 @@ jobs:
   preview:
     name: Preview
     needs: build
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Not for the merge queue's pull requests, which merge as their own.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'mergify/merge-queue/')
     runs-on: ubuntu-latest
     permissions:
       contents: read

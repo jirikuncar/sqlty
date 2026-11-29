@@ -7,7 +7,9 @@ A change to rust/Cargo.lock runs the crates whose dependencies it changes.
     python3 scripts/ci_changes.py [BASE]   # BASE omitted: every package
 
 Writes `crates` (the affected crates' directories, space-separated), `packages` (their
-package names) and one `true`/`false` per other package to $GITHUB_OUTPUT, or prints them.
+package names), `own-crates` and `own-packages` (only the crates the change itself touches,
+without their dependents) and one `true`/`false` per other package to $GITHUB_OUTPUT, or
+prints them.
 """
 
 from __future__ import annotations
@@ -112,6 +114,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "README.md",
             "LICENSE",
             "tests/check_dist.py",
+            "scripts/stage_skills.sh",
             ".github/workflows/pypi.yml",
         ],
         ["sqlty-ext"],
@@ -123,11 +126,14 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ["editors/vscode/**", "src/sqlty/**", "npm/wasm/**", ".github/workflows/vscode.yml"],
         ["sqlty-wasm", "sqlty-ext"],
     ),
-    # The engine on WebAssembly: the docs playground and @sqlty/wasm, checking each example.
+    # The engine on WebAssembly: the docs playground, @sqlty/wasm and @sqlty/eslint-plugin,
+    # checking each example.
     "playground": (
         [
             "docs/assets/playground/**",
             "npm/wasm/**",
+            "npm/eslint-plugin/**",
+            "npm/package*.json",
             "tests/*.test.mjs",
             "examples/**",
             "scripts/generate_playground_examples.py",
@@ -205,6 +211,7 @@ IGNORED = [
     "zensical.toml",
     "wrangler.jsonc",
     "context7.json",
+    ".mergify.yml",
     ".gitignore",
     # The interpreter uv picks locally and the editor's recommendations: CI names its own.
     ".python-version",
@@ -256,9 +263,12 @@ def data(path: str) -> set[str]:
     return {name for name, paths in TEST_DATA.items() if matches(path, paths)}
 
 
-def affected(changed: list[str] | None, locked: set[str] | None = None) -> dict[str, bool]:
-    """The packages `changed` reaches; `locked` are the crates a change to rust/Cargo.lock
-    reaches, as `locked_crates` gives them (None: every package)."""
+def affected(
+    changed: list[str] | None, locked: set[str] | None = None, *, dependents: bool = True
+) -> dict[str, bool]:
+    """The packages `changed` reaches, with the packages that depend on them unless
+    `dependents` is false; `locked` are the crates a change to rust/Cargo.lock reaches, as
+    `locked_crates` gives them (None: every package)."""
     graph = {name: deps for name, (_, deps) in workspace().items()}
     graph.update({name: set(deps) for name, (_, deps) in PACKAGES.items()})
     everything = set(graph)
@@ -274,7 +284,7 @@ def affected(changed: list[str] | None, locked: set[str] | None = None) -> dict[
         if found is None:
             return dict.fromkeys(sorted(everything), True)
         hit |= found
-    while grown := {name for name, deps in graph.items() if deps & hit} - hit:
+    while dependents and (grown := {name for name, deps in graph.items() if deps & hit} - hit):
         hit |= grown
     hit |= {name for path in changed for name in data(path)}
     return {name: name in hit for name in sorted(everything)}
@@ -330,16 +340,19 @@ def main(argv: list[str]) -> None:
         if before.returncode == 0:
             locked = locked_crates(before.stdout, (ROOT / LOCK).read_text())
     result = affected(changed, locked)
-    crates = [
-        (name, package)
-        for name, (package, _) in sorted(workspace().items())
-        # The extension's own tests run with the Python package's.
-        if result[name] and name != "sqlty-ext"
-    ]
-    lines = [
-        f"crates={' '.join(name for name, _ in crates)}",
-        f"packages={' '.join(package for _, package in crates)}",
-    ]
+    own = affected(changed, locked, dependents=False)
+    lines = []
+    for prefix, hit in (("", result), ("own-", own)):
+        crates = [
+            (name, package)
+            for name, (package, _) in sorted(workspace().items())
+            # The extension's own tests run with the Python package's.
+            if hit[name] and name != "sqlty-ext"
+        ]
+        lines += [
+            f"{prefix}crates={' '.join(name for name, _ in crates)}",
+            f"{prefix}packages={' '.join(package for _, package in crates)}",
+        ]
     lines += [f"{name}={str(result[name]).lower()}" for name in PACKAGES]
     output = os.environ.get("GITHUB_OUTPUT")
     with open(output, "a") if output else sys.stdout as out:
