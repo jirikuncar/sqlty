@@ -105,6 +105,7 @@ fn definition_goes_to_the_name_in_scope() {
         "SELECT |qty FROM \"Line\"",
         "SELECT order.|total FROM \"Order\"",
         "SELECT 1 FROM (SELECT coalesce(o.|user_id, 0) FROM orders o) AS a",
+        "SELECT |total FROM orders o JOIN (SELECT total FROM orders) t ON true",
     ]
     .map(defined);
     assert_eq!(
@@ -117,6 +118,7 @@ fn definition_goes_to_the_name_in_scope() {
             "schema 4 qty",
             "",
             "schema 2 user_id",
+            "schema 2 total",
         ]
     );
 }

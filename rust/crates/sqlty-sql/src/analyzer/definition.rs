@@ -19,6 +19,7 @@
 //! assert_eq!(&schema_sql[range], "name");
 //! ```
 
+use std::cmp::Reverse;
 use std::ops::Range;
 
 use super::complete::{
@@ -390,7 +391,7 @@ impl Names<'_> {
             .filter(|c| c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name)
             .filter_map(|c| self.source_of(c.detail.as_deref()?, at))
             .filter(|item| item.depth <= word.depth)
-            .max_by_key(|item| item.depth)?;
+            .min_by_key(|item| Reverse(item.depth))?;
         self.column_of(source, name)
     }
 

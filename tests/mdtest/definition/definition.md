@@ -140,6 +140,13 @@ q = "--sql\nSELECT o.total FROM orders o JOIN (SELECT <CURSOR>id FROM users) AS 
 # definition: schema.sql:1 id
 ```
 
+Of two relations at one level that have it, the first.
+
+```python
+q = "--sql\nSELECT <CURSOR>total FROM orders o JOIN (SELECT total FROM orders) t ON true"
+# definition: schema.sql:2 total
+```
+
 ## CTE
 
 ```python
