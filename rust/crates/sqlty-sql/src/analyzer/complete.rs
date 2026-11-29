@@ -648,6 +648,15 @@ const OPERATOR_WORDS: [&str; 10] = [
     "AND", "OR", "NOT", "WHEN", "THEN", "ELSE", "IN", "LIKE", "ILIKE", "BETWEEN",
 ];
 
+/// Whether `tok` ends an expression: a name, a literal, a placeholder or `)`.
+pub(super) fn ends_item(tok: &Tok) -> bool {
+    let starts = |words: &[&str]| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w));
+    if tok.word {
+        return !starts(&COLUMN_CLAUSES) && !starts(&OPERATOR_WORDS);
+    }
+    matches!(tok.text.as_str(), ")" | "?") || tok.text.starts_with('\'')
+}
+
 /// The context of the cursor at the end of `tokens`, and the bytes of the word it is in.
 fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
     let prefix = word(tokens, cursor);
@@ -686,11 +695,7 @@ fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
         let rows = rows && !deleted;
         Context::Relation(qualifier, join, rows)
     } else {
-        let after_name = prev.is_some_and(|tok| {
-            (tok.word && !is(Some(tok), &COLUMN_CLAUSES) && !is(Some(tok), &OPERATOR_WORDS))
-                || tok.text == ")"
-        });
-        if after_name {
+        if prev.is_some_and(ends_item) {
             return None;
         }
         Context::Column(qualifier)
@@ -960,7 +965,8 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
 }
 
-/// A token of the query: a word (name or keyword, quoted or not) or one punctuation char.
+/// A token of the query: a word (name or keyword, quoted or not), a string literal or one
+/// punctuation char.
 pub(super) struct Tok {
     pub(super) text: String,
     pub(super) word: bool,
@@ -969,7 +975,7 @@ pub(super) struct Tok {
     pub(super) depth: usize,
 }
 
-/// The tokens of `text`, without strings and comments; `None` when `text` ends inside a
+/// The tokens of `text`, without comments; `None` when `text` ends inside a
 /// string or a comment. A quoted name left open at the end is a word.
 pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
     let mut tokens = Vec::new();

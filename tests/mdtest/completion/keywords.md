@@ -92,6 +92,11 @@ q = "--sql\nSELECT id FROM users ORDER BY id <CURSOR>"
 # completions: LIMIT keyword -
 ```
 
+```python
+q = "--sql\nSELECT id FROM users ORDER BY id DESC <CURSOR>"
+# completions: LIMIT keyword -
+```
+
 ## After a JOIN
 
 ```python
@@ -118,8 +123,6 @@ q = "--sql\nUPDATE users <CURSOR>"
 
 ```python
 q = "--sql\nUPDATE users SET name = 'a' <CURSOR>"
-# completions: id column users
-# completions: name column users
 # completions: WHERE keyword -
 # completions: RETURNING keyword -
 # completions: FROM keyword -
@@ -138,11 +141,89 @@ q = "--sql\nINSERT INTO users (id) VALUES (1) <CURSOR>"
 ```
 
 ```python
+q = "--sql\nUPDATE users SET name = 'a' FROM orders <CURSOR>"
+# completions: JOIN keyword -
+# completions: WHERE keyword -
+# completions: RETURNING keyword -
+```
+
+```python
+q = "--sql\nINSERT INTO users SELECT id FROM users WHERE id > 1 <CURSOR>"
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: EXCEPT keyword -
+# completions: INTERSECT keyword -
+```
+
+```python
 q = "--sql\nWITH t AS (SELECT 1) <CURSOR>"
 # completions: SELECT … FROM … keyword SELECT ${1} FROM ${2}
 # completions: INSERT INTO … VALUES (…) keyword INSERT INTO ${1:table} (${2}) VALUES (${3})
 # completions: UPDATE … SET … keyword UPDATE ${1:table} SET ${2}
 # completions: DELETE FROM … WHERE … keyword DELETE FROM ${1:table} WHERE ${2}
+```
+
+## After a string or placeholder
+
+```python
+q = "--sql\nSELECT id FROM users WHERE name = 'x' <CURSOR>"
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: EXCEPT keyword -
+# completions: INTERSECT keyword -
+```
+
+```python
+q = "--sql\nSELECT id FROM users WHERE id = $1 <CURSOR>"
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: EXCEPT keyword -
+# completions: INTERSECT keyword -
+```
+
+## Half a clause
+
+```python
+q = "--sql\nSELECT id FROM users GROUP <CURSOR>"
+# completions: BY keyword -
+```
+
+```python
+q = "--sql\nSELECT id FROM users LEFT <CURSOR>"
+# completions: JOIN keyword -
+```
+
+## Inside a function call
+
+```python
+q = "--sql\nSELECT EXTRACT(YEAR FROM id <CURSOR>"
+# completions: None
+```
+
+```python
+q = "--sql\nSELECT count(*) OVER (ORDER BY id <CURSOR>"
+# completions: None
+```
+
+## After THEN or EXISTS
+
+```python
+q = "--sql\nSELECT CASE WHEN id = 1 THEN <CURSOR>"
+# completions: None
+```
+
+```python
+q = "--sql\nSELECT * FROM users WHERE EXISTS <CURSOR>"
+# completions: None
 ```
 
 ## Inside an expression
@@ -189,6 +270,19 @@ q = "--sql\nSELECT <CURSOR> FROM users"
 ```python
 q = "--sql\nINSERT INTO users (id) VALUES (1) <CURSOR>"
 # completions: ON DUPLICATE KEY UPDATE keyword -
+```
+
+### After a placeholder
+
+```python
+q = "--sql\nSELECT id FROM users WHERE id = ? <CURSOR>"
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: EXCEPT keyword -
+# completions: INTERSECT keyword -
 ```
 
 ### After WHERE in DELETE

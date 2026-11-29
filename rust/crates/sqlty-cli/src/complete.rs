@@ -108,10 +108,11 @@ pub fn run(
         host.out(&format!("{result}\n"));
     } else if let Some(found) = found {
         for item in found.candidates {
+            let detail = item.detail.unwrap_or_default().replace('\n', "\\n");
             let fields = [
                 item.label.as_str(),
                 kind(item.kind),
-                item.detail.as_deref().unwrap_or(""),
+                &detail,
                 item.sql_type.as_deref().unwrap_or(""),
             ];
             host.out(&format!("{}\n", fields.join("\t")));

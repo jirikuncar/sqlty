@@ -5,7 +5,7 @@
 //! and after a finished item of a clause the clauses that may follow it in the dialect. A
 //! snippet uses the LSP syntax: `${1:name}` is a tab stop with a placeholder.
 
-use super::complete::Tok;
+use super::complete::{ends_item, is_keyword, Tok, RELATION_CLAUSES};
 use super::SqlDialect;
 
 /// A keyword, or a clause skeleton with its snippet.
@@ -26,54 +26,18 @@ const STATEMENTS: [Keyword; 5] = [
     ),
 ];
 const SET_OPERATORS: [&str; 3] = ["UNION", "INTERSECT", "EXCEPT"];
-/// Words that start or join a clause: what follows them is no finished item.
-const CLAUSE_WORDS: [&str; 46] = [
-    "SELECT",
-    "DISTINCT",
-    "ALL",
-    "FROM",
-    "JOIN",
-    "INNER",
-    "LEFT",
-    "RIGHT",
-    "FULL",
-    "CROSS",
-    "NATURAL",
-    "OUTER",
-    "LATERAL",
-    "ON",
-    "USING",
-    "WHERE",
-    "GROUP",
-    "BY",
-    "HAVING",
-    "ORDER",
-    "LIMIT",
-    "OFFSET",
-    "QUALIFY",
-    "WINDOW",
-    "UNION",
-    "INTERSECT",
-    "EXCEPT",
+/// Words that start or join a clause besides those that start an expression.
+const CLAUSE_WORDS: [&str; 10] = [
     "WITH",
     "AS",
     "INSERT",
-    "INTO",
-    "VALUES",
-    "UPDATE",
-    "SET",
     "DELETE",
-    "RETURNING",
-    "AND",
-    "OR",
-    "NOT",
-    "IN",
-    "IS",
-    "LIKE",
-    "ILIKE",
-    "BETWEEN",
-    "CASE",
-    "WHEN",
+    "INTERSECT",
+    "EXCEPT",
+    "ALL",
+    "OUTER",
+    "QUALIFY",
+    "EXISTS",
 ];
 
 /// What fits after the `tokens` before the cursor (without the word typed there), in the
@@ -100,20 +64,31 @@ pub(super) fn keywords(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
         }
         Some(_) if is(prev, &SET_OPERATORS) => vec![("ALL", None), ("DISTINCT", None), SELECT],
         Some(_) if is(prev, &["ALL", "DISTINCT"]) && is(before, &SET_OPERATORS) => vec![SELECT],
+        Some(_) if is(prev, &["GROUP", "ORDER"]) => vec![("BY", None)],
+        Some(_)
+            if is(
+                prev,
+                &[
+                    "LEFT", "RIGHT", "FULL", "INNER", "CROSS", "NATURAL", "OUTER",
+                ],
+            ) =>
+        {
+            vec![("JOIN", None)]
+        }
         Some(tok) if finishes(tok) => following(tokens, dialect),
         Some(_) => Vec::new(),
     }
 }
 
-/// Whether `tok` ends an item: a name, a number, a string, `*` or `)`.
+/// Whether `tok` ends an item of a clause: an expression, `*` or a relation.
 fn finishes(tok: &Tok) -> bool {
-    tok.text == ")"
-        || tok.text.starts_with('\'')
-        || tok.text == "*"
-        || (tok.word
-            && !CLAUSE_WORDS
+    let joins = tok.word
+        && (is_keyword(&tok.text)
+            || RELATION_CLAUSES
                 .iter()
-                .any(|w| tok.text.eq_ignore_ascii_case(w)))
+                .chain(&CLAUSE_WORDS)
+                .any(|w| tok.text.eq_ignore_ascii_case(w)));
+    tok.text == "*" || (ends_item(tok) && !joins)
 }
 
 /// The clauses that may follow the clause the end of `tokens` is in.
@@ -128,8 +103,15 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     let mut found: Vec<Keyword> = Vec::new();
     let mut push = |words: &[&'static str]| found.extend(words.iter().map(|w| (*w, None)));
     let tail = |found: &mut Vec<Keyword>, from: usize| {
-        const TAIL: [&str; 7] = [
-            "GROUP BY", "HAVING", "QUALIFY", "ORDER BY", "LIMIT", "UNION", "EXCEPT",
+        const TAIL: [&str; 8] = [
+            "GROUP BY",
+            "HAVING",
+            "QUALIFY",
+            "ORDER BY",
+            "LIMIT",
+            "UNION",
+            "EXCEPT",
+            "INTERSECT",
         ];
         found.extend(
             TAIL[from..]
@@ -137,11 +119,13 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
                 .filter(|w| duckdb || **w != "QUALIFY")
                 .map(|w| (*w, None)),
         );
-        found.push(("INTERSECT", None));
     };
     match clause {
         "SELECT" => push(&["FROM"]),
-        "FROM" | "JOIN" | "ON" | "USING" if statement == "DELETE" => {
+        "FROM" | "JOIN" | "ON" | "USING" if dml => {
+            if statement == "UPDATE" {
+                push(&["JOIN"]);
+            }
             push(&["WHERE"]);
             if returning {
                 push(&["RETURNING"]);
@@ -163,9 +147,8 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
         "GROUP BY" => tail(&mut found, 1),
         "HAVING" => tail(&mut found, 2),
         "QUALIFY" => tail(&mut found, 3),
-        "ORDER BY" => {
-            push(&["ASC", "DESC", "LIMIT"]);
-        }
+        "ORDER BY" if is_direction(tokens.last()) => push(&["LIMIT"]),
+        "ORDER BY" => push(&["ASC", "DESC", "LIMIT"]),
         "LIMIT" => push(&["OFFSET"]),
         "UPDATE" => push(&["SET"]),
         "SET" => {
@@ -222,10 +205,19 @@ fn clause(tokens: &[Tok]) -> Option<(&'static str, usize)> {
         "BY",
     ];
     let depth = tokens.last()?.depth;
-    for (i, tok) in tokens.iter().enumerate().rev() {
-        if tok.depth < depth {
-            return None;
-        }
+    let open = tokens.iter().rposition(|t| t.depth < depth);
+    let call = open
+        .and_then(|i| i.checked_sub(1))
+        .is_some_and(|i| tokens[i].word && finishes(&tokens[i]));
+    if call {
+        return None;
+    }
+    for (i, tok) in tokens
+        .iter()
+        .enumerate()
+        .skip(open.map_or(0, |i| i + 1))
+        .rev()
+    {
         if tok.depth > depth || !tok.word {
             continue;
         }
@@ -247,20 +239,29 @@ fn clause(tokens: &[Tok]) -> Option<(&'static str, usize)> {
     None
 }
 
-/// The statement verb of the statement that holds position `at` of `tokens`: its first
-/// `SELECT`, `INSERT`, `UPDATE` or `DELETE` at depth 0.
+/// The verb of the statement the clause at position `at` of `tokens` belongs to: the last
+/// `SELECT`, `INSERT`, `UPDATE` or `DELETE` up to it at its depth.
 fn statement(tokens: &[Tok], at: usize) -> &'static str {
     let start = tokens[..at]
         .iter()
         .rposition(|t| t.text == ";")
         .map_or(0, |i| i + 1);
-    tokens[start..]
+    tokens[start..=at]
         .iter()
-        .filter(|t| t.depth == 0 && t.word)
+        .rev()
+        .filter(|t| t.depth == tokens[at].depth && t.word)
         .find_map(|t| {
             ["SELECT", "INSERT", "UPDATE", "DELETE"]
                 .into_iter()
                 .find(|w| t.text.eq_ignore_ascii_case(w))
         })
         .unwrap_or("")
+}
+
+fn is_direction(tok: Option<&Tok>) -> bool {
+    tok.is_some_and(|t| {
+        ["ASC", "DESC"]
+            .iter()
+            .any(|w| t.text.eq_ignore_ascii_case(w))
+    })
 }
