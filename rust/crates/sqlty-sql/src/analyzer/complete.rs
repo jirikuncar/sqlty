@@ -39,6 +39,7 @@ use std::ops::Range;
 
 use super::keywords::keywords;
 use super::nullability::Nullability;
+use super::result_keys::result_keys;
 use super::{parse, SchemaData, SqlDialect};
 use crate::catalog::{ColumnOf, Columns, RelationKind, RelationRef};
 use crate::signatures::Signature;
@@ -129,7 +130,9 @@ pub struct Completions {
 /// tables the schema has; after `JOIN`, also O(K + log F + k) per table in scope for the
 /// tables its K foreign keys and the F of the schema link to it. After the columns, the
 /// functions whose name starts with a typed word, O(log n + k) in each function catalog.
-/// Then the keywords and clause skeletons that fit there. Nothing completes in a string
+/// In `ORDER BY` and `GROUP BY`, the aliases and positions of the select list come first,
+/// typed by one analysis of the statement before the clause. Then the keywords and clause
+/// skeletons that fit there. Nothing completes in a string
 /// or a comment.
 pub fn complete(
     query: &str,
@@ -155,7 +158,21 @@ pub fn complete(
     };
     let typed = &query[prefix.clone()];
     let mut ranked = Vec::new();
+    let keys = match context {
+        Context::Column(None) => {
+            let scope = &before[..before.len() - usize::from(!prefix.is_empty())];
+            result_keys(query, scope, dialect.name(), schema, |label| {
+                matched(label, typed, schema).is_some()
+            })
+        }
+        _ => None,
+    };
+    let only_keys = keys.as_ref().is_some_and(|(_, only)| *only);
+    if let Some((keys, _)) = keys {
+        ranked = keys;
+    }
     let candidates = match context {
+        Context::Column(_) if only_keys => Vec::new(),
         Context::Relation(qualifier, join, rows) => {
             let relations = match &qualifier {
                 Some(qualifier) => schema.relations_with_prefix(typed, Some(qualifier), limit + 1),
@@ -1188,7 +1205,11 @@ mod tests {
             pg(&format!("SELECT * {from} WHERE u.id = 1 AND t|")),
             ["total:o"]
         );
-        assert_eq!(pg(&format!("SELECT * {from} ORDER BY |"))[..1], ["o.id:o"]);
+        let keyed = pg(&format!("SELECT * {from} ORDER BY |"));
+        let columns = keyed
+            .iter()
+            .skip_while(|c| c.starts_with(|c: char| c.is_ascii_digit()));
+        assert_eq!(columns.take(1).collect::<Vec<_>>(), ["o.id:o"]);
         assert_eq!(
             pg(&format!("SELECT count(*) {from} GROUP BY u|")),
             ["user_id:o"]

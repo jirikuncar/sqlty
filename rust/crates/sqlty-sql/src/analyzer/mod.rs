@@ -46,6 +46,7 @@ mod references;
 mod registry;
 mod resolve;
 mod respell;
+mod result_keys;
 mod scope;
 mod signature_help;
 mod sql_type;

@@ -243,3 +243,33 @@ q = "--sql\nSELECT name FROM nowh<CURSOR>ere"
 q = "SELECT name FROM us<CURSOR>ers"
 # hover: None
 ```
+
+## ORDER BY and GROUP BY keys
+
+An alias or position in `ORDER BY` or `GROUP BY` shows the result column it names.
+
+```python
+q = "--sql\nSELECT user_id, SUM(total) AS spent FROM orders GROUP BY <CURSOR>1 ORDER BY spent"
+# hover: Result column `user_id`: `int` (`INT`)
+```
+
+```python
+q = "--sql\nSELECT user_id, SUM(total) AS spent FROM orders GROUP BY 1 ORDER BY sp<CURSOR>ent"
+# hover: Result column `spent`: `int | None` (`BIGINT`)
+# hover:
+# hover: Typed by `postgres.aggregate.sum-integers`: Summing small integers widens to bigint so the sum fits.
+# hover:
+# hover: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
+```
+
+```python
+q = "--sql\nSELECT id, name FROM users UNION SELECT id, email FROM users ORDER BY <CURSOR>2"
+# hover: Result column `name`: `str | None` (`TEXT`)
+```
+
+A position past the select list names nothing.
+
+```python
+q = "--sql\nSELECT id FROM users ORDER BY <CURSOR>3"
+# hover: None
+```

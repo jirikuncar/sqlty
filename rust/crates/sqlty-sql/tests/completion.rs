@@ -257,3 +257,25 @@ fn a_cut_list_is_incomplete() {
     let labels: Vec<_> = found.candidates.iter().map(|c| c.label.as_str()).collect();
     assert_eq!((labels, found.incomplete), (vec!["ax", "a_xy"], true));
 }
+
+#[test]
+fn order_by_keys_carry_the_type_of_their_select_item() {
+    let catalog = load(
+        "CREATE TABLE orders (user_id INT NOT NULL, total INT)",
+        "postgres",
+    );
+    let sql = "SELECT user_id, SUM(total) AS spent FROM orders ORDER BY ";
+    let typed: Vec<_> = analyzer::complete(sql, sql.len(), "postgres", Some(&catalog), 3)
+        .candidates
+        .into_iter()
+        .map(|c| (c.label, c.sql_type, c.nullable))
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            ("spent".into(), Some("BIGINT".into()), Some(true)),
+            ("1".into(), Some("INT".into()), Some(false)),
+            ("2".into(), Some("BIGINT".into()), Some(true)),
+        ]
+    );
+}
