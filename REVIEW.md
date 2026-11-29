@@ -114,7 +114,7 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Rust**: no I/O in `sqlty-sql`/`sqlty-python` (host traits instead), no `clone`
   to satisfy the borrow checker where a borrow works, no allocation in hot lookups
   (`rule_dispatch_does_not_allocate`), completion stays sub-linear in the number of
-  tables (see AGENTS.md "Completion budget").
+  tables (see `.claude/rules/completion-budget.md`).
 - **Performance claims** and changes on a check path come with numbers from
   `make bench-ci`, `bench-rust` or a script in the PR, against the merge base, same machine, and identical output.
 - **Public surface**: new API in `sqlty.core.__all__` and
