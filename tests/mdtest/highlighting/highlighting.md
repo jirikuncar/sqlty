@@ -436,6 +436,14 @@ q = "--sql\nSELECT count(id), name::text FROM users WHERE"
 # highlighted: keyword WHERE
 ```
 
+```python
+q = "--sql\nSELECT id:: FROM users"
+# highlighted: comment --sql
+# highlighted: keyword SELECT
+# highlighted: operator ::
+# highlighted: keyword FROM
+```
+
 ### MySQL
 
 ```toml

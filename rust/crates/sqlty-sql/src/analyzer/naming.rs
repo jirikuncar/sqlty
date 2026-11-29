@@ -60,15 +60,25 @@ impl Analyzer<'_> {
         self.name_members(values.as_deref().unwrap_or_default(), constants);
     }
 
-    /// Names each string of `constants` that `values` hold as an enum member.
-    pub(super) fn name_members<'e>(
+    /// Names `value`, written to `column` of `table`, an enum member when the column holds it.
+    pub(super) fn name_written_members(
         &self,
-        values: &[Value],
-        constants: impl IntoIterator<Item = &'e Expr>,
+        table: &ObjectName,
+        column: Option<&str>,
+        value: &Expr,
     ) {
         if !self.diag.names_wanted() {
             return;
         }
+        let key = table_key(table, self.dialect);
+        let values = column
+            .and_then(|column| self.schema.column(&key, column).flatten())
+            .and_then(|column| column.values.as_deref());
+        self.name_members(values.unwrap_or_default(), [value]);
+    }
+
+    /// Names each string of `constants` that `values` hold as an enum member.
+    fn name_members<'e>(&self, values: &[Value], constants: impl IntoIterator<Item = &'e Expr>) {
         constants
             .into_iter()
             .filter_map(|constant| match constant {

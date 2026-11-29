@@ -331,3 +331,32 @@ fn labels_of_an_enum_are_its_members() {
         ["'sad'", "'ok'"]
     );
 }
+
+#[test]
+fn a_duckdb_enum_written_or_compared() {
+    let members: Vec<_> = names(
+        "INSERT INTO t (m) VALUES ('ok'); UPDATE t SET m = 'sad' WHERE m = 'ok'",
+        "CREATE TYPE mood AS ENUM ('ok', 'sad'); CREATE TABLE t (m mood)",
+        "duckdb",
+    )
+    .into_iter()
+    .filter(|(_, kind)| *kind == Highlight::EnumMember)
+    .map(|(text, _)| text)
+    .collect();
+    assert_eq!(members, ["'ok'", "'sad'", "'ok'"]);
+}
+
+#[test]
+fn a_keyword_after_a_cast_being_typed_stays_a_keyword() {
+    for sql in ["SELECT x:: FROM t", "SELECT CAST(x AS FROM t"] {
+        let found = highlight(sql, "postgres", None);
+        let from = found
+            .iter()
+            .find(|(range, _)| &sql[range.clone()] == "FROM");
+        assert_eq!(
+            from.map(|(_, kind)| *kind),
+            Some(Highlight::Keyword),
+            "{sql}"
+        );
+    }
+}

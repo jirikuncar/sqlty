@@ -171,13 +171,16 @@ pub fn highlight(
             ) => Some(Highlight::Comment),
             Token::Whitespace(_) => continue,
             Token::Word(word) => {
-                if let Ok(found) = types.binary_search_by_key(&at, |(at, _)| *at) {
-                    Some(Highlight::Type {
-                        builtin: builtin(
-                            qualified(&tokens, types[found].1, schema),
-                            SchemaData::defines_type,
-                        ),
-                    })
+                let typed = types
+                    .binary_search_by_key(&at, |(at, _)| *at)
+                    .ok()
+                    .map(|found| types[found].1);
+                let cast_type = |first: usize| Highlight::Type {
+                    builtin: builtin(qualified(&tokens, first, schema), SchemaData::defines_type),
+                };
+                // `with` of `timestamp with time zone` is a type; `FROM` of `x:: FROM` is not.
+                if let Some(first) = typed.filter(|&first| first != at) {
+                    Some(cast_type(first))
                 } else if word.quote_style.is_none()
                     && !after_period
                     && KEYWORDS
@@ -193,7 +196,7 @@ pub fn highlight(
                         ),
                     })
                 } else {
-                    None
+                    typed.map(cast_type)
                 }
             }
             Token::Number(..) => Some(Highlight::Number),
