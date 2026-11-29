@@ -173,6 +173,7 @@ pub fn find_in<'a>(
         types,
         body,
         bindings: HashMap::new(),
+        aliases: HashMap::new(),
         resolving: HashSet::new(),
         lines: None,
         source,
@@ -195,6 +196,7 @@ struct Finder<'a, 's> {
     types: &'s dyn ArgTypes,
     body: &'a [Stmt],
     bindings: HashMap<Scope, HashMap<&'a str, Vec<Binding<'a>>>>,
+    aliases: HashMap<Scope, HashMap<&'a str, &'a Expr>>,
     resolving: HashSet<(Scope, String)>,
     lines: Option<Lines>,
     source: &'s str,
@@ -469,8 +471,19 @@ impl<'a> Finder<'a, '_> {
                 }
             }
             self.bindings.insert(scope, binder.names);
+            self.aliases.insert(scope, binder.aliases);
         }
         &self.bindings[&scope]
+    }
+
+    /// The value of the `type` statement that is the one binding of `name`.
+    fn alias(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
+        for &scope in chain.iter().rev() {
+            if let Some(found) = self.of(scope).get(name) {
+                return (found.len() == 1).then(|| self.aliases[&scope].get(name).copied())?;
+            }
+        }
+        None
     }
 
     fn lookup(&mut self, name: &str, chain: &[Scope]) -> Option<Vec<Binding<'a>>> {
@@ -502,9 +515,10 @@ impl<'a> Finder<'a, '_> {
         }
     }
 
-    /// The qualified class the annotation `expr` names, through the aliases and `NewType`s
-    /// of `chain` that bind it once: `psycopg.Connection` for `Conn` after
-    /// `Conn = psycopg.Connection` or `Conn = NewType("Conn", psycopg.Connection)`.
+    /// The qualified class the annotation `expr` names, through subscripts and the aliases,
+    /// `type` statements and `NewType`s of `chain` that bind it once: `psycopg.Connection`
+    /// for `Conn` after `Conn = psycopg.Connection`, `type Conn = psycopg.Connection[Row]`
+    /// or `Conn = NewType("Conn", psycopg.Connection)`.
     fn class_of(&mut self, expr: &'a Expr, chain: &[Scope]) -> Option<String> {
         let mut expr = expr;
         let mut seen = HashSet::new();
@@ -529,6 +543,10 @@ impl<'a> Finder<'a, '_> {
                 {
                     value
                 }
+                Some(&[(None, None)]) => match self.alias(name, chain) {
+                    Some(value) => value,
+                    None => return self.types.qualified(expr),
+                },
                 _ => return self.types.qualified(expr),
             };
             expr = match value {
@@ -639,6 +657,8 @@ fn literal(expr: Option<&Expr>, source: &str) -> Option<String> {
 #[derive(Default)]
 struct Binder<'a> {
     names: HashMap<&'a str, Vec<Binding<'a>>>,
+    /// The value of each `type` statement, read only as an annotation.
+    aliases: HashMap<&'a str, &'a Expr>,
 }
 
 impl<'a> Binder<'a> {
@@ -698,7 +718,12 @@ impl<'a> Visitor<'a> for Binder<'a> {
                     }
                 }
             }
-            Stmt::TypeAlias(node) => self.bind(&node.name, (Some(&node.value), None)),
+            Stmt::TypeAlias(node) => {
+                self.bind(&node.name, (None, None));
+                if let Expr::Name(name) = node.name.as_ref() {
+                    self.aliases.insert(name.id.as_str(), &node.value);
+                }
+            }
             Stmt::For(node) => self.bind(&node.target, (None, None)),
             Stmt::AugAssign(node) => self.bind(&node.target, (None, None)),
             Stmt::Import(node) => {

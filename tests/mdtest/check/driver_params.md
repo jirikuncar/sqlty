@@ -160,6 +160,19 @@ def remove(conn: Conn, c2: PgConn, c3: Wrapped, cur: Cur, age: bytes) -> None:
     cur.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
+#### Not when the name is bound twice
+
+```python
+import psycopg
+
+Conn = psycopg.Connection
+Conn = object
+
+def remove(conn: Conn, age: bytes) -> None:
+    # error:
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+```
+
 ### Subscripted, in a `type` alias too
 
 `Connection[Row]` is a `Connection`, whatever its row type.
@@ -197,17 +210,39 @@ async def remove(
     aliased.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
-#### Not when the name is bound twice
+#### A `type` statement is only an annotation
+
+Its value is never evaluated as a query or a connection, and it rebinds the name.
 
 ```python
 import psycopg
 
+type Q = "DELETE FROM users WHERE age = %s"
+type conn = psycopg.connect("dbname=x")
 Conn = psycopg.Connection
-Conn = object
+type Conn = int
 
-def remove(conn: Conn, age: bytes) -> None:
+def remove(c: psycopg.Connection, other: Conn, age: bytes) -> None:
+    c.execute(Q, (age,))
+    conn.execute("DELETE FROM users WHERE age = %s", (b"1",))
+    other.execute("DELETE FROM users WHERE age = %s", (age,))
     # error:
+```
+
+#### Through an older alias
+
+```python
+from typing import TypeAlias
+from psycopg import Connection
+
+Conn = Connection[tuple[object, ...]]
+Typed: TypeAlias = Connection[tuple[int]]
+
+def remove(conn: Conn, typed: Typed, age: bytes) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    typed.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
 ## Unrecognised receivers and unknown arguments are skipped
