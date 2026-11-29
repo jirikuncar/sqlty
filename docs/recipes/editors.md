@@ -1,13 +1,14 @@
 ---
-description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover and go to definition in Python strings.
+description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover, signatures and definitions.
 ---
 
 # Neovim, Vim, Helix and Emacs
 
 `sqlty server` is a language server on standard input and output. Any LSP client runs it
 for Python files and gets what `sqlty check` reports as you type, the fix of
-`sqlty check --fix` as a quick fix, completion of table and column names, hover, go to
-definition, and SQL highlighting in the strings `sqlty check` checks.
+`sqlty check --fix` as a quick fix, completion of table and column names, hover, signature
+help for built-in functions, go to definition, and SQL highlighting in the strings
+`sqlty check` checks.
 
 Add sqlty to the project's environment (`uv add --dev sqlty`) and start the editor from
 it, or point the client at `.venv/bin/sqlty`, so the editor runs the version CI runs.
@@ -143,6 +144,7 @@ init_options = {
   breaking = { against = "main", direction = "both" },
   completion = { enable = true },
   hover = { enable = true },
+  signatureHelp = { enable = true },
   definition = { enable = true },
   highlighting = { enable = true },
 }
@@ -154,6 +156,7 @@ init_options = {
 | `breaking.direction` | `both` | `both`, `forward` or `backward` |
 | `completion.enable` | `true` | Complete table and column names in query strings |
 | `hover.enable` | `true` | Say what a word of a query string is: a column's type, a table's columns, a result column's inference rule, and what the schema's `COMMENT` says of it |
+| `signatureHelp.enable` | `true` | Show the overloads of a built-in function while its arguments are typed, the parameter under the cursor highlighted |
 | `definition.enable` | `true` | Go from a table, column or alias of a query to the schema statement or query text that defines it |
 | `highlighting.enable` | `true` | Send the SQL of checked strings as semantic tokens |
 | `highlighting.languages` | `["python", "sql"]` | The buffers to send semantic tokens for: the checked strings of Python files, the statements of `.sql` files |
