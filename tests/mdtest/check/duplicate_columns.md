@@ -51,13 +51,14 @@ class Row:
     id: int
 
 
-# error: [duplicate-column] "columns `person.id`, `p.id` and `p.owner_id AS id` are all named `id`, and a row mapped by name keeps only the last: alias one, as in `p.owner_id AS id_3`"
+# error: [duplicate-column] "columns `person.id`, `p.id` and `p.owner_id AS id` are all named `id`, and a row mapped by name keeps only the last: alias one, as in `p.owner_id AS p_id`"
 q = SQL[Row]("--sql\nSELECT person.id, p.id, p.owner_id AS id FROM person JOIN pet AS p ON p.owner_id = person.id")
 ```
 
-## A `dict` row
+## A `dict` or `Mapping` row
 
 ```python
+from collections.abc import Mapping
 from typing import Any
 
 from sqlty import SQL
@@ -66,6 +67,8 @@ type Row = dict[str, Any]
 
 # error: [duplicate-column] "columns `person.id` and `p.id`"
 q = SQL[dict[str, Any]]("--sql\nSELECT person.id, p.id FROM person JOIN pet AS p ON p.owner_id = person.id")
+# error: [duplicate-column] "columns `person.id` and `p.id`"
+m = SQL[Mapping[str, Any]]("--sql\nSELECT person.id, p.id FROM person JOIN pet AS p ON p.owner_id = person.id")
 # error: [duplicate-column] "columns `person.id` and `p.id`"
 r = SQL[Row]("--sql\nSELECT person.id, p.id FROM person JOIN pet AS p ON p.owner_id = person.id")
 ```

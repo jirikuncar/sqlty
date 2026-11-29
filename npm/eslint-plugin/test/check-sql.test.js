@@ -152,6 +152,12 @@ tester.run("check-sql", rule, {
       ],
     },
     {
+      name: "columns that fieldTransform gives one key",
+      options: options({ targets: [{ tag: "sql", fieldTransform: "camel" }] }),
+      code: 'sql<{ wrong: string }>`SELECT created_at, "createdAt" FROM (SELECT created_at, created_at AS "createdAt" FROM users) t`',
+      errors: [{ message: "Columns `created_at` and `createdAt` both become the key `createdAt`: alias one [row-type]" }],
+    },
+    {
       name: "a rule set to warn",
       options: options({ rules: { "unknown-column": "warn" } }),
       code: "sql`SELECT nope FROM users`",

@@ -29,6 +29,18 @@ export function rowType(columns, target, driver, overrides = {}) {
   return target.transform ? target.transform.replaceAll("{type}", type) : type;
 }
 
+/** The first two of `columns` that `target`'s `fieldTransform` gives one key, as `[first, second, key]`. */
+function sharedKey(columns, target) {
+  const rename = fields[target.fieldTransform] ?? ((name) => name);
+  const seen = new Map();
+  for (const { name } of columns) {
+    const shared = key(rename(name));
+    const first = seen.get(shared);
+    if (first !== undefined && first !== name) return [first, name, shared];
+    seen.set(shared, name);
+  }
+}
+
 const ESCAPE = /\\(u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|\r\n|[^])/y;
 const SIMPLE = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
@@ -128,6 +140,19 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
   if (!answer.returns_rows || !answer.columns || problems.length) return result;
   const type = rowType(answer.columns, target, drivers[settings.driver ?? "postgres"], settings.overrides);
   result.type = type;
+  const shared = !type && !target.skipTypeAnnotations && sharedKey(answer.columns, target);
+  if (shared) {
+    const [first, second, name] = shared;
+    problems.push({
+      rule: "row-type",
+      message: `Columns \`${first}\` and \`${second}\` both become the key \`${name}\`: alias one`,
+      severity: "error",
+      missing: false,
+      start: tag.start,
+      end: tag.end,
+      fix: [],
+    });
+  }
   if (!type || target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
   const [start, end] = typeArguments ? [typeArguments.start, typeArguments.end] : [tag.end, tag.end];
   problems.push({

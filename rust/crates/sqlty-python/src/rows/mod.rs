@@ -305,9 +305,7 @@ impl<'a> Check<'a> {
                 }
                 Some(target) => {
                     let base = unparse(target, &source.text);
-                    if is_dict(&base) {
-                        ctx.dicts.push((line, base, query, span));
-                    } else if ctx.type_defs.contains(&base) {
+                    if is_dict(&base) || ctx.type_defs.contains(&base) {
                         resolved.push((line, base, query, span));
                     } else {
                         ctx.aliased.push(((line, name, query, span), target));
@@ -317,7 +315,7 @@ impl<'a> Check<'a> {
         }
         let (dicts, resolved): (Vec<RowQuery>, Vec<RowQuery>) =
             resolved.into_iter().partition(|query| is_dict(&query.1));
-        ctx.dicts.extend(dicts);
+        ctx.dicts = dicts;
         ctx.user_queries = resolved
             .into_iter()
             .filter(|query| ctx.type_defs.contains(&query.1))
@@ -524,12 +522,12 @@ fn check_structural(
     }
 }
 
-/// Whether `row_type` is spelled as a `dict`, whose keys are the column names.
+/// Whether `row_type` is spelled as a mapping (`dict[str, Any]`), whose keys are the column
+/// names.
 fn is_dict(row_type: &str) -> bool {
-    matches!(
-        row_type.split('[').next(),
-        Some("dict" | "Dict" | "typing.Dict")
-    )
+    let head = row_type.split('[').next().unwrap_or_default();
+    let head = head.rsplit_once('.').map_or(head, |(_, name)| name);
+    json_shape::MAPPINGS.contains(&head)
 }
 
 /// `duplicate-column` for the `columns` of `query`, read into a row mapped by name.
@@ -565,13 +563,16 @@ fn keep_last(columns: &mut Vec<RowColumn>) {
     if last.len() == columns.len() {
         return;
     }
-    let mut kept = columns
+    let kept: Vec<bool> = columns
         .iter()
         .enumerate()
         .map(|(index, column)| last[column.name.as_str()] == index)
-        .collect::<Vec<_>>()
-        .into_iter();
-    columns.retain(|_| kept.next().unwrap_or(true));
+        .collect();
+    let mut index = 0;
+    columns.retain(|_| {
+        index += 1;
+        kept[index - 1]
+    });
 }
 
 /// Rows named by a module-level alias of a tuple or scalar type (`type Row = tuple[int, str]`).

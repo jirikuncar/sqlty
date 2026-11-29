@@ -1,8 +1,8 @@
 //! `duplicate-column`: result columns that share a name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use sqlparser::ast::{CastKind, Expr, SelectItem, Statement};
+use sqlparser::ast::{CastKind, Expr, Ident, SelectItem, Statement};
 
 use super::dialect::SqlDialect;
 use super::preprocess::parse_first;
@@ -30,28 +30,25 @@ pub fn duplicate_columns(
     }
     shared.sort_by_key(|(_, at)| at[0]);
     let sources = sources(sql, dialect, schema).filter(|sources| sources.len() == names.len());
+    let taken: HashSet<&str> = names.iter().copied().collect();
     shared
         .into_iter()
         .map(|(name, at)| {
             let items: Vec<String> = at
                 .iter()
                 .map(|&i| match &sources {
-                    Some(sources) => format!("`{}`", sources[i].0),
+                    Some(sources) => format!("`{}`", sources[i].text),
                     None => (i + 1).to_string(),
                 })
                 .collect();
-            let last = sources
-                .as_ref()
-                .map_or(name, |sources| sources[at[at.len() - 1]].1.as_str());
-            let alias = match last.split_once('.') {
-                Some((qualifier, column)) if column == name => format!("{qualifier}_{name}"),
-                _ => format!("{name}_{}", at.len()),
-            };
+            let last = sources.as_ref().map(|sources| &sources[at[at.len() - 1]]);
+            let alias = alias(name, last, at.len(), &taken);
+            let expr = last.map_or(name, |last| last.expr.as_str());
             let (listed, tail) = items.split_at(items.len() - 1);
             let quantity = if items.len() == 2 { "both" } else { "all" };
             format!(
                 "columns {} and {} are {quantity} named `{name}`, and a row mapped by name keeps \
-                 only the last: alias one, as in `{last} AS {alias}`",
+                 only the last: alias one, as in `{expr} AS {alias}`",
                 listed.join(", "),
                 tail[0],
             )
@@ -59,9 +56,43 @@ pub fn duplicate_columns(
         .collect()
 }
 
-/// The text of each result column's projection item, `*` expanded and without the `::TYPE`
-/// the expansion adds, and of its expression.
-fn sources(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<(String, String)>> {
+/// A projection item: its text, and that of its expression.
+struct Source {
+    text: String,
+    expr: String,
+    /// `t` and `id` of a `t.id`.
+    qualified: Option<(Ident, Ident)>,
+}
+
+/// A name for `last`, the `count`-th column named `name`, that no column has: `t_id` for a
+/// `t.id`, else `id_2`, ..., quoted as `last` is.
+fn alias(name: &str, last: Option<&Source>, count: usize, taken: &HashSet<&str>) -> Ident {
+    let (base, quote) = match last.and_then(|last| last.qualified.as_ref()) {
+        Some((table, column)) => (
+            format!("{}_{name}", table.value),
+            table.quote_style.or(column.quote_style),
+        ),
+        None => (format!("{name}_{count}"), None),
+    };
+    let unique = (1..)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}_{n}")
+            }
+        })
+        .find(|candidate| !taken.contains(candidate.as_str()))
+        .unwrap_or(base);
+    Ident {
+        quote_style: quote,
+        ..Ident::new(unique)
+    }
+}
+
+/// Each result column's projection item, `*` expanded and without the `::TYPE` the expansion
+/// adds.
+fn sources(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<Source>> {
     let expanded = expand_star(sql, dialect, schema);
     let (routed, _) = super::route(sql, dialect, schema);
     let Statement::Query(query) = parse_first(
@@ -72,19 +103,33 @@ fn sources(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<
         return None;
     };
     let select = leftmost_select(&query.body)?;
-    Some(
-        select
-            .projection
-            .iter()
-            .map(|item| match item {
+    select
+        .projection
+        .iter()
+        .map(|item| {
+            let (text, expr) = match item {
                 SelectItem::UnnamedExpr(Expr::Cast {
                     kind: CastKind::DoubleColon,
                     expr,
                     ..
-                }) => (expr.to_string(), expr.to_string()),
-                SelectItem::ExprWithAlias { expr, .. } => (item.to_string(), expr.to_string()),
-                item => (item.to_string(), item.to_string()),
+                }) => (expr.to_string(), expr.as_ref()),
+                SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+                    (item.to_string(), expr)
+                }
+                _ => return None,
+            };
+            let qualified = match expr {
+                Expr::CompoundIdentifier(parts) if parts.len() > 1 => Some((
+                    parts[parts.len() - 2].clone(),
+                    parts[parts.len() - 1].clone(),
+                )),
+                _ => None,
+            };
+            Some(Source {
+                text,
+                expr: expr.to_string(),
+                qualified,
             })
-            .collect(),
-    )
+        })
+        .collect::<Option<Vec<_>>>()
 }

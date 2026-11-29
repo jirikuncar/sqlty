@@ -126,6 +126,23 @@ fn duplicate_columns_name_their_projection_items() {
           the last: alias one, as in `u.id AS u_id`"
         ],
     );
+    let suggested = |names: &[&str], sql: &str| {
+        duplicates(names, sql)[0]
+            .rsplit_once(" as in ")
+            .map(|(_, tail)| tail.to_string())
+    };
+    assert_eq!(
+        suggested(&["id", "id"], r#"SELECT t.id, "U".id FROM t, u AS "U""#).as_deref(),
+        Some(r#"`"U".id AS "U_id"`"#)
+    );
+    assert_eq!(
+        suggested(
+            &["id", "id", "u_id"],
+            "SELECT t.id, u.id, t.a AS u_id FROM t, u"
+        )
+        .as_deref(),
+        Some("`u.id AS u_id_2`")
+    );
     assert_eq!(
         duplicates(&["id", "id", "id"], "SELECT id, t.id, a AS id FROM t"),
         ["columns `id`, `t.id` and `a AS id` are all named `id`, and a row mapped by name keeps \
