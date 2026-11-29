@@ -4,22 +4,10 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-  # Every input of a wheel or binary, so a release finds main's build of it; the README
-  # too goes into the wheel, but waits for the release's version bump to be built.
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/pypi.yml
-      - LICENSE
-      - npm/**
-      - pyproject.toml
-      - rust/Cargo.lock
-      - rust/Cargo.toml
-      - rust/crates/**
-      - rust-toolchain.toml
-      - scripts/package_binaries.py
-      - skills/**
-      - src/**
+  # Every wheel and binary, once a day when their inputs changed, so a release finds that
+  # build of them (see `reuse`) and a macOS or Windows break shows up the next morning.
+  schedule:
+    - cron: "23 2 * * *"
   pull_request:
     paths:
       - .github/workflows/pypi.yml
@@ -27,9 +15,10 @@ on:
       - pyproject.toml
       - rust/Cargo.lock
       - rust/Cargo.toml
-      - rust/crates/**
+      - rust/crates/*/Cargo.toml
       - rust-toolchain.toml
       - scripts/package_binaries.py
+      - scripts/stage_skills.sh
 
 permissions:
   contents: read
@@ -41,9 +30,10 @@ concurrency:
 # sqlty needs its compiled extension, so every supported platform gets a wheel;
 # other platforms build from the sdist with a Rust toolchain.
 jobs:
-  # A release, or a run by hand, publishes what main built from the same inputs, found by
-  # the hash of those inputs, and builds only when main never did. Only a push to main
-  # records a build, so a pull request's artifacts are never published.
+  # A release, or a run by hand, publishes what the nightly run built from the same inputs,
+  # found by the hash of those inputs, and builds only when it never did. The nightly run
+  # skips inputs it already built. Only it and a run by hand on main record a build, so
+  # the release publishes what TestPyPI got, and never a pull request's artifacts.
   reuse:
     name: Find main's build of these inputs
     runs-on: ubuntu-latest
@@ -62,14 +52,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          REUSE: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+          REUSE: ${{ github.event_name != 'pull_request' }}
         run: |
           key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md pyproject.toml \
-            rust rust-toolchain.toml skills src | git hash-object --stdin)
+            rust rust-toolchain.toml scripts/stage_skills.sh skills src | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
-            pushed=$(gh api "repos/$REPO/actions/runs/$run" --jq '.event == "push" and .head_branch == "main" and .path == ".github/workflows/pypi.yml" and .repository.full_name == env.REPO')
+            pushed=$(gh api "repos/$REPO/actions/runs/$run" --jq '(.event == "schedule" or .event == "workflow_dispatch" or .event == "push") and .head_branch == "main" and .path == ".github/workflows/pypi.yml" and .repository.full_name == env.REPO')
             if [ "$pushed" = true ]; then
               echo "Reusing the build of https://github.com/$REPO/actions/runs/$run"
               echo "run-id=$run" >> "$GITHUB_OUTPUT"
@@ -113,8 +103,8 @@ jobs:
             target: aarch64
       fail-fast: false
 
-    # A pull request builds the Linux x86_64 wheel only; a push to main, a release, or a
-    # run by hand builds all of them, so main catches a macOS or Windows break before a release.
+    # A pull request builds the Linux x86_64 wheel only; the nightly run, a release, or a
+    # run by hand builds all of them.
     env:
       SKIP: ${{ github.event_name == 'pull_request' && !matrix.pr }}
 
@@ -133,6 +123,12 @@ jobs:
             3.14
             3.15
             3.15t
+
+      # library-skills finds a package's skills at <package>/.agents/skills/ (sqlty/ in the wheel).
+      - name: Stage the Agent Skills in the package
+        if: env.SKIP != 'true'
+        shell: bash
+        run: scripts/stage_skills.sh
 
       - name: Build wheels
         if: env.SKIP != 'true'
@@ -223,6 +219,9 @@ jobs:
           version: "0.13.7"
           enable-cache: false
 
+      - name: Stage the Agent Skills in the package
+        run: scripts/stage_skills.sh
+
       - name: Build sdist
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
@@ -311,7 +310,7 @@ jobs:
 
   record:
     name: Record the build of these inputs
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: [reuse, build-wheels, build-sdist, build-binaries]
     runs-on: ubuntu-latest
     steps:
@@ -428,6 +427,8 @@ jobs:
   # @sqlty/wasm: the engine as WebAssembly, for browsers, editors and Node.js.
   build-wasm:
     name: Build @sqlty/wasm
+    needs: reuse
+    if: github.event_name != 'schedule' || needs.reuse.outputs.run-id == ''
     runs-on: ubuntu-latest
 
     steps:

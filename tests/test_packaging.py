@@ -88,6 +88,7 @@ def test_maturin_ships_magic_pth() -> None:
     """
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert "src/sqlty_magic.pth" in pyproject["tool"]["maturin"]["include"]
+    assert "src/sqlty/.agents/skills/**/*" in pyproject["tool"]["maturin"]["include"]
     assert pyproject["build-system"]["requires"] == ["maturin>=1.15,<2.0"]
     assert PTH.is_file()
 
@@ -275,6 +276,11 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
     assert main["version"] == "1.2.3"
     assert json.loads((modules / "sqlty" / "package.json").read_text()) == {**main, "name": "sqlty"}
     assert set(main["optionalDependencies"].values()) == {"1.2.3"}
+    skills = {p.relative_to(ROOT / "skills") for p in (ROOT / "skills").rglob("SKILL.md")}
+    for name in ("@sqlty/cli", "sqlty"):
+        packaged = modules / name / ".agents" / "skills"
+        assert {p.relative_to(packaged) for p in packaged.rglob("SKILL.md")} == skills
+    assert ".agents/skills" in main["files"]
     assert (linux["os"], linux["cpu"], linux["files"]) == (["linux"], ["x64"], ["bin/sqlty"])
     readme = (modules / "@sqlty" / "cli-linux-x64" / "README.md").read_text()
     assert "for Linux x64" in readme

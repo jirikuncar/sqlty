@@ -9,12 +9,12 @@ use serde_json::{json, Value};
 
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
-use crate::{run, CompletionContext, Diagnostic, Edit, Settings, Severity, Workspace};
+use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 
 /// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
-        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\n",
+        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
     );
     for i in 0..540 {
         sql += &format!("CREATE TABLE t{i} (id INT);\n");
@@ -72,11 +72,16 @@ impl Workspace for Fake {
         } else {
             Severity::Error
         };
+        let rule = if text.contains("unused") {
+            "unused-cte"
+        } else {
+            "stale-type"
+        };
         self.checked = text.to_string();
         Ok(text
             .match_indices("bad")
             .map(|(at, _)| Diagnostic {
-                rule: "stale-type".to_string(),
+                rule: rule.to_string(),
                 message: "bad should be good".to_string(),
                 severity,
                 start: at,
@@ -94,6 +99,15 @@ impl Workspace for Fake {
                     },
                 ],
                 source: None,
+                related: text
+                    .find("good")
+                    .map(|at| Related {
+                        start: at,
+                        end: at + 4,
+                        message: "good is here".to_string(),
+                    })
+                    .into_iter()
+                    .collect(),
             })
             .collect())
     }
@@ -134,6 +148,7 @@ impl Workspace for Fake {
             end: 7,
             fix: Vec::new(),
             source: Some("sqlty breaking (backward)".to_string()),
+            related: Vec::new(),
         };
         Ok(vec![
             (self.root.join("gone.py"), vec![finding.clone()]),
@@ -160,6 +175,9 @@ impl Workspace for Fake {
                 .match_indices("run(")
                 .map(|(at, _)| at + 4)
                 .collect(),
+            schema_sql: None,
+            schema_files: Vec::new(),
+            query_format: None,
         })
     }
 }
@@ -295,10 +313,20 @@ fn utf8() -> Value {
 #[test]
 fn diagnostics_are_published_in_utf16_units() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "é = bad\n");
+    client.open("file:///work/q.py", "é = bad\né = good\n");
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["version"], 1);
     let diagnostic = &published["diagnostics"][0];
+    assert_eq!(
+        diagnostic["relatedInformation"],
+        json!([{
+            "location": {
+                "uri": "file:///work/q.py",
+                "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}},
+            },
+            "message": "good is here",
+        }])
+    );
     assert_eq!(
         diagnostic["range"]["start"],
         json!({"line": 0, "character": 4})
@@ -314,6 +342,10 @@ fn diagnostics_are_published_in_utf16_units() {
         diagnostic["codeDescription"]["href"],
         "https://sqlty.kuncar.dev/reference/rules/stale-type/"
     );
+    assert_eq!(diagnostic["tags"], Value::Null);
+    client.open("file:///work/u.py", "unused = bad\n");
+    let published = client.notification("textDocument/publishDiagnostics");
+    assert_eq!(published["diagnostics"][0]["tags"], json!([1]));
     client.shutdown();
 }
 
@@ -517,11 +549,11 @@ fn other_languages_and_requests_are_left_alone() {
     let mut client = Client::start(&json!({}));
     let document = json!({"uri": "file:///work/q.txt", "languageId": "plaintext", "version": 1, "text": "bad"});
     client.notify("textDocument/didOpen", json!({"textDocument": document}));
-    let definition = client.request(
-        "textDocument/definition",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "position": {"line": 0, "character": 0}}),
+    let references = client.request(
+        "textDocument/references",
+        json!({"textDocument": {"uri": "file:///work/q.py"}, "position": {"line": 0, "character": 0}, "context": {"includeDeclaration": true}}),
     );
-    assert_eq!(definition, json!({"error": -32601}));
+    assert_eq!(references, json!({"error": -32601}));
     let rest = client.shutdown();
     assert!(
         !rest
@@ -642,12 +674,19 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
         (json!({"completion": {"enable": false}}), false, true, true),
         (json!({"hover": {"enable": false}}), true, false, true),
         (
+            json!({"signatureHelp": {"enable": false}}),
+            true,
+            true,
+            true,
+        ),
+        (
             json!({"highlighting": {"enable": false}}),
             true,
             true,
             false,
         ),
     ] {
+        let signatures = options.pointer("/signatureHelp/enable") != Some(&json!(false));
         let (server, connection) = Connection::memory();
         let thread = std::thread::spawn(move || {
             run(&server, |_: &Path, _: &Settings| -> Result<Fake, String> {
@@ -678,8 +717,19 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
                     "number",
                     "comment",
                     "operator",
-                    "parameter"
+                    "parameter",
+                    "function",
+                    "class",
+                    "interface",
+                    "namespace",
+                    "variable",
+                    "property",
+                    "type"
                 ])
+            );
+            assert_eq!(
+                tokens["legend"]["tokenModifiers"],
+                json!(["declaration", "defaultLibrary", "deprecated"])
             );
         } else {
             assert!(tokens.is_null(), "{tokens}");
@@ -688,6 +738,13 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
             result["capabilities"]["hoverProvider"],
             if hover { json!(true) } else { Value::Null }
         );
+        let signature = &result["capabilities"]["signatureHelpProvider"];
+        if signatures {
+            assert_eq!(signature["triggerCharacters"], json!(["(", ","]));
+            assert_eq!(signature["retriggerCharacters"], json!([","]));
+        } else {
+            assert!(signature.is_null(), "{signature}");
+        }
         let provider = &result["capabilities"]["completionProvider"];
         if advertised {
             assert_eq!(provider["triggerCharacters"], json!(["."]));
@@ -718,10 +775,9 @@ fn a_request_before_initialized_is_answered() {
         opened: Arc::default(),
     };
     client.request("initialize", json!({"capabilities": {}}));
-    let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}});
     let answer = client.request(
-        "textDocument/semanticTokens/range",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range}),
+        "textDocument/documentLink",
+        json!({"textDocument": {"uri": "file:///work/q.py"}}),
     );
     assert_eq!(answer, json!({"error": -32601}), "method not found");
     client.notify("initialized", json!({}));
@@ -752,6 +808,11 @@ fn completion_after_a_dot_lists_the_columns() {
     assert_eq!(
         resolved["documentation"]["value"],
         "Column of `u`: `INT NOT NULL`"
+    );
+    let resolved = client.request("completionItem/resolve", found["items"][1].clone());
+    assert_eq!(
+        resolved["documentation"]["value"],
+        "Column of `u`: `TEXT NULL`\n\nShown on the profile"
     );
     client.shutdown();
 }
@@ -892,6 +953,85 @@ fn hover_says_what_a_word_of_a_query_is() {
     assert_eq!(client.hover("file:///work/q.py", 0, 1), Value::Null);
     assert_eq!(client.hover("file:///nowhere/q.py", 0, 1), Value::Null);
     client.shutdown();
+    signature_help_shows_the_overloads_of_a_call();
+    past_the_last_parameter_none_is_active();
+}
+
+impl Client {
+    fn signature_help(&mut self, uri: &str, line: u32, character: u32) -> Value {
+        let position = json!({"line": line, "character": character});
+        self.request(
+            "textDocument/signatureHelp",
+            json!({"textDocument": {"uri": uri}, "position": position}),
+        )
+    }
+}
+
+/// Signature help of `left` and `upper`, checked from `hover_says_what_a_word_of_a_query_is`.
+fn signature_help_shows_the_overloads_of_a_call() {
+    let mut client = Client::start(&json!({}));
+    let text = "q = \"--sql\\nSELECT left(name, 3), upper(name) FROM users\"\n";
+    client.open("file:///work/q.py", text);
+    client.notification("textDocument/publishDiagnostics");
+    let found = client.signature_help("file:///work/q.py", 0, 30);
+    assert_eq!(
+        found,
+        json!({
+            "signatures": [{
+                "label": "left(string: text, n: integer) -> text",
+                "documentation": {
+                    "kind": "markdown",
+                    "value": "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
+                },
+                "parameters": [{"label": [5, 17]}, {"label": [19, 29]}],
+            }],
+            "activeSignature": 0,
+            "activeParameter": 1,
+        })
+    );
+    let upper = client.signature_help("file:///work/q.py", 0, 40);
+    assert_eq!(upper["signatures"][0]["label"], "upper(text) -> text");
+    assert_eq!(upper["activeParameter"], 0);
+    assert_eq!(
+        client.signature_help("file:///work/q.py", 0, 20),
+        Value::Null
+    );
+    assert_eq!(
+        client.signature_help("file:///nowhere/q.py", 0, 1),
+        Value::Null
+    );
+    client.shutdown();
+}
+
+/// Past the last parameter, the count of parameters: VS Code highlights none.
+fn past_the_last_parameter_none_is_active() {
+    let mut client = Client::start(&json!({}));
+    client.open(
+        "file:///work/q.py",
+        "q = \"--sql\\nSELECT left(name, 3, 4)\"\n",
+    );
+    client.notification("textDocument/publishDiagnostics");
+    let found = client.signature_help("file:///work/q.py", 0, 33);
+    assert_eq!(found["activeParameter"], 2);
+    client.shutdown();
+}
+
+fn signature_help_can_be_turned_off() {
+    let mut client = Client::with(
+        &json!({}),
+        &json!([{"uri": "file:///work", "name": "work"}]),
+        &json!({"signatureHelp": {"enable": false}}),
+    );
+    client.open(
+        "file:///work/q.py",
+        "q = \"--sql\\nSELECT upper(name) FROM users\"\n",
+    );
+    client.notification("textDocument/publishDiagnostics");
+    assert_eq!(
+        client.signature_help("file:///work/q.py", 0, 26),
+        Value::Null
+    );
+    client.shutdown();
 }
 
 #[test]
@@ -905,6 +1045,7 @@ fn hover_can_be_turned_off() {
     client.notification("textDocument/publishDiagnostics");
     assert_eq!(client.hover("file:///work/q.py", 0, 26), Value::Null);
     client.shutdown();
+    signature_help_can_be_turned_off();
 }
 
 impl Client {
@@ -1032,7 +1173,10 @@ fn malformed_and_unknown_messages_change_nothing() {
     for method in [
         "textDocument/completion",
         "textDocument/hover",
+        "textDocument/signatureHelp",
+        "textDocument/definition",
         "textDocument/semanticTokens/full",
+        "textDocument/semanticTokens/range",
         "completionItem/resolve",
         "textDocument/codeAction",
     ] {

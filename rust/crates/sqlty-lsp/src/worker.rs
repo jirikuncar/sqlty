@@ -125,7 +125,7 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
         let index = LineIndex::new(&text, &shared.encoding);
         let published: Vec<_> = diagnostics
             .iter()
-            .map(|d| actions::diagnostic(d, &index))
+            .map(|d| actions::diagnostic(d, &uri, &index))
             .collect();
         shared.background().insert(uri.clone(), published.clone());
         if !shared.documents().contains_key(&uri) {
@@ -149,7 +149,9 @@ where
     let Some(path) = crate::uri::to_path(&uri) else {
         return;
     };
-    let enabled = python && (workspaces.settings.completion || workspaces.settings.highlighting);
+    let settings = &workspaces.settings;
+    let enabled =
+        settings.definition || (python && settings.completion) || settings.highlights(python);
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };
@@ -168,12 +170,25 @@ where
     let index = LineIndex::new(&text, &shared.encoding);
     let published = diagnostics
         .iter()
-        .map(|d| actions::diagnostic(d, &index))
+        .map(|d| actions::diagnostic(d, &uri, &index))
         .collect();
     document.diagnostics = Some((version, diagnostics));
-    let before = highlight::reading(document.completion.as_ref(), &text);
+    let schema = |document: &crate::Document| {
+        document
+            .completion
+            .as_ref()
+            .and_then(|(_, context)| context.schema.as_ref().map(std::sync::Arc::as_ptr))
+    };
+    let before = (
+        highlight::reading(document.completion.as_ref(), &text),
+        schema(document),
+    );
     document.completion = completion.map(|context| (text.clone(), context));
-    let unchanged = before == highlight::reading(document.completion.as_ref(), &text);
+    let unchanged = before
+        == (
+            highlight::reading(document.completion.as_ref(), &text),
+            schema(document),
+        );
     drop(documents);
     shared.publish(uri, published, Some(version));
     if !unchanged {

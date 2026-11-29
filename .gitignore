@@ -30,6 +30,8 @@ rust/target/
 *.dylib
 src/sqlty/_core.cpython-*.so
 src/sqlty/_core.*.pyd
+# The Agent Skills of skills/, staged in the package by scripts/stage_skills.sh
+src/sqlty/.agents/
 
 # Docs build output
 site/
@@ -44,6 +46,7 @@ bench-result.json
 # Claude Code local settings; the instructions and the review skill are shared
 .claude/*
 !.claude/CLAUDE.md
+!.claude/rules/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/compare/
