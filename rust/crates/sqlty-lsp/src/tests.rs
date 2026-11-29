@@ -823,7 +823,10 @@ fn completion_after_a_dot_lists_the_columns() {
     assert_eq!(skeleton["insertTextFormat"], 2);
     assert_eq!(skeleton["textEdit"]["newText"], "SELECT ${1} FROM ${2}");
     let keyword = &client.complete("file:///work/q.py", 1, 40)["items"][0];
-    assert_eq!((&keyword["label"], &keyword["kind"]), (&json!("ALL"), &json!(14)));
+    assert_eq!(
+        (&keyword["label"], &keyword["kind"]),
+        (&json!("ALL"), &json!(14))
+    );
     assert!(keyword.get("insertTextFormat").is_none());
     client.shutdown();
 }
