@@ -136,6 +136,22 @@ broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` i
 broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
+In GitHub Actions, the action in the repository's `go` directory installs the
+`sqlty-vet` of its release and runs it on a module, failing the job on any finding:
+
+```yaml
+- uses: actions/setup-go@v7
+  with:
+    go-version-file: go.mod
+- uses: jirikuncar/sqlty/go@v0.9.0
+  # with:
+  #   working-directory: .  # the directory of go.mod
+  #   packages: ./...
+```
+
+It runs on Linux and macOS runners, and uses a `sqlty-vet` already on `PATH` when there
+is one.
+
 Each finding is reported at the query, or at the `pgxq` call for its arguments. `[rules]`
 sets the severity of every rule: `ignore` turns one off, and any other severity fails
 `go vet`, which has no warnings. What it reports:

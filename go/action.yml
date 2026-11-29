@@ -1,0 +1,49 @@
+name: sqlty go vet
+description: Check the sqlty.SQL[R, P] queries of a Go module against its schema with go vet.
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  packages:
+    description: The packages to vet.
+    default: ./...
+  working-directory:
+    description: The directory of the Go module.
+    default: .
+  version:
+    description: The sqlty release whose sqlty-vet runs; by default the one this action is pinned to, else the latest.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install sqlty-vet
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        REF: ${{ github.action_ref }}
+      run: |
+        if command -v sqlty-vet >/dev/null; then exit 0; fi
+        if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
+        if [[ -z $VERSION && $REF =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then VERSION=${REF#v}; fi
+        if [[ -z $VERSION ]]; then
+          VERSION=$(curl -fsSL https://registry.npmjs.org/@sqlty/cli/latest | jq -r .version)
+        fi
+        platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
+        arch=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
+        package=cli-$platform-$arch
+        bin=$RUNNER_TOOL_CACHE/sqlty-vet/$VERSION/$arch
+        mkdir -p "$bin"
+        curl -fsSL "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz" |
+          tar -xz -C "$bin" --strip-components=2 package/bin/sqlty-vet
+        echo "$bin" >>"$GITHUB_PATH"
+
+    - name: go vet
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        read -ra packages <<<"$PACKAGES"
+        go vet -vettool="$(command -v sqlty-vet)" "${packages[@]}"

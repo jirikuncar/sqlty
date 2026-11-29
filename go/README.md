@@ -28,5 +28,8 @@ make go-vet       # build the engine and rust/target/go/sqlty-vet, go vet the ex
 make go-test      # the analyzer's tests
 ```
 
+In GitHub Actions, `uses: jirikuncar/sqlty/go@vX.Y.Z` installs `sqlty-vet` and runs it
+under `go vet`.
+
 Guide: [Go (go vet and golangci-lint)](https://sqlty.kuncar.dev/recipes/go/). Releases are
 tagged `go/vX.Y.Z`, as Go requires of a module in a subdirectory.

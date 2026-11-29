@@ -389,6 +389,27 @@ jobs:
       - name: Run the Go tests, go vet on the example and build it
         run: make go-test go-example
 
+      - name: Put the sqlty-vet just built on PATH
+        run: echo "$PWD/rust/target/go" >>"$GITHUB_PATH"
+
+      - name: Run the action on the example
+        uses: $/go
+        with:
+          working-directory: go/example
+
+      - name: Run the action on queries that do not match the schema
+        id: broken
+        continue-on-error: true
+        uses: $/go
+        with:
+          working-directory: go/analyzer/testdata
+          packages: ./broken
+
+      - name: The action failed on them
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+        run: test "$OUTCOME" = failure
+
       # The run docs/recipes/go.md shows, on a real database.
       - name: Run the example on PostgreSQL
         working-directory: go/example

@@ -456,6 +456,7 @@ def test_bump_version_writes_every_place(tmp_path: Path) -> None:
         ".codex-plugin/plugin.json": 1,
         ".cursor-plugin/plugin.json": 1,
         "docs/recipes/ci.md": 1,
+        "docs/recipes/go.md": 1,
         "skills/sqlty-ci/SKILL.md": 1,
         "npm/sqlty/package.json": 7,
         "npm/wasm/package.json": 1,
