@@ -7,7 +7,8 @@ description: Type raw SQL in Go as a generic SQL[R, P] string and check each que
 !!! warning "Preview"
     `go get github.com/jirikuncar/sqlty/go` gives `sqlty.SQL` and `pgxq`, which need no
     engine. The analyzer links the engine: `sqlty-vet` comes prebuilt with the native
-    `sqlty` for Linux and macOS, and the golangci-lint plugin builds from a checkout.
+    `sqlty` for macOS and Linux with glibc 2.35 or newer (not Alpine), and the golangci-lint
+    plugin builds from a checkout.
 
 A query in Go is a string, and the struct you scan it into is a guess. pgx reports a
 wrong guess when the query runs, here on the row of a user without posts:
@@ -142,7 +143,7 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | Rule | When |
 |------|------|
 | [`unknown-table`](../reference/rules/unknown-table.md), [`unknown-column`](../reference/rules/unknown-column.md), ... | The SQL rules of `sqlty check`, with the severities of `[rules]` |
-| [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) | A column has no field of `R`, or a field matches no column. Fields match columns as `pgx.RowToStructByName` matches them: the `db` tag, else the name ignoring case and underscores, with the fields of embedded structs |
+| [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) | A column has no field of `R`, a field matches no column, or a later field takes its column. Fields match columns as `pgx.RowToStructByName` matches them: the `db` tag, else the name ignoring case and underscores, with the fields of embedded structs |
 | [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold every value of the column's type: an `int32` for a `BIGINT`. Types the table does not know, interfaces and `pgtype` types are accepted |
 | [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type. |
 | [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer (off by default) |

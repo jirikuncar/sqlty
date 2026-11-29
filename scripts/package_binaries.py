@@ -78,9 +78,7 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
         executable = "sqlty.exe" if platform == "win32" else "sqlty"
         package = out / name
         (package / "bin").mkdir(parents=True)
-        executables = [executable]
-        if (binaries / target / "sqlty-vet").is_file():
-            executables.append("sqlty-vet")
+        executables = [executable] if platform == "win32" else [executable, "sqlty-vet"]
         for file in executables:
             shutil.copy2(binaries / target / file, package / "bin" / file)
             (package / "bin" / file).chmod(0o755)

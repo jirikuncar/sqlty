@@ -50,7 +50,6 @@ type Scanned struct {
 	Name      sql.NullString
 	CreatedAt sql.NullTime `db:"created_at"`
 	Email     any
-	Mail      string `db:"email"`
 }
 
 var GetScanned = sqlty.SQL[Scanned, func(id any)](`
@@ -149,4 +148,10 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	pgxq.QueueAll(&b, &bases, GetByID, 1)
 	pgxq.QueueOne(&b, &base, GetByID, 1)
 	pgxq.QueueExec(&b, SetCost, Money{}, "ok")
+	_, _ = conn.Prepare(ctx, "by_id", string(GetByID))
+}
+
+// Generic takes its row and parameter types from the caller.
+func Generic[R, P any]() sqlty.SQL[R, P] {
+	return "SELECT id, email FROM users WHERE id = $1"
 }

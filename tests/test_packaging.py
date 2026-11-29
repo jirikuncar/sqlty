@@ -317,6 +317,17 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
     assert f"no prebuilt binary for {platform}-{arch}" in found.stderr
 
 
+def test_npm_needs_sqlty_vet_beside_each_unix_binary(tmp_path: Path) -> None:
+    package_binaries = _package_binaries()
+    for target, (platform, _) in package_binaries.TARGETS.items():
+        executable = tmp_path / "bin" / target / ("sqlty.exe" if platform == "win32" else "sqlty")
+        executable.parent.mkdir(parents=True)
+        executable.write_text("#!/bin/sh\n")
+
+    with pytest.raises(FileNotFoundError, match="sqlty-vet"):
+        package_binaries.npm("1.2.3", tmp_path / "bin", tmp_path / "node_modules")
+
+
 def test_homebrew_formula_downloads_the_npm_packages(tmp_path: Path) -> None:
     package_binaries = _package_binaries()
     for platform, arch in package_binaries.TARGETS.values():

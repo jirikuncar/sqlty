@@ -20,8 +20,8 @@ user, err := pgxq.One(ctx, conn, GetUser, "ada@example.com") // user is User
 | `.../go/engine` | The sqlty engine, linked from `rust/target/release/libsqlty_ffi.a` |
 
 `sqlty` and `pgxq` need no engine. The analyzer links it as a static library: `sqlty-vet`
-comes prebuilt with the native `sqlty` (`brew install jirikuncar/sqlty/sqlty`, Linux and
-macOS), and from a checkout of this repository:
+comes prebuilt with the native `sqlty` (`brew install jirikuncar/sqlty/sqlty`, macOS and
+Linux with glibc 2.35 or newer), and from a checkout of this repository:
 
 ```console
 make go-vet       # build the engine and rust/target/go/sqlty-vet, go vet the example

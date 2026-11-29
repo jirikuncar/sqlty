@@ -102,7 +102,7 @@ func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
 	got := []string{canonical(t), canonical(t.Underlying())}
 	for _, w := range want {
 		for _, g := range got {
-			if g == w || strings.HasSuffix(w, "UUID") && strings.HasSuffix(g, "UUID") {
+			if g == w {
 				return true
 			}
 		}

@@ -113,7 +113,7 @@ var severitiesOf sync.Map
 
 // severities are the severities of the rules in the settings of the file at pos, read once.
 func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
-	file := pass.Fset.File(pos).Name()
+	file := pass.Fset.Position(pos).Filename
 	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
 		q, _ := ask(pass, pos, "")
 		if q == nil {
@@ -126,7 +126,7 @@ func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 
 // ask types sql, a query at pos, and reports what the configuration could not read.
 func ask(pass *analysis.Pass, pos token.Pos, sql string) (*engine.Query, error) {
-	file := pass.Fset.File(pos).Name()
+	file := pass.Fset.Position(pos).Filename
 	q, err := projectFor(filepath.Dir(file)).Query(file, sql)
 	if err == nil {
 		for _, w := range q.Warnings {
@@ -148,8 +148,12 @@ func checkQuery(pass *analysis.Pass, lit ast.Expr, sql string, r, p types.Type) 
 	if q.ReturnsRows && q.Columns == nil {
 		return
 	}
-	checkRow(pass, lit, q, r)
-	checkParams(pass, lit, q, p)
+	if _, generic := r.(*types.TypeParam); !generic {
+		checkRow(pass, lit, q, r)
+	}
+	if _, generic := p.(*types.TypeParam); !generic {
+		checkParams(pass, lit, q, p)
+	}
 }
 
 // position is where byte offset of the query's value lies in a raw string; elsewhere the
@@ -251,18 +255,21 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 	if slices.ContainsFunc(q.Columns, func(c engine.Column) bool { return c.Name == "*" }) {
 		return
 	}
-	used := make([]bool, len(q.Columns))
+	scanned := make([]*types.Var, len(q.Columns))
 	for _, f := range fields(st) {
 		i := columnFor(q.Columns, f)
 		if i < 0 {
 			report(pass, at.Pos(), "column-name-mismatch", "%s.%s matches no column of the query (looked for `%s`)", typeName(r), f.v.Name(), f.wanted())
 			continue
 		}
-		used[i] = true
+		if prev := scanned[i]; prev != nil {
+			report(pass, at.Pos(), "column-name-mismatch", "%s.%s is never scanned: %s, after it, also matches column `%s`", typeName(r), prev.Name(), f.v.Name(), q.Columns[i].Name)
+		}
+		scanned[i] = f.v
 		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type())
 	}
 	for i, c := range q.Columns {
-		if !used[i] {
+		if scanned[i] == nil {
 			report(pass, at.Pos(), "column-name-mismatch", "column `%s` has no field in %s", c.Name, typeName(r))
 		}
 	}
@@ -313,18 +320,22 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 	}
 }
 
-// queryCalls are the packages whose calls take a query, then its arguments: the pgxq
-// helpers, and pgx's own Query, QueryRow, Exec and Batch.Queue given string(q).
-var queryCalls = map[string]bool{
-	pgxqPath:                          true,
-	"github.com/jackc/pgx/v5":         true,
-	"github.com/jackc/pgx/v5/pgxpool": true,
+// takesQuery tells whether fn takes a query, then its arguments: the pgxq helpers, and
+// pgx's own Query, QueryRow, Exec and Batch.Queue given string(q).
+func takesQuery(fn *types.Func) bool {
+	switch fn.Pkg().Path() {
+	case pgxqPath:
+		return true
+	case "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgxpool":
+		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Queue"}, fn.Name())
+	}
+	return false
 }
 
 // checkCall compares the arguments given after a query with the query's P.
 func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 	fn, ok := callee(pass, call).(*types.Func)
-	if !ok || fn.Pkg() == nil || !queryCalls[fn.Pkg().Path()] || call.Ellipsis.IsValid() {
+	if !ok || fn.Pkg() == nil || !takesQuery(fn) || call.Ellipsis.IsValid() {
 		return
 	}
 	for i, arg := range call.Args {

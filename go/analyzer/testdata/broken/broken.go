@@ -79,7 +79,14 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Query(ctx, string(GetUser), 42) // want "argument `id` is int, but func\\(id string\\) expects string"
 	var b pgx.Batch
 	var owners []Owner
-	b.Queue(string(Rename), "x") // want "func\\(name string, id int64\\) takes 2 arguments, 1 given"
+	b.Queue(string(Rename), "x")                // want "func\\(name string, id int64\\) takes 2 arguments, 1 given"
 	pgxq.QueueAll(&b, &owners, ListOwners, "x") // want "sqlty\\.NoParams takes 0 arguments, 1 given"
-	_, _ = pgxq.One(ctx, conn, GetUser, 1.5) // want "argument `id` is float64, but func\\(id string\\) expects string"
+	_, _ = pgxq.One(ctx, conn, GetUser, 1.5)    // want "argument `id` is float64, but func\\(id string\\) expects string"
 }
+
+type Twice struct {
+	Email string
+	Mail  string `db:"email"`
+}
+
+var GetTwice = sqlty.SQL[Twice, sqlty.NoParams]("SELECT email FROM users") // want "\\[column-name-mismatch\\] broken\\.Twice\\.Email is never scanned: Mail, after it, also matches column `email`"
