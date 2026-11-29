@@ -118,7 +118,7 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Performance claims** and changes on a check path come with numbers from
   `make bench-ci`, `bench-rust` or a script in the PR, against the merge base, same machine, and identical output.
 - **Comparison pages**: a change that adds a feature listed under "What SQLTy is missing",
-  or changes a row, on a `docs/compare/` page updates that page.
+  or changes a row, on a `docs/vs-*.md` page updates that page.
 - **Public surface**: new API in `sqlty.core.__all__` and
   `docs/reference/python-api.md`; new config keys in `KEY_DOCS` (`scripts/generate_docs.py`) and the playground
   and VS Code settings; generated docs current (`make generate-docs`).

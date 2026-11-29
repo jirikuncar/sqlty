@@ -133,15 +133,15 @@ def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
     """A comparison page gets a TechArticle with its keywords and its common questions as FAQ."""
     script = _script("structured_data")
     root = "https://example.com/"
-    (tmp_path / "compare" / "x").mkdir(parents=True)
+    (tmp_path / "vs-x").mkdir()
     (tmp_path / "index.html").write_text(
         f'<link rel="canonical" href="{root}"><meta property="og:site_name" content="SQLTy">'
     )
-    page = tmp_path / "compare" / "x" / "index.html"
+    page = tmp_path / "vs-x" / "index.html"
     page.write_text(
-        f'<head><title>SQLTy vs X - SQLTy</title><link rel="canonical" href="{root}compare/x/">'
+        f'<head><title>SQLTy vs X - SQLTy</title><link rel="canonical" href="{root}vs-x/">'
         '<meta name="keywords" content="x alternative, typed SQL"></head>'
-        '<a href="https://github.com/o/r/edit/main/docs/compare/x.md">Edit</a><article>'
+        '<a href="https://github.com/o/r/edit/main/docs/vs-x.md">Edit</a><article>'
         '<h1>SQLTy vs X</h1><h2 id="common-questions">Common questions</h2>'
         '<h3 id="both">Can I use both?</h3><p>Yes.</p></article>'
     )
@@ -469,7 +469,7 @@ def test_every_place_has_the_release_version() -> None:
     assert found.returncode == 0, f"run `scripts/bump_version.py VERSION`:\n{found.stderr}"
 
 
-COMPARISONS = sorted((ROOT / "docs" / "compare").glob("*.md"))
+COMPARISONS = [ROOT / "docs" / "alternatives.md", *sorted((ROOT / "docs").glob("vs-*.md"))]
 
 
 @pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
@@ -491,7 +491,7 @@ def test_comparison_page_has_search_metadata(page: Path) -> None:
 
     text = page.read_text()
     assert yaml.safe_load(text.split("---\n", 2)[1])["keywords"]
-    assert page.name == "index.md" or "\n## Common questions\n\n### " in text
+    assert page.name == "alternatives.md" or "\n## Common questions\n\n### " in text
 
 
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:

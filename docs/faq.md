@@ -152,7 +152,7 @@ checks them statically, with no database, for PostgreSQL, MySQL, SQLite and
 DuckDB, and it also infers nullability. asyncpg_typed types the rows of asyncpg's
 own methods (sqlty through its `sqlty.drivers.asyncpg` helpers) and compares `StrEnum`
 values with the database, which sqlty doesn't yet.
-See [asyncpg_typed](compare/asyncpg-typed.md).
+See [asyncpg_typed](vs-asyncpg-typed.md).
 
 ## Which Python versions are supported?
 

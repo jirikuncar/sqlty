@@ -142,8 +142,8 @@ run `sqlty breaking` on every pull request.
 
 ## Other migration linters
 
-[SQLTy vs Squawk](compare/squawk.md), [SQLTy vs MigrationPilot](compare/migrationpilot.md)
-and [SQLTy vs pgdeadbolt](compare/pgdeadbolt.md) compare these rules with dedicated
+[SQLTy vs Squawk](vs-squawk.md), [SQLTy vs MigrationPilot](vs-migrationpilot.md)
+and [SQLTy vs pgdeadbolt](vs-pgdeadbolt.md) compare these rules with dedicated
 PostgreSQL migration linters.
 
 ## Sources

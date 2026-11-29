@@ -35,7 +35,7 @@ GROUPS = {
     "params": "Parameter rules",
     "migration": "Zero-downtime PostgreSQL migration rules",
 }
-ARTICLES = ("guide/", "recipes/", "compare/")
+ARTICLES = ("guide/", "recipes/", "vs-", "alternatives/")
 PROBLEMS = {"recipes/eslint/": "what-it-solves"}
 AUTHOR = {"@type": "Person", "name": "Jiri Kuncar", "url": "https://github.com/jirikuncar"}
 
@@ -239,7 +239,7 @@ def json_ld(site: Path, dates: dict[str, str]) -> dict[str, Page]:
             blocks.append(faq(page, [s for s in page.sections if s["tag"] == "h2"]))
         if url in PROBLEMS:
             blocks.append(faq(page, subsections(page, PROBLEMS[url])))
-        if url.startswith("compare/") and (questions := subsections(page, "common-questions")):
+        if url.startswith("vs-") and (questions := subsections(page, "common-questions")):
             blocks.append(faq(page, questions))
         path.write_text(embed(html, *blocks))
     return pages

@@ -21,22 +21,30 @@ nav = [
     { "FAQ" = "faq.md" },
   ] },
   { "Compare" = [
-    { "Overview" = "compare/index.md" },
-    { "sqlc" = "compare/sqlc.md" },
-    { "SQLx" = "compare/sqlx.md" },
-    { "asyncpg_typed" = "compare/asyncpg-typed.md" },
-    { "aiosql and PugSQL" = "compare/aiosql.md" },
-    { "ioj/sqlty" = "compare/ioj-sqlty.md" },
-    { "Other languages" = "compare/other-languages.md" },
-    { "SQLAlchemy" = "compare/sqlalchemy.md" },
-    { "Django ORM" = "compare/django.md" },
-    { "sqruff" = "compare/sqruff.md" },
-    { "SQLFluff" = "compare/sqlfluff.md" },
-    { "sqlglot" = "compare/sqlglot.md" },
-    { "Inline SQL" = "compare/inline-sql.md" },
-    { "Squawk" = "compare/squawk.md" },
-    { "MigrationPilot" = "compare/migrationpilot.md" },
-    { "pgdeadbolt" = "compare/pgdeadbolt.md" },
+    { "Overview" = "alternatives.md" },
+    { "Typed SQL" = [
+      { "sqlc" = "vs-sqlc.md" },
+      { "SQLx" = "vs-sqlx.md" },
+      { "asyncpg_typed" = "vs-asyncpg-typed.md" },
+      { "aiosql and PugSQL" = "vs-aiosql.md" },
+      { "ioj/sqlty" = "vs-ioj-sqlty.md" },
+      { "Other languages" = "vs-other-languages.md" },
+    ] },
+    { "ORMs" = [
+      { "SQLAlchemy" = "vs-sqlalchemy.md" },
+      { "Django ORM" = "vs-django.md" },
+    ] },
+    { "SQL linters and libraries" = [
+      { "sqruff" = "vs-sqruff.md" },
+      { "SQLFluff" = "vs-sqlfluff.md" },
+      { "sqlglot" = "vs-sqlglot.md" },
+      { "Inline SQL" = "vs-inline-sql.md" },
+    ] },
+    { "Migration linters" = [
+      { "Squawk" = "vs-squawk.md" },
+      { "MigrationPilot" = "vs-migrationpilot.md" },
+      { "pgdeadbolt" = "vs-pgdeadbolt.md" },
+    ] },
   ] },
   { "Guide" = [
     { "Writing queries" = "guide/writing-queries.md" },
@@ -216,7 +224,7 @@ the Codex, Cursor and Copilot steps are in \
   "faq.md",
 ]
 "Guide" = ["guide/*.md"]
-"Comparisons" = ["compare/*.md"]
+"Comparisons" = ["alternatives.md", "vs-*.md"]
 "Optional" = [
   "recipes/*.md",
   "reference/python-api.md",

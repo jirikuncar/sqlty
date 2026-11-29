@@ -2,9 +2,9 @@
 {% block content %}
   <h1>404 - Not found</h1>
   <script>
-    // Pages that moved under compare/.
+    // Pages that moved to vs-<tool>/.
     const base = new URL({{ config.site_url | tojson }}).pathname;
     const page = location.pathname.slice(base.length).replace(/(index\.html)?$/, "").replace(/([^/])$/, "$1/");
-    if (location.pathname.startsWith(base) && ["sqlc/", "sqlx/"].includes(page)) location.replace(`${base}compare/${page}${location.search}${location.hash}`);
+    if (location.pathname.startsWith(base) && ["sqlc/", "sqlx/"].includes(page)) location.replace(`${base}vs-${page}${location.search}${location.hash}`);
   </script>
 {% endblock %}
