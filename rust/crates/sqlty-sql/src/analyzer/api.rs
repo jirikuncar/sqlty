@@ -399,6 +399,7 @@ impl Parsed {
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(columns) = analyzer.statement_columns(stmt);
+        analyzer.check_argument_counts(stmt);
         if contains_with(self.input.text()) {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);

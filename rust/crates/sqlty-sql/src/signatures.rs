@@ -113,6 +113,23 @@ pub fn signatures(dialect: SqlDialect, name: &str) -> &'static [Signature] {
     &[]
 }
 
+/// The built-in functions of `dialect` that return rows, each once; `None` for a dialect
+/// without a catalog. O(n) in the size of the catalog.
+pub(crate) fn set_returning(dialect: SqlDialect) -> Option<Vec<&'static str>> {
+    let catalogs = catalogs(dialect);
+    if catalogs.is_empty() {
+        return None;
+    }
+    let mut names: Vec<&str> = catalogs
+        .iter()
+        .flat_map(|catalog| catalog.signatures)
+        .filter(|s| s.returns.starts_with("setof ") || s.returns.starts_with("TABLE"))
+        .map(|s| s.name)
+        .collect();
+    names.dedup();
+    Some(names)
+}
+
 /// The built-in functions of `dialect` whose name starts with `prefix`, case-insensitively,
 /// by name, each as its overloads. O(log n) in the size of the catalog, then O(1) per overload.
 pub fn with_prefix(

@@ -172,7 +172,7 @@ impl<'a> Analyzer<'a> {
 
     /// A function name for messages: lower case, except that a PostgreSQL name keeping its
     /// case is quoted.
-    fn display_name(&self, name: &ObjectName) -> String {
+    pub(super) fn display_name(&self, name: &ObjectName) -> String {
         if self.dialect != SqlDialect::Postgres {
             return name.to_string().to_lowercase();
         }
@@ -648,6 +648,9 @@ impl<'a> Analyzer<'a> {
 
     /// A function call: a built-in by its [`Returns`] rule, else one the schema defines.
     fn call_typed(&self, func: &Function, scope: &Scope) -> Inferred<Typed> {
+        if self.diag.enabled() {
+            self.check_arguments(func);
+        }
         let name = self.builtin_name(&func.name);
         if let (FunctionArguments::Subquery(query), "ARRAY", SqlDialect::Postgres) =
             (&func.args, name.as_str(), self.dialect)
