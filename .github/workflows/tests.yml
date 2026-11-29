@@ -389,13 +389,17 @@ jobs:
       - name: Run the Go tests, go vet on the example and build it
         run: make go-test go-example
 
-      - name: Put the sqlty-vet just built on PATH
-        run: echo "$PWD/rust/target/go" >>"$GITHUB_PATH"
+      # The action installs a version into the tool cache once; `dev` is the one just built.
+      - name: Put the sqlty-vet just built in the tool cache
+        run: |
+          mkdir -p "$RUNNER_TOOL_CACHE/sqlty-vet/dev/$RUNNER_ARCH"
+          cp rust/target/go/sqlty-vet "$RUNNER_TOOL_CACHE/sqlty-vet/dev/$RUNNER_ARCH/"
 
       - name: Run the action on the example
         uses: $/go
         with:
           working-directory: go/example
+          version: dev
 
       - name: Run the action on queries that do not match the schema
         id: broken
@@ -403,12 +407,26 @@ jobs:
         uses: $/go
         with:
           working-directory: go/analyzer/testdata
-          packages: ./broken
+          args: -tags=sqlty ./broken
+          version: dev
 
       - name: The action failed on them
         env:
           OUTCOME: ${{ steps.broken.outcome }}
         run: test "$OUTCOME" = failure
+
+      - name: Install sqlty-vet only
+        id: install
+        uses: $/go
+        with:
+          install-only: true
+          version: dev
+
+      - name: Run the installed sqlty-vet under go vet
+        working-directory: go/example
+        env:
+          VETTOOL: ${{ steps.install.outputs.path }}
+        run: go vet -vettool="$VETTOOL" ./...
 
       # Prints what docs/recipes/go.md shows after its `./app`.
       - name: Run the example on PostgreSQL

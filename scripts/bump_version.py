@@ -35,7 +35,8 @@ PLACES: list[tuple[str, re.Pattern[str], int]] = [
     (".codex-plugin/plugin.json", JSON_VERSION, 1),
     (".cursor-plugin/plugin.json", JSON_VERSION, 1),
     ("docs/recipes/ci.md", PRE_COMMIT_REV, 1),
-    ("docs/recipes/go.md", re.compile(rf"uses: jirikuncar/sqlty/go@v{VERSION}\n"), 1),
+    ("docs/recipes/go.md", re.compile(rf"uses: jirikuncar/sqlty/go@v{VERSION}\n"), 2),
+    ("go/action.yml", re.compile(rf"default: {VERSION} # scripts/bump_version.py\n"), 1),
     ("skills/sqlty-ci/SKILL.md", PRE_COMMIT_REV, 1),
     # The package and the platform packages it depends on.
     ("npm/sqlty/package.json", re.compile(rf'"(?:version|@sqlty/cli-[\w-]+)": "{VERSION}"'), 7),

@@ -5,45 +5,59 @@ branding:
   color: blue
 
 inputs:
-  packages:
-    description: The packages to vet.
+  args:
+    description: The arguments of go vet, flags and packages.
     default: ./...
   working-directory:
     description: The directory of the Go module.
     default: .
   version:
-    description: The sqlty release whose sqlty-vet runs; by default the one this action is pinned to, else the latest.
-    default: ""
+    description: The sqlty release whose sqlty-vet is installed.
+    default: 0.9.0 # scripts/bump_version.py
+  install-only:
+    description: Install sqlty-vet and put it on PATH, without running go vet.
+    default: "false"
+
+outputs:
+  path:
+    description: The installed sqlty-vet.
+    value: ${{ steps.install.outputs.path }}
 
 runs:
   using: composite
   steps:
     - name: Install sqlty-vet
+      id: install
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-        REF: ${{ github.action_ref }}
       run: |
-        if command -v sqlty-vet >/dev/null; then exit 0; fi
-        if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
-        if [[ -z $VERSION && $REF =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then VERSION=${REF#v}; fi
-        if [[ -z $VERSION ]]; then
-          VERSION=$(curl -fsSL https://registry.npmjs.org/@sqlty/cli/latest | jq -r .version)
+        bin=$RUNNER_TOOL_CACHE/sqlty-vet/$VERSION/$RUNNER_ARCH
+        if [[ ! -x $bin/sqlty-vet ]]; then
+          if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
+          platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
+          package=cli-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
+          tarball=$RUNNER_TEMP/$package-$VERSION.tgz
+          curl -fsSL -o "$tarball" "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz"
+          want=$(curl -fsSL "https://registry.npmjs.org/@sqlty/$package/$VERSION" | jq -r .dist.integrity)
+          got=sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 | tr -d '\n')
+          if [[ $got != "$want" ]]; then echo "::error::$package $VERSION: $got is not $want"; exit 1; fi
+          mkdir -p "$bin"
+          tar -xzf "$tarball" -C "$bin" --strip-components=2 package/bin/sqlty-vet
         fi
-        platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
-        arch=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
-        package=cli-$platform-$arch
-        bin=$RUNNER_TOOL_CACHE/sqlty-vet/$VERSION/$arch
-        mkdir -p "$bin"
-        curl -fsSL "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz" |
-          tar -xz -C "$bin" --strip-components=2 package/bin/sqlty-vet
         echo "$bin" >>"$GITHUB_PATH"
+        echo "path=$bin/sqlty-vet" >>"$GITHUB_OUTPUT"
 
+    # go vet prints paths relative to the module; annotations need them from the repository.
     - name: go vet
+      if: inputs.install-only != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        PACKAGES: ${{ inputs.packages }}
+        ARGS: ${{ inputs.args }}
+        DIR: ${{ inputs.working-directory }}
+        VETTOOL: ${{ steps.install.outputs.path }}
       run: |
-        read -ra packages <<<"$PACKAGES"
-        go vet -vettool="$(command -v sqlty-vet)" "${packages[@]}"
+        read -ra args <<<"$ARGS"
+        go vet -vettool="$VETTOOL" "${args[@]}" 2>&1 |
+          sed -E "/^[^/ ][^ ]*\.go:[0-9]+:[0-9]+: /{s/%/%25/g;s#^([^ ]+\.go):([0-9]+):([0-9]+): (.*)#::error file=$DIR/\1,line=\2,col=\3,title=sqlty::\4#;}"

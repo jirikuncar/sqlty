@@ -137,7 +137,8 @@ broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id 
 ```
 
 In GitHub Actions, the action in the repository's `go` directory installs the
-`sqlty-vet` of its release and runs it on a module, failing the job on any finding:
+`sqlty-vet` of its release, checked against the npm registry's digest, and runs it under
+`go vet`. Each finding fails the job and is annotated on its line:
 
 ```yaml
 - uses: actions/setup-go@v7
@@ -146,11 +147,24 @@ In GitHub Actions, the action in the repository's `go` directory installs the
 - uses: jirikuncar/sqlty/go@v0.9.0
   # with:
   #   working-directory: .  # the directory of go.mod
-  #   packages: ./...
+  #   args: ./...           # the flags and packages of go vet
 ```
 
-It runs on Linux and macOS runners, and uses a `sqlty-vet` already on `PATH` when there
-is one.
+The release follows the action's commit, so pinning the action to a commit SHA pins
+`sqlty-vet` too; `version` picks another. With `install-only: true` it only installs
+`sqlty-vet` and puts it on `PATH`, for a `go vet` of your own, such as one per module:
+
+```yaml
+- uses: jirikuncar/sqlty/go@v0.9.0
+  id: sqlty
+  with:
+    install-only: true
+- run: for m in api worker; do (cd "$m" && go vet -vettool="$VETTOOL" ./...); done
+  env:
+    VETTOOL: ${{ steps.sqlty.outputs.path }}
+```
+
+It runs on Linux and macOS runners.
 
 Each finding is reported at the query, or at the `pgxq` call for its arguments. `[rules]`
 sets the severity of every rule: `ignore` turns one off, and any other severity fails
