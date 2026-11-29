@@ -152,7 +152,7 @@ files you pass it. The two overlap on lock safety and differ on what they know:
 | Knows the existing schema | no: only tables created in the same transaction | yes: every table and column of the baseline |
 | Type changes | every `ALTER COLUMN ... TYPE` ([`changing-column-type`](https://squawkhq.com/docs/changing-column-type)) | only those that rewrite the table, from the column's current type |
 | Dropped columns | every drop ([`ban-drop-column`](https://squawkhq.com/docs/ban-drop-column)) | a drop a query of the other revision still reads |
-| Rules | over 70, including schema style (`prefer-text-field`, `prefer-bigint-over-int`, `prefer-timestamptz`) | 14 migration rules, plus the query and row type rules of `sqlty check` |
+| Rules | over 70, including schema style (`prefer-text-field`, `prefer-bigint-over-int`, `prefer-timestamptz`) | 17 migration rules, plus the query and row type rules of `sqlty check` |
 | Transactions | follows `BEGIN` and `COMMIT`; `assume_in_transaction` for files a tool wraps in one | follows `BEGIN` and `COMMIT` |
 | Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
 | PostgreSQL version | `--pg-version` | not configurable |
