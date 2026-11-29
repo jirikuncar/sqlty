@@ -6,9 +6,12 @@ checked against the Python type sqlty infers for ``SELECT c FROM t``; a NULL rea
 must come from a column sqlty says can be NULL. SQLite runs in every test run; PostgreSQL
 with ``SQLTY_PG_DSN`` (the pg-fidelity job), read through psycopg and through asyncpg with
 ``driver = "asyncpg"``'s types, MySQL with ``SQLTY_MYSQL_DSN``
-(``mysql://user:password@host:port/database`` or ``unix_socket=...``, read by PyMySQL).
+(``mysql://user:password@host:port/database`` or ``unix_socket=...``), read by PyMySQL and rustmy.
 
 A column sqlty leaves untyped is not checked; ``KNOWN_GAPS`` lists understood mismatches.
+
+``PARAM_TEXTS`` are passed as ``str`` arguments for parameters of each type: the server
+must reject every text ``param-type-mismatch`` reports (``pg_input_is_valid``).
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ from typing import Any, NamedTuple
 
 import asyncpg
 import pytest
+import rustmy
+from inline_snapshot import snapshot
 
 from sqlty import SQL, _core, core
 from tests._value_types import matches
@@ -160,25 +165,15 @@ def test_asyncpg_helpers_build_records(pg: Any) -> None:
 
 
 @pytest.fixture(scope="module")
-def mysql() -> Iterator[Any]:
-    dsn = os.environ.get("SQLTY_MYSQL_DSN")
-    if not dsn:
-        pytest.skip("SQLTY_MYSQL_DSN not set")
+def mysql(mysql_connect_args: dict[str, Any]) -> Iterator[Any]:
     pymysql = pytest.importorskip("pymysql")
-    from urllib.parse import parse_qs, urlparse
+    with closing(pymysql.connect(**mysql_connect_args)) as conn:
+        yield conn
 
-    url = urlparse(dsn)
-    options = {key: values[0] for key, values in parse_qs(url.query).items()}
-    conn = pymysql.connect(
-        host=url.hostname or "localhost",
-        port=url.port or 3306,
-        user=url.username or "root",
-        password=url.password or "",
-        database=url.path.lstrip("/"),
-        autocommit=True,
-        **options,
-    )
-    with closing(conn):
+
+@pytest.fixture(scope="module")
+def mysql_rustmy(mysql_connect_args: dict[str, Any]) -> Iterator[rustmy.Connection]:
+    with closing(rustmy.connect(**mysql_connect_args)) as conn:
         yield conn
 
 
@@ -193,3 +188,97 @@ def test_pymysql(mysql: Any, sql_type: str, value_sql: str) -> None:
             return [row[0] for row in cursor.fetchall()]
 
     _check("mysql", sql_type, value_sql, fetch)
+
+
+@pytest.mark.parametrize(("sql_type", "value_sql"), CASES["mysql"].items())
+def test_rustmy(mysql_rustmy: rustmy.Connection, sql_type: str, value_sql: str) -> None:
+    def fetch(schema: str, value: str) -> list[Any]:
+        with mysql_rustmy.cursor() as cursor:
+            cursor.execute("DROP TEMPORARY TABLE IF EXISTS t")
+            cursor.execute(schema.replace("CREATE TABLE", "CREATE TEMPORARY TABLE"))
+            cursor.execute(f"INSERT INTO t VALUES ({value}), (NULL)")
+            cursor.execute("SELECT c FROM t")
+            return [row[0] for row in cursor.fetchall()]
+
+    _check("mysql", sql_type, value_sql, fetch)
+
+
+PARAM_TYPES = {
+    "smallint": "SMALLINT",
+    "integer": "INTEGER",
+    "bigint": "BIGINT",
+    "numeric": "NUMERIC(10, 2)",
+    "real": "REAL",
+    "double precision": "DOUBLE PRECISION",
+    "boolean": "BOOLEAN",
+    "uuid": "UUID",
+    "date": "DATE",
+    "time": "TIME",
+    "timetz": "TIMETZ",
+    "timestamp": "TIMESTAMP",
+    "timestamptz": "TIMESTAMPTZ",
+    "interval": "INTERVAL",
+}
+
+# fmt: off
+PARAM_TEXTS = [
+    "", " ", "abc", "1", " 42 ", "-7", "0x1F", "0o17", "0b101", "1_000", "_1", "1__0", "70000",
+    "2147483648", "9223372036854775808", "1.5", ".5", "5.", "1e3", "1_0.5", "1,50", "NaN",
+    "-Infinity", "inf", "0x1p3", "t", "yes", "o", "of", "off", "on", "nope",
+    "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "{A0EEBC99-9C0B4EF8-BB6D6BB9-BD380A11}",
+    "a0eebc99", "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11-", "2026-11-26", "2024-02-29",
+    "2026-02-29", "2026-13-01", "2026-11-26 07:00", "2026-11-26T07:00:00.5",
+    "2026-11-26 24:00:00", "2026-11-26 25:00", "23:59:60", "24:00", "12:60", "25:00",
+    "allballs", "now", "today", "yesterday", "epoch", "infinity", "January 8, 99 BC",
+    "not a date", "Japan", "1 day 2 hours ago", "@ 1 minute", "P1Y2M", "PT", ".", "forever",
+    "30:00.5",
+    "abcé",
+]
+# fmt: on
+
+
+def reported_texts(sql_type: str) -> set[str]:
+    calls = "\n".join(
+        f"conn.execute('SELECT 1 FROM t WHERE c = %s', ({text!r},))" for text in PARAM_TEXTS
+    )
+    source = f"import psycopg\n\nconn = psycopg.connect('')\n{calls}\n"
+    settings = core.Settings(schema_sql=f"CREATE TABLE t (c {sql_type});")
+    lines = {
+        d["line"] for d in core.check_source(source, settings) if d["rule"] == "param-type-mismatch"
+    }
+    return {text for line, text in enumerate(PARAM_TEXTS, start=4) if line in lines}
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("name", PARAM_TYPES)
+def test_reported_text_is_rejected_by_postgres(pg: Any, name: str) -> None:
+    found = reported_texts(PARAM_TYPES[name])
+    accepted = {
+        text
+        for text in found
+        if pg.execute("SELECT pg_input_is_valid(%s, %s)", (text, name)).fetchone()[0]
+    }
+    assert not accepted
+
+
+def test_reported_text_counts() -> None:
+    assert {
+        name: len(reported_texts(sql_type)) for name, sql_type in PARAM_TYPES.items()
+    } == snapshot(
+        {
+            "smallint": 58,
+            "integer": 57,
+            "bigint": 56,
+            "numeric": 46,
+            "real": 49,
+            "double precision": 49,
+            "boolean": 59,
+            "uuid": 63,
+            "date": 20,
+            "time": 20,
+            "timetz": 18,
+            "timestamp": 21,
+            "timestamptz": 21,
+            "interval": 21,
+        }
+    )
