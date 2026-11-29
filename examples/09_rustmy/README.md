@@ -1,6 +1,6 @@
 # rustmy
 
-Runnable project for [rustmy](../../docs/guide/rustmy.md), the MySQL driver written in Rust. The queries in `queries.py` run through `sqlty.drivers.rustmy`, so the type checker sees `User` rows and rustmy builds them, and through a plain rustmy cursor, whose parameters `sqlty check` counts.
+Runnable project for [rustmy](../../docs/guide/rustmy.md), the MySQL driver written in Rust. The queries in `queries.py` run through `sqlty.drivers.rustmy`, so the type checker sees `User` rows and the helpers build them, and through a plain rustmy cursor, whose parameters `sqlty check` counts.
 
 ```bash
 cd examples/09_rustmy
