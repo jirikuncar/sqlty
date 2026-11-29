@@ -146,7 +146,7 @@ impl Names<'_> {
             return self.qualifier(at);
         }
         if dot_before && at >= 2 && tokens[at - 2].word {
-            let source = self.source(&self.fold(at - 2), tokens[at].depth)?;
+            let source = self.source(&self.fold(at - 2), at)?;
             return self.column_of(source, &self.fold(at));
         }
         if let Some(item) = self.listing(at) {
@@ -195,7 +195,7 @@ impl Names<'_> {
     /// relation of the schema.
     fn qualifier(&self, at: usize) -> Option<Definition> {
         let name = self.fold(at);
-        match self.source(&name, self.tokens[at].depth) {
+        match self.source(&name, at) {
             Some(item) => match item.alias {
                 Some(alias) => self.query_at(alias),
                 None => self.relation(item),
@@ -209,19 +209,36 @@ impl Names<'_> {
 
     /// The item an alias, or the last part of the name of an item without one, stands
     /// for: of those, the one nearest the query level at `depth`.
-    fn source(&self, name: &str, depth: usize) -> Option<&Item> {
+    fn source(&self, name: &str, at: usize) -> Option<&Item> {
+        let depth = self.tokens[at].depth;
         let names = |item: &Item| match (item.alias, item.name.last()) {
             (Some(alias), _) => self.fold(alias) == name,
             (None, Some(&last)) => self.fold(last) == name,
             (None, None) => false,
         };
+        // An item in the parentheses around `at`, or around them, before one of a sibling.
+        let encloses = |item: &Item| {
+            let tok = item.alias.or(item.name.last().copied());
+            tok.is_some_and(|tok| self.group(tok, item.depth) == self.group(at, item.depth))
+        };
         self.items
             .iter()
             .filter(|item| names(item))
-            .min_by_key(|item| match item.depth <= depth {
-                true => depth - item.depth,
-                false => usize::MAX / 2 + item.depth - depth,
+            .min_by_key(|item| {
+                let distance = match item.depth <= depth {
+                    true => depth - item.depth,
+                    false => usize::MAX / 4 + item.depth - depth,
+                };
+                (!(item.depth <= depth && encloses(item)), distance)
             })
+    }
+
+    /// The `(` that opens the parentheses at `depth` around token `at`, `None` at the top.
+    fn group(&self, at: usize, depth: usize) -> Option<usize> {
+        let outer = depth.checked_sub(1)?;
+        (0..at)
+            .rev()
+            .find(|&tok| self.tokens[tok].depth == outer && self.tokens[tok].text == "(")
     }
 
     /// The column `name` of the relation `item` reads: a select item of a subquery or a
@@ -320,7 +337,7 @@ impl Names<'_> {
         let candidate = found.candidates.iter().find(|c| {
             c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name
         })?;
-        let source = self.source(candidate.detail.as_deref()?, word.depth)?;
+        let source = self.source(candidate.detail.as_deref()?, at)?;
         self.column_of(source, name)
     }
 

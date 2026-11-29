@@ -70,6 +70,13 @@ q = "--sql\nSELECT u<CURSOR>.id FROM users u"
 # definition: query u
 ```
 
+An alias is the one of its own query, not one a sibling subquery also declares.
+
+```python
+q = "--sql\nSELECT 1 FROM (SELECT o.id FROM users o) AS a, (SELECT o.<CURSOR>user_id FROM orders o) AS b"
+# definition: schema.sql:2 user_id
+```
+
 ## CTE
 
 ```python
