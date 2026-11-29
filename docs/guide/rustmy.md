@@ -103,7 +103,8 @@ with rustmy.connect(host="localhost", database="app") as conn:
 `scalar(conn, query, [form,] params=None)` returns the only column of the first
 row, typed from `query: SQL[tuple[T]]` or from `form`, a
 [PEP 747](https://peps.python.org/pep-0747/) `TypeForm`. A query that returns no
-rows raises `LookupError`, so `None` always means SQL `NULL`.
+rows raises `LookupError`, so `None` always means SQL `NULL`. A single value after the
+query is its parameters unless it is a type, as for the cursor: `scalar(conn, query, user_id)`.
 
 ```python
 import rustmy

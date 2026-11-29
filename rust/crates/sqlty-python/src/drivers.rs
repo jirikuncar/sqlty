@@ -14,6 +14,7 @@ use crate::arg_types::{ArgTypes, SourceTypes};
 use crate::frozen::Table;
 use crate::scopes::{dotted, is_scalar, Lines, Node, Scan, Scope};
 pub use crate::scopes::{Key, Param};
+use sqlty_sql::placeholders::percent_placeholders;
 
 const CONNECTIONS: [(&str, &str); 13] = [
     ("psycopg.connect", "psycopg"),
@@ -205,7 +206,7 @@ impl<'a> Finder<'a, '_> {
         let chain: Vec<Scope> = std::iter::once(0)
             .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
             .collect();
-        if let Some((driver, bundled)) = self.bundled(call) {
+        if let Some((driver, bundled)) = self.bundled(call, stack) {
             for (first, arg) in bundled {
                 let query = self.query_of(first, &chain);
                 self.calls(call, first, arg, driver, query, stack, false);
@@ -331,10 +332,9 @@ impl<'a> Finder<'a, '_> {
             _ => None,
         };
         // rustmy binds a single value to a `%s` placeholder: `execute(query, 1)`.
-        if driver == "rustmy" && !query.contains("%(") {
-            if let Some(arg) = arg.filter(|_| kind.take().is_some_and(|kind| is_scalar(&kind))) {
-                params = Some(vec![self.types.param(Key::Index(1), arg, stack)]);
-            }
+        if driver == "rustmy" && kind.as_deref().is_some_and(is_scalar) && !has_named(&query) {
+            kind = None;
+            params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
         }
         let sequence = matches!(driver, "sqlite3" | "aiosqlite");
         let single = kind.filter(|kind| {
@@ -378,6 +378,7 @@ impl<'a> Finder<'a, '_> {
     fn bundled(
         &self,
         call: &'a ExprCall,
+        stack: &[Scope],
     ) -> Option<(&'static str, Vec<(&'a Expr, Option<&'a Expr>)>)> {
         let name = self.types.qualified(&call.func)?;
         let (helper, driver) = BUNDLED
@@ -397,15 +398,27 @@ impl<'a> Finder<'a, '_> {
             return Some((driver, Vec::new()));
         }
         let mut rest = &args[2..];
-        if scalar && rest.len() == 1 {
+        if scalar
+            && rest.len() == 1
+            && !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_))
+            && !self.binds_lone_value(driver, &rest[0], stack)
+        {
             if matches!(rest[0], Expr::Name(_)) && params.is_none() {
                 return Some((driver, Vec::new()));
             }
-            if !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_)) {
-                rest = &[];
-            }
+            rest = &[];
         }
         Some((driver, vec![(&args[1], rest.last().or(params))]))
+    }
+
+    /// Whether the one argument after the query of a `scalar` helper is its parameters, not
+    /// its row type: rustmy's binds a value such as `scalar(conn, query, user_id)`.
+    fn binds_lone_value(&self, driver: &str, arg: &'a Expr, stack: &[Scope]) -> bool {
+        driver == "rustmy"
+            && self
+                .types
+                .arg_type(arg, stack)
+                .is_some_and(|kind| is_scalar(&kind))
     }
 
     /// The query and arguments of a call to a `sqlty.drivers.asyncpg` helper, which passes
@@ -752,6 +765,13 @@ fn elements(expr: &Expr) -> Option<&[Expr]> {
         Expr::Tuple(tuple) => Some(&tuple.elts),
         _ => None,
     }
+}
+
+/// Whether `sql` has a `%(name)s` placeholder, outside strings and comments.
+fn has_named(sql: &str) -> bool {
+    percent_placeholders(sql)
+        .into_iter()
+        .any(|range| sql[range].starts_with("%("))
 }
 
 #[cfg(test)]
