@@ -446,6 +446,29 @@ def test_every_place_has_the_release_version() -> None:
     assert found.returncode == 0, f"run `scripts/bump_version.py VERSION`:\n{found.stderr}"
 
 
+COMPARISONS = sorted((ROOT / "docs" / "compare").glob("*.md"))
+
+
+@pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
+def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
+    """A release re-verifies each comparison page, then sets its `verified` to the new version."""
+    import yaml
+
+    version = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())["workspace"]["package"]
+    meta = yaml.safe_load(page.read_text().split("---\n", 2)[1])
+    assert meta["verified"] == version["version"], "see the release skill: re-verify the page"
+
+
+@pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
+def test_comparison_page_has_search_metadata(page: Path) -> None:
+    """Keywords for <meta name="keywords"> and TechArticle; questions for FAQPage JSON-LD."""
+    import yaml
+
+    text = page.read_text()
+    assert yaml.safe_load(text.split("---\n", 2)[1])["keywords"]
+    assert page.name == "index.md" or "\n## Common questions\n\n### " in text
+
+
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:
     """`bump_version.py X` changes the version lines of every place and no other line."""
     places = {

@@ -47,5 +47,7 @@ sqlty strip .            # SQL[T]("--sql\n...") → "--sql\n..."
 - `tests/test_docs.py` checks that every rule has a page in `docs/reference/rules/`, that
   relative links resolve, that `examples/` need no rewrite, and runs the
   `>>>` examples in `docs/reference/python-api.md`.
+- `docs/compare/` pages state facts about other tools as of the release in their `verified`
+  front matter; each release re-verifies them ([release](../skills/release/SKILL.md)).
 - Focus on **motivated examples** — show the problem first, then the solution.
 - Always show complete working code, not snippets.

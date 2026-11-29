@@ -386,7 +386,8 @@ make lint-docs      # rumdl and Vale on the docs
   conflict with the house style. Add a project word to
   `.vale/styles/config/vocabularies/SQLTy/accept.txt`.
 
-Add new pages to `nav` in `zensical.toml`. CI builds the site on pull requests
+Add new pages to `nav` in `zensical.toml`. The `docs/compare/` pages carry the release they were
+last verified for (`verified`); the release checklist re-verifies them. CI builds the site on pull requests
 touching the docs and deploys it to GitHub Pages on push to `main`. One-time
 setup: in the repository Settings > Pages, set Source to "GitHub Actions";
 otherwise the first deploy fails.
