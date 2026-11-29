@@ -168,6 +168,28 @@ q = "--sql\nSELECT count(*), coalesce(name, ''), count FROM users WHERE created 
 # highlighted: number 1
 ```
 
+A keyword that names a built-in function is one when called.
+
+```python
+q = "--sql\nSELECT left(name, 1), right(name, 1), replace(name, 'a', 'b') FROM users LEFT JOIN users AS u ON true"
+# highlighted: comment --sql
+# highlighted: keyword SELECT
+# highlighted: function left
+# highlighted: number 1
+# highlighted: function right
+# highlighted: number 1
+# highlighted: function replace
+# highlighted: string 'a'
+# highlighted: string 'b'
+# highlighted: keyword FROM
+# highlighted: keyword LEFT
+# highlighted: keyword JOIN
+# highlighted: keyword AS
+# highlighted: variable.declaration u
+# highlighted: keyword ON
+# highlighted: keyword true
+```
+
 A table, a CTE, an alias or a type followed by `(` is not a function.
 
 ```python
