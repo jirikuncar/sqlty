@@ -72,9 +72,16 @@ pub struct Candidate {
     pub sql_type: Option<String>,
     /// Whether a column can be NULL, when known.
     pub nullable: Option<bool>,
+    /// What the schema's `COMMENT` says of a table, view or column.
+    pub description: Option<String>,
 }
 
 impl Candidate {
+    pub(super) fn described(mut self, description: Option<&str>) -> Self {
+        self.description = description.map(str::to_string);
+        self
+    }
+
     pub(super) fn column(
         label: &str,
         source: &str,
@@ -91,6 +98,7 @@ impl Candidate {
                 Nullability::NonNull => Some(false),
                 Nullability::Unknown => None,
             },
+            description: None,
         }
     }
 }
@@ -150,6 +158,9 @@ pub fn complete(
                     detail: relation.name.schema.map(str::to_string),
                     sql_type: None,
                     nullable: None,
+                    description: (schema.source(relation.name.key))
+                        .and_then(|(_, source)| source.comment())
+                        .map(str::to_string),
                 })
                 .collect();
             if join {
@@ -170,6 +181,7 @@ pub fn complete(
                             detail: None,
                             sql_type: None,
                             nullable: None,
+                            description: None,
                         }),
                 );
             }
@@ -184,7 +196,7 @@ pub fn complete(
                 .probe(schema)
                 .unwrap_or_else(|| scanned_columns(query, &before, schema));
             let blank = qualifier.is_none() && typed.is_empty();
-            let qualifier = qualifier.map(|q| q.to_lowercase());
+            let qualifier = qualifier.map(|q| q.trim_matches(['"', '`']).to_lowercase());
             let mut found: Vec<Candidate> = found
                 .into_iter()
                 .filter(|candidate| {
@@ -260,6 +272,7 @@ fn functions<'a>(
             detail: function.schema.map(str::to_string),
             sql_type: None,
             nullable: None,
+            description: None,
         });
     let builtin = crate::signatures::with_prefix(dialect, typed)
         .take(limit)
@@ -291,6 +304,7 @@ fn table_functions<'a>(
             detail: function.schema.map(str::to_string),
             sql_type: None,
             nullable: None,
+            description: None,
         });
     let builtin = crate::signatures::with_prefix(dialect, typed)
         .filter(move |overloads| overloads.iter().any(|s| rows(&s)))
@@ -313,6 +327,7 @@ fn builtin(overloads: &[&Signature]) -> Candidate {
         }),
         sql_type: None,
         nullable: None,
+        description: None,
     }
 }
 
@@ -328,9 +343,9 @@ enum Context {
 }
 
 /// Clauses whose items are relations.
-const RELATION_CLAUSES: [&str; 5] = ["FROM", "JOIN", "UPDATE", "INTO", "TABLE"];
+pub(super) const RELATION_CLAUSES: [&str; 5] = ["FROM", "JOIN", "UPDATE", "INTO", "TABLE"];
 /// Clauses whose items are expressions over columns.
-const COLUMN_CLAUSES: [&str; 8] = [
+pub(super) const COLUMN_CLAUSES: [&str; 8] = [
     "SELECT",
     "WHERE",
     "ON",
@@ -358,7 +373,8 @@ fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
     let qualifier = match end.checked_sub(2).map(|i| (&tokens[i], &tokens[i + 1])) {
         Some((name, dot)) if name.word && dot.text == "." => {
             end -= 2;
-            Some(name.text.trim_matches(['"', '`']).to_string())
+            // Quotes stay: the catalog keeps the case of a quoted schema and folds the rest.
+            Some(name.text.clone())
         }
         _ => None,
     };
@@ -492,6 +508,9 @@ fn joins(
                 detail: join.table.schema.map(str::to_string),
                 sql_type: None,
                 nullable: None,
+                description: (schema.source(join.table.key))
+                    .and_then(|(_, source)| source.comment())
+                    .map(str::to_string),
             });
         }
     }
@@ -510,18 +529,26 @@ fn scanned_columns(query: &str, before: &[Tok], schema: &SchemaData) -> Vec<Cand
             Some(alias) => alias.to_lowercase(),
             None => schema.fold_typed(written),
         };
+        let source = schema.source(&name).map(|(_, source)| source);
+        let described = |at: usize| source.and_then(|source| source.column_comment(at));
         match schema.columns_of(&name) {
-            Some(Columns::Table(columns)) => found.extend(columns.iter().map(|col| {
-                Candidate::column(
-                    &col.ident,
-                    &alias,
-                    Some(&col.sql_type),
-                    Nullability::declared(col.not_null),
-                )
-            })),
-            Some(Columns::View(columns)) => found.extend(columns.iter().map(|col| {
-                Candidate::column(&col.name, &alias, col.sql_type.as_deref(), col.nullability)
-            })),
+            Some(Columns::Table(columns)) => {
+                found.extend(columns.iter().enumerate().map(|(at, col)| {
+                    Candidate::column(
+                        &col.ident,
+                        &alias,
+                        Some(&col.sql_type),
+                        Nullability::declared(col.not_null),
+                    )
+                    .described(described(at))
+                }));
+            }
+            Some(Columns::View(columns)) => {
+                found.extend(columns.iter().enumerate().map(|(at, col)| {
+                    Candidate::column(&col.name, &alias, col.sql_type.as_deref(), col.nullability)
+                        .described(described(at))
+                }));
+            }
             None => {}
         }
     }
@@ -586,7 +613,7 @@ fn named_relations<'t>(
 }
 
 /// Whether `word` is a keyword that can follow a `FROM` item, so it is no alias.
-fn is_keyword(word: &str) -> bool {
+pub(super) fn is_keyword(word: &str) -> bool {
     [
         "WHERE",
         "JOIN",
@@ -597,6 +624,7 @@ fn is_keyword(word: &str) -> bool {
         "CROSS",
         "ON",
         "USING",
+        "TABLESAMPLE",
         "GROUP",
         "ORDER",
         "HAVING",

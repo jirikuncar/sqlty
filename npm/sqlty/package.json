@@ -25,7 +25,8 @@
     "sqlty": "bin/sqlty.js"
   },
   "files": [
-    "bin/sqlty.js"
+    "bin/sqlty.js",
+    ".agents/skills"
   ],
   "engines": {
     "node": ">=18"

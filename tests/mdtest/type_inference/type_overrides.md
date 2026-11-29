@@ -199,3 +199,76 @@ q = "--sql\nSELECT day, status FROM events"
 # rewritten-file: from sqlty import SQL
 # rewritten-file: q = SQL[tuple[datetime.date, app.models.Status]]("--sql\nSELECT day, status FROM events")
 ```
+
+## Expressions of an overridden type
+
+An expression takes the type set for its SQL type, as a column does. An array expression
+takes `ARRAY`'s type, or is a list of its elements' type.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+
+[tool.sqlty.types]
+NUMERIC = "float"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE prices (amount numeric NOT NULL);
+```
+
+```sql
+SELECT amount + 1 AS next, array_agg(amount) AS amounts, ARRAY[1] AS ints FROM prices
+-- columns: next: float (DECIMAL)
+-- columns: amounts: list[float] | None (ARRAY<DECIMAL>)
+-- columns: ints: list[int] (ARRAY<INT>)
+```
+
+### An array expression in SQLite
+
+Any `ARRAY` type but `list` is used as written; without one, an array is the text sqlite3 returns.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+
+[tool.sqlty.types]
+ARRAY = "bytes"
+DATE = "datetime.date"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (d ARRAY_DATE NOT NULL);
+```
+
+```sql
+SELECT coalesce(d, d) AS d FROM t
+-- columns: d: bytes (ARRAY<DATE>)
+```
+
+### An array expression in SQLite without `ARRAY`
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+
+[tool.sqlty.types]
+DATE = "datetime.date"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (d ARRAY_DATE NOT NULL);
+```
+
+```sql
+SELECT coalesce(d, d) AS d FROM t
+-- columns: d: str (ARRAY<DATE>)
+```

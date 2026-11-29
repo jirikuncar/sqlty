@@ -11,16 +11,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use sqlparser::ast::{
-    AlterTable, AlterType, ArgMode, ColumnOption, CreateFunction, CreateTable, CreateTableLikeKind,
-    CreateTableOptions, CreateView, DataType, Expr, ForeignKeyConstraint, FunctionCalledOnNull,
-    FunctionReturnType, Ident, ObjectName, ObjectType, Query, SqlOption, Statement,
-    TableConstraint, Visit, Visitor,
+    AlterTable, AlterType, ArgMode, ColumnOption, CommentDef, CreateFunction, CreateTable,
+    CreateTableLikeKind, CreateTableOptions, CreateView, DataType, Expr, ForeignKeyConstraint,
+    FunctionCalledOnNull, FunctionReturnType, Ident, ObjectName, ObjectType, Query, SqlOption,
+    Statement, TableConstraint, Visit, Visitor,
 };
 
 use crate::analyzer::{
-    canonical_type, typed, view_columns, Column, Nullability, SkippedObject, SqlDialect,
+    canonical_type, extension_bit, typed, view_columns, Column, Nullability, SkippedObject,
+    SqlDialect,
 };
-use crate::ddl::{RowEvents, RowTrigger};
+use crate::ddl::{Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
 use super::columns::{
@@ -128,7 +129,8 @@ pub(super) enum RawReturn {
 }
 
 pub(super) enum OpKind {
-    Table(Box<CreateTable>, Vec<Vec<String>>),
+    /// With the `LIKE` sources, each by the placeholder column that stands for it.
+    Table(Box<CreateTable>, Vec<Like>),
     /// A view, or (`true`) a `CREATE TABLE ... AS` table, whose columns are a query's.
     View(Box<CreateView>, bool),
     Domain(ObjectName, DataType, Option<Vec<Value>>),
@@ -143,11 +145,15 @@ pub(super) enum OpKind {
     UniqueIndex(Vec<String>, RawUnique),
     /// `DROP TRIGGER name [ON table]`.
     DropTrigger(Vec<String>, Option<Vec<String>>),
+    /// `CREATE EXTENSION name [SCHEMA schema]`.
+    Extension(String, Option<String>),
     /// `CREATE`, `ALTER` or `DROP POLICY` on the table it names.
     Policy(Vec<String>, Box<policies::Change>),
     /// A statement that changes the named relation, type or function in a way this
     /// module cannot follow.
     Taint(Taint, Vec<String>),
+    /// `COMMENT ON TABLE | VIEW | COLUMN ... IS text | NULL`.
+    Comment(Commented, Option<Box<str>>),
 }
 
 #[derive(Clone, Copy)]
@@ -155,6 +161,29 @@ pub(super) enum Taint {
     Relation,
     Type,
     Function,
+}
+
+/// What `COMMENT ON` names, read from its object name.
+pub(super) enum Commented {
+    Relation(Vec<String>),
+    /// The table or view, then the column.
+    Column(Vec<String>, String),
+}
+
+/// Where the schema last defined a relation, and what `COMMENT` says of it.
+#[derive(Clone, Default)]
+pub(super) struct Defined {
+    pub(super) at: Range<usize>,
+    /// Behind a pointer: most relations have none.
+    pub(super) comments: Option<Box<Described>>,
+}
+
+/// What `COMMENT` says of a relation, and of a view's columns; a table's are on its
+/// columns.
+#[derive(Clone, Default)]
+pub(super) struct Described {
+    pub(super) relation: Option<Box<str>>,
+    pub(super) view_columns: Vec<(String, Box<str>)>,
 }
 
 /// A statement and the `search_path` it ran under.
@@ -186,6 +215,8 @@ pub(super) struct Loader {
     pub(super) functions: FxHashMap<String, Vec<RawFunction>>,
     /// Functions whose latest definition could not be read.
     pub(super) unknown_functions: FxHashSet<String>,
+    /// The extensions rules know that the schema creates, with the schema each is in.
+    pub(super) extensions: FxHashMap<String, String>,
     pub(super) search_path: Vec<String>,
     /// The resolved catalog; a change to one relation marks it stale, any other change
     /// drops it to be built again.
@@ -215,6 +246,8 @@ pub(super) struct Loader {
     written: usize,
     /// Where the statement being applied is in the schema.
     pub(super) at: Range<usize>,
+    /// Where each relation the schema itself defines was last defined; not the built-ins.
+    pub(super) defined: FxHashMap<String, Defined>,
 }
 
 /// The most columns all relations hold besides the ones a schema could spell out (see
@@ -244,6 +277,7 @@ impl Loader {
             enum_labels: FxHashMap::default(),
             functions: FxHashMap::default(),
             unknown_functions: FxHashSet::default(),
+            extensions: FxHashMap::default(),
             search_path: vec!["public".to_string()],
             cache: None,
             stale_functions: FxHashSet::default(),
@@ -257,6 +291,7 @@ impl Loader {
             allowance: 0,
             written: 0,
             at: 0..0,
+            defined: FxHashMap::default(),
         }
     }
 
@@ -270,6 +305,7 @@ impl Loader {
             enum_labels: FxHashMap::default(),
             functions: self.functions.clone(),
             unknown_functions: self.unknown_functions.clone(),
+            extensions: self.extensions.clone(),
             search_path: self.search_path.clone(),
             cache: None,
             stale_functions: self.stale_functions.clone(),
@@ -283,6 +319,7 @@ impl Loader {
             allowance: self.allowance,
             written: 0,
             at: 0..0,
+            defined: FxHashMap::default(),
         }
     }
 
@@ -457,7 +494,18 @@ impl Loader {
                 self.create_function(create, &path);
                 false
             }
+            OpKind::Extension(name, schema) => {
+                if extension_bit(name) != 0 {
+                    self.cache = None;
+                    let schema = schema
+                        .clone()
+                        .unwrap_or_else(|| self.default_schema(&path).to_string());
+                    self.extensions.insert(name.clone(), schema);
+                }
+                false
+            }
             OpKind::Taint(what, name) => !self.taint(*what, name, &path),
+            OpKind::Comment(target, text) => !self.comment(target, text.as_deref(), &path),
             OpKind::UniqueIndex(name, unique) => {
                 let Some(key) = self.table_key(name, &path) else {
                     return false;
@@ -530,6 +578,7 @@ impl Loader {
 
     fn give_up_as(&mut self, kind: &'static str, create: &CreateTable, path: &[String]) {
         let key = self.new_key(&create.name, path);
+        self.define(&key, table_comment(create), false);
         self.skipped.push((kind, create.name.to_string()));
         self.set_relation(
             key,
@@ -542,11 +591,37 @@ impl Loader {
 
     // ---- CREATE TABLE ---------------------------------------------------------------
 
+    /// Copies the columns of the `LIKE` table `source` into `table`. `Some(created)` ends
+    /// [`Self::create_table`]: `false` waits for a table it builds on, `true` gave up.
+    fn copy_like(
+        &mut self,
+        table: &mut RawTable,
+        source: &[String],
+        create: &CreateTable,
+        path: &[String],
+    ) -> Option<bool> {
+        let Some((_, from_table)) = self.table_of(source, path) else {
+            return Some(false);
+        };
+        if self.too_wide(table.columns.len() + from_table.columns.len()) {
+            self.give_up_as("limit", create, path);
+            return Some(true);
+        }
+        table.unknown |= from_table.unknown;
+        // Copied columns are defined here.
+        let copied = from_table.columns.iter().map(|column| RawColumn {
+            at: 0..0,
+            ..column.clone()
+        });
+        merge_columns(&mut table.columns, copied.collect::<Vec<_>>());
+        None
+    }
+
     /// Returns whether the table was created; `false` waits for a table it builds on.
     pub(super) fn create_table(
         &mut self,
         create: &CreateTable,
-        likes: &[Vec<String>],
+        likes: &[Like],
         path: &[String],
     ) -> bool {
         let key = self.new_key(&create.name, path);
@@ -581,38 +656,39 @@ impl Loader {
                 table.parents.push(parent);
             }
         }
-        if self.postgres || self.dialect == SqlDialect::MySql {
-            let mut like_sources: Vec<Vec<String>> = likes.to_vec();
-            if let Some(
-                CreateTableLikeKind::Parenthesized(like) | CreateTableLikeKind::Plain(like),
-            ) = &create.like
-            {
-                like_sources.push(parts(&like.name, self.dialect));
-            }
-            for source in &like_sources {
-                let Some((_, from_table)) = self.table_of(source, path) else {
-                    return false;
-                };
-                if self.too_wide(table.columns.len() + from_table.columns.len()) {
-                    self.give_up_as("limit", create, path);
-                    return true;
-                }
-                table.unknown |= from_table.unknown;
-                merge_columns(&mut table.columns, from_table.columns.clone());
+        if let (
+            true,
+            Some(CreateTableLikeKind::Parenthesized(like) | CreateTableLikeKind::Plain(like)),
+        ) = (
+            self.postgres || self.dialect == SqlDialect::MySql,
+            &create.like,
+        ) {
+            let source = parts(&like.name, self.dialect);
+            if let Some(done) = self.copy_like(&mut table, &source, create, path) {
+                return done;
             }
         }
         // A PostgreSQL `PARTITION OF` column without a type only adds constraints; a SQLite
-        // column may have no type at all.
-        merge_columns(
-            &mut table.columns,
-            create
-                .columns
-                .iter()
-                .filter(|column| {
-                    column.data_type != DataType::Unspecified || self.dialect == SqlDialect::Sqlite
-                })
-                .map(|column| raw_column(column, self.dialect)),
-        );
+        // column may have no type at all. A `LIKE` item is a placeholder column (see
+        // `Statement::without_like`): the columns it copies go where it stands.
+        let mut declared = Vec::with_capacity(create.columns.len());
+        for column in &create.columns {
+            let like = (!likes.is_empty())
+                .then(|| fold(&column.name, self.dialect))
+                .and_then(|name| likes.iter().find(|(placeholder, _)| *placeholder == name))
+                .map(|(_, source)| source);
+            if let Some(source) = like {
+                merge_columns(&mut table.columns, declared.drain(..));
+                if let Some(done) = self.copy_like(&mut table, source, create, path) {
+                    return done;
+                }
+            } else if column.data_type != DataType::Unspecified
+                || self.dialect == SqlDialect::Sqlite
+            {
+                declared.push(raw_column(column, self.dialect));
+            }
+        }
+        merge_columns(&mut table.columns, declared);
         // SQLite lets a PRIMARY KEY hold NULL, except in a WITHOUT ROWID or STRICT table or
         // as the sole `INTEGER` column, which is the rowid.
         let loose_keys =
@@ -737,7 +813,63 @@ impl Loader {
             table.foreign_keys = declared;
         }
         if create.query.is_none() && !table.columns.is_empty() {
+            self.define(&key, table_comment(create), false);
             self.set_relation(key, Some(Rel::Table(table)));
+        }
+        true
+    }
+
+    /// Record that the statement being applied defines the relation `key`, with `comment`.
+    /// With `keep`, as a view that replaces another, it keeps the comments of the one it
+    /// replaces.
+    pub(super) fn define(&mut self, key: &str, comment: Option<Box<str>>, keep: bool) {
+        let at = self.at.clone();
+        let defined = self.defined.entry(key.to_string()).or_default();
+        defined.at = at;
+        if !keep {
+            defined.comments = None;
+        }
+        if comment.is_some() {
+            defined.comments.get_or_insert_default().relation = comment;
+        }
+    }
+
+    /// Set what `COMMENT ON` says of `target`; `false` while it is not defined.
+    pub(super) fn comment(
+        &mut self,
+        target: &Commented,
+        text: Option<&str>,
+        path: &[String],
+    ) -> bool {
+        let (name, column) = match target {
+            Commented::Relation(name) => (name, None),
+            Commented::Column(name, column) => (name, Some(column)),
+        };
+        let Some(key) = self.lookup(&self.relations, name, path) else {
+            return false;
+        };
+        let text: Option<Box<str>> = text.map(Into::into);
+        match (column, self.relations.get(&key)) {
+            (None, _) => match self.defined.get_mut(&key) {
+                Some(defined) => defined.comments.get_or_insert_default().relation = text,
+                None => return true,
+            },
+            (Some(column), Some(Rel::Table(table))) => {
+                if !table.columns.iter().any(|c| c.name == *column) {
+                    return false;
+                }
+                self.change_table(key, |table| {
+                    (table.columns.iter_mut())
+                        .filter(|c| c.name == *column)
+                        .for_each(|found| found.set_rare(|rare| rare.comment = text.clone()));
+                });
+            }
+            // A view's; a system catalog's are left out.
+            (Some(column), _) => self.defined.get_mut(&key).into_iter().for_each(|defined| {
+                let columns = &mut defined.comments.get_or_insert_default().view_columns;
+                columns.retain(|(name, _)| name != column);
+                columns.extend(text.clone().map(|text| (column.clone(), text)));
+            }),
         }
         true
     }
@@ -883,6 +1015,7 @@ impl Loader {
         if !force && undefined_calls && columns.iter().any(|c| c.python_type.is_none()) {
             return false;
         }
+        self.define(&key, None, true);
         self.set_relation(key, Some(Rel::View(columns)));
         true
     }
@@ -955,7 +1088,13 @@ impl Loader {
     /// cached catalog without building it again.
     pub(super) fn set_relation(&mut self, key: String, rel: Option<Rel>) {
         match rel {
-            Some(rel) => {
+            Some(mut rel) => {
+                if let Rel::Table(table) = &mut rel {
+                    let at = u32_range(&self.at);
+                    for column in table.columns.iter_mut().filter(|c| c.at.end == 0) {
+                        column.at = at.clone();
+                    }
+                }
                 let rel = self.within_limits(&key, rel);
                 self.relations.insert(key.clone(), rel);
             }
@@ -964,6 +1103,7 @@ impl Loader {
                     .held
                     .saturating_sub(self.relations.get(&key).map_or(0, Rel::width));
                 self.relations.remove(&key);
+                self.defined.remove(&key);
             }
         }
         if self.cache.is_none() {
@@ -982,8 +1122,15 @@ impl Loader {
         self.stale_relations.insert(key);
     }
 
-    /// Move the relation at `from`, if any, to `to`, replacing what is there.
+    /// Move the relation at `from`, if any, to `to`, replacing what is there: the statement
+    /// being applied defines it under its new name.
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
+        let moved = self.defined.remove(from).map(|mut defined| {
+            defined.at = self.at.clone();
+            defined
+        });
+        self.defined
+            .extend(moved.map(|defined| (to.clone(), defined)));
         let replaced = self
             .relations
             .remove(from)
@@ -1151,13 +1298,21 @@ impl Loader {
                         let schema = name_parts.last().map_or("", String::as_str);
                         let prefix = format!("{schema}.");
                         self.relations.retain(|key, _| !key.starts_with(&prefix));
+                        self.defined.retain(|key, _| !key.starts_with(&prefix));
                         self.held = self.relations.values().map(Rel::width).sum();
                         self.types.retain(|key, _| !key.starts_with(&prefix));
                         self.enum_labels.retain(|key, _| !key.starts_with(&prefix));
                         self.functions.retain(|key, _| !key.starts_with(&prefix));
+                        self.extensions
+                            .retain(|_, within| within.as_str() != schema);
                     }
                     _ => {}
                 }
+            }
+        }
+        if let Statement::DropExtension(drop) = stmt {
+            for name in &drop.names {
+                self.extensions.remove(&fold(name, self.dialect));
             }
         }
         if let Statement::DropDomain(drop) = stmt {
@@ -1305,4 +1460,29 @@ fn forget_values(column: &mut Column, dialect: SqlDialect) {
     if checkable && values::parse(python).is_some() {
         column.python_type = typed(sql.clone(), None, dialect).0;
     }
+}
+
+/// `at` in the `u32` offsets the catalog keeps; a schema past 4 GiB is cut by the limits first.
+pub(super) fn u32_range(at: &Range<usize>) -> Range<u32> {
+    let cut = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    cut(at.start)..cut(at.end)
+}
+
+/// What `CREATE TABLE ... COMMENT '...'` (MySQL) says of the table.
+fn table_comment(create: &CreateTable) -> Option<Box<str>> {
+    let (CreateTableOptions::Plain(options) | CreateTableOptions::With(options)) =
+        &create.table_options
+    else {
+        return None;
+    };
+    options
+        .iter()
+        .find_map(|option| match option {
+            SqlOption::Comment(CommentDef::WithEq(text) | CommentDef::WithoutEq(text)) => {
+                Some(text)
+            }
+            _ => None,
+        })
+        .filter(|text| !text.is_empty())
+        .map(|text| text.as_str().into())
 }

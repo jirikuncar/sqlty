@@ -252,11 +252,21 @@ q = "--sql\nSELECT left(name, <CURSOR>) FROM users"
 
 PostgreSQL's and MySQL's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's names parameters without types. SQLite shows none yet.
 
+## Go to definition
+
+Go to Definition (F12) on a table, view or column of a query string opens the schema file
+at the statement that last defined it: the `CREATE TABLE`, or the `ALTER TABLE` that added
+or renamed the column. On an alias or a CTE it goes to where the query names it, and on a
+column of a CTE or a subquery, or an `ORDER BY` or `GROUP BY` alias or position, to the
+select item that gives it. It works
+in the `.sql` files `queries` names too, and needs `sqlty server`: Restricted Mode and VS
+Code for the web have no go to definition.
+
 ## Highlighting
 
-A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, strings, numbers,
-comments, operators and placeholders. Other strings stay Python strings, and so do
-raw strings and bytes:
+A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, function names,
+strings, numbers, comments, operators and placeholders. Other strings stay Python
+strings, and so do raw strings and bytes:
 
 ```python
 q = "--sql\nSELECT name FROM users WHERE id = %(id)s"  # SQL
@@ -290,6 +300,11 @@ grammar sees the text of one string only, so a string checked without a marker s
 a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]`
 function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
 highlighted in its first literal only.
+
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
+newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
+CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
+semantic tokens, since VS Code shows one provider per file.
 
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
