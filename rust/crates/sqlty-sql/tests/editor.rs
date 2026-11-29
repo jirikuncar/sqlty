@@ -68,7 +68,8 @@ fn completion_keeps_to_the_query_and_spelling_of_its_names() {
         [
             labels("WITH named AS (SELECT |\"name\" AS n FROM users) SELECT total FROM orders o"),
             labels("SELECT 1 AS \"LINE\", | FROM \"Order\" JOIN \"Line\" ON true"),
-            labels("WITH RECURSIVE totals (amount) AS (SELECT total FROM orders), kept AS NOT MATERIALIZED (SELECT 1) SELECT * FROM |")
+            // A stray `)` closes nothing.
+            labels(") WITH RECURSIVE totals (amount) AS (SELECT total FROM orders), kept AS NOT MATERIALIZED (SELECT 1) SELECT * FROM |")
                 .into_iter()
                 .filter(|label| ["kept", "totals"].contains(&label.as_str()))
                 .collect(),
@@ -103,6 +104,7 @@ fn definition_goes_to_the_name_in_scope() {
         "SELECT s.|status FROM app.status s",
         "SELECT |qty FROM \"Line\"",
         "SELECT order.|total FROM \"Order\"",
+        "SELECT 1 FROM (SELECT coalesce(o.|user_id, 0) FROM orders o) AS a",
     ]
     .map(defined);
     assert_eq!(
@@ -114,6 +116,7 @@ fn definition_goes_to_the_name_in_scope() {
             "schema 7 status",
             "schema 4 qty",
             "",
+            "schema 2 user_id",
         ]
     );
 }
