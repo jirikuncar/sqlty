@@ -57,7 +57,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use sqlparser::ast::{DataType, Expr};
 
-use crate::analyzer::{Column, SqlDialect};
+use crate::analyzer::{Column, Extensions, SqlDialect};
 use crate::ddl::RowEvents;
 
 use index::NameIndex;
@@ -196,13 +196,18 @@ impl TableRelation {
 
     /// The first column named `name`.
     fn column(&self, name: &str) -> Option<&SchemaColumn> {
+        self.position(name).map(|at| &self.columns[at])
+    }
+
+    /// Where the first column named `name` is among the columns.
+    fn position(&self, name: &str) -> Option<usize> {
         let hash = name_hash(name);
         let at = self.by_name.partition_point(|&(h, _)| h < hash);
         self.by_name[at..]
             .iter()
             .take_while(|&&(h, _)| h == hash)
-            .map(|&(_, at)| &self.columns[at as usize])
-            .find(|column| column.name == name)
+            .map(|&(_, at)| at as usize)
+            .find(|&at| self.columns[at].name == name)
     }
 }
 
@@ -271,6 +276,10 @@ pub struct CatalogData {
     type_names: FxHashMap<Arc<str>, ()>,
     /// Schemas a bare name is looked up in, in order.
     search_path: Vec<String>,
+    /// The extensions rules know that the schema creates.
+    extensions: Extensions,
+    /// The schemas those extensions are in.
+    extension_schemas: Vec<String>,
     /// Relations the schema itself defines, built-ins not counted.
     user_relations: usize,
     postgres: bool,
@@ -280,6 +289,58 @@ pub struct CatalogData {
     index: NameIndex,
     /// The tenant keys of each table, built on first use; see [`Catalog::tenant_keys`].
     tenants: OnceLock<FxHashMap<Arc<str>, Vec<Vec<String>>>>,
+    /// Where the schema defines each of its own relations, sharing the keys above.
+    sources: FxHashMap<Arc<str>, Source>,
+}
+
+/// Where the schema last defined a relation and its columns, and what `COMMENT` says of
+/// them: bytes of the schema text it was loaded from.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Source {
+    /// The statement that last defined or renamed it.
+    pub(crate) at: Range<u32>,
+    /// The statement that last defined each column of a table, in the table's order; a
+    /// view's columns are defined by its own statement.
+    columns: Box<[Range<u32>]>,
+    /// Behind a pointer: most relations have none.
+    comments: Option<Box<Comments>>,
+}
+
+/// What `COMMENT` says of a relation and its columns.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Comments {
+    pub(super) relation: Option<Box<str>>,
+    /// `(position, comment)` of the columns that have one, by position.
+    pub(super) columns: Box<[(u32, Box<str>)]>,
+}
+
+impl Source {
+    pub(super) fn new(at: Range<u32>, columns: Box<[Range<u32>]>, comments: Comments) -> Self {
+        let described = comments.relation.is_some() || !comments.columns.is_empty();
+        Self {
+            at,
+            columns,
+            comments: described.then(|| Box::new(comments)),
+        }
+    }
+
+    /// The statement that defines the column at `position`.
+    pub(crate) fn column_at(&self, position: usize) -> Range<u32> {
+        self.columns.get(position).unwrap_or(&self.at).clone()
+    }
+
+    pub(crate) fn comment(&self) -> Option<&str> {
+        self.comments.as_ref()?.relation.as_deref()
+    }
+
+    pub(crate) fn column_comment(&self, position: usize) -> Option<&str> {
+        let columns = &self.comments.as_ref()?.columns;
+        let position = u32::try_from(position).ok()?;
+        let found = columns
+            .binary_search_by_key(&position, |(at, _)| *at)
+            .ok()?;
+        Some(&columns[found].1)
+    }
 }
 
 /// Python types a project sets for SQL types or columns (`[tool.sqlty.types]`), for
@@ -525,6 +586,22 @@ impl Catalog {
         index::visit();
         lookup_key(&self.relations, &self.search_path, self.norm(name))
             .and_then(|key| self.relations.get(key))
+    }
+
+    /// The catalog key of the relation `name` the schema itself defines, and where.
+    pub(crate) fn source(&self, name: &str) -> Option<(&str, &Source)> {
+        let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
+        let (key, source) = self.sources.get_key_value(key)?;
+        Some((key, source))
+    }
+
+    /// The position of the column `column`, folded, among those of the relation `key`.
+    pub(crate) fn column_position(&self, key: &str, column: &str) -> Option<usize> {
+        match self.relations.get(key)? {
+            Relation::Table(table) => table.position(column),
+            Relation::View(columns) => columns.iter().position(|c| c.name == column),
+            Relation::Unknown => None,
+        }
     }
 
     /// The statements a `BEFORE ... FOR EACH ROW` trigger of the table `name` fires for:
@@ -866,6 +943,16 @@ impl Catalog {
         let name = self.norm(name);
         lookup_key(&self.functions, &self.search_path, name).is_some()
             || lookup_key(&self.unknown_functions, &self.search_path, name).is_some()
+    }
+
+    /// The extensions rules know that the schema creates.
+    pub(crate) fn extensions(&self) -> Extensions {
+        self.extensions
+    }
+
+    /// Whether an extension rules know is in `schema`, folded.
+    pub(crate) fn has_extension_schema(&self, schema: &str) -> bool {
+        self.extension_schemas.iter().any(|within| within == schema)
     }
 
     /// Whether the schema defines a domain, enum or composite type `name`.
