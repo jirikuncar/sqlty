@@ -47,6 +47,30 @@ q = "--sql\nSELECT o.tot<CURSOR>al FROM orders o"
 # definition: schema.sql:2 total
 ```
 
+### Named like its table
+
+A column named like its table goes to the column, also in a table of another schema.
+
+```toml
+[tool.sqlty]
+schema = "status.sql"
+```
+
+`status.sql`:
+
+```sql
+CREATE SCHEMA app;
+CREATE TABLE app.status (
+    id INTEGER,
+    status TEXT
+);
+```
+
+```python
+q = "--sql\nSELECT s.<CURSOR>status FROM app.status s"
+# definition: status.sql:4 status
+```
+
 ## Renamed column
 
 A column goes to the statement that gave it its current name.

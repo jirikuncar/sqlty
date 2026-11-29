@@ -381,11 +381,22 @@ fn name_in(text: &str, name: &str, column: bool, schema: &SchemaData) -> Option<
     let spelled: Vec<usize> = (0..tokens.len())
         .filter(|&at| tokens[at].word && schema.fold_typed(&tokens[at].text) == name)
         .collect();
+    let is = |at: usize, words: &[&str]| {
+        tokens
+            .get(at)
+            .is_some_and(|tok| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w)))
+    };
+    // A column after `.` ends a dotted name that does not follow `TABLE`: not `app.status`
+    // in `CREATE TABLE app.status (status INT)`.
+    let names_relation = |at: usize| {
+        let mut first = at;
+        while first >= 2 && is(first - 1, &["."]) && tokens[first - 2].word {
+            first -= 2;
+        }
+        is(at + 1, &["."]) || first.checked_sub(1).is_some_and(|i| is(i, &RELATION[..3]))
+    };
     let introduced = spelled.iter().find(|&&at| {
-        at > 0
-            && after
-                .iter()
-                .any(|word| tokens[at - 1].text.eq_ignore_ascii_case(word))
+        at > 0 && is(at - 1, after) && !(column && is(at - 1, &["."]) && names_relation(at))
     });
     let at = *introduced.or(spelled.first())?;
     Some(tokens[at].span.clone())
