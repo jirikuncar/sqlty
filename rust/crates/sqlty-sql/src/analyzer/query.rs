@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use sqlparser::ast::{
     AccessExpr, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
-    SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement, TableAlias, TableWithJoins,
-    Value,
+    SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
+    TableAlias, TableWithJoins, UnaryOperator, Value,
 };
 
 use sqlparser::tokenizer::Location;
@@ -19,12 +19,14 @@ use crate::json::JsonShape;
 use crate::values;
 use crate::MAX_COLUMNS;
 
+use super::aliases::Renamed;
 use super::dialect::SqlDialect;
 use super::dml::{
     dml_scope, joined_tables, merge_source, returning, selects_into, unmatched_sources,
 };
 use super::explain::Explained;
 use super::expr::is_field_star;
+use super::grouping::grouping_keys;
 use super::literals::strip;
 use super::names::{alias_name, column_name, object_name};
 use super::nullability::{Facts, Nullability};
@@ -258,6 +260,7 @@ impl<'a> Analyzer<'a> {
                 let key = (!recursive)
                     .then(|| inner.output_key(&cte.query, &columns))
                     .flatten();
+                inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
                 inner.virtuals.insert(name.clone(), columns);
                 inner.virtuals.set_key(&name, key);
                 inner.virtuals.set_carried(&name, carried);
@@ -294,13 +297,23 @@ impl<'a> Analyzer<'a> {
             | SetExpr::Delete(stmt)
             | SetExpr::Merge(stmt) => self.statement_columns(stmt),
             body => {
-                if let (SetExpr::Select(select), Some(order_by)) = (body, &query.order_by) {
-                    if let OrderByKind::Expressions(keys) = &order_by.kind {
-                        let keys: Vec<&Expr> = keys.iter().map(|key| &key.expr).collect();
-                        self.check_clause_names(select, &keys)?;
-                    }
+                let keys = match &query.order_by {
+                    Some(order_by) => match &order_by.kind {
+                        OrderByKind::Expressions(keys) => {
+                            keys.iter().map(|key| &key.expr).collect()
+                        }
+                        OrderByKind::All(_) => Vec::new(),
+                    },
+                    None => Vec::new(),
+                };
+                if let (SetExpr::Select(select), false) = (body, keys.is_empty()) {
+                    self.check_clause_names(select, &keys)?;
                 }
-                self.set_columns(body)
+                let columns = self.set_columns(body)?;
+                if let Some(columns) = &columns {
+                    self.check_positions("ORDER BY", keys, columns);
+                }
+                Ok(columns)
             }
         }
     }
@@ -408,12 +421,47 @@ impl<'a> Analyzer<'a> {
         }
         analyzer.facts = analyzer.select_facts(select, &scope);
         let keyword = select.select_token.0.span.start;
-        analyzer.projection(
+        let columns = analyzer.projection(
             &select.projection,
             &scope,
             Some(&select.from),
             Some(keyword),
-        )
+        )?;
+        if let GroupByExpr::Expressions(keys, _) = &select.group_by {
+            self.check_positions("GROUP BY", grouping_keys(keys), &columns);
+        }
+        Ok(columns)
+    }
+
+    /// `position-out-of-range`: an integer `clause` key naming no result column, of the
+    /// `columns` of known width.
+    fn check_positions<'k>(
+        &self,
+        clause: &str,
+        keys: impl IntoIterator<Item = &'k Expr>,
+        columns: &[Column],
+    ) {
+        if !self.diag.enabled() || columns.iter().any(Column::is_unknown_star) {
+            return;
+        }
+        let negative = self.dialect != SqlDialect::MySql;
+        for key in keys {
+            let Some(n) = position(key, self.dialect) else {
+                continue;
+            };
+            let named = usize::try_from(n).is_ok_and(|n| (1..=columns.len()).contains(&n));
+            if named || (n < 0 && !negative) {
+                continue;
+            }
+            let _at = self.diag.at(key.span());
+            self.diag.record(
+                Rule::PositionOutOfRange,
+                format!(
+                    "{clause} position {n} is not in the select list ({})",
+                    plural(columns.len(), "column")
+                ),
+            );
+        }
     }
 
     /// Columns of a SELECT or set operation. Names come from the leftmost branch; each
@@ -438,6 +486,9 @@ impl<'a> Analyzer<'a> {
                     None
                 }
             });
+        }
+        if self.diag.enabled() {
+            self.check_set_widths(body, &branches);
         }
         let shapes: Vec<Option<Vec<Nullability>>> = branches
             .iter()
@@ -483,6 +534,39 @@ impl<'a> Analyzer<'a> {
             column.json = shape;
         }
         Ok(Some(columns))
+    }
+
+    /// `set-column-count`: a branch of a set operation returning another number of columns
+    /// than the first. A branch of unknown width (an unexpanded `*`) is not judged.
+    fn check_set_widths(&self, body: &SetExpr, branches: &[Option<Vec<Column>>]) {
+        let width = |columns: &Option<Vec<Column>>| {
+            columns
+                .as_ref()
+                .filter(|columns| !columns.iter().any(Column::is_unknown_star))
+                .map(Vec::len)
+        };
+        let Some((known, first)) = branches
+            .iter()
+            .enumerate()
+            .find_map(|(i, columns)| Some((i, width(columns)?)))
+        else {
+            return;
+        };
+        let mut operators = Vec::new();
+        set_operators(body, None, &mut operators);
+        for ((branch, operator), columns) in operators.into_iter().zip(branches).skip(known + 1) {
+            let Some(found) = width(columns).filter(|found| *found != first) else {
+                continue;
+            };
+            let _at = self.diag.at(branch.span());
+            self.diag.record(
+                Rule::SetColumnCount,
+                format!(
+                    "each {operator} branch must return {}, this one returns {found}",
+                    plural(first, "column")
+                ),
+            );
+        }
     }
 
     /// Whether the dialect's `VALUES` lists are typed: those whose column names are known.
@@ -535,6 +619,37 @@ impl<'a> Analyzer<'a> {
     /// One column per result column; a star may yield several, or one unknown `*`
     /// column when the schema cannot resolve it. `from` is the SELECT's FROM clause, and
     /// `keyword` where its `SELECT` is (`None` for `RETURNING`).
+    /// The Python type the project sets for an expression's SQL type, as a converter reads
+    /// it (`payload->'a'` of a `JSONB` the driver loads as `str`). A column reference keeps the
+    /// type its table gives it, a `table.column` type included. An array takes the `ARRAY` type,
+    /// or is a list of its elements' set type.
+    fn converted(&self, expr: &Expr, sql_type: Option<&str>) -> Option<String> {
+        let mut column = expr;
+        while let Expr::Nested(inner) = column {
+            column = inner;
+        }
+        if matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+            return None;
+        }
+        self.converted_type(sql_type?)
+    }
+
+    fn converted_type(&self, sql_type: &str) -> Option<String> {
+        let Some(element) = sql_type
+            .strip_prefix("ARRAY<")
+            .and_then(|rest| rest.strip_suffix('>'))
+        else {
+            return self.schema.type_override(sql_type).map(str::to_string);
+        };
+        match self.schema.type_override("ARRAY") {
+            Some(converted) if converted != "list" => Some(converted.to_string()),
+            None if self.dialect == SqlDialect::Sqlite => None,
+            _ => self
+                .converted_type(element)
+                .map(|python| format!("list[{python}]")),
+        }
+    }
+
     pub(super) fn projection(
         &self,
         items: &[SelectItem],
@@ -667,8 +782,13 @@ impl<'a> Analyzer<'a> {
             }
             let sql_type = typed.sql.clone();
             let known = typed.is_known();
-            let values = typed.values.clone();
-            let (python_type, _) = typed.into_strings();
+            let mut values = typed.values.clone();
+            let (mut python_type, _) = typed.into_strings();
+            let converted = self.converted(expr, sql_type.as_deref());
+            if converted.is_some() {
+                python_type = converted.clone();
+                values = None;
+            }
             if !known && self.diag.enabled() && self.diag.explained() == explained && !is_wild(expr)
             {
                 self.diag.record(
@@ -698,7 +818,10 @@ impl<'a> Analyzer<'a> {
             {
                 nullability = Nullability::Nullable;
             }
-            let json = self.column_json(expr, sql_type.as_deref(), scope)?;
+            let json = match converted {
+                Some(_) => None,
+                None => self.column_json(expr, sql_type.as_deref(), scope)?,
+            };
             columns.push(Column {
                 name,
                 python_type,
@@ -854,6 +977,57 @@ pub(super) fn set_branches(body: &SetExpr) -> Vec<&SetExpr> {
         }
         SetExpr::Query(query) if query.with.is_none() => set_branches(&query.body),
         branch => vec![branch],
+    }
+}
+
+/// The branches of [`set_branches`], each with the operator that joins it to the first
+/// branch: that of the operation whose left side holds the first branch. `joined` is that
+/// operator once the walk is right of the first branch.
+fn set_operators<'b>(
+    body: &'b SetExpr,
+    joined: Option<&SetOperator>,
+    into: &mut Vec<(&'b SetExpr, String)>,
+) {
+    match body {
+        SetExpr::SetOperation {
+            left, right, op, ..
+        } => {
+            set_operators(left, joined, into);
+            set_operators(right, joined.or(Some(op)), into);
+        }
+        SetExpr::Query(query) if query.with.is_none() => set_operators(&query.body, joined, into),
+        branch => into.push((branch, joined.map_or_else(String::new, ToString::to_string))),
+    }
+}
+
+/// The column an `ORDER BY` or `GROUP BY` key names by position: an integer, negated or
+/// parenthesized; `+` only in SQLite. Outside DuckDB an integer wider than 32 bits is a
+/// constant, not a position.
+pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
+    match key {
+        Expr::Value(value) => match &value.value {
+            Value::Number(n, _) if dialect == SqlDialect::Other("duckdb") => n.parse().ok(),
+            Value::Number(n, _) => n.parse::<i32>().ok().map(i64::from),
+            _ => None,
+        },
+        Expr::Nested(expr) => position(expr, dialect),
+        Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr,
+        } => position(expr, dialect).map(|n| -n),
+        Expr::UnaryOp {
+            op: UnaryOperator::Plus,
+            expr,
+        } if dialect == SqlDialect::Sqlite => position(expr, dialect),
+        _ => None,
+    }
+}
+
+/// `count` `noun`s, the noun plural unless the count is one.
+fn plural(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        _ => format!("{count} {noun}s"),
     }
 }
 
