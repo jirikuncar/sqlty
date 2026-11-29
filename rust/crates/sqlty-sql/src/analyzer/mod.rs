@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod aliases;
 mod api;
+mod arguments;
 mod complete;
 mod ctes;
 mod databases;
