@@ -341,6 +341,36 @@ import os
 # rewritten-file: import os
 ```
 
+## A module that imports `from datetime import datetime` keeps its spelling
+
+Its `datetime` is the class, so parameter types name the classes as row types do.
+
+```python
+from datetime import datetime
+
+at = "--sql\nSELECT name FROM users WHERE CAST(born AS timestamp) < %(before)s"
+born = "--sql\nSELECT name FROM users WHERE born = %(born)s"
+# rewritten-file: from datetime import date
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from datetime import datetime
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class AtParams(typing.TypedDict):
+# rewritten-file:     before: datetime | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class BornParams(typing.TypedDict):
+# rewritten-file:     born: date | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: at = SQL[tuple[str], AtParams]("--sql\nSELECT name FROM users WHERE CAST(born AS timestamp) < %(before)s")
+# rewritten-file: born = SQL[tuple[str], BornParams]("--sql\nSELECT name FROM users WHERE born = %(born)s")
+```
+
 ## Strip removes a `NoParams` import from an older rewrite
 
 ```python

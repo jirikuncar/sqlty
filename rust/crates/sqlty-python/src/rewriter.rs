@@ -932,15 +932,23 @@ impl Spelling {
 
     /// The import lines the respelled `wrapped` calls need.
     pub(crate) fn imports_for(&self, wrapped: &[&str]) -> Vec<String> {
+        self.imports_where(|word| {
+            wrapped.iter().any(|text| {
+                text.split_once('(')
+                    .is_some_and(|(head, _)| word.is_match(head))
+            })
+        })
+    }
+
+    /// The import lines the respelled `types` need.
+    pub(crate) fn imports_in(&self, types: &[String]) -> Vec<String> {
+        self.imports_where(|word| types.iter().any(|text| word.is_match(text)))
+    }
+
+    fn imports_where(&self, names: impl Fn(&Regex) -> bool) -> Vec<String> {
         self.imports
             .iter()
-            .filter(|(spelled, _)| {
-                let word = word_regex(spelled);
-                wrapped.iter().any(|text| {
-                    text.split_once('(')
-                        .is_some_and(|(head, _)| word.is_match(head))
-                })
-            })
+            .filter(|(spelled, _)| names(&word_regex(spelled)))
             .map(|(_, line)| line.clone())
             .collect()
     }
