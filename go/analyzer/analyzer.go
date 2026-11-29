@@ -2,6 +2,7 @@
 package analyzer
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -64,38 +65,85 @@ func isNoRows(t types.Type) bool {
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
+			switch e := node.(type) {
+			case *ast.Ident, *ast.SelectorExpr:
+				return true
+			case *ast.CallExpr:
+				checkCall(pass, e)
+				if isConversion(pass, e) && pass.TypesInfo.Types[e].Value == nil {
+					report(pass, e.Args[0].Pos(), "dynamic-query", "query is not a constant string, so it is not checked")
+				}
+			}
+			e, ok := node.(ast.Expr)
 			if !ok {
 				return true
 			}
-			if tv, ok := pass.TypesInfo.Types[call.Fun]; ok && tv.IsType() && len(call.Args) == 1 {
-				if r, p, ok := sqlArgs(tv.Type); ok {
-					checkQuery(pass, call.Args[0], r, p)
-				}
+			tv := pass.TypesInfo.Types[e]
+			r, p, ok := sqlArgs(tv.Type)
+			if !ok || tv.Value == nil {
 				return true
 			}
-			checkCall(pass, call)
-			return true
+			lit := e
+			if call, ok := e.(*ast.CallExpr); ok && isConversion(pass, call) {
+				lit = call.Args[0]
+			}
+			checkQuery(pass, lit, constant.StringVal(tv.Value), r, p)
+			return false
 		})
 	}
 	return nil, nil
 }
 
-func checkQuery(pass *analysis.Pass, lit ast.Expr, r, p types.Type) {
-	tv := pass.TypesInfo.Types[lit]
-	if tv.Value == nil || tv.Value.Kind() != constant.String {
-		pass.Reportf(lit.Pos(), "[dynamic-query] query is not a constant string, so it is not checked")
+// isConversion tells whether call is sqlty.SQL[R, P](query).
+func isConversion(pass *analysis.Pass, call *ast.CallExpr) bool {
+	tv := pass.TypesInfo.Types[call.Fun]
+	_, _, ok := sqlArgs(tv.Type)
+	return tv.IsType() && ok
+}
+
+// report reports a finding of rule at pos, unless the rules of its file ignore it.
+func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any) {
+	if severities(pass, pos)[rule] == "ignore" {
 		return
 	}
-	sql := constant.StringVal(tv.Value)
-	file := pass.Fset.File(lit.Pos()).Name()
+	pass.Report(analysis.Diagnostic{Pos: pos, Category: rule, Message: "[" + rule + "] " + fmt.Sprintf(format, args...)})
+}
+
+var severitiesOf sync.Map
+
+// severities are the severities of the rules in the settings of the file at pos, read once.
+func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
+	file := pass.Fset.File(pos).Name()
+	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
+		q, _ := ask(pass, pos, "")
+		if q == nil {
+			return nil
+		}
+		return q.Severities
+	}))
+	return read.(func() map[string]string)()
+}
+
+// ask types sql, a query at pos, and reports what the configuration could not read.
+func ask(pass *analysis.Pass, pos token.Pos, sql string) (*engine.Query, error) {
+	file := pass.Fset.File(pos).Name()
 	q, err := projectFor(filepath.Dir(file)).Query(file, sql)
+	if err == nil {
+		for _, w := range q.Warnings {
+			pass.Reportf(pos, "sqlty: %s", w)
+		}
+	}
+	return q, err
+}
+
+func checkQuery(pass *analysis.Pass, lit ast.Expr, sql string, r, p types.Type) {
+	q, err := ask(pass, lit.Pos(), sql)
 	if err != nil {
-		pass.Reportf(lit.Pos(), "[internal-error] %v", err)
+		report(pass, lit.Pos(), "internal-error", "%v", err)
 		return
 	}
 	for _, d := range q.Diagnostics {
-		pass.Reportf(position(pass.Fset, lit, d.Start), "[%s] %s", d.Rule, d.Message)
+		report(pass, position(pass.Fset, lit, d.Start), d.Rule, "%s", d.Message)
 	}
 	if q.ReturnsRows && q.Columns == nil {
 		return
@@ -149,10 +197,8 @@ func fields(st *types.Struct) []field {
 	for i := range st.NumFields() {
 		f := st.Field(i)
 		if inner, ok := f.Type().Underlying().(*types.Struct); ok && f.Embedded() {
-			if _, ptr := f.Type().(*types.Pointer); !ptr {
-				out = append(out, fields(inner)...)
-				continue
-			}
+			out = append(out, fields(inner)...)
+			continue
 		}
 		if !f.Exported() {
 			continue
@@ -185,16 +231,21 @@ func columnFor(columns []engine.Column, f field) int {
 func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 	if isNoRows(r) {
 		if q.ReturnsRows {
-			pass.Reportf(at.Pos(), "[column-count-mismatch] query returns %d columns, but its row type is sqlty.NoRows", len(q.Columns))
+			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but its row type is sqlty.NoRows", len(q.Columns))
 		}
+		return
+	}
+	if !q.ReturnsRows {
+		report(pass, at.Pos(), "column-count-mismatch", "statement returns no rows: use sqlty.NoRows for %s", typeName(r))
 		return
 	}
 	st, ok := r.Underlying().(*types.Struct)
 	if !ok {
-		return
-	}
-	if !q.ReturnsRows {
-		pass.Reportf(at.Pos(), "[column-count-mismatch] statement returns no rows: use sqlty.NoRows for %s", typeName(r))
+		if len(q.Columns) != 1 {
+			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but its row type %s is one value", len(q.Columns), typeName(r))
+			return
+		}
+		checkField(pass, at, q.Columns[0], "R", r)
 		return
 	}
 	if slices.ContainsFunc(q.Columns, func(c engine.Column) bool { return c.Name == "*" }) {
@@ -204,30 +255,31 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 	for _, f := range fields(st) {
 		i := columnFor(q.Columns, f)
 		if i < 0 {
-			pass.Reportf(at.Pos(), "[column-name-mismatch] %s.%s matches no column of the query (looked for `%s`)", typeName(r), f.v.Name(), f.wanted())
+			report(pass, at.Pos(), "column-name-mismatch", "%s.%s matches no column of the query (looked for `%s`)", typeName(r), f.v.Name(), f.wanted())
 			continue
 		}
 		used[i] = true
-		checkField(pass, at, q.Columns[i], r, f.v)
+		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type())
 	}
 	for i, c := range q.Columns {
 		if !used[i] {
-			pass.Reportf(at.Pos(), "[column-name-mismatch] column `%s` has no field in %s", c.Name, typeName(r))
+			report(pass, at.Pos(), "column-name-mismatch", "column `%s` has no field in %s", c.Name, typeName(r))
 		}
 	}
 }
 
-func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, r types.Type, f *types.Var) {
-	base, canNull := nullable(f.Type())
+// checkField checks the Go type t, named name, that column c is scanned into.
+func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, t types.Type) {
+	base, canNull := nullable(t)
 	if c.Nullable != nil && *c.Nullable && !canNull {
-		pass.Reportf(at.Pos(), "[nullable-mismatch] column `%s` can be NULL, but %s.%s is %s: use *%s", c.Name, typeName(r), f.Name(), typeName(f.Type()), typeName(f.Type()))
+		report(pass, at.Pos(), "nullable-mismatch", "column `%s` can be NULL, but %s is %s: use *%s", c.Name, name, typeName(t), typeName(t))
 	}
-	if _, ptr := f.Type().(*types.Pointer); ptr && c.Nullable != nil && !*c.Nullable {
-		pass.Reportf(at.Pos(), "[redundant-optional] column `%s` is never NULL: %s.%s can be %s", c.Name, typeName(r), f.Name(), typeName(base))
+	if _, ptr := t.(*types.Pointer); ptr && c.Nullable != nil && !*c.Nullable {
+		report(pass, at.Pos(), "redundant-optional", "column `%s` is never NULL: %s can be %s", c.Name, name, typeName(base))
 	}
 	if c.SQLType != nil {
 		if ok, want := accepts(base, *c.SQLType); !ok {
-			pass.Reportf(at.Pos(), "[column-type-mismatch] column `%s` is %s, but %s.%s is %s: use %s", c.Name, *c.SQLType, typeName(r), f.Name(), typeName(base), strings.Join(want, " or "))
+			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s, but %s is %s: use %s", c.Name, *c.SQLType, name, typeName(base), strings.Join(want, " or "))
 		}
 	}
 }
@@ -243,7 +295,7 @@ func params(p types.Type) (*types.Tuple, bool) {
 func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type) {
 	tuple, ok := params(p)
 	if !ok {
-		pass.Reportf(at.Pos(), "[params-type-mismatch] P of sqlty.SQL is %s, not a func type such as func(id int64)", typeName(p))
+		report(pass, at.Pos(), "params-type-mismatch", "P of sqlty.SQL is %s, not a func type such as func(id int64)", typeName(p))
 		return
 	}
 	count := 0
@@ -251,7 +303,7 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 		count = max(count, qp.Index)
 	}
 	if tuple.Len() != count {
-		pass.Reportf(at.Pos(), "[param-count-mismatch] query takes %d parameters, but P %s has %d", count, typeName(p), tuple.Len())
+		report(pass, at.Pos(), "param-count-mismatch", "query takes %d parameters, but P %s has %d", count, typeName(p), tuple.Len())
 		return
 	}
 	for _, qp := range q.Params {
@@ -259,7 +311,7 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 		base, _ := nullable(v.Type())
 		if qp.SQLType != nil {
 			if ok, want := accepts(base, *qp.SQLType); !ok {
-				pass.Reportf(at.Pos(), "[param-type-mismatch] parameter $%d is %s, but `%s` in P is %s: use %s", qp.Index, *qp.SQLType, v.Name(), typeName(v.Type()), strings.Join(want, " or "))
+				report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s, but `%s` in P is %s: use %s", qp.Index, *qp.SQLType, v.Name(), typeName(v.Type()), strings.Join(want, " or "))
 			}
 		}
 	}
@@ -282,28 +334,36 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 		}
 		args := call.Args[i+1:]
 		if len(args) != tuple.Len() {
-			pass.Reportf(call.Pos(), "[param-count-mismatch] %s takes %d arguments, %d given", typeName(p), tuple.Len(), len(args))
+			report(pass, call.Pos(), "param-count-mismatch", "%s takes %d arguments, %d given", typeName(p), tuple.Len(), len(args))
 			return
 		}
 		for j, a := range args {
 			if t := pass.TypesInfo.TypeOf(a); t != nil && !fits(pass, a, tuple.At(j).Type()) {
-				pass.Reportf(a.Pos(), "[param-type-mismatch] argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
+				report(pass, a.Pos(), "param-type-mismatch", "argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
 			}
 		}
 		return
 	}
 }
 
-// fits tells whether arg can be passed as a parameter of type want. An untyped constant
-// reaches the helper's ...any as its default type, so its kind is compared instead.
+// fits tells whether arg can be passed as a parameter of type want: a basic type of the same
+// kind, of any size, as pgx encodes it. An untyped constant reaches the helper's ...any as
+// its default type, so the kind of its value is compared instead.
 func fits(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {
 	tv := pass.TypesInfo.Types[arg]
 	basic, isBasic := want.Underlying().(*types.Basic)
-	if tv.Value == nil || !isBasic || !untyped(pass, arg) {
+	if !isBasic {
 		return types.AssignableTo(tv.Type, want)
+	}
+	if tv.Value == nil || !untyped(pass, arg) {
+		got, ok := tv.Type.Underlying().(*types.Basic)
+		return ok && got.Info()&kinds == basic.Info()&kinds
 	}
 	return basic.Info()&constantFits[tv.Value.Kind()] != 0
 }
+
+// kinds are the basic kinds a value of one converts to another of, as pgx encodes them.
+const kinds = types.IsBoolean | types.IsInteger | types.IsFloat | types.IsComplex | types.IsString
 
 // constantFits are the basic types an untyped constant of each kind converts to.
 var constantFits = map[constant.Kind]types.BasicInfo{

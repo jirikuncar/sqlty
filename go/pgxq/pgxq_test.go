@@ -22,6 +22,7 @@ var (
 	listUsers = sqlty.SQL[user, sqlty.NoParams]("SELECT id, email FROM users")
 	getUser   = sqlty.SQL[user, func(id int64)]("SELECT id, email FROM users WHERE id = $1")
 	delUser   = sqlty.SQL[sqlty.NoRows, func(id int64)]("DELETE FROM users WHERE id = $1")
+	countIDs  = sqlty.SQL[int64, sqlty.NoParams]("SELECT count(*) FROM users")
 )
 
 // db answers every query with its rows, or with err.
@@ -83,6 +84,13 @@ func TestOneScansTheRowAndPassesTheArguments(t *testing.T) {
 	got, err := pgxq.One(context.Background(), d, getUser, int64(1))
 	if err != nil || got != (user{1, "ada"}) || !reflect.DeepEqual(d.args, []any{int64(1)}) {
 		t.Fatalf("%v, %v, %v", got, err, d.args)
+	}
+}
+
+func TestARowTypeThatIsNotAStructIsTheOneColumn(t *testing.T) {
+	got, err := pgxq.One(context.Background(), &db{rows: [][]any{{int64(2)}}}, countIDs)
+	if err != nil || got != 2 {
+		t.Fatal(got, err)
 	}
 }
 

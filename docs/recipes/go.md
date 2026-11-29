@@ -74,6 +74,10 @@ rows, err := pgxq.All(ctx, conn, users.ListUserPosts)               // rows is [
 _, err = pgxq.Exec(ctx, conn, users.AddUser, "bob@example.com", nil)
 ```
 
+A query can also be a constant: `var GetUser sqlty.SQL[User, func(email string)] = "..."`.
+`R` may be one value, such as `int64` for `SELECT count(*)`, which `pgxq` scans from the
+only column.
+
 The Go compiler checks what it can: `user` is a `User`, and a `sqlty.SQL` cannot be passed
 where pgx takes a plain `string`. The analyzer checks the rest against the schema.
 
@@ -89,7 +93,8 @@ schema = "schema.sql"
 ```
 
 `schema` takes `CREATE TABLE` files, directories and migrations, and `[rules]` sets the
-severity of the SQL rules, as for Python: see [Configuration](../reference/configuration.md).
+severity of the rules, as for Python: see [Configuration](../reference/configuration.md).
+A schema file that cannot be read is reported at the first query, as `sqlty: ...`.
 
 ## Run it in go vet
 
@@ -98,26 +103,30 @@ From a checkout of the repository, `make go-vet` builds the engine and `sqlty-ve
 
 ```console
 $ go vet -vettool=/path/to/sqlty/rust/target/go/sqlty-vet ./...
-broken/broken.go:18:60: [unknown-column] column `emial` does not exist in `users`; did you mean `email`?
-broken/broken.go:18:48: [column-type-mismatch] column `id` is BIGINT, but broken.User.ID is int32: use int64 or int
-broken/broken.go:18:48: [nullable-mismatch] column `nick` can be NULL, but broken.User.Nick is string: use *string
-broken/broken.go:18:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` in P is string: use int64 or int
-broken/broken.go:43:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
+broken/broken.go:19:60: [unknown-column] column `emial` does not exist in `users`; did you mean `email`?
+broken/broken.go:19:48: [column-type-mismatch] column `id` is BIGINT, but broken.User.ID is int32: use int64 or int
+broken/broken.go:19:48: [column-name-mismatch] broken.User.Email matches no column of the query (looked for `email`)
+broken/broken.go:19:48: [nullable-mismatch] column `nick` can be NULL, but broken.User.Nick is string: use *string
+broken/broken.go:19:48: [column-name-mismatch] column `emial` has no field in broken.User
+broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` in P is string: use int64 or int
+broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
-What it reports:
+Each finding is reported at the query, or at the `pgxq` call for its arguments. `[rules]`
+sets the severity of every rule: `ignore` turns one off, and any other severity fails
+`go vet`, which has no warnings. What it reports:
 
 | Rule | When |
 |------|------|
 | [`unknown-table`](../reference/rules/unknown-table.md), [`unknown-column`](../reference/rules/unknown-column.md), ... | The SQL rules of `sqlty check`, with the severities of `[rules]` |
 | [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) | A column has no field of `R`, or a field matches no column. Fields match columns as `pgx.RowToStructByName` matches them: the `db` tag, else the name ignoring case and underscores, with the fields of embedded structs |
-| [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold the column's type: an `int32` for a `BIGINT` |
+| [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold every value of the column's type: an `int32` for a `BIGINT`. Types the table does not know, interfaces and `pgtype` types are accepted |
 | [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type. |
-| [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer |
-| [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or a struct for one without |
+| [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer (off by default) |
+| [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or a row type for one without, or one value such as `int64` for a query of several columns |
 | [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq` call passes another number of arguments than `P` |
-| [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P`, or an argument of a `pgxq` call, cannot hold the placeholder's type |
-| [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked |
+| [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a `pgxq` call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
+| [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked (off by default) |
 
 ## Run it in golangci-lint
 

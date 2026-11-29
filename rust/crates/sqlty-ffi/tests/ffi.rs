@@ -55,8 +55,15 @@ fn a_query_is_read_with_the_settings_of_its_file() {
     );
     let project = open(root.to_str().expect("UTF-8").as_bytes());
     let file = path(&root, "users.go");
+    let mut answer = query(project, &file, b"SELECT id, name FROM users WHERE id = $1");
+    let severities = answer
+        .as_object_mut()
+        .and_then(|answer| answer.remove("severities"))
+        .expect("severities");
+    assert_eq!(severities["unknown-column"], "warn");
+    assert_eq!(severities["redundant-optional"], "ignore");
     assert_eq!(
-        query(project, &file, b"SELECT id, name FROM users WHERE id = $1"),
+        answer,
         json!({
             "returns_rows": true,
             "columns": [
@@ -65,11 +72,29 @@ fn a_query_is_read_with_the_settings_of_its_file() {
             ],
             "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null}],
             "diagnostics": [],
+            "warnings": [],
         })
     );
     let answer = query(project, &file, b"SELECT nme FROM users");
     assert_eq!(answer["diagnostics"][0]["rule"], "unknown-column");
     assert_eq!(answer["diagnostics"][0]["severity"], "warn");
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn a_schema_that_does_not_exist_is_a_warning_once() {
+    let root = project("missing", &[("sqlty.toml", "schema = \"missing.sql\"\n")]);
+    let project = open(root.to_str().expect("UTF-8").as_bytes());
+    let file = path(&root, "q.go");
+    let first = query(project, &file, b"SELECT 1");
+    assert!(
+        first["warnings"][0]
+            .as_str()
+            .expect("a warning")
+            .contains("missing.sql"),
+        "{first}"
+    );
+    assert_eq!(query(project, &file, b"SELECT 1")["warnings"], json!([]));
     unsafe { sqlty_close(project) };
 }
 

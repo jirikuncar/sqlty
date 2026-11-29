@@ -80,6 +80,14 @@ type Kinds struct {
 var ListKinds = sqlty.SQL[Kinds, sqlty.NoParams](`
 	SELECT small, regular, flag, ratio, approx, price, born, token, raw, code, tags, doc FROM kinds`)
 
+// Bytes holds text and binary columns as byte slices.
+type Bytes struct {
+	Raw  []uint8
+	Code []byte
+}
+
+var GetBytes = sqlty.SQL[Bytes, sqlty.NoParams]("SELECT raw, code FROM kinds")
+
 var Count = sqlty.SQL[int64, sqlty.NoParams]("SELECT count(*) FROM users")
 
 var Flagged = sqlty.SQL[sqlty.NoRows, func(flag bool, ratio float64, code string, approx complex128)](
@@ -97,4 +105,8 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.Exec[sqlty.NoParams](ctx, conn, sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("DELETE FROM posts"))
 	_, _ = pgxq.Exec(ctx, conn, Flagged, true, 1.5, "x", 2i)
 	func() {}()
+	var id int
+	_, _ = pgxq.One(ctx, conn, GetByID, id)
+	_, _ = pgxq.One(ctx, conn, GetByID, min(1, 2))
+	_, _ = pgxq.All(ctx, conn, Count)
 }

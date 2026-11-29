@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"fmt"
 	"go/types"
 	"strings"
 )
@@ -24,7 +25,7 @@ func goTypes(sqlType string) []string {
 	case "SMALLINT", "SMALLSERIAL":
 		return []string{"int16", "int32", "int64", "int"}
 	case "TEXT", "VARCHAR", "CHAR", "CITEXT", "NAME":
-		return []string{"string"}
+		return []string{"string", "[]byte"}
 	case "BOOLEAN":
 		return []string{"bool"}
 	case "DOUBLE":
@@ -41,6 +42,21 @@ func goTypes(sqlType string) []string {
 		return []string{"[]byte"}
 	}
 	return nil
+}
+
+// canonical spells t as goTypes does: byte for uint8, at any depth of slices and arrays.
+func canonical(t types.Type) string {
+	switch t := t.(type) {
+	case *types.Basic:
+		if t.Kind() == types.Uint8 {
+			return "byte"
+		}
+	case *types.Slice:
+		return "[]" + canonical(t.Elem())
+	case *types.Array:
+		return fmt.Sprintf("[%d]%s", t.Len(), canonical(t.Elem()))
+	}
+	return typeName(t)
 }
 
 func typeName(t types.Type) string {
@@ -77,7 +93,7 @@ func accepts(t types.Type, sqlType string) (bool, []string) {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Name() == "pgtype" {
 		return true, want
 	}
-	got := []string{typeName(t), typeName(t.Underlying())}
+	got := []string{canonical(t), canonical(t.Underlying())}
 	for _, w := range want {
 		for _, g := range got {
 			if g == w || strings.HasSuffix(w, "UUID") && strings.HasSuffix(g, "UUID") {

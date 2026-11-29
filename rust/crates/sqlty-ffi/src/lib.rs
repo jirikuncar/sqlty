@@ -8,8 +8,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde_json::json;
+use serde_json::{json, Map, Value};
 use sqlty_project::{Checker, Disk, Workspace};
+use sqlty_python::rules::{Rule, RuleConfig};
 
 /// The configuration and schemas under a directory.
 pub struct Project(Mutex<Result<Workspace, String>>);
@@ -58,7 +59,9 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
 
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
 /// that file's settings: what the wasm engine's `query` op answers, offsets in UTF-16 code
-/// units of `sql`; `{"error": ...}` when the project or the query could not be read.
+/// units of `sql`, plus `severities` (each rule's, by name) and `warnings` (what the
+/// configuration and schemas could not read, each once per project); `{"error": ...}` when
+/// the project or the query could not be read.
 ///
 /// # Safety
 ///
@@ -80,16 +83,29 @@ pub unsafe extern "C" fn sqlty_query(
         guarded(|| {
             let settings = workspace.settings(Path::new(path))?;
             let checker = Checker::of(&settings, None);
-            Ok(sqlty_wasm::query(
+            let mut answer = sqlty_wasm::query(
                 sql,
                 settings.dialect,
                 settings.schema.as_deref(),
                 &checker.rules,
-            ))
+            );
+            answer["severities"] = severities(&checker.rules);
+            answer["warnings"] = json!(workspace.warnings());
+            Ok(answer)
         })
     });
     let answer = answer.unwrap_or_else(|error| json!({ "error": error }));
     Box::into_raw(Box::new(Answer(answer.to_string().into_bytes())))
+}
+
+fn severities(rules: &RuleConfig) -> Value {
+    let named = Rule::ALL.iter().map(|&rule| {
+        (
+            rule.name().to_string(),
+            json!(rules.severity(rule).as_str()),
+        )
+    });
+    Value::Object(named.collect::<Map<_, _>>())
 }
 
 /// The bytes of `answer`, and their number in `len`.

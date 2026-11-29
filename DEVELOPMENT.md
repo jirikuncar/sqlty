@@ -318,8 +318,10 @@ rust/
     ├── sqlty-lsp/       # The language server of sqlty server
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
+    ├── sqlty-ffi/       # C ABI the Go module links: settings as check reads them, the query op
     └── sqlty-bench/     # Criterion benchmarks (make bench-rust)
 editors/vscode/          # VS Code client of sqlty server; see its README
+go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go vet analyzer
 tests/
 ├── _mdtest/             # mdtest plugin: parser, the codec's `# decoded:`, --update-mdtest
 ├── mdtest/              # The specification, as Markdown tests

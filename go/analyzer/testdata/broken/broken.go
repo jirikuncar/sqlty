@@ -50,6 +50,14 @@ type Profile struct {
 
 var GetProfile = sqlty.SQL[Profile, sqlty.NoParams]("SELECT email FROM users") // want "\\[column-name-mismatch\\] broken\\.Profile\\.Base matches no column of the query \\(looked for `base`\\)" "\\(looked for `mail`\\)" "\\(looked for `created_at`\\)" "column `email` has no field in broken\\.Profile"
 
+var Implicit sqlty.SQL[Owner, sqlty.NoParams] = "SELECT nope FROM users" // want "\\[unknown-column\\] column `nope`" "column `nope` has no field" "Owner\\.Email matches no column"
+
+const Constant sqlty.SQL[Owner, sqlty.NoParams] = "SELECT nope2 FROM users" // want "\\[unknown-column\\] column `nope2`" "column `nope2` has no field" "Owner\\.Email matches no column"
+
+var Counted32 = sqlty.SQL[int32, sqlty.NoParams]("SELECT count(*) FROM users") // want "\\[column-type-mismatch\\] column `count` is BIGINT, but R is int32: use int64 or int"
+
+var Pair = sqlty.SQL[int64, sqlty.NoParams]("SELECT id, email FROM users") // want "\\[column-count-mismatch\\] query returns 2 columns, but its row type int64 is one value"
+
 func Dynamic(table string) sqlty.SQL[User, sqlty.NoParams] {
 	return sqlty.SQL[User, sqlty.NoParams]("SELECT * FROM " + table) // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
 }
@@ -59,4 +67,7 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.All(ctx, conn, ListOwners, "extra") // want "\\[param-count-mismatch\\] sqlty\\.NoParams takes 0 arguments, 1 given"
 	_, _ = pgxq.Exec(ctx, conn, Delete, []any{1}...)
 	_, _ = pgxq.Exec(ctx, conn, Wrapped)
+	_, _ = pgxq.All[Owner, sqlty.NoParams](ctx, conn, "SELECT nope3 FROM users") // want "\\[unknown-column\\] column `nope3`" "column `nope3` has no field" "Owner\\.Email matches no column"
+	_, _ = pgxq.All(ctx, conn, Constant)
+	_, _ = pgxq.One(ctx, conn, GetUser, 1.5) // want "argument `id` is float64, but func\\(id string\\) expects string"
 }

@@ -56,12 +56,16 @@ type Diagnostic struct {
 }
 
 // Query is what one parse of a query tells: Columns is nil when they are unknown.
+// Severities are those of every rule in the file's settings, by name; Warnings what the
+// configuration and schemas could not read, each once per project.
 type Query struct {
-	ReturnsRows bool         `json:"returns_rows"`
-	Columns     []Column     `json:"columns"`
-	Params      []Param      `json:"params"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
-	Error       string       `json:"error"`
+	ReturnsRows bool              `json:"returns_rows"`
+	Columns     []Column          `json:"columns"`
+	Params      []Param           `json:"params"`
+	Diagnostics []Diagnostic      `json:"diagnostics"`
+	Severities  map[string]string `json:"severities"`
+	Warnings    []string          `json:"warnings"`
+	Error       string            `json:"error"`
 }
 
 func bytes(s string) (*C.char, C.size_t) {
