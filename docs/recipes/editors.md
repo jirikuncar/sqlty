@@ -46,7 +46,9 @@ vim.api.nvim_create_autocmd("FileType", {
 
 ### Highlighting
 
-The server sends the SQL of each checked string as semantic tokens: keywords, function
+The server sends the SQL of each checked string, and of each statement of a `.sql` file, as
+semantic tokens (a range request reads only the queries it overlaps; in a `.sql` file, names
+resolve against the schema only when `queries` names it): keywords, function
 names, strings, numbers, comments, operators, placeholders and cast types, and each name by
 what it resolves to in the schema: `class` for a table, `interface` for a view, `namespace`
 for a schema, `variable` for an alias or CTE (`declaration` where the query defines it),
@@ -157,6 +159,7 @@ init_options = {
 | `signatureHelp.enable` | `true` | Show the overloads of a built-in function while its arguments are typed, the parameter under the cursor highlighted |
 | `definition.enable` | `true` | Go from a table, column or alias of a query to the schema statement or query text that defines it |
 | `highlighting.enable` | `true` | Send the SQL of checked strings as semantic tokens |
+| `highlighting.languages` | `["python", "sql"]` | The buffers to send semantic tokens for: the checked strings of Python files, the statements of `.sql` files |
 
 ## Vim
 

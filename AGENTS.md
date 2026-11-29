@@ -25,6 +25,42 @@ Follow the [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions
 policy: end every commit message with a `Co-Authored-By:` trailer naming the
 agent, and say in the pull request description which agent was used and for what.
 
+## Beyond the task
+
+A fix or feature also leaves the code ready for the next change. Reread every function
+you touched as a whole, not only the diff.
+
+- **One level of abstraction per function.** A function either sequences named steps or
+  does one step. Extract the step that sits at a lower level than its neighbours.
+- **Names and homes.** A name says what the function does or returns, in the domain's
+  words. It lives in the module that owns the concept. Rename or move it when the change
+  makes either wrong.
+- **A new `if` is a design question.** If the code was fine before the special case, the
+  branch may stand for a missing variant, type, function or pass. Prefer that over a flag,
+  a boolean parameter or a check of who the caller is. Fix the cause where it arises.
+- **Small surfaces.** Public functions take at most five parameters; group the rest
+  (as `Settings` does).
+- **Bugs first.** A bug found on the way gets its own commit with a regression test,
+  before the refactor or speedup that exposed it.
+
+### Measure, do not assume
+
+- A new field on a per-item struct (query, column, node, file), an allocation, clone,
+  `format!`, regex compile or lock on a check path can dominate the profile. Measure CPU
+  and peak RSS against the merge base (`make bench-ab`, `make bench-rust`): release build,
+  same machine, identical output. Inside noise is neutral, not a win.
+- Do nothing for input that cannot report: gate on a cheap check, compute lazily
+  (`LazyCell`, `OnceLock`), parse on lookup.
+- Do work once at the widest scope that stays correct: schema, then file, then query.
+  Key caches by value, not address (addresses are reused). An index rebuilt on unrelated
+  changes can lose to the scan it replaced: measure mixed inputs, not only the case you
+  optimized.
+- Memory scales linearly too: borrow (`&str`, `Cow`, `Arc`) instead of copying a schema
+  or source per file. A cloned `Regex` starts with an empty cache; share it through `Arc`.
+- Parallel work reports CPU next to wall time. Parsing workers use 32 MiB stacks; never
+  hold a lock or sit in a `LazyLock` init while waiting on the pool; a forked child runs
+  serially.
+
 ## Writing tests
 
 Tests go through the public API of the package they test: a Rust crate's from its

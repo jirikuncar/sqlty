@@ -1,5 +1,6 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover, signature help and SQL highlighting for Python files, and the diagnostics of `.sql` query files.
+//! hover, signature help and SQL highlighting for Python files, and the diagnostics and
+//! highlighting of `.sql` query files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
 //! owns a [`Workspace`] per project root: a breaking baseline is checked in Python, which
@@ -26,17 +27,19 @@ use lsp_types::notification::{
 };
 use lsp_types::request::{
     CodeActionRequest, Completion, GotoDefinition, HoverRequest, Request as _,
-    ResolveCompletionItem, SemanticTokensFullRequest, SemanticTokensRefresh, SignatureHelpRequest,
+    ResolveCompletionItem, SemanticTokensFullRequest, SemanticTokensRangeRequest,
+    SemanticTokensRefresh, SignatureHelpRequest,
 };
 use lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
-    CompletionItem, CompletionOptions, CompletionParams, GotoDefinitionParams, HoverParams,
-    HoverProviderCapability, InitializeParams, LogMessageParams, MessageType, OneOf,
+    CompletionItem, CompletionOptions, CompletionParams, DocumentFilter, GotoDefinitionParams,
+    HoverParams, HoverProviderCapability, InitializeParams, LogMessageParams, MessageType, OneOf,
     PositionEncodingKind, PublishDiagnosticsParams, SemanticTokensFullOptions,
-    SemanticTokensOptions, SemanticTokensParams, SemanticTokensServerCapabilities,
-    ServerCapabilities, ServerInfo, ShowMessageParams, SignatureHelpOptions, SignatureHelpParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
-    TextDocumentSyncSaveOptions, Uri,
+    SemanticTokensOptions, SemanticTokensParams, SemanticTokensRangeParams,
+    SemanticTokensRegistrationOptions, SemanticTokensServerCapabilities, ServerCapabilities,
+    ServerInfo, ShowMessageParams, SignatureHelpOptions, SignatureHelpParams,
+    StaticRegistrationOptions, TextDocumentRegistrationOptions, TextDocumentSyncCapability,
+    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
 mod actions;
@@ -166,7 +169,7 @@ pub trait Workspace {
 /// What the client configures, from the `initializationOptions` of `initialize`:
 /// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
 /// "hover": {"enable": true}, "signatureHelp": {"enable": true}, "definition": {"enable":
-/// true}, "highlighting": {"enable": true}}`.
+/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// `sqlty.breaking.against`: the baseline of `sqlty breaking`; `None` checks no baseline.
@@ -186,6 +189,9 @@ pub struct Settings {
     /// `highlighting.enable`: whether to send the SQL of checked strings as semantic
     /// tokens; on unless `false`.
     pub highlighting: bool,
+    /// `highlighting.languages`: the languages of the buffers to send tokens for, among
+    /// `python` and `sql`; `None` for both.
+    pub highlighted: Option<Vec<String>>,
 }
 
 impl Settings {
@@ -211,7 +217,27 @@ impl Settings {
             signature_help: enabled("/signatureHelp/enable"),
             definition: enabled("/definition/enable"),
             highlighting: enabled("/highlighting/enable"),
+            highlighted: options
+                .and_then(|options| options.pointer("/highlighting/languages"))
+                .and_then(serde_json::Value::as_array)
+                .map(|languages| {
+                    languages
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                }),
         }
+    }
+
+    /// Whether to send semantic tokens for a Python buffer, or a `.sql` one.
+    pub fn highlights(&self, python: bool) -> bool {
+        let language = if python { "python" } else { "sql" };
+        self.highlighting
+            && self
+                .highlighted
+                .as_ref()
+                .is_none_or(|languages| languages.iter().any(|known| known == language))
     }
 }
 
@@ -265,7 +291,7 @@ where
         hover: settings.hover,
         signature_help: settings.signature_help,
         definition: settings.definition,
-        highlighting: settings.highlighting,
+        highlighting: [settings.highlights(false), settings.highlights(true)],
     };
     let (jobs, queue) = mpsc::channel();
     let (finished, done) = mpsc::channel::<()>();
@@ -333,10 +359,15 @@ struct Shared {
     hover: bool,
     signature_help: bool,
     definition: bool,
-    highlighting: bool,
+    /// [`Settings::highlights`] of a `.sql` buffer, then of a Python one.
+    highlighting: [bool; 2],
 }
 
 impl Shared {
+    fn highlights(&self, document: &Document) -> bool {
+        self.highlighting[usize::from(document.python)]
+    }
+
     fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {
         self.documents
             .lock()
@@ -541,8 +572,23 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document.uri)
-                    .filter(|document| self.highlighting && document.python)
-                    .map(|document| highlight::tokens(document, &self.encoding));
+                    .filter(|document| self.highlights(document))
+                    .map(|document| highlight::tokens(document, &self.encoding, None));
+                self.send(Response::new_ok(request.id, found));
+            }
+            SemanticTokensRangeRequest::METHOD => {
+                let Ok(params) =
+                    serde_json::from_value::<SemanticTokensRangeParams>(request.params)
+                else {
+                    return self.invalid(request.id, "semantic tokens");
+                };
+                let found = self
+                    .documents()
+                    .get(&params.text_document.uri)
+                    .filter(|document| self.highlights(document))
+                    .map(|document| {
+                        highlight::tokens(document, &self.encoding, Some(params.range))
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             ResolveCompletionItem::METHOD => {
@@ -638,11 +684,29 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
             ..CodeActionOptions::default()
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
-            SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
+            let options = SemanticTokensOptions {
                 legend: highlight::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
+                range: Some(true),
                 ..SemanticTokensOptions::default()
-            })
+            };
+            let Some(languages) = &settings.highlighted else {
+                return SemanticTokensServerCapabilities::SemanticTokensOptions(options);
+            };
+            let filters = languages.iter().map(|language| DocumentFilter {
+                language: Some(language.clone()),
+                scheme: Some("file".to_string()),
+                pattern: None,
+            });
+            SemanticTokensServerCapabilities::SemanticTokensRegistrationOptions(
+                SemanticTokensRegistrationOptions {
+                    text_document_registration_options: TextDocumentRegistrationOptions {
+                        document_selector: Some(filters.collect()),
+                    },
+                    semantic_tokens_options: options,
+                    static_registration_options: StaticRegistrationOptions::default(),
+                },
+            )
         }),
         completion_provider: settings.completion.then(|| CompletionOptions {
             trigger_characters: Some(vec![".".to_string()]),

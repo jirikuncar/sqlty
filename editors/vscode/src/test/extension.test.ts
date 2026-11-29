@@ -164,6 +164,7 @@ suite("findServer", () => {
     interpreter: [],
     breaking: { against: "", direction: "both" },
     completion: { enable: true },
+    highlighting: { enable: true },
   });
 
   test("tells when the server is too old to complete", () => {

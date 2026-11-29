@@ -775,10 +775,9 @@ fn a_request_before_initialized_is_answered() {
         opened: Arc::default(),
     };
     client.request("initialize", json!({"capabilities": {}}));
-    let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}});
     let answer = client.request(
-        "textDocument/semanticTokens/range",
-        json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range}),
+        "textDocument/documentLink",
+        json!({"textDocument": {"uri": "file:///work/q.py"}}),
     );
     assert_eq!(answer, json!({"error": -32601}), "method not found");
     client.notify("initialized", json!({}));
@@ -1177,6 +1176,7 @@ fn malformed_and_unknown_messages_change_nothing() {
         "textDocument/signatureHelp",
         "textDocument/definition",
         "textDocument/semanticTokens/full",
+        "textDocument/semanticTokens/range",
         "completionItem/resolve",
         "textDocument/codeAction",
     ] {
