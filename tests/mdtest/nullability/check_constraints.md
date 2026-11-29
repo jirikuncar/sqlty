@@ -134,6 +134,13 @@ SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 -- inferred: tuple[str]
 ```
 
+The columns of an alias list are matched to the `CHECK` by position:
+
+```sql
+SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
+-- inferred: tuple[str, str | None]
+```
+
 ### CASE
 
 ```sql
