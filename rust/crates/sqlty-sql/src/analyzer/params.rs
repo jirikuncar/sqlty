@@ -25,7 +25,7 @@ use crate::catalog::fold;
 use crate::placeholders::{self, Rewritten, Styles};
 
 use super::api::Parsed;
-use super::ctes::typing_order;
+
 use super::dialect::SqlDialect;
 use super::expr::{array_element, from_sql_type};
 use super::functions::{arg_list, positional_args};
@@ -391,7 +391,7 @@ impl<'a> Analyzer<'a> {
     fn params_query(&self, query: &Query, out: &mut Hints) {
         let mut analyzer = self.clone();
         if let Some(with) = &query.with {
-            for cte in typing_order(with, self.dialect) {
+            for cte in self.cte_orders.of(with, self.dialect) {
                 analyzer.params_query(&cte.query, out);
                 let mut columns = analyzer
                     .query_columns(&cte.query)

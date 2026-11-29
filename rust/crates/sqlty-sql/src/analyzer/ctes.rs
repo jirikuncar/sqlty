@@ -1,7 +1,9 @@
 //! The CTEs of a `WITH`: the order they are typed in, and `unused-cte`, a CTE that neither
 //! another CTE nor the statement reads.
 
+use std::cell::RefCell;
 use std::ops::ControlFlow;
+use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
@@ -12,39 +14,172 @@ use sqlparser::tokenizer::Span;
 use super::dialect::SqlDialect;
 use crate::catalog::fold;
 
-/// The CTEs of `with` in the order they are typed: as written, but in SQLite, which lets a
-/// CTE read any other of its `WITH`, each after the CTEs it reads. CTEs that read each other,
-/// which SQLite rejects, are typed in the order the search meets them.
-pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
-    let ctes = &with.cte_tables;
-    if dialect != SqlDialect::Sqlite || ctes.len() < 2 {
-        return ctes.iter().collect();
+/// The typing orders of the SQLite `WITH`s analyzed so far, by address. One walk of an outer
+/// `WITH` finds the orders of every `WITH` nested in it, so nesting costs no repeated walks.
+#[derive(Clone, Default)]
+pub(super) struct CteOrders(Rc<RefCell<FxHashMap<usize, Order>>>);
+
+/// The order a `WITH` is typed in, and its CTE names, which tell a `WITH` that reuses the
+/// address of a dropped one apart.
+struct Order {
+    names: Vec<String>,
+    order: Vec<usize>,
+}
+
+impl CteOrders {
+    /// The CTEs of `with` in the order they are typed: as written, but in SQLite, which lets
+    /// a CTE read any other of its `WITH`, each after the CTEs it reads. CTEs that read each
+    /// other, which SQLite rejects, are typed in the order the search meets them.
+    pub(super) fn of<'w>(&self, with: &'w With, dialect: SqlDialect) -> Vec<&'w Cte> {
+        let ctes = &with.cte_tables;
+        if dialect != SqlDialect::Sqlite || ctes.len() < 2 {
+            return ctes.iter().collect();
+        }
+        let key = std::ptr::from_ref(with) as usize;
+        let names: Vec<String> = ctes
+            .iter()
+            .map(|cte| fold(&cte.alias.name, dialect))
+            .collect();
+        let known = |orders: &FxHashMap<usize, Order>| {
+            let order = orders.get(&key).filter(|order| order.names == names)?;
+            Some(order.order.iter().map(|&at| &ctes[at]).collect())
+        };
+        if let Some(order) = known(&self.0.borrow()) {
+            return order;
+        }
+        let mut walk = Siblings {
+            dialect,
+            frames: Vec::new(),
+            orders: FxHashMap::default(),
+        };
+        walk.push(with);
+        for cte in ctes {
+            let _ = cte.query.visit(&mut walk);
+        }
+        walk.pop();
+        let mut orders = self.0.borrow_mut();
+        orders.extend(walk.orders);
+        known(&orders).unwrap_or_else(|| ctes.iter().collect())
     }
-    let index: FxHashMap<String, usize> = ctes
-        .iter()
-        .enumerate()
-        .map(|(at, cte)| (fold(&cte.alias.name, dialect), at))
-        .collect();
-    let reads: Vec<Vec<usize>> = ctes
-        .iter()
-        .enumerate()
-        .map(|(at, cte)| {
-            let mut sibling = Siblings {
-                index: &index,
-                frames: Vec::new(),
-                shadowed: FxHashMap::default(),
-                dialect,
-                read: Vec::new(),
-            };
-            let _ = cte.query.visit(&mut sibling);
-            sibling.read.retain(|&read| read != at);
-            sibling.read
-        })
-        .collect();
-    // Depth first without recursion, so a long chain of CTEs cannot overflow the stack.
-    let mut seen = vec![false; ctes.len()];
-    let mut order = Vec::with_capacity(ctes.len());
-    for root in 0..ctes.len() {
+}
+
+/// The CTEs a CTE body reads of its own `WITH`, for every `WITH` met: an unqualified name
+/// reads the CTE of the innermost `WITH` that binds it.
+struct Siblings {
+    dialect: SqlDialect,
+    frames: Vec<Level>,
+    orders: FxHashMap<usize, Order>,
+}
+
+/// A `WITH` being walked.
+struct Level {
+    key: usize,
+    /// Its CTE names, in order.
+    written: Vec<String>,
+    /// The first CTE of each name.
+    names: FxHashMap<String, usize>,
+    queries: FxHashMap<usize, usize>,
+    /// The CTE whose body is being walked.
+    current: Option<usize>,
+    reads: Vec<Vec<usize>>,
+}
+
+impl Siblings {
+    fn push(&mut self, with: &With) {
+        let ctes = &with.cte_tables;
+        let written: Vec<String> = ctes
+            .iter()
+            .map(|cte| fold(&cte.alias.name, self.dialect))
+            .collect();
+        let mut names = FxHashMap::default();
+        for (at, name) in written.iter().enumerate() {
+            names.entry(name.clone()).or_insert(at);
+        }
+        let queries = ctes.iter().enumerate();
+        let queries = queries.map(|(at, cte)| (std::ptr::from_ref(&*cte.query) as usize, at));
+        self.frames.push(Level {
+            key: std::ptr::from_ref(with) as usize,
+            written,
+            names,
+            queries: queries.collect(),
+            current: None,
+            reads: vec![Vec::new(); ctes.len()],
+        });
+    }
+
+    fn pop(&mut self) {
+        let done = self.frames.pop().map(|frame| {
+            let order = topological(&frame.reads);
+            (
+                frame.key,
+                Order {
+                    names: frame.written,
+                    order,
+                },
+            )
+        });
+        self.orders.extend(done);
+    }
+
+    /// Marks the CTE of the innermost `WITH` whose body is `query` as walked, or as left.
+    fn walking(&mut self, query: &Query, inside: bool) {
+        let key = std::ptr::from_ref(query) as usize;
+        let level = self.frames.last_mut().and_then(|level| {
+            let at = *level.queries.get(&key)?;
+            Some((level, at))
+        });
+        if let Some((level, at)) = level {
+            level.current = inside.then_some(at);
+        }
+    }
+}
+
+impl Visitor for Siblings {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        self.walking(query, true);
+        if let Some(with) = &query.with {
+            self.push(with);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        if query.with.is_some() {
+            self.pop();
+        }
+        self.walking(query, false);
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_relation(&mut self, relation: &ObjectName) -> ControlFlow<()> {
+        let name = match relation.0.as_slice() {
+            [part] => part.as_ident().map(|ident| fold(ident, self.dialect)),
+            _ => None,
+        };
+        let Some(name) = name else {
+            return ControlFlow::Continue(());
+        };
+        let binding = self.frames.iter_mut().rev().find_map(|frame| {
+            let read = *frame.names.get(&name)?;
+            Some((frame, read))
+        });
+        if let Some((frame, read)) = binding {
+            if let Some(at) = frame.current.filter(|&at| at != read) {
+                frame.reads[at].push(read);
+            }
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+/// The CTEs, each after those it `reads`, depth first without recursion so a long chain of
+/// CTEs cannot overflow the stack.
+fn topological(reads: &[Vec<usize>]) -> Vec<usize> {
+    let mut seen = vec![false; reads.len()];
+    let mut order = Vec::with_capacity(reads.len());
+    for root in 0..reads.len() {
         if seen[root] {
             continue;
         }
@@ -59,56 +194,11 @@ pub(super) fn typing_order(with: &With, dialect: SqlDialect) -> Vec<&Cte> {
                         stack.push((read, 0));
                     }
                 }
-                None => order.push(&ctes[at]),
+                None => order.push(at),
             }
         }
     }
     order
-}
-
-/// The CTEs of one `WITH` that a CTE body reads: by unqualified name, unless a `WITH`
-/// inside the body binds that name.
-struct Siblings<'i> {
-    index: &'i FxHashMap<String, usize>,
-    /// The names nested `WITH`s bind, innermost last, and how many bind each.
-    frames: Vec<Vec<String>>,
-    shadowed: FxHashMap<String, usize>,
-    dialect: SqlDialect,
-    read: Vec<usize>,
-}
-
-impl Visitor for Siblings<'_> {
-    type Break = ();
-
-    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-        let names = query.with.iter().flat_map(|with| &with.cte_tables);
-        let frame: Vec<String> = names
-            .map(|cte| fold(&cte.alias.name, self.dialect))
-            .collect();
-        for name in &frame {
-            *self.shadowed.entry(name.clone()).or_default() += 1;
-        }
-        self.frames.push(frame);
-        ControlFlow::Continue(())
-    }
-
-    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-        for name in self.frames.pop().into_iter().flatten() {
-            self.shadowed.entry(name).and_modify(|count| *count -= 1);
-        }
-        ControlFlow::Continue(())
-    }
-
-    fn pre_visit_relation(&mut self, relation: &ObjectName) -> ControlFlow<()> {
-        let name = match relation.0.as_slice() {
-            [part] => part.as_ident().map(|ident| fold(ident, self.dialect)),
-            _ => None,
-        };
-        let unshadowed = name.filter(|name| self.shadowed.get(name).is_none_or(|&n| n == 0));
-        self.read
-            .extend(unshadowed.and_then(|name| self.index.get(&name)));
-        ControlFlow::Continue(())
-    }
 }
 
 /// The name and span of each CTE of `stmt` that nothing reads, innermost first. A

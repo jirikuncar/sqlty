@@ -20,7 +20,7 @@ use crate::values;
 use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
-use super::ctes::typing_order;
+use super::ctes::CteOrders;
 use super::dialect::SqlDialect;
 use super::dml::{
     dml_scope, joined_tables, merge_source, returning, selects_into, unmatched_sources,
@@ -135,6 +135,8 @@ pub(super) struct Analyzer<'a> {
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
     /// Where the SELECTs a CTE or derived table returns leave their tenant tables.
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
+    /// The order the CTEs of each SQLite `WITH` are typed in.
+    pub(super) cte_orders: CteOrders,
 }
 
 impl<'a> Analyzer<'a> {
@@ -150,6 +152,7 @@ impl<'a> Analyzer<'a> {
             explain: None,
             source: None,
             view_names: Rc::default(),
+            cte_orders: CteOrders::default(),
             tenant_sink: None,
         }
     }
@@ -203,7 +206,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn query_columns(&self, query: &Query) -> Inferred<Option<Vec<Column>>> {
         if let Some(with) = &query.with {
             let mut inner = self.clone();
-            for cte in typing_order(with, self.dialect) {
+            for cte in self.cte_orders.of(with, self.dialect) {
                 let name = fold(&cte.alias.name, self.dialect);
                 let mut recursive = false;
                 if let (true, SetExpr::SetOperation { left, .. }) =
