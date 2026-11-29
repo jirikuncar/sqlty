@@ -471,6 +471,15 @@ impl Analyzer<'_> {
                         }
                     }
                 }
+                let inserted = source_columns
+                    .as_ref()
+                    .and_then(|columns| columns.as_ref().ok());
+                self.check_null_writes(
+                    stmt,
+                    &analyzer,
+                    &scope,
+                    inserted.and_then(Option::as_deref),
+                );
             }
             Statement::Update(update) => {
                 let targets: Vec<ObjectName> = assigned_columns(&update.assignments);
@@ -494,7 +503,11 @@ impl Analyzer<'_> {
                 update.selection.iter().for_each(check);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
+                if multi.is_none() {
+                    self.check_null_writes(stmt, &analyzer, &scope, None);
+                }
             }
+            Statement::Merge(_) => self.check_null_writes(stmt, &analyzer, &scope, None),
             Statement::Delete(delete) => {
                 delete.selection.iter().for_each(check);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);

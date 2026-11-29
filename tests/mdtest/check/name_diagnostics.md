@@ -466,6 +466,7 @@ from sqlty import SQL
 # error: [unknown-column] "column `nmae` does not exist in `u`"
 h = SQL[tuple[int]]("--sql\nSELECT u.id FROM users u JOIN teams t ON t.idd = u.team_id WHERE u.nmae = 'x'")
 # error: [unknown-column] "column `nope` does not exist in `t`"
+# error: [nullable-write] "`users.name` is NOT NULL, but `t.title` can be NULL"
 i = "--sql\nUPDATE users u SET name = t.title FROM teams t WHERE t.id = u.team_id AND t.nope"
 j = "--sql\nDELETE FROM orders o USING users u WHERE u.id = o.user_id AND u.name = 'x'"
 ```
