@@ -216,6 +216,18 @@ q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users AS u(n)")
 # fixed: q = SQL[tuple[int | None, str | None]]("--sql\nSELECT n::INT, name::TEXT FROM users AS u(n)")
 ```
 
+A star over a list that gives two columns one name is left as it is: its expansion would be
+ambiguous.
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users AS u(name)")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: q = SQL[tuple[int | None, str | None]]("--sql\nSELECT * FROM users AS u(name)")
+```
+
 ### Unwrapped star query is wrapped and expanded
 
 ```python

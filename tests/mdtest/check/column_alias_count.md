@@ -159,3 +159,20 @@ SELECT * FROM users AS u(n)
 SELECT * FROM users AS u(n)
 -- expanded: SELECT n::INT, name::TEXT FROM users AS u(n)
 ```
+
+A name the list gives a column that another column also has is ambiguous, as in PostgreSQL:
+
+```python
+from sqlty import SQL
+
+# error: [ambiguous-column] "column reference `name` is ambiguous: `u` has more than one column of that name"
+a = SQL[tuple[int]]("--sql\nSELECT name FROM users AS u(name)")
+# error: [ambiguous-column] "column reference `a` is ambiguous: `u` has more than one column of that name"
+b = SQL[tuple[int]]("--sql\nSELECT u.a FROM users AS u(a, a)")
+c = SQL[tuple[int, str]]("--sql\nSELECT * FROM users AS u(name)")
+```
+
+```sql
+SELECT * FROM users AS u(name)
+-- expanded: None
+```

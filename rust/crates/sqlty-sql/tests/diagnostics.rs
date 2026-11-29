@@ -151,6 +151,8 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT x FROM tagged_view AS v(x)", &[]),
     ("postgres", "SELECT labl FROM tags AS t(a, lbl)", &["[unknown-column] column `labl` does not exist in `t`; did you mean `lbl`?"]),
     ("postgres", "SELECT t.* FROM tags AS t(a)", &[]),
+    ("postgres", "SELECT label FROM tags AS t(label)", &["[ambiguous-column] column reference `label` is ambiguous: `t` has more than one column of that name"]),
+    ("postgres", "SELECT t.a FROM tags AS t(a, a)", &["[ambiguous-column] column reference `a` is ambiguous: `t` has more than one column of that name"]),
     ("postgres", "SELECT 1 FROM tagged_view AS t(a, b, c, d)", &["[column-alias-count] `t` has 3 columns but 4 aliases"]),
     ("postgres", "SELECT 1 FROM missing AS m(a)", &["[unknown-table] table `missing` is not defined in the schema"]),
     ("postgres", "SELECT 1 FROM generate_series(1, 3) AS g(a, b)", &["[column-alias-count] `g` has 1 column but 2 aliases"]),

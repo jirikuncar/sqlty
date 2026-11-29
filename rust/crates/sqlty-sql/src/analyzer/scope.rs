@@ -36,7 +36,7 @@ pub(super) struct Source {
     pub(super) table: Table,
     /// Where the query names it: its alias, else its table name; empty when unknown.
     pub(super) span: Span,
-    /// The names its alias list gives the columns, as `(alias, column)` pairs.
+    /// The names its alias list gives the columns.
     pub(super) renames: Option<Rc<Renames>>,
 }
 
@@ -849,20 +849,18 @@ impl<'a> Analyzer<'a> {
                     scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 other => {
-                    let mut entries: Vec<Source> = match other {
+                    let mut source = match other {
                         TableFactor::Table {
                             name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => vec![opaque_source(other)],
-                        _ => vec![table_source(other, analyzer.dialect)],
+                        } if analyzer.is_system_catalog(name) => opaque_source(other),
+                        _ => table_source(other, analyzer.dialect),
                     };
                     let name = match other {
                         TableFactor::Table { name, .. } => name.span(),
                         _ => Span::empty(),
                     };
                     let _at = analyzer.diag.at(name);
-                    for source in &entries {
-                        analyzer.check_table(&source.table, written_name(other));
-                    }
+                    analyzer.check_table(&source.table, written_name(other));
                     drop(_at);
                     if let TableFactor::Table {
                         alias: Some(alias),
@@ -870,11 +868,9 @@ impl<'a> Analyzer<'a> {
                         ..
                     } = other
                     {
-                        for source in &mut entries {
-                            analyzer.rename_schema_table(alias, source);
-                        }
+                        analyzer.rename_schema_table(alias, &mut source);
                     }
-                    scope.extend(entries);
+                    scope.push(source);
                 }
             }
         }
@@ -1096,6 +1092,9 @@ impl<'a> Analyzer<'a> {
         let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
         let mut star = Vec::new();
         for source in &sources {
+            if source.renames.as_ref().is_some_and(|r| r.repeats_a_name()) {
+                return None;
+            }
             let columns = self.schema.table(source.table.named()?)?;
             let start = star.len();
             star.extend(columns.iter().filter(|col| !col.invisible).cloned());

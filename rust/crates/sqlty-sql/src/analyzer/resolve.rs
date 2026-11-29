@@ -17,6 +17,7 @@ use crate::catalog::{fold, folded, lowercase};
 use crate::diagnostics::{NameDiagnostic, Related, Rule};
 use crate::highlight::Highlight;
 
+use super::aliases::Named;
 use super::dialect::SqlDialect;
 use super::literals::value_set;
 use super::names::table_key;
@@ -111,6 +112,8 @@ pub(super) struct Resolved<'r, 'c> {
     found: ColumnRef<'r, 'c>,
     /// The identifiers of the reference, qualifiers first.
     parts: &'r [Ident],
+    /// Whether the source's alias list gives more than one column this name.
+    ambiguous: bool,
 }
 
 impl<'a> Analyzer<'a> {
@@ -339,6 +342,10 @@ impl<'a> Analyzer<'a> {
         Some(Resolved {
             reference: Cow::Borrowed(&source.reference),
             table: Cow::Borrowed(table),
+            ambiguous: source
+                .renames
+                .as_ref()
+                .is_some_and(|renames| renames.is_ambiguous(&column)),
             column: original.map_or(column, Cow::Borrowed),
             found,
             parts,
@@ -353,9 +360,10 @@ impl<'a> Analyzer<'a> {
         column: &str,
     ) -> Option<(&'r str, Option<&'r str>, ColumnRef<'r, 'a>)> {
         let table = source.table.named()?;
-        let original = match &source.renames {
-            Some(renames) => renames.original(column)?,
-            None => None,
+        let original = match source.renames.as_ref().map(|renames| renames.named(column)) {
+            None | Some(Named::Own) => None,
+            Some(Named::From(original)) => Some(original),
+            Some(Named::Replaced) => return None,
         };
         let found = self.find_column(table, original.unwrap_or(column))?;
         Some((table, original, found))
@@ -448,6 +456,9 @@ impl<'a> Analyzer<'a> {
         }
         match self.resolve_reference(expr, scope) {
             Some(resolved) => {
+                if resolved.ambiguous {
+                    self.report_repeated_alias(&resolved);
+                }
                 // `EXCLUDED` of an upsert is the row being written, not a read.
                 if matches!(resolved.found, ColumnRef::Schema(_))
                     && resolved.reference != "excluded"
@@ -586,6 +597,18 @@ impl<'a> Analyzer<'a> {
                     .collect(),
             );
         }
+    }
+
+    /// `ambiguous-column`: a name an alias list gives more than one column of its source.
+    fn report_repeated_alias(&self, resolved: &Resolved<'_, '_>) {
+        let column = resolved.parts.last().map_or("", |part| part.value.as_str());
+        self.diag.record(
+            Rule::AmbiguousColumn,
+            format!(
+                "column reference `{column}` is ambiguous: `{}` has more than one column of that name",
+                resolved.reference
+            ),
+        );
     }
 
     /// Records the reason a column reference found no column.
