@@ -58,7 +58,7 @@ query that has none yet, as `query!` builds an anonymous record.
 
 | | SQLx 0.9 | SQLTy |
 |-|----------|-------|
-| Language | Rust | Python 3.14+ |
+| Language | Rust | Python: the native executable checks code for any Python 3; `SQL[T]` needs the `sqlty` package on 3.14+ |
 | When it checks | `cargo build`, in the macro expansion | `sqlty check`, the language server, pre-commit or CI |
 | Where types come from | A live database at `DATABASE_URL`, or the `.sqlx` cache that `cargo sqlx prepare` writes from one | `CREATE TABLE` statements in a schema dump or migrations, and casts in the query |
 | Row type | `query!`: an anonymous record; `query_as!`: your struct | `SQL[T]`: a tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model, written by `sqlty rewrite` |

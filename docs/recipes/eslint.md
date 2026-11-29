@@ -14,6 +14,10 @@ CI, not in a pre-commit hook, not in the editor. Try it in the
 npm install --save-dev eslint @typescript-eslint/parser @sqlty/eslint-plugin
 ```
 
+!!! note "Not on npm yet"
+    `@sqlty/eslint-plugin` is published from the next release on. Until then, try it in the
+    [playground](../playground.md).
+
 ## What it solves
 
 TypeScript sees a query as a string, so it checks nothing inside it. Each problem below
