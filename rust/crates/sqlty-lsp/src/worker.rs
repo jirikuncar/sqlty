@@ -150,7 +150,8 @@ where
         return;
     };
     let settings = &workspaces.settings;
-    let enabled = settings.definition || (python && (settings.completion || settings.highlighting));
+    let enabled =
+        settings.definition || (python && settings.completion) || settings.highlights(python);
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };

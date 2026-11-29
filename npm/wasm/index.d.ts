@@ -22,6 +22,7 @@ export type FormatRequest = Source & { op: "format" };
 /** `offset` counts UTF-16 code units, as JavaScript strings do. */
 export type CompleteRequest = Source & { op: "complete"; offset: number };
 export type HoverRequest = Source & { op: "hover"; offset: number };
+export type SignatureRequest = Source & { op: "signature"; offset: number };
 /** The diagnostics `source` gets against `schema` but not against `before`, as `sqlty breaking` reports. */
 export type BreakingRequest = Source & { op: "breaking"; before: string };
 /**
@@ -43,6 +44,7 @@ export type Request =
   | FormatRequest
   | CompleteRequest
   | HoverRequest
+  | SignatureRequest
   | BreakingRequest
   | QueryRequest
   | ConfigRequest
@@ -126,6 +128,15 @@ export type Completions = {
 /** Markdown about the word at `offset`. */
 export type Hover = { start: number; end: number; contents: string };
 
+/** The overloads of the built-in function whose arguments hold `offset`. */
+export type Signatures = {
+  /** Each `parameters` entry is the `[start, end]` of a parameter in `label`. */
+  signatures: { label: string; url: string; parameters: [number, number][] }[];
+  active_signature: number;
+  /** Past the last parameter, the count of parameters, which Monaco and VS Code highlight none for. */
+  active_parameter: number;
+};
+
 export type ProjectAnswer =
   | { config: Settings; file: string }
   | { need: string }
@@ -137,6 +148,7 @@ export type Answer =
   | { formatted: string }
   | Completions
   | Hover
+  | Signatures
   | { diagnostics: Diagnostic[] }
   | QueryAnswer
   | { need: "schema" }
@@ -150,6 +162,7 @@ export interface Engine {
   (request: FormatRequest): { formatted: string } | Failure;
   (request: CompleteRequest): Completions | null | Failure;
   (request: HoverRequest): Hover | null | Failure;
+  (request: SignatureRequest): Signatures | null | Failure;
   (request: BreakingRequest): { diagnostics: Diagnostic[] } | Failure;
   (request: QueryRequest): QueryAnswer | { need: "schema" } | Failure;
   (request: ConfigRequest): { config: Settings } | null | Failure;
