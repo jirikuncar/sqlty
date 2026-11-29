@@ -450,12 +450,14 @@ def test_bump_version_writes_every_place(tmp_path: Path) -> None:
     """`bump_version.py X` changes the version lines of every place and no other line."""
     places = {
         "rust/Cargo.toml": 1,
-        "rust/Cargo.lock": 10,
+        "rust/Cargo.lock": 11,
         ".claude-plugin/plugin.json": 1,
         ".claude-plugin/marketplace.json": 2,
         ".codex-plugin/plugin.json": 1,
         ".cursor-plugin/plugin.json": 1,
         "docs/recipes/ci.md": 1,
+        "docs/recipes/go.md": 2,
+        "go/action.yml": 1,
         "skills/sqlty-ci/SKILL.md": 1,
         "npm/sqlty/package.json": 7,
         "npm/wasm/package.json": 1,

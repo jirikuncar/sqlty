@@ -1,0 +1,10 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - sqlty
+  settings:
+    custom:
+      sqlty:
+        type: module
+        description: Checks sqlty.SQL[R, P] queries against the schema.
