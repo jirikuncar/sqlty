@@ -53,6 +53,20 @@ WITH a AS (SELECT id AS x FROM main.users), users AS (SELECT x FROM a) SELECT x 
 -- inferred: tuple[int]
 ```
 
+A subquery reads a later CTE as well:
+
+```sql
+WITH a AS (SELECT (SELECT x FROM b) AS x), b AS (SELECT id AS x FROM users) SELECT x FROM a
+-- inferred: tuple[int | None]
+```
+
+A `WITH` nested in a CTE orders its own CTEs too:
+
+```sql
+WITH a AS (WITH c AS (SELECT x FROM d), d AS (SELECT name AS x FROM users) SELECT x FROM c), b AS (SELECT x FROM a) SELECT x FROM b
+-- inferred: tuple[str | None]
+```
+
 ```python
 from sqlty import SQL
 
