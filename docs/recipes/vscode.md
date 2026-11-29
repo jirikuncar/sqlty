@@ -283,6 +283,11 @@ a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]
 function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
 highlighted in its first literal only.
 
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
+newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
+CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
+semantic tokens, since VS Code shows one provider per file.
+
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
     [Inline SQL](https://marketplace.visualstudio.com/items?itemName=qufiwefefwoyn.inline-sql-syntax)

@@ -20,7 +20,7 @@
 
 use std::ops::Range;
 
-use sqlty_sql::analyzer::{self, Completions, Definition, Hover, SchemaData};
+use sqlty_sql::analyzer::{self, Completions, Definition, Hover, SchemaData, SignatureHelp};
 use sqlty_sql::highlight::{highlight, Highlight};
 
 use crate::rewriter::{after_marker, escapes, extract_string_content, ImportStyle};
@@ -144,8 +144,26 @@ impl<'s> Queries<'s> {
         dialect: &str,
         schema: Option<&SchemaData>,
     ) -> Vec<(Range<usize>, Highlight)> {
+        self.highlights_within(dialect, schema, 0..self.source.len())
+    }
+
+    /// [`Queries::highlights`] of the queries whose strings overlap the bytes `within`:
+    /// only those are read.
+    pub fn highlights_within(
+        &self,
+        dialect: &str,
+        schema: Option<&SchemaData>,
+        within: Range<usize>,
+    ) -> Vec<(Range<usize>, Highlight)> {
+        // Queries do not overlap, so their ends are in order too.
+        let first = self
+            .sites
+            .partition_point(|(strings, _)| strings[strings.len() - 1].end <= within.start);
         let mut found = Vec::new();
-        for (strings, route) in &self.sites {
+        for (strings, route) in self.sites[first..]
+            .iter()
+            .take_while(|(strings, _)| strings[0].start < within.end)
+        {
             let Some(decoded) = self.decode(strings) else {
                 continue;
             };
@@ -318,6 +336,22 @@ pub fn definition(
             found => found,
         },
     )
+}
+
+/// The call of a built-in function at byte `offset` of `source`, `None` outside a query
+/// `check` reads: [`Queries::at`], then
+/// [`signature_help`](sqlty_sql::analyzer::signature_help) on the query, with
+/// [`SignatureHelp::name`] mapped back to the bytes of the source.
+pub fn signature_help(
+    queries: &Queries<'_>,
+    offset: usize,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+) -> Option<SignatureHelp> {
+    let at = queries.at(offset)?;
+    let mut found = analyzer::signature_help(&at.text, at.offset, dialect, schema)?;
+    found.name = at.source_offset(found.name.start)?..at.source_offset(found.name.end)?;
+    Some(found)
 }
 
 /// The query under a cursor.
