@@ -14,6 +14,7 @@ use crate::arg_types::{ArgTypes, SourceTypes};
 use crate::frozen::Table;
 use crate::scopes::{dotted, is_scalar, Lines, Node, Scan, Scope};
 pub use crate::scopes::{Key, Param};
+use sqlty_sql::placeholders::percent_placeholders;
 
 const CONNECTIONS: [(&str, &str); 13] = [
     ("psycopg.connect", "psycopg"),
@@ -331,10 +332,9 @@ impl<'a> Finder<'a, '_> {
             _ => None,
         };
         // rustmy binds a single value to a `%s` placeholder: `execute(query, 1)`.
-        if driver == "rustmy" && !query.contains("%(") {
-            if let Some(arg) = arg.filter(|_| kind.take().is_some_and(|kind| is_scalar(&kind))) {
-                params = Some(vec![self.types.param(Key::Index(1), arg, stack)]);
-            }
+        if driver == "rustmy" && kind.as_deref().is_some_and(is_scalar) && !has_named(&query) {
+            kind = None;
+            params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
         }
         let sequence = matches!(driver, "sqlite3" | "aiosqlite");
         let single = kind.filter(|kind| {
@@ -752,6 +752,13 @@ fn elements(expr: &Expr) -> Option<&[Expr]> {
         Expr::Tuple(tuple) => Some(&tuple.elts),
         _ => None,
     }
+}
+
+/// Whether `sql` has a `%(name)s` placeholder, outside strings and comments.
+fn has_named(sql: &str) -> bool {
+    percent_placeholders(sql)
+        .into_iter()
+        .any(|range| sql[range].starts_with("%("))
 }
 
 #[cfg(test)]

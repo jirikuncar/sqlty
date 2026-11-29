@@ -47,6 +47,7 @@ import rustmy
 def find(cur: rustmy.Cursor, user_id: int, name: str) -> None:
     cur.execute("SELECT id FROM users WHERE id = %s", user_id)
     cur.execute("SELECT id FROM users WHERE name = %s", name)
+    cur.execute("SELECT '%%(x' AS t, id FROM users WHERE id = %s", user_id)
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     cur.execute("SELECT id FROM users WHERE id = %s AND name = %s", user_id)
     # error: [param-type-mismatch] "parameter 1 expects str, got int"
