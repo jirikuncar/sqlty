@@ -16,7 +16,7 @@ use crate::MAX_COLUMNS;
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
-use super::aliases::Renamed;
+use super::aliases::{Renamed, Renames};
 use super::dialect::SqlDialect;
 use super::memo::SubqueryMemo;
 use super::names::{alias_name, object_name, table_key};
@@ -36,6 +36,8 @@ pub(super) struct Source {
     pub(super) table: Table,
     /// Where the query names it: its alias, else its table name; empty when unknown.
     pub(super) span: Span,
+    /// The names its alias list gives the columns.
+    pub(super) renames: Option<Rc<Renames>>,
 }
 
 /// The relation behind a [`Source`].
@@ -77,12 +79,18 @@ impl Source {
             reference,
             table: Table::Named(key),
             span: Span::empty(),
+            renames: None,
         }
     }
 
     /// This source, written at `span`.
     pub(super) fn at(self, span: Span) -> Self {
         Source { span, ..self }
+    }
+
+    /// This source, its columns renamed by `renames`.
+    pub(super) fn renamed(self, renames: Option<Rc<Renames>>) -> Self {
+        Source { renames, ..self }
     }
 }
 
@@ -188,14 +196,6 @@ impl From<Vec<Source>> for Scope {
 impl FromIterator<Source> for Scope {
     fn from_iter<I: IntoIterator<Item = Source>>(sources: I) -> Self {
         Vec::from_iter(sources).into()
-    }
-}
-
-impl Extend<Source> for Scope {
-    fn extend<I: IntoIterator<Item = Source>>(&mut self, sources: I) {
-        for source in sources {
-            self.push(source);
-        }
     }
 }
 
@@ -314,6 +314,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         reference,
         table: Table::Opaque(description),
         span: written_at(factor),
+        renames: None,
     }
 }
 
@@ -797,15 +798,19 @@ impl<'a> Analyzer<'a> {
             match factor {
                 TableFactor::Table { name, alias, .. } if analyzer.is_virtual(name) => {
                     let table = table_key(name, self.dialect);
+                    let mut renames = None;
                     if let (Some(alias), Some(columns)) = (alias, analyzer.virtual_columns(&table))
                     {
                         analyzer.check_alias_count(alias, columns, Renamed::Table);
+                        let names = columns.iter().map(|c| c.name.clone());
+                        renames = Renames::new(alias, names, analyzer.dialect);
                     }
                     let reference = alias.as_ref().map_or_else(
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    scope.push(Source::named(reference, table.into_owned()).at(written_at(factor)));
+                    let source = Source::named(reference, table.into_owned());
+                    scope.push(source.renamed(renames).at(written_at(factor)));
                 }
                 TableFactor::Derived {
                     subquery, alias, ..
@@ -836,20 +841,18 @@ impl<'a> Analyzer<'a> {
                     scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
                 other => {
-                    let entries = match other {
+                    let mut source = match other {
                         TableFactor::Table {
                             name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => vec![opaque_source(other)].into(),
-                        _ => table_scope(other, analyzer.dialect),
+                        } if analyzer.is_system_catalog(name) => opaque_source(other),
+                        _ => table_source(other, analyzer.dialect),
                     };
                     let name = match other {
                         TableFactor::Table { name, .. } => name.span(),
                         _ => Span::empty(),
                     };
                     let _at = analyzer.diag.at(name);
-                    for source in &entries {
-                        analyzer.check_table(&source.table, written_name(other));
-                    }
+                    analyzer.check_table(&source.table, written_name(other));
                     drop(_at);
                     if let TableFactor::Table {
                         alias: Some(alias),
@@ -857,11 +860,9 @@ impl<'a> Analyzer<'a> {
                         ..
                     } = other
                     {
-                        for source in &entries {
-                            analyzer.check_table_aliases(alias, &source.table);
-                        }
+                        analyzer.rename_schema_table(alias, &mut source);
                     }
-                    scope.extend(entries);
+                    scope.push(source);
                 }
             }
         }
@@ -1003,11 +1004,11 @@ impl<'a> Analyzer<'a> {
     /// Sources a star reads: the one `reference` names, or every scope table.
     pub(super) fn star_sources(reference: Option<&str>, scope: &Scope) -> Vec<Source> {
         match reference {
-            Some(reference) => vec![Source {
-                reference: reference.to_lowercase(),
-                table: resolve(reference, scope),
-                span: Span::empty(),
-            }],
+            Some(reference) => {
+                let reference = reference.to_lowercase();
+                let source = scope.find(&reference).cloned();
+                vec![source.unwrap_or_else(|| Source::named(reference.clone(), reference))]
+            }
             None => scope
                 .iter()
                 .filter(|source| source.table != Table::ExtraSources)
@@ -1034,7 +1035,10 @@ impl<'a> Analyzer<'a> {
         let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
         let mut star = Vec::new();
         for Source {
-            reference, table, ..
+            reference,
+            table,
+            renames,
+            ..
         } in &sources
         {
             if star.len() > MAX_COLUMNS {
@@ -1063,6 +1067,9 @@ impl<'a> Analyzer<'a> {
                 let key = self.column_key(&column.name);
                 column.nullability = self.facts.column(reference, &key, column.nullability);
             }
+            for (rename, column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {
+                column.name.clone_from(&rename.alias);
+            }
             star.append(&mut columns);
         }
         Some(star)
@@ -1074,19 +1081,26 @@ impl<'a> Analyzer<'a> {
         reference: Option<&str>,
         scope: &Scope,
     ) -> Option<Vec<SchemaColumn>> {
-        let tables = Some(Self::star_tables(reference, scope)).filter(|t| !t.is_empty())?;
-        let columns = tables
-            .iter()
-            .map(|table| self.schema.table(table.named()?))
-            .collect::<Option<Vec<_>>>()?;
-        Some(
-            columns
-                .into_iter()
-                .flatten()
-                .filter(|col| !col.invisible)
-                .cloned()
-                .collect(),
-        )
+        let sources = Some(Self::star_sources(reference, scope)).filter(|s| !s.is_empty())?;
+        let mut star = Vec::new();
+        for source in &sources {
+            if source.renames.as_ref().is_some_and(|r| r.repeats_a_name()) {
+                return None;
+            }
+            let columns = self.schema.table(source.table.named()?)?;
+            let start = star.len();
+            star.extend(columns.iter().filter(|col| !col.invisible).cloned());
+            for (rename, column) in source
+                .renames
+                .iter()
+                .flat_map(|r| r.iter())
+                .zip(&mut star[start..])
+            {
+                column.name.clone_from(&rename.alias);
+                column.ident.clone_from(&rename.spelling);
+            }
+        }
+        Some(star)
     }
 }
 
@@ -1223,6 +1237,7 @@ mod tests {
                 reference: "g".into(),
                 table: Table::Opaque("table function".into()),
                 span: Span::empty(),
+                renames: None,
             },
         ]
         .into();
