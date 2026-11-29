@@ -115,6 +115,8 @@ pub(crate) struct Check<'a> {
     aliased: Vec<(RowQuery, &'a Expr)>,
     /// The queries whose row type is a class.
     pub(crate) user_queries: Vec<RowQuery>,
+    /// The queries whose row type is a `dict`.
+    dicts: Vec<RowQuery>,
     found: Found,
     /// The analysis of each query, shared with the module's other checks.
     pub(crate) analyses: Analyses<'a>,
@@ -246,6 +248,7 @@ impl<'a> Check<'a> {
             imported_defs: HashMap::new(),
             aliased: Vec::new(),
             user_queries: Vec::new(),
+            dicts: Vec::new(),
             found: Found::default(),
             analyses,
         };
@@ -302,7 +305,9 @@ impl<'a> Check<'a> {
                 }
                 Some(target) => {
                     let base = unparse(target, &source.text);
-                    if ctx.type_defs.contains(&base) {
+                    if is_dict(&base) {
+                        ctx.dicts.push((line, base, query, span));
+                    } else if ctx.type_defs.contains(&base) {
                         resolved.push((line, base, query, span));
                     } else {
                         ctx.aliased.push(((line, name, query, span), target));
@@ -310,6 +315,9 @@ impl<'a> Check<'a> {
                 }
             }
         }
+        let (dicts, resolved): (Vec<RowQuery>, Vec<RowQuery>) =
+            resolved.into_iter().partition(|query| is_dict(&query.1));
+        ctx.dicts.extend(dicts);
         ctx.user_queries = resolved
             .into_iter()
             .filter(|query| ctx.type_defs.contains(&query.1))
@@ -336,6 +344,11 @@ impl<'a> Check<'a> {
         let queries = std::mem::take(&mut self.user_queries);
         check_structural(self, &queries, bound);
         self.user_queries = queries;
+        for (line, _, query, span) in std::mem::take(&mut self.dicts) {
+            if let Some(columns) = self.columns(query.as_deref()) {
+                duplicate_columns(self, &columns, query.as_deref(), (line, span));
+            }
+        }
     }
 
     pub(crate) fn aliases(&mut self) {
@@ -462,12 +475,16 @@ fn check_structural(
             Some(params) if !params.is_empty() => bind(query.as_deref(), Some(params), dialect),
             _ => query.clone(),
         };
-        let (Some(columns), Some(info)) = (
+        let (Some(mut columns), Some(info)) = (
             ctx.columns(query.as_deref()),
             ctx.type_defs.get(name).cloned(),
         ) else {
             continue;
         };
+        if info.kind != Kind::NamedTuple {
+            duplicate_columns(ctx, &columns, query.as_deref(), (*line, *span));
+            keep_last(&mut columns);
+        }
         // A field this query can fill with NULL needs `| None`, whatever other queries do.
         for (index, column) in columns.iter().enumerate() {
             let field = if info.kind == Kind::NamedTuple {
@@ -505,6 +522,56 @@ fn check_structural(
             }
         }
     }
+}
+
+/// Whether `row_type` is spelled as a `dict`, whose keys are the column names.
+fn is_dict(row_type: &str) -> bool {
+    matches!(
+        row_type.split('[').next(),
+        Some("dict" | "Dict" | "typing.Dict")
+    )
+}
+
+/// `duplicate-column` for the `columns` of `query`, read into a row mapped by name.
+fn duplicate_columns(
+    ctx: &mut Check<'_>,
+    columns: &[RowColumn],
+    query: Option<&str>,
+    (line, span): (usize, (usize, usize)),
+) {
+    if !ctx.settings.rules.is_enabled(Rule::DuplicateColumn) {
+        return;
+    }
+    let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
+    let options = ctx.settings.options;
+    let found = analyzer::duplicate_columns(
+        &names,
+        query.unwrap_or_default(),
+        options.dialect.name(),
+        options.schema,
+    );
+    for message in found {
+        ctx.report(Rule::DuplicateColumn, message, line, Some(span));
+    }
+}
+
+/// Drop all but the last of the columns that share a name, as a row mapped by name does.
+fn keep_last(columns: &mut Vec<RowColumn>) {
+    let last: HashMap<&str, usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| (column.name.as_str(), index))
+        .collect();
+    if last.len() == columns.len() {
+        return;
+    }
+    let mut kept = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| last[column.name.as_str()] == index)
+        .collect::<Vec<_>>()
+        .into_iter();
+    columns.retain(|_| kept.next().unwrap_or(true));
 }
 
 /// Rows named by a module-level alias of a tuple or scalar type (`type Row = tuple[int, str]`).

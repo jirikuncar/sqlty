@@ -32,6 +32,11 @@ tester.run("check-sql", rule, {
     },
     { options: [{ schema: empty }], code: "sql<{ n: number }>`SELECT 1 AS n`" },
     {
+      name: "columns that share a key get no row type",
+      options: options({ rules: { "duplicate-column": "ignore" } }),
+      code: "sql`SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id`",
+    },
+    {
       options: options({ targets: [{ tag: "/db\\.(one|many)/" }] }),
       code: "db.one<{ id: string }>`SELECT id FROM users WHERE name = ${name}`",
     },
@@ -134,6 +139,17 @@ tester.run("check-sql", rule, {
       options: options({ enforceType: "suggest" }),
       code: "sql`SELECT id FROM users`",
       errors: [{ messageId: "missingTypeAnnotation", suggestions: [{ messageId: "annotate", output: "sql<{ id: string }>`SELECT id FROM users`" }] }],
+    },
+    {
+      name: "columns that share a name",
+      options: options(),
+      code: "sql`SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id`",
+      errors: [
+        {
+          message:
+            "columns `u.id` and `v.id` are both named `id`, and a row mapped by name keeps only the last: alias one, as in `v.id AS v_id` [duplicate-column]",
+        },
+      ],
     },
     {
       name: "a rule set to warn",

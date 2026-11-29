@@ -13,12 +13,17 @@ export const fields = {
 
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
-/** The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it. */
+/**
+ * The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it; `undefined`
+ * when two columns would share a key.
+ */
 export function rowType(columns, target, driver, overrides = {}) {
   const rename = fields[target.fieldTransform] ?? ((name) => name);
-  const members = columns.map(({ name, sql_type, nullable }) => {
+  const keys = columns.map(({ name }) => key(rename(name)));
+  if (new Set(keys).size < keys.length) return undefined;
+  const members = columns.map(({ sql_type, nullable }, i) => {
     const type = tsType(sql_type, driver, overrides);
-    return `${key(rename(name))}: ${nullable ? `${type} | null` : type}`;
+    return `${keys[i]}: ${nullable ? `${type} | null` : type}`;
   });
   const type = members.length ? `{ ${members.join("; ")} }` : "Record<string, never>";
   return target.transform ? target.transform.replaceAll("{type}", type) : type;
@@ -123,7 +128,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
   if (!answer.returns_rows || !answer.columns || problems.length) return result;
   const type = rowType(answer.columns, target, drivers[settings.driver ?? "postgres"], settings.overrides);
   result.type = type;
-  if (target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
+  if (!type || target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
   const [start, end] = typeArguments ? [typeArguments.start, typeArguments.end] : [tag.end, tag.end];
   problems.push({
     rule: "row-type",

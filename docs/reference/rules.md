@@ -23,6 +23,7 @@ stale-type = "error"
 | [`column-count-mismatch`](rules/column-count-mismatch.md) | Row type | error | no | Row type has a different number of fields than the query has columns |
 | [`column-type-mismatch`](rules/column-type-mismatch.md) | Row type | error | no | Row type field can't hold its column's values |
 | [`column-name-mismatch`](rules/column-name-mismatch.md) | Row type | warn | no | NamedTuple field name differs from its column name |
+| [`duplicate-column`](rules/duplicate-column.md) | Row type | error | no | Two query columns share a name that a row mapped by name keeps once |
 | [`typeddict-key-mismatch`](rules/typeddict-key-mismatch.md) | Row type | error | no | Columns don't fit the fields of a TypedDict, dataclass or Pydantic model |
 | [`typeddict-inheritance`](rules/typeddict-inheritance.md) | Row type | error | no | TypedDict subclass breaks a closed or extra_items base (PEP 728) |
 | [`nullable-mismatch`](rules/nullable-mismatch.md) | Row type | error | no | Row type field is not optional but its column can be NULL |

@@ -51,6 +51,18 @@ fn query_reports_what_does_not_parse_unless_ignored() {
 }
 
 #[test]
+fn query_reports_columns_that_share_a_name() {
+    let sql = "SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let found = &answer["diagnostics"][0];
+    assert_eq!(found["rule"], "duplicate-column");
+    assert_eq!(
+        (&found["start"], &found["end"]),
+        (&json!(0), &json!(sql.len()))
+    );
+}
+
+#[test]
 fn query_of_dml_returns_no_rows() {
     let answer =
         ask(&json!({"op": "query", "sql": "DELETE FROM users WHERE id = $1", "schema": SCHEMA}));
