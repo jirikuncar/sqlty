@@ -59,16 +59,16 @@ Use both: keep the ORM, and check the `text()` queries with SQLTy. Alembic migra
   SQLAlchemy's untyped `Row`, so you build your row type yourself (`User(*row)`).
 - Parameter checks on `conn.execute(text(...), {...})` calls.
 - SQLAlchemy's value conversions: 36 of 235 rows differ, all documented in
-  [Drivers and ORMs](../guide/drivers-and-orms.md).
+  [Drivers and ORMs](guide/drivers-and-orms.md).
 
 ## Common questions
 
 ### Does SQLTy work with Alembic?
 
 Yes. `alembic upgrade --sql` writes the SQL of your migrations, which `sqlty breaking` reads
-as the schema; see the [Alembic recipe](../recipes/alembic.md).
+as the schema; see the [Alembic recipe](recipes/alembic.md).
 
 ## Sources
 
 - SQLAlchemy 2.1.9; `scripts/compat/reports/sqlalchemy.md` in the SQLTy repository: 133 match, 36 differ, 12 SQLTy gaps, 54 not comparable
-- [Execute raw SQL: SQLAlchemy `text()`](../guide/execute-raw-sql.md), [Alembic recipe](../recipes/alembic.md)
+- [Execute raw SQL: SQLAlchemy `text()`](guide/execute-raw-sql.md), [Alembic recipe](recipes/alembic.md)

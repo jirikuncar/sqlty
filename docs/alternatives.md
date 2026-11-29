@@ -19,33 +19,33 @@ for each SQLTy release.
 
 | Tool | Language | How it types SQL |
 |------|----------|------------------|
-| [sqlc](sqlc.md) | Go, Python and others | Generates code from schema and `.sql` files |
-| [SQLx](sqlx.md) | Rust | Query macros checked against a database at compile time |
-| [asyncpg_typed](asyncpg-typed.md) | Python | Declared types checked against the server on every call |
-| [aiosql and PugSQL](aiosql.md) | Python | Named queries from `.sql` files, untyped |
-| [ioj/sqlty](ioj-sqlty.md) | Go | Generates pgx code; unrelated to SQLTy despite the name |
-| [Other languages](other-languages.md) | Java, Kotlin, Scala, Haskell, Rust, Gleam | jOOQ, SQLDelight, doobie, postgresql-typed, Cornucopia, Squirrel |
+| [sqlc](vs-sqlc.md) | Go, Python and others | Generates code from schema and `.sql` files |
+| [SQLx](vs-sqlx.md) | Rust | Query macros checked against a database at compile time |
+| [asyncpg_typed](vs-asyncpg-typed.md) | Python | Declared types checked against the server on every call |
+| [aiosql and PugSQL](vs-aiosql.md) | Python | Named queries from `.sql` files, untyped |
+| [ioj/sqlty](vs-ioj-sqlty.md) | Go | Generates pgx code; unrelated to SQLTy despite the name |
+| [Other languages](vs-other-languages.md) | Java, Kotlin, Scala, Haskell, Rust, Gleam | jOOQ, SQLDelight, doobie, postgresql-typed, Cornucopia, Squirrel |
 
 ## ORMs
 
 | Tool | How SQLTy fits |
 |------|----------------|
-| [SQLAlchemy](sqlalchemy.md) | Checks the raw SQL you run through `text()` |
-| [Django ORM](django.md) | Checks the raw SQL you run through `connection.cursor()` |
+| [SQLAlchemy](vs-sqlalchemy.md) | Checks the raw SQL you run through `text()` |
+| [Django ORM](vs-django.md) | Checks the raw SQL you run through `connection.cursor()` |
 
 ## SQL linters and libraries
 
 | Tool | What it checks |
 |------|----------------|
-| [sqruff](sqruff.md) | Style and formatting of `.sql` files; SQLTy runs its rules on Python strings |
-| [SQLFluff](sqlfluff.md) | Style of `.sql` files and dbt models |
-| [sqlglot](sqlglot.md) | A parser and transpiler that annotates SQL types |
-| [Inline SQL](inline-sql.md) | SQL highlighting and basic checks in VS Code |
+| [sqruff](vs-sqruff.md) | Style and formatting of `.sql` files; SQLTy runs its rules on Python strings |
+| [SQLFluff](vs-sqlfluff.md) | Style of `.sql` files and dbt models |
+| [sqlglot](vs-sqlglot.md) | A parser and transpiler that annotates SQL types |
+| [Inline SQL](vs-inline-sql.md) | SQL highlighting and basic checks in VS Code |
 
 ## Migration linters
 
 | Tool | What it checks |
 |------|----------------|
-| [Squawk](squawk.md) | PostgreSQL migration files, one at a time |
-| [MigrationPilot](migrationpilot.md) | PostgreSQL migration files, with explanations of each lock |
-| [pgdeadbolt](pgdeadbolt.md) | PostgreSQL migration files, with suggested rewrites |
+| [Squawk](vs-squawk.md) | PostgreSQL migration files, one at a time |
+| [MigrationPilot](vs-migrationpilot.md) | PostgreSQL migration files, with explanations of each lock |
+| [pgdeadbolt](vs-pgdeadbolt.md) | PostgreSQL migration files, with suggested rewrites |

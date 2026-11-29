@@ -25,12 +25,12 @@ and checks them statically, before the code runs and without a database.
 | Checked | At runtime, on every call, against the live server | Statically, with no database |
 | Databases | PostgreSQL through asyncpg | PostgreSQL, MySQL, SQLite; DuckDB best effort |
 | Nullability | Not reported by prepared statements: an unexpected `NULL` raises `NoneTypeError` | Inferred from `NOT NULL`, joins and expressions |
-| Parameters | Declared; the type checker checks `*args` | Typed from where they sit, checked at call sites; `SQL[R, P]` with [`param-types`](../reference/configuration.md#param-types) |
-| Rows seen by the type checker | `list[T]`, `T \| None`, `R1` | `T` through the [`sqlty.drivers.asyncpg`](../guide/execute-raw-sql.md) helpers; a plain `conn.fetch` returns asyncpg's untyped `Record` |
+| Parameters | Declared; the type checker checks `*args` | Typed from where they sit, checked at call sites; `SQL[R, P]` with [`param-types`](reference/configuration.md#param-types) |
+| Rows seen by the type checker | `list[T]`, `T \| None`, `R1` | `T` through the [`sqlty.drivers.asyncpg`](guide/execute-raw-sql.md) helpers; a plain `conn.fetch` returns asyncpg's untyped `Record` |
 | Row types | `tuple`, `NamedTuple` | `TypedDict`, `NamedTuple`, dataclass, Pydantic, `Protocol` |
-| Column names | `NameMismatchError` for a `NamedTuple` | [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) |
+| Column names | `NameMismatchError` for a `NamedTuple` | [`column-name-mismatch`](reference/rules/column-name-mismatch.md) |
 | Enums | `StrEnum` values compared with `pg_enum` | A `Literal` of the values; `StrEnum` fields accepted without comparing values |
-| JSON | `JsonType`, decoded with `json` or orjson | `str` with [`driver = "asyncpg"`](../reference/configuration.md#driver), as asyncpg loads it |
+| JSON | `JsonType`, decoded with `json` or orjson | `str` with [`driver = "asyncpg"`](reference/configuration.md#driver), as asyncpg loads it |
 | Ranges, geometric types | `asyncpg.Range[T]`, `asyncpg.Point` | `asyncpg.Range[T]`, `asyncpg.Point` and the like, with `driver = "asyncpg"` |
 | t-strings | `{1}` is the ordinal of `$1` | `{value}` is a parameter |
 | SQL built at runtime | `unsafe_sql` takes any `str`, checked when it runs | Not checked |

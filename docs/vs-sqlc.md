@@ -30,7 +30,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Driver | sqlc-gen-python: SQLAlchemy; sqlc-gen-better-python: asyncpg, psycopg, sqlite3, aiosqlite, asyncmy, PyMySQL | Any driver that takes a `str`: sqlite3, psycopg, rustmy, SQLAlchemy `text()`, Django; asyncpg through `sqlty.drivers.asyncpg` |
 | Types come from | `CREATE TABLE`; optionally a PostgreSQL database for harder queries | `CREATE TABLE`, migrations and casts; never a database |
 | Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`) | PostgreSQL, MySQL, SQLite; DuckDB best effort |
-| Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](../guide/query-variants.md) (preview) |
+| Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
 | Lint | `sqlc vet`: rules you write in CEL | Over 70 built-in rules, many with fixes |
 | Breaking changes | `sqlc verify`, against queries pushed to sqlc's hosted service | `sqlty breaking`, against a git revision or a snapshot, locally |
 | Other languages | Go, Kotlin, TypeScript and more, through plugins | Python |
@@ -75,7 +75,7 @@ GET_USER = SQL[User]("--sql\nSELECT id, name, email FROM users WHERE id = %s")
 ```
 
 `sqlty check .` compares `User` with the columns the query returns. You run
-`GET_USER` with your driver, and the [psycopg helpers](../guide/psycopg.md) return
+`GET_USER` with your driver, and the [psycopg helpers](guide/psycopg.md) return
 `User` rows typed end to end.
 
 ## Where SQLTy is stronger
@@ -83,7 +83,7 @@ GET_USER = SQL[User]("--sql\nSELECT id, name, email FROM users WHERE id = %s")
 - **No build step.** Nothing to regenerate, review or keep in sync, and one calling convention
   for all your queries: the query is a `str` subclass, so almost any driver takes it.
 - **Your types, your drivers.** Rows are whatever class you already use, and mypy, Pyright and
-  ty see them through the [psycopg helpers](../guide/psycopg.md).
+  ty see them through the [psycopg helpers](guide/psycopg.md).
 - **Checks beyond types.** Fan-out aggregates, joins on the wrong key, nullability through
   joins, parameter counts and types at each call, and migration safety.
 - **MySQL and SQLite rows are typed**, where sqlc-gen-python falls back to `Any`
@@ -148,7 +148,7 @@ SELECT id, name, emial FROM users WHERE id = $1;
 ```
 
 `@name`, `sqlc.arg(name)` and `sqlc.narg(name)` are read as parameters, and
-`sqlc.embed(t)` as the columns of `t`. See [Queries in `.sql` files](../guide/sql-files.md).
+`sqlc.embed(t)` as the columns of `t`. See [Queries in `.sql` files](guide/sql-files.md).
 
 ### Does either need a database?
 
