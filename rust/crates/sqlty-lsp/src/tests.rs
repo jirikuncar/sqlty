@@ -724,7 +724,8 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
                     "namespace",
                     "variable",
                     "property",
-                    "type"
+                    "type",
+                    "enumMember"
                 ])
             );
             assert_eq!(

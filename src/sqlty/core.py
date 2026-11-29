@@ -531,8 +531,9 @@ def highlight_source(source: str | ParsedSource, settings: Settings = DEFAULT) -
     word is a keyword only when it is a reserved word or a clause, so ``name`` and ``status``
     stay names, and a function only when ``(`` follows it. A name is colored by what it
     resolves to in the query and ``settings.schema_sql``: a table, view, schema, alias, CTE
-    or column; one that resolves to nothing stays uncolored. A token written across string
-    literals or escape sequences gets one range per piece. ``sqlty server`` sends these as
+    or column; one that resolves to nothing stays uncolored. A string compared with or written
+    to a column whose enum or ``CHECK`` list holds it is an ``enumMember``. A token written
+    across string literals or escape sequences gets one range per piece. ``sqlty server`` sends these as
     semantic tokens.
 
     Example:
