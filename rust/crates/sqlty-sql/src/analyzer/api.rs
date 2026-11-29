@@ -426,11 +426,11 @@ impl Parsed {
         (columns, found.collect())
     }
 
-    /// What the names of the query's first statement stand for, as byte ranges of the
+    /// What the names of the query's statements stand for, as byte ranges of the
     /// query in order: tables, views, schemas, CTEs, aliases and the columns the analyzer
     /// resolves. Empty when the query does not parse as written.
     pub fn names(&self, schema: Option<&SchemaData>) -> Vec<(std::ops::Range<usize>, Highlight)> {
-        let Some(stmt) = self.first().filter(|_| self.as_written) else {
+        let Some(stmts) = self.stmts.as_ref().filter(|_| self.as_written) else {
             return Vec::new();
         };
         let mut analyzer = Analyzer::new(
@@ -439,9 +439,15 @@ impl Parsed {
         );
         analyzer.diag = Diagnostics::naming();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        let _ = analyzer.statement_columns(stmt);
+        for stmt in stmts {
+            let _ = analyzer.statement_columns(stmt);
+        }
         let mut names = analyzer.diag.names();
-        names.extend(naming::relation_names(stmt, &analyzer.schema, self.dialect));
+        names.extend(
+            stmts
+                .iter()
+                .flat_map(|stmt| naming::relation_names(stmt, &analyzer.schema, self.dialect)),
+        );
         names.sort_by_key(|(span, _)| (span.start.line, span.start.column));
         names.dedup_by_key(|(span, _)| span.start);
         let mut offsets = Offsets::new(self.input.text());
