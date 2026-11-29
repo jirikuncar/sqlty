@@ -63,7 +63,7 @@ pub fn hover(
             .flatten()
     };
     let contents = if tokens.get(at + 1).is_some_and(|tok| tok.text == ".") {
-        qualifier(query, &tokens[at + 1], dialect, schema)
+        qualifier(query, word, &tokens[at + 1], dialect, schema)
     } else {
         match select_item(&tokens, at) {
             Some(item) if word.depth == item.depth => {
@@ -265,11 +265,21 @@ fn arguments(tokens: &[Tok], open: usize) -> usize {
 }
 
 /// The columns of the relation a word before `dot` names: an alias, a table or a CTE.
-fn qualifier(query: &str, dot: &Tok, dialect: &str, schema: &SchemaData) -> Option<String> {
+fn qualifier(
+    query: &str,
+    word: &Tok,
+    dot: &Tok,
+    dialect: &str,
+    schema: &SchemaData,
+) -> Option<String> {
     let found = complete(query, dot.span.end, dialect, Some(schema), SHOWN);
-    let source = found.candidates.first()?.detail.clone()?;
+    let mut source = found.candidates.first()?.detail.clone()?;
     if found.candidates[0].kind != CandidateKind::Column {
         return None;
+    }
+    // The source is folded; a quoted qualifier keeps its case.
+    if word.text.starts_with(['"', '`']) {
+        source.clone_from(&word.text);
     }
     Some(listed(
         format!("Relation `{source}`"),
