@@ -42,6 +42,7 @@ the Python packages sqlty depends on at runtime:
 | [ignore](https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore) | Reading `.gitignore` files | MIT or Unlicense |
 | [typing_extensions](https://github.com/python/typing_extensions) | Typing features before Python 3.15 | PSF-2.0 |
 | [psycopg](https://www.psycopg.org/psycopg3/) | The optional `sqlty[psycopg]` helpers | LGPL-3.0 |
+| [rustmy](https://github.com/M4RC0Sx/rustmy) | The optional `sqlty[rustmy]` helpers | MIT OR Apache-2.0 |
 
 ## Tools
 
