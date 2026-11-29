@@ -172,7 +172,7 @@ go-example: go-vet  ## Vet, then build go/example (run it: cd go/example && DATA
 
 .PHONY: go-lint
 go-lint: go-lib  ## Build a golangci-lint with the sqlty plugin and run it on go/example (needs golangci-lint v2)
-	cd go/example && golangci-lint custom && $(CURDIR)/rust/target/go/golangci-sqlty run ./...
+	cd go/example && golangci-lint custom -v && $(CURDIR)/rust/target/go/golangci-sqlty run ./...
 
 # --- Examples ---
 
