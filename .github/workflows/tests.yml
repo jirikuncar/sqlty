@@ -352,8 +352,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm test -w @sqlty/eslint-plugin
 
-  # The Go module links the engine as a static library: its analyzer tests, then go vet on
-  # the example, as `make go-test go-vet` run them.
+  # The Go module links the engine as a static library: its tests, then the example under
+  # go vet, through the action, and run on PostgreSQL.
   go:
     name: Go module and analyzer
     needs: changes
@@ -410,17 +410,15 @@ jobs:
           OUTCOME: ${{ steps.broken.outcome }}
         run: test "$OUTCOME" = failure
 
-      # The run docs/recipes/go.md shows, on a real database.
+      # Prints what docs/recipes/go.md shows after its `./app`.
       - name: Run the example on PostgreSQL
         working-directory: go/example
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/app
         run: |
           ./app > "$RUNNER_TEMP/app.out"
-          diff - "$RUNNER_TEMP/app.out" <<'EOF'
-          ada@example.com: Hello (1 posts)
-          bob@example.com: (none) (1 posts)
-          EOF
+          sed -n '/DATABASE_URL=.*\.\/app$/,/^```/p' ../../docs/recipes/go.md | sed '1d;$d' |
+            diff - "$RUNNER_TEMP/app.out"
 
       # The version .custom-gcl.yml builds the plugin into.
       - name: Install golangci-lint

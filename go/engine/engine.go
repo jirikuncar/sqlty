@@ -115,20 +115,20 @@ func (p *Project) Query(path, sql string) (*Query, error) {
 	return &q, nil
 }
 
-// Severities are those of every rule in the settings of the file at path, by name.
-func (p *Project) Severities(path string) (map[string]string, error) {
+// Severities are those of every rule in the settings of the file at path, by name, and
+// warnings what the configuration and schemas could not read, as a Query answers them.
+func (p *Project) Severities(path string) (severities map[string]string, warnings []string, err error) {
 	f, fn := bytes(path)
 	answer := C.sqlty_severities(p.handle, f, fn)
 	runtime.KeepAlive(path)
 	runtime.KeepAlive(p)
 	var s struct {
 		Severities map[string]string `json:"severities"`
+		Warnings   []string          `json:"warnings"`
 		failure
 	}
-	if err := decode(answer, &s); err != nil {
-		return nil, err
-	}
-	return s.Severities, nil
+	err = decode(answer, &s)
+	return s.Severities, s.Warnings, err
 }
 
 // decode reads answer into v and frees it.

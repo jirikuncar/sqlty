@@ -111,11 +111,13 @@ func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any
 
 var severitiesOf sync.Map
 
-// severities are the severities of the rules in the settings of the file at pos, read once.
+// severities are the severities of the rules in the settings of the file at pos, read once;
+// what the configuration could not read is reported at pos.
 func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 	file := pass.Fset.Position(pos).Filename
 	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
-		s, _ := projectFor(filepath.Dir(file)).Severities(file)
+		s, warnings, _ := projectFor(filepath.Dir(file)).Severities(file)
+		warn(pass, pos, warnings)
 		return s
 	}))
 	return read.(func() map[string]string)()
@@ -126,11 +128,15 @@ func ask(pass *analysis.Pass, pos token.Pos, sql string) (*engine.Query, error) 
 	file := pass.Fset.Position(pos).Filename
 	q, err := projectFor(filepath.Dir(file)).Query(file, sql)
 	if err == nil {
-		for _, w := range q.Warnings {
-			pass.Reportf(pos, "sqlty: %s", w)
-		}
+		warn(pass, pos, q.Warnings)
 	}
 	return q, err
+}
+
+func warn(pass *analysis.Pass, pos token.Pos, warnings []string) {
+	for _, w := range warnings {
+		pass.Reportf(pos, "sqlty: %s", w)
+	}
 }
 
 func checkQuery(pass *analysis.Pass, lit ast.Expr, sql string, r, p types.Type) {

@@ -10,7 +10,7 @@ import (
 )
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic")
 }
 
 // A configuration that does not read fails every query of its project.

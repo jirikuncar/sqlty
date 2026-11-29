@@ -103,6 +103,26 @@ fn a_schema_that_does_not_exist_is_a_warning_once() {
 }
 
 #[test]
+fn severities_answer_the_warnings_before_any_query() {
+    let root = project(
+        "missing-severities",
+        &[("sqlty.toml", "schema = \"absent.sql\"\n")],
+    );
+    let project = open(root.to_str().expect("UTF-8").as_bytes());
+    let file = path(&root, "q.go");
+    let first = severities(project, &file);
+    assert!(
+        first["warnings"][0]
+            .as_str()
+            .expect("a warning")
+            .contains("absent.sql"),
+        "{first}"
+    );
+    assert_eq!(query(project, &file, b"SELECT 1")["warnings"], json!([]));
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
 fn text_that_is_not_utf8_is_an_error() {
     let root = project("utf8", &[]);
     let project = open(root.to_str().expect("UTF-8").as_bytes());

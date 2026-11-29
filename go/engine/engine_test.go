@@ -55,7 +55,7 @@ func TestTextThatIsNotUTF8IsAnError(t *testing.T) {
 }
 
 func TestSeveritiesAreThoseOfTheFile(t *testing.T) {
-	s, err := open(t).Severities("q.go")
+	s, _, err := open(t).Severities("q.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestSeveritiesAreThoseOfTheFile(t *testing.T) {
 }
 
 func TestSeveritiesOfAPathThatIsNotUTF8AreAnError(t *testing.T) {
-	if _, err := open(t).Severities("\xff"); err == nil {
+	if _, _, err := open(t).Severities("\xff"); err == nil {
 		t.Fatal("no error")
 	}
 }
