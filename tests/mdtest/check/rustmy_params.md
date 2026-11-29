@@ -142,8 +142,7 @@ async def main() -> None:
 ## The `sqlty.drivers.rustmy` helpers
 
 `execute`, `scalar` and their `_async` versions are checked like the cursor methods. A
-single value is the parameters of `execute`; the one argument after the query of
-`scalar` is its parameters only when it is a literal of them, as it may be the row type.
+single value is the parameters of `execute`, and of `scalar` unless it is a row type.
 
 ```python
 import rustmy
@@ -154,7 +153,7 @@ from sqlty.drivers.rustmy import execute, execute_async, scalar, scalar_async
 
 BY_ID = SQL[tuple[str]]("-- sql\nSELECT name FROM users WHERE id = %s AND age = %s")
 
-def run(conn: rustmy.Connection, ids: tuple[int, int]) -> None:
+def run(conn: rustmy.Connection, ids: tuple[int, int], user_id: int) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     execute(conn, BY_ID, (1,))
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
@@ -172,6 +171,12 @@ def run(conn: rustmy.Connection, ids: tuple[int, int]) -> None:
     scalar(conn, "SELECT name FROM users WHERE id = %s AND age = %s", str, 1)
     execute(conn, BY_ID, ids)
     scalar(conn, BY_ID, ids)
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    scalar(conn, BY_ID, user_id)
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    scalar(conn, BY_ID, 5)
+    scalar(conn, "SELECT name FROM users WHERE id = %s", user_id)
+    scalar(conn, "SELECT name FROM users WHERE id = %s", str)
     scalar(conn, BY_ID.bind((1, 2)))
 
 async def run_async(conn: aio.Connection) -> None:

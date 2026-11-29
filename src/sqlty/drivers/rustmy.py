@@ -2,7 +2,7 @@
 
 import sys
 from collections import namedtuple
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator
 from functools import lru_cache
 from typing import (
     Any,
@@ -271,11 +271,16 @@ def _scalar_args(query: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> t
     params = kwargs.get("params")
     if isinstance(query, Bound):
         query, params = query
-    elif len(args) == 2 or (
-        args and isinstance(args[-1], Sequence | Mapping) and not isinstance(args[-1], str)
-    ):
+    elif len(args) == 2 or (args and not _is_form(args[0])):
         params = args[-1]
     return query, params
+
+
+def _is_form(value: Any) -> bool:
+    return isinstance(value, type) or type(value).__module__ in _FORM_MODULES
+
+
+_FORM_MODULES: Final = frozenset({"typing", "types", "typing_extensions"})
 
 
 def _first(row: Any) -> Any:

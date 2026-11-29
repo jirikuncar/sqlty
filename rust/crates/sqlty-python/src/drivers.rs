@@ -206,7 +206,7 @@ impl<'a> Finder<'a, '_> {
         let chain: Vec<Scope> = std::iter::once(0)
             .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
             .collect();
-        if let Some((driver, bundled)) = self.bundled(call) {
+        if let Some((driver, bundled)) = self.bundled(call, stack) {
             for (first, arg) in bundled {
                 let query = self.query_of(first, &chain);
                 self.calls(call, first, arg, driver, query, stack, false);
@@ -378,6 +378,7 @@ impl<'a> Finder<'a, '_> {
     fn bundled(
         &self,
         call: &'a ExprCall,
+        stack: &[Scope],
     ) -> Option<(&'static str, Vec<(&'a Expr, Option<&'a Expr>)>)> {
         let name = self.types.qualified(&call.func)?;
         let (helper, driver) = BUNDLED
@@ -397,15 +398,27 @@ impl<'a> Finder<'a, '_> {
             return Some((driver, Vec::new()));
         }
         let mut rest = &args[2..];
-        if scalar && rest.len() == 1 {
+        if scalar
+            && rest.len() == 1
+            && !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_))
+            && !self.binds_lone_value(driver, &rest[0], stack)
+        {
             if matches!(rest[0], Expr::Name(_)) && params.is_none() {
                 return Some((driver, Vec::new()));
             }
-            if !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_)) {
-                rest = &[];
-            }
+            rest = &[];
         }
         Some((driver, vec![(&args[1], rest.last().or(params))]))
+    }
+
+    /// Whether the one argument after the query of a `scalar` helper is its parameters, not
+    /// its row type: rustmy's binds a value such as `scalar(conn, query, user_id)`.
+    fn binds_lone_value(&self, driver: &str, arg: &'a Expr, stack: &[Scope]) -> bool {
+        driver == "rustmy"
+            && self
+                .types
+                .arg_type(arg, stack)
+                .is_some_and(|kind| is_scalar(&kind))
     }
 
     /// The query and arguments of a call to a `sqlty.drivers.asyncpg` helper, which passes

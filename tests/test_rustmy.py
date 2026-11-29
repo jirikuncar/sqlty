@@ -13,7 +13,7 @@ import asyncio
 from collections.abc import AsyncIterator, Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Protocol, TypedDict, cast
+from typing import Any, Literal, NamedTuple, Protocol, TypedDict, cast
 
 import pytest
 import rustmy
@@ -294,6 +294,12 @@ def test_scalar() -> None:
     assert scalar(conn, "-- sql\nSELECT %s + 3 AS n", int, 1) == 4
     assert conn.cursors[0].executed == [("-- sql\nSELECT %s + 3 AS n", 1)]
     assert conn.cursors[0].closed
+    conn = _sync([(2,)])
+    assert scalar(conn, query, 1) == 2
+    assert scalar(conn, SQL[tuple[str]]("-- sql\nSELECT %s AS n"), "a") == 2
+    assert scalar(conn, "-- sql\nSELECT 2 AS n", int | None) == 2
+    assert scalar(conn, "-- sql\nSELECT 2 AS n", Literal[2]) == 2
+    assert [cursor.executed[0][1] for cursor in conn.cursors] == [1, "a", None, None]
     with pytest.raises(LookupError, match="no rows"):
         scalar(_sync([]), query, (1,))
 
@@ -333,6 +339,7 @@ def test_async_helpers_on_mysql(mysql_connect_args: dict[str, Any]) -> None:
             rows = await execute_async(conn, SQL[Named](QUERY))
             assert [(row.id, row.name) async for row in rows] == [(1, "ada")]
             assert await scalar_async(conn, SQL[tuple[int]]("-- sql\nSELECT %s + 1"), (1,)) == 2
+            assert await scalar_async(conn, SQL[tuple[int]]("-- sql\nSELECT %s + 1"), 2) == 3
         async with aio.connect(**mysql_connect_args, cursorclass=aio.DictCursor) as conn:
             assert await scalar_async(conn, "-- sql\nSELECT 5 AS n", int) == 5
 
