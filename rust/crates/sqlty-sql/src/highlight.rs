@@ -186,7 +186,9 @@ pub fn highlight(
                     && KEYWORDS
                         .binary_search(&word.value.to_ascii_uppercase().as_str())
                         .is_ok()
-                    && !(CALLED_KEYWORDS.iter().any(|k| word.value.eq_ignore_ascii_case(k))
+                    && !(CALLED_KEYWORDS
+                        .iter()
+                        .any(|k| word.value.eq_ignore_ascii_case(k))
                         && calls.binary_search(&at).is_ok())
                 {
                     Some(Highlight::Keyword)

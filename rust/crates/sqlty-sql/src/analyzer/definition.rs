@@ -214,7 +214,11 @@ impl Names<'_> {
         // A column's source is folded to lower case, also for a quoted name.
         let is = |tok: usize| {
             self.fold(tok) == name
-                || self.tokens[tok].text.trim_matches(['"', '`']).to_lowercase() == name
+                || self.tokens[tok]
+                    .text
+                    .trim_matches(['"', '`'])
+                    .to_lowercase()
+                    == name
         };
         let names = |item: &Item| match (item.alias, item.name.last()) {
             (Some(alias), _) => is(alias),

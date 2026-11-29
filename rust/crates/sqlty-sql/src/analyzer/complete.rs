@@ -692,7 +692,11 @@ fn clause(tokens: &[Tok], mut depth: usize) -> Option<(&str, bool)> {
 /// The names of the CTEs `WITH [RECURSIVE] name [(columns)] AS [[NOT] MATERIALIZED] (` and
 /// `, name ... AS (` declare.
 fn ctes(tokens: &[Tok]) -> Vec<&str> {
-    let is = |at: usize, word: &str| tokens.get(at).is_some_and(|t| t.text.eq_ignore_ascii_case(word));
+    let is = |at: usize, word: &str| {
+        tokens
+            .get(at)
+            .is_some_and(|t| t.text.eq_ignore_ascii_case(word))
+    };
     let mut found = Vec::new();
     for (at, tok) in tokens.iter().enumerate() {
         if !(tok.text.eq_ignore_ascii_case("WITH") || tok.text == ",") {
