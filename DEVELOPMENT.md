@@ -55,7 +55,7 @@ only when they or `skills/` change.
 | Layer | Location | What it tests |
 |-------|----------|---------------|
 | **Unit** | `tests/test_*.py` | Invariants over the mdtest corpus, bindings, fuzzing, docs |
-| **mdtest** | `tests/mdtest/`, `docs/`, `README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](AGENTS.md#markdown-tests-mdtest)), run by each crate's `tests/mdtest.rs` |
+| **mdtest** | `tests/mdtest/`, `docs/`, `README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](.claude/rules/mdtest.md)), run by each crate's `tests/mdtest.rs` |
 | **E2E** | `tests/e2e/` | CLI in a subprocess, with `inline-snapshot` |
 | **Rust** | `rust/crates/*/` | Engine, CLI (`trycmd`), language server |
 

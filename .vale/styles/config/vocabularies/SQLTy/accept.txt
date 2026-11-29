@@ -93,6 +93,7 @@ querky
 recurses
 rewriter
 rumdl
+rustmy
 schema
 sdist
 sdists

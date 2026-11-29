@@ -724,7 +724,8 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
                     "namespace",
                     "variable",
                     "property",
-                    "type"
+                    "type",
+                    "enumMember"
                 ])
             );
             assert_eq!(
@@ -888,7 +889,7 @@ fn a_reload_swaps_the_schema_completion_reads() {
     client.notification("textDocument/publishDiagnostics");
     assert_eq!(
         labels(&client.complete("file:///work/q.py", 0, 29)),
-        json!([])
+        json!(["generate_series", "generate_subscripts"])
     );
     client.notify(
         "workspace/didChangeWatchedFiles",
@@ -897,7 +898,7 @@ fn a_reload_swaps_the_schema_completion_reads() {
     client.notification("textDocument/publishDiagnostics");
     assert_eq!(
         labels(&client.complete("file:///work/q.py", 0, 29)),
-        json!(["gen2"])
+        json!(["gen2", "generate_series", "generate_subscripts"])
     );
     client.shutdown();
 }
