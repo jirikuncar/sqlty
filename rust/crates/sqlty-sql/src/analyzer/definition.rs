@@ -211,9 +211,14 @@ impl Names<'_> {
     /// for: of those, the one nearest the query level at `depth`.
     fn source(&self, name: &str, at: usize) -> Option<&Item> {
         let depth = self.tokens[at].depth;
+        // A column's source is folded to lower case, also for a quoted name.
+        let is = |tok: usize| {
+            self.fold(tok) == name
+                || self.tokens[tok].text.trim_matches(['"', '`']).to_lowercase() == name
+        };
         let names = |item: &Item| match (item.alias, item.name.last()) {
-            (Some(alias), _) => self.fold(alias) == name,
-            (None, Some(&last)) => self.fold(last) == name,
+            (Some(alias), _) => is(alias),
+            (None, Some(&last)) => is(last),
             (None, None) => false,
         };
         // An item in the parentheses around `at`, or around them, before one of a sibling.

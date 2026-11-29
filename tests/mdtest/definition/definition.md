@@ -71,6 +71,24 @@ q = "--sql\nSELECT s.<CURSOR>status FROM app.status s"
 # definition: status.sql:4 status
 ```
 
+### Of a quoted table
+
+```toml
+[tool.sqlty]
+schema = "quoted.sql"
+```
+
+`quoted.sql`:
+
+```sql
+CREATE TABLE "Kunde" (id INTEGER, total INTEGER);
+```
+
+```python
+q = "--sql\nSELECT <CURSOR>total FROM \"Kunde\""
+# definition: quoted.sql:1 total
+```
+
 ## Renamed column
 
 A column goes to the statement that gave it its current name.
