@@ -509,6 +509,9 @@ impl<'a> Finder<'a, '_> {
         let mut expr = expr;
         let mut seen = HashSet::new();
         loop {
+            if let Expr::Subscript(sub) = expr {
+                expr = &sub.value;
+            }
             let Expr::Name(name) = expr else {
                 return self.types.qualified(expr);
             };
@@ -537,7 +540,7 @@ impl<'a> Finder<'a, '_> {
                 {
                     call.arguments.args.get(1)?
                 }
-                Expr::Name(_) | Expr::Attribute(_) => value,
+                Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_) => value,
                 _ => return None,
             };
         }
@@ -695,6 +698,7 @@ impl<'a> Visitor<'a> for Binder<'a> {
                     }
                 }
             }
+            Stmt::TypeAlias(node) => self.bind(&node.name, (Some(&node.value), None)),
             Stmt::For(node) => self.bind(&node.target, (None, None)),
             Stmt::AugAssign(node) => self.bind(&node.target, (None, None)),
             Stmt::Import(node) => {

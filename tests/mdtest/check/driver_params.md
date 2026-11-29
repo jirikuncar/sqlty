@@ -160,6 +160,43 @@ def remove(conn: Conn, c2: PgConn, c3: Wrapped, cur: Cur, age: bytes) -> None:
     cur.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
+### Subscripted, in a `type` alias too
+
+`Connection[Row]` is a `Connection`, whatever its row type.
+
+```python
+from psycopg import AsyncConnection, Connection, Cursor
+
+type Conn = Connection[tuple[object, ...]]
+type Generic[R] = Connection[R]
+
+async def remove(
+    bare: Connection,
+    conn: Connection[tuple[object, ...]],
+    aconn: AsyncConnection[dict[str, object]],
+    cur: Cursor[tuple[int]],
+    aliased: Conn,
+    generic: Generic[tuple[int]],
+    age: bytes,
+) -> None:
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    bare.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    conn.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    await aconn.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    cur.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    aliased.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    generic.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    aliased.execute("DELETE FROM users WHERE age = %s", (age,))
+```
+
 #### Not when the name is bound twice
 
 ```python
