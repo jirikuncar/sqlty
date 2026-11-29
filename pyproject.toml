@@ -77,8 +77,11 @@ manifest-path = "rust/crates/sqlty-ext/Cargo.toml"
 # The path is relative to the project root (maturin >= 1.12.1): the wheel gets
 # it at the root (python-source prefix stripped), the sdist at src/.
 # The Agent Skills and rule pages are compiled into the extension, so only the sdist needs them.
+# scripts/stage_skills.sh copies the skills to src/sqlty/.agents/skills (gitignored), where
+# library-skills finds them in the installed package; run it before building.
 include = [
     "src/sqlty_magic.pth",
+    "src/sqlty/.agents/skills/**/*",
     { path = "skills/**/*", format = "sdist" },
     { path = "docs/reference/rules/*.md", format = "sdist" },
 ]
@@ -109,7 +112,9 @@ duckdb = ["duckdb>=1.4.0"]
 psycopg = ["psycopg>=3.2.12"]
 # The aiosqlite calls sqlty checks, run against aiosqlite (tests/test_aiosqlite.py).
 aiosqlite = ["aiosqlite>=0.22.1"]
-# sqlty.drivers.rustmy, and the rustmy calls sqlty checks, run with SQLTY_MYSQL_DSN.
+# The asyncpg values its driver types are checked against (tests/test_driver_values.py).
+asyncpg = ["asyncpg>=0.30.0"]
+# sqlty.drivers.rustmy, the rustmy calls sqlty checks and the values it returns, run with SQLTY_MYSQL_DSN.
 rustmy = ["rustmy>=1.5.1"]
 fuzz = [
     "hypothesis>=6.140",
@@ -163,6 +168,10 @@ warn_no_return = true
 
 [[tool.mypy.overrides]]
 module = "psycopg.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "asyncpg.*"
 ignore_missing_imports = true
 
 [tool.ty.environment]

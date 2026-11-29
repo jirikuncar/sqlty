@@ -1,6 +1,6 @@
 //! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a receiver the file shows is a
 //! psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or cursor, and the
-//! `sqlty.drivers.psycopg` and `sqlty.drivers.rustmy` helpers.
+//! `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` helpers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -48,11 +48,12 @@ const CURSORS: [(&str, &str); 4] = [
     ("sqlite3.Cursor", "sqlite3"),
     ("aiosqlite.Cursor", "aiosqlite"),
 ];
-/// The helper modules sqlty bundles, and the driver each runs its queries on.
+/// The helper modules taking DB-API parameters, and the driver each runs its queries on.
 const BUNDLED: [(&str, &str); 2] = [
     ("sqlty.drivers.psycopg.", "psycopg"),
     ("sqlty.drivers.rustmy.", "rustmy"),
 ];
+const BUNDLED_ASYNCPG: &str = "sqlty.drivers.asyncpg.";
 fn methods(driver: &str) -> &'static [&'static str] {
     match driver {
         "psycopg" | "sqlite3" | "rustmy" => &["execute", "executemany"],
@@ -162,7 +163,9 @@ pub fn find_in<'a>(
         let dotted = format!("{name}.");
         BUNDLED
             .iter()
-            .any(|(module, _)| dotted.starts_with(module) || module.starts_with(&dotted))
+            .map(|(module, _)| *module)
+            .chain([BUNDLED_ASYNCPG])
+            .any(|module| dotted.starts_with(module) || module.starts_with(&dotted))
     });
     let mut finder = Finder {
         scan,
@@ -209,6 +212,17 @@ impl<'a> Finder<'a, '_> {
             }
             return;
         }
+        if let Some((first, items)) = self.bundled_asyncpg(call) {
+            if let Some(query) = self.query_of(first, &chain) {
+                let params = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
+                    .collect();
+                self.push(call, first, query, Some(params), "asyncpg", None);
+            }
+            return;
+        }
         let args = &call.arguments.args;
         let Some((attr, receiver)) = call
             .func
@@ -250,10 +264,7 @@ impl<'a> Finder<'a, '_> {
                 let params = items
                     .iter()
                     .enumerate()
-                    .map(|(i, item)| Param {
-                        key: Key::Index(i + 1),
-                        kind: self.types.arg_type(item, stack),
-                    })
+                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
                 self.push(call, first, query.clone(), Some(params), driver, None);
             }
@@ -321,11 +332,8 @@ impl<'a> Finder<'a, '_> {
         };
         // rustmy binds a single value to a `%s` placeholder: `execute(query, 1)`.
         if driver == "rustmy" && !query.contains("%(") {
-            if let Some(single) = kind.take().filter(|kind| is_scalar(kind)) {
-                params = Some(vec![Param {
-                    key: Key::Index(1),
-                    kind: Some(single),
-                }]);
+            if let Some(arg) = arg.filter(|_| kind.take().is_some_and(|kind| is_scalar(&kind))) {
+                params = Some(vec![self.types.param(Key::Index(1), arg, stack)]);
             }
         }
         let sequence = matches!(driver, "sqlite3" | "aiosqlite");
@@ -398,6 +406,18 @@ impl<'a> Finder<'a, '_> {
             }
         }
         Some((driver, vec![(&args[1], rest.last().or(params))]))
+    }
+
+    /// The query and arguments of a call to a `sqlty.drivers.asyncpg` helper, which passes
+    /// them as asyncpg does: `fetch(conn, query, *args)`. A starred argument hides them.
+    fn bundled_asyncpg(&self, call: &'a ExprCall) -> Option<(&'a Expr, &'a [Expr])> {
+        let name = self.types.qualified(&call.func)?;
+        let method = name.strip_prefix(BUNDLED_ASYNCPG)?;
+        let args = &call.arguments.args;
+        (matches!(method, "execute" | "fetch" | "fetchrow" | "fetchval")
+            && args.len() >= 2
+            && !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
+        .then(|| (&args[1], &args[2..]))
     }
 
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
@@ -754,7 +774,8 @@ mod tests {
             found[0].params,
             Some(vec![Param {
                 key: Key::Index(1),
-                kind: Some("int".into())
+                kind: Some("int".into()),
+                text: None
             }])
         );
     }
@@ -770,7 +791,8 @@ mod tests {
             found[0].params,
             Some(vec![Param {
                 key: Key::Name("a".into()),
-                kind: Some("float".into())
+                kind: Some("float".into()),
+                text: None
             }])
         );
     }

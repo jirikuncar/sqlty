@@ -1,4 +1,4 @@
-# sqlmodel 0.0.48 vs sqlty
+# sqlmodel 0.0.50 vs sqlty
 
 | Dialect | Kind | Match | Mismatch | sqlty gap | Not comparable |
 |---------|------|-------|----------|-----------|----------------|

@@ -462,7 +462,7 @@ def test_server_checks_the_query_files_of_a_project(tmp_path: Path, baseline: st
         tokens = server.request(
             "textDocument/semanticTokens/full", {"textDocument": {"uri": queries}}
         )
-        assert tokens is None
+        assert tokens["data"], "a query file is colored"
     finally:
         assert server.stop() == 0
 
