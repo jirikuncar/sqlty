@@ -191,7 +191,7 @@ pub fn complete(
         Context::Column(qualifier) => {
             let mut probe = query[..prefix.start].to_string();
             probe.push_str(PLACEHOLDER);
-            probe.push_str(query[cursor..].trim_start_matches(is_word));
+            probe.push_str(after_word(typed, &query[cursor..]));
             let found = parse(&probe, dialect.name())
                 .probe(schema)
                 .unwrap_or_else(|| scanned_columns(query, &before, schema));
@@ -868,6 +868,17 @@ fn cursor_depth(tokens: &[Tok]) -> usize {
     tokens
         .last()
         .map_or(0, |tok| tok.depth + usize::from(tok.text == "("))
+}
+
+/// `rest`, the query after the cursor, past the rest of the word `typed` ends with: up to
+/// the closing quote of a quoted word, also of one that starts at the cursor.
+fn after_word<'q>(typed: &str, rest: &'q str) -> &'q str {
+    let open = typed.starts_with('"') && (typed.len() == 1 || !typed.ends_with('"'));
+    match rest.strip_prefix('"').filter(|_| typed.is_empty()) {
+        Some(quoted) => quoted.split_once('"').map_or("", |(_, after)| after),
+        None if open => rest.split_once('"').map_or("", |(_, after)| after),
+        None => rest.trim_start_matches(is_word),
+    }
 }
 
 fn is_word(c: char) -> bool {
