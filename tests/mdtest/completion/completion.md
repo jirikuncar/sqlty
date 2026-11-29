@@ -562,3 +562,28 @@ q = "--sql\nSELECT * FROM \"Other\".<CURSOR>"
 q = "--sql\nSELECT * FROM OTHER.<CURSOR>"
 # completions: lower_table table other
 ```
+
+## Quoted table names
+
+A column of a table named in quotes is written with the table's name as the query quotes it.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "quoted_tables.sql"
+```
+
+`quoted_tables.sql`:
+
+```sql
+CREATE TABLE "Order" (id INTEGER, total INTEGER);
+CREATE TABLE "Line" (id INTEGER, qty INTEGER);
+```
+
+```python
+q = "--sql\nSELECT <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
+# completions: "Line".id column line
+# completions: "Line".qty column line
+# completions: "Order".id column order
+# completions: "Order".total column order
+```

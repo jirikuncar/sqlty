@@ -220,10 +220,11 @@ pub fn complete(
                 .collect();
             // With nothing typed and several relations in scope, `alias.column` says whose it is.
             if blank && found.iter().any(|c| c.detail != found[0].detail) {
+                let tokens = lex(query).unwrap_or_default();
                 for candidate in &mut found {
                     if let Some(source) = &candidate.detail {
                         candidate.label =
-                            format!("{}.{}", spelled(source, dialect), candidate.label);
+                            format!("{}.{}", written(&tokens, source, dialect), candidate.label);
                     }
                 }
             }
@@ -851,6 +852,21 @@ pub(super) fn is_keyword(word: &str) -> bool {
 }
 
 /// `name` as a query writes it: double-quoted in PostgreSQL when folding would change it.
+/// How the query writes the relation a column `source` names, which [`Source`] keeps folded:
+/// `"Order"` for the reference `order`.
+///
+/// [`Source`]: super::scope::Source
+fn written(tokens: &[Tok], source: &str, dialect: SqlDialect) -> String {
+    tokens
+        .iter()
+        .find(|tok| {
+            tok.word
+                && tok.text.starts_with(['"', '`'])
+                && tok.text.trim_matches(['"', '`']).to_lowercase() == source
+        })
+        .map_or_else(|| spelled(source, dialect), |tok| tok.text.clone())
+}
+
 fn spelled(name: &str, dialect: SqlDialect) -> String {
     let plain = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && name
