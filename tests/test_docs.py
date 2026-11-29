@@ -348,6 +348,12 @@ def test_page_fits_search_results(page: Path) -> None:
     assert 25 <= len(description) <= 160
 
 
+def test_home_heading_is_text() -> None:
+    """SEO audits want an H1 of at least 20 characters; the wordmark images alone read "SQLTy"."""
+    heading = re.search(r"^# (.+?)(?: \{.*\})?$", (ROOT / "docs/index.md").read_text(), re.M)[1]
+    assert heading == "SQLTy: type-safe raw SQL for Python"
+
+
 @pytest.mark.parametrize("page", MARKDOWN, ids=[str(p.relative_to(ROOT)) for p in MARKDOWN])
 def test_links(page: Path) -> None:
     prose = re.sub(r"^(`{3,}).*?^\1", "", page.read_text(), flags=re.M | re.S)
