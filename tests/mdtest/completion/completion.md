@@ -624,3 +624,13 @@ q = "--sql\nSELECT <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
 # completions: "Order".id column order
 # completions: "Order".total column order
 ```
+
+A quoted name the query gives something else is not the table's.
+
+```python
+q = "--sql\nSELECT 1 AS \"LINE\", <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
+# completions: "Line".id column line
+# completions: "Line".qty column line
+# completions: "Order".id column order
+# completions: "Order".total column order
+```

@@ -71,6 +71,7 @@ pub fn definition(
         schema_sql,
         items: items(&tokens),
         ctes: ctes(&tokens),
+        opens: opens(&tokens),
     };
     names.at(at)
 }
@@ -86,6 +87,34 @@ struct Names<'a> {
     schema_sql: Option<&'a str>,
     items: Vec<Item>,
     ctes: Vec<Cte>,
+    /// The `(` around each token, `None` at the top.
+    opens: Vec<Option<usize>>,
+}
+
+/// The `(` around each token: of `)`, its own.
+fn opens(tokens: &[Tok]) -> Vec<Option<usize>> {
+    let mut stack = Vec::new();
+    tokens
+        .iter()
+        .enumerate()
+        .map(|(at, tok)| {
+            let around = stack.last().copied();
+            match tok.text.as_str() {
+                "(" => stack.push(at),
+                ")" => return stack.pop(),
+                _ => {}
+            }
+            around
+        })
+        .collect()
+}
+
+/// The tokens that name the `FROM`, `JOIN`, `UPDATE` and `INTO` items: an alias, else the
+/// last part of the name.
+pub(super) fn relation_names(tokens: &[Tok]) -> impl Iterator<Item = usize> {
+    items(tokens)
+        .into_iter()
+        .filter_map(|item| item.alias.or(item.name.last().copied()))
 }
 
 /// A `FROM`, `JOIN`, `UPDATE` or `INTO` item: token positions.
@@ -208,18 +237,27 @@ impl Names<'_> {
     }
 
     /// The item an alias, or the last part of the name of an item without one, stands
-    /// for: of those, the one nearest the query level at `depth`.
+    /// for: of those, the one nearest the query level of `at`.
     fn source(&self, name: &str, at: usize) -> Option<&Item> {
-        let depth = self.tokens[at].depth;
-        // A column's source is folded to lower case, also for a quoted name.
-        let is = |tok: usize| {
-            self.fold(tok) == name
-                || self.tokens[tok]
-                    .text
-                    .trim_matches(['"', '`'])
-                    .to_lowercase()
-                    == name
+        self.nearest(at, |tok| self.fold(tok) == name)
+    }
+
+    /// The item a column candidate comes from: its `detail` is lower-cased, also for a
+    /// quoted name.
+    fn source_of(&self, detail: &str, at: usize) -> Option<&Item> {
+        let lowered = |tok: usize| {
+            self.tokens[tok]
+                .text
+                .trim_matches(['"', '`'])
+                .to_lowercase()
         };
+        self.nearest(at, |tok| lowered(tok) == detail)
+    }
+
+    /// Of the items `is` holds for by their alias or last name part, the one nearest the
+    /// query level of `at`.
+    fn nearest(&self, at: usize, is: impl Fn(usize) -> bool) -> Option<&Item> {
+        let depth = self.tokens[at].depth;
         let names = |item: &Item| match (item.alias, item.name.last()) {
             (Some(alias), _) => is(alias),
             (None, Some(&last)) => is(last),
@@ -245,9 +283,11 @@ impl Names<'_> {
     /// The `(` that opens the parentheses at `depth` around token `at`, `None` at the top.
     fn group(&self, at: usize, depth: usize) -> Option<usize> {
         let outer = depth.checked_sub(1)?;
-        (0..at)
-            .rev()
-            .find(|&tok| self.tokens[tok].depth == outer && self.tokens[tok].text == "(")
+        let mut open = self.opens[at]?;
+        while self.tokens[open].depth > outer {
+            open = self.opens[open]?;
+        }
+        (self.tokens[open].depth == outer).then_some(open)
     }
 
     /// The column `name` of the relation `item` reads: a select item of a subquery or a
@@ -348,7 +388,7 @@ impl Names<'_> {
             .candidates
             .iter()
             .filter(|c| c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name)
-            .filter_map(|c| self.source(c.detail.as_deref()?, at))
+            .filter_map(|c| self.source_of(c.detail.as_deref()?, at))
             .filter(|item| item.depth <= word.depth)
             .max_by_key(|item| item.depth)?;
         self.column_of(source, name)

@@ -35,6 +35,7 @@
 //! assert_eq!(columns, [("id", CandidateKind::Column), ("name", CandidateKind::Column)]);
 //! ```
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::nullability::Nullability;
@@ -221,10 +222,11 @@ pub fn complete(
             // With nothing typed and several relations in scope, `alias.column` says whose it is.
             if blank && found.iter().any(|c| c.detail != found[0].detail) {
                 let tokens = lex(query).unwrap_or_default();
+                let quoted = quoted(&tokens);
                 for candidate in &mut found {
                     if let Some(source) = &candidate.detail {
                         candidate.label =
-                            format!("{}.{}", written(&tokens, source, dialect), candidate.label);
+                            format!("{}.{}", written(&quoted, source, dialect), candidate.label);
                     }
                 }
             }
@@ -697,6 +699,19 @@ fn ctes(tokens: &[Tok]) -> Vec<&str> {
             .get(at)
             .is_some_and(|t| t.text.eq_ignore_ascii_case(word))
     };
+    let mut close = vec![tokens.len(); tokens.len()];
+    let mut open = Vec::new();
+    for (at, tok) in tokens.iter().enumerate() {
+        match tok.text.as_str() {
+            "(" => open.push(at),
+            ")" => {
+                if let Some(start) = open.pop() {
+                    close[start] = at;
+                }
+            }
+            _ => {}
+        }
+    }
     let mut found = Vec::new();
     for (at, tok) in tokens.iter().enumerate() {
         if !(tok.text.eq_ignore_ascii_case("WITH") || tok.text == ",") {
@@ -708,12 +723,7 @@ fn ctes(tokens: &[Tok]) -> Vec<&str> {
         }
         let mut next = name + 1;
         if is(next, "(") {
-            let depth = tokens[next].depth;
-            next += 1 + tokens[next + 1..]
-                .iter()
-                .position(|t| t.text == ")" && t.depth == depth)
-                .unwrap_or(tokens.len());
-            next += 1;
+            next = close[next] + 1;
         }
         if !is(next, "AS") {
             continue;
@@ -915,22 +925,30 @@ pub(super) fn is_keyword(word: &str) -> bool {
     .any(|w| word.eq_ignore_ascii_case(w))
 }
 
-/// `name` as a query writes it: double-quoted in PostgreSQL when folding would change it.
 /// How the query writes the relation a column `source` names, which [`Source`] keeps folded:
 /// `"Order"` for the reference `order`.
 ///
 /// [`Source`]: super::scope::Source
-fn written(tokens: &[Tok], source: &str, dialect: SqlDialect) -> String {
-    tokens
-        .iter()
-        .find(|tok| {
-            tok.word
-                && tok.text.starts_with(['"', '`'])
-                && tok.text.trim_matches(['"', '`']).to_lowercase() == source
-        })
-        .map_or_else(|| spelled(source, dialect), |tok| tok.text.clone())
+fn written(quoted: &HashMap<String, &str>, source: &str, dialect: SqlDialect) -> String {
+    quoted
+        .get(source)
+        .map_or_else(|| spelled(source, dialect), |text| (*text).to_string())
 }
 
+/// The quoted names of the relations `tokens` read, by their folded text; the first
+/// spelling of each.
+fn quoted(tokens: &[Tok]) -> HashMap<String, &str> {
+    let mut found = HashMap::new();
+    let names = super::definition::relation_names(tokens).map(|at| &tokens[at]);
+    for tok in names.filter(|tok| tok.text.starts_with(['"', '`'])) {
+        found
+            .entry(tok.text.trim_matches(['"', '`']).to_lowercase())
+            .or_insert(tok.text.as_str());
+    }
+    found
+}
+
+/// `name` as a query writes it: double-quoted in PostgreSQL when folding would change it.
 fn spelled(name: &str, dialect: SqlDialect) -> String {
     let plain = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && name

@@ -89,6 +89,13 @@ q = "--sql\nSELECT <CURSOR>total FROM \"Kunde\""
 # definition: quoted.sql:1 total
 ```
 
+An unquoted qualifier folds to lower case, so it does not name the quoted table.
+
+```python
+q = "--sql\nSELECT kunde.<CURSOR>total FROM \"Kunde\""
+# definition: None
+```
+
 ## Renamed column
 
 A column goes to the statement that gave it its current name.
