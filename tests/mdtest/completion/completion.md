@@ -339,6 +339,24 @@ SELECT total FROM orders o
 # completions: name column users
 ```
 
+### Before a backtick-quoted name
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+```python
+q = """-- sql
+WITH named AS (SELECT <CURSOR>`name` AS n FROM users)
+SELECT total FROM orders o
+"""
+# completions: email column users
+# completions: id column users
+# completions: name column users
+```
+
 ## Functions
 
 A typed word in an expression also completes to functions, after the columns: those the
