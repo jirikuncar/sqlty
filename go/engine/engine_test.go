@@ -1,0 +1,55 @@
+package engine_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/jirikuncar/sqlty/go/engine"
+)
+
+func open(t *testing.T) *engine.Project {
+	t.Helper()
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"sqlty.toml": `schema = "schema.sql"`,
+		"schema.sql": "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := engine.Open(root)
+	t.Cleanup(p.Close)
+	return p
+}
+
+func TestQueryTypesColumnsAndParams(t *testing.T) {
+	q, err := open(t).Query("q.go", "SELECT id, email FROM users WHERE id = $1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !q.ReturnsRows || len(q.Columns) != 2 || *q.Columns[0].SQLType != "BIGINT" || !*q.Columns[1].Nullable {
+		t.Fatalf("columns: %+v", q.Columns)
+	}
+	if len(q.Params) != 1 || q.Params[0].Index != 1 || *q.Params[0].SQLType != "BIGINT" {
+		t.Fatalf("params: %+v", q.Params)
+	}
+}
+
+func TestDiagnosticOffsetsAreBytes(t *testing.T) {
+	sql := "SELECT '\U0001F600', emial FROM users"
+	q, err := open(t).Query("q.go", sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Diagnostics) != 1 || sql[q.Diagnostics[0].Start:q.Diagnostics[0].End] != "emial" {
+		t.Fatalf("diagnostics: %+v", q.Diagnostics)
+	}
+}
+
+func TestTextThatIsNotUTF8IsAnError(t *testing.T) {
+	if _, err := open(t).Query("q.go", "\xff"); err == nil {
+		t.Fatal("no error")
+	}
+}

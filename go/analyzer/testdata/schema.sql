@@ -10,3 +10,18 @@ CREATE TABLE posts (
     user_id BIGINT NOT NULL REFERENCES users (id),
     title TEXT NOT NULL
 );
+
+CREATE TABLE kinds (
+    small SMALLINT NOT NULL,
+    regular INTEGER NOT NULL,
+    flag BOOLEAN NOT NULL,
+    ratio DOUBLE PRECISION NOT NULL,
+    approx REAL NOT NULL,
+    price NUMERIC(10, 2) NOT NULL,
+    born DATE NOT NULL,
+    token UUID NOT NULL,
+    raw BYTEA NOT NULL,
+    code VARCHAR(20) NOT NULL,
+    tags TEXT[] NOT NULL,
+    doc JSONB NOT NULL
+);

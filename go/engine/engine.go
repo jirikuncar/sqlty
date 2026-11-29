@@ -68,13 +68,17 @@ func bytes(s string) (*C.char, C.size_t) {
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(s))), C.size_t(len(s))
 }
 
-// Open reads the project under root.
+// Open reads the project under root; Close frees it.
 func Open(root string) *Project {
 	r, n := bytes(root)
 	p := &Project{C.sqlty_open(r, n)}
 	runtime.KeepAlive(root)
-	runtime.AddCleanup(p, func(h *C.Project) { C.sqlty_close(h) }, p.handle)
 	return p
+}
+
+// Close frees the project; it must not be used after.
+func (p *Project) Close() {
+	C.sqlty_close(p.handle)
 }
 
 // Query types sql, a query of the file at path, with the settings of that file.
@@ -89,11 +93,12 @@ func (p *Project) Query(path, sql string) (*Query, error) {
 	var size C.size_t
 	data := C.sqlty_answer_bytes(answer, &size)
 	var q Query
-	if err := json.Unmarshal(C.GoBytes(unsafe.Pointer(data), C.int(size)), &q); err != nil {
-		return nil, err
+	err := json.Unmarshal(C.GoBytes(unsafe.Pointer(data), C.int(size)), &q)
+	if err == nil && q.Error != "" {
+		err = errors.New(q.Error)
 	}
-	if q.Error != "" {
-		return nil, errors.New(q.Error)
+	if err != nil {
+		return nil, err
 	}
 	for i := range q.Diagnostics {
 		d := &q.Diagnostics[i]

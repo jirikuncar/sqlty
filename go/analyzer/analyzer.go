@@ -36,12 +36,9 @@ var projects sync.Map
 // projectFor is the project of the Go module that holds dir, opened once.
 func projectFor(dir string) *engine.Project {
 	root := dir
-	for d := dir; ; d = filepath.Dir(d) {
+	for d := dir; filepath.Dir(d) != d; d = filepath.Dir(d) {
 		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
 			root = d
-			break
-		}
-		if filepath.Dir(d) == d {
 			break
 		}
 	}
@@ -305,18 +302,16 @@ func fits(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {
 	if tv.Value == nil || !isBasic || !untyped(pass, arg) {
 		return types.AssignableTo(tv.Type, want)
 	}
-	info := basic.Info()
-	switch tv.Value.Kind() {
-	case constant.Int:
-		return info&types.IsNumeric != 0
-	case constant.Float:
-		return info&(types.IsFloat|types.IsComplex) != 0
-	case constant.String:
-		return info&types.IsString != 0
-	case constant.Bool:
-		return info&types.IsBoolean != 0
-	}
-	return types.AssignableTo(tv.Type, want)
+	return basic.Info()&constantFits[tv.Value.Kind()] != 0
+}
+
+// constantFits are the basic types an untyped constant of each kind converts to.
+var constantFits = map[constant.Kind]types.BasicInfo{
+	constant.Bool:    types.IsBoolean,
+	constant.String:  types.IsString,
+	constant.Int:     types.IsNumeric,
+	constant.Float:   types.IsFloat | types.IsComplex,
+	constant.Complex: types.IsComplex,
 }
 
 // untyped tells whether arg is a constant expression without a type of its own.
@@ -329,11 +324,7 @@ func untyped(pass *analysis.Pass, arg ast.Expr) bool {
 	case *ast.BinaryExpr:
 		return untyped(pass, e.X) && untyped(pass, e.Y)
 	case *ast.Ident, *ast.SelectorExpr:
-		c, ok := object(pass, e).(*types.Const)
-		if !ok {
-			return false
-		}
-		b, ok := c.Type().(*types.Basic)
+		b, ok := object(pass, e).Type().(*types.Basic)
 		return ok && b.Info()&types.IsUntyped != 0
 	}
 	return false

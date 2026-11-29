@@ -6,40 +6,38 @@ import (
 )
 
 // goTypes are the Go types pgx v5 scans a non-null value of sqlType into, preferred first.
+// sqlType is the engine's canonical name: INT for INTEGER, VARBINARY for BYTEA, ARRAY<T>.
 func goTypes(sqlType string) []string {
-	t := strings.ToUpper(sqlType)
-	if i := strings.IndexByte(t, '('); i >= 0 {
-		t = t[:i]
-	}
-	if elem, ok := strings.CutSuffix(t, "[]"); ok {
+	if elem, ok := strings.CutPrefix(sqlType, "ARRAY<"); ok {
 		var out []string
-		for _, e := range goTypes(elem) {
+		for _, e := range goTypes(strings.TrimSuffix(elem, ">")) {
 			out = append(out, "[]"+e)
 		}
 		return out
 	}
-	switch strings.TrimSpace(t) {
-	case "BIGINT", "INT8", "BIGSERIAL":
+	name, _, _ := strings.Cut(sqlType, "(")
+	switch name {
+	case "BIGINT", "BIGSERIAL":
 		return []string{"int64", "int"}
-	case "INTEGER", "INT", "INT4", "SERIAL":
+	case "INT", "SERIAL":
 		return []string{"int32", "int64", "int"}
-	case "SMALLINT", "INT2":
+	case "SMALLINT", "SMALLSERIAL":
 		return []string{"int16", "int32", "int64", "int"}
-	case "TEXT", "VARCHAR", "CHARACTER VARYING", "CHAR", "CHARACTER", "CITEXT", "NAME":
+	case "TEXT", "VARCHAR", "CHAR", "CITEXT", "NAME":
 		return []string{"string"}
-	case "BOOLEAN", "BOOL":
+	case "BOOLEAN":
 		return []string{"bool"}
-	case "DOUBLE PRECISION", "FLOAT8", "FLOAT":
+	case "DOUBLE":
 		return []string{"float64"}
-	case "REAL", "FLOAT4":
+	case "FLOAT":
 		return []string{"float32", "float64"}
-	case "NUMERIC", "DECIMAL":
+	case "DECIMAL":
 		return []string{"pgtype.Numeric", "float64", "string"}
-	case "TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE", "TIMESTAMP", "TIMESTAMP WITHOUT TIME ZONE", "DATE":
+	case "TIMESTAMPTZ", "TIMESTAMP", "DATE":
 		return []string{"time.Time"}
 	case "UUID":
 		return []string{"pgtype.UUID", "uuid.UUID", "[16]byte", "string"}
-	case "BYTEA":
+	case "VARBINARY":
 		return []string{"[]byte"}
 	}
 	return nil

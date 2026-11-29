@@ -149,14 +149,17 @@ docs-serve: playground  ## Serve the docs locally with live reload
 # --- Go ---
 
 GO_VET := $(CURDIR)/rust/target/go/sqlty-vet
+GO_COVER := $(CURDIR)/rust/target/go/cover.out
 
 .PHONY: go-lib
 go-lib:  ## The engine as a static library for the Go module (rust/target/release/libsqlty_ffi.a)
 	cargo build --manifest-path rust/Cargo.toml --release -p sqlty-ffi
 
 .PHONY: go-test
-go-test: go-lib  ## The Go module's tests, the analyzer's included
-	cd go && go vet ./... && go test ./...
+go-test: go-lib  ## The Go module's tests; fails on any statement they leave unrun
+	mkdir -p $(dir $(GO_COVER))
+	cd go && go vet ./... && go test -count=1 -coverpkg=./... -coverprofile=$(GO_COVER) ./...
+	cd go && go tool cover -func=$(GO_COVER) | awk '!/100.0%$$/ { short = 1; print } END { exit short }'
 
 .PHONY: go-vet
 go-vet: go-lib  ## Build sqlty-vet and run it under go vet on go/example

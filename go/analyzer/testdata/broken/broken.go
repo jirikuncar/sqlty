@@ -2,6 +2,7 @@ package broken
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -35,6 +36,20 @@ var Wrapped = sqlty.SQL[sqlty.NoRows, int]("DELETE FROM users") // want "\\[para
 
 var Counted = sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("SELECT 1") // want "\\[column-count-mismatch\\] query returns 1 columns, but its row type is sqlty\\.NoRows"
 
+var Invalid = sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("\xff") // want "\\[internal-error\\] .*invalid utf-8"
+
+type Base struct {
+	ID int64
+}
+
+type Profile struct {
+	*Base
+	Email     string `db:"mail"`
+	CreatedAt time.Time
+}
+
+var GetProfile = sqlty.SQL[Profile, sqlty.NoParams]("SELECT email FROM users") // want "\\[column-name-mismatch\\] broken\\.Profile\\.Base matches no column of the query \\(looked for `base`\\)" "\\(looked for `mail`\\)" "\\(looked for `created_at`\\)" "column `email` has no field in broken\\.Profile"
+
 func Dynamic(table string) sqlty.SQL[User, sqlty.NoParams] {
 	return sqlty.SQL[User, sqlty.NoParams]("SELECT * FROM " + table) // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
 }
@@ -43,4 +58,5 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetUser, 42)         // want "\\[param-type-mismatch\\] argument `id` is int, but func\\(id string\\) expects string"
 	_, _ = pgxq.All(ctx, conn, ListOwners, "extra") // want "\\[param-count-mismatch\\] sqlty\\.NoParams takes 0 arguments, 1 given"
 	_, _ = pgxq.Exec(ctx, conn, Delete, []any{1}...)
+	_, _ = pgxq.Exec(ctx, conn, Wrapped)
 }

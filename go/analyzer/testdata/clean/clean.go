@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jirikuncar/sqlty/go"
 	"github.com/jirikuncar/sqlty/go/pgxq"
@@ -56,6 +57,34 @@ var GetByID = sqlty.SQL[Base, func(id int64)]("SELECT id FROM users WHERE id = $
 
 const someID = 7
 
+type UUID [16]byte
+
+// Kinds holds a Go type for each SQL type pgx scans.
+type Kinds struct {
+	Small   int16
+	Regular int32
+	Flag    bool
+	Ratio   float64
+	Approx  float32
+	Price   pgtype.Numeric
+	Born    time.Time
+	Token   UUID
+	Raw     []byte
+	Code    string `db:"CODE"`
+	Tags    []string
+	Doc     map[string]any
+	note    string
+	Skipped string `db:"-"`
+}
+
+var ListKinds = sqlty.SQL[Kinds, sqlty.NoParams](`
+	SELECT small, regular, flag, ratio, approx, price, born, token, raw, code, tags, doc FROM kinds`)
+
+var Count = sqlty.SQL[int64, sqlty.NoParams]("SELECT count(*) FROM users")
+
+var Flagged = sqlty.SQL[sqlty.NoRows, func(flag bool, ratio float64, code string, approx complex128)](
+	"UPDATE kinds SET flag = $1, ratio = $2, code = $3 WHERE doc = $4")
+
 func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetUser, "ada@example.com")
 	_, _ = pgxq.All(ctx, conn, ListUserPosts)
@@ -63,4 +92,9 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetScanned, 1)
 	_, _ = pgxq.One(ctx, conn, GetByID, 42)
 	_, _ = pgxq.One(ctx, conn, GetByID, -(someID + 1))
+	_, _ = pgxq.One(ctx, conn, GetByID, int64(5))
+	_, _ = pgxq.One[Base, func(id int64)](ctx, conn, GetByID, 1)
+	_, _ = pgxq.Exec[sqlty.NoParams](ctx, conn, sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("DELETE FROM posts"))
+	_, _ = pgxq.Exec(ctx, conn, Flagged, true, 1.5, "x", 2i)
+	func() {}()
 }
