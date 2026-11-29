@@ -52,7 +52,7 @@ Untrusted:
 | `sqlty breaking` | `breaking.rs` | a ref, path or file name becoming a git option or a pathspec other than a literal path |
 | Language server | `sqlty-lsp`, `sqlty-cli/src/server.rs`, `sqlty-ext/src/server.rs` | a document crashing or stalling the server; a URI that reads or writes outside the workspace |
 | Playground | `docs/assets/playground/`, `sqlty-wasm` | script injection from a share link or a deck; a link loading a deck, engine or model from another origin |
-| Go analyzer | `go/analyzer/`, `go/engine/`, `sqlty-ffi` | a query, struct or schema crashing `go vet` through the C ABI (a panic must come back as `internal-error`), or the analyzer running or importing the code it checks |
+| Go analyzer | `go/analyzer/`, `go/engine/`, `sqlty-ffi`, `go/action.yml` | a query, struct or schema crashing `go vet` through the C ABI (a panic must come back as `internal-error`), the analyzer running or importing the code it checks, or a finding spanning lines and starting a workflow command in the action |
 | VS Code extension | `editors/vscode/src/` | running a binary or interpreter from the workspace (`sqlty.path`, `sqlty.interpreter`) before the workspace is trusted |
 | Runtime library | `src/sqlty/__init__.py`, `src/sqlty/drivers/` | a parameter value reaching SQL text instead of being bound; `row_factory` constructing anything other than the declared row type |
 | Releases | `.github/workflows/pypi.yml`, `vscode.yml` | a pull request or workflow input that reaches publishing credentials, or a published artifact not built from the tagged commit |

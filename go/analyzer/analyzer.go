@@ -106,8 +106,11 @@ func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any
 	if severities(pass, pos)[rule] == "ignore" {
 		return
 	}
-	pass.Report(analysis.Diagnostic{Pos: pos, Category: rule, Message: "[" + rule + "] " + fmt.Sprintf(format, args...)})
+	pass.Report(analysis.Diagnostic{Pos: pos, Category: rule, Message: oneLine.Replace("[" + rule + "] " + fmt.Sprintf(format, args...))})
 }
+
+// oneLine keeps a finding on one output line, where SQL text cannot start a workflow command.
+var oneLine = strings.NewReplacer("\r", `\r`, "\n", `\n`)
 
 var severitiesOf sync.Map
 
@@ -118,7 +121,7 @@ func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
 		s, warnings, err := projectFor(filepath.Dir(file)).Severities(file)
 		if err != nil {
-			pass.Report(analysis.Diagnostic{Pos: pos, Category: "internal-error", Message: "[internal-error] " + err.Error()})
+			pass.Report(analysis.Diagnostic{Pos: pos, Category: "internal-error", Message: oneLine.Replace("[internal-error] " + err.Error())})
 		}
 		warn(pass, pos, warnings)
 		return s
@@ -138,7 +141,7 @@ func ask(pass *analysis.Pass, pos token.Pos, sql string) (*engine.Query, error) 
 
 func warn(pass *analysis.Pass, pos token.Pos, warnings []string) {
 	for _, w := range warnings {
-		pass.Reportf(pos, "sqlty: %s", w)
+		pass.Reportf(pos, "sqlty: %s", oneLine.Replace(w))
 	}
 }
 
