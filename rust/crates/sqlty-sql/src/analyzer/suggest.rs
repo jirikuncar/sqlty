@@ -29,6 +29,13 @@ pub(super) fn closest<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c str>
     best.filter(|_| !tied).map(|(_, candidate)| candidate)
 }
 
+/// Whether `candidate` is `name` with a few typos: within the edit distance [`closest`]
+/// allows, ignoring case.
+pub(super) fn is_typo(name: &str, candidate: &str) -> bool {
+    let (name, candidate) = (name.to_lowercase(), candidate.to_lowercase());
+    3 * distance(&name, &candidate) <= name.chars().count().max(candidate.chars().count())
+}
+
 /// The nearest candidate `name` misspells by at most two typos, ignoring case: a stricter
 /// [`closest`], for names that may be real ones sqlty does not know, such as an extension's
 /// function. `None` on a tie.

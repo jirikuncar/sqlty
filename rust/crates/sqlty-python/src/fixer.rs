@@ -18,7 +18,7 @@ use crate::suppress;
 use crate::types::symbols::Source;
 
 /// The rules whose diagnostics carry a fix.
-const FIXABLE: [Rule; 10] = [
+const FIXABLE: [Rule; 11] = [
     Rule::InlineSqlComment,
     Rule::MysqlSqlMarker,
     Rule::StaleRewrite,
@@ -28,6 +28,7 @@ const FIXABLE: [Rule; 10] = [
     Rule::OptionalRow,
     Rule::UntypedQuery,
     Rule::UnknownColumn,
+    Rule::UnknownTable,
     Rule::UnknownFunction,
 ];
 
