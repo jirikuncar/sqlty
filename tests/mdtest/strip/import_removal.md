@@ -17,6 +17,17 @@ q = SQL[tuple[datetime.datetime]]("--sql\nSELECT created_at::TIMESTAMP FROM even
 # stripped: q = "--sql\nSELECT created_at::TIMESTAMP FROM events"
 ```
 
+## A `datetime` class import is removed when only strings name the class
+
+```python
+from datetime import date
+from datetime import datetime
+from sqlty import SQL
+q = SQL[tuple[date | None]]("--sql\nSELECT CAST(now() AS date)")
+# stripped: from datetime import datetime
+# stripped: q = "--sql\nSELECT CAST(now() AS date)"
+```
+
 ## UUID import is removed when no uuid types remain
 
 ```python
