@@ -36,7 +36,7 @@ the cursor returns ([Drivers](https://sqlty.kuncar.dev/guide/drivers-and-orms/))
 | SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
 | Python | 3.14+ for the `sqlty` package; the native executable (Homebrew, `npx @sqlty/cli`) needs no Python and runs `sqlty check` on code for any Python 3; `SQL[T]` annotations need the package |
 | Lint | [over 70 rules](https://sqlty.kuncar.dev/reference/rules/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
-| Editors | Language server for VS Code, Neovim, Vim, Helix and Emacs |
+| Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server for Neovim, Vim, Helix and Emacs |
 | Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |
 
 > **Beta.** APIs and configuration may change before 1.0. Feedback welcome in
@@ -177,8 +177,20 @@ sqlty strip .                  # undo: back to plain strings
 sqlty one module at a time and back out. New project:
 [Quickstart](https://sqlty.kuncar.dev/quickstart/). Existing codebase:
 [Migration](https://sqlty.kuncar.dev/recipes/migration/), starting
-with `pg_dump --schema-only app > schema.sql`. In the editor:
-[VS Code](https://sqlty.kuncar.dev/recipes/vscode/).
+with `pg_dump --schema-only app > schema.sql`.
+
+## In the editor
+
+The [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (`jirikuncar.sqlty`, also on
+[Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty)) shows `sqlty check` as you type, with quick
+fixes, completion of tables and columns, and hover. It highlights strings marked `--sql`
+as SQL, with no server needed, and colors the names in `.sql` query files by what they
+are in the schema. Neovim, Vim, Helix and Emacs use the same `sqlty server`
+([Editors](https://sqlty.kuncar.dev/recipes/editors/)).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/jirikuncar/sqlty/main/docs/assets/vscode-demo.gif" alt="VS Code: adding email to a --sql query, saving formats it and fixes its row type; making email nullable in schema.sql flags the query, and the quick fix adds | None; typing u. completes the columns of users" width="720">
+</p>
 
 Not a fit for ORM query builders, SQL assembled from arbitrary runtime strings, dbt or
 Jinja templates, or runtime validation;
