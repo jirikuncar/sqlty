@@ -426,6 +426,10 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
         if listing.len() <= depth {
             listing.resize(depth + 1, false);
         }
+        // Parentheses start and end the levels inside them, a `FROM` list of a level with them.
+        if tok.text == "(" || tok.text == ")" {
+            listing.truncate(depth + 1);
+        }
         i += 1;
         let opens = tok.word
             && RELATION_CLAUSES

@@ -119,6 +119,13 @@ q = "--sql\nSELECT 1 FROM (SELECT o.id FROM users o) AS a, (SELECT o.<CURSOR>use
 # definition: schema.sql:2 user_id
 ```
 
+A comma in a call after a subquery's `FROM` separates arguments, not `FROM` items.
+
+```python
+q = "--sql\nWITH t AS (SELECT id FROM users) SELECT coalesce(total, <CURSOR>total) FROM orders"
+# definition: schema.sql:2 total
+```
+
 ## CTE
 
 ```python
