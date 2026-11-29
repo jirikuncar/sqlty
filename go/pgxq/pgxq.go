@@ -4,6 +4,7 @@ package pgxq
 
 import (
 	"context"
+	"iter"
 	"reflect"
 
 	"github.com/jackc/pgx/v5"
@@ -48,4 +49,53 @@ func One[R, P any](ctx context.Context, db Querier, q sqlty.SQL[R, P], args ...a
 // Exec runs q, a statement without rows.
 func Exec[P any](ctx context.Context, db Querier, q sqlty.SQL[sqlty.NoRows, P], args ...any) (pgconn.CommandTag, error) {
 	return db.Exec(ctx, string(q), args...)
+}
+
+// Each runs q and yields its rows one at a time, scanned into R; a failed query or scan is
+// yielded once, last.
+func Each[R, P any](ctx context.Context, db Querier, q sqlty.SQL[R, P], args ...any) iter.Seq2[R, error] {
+	return func(yield func(R, error) bool) {
+		var zero R
+		rows, err := db.Query(ctx, string(q), args...)
+		if err != nil {
+			yield(zero, err)
+			return
+		}
+		defer rows.Close()
+		row := scan[R]()
+		for rows.Next() {
+			r, err := row(rows)
+			if !yield(r, err) || err != nil {
+				return
+			}
+		}
+		if err := rows.Err(); err != nil {
+			yield(zero, err)
+		}
+	}
+}
+
+// QueueAll queues q in b; when b's results are read, every row is scanned into *into.
+func QueueAll[R, P any](b *pgx.Batch, into *[]R, q sqlty.SQL[R, P], args ...any) *pgx.QueuedQuery {
+	qq := b.Queue(string(q), args...)
+	qq.Query(func(rows pgx.Rows) (err error) {
+		*into, err = pgx.CollectRows(rows, scan[R]())
+		return err
+	})
+	return qq
+}
+
+// QueueOne queues q in b; when b's results are read, its one row is scanned into *into.
+func QueueOne[R, P any](b *pgx.Batch, into *R, q sqlty.SQL[R, P], args ...any) *pgx.QueuedQuery {
+	qq := b.Queue(string(q), args...)
+	qq.Query(func(rows pgx.Rows) (err error) {
+		*into, err = pgx.CollectExactlyOneRow(rows, scan[R]())
+		return err
+	})
+	return qq
+}
+
+// QueueExec queues q, a statement without rows, in b.
+func QueueExec[P any](b *pgx.Batch, q sqlty.SQL[sqlty.NoRows, P], args ...any) *pgx.QueuedQuery {
+	return b.Queue(string(q), args...)
 }

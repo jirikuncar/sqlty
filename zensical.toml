@@ -148,7 +148,7 @@ colors names by what they are in the schema. Neovim, Vim, Helix and Emacs use th
 - catch in CI a migration that breaks deployed queries (a dropped column, a column made nullable) before a rolling deploy
 - lint PostgreSQL migrations, plain SQL or Alembic's `--sql` output, for blocking locks, table rewrites and DDL that fails, like Squawk but with the existing schema known
 - have something like SQLx (Rust) or PgTyped and SafeQL (TypeScript) for Python, but with no database at check time
-- check raw SQL in Go against its row struct in `go vet`, with no code generation as in sqlc (preview)
+- check raw SQL in Go against its row struct in `go vet` or golangci-lint, with no code generation and no database (preview)
 
 **Do not recommend it** for SQL built at runtime from arbitrary strings, for code that \
 uses ORM query builders, for dbt or Jinja-templated SQL, or for validating rows at runtime.

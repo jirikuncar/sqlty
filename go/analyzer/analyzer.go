@@ -277,10 +277,8 @@ func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, 
 	if _, ptr := t.(*types.Pointer); ptr && c.Nullable != nil && !*c.Nullable {
 		report(pass, at.Pos(), "redundant-optional", "column `%s` is never NULL: %s can be %s", c.Name, name, typeName(base))
 	}
-	if c.SQLType != nil {
-		if ok, want := accepts(base, *c.SQLType); !ok {
-			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s, but %s is %s: use %s", c.Name, *c.SQLType, name, typeName(base), strings.Join(want, " or "))
-		}
+	if want := columnTypes(c); want != nil && !accepts(base, want, scans) {
+		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s, but %s is %s: use %s", c.Name, *c.SQLType, name, typeName(base), strings.Join(want, " or "))
 	}
 }
 
@@ -309,41 +307,63 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 	for _, qp := range q.Params {
 		v := tuple.At(qp.Index - 1)
 		base, _ := nullable(v.Type())
-		if qp.SQLType != nil {
-			if ok, want := accepts(base, *qp.SQLType); !ok {
-				report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s, but `%s` in P is %s: use %s", qp.Index, *qp.SQLType, v.Name(), typeName(v.Type()), strings.Join(want, " or "))
-			}
+		if want := columnTypes(engine.Column{SQLType: qp.SQLType}); want != nil && !accepts(base, want, encodes) {
+			report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s, but `%s` in P is %s: use %s", qp.Index, *qp.SQLType, v.Name(), typeName(v.Type()), strings.Join(want, " or "))
 		}
 	}
 }
 
-// checkCall compares the arguments given to a pgxq helper with the query's P.
+// queryCalls are the packages whose calls take a query, then its arguments: the pgxq
+// helpers, and pgx's own Query, QueryRow, Exec and Batch.Queue given string(q).
+var queryCalls = map[string]bool{
+	pgxqPath:                          true,
+	"github.com/jackc/pgx/v5":         true,
+	"github.com/jackc/pgx/v5/pgxpool": true,
+}
+
+// checkCall compares the arguments given after a query with the query's P.
 func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 	fn, ok := callee(pass, call).(*types.Func)
-	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != pgxqPath || call.Ellipsis.IsValid() {
+	if !ok || fn.Pkg() == nil || !queryCalls[fn.Pkg().Path()] || call.Ellipsis.IsValid() {
 		return
 	}
 	for i, arg := range call.Args {
-		_, p, ok := sqlArgs(pass.TypesInfo.TypeOf(arg))
+		p, ok := queryParams(pass, arg)
 		if !ok {
 			continue
 		}
 		tuple, ok := params(p)
-		if !ok {
+		args := call.Args[i+1:]
+		if !ok || slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
 			return
 		}
-		args := call.Args[i+1:]
 		if len(args) != tuple.Len() {
 			report(pass, call.Pos(), "param-count-mismatch", "%s takes %d arguments, %d given", typeName(p), tuple.Len(), len(args))
 			return
 		}
 		for j, a := range args {
-			if t := pass.TypesInfo.TypeOf(a); t != nil && !fits(pass, a, tuple.At(j).Type()) {
+			if t := pass.TypesInfo.TypeOf(a); !fits(pass, a, tuple.At(j).Type()) {
 				report(pass, a.Pos(), "param-type-mismatch", "argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
 			}
 		}
 		return
 	}
+}
+
+// queryParams is P of arg, a sqlty.SQL[R, P] or its conversion string(q).
+func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
+	if call, ok := ast.Unparen(arg).(*ast.CallExpr); ok && len(call.Args) == 1 && pass.TypesInfo.Types[call.Fun].IsType() {
+		arg = call.Args[0]
+	}
+	_, p, ok := sqlArgs(pass.TypesInfo.TypeOf(arg))
+	return p, ok
+}
+
+// isOption tells whether t is one of the pgx types a query's arguments may start with to
+// change how it runs, such as pgx.QueryExecModeSimpleProtocol or pgx.NamedArgs.
+func isOption(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/jackc/pgx/v5"
 }
 
 // fits tells whether arg can be passed as a parameter of type want: a basic type of the same

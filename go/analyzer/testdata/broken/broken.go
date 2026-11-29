@@ -58,6 +58,13 @@ var Counted32 = sqlty.SQL[int32, sqlty.NoParams]("SELECT count(*) FROM users") /
 
 var Pair = sqlty.SQL[int64, sqlty.NoParams]("SELECT id, email FROM users") // want "\\[column-count-mismatch\\] query returns 2 columns, but its row type int64 is one value"
 
+type Extras struct {
+	Feeling int
+	Span    string
+}
+
+var ListExtras = sqlty.SQL[Extras, sqlty.NoParams]("SELECT feeling, span FROM extras") // want "column `feeling` is MOOD, but broken\\.Extras\\.Feeling is int: use string or \\[\\]byte" "column `span` is INTERVAL, but broken\\.Extras\\.Span is string: use pgtype\\.Interval or time\\.Duration"
+
 func Dynamic(table string) sqlty.SQL[User, sqlty.NoParams] {
 	return sqlty.SQL[User, sqlty.NoParams]("SELECT * FROM " + table) // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
 }
@@ -69,5 +76,10 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.Exec(ctx, conn, Wrapped)
 	_, _ = pgxq.All[Owner, sqlty.NoParams](ctx, conn, "SELECT nope3 FROM users") // want "\\[unknown-column\\] column `nope3`" "column `nope3` has no field" "Owner\\.Email matches no column"
 	_, _ = pgxq.All(ctx, conn, Constant)
+	_, _ = conn.Query(ctx, string(GetUser), 42) // want "argument `id` is int, but func\\(id string\\) expects string"
+	var b pgx.Batch
+	var owners []Owner
+	b.Queue(string(Rename), "x") // want "func\\(name string, id int64\\) takes 2 arguments, 1 given"
+	pgxq.QueueAll(&b, &owners, ListOwners, "x") // want "sqlty\\.NoParams takes 0 arguments, 1 given"
 	_, _ = pgxq.One(ctx, conn, GetUser, 1.5) // want "argument `id` is float64, but func\\(id string\\) expects string"
 }

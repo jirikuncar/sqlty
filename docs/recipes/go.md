@@ -24,9 +24,8 @@ _, err := pgx.CollectRows(rows, pgx.RowToStructByName[UserPosts])
 // can't scan into dest[1] (col: title): cannot scan NULL into *string
 ```
 
-Code generators such as sqlc and pggen avoid the guess by writing the structs and the
-functions for you. `sqlty.SQL[R, P]` keeps your own structs and your own SQL, and moves the
-check to `go vet`, before the code runs.
+`sqlty.SQL[R, P]` keeps your own structs and your own SQL, generates no code, and moves
+the check to `go vet`, before the code runs.
 
 ## The pattern
 
@@ -78,8 +77,30 @@ A query can also be a constant: `var GetUser sqlty.SQL[User, func(email string)]
 `R` may be one value, such as `int64` for `SELECT count(*)`, which `pgxq` scans from the
 only column.
 
+`pgxq.Each` yields the rows one at a time, and `QueueAll`, `QueueOne` and `QueueExec` add
+a query to a `pgx.Batch`, scanning its rows when the batch's results are read:
+
+```go
+for post, err := range pgxq.Each(ctx, conn, users.ListUserPosts) {
+	// post is a users.UserPosts
+}
+
+var b pgx.Batch
+var posts []users.UserPosts
+pgxq.QueueAll(&b, &posts, users.ListUserPosts)
+err = conn.SendBatch(ctx, &b).Close()
+```
+
+pgx can run the query itself, as `string(q)`: the analyzer checks the arguments of
+`conn.Query(ctx, string(users.GetUser), email)`, `QueryRow`, `Exec` and `Batch.Queue` too.
+
 The Go compiler checks what it can: `user` is a `User`, and a `sqlty.SQL` cannot be passed
 where pgx takes a plain `string`. The analyzer checks the rest against the schema.
+
+Fields and parameters take the Go types pgx scans and encodes: an enum column a `string`
+or a type of string kind, `INTERVAL` a `time.Duration`, `INET` a `netip.Prefix`, and so
+on. A type of your own is accepted for any column when it is a `sql.Scanner`, and for any
+parameter when it is a `driver.Valuer`, as every `pgtype` type is.
 
 ## Configure the schema
 
@@ -181,15 +202,3 @@ $ cd go/example && DATABASE_URL=postgres://localhost/app ./app
 ada@example.com: Hello (1 posts)
 bob@example.com: (none) (1 posts)
 ```
-
-## How it compares
-
-| | sqlc, pggen | sqlty |
-|-|-------------|-------|
-| You write | SQL in `.sql` files | SQL in Go, as `sqlty.SQL[R, P]` |
-| Row and parameter types | Generated structs and functions | Your own structs, checked |
-| Types come from | The schema files (sqlc) or a database (pggen) | The schema files; never a database |
-| Checked | When you generate | In `go vet` and golangci-lint |
-
-sqlc's `.sql` files can be checked by `sqlty check` too: see
-[Queries in .sql files](../guide/sql-files.md).

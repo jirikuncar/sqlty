@@ -25,3 +25,14 @@ CREATE TABLE kinds (
     tags TEXT[] NOT NULL,
     doc JSONB NOT NULL
 );
+
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+
+CREATE TABLE extras (
+    feeling mood NOT NULL,
+    span INTERVAL NOT NULL,
+    addr INET NOT NULL,
+    mac MACADDR NOT NULL,
+    ref OID NOT NULL,
+    cost NUMERIC NOT NULL
+);

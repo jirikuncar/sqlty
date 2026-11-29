@@ -3,6 +3,9 @@ package clean
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"net"
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -93,6 +96,29 @@ var Count = sqlty.SQL[int64, sqlty.NoParams]("SELECT count(*) FROM users")
 var Flagged = sqlty.SQL[sqlty.NoRows, func(flag bool, ratio float64, code string, approx complex128)](
 	"UPDATE kinds SET flag = $1, ratio = $2, code = $3 WHERE doc = $4")
 
+type Mood string
+
+// Money scans and encodes itself.
+type Money struct{ cents int64 }
+
+func (m *Money) Scan(src any) error { return nil }
+
+func (m Money) Value() (driver.Value, error) { return m.cents, nil }
+
+// Extras holds the PostgreSQL types beyond numbers, text and time.
+type Extras struct {
+	Feeling Mood
+	Span    time.Duration
+	Addr    netip.Prefix
+	Mac     net.HardwareAddr
+	Ref     uint32
+	Cost    Money
+}
+
+var ListExtras = sqlty.SQL[Extras, sqlty.NoParams]("SELECT feeling, span, addr, mac, ref, cost FROM extras")
+
+var SetCost = sqlty.SQL[sqlty.NoRows, func(cost Money, feeling string)]("UPDATE extras SET cost = $1 WHERE feeling = $2")
+
 func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetUser, "ada@example.com")
 	_, _ = pgxq.All(ctx, conn, ListUserPosts)
@@ -109,4 +135,18 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetByID, id)
 	_, _ = pgxq.One(ctx, conn, GetByID, min(1, 2))
 	_, _ = pgxq.All(ctx, conn, Count)
+	_, _ = conn.Query(ctx, string(GetByID), 1)
+	_ = conn.QueryRow(ctx, string(GetByID), int64(1))
+	_, _ = conn.Query(ctx, string(GetByID), pgx.QueryExecModeSimpleProtocol, 1)
+	_, _ = pgxq.Exec(ctx, conn, SetCost, Money{}, "ok")
+	for _, err := range pgxq.Each(ctx, conn, GetByID, 1) {
+		_ = err
+	}
+	var b pgx.Batch
+	var bases []Base
+	var base Base
+	b.Queue(string(GetByID), 1)
+	pgxq.QueueAll(&b, &bases, GetByID, 1)
+	pgxq.QueueOne(&b, &base, GetByID, 1)
+	pgxq.QueueExec(&b, SetCost, Money{}, "ok")
 }

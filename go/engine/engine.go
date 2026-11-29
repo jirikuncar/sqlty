@@ -31,11 +31,12 @@ type Project struct {
 	handle *C.Project
 }
 
-// Column is a result column of a query.
+// Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
 type Column struct {
-	Name     string  `json:"name"`
-	SQLType  *string `json:"sql_type"`
-	Nullable *bool   `json:"nullable"`
+	Name       string  `json:"name"`
+	SQLType    *string `json:"sql_type"`
+	PythonType *string `json:"python_type"`
+	Nullable   *bool   `json:"nullable"`
 }
 
 // Param is a placeholder of a query, $1 being Index 1.

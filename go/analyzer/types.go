@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"go/types"
 	"strings"
+
+	"github.com/jirikuncar/sqlty/go/engine"
 )
 
 // goTypes are the Go types pgx v5 scans a non-null value of sqlType into, preferred first.
@@ -40,6 +42,14 @@ func goTypes(sqlType string) []string {
 		return []string{"pgtype.UUID", "uuid.UUID", "[16]byte", "string"}
 	case "VARBINARY":
 		return []string{"[]byte"}
+	case "INTERVAL":
+		return []string{"pgtype.Interval", "time.Duration"}
+	case "INET", "CIDR":
+		return []string{"netip.Prefix", "netip.Addr", "net.IPNet", "net.IP"}
+	case "MACADDR":
+		return []string{"net.HardwareAddr"}
+	case "OID":
+		return []string{"uint32"}
 	}
 	return nil
 }
@@ -83,23 +93,53 @@ func nullable(t types.Type) (types.Type, bool) {
 	return t, false
 }
 
-// accepts tells whether a Go value of type t takes a non-null sqlType; unknown types,
-// interfaces and pgtype types do.
-func accepts(t types.Type, sqlType string) (bool, []string) {
-	want := goTypes(sqlType)
-	if want == nil || types.IsInterface(t) {
-		return true, want
-	}
-	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Name() == "pgtype" {
-		return true, want
+// accepts tells whether a Go value of type t takes a non-null value pgx gives as one of
+// want, or converts with custom (as every pgtype type does); interfaces take any.
+func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
+	if types.IsInterface(t) || custom(t) {
+		return true
 	}
 	got := []string{canonical(t), canonical(t.Underlying())}
 	for _, w := range want {
 		for _, g := range got {
 			if g == w || strings.HasSuffix(w, "UUID") && strings.HasSuffix(g, "UUID") {
-				return true, want
+				return true
 			}
 		}
 	}
-	return false, want
+	return false
+}
+
+// scans tells whether *t is a sql.Scanner, which pgx scans a value into.
+func scans(t types.Type) bool {
+	return hasMethod(types.NewPointer(t), "Scan", 1, 1)
+}
+
+// encodes tells whether t is a driver.Valuer, which pgx encodes a parameter with.
+func encodes(t types.Type) bool {
+	return hasMethod(t, "Value", 0, 2)
+}
+
+func hasMethod(t types.Type, name string, params, results int) bool {
+	m := types.NewMethodSet(t).Lookup(nil, name)
+	if m == nil {
+		return false
+	}
+	sig := m.Type().(*types.Signature)
+	return sig.Params().Len() == params && sig.Results().Len() == results
+}
+
+// columnTypes are the Go types column c scans into: those of its SQL type, else strings
+// for an enum, whose labels the engine answers as a Literal; nil when unknown.
+func columnTypes(c engine.Column) []string {
+	if c.SQLType == nil {
+		return nil
+	}
+	if want := goTypes(*c.SQLType); want != nil {
+		return want
+	}
+	if c.PythonType != nil && (strings.HasPrefix(*c.PythonType, "typing.Literal['") || strings.HasPrefix(*c.PythonType, `typing.Literal["`)) {
+		return []string{"string", "[]byte"}
+	}
+	return nil
 }

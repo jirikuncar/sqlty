@@ -664,6 +664,7 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
         "columns": columns.map(|columns| columns.iter().map(|column| json!({
             "name": column.name,
             "sql_type": column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?)),
+            "python_type": column.python_type,
             "nullable": nullable(column.nullability),
         })).collect::<Vec<_>>()),
         "params": params.iter().map(|param| json!({
