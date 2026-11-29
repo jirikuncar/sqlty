@@ -19,6 +19,7 @@ const LEGEND = [
   "variable",
   "property",
   "type",
+  "enumMember",
 ];
 const MODIFIERS = ["declaration", "defaultLibrary", "deprecated"];
 
@@ -134,6 +135,7 @@ for (const [name, base] of [["sqlty-light", "vs"], ["sqlty-dark", "vs-dark"]]) {
         foreground: base === "vs" ? "001080" : "9cdcfe",
       })),
       { token: "property.deprecated", fontStyle: "strikethrough" },
+      { token: "enumMember", foreground: base === "vs" ? "0070c1" : "4fc1ff" },
       { token: "string", foreground: base === "vs" ? "a31515" : "ce9178" },
     ],
     colors: {},
@@ -350,9 +352,9 @@ monaco.languages.registerCompletionItemProvider("python", {
     return {
       suggestions: found.items.map((item, rank) => ({
         label: item.label,
-        kind: item.kind === "column" ? kinds.Field : item.kind === "cte" ? kinds.Module : kinds.Struct,
+        kind: { column: kinds.Field, cte: kinds.Module, function: kinds.Function }[item.kind] ?? kinds.Struct,
         detail: [item.kind, item.sql_type, item.detail].filter(Boolean).join(" "),
-        insertText: item.label,
+        insertText: item.kind === "function" ? `${item.label}(` : item.label,
         sortText: String(rank).padStart(4, "0"),
         range,
       })),

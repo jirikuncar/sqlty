@@ -31,6 +31,7 @@
 //! - `read`: statements into operations, and [`load`]
 
 mod alter;
+mod column_index;
 mod columns;
 mod index;
 mod joins;
@@ -41,6 +42,7 @@ mod policies;
 mod read;
 mod resolve;
 
+pub use column_index::{ColumnOf, NamedColumn};
 #[cfg(test)]
 pub(crate) use index::visited;
 pub use index::{Columns, NameRef, RelationKind, RelationRef};
@@ -900,6 +902,16 @@ impl Catalog {
         let first = fits.next()?;
         fits.all(|f| same_return(&f.returns, &first.returns))
             .then_some(&first.returns)
+    }
+
+    /// Whether an overload of the function `key` (a [`NameRef::key`]) returns rows, so a query
+    /// can read it in `FROM`.
+    pub(crate) fn returns_rows(&self, key: &str) -> bool {
+        self.functions.get(key).is_some_and(|overloads| {
+            overloads
+                .iter()
+                .any(|f| !matches!(f.returns, FunctionReturn::Scalar(_)))
+        })
     }
 
     /// The argument types of the overloads of `name` a call with `args` arguments fits,

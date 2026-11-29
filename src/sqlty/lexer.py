@@ -47,6 +47,7 @@ SQL_TOKENS: dict[str, _TokenType] = {
     "variable": Name,
     "property": Name.Attribute,
     "type": Keyword.Type,
+    "enumMember": Name.Constant,
 }
 
 
