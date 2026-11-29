@@ -339,10 +339,14 @@ impl Names<'_> {
             Some(self.schema),
             SHOWN,
         );
-        let candidate = found.candidates.iter().find(|c| {
-            c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name
-        })?;
-        let source = self.source(candidate.detail.as_deref()?, at)?;
+        // The innermost relation that has the column, as the database resolves it.
+        let source = found
+            .candidates
+            .iter()
+            .filter(|c| c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name)
+            .filter_map(|c| self.source(c.detail.as_deref()?, at))
+            .filter(|item| item.depth <= word.depth)
+            .max_by_key(|item| item.depth)?;
         self.column_of(source, name)
     }
 

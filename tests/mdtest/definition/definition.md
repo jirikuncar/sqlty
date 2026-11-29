@@ -126,6 +126,13 @@ q = "--sql\nWITH t AS (SELECT id FROM users) SELECT coalesce(total, <CURSOR>tota
 # definition: schema.sql:2 total
 ```
 
+A bare column is the one of the innermost query that has it, as the database reads it.
+
+```python
+q = "--sql\nSELECT o.total FROM orders o JOIN (SELECT <CURSOR>id FROM users) AS u ON true"
+# definition: schema.sql:1 id
+```
+
 ## CTE
 
 ```python
