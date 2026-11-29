@@ -357,8 +357,22 @@ jobs:
   go:
     name: Go module and analyzer
     needs: changes
-    if: needs.changes.outputs.lane != 'draft' && needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -372,8 +386,20 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/**/go.sum
 
-      - name: Run the Go tests and go vet on the example
-        run: make go-test go-vet
+      - name: Run the Go tests, go vet on the example and build it
+        run: make go-test go-example
+
+      # The run docs/recipes/go.md shows, on a real database.
+      - name: Run the example on PostgreSQL
+        working-directory: go/example
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/app
+        run: |
+          ./app > "$RUNNER_TEMP/app.out"
+          diff - "$RUNNER_TEMP/app.out" <<'EOF'
+          ada@example.com: Hello (1 posts)
+          bob@example.com: (none) (1 posts)
+          EOF
 
       # The version .custom-gcl.yml builds the plugin into.
       - name: Install golangci-lint
