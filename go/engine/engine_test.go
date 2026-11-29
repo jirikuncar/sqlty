@@ -8,7 +8,7 @@ import (
 	"github.com/jirikuncar/sqlty/go/engine"
 )
 
-func open(t *testing.T) *engine.Project {
+func open(t testing.TB) *engine.Project {
 	t.Helper()
 	root := t.TempDir()
 	for name, text := range map[string]string{
@@ -51,5 +51,30 @@ func TestDiagnosticOffsetsAreBytes(t *testing.T) {
 func TestTextThatIsNotUTF8IsAnError(t *testing.T) {
 	if _, err := open(t).Query("q.go", "\xff"); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+func TestSeveritiesAreThoseOfTheFile(t *testing.T) {
+	s, err := open(t).Severities("q.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s["unknown-column"] != "error" || s["redundant-optional"] != "ignore" {
+		t.Fatalf("severities: %v", s)
+	}
+}
+
+func TestSeveritiesOfAPathThatIsNotUTF8AreAnError(t *testing.T) {
+	if _, err := open(t).Severities("\xff"); err == nil {
+		t.Fatal("no error")
+	}
+}
+
+func BenchmarkQuery(b *testing.B) {
+	p := open(b)
+	for b.Loop() {
+		if _, err := p.Query("q.go", "SELECT id, email FROM users WHERE id = $1"); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

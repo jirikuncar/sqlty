@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use sqlty_ffi::{
-    guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_open, sqlty_query, Project,
+    guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_open, sqlty_query,
+    sqlty_severities, Answer, Project,
 };
 
 /// A project directory with `files`, named after the test.
@@ -24,8 +25,15 @@ fn open(root: &[u8]) -> *mut Project {
 }
 
 fn query(project: *mut Project, path: &[u8], sql: &[u8]) -> Value {
+    read(unsafe { sqlty_query(project, path.as_ptr(), path.len(), sql.as_ptr(), sql.len()) })
+}
+
+fn severities(project: *mut Project, path: &[u8]) -> Value {
+    read(unsafe { sqlty_severities(project, path.as_ptr(), path.len()) })
+}
+
+fn read(answer: *mut Answer) -> Value {
     unsafe {
-        let answer = sqlty_query(project, path.as_ptr(), path.len(), sql.as_ptr(), sql.len());
         let mut len = 0;
         let bytes = std::slice::from_raw_parts(sqlty_answer_bytes(answer, &mut len), len);
         let value = serde_json::from_slice(bytes).expect("JSON");
@@ -55,15 +63,11 @@ fn a_query_is_read_with_the_settings_of_its_file() {
     );
     let project = open(root.to_str().expect("UTF-8").as_bytes());
     let file = path(&root, "users.go");
-    let mut answer = query(project, &file, b"SELECT id, name FROM users WHERE id = $1");
-    let severities = answer
-        .as_object_mut()
-        .and_then(|answer| answer.remove("severities"))
-        .expect("severities");
-    assert_eq!(severities["unknown-column"], "warn");
-    assert_eq!(severities["redundant-optional"], "ignore");
+    let answer = severities(project, &file);
+    assert_eq!(answer["severities"]["unknown-column"], "warn");
+    assert_eq!(answer["severities"]["redundant-optional"], "ignore");
     assert_eq!(
-        answer,
+        query(project, &file, b"SELECT id, name FROM users WHERE id = $1"),
         json!({
             "returns_rows": true,
             "columns": [
@@ -113,11 +117,12 @@ fn text_that_is_not_utf8_is_an_error() {
 #[test]
 fn a_project_that_does_not_open_answers_its_error() {
     let project = open(&[0xff]);
-    let answer = query(project, b"", b"");
-    assert!(answer["error"]
-        .as_str()
-        .expect("an error")
-        .contains("invalid utf-8"));
+    for answer in [query(project, b"", b""), severities(project, b"")] {
+        assert!(answer["error"]
+            .as_str()
+            .expect("an error")
+            .contains("invalid utf-8"));
+    }
     unsafe { sqlty_close(project) };
 }
 

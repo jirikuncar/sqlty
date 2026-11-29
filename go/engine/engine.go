@@ -11,6 +11,7 @@ typedef struct Project Project;
 typedef struct Answer Answer;
 Project *sqlty_open(const char *root, size_t len);
 Answer *sqlty_query(const Project *project, const char *path, size_t path_len, const char *sql, size_t sql_len);
+Answer *sqlty_severities(const Project *project, const char *path, size_t path_len);
 const char *sqlty_answer_bytes(const Answer *answer, size_t *len);
 void sqlty_answer_free(Answer *answer);
 void sqlty_close(Project *project);
@@ -57,16 +58,25 @@ type Diagnostic struct {
 }
 
 // Query is what one parse of a query tells: Columns is nil when they are unknown.
-// Severities are those of every rule in the file's settings, by name; Warnings what the
-// configuration and schemas could not read, each once per project.
+// Warnings are what the configuration and schemas could not read, each once per project.
 type Query struct {
-	ReturnsRows bool              `json:"returns_rows"`
-	Columns     []Column          `json:"columns"`
-	Params      []Param           `json:"params"`
-	Diagnostics []Diagnostic      `json:"diagnostics"`
-	Severities  map[string]string `json:"severities"`
-	Warnings    []string          `json:"warnings"`
-	Error       string            `json:"error"`
+	ReturnsRows bool         `json:"returns_rows"`
+	Columns     []Column     `json:"columns"`
+	Params      []Param      `json:"params"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
+	Warnings    []string     `json:"warnings"`
+	failure
+}
+
+type failure struct {
+	Error string `json:"error"`
+}
+
+func (f failure) err() error {
+	if f.Error == "" {
+		return nil
+	}
+	return errors.New(f.Error)
 }
 
 func bytes(s string) (*C.char, C.size_t) {
@@ -94,15 +104,8 @@ func (p *Project) Query(path, sql string) (*Query, error) {
 	runtime.KeepAlive(path)
 	runtime.KeepAlive(sql)
 	runtime.KeepAlive(p)
-	defer C.sqlty_answer_free(answer)
-	var size C.size_t
-	data := C.sqlty_answer_bytes(answer, &size)
 	var q Query
-	err := json.Unmarshal(C.GoBytes(unsafe.Pointer(data), C.int(size)), &q)
-	if err == nil && q.Error != "" {
-		err = errors.New(q.Error)
-	}
-	if err != nil {
+	if err := decode(answer, &q); err != nil {
 		return nil, err
 	}
 	for i := range q.Diagnostics {
@@ -110,6 +113,30 @@ func (p *Project) Query(path, sql string) (*Query, error) {
 		d.Start, d.End = byteOffset(sql, d.Start), byteOffset(sql, d.End)
 	}
 	return &q, nil
+}
+
+// Severities are those of every rule in the settings of the file at path, by name.
+func (p *Project) Severities(path string) (map[string]string, error) {
+	f, fn := bytes(path)
+	answer := C.sqlty_severities(p.handle, f, fn)
+	runtime.KeepAlive(path)
+	runtime.KeepAlive(p)
+	var s struct {
+		Severities map[string]string `json:"severities"`
+		failure
+	}
+	if err := decode(answer, &s); err != nil {
+		return nil, err
+	}
+	return s.Severities, nil
+}
+
+// decode reads answer into v and frees it.
+func decode(answer *C.Answer, v interface{ err() error }) error {
+	defer C.sqlty_answer_free(answer)
+	var size C.size_t
+	data := C.sqlty_answer_bytes(answer, &size)
+	return errors.Join(json.Unmarshal(unsafe.Slice((*byte)(unsafe.Pointer(data)), size), v), v.err())
 }
 
 // byteOffset is the byte of s at units UTF-16 code units, as the engine counts offsets.

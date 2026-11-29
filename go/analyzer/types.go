@@ -96,9 +96,6 @@ func nullable(t types.Type) (types.Type, bool) {
 // accepts tells whether a Go value of type t takes a non-null value pgx gives as one of
 // want, or converts with custom (as every pgtype type does); interfaces take any.
 func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
-	if types.IsInterface(t) || custom(t) {
-		return true
-	}
 	got := []string{canonical(t), canonical(t.Underlying())}
 	for _, w := range want {
 		for _, g := range got {
@@ -107,7 +104,7 @@ func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
 			}
 		}
 	}
-	return false
+	return types.IsInterface(t) || custom(t)
 }
 
 // scans tells whether *t is a sql.Scanner, which pgx scans a value into.
@@ -121,11 +118,12 @@ func encodes(t types.Type) bool {
 }
 
 func hasMethod(t types.Type, name string, params, results int) bool {
-	m := types.NewMethodSet(t).Lookup(nil, name)
-	if m == nil {
+	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, name)
+	m, ok := obj.(*types.Func)
+	if !ok {
 		return false
 	}
-	sig := m.Type().(*types.Signature)
+	sig := m.Signature()
 	return sig.Params().Len() == params && sig.Results().Len() == results
 }
 

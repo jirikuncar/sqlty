@@ -115,11 +115,8 @@ var severitiesOf sync.Map
 func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 	file := pass.Fset.Position(pos).Filename
 	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
-		q, _ := ask(pass, pos, "")
-		if q == nil {
-			return nil
-		}
-		return q.Severities
+		s, _ := projectFor(filepath.Dir(file)).Severities(file)
+		return s
 	}))
 	return read.(func() map[string]string)()
 }

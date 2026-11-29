@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value};
 use sqlty_project::{Checker, Disk, Workspace};
-use sqlty_python::rules::{Rule, RuleConfig};
+use sqlty_python::rules::Rule;
 
 /// The configuration and schemas under a directory.
 pub struct Project(Mutex<Result<Workspace, String>>);
@@ -59,9 +59,8 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
 
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
 /// that file's settings: what the wasm engine's `query` op answers, offsets in UTF-16 code
-/// units of `sql`, plus `severities` (each rule's, by name) and `warnings` (what the
-/// configuration and schemas could not read, each once per project); `{"error": ...}` when
-/// the project or the query could not be read.
+/// units of `sql`, plus `warnings` (what the configuration and schemas could not read, each
+/// once per project); `{"error": ...}` when the project or the query could not be read.
 ///
 /// # Safety
 ///
@@ -75,37 +74,57 @@ pub unsafe extern "C" fn sqlty_query(
     sql: *const u8,
     sql_len: usize,
 ) -> *mut Answer {
-    let project = unsafe { &*project };
     let request = unsafe { text(path, path_len).and_then(|path| Ok((path, text(sql, sql_len)?))) };
-    let answer = request.and_then(|(path, sql)| {
+    answer(unsafe { &*project }, request, |workspace, (path, sql)| {
+        let settings = workspace.settings(Path::new(path))?;
+        let rules = Checker::of(&settings, None).rules;
+        let mut answer =
+            sqlty_wasm::query(sql, settings.dialect, settings.schema.as_deref(), &rules);
+        answer["warnings"] = json!(workspace.warnings());
+        Ok(answer)
+    })
+}
+
+/// `{"severities": ...}`, the severity of each rule by name in the settings of the file
+/// `path`; `{"error": ...}` when the project could not be read.
+///
+/// # Safety
+///
+/// `project` comes from [`sqlty_open`]; `path` points at `path_len` bytes. Free the answer
+/// with [`sqlty_answer_free`].
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_severities(
+    project: *const Project,
+    path: *const u8,
+    path_len: usize,
+) -> *mut Answer {
+    let path = unsafe { text(path, path_len) };
+    answer(unsafe { &*project }, path, |workspace, path| {
+        let settings = workspace.settings(Path::new(path))?;
+        let rules = Checker::of(&settings, None).rules;
+        let named = Rule::ALL.iter().map(|&rule| {
+            (
+                rule.name().to_string(),
+                json!(rules.severity(rule).as_str()),
+            )
+        });
+        Ok(json!({ "severities": named.collect::<Map<_, _>>() }))
+    })
+}
+
+/// The JSON answer of `run` on the workspace of `project`, or of why it could not run.
+fn answer<T>(
+    project: &Project,
+    request: Result<T, String>,
+    run: impl FnOnce(&mut Workspace, T) -> Result<Value, String>,
+) -> *mut Answer {
+    let answer = request.and_then(|request| {
         let mut workspace = project.0.lock().unwrap_or_else(PoisonError::into_inner);
         let workspace = workspace.as_mut().map_err(|error| error.clone())?;
-        guarded(|| {
-            let settings = workspace.settings(Path::new(path))?;
-            let checker = Checker::of(&settings, None);
-            let mut answer = sqlty_wasm::query(
-                sql,
-                settings.dialect,
-                settings.schema.as_deref(),
-                &checker.rules,
-            );
-            answer["severities"] = severities(&checker.rules);
-            answer["warnings"] = json!(workspace.warnings());
-            Ok(answer)
-        })
+        guarded(|| run(workspace, request))
     });
     let answer = answer.unwrap_or_else(|error| json!({ "error": error }));
     Box::into_raw(Box::new(Answer(answer.to_string().into_bytes())))
-}
-
-fn severities(rules: &RuleConfig) -> Value {
-    let named = Rule::ALL.iter().map(|&rule| {
-        (
-            rule.name().to_string(),
-            json!(rules.severity(rule).as_str()),
-        )
-    });
-    Value::Object(named.collect::<Map<_, _>>())
 }
 
 /// The bytes of `answer`, and their number in `len`.
