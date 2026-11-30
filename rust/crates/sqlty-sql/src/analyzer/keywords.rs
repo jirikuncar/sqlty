@@ -184,7 +184,7 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
 
 /// The clause the end of `tokens` is in, at its depth (`GROUP BY` and `ORDER BY` as one),
 /// and its position.
-fn clause(tokens: &[Tok]) -> Option<(&'static str, usize)> {
+pub(super) fn clause(tokens: &[Tok]) -> Option<(&'static str, usize)> {
     const CLAUSES: [&str; 17] = [
         "SELECT",
         "FROM",

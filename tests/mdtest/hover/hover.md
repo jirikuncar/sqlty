@@ -265,3 +265,59 @@ q = "--sql\nSELECT name FROM nowh<CURSOR>ere"
 q = "SELECT name FROM us<CURSOR>ers"
 # hover: None
 ```
+
+## ORDER BY and GROUP BY keys
+
+An alias or position in `ORDER BY` or `GROUP BY` shows the result column it names.
+
+```python
+q = "--sql\nSELECT user_id, SUM(total) AS spent FROM orders GROUP BY <CURSOR>1 ORDER BY spent"
+# hover: Result column `user_id`: `int` (`INT`)
+```
+
+```python
+q = "--sql\nSELECT user_id, SUM(total) AS spent FROM orders GROUP BY 1 ORDER BY sp<CURSOR>ent"
+# hover: Result column `spent`: `int | None` (`BIGINT`)
+# hover:
+# hover: Typed by `postgres.aggregate.sum-integers`: Summing small integers widens to bigint so the sum fits.
+# hover:
+# hover: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
+```
+
+```python
+q = "--sql\nSELECT id, name FROM users UNION SELECT id, email FROM users ORDER BY <CURSOR>2"
+# hover: Result column `name`: `str | None` (`TEXT`)
+```
+
+Under a `*`, a position counts the columns it expands to.
+
+```python
+q = "--sql\nSELECT *, name AS n FROM users ORDER BY <CURSOR>2"
+# hover: Result column `name`: `str` (`TEXT`)
+```
+
+```python
+q = "--sql\nSELECT *, name AS n FROM users ORDER BY <CURSOR>n"
+# hover: Result column `n`: `str` (`TEXT`)
+```
+
+Inside an expression, a name is a column in scope and a number a constant.
+
+```python
+q = "--sql\nSELECT user_id, SUM(total) AS spent FROM orders ORDER BY <CURSOR>1 + 0"
+# hover: None
+```
+
+In `GROUP BY`, a column in scope wins over an alias of the same name.
+
+```python
+q = "--sql\nSELECT name AS id FROM users GROUP BY <CURSOR>id"
+# hover: Column `id` of `users`: `INT NOT NULL`
+```
+
+A position past the select list names nothing.
+
+```python
+q = "--sql\nSELECT id FROM users ORDER BY <CURSOR>3"
+# hover: None
+```

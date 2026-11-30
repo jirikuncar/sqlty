@@ -76,6 +76,7 @@ fn item(mut candidate: Candidate, rank: usize, range: lsp_types::Range) -> Compl
             (CompletionItemKind::SNIPPET, "clause")
         }
         CandidateKind::Keyword => (CompletionItemKind::KEYWORD, "keyword"),
+        CandidateKind::Result => (CompletionItemKind::FIELD, "result column"),
     };
     let snippet = (candidate.kind == CandidateKind::Keyword)
         .then(|| candidate.detail.take())
