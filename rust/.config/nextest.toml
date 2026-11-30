@@ -4,3 +4,8 @@ slow-timeout = "10s"
 
 [profile.default.junit]
 path = "junit.xml"
+
+# Timings compare two sizes: other tests running alongside skew them.
+[[profile.default.overrides]]
+filter = "package(sqlty-sql) & binary(scaling)"
+threads-required = "num-test-threads"
