@@ -113,16 +113,9 @@ fn opens(tokens: &[Tok]) -> Vec<Option<usize>> {
 /// The `)` that closes each `(` of `tokens`.
 fn closes(tokens: &[Tok]) -> Vec<Option<usize>> {
     let mut found = vec![None; tokens.len()];
-    let mut open = Vec::new();
-    for (at, tok) in tokens.iter().enumerate() {
-        match tok.text.as_str() {
-            "(" => open.push(at),
-            ")" => {
-                if let Some(start) = open.pop() {
-                    found[start] = Some(at);
-                }
-            }
-            _ => {}
+    for (at, open) in opens(tokens).into_iter().enumerate() {
+        if let (")", Some(open)) = (tokens[at].text.as_str(), open) {
+            found[open] = Some(at);
         }
     }
     found
