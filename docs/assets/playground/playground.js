@@ -542,7 +542,11 @@ function speak(name) {
   monaco.editor.setModelLanguage(models.python, name);
   root.querySelector('[data-file="python"]').textContent = { typescript: "queries.ts", go: "queries.go" }[name] ?? "queries.py";
   for (const python of root.querySelectorAll("[data-python]")) python.hidden = name !== "python";
-  root.querySelector("[data-driver-label]").hidden = name !== "typescript";
+  root.querySelector("[data-driver-label]").hidden = name === "python";
+  // The Go checker reads pgx v5 alone.
+  for (const option of driver.options) option.hidden = (option.value === "pgx") !== (name === "go");
+  driver.disabled = name === "go";
+  if (name === "go") driver.value = "pgx";
 }
 
 function refresh() {
@@ -677,7 +681,7 @@ function session() {
 
 function restore(saved) {
   speak(["typescript", "go"].includes(saved.language) ? saved.language : "python");
-  driver.value = saved.driver === "pg" ? "pg" : "postgres";
+  if (language === "typescript") driver.value = saved.driver === "pg" ? "pg" : "postgres";
   const pairs = [[models.python, saved.source], [models.schema, saved.schema], [models.before, saved.before ?? ""], [models.config, saved.config]];
   for (const [model, value] of pairs) {
     if (typeof value === "string") replace(model, value);

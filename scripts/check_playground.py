@@ -715,6 +715,8 @@ def golang(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
     assert page.inner_text('[data-file="python"]') == "queries.go"
     assert not page.is_visible('[data-tab="breaking"]')
+    assert page.input_value("[data-driver]") == "pgx"
+    assert page.is_disabled("[data-driver]")
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
     assert "Contact.Email is string: use *string" in problems, problems
@@ -732,9 +734,14 @@ def golang(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
     page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
     page.keyboard.press("Escape")
+    page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    assert page.input_value("[data-driver]") == "postgres"
+    assert page.is_enabled("[data-driver]")
     page.select_option("[data-example]", label="Tour")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.py"
+    assert not page.is_visible("[data-driver]")
 
 
 def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:

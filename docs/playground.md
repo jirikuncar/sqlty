@@ -30,6 +30,7 @@ queries as you type. It runs in your browser. The engine is compiled to
       <select data-driver>
         <option value="postgres">postgres.js</option>
         <option value="pg">node-postgres</option>
+        <option value="pgx" title="The Go checker reads pgx v5">pgx v5</option>
       </select>
     </label>
     <label><span class="sqlty-label">Version</span>
@@ -116,6 +117,7 @@ queries as you type. It runs in your browser. The engine is compiled to
   .sqlty-embedded .sqlty-open { display: inline-block; text-decoration: none; }
   .sqlty-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
   .sqlty-toolbar label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.64rem; color: var(--md-default-fg-color--light); }
+  .sqlty-toolbar label[hidden] { display: none; }
   .sqlty-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
   .sqlty-group { display: inline-flex; }
   .sqlty-group .sqlty-button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
