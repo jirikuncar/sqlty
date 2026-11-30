@@ -118,3 +118,10 @@ SELECT (u).* FROM users AS u
 -- columns: tags: list[str] (ARRAY<TEXT>)
 -- columns: home: None (ADDRESS)
 ```
+
+An operator written right after the `)` of a parenthesized expression is not an expansion:
+
+```sql
+SELECT (id + 1)*2 AS doubled FROM users WHERE (id, name)=(1, 'a') AND (id + 1)>2
+-- columns: doubled: int (INT)
+```

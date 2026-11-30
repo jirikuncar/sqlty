@@ -76,7 +76,7 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
                 )),
                 _ => edits.push((tokens[i].start, tokens[last].end, String::new())),
             }
-        } else if let Some(edit) = (dialect == SqlDialect::Postgres)
+        } else if let Some(edit) = (dialect == SqlDialect::Postgres && is(i, Kind::Other))
             .then(|| split_operator(sql, tokens, i))
             .flatten()
         {
