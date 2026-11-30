@@ -11,6 +11,28 @@ export const fields = {
   "screaming snake": (name) => fields.snake(name).toUpperCase(),
 };
 
+/**
+ * What `check` takes from the options of the `sqlty/check-sql` rule, all but the schema, and
+ * its `targets`, each with `matches(name)` for a tag name such as `db.query`.
+ */
+export function settingsOf(options) {
+  const rules = Object.entries(options.rules ?? {}).map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`);
+  return {
+    dialect: options.dialect,
+    config: rules.length ? `[rules]\n${rules.join("\n")}\n` : "",
+    driver: options.driver,
+    overrides: options.overrides?.types,
+    targets: (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) })),
+  };
+}
+
+function matcher(tag) {
+  const regex = /^\/(.*)\/$/.exec(tag)?.[1];
+  if (!regex) return (name) => name === tag;
+  const compiled = new RegExp(`^(?:${regex})$`);
+  return (name) => compiled.test(name);
+}
+
 const same = (name) => name;
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 

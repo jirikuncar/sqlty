@@ -6,14 +6,15 @@ import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
 import { compose, cook, rowType } from "../docs/assets/playground/core.js";
-import { drivers, lint, queries, templates, tsType } from "../docs/assets/playground/typescript.js";
+import { drivers, eslintOptions, lint, queries, settingsOf, templates, tsType } from "../docs/assets/playground/typescript.js";
 
 const engine = await load(await readFile(new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url)));
 const text = `CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL, email TEXT, scores NUMERIC[]);
 CREATE TYPE mood AS ENUM ('ok');
 CREATE TABLE moods (id INT PRIMARY KEY, moods mood[] NOT NULL, spent INTERVAL);`;
 const schema = { key: "test", text: () => text };
-const settings = (more = {}) => ({ engine, schema, target: { tag: "sql" }, ...more });
+const settings = (more = {}) => ({ engine, schema, targets: settingsOf({}).targets, ...more });
+const targets = (...list) => settingsOf({ targets: list }).targets;
 
 test("only the sql tagged templates outside comments and strings are read", () => {
   const source = [
@@ -57,13 +58,13 @@ test("a missing and a stale row type, an unknown column and its fix, on their li
 
 test("skipTypeAnnotations reports the SQL only, and an engine error stops the check", () => {
   const source = "sql`SELECT id FROM users`";
-  assert.deepEqual(lint(source, settings({ target: { tag: "sql", skipTypeAnnotations: true } })).diagnostics, []);
+  assert.deepEqual(lint(source, settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }) })).diagnostics, []);
   assert.match(lint(source, settings({ dialect: "nope" })).error, /nope/);
 });
 
 test("columns that fieldTransform gives one key are reported without a row type", () => {
   const source = 'sql`SELECT name, name AS "Name" FROM users`';
-  const found = lint(source, settings({ target: { tag: "sql", fieldTransform: "pascal" } }));
+  const found = lint(source, settings({ targets: targets({ tag: "sql", fieldTransform: "pascal" }) }));
   assert.deepEqual(
     found.diagnostics.map(({ rule, message }) => [rule, message]),
     [["row-type", "Columns `name` and `Name` both become the key `Name`: alias one"]],
@@ -93,14 +94,14 @@ b`), { text: "a\nAB\u{1F600}`b", units: [0, 1, 3, 7, 13, 13, 22, 26, 27] });
 test("completion in a template reads its query and maps the replaced word back", () => {
   const source = "const a = 1;\nconst b = sql`SELECT na FROM users WHERE id = ${a}`;";
   const cursor = source.indexOf(" FROM");
-  const [query] = queries(source, "postgres");
+  const [query] = queries(source, "postgres", settingsOf({}).targets);
   assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
   const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
   assert.equal(found.items[0].label, "name");
   assert.deepEqual(query.range(found.start, found.end), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
-  const [empty] = queries("sql``", "postgres");
+  const [empty] = queries("sql``", "postgres", settingsOf({}).targets);
   assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
 });
 
@@ -132,4 +133,43 @@ test("arrays differ by driver", () => {
     assert.equal(tsType(sqlType, drivers.postgres), postgres, sqlType);
   }
   assert.equal(tsType("ARRAY<UUID>", drivers.pg, { UUID: "Id | string" }), "(Id | string)[]");
+});
+
+test("each target checks the templates of its tag, a /regex/ too", () => {
+  const source = "db.query`SELECT nme FROM users`; sql`SELECT nme FROM users`; other`SELECT nme FROM users`";
+  const found = lint(source, settings({ targets: targets({ tag: "/db\\.\\w+/" }, { tag: "sql", skipTypeAnnotations: true }) }));
+  assert.deepEqual(found.diagnostics.map(({ rule, start }) => [rule, start]), [["unknown-column", 16], ["unknown-column", 44]]);
+});
+
+test("eslint.config.js gives the literal options of sqlty/check-sql, never running the file", () => {
+  const config = `import sqlty from "@sqlty/eslint-plugin";
+export default [{
+  plugins: { sqlty },
+  rules: {
+    // postgres.js by default
+    'sqlty/check-sql': ["error", { driver: 'pg', targets: [{ tag: "/db\\\\.query/", }], rules: { "unknown-column": "warn" }, n: -1.5, yes: true, quoted: 'it\\'s "q"' }],
+  },
+}];`;
+  assert.deepEqual(eslintOptions(config).options, {
+    driver: "pg",
+    targets: [{ tag: "/db\\.query/" }],
+    rules: { "unknown-column": "warn" },
+    n: -1.5,
+    yes: true,
+    quoted: 'it\'s "q"',
+  });
+  assert.deepEqual(eslintOptions("  "), { options: {} });
+  assert.deepEqual(eslintOptions('"sqlty/check-sql": "off"'), { options: null });
+  assert.deepEqual(eslintOptions('"sqlty/check-sql": 1'), { options: {} });
+  const errors = [
+    ["rules: {}", "eslint.config.js does not configure sqlty/check-sql"],
+    ['"sqlty/check-sql": ["error", { driver: pg }]', "only literal values are read, not pg at offset 41"],
+    ['"sqlty/check-sql": ["error", { a: 1 /* c */ b: 2 }]', "expected , at offset 44"],
+    ['"sqlty/check-sql": ["error", { "a', "unterminated string at offset 31"],
+    ['"sqlty/check-sql": ["error", { 1: 2 }]', "expected a key at offset 31"],
+    ['"sqlty/check-sql": ["error", { a: 1 // no end', "expected , at offset 45"],
+    ['"sqlty/check-sql": ', "only literal values are read, not the end at offset 19"],
+  ];
+  for (const [config, message] of errors) assert.equal(eslintOptions(config).error.replace("eslint.config.js: ", ""), message, config);
+  assert.equal(settingsOf({ rules: { "unknown-column": "warn" } }).config, '[rules]\n"unknown-column" = "warn"\n');
 });

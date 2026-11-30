@@ -1,15 +1,16 @@
 // TypeScript in the playground: the checks of @sqlty/eslint-plugin (core.js, copied from
-// npm/eslint-plugin by `make playground`) on the `sql` tagged templates of the source. ESLint
-// reads templates from a TypeScript syntax tree; this reads them with a scanner that skips
-// comments and strings, enough for the examples a playground holds.
-import { check, compose, drivers, tsType } from "./core.js";
+// npm/eslint-plugin by `make playground`) on the tagged templates of the source, with the
+// options of eslint.config.js. ESLint reads templates from a TypeScript syntax tree; this
+// reads them with a scanner that skips comments and strings, enough for the examples a
+// playground holds.
+import { check, compose, drivers, settingsOf, tsType } from "./core.js";
 
-export { drivers, tsType };
+export { drivers, settingsOf, tsType };
 
 const IDENTIFIER = /[\w$.]/;
 
-/** The tagged templates of `source` whose tag is `tag`, as `check` takes them. */
-export function templates(source, tag = "sql") {
+/** The tagged templates of `source` whose tag name `matches`, as `check` takes them. */
+export function templates(source, matches = (name) => name === "sql") {
   const found = [];
   let i = 0;
   while (i < source.length) {
@@ -23,7 +24,7 @@ export function templates(source, tag = "sql") {
     else if (c === "`") {
       const template = read(source, i);
       const tagged = tagOf(source, i);
-      if (tagged?.name === tag) found.push({ ...template, ...tagged });
+      if (tagged && matches(tagged.name)) found.push({ ...template, ...tagged });
       i = template.end;
     } else i++;
   }
@@ -91,7 +92,7 @@ function tagOf(source, i) {
 
 /**
  * What the plugin reports on `source`, as the playground lists diagnostics, and each query
- * it checked: `settings` as `check` takes them.
+ * it checked: `settings` as `check` takes them, with the `targets` of `settingsOf`.
  */
 export function lint(source, settings) {
   const diagnostics = [];
@@ -107,9 +108,10 @@ export function lint(source, settings) {
     }
     return low + 1;
   };
-  for (const template of templates(source)) {
+  const { targets, ...rest } = settings;
+  for (const template of templates(source, (name) => targets.some((target) => target.matches(name)))) {
     if (template.expressions.some(({ start, end }) => /\bsql\s*[`(<]/.test(source.slice(start, end)))) continue;
-    const found = check(template, settings);
+    const found = check(template, { ...rest, target: targets.find((target) => target.matches(template.name)) });
     if (found.error) return { error: found.error, diagnostics: [], queries: [] };
     diagnostics.push(...found.problems.map((problem) => ({ ...problem, line: line(problem.start) })));
     queries.push({ line: line(template.tag.start), sql: found.sql, type: found.type, columns: found.columns ?? [], params: found.params ?? [] });
@@ -117,7 +119,96 @@ export function lint(source, settings) {
   return { diagnostics, queries };
 }
 
-/** The query of each `sql` template of `source`: its `sql`, and `at` and `range` mapping offsets, as `compose` gives them. */
-export function queries(source, dialect) {
-  return templates(source).map(({ quasis, expressions }) => compose(quasis, expressions, dialect));
+/** The query of each template of `targets` in `source`: its `sql`, and `at` and `range` mapping offsets, as `compose` gives them. */
+export function queries(source, dialect, targets) {
+  const matches = (name) => targets.some((target) => target.matches(name));
+  return templates(source, matches).map(({ quasis, expressions }) => compose(quasis, expressions, dialect));
+}
+
+/**
+ * The options of the `sqlty/check-sql` rule in `config`, an eslint.config.js, read without
+ * running it: `{ options }`, `{ options: null }` when the rule is off, or `{ error }` for what
+ * is not a literal. A blank config gives the default options.
+ */
+export function eslintOptions(config) {
+  if (!config.trim()) return { options: {} };
+  const rule = /(["'])sqlty\/check-sql\1\s*:\s*/g.exec(config);
+  if (!rule) return { error: "eslint.config.js does not configure sqlty/check-sql" };
+  const reader = literal(config, rule.index + rule[0].length);
+  try {
+    const value = reader.value();
+    const [severity, options = {}] = Array.isArray(value) ? value : [value];
+    return { options: severity === "off" || severity === 0 ? null : options };
+  } catch (error) {
+    return { error: `eslint.config.js: ${error.message}` };
+  }
+}
+
+const NAME = /[A-Za-z_$][\w$]*/y;
+const NUMBER = /-?\d+(\.\d+)?/y;
+
+/** A reader of the JavaScript literal at `i` of `text`: strings, numbers, arrays and objects. */
+function literal(text, i) {
+  const skip = () => {
+    for (;;) {
+      while (/\s/.test(text[i] ?? "")) i++;
+      if (text.startsWith("//", i)) i = text.indexOf("\n", i) < 0 ? text.length : text.indexOf("\n", i);
+      else if (text.startsWith("/*", i)) i = text.indexOf("*/", i) < 0 ? text.length : text.indexOf("*/", i) + 2;
+      else return text[i];
+    }
+  };
+  const at = (pattern) => {
+    pattern.lastIndex = i;
+    const found = pattern.exec(text);
+    if (found) i = pattern.lastIndex;
+    return found?.[0];
+  };
+  const expect = (c) => {
+    if (skip() !== c) throw new Error(`expected ${c} at offset ${i}`);
+    i++;
+  };
+  const items = (close, item) => {
+    while (skip() !== close) {
+      item();
+      if (skip() !== close) expect(",");
+    }
+    i++;
+  };
+  const value = () => {
+    const c = skip();
+    if (c === "[") {
+      i++;
+      const list = [];
+      items("]", () => list.push(value()));
+      return list;
+    }
+    if (c === "{") {
+      i++;
+      const object = {};
+      items("}", () => {
+        const key = skip() === '"' || text[i] === "'" ? string() : at(NAME);
+        if (!key) throw new Error(`expected a key at offset ${i}`);
+        expect(":");
+        object[key] = value();
+      });
+      return object;
+    }
+    if (c === '"' || c === "'") return string();
+    const number = at(NUMBER);
+    if (number) return Number(number);
+    const name = at(NAME);
+    if (name === "true" || name === "false") return name === "true";
+    throw new Error(`only literal values are read, not ${name ?? c ?? "the end"} at offset ${i}`);
+  };
+  const string = () => {
+    const quote = text[i];
+    const end = quote === '"' ? /"(?:\\.|[^"\\\n])*"/y : /'(?:\\.|[^'\\\n])*'/y;
+    end.lastIndex = i;
+    const found = end.exec(text);
+    if (!found) throw new Error(`unterminated string at offset ${i}`);
+    i = end.lastIndex;
+    const body = found[0].slice(1, -1);
+    return JSON.parse(`"${quote === '"' ? body : body.replace(/\\'|"/g, (c) => (c === '"' ? '\\"' : "'"))}"`);
+  };
+  return { value };
 }

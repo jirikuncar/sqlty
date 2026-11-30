@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { load } from "@sqlty/wasm";
-import { check, drivers, fields } from "./core.js";
+import { check, drivers, fields, settingsOf } from "./core.js";
 import metadata from "./package.json" with { type: "json" };
 
 const engine = await load();
@@ -28,13 +28,6 @@ function schemaOf(options, cwd) {
     key: files.length ? JSON.stringify(files) : undefined,
     text: () => files.map(([file, mtimeMs]) => read(file, mtimeMs)).join(";\n"),
   };
-}
-
-function matcher(tag) {
-  const regex = /^\/(.*)\/$/.exec(tag)?.[1];
-  if (!regex) return (name) => name === tag;
-  const compiled = new RegExp(`^(?:${regex})$`);
-  return (name) => compiled.test(name);
 }
 
 function tagName(node) {
@@ -98,10 +91,7 @@ const checkSql = {
   },
   create(context) {
     const options = context.options[0] ?? {};
-    const targets = (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) }));
-    const config = Object.entries(options.rules ?? {})
-      .map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`)
-      .join("\n");
+    const { targets, ...settings } = settingsOf(options);
     const { sourceCode } = context;
     // JavaScript has no type arguments to write.
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
@@ -126,12 +116,9 @@ const checkSql = {
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
         const found = check(template, {
+          ...settings,
           engine,
           schema,
-          dialect: options.dialect,
-          config: config && `[rules]\n${config}\n`,
-          driver: options.driver,
-          overrides: options.overrides?.types,
           target: typed ? target : { ...target, skipTypeAnnotations: true },
         });
         if (found.error) throw new Error(`sqlty: ${found.error}`);

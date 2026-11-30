@@ -26,12 +26,6 @@ queries as you type. It runs in your browser. The engine is compiled to
         <option value="sqlite">SQLite</option>
       </select>
     </label>
-    <label data-driver-label hidden><span class="sqlty-label">Driver</span>
-      <select data-driver>
-        <option value="postgres">postgres.js</option>
-        <option value="pg">node-postgres</option>
-      </select>
-    </label>
     <label><span class="sqlty-label">Version</span>
       <select data-version title="main runs the latest build; a release comes from npm"></select>
     </label>
@@ -116,7 +110,6 @@ queries as you type. It runs in your browser. The engine is compiled to
   .sqlty-embedded .sqlty-open { display: inline-block; text-decoration: none; }
   .sqlty-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
   .sqlty-toolbar label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.64rem; color: var(--md-default-fg-color--light); }
-  .sqlty-toolbar label[hidden] { display: none; }
   .sqlty-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
   .sqlty-group { display: inline-flex; }
   .sqlty-group .sqlty-button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
@@ -249,7 +242,7 @@ The file tabs above the editor switch between the files `sqlty check` reads:
 | `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion, hover and signature help in queries (`queries.ts` in the TypeScript example: in `sql` templates) | [`sqlty server`](recipes/vscode.md) |
 | `schema.sql` | The `CREATE TABLE` statements the queries are typed against | [`schema`](reference/configuration.md#schema) |
 | `before.sql` | The schema before a change to `schema.sql`, empty until you paste one | [`sqlty breaking --against`](guide/breaking-changes.md) |
-| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select | `sqlty.toml` or `pyproject.toml` |
+| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select (`eslint.config.js` in the TypeScript example: the literal options of `sqlty/check-sql`, read without running the file) | `sqlty.toml` or `pyproject.toml` |
 
 The console below the editor shows what sqlty makes of them:
 

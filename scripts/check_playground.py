@@ -662,12 +662,14 @@ def sharing(page: Page) -> None:
 
 
 def typescript(page: Page) -> None:
-    """The TypeScript example: what @sqlty/eslint-plugin reports, per driver, in a shared link."""
+    """The TypeScript example: what @sqlty/eslint-plugin reports with the options of its
+    eslint.config.js, per driver, in a shared link."""
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.ts"
     assert not page.is_visible('[data-tab="breaking"]')
     assert "Query is missing its row type" in page.inner_text("[data-problems]")
+    assert page.inner_text('[data-file="config"]') == "eslint.config.js"
     # Monaco's TypeScript service starts with queries.ts: its worker answers for the model.
     diagnostics = page.evaluate(
         f"""async () => {{
@@ -687,19 +689,29 @@ def typescript(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
     page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
     page.keyboard.press("Escape")
-    page.select_option("[data-driver]", "pg")
+    eslint = MODEL.format("javascript")
+    edit = f"(text) => {eslint}.setValue(text)"
+    config = page.evaluate(f"{eslint}.getValue()")
+    page.evaluate(edit, config.replace("check-sql", "check-sql-typo"))
+    page.wait_for_selector("[data-problems]:has-text('does not configure sqlty/check-sql')")
+    page.evaluate(edit, config.replace('driver: "postgres"', "driver: pg"))
+    page.wait_for_selector("[data-problems]:has-text('only literal values are read, not pg')")
+    page.evaluate(edit, config.replace('["error", {', '["off", {'))
+    page.wait_for_selector("[data-problems]:has-text('No problems.')")
+    page.evaluate(edit, config.replace('driver: "postgres"', 'driver: "pg"'))
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     page.wait_for_timeout(500)
     shared = page.url
     page.goto("about:blank")
     page.goto(shared)
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')", timeout=60_000)
-    assert page.input_value("[data-driver]") == "pg"
+    assert 'driver: "pg"' in page.evaluate(f"{eslint}.getValue()")
     page.click('[data-tab="types"]')
     assert "string | null" in page.inner_text("[data-types]")
     page.click('[data-tab="problems"]')
     page.click("[data-fix]")
     fixed = source(page)
-    assert "sql<{ id: number; name: string; email: string | null }>`SELECT id" in fixed, fixed
+    assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
     # The shared session shows the first example: picking it again would not change it.
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
@@ -715,7 +727,6 @@ def golang(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
     assert page.inner_text('[data-file="python"]') == "queries.go"
     assert not page.is_visible('[data-tab="breaking"]')
-    assert not page.is_visible("[data-driver]")
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
     assert "Contact.Email is string: use *string" in problems, problems
@@ -735,11 +746,10 @@ def golang(page: Page) -> None:
     page.keyboard.press("Escape")
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
-    assert page.is_visible("[data-driver]")
     page.select_option("[data-example]", label="Tour")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.py"
-    assert not page.is_visible("[data-driver]")
+    assert page.inner_text('[data-file="config"]') == "sqlty.toml"
 
 
 def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
