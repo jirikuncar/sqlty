@@ -198,9 +198,7 @@ impl<'a> Analyzer<'a> {
         {
             return false;
         }
-        let Some(known) = set_returning(self.dialect) else {
-            return false;
-        };
+        let known = set_returning(self.dialect);
         let written = self.display_name(name);
         let mut message = format!("table function `{written}` is not known to sqlty");
         let replacement = suggest::misspelled(&builtin, &known).map(|closest| {
