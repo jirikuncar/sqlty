@@ -54,6 +54,7 @@ KNOWN_DIFFERENCES: dict[str, str] = {
     "mysql:tests/mdtest/mysql/functions.md:388": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
     "mysql:tests/mdtest/mysql/functions.md:508": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
     "sqlite:tests/mdtest/sqlite/types.md:61": "`INT[]` has INTEGER affinity, but the JSON text ORMs store stays text",
+    "sqlite:tests/mdtest/type_inference/query_shapes.md:577": "sqlty does not read the columns of a table function",
 }
 
 # MySQL column type, without its length or attributes -> Python types sqlty may give it

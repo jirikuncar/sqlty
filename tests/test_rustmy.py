@@ -12,8 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from contextlib import closing
-from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple, Protocol, TypedDict, cast
+from typing import Any, Literal, cast
 
 import pytest
 import rustmy
@@ -22,6 +21,7 @@ from rustmy.cursors import DictCursor
 
 from sqlty import SQL, core
 from sqlty.drivers.rustmy import execute, execute_async, scalar, scalar_async
+from tests._rows import Named, UserDC, UserNT, UserTD
 
 SCHEMA = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);"
 
@@ -111,27 +111,6 @@ def test_reported_calls_fail_at_run_time(
     else:
         with pytest.raises(rustmy.Error):
             _run(source, conn)
-
-
-@dataclass
-class UserDC:
-    id: int
-    name: str
-
-
-class UserNT(NamedTuple):
-    id: int
-    name: str
-
-
-class UserTD(TypedDict):
-    id: int
-    name: str
-
-
-class Named(Protocol):
-    id: int
-    name: str
 
 
 QUERY = "-- sql\nSELECT 1 AS id, 'ada' AS name"
