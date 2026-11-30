@@ -229,7 +229,7 @@ fn completions_qualify_columns_of_several_relations() {
         analyzer::complete(&query, cursor, "postgres", Some(&schema), 10)
             .candidates
             .into_iter()
-            .filter(|c| c.detail.is_some())
+            .filter(|c| c.kind == analyzer::CandidateKind::Column)
             .map(|c| c.label)
             .collect()
     };
