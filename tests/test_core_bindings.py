@@ -84,7 +84,12 @@ def test_modules_with_an_unknown_import_style() -> None:
 
 
 def test_cursor_defaults() -> None:
-    assert _core.complete_source(QUERY, 15) == (15, 15, False, [])
+    assert _core.complete_source(QUERY, 15) == (
+        12,
+        15,
+        False,
+        [("SELECT … FROM …", "keyword", "SELECT ${1} FROM ${2}", None, None)],
+    )
     assert _core.hover_source(QUERY, 18) is None
     assert _core.highlight_source(QUERY) == [
         (5, 10, "comment", []),
