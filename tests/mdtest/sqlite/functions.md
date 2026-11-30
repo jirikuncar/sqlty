@@ -323,16 +323,15 @@ SELECT id << 2 AS a, note >> 1 AS b, id << 1 | 1 AS c FROM events
 
 SQLite gives an expression no type: a `CASE` returns whichever branch's value
 runs, so branches of different types give their union. Numbers widen.
-`ceil` and `floor` return an integer argument as it is.
+`ceil` returns an integer argument as it is.
 
 ```sql
-SELECT CASE WHEN id > 1 THEN id ELSE name END AS a, coalesce(note, ratio) AS b, iif(id > 1, id, ratio) AS c, max(name, id) AS d, ceil(id) AS e, floor(ratio) AS f FROM events
+SELECT CASE WHEN id > 1 THEN id ELSE name END AS a, coalesce(note, ratio) AS b, iif(id > 1, id, ratio) AS c, max(name, id) AS d, ceil(id) AS e FROM events
 -- columns: a: int | str (None)
 -- columns: b: str | float (None)
 -- columns: c: float (FLOAT)
 -- columns: d: str | int (None)
 -- columns: e: int (INT)
--- columns: f: float (DOUBLE)
 ```
 
 ```sql

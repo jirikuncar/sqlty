@@ -27,7 +27,7 @@ SELECT u.* FROM users u
 -- expanded: SELECT u.id, u.name FROM users u
 ```
 
-## check --fix
+`check --fix` writes the expansion into the query.
 
 ```python
 from sqlty import SQL

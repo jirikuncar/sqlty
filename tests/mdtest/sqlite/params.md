@@ -18,7 +18,7 @@ CREATE TABLE users (
 );
 ```
 
-## Question marks
+## Positional parameters
 
 ```sql
 SELECT id FROM users WHERE name = ? AND age > ?
@@ -26,7 +26,7 @@ SELECT id FROM users WHERE name = ? AND age > ?
 -- params: 2: int (INT)
 ```
 
-## Numbered question marks
+Numbered question marks name the parameter.
 
 ```sql
 SELECT id FROM users WHERE age > ?2 AND name = ?1
@@ -42,7 +42,7 @@ SELECT id FROM users WHERE name = :name OR name = :name || 'x' OR age = :age
 -- params: age: int (INT)
 ```
 
-### Casts are not named parameters
+A cast is not a named parameter.
 
 ```sql
 SELECT CAST(:n AS INTEGER) FROM users WHERE id = :id AND age::TEXT = 'x'
@@ -50,7 +50,7 @@ SELECT CAST(:n AS INTEGER) FROM users WHERE id = :id AND age::TEXT = 'x'
 -- params: id: int (INT)
 ```
 
-## INSERT
+## Writes
 
 ```sql
 INSERT INTO users (id, name, age) VALUES (?, ?, ?)
@@ -59,7 +59,7 @@ INSERT INTO users (id, name, age) VALUES (?, ?, ?)
 -- params: 3: int (INT) NULL
 ```
 
-## UPDATE with a row assignment
+A row assignment takes one parameter per column.
 
 ```sql
 UPDATE users SET (name, age) = (?, ?) WHERE id = ?

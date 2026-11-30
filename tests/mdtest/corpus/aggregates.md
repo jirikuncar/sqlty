@@ -36,46 +36,35 @@ GROUP BY b.id, b.title
 -- inferred: tuple[int, str, list[str]]
 ```
 
-## string_agg of text
+## Other aggregates over no rows
 
-`string_agg(text, text)` returns text, NULL over no rows.
+Each aggregate other than `count` is NULL over no rows.
 
 `schema.sql`:
 
 ```sql
 CREATE TABLE authors (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE segments (length FLOAT NOT NULL);
+CREATE TABLE ticket (id INTEGER PRIMARY KEY, price NUMERIC(10, 2) NOT NULL, status TEXT NOT NULL);
+CREATE TABLE my_table (col INTEGER NOT NULL);
 ```
+
+`string_agg(text, text)` returns text.
 
 ```sql
 SELECT string_agg(name, ', ' ORDER BY name) AS names FROM authors
 -- inferred: tuple[str | None]
 ```
 
-## sum of double precision
-
 `sum(double precision)` is double precision; `FLOAT` without a precision is double precision.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE segments (length FLOAT NOT NULL);
-```
 
 ```sql
 SELECT SUM(length) AS total FROM segments
 -- inferred: tuple[float | None]
 ```
 
-## sum of numeric with an array exclusion
-
 `sum(numeric)` is numeric, NULL when no row passes the filter; `<> ALL ($1)` takes a text
 array.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE ticket (id INTEGER PRIMARY KEY, price NUMERIC(10, 2) NOT NULL, status TEXT NOT NULL);
-```
 
 ```sql
 SELECT SUM(price) AS presale_orders_platform_fee FROM ticket t WHERE t.status <> ALL ($1)
@@ -83,15 +72,7 @@ SELECT SUM(price) AS presale_orders_platform_fee FROM ticket t WHERE t.status <>
 -- params: 1: list[str] (ARRAY<TEXT>)
 ```
 
-## array_agg with DISTINCT and FILTER in a CTE
-
-Without `GROUP BY`, either aggregate can see no rows and return NULL.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE my_table (col INTEGER NOT NULL);
-```
+Without `GROUP BY`, `array_agg` with `DISTINCT` or `FILTER` can see no rows too.
 
 ```sql
 WITH x AS (

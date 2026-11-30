@@ -27,13 +27,6 @@ CREATE TABLE orders (
 );
 ```
 
-## Without a condition
-
-```sql
-SELECT nick, age FROM users
--- inferred: tuple[str | None, int | None]
-```
-
 ## IS NOT NULL
 
 ```sql

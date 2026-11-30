@@ -15,7 +15,7 @@ dialect = "sqlite"
 schema = "schema.sql"
 ```
 
-## json_each
+## json_each and json_tree
 
 ```sql
 SELECT j.key, j.value, j.type, j.fullkey, j.id, j.parent FROM events e, json_each(e.note) AS j
@@ -38,8 +38,6 @@ SELECT * FROM json_tree('{"a": [1, 2]}')
 -- columns: fullkey: str (TEXT)
 -- columns: path: str (TEXT)
 ```
-
-## jsonb_each and jsonb_tree
 
 `jsonb_each` and `jsonb_tree` have the same columns.
 

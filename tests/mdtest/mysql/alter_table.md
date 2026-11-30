@@ -31,9 +31,10 @@ SELECT * FROM users
 -- columns: age: int (INT)
 ```
 
-## MODIFY
+## MODIFY and CHANGE
 
-`MODIFY` replaces the column's type, nullability and `ENUM` labels.
+`MODIFY` replaces the column's type, nullability and `ENUM` labels. `CHANGE` renames the
+column too, and `FIRST` / `AFTER` move it.
 
 `schema.sql`:
 
@@ -41,12 +42,22 @@ SELECT * FROM users
 CREATE TABLE orders (id INT NOT NULL PRIMARY KEY, total INT, status ENUM('new', 'paid') NOT NULL);
 ALTER TABLE orders MODIFY total DECIMAL(10, 2) NOT NULL;
 ALTER TABLE orders MODIFY COLUMN status ENUM('new', 'paid', 'shipped');
+CREATE TABLE invoices (id INT NOT NULL PRIMARY KEY, amount INT, note TEXT);
+ALTER TABLE invoices CHANGE amount total DECIMAL(10, 2) NOT NULL;
+ALTER TABLE invoices CHANGE COLUMN note note VARCHAR(20) NOT NULL FIRST;
 ```
 
 ```sql
 SELECT total, status FROM orders
 -- columns: total: decimal.Decimal (DECIMAL(10, 2))
 -- columns: status: typing.Literal['new', 'paid', 'shipped'] | None (ENUM('new', 'paid', 'shipped'))
+```
+
+```sql
+SELECT * FROM invoices
+-- columns: note: str (VARCHAR(20))
+-- columns: id: int (INT)
+-- columns: total: decimal.Decimal (DECIMAL(10, 2))
 ```
 
 ## MODIFY keeps a primary key NOT NULL
@@ -86,26 +97,10 @@ SELECT id FROM events
 -- columns: id: int | None (BIGINT)
 ```
 
-## CHANGE
+## Renaming and dropping tables
 
-`CHANGE` renames the column too, and `FIRST` / `AFTER` move it.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (id INT NOT NULL PRIMARY KEY, amount INT, note TEXT);
-ALTER TABLE orders CHANGE amount total DECIMAL(10, 2) NOT NULL;
-ALTER TABLE orders CHANGE COLUMN note note VARCHAR(20) NOT NULL FIRST;
-```
-
-```sql
-SELECT * FROM orders
--- columns: note: str (VARCHAR(20))
--- columns: id: int (INT)
--- columns: total: decimal.Decimal (DECIMAL(10, 2))
-```
-
-## RENAME TO and DROP TABLE
+`RENAME TO` moves a table to its new name and `DROP TABLE` removes it. The old names are
+unknown afterwards.
 
 `schema.sql`:
 
@@ -114,6 +109,15 @@ CREATE TABLE old_users (id INT NOT NULL);
 ALTER TABLE old_users RENAME TO users;
 CREATE TABLE scratch (id INT);
 DROP TABLE scratch;
+CREATE TABLE accounts (id INT NOT NULL, KEY by_id (id));
+CREATE TABLE accounts_new (id BIGINT NOT NULL, email VARCHAR(100), KEY by_id (id));
+RENAME TABLE accounts TO accounts_old, accounts_new TO accounts;
+ALTER TABLE accounts ADD (verified BOOL NOT NULL, note TEXT), RENAME INDEX by_id TO by_key;
+ALTER TABLE accounts_old RENAME KEY by_id TO by_key;
+CREATE TABLE events (id INT NOT NULL, kind VARCHAR(20));
+CREATE TABLE logs (id INT NOT NULL);
+RENAME TABLE events TO archive.events;
+ALTER TABLE logs RENAME TO archive.logs;
 ```
 
 ```sql
@@ -135,21 +139,9 @@ a = SQL[tuple[int]]("-- sql\nSELECT id FROM old_users")
 b = SQL[tuple[int]]("-- sql\nSELECT id FROM scratch")
 ```
 
-## RENAME TABLE, an ADD list and RENAME INDEX
-
 `RENAME TABLE` renames each table in turn, so two tables can swap names.
 `ADD (a INT, b INT)` adds each column, and renaming an index leaves the
 columns as they are.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE accounts (id INT NOT NULL, KEY by_id (id));
-CREATE TABLE accounts_new (id BIGINT NOT NULL, email VARCHAR(100), KEY by_id (id));
-RENAME TABLE accounts TO accounts_old, accounts_new TO accounts;
-ALTER TABLE accounts ADD (verified BOOL NOT NULL, note TEXT), RENAME INDEX by_id TO by_key;
-ALTER TABLE accounts_old RENAME KEY by_id TO by_key;
-```
 
 ```sql
 SELECT * FROM accounts
@@ -164,18 +156,7 @@ SELECT * FROM accounts_old
 -- columns: id: int (INT)
 ```
 
-## RENAME into another database
-
 A table renamed into another database keeps its columns.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE events (id INT NOT NULL, kind VARCHAR(20));
-CREATE TABLE logs (id INT NOT NULL);
-RENAME TABLE events TO archive.events;
-ALTER TABLE logs RENAME TO archive.logs;
-```
 
 ```sql
 SELECT * FROM archive.events

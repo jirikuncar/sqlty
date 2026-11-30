@@ -3,7 +3,10 @@
 `nullable-mismatch` reports a row field that is not optional for a column that can be
 NULL; `redundant-optional` (opt-in) reports an optional field for a column that cannot be.
 
-## A non-optional field for a nullable column
+## Nullable columns against row types
+
+Unless a section says otherwise, the queries read a `users` table whose `name` can be
+NULL and `nick` cannot.
 
 ```toml
 [tool.sqlty]
@@ -15,6 +18,8 @@ schema = "schema.sql"
 ```sql
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, nick TEXT NOT NULL);
 ```
+
+### A non-optional field for a nullable column
 
 ```python
 from typing import TypedDict
@@ -29,21 +34,10 @@ class User(TypedDict):
 q = SQL[User]("--sql\nSELECT id, name, nick FROM users")
 ```
 
-## Optional fields are accepted
+### Optional fields are accepted
 
 `T | None` and `Optional[T]` fit a nullable column, and also a column that cannot be
 NULL: a wider annotation is not an error, only `redundant-optional` reports it.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, nick TEXT NOT NULL);
-```
 
 ```python
 from typing import Optional, TypedDict
@@ -58,18 +52,7 @@ q = SQL[User]("--sql\nSELECT id, name, nick FROM users")
 # error:
 ```
 
-## Dataclasses, NamedTuples and Pydantic models
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-```
+### Dataclasses, NamedTuples and Pydantic models
 
 ```python
 from dataclasses import dataclass
@@ -108,12 +91,7 @@ class Model(BaseModel):
 q = SQL[Model]("--sql\nSELECT id, name FROM users")
 ```
 
-## Outer joins
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
+### Outer joins
 
 `schema.sql`:
 
@@ -134,43 +112,11 @@ class UserPost(TypedDict):
 q = SQL[UserPost]("--sql\nSELECT u.name, p.title FROM users u LEFT JOIN posts p ON p.user_id = u.id")
 ```
 
-## Unknown nullability is never reported
-
-Casts with no schema carry no nullability, so they are neither optional nor reported.
+### Fields typed Any are never reported
 
 ```toml
-[tool.sqlty]
-
 [tool.sqlty.rules]
 redundant-optional = "error"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str | None
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## Fields typed Any are never reported
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-redundant-optional = "error"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -185,23 +131,14 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 # error:
 ```
 
-## redundant-optional
+### redundant-optional
 
 Strict mode: enable the rule to flag `| None` on columns that cannot be NULL. It stays
 off unless enabled.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 redundant-optional = "warn"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -216,20 +153,11 @@ class User(TypedDict):
 q = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
-## Switching nullable-mismatch off
+### Switching nullable-mismatch off
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 nullable-mismatch = "ignore"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -244,20 +172,11 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 # error:
 ```
 
-## Lowering the severity of nullable-mismatch
+### Lowering the severity of nullable-mismatch
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 nullable-mismatch = "warn"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -272,18 +191,7 @@ class User(TypedDict):
 q = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
-## Helper row types
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-```
+### Helper row types
 
 ```python
 from typing import Annotated, LiteralString
@@ -300,15 +208,12 @@ rows = fetch("SELECT id, name FROM users", tuple[int, str])
 rows = fetch("SELECT id, name FROM users", tuple[int, str | None])
 ```
 
-## A row type shared by queries
+### A row type shared by queries
 
 `redundant-optional` reports a field only when no query that loads the row type can
 return NULL for it.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 redundant-optional = "error"
 ```
@@ -337,6 +242,29 @@ mine = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s", 
 any_ = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s OR owner_id IS NULL", Coupon)
 # error: [redundant-optional] "Mine.owner_id is int | None but query column 'owner_id' is never NULL"
 only = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s", Mine)
+```
+
+## Unknown nullability is never reported
+
+Casts with no schema carry no nullability, so they are neither optional nor reported.
+
+```toml
+[tool.sqlty]
+
+[tool.sqlty.rules]
+redundant-optional = "error"
+```
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+
+class User(TypedDict):
+    id: int
+    name: str | None
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error:
 ```
 
 ## Parameters follow the argument at the call site

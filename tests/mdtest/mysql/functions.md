@@ -213,6 +213,16 @@ SELECT ABS(price) AS a, ROUND(ratio) AS b, TRUNCATE(price, 1) AS c, FLOOR(id) AS
 -- columns: i: int (BIGINT)
 ```
 
+`CEIL` and `FLOOR` of an exact number are integers when the integer part fits
+a `BIGINT`, and of an approximate one a `DOUBLE`.
+
+```sql
+SELECT CEIL(price) AS a, FLOOR(price) AS b, CEILING(ratio) AS c FROM events
+-- columns: a: int (BIGINT)
+-- columns: b: int (BIGINT)
+-- columns: c: float (DOUBLE)
+```
+
 ## JSON
 
 ```sql
@@ -245,19 +255,6 @@ SELECT id MEMBER OF('[1, 2]') AS a, id MEMBER OF(doc) AS b FROM events
 SELECT JSON_VALUE(doc, '$.name') AS a, JSON_VALUE(doc, '$.age' RETURNING SIGNED) AS b FROM events
 -- columns: a: str | None (TEXT)
 -- columns: b: int | None (BIGINT)
-```
-
-## Rounding to an integer
-
-`CEIL` and `FLOOR` of an exact number are integers when the integer part fits
-a `BIGINT`, and of an approximate one a `DOUBLE`.
-
-```sql
-SELECT CEIL(price) AS a, FLOOR(price) AS b, CEILING(ratio) AS c, FLOOR(id) AS d FROM events
--- columns: a: int (BIGINT)
--- columns: b: int (BIGINT)
--- columns: c: float (DOUBLE)
--- columns: d: int (BIGINT)
 ```
 
 ## Session and conversion functions
@@ -575,12 +572,6 @@ CREATE TABLE places (
     route LINESTRING NOT NULL,
     shape GEOMETRY
 );
-```
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql

@@ -55,6 +55,59 @@ SELECT name, max(id), max(age) FROM users GROUP BY name
 -- inferred: tuple[str, int, int | None]
 ```
 
+### Division and modulo by zero are NULL
+
+PostgreSQL raises an error on a division by zero. MySQL and SQLite return NULL, so the
+result is optional even for NOT NULL operands, unless the divisor is a non-zero literal.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE m (id INT NOT NULL PRIMARY KEY, x INT NOT NULL, y INT NOT NULL);
+```
+
+```sql
+SELECT x / y, x % y, x / 2, x % 2, id + y FROM m
+-- inferred: tuple[decimal.Decimal | None, int | None, decimal.Decimal, int, int]
+```
+
+### Date arithmetic and casts to dates can be NULL
+
+MySQL gives NULL for a date moved out of its range (`DATE '9999-12-31' + INTERVAL 1 DAY`)
+and for a value that does not read as a date or time (`CAST('abc' AS DATE)`). A cast of a
+value that is already a date or time cannot fail.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE e (d DATE NOT NULL, ts DATETIME NOT NULL, s VARCHAR(10) NOT NULL, n INT NOT NULL);
+```
+
+```sql
+SELECT d + INTERVAL 1 DAY AS a, ts - INTERVAL 1 HOUR AS b, TIMESTAMPADD(DAY, 1, d) AS c, CAST(s AS DATE) AS f, CAST(n AS YEAR) AS g, CONVERT(s, DATETIME) AS h, CAST(ts AS DATE) AS i, CAST(d AS DATETIME) AS j FROM e
+-- columns: a: datetime.date | None (DATE)
+-- columns: b: datetime.datetime | None (DATETIME)
+-- columns: c: datetime.date | None (DATE)
+-- columns: f: datetime.date | None (DATE)
+-- columns: g: int | None (YEAR)
+-- columns: h: datetime.datetime | None (DATETIME)
+-- columns: i: datetime.date (DATE)
+-- columns: j: datetime.datetime (DATETIME)
+```
+
+### WITH ROLLUP nulls the grouping columns
+
+`schema.sql`:
+
+```sql
+CREATE TABLE sales (id INT NOT NULL PRIMARY KEY, region VARCHAR(20) NOT NULL, amount INT NOT NULL);
+```
+
+```sql
+SELECT CAST(region AS CHAR), count(*), sum(amount) FROM sales GROUP BY region WITH ROLLUP
+-- inferred: tuple[str | None, int, decimal.Decimal | None]
+```
+
 ## SQLite
 
 ```toml
@@ -99,84 +152,9 @@ SELECT (SELECT nick FROM users u WHERE u.id = users.id + 1), (SELECT count(*) FR
 -- inferred: tuple[str | None, int]
 ```
 
-## MySQL WITH ROLLUP nulls the grouping columns
+### Division and modulo by zero are NULL
 
-```toml
-[tool.sqlty]
-dialect = "mysql"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE sales (id INT NOT NULL PRIMARY KEY, region VARCHAR(20) NOT NULL, amount INT NOT NULL);
-```
-
-```sql
-SELECT CAST(region AS CHAR), count(*), sum(amount) FROM sales GROUP BY region WITH ROLLUP
--- inferred: tuple[str | None, int, decimal.Decimal | None]
-```
-
-## Division and modulo by zero are NULL in MySQL and SQLite
-
-PostgreSQL raises an error on a division by zero. MySQL and SQLite return NULL, so the
-result is optional even for NOT NULL operands, unless the divisor is a non-zero literal.
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE m (id INT NOT NULL PRIMARY KEY, x INT NOT NULL, y INT NOT NULL);
-```
-
-```sql
-SELECT x / y, x % y, x / 2, x % 2, id + y FROM m
--- inferred: tuple[decimal.Decimal | None, int | None, decimal.Decimal, int, int]
-```
-
-## MySQL date arithmetic and casts to dates can be NULL
-
-MySQL gives NULL for a date moved out of its range (`DATE '9999-12-31' + INTERVAL 1 DAY`)
-and for a value that does not read as a date or time (`CAST('abc' AS DATE)`). A cast of a
-value that is already a date or time cannot fail.
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE e (d DATE NOT NULL, ts DATETIME NOT NULL, s VARCHAR(10) NOT NULL, n INT NOT NULL);
-```
-
-```sql
-SELECT d + INTERVAL 1 DAY AS a, ts - INTERVAL 1 HOUR AS b, TIMESTAMPADD(DAY, 1, d) AS c, CAST(s AS DATE) AS f, CAST(n AS YEAR) AS g, CONVERT(s, DATETIME) AS h, CAST(ts AS DATE) AS i, CAST(d AS DATETIME) AS j FROM e
--- columns: a: datetime.date | None (DATE)
--- columns: b: datetime.datetime | None (DATETIME)
--- columns: c: datetime.date | None (DATE)
--- columns: f: datetime.date | None (DATE)
--- columns: g: int | None (YEAR)
--- columns: h: datetime.datetime | None (DATETIME)
--- columns: i: datetime.date (DATE)
--- columns: j: datetime.datetime (DATETIME)
-```
-
-## SQLite division and modulo by zero
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-schema = "schema.sql"
-```
+SQLite also returns NULL, and its integer division stays an integer.
 
 `schema.sql`:
 
@@ -189,54 +167,10 @@ SELECT x / y, x % y, x / 2, x % 2 FROM m
 -- inferred: tuple[int | None, int | None, int, int]
 ```
 
-## Math functions outside their domain are NULL in MySQL and SQLite
-
-PostgreSQL raises an error for `sqrt(-1)` or `ln(0)`. MySQL and SQLite return NULL, so
-these calls are optional even for a NOT NULL argument. SQLite's `pow` is NULL where the
-result is not a number, such as `pow(-8, 0.5)`.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE m (x DOUBLE NOT NULL);
-```
-
-### MySQL
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-schema = "schema.sql"
-```
-
-```sql
-SELECT SQRT(x), LN(x), LOG(x), LOG(2, x), LOG2(x), LOG10(x), ACOS(x), ASIN(x), ATAN(x), POW(x, 2) FROM m
--- inferred: tuple[float | None, float | None, float | None, float | None, float | None, float | None, float | None, float | None, float, float]
-```
-
-### SQLite
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-schema = "schema.sql"
-```
-
-```sql
-SELECT sqrt(x), ln(x), log(x), log(2, x), log2(x), log10(x), acos(x), asin(x), atan(x), pow(x, 2) FROM m
--- inferred: tuple[float | None, float | None, float | None, float | None, float | None, float | None, float | None, float | None, float, float | None]
-```
-
-## SQLite: only an INTEGER PRIMARY KEY is never NULL
+### Only an INTEGER PRIMARY KEY is never NULL
 
 SQLite lets a PRIMARY KEY column hold NULL, unless it is declared NOT NULL, the table is
 `WITHOUT ROWID` or `STRICT`, or it is the sole column of type `INTEGER`, which is the rowid.
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -300,3 +234,42 @@ SELECT * FROM both_options
 SELECT code FROM strict_key
 -- inferred: tuple[str]
 ```
+
+## Math functions outside their domain are NULL in MySQL and SQLite
+
+PostgreSQL raises an error for `sqrt(-1)` or `ln(0)`. MySQL and SQLite return NULL, so
+these calls are optional even for a NOT NULL argument. SQLite's `pow` is NULL where the
+result is not a number, such as `pow(-8, 0.5)`.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE m (x DOUBLE NOT NULL);
+```
+
+### MySQL
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+```sql
+SELECT SQRT(x), LN(x), LOG(x), LOG(2, x), LOG2(x), LOG10(x), ACOS(x), ASIN(x), ATAN(x), POW(x, 2) FROM m
+-- inferred: tuple[float | None, float | None, float | None, float | None, float | None, float | None, float | None, float | None, float, float]
+```
+
+### SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+```sql
+SELECT sqrt(x), ln(x), log(x), log(2, x), log2(x), log10(x), acos(x), asin(x), atan(x), pow(x, 2) FROM m
+-- inferred: tuple[float | None, float | None, float | None, float | None, float | None, float | None, float | None, float | None, float, float | None]
+```
+

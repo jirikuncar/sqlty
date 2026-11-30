@@ -22,7 +22,7 @@ CREATE TABLE t (
 CREATE TABLE u (id INTEGER PRIMARY KEY, a INTEGER);
 ```
 
-## CASE: a WHEN that does not match also covers NULL
+## CASE and NULL
 
 `a > 5` is NULL for a NULL `a`, so the `ELSE` branch can still see a NULL.
 
@@ -37,8 +37,6 @@ A condition that cannot be NULL does narrow the later branches.
 SELECT CASE WHEN a IS NULL THEN 0 ELSE a END FROM t
 -- inferred: tuple[int]
 ```
-
-## CASE: ELSE NULL stays NULL under a parameter in WHERE
 
 A parameter in `WHERE` proves the column it is compared with, not the `NULL` of an
 `ELSE` branch.

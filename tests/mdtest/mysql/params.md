@@ -40,7 +40,7 @@ INSERT INTO users SET id = %s, name = %s, age = %s
 -- params: 3: int (INT) NULL
 ```
 
-## Backslash escapes in strings
+A backslash escape in a string keeps the `?` inside it text.
 
 ```sql
 SELECT 'it\'s ?', id FROM users WHERE name = ?

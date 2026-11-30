@@ -10,8 +10,6 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-## ENUM columns
-
 `schema.sql`:
 
 ```sql
@@ -24,6 +22,8 @@ CREATE TABLE orders (
     CHECK (level IN (1, 2))
 );
 ```
+
+## ENUM columns
 
 ```sql
 SELECT status, kind, plan, level FROM orders
@@ -48,19 +48,11 @@ SELECT CASE WHEN id > 1 THEN 'x' ELSE 'y' END AS k, COALESCE(kind, 'z') AS z FRO
 
 ## Rewrite
 
+The rewrite types the `ENUM` columns the same way.
+
 ```python
 q = "-- sql\nSELECT status, kind FROM orders"
 # rewritten: q = SQL[tuple[typing.Literal['Pending', 'paid', 'it\'s'], typing.Literal['a', 'b'] | None]]("-- sql\nSELECT status, kind FROM orders")
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INT PRIMARY KEY,
-    status ENUM('Pending', 'paid', 'it''s') NOT NULL,
-    kind ENUM('a', 'b')
-);
 ```
 
 ## ALTER TABLE MODIFY and CHANGE

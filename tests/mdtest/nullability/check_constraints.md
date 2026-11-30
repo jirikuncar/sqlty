@@ -273,38 +273,14 @@ CREATE TABLE odd (
     CHECK (kind = 'a' AND CURRENT_DATE = 1 AND c IS NOT NULL OR kind = 'b'),
     CHECK (kind = 'a' AND length(d) = 1 AND d IS NOT NULL OR kind = 'b'),
     CHECK (CASE kind
-                  WHEN '0' THEN e IS NOT NULL
-                  WHEN '1' THEN e IS NOT NULL
-                  WHEN '2' THEN e IS NOT NULL
-                  WHEN '3' THEN e IS NOT NULL
-                  WHEN '4' THEN e IS NOT NULL
-                  WHEN '5' THEN e IS NOT NULL
-                  WHEN '6' THEN e IS NOT NULL
-                  WHEN '7' THEN e IS NOT NULL
-                  WHEN '8' THEN e IS NOT NULL
-                  WHEN '9' THEN e IS NOT NULL
-                  WHEN '10' THEN e IS NOT NULL
-                  WHEN '11' THEN e IS NOT NULL
-                  WHEN '12' THEN e IS NOT NULL
-                  WHEN '13' THEN e IS NOT NULL
-                  WHEN '14' THEN e IS NOT NULL
-                  WHEN '15' THEN e IS NOT NULL
-                  WHEN '16' THEN e IS NOT NULL
-                  WHEN '17' THEN e IS NOT NULL
-                  WHEN '18' THEN e IS NOT NULL
-                  WHEN '19' THEN e IS NOT NULL
-                  WHEN '20' THEN e IS NOT NULL
-                  WHEN '21' THEN e IS NOT NULL
-                  WHEN '22' THEN e IS NOT NULL
-                  WHEN '23' THEN e IS NOT NULL
-                  WHEN '24' THEN e IS NOT NULL
-                  WHEN '25' THEN e IS NOT NULL
-                  WHEN '26' THEN e IS NOT NULL
-                  WHEN '27' THEN e IS NOT NULL
-                  WHEN '28' THEN e IS NOT NULL
-                  WHEN '29' THEN e IS NOT NULL
-                  WHEN '30' THEN e IS NOT NULL
-                  WHEN '31' THEN e IS NOT NULL
+                  WHEN '0' THEN e IS NOT NULL WHEN '1' THEN e IS NOT NULL WHEN '2' THEN e IS NOT NULL WHEN '3' THEN e IS NOT NULL
+                  WHEN '4' THEN e IS NOT NULL WHEN '5' THEN e IS NOT NULL WHEN '6' THEN e IS NOT NULL WHEN '7' THEN e IS NOT NULL
+                  WHEN '8' THEN e IS NOT NULL WHEN '9' THEN e IS NOT NULL WHEN '10' THEN e IS NOT NULL WHEN '11' THEN e IS NOT NULL
+                  WHEN '12' THEN e IS NOT NULL WHEN '13' THEN e IS NOT NULL WHEN '14' THEN e IS NOT NULL WHEN '15' THEN e IS NOT NULL
+                  WHEN '16' THEN e IS NOT NULL WHEN '17' THEN e IS NOT NULL WHEN '18' THEN e IS NOT NULL WHEN '19' THEN e IS NOT NULL
+                  WHEN '20' THEN e IS NOT NULL WHEN '21' THEN e IS NOT NULL WHEN '22' THEN e IS NOT NULL WHEN '23' THEN e IS NOT NULL
+                  WHEN '24' THEN e IS NOT NULL WHEN '25' THEN e IS NOT NULL WHEN '26' THEN e IS NOT NULL WHEN '27' THEN e IS NOT NULL
+                  WHEN '28' THEN e IS NOT NULL WHEN '29' THEN e IS NOT NULL WHEN '30' THEN e IS NOT NULL WHEN '31' THEN e IS NOT NULL
                   WHEN '32' THEN e IS NOT NULL
            END)
 );

@@ -102,7 +102,7 @@ LEFT JOIN (
 -- inferred: tuple[uuid.UUID, str, typing.Literal['online', 'offline'] | None, datetime.datetime | None]
 ```
 
-## GROUP BY columns of the optional side
+## GROUP BY on the optional side
 
 Unmatched rows form a group whose key is NULL, so grouping keeps the columns nullable.
 
@@ -111,6 +111,8 @@ Unmatched rows form a group whose key is NULL, so grouping keeps the columns nul
 ```sql
 CREATE TABLE directory_entries (uuid UUID PRIMARY KEY, name TEXT, logo TEXT NOT NULL, archived_at TIMESTAMPTZ);
 CREATE TABLE applications (id BIGSERIAL PRIMARY KEY, directory_id UUID);
+CREATE TABLE providers (id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE sources (id BIGINT PRIMARY KEY, provider_id BIGINT REFERENCES providers(id));
 ```
 
 ```sql
@@ -121,17 +123,8 @@ GROUP BY ad.name, ad.logo, ad.uuid
 -- inferred: tuple[str | None, str | None, uuid.UUID | None]
 ```
 
-## GROUP BY the key of the optional side
-
-The group of unmatched rows has a NULL key and NULL dependent columns, while `count(*)` is
-never NULL.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE providers (id BIGINT PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE sources (id BIGINT PRIMARY KEY, provider_id BIGINT REFERENCES providers(id));
-```
+Grouping by the key of the optional side gives the unmatched rows a NULL key and NULL
+dependent columns, while `count(*)` is never NULL.
 
 ```sql
 SELECT count(*) AS n, providers.id, providers.name

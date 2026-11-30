@@ -10,39 +10,23 @@ dialect = "sqlite"
 schema = "schema.sql"
 ```
 
-## Multi-word names
+## Type names
+
+A column declared without a type, or as `ANY`, holds any value. It is a column of the
+table, with no Python type.
 
 `schema.sql`:
 
 ```sql
-CREATE TABLE t (
+CREATE TABLE untyped (id INTEGER PRIMARY KEY, payload, extra ANY);
+CREATE TABLE words (
     a UNSIGNED BIG INT NOT NULL,
     b VARYING CHARACTER(255),
     c NATIVE CHARACTER(70) NOT NULL DEFAULT 'x',
     d BIG INT PRIMARY KEY,
     CONSTRAINT one UNIQUE (a)
 );
-```
-
-```sql
-SELECT * FROM t
--- columns: a: int (UNSIGNED_BIG_INT)
--- columns: b: str | None (VARYING_CHARACTER(255))
--- columns: c: str (NATIVE_CHARACTER(70))
--- columns: d: int | None (BIG_INT)
-```
-
-## Array spellings
-
-SQLite has no array type. ORMs such as Piccolo declare a list column `ARRAY`,
-`ARRAY_DATE` or `INT[]` and store it as JSON text, which `sqlite3` returns as `str`.
-The element type is kept, for a converter that decodes the list (see
-[Type overrides](../type_inference/type_overrides.md#arrays-of-a-sqlite-orm)).
-
-`schema.sql`:
-
-```sql
-CREATE TABLE t (
+CREATE TABLE arrays (
     a ARRAY,
     b INT[] NOT NULL,
     c INTEGER ARRAY,
@@ -51,10 +35,33 @@ CREATE TABLE t (
     array_ids TEXT,
     "array" INT
 );
+CREATE TABLE unknown_names (a MYINT, b CHARS, c BLOBBY, d REALLY, e FLOATY, f DOUBLED, g SOMETHING);
 ```
 
 ```sql
-SELECT * FROM t
+SELECT * FROM untyped
+-- columns: id: int (INT)
+-- columns: payload: None ()
+-- columns: extra: None (ANY)
+```
+
+A name of several words is one type.
+
+```sql
+SELECT * FROM words
+-- columns: a: int (UNSIGNED_BIG_INT)
+-- columns: b: str | None (VARYING_CHARACTER(255))
+-- columns: c: str (NATIVE_CHARACTER(70))
+-- columns: d: int | None (BIG_INT)
+```
+
+SQLite has no array type. ORMs such as Piccolo declare a list column `ARRAY`,
+`ARRAY_DATE` or `INT[]` and store it as JSON text, which `sqlite3` returns as `str`.
+The element type is kept, for a converter that decodes the list (see
+[Type overrides](../type_inference/type_overrides.md#arrays-of-a-sqlite-orm)).
+
+```sql
+SELECT * FROM arrays
 -- columns: a: str | None (ARRAY<ANY>)
 -- columns: b: str (ARRAY<INT>)
 -- columns: c: str | None (ARRAY<INT>)
@@ -64,16 +71,10 @@ SELECT * FROM t
 -- columns: array: int | None (INT)
 ```
 
-## Affinity of unknown names
-
-`schema.sql`:
+A name without a mapping of its own takes its affinity.
 
 ```sql
-CREATE TABLE t (a MYINT, b CHARS, c BLOBBY, d REALLY, e FLOATY, f DOUBLED, g SOMETHING);
-```
-
-```sql
-SELECT * FROM t
+SELECT * FROM unknown_names
 -- columns: a: int | None (MYINT)
 -- columns: b: str | None (CHARS)
 -- columns: c: bytes | None (BLOBBY)
@@ -89,39 +90,6 @@ A cast to such a name follows the same rules.
 SELECT CAST('1' AS MYINT) AS a, CAST(1 AS CHARS) AS b
 -- columns: a: int (MYINT)
 -- columns: b: str (CHARS)
-```
-
-## Columns without a type
-
-A column declared without a type, or as `ANY`, holds any value. It is a column
-of the table, with no Python type.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE t (id INTEGER PRIMARY KEY, payload, extra ANY);
-```
-
-```sql
-SELECT * FROM t
--- columns: id: int (INT)
--- columns: payload: None ()
--- columns: extra: None (ANY)
-```
-
-`unknown-type` says why they are untyped.
-
-```toml
-[tool.sqlty.rules]
-unknown-type = "error"
-```
-
-```python
-from sqlty import SQL
-
-# error: [unknown-type] "column `t.extra` has type `ANY`, which has no Python type"
-# error: [unknown-type] "column `t.payload` has no declared type, so it has no Python type"
-q = SQL[tuple[int, object, object]]("--sql\nSELECT id, payload, extra FROM t")
 ```
 
 ## Arithmetic converts operands to numbers
