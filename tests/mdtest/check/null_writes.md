@@ -24,6 +24,7 @@ a = "--sql\nUPDATE person SET first_name = NULL WHERE id = 1"
 b = "--sql\nUPDATE person SET (nickname, first_name) = ('x', NULL::text) WHERE id = 1"
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT name FROM pet LIMIT 1)` can be NULL"
 c = "--sql\nUPDATE person SET first_name = (SELECT name FROM pet LIMIT 1) WHERE id = 1"
+# error: [missing-where] "`UPDATE` without `WHERE` changes every row of `person`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `nickname` can be NULL"
 d = "--sql\nUPDATE person SET first_name = nickname"
 ```
@@ -31,8 +32,8 @@ d = "--sql\nUPDATE person SET first_name = nickname"
 ## What is never NULL passes
 
 ```python
-# error:
 a = "--sql\nUPDATE person SET first_name = nickname WHERE nickname IS NOT NULL"
+# error: [missing-where] "`UPDATE` without `WHERE` changes every row of `person`: add a `WHERE`, or `WHERE true` to mean it"
 b = "--sql\nUPDATE person SET first_name = coalesce(nickname, 'x'), nickname = NULL"
 c = "--sql\nUPDATE person SET first_name = %s WHERE id = 1"
 d = "--sql\nUPDATE person SET first_name = pet.name FROM pet WHERE pet.owner_id = person.id"
