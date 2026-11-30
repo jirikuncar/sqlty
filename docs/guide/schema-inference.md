@@ -223,8 +223,9 @@ A computed value (arithmetic, `upper(col)`, `col || 'x'`, `SUM`) is the plain `s
 `int` again, so the values are always a superset of what the query can return. A set of
 more than 32 values is not tracked: the column is the plain type. Not tracked either: a
 `CHECK` in MySQL (before 8.0.16 it is parsed and ignored), `CHAR(n)` columns with a value
-shorter than `n` (the database pads it), columns with a collation that may equate strings (`COLLATE NOCASE`, any
-`COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a `CHECK ... NOT VALID`. After
+shorter than `n` (PostgreSQL pads it), columns with a collation that may equate strings
+(`COLLATE NOCASE`, any `COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a
+`CHECK ... NOT VALID`. After
 `ALTER TABLE ... DROP CONSTRAINT` the table's columns, and the text and integer columns of
 the views declared so far, lose their values, as constraints are not followed by name; a MySQL
 `ALTER TABLE ... MODIFY` or `CHANGE` makes the table unknown, and an `ALTER DOMAIN` that changes a constraint leaves the domain's

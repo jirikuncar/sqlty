@@ -699,7 +699,28 @@ impl<'a> Analyzer<'a> {
         if !values.iter().all(same) {
             return None;
         }
+        let values = match typed.values.as_deref() {
+            Some(known) => self.as_compared(typed.sql(), known, values),
+            None => values,
+        };
         Some((reference, name, values))
+    }
+
+    /// `constants` as a column of `sql_type` and the values `known` compares them: a
+    /// PostgreSQL `CHAR(n)` ignores trailing spaces.
+    pub(super) fn as_compared(
+        &self,
+        sql_type: Option<&str>,
+        known: &[Value],
+        constants: Vec<Value>,
+    ) -> Vec<Value> {
+        if self.dialect == SqlDialect::Postgres
+            && sql_type.is_some_and(|sql| super::operators::type_base(sql) == "CHAR")
+        {
+            crate::values::unpadded(known, constants)
+        } else {
+            constants
+        }
     }
 
     /// What is proven not NULL where `cond` is not true: false, or NULL. Only a condition

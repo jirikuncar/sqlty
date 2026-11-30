@@ -620,8 +620,9 @@ pub(super) fn nonnull_groups(expr: &Expr, dialect: SqlDialect) -> Vec<Vec<String
 }
 
 /// The Python type of a column of `sql_type` that a `CHECK` limits to `checked`: a
-/// `Literal` of at most [`values::MAX_VALUES`] strings for a text column or integers for an
-/// integer column. `python` (an enum's `Literal`) is kept, and narrowed by `checked`.
+/// `Literal` of at most [`values::MAX_VALUES`] strings for a text column, or a `CHAR(n)`
+/// one whose values are all `n` characters long, or integers for an integer column.
+/// `python` (an enum's `Literal`) is kept, and narrowed by `checked`.
 pub(super) fn narrowed(
     python: Option<String>,
     sql_type: &str,
@@ -641,13 +642,13 @@ pub(super) fn narrowed(
     let fits = match checked.first()? {
         Value::Str(_) if name == "CHAR" => {
             // A `CHAR(n)` value shorter than `n` comes back padded with spaces.
-            let width = sql_type
-                .split_once('(')
-                .and_then(|(_, n)| n.trim_end_matches(')').parse().ok());
-            let width = width.unwrap_or(1);
-            checked
-                .iter()
-                .all(|value| matches!(value, Value::Str(text) if text.chars().count() == width))
+            let width = match sql_type.split_once('(') {
+                Some((_, n)) => n.trim_end_matches(')').parse().ok(),
+                None => Some(1),
+            };
+            checked.iter().all(
+                |value| matches!(value, Value::Str(text) if Some(text.chars().count()) == width),
+            )
         }
         Value::Str(_) => matches!(name, "TEXT" | "VARCHAR"),
         Value::Int(_) => matches!(
