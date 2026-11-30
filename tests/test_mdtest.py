@@ -156,6 +156,22 @@ def test_units_end_at_their_assertions(tmp_path: Path) -> None:
     ]
 
 
+def test_a_sql_block_holds_a_query_per_assertion_run(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "## A\n\n```sql\nSELECT 1\n-- inferred: a\n-- columns: b\n\n-- params: c\n\n"
+        "SELECT 2\n-- inferred: d\n-- error: [e]\nSELECT\n  3\n-- inferred: f\n```\n\n"
+        "```sql migration\nSELECT 4;\n-- error: [g]\nSELECT 5;\n```\n",
+    )
+    (section,) = parse(path)
+    assert [(u.code.text, [a.expected for a in u.assertions]) for u in section.units] == [
+        ("SELECT 1", ["a", "b", "c"]),
+        ("SELECT 2", ["d"]),
+        ("SELECT\n  3", ["[e]", "f"]),
+        ("SELECT 4;\nSELECT 5;", ["[g]"]),
+    ]
+
+
 def test_config_and_files_are_inherited(tmp_path: Path) -> None:
     path = _write(
         tmp_path,

@@ -342,7 +342,22 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
     let mut pending: Vec<usize> = Vec::new();
     for (offset, text) in body.iter().enumerate() {
         let md = start + offset;
-        if let Some(found) = SQL_ASSERTION.captures(text) {
+        let found = SQL_ASSERTION.captures(text);
+        if !(migration || schema) && assertions.iter().any(|a| a.kind != "error") {
+            if text.trim().is_empty() {
+                continue;
+            }
+            if found.as_ref().is_none_or(|f| &f[2] == "error") {
+                section.units.push(Unit {
+                    lang: "sql",
+                    lines: std::mem::take(&mut lines),
+                    assertions: std::mem::take(&mut assertions),
+                    migration,
+                    schema,
+                });
+            }
+        }
+        if let Some(found) = found {
             let mut new = assertion(&found[2], found.get(3).map(|v| v.as_str()), md, "--");
             new.indent = found[1].to_string();
             if new.kind == "error" {

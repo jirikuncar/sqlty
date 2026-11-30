@@ -320,7 +320,14 @@ def _add_sql(
     assertions: list[Assertion] = []
     pending: list[Assertion] = []
     for offset, text in enumerate(body):
-        if match := _SQL_ASSERTION.match(text):
+        match = _SQL_ASSERTION.match(text)
+        if not (migration or schema) and any(a.kind != "error" for a in assertions):
+            if not text.strip():
+                continue
+            if not match or match.group(2) == "error":
+                section.units.append(Unit("sql", lines, assertions))
+                lines, assertions = [], []
+        if match:
             indent, kind, value = match.groups()
             assertion = Assertion(
                 cast(Kind, kind),
