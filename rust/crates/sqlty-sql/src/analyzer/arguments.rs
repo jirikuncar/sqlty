@@ -75,6 +75,10 @@ impl Analyzer<'_> {
     /// Reports a `SUBSTRING` or `SUBSTR` of one argument, at `span`, against the overloads of
     /// `substr`, which PostgreSQL's catalog lists for both.
     fn check_substring(&self, shorthand: bool, span: Span) {
+        let written = if shorthand { "substr" } else { "substring" };
+        if self.schema.defines_function(written) {
+            return;
+        }
         let named = |name: &str| Some(signatures(self.dialect, name)).filter(|o| !o.is_empty());
         let overloads = match shorthand {
             true => named("SUBSTR"),

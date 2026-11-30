@@ -62,6 +62,27 @@ q = SQL[tuple[str]]("--sql\nSELECT make_interval(days => 1)::text")
 r = SQL[tuple[str]]("--sql\nSELECT row_to_json(u.*)::text FROM users u")
 ```
 
+## A `substr` the schema defines
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (name TEXT);
+CREATE FUNCTION substr(t TEXT) RETURNS TEXT LANGUAGE sql AS $$ SELECT t $$;
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
+```
+
 ## MySQL
 
 ```toml

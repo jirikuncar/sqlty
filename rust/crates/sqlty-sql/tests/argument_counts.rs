@@ -99,3 +99,17 @@ fn calls_whose_arguments_are_not_counted_are_not_reported() {
     assert!(reported("SELECT lower(name, 1) FROM users", "sqlite").is_empty());
     assert!(reported("SELECT substr(name), substring(name) FROM users", "sqlite").is_empty());
 }
+
+#[test]
+fn a_substr_the_schema_defines_is_not_counted() {
+    let schema = load_schema_with_skipped(
+        "CREATE TABLE users (name TEXT);
+        CREATE FUNCTION substr(t TEXT) RETURNS TEXT LANGUAGE sql AS $$ SELECT t $$;",
+        "postgres",
+    )
+    .0;
+    let found = parse("SELECT substr(name) FROM users", "postgres")
+        .analyze_with_diagnostics(Some(&schema))
+        .1;
+    assert!(!found.iter().any(|d| d.rule == Rule::ArgumentCountMismatch));
+}
