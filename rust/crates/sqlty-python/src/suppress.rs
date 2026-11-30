@@ -38,14 +38,12 @@ fn blank(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
-/// The ignore a comment spells, as `#\s*sqlty:\s*ignore\b(?:\[([^\]]*)\])?` matches it.
 fn rules_of(comment: &str) -> Option<Option<Vec<String>>> {
     static IGNORE: LazyLock<Regex> = LazyLock::new(|| {
         sqlty_sql::regex(r"^#[\s\x1c-\x1f]*sqlty:[\s\x1c-\x1f]*ignore(?:\[([^\]]*)\])?")
     });
     let found = IGNORE.captures(comment)?;
     let Some(names) = found.get(1) else {
-        // `ignore\b`: `ignored` is another word, `ignore[` with no `]` still ignores.
         let rest = &comment[found.get(0)?.end()..];
         return (!rest.chars().next().is_some_and(is_word)).then_some(None);
     };
@@ -177,7 +175,6 @@ pub fn sql_ignores(text: &str, statements: &[Range<usize>]) -> Vec<Ignore> {
     found
 }
 
-/// Whether a trimmed line is wholly a comment: `-- ...` or one `/* ... */`.
 fn is_comment(row: &[u8]) -> bool {
     row.starts_with(b"--")
         || row.strip_prefix(b"/*").is_some_and(|rest| {
@@ -185,8 +182,6 @@ fn is_comment(row: &[u8]) -> bool {
         })
 }
 
-/// The last line of the statements that start on each line, by their first line; built
-/// once per file, on the first comment that covers a line below it.
 fn statement_ends(text: &str, statements: &[Range<usize>]) -> HashMap<usize, usize> {
     let lines = LineIndex::new(text);
     let mut last: HashMap<usize, usize> = HashMap::new();
@@ -258,8 +253,6 @@ fn apply_marked(
     if ignores.is_empty() || diagnostics.iter().any(crashed) {
         return diagnostics;
     }
-    // The comments of each range of lines, and the ranges on each line: comments above one
-    // statement share a range, so each line is listed once per range that holds it.
     let mut ranges: HashMap<(usize, usize), Vec<&Ignore>> = HashMap::new();
     for ignore in ignores {
         let range = (ignore.covers, ignore.through);
@@ -284,7 +277,6 @@ fn apply_marked(
                     .then_some((ignore.line, Some(rule))),
             })
         };
-        // The first comment of the file that covers the line and names the rule.
         let found = covering
             .get(&reported.diagnostic.line)
             .into_iter()
@@ -475,7 +467,6 @@ mod tests {
             covers("-- sqlty: ignore\nSELECT 1;\n-- sqlty: ignore\n\nSELECT 2;"),
             [(1, 2), (3, 3)]
         );
-        // Diagnostics, the CLI and the language server end lines at `\n` only.
         assert_eq!(covers("-- sqlty: ignore\rSELECT 1;\nSELECT 2;"), [(1, 2)]);
         assert_eq!(covers("SELECT 1;\r-- sqlty: ignore\nSELECT 2;"), [(1, 1)]);
         assert_eq!(
@@ -504,19 +495,16 @@ mod tests {
             ranges("-- sqlty: ignore\n/* why */\n  /**/\nSELECT id\nFROM nope;"),
             [(1, 4, 5)]
         );
-        // Not wholly a comment: the statement starts on that line.
         assert_eq!(ranges("-- sqlty: ignore\n/* a */ SELECT\n1;"), [(1, 2, 3)]);
         assert_eq!(
             ranges("-- sqlty: ignore\n/* a */ */\nSELECT 1;"),
             [(1, 2, 3)]
         );
         assert_eq!(ranges("-- sqlty: ignore\n/*/\nSELECT 1;"), [(1, 2, 2)]);
-        // Two statements start on the line: the cover runs to the end of the longer.
         assert_eq!(
             ranges("-- sqlty: ignore\nSELECT 1; SELECT\n2;\nSELECT 3;"),
             [(1, 2, 3)]
         );
-        // Inside a statement, or on a statement's line, a comment covers one line.
         assert_eq!(
             ranges("SELECT a,\n-- sqlty: ignore\nb\nFROM t;"),
             [(2, 3, 3)]

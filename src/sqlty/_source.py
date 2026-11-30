@@ -29,8 +29,6 @@ from sqlty._core import module_facts
 
 
 class Facts(typing.NamedTuple):
-    """What ``sqlty_python::module::facts`` reads of a module, see ``ParsedSource.facts``."""
-
     names: list[str]
     attributes: list[str]
     imports: list[tuple[str, str, str | None, int]]
@@ -49,7 +47,6 @@ class Facts(typing.NamedTuple):
 
 
 def _wrapper_name(import_style: str | None) -> str | None:
-    """How the engine spells the wrapper for ``import_style``; ``None`` when it rejects it."""
     style = (import_style or "").strip()
     if style in ("", "from sqlty import SQL"):
         return "SQL"
@@ -62,18 +59,12 @@ def _wrapper_name(import_style: str | None) -> str | None:
 
 
 class ParsedSource:
-    """Source text with what Rust reads of it, read on first use.
-
-    ``module`` is the dotted name of the file, used to resolve relative imports.
-    """
-
     def __init__(self, text: str, module: str | None = None) -> None:
         self.text = text
         self.module = module
 
     @classmethod
     def of(cls, source: str | ParsedSource) -> ParsedSource:
-        """``source`` itself when it is already parsed, else a new ``ParsedSource``."""
         return source if isinstance(source, ParsedSource) else cls(source)
 
     def position(self, offset: int) -> tuple[int, int]:
@@ -109,14 +100,12 @@ class ParsedSource:
 
     @functools.cached_property
     def _byte_lines(self) -> list[int]:
-        """Byte offset of each line start, and the length after the last."""
         return list(
             itertools.accumulate(map(len, self._bytes.splitlines(keepends=True)), initial=0)
         )
 
     @functools.cached_property
     def typing_aliases(self) -> dict[str, str]:
-        """Local names for ``typing`` / ``typing_extensions`` and their members, to originals."""
         return {} if self.facts is None else dict(self.facts.typing_aliases)
 
     @functools.cached_property
@@ -138,11 +127,9 @@ class ParsedSource:
 
     @functools.cached_property
     def may_define_helpers(self) -> bool:
-        """Whether the text can define a marked helper (needs ``Annotated`` and ``sqlty``)."""
         return "Annotated" in self.text and "sqlty" in self.text and "SQL" in self.text
 
     def may_wrap(self, import_style: str | None = None) -> bool:
-        """Whether the text can hold a ``SQL[T](...)`` call, spelled as ``import_style`` says."""
         prefix = "from sqlty import SQL as "
         style = (import_style or "").strip()
         return (style[len(prefix) :].strip() if style.startswith(prefix) else "SQL") in self.text
@@ -170,6 +157,5 @@ class ParsedSource:
 
     @functools.cached_property
     def facts(self) -> Facts | None:
-        """What Rust reads of the module, ``None`` when it cannot parse the text."""
         found = module_facts(self.text)
         return None if found is None else Facts(*found)

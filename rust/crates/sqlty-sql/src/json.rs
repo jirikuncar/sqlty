@@ -31,7 +31,6 @@ impl JsonValue {
         }
     }
 
-    /// Spell a `null` as a nullable value of unknown shape.
     fn normalized(self) -> JsonValue {
         if self.shape == JsonShape::Null {
             JsonValue::new(JsonShape::Any, true)
@@ -77,7 +76,6 @@ pub enum JsonShape {
     Map(Box<JsonValue>),
 }
 
-/// Deepest nesting a JSON literal may have before it is not read.
 const MAX_DEPTH: usize = 32;
 
 impl JsonShape {
@@ -110,7 +108,6 @@ impl JsonShape {
                 JsonShape::Array(Box::new(JsonValue::unify(a, b)))
             }
             (JsonShape::Object(a), JsonShape::Object(b)) => JsonShape::Object(unify_fields(a, b)),
-            // An empty object (`COALESCE(jsonb_object_agg(...), '{}')`) is an empty map.
             (JsonShape::Map(values), JsonShape::Object(fields))
             | (JsonShape::Object(fields), JsonShape::Map(values))
                 if fields.is_empty() =>
@@ -195,7 +192,6 @@ fn write_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// Members of two objects: one in only one of them is optional.
 fn unify_fields(a: &[JsonField], b: &[JsonField]) -> Vec<JsonField> {
     let mut fields: Vec<JsonField> = a
         .iter()
@@ -222,7 +218,6 @@ fn unify_fields(a: &[JsonField], b: &[JsonField]) -> Vec<JsonField> {
     fields
 }
 
-/// A reader of JSON text that keeps only the shape.
 struct Literal<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -289,7 +284,6 @@ impl Literal<'_> {
         })
     }
 
-    /// A string, decoded far enough to compare object keys.
     fn string(&mut self) -> Option<String> {
         self.at += 1;
         let mut out = Vec::new();
@@ -360,7 +354,6 @@ impl Literal<'_> {
                     return None;
                 }
                 let value = JsonValue::new(self.value(depth + 1)?, false).normalized();
-                // The last of repeated keys wins, as in `jsonb`.
                 fields.retain(|field| field.name != name);
                 fields.push(JsonField {
                     name,

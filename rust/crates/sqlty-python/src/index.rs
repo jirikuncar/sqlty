@@ -85,7 +85,6 @@ pub fn module_of(prefix: &str, modules: &Table) -> String {
     }
 }
 
-/// `_target`: the module and name that `NAME` or `module.NAME` of `source` refers to.
 fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     let (functions, modules) = source.targets();
     match dotted.rsplit_once('.') {
@@ -94,12 +93,10 @@ fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     }
 }
 
-/// A type, or `None` when unknown, and the re-exports to its definition.
 type Typed = (Option<Ty>, usize);
 
 /// The row types of a module, by name.
 pub type Defs = Arc<Dict<Arc<TypeInfo>>>;
-/// The module files read for `register`, by path and module name.
 type Read = HashMap<(PathBuf, String), Option<Arc<Source>>>;
 
 /// Where `register` reads the modules that are not indexed: the roots to look under and
@@ -161,12 +158,9 @@ impl Module {
     }
 }
 
-/// The stack a parse needs left, and the stack it grows by when less is left.
 const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
-/// An `import` statement with `as`, which any import binding a name to another has:
-/// `as` on its line or in its parentheses, not that of `with ... as` or `except ... as`.
 static IMPORT_AS: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
     sqlty_sql::regex(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b")
 });
@@ -180,18 +174,14 @@ pub struct Tree {
     row_types: Mutex<HashMap<String, Defs>>,
     types: Mutex<HashMap<(String, String), Typed>>,
     names_of: Mutex<HashMap<String, Arc<ModuleTypes>>>,
-    /// Held by the thread that reads types, as `HelperIndex._lock` is: another thread
-    /// never sees a module half read.
     reading: Mutex<()>,
 }
 
 thread_local! {
-    /// The modules and names this thread is reading: a cycle sees them as unknown.
     static BUSY: RefCell<HashSet<(String, Option<String>)>> = RefCell::new(HashSet::new());
 }
 
 thread_local! {
-    /// How many times this thread holds `Tree::reading`.
     static HELD: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -199,7 +189,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `Tree::reading`, taken once per thread however deep the reads nest.
 struct Reading<'t> {
     _guard: Option<MutexGuard<'t, ()>>,
 }
@@ -210,11 +199,9 @@ impl Drop for Reading<'_> {
     }
 }
 
-/// A module or name marked as being read until dropped.
 struct Busy((String, Option<String>));
 
 impl Busy {
-    /// `None` when this thread is already reading it: a cycle.
     fn mark(module: &str, name: Option<&str>) -> Option<Busy> {
         let key = (module.to_string(), name.map(str::to_string));
         BUSY.with_borrow_mut(|all| all.insert(key.clone()))
@@ -250,7 +237,6 @@ pub fn helpers_of(source: &Source) -> Dict<Helper> {
     index_functions(source)
 }
 
-/// A pattern matching any of `names`, `None` for none.
 fn alternation(names: &HashSet<String>) -> Option<Regex> {
     let escaped = escaped(names);
     (!escaped.is_empty())
@@ -258,13 +244,11 @@ fn alternation(names: &HashSet<String>) -> Option<Regex> {
         .flatten()
 }
 
-/// `\b(?:name|...)\b`, `None` when there are too many names for one pattern.
 fn words(names: &HashSet<String>) -> Option<Arc<Regex>> {
     let pattern = format!(r"\b(?:{})\b", escaped(names).join("|"));
     Regex::new(&pattern).ok().map(Arc::new)
 }
 
-/// `names`, sorted and escaped for a pattern.
 fn escaped(names: &HashSet<String>) -> Vec<String> {
     let mut sorted: Vec<&String> = names.iter().collect();
     sorted.sort();
@@ -274,7 +258,6 @@ fn escaped(names: &HashSet<String>) -> Vec<String> {
 /// An index being filled.
 pub struct Builder {
     modules: HashMap<String, Dict<Helper>>,
-    /// The tree forked from, until a module is added.
     tree: Option<Arc<Tree>>,
     added: HashMap<String, Arc<Module>>,
     version: Version,
@@ -370,7 +353,6 @@ impl Builder {
         }
     }
 
-    /// The helper `name` of module `parts` defines, following the names it re-exports.
     fn definition(
         &self,
         parts: &[&str],
@@ -423,7 +405,6 @@ impl Builder {
         )
     }
 
-    /// Module `parts` read from the first of `roots` holding it.
     fn module_source(&self, parts: &[&str], roots: Roots<'_>) -> Option<Arc<Source>> {
         let module = parts.join(".");
         let (last, package) = parts.split_last()?;
@@ -444,10 +425,7 @@ impl Builder {
                             None => None,
                             Some(text) => {
                                 let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                                let Some(source) = Source::new(text, self.version) else {
-                                    // The first root holding the file ends the search.
-                                    return None;
-                                };
+                                let source = Source::new(text, self.version)?;
                                 Some(Arc::new(source.named(Some(&key.1))))
                             }
                         };
@@ -471,8 +449,6 @@ impl Builder {
             .flat_map(Dict::iter)
             .map(|(name, _)| name.rsplit('.').next().unwrap_or(name).to_string())
             .collect();
-        // A module can re-export a helper under another name, which a call then spells; its
-        // text then holds the name, so only such modules have their imports read.
         let mut names = names;
         let mut added = names.clone();
         for _ in 0..8 {
@@ -481,7 +457,6 @@ impl Builder {
             }
             let named = alternation(&added);
             let mut renamed = HashSet::new();
-            // Only `import ... as ...` binds a helper to another name.
             let aliases = |known: &&Arc<Module>| {
                 named
                     .as_ref()
@@ -573,14 +548,12 @@ impl HelperIndex {
         &self.names
     }
 
-    /// `\b(?:name|...)\b` of [`Self::names`].
     pub(crate) fn words(&self) -> Option<Arc<Regex>> {
         self.words.clone()
     }
 
     /// Whether `text` contains the name of some helper, so it may call one.
     pub fn mentions(&self, text: &str) -> bool {
-        // No pattern holds too many names: any text may call one.
         self.pattern
             .as_ref()
             .map_or(!self.names.is_empty(), |pattern| pattern.is_match(text))
@@ -666,9 +639,6 @@ impl Tree {
         exports
     }
 
-    /// The type `name` of `module` and the re-exports to it, or `None` past `hops`. A result
-    /// past `hops` is not cached, and a cached one is `None` past them, so it does not depend
-    /// on which module asked first.
     fn typed(&self, module: &str, name: &str, hops: usize) -> Option<Typed> {
         let Some(source) = self.sources.get(module).and_then(|known| known.source()) else {
             return Some((None, 0));
@@ -682,7 +652,6 @@ impl Tree {
         }) {
             return (found.1 <= hops).then_some(found);
         }
-        // An import cycle sees the name as unknown while it is resolved.
         let Some(busy) = Busy::mark(module, Some(name)) else {
             return Some((None, 0));
         };
@@ -724,7 +693,6 @@ impl Tree {
         self.value(module, name, crate::compose::constant, depth)
     }
 
-    /// What `read` finds for `name` in `module`, following the names it re-exports.
     fn value<'s>(
         &'s self,
         module: &str,
@@ -753,7 +721,6 @@ impl Tree {
         }) {
             return defs;
         }
-        // Modules that import each other's row types see none while either is read.
         let Some(busy) = Busy::mark(module, None) else {
             return Arc::default();
         };

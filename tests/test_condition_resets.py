@@ -1,5 +1,3 @@
-"""A condition tested twice takes the same branch only while what it reads cannot change."""
-
 from __future__ import annotations
 
 import sys
@@ -13,7 +11,6 @@ EVERY = ["x1", "x2", "y1", "y2"]
 
 
 def variants(test: str, between: str, header: str = "def f(n, o, xs, t):") -> list[str]:
-    """The variants of the query Rust reads."""
     source = f"""\
 {header}
     if {test}:

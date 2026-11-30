@@ -1,12 +1,3 @@
-//! `-- sqlty: ignore` in `.sql` files: random lines of comments, blank lines, statements,
-//! strings and dollar quotes spelling the comment, unicode, with `\n`, `\r\n` and `\r` endings.
-//! A model of the documented rule says which lines each comment covers and what `apply_sql`
-//! keeps: a comment alone on its line covers the next line that is not a comment (`--` or
-//! wholly `/* ... */`), through the end of the statement that starts there, unless a blank
-//! line comes first; any other covers its own line. Lines end at `\n`, as the diagnostics,
-//! the CLI and the language server count them: a lone `\r` joins two drawn lines. The
-//! statements are those the splitter finds, the input `sql_ignores` is given.
-
 use proptest::prelude::*;
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::rules::{Rule, RuleConfig, Severity};
@@ -14,8 +5,6 @@ use sqlty_python::suppress::{apply_sql, sql_ignores};
 
 use crate::draw::{check, Draw};
 
-/// A line, and the first ignore comment on it: its rules (`None`: every rule) and whether
-/// only ASCII whitespace comes before it.
 type Ignore = Option<(Option<&'static [&'static str]>, bool)>;
 
 #[rustfmt::skip]
@@ -50,9 +39,7 @@ const RULES: [Rule; 2] = [Rule::SelectStar, Rule::UnknownColumn];
 
 #[derive(Debug)]
 struct Case {
-    /// Each line's index in `LINES` and its ending (`""` for the last line without one).
     lines: Vec<(usize, &'static str)>,
-    /// A diagnostic's line and rule.
     diagnostics: Vec<(usize, Rule)>,
 }
 
@@ -62,7 +49,6 @@ fn case(d: &mut Draw<'_>) -> Case {
     for at in 0..count {
         let line = d.int(0, LINES.len() - 1);
         let mut ending = d.pick(&ENDINGS);
-        // An unclosed `[` would take a `]` after the `\r` into its rules.
         if at + 1 == count && d.bool() {
             ending = "";
         } else if ending == "\r" && LINES[line].0.ends_with("select-star") {
@@ -74,7 +60,6 @@ fn case(d: &mut Draw<'_>) -> Case {
     Case { lines, diagnostics }
 }
 
-/// What the line counts as for a comment waiting above it.
 #[derive(PartialEq)]
 enum Class {
     Blank,
@@ -97,7 +82,6 @@ fn class(text: &str) -> Class {
     }
 }
 
-/// The drawn lines of each line the file has, joined by `\r`.
 fn joined(lines: &[(usize, &str)]) -> Vec<Vec<usize>> {
     let mut found = vec![Vec::new()];
     for &(index, ending) in lines {
@@ -112,8 +96,6 @@ fn joined(lines: &[(usize, &str)]) -> Vec<Vec<usize>> {
 
 type Model = Vec<(usize, usize, usize, Option<&'static [&'static str]>)>;
 
-/// `(line, covers, through, rules)` of each ignore comment, by the model, for `statements`
-/// of `text`.
 fn model(lines: &[(usize, &str)], text: &str, statements: &[std::ops::Range<usize>]) -> Model {
     let line_of = |at: usize| {
         text.as_bytes()[..at]
@@ -129,7 +111,6 @@ fn model(lines: &[(usize, &str)], text: &str, statements: &[std::ops::Range<usiz
     };
     let mut found = Vec::new();
     for (at, parts) in lines.iter().enumerate() {
-        // The first ignore of the line, alone when only ASCII whitespace comes before it.
         let Some((part, (rules, alone))) = parts
             .iter()
             .enumerate()
@@ -203,8 +184,6 @@ fn sql_ignores_cover_the_line_the_model_says() {
             .iter()
             .all(|ignore| ignore.line <= ignore.covers && ignore.covers <= ignore.through));
 
-        // Each diagnostic is dropped by the first comment covering its line that names its
-        // rule; every rule of a comment that dropped nothing is an `unused-ignore` on its line.
         let mut used = std::collections::HashSet::new();
         let mut want = Vec::new();
         let mut diagnostics = Vec::new();

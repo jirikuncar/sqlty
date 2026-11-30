@@ -1,17 +1,3 @@
-"""Latency of ``sqlty server`` as an editor sees it, on a generated project.
-
-The server runs in a subprocess and is spoken to over stdio, as VS Code does. Times are
-in seconds:
-
-- ``open``: ``initialize`` to the first diagnostics of an opened module, the wait after
-  an editor starts;
-- ``edit``: a full-text change to diagnostics of that version, median and p95 of
-  ``EDITS`` edits;
-- ``hover``, ``completion`` and ``definition``: request to response on a table name in a
-  query, summed over ``REQUESTS`` of each, so the total is large enough to budget;
-- ``highlight``: the semantic tokens of the whole module, summed over ``REQUESTS``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -27,14 +13,12 @@ from pathlib import Path
 from typing import Any
 
 EDITS = 20
-# Hover answers in about 0.5 ms: enough requests to stay above the 5 ms budget floor.
 REQUESTS = {
     "textDocument/hover": 100,
     "textDocument/completion": 20,
     "textDocument/definition": 100,
     "textDocument/semanticTokens/full": 20,
 }
-# A server that stalls is killed, so a hung benchmark fails instead of the CI job timing out.
 DEADLINE_S = 300
 
 
@@ -91,7 +75,6 @@ class Server:
                 return params["diagnostics"]
 
     def stop(self) -> float:
-        """Shut down; return the peak RSS of the server in MB."""
         self.request("shutdown", None)
         self.send({"method": "exit"})
         _, _, usage = os.wait4(self.process.pid, 0)
@@ -107,7 +90,6 @@ def _position(text: str, needle: str) -> dict[str, int]:
 
 
 def measure(exe: str, root: Path, module: Path, table: str) -> dict[str, dict[str, float]]:
-    """Open ``module`` in a server for ``root``, edit it and query a ``FROM table`` in it."""
     server = Server(exe, root)
     try:
         return _measure(server, root, module, table)
@@ -140,7 +122,6 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
         server.diagnostics(uri, version)
         edits.append(time.perf_counter() - t)
 
-    # Inside the table name, as when the cursor rests on it or a name is typed there.
     position = _position(text, f"FROM {table}")
     position["character"] += len("FROM t")
     times: dict[str, list[float]] = {method: [] for method in REQUESTS}

@@ -1,5 +1,3 @@
-"""Standard-library classes, as nominal classes built from typeshed's class graph."""
-
 from __future__ import annotations
 
 import functools

@@ -65,7 +65,6 @@ pub enum Node<'a> {
 
 #[cfg(test)]
 thread_local! {
-    /// The walks [`Scan::new`] has made on this thread.
     pub(crate) static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -74,16 +73,12 @@ thread_local! {
 pub struct Scan<'a> {
     /// The scopes, by id.
     pub scopes: Vec<Node<'a>>,
-    /// The scopes around each scope's contents, innermost last, classes included.
     paths: Vec<Vec<Scope>>,
     stack: Vec<Scope>,
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
-    /// The parameters of each function its body does not assign.
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
-    /// The type parameters of each generic function and class.
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
-    /// The first `str` literal each scope assigns to a name alone: `name = "..."`.
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
     operands: HashSet<usize>,
     /// Every call, in visit order, with its innermost scope.
@@ -130,7 +125,6 @@ impl<'a> Scan<'a> {
     }
 }
 
-/// Remembers the class a name holds; `None` once it is ambiguous, as `_Scan._note` does.
 fn note<'a>(
     types: &mut HashMap<(Scope, &'a str), Option<String>>,
     key: (Scope, &'a str),
@@ -149,9 +143,6 @@ fn note<'a>(
 }
 
 impl<'a> Scan<'a> {
-    /// Records that the innermost function or class binds `names` to what no annotation
-    /// says: an import, `for`, `with`, `def`, `class`, `except`, `match` or `:=`. The module
-    /// counts its own bindings ([`Source::bound`](crate::types::symbols::Source::bound)).
     fn bind_unknown(&mut self, names: impl IntoIterator<Item = &'a str>) {
         let Some(&scope) = self.stack.last() else {
             return;
@@ -168,7 +159,6 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// Records `name = Cls(...)`, `name: Cls` and `self.attr = ...` in a method, as `_Scan._typed`.
     fn typed(&mut self, targets: &[&'a Expr], kind: &Option<String>) {
         let scope = self.stack.last().copied().unwrap_or(0);
         for target in targets {
@@ -354,7 +344,6 @@ impl<'a> Visitor<'a> for Walker<'a> {
     }
 }
 
-/// The names a target binds: `a`, `(a, *b)` or `[a, b]`.
 fn stored(target: &Expr) -> Vec<&str> {
     match target {
         Expr::Name(name) => vec![name.id.as_str()],
@@ -373,7 +362,6 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// The builtin class of a literal other than `None`.
 pub(crate) fn literal_type(expr: &Expr) -> Option<&'static str> {
     let number = |number: &ast::ExprNumberLiteral| match number.value {
         Number::Int(_) => Some("int"),
@@ -481,7 +469,6 @@ pub fn qualified(name: Option<String>, imported: &Table) -> Option<String> {
     })
 }
 
-/// The dotted name an annotation or a called expression spells.
 fn class_name(expr: Option<&Expr>) -> Option<String> {
     match expr? {
         Expr::StringLiteral(text) => {

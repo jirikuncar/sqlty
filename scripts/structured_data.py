@@ -1,21 +1,3 @@
-"""Add machine-readable metadata to a ``make docs`` build.
-
-    python3 scripts/structured_data.py site
-
-- JSON-LD: ``BreadcrumbList`` on every inner page, ``TechArticle`` on guide, recipe and
-  comparison pages,
-  ``FAQPage`` on the FAQ, whose ``h2``s are the questions and the text up to the next
-  heading their answers, so the markup always says what the page shows. A page in
-  ``PROBLEMS`` gets one from the ``h3``s of the named section: each problem it solves, and a
-  comparison page from its "Common questions".
-- ``sitemap.xml``: ``lastmod`` of each URL.
-- ``llms.txt``: a note on each link, from the page's description, and the rule pages in a
-  section per rule group.
-
-A page was modified when the last commit changed its source file. A shallow clone doesn't
-know that, so its build gets no dates.
-"""
-
 from __future__ import annotations
 
 import html as markup
@@ -136,7 +118,6 @@ def git(*args: str) -> str:
 
 
 def modified() -> dict[str, str]:
-    """The ISO 8601 commit time, in UTC, of the last change to each file under ``docs/``."""
     if git("rev-parse", "--is-shallow-repository").strip() != "false":
         print("shallow or no git history: pages get no dates", file=sys.stderr)
         return {}
@@ -274,7 +255,6 @@ def llms(site: Path, pages: dict[str, Page]) -> None:
 
 
 def group_rules(text: str, root: str) -> str:
-    """Move the rule links into a section per group, in the order of the rules."""
     link = re.compile(
         rf"^- \[[^\]]+\]\(<{re.escape(root)}reference/rules/([\w-]+)/index\.md>\).*\n", re.M
     )

@@ -52,7 +52,6 @@ def row_factory[T](form: TypeForm[T]) -> BaseRowFactory[T]:
 
 
 # mypy reads ``MYPY`` as true, pyright and ty as false. mypy cannot infer ``P`` from a
-# TypedDict literal (python/mypy#19201), so it keeps the signature that does not check ``P``.
 MYPY: Final = False
 
 if MYPY:
@@ -92,8 +91,6 @@ else:
         return _execute(conn, query, params)
 
 
-# ``params`` is not checked against ``P`` here: with ``P = Any``, ty finds a ``P`` overload
-# ambiguous with the ``form`` one and loses ``T``. ``query.bind(params)`` checks it.
 @overload
 def scalar[T](
     conn: Connection[Any],

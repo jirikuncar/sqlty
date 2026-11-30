@@ -1,10 +1,3 @@
-//! Markdown to test sections, as `tests/_mdtest/parser.py` reads them.
-//!
-//! A heading opens a section; sections with assertions are tests. Setup (`toml` config
-//! and labelled files) is inherited by nested sections, code never is. Each code block with
-//! assertions is a unit: a `sql` block on its own, a `python` block together with the
-//! assertion-free python blocks right before it.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -191,7 +184,6 @@ pub fn parse(path: &Path, text: &str) -> Vec<Section> {
         units: Vec::new(),
         setup: Vec::new(),
     };
-    // Indices into `sections`; 0 is the root.
     let mut sections = vec![root];
     let mut stack = vec![0];
     let mut label: Option<String> = None;
@@ -369,7 +361,6 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
     }
 }
 
-/// Merges a comment continuing the previous assertion of the same kind.
 fn append(assertions: &mut Vec<Assertion>, new: Assertion) {
     if let Some(prev) = assertions.last_mut() {
         if new.kind != "error" && prev.kind == new.kind && prev.line + prev.span == new.line {

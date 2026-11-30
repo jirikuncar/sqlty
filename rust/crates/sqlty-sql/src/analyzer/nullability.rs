@@ -1,11 +1,3 @@
-//! Nullability: whether a result column can be NULL.
-//!
-//! Nullability is a field next to a column's type (see [`Column::nullability`]), never part
-//! of the type string. It is three-valued: a column is [`Nullability::Nullable`] only where
-//! the schema or the query's shape proves NULL can occur. Columns of an unresolved source and
-//! expressions the analyzer does not read are [`Nullability::Unknown`], which row types treat
-//! as non-optional.
-
 use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
@@ -47,7 +39,6 @@ pub enum Nullability {
 }
 
 impl Nullability {
-    /// What a schema column's `NOT NULL` / `PRIMARY KEY` says.
     pub(super) fn declared(not_null: bool) -> Self {
         if not_null {
             Nullability::NonNull
@@ -57,55 +48,28 @@ impl Nullability {
     }
 }
 
-/// What a SELECT's FROM and conditions tell about NULLs.
-///
-/// The lists are shared between the facts of a query and those of the expressions and
-/// subqueries inside it, which mostly add nothing: cloning is a reference count, and a list
-/// is copied only when something is added to a shared one.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Facts {
-    /// References of relations an outer join null-extends: all their columns can be NULL.
     null_extended: Rc<Vec<String>>,
-    /// The columns of each reference that the conditions in force rule out as NULL.
     pub(super) non_null: Rc<FxHashMap<String, FxHashSet<String>>>,
-    /// References whose relation has a row in each result row: a null-extended relation
-    /// with a column the conditions rule out as NULL cannot be the all-NULL row.
     pub(super) present: Rc<Vec<String>>,
-    /// A null-extended relation joined on exactly a nullable foreign key, with the
-    /// `(reference, column)` pairs of the key: it has a row where they are not NULL.
     matched: Rc<Vec<Matched>>,
-    /// Expressions the conditions rule out as NULL, such as `doc -> 'k'` after `doc ? 'k'`.
-    /// Compared structurally (ignoring spans), not by their printed form.
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
-    /// Whether the SELECT has a plain GROUP BY, so every group holds at least one row.
     pub(super) grouped: bool,
-    /// Whether the SELECT aggregates without GROUP BY: all its rows are one group, which
-    /// may be empty.
     pub(super) one_group: bool,
-    /// Whether the select list runs several set-returning functions, which PostgreSQL
-    /// runs in lockstep, padding the shorter ones with NULL.
     pub(super) lockstep: bool,
-    /// `(reference, column)` pairs that `ROLLUP`, `CUBE`, `GROUPING SETS` or `WITH ROLLUP`
-    /// turn into NULL in their subtotal rows.
     rolled_up: Rc<Vec<(String, String)>>,
-    /// Other grouping expressions such subtotal rows set to NULL.
     rolled_up_exprs: Rc<FxHashSet<ExprKey>>,
-    /// The values the conditions in force leave a column (`WHERE status = 'paid'`).
     pub(super) values: Rc<Vec<super::narrowing::ColumnValues>>,
-    /// `(reference, column)` pairs the conditions in force prove NULL (`col IS NULL`).
     pub(super) null: Rc<Vec<(String, String)>>,
-    /// The ways the conditions in force can hold, when they hold in several (an `OR`),
-    /// each with what it proves beyond the rest of these facts.
     pub(super) cases: Rc<Vec<Learned>>,
 }
 
 impl Facts {
-    /// Add the relations the outer joins of `from` may fill with NULLs.
     pub(super) fn join(&mut self, extended: Vec<String>) {
         Rc::make_mut(&mut self.null_extended).extend(extended);
     }
 
-    /// How many outer joins fill the relation `reference` with NULLs.
     pub(super) fn extensions(&self, reference: &str) -> usize {
         self.null_extended
             .iter()
@@ -113,7 +77,6 @@ impl Facts {
             .count()
     }
 
-    /// These facts before any outer join fills a relation with NULLs.
     pub(super) fn without_joins(&self) -> Self {
         Self {
             null_extended: Rc::default(),
@@ -121,15 +84,12 @@ impl Facts {
         }
     }
 
-    /// Add the relations of `from` that a nullable foreign key finds, see [`Facts::matched`].
     pub(super) fn join_matched(&mut self, matched: Vec<Matched>) {
         if !matched.is_empty() {
             Rc::make_mut(&mut self.matched).extend(matched);
         }
     }
 
-    /// Whether the relation `reference` can be a row of NULLs. A condition NULL cannot
-    /// satisfy on one of its columns proves the row is there.
     pub(super) fn is_null_extended(&self, reference: &str) -> bool {
         self.null_extended.iter().any(|r| r == reference)
             && !self.present.iter().any(|r| r == reference)
@@ -145,8 +105,6 @@ impl Facts {
             .is_some_and(|columns| columns.contains(column))
     }
 
-    /// Whether no row can satisfy these facts: a column is proven both NULL and not NULL,
-    /// or proven not NULL and limited to no values (a NULL one is left by `CASE` arms).
     pub(super) fn contradicts(&self) -> bool {
         self.null.iter().any(|(r, c)| self.is_non_null(r, c))
             || self
@@ -155,15 +113,12 @@ impl Facts {
                 .any(|(r, c, values)| values.is_empty() && self.is_non_null(r, c))
     }
 
-    /// Nullability of a column of `reference`, given what its source declares. `column` is
-    /// the identity the resolver gives it (see [`Analyzer::column_key`]), never raw text.
     pub(super) fn column(
         &self,
         reference: &str,
         column: &str,
         declared: Nullability,
     ) -> Nullability {
-        // A subtotal row is made after WHERE, so a condition cannot rule its NULL out.
         let rolled = self
             .rolled_up
             .iter()
@@ -179,10 +134,8 @@ impl Facts {
         }
     }
 
-    /// Forget what is known about relations a nested SELECT defines itself.
     pub(super) fn without(&mut self, scope: &Scope) {
         let shadowed = |r: &String| scope.reads(r);
-        // Rebuilding a list only when it has something to forget keeps shared ones shared.
         fn forget<T: Clone>(list: &mut Rc<Vec<T>>, gone: impl Fn(&T) -> bool) {
             if list.iter().any(&gone) {
                 Rc::make_mut(list).retain(|item| !gone(item));
@@ -199,15 +152,11 @@ impl Facts {
         forget(&mut self.rolled_up, |(r, _)| shadowed(r));
         forget(&mut self.values, |(r, _, _)| shadowed(r));
         forget(&mut self.null, |(r, _)| shadowed(r));
-        // An expression does not say which relation its names belong to, and the nested
-        // SELECT may bind them to its own: none of them carries over.
         self.non_null_exprs = Rc::default();
         self.rolled_up_exprs = Rc::default();
         self.cases = Rc::default();
     }
 
-    /// These facts without the grouping subtotals: what an aggregate reads is the rows of
-    /// a group, not its subtotal row.
     fn ungrouped_rows(&self) -> Facts {
         Facts {
             rolled_up: Rc::default(),
@@ -218,13 +167,10 @@ impl Facts {
 }
 
 impl Analyzer<'_> {
-    /// References of the relations the outer joins of `from` may fill with NULLs.
     pub(super) fn null_extended(&self, from: &[TableWithJoins]) -> Vec<String> {
         self.outer_joins(from).0
     }
 
-    /// [`Self::null_extended`], and those of them a nullable foreign key finds (see
-    /// [`Facts::matched`]).
     pub(super) fn outer_joins(&self, from: &[TableWithJoins]) -> (Vec<String>, Vec<Matched>) {
         let mut extended = (Vec::new(), Vec::new());
         for table in from {
@@ -233,8 +179,6 @@ impl Analyzer<'_> {
         extended
     }
 
-    /// The relations of one `a JOIN b JOIN c` chain, by reference; null-extended ones go to
-    /// `extended`.
     fn group<'f>(
         &self,
         table: &'f TableWithJoins,
@@ -295,15 +239,10 @@ impl Analyzer<'_> {
                 .into_iter()
                 .map(|(reference, _)| (reference, None))
                 .collect(),
-            // The reference the scope of the SELECT gives the relation.
             other => vec![(table_source(other, self.dialect).reference, Some(other))],
         }
     }
 
-    /// The `(reference, column)` pairs of the foreign key `join` finds a row of `outer` by,
-    /// the side it would fill with NULLs, and whether they are all `NOT NULL`, so it always
-    /// finds one: a single base table that a foreign key of a table in `inner` references,
-    /// joined on exactly the key's columns. SQLite does not enforce foreign keys by default.
     fn joins_a_reference(
         &self,
         inner: &[(String, Option<&TableFactor>)],
@@ -323,7 +262,6 @@ impl Analyzer<'_> {
             return None;
         };
         let parent_key = self.base_table(parent_factor)?;
-        // `(child reference, child column, parent column)` per equality of the ON.
         let mut pairs = Vec::new();
         for condition in conjuncts(on) {
             let Expr::BinaryOp {
@@ -365,8 +303,6 @@ impl Analyzer<'_> {
             })
     }
 
-    /// Whether `pairs` of `(child column, parent column)` are exactly a foreign key of the
-    /// table `child` to the table `parent`, whose columns are `NOT NULL` when `not_null`.
     fn references(
         &self,
         child: &str,
@@ -399,9 +335,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Whether a scalar subquery finds exactly one row: it reads one base table, which its
-    /// `WHERE` joins on exactly the columns of a foreign key of a table outside, or on a key
-    /// of that same table, columns that are not NULL under `facts`.
     fn finds_its_reference(&self, query: &Query, scope: &Scope, facts: &Facts) -> bool {
         let SetExpr::Select(select) = query.body.as_ref() else {
             return false;
@@ -460,7 +393,6 @@ impl Analyzer<'_> {
         }
         let child = child.and_then(|(_, child)| self.schema.table_id(&child));
         child.is_some_and(|child| {
-            // A lookup of the outer row's own key in its table finds that row.
             let itself = child == parent
                 && pairs.iter().all(|(column, referred)| column == referred)
                 && self.schema.unique_keys(&parent).is_some_and(|keys| {
@@ -473,7 +405,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The catalog key of a base table in FROM: not a CTE, a view or a function.
     fn base_table(&self, factor: &TableFactor) -> Option<String> {
         let TableFactor::Table {
             name, args: None, ..
@@ -488,7 +419,6 @@ impl Analyzer<'_> {
         self.schema.table_id(&key).map(str::to_string)
     }
 
-    /// `(reference, column)` of `t.col`.
     fn qualified(&self, expr: &Expr) -> Option<(String, String)> {
         match expr {
             Expr::Nested(inner) => self.qualified(inner),
@@ -503,11 +433,8 @@ impl Analyzer<'_> {
     }
 }
 
-/// A relation an outer join null-extends, and the `(reference, column)` pairs of the
-/// nullable foreign key it is joined on.
 pub(super) type Matched = (String, Vec<(String, String)>);
 
-/// The operands of a chain of `AND`.
 fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     match expr {
         Expr::Nested(inner) => conjuncts(inner),
@@ -524,14 +451,11 @@ fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     }
 }
 
-/// Whether an outer join always finds its one row, so it never null-extends it: a derived
-/// table that returns exactly one row (an ungrouped aggregate), joined `ON TRUE` or applied.
 fn always_matches(join: &Join, dialect: SqlDialect) -> bool {
     let unconditional = match &join.join_operator {
         JoinOperator::Left(constraint) | JoinOperator::LeftOuter(constraint) => {
             matches!(constraint, JoinConstraint::On(on) if is_true(on))
         }
-        // `OUTER APPLY`, the only other outer join asked about.
         _ => true,
     };
     unconditional
@@ -546,7 +470,6 @@ fn is_true(expr: &Expr) -> bool {
     }
 }
 
-/// Strictest of several parts: NULL if any part can be NULL, else unknown if any is unknown.
 fn any_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
     let mut result = Nullability::NonNull;
     for part in parts {
@@ -559,7 +482,6 @@ fn any_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
     result
 }
 
-/// NULL only if every part can be NULL (`COALESCE`): one non-null part settles it.
 fn all_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
     let mut result = Nullability::Nullable;
     for part in parts {
@@ -572,8 +494,6 @@ fn all_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
     result
 }
 
-/// Whether the frame of a window always holds the current row. The default frame does; a
-/// spelled-out one must start at or before the current row and end at or after it.
 fn frame_holds_current_row(over: Option<&sqlparser::ast::WindowType>) -> bool {
     use sqlparser::ast::{WindowFrameBound::*, WindowType};
     match over {
@@ -585,13 +505,10 @@ fn frame_holds_current_row(over: Option<&sqlparser::ast::WindowType>) -> bool {
     }
 }
 
-/// Whether every row of `select` comes from rows its WHERE lets through: not so for an
-/// aggregate without GROUP BY, which returns a row when none match, or a HAVING.
 pub(super) fn rows_pass_where(select: &Select, dialect: SqlDialect) -> bool {
     select.having.is_none() && (is_grouped(select) || !aggregates(select, dialect))
 }
 
-/// Whether the select list of `select` calls an aggregate.
 fn aggregates(select: &Select, dialect: SqlDialect) -> bool {
     select.projection.iter().any(|item| match item {
         SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
@@ -601,8 +518,6 @@ fn aggregates(select: &Select, dialect: SqlDialect) -> bool {
     })
 }
 
-/// Whether `expr` holds an aggregate call outside any window or subquery.
-/// MySQL's `ANY_VALUE` is not an aggregate: it only exempts its argument from grouping.
 fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
     let within = |inner: &Expr| contains_aggregate(inner, dialect);
     match expr {
@@ -640,7 +555,6 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
     }
 }
 
-/// Whether `expr` is a number literal other than zero.
 fn is_nonzero_number(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => is_nonzero_number(inner),
@@ -652,13 +566,10 @@ fn is_nonzero_number(expr: &Expr) -> bool {
     }
 }
 
-/// Whether `expr` is SQLite's `'now'` time value, in any case.
 fn is_now(expr: &Expr) -> bool {
     matches!(expr, Expr::Value(value) if matches!(&value.value, Value::SingleQuotedString(s) if s.eq_ignore_ascii_case("now")))
 }
 
-/// Grouping expressions that a subtotal row sets to NULL: those inside `ROLLUP`, `CUBE` and
-/// `GROUPING SETS`, and all of them under MySQL's `WITH ROLLUP`.
 fn rolled_up(select: &Select) -> Vec<&Expr> {
     let sqlparser::ast::GroupByExpr::Expressions(by, modifiers) = &select.group_by else {
         return Vec::new();
@@ -676,9 +587,6 @@ fn rolled_up(select: &Select) -> Vec<&Expr> {
     found
 }
 
-/// Whether the SELECT has a plain GROUP BY, so that every group holds at least one row.
-/// `GROUP BY ()`, `ROLLUP`, `CUBE` and `GROUPING SETS` also make a group of all rows, which
-/// may be empty.
 fn is_grouped(select: &Select) -> bool {
     match &select.group_by {
         sqlparser::ast::GroupByExpr::Expressions(by, modifiers) if modifiers.is_empty() => {
@@ -695,7 +603,6 @@ fn is_grouped(select: &Select) -> bool {
     }
 }
 
-/// Whether the query always returns exactly one row: no FROM, or an aggregate without GROUP BY.
 fn returns_one_row(query: &Query, dialect: SqlDialect) -> bool {
     let SetExpr::Select(select) = query.body.as_ref() else {
         return false;
@@ -709,8 +616,6 @@ fn returns_one_row(query: &Query, dialect: SqlDialect) -> bool {
 }
 
 impl<'a> Analyzer<'a> {
-    /// The facts in force inside `select`: those of enclosing queries, minus the names it
-    /// redefines, plus its own joins.
     pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
         facts.without(scope);
@@ -732,14 +637,10 @@ impl<'a> Analyzer<'a> {
         self.narrow_select(select, scope, &facts)
     }
 
-    /// The identity narrowing knows column `name` by: what [`Self::locate_column`] resolves
-    /// a quoted reference to it to, so that a condition on the column and a read of it agree
-    /// whatever the folding of identifiers.
     pub(super) fn column_key(&self, name: &str) -> String {
         fold(&Ident::with_quote('"', name), self.dialect)
     }
 
-    /// Whether `expr` can be NULL under `facts`.
     #[recursive::recursive]
     pub(super) fn nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         if !facts.non_null_exprs.is_empty() || !facts.rolled_up_exprs.is_empty() {
@@ -754,7 +655,6 @@ impl<'a> Analyzer<'a> {
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
         match expr {
             Expr::Nested(inner) | Expr::Collate { expr: inner, .. } => of(inner),
-            // Bytes invalid in the character set convert to NULL.
             Expr::Convert {
                 expr: inner,
                 data_type: None,
@@ -819,7 +719,6 @@ impl<'a> Analyzer<'a> {
             | Expr::IsJson { expr: inner, .. }
             | Expr::IsNormalized { expr: inner, .. } => of(inner),
             Expr::BinaryOp { left, op, right } => match self.json_extract(expr, scope) {
-                // A member every object has is there whenever the object is.
                 Some(value) if !value.missing => of(left),
                 _ => self.binary_nullability(left, op, right, scope, facts),
             },
@@ -932,7 +831,6 @@ impl<'a> Analyzer<'a> {
                 {
                     self.subquery_column(query, scope)
                 } else {
-                    // No row at all reads as NULL.
                     Nullability::Nullable
                 }
             }
@@ -956,9 +854,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A column reference: what its source declares, narrowed by `facts`. A column is
-    /// also non-null where the others of a group a `CHECK` keeps one of are proven NULL
-    /// (`CASE WHEN a IS NOT NULL THEN a ELSE b END`).
     fn column_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
             return Nullability::Unknown;
@@ -989,8 +884,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Whether `args` hold every column of a group a `CHECK` keeps at least one of non-null
-    /// (`num_nonnulls(a, b) = 1`), from a relation that is not null-extended here.
     fn coalesces_checked_group(&self, args: &[&Expr], scope: &Scope, facts: &Facts) -> bool {
         let mut by_relation: Vec<(String, String, Vec<String>)> = Vec::new();
         for arg in args {
@@ -1000,7 +893,6 @@ impl<'a> Analyzer<'a> {
             let Some((reference, table, column)) = self.locate_column(arg, scope) else {
                 continue;
             };
-            // A subtotal row or a null-extended row makes every column NULL at once.
             if facts.column(&reference, &column, Nullability::NonNull) != Nullability::NonNull {
                 continue;
             }
@@ -1015,9 +907,6 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// MySQL casts a value that is not a date or time to one as NULL when it does not read
-    /// as one, such as `CAST('abc' AS DATE)`, and bytes to `CHAR` when they are not valid
-    /// text. A value of unknown type keeps its nullability.
     fn mysql_cast_can_fail(&self, inner: &Expr, data_type: &DataType, scope: &Scope) -> bool {
         let target = data_type.to_string().to_uppercase();
         let temporal = target.starts_with("DATE") || target.starts_with("TIME") || target == "YEAR";
@@ -1038,7 +927,6 @@ impl<'a> Analyzer<'a> {
             })
     }
 
-    /// A row is never NULL, but compared to another it is NULL when one of its fields is.
     fn operand_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         match expr {
             Expr::Tuple(items) => any_nullable(
@@ -1061,7 +949,6 @@ impl<'a> Analyzer<'a> {
     ) -> Nullability {
         use BinaryOperator::*;
         let of = |inner: &Expr| self.operand_nullability(inner, scope, facts);
-        // MySQL gives NULL for a date moved out of its range.
         if self.dialect == SqlDialect::MySql
             && matches!(op, Plus | Minus)
             && [left, right]
@@ -1073,7 +960,6 @@ impl<'a> Analyzer<'a> {
         let mut rules = binary_rules(op)
             .iter()
             .filter(|rule| rule.in_dialect(self.dialect, self.schema.extensions()));
-        // Rules that agree on the nullability, the last for any operands, need no types.
         let agreed = rules.next().filter(|first| {
             let mut last = *first;
             rules.all(|rule| {
@@ -1095,12 +981,10 @@ impl<'a> Analyzer<'a> {
                 RuleNullability::Operands => any_nullable([of(left), of(right)]),
                 RuleNullability::Nullable => Nullability::Nullable,
                 RuleNullability::NonNull => Nullability::NonNull,
-                // The right side is read where the left one is true (AND) or not true (OR).
                 RuleNullability::ShortCircuit => {
                     let left_nullability = of(left);
                     let known = match op {
                         And => self.learn(left, true, scope),
-                        // A left side that is never NULL is false where it is not true.
                         _ if left_nullability == Nullability::NonNull => {
                             self.learn(left, false, scope)
                         }
@@ -1127,7 +1011,6 @@ impl<'a> Analyzer<'a> {
         facts: &Facts,
     ) -> Nullability {
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
-        // PostgreSQL's `substring(s FROM 'pattern')` is NULL when nothing matches.
         let by_pattern = self.dialect == SqlDialect::Postgres
             && from.is_some_and(|from| {
                 !matches!(self.expr(from, scope), Ok(typed) if python_kind(&typed) == Some("int"))
@@ -1145,7 +1028,6 @@ impl<'a> Analyzer<'a> {
         )
     }
 
-    /// `col[1].field`: reading past an array's end or a row's field.
     fn access_nullability(
         &self,
         root: &Expr,
@@ -1157,7 +1039,6 @@ impl<'a> Analyzer<'a> {
         while let Expr::Nested(inner) = bare {
             bare = inner;
         }
-        // A field of a whole-row reference is the column: `(u).name` reads `u.name`.
         let whole_row = match (bare, access_chain) {
             (Expr::Identifier(_), [AccessExpr::Dot(Expr::Identifier(_)), ..])
                 if self.locate_column(bare, scope).is_none()
@@ -1171,18 +1052,14 @@ impl<'a> Analyzer<'a> {
         let mut result = self.nullability(&root, scope, facts);
         for access in chain {
             result = match access {
-                // An index past the end reads as NULL.
                 AccessExpr::Subscript(Subscript::Index { .. }) => Nullability::Nullable,
                 AccessExpr::Subscript(Subscript::Slice { .. }) => result,
-                // A field of a composite value can hold NULL.
                 AccessExpr::Dot(_) => Nullability::Nullable,
             };
         }
         result
     }
 
-    /// Whether the elements of an array, or the rows of a subquery, can be NULL: a non-null
-    /// array still holds NULL elements, unless it is spelled out here.
     fn element_nullability(&self, set: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         match set {
             Expr::Nested(inner) => self.element_nullability(inner, scope, facts),
@@ -1197,7 +1074,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Nullability of the first column of a subquery, as its own query reads it.
     fn subquery_column(&self, query: &Query, scope: &Scope) -> Nullability {
         let columns = self.subquery_columns(query, scope, Reporting::Silent);
         first_column(&columns)
@@ -1214,8 +1090,6 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         facts: &Facts,
     ) -> Nullability {
-        // A branch is read where its WHEN holds and the earlier ones do not; one no row
-        // reaches (`WHEN a IS NULL` where `a` is not NULL) does not count.
         let reached = |branch: &Facts| !branch.contradicts() || facts.contradicts();
         let mut skipped = facts.clone();
         let mut results = Vec::new();
@@ -1234,13 +1108,11 @@ impl<'a> Analyzer<'a> {
                     results.push(self.branch_nullability(&when.result, scope, &taken));
                 }
             }
-            // `taken` is gone, so what the next `WHEN` adds goes into these lists in place.
             let unmatched = self.learn_not_true(&condition, scope, &skipped);
             skipped = skipped
                 .and(unmatched)
                 .and(self.learn_skipped(&condition, scope));
         }
-        // Without ELSE, a row no WHEN matches yields NULL.
         if reached(&skipped) {
             results.push(else_result.map_or(Nullability::Nullable, |expr| {
                 self.branch_nullability(expr, scope, &skipped)
@@ -1249,9 +1121,6 @@ impl<'a> Analyzer<'a> {
         any_nullable(results)
     }
 
-    /// Nullability of the result of a `CASE` branch read under `facts`, in each arm of the
-    /// `CHECK`s of `scope` they leave: `CASE WHEN kind = 'card' THEN card_last4 END` where a
-    /// `CHECK` ties `card_last4` to `kind = 'card'`.
     fn branch_nullability(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         let nullability = self.nullability(result, scope, facts);
         let checked = self.checked(vec![Learned::default()], scope, facts);
@@ -1320,17 +1189,14 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
-        // `ARRAY(SELECT ...)` over no rows is an empty array.
         if name == "ARRAY" && matches!(func.args, FunctionArguments::Subquery(_)) {
             return Nullability::NonNull;
         }
-        // Over no rows MySQL's BIT_AND has every bit set, BIT_OR and BIT_XOR none.
         if self.dialect == SqlDialect::MySql
             && matches!(name.as_str(), "BIT_AND" | "BIT_OR" | "BIT_XOR")
         {
             return Nullability::NonNull;
         }
-        // SQLite's `total` is 0.0 over no rows, its JSON aggregates an empty array or object.
         if self.dialect == SqlDialect::Sqlite
             && matches!(
                 name.as_str(),
@@ -1343,7 +1209,6 @@ impl<'a> Analyzer<'a> {
         {
             return Nullability::NonNull;
         }
-        // SQLite's two-argument MIN and MAX are scalar functions.
         if matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2 {
             return any_nullable(args.iter().map(|arg| of(arg)));
         }
@@ -1355,8 +1220,6 @@ impl<'a> Analyzer<'a> {
         }
         let behavior = info.map_or(Behavior::Scalar, |info| info.behavior);
         if behavior != Behavior::Scalar {
-            // A window function over its frame sees the current row, unless the frame is
-            // spelled out.
             if behavior == Behavior::NullOnFewRows {
                 return Nullability::Nullable;
             }
@@ -1384,11 +1247,9 @@ impl<'a> Analyzer<'a> {
                 arg
             };
         }
-        // Without `missing_ok`, a setting that is not there is an error; with it, NULL.
         if name == "CURRENT_SETTING" && args.len() == 2 {
             return Nullability::Nullable;
         }
-        // `string_to_table`'s `null_string` makes the pieces equal to it NULL.
         if name == "STRING_TO_TABLE" && args.len() == 3 {
             return Nullability::Nullable;
         }
@@ -1400,8 +1261,6 @@ impl<'a> Analyzer<'a> {
                 [value, _, default] => any_nullable([of(value), of(default)]),
                 _ => Nullability::Nullable,
             },
-            // A frame without the current row can be empty.
-            // The remainder by zero is NULL in SQLite and MySQL.
             "MOD" if !postgres && args.get(1).is_some_and(|d| is_nonzero_number(d)) => {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }
@@ -1442,7 +1301,6 @@ mod tests {
         "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b TEXT NOT NULL, c TEXT);
         CREATE TABLE u (id INTEGER PRIMARY KEY, t_id INTEGER NOT NULL, n INTEGER);";
 
-    /// One mark per result column: `N` nullable, `-` non-null, `?` unknown.
     fn marks(sql: &str) -> String {
         marks_in(sql, "postgres")
     }
@@ -1629,22 +1487,18 @@ mod tests {
             marks("SELECT count(*), max(id), avg(id), array_agg(a) FROM t"),
             "-NNN"
         );
-        // Every group has a row, so only a nullable argument yields NULL.
         assert_eq!(
             marks("SELECT b, count(*), max(id), max(a), array_agg(a) FROM t GROUP BY b"),
             "---N-"
         );
-        // A FILTER can leave a group empty.
         assert_eq!(
             marks("SELECT b, max(id) FILTER (WHERE a > 1) FROM t GROUP BY b"),
             "-N"
         );
-        // Percentiles, correlations and sample statistics can be NULL for any group.
         assert_eq!(
             marks("SELECT b, percentile_cont(0.5) WITHIN GROUP (ORDER BY id), percentile_disc(0.5) WITHIN GROUP (ORDER BY id), corr(id, id), covar_samp(id, id), covar_pop(id, id), regr_slope(id, id), stddev(id), var_samp(id), regr_count(id, id), mode() WITHIN GROUP (ORDER BY id) FROM t GROUP BY b"),
             "-NNNNNNNN-N"
         );
-        // GROUP BY () is a single group over possibly no rows.
         assert_eq!(marks("SELECT max(id) FROM t GROUP BY ()"), "N");
         assert_eq!(marks("SELECT max(id) FROM t GROUP BY ROLLUP (b)"), "N");
     }
@@ -1683,13 +1537,11 @@ mod tests {
 
     #[test]
     fn test_scalar_subqueries() {
-        // Zero rows read as NULL.
         assert_eq!(
             marks("SELECT (SELECT b FROM u WHERE u.id = t.id) FROM t"),
             "N"
         );
         assert_eq!(marks("SELECT (SELECT id FROM t LIMIT 1) FROM t"), "N");
-        // One row, whose column decides.
         assert_eq!(
             marks("SELECT (SELECT 1), (SELECT NULL), (SELECT count(*) FROM u) FROM t"),
             "-N-"

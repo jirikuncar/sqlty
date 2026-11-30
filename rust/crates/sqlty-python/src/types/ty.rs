@@ -7,7 +7,6 @@
 
 use std::sync::{Arc, LazyLock};
 
-/// What decides whether two bases can be combined: the ancestor that adds instance state.
 enum Layout {
     Object,
     Own,
@@ -17,7 +16,6 @@ enum Layout {
 pub struct Class {
     pub name: String,
     pub module: String,
-    /// The method resolution order after the class itself, `object` included.
     mro: Vec<Arc<Class>>,
     layout: Layout,
     subclassable: bool,
@@ -84,7 +82,6 @@ fn solid(class: &Arc<Class>) -> Option<Arc<Class>> {
     }
 }
 
-/// The C3 linearization of a class with `bases`, the class itself left out.
 fn linearize(bases: &[Arc<Class>]) -> Option<Vec<Arc<Class>>> {
     let mut sequences: Vec<Vec<Arc<Class>>> = bases
         .iter()
@@ -250,8 +247,6 @@ pub struct NewType {
     pub supertype: Ty,
 }
 
-/// Drops a chain of `NewType`s link by link: the derived drop recurses once per link and
-/// overflows the stack on a long chain.
 impl Drop for NewType {
     fn drop(&mut self) {
         let mut next = std::mem::replace(&mut self.supertype, Ty::Never);
@@ -384,7 +379,6 @@ impl Ty {
         }
     }
 
-    /// `isinstance(tp, type) and not typing.get_args(tp)`.
     fn plain(&self) -> Option<&Arc<Class>> {
         match self {
             Ty::Class(class) => Some(class),
@@ -401,7 +395,6 @@ impl Ty {
         }
     }
 
-    /// The spelling of the type inside the `repr` of another.
     fn item(&self) -> String {
         match self {
             Ty::Never => "typing.Never".to_string(),
@@ -409,7 +402,6 @@ impl Ty {
             Ty::Class(class) => qualified(class),
             Ty::Generic(origin, args) if args.is_empty() => format!("{}[()]", qualified(origin)),
             Ty::Generic(origin, args) => format!("{}[{}]", qualified(origin), items(args)),
-            // `Literal[()]` holds the empty tuple.
             Ty::Literal(values) if values.is_empty() => "typing.Literal[()]".to_string(),
             Ty::Literal(values) => {
                 let values: Vec<String> = values.iter().map(Lit::repr).collect();
@@ -462,7 +454,6 @@ impl Ty {
             .map(|member| match member {
                 Ty::Class(_) if member.is_none() || member.is_top() => Some(true),
                 Ty::NewType(_) => member.base().admits_none(),
-                // `None` is never a value of the `Literal`s read here.
                 Ty::Class(_) | Ty::Generic(..) | Ty::Literal(_) => Some(false),
                 Ty::Never | Ty::Union(_) => None,
             })

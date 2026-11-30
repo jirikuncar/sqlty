@@ -90,19 +90,15 @@ pub type Rewritten = (
     Vec<(Range<usize>, Range<usize>)>,
 );
 
-/// `-- name: <name><suffix>`, aiosql's header and sqlc's, told apart by sqlc's `:kind`.
 static NAME_HEADER: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*name:[ \t]*([A-Za-z_][\w-]*)([^\n]*)$"));
 
-/// The placeholders sqlc and aiosql read and the engine does not; strings, comments, casts
-/// and `@@variables` match first so nothing inside them is rewritten.
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     sqlty_sql::regex(
         r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.n?arg\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
     )
 });
 
-/// `-- :name <name> [:kind]`, PugSQL's header.
 static PUGSQL_HEADER: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*:name[ \t]+([A-Za-z_]\w*)[^\n]*$"));
 
@@ -262,7 +258,6 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
     (out, renames, embeds)
 }
 
-/// The format of the first header of `source`; `file` when it has none.
 fn detect(source: &str) -> Format {
     let name = NAME_HEADER.captures(source);
     let pugsql = PUGSQL_HEADER.find(source);
@@ -281,7 +276,6 @@ fn detect(source: &str) -> Format {
     }
 }
 
-/// Whether what follows a `-- name:` header's name is sqlc's `:kind`.
 fn is_sqlc(rest: &str) -> bool {
     rest.trim_start().starts_with(':')
 }
@@ -358,7 +352,6 @@ pub fn check_queries(
                 .iter()
                 .filter(|(star, _)| statement.contains(&star.start))
                 .collect();
-            // An embed is sqlc's struct of the table, not a star to expand.
             let stars = if embeds.is_empty() {
                 parsed.result_stars()
             } else {

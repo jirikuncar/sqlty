@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Each package's own tests on a coverage-instrumented build, gated on the lines they never run.
-#
-#   scripts/coverage.sh [PACKAGE...]   # python, or a directory of rust/crates; all by default
-#   COVERAGE_BUILD_ONLY=1 scripts/coverage.sh [PACKAGE...]   # build what they run, run nothing
-#
-# Python is the package of src/sqlty and the extension crate (rust/crates/sqlty-ext); every
-# other crate counts only its own tests. Needs a nightly toolchain with llvm-tools (for
-# `#[coverage(off)]`) and cargo-llvm-cov; the `pg` tests run when SQLTY_PG_DSN is set.
-# On exit, scripts/slowest.py prints the slowest packages and tests (and adds them to the
-# GitHub job summary) from the reports in rust/target/test-reports.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-nightly}
@@ -20,7 +10,6 @@ summary() {
   python3 scripts/slowest.py "$reports" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 trap summary EXIT
-# The extension crate is gated with the Python package.
 (($#)) || set -- python $(grep -vx sqlty-ext <<<"$crates")
 runner=test tests=(test)
 if cargo nextest --version >/dev/null 2>&1; then runner=nextest tests=(nextest run); fi
@@ -28,13 +17,10 @@ build_only=()
 if [[ -n ${COVERAGE_BUILD_ONLY:-} && $runner == nextest ]]; then build_only=(-E 'none()' --no-tests=pass)
 elif [[ -n ${COVERAGE_BUILD_ONLY:-} ]]; then build_only=(--no-run); fi
 
-# The JUnit report of the last nextest run (rust/.config/nextest.toml), as $reports/$1.xml.
 report() {
   if [[ $runner == nextest ]]; then cp rust/target/nextest/default/junit.xml "$reports/$1.xml"; fi
 }
 
-# Fails when the crate in $1 leaves more lines unrun than its floor in
-# scripts/coverage-floors.txt (none: 0); asks to lower a floor it is under.
 gate() {
   local others missed floor
   others=$(grep -vx "$1" <<<"$crates" | paste -sd'|')

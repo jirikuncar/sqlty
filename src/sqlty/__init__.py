@@ -12,14 +12,13 @@ else:
 
 
 def __getattr__(name: str) -> str:
-    # ``__version__`` is looked up lazily: importlib.metadata costs ~10 ms to import.
     if name == "__version__":
         import importlib.metadata
 
         try:
             version = importlib.metadata.version(__name__)
         except importlib.metadata.PackageNotFoundError:
-            version = "0.0.0"  # Fallback for development mode
+            version = "0.0.0"
         globals()["__version__"] = version
         return version
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -27,7 +26,6 @@ def __getattr__(name: str) -> str:
 
 __all__ = ["SQL", "UNTYPED", "Bound", "NoParams", "SQLTemplate", "row_form"]
 
-# PEP 695 infers variance, and mypy and pyright infer these invariant.
 R_co = TypeVar("R_co", covariant=True)
 P_contra = TypeVar("P_contra", contravariant=True, default=Any)
 

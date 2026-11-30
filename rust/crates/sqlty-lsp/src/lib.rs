@@ -254,7 +254,6 @@ where
     Ok(())
 }
 
-/// How long a check may hold up `exit`: VS Code kills a server that is alive 2s after it.
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
 /// Serve `connection` until the client shuts it down. `open` loads the workspace of a
@@ -269,7 +268,6 @@ where
     let params: InitializeParams = serde_json::from_value(params)?;
     let encoding = encoding(&params);
     let settings = Settings::new(params.initialization_options.as_ref());
-    // Not `initialize_finish`: lsp-mode may send a request before `initialized`.
     let result = lsp_types::InitializeResult {
         capabilities: capabilities(encoding.clone(), &settings),
         server_info: Some(ServerInfo {
@@ -317,17 +315,14 @@ where
     }
     shared.close();
     drop(jobs);
-    // A check still running is left behind: the process exits without it.
     if done.recv_timeout(EXIT_GRACE) != Err(RecvTimeoutError::Timeout) {
         worker.join().map_err(|_| "the check worker panicked")?;
     }
     Ok(())
 }
 
-/// What the worker does next.
 enum Job {
     Check(Uri),
-    /// The whole-file actions asked for: [`FIX_ALL`], [`FORMAT`], [`REWRITE`] or [`STRIP`].
     Source(lsp_server::RequestId, Uri, Vec<&'static str>),
     Reload,
 }
@@ -335,31 +330,23 @@ enum Job {
 struct Document {
     text: String,
     version: i32,
-    /// A Python buffer; a `sql` one is a query file, which only gets diagnostics.
     python: bool,
-    /// The diagnostics of `version`, the base of its quick fixes.
     diagnostics: Option<(i32, Vec<Diagnostic>)>,
-    /// The text last checked, and what completion reads of it.
     completion: Option<(String, CompletionContext)>,
 }
 
 #[derive(Clone)]
 struct Shared {
     documents: Arc<Mutex<HashMap<Uri, Document>>>,
-    /// What [`Workspace::breaking`] found, by file: published while the file is not open.
     background: Arc<Mutex<HashMap<Uri, Vec<lsp_types::Diagnostic>>>>,
-    /// `None` once the client shut the server down: what a late check finds is dropped.
     sender: Arc<RwLock<Option<Sender<Message>>>>,
     encoding: PositionEncodingKind,
-    /// Whether the client takes `workspace/semanticTokens/refresh`.
     refresh: bool,
-    /// The id of the last request to the client.
     requests: Arc<AtomicI32>,
     completion: bool,
     hover: bool,
     signature_help: bool,
     definition: bool,
-    /// [`Settings::highlights`] of a `.sql` buffer, then of a Python one.
     highlighting: [bool; 2],
 }
 
@@ -390,7 +377,6 @@ impl Shared {
         *self.sender.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// A message the user sees.
     fn message(&self, typ: MessageType, message: String) {
         self.send(Notification::new(
             ShowMessage::METHOD.to_string(),
@@ -398,7 +384,6 @@ impl Shared {
         ));
     }
 
-    /// A line in the output channel of the client.
     fn log(&self, message: String) {
         self.send(Notification::new(
             LogMessage::METHOD.to_string(),
@@ -409,7 +394,6 @@ impl Shared {
         ));
     }
 
-    /// Ask the client to request the semantic tokens of its buffers again.
     fn refresh(&self) {
         if self.refresh {
             let id = self.requests.fetch_add(1, Ordering::Relaxed);
@@ -505,7 +489,6 @@ impl Shared {
         }
     }
 
-    /// Read the projects again, then check every open buffer.
     fn reload(&self, jobs: &mpsc::Sender<Job>) {
         let _ = jobs.send(Job::Reload);
         for uri in self.documents().keys() {
@@ -646,7 +629,6 @@ impl Shared {
     }
 }
 
-/// UTF-8 when the client offers it, as offsets need no conversion then; else UTF-16.
 fn encoding(params: &InitializeParams) -> PositionEncodingKind {
     let offered = params
         .capabilities
@@ -660,8 +642,6 @@ fn encoding(params: &InitializeParams) -> PositionEncodingKind {
     }
 }
 
-/// What the server does; completion, hover, signature help and highlighting only when the
-/// client did not turn them off.
 fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCapabilities {
     ServerCapabilities {
         position_encoding: Some(encoding),
@@ -736,8 +716,6 @@ fn refresh_support(params: &InitializeParams) -> bool {
         .unwrap_or(false)
 }
 
-/// The workspace folders, else the root of the client; a file outside them all is its
-/// directory's project.
 #[allow(deprecated)]
 fn roots(params: &InitializeParams) -> Vec<PathBuf> {
     let folders = params
@@ -751,7 +729,6 @@ fn roots(params: &InitializeParams) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether a change to `uri` changes the settings or the schema of its project.
 fn is_config(uri: &Uri) -> bool {
     let path = uri.path().as_str();
     ["/pyproject.toml", "/sqlty.toml", "/Cargo.toml", ".sql"]

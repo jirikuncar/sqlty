@@ -1,35 +1,3 @@
-//! The schema catalog: what a schema defines, and how names resolve against it.
-//!
-//! [`load`] reads schema DDL (split by [`crate::ddl`]) into a [`Catalog`]. Statements
-//! are applied in file order; one whose dependencies are not defined yet (an `ALTER` of
-//! a table created further down, a view over a later view, `LIKE` / `INHERITS` /
-//! `PARTITION OF` a later table) is retried until nothing changes, so migrations load in
-//! any order. The catalog holds:
-//!
-//! - relations: tables, with each column's type, nullability and allowed values, and views
-//! - enum, domain and composite types, and function return types
-//! - the `search_path`, and the built-in `pg_catalog` / `information_schema` relations
-//!
-//! The analyzer asks a [`Catalog`] by name: [`Catalog::table`], [`Catalog::view`],
-//! [`Catalog::user_type`], [`Catalog::composite`] and [`Catalog::function`]. A name is
-//! `table`, or `schema.table` in PostgreSQL; a bare name tries `pg_catalog`, then each
-//! schema of the `search_path` (`public` unless the schema sets it), and no other schema.
-//! PostgreSQL names keep the case of a quoted identifier and fold an unquoted one to lower
-//! case. A table the schema changes in a way this module cannot follow (unparsable
-//! `ALTER TABLE`, an unknown `LIKE` source) has an unknown shape: it resolves to nothing,
-//! so no column of it gets a type.
-//!
-//! Submodules:
-//!
-//! - `names`: identifier folding and lookup keys
-//! - `columns`: raw columns, `CHECK` and nullability handling
-//! - `loader`: the operation queue, tables, views, types, functions and `DROP`
-//! - `alter`: `ALTER TABLE` / `ALTER TYPE` semantics
-//! - `resolve`: raw definitions into the resolved [`Catalog`]
-//! - `index`: sorted names for prefix lookups ([`Catalog::relations_with_prefix`])
-//! - `joins`: the tables a foreign key links, either way ([`Catalog::joins_with_prefix`])
-//! - `read`: statements into operations, and [`load`]
-
 mod alter;
 mod column_index;
 mod columns;
@@ -64,7 +32,6 @@ use index::NameIndex;
 use names::lookup_key;
 use resolve::Resolver;
 
-/// `(python_type, sql_type)`; `None` is unknown.
 pub(crate) type Typed = (Option<String>, Option<String>);
 
 /// A column of a table or composite type.
@@ -93,20 +60,15 @@ pub struct SchemaColumn {
     /// Part of the table's primary key, which PostgreSQL lets a grouped query select
     /// the table's other columns by.
     pub primary_key: bool,
-    /// Part of a foreign key the table declares.
     pub(crate) foreign_key: bool,
     /// The labels of the enum the column has, `None` for other types.
     pub allowed_values: Option<Arc<[String]>>,
-    /// The values of a `Literal` `python_type`, as data.
     pub(crate) values: Option<Arc<[crate::values::Value]>>,
     /// MySQL's `INVISIBLE`: read only by name, left out of `SELECT *` and of an `INSERT`
     /// without a column list.
     pub invisible: bool,
 }
 
-/// A domain, enum or composite type as its columns see it: the SQL type they show (a
-/// domain's base type, an enum's own name) and the Python type when that is a `Literal`
-/// of the enum's labels.
 #[derive(Clone, Debug)]
 pub(crate) struct UserType {
     pub sql_type: String,
@@ -117,21 +79,14 @@ pub(crate) struct UserType {
     pub values: Option<Arc<[crate::values::Value]>>,
 }
 
-/// What a function returns.
 #[derive(Clone, Debug)]
 pub(crate) enum FunctionReturn {
-    /// One value of a type.
     Scalar(Typed),
-    /// `SETOF type`: one value per row.
     SetOf(Typed),
-    /// `RETURNS TABLE(...)`, `SETOF table` or several `OUT` parameters: rows of columns.
     Rows(Vec<SchemaColumn>),
-    /// A table's row type: one value, or in `FROM` one row of the table's columns. Each is
-    /// nullable, as a function that returns `NULL` gives a row of NULLs.
     Row(Typed, Vec<SchemaColumn>),
 }
 
-/// A function overload.
 #[derive(Clone, Debug)]
 pub(crate) struct Function {
     /// Arguments a call must give.
@@ -145,8 +100,6 @@ pub(crate) struct Function {
     pub strict: bool,
 }
 
-/// A foreign key that holds for every row: `columns` of a table equal `referred` of
-/// the table `table` (a catalog key), or one of them is NULL.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ForeignKey {
     pub columns: Vec<String>,
@@ -157,24 +110,16 @@ pub(crate) struct ForeignKey {
 #[derive(Clone, Debug)]
 struct TableRelation {
     columns: Vec<SchemaColumn>,
-    /// Groups of columns a `CHECK` keeps at least one of non-null.
     nonnull_groups: Vec<Vec<String>>,
-    /// Its `CHECK` constraints that tie columns to a discriminator.
     checks: Vec<Expr>,
-    /// The statements a `BEFORE` row trigger fires for.
     row_triggers: RowEvents,
     foreign_keys: Vec<ForeignKey>,
-    /// Every foreign key declared, `NOT VALID`, deferrable and `NOT ENFORCED` ones included.
     declared_foreign_keys: Vec<ForeignKey>,
-    /// Columns of each `UNIQUE` constraint or unique index.
     unique: Vec<Vec<String>>,
     row_security: bool,
     force_row_security: bool,
-    /// The bytes of the latest statement that changed `row_security` or `force_row_security`.
     row_security_at: Range<usize>,
     policies: Vec<policies::Policy>,
-    /// `(hash of the name, position in columns)`, sorted, so that a column is found in
-    /// O(log width) integer comparisons and one of names.
     by_name: Vec<(u32, u32)>,
 }
 
@@ -194,12 +139,10 @@ impl TableRelation {
         self
     }
 
-    /// The first column named `name`.
     fn column(&self, name: &str) -> Option<&SchemaColumn> {
         self.position(name).map(|at| &self.columns[at])
     }
 
-    /// Where the first column named `name` is among the columns.
     fn position(&self, name: &str) -> Option<usize> {
         let hash = name_hash(name);
         let at = self.by_name.partition_point(|&(h, _)| h < hash);
@@ -215,7 +158,6 @@ impl TableRelation {
 enum Relation {
     Table(TableRelation),
     View(Vec<Column>),
-    /// Defined, but its shape is not known.
     Unknown,
 }
 
@@ -224,12 +166,10 @@ enum Relation {
 #[derive(Clone, Default)]
 pub struct Catalog {
     data: Arc<CatalogData>,
-    /// The named databases queries are routed to, when the schema was loaded with them.
     pub(crate) databases: Option<Arc<crate::analyzer::Databases>>,
 }
 
 impl Catalog {
-    /// This catalog, routing queries to `databases`.
     pub(crate) fn routed(&self, databases: crate::analyzer::Databases) -> Self {
         Self {
             data: Arc::clone(&self.data),
@@ -252,7 +192,6 @@ impl std::ops::Deref for Catalog {
 }
 
 impl std::ops::DerefMut for Catalog {
-    /// Unique while the loader builds it, so this never copies.
     fn deref_mut(&mut self) -> &mut CatalogData {
         Arc::make_mut(&mut self.data)
     }
@@ -261,56 +200,33 @@ impl std::ops::DerefMut for Catalog {
 /// What a [`Catalog`] reads, shared between the databases that load one schema.
 #[derive(Clone, Default)]
 pub struct CatalogData {
-    /// `schema.name` -> relation.
     relations: FxHashMap<Arc<str>, Relation>,
-    /// `schema.name` -> domain and enum types.
     types: FxHashMap<String, UserType>,
-    /// `schema.name` -> composite type fields in declaration order.
     composites: FxHashMap<String, Vec<SchemaColumn>>,
-    /// `schema.name` -> overloads; a function of unknown shape is absent.
     functions: FxHashMap<Arc<str>, Vec<Function>>,
-    /// `schema.name` of the functions the schema defines but whose shape is unknown.
     unknown_functions: FxHashMap<Arc<str>, ()>,
-    /// `schema.name` of every domain, enum and composite type the schema defines, those
-    /// of unknown shape included.
     type_names: FxHashMap<Arc<str>, ()>,
-    /// Schemas a bare name is looked up in, in order.
     search_path: Vec<String>,
-    /// The extensions rules know that the schema creates.
     extensions: Extensions,
-    /// The schemas those extensions are in.
     extension_schemas: Vec<String>,
-    /// Relations the schema itself defines, built-ins not counted.
     user_relations: usize,
     postgres: bool,
-    /// The Python types the project sets for SQL types and columns.
     overrides: Arc<TypeOverrides>,
-    /// Sorted names for prefix lookups, sharing the keys above; built once by `load`.
     index: NameIndex,
-    /// The tenant keys of each table, built on first use; see [`Catalog::tenant_keys`].
     tenants: OnceLock<FxHashMap<Arc<str>, Vec<Vec<String>>>>,
-    /// Where the schema defines each of its own relations, sharing the keys above.
     sources: FxHashMap<Arc<str>, Source>,
 }
 
-/// Where the schema last defined a relation and its columns, and what `COMMENT` says of
-/// them: bytes of the schema text it was loaded from.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Source {
-    /// The statement that last defined or renamed it.
     pub(crate) at: Range<u32>,
-    /// The statement that last defined each column of a table, in the table's order; a
-    /// view's columns are defined by its own statement.
     columns: Box<[Range<u32>]>,
-    /// Behind a pointer: most relations have none.
     comments: Option<Box<Comments>>,
 }
 
-/// What `COMMENT` says of a relation and its columns.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Comments {
     pub(super) relation: Option<Box<str>>,
-    /// `(position, comment)` of the columns that have one, by position.
     pub(super) columns: Box<[(u32, Box<str>)]>,
 }
 
@@ -324,7 +240,6 @@ impl Source {
         }
     }
 
-    /// The statement that defines the column at `position`.
     pub(crate) fn column_at(&self, position: usize) -> Range<u32> {
         self.columns.get(position).unwrap_or(&self.at).clone()
     }
@@ -349,19 +264,12 @@ impl Source {
 /// stored as an integer.
 #[derive(Clone, Debug, Default)]
 pub struct TypeOverrides {
-    /// Canonical SQL type name without parameters (`DATE`, `DECIMAL`) -> Python type.
     types: FxHashMap<String, String>,
-    /// `table.column`, folded -> Python type.
     columns: FxHashMap<String, String>,
-    /// `table.column`, folded -> the deprecation `[tool.sqlty.deprecated-columns]` gives it.
     deprecated: FxHashMap<String, Deprecation>,
-    /// The tenant table and the tenant keys `[tool.sqlty.tenancy]` excludes or adds.
     tenancy: Option<Tenancy>,
 }
 
-/// `[tool.sqlty.tenancy]`: the table whose rows are the tenants, as written (empty for
-/// none), the `table.column` keys it excludes or adds, folded and without a schema, and
-/// the functions whose result is the session's tenant, folded.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Tenancy {
     table: String,
@@ -370,8 +278,6 @@ struct Tenancy {
     session_functions: Vec<String>,
 }
 
-/// The key of the tenancy among the `types` pairs of [`TypeOverrides::new`]; the value is
-/// `table\texclude\tcolumns\tsession-functions`, each list comma-separated.
 const TENANCY: &str = "&tenancy";
 
 /// The `types` pair [`TypeOverrides::new`] reads as `[tool.sqlty.tenancy]`: the tenant
@@ -399,13 +305,11 @@ pub fn tenancy_type(
     (TENANCY.to_string(), value)
 }
 
-/// `table.column` folded, without the table's schema.
 fn column_key(key: &str) -> String {
     let (table, column) = key.rsplit_once('.').unwrap_or(("", key));
     format!("{}.{}", short_name(table), column.to_lowercase())
 }
 
-/// A table name folded, without its schema.
 fn short_name(table: &str) -> String {
     table.rsplit('.').next().unwrap_or(table).to_lowercase()
 }
@@ -419,8 +323,6 @@ pub struct Deprecation {
     pub remove_after: Option<String>,
 }
 
-/// The key prefix of a deprecated column among the `types` pairs of
-/// [`TypeOverrides::new`]; the value is `replacement\tremove-after`, either part empty.
 const DEPRECATED: &str = "!";
 
 /// The `types` pair [`TypeOverrides::new`] reads as the deprecation of `table.column`: the
@@ -523,8 +425,6 @@ impl TypeOverrides {
             && self.tenancy.is_none()
     }
 
-    /// The modules the Python types name, to import where a row type spells one:
-    /// `app.models` for `app.models.Status`.
     fn modules(&self) -> Vec<String> {
         static DOTTED: LazyLock<regex::Regex> =
             LazyLock::new(|| crate::regex(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+"));
@@ -564,7 +464,6 @@ impl TypeOverrides {
     }
 }
 
-/// A canonical type's name without its parameters: `DECIMAL(10, 2)` is `DECIMAL`.
 fn base_name(sql_type: &str) -> &str {
     sql_type.split(['(', '<']).next().unwrap_or_default().trim()
 }
@@ -572,7 +471,6 @@ fn base_name(sql_type: &str) -> &str {
 const BUILTIN_SCHEMAS: [&str; 2] = ["pg_catalog", "information_schema"];
 
 impl Catalog {
-    /// `name` as this dialect keys it: other dialects have no schemas, so `db.t` is `t`.
     fn norm<'a>(&self, name: &'a str) -> &'a str {
         if self.postgres {
             name
@@ -588,14 +486,12 @@ impl Catalog {
             .and_then(|key| self.relations.get(key))
     }
 
-    /// The catalog key of the relation `name` the schema itself defines, and where.
     pub(crate) fn source(&self, name: &str) -> Option<(&str, &Source)> {
         let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
         let (key, source) = self.sources.get_key_value(key)?;
         Some((key, source))
     }
 
-    /// The position of the column `column`, folded, among those of the relation `key`.
     pub(crate) fn column_position(&self, key: &str, column: &str) -> Option<usize> {
         match self.relations.get(key)? {
             Relation::Table(table) => table.position(column),
@@ -604,8 +500,6 @@ impl Catalog {
         }
     }
 
-    /// The statements a `BEFORE ... FOR EACH ROW` trigger of the table `name` fires for:
-    /// such a trigger may change any column of the row a `RETURNING` clause returns.
     pub(crate) fn row_triggers(&self, name: &str) -> RowEvents {
         match self.find(name) {
             Some(Relation::Table(table)) => table.row_triggers,
@@ -613,7 +507,6 @@ impl Catalog {
         }
     }
 
-    /// The catalog key of the table `name`, the same for every spelling of it.
     pub(crate) fn table_id(&self, name: &str) -> Option<&str> {
         self.table_entry(name).map(|(key, _)| key)
     }
@@ -630,8 +523,6 @@ impl Catalog {
         }
     }
 
-    /// The foreign keys of the table `name` that hold for every row and that a query sees
-    /// hold: those referencing a table without row-level security.
     pub(crate) fn foreign_keys(&self, name: &str) -> impl Iterator<Item = &ForeignKey> {
         let keys = match self.find(name) {
             Some(Relation::Table(table)) => table.foreign_keys.as_slice(),
@@ -642,8 +533,6 @@ impl Catalog {
         })
     }
 
-    /// The catalog key of the table `name` and every foreign key it declares, whether or
-    /// not it holds for every row, whose referenced table still has the referenced columns.
     pub(crate) fn declared_foreign_keys(&self, name: &str) -> Option<(&str, Vec<&ForeignKey>)> {
         let (key, table) = self.table_entry(name)?;
         let current = |fk: &&ForeignKey| {
@@ -656,12 +545,6 @@ impl Catalog {
         ))
     }
 
-    /// The tenant keys of the table `name`: the primary key of the tenant table of
-    /// `[tool.sqlty.tenancy]` and the columns of each foreign key to it, and each column a
-    /// PostgreSQL policy pins to a session value, less the keys `exclude` names, plus each
-    /// column of `columns`. Pinning every column of one key scopes a row. `None` for a table
-    /// that has none, and for one whose forced policies pin one for every command, which
-    /// the database scopes itself.
     pub(crate) fn tenant_keys(&self, name: &str) -> Option<&[Vec<String>]> {
         let key = self.table_id(name)?;
         self.tenants().get(key).map(Vec::as_slice)
@@ -671,7 +554,6 @@ impl Catalog {
         self.tenants.get_or_init(|| self.build_tenant_keys())
     }
 
-    /// The tenant keys of every table, once per schema.
     fn build_tenant_keys(&self) -> FxHashMap<Arc<str>, Vec<Vec<String>>> {
         let mut found = FxHashMap::default();
         let none = Tenancy::default();
@@ -703,7 +585,6 @@ impl Catalog {
                 .filter(|fk| Some(fk.table.as_str()) == tenant)
                 .map(|fk| fk.columns.clone());
             let is_tenant = Some(&**key) == tenant;
-            // The tenant table's own keys to itself (`parent_id`) name another tenant.
             let referencing = referencing.filter(|_| !is_tenant);
             let own_key = (is_tenant && !primary.is_empty()).then_some(primary);
             let names: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
@@ -802,7 +683,6 @@ impl Catalog {
         found
     }
 
-    /// Whether `name` is the tenant table of `[tool.sqlty.tenancy]`.
     pub(crate) fn is_tenant_table(&self, name: &str) -> bool {
         let tenancy = self.overrides.tenancy.as_ref();
         tenancy.is_some_and(|t| {
@@ -811,14 +691,10 @@ impl Catalog {
         })
     }
 
-    /// Whether a table has a tenant key, configured or read from its policies.
     pub(crate) fn has_tenancy(&self) -> bool {
         !self.tenants().is_empty()
     }
 
-    /// The keys of the table `name`: its primary key, then each `UNIQUE` constraint or
-    /// unique index. Two rows never share a non-null value of a key. `None` when `name` is
-    /// not a table whose shape is known.
     pub(crate) fn unique_keys(&self, name: &str) -> Option<Vec<Vec<&str>>> {
         let Some(Relation::Table(table)) = self.find(name) else {
             return None;
@@ -842,13 +718,9 @@ impl Catalog {
         )
     }
 
-    /// The entity a column of the table `name` holds a key of: the primary or unique key
-    /// column its foreign keys lead to, as `(table key, column)`. `None` when the column
-    /// is no key and references none.
     pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {
         let mut table = self.table_id(name)?;
         let mut column = column;
-        // A foreign key cycle has no root; stop after any chain a schema could hold.
         for _ in 0..32 {
             let next = self.table_at(table)?.foreign_keys.iter().find_map(|fk| {
                 let at = fk.columns.iter().position(|c| *c == column)?;
@@ -867,9 +739,6 @@ impl Catalog {
         None
     }
 
-    /// Whether `name` is a PostgreSQL system relation (`pg_catalog.x`,
-    /// `information_schema.x`, a bare `pg_*`) that the catalog does not model, so its
-    /// columns are unknown. A relation the schema or the built-ins define is never one.
     pub(crate) fn is_unmodelled_system_relation(&self, name: &str) -> bool {
         self.postgres
             && self.find(name).is_none()
@@ -879,21 +748,17 @@ impl Catalog {
             }
     }
 
-    /// The domain or enum `name`; for a domain, its base type.
     pub(crate) fn user_type(&self, name: &str) -> Option<&UserType> {
         lookup_key(&self.types, &self.search_path, self.norm(name))
             .and_then(|key| self.types.get(key))
     }
 
-    /// Fields of the composite type `name`.
     pub(crate) fn composite(&self, name: &str) -> Option<&[SchemaColumn]> {
         lookup_key(&self.composites, &self.search_path, self.norm(name))
             .and_then(|key| self.composites.get(key))
             .map(Vec::as_slice)
     }
 
-    /// What the function `name` returns when called with `args` arguments, if exactly one
-    /// overload (or only one return type) fits.
     pub(crate) fn function(&self, name: &str, args: usize) -> Option<&FunctionReturn> {
         let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
         let mut fits = self.functions[key]
@@ -904,8 +769,6 @@ impl Catalog {
             .then_some(&first.returns)
     }
 
-    /// Whether an overload of the function `key` (a [`NameRef::key`]) returns rows, so a query
-    /// can read it in `FROM`.
     pub(crate) fn returns_rows(&self, key: &str) -> bool {
         self.functions.get(key).is_some_and(|overloads| {
             overloads
@@ -914,8 +777,6 @@ impl Catalog {
         })
     }
 
-    /// The argument types of the overloads of `name` a call with `args` arguments fits,
-    /// when they agree: what a placeholder passed to it is bound as.
     pub(crate) fn function_args(&self, name: &str, args: usize) -> Option<&[Typed]> {
         let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
         let mut fits = self.functions[key]
@@ -926,8 +787,6 @@ impl Catalog {
             .then_some(first.args.as_slice())
     }
 
-    /// Whether every overload of `name` a call with `args` arguments fits is `STRICT`;
-    /// `None` when none fits.
     pub(crate) fn function_strict(&self, name: &str, args: usize) -> Option<bool> {
         let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
         let mut fits = self.functions[key]
@@ -938,24 +797,20 @@ impl Catalog {
         Some(fits.all(|f| f.strict))
     }
 
-    /// Whether the schema defines a function `name`, whatever is known of what it returns.
     pub(crate) fn defines_function(&self, name: &str) -> bool {
         let name = self.norm(name);
         lookup_key(&self.functions, &self.search_path, name).is_some()
             || lookup_key(&self.unknown_functions, &self.search_path, name).is_some()
     }
 
-    /// The extensions rules know that the schema creates.
     pub(crate) fn extensions(&self) -> Extensions {
         self.extensions
     }
 
-    /// Whether an extension rules know is in `schema`, folded.
     pub(crate) fn has_extension_schema(&self, schema: &str) -> bool {
         self.extension_schemas.iter().any(|within| within == schema)
     }
 
-    /// Whether the schema defines a domain, enum or composite type `name`.
     pub(crate) fn defines_type(&self, name: &str) -> bool {
         lookup_key(&self.type_names, &self.search_path, self.norm(name)).is_some()
     }
@@ -966,7 +821,6 @@ impl Catalog {
         self.overrides.modules()
     }
 
-    /// The deprecation of `column` of the table `relation` names, when it has one.
     pub(crate) fn deprecation(&self, relation: &str, column: &str) -> Option<&Deprecation> {
         self.overrides.deprecation(relation, column)
     }
@@ -976,7 +830,6 @@ impl Catalog {
         self.user_relations == 0
     }
 
-    /// Resolves declared types against this catalog's user types.
     fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
         Resolver {
             types: &self.types,
@@ -986,8 +839,6 @@ impl Catalog {
         }
     }
 
-    /// The SQL type of a column declared `dt`, and its Python type when a domain or enum
-    /// sets it. Domains and enums resolve through the catalog.
     pub(crate) fn resolve_type(
         &self,
         dt: &DataType,
@@ -1007,8 +858,6 @@ fn same_return(a: &FunctionReturn, b: &FunctionReturn) -> bool {
     }
 }
 
-/// An empty catalog, with the built-in relations in PostgreSQL: what queries read
-/// when there is no schema.
 pub(crate) fn empty(dialect: SqlDialect) -> &'static Catalog {
     static POSTGRES: LazyLock<Catalog> = LazyLock::new(|| load("", "postgres").0);
     static OTHER: LazyLock<Catalog> = LazyLock::new(Catalog::default);
@@ -1188,8 +1037,6 @@ mod tests {
 
     #[test]
     fn relations_past_the_schema_columns_are_unknown() {
-        // The built-in relations hold some columns too: the last copies may not fit.
-        // The schema's own text allows fewer than 16 more.
         let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
         let mut sql = wide("big", crate::MAX_COLUMNS) + "CREATE SCHEMA s;\n";
         for i in 0..copies {
@@ -1248,7 +1095,6 @@ mod tests {
         for i in 0..copies {
             sql += &format!("DROP VIEW f{i};\n");
         }
-        // An unknown table holds no columns: renamed over the view, it frees the view's one.
         sql += "DROP TABLE big;\n";
         sql += &wide("e", crate::MAX_COLUMNS + 1);
         sql += "ALTER TABLE e RENAME TO limited;";
@@ -1266,8 +1112,6 @@ mod tests {
 
     #[test]
     fn a_chain_written_backwards_stops_after_max_retried() {
-        // Each pass creates one more table: n passes try about n * n / 2 statements of
-        // some 30 bytes.
         let n = 2 * (loader::MAX_RETRIED as f64 / 16.0).sqrt() as usize;
         let mut sql: String = (0..n)
             .map(|i| format!("CREATE TABLE t{i} (LIKE t{});\n", i + 1))
@@ -1290,8 +1134,6 @@ mod tests {
             .collect()
     }
 
-    /// The fewest writes of a [`crate::MAX_COLUMNS`] wide table that pass
-    /// [`loader::MAX_WRITTEN`] and the allowance of the schema `sql` gives for that many.
     fn writes_past_the_limit(sql: impl Fn(usize) -> String) -> (usize, String) {
         (loader::MAX_WRITTEN / crate::MAX_COLUMNS..)
             .map(|n| (n, sql(n)))
@@ -1316,7 +1158,6 @@ mod tests {
                 ("limit", "1 statements waiting on others".to_string()),
             ]
         );
-        // With nothing waiting, only what is left unread is named.
         let sql = sql.replacen("CREATE TABLE waits (LIKE later);\n", "", 1);
         assert_eq!(
             load(&sql, "postgres").1,
@@ -1326,7 +1167,6 @@ mod tests {
 
     #[test]
     fn statements_waiting_on_others_stop_after_max_written_columns() {
-        // Defined after the indexes on it, so they wait for it.
         let (_, sql) = writes_past_the_limit(|n| indexes(n) + &wide("big", crate::MAX_COLUMNS));
         let (c, skipped) = load(&sql, "postgres");
         assert_eq!(c.table("big").map(<[_]>::len), Some(crate::MAX_COLUMNS));
@@ -1334,7 +1174,6 @@ mod tests {
             skipped,
             [("limit", "1 statements waiting on others".to_string())]
         );
-        // Views that read a table never defined are read last, against what is there.
         let (_, sql) = writes_past_the_limit(|n| {
             wide("big", crate::MAX_COLUMNS)
                 + &indexes(n - 2)
@@ -1556,8 +1395,6 @@ mod tests {
         }
     }
 
-    /// Catches loading that grows quadratically, which takes far longer at these sizes; a
-    /// debug build on a shared CI runner takes up to a second.
     fn assert_fast(sql: &str) -> Catalog {
         let start = std::time::Instant::now();
         let catalog = pg(sql);
@@ -1602,10 +1439,6 @@ mod tests {
         assert_eq!(catalog.view("v1499").unwrap().len(), 1);
     }
 
-    /// A statement on a table costs the same however much the table holds: copying or
-    /// resolving all of it each time made `n` indexes, keys, triggers or added columns on
-    /// one table take O(n²). Counts heap allocations, which a copy of the table makes in
-    /// proportion to its size.
     #[test]
     fn statements_on_one_table_do_not_copy_it() {
         let head = "CREATE TABLE t (id int PRIMARY KEY, a int, b int);
@@ -1665,11 +1498,8 @@ mod tests {
                 let sql = format!("{head}{}", statements(n));
                 crate::analyzer::allocations(|| drop(load(&sql, dialect)))
             };
-            // The first load also reads what every load shares.
             allocations(0);
             let (base, small, large) = (allocations(0), allocations(100), allocations(400));
-            // Linear: four times the statements, four times the work. A copy per statement
-            // made it more than ten.
             assert!(
                 (large - base) < 5 * (small - base),
                 "{dialect} {:?}: {} then {} allocations",
@@ -1680,7 +1510,6 @@ mod tests {
         }
     }
 
-    /// The statements a table takes in place change it as a copy would.
     #[test]
     fn statements_on_one_table_change_it_as_before() {
         let c = pg("CREATE TABLE t (id int PRIMARY KEY, a int, b int);
@@ -1787,9 +1616,6 @@ mod tests {
         assert_eq!(c.table("u").unwrap()[0].sql_type, "FEEL");
     }
 
-    /// A synthetic schema of `tables` tables, 12 columns each, a view over every third
-    /// table, one enum and one domain. `head` goes first; `every_ten` follows each tenth table, with
-    /// `{n}` replaced by the table number.
     fn synthetic(tables: usize, every_ten: &str, head: &str) -> String {
         let mut sql = String::from(
             "CREATE TYPE mood AS ENUM ('a', 'b', 'c');\nCREATE DOMAIN pct AS integer CHECK (VALUE >= 0);\n",
@@ -1813,8 +1639,6 @@ mod tests {
         sql
     }
 
-    /// Timing of loading a 270-table schema. Run with
-    /// `cargo test --release -p sqlty-sql -- --ignored --nocapture perf_`.
     #[test]
     #[ignore = "timing, run by hand in release mode"]
     fn perf_synthetic_schema_load() {
@@ -1847,8 +1671,6 @@ mod tests {
         }
     }
 
-    /// A view read first caches the catalog; the functions after it must not each rebuild
-    /// the function table. Time should grow about linearly with the count.
     #[test]
     #[ignore = "timing, run by hand in release mode"]
     fn perf_view_then_many_functions() {
@@ -1868,8 +1690,6 @@ mod tests {
         }
     }
 
-    /// The common column types `canonical_type` answers without formatting the AST must
-    /// spell exactly what the general path does, in every dialect.
     #[test]
     fn canonical_type_of_common_types_is_the_same_in_every_dialect() {
         use sqlparser::dialect::GenericDialect;
@@ -1930,8 +1750,6 @@ mod tests {
             .collect()
     }
 
-    /// A view created after the catalog was cached sees what the statements before it
-    /// did to functions, exactly as if the catalog had been built from scratch.
     #[test]
     fn test_views_see_functions_changed_after_the_cache_was_built() {
         let c = pg("CREATE TABLE t (id int);
@@ -1947,7 +1765,6 @@ mod tests {
         assert_eq!(view_cols(&c, "v4"), ["x:?"]);
     }
 
-    /// `SETOF table` functions follow later changes to the table without a rebuild.
     #[test]
     fn test_setof_table_function_follows_alter_after_the_cache_was_built() {
         let c = pg("CREATE TABLE t (id int);
@@ -1962,8 +1779,6 @@ mod tests {
         assert_eq!(view_cols(&c, "v3"), ["id:INT", "name:TEXT"]);
     }
 
-    /// A view after each function resolves only the functions that changed since the last
-    /// one, not all of them.
     #[test]
     fn test_functions_between_views_resolve_once() {
         let mut sql = String::new();
@@ -1979,14 +1794,12 @@ mod tests {
         let builtin = resolve::FUNCTIONS_RESOLVED.with(|count| count.replace(0));
         let c = pg(&sql);
         assert_eq!(view_cols(&c, "v199"), ["id:INT"]);
-        // Once before its view, once in the final build.
         assert_eq!(
             resolve::FUNCTIONS_RESOLVED.with(std::cell::Cell::get),
             2 * (200 + builtin)
         );
     }
 
-    /// A function returning a table's row follows a later change to the table.
     #[test]
     fn test_function_returning_a_row_follows_its_table() {
         let c = pg("CREATE TABLE t (id int);
@@ -2057,7 +1870,6 @@ mod tests {
         assert_eq!(tables, ["c"]);
     }
 
-    /// Functions do not force the catalog to be built again.
     #[test]
     fn test_functions_and_noop_alters_do_not_rebuild_the_catalog() {
         resolve::BUILDS.with(|count| count.set(0));
@@ -2069,9 +1881,7 @@ mod tests {
             ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES t (id);
             CREATE VIEW v2 AS SELECT id FROM t;
             DROP FUNCTION f();");
-        // One build for the first view, one at the end of the load.
         assert_eq!(resolve::BUILDS.with(std::cell::Cell::get), 2);
-        // Views waiting under another `search_path` than the last switch it once.
         let builds = |n: usize| {
             let mut sql = String::from("CREATE SCHEMA app; SET search_path TO app, public;\n");
             for i in 0..n {

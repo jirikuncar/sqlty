@@ -44,7 +44,6 @@ pub struct Related {
     pub message: String,
     /// Its bytes in the query, when known.
     pub span: Option<Range<usize>>,
-    /// Where sqlparser read it, turned into `span` once the query's text is at hand.
     pub(crate) at: Span,
 }
 
@@ -59,7 +58,6 @@ impl Related {
 }
 
 impl NameDiagnostic {
-    /// A diagnostic of `rule` saying `message`, about no name.
     pub(crate) fn new(rule: Rule, message: impl Into<String>) -> Self {
         found(rule, message.into())
     }
@@ -67,26 +65,17 @@ impl NameDiagnostic {
 
 #[derive(Default)]
 struct Inner {
-    /// Whether anything is collected; the analyzer skips the work of explaining otherwise.
     enabled: bool,
-    /// Each diagnostic with where sqlparser read its node, empty when unknown.
     items: Vec<(NameDiagnostic, Span)>,
-    /// The rules of `items` by message, each pair recorded once.
     recorded: FxHashMap<String, Vec<Rule>>,
-    /// The spans of the nodes being analyzed, innermost last; see [`Diagnostics::at`].
     at: Vec<Span>,
-    /// Untyped results accounted for so far, recorded or deliberately silent.
     explained: usize,
-    /// Whether a completion placeholder is looked for.
     probing: bool,
-    /// What the completion placeholder could name or hold, once the analyzer reaches it.
     probe: Option<Vec<crate::analyzer::Candidate>>,
-    /// What each name resolved to, when highlighting asked for it.
     names: Option<Vec<(Span, crate::highlight::Highlight)>>,
 }
 
 impl Inner {
-    /// Drop the items from `start` on that `keep` rejects.
     fn drop_since(&mut self, start: usize, keep: impl Fn(Rule) -> bool) {
         if self
             .items
@@ -112,13 +101,10 @@ impl Inner {
     }
 }
 
-/// A shared, append-only list of diagnostics; clones record into the same list.
 #[derive(Clone, Default)]
 pub(crate) struct Diagnostics(Rc<RefCell<Inner>>);
 
 impl Diagnostics {
-    /// A sink that collects; the default one drops everything, and callers that only want
-    /// types pay nothing for diagnostics.
     pub(crate) fn collecting() -> Self {
         Diagnostics(Rc::new(RefCell::new(Inner {
             enabled: true,
@@ -126,7 +112,6 @@ impl Diagnostics {
         })))
     }
 
-    /// A sink that collects and records what the completion placeholder completes to.
     pub(crate) fn probing() -> Self {
         Diagnostics(Rc::new(RefCell::new(Inner {
             enabled: true,
@@ -135,12 +120,10 @@ impl Diagnostics {
         })))
     }
 
-    /// The columns [`Diagnostics::probe`] recorded, when the analyzer reached the placeholder.
     pub(crate) fn probed(&self) -> Option<Vec<crate::analyzer::Candidate>> {
         self.0.borrow_mut().probe.take()
     }
 
-    /// Record what the completion placeholder could name; the first record wins.
     pub(crate) fn probe(&self, candidates: impl FnOnce() -> Vec<crate::analyzer::Candidate>) {
         let mut inner = self.0.borrow_mut();
         if inner.enabled && inner.probe.is_none() {
@@ -148,7 +131,6 @@ impl Diagnostics {
         }
     }
 
-    /// A sink that also keeps what each name resolves to, for [`Diagnostics::names`].
     pub(crate) fn naming() -> Self {
         Diagnostics(Rc::new(RefCell::new(Inner {
             enabled: true,
@@ -157,7 +139,6 @@ impl Diagnostics {
         })))
     }
 
-    /// Record that the name sqlparser read at `span` is `kind`, when naming.
     pub(crate) fn name(&self, span: Span, kind: crate::highlight::Highlight) {
         let mut inner = self.0.borrow_mut();
         inner
@@ -166,34 +147,27 @@ impl Diagnostics {
             .for_each(|names| names.push((span, kind)));
     }
 
-    /// Whether names are recorded.
     pub(crate) fn names_wanted(&self) -> bool {
         self.0.borrow().names.is_some()
     }
 
-    /// Whether the strings a column is compared with or written are wanted: to name them,
-    /// or to complete the placeholder among them.
     pub(crate) fn members_wanted(&self) -> bool {
         let inner = self.0.borrow();
         inner.names.is_some() || inner.probing
     }
 
-    /// The names recorded, in the order the analyzer resolved them.
     pub(crate) fn names(&self) -> Vec<(Span, crate::highlight::Highlight)> {
         self.0.borrow_mut().names.take().unwrap_or_default()
     }
 
-    /// Whether diagnostics are collected. Guard the building of messages with it.
     pub(crate) fn enabled(&self) -> bool {
         self.0.borrow().enabled
     }
 
-    /// Record a diagnostic (once per rule and message) at the node being analyzed.
     pub(crate) fn record(&self, rule: Rule, message: impl Into<String>) {
         self.record_about(rule, message, None, None);
     }
 
-    /// [`Diagnostics::record`] naming the table and column it is about.
     pub(crate) fn record_about(
         &self,
         rule: Rule,
@@ -208,7 +182,6 @@ impl Diagnostics {
         });
     }
 
-    /// [`Diagnostics::record_about`] pointing at `related` places too.
     pub(crate) fn record_related(
         &self,
         rule: Rule,
@@ -223,7 +196,6 @@ impl Diagnostics {
         });
     }
 
-    /// [`Diagnostics::record`], not shown where the rule `by` is on.
     pub(crate) fn record_shadowed(&self, rule: Rule, message: impl Into<String>, by: Rule) {
         self.push(NameDiagnostic {
             shadowed_by: Some(by),
@@ -231,13 +203,10 @@ impl Diagnostics {
         });
     }
 
-    /// Record `item` unless one of its rule and message is recorded already.
     pub(crate) fn push(&self, item: NameDiagnostic) {
         self.add(item, 1);
     }
 
-    /// [`Diagnostics::push`] of a finding about a column that is typed, which explains
-    /// no untyped result.
     pub(crate) fn warn(&self, item: NameDiagnostic) {
         self.add(item, 0);
     }
@@ -265,9 +234,6 @@ impl Diagnostics {
         }
     }
 
-    /// Record at `span` until the guard drops: the name of the node being analyzed, or
-    /// [`Span::empty`] for a node whose diagnostics are not about a name in it. `None` when
-    /// nothing is collected.
     pub(crate) fn at(&self, span: Span) -> Option<At> {
         let mut inner = self.0.borrow_mut();
         inner.enabled.then(|| {
@@ -276,8 +242,6 @@ impl Diagnostics {
         })
     }
 
-    /// Account for an untyped result whose reason is reported elsewhere or is not a
-    /// problem to report (an unknown table already flagged, a missing schema).
     pub(crate) fn explain_silently(&self) {
         let mut inner = self.0.borrow_mut();
         if inner.enabled {
@@ -285,7 +249,6 @@ impl Diagnostics {
         }
     }
 
-    /// Account for `count` untyped results a memoized analysis explained when it first ran.
     pub(crate) fn add_explained(&self, count: usize) {
         let mut inner = self.0.borrow_mut();
         if inner.enabled {
@@ -293,45 +256,36 @@ impl Diagnostics {
         }
     }
 
-    /// How many untyped results are accounted for; unchanged across an expression
-    /// that went untyped means nothing explains it.
     pub(crate) fn explained(&self) -> usize {
         self.0.borrow().explained
     }
 
-    /// Where the list stands, to [`Diagnostics::rewind`] to.
     pub(crate) fn mark(&self) -> (usize, usize) {
         let inner = self.0.borrow();
         (inner.items.len(), inner.explained)
     }
 
-    /// Drop what was recorded after `mark`: an untyped part of an expression whose
-    /// whole turned out typed needs no explanation.
     pub(crate) fn rewind(&self, (items, explained): (usize, usize)) {
         let mut inner = self.0.borrow_mut();
         inner.drop_since(items, |_| false);
         inner.explained = explained;
     }
 
-    /// Drop what was recorded after `mark` under a rule `keep` rejects.
     pub(crate) fn retain_since(&self, (items, _): (usize, usize), keep: impl Fn(Rule) -> bool) {
         self.0.borrow_mut().drop_since(items, keep);
     }
 
-    /// Everything recorded so far, in order, without spans.
     #[cfg(test)]
     #[cfg_attr(coverage_nightly, coverage(off))]
     pub(crate) fn items(&self) -> Vec<NameDiagnostic> {
         self.located().into_iter().map(|(item, _)| item).collect()
     }
 
-    /// Everything recorded so far, in order, with where sqlparser read it.
     pub(crate) fn located(&self) -> Vec<(NameDiagnostic, Span)> {
         self.0.borrow().items.clone()
     }
 }
 
-/// The span [`Diagnostics::at`] pushed, popped on drop.
 pub(crate) struct At(Diagnostics);
 
 impl Drop for At {
@@ -340,7 +294,6 @@ impl Drop for At {
     }
 }
 
-/// A diagnostic of `rule` saying `message`, about no name.
 fn found(rule: Rule, message: String) -> NameDiagnostic {
     NameDiagnostic {
         rule,

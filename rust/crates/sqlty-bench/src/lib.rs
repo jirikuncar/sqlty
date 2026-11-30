@@ -151,7 +151,6 @@ pub fn one_query_schema(tables: usize) -> String {
     out
 }
 
-/// `benchmarks/one_query.sql`: the typical queries `bench-ci` budgets too.
 const TYPICAL: &str = include_str!("../../../../benchmarks/one_query.sql");
 
 /// The queries of [`TYPICAL`] by name, each on one line.

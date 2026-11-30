@@ -131,7 +131,6 @@ func (p *Project) Severities(path string) (severities map[string]string, warning
 	return s.Severities, s.Warnings, err
 }
 
-// decode reads answer into v and frees it.
 func decode(answer *C.Answer, v interface{ err() error }) error {
 	defer C.sqlty_answer_free(answer)
 	var size C.size_t
@@ -139,7 +138,6 @@ func decode(answer *C.Answer, v interface{ err() error }) error {
 	return errors.Join(json.Unmarshal(unsafe.Slice((*byte)(unsafe.Pointer(data)), size), v), v.err())
 }
 
-// byteOffset is the byte of s at units UTF-16 code units, as the engine counts offsets.
 func byteOffset(s string, units int) int {
 	counted := 0
 	for i, r := range s {

@@ -100,7 +100,6 @@ impl Call<'_> {
     }
 }
 
-/// `ParsedSource.marker_names`: the local spellings of `Annotated` and of `sqlty.SQL`.
 pub(crate) fn marker_names(source: &Source) -> (HashSet<String>, HashSet<String>) {
     let (mut annotated, mut marker) = (HashSet::new(), HashSet::new());
     for import in &source.entries {
@@ -125,7 +124,6 @@ pub(crate) fn marker_names(source: &Source) -> (HashSet<String>, HashSet<String>
     (annotated, marker)
 }
 
-/// The annotation, a quoted one parsed.
 fn with_annotation<T>(annotation: Option<&Expr>, read: impl FnOnce(&Expr) -> T) -> Option<T> {
     match annotation? {
         Expr::StringLiteral(text) => {
@@ -162,7 +160,6 @@ impl<'a> Visitor<'a> for Marked<'_> {
     }
 }
 
-/// Whether an annotation is `Annotated[..., SQL]`, at any depth.
 fn annotation_is_marked(
     annotation: Option<&Expr>,
     annotated: &HashSet<String>,
@@ -221,7 +218,6 @@ fn named_parameters(parameters: &Parameters) -> impl Iterator<Item = &ruff_pytho
         .map(|parameter| &parameter.parameter)
 }
 
-/// The first parameter annotated `type[T]` with `T` in the return type.
 fn row_param(function: &StmtFunctionDef) -> Option<String> {
     let returned: HashSet<String> = with_annotation(function.returns.as_deref(), |returns| {
         let mut names = Names(HashSet::new());
@@ -250,7 +246,6 @@ fn decorators(function: &StmtFunctionDef) -> impl Iterator<Item = Option<String>
         .map(|decorator| dotted(&decorator.expression))
 }
 
-/// How a method is called, by its decorators.
 fn method_kind(function: &StmtFunctionDef) -> Kind {
     let names: Vec<Option<String>> = decorators(function).collect();
     let has = |name: &str| names.iter().any(|found| found.as_deref() == Some(name));
@@ -263,7 +258,6 @@ fn method_kind(function: &StmtFunctionDef) -> Kind {
     }
 }
 
-/// The helper `function` defines, its query parameter being `query`.
 pub(crate) fn helper(
     name: String,
     function: &StmtFunctionDef,
@@ -290,7 +284,6 @@ pub(crate) fn helper(
         .map(|parameter| parameter.name.to_string())
         .collect();
     if matches!(kind, Kind::Instance | Kind::Class) && !positional.is_empty() {
-        // The receiver is the first positional parameter, itself and not one of its name.
         if parameters.posonlyargs.is_empty() {
             keywords.remove(0);
         }
@@ -323,7 +316,6 @@ pub(crate) fn helper(
     }
 }
 
-/// The module-level functions and the methods of `source`, methods as `Class.name`.
 pub(crate) fn definitions(source: &Source) -> Vec<(String, &StmtFunctionDef, Kind)> {
     let functions = source.body().iter().filter_map(|stmt| match stmt {
         Stmt::FunctionDef(function) => Some((function.name.to_string(), function, Kind::Function)),
@@ -342,14 +334,12 @@ pub(crate) fn definitions(source: &Source) -> Vec<(String, &StmtFunctionDef, Kin
     functions.chain(methods).collect()
 }
 
-/// The sort key among definitions of one name: complete first, then not `@overload`.
 pub(crate) fn rank(function: &StmtFunctionDef, complete: bool) -> (bool, bool) {
     let overload = decorators(function)
         .any(|decorator| decorator.is_some_and(|name| name.rsplit('.').next() == Some("overload")));
     (!complete, overload)
 }
 
-/// The names of the parameters a call can name.
 pub(crate) fn parameter_names(function: &StmtFunctionDef) -> HashSet<String> {
     named_parameters(&function.parameters)
         .map(|parameter| parameter.name.to_string())
@@ -389,7 +379,6 @@ pub fn index_functions(source: &Source) -> Dict<Helper> {
     out
 }
 
-/// The argument of `call` bound to `param`.
 fn argument<'a>(helper: &Helper, call: &'a ExprCall, param: Option<&str>) -> Option<&'a Expr> {
     let param = param?;
     if helper.keywords.contains(param) {
@@ -411,7 +400,6 @@ fn argument<'a>(helper: &Helper, call: &'a ExprCall, param: Option<&str>) -> Opt
     args.get(index)
 }
 
-/// The arguments `call` passes for the placeholders of its query.
 fn call_params(
     helper: &Helper,
     call: &ExprCall,
@@ -454,7 +442,6 @@ fn call_params(
     None
 }
 
-/// Whether a call of a helper can look like this: a name or a dotted attribute called.
 fn wanted(call: &ExprCall) -> bool {
     match call.func.as_ref() {
         Expr::Name(_) => true,
@@ -500,7 +487,6 @@ pub fn helper_calls_in<'a, 't>(
         .iter()
         .map(|(name, _)| name.rsplit('.').next().unwrap_or(name).to_string())
         .collect();
-    // No pattern holds too many names: every scope is read.
     let pattern = match helpers.filter(|_| imported) {
         Some(helpers) => {
             let known = helpers.names();
@@ -513,7 +499,6 @@ pub fn helper_calls_in<'a, 't>(
             let mut added: Vec<&String> = (own_names.iter().chain(renamed))
                 .filter(|name| !known.contains(*name))
                 .collect();
-            // Most modules add no name, and share the index's pattern.
             match added.is_empty() {
                 true => helpers.words(),
                 false => {
@@ -576,7 +561,6 @@ pub fn helper_calls_in<'a, 't>(
                 let (module, original) = functions.get(name.id.as_str())?;
                 lookup(module, original)
             }),
-            // The scan keeps only calls of names and attributes.
             func => func.as_attribute_expr().and_then(|attr| {
                 let prefix = dotted(&attr.value).unwrap_or_default();
                 let name = attr.attr.as_str();
@@ -645,7 +629,6 @@ pub fn helper_calls_in<'a, 't>(
                     }
                 }
             } else if built.dynamic && matches!(query, Expr::Name(_) | Expr::Attribute(_)) {
-                // Without query variants, a name still stands for the query of one `SQL[R](...)`.
                 let found =
                     query_variants(source, &around(), call.range(), query, 1, Some(&resolve));
                 if let Some(Found::Variants(found)) = found {
@@ -657,7 +640,6 @@ pub fn helper_calls_in<'a, 't>(
                 }
             }
         }
-        // `HelperCall._on`: an unmarked query is read against the database of its helper.
         if let Some(database) = &helper.database {
             let routed = |query: &mut String| {
                 if !is_marked(query) {
@@ -699,10 +681,7 @@ pub fn helper_calls_in<'a, 't>(
     calls
 }
 
-/// Whether `text` names the helpers only on the lines that import them, so calls none.
 fn only_imported(text: &str, pattern: &Regex) -> bool {
-    // `from run(...)` can end a `yield` or a `raise` written over two lines, and a line
-    // that ends a string can go on with a call: only names may follow.
     static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
         sqlty_sql::regex(r"^[ \t\x0c]*(?:from[ \t]+[\w.]+[ \t]+import|import)[ \t]+[\w.,*() \t]*$")
     });
@@ -715,7 +694,6 @@ fn only_imported(text: &str, pattern: &Regex) -> bool {
     })
 }
 
-/// What a call's query argument is read as.
 #[derive(Default)]
 struct Built<'a> {
     query: Option<String>,
@@ -725,7 +703,6 @@ struct Built<'a> {
     declared: Option<Declared<'a>>,
 }
 
-/// Whether `query` is the marked query parameter of a function around the call.
 fn forwarded(
     query: &Expr,
     stack: &[Scope],

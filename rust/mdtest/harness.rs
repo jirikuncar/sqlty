@@ -1,8 +1,3 @@
-//! Runs the assertions of the mdtest suite a crate owns, every file on its own thread.
-//!
-//! `MDTEST_UPDATE=1` writes the actual values into the Markdown instead of failing, as
-//! `pytest --update-mdtest` does; `MDTEST_FILTER=text` runs only the files whose path holds it.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -202,7 +197,6 @@ fn match_errors(
         .collect()
 }
 
-/// `[rule] "message"`, either part optional; the message is matched as a substring.
 fn matches(assertion: &Assertion, (line, rule, message, columns): &Found) -> bool {
     if assertion.target != Some(*line)
         || assertion
@@ -231,7 +225,6 @@ fn matches(assertion: &Assertion, (line, rule, message, columns): &Found) -> boo
         && want_message.is_none_or(|want| message.contains(want))
 }
 
-/// Rewrites assertion comments in place; edits shift the lines after them.
 struct Updater {
     path: PathBuf,
     edits: Vec<(usize, usize, isize)>,
@@ -302,7 +295,6 @@ impl Updater {
     }
 
     fn lines(&self) -> Vec<String> {
-        // Split on `\n` only: `str::lines` would turn a CRLF into LF in lines it does not edit.
         let text = std::fs::read_to_string(&self.path).unwrap();
         text.strip_suffix('\n')
             .unwrap_or(&text)
@@ -325,7 +317,6 @@ impl Updater {
         let mut lines = self.lines();
         let at = self.at(start);
         let delta = new.len() as isize - (end - start) as isize;
-        // A CRLF file keeps CRLF on the lines written too.
         let eol = if lines.iter().any(|line| line.ends_with('\r')) {
             "\r"
         } else {

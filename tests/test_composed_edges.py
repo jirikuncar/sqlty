@@ -1,5 +1,3 @@
-"""Edges of queries built from parts, found by review: what CPython and psycopg do there."""
-
 from __future__ import annotations
 
 import time

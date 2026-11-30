@@ -17,7 +17,6 @@ use crate::scan::Scan;
 use crate::suppress;
 use crate::types::symbols::Source;
 
-/// The rules whose diagnostics carry a fix.
 const FIXABLE: [Rule; 11] = [
     Rule::InlineSqlComment,
     Rule::MysqlSqlMarker,
@@ -32,8 +31,6 @@ const FIXABLE: [Rule; 11] = [
     Rule::UnknownFunction,
 ];
 
-/// Fixing one problem can reveal another (a `"--sql SELECT"` fixed into a query is then
-/// wrapped); a pass applies every fix that does not overlap another, up to this many.
 const MAX_PASSES: usize = 8;
 
 /// [`fix_source`] of a module, leaving alone what its `# sqlty: ignore` comments suppress
@@ -126,7 +123,6 @@ pub fn fix_source(
     fix_imports(fixed, &options.style, &type_modules(options), &introduced)
 }
 
-/// Add the `modules` imports new row types need; drop an `UNTYPED` import no longer used.
 fn fix_imports(
     mut source: String,
     style: &ImportStyle,

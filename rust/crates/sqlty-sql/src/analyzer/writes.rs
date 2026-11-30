@@ -1,5 +1,3 @@
-//! `missing-where`: an `UPDATE` or `DELETE` that touches every row.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
@@ -7,8 +5,6 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-/// The message and keyword span of each `UPDATE` or `DELETE` of `stmt`, CTEs included,
-/// with neither `WHERE` nor `LIMIT`. An `EXPLAIN` without `ANALYZE` runs none.
 pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
     let mut found = Vec::new();
     if matches!(stmt, Statement::Explain { analyze: false, .. }) {
@@ -44,7 +40,6 @@ pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
     found
 }
 
-/// The table `written` names among `from`: its alias's table, else itself.
 fn aliased(from: &[TableWithJoins], written: &ObjectName) -> String {
     let last = written.0.last().and_then(|part| part.as_ident());
     let relations = from.iter().flat_map(|table| {

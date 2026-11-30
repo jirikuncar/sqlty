@@ -1,11 +1,3 @@
-"""Pydantic agrees with `check` on which columns its types accept.
-
-For each type of the static table (``pydantic_types``), a model with one field per column
-type is checked against a query of each column, and ``TypeAdapter(T).validate_python``
-is run on values a driver returns for that column. Pydantic is imported here, never by
-sqlty.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -48,7 +40,6 @@ TEXT = [
     "{}",
     "x",
 ]
-# Column -> (SQL, the values a driver returns, by Python type). Several values of one
 # type stand for any value of it: a constrained type accepts one of them.
 COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
     "integer": ("1::INTEGER", [[1, 0, -1]]),
@@ -85,7 +76,6 @@ _IP = {"IPvAnyAddress", "IPvAnyInterface", "IPvAnyNetwork"}
 _FLOATS = {name for name, (tp, _) in pydantic_types.TYPES.items() if tp is float} | {"confloat"}
 _NUMBERS = {name for name, (tp, _) in pydantic_types.TYPES.items() if tp is int} | _FLOATS
 
-# Where pydantic and `check` disagree, and why: (reason, types, columns).
 EXCEPTIONS = [
     (
         "pydantic parses text and bytes into numbers, sizes and times, and converts "
@@ -137,7 +127,6 @@ EXCEPTIONS = [
 
 
 def _types() -> dict[str, tuple[str, typing.Any]]:
-    """Each type of the table, by name: its annotation, and the type pydantic builds for it."""
     found = {
         name: (f"pydantic.{name}", getattr(pydantic, name))
         for name in [*pydantic_types.TYPES, *pydantic_types.NETWORKS]
@@ -175,7 +164,6 @@ def _accepts(tp: typing.Any, values: list[object]) -> bool:
     return False
 
 
-# Feeding True to an IPv*Network trips a Python 3.15 deprecation inside `ipaddress`.
 @pytest.mark.filterwarnings("ignore::DeprecationWarning:ipaddress")
 @pytest.mark.filterwarnings("ignore::pydantic.warnings.PydanticDeprecatedSince20")
 @pytest.mark.parametrize("name", sorted(_types()))
@@ -192,7 +180,6 @@ def test_pydantic_agrees(name: str) -> None:
 
 
 def test_table_covers_pydantic() -> None:
-    """Every public type of pydantic is in the table or left unknown on purpose."""
     from pydantic import networks, types
 
     from tests.type_oracle.ast_fields import _STRICT_TYPES

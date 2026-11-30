@@ -1,5 +1,3 @@
-"""Tests go through each package's public API: the counts of the rest only go down."""
-
 import ast
 import re
 from pathlib import Path
@@ -10,7 +8,6 @@ RUST_TEST = re.compile(r"^\s*#\[(?:\w+::)*test(?:_case)?\b", re.MULTILINE)
 
 
 def private(name: str) -> bool:
-    """A private `sqlty._*` module or name: `sqlty._core` is sqlty-ext's public API."""
     return any(
         part.startswith("_") and part != "_core" and not part.endswith("__")
         for part in name.split(".")
@@ -18,7 +15,6 @@ def private(name: str) -> bool:
 
 
 def private_uses(source: str) -> int:
-    """Imports, attributes and module strings in `source` that reach a private part of sqlty."""
     modules: set[str] = set()
     attributes: list[ast.Attribute] = []
     uses = 0

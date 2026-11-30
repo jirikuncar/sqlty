@@ -1,6 +1,3 @@
-//! The settings of one file: the database of `[tool.sqlty.databases]` it belongs to, and
-//! the rules of the `[[tool.sqlty.overrides]]` that match it.
-
 use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
@@ -197,7 +194,6 @@ pub fn names_query_file(path: &Path, resolved: &Path, base: &Path, queries: &[St
     })
 }
 
-/// A key holding a string or a list of them.
 fn strings(table: &Table, key: &str) -> Vec<String> {
     match table.get(key) {
         Some(Value::String(text)) => vec![text.clone()],

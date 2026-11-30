@@ -1,11 +1,3 @@
-//! `*` over `USING` and `NATURAL` joins, which list one column per merged pair, and over
-//! semi and anti joins, which list one side.
-//!
-//! PostgreSQL puts the merged columns first, in the order of the `USING` list (of the left
-//! table for `NATURAL`). MySQL puts them first in the order of the first table, and reads a
-//! `RIGHT JOIN` as a `LEFT JOIN` with the tables swapped. SQLite keeps the left table's
-//! columns in place and drops the right table's copies.
-
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
@@ -18,9 +10,6 @@ use super::query::{Analyzer, Column};
 use super::scope::{join_constraint, relation_name, Scope};
 
 impl Analyzer<'_> {
-    /// The columns of `*` over `from`, whose joins merge columns, or `None` when a source's
-    /// columns are not known or it joins over [`MAX_JOINED`] tables. Past [`MAX_COLUMNS`],
-    /// the rest are left out.
     pub(super) fn merged_star(
         &self,
         from: &[TableWithJoins],
@@ -111,7 +100,6 @@ impl Analyzer<'_> {
         )
     }
 
-    /// `left` and `right` joined on the same-named columns `names`.
     fn merge(
         &self,
         left: &[Entry],
@@ -124,8 +112,6 @@ impl Analyzer<'_> {
             .iter()
             .map(|name| Some((position(&on_left, name)?, position(&on_right, name)?)))
             .collect::<Option<Vec<(usize, usize)>>>()?;
-        // A row of a full join has one side or both: COALESCE(l, r) is not NULL when neither
-        // column is, unless another outer join fills their relation with NULLs too.
         let present = |entry: &Entry| {
             entry.column.nullability == Nullability::NonNull
                 || entry.origin.as_ref().is_some_and(|(reference, declared)| {
@@ -198,8 +184,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// The most tables a merging join is expanded over: SQLite joins at most 64, MySQL 61.
-/// Each merges up to [`MAX_COLUMNS`] columns.
 const MAX_JOINED: usize = 64;
 
 fn joined(from: &[TableWithJoins]) -> usize {
@@ -221,8 +205,6 @@ fn joined(from: &[TableWithJoins]) -> usize {
         .sum()
 }
 
-/// What `*` lists of a join: both sides, both with the `USING` (or, for `None`, `NATURAL`)
-/// columns merged, or one side only.
 enum Shape<'a> {
     Both,
     Merge(Side, Option<&'a [ObjectName]>),
@@ -230,9 +212,6 @@ enum Shape<'a> {
     RightOnly,
 }
 
-/// A semi or anti join lists one side; ClickHouse lists both
-/// (`semi_join_include_columns_from_both_sides` is on by default). An `ASOF` join pads the
-/// right side with nulls, as a left join does.
 fn shape(join: &Join, dialect: SqlDialect) -> Shape<'_> {
     use JoinOperator::*;
     let filters = dialect != SqlDialect::ClickHouse;
@@ -254,8 +233,6 @@ fn shape(join: &Join, dialect: SqlDialect) -> Shape<'_> {
     }
 }
 
-/// A column of a join, with the relation it reads and how that declares it, before any
-/// outer join fills it with NULLs; a merged column has none.
 #[derive(Clone)]
 struct Entry {
     column: Column,
@@ -270,8 +247,6 @@ enum Side {
     Full,
 }
 
-/// Where the column `name` is in `columns`, or `None` when it is not there exactly once.
-/// Where each name is in `columns`, ignoring ASCII case: `None` for a name listed twice.
 fn positions(columns: &[Entry]) -> FxHashMap<String, Option<usize>> {
     let mut positions = FxHashMap::default();
     for (index, entry) in columns.iter().enumerate() {

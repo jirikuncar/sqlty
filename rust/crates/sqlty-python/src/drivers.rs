@@ -31,8 +31,6 @@ const CONNECTIONS: [(&str, &str); 13] = [
     ("asyncpg.create_pool", "asyncpg"),
     ("asyncpg.Pool", "asyncpg"),
 ];
-/// rustmy's classes, by the names its modules export them under: `rustmy.aio.Pool`,
-/// `rustmy.cursors.DictCursor`.
 const RUSTMY: [&str; 8] = [
     "Connection",
     "Pool",
@@ -49,7 +47,6 @@ const CURSORS: [(&str, &str); 4] = [
     ("sqlite3.Cursor", "sqlite3"),
     ("aiosqlite.Cursor", "aiosqlite"),
 ];
-/// The helper modules taking DB-API parameters, and the driver each runs its queries on.
 const BUNDLED: [(&str, &str); 2] = [
     ("sqlty.drivers.psycopg.", "psycopg"),
     ("sqlty.drivers.rustmy.", "rustmy"),
@@ -98,7 +95,6 @@ pub struct DriverCall {
     pub query_span: (usize, usize),
 }
 
-/// The driver of the connection, cursor or pool class `name`.
 fn class_driver(name: &str) -> Option<&'static str> {
     if let Some((_, driver)) = CONNECTIONS
         .iter()
@@ -140,8 +136,6 @@ pub fn find(source: &str, body: &[Stmt], imported: &Table) -> Vec<DriverCall> {
     )
 }
 
-/// Whether `call` can be a driver call: a method of a name, or any call when the module
-/// imports the bundled helpers.
 fn wanted(call: &ExprCall, helpers: bool) -> bool {
     match call.func.as_ref() {
         Expr::Attribute(attr) => {
@@ -333,7 +327,6 @@ impl<'a> Finder<'a, '_> {
             (Some(arg), None) => self.types.arg_type(arg, stack),
             _ => None,
         };
-        // rustmy binds a single value to a `%s` placeholder: `execute(query, 1)`.
         if driver == "rustmy" && kind.as_deref().is_some_and(is_scalar) && !has_named(&query) {
             kind = None;
             params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
@@ -375,7 +368,6 @@ impl<'a> Finder<'a, '_> {
             .line(offset)
     }
 
-    /// The driver, query and parameters of a call to a `sqlty.drivers` helper.
     #[allow(clippy::type_complexity)]
     fn bundled(
         &self,
@@ -413,8 +405,6 @@ impl<'a> Finder<'a, '_> {
         Some((driver, vec![(&args[1], rest.last().or(params))]))
     }
 
-    /// Whether the one argument after the query of a `scalar` helper is its parameters, not
-    /// its row type: rustmy's binds a value such as `scalar(conn, query, user_id)`.
     fn binds_lone_value(&self, driver: &str, arg: &'a Expr, stack: &[Scope]) -> bool {
         driver == "rustmy"
             && self
@@ -423,8 +413,6 @@ impl<'a> Finder<'a, '_> {
                 .is_some_and(|kind| is_scalar(&kind))
     }
 
-    /// The query and arguments of a call to a `sqlty.drivers.asyncpg` helper, which passes
-    /// them as asyncpg does: `fetch(conn, query, *args)`. A starred argument hides them.
     fn bundled_asyncpg(&self, call: &'a ExprCall) -> Option<(&'a Expr, &'a [Expr])> {
         let name = self.types.qualified(&call.func)?;
         let method = name.strip_prefix(BUNDLED_ASYNCPG)?;
@@ -476,7 +464,6 @@ impl<'a> Finder<'a, '_> {
         &self.bindings[&scope]
     }
 
-    /// The value of the `type` statement that is the one binding of `name`.
     fn alias(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
         for &scope in chain.iter().rev() {
             if let Some(found) = self.of(scope).get(name) {
@@ -495,7 +482,6 @@ impl<'a> Finder<'a, '_> {
         None
     }
 
-    /// The driver of the connection or cursor `name` is, when every binding agrees.
     fn driver(&mut self, name: &str, chain: &[Scope]) -> Option<&'static str> {
         let key = (*chain.last()?, name.to_string());
         if self.resolving.contains(&key) {
@@ -515,10 +501,6 @@ impl<'a> Finder<'a, '_> {
         }
     }
 
-    /// The qualified class the annotation `expr` names, through subscripts and the aliases,
-    /// `type` statements and `NewType`s of `chain` that bind it once: `psycopg.Connection`
-    /// for `Conn` after `Conn = psycopg.Connection`, `type Conn = psycopg.Connection[Row]`
-    /// or `Conn = NewType("Conn", psycopg.Connection)`.
     fn class_of(&mut self, expr: &'a Expr, chain: &[Scope]) -> Option<String> {
         let mut expr = expr;
         let mut seen = HashSet::new();
@@ -605,7 +587,6 @@ impl<'a> Finder<'a, '_> {
         }
     }
 
-    /// The query literal `name` is bound to, when it has exactly one binding.
     fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
         match self.lookup(name, chain)?.as_slice() {
             [(value, _)] => literal(*value, self.source),
@@ -614,8 +595,6 @@ impl<'a> Finder<'a, '_> {
     }
 }
 
-/// The driver of a call opening a rustmy connection or pool: `rustmy.connect(...)`,
-/// `rustmy.aio.create_pool(...)`.
 fn rustmy_connect(name: &str) -> Option<&'static str> {
     let call = name.strip_prefix("rustmy.")?;
     let call = call.strip_prefix("aio.").unwrap_or(call);
@@ -636,7 +615,6 @@ fn keyword<'a>(call: &'a ExprCall, name: &str) -> Option<&'a Expr> {
         .map(|k| &k.value)
 }
 
-/// The text of a string literal, possibly wrapped as `SQL[T]("...")`.
 fn literal(expr: Option<&Expr>, source: &str) -> Option<String> {
     match expr? {
         Expr::Call(call) if call.arguments.args.len() == 1 => match call.func.as_ref() {
@@ -652,12 +630,9 @@ fn literal(expr: Option<&Expr>, source: &str) -> Option<String> {
     }
 }
 
-/// What names a scope binds, as `_Scopes._of` reads them: `(value, annotation)`, both
-/// `None` when unknown.
 #[derive(Default)]
 struct Binder<'a> {
     names: HashMap<&'a str, Vec<Binding<'a>>>,
-    /// The value of each `type` statement, read only as an annotation.
     aliases: HashMap<&'a str, &'a Expr>,
 }
 
@@ -772,7 +747,6 @@ impl<'a> Visitor<'a> for Binder<'a> {
     }
 }
 
-/// The names a target stores to.
 struct Stores<'a>(Vec<&'a str>);
 
 impl<'a> Visitor<'a> for Stores<'a> {
@@ -787,7 +761,6 @@ impl<'a> Visitor<'a> for Stores<'a> {
     }
 }
 
-/// The items of a list or tuple literal.
 fn elements(expr: &Expr) -> Option<&[Expr]> {
     match expr {
         Expr::List(list) => Some(&list.elts),
@@ -796,7 +769,6 @@ fn elements(expr: &Expr) -> Option<&[Expr]> {
     }
 }
 
-/// Whether `sql` has a `%(name)s` placeholder, outside strings and comments.
 fn has_named(sql: &str) -> bool {
     percent_placeholders(sql)
         .into_iter()

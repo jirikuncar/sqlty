@@ -1,9 +1,3 @@
-//! Column references outside the result columns, those of `WHERE`, `JOIN ... ON` and
-//! the values and conditions of INSERT, UPDATE and DELETE, and those typing a result
-//! column does not need, as in `x IS NULL` or `x::int`. Only whether each name exists
-//! is checked, of columns and of functions: the types of these columns do not reach the
-//! result.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{AccessExpr, Expr, FunctionArg, FunctionArguments, Query, Visit, Visitor};
@@ -16,15 +10,10 @@ use super::scope::Scope;
 use crate::diagnostics::Rule;
 
 impl Analyzer<'_> {
-    /// Resolves every column and function `expr` reads in `scope`, recording only
-    /// `unknown-column`, `unknown-table`, `ambiguous-column` and `unknown-function`. A subquery is
-    /// analyzed in its own scope, correlated with `scope`.
     pub(super) fn check_references(&self, expr: &Expr, scope: &Scope) {
         self.check_references_besides(expr, scope, &[]);
     }
 
-    /// [`Analyzer::check_references`] of a column a statement writes, which reads nothing
-    /// deprecated: a target of a multi-table `UPDATE`, or `EXCLUDED`, the row an upsert writes.
     pub(super) fn check_written(&self, expr: &Expr, scope: &Scope) {
         let mark = self.diag.mark();
         self.check_references(expr, scope);
@@ -32,8 +21,6 @@ impl Analyzer<'_> {
             .retain_since(mark, |rule| rule != Rule::DeprecatedColumn);
     }
 
-    /// [`Analyzer::check_references`], reading a bare name among `aliases` as the result
-    /// column it names, as SQLite does in `WHERE` and MySQL in `GROUP BY` and `ORDER BY`.
     pub(super) fn check_references_besides(&self, expr: &Expr, scope: &Scope, aliases: &[&str]) {
         if !self.diag.enabled() {
             return;
@@ -69,12 +56,8 @@ impl Analyzer<'_> {
 struct References<'a, 's> {
     analyzer: &'a Analyzer<'s>,
     scope: &'a Scope,
-    /// Result column aliases a bare name may refer to.
     aliases: &'a [&'a str],
-    /// How many subqueries deep the visit is; only the outermost names are resolved here.
     depth: usize,
-    /// Names that are not columns: named arguments, as in `make_interval(days => 3)`, and
-    /// fields, as in `(p).x`.
     not_columns: Vec<*const Expr>,
 }
 
@@ -141,7 +124,6 @@ impl Visitor for References<'_, '_> {
         }
         let column = match expr {
             Expr::Identifier(ident) => {
-                // `DEFAULT` in `VALUES` and `SET` is a keyword, not a column.
                 (ident.quote_style.is_some() || !ident.value.eq_ignore_ascii_case("default"))
                     && !self
                         .aliases

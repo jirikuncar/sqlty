@@ -78,8 +78,6 @@ pub fn check_schema(
         .collect()
 }
 
-/// The diagnostics of `found` in the SQL file `sql`, each spanning its statement, with the
-/// file's severities and suppressions.
 fn diagnosed(
     sql: &str,
     found: Vec<sqlty_sql::migrations::Finding>,
@@ -240,7 +238,6 @@ mod tests {
         let apart = above.replace("]\nCREATE", "]\n\nCREATE");
         let found = check_migrations(BASELINE, &[&apart], &rules(&[]));
         assert_eq!(found[0].len(), 1, "{found:?}");
-        // A lone `\r` ends no line: the comment shares the first line, and covers it alone.
         let cr = "SET lock_timeout = '1s';\r-- sqlty: ignore[missing-concurrently]\nSELECT 1;\nCREATE INDEX i ON users (bio);";
         let found = check_migrations(BASELINE, &[cr], &rules(&[]));
         assert_eq!(found[0].len(), 1, "{found:?}");

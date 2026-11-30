@@ -433,7 +433,6 @@ def breaking_source(
         for d in check_source(parsed, against)
         if (d.get("line"), d["rule"], d["message"]) not in own
         and d["rule"] not in CODE_RULES
-        # An annotation wider than the rows still reads them.
         and d["rule"] not in {"stale-type", "redundant-optional", "redundant-literal"}
     ]
 
@@ -564,7 +563,6 @@ def _index(settings: Settings) -> ModuleIndex | None:
 
 
 def _typed(source: str, original: str, settings: Settings) -> str:
-    """``source`` with the JSON and parameter types ``settings`` asks for."""
     if settings.json_types == "typing.TypedDict" and source != original:
         source = _add_json_types(
             source,
@@ -585,7 +583,6 @@ def _typed(source: str, original: str, settings: Settings) -> str:
 
 
 def _helper_starts(parsed: ParsedSource, settings: Settings) -> list[int]:
-    """The byte offsets of the string literals helper calls pass as their query."""
     return [start for _, _, _, start in helper_sites(parsed, settings.helpers) if start is not None]
 
 

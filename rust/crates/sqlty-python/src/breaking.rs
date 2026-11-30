@@ -7,7 +7,6 @@ use std::hash::Hash;
 /// Rules that judge the code rather than the schema.
 pub const CODE_RULES: [&str; 2] = ["stale-rewrite", "unused-ignore"];
 
-/// Rules of an annotation wider than the rows, which still reads them.
 const WIDER: [&str; 3] = ["stale-type", "redundant-optional", "redundant-literal"];
 
 /// Whether a diagnostic of `rule` can report a breaking change.

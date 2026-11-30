@@ -62,7 +62,6 @@ fn read(
 ) -> Template {
     let span = (template.start().to_usize(), template.end().to_usize());
     let written = &source[template.range()];
-    // `ast` reads a newline in the source as `\n`, so read the t-string again with those.
     let reparsed = written
         .contains('\r')
         .then(|| {
@@ -112,7 +111,6 @@ fn read(
     }
 }
 
-/// Whether a field with `spec` passes its value: no spec, or `s`, `b` or `t` as plain text.
 fn wire(spec: Option<&InterpolatedStringFormatSpec>) -> bool {
     let Some(spec) = spec else {
         return true;

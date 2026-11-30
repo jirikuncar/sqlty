@@ -182,7 +182,6 @@ impl<'a> Value<'a> {
         Ok(())
     }
 
-    /// `Literal(self).as_string(None)`, for the values whose dumper is modelled.
     fn literal(&self, out: &mut String) -> Eval<()> {
         match self {
             Value::None => out.push_str("NULL"),
@@ -205,7 +204,6 @@ impl<'a> Value<'a> {
         Ok(())
     }
 
-    /// `iter(self)` for what `Composed(...)` and `join(...)` take.
     fn items(self) -> Eval<Vec<Value<'a>>> {
         match self {
             Value::List(items) | Value::Composed(items) => Ok(items),
@@ -255,14 +253,11 @@ impl<'a> Value<'a> {
     }
 }
 
-/// One replacement field of a format string, or the text before the next one.
 struct Field<'t> {
     literal: String,
-    /// `(name, spec, conversion)`.
     field: Option<(&'t str, &'t str, Option<char>)>,
 }
 
-/// `_string.formatter_parser`: the parts of a format string; `None` for a `ValueError`.
 fn format_parts(text: &str) -> Option<Vec<Field<'_>>> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
@@ -367,15 +362,12 @@ fn format_parts(text: &str) -> Option<Vec<Field<'_>>> {
     Some(parts)
 }
 
-/// The arguments of a call, evaluated.
 struct Arguments<'a> {
     args: Vec<Value<'a>>,
     kwargs: Vec<(String, Value<'a>)>,
 }
 
 impl<'a> Arguments<'a> {
-    /// The arguments bound to the parameters `names`, as Python binds them: `None` for one
-    /// that is not passed.
     fn bind(self, names: &[&str]) -> Eval<Vec<Option<Value<'a>>>> {
         if self.args.len() > names.len() {
             return Err(Stop::Error);
@@ -397,7 +389,6 @@ impl<'a> Arguments<'a> {
     }
 }
 
-/// `Composed(seq)`: every part that is no composable becomes a `Literal`.
 fn composed(parts: Vec<Value<'_>>) -> Value<'_> {
     Value::Composed(parts)
 }
@@ -433,7 +424,6 @@ fn construct<'a>(class: &str, arguments: Arguments<'a>) -> Eval<Value<'a>> {
             }
             let code = match format {
                 None => 's',
-                // psycopg takes a `str` itself, not a subclass.
                 Some(Value::Str(code)) => match code.as_str() {
                     "s" => 's',
                     "b" => 'b',
@@ -448,13 +438,11 @@ fn construct<'a>(class: &str, arguments: Arguments<'a>) -> Eval<Value<'a>> {
     }
 }
 
-/// `SQL.format`.
 fn sql_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> {
     let mut parts = Vec::new();
     let mut auto = Some(0_usize);
     for part in format_parts(template).ok_or(Stop::Error)? {
         let Some((name, spec, conversion)) = part.field else {
-            // Never empty: a part without a field holds at least one character.
             parts.push(Value::Sql(part.literal));
             continue;
         };
@@ -471,7 +459,6 @@ fn sql_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> 
             auto = None;
             Some(name.parse::<usize>().map_err(|_| Stop::Error)?)
         } else if !name.is_empty() && !name.is_ascii() && name.chars().all(char::is_numeric) {
-            // `str.isdigit` holds for digits `int` may or may not read.
             return Err(Stop::Unread);
         } else if name.is_empty() {
             let index = auto.ok_or(Stop::Error)?;
@@ -493,7 +480,6 @@ fn sql_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> 
     Ok(composed(parts))
 }
 
-/// `str.format`, for fields without a format spec, a conversion or an attribute.
 fn str_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> {
     let mut out = String::new();
     let mut auto = Some(0_usize);
@@ -514,7 +500,6 @@ fn str_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> 
             auto = Some(index + 1);
             arguments.args.get(index)
         } else if !name.is_ascii() && name.chars().all(char::is_numeric) {
-            // Python reads any decimal digit as an index.
             return Err(Stop::Unread);
         } else if name.chars().all(|c| c.is_ascii_digit()) {
             if auto.is_some_and(|auto| auto > 0) {
@@ -546,13 +531,11 @@ fn str_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> 
     Ok(Value::Str(out))
 }
 
-/// `str.join`.
 fn str_join<'a>(joiner: &str, arguments: Arguments<'a>) -> Eval<Value<'a>> {
     if !arguments.kwargs.is_empty() || arguments.args.len() != 1 {
         return Err(Stop::Error);
     }
     let items = match arguments.only("iterable")? {
-        // Its parts are composables, never strings.
         Value::Composed(parts) if !parts.is_empty() => return Err(Stop::Error),
         other => other.items()?,
     };
@@ -560,7 +543,6 @@ fn str_join<'a>(joiner: &str, arguments: Arguments<'a>) -> Eval<Value<'a>> {
     Ok(Value::Str(texts.ok_or(Stop::Error)?.join(joiner)))
 }
 
-/// `SQL.join`.
 fn sql_join<'a>(joiner: &str, arguments: Arguments<'a>) -> Eval<Value<'a>> {
     let items = arguments.only("seq")?.items()?;
     let mut parts = Vec::new();
@@ -573,7 +555,6 @@ fn sql_join<'a>(joiner: &str, arguments: Arguments<'a>) -> Eval<Value<'a>> {
     Ok(composed(parts))
 }
 
-/// A function or lambda: where it starts and ends, and its parameters.
 struct Function {
     start: usize,
     end: usize,
@@ -584,9 +565,7 @@ struct Function {
 pub struct Scan<'a> {
     source: &'a Source,
     functions: Vec<Function>,
-    /// The places that bind each name, with the value a single-name assignment gives it.
     stores: HashMap<&'a str, Vec<(usize, Option<&'a Expr>)>>,
-    /// Local names bound by `psycopg` imports, to their dotted target.
     table: HashMap<String, String>,
 }
 
@@ -606,7 +585,6 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::FunctionDef(node) => {
-                // Python counts a function from `def` or `async`, not from its decorators.
                 let mut start = node.start().to_usize();
                 if !node.decorator_list.is_empty() {
                     let trim = |text: &'a str| {
@@ -653,7 +631,6 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
                     .map(parameter_names)
                     .unwrap_or_default(),
             }),
-            // `parts.append(x)` and `parts[0] = x` change the value bound to `parts`.
             Expr::Call(call) => {
                 if let Expr::Attribute(func) = call.func.as_ref() {
                     if MUTATORS.contains(&func.attr.as_str()) {
@@ -675,7 +652,6 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
 }
 
 impl<'a> Collect<'a, '_> {
-    /// A place that binds `name`; the value of its assignment is kept when one is known.
     fn store(&mut self, name: &'a ExprName, value: Option<&'a Expr>) {
         let at = name.start().to_usize();
         let known = self.scan.stores.entry(name.id.as_str()).or_default();
@@ -727,7 +703,6 @@ impl<'a> Scan<'a> {
         scan
     }
 
-    /// `PsycopgScan.binding`: the value of the single assignment `name` refers to.
     fn binding(&self, name: &ExprName) -> Option<&'a Expr> {
         let at = name.start().to_usize();
         let mut enclosing: Vec<&Function> = self
@@ -762,7 +737,6 @@ impl<'a> Scan<'a> {
         None
     }
 
-    /// The innermost function containing `at`.
     fn owner(&self, at: usize) -> Option<&Function> {
         let mut best: Option<&Function> = None;
         for function in &self.functions {
@@ -783,7 +757,6 @@ impl<'a> Scan<'a> {
         })
     }
 
-    /// The `psycopg.sql` class `func` names, through any import form.
     fn symbol(&self, func: &Expr) -> Option<&'static str> {
         let dotted = dotted(func)?;
         let (head, rest) = dotted.split_once('.').unwrap_or((&dotted, ""));
@@ -810,18 +783,13 @@ fn bindings(source: &Source) -> &HashMap<String, Binding> {
     source.constants.get_or_init(|| constants(source.body()))
 }
 
-/// How a module binds a name at module level.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Binding {
-    /// By one assignment, the statement at this index.
     Value(usize),
-    /// Only by imports.
     Import,
-    /// Otherwise, or more than once.
     Other,
 }
 
-/// The value `table`, the [`constants`] of `body`, gives `name`.
 pub(crate) fn value<'a>(
     body: &'a [Stmt],
     table: &HashMap<String, Binding>,
@@ -837,10 +805,8 @@ pub(crate) fn value<'a>(
     }
 }
 
-/// Module-level names to the statement that gives each its one value.
 pub(crate) fn constants(body: &[Stmt]) -> HashMap<String, Binding> {
     fn bind(found: &mut HashMap<String, Binding>, name: &str, binding: Binding) {
-        // A name bound again has no single value.
         let binding = match found.get(name) {
             None => binding,
             Some(Binding::Import) if binding == Binding::Import => binding,
@@ -950,7 +916,6 @@ impl<'a, 'r> Run<'a, 'r> {
         }
     }
 
-    /// `_Run._imported`: the value of a name or `module.NAME` bound in another module.
     fn imported(&mut self, node: &Expr) -> Eval<Value<'a>> {
         let resolve = self.resolve.ok_or(Stop::Dynamic)?;
         let dotted = dotted(node).ok_or(Stop::Dynamic)?;
@@ -1042,7 +1007,6 @@ impl<'a, 'r> Run<'a, 'r> {
                     other => other.as_str().ok_or(Stop::Error)?.to_string(),
                 };
                 let arguments = self.arguments(call)?;
-                // `str.format` returns its receiver for a template without fields.
                 let plain = !template.is_empty() && !template.contains(['{', '}']);
                 if plain && method == "format" && matches!(receiver, Value::Declared(_)) {
                     return Ok(receiver);
@@ -1069,7 +1033,6 @@ impl<'a, 'r> Run<'a, 'r> {
         else {
             return Err(Stop::Dynamic);
         };
-        // Python evaluates the positional arguments, then the keywords, each in order.
         let mut args = Vec::new();
         for arg in &arguments.args {
             args.push(self.value(arg)?);

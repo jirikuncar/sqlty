@@ -8,7 +8,6 @@ use ruff_text_size::{Ranged, TextRange};
 
 use crate::scopes::{Lines, Node};
 
-/// `\b(?:name|...)\b`, kept for the next file, which almost always asks for the same names.
 pub(crate) fn mentions(names: &[String]) -> Option<Arc<Regex>> {
     type Last = Option<(Vec<String>, Option<Arc<Regex>>)>;
     static LAST: Mutex<Last> = Mutex::new(None);
@@ -21,7 +20,6 @@ pub(crate) fn mentions(names: &[String]) -> Option<Arc<Regex>> {
         }
     }
     let escaped: Vec<String> = names.iter().map(|name| regex::escape(name)).collect();
-    // Too many names for one pattern: kept too, so the next file does not try again.
     let pattern = Regex::new(&format!(r"\b(?:{})\b", escaped.join("|")))
         .ok()
         .map(Arc::new);
@@ -29,8 +27,6 @@ pub(crate) fn mentions(names: &[String]) -> Option<Arc<Regex>> {
     pattern
 }
 
-/// The source of a scope as a scan for helper names reads it: whole lines, from the first
-/// decorator to the end of the body.
 pub(crate) fn region(node: Node<'_>, lines: &Lines, len: usize) -> (usize, usize) {
     let (range, decorator): (TextRange, Option<TextRange>) = match node {
         Node::Function(function) => (

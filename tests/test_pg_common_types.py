@@ -1,14 +1,3 @@
-"""Types of literals, CASE, COALESCE, GREATEST/LEAST, set operations and operators
-against the types PostgreSQL gives them.
-
-``tests/fixtures/pg_common_types.toml`` holds each query with the type the server
-describes for its column, so the comparison needs no server. With ``SQLTY_PG_DSN`` set,
-the fixture itself is checked against the server; ``scripts/refresh_pg_types.py``
-regenerates it.
-
-A column sqlty leaves untyped is not a mismatch: it stays unknown rather than guessed.
-"""
-
 from __future__ import annotations
 
 import os
@@ -27,8 +16,6 @@ CASES = [
     for query, server_type in queries.items()
 ]
 
-# Mismatches that are understood and not fixed yet, with the reason; listed in
-# docs/reference/engine.md#known-gaps.
 KNOWN_GAPS: dict[str, str] = {}
 
 
@@ -45,7 +32,6 @@ def test_matches_postgres(query: str, server_type: str) -> None:
 
 
 def _base(python_type: str | None) -> str | None:
-    """``typing.Literal['a'] | None`` -> ``str``: the Python type of a value set."""
     if python_type is None or not python_type.startswith("typing.Literal["):
         return python_type
     value = python_type.removeprefix("typing.Literal[")

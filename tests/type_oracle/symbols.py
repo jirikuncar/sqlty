@@ -1,5 +1,3 @@
-"""The names the annotations of a module go through, read from source across checked modules."""
-
 from __future__ import annotations
 
 import ast
@@ -57,9 +55,7 @@ class ModuleTypes:
         return self._imported[name]
 
     def _newtype(self, name: str, supertype: ast.expr) -> typing.Any:
-        """``NewType(name, supertype)``, built once, ``None`` when ``supertype`` is unknown."""
         if name not in self._newtypes:
-            # A NewType of itself is unknown.
             self._newtypes[name] = None
             parsed = self.parsed
             base = _ast_type(supertype, parsed.typing_aliases, self, parsed.imported_names)
@@ -70,9 +66,7 @@ class ModuleTypes:
         return self._newtypes[name]
 
     def _class(self, node: ast.ClassDef) -> type | None:
-        """The stand-in for class ``node``, built once, ``None`` when a base is unknown."""
         if node.name not in self._newtypes:
-            # A class deriving from itself, through other classes, is unknown.
             self._newtypes[node.name] = None
             parsed = self.parsed
             bases = [
@@ -81,7 +75,6 @@ class ModuleTypes:
             ]
             if all(isinstance(base, type) for base in bases):
                 namespace = {"__module__": self.module, "__qualname__": node.name}
-                # Bases Python can't combine, such as `int` and `str`, leave it unknown.
                 with contextlib.suppress(TypeError):
                     self._newtypes[node.name] = type(node.name, tuple(bases), namespace)
         return typing.cast("type | None", self._newtypes[node.name])

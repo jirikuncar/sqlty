@@ -12,19 +12,15 @@ use super::pydantic::Known;
 use super::symbols::ModuleTypes;
 use crate::unparse::unparse;
 
-/// Whether Python's `\w` matches `c`.
 pub(crate) fn is_word(c: char) -> bool {
     opens_word(c.encode_utf8(&mut [0; 4]))
 }
 
-/// Whether `text` opens with a character Python's `\w` matches.
 fn opens_word(text: &str) -> bool {
     static WORD: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^[\p{L}\p{N}_]"));
     WORD.is_match(text)
 }
 
-/// `re.sub(r"\b(params)\b", ...)`: `text` with each whole word that is one of `params`
-/// replaced by what `with` gives for it.
 fn replace_words(text: &str, params: &[String], with: impl Fn(&str) -> String) -> String {
     let boundary = |at: usize| {
         let before = text[..at]
@@ -53,7 +49,6 @@ fn replace_words(text: &str, params: &[String], with: impl Fn(&str) -> String) -
     out
 }
 
-/// `_Substitute`: swaps each name of `names` for its expression, wherever it stands.
 struct Substitute<'a>(&'a [(&'a str, Expr)]);
 
 impl Transformer for Substitute<'_> {
@@ -73,7 +68,6 @@ impl Transformer for Substitute<'_> {
     }
 }
 
-/// The expression written in `range` of `text`, read as if in parentheses.
 fn parse_at(text: &str, range: TextRange) -> Option<Expr> {
     let stack = (1 << 20) + range.len().to_usize() * (16 << 10);
     let parsed = stacker::maybe_grow(stack, stack, || {
@@ -113,8 +107,6 @@ pub fn specialize(
         .iter()
         .map(|(name, annotation)| (name.clone(), replace_words(annotation, params, text_of)))
         .collect();
-    // The arguments as written, each as the subscript of `x[...]`, which also reads `*Ts`
-    // and `1:2`; an annotation is put before them, so its nodes and theirs share a text.
     let mut tail = String::new();
     let mut ranges = Vec::new();
     for arg in args {

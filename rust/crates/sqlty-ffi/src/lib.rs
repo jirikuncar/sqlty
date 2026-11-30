@@ -18,11 +18,6 @@ pub struct Project(Mutex<Result<Workspace, String>>);
 /// A JSON answer, owned by the engine until [`sqlty_answer_free`].
 pub struct Answer(Vec<u8>);
 
-/// The UTF-8 text at `ptr`, or `""` for none.
-///
-/// # Safety
-///
-/// `ptr` points at `len` bytes, or `len` is 0.
 unsafe fn text<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
     if len == 0 {
         return Ok("");
@@ -116,7 +111,6 @@ pub unsafe extern "C" fn sqlty_severities(
     })
 }
 
-/// The JSON answer of `run` on the workspace of `project`, or of why it could not run.
 fn answer<T>(
     project: &Project,
     request: Result<T, String>,

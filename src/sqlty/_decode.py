@@ -36,7 +36,6 @@ _utf_8_codec = encodings.search_function("utf8")
 assert _utf_8_codec is not None, "UTF-8 codec not found"
 utf_8_codec: codecs.CodecInfo = _utf_8_codec
 
-# PEP 263 declaration of this codec on the first or second line.
 _CODING = re.compile(r"\A((?:[^\n]*\n)?[ \t\f]*#[^\n]*?coding[:=][ \t]*)sqlty\b")
 
 
@@ -57,7 +56,6 @@ def _import_style() -> str | None:
 
 
 def decode(b: Buffer, errors: str = "strict") -> tuple[str, int]:
-    """Decode UTF-8 ``b``, wrapping ``--sql`` strings; returns ``(text, length)``."""
     source, length = utf_8_codec.decode(b, errors)
     try:
         from sqlty.core import Settings, rewrite_source

@@ -89,7 +89,6 @@ fn signature_help_at_the_edges() {
     assert_eq!(help.name, 0..5);
 }
 
-/// The label of the active overload at the `|` of `sql`, its active parameter in `**`.
 #[expect(clippy::expect_used, reason = "a case without a cursor fails the test")]
 fn active(sql: &str) -> Option<String> {
     use sqlty_sql::analyzer::signature_help;

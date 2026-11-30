@@ -1,6 +1,3 @@
-"""Rows from SQLModel: the column type `get_sqlalchemy_type` picks for each annotation,
-compiled per dialect, with the annotation as the expected Python type."""
-
 from __future__ import annotations
 
 import datetime

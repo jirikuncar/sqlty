@@ -1,12 +1,3 @@
-"""Differential test of ``sqlty_python::module``: what Rust reads of a module against ``ast``.
-
-Generated modules nest imports, aliases, driver bindings and calls in every block kind; the
-corpus is every Python file of the repository and every Python block of the Markdown tests.
-Driver calls are left to the driver tests. Raise the number of generated examples with
-``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -369,7 +360,6 @@ def test_generated_driver_calls(imports: list[str], lines: list[str], newline: s
     assert_same("\n".join([*imports, *lines, ""]).replace("\n", newline))
 
 
-# Projects of the `sqlty` executable cases, with files that are not UTF-8 on purpose.
 CLI_CASES = ROOT / "rust" / "crates" / "sqlty-cli" / "tests" / "cli"
 
 

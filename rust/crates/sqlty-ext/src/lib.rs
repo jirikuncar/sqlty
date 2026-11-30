@@ -23,20 +23,15 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
-/// `sqlty check` on all cores runs about 1.15 times faster than on glibc malloc and 7 to 10
-/// times faster than on musl's, at the same peak memory.
 #[cfg(target_os = "linux")]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Commits arena memory as pages are touched. mimalloc commits whole arenas up front on
-/// Linux, which raised peak memory by 50 to 90% for no speed.
 #[cfg(target_os = "linux")]
 #[used]
 #[link_section = ".init_array"]
 static LAZY_COMMIT: extern "C" fn() = {
     extern "C" fn lazy_commit() {
-        /// `mi_option_arena_eager_commit` in mimalloc's `mi_option_t`; the crate has no constant.
         const ARENA_EAGER_COMMIT: libmimalloc_sys::mi_option_t = 4;
         // SAFETY: runs when the library loads, before any allocation reserves an arena.
         unsafe { libmimalloc_sys::mi_option_set(ARENA_EAGER_COMMIT, 0) }
@@ -85,24 +80,18 @@ type ParamTuple = (
     Option<String>,
 );
 
-/// A parsed schema and the tables and views it could not parse.
 struct LoadedSchema {
     schema: analyzer::Schema,
     skipped: Vec<analyzer::SkippedObject>,
 }
 
-/// Schema text the cache owns: the caller's Python string itself, so passing the same
-/// object again is found by its address instead of comparing the whole text.
 type SchemaText = Box<dyn AsRef<str> + Send + Sync>;
 
 type CachedSchema = (SchemaText, String, Arc<LoadedSchema>);
 
-/// Most recently used first. Callers pass the same few schemas call after call, and
-/// parsing a large one costs about a millisecond, so keep the last few parsed.
 static SCHEMAS: Mutex<Vec<CachedSchema>> = Mutex::new(Vec::new());
 const SCHEMAS_KEPT: usize = 8;
 
-/// Move the entry for the schema to the front and return it, if cached.
 fn cache_hit(
     cache: &mut [CachedSchema],
     schema_sql: &str,
@@ -122,9 +111,6 @@ fn lock_schemas() -> MutexGuard<'static, Vec<CachedSchema>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The parsed schema. The cache is not locked while parsing, so a slow schema does not hold
-/// up callers of other schemas; two threads may parse the same one, and the first to finish
-/// is kept.
 fn cached_schema<S: AsRef<str> + Send + Sync + 'static>(
     schema_sql: S,
     dialect: &str,
@@ -150,15 +136,12 @@ fn cached_schema<S: AsRef<str> + Send + Sync + 'static>(
     loaded
 }
 
-/// A `schema_sql` argument: SQL text, looked up in the cache by content, or a [`SchemaHandle`]
-/// from `load_schema`, which skips the lookup.
 enum SchemaArg<S = PyBackedStr> {
     Text(S),
     Loaded(Arc<LoadedSchema>, Arc<str>, &'static str),
 }
 
 impl<S: AsRef<str> + Send + Sync + 'static> SchemaArg<S> {
-    /// The parsed schema for `dialect`; a handle loaded for another dialect is parsed again.
     fn loaded(self, dialect: &str) -> Arc<LoadedSchema> {
         match self {
             Self::Text(text) => cached_schema(text, dialect),
@@ -279,8 +262,6 @@ fn schema<S: AsRef<str> + Send + Sync + 'static>(
     Some(arg?.loaded(dialect).schema.clone())
 }
 
-/// The schema, unless `source` cannot hold a query: every query, wrapper and
-/// diagnostic involves the text `sql` (`--sql`, `SQL[...]`), in any case.
 fn schema_for<S: AsRef<str> + Send + Sync + 'static>(
     source: &str,
     schema_sql: Option<SchemaArg<S>>,
@@ -297,10 +278,8 @@ fn schema_for<S: AsRef<str> + Send + Sync + 'static>(
     }
 }
 
-/// What an entry point can fail with, and the Python exception each becomes.
 #[derive(Debug, thiserror::Error)]
 enum Error {
-    /// `ValueError`: an unsupported `import_style`, or an unknown rule or severity.
     #[error(transparent)]
     Config(#[from] ConfigError),
 }
@@ -313,8 +292,6 @@ impl From<Error> for PyErr {
     }
 }
 
-/// A dialect name from Python, parsed once: an unknown name is a `ValueError` that lists
-/// the valid ones. Holds the canonical name `sqlty-sql` takes.
 #[derive(Clone, Copy)]
 struct DialectArg(&'static str);
 
@@ -333,7 +310,6 @@ impl<'a, 'py> FromPyObject<'a, 'py> for DialectArg {
     }
 }
 
-/// Whether a column or parameter can be NULL (True), cannot (False), or is not known (None).
 fn nullable(nullability: analyzer::Nullability) -> Option<bool> {
     match nullability {
         analyzer::Nullability::Nullable => Some(true),
@@ -365,16 +341,9 @@ fn infer_type(
     })
 }
 
-/// The stack the analyzer's recursion keeps free: it moves to a new stack of
-/// [`STACK_SEGMENT`] when less is left, so an expression nested `MAX_DEPTH` (1000) levels
-/// deep fits whatever thread calls it.
 const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
-/// The threads that parse the modules of an index; `None` when they cannot start, and in a
-/// forked child, where the parent's threads do not exist and handing them work would never
-/// return. Rayon's 2 MiB stacks are below the parser's and analyzer's red zones, so every
-/// parse would allocate a new stack.
 fn parse_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<(u32, Option<rayon::ThreadPool>)> = std::sync::OnceLock::new();
     let (pid, pool) = POOL.get_or_init(|| {
@@ -387,7 +356,6 @@ fn parse_pool() -> Option<&'static rayon::ThreadPool> {
     pool.as_ref().filter(|_| *pid == std::process::id())
 }
 
-/// Runs `f` without the GIL, with at least [`STACK_RED_ZONE`] of stack.
 fn detach<T: Send, F: Send + FnOnce() -> T>(py: Python<'_>, f: F) -> T {
     py.detach(|| stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, f))
 }
@@ -423,10 +391,8 @@ fn column_tuples(columns: Vec<analyzer::Column>) -> Vec<ColumnTuple> {
         .collect()
 }
 
-/// `(id, reference, reasoning)` of an inference rule.
 type RuleTuple = (&'static str, &'static str, &'static str);
 
-/// `(name, type_rule, nullability_rule)` of a result column.
 type ColumnRulesTuple = (String, Option<RuleTuple>, Option<RuleTuple>);
 
 /// The inference rules behind each result column of a query, as `(name, type_rule,
@@ -829,17 +795,14 @@ fn expand_star(
     })
 }
 
-/// A finding of `check_source`, which Python reads as a dict.
 #[derive(IntoPyObject)]
 struct DiagnosticOut {
     rule: &'static str,
     message: String,
     severity: &'static str,
     line: usize,
-    /// Byte offsets of what it underlines.
     start: usize,
     end: usize,
-    /// `(start, end, replacement)` byte edits that fix it; empty when it has no fix.
     fix: Vec<(usize, usize, String)>,
 }
 
@@ -911,8 +874,6 @@ fn module_helpers(py: Python<'_>, source: &str, version: (u8, u8)) -> HashMap<St
     })
 }
 
-/// `index` after `steps`; a module that does not parse holds nothing. The added sources
-/// are parsed in parallel, each text once however many names its module has.
 fn indexed(
     mut index: sqlty_python::index::Builder,
     version: (u8, u8),
@@ -933,7 +894,6 @@ fn indexed(
     for (key, slot) in unique {
         texts[slot] = key;
     }
-    // A module that may define helpers is parsed now; any other when a lookup reaches it.
     let parse = |(text, name): (&str, &str)| {
         let module = Module::new(Arc::from(text), name, version);
         let found = defines_helpers(text)
@@ -1000,8 +960,6 @@ fn index_extended(py: Python<'_>, index: &ModuleIndex, steps: Vec<IndexStep>) ->
     detach(py, || indexed(index.0.fork(), index.0.version(), steps))
 }
 
-/// `source` parsed as the module `name`: what the index read of it when it is the same
-/// text. None where Rust does not read it.
 fn parsed_module(
     source: &str,
     version: (u8, u8),
@@ -1513,7 +1471,6 @@ fn type_relations(
     })
 }
 
-/// `(module, row type, field)` of a `redundant-optional` question.
 type FieldKey = (Option<String>, String, String);
 
 /// The row checks of `sqlty_python::rows` on the `SQL[Row](...)` calls of `source`:
@@ -1622,11 +1579,8 @@ fn module_diagnostics(
     })
 }
 
-/// `(diagnostics, redundant, needed)` of a module, see `row_diagnostics`.
 type ModuleFound = (Vec<DiagnosticOut>, Vec<Option<FieldKey>>, Vec<FieldKey>);
 
-/// A configuration of `check_modules`, as Python passes it: `(dialect, schema_sql, rules,
-/// import_style, untyped, coerce, index, variants)`, see `module_diagnostics`.
 type ConfigArg<'py> = (
     DialectArg,
     Option<SchemaArg>,
@@ -1638,7 +1592,6 @@ type ConfigArg<'py> = (
     Option<usize>,
 );
 
-/// What `module_diagnostics` reads a module with besides its source and names.
 struct CheckConfig {
     dialect: &'static str,
     schema_sql: Option<SchemaArg>,
@@ -1665,7 +1618,6 @@ impl CheckConfig {
         }
     }
 
-    /// The schema, read once: a second call has none.
     fn schema(&mut self) -> Option<analyzer::Schema> {
         schema(self.schema_sql.take(), self.dialect)
     }
@@ -1690,7 +1642,6 @@ impl CheckConfig {
     }
 }
 
-/// A [`CheckConfig`] read once, for every module checked with it.
 struct ModuleChecker<'a> {
     config: &'a CheckConfig,
     options: Options<'a>,
@@ -1700,8 +1651,6 @@ struct ModuleChecker<'a> {
 }
 
 impl ModuleChecker<'_> {
-    /// The diagnostics of `source`; with `suppress`, without those its `# sqlty: ignore`
-    /// comments drop and with their `unused-ignore`.
     fn check(
         &self,
         source: &str,
@@ -1801,7 +1750,6 @@ fn check_modules(
     )]
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(jobs.unwrap_or(0))
-        // Below the red zone `maybe_grow` maps a new segment for every module.
         .stack_size(STACK_SEGMENT)
         .build()
         .expect("the check threads start");
@@ -1892,8 +1840,6 @@ fn rendered_compositions(
     })
 }
 
-/// One call's variants: `(offset of the query, read, variants as (query, lines, declared),
-/// composed, reason)`; variants are None for an unchecked query.
 type CallVariants = (
     usize,
     bool,
@@ -2000,7 +1946,6 @@ fn query_sites(
     })
 }
 
-/// A completion: `(label, kind, detail, sql_type, nullable)`.
 type CandidateOut = (
     String,
     &'static str,
@@ -2008,7 +1953,6 @@ type CandidateOut = (
     Option<String>,
     Option<bool>,
 );
-/// Completions: `(start, end, incomplete, candidates)`.
 type CompletionsOut = (usize, usize, bool, Vec<CandidateOut>);
 
 /// What completes at byte `offset` of Python source: `(start, end, incomplete, candidates)`,
@@ -2276,8 +2220,6 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
     }
 
-    /// One test, because the cache is a process-wide static: a test filling it would evict
-    /// the entries another test expects to find.
     #[test]
     fn cached_schema_parses_once_and_keeps_a_bounded_number() {
         let sql = "CREATE TABLE sqlty_ext_cache_once (x INT)";

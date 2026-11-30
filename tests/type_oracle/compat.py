@@ -1,5 +1,3 @@
-"""Compatibility of a resolved row type with SQL column types."""
-
 from __future__ import annotations
 
 import ast

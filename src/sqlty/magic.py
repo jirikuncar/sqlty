@@ -26,16 +26,13 @@ from collections.abc import Buffer
 from encodings.utf_8 import StreamReader as _Utf8StreamReader
 from typing import TYPE_CHECKING, Any
 
-# Import decode from _decode module to avoid circular imports
 from sqlty._decode import decode
 
-# Re-export decode for backward compatibility
 __all__ = ["decode", "register"]
 
 if TYPE_CHECKING:
     from codecs import CodecInfo
 
-# Get the standard UTF-8 codec
 utf_8_codec = encodings.search_function("utf8")
 assert utf_8_codec is not None, "UTF-8 codec not found"
 
@@ -112,7 +109,6 @@ def main(argv: list[str]) -> int:
     with open(args.filename, "rb") as f:
         text, _ = decode(f.read())
 
-    # Write to stdout buffer if available, otherwise stdout
     stdout_buffer = getattr(sys.stdout, "buffer", None)
     if stdout_buffer is not None:
         stdout_buffer.write(text.encode("UTF-8"))

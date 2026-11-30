@@ -1,1 +1,0 @@
-"""Magic codec example package."""

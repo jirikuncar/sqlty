@@ -1,16 +1,3 @@
-"""pytest plugin: fail a test in which sqlty executes, evaluates or imports what a source names.
-
-An audit hook (PEP 578) sees every ``exec``/``eval`` and every import. One that sqlty code
-runs, or that code it executed runs, is charged to the innermost function of ``src/sqlty``:
-its ``import`` statements and module bodies are free, anything else fails the test unless
-the function is listed in ``tests/no_exec_allowlist.txt``. Libraries evaluating on sqlty's
-behalf (``typing.get_type_hints``) are out of the hook's sight; `sites` finds those calls
-statically.
-
-Audit hooks are no sandbox (code can bypass them); this catches mistakes, review catches
-the rest.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -97,7 +84,6 @@ class _Sites(ast.NodeVisitor):
 
 
 def sites() -> dict[str, list[str]]:
-    """The calls of ``src/sqlty`` that can execute or evaluate code, by ``module:qualname``."""
     found: dict[str, list[str]] = {}
     for path in sorted(SRC.rglob("*.py")):
         visitor = _Sites(_module(path))
@@ -109,7 +95,6 @@ def sites() -> dict[str, list[str]]:
 
 @functools.cache
 def _import_lines(filename: str) -> frozenset[int] | None:
-    """Lines of the ``import`` statements of a file of ``src/sqlty``; None for any other file."""
     path = Path(filename)
     if path.suffix != ".py" or not path.is_relative_to(SRC):
         return None
@@ -122,7 +107,6 @@ def _import_lines(filename: str) -> frozenset[int] | None:
 
 
 def _charge(frame: types.FrameType | None, what: str) -> None:
-    """Record ``what`` against the innermost sqlty function at or below ``frame``."""
     while frame is not None:
         code = frame.f_code
         if (lines := _import_lines(code.co_filename)) is not None:

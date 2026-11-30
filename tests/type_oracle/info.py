@@ -1,5 +1,3 @@
-"""Row-type description (``TypeInfo``) and the SQL-to-Python type map."""
-
 from __future__ import annotations
 
 import ast
@@ -16,27 +14,6 @@ if typing.TYPE_CHECKING:
 
 
 class TypeInfo:
-    """Information about a user-defined type extracted from source.
-
-    ``required``, ``closed`` and ``extra_items`` describe TypedDict keys
-    (PEP 655, PEP 728); other kinds have every field required and are open.
-    For TypedDicts, ``extra_items_readonly`` and ``extra_items_type`` (the
-    resolved type, or None when unknown) complete ``extra_items``. ``field_types``
-    holds each field's type resolved from source (None when unknown), ``owner``
-    names the class whose header set the openness, ``lineno`` is the class
-    line, ``bases`` names its TypedDict bases defined in the same source and
-    ``errors`` lists its PEP 728 inheritance violations. For Pydantic models,
-    ``columns`` maps each accepted column name (field name or validation alias)
-    to its field, ``opaque`` names the fields whose validation names are not
-    statically known (``AliasChoices``, ``alias_generator``) and ``allows_extra``
-    whether it keeps undeclared columns (``extra="allow"``, or a config not read from source). ``lax`` names the fields of a Pydantic model or
-    dataclass that accept lax-mode conversions (not strict). ``annotations`` holds
-    each field's annotation from source, qualifiers stripped and ``| None`` kept, and
-    ``aliases`` the typing names of the source it was read from (see
-    ``ParsedSource.typing_aliases``); JSON shapes are checked against them. ``coerced``
-    reads a non-Pydantic row as a Pydantic validator does (``coerce-row-types``).
-    """
-
     __slots__ = (
         "name",
         "fields",
@@ -72,8 +49,8 @@ class TypeInfo:
         extra_items: str | None = None,
     ) -> None:
         self.name = name
-        self.fields = fields  # [(field_name, field_type_str), ...] — AST fallback
-        self.kind = kind  # "TypedDict", "NamedTuple", "dataclass", "BaseModel", "Protocol"
+        self.fields = fields
+        self.kind = kind
         self.required = frozenset(n for n, _ in fields) if required is None else required
         self.closed = closed
         self.extra_items = extra_items
@@ -90,12 +67,11 @@ class TypeInfo:
         self.lax: frozenset[str] = frozenset()
         self.annotations: dict[str, ast.expr] = {}
         self.aliases: dict[str, str] = {}
-        self.module: str | None = None  # the module that defines it, when known
+        self.module: str | None = None
         self.coerced: typing.Callable[[], TypeInfo] | None = None
 
     @property
     def keyed(self) -> bool:
-        """Whether columns match keys by name (closed or ``extra_items`` TypedDict)."""
         return self.closed or self.extra_items is not None
 
     def __repr__(self) -> str:

@@ -1,5 +1,3 @@
-"""AST-level extraction of fields for TypedDict, dataclass, NamedTuple and Pydantic classes."""
-
 from __future__ import annotations
 
 import ast
@@ -149,10 +147,6 @@ def _classify_class(
     typeddicts: typing.Container[str] = (),
     models: typing.Container[str] = (),
 ) -> str | None:
-    """Classify a class as TypedDict, NamedTuple, dataclass, BaseModel or Protocol.
-
-    Subclasses of the names in ``typeddicts`` are TypedDicts too, and of ``models`` models.
-    """
     aliases = aliases or {}
     for base in node.bases:
         base_name = _get_name(base)
@@ -235,12 +229,10 @@ def _functional_classes(tree: ast.Module, aliases: dict[str, str]) -> list[ast.C
 
 
 def _base_names(node: ast.ClassDef) -> list[str]:
-    """Names of bases spelled as bare names."""
     return [base.id for base in node.bases if isinstance(base, ast.Name)]
 
 
 def _lineage(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> dict[str, ast.ClassDef]:
-    """``node`` and its earlier-defined bases among ``classes``, bases first."""
     lineage: dict[str, ast.ClassDef] = {}
     for name in _base_names(node):
         if (base := classes.get(name)) is not None and base.lineno < node.lineno:
@@ -249,9 +241,7 @@ def _lineage(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> dict[str, 
 
 
 class _Openness(typing.NamedTuple):
-    """``closed`` / ``extra_items`` as written in a TypedDict header."""
-
-    spelling: str  # e.g. "closed=True", "extra_items=ReadOnly[int]"
+    spelling: str
     closed: bool
     extra_items: str | None = None
     readonly: bool = False
@@ -259,7 +249,6 @@ class _Openness(typing.NamedTuple):
 
 
 def _own_openness(keywords: dict[str, ast.expr], aliases: dict[str, str]) -> _Openness | None:
-    """The openness a class header declares; ``extra_items=Never`` is ``closed=True``."""
     if (kw := keywords.get("extra_items")) is not None:
         spelling = f"extra_items={ast.unparse(kw)}"
         extra = _unwrap_qualifiers_ast(kw, aliases)[0]
@@ -285,12 +274,6 @@ def _header_errors(
     own_type: typing.Any,
     parents: list[TypeInfo],
 ) -> list[str]:
-    """PEP 728 violations of a subclass header against its closed / ``extra_items`` bases.
-
-    ``closed=False`` cannot reopen them, a closed base admits no ``extra_items``,
-    a mutable base ``extra_items`` must be kept as is, and a read-only one may
-    only be narrowed or closed.
-    """
     closed_kw = keywords.get("closed")
     reopen = isinstance(closed_kw, ast.Constant) and closed_kw.value is False
     errors: list[str] = []
@@ -320,12 +303,6 @@ def _header_errors(
 def _key_errors(
     info: TypeInfo, key_types: dict[str, typing.Any], parents: list[TypeInfo]
 ) -> list[str]:
-    """PEP 728 violations of the keys ``info`` has beyond each closed / ``extra_items`` base.
-
-    Keys brought in by a sibling base count. A closed base admits no new keys;
-    under a read-only ``extra_items`` they must be assignable to it, under a
-    mutable one ``NotRequired`` and consistent with it.
-    """
     errors: list[str] = []
     for p in parents:
         if not p.keyed:
@@ -356,7 +333,6 @@ def _key_errors(
 def _set_openness(
     info: TypeInfo, own: _Openness | None, own_type: typing.Any, parents: list[TypeInfo]
 ) -> None:
-    """Take a valid header's openness, else the first closed / ``extra_items`` base's."""
     if own is not None:
         info.closed, info.extra_items, info.extra_items_readonly = (
             own.closed,
@@ -431,14 +407,10 @@ _IMPORTED_TYPES: dict[str, typing.Any] = {
 
 
 class TypeNames(typing.Protocol):
-    """What `_ast_type` reads a name through: the value of an alias, or a type."""
-
     def get(self, name: str, /) -> ast.expr | typing.Any: ...
 
 
 class _Hiding:
-    """``names`` without ``hidden``, so an alias that refers to itself is unknown."""
-
     def __init__(self, names: TypeNames, hidden: str) -> None:
         self.names = names
         self.hidden = hidden
@@ -454,21 +426,6 @@ def _ast_type(
     imports: dict[str, str] | None = None,
     known: typing.Mapping[str, typing.Any] = _IMPORTED_TYPES,
 ) -> typing.Any:
-    """Builtin scalars and generics, ``Any``, ``Never``, NewTypes and their unions from source; None if unknown.
-
-    ``aliases`` maps local names to ``typing`` names (see ``ParsedSource.typing_aliases``), so
-    ``A`` for ``from typing import Any as A`` and ``t.Any`` for
-    ``import typing as t`` resolve; ``Annotated`` metadata is dropped.
-    ``typing`` generic aliases (``List``, ``Dict``, ``Set``, ``FrozenSet``,
-    ``Tuple``) resolve to their builtins only when imported from ``typing``
-    or ``typing_extensions``.
-    ``newtypes`` maps names (``X`` or ``mod.X``) to the values of aliases, or to types
-    already resolved, such as ``NewType``s (see ``symbols.ModuleTypes``). A string annotation is parsed, never evaluated, and resolved the same way.
-    With ``imports`` (see ``ParsedSource.imported_names``), the qualified names of ``known``
-    (the ``decimal``, ``datetime`` and ``uuid`` types and Pydantic's ``Strict*`` aliases by
-    default) and the standard-library classes resolve too; ``known`` keys a call
-    ``name()`` and a generic ``name[]`` (see ``pydantic_types.pydantic_names``).
-    """
     newtypes = newtypes or {}
     if isinstance(node, ast.Constant) and node.value is None:
         return type(None)
@@ -553,7 +510,6 @@ def _ast_key_types(
     imports: dict[str, str] | None = None,
     known: typing.Mapping[str, typing.Any] = _IMPORTED_TYPES,
 ) -> dict[str, typing.Any]:
-    """Key types of a TypedDict lineage (bases first) from source, as by ``_ast_type``."""
     return {
         item.target.id: _ast_type(
             _unwrap_qualifiers_ast(item.annotation, aliases)[0], aliases, newtypes, imports, known
@@ -565,7 +521,6 @@ def _ast_key_types(
 
 
 def _ast_annotations(nodes: list[ast.ClassDef], aliases: dict[str, str]) -> dict[str, ast.expr]:
-    """Field annotations of a class lineage (bases first), qualifiers stripped, ``| None`` kept."""
     return {
         item.target.id: _unwrap_qualifiers_ast(item.annotation, aliases)[0]
         for node in nodes
@@ -593,7 +548,6 @@ def _qualname(node: ast.expr, imports: dict[str, str]) -> str | None:
 
 
 def _get_name(node: ast.expr) -> str | None:
-    """Get the simple name from an AST expression."""
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
@@ -611,12 +565,6 @@ def _extract_fields_from_ast(
     defaults_optional: bool = False,
     kind: str = "",
 ) -> tuple[list[tuple[str, str]], frozenset[str]]:
-    """Extract annotated fields as (name, type_str) pairs plus required names.
-
-    Qualifiers are stripped from the type strings. This is the fallback
-    when runtime resolution is not available. With ``defaults_optional``
-    (dataclasses, Pydantic models) a field with a default is not required.
-    """
     fields: list[tuple[str, str]] = []
     required: set[str] = set()
     for item in node.body:
@@ -717,12 +665,10 @@ def _field_calls(annotation: ast.expr, aliases: dict[str, str]) -> list[ast.Call
 
 
 def _metadata_has_default(annotation: ast.expr, aliases: dict[str, str]) -> bool:
-    """Whether ``Annotated`` metadata of ``annotation`` declares a default (any row kind)."""
     return any(_has_default(call) for call in _field_calls(annotation, aliases))
 
 
 def _metadata_defaults(node: ast.ClassDef, aliases: dict[str, str]) -> list[str]:
-    """Names of the fields of ``node`` whose ``Annotated`` metadata declares a default."""
     return [
         item.target.id
         for item in node.body
@@ -733,7 +679,6 @@ def _metadata_defaults(node: ast.ClassDef, aliases: dict[str, str]) -> list[str]
 
 
 def _config_options(node: ast.ClassDef, config: ast.expr | None = None) -> dict[str, ast.expr]:
-    """Pydantic config of ``node``: ``model_config`` / ``__pydantic_config__ = ConfigDict(...)`` / ``{...}``, ``class Config`` or ``config``."""
     options: dict[str, ast.expr] = {}
 
     def read(value: ast.expr | None) -> None:
@@ -778,7 +723,6 @@ def _is_true(node: ast.expr | None) -> bool:
 def _pydantic_config(
     node: ast.ClassDef, kind: str, imports: dict[str, str]
 ) -> dict[str, ast.expr] | None:
-    """Config of a Pydantic model or ``pydantic.dataclasses.dataclass``; None for other rows."""
     if kind == "BaseModel":
         return _config_options(node)
     for decorator in node.decorator_list:
@@ -792,7 +736,6 @@ def _pydantic_config(
 
 
 def _strict(call: ast.Call) -> bool | None:
-    """``strict`` set by ``Field(strict=...)`` or ``Strict(...)``; None if unset."""
     name = _get_name(call.func)
     if name not in ("Field", "Strict"):
         return None
@@ -810,7 +753,6 @@ def _lax_fields(
     aliases: dict[str, str],
     imports: dict[str, str],
 ) -> frozenset[str]:
-    """Fields of a Pydantic row that are not strict, by ``config``, ``Field``, ``Strict()`` or ``Strict*`` types."""
     model = _is_true(config.get("strict"))
     lax: set[str] = set()
     for item in node.body:
@@ -905,13 +847,6 @@ def _allows_extra(
 
 
 def _set_pydantic_names(info: TypeInfo, nodes: list[ast.ClassDef], aliases: dict[str, str]) -> None:
-    """Read validation aliases and the ``extra`` setting from the class source.
-
-    A field is matched by its ``alias`` / ``validation_alias`` string (either
-    that or its name with ``populate_by_name=True``). ``AliasChoices``,
-    ``AliasPath``, non-literal aliases and ``alias_generator`` leave the
-    field's names unknown (``opaque``).
-    """
     options = {key: value for node in nodes for key, value in _config_options(node).items()}
     models = {node.name for node in nodes}
     info.allows_extra = any(_allows_extra(node, options, models) for node in nodes)
@@ -951,7 +886,6 @@ def _set_pydantic_names(info: TypeInfo, nodes: list[ast.ClassDef], aliases: dict
 def _unwrap_qualifiers_ast(
     annotation: ast.expr, aliases: dict[str, str]
 ) -> tuple[ast.expr, bool | None]:
-    """Strip qualifier subscripts; report ``Required`` (True) / ``NotRequired`` (False)."""
     required: bool | None = None
     while isinstance(annotation, ast.Subscript):
         name = _get_name(annotation.value)
@@ -965,7 +899,6 @@ def _unwrap_qualifiers_ast(
 
 
 def _split_type_args(s: str) -> list[str]:
-    """Split comma-separated type arguments, respecting nested brackets."""
     parts: list[str] = []
     depth = 0
     current: list[str] = []
@@ -987,10 +920,6 @@ def _split_type_args(s: str) -> list[str]:
 
 
 def _normalize_type_str(type_str: str) -> str:
-    """Normalize a type string — strips Optional/None wrappers.
-
-    Used as fallback when runtime resolution is not available.
-    """
     if " | None" in type_str:
         type_str = type_str.replace(" | None", "")
     if "None | " in type_str:

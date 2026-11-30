@@ -1,5 +1,3 @@
-//! One module checked, fixed or rewritten with the settings of its file.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -265,7 +263,6 @@ pub fn statistics(
     counts
 }
 
-/// `changed`, a rewrite of `text`, with JSON and parameter types when the settings ask.
 fn typed(text: &str, changed: String, options: &Options<'_>, settings: &FileSettings) -> String {
     let typing = Options::new(
         settings.dialect,

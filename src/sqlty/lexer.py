@@ -58,7 +58,6 @@ class SQLTyLexer(Lexer):
     aliases = ["sqlty"]
 
     def get_tokens_unprocessed(self, text: str) -> Iterator[tuple[int, _TokenType, str]]:
-        # `highlight_source` counts UTF-8 bytes; Pygments counts characters.
         char = [i for i, c in enumerate(text) for _ in c.encode()] + [len(text)]
         spans = [
             (char[h.start], char[h.end], SQL_TOKENS[h.kind])

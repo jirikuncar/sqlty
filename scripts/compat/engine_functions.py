@@ -66,7 +66,6 @@ class Engine:
     dialect: str
     title: str
     schema: str | None = None
-    # (sqlty, engine) Python types that differ by design.
     TOLERATED: frozenset[tuple[str, str]] = frozenset()
 
     def version(self) -> str:
@@ -76,7 +75,6 @@ class Engine:
         raise NotImplementedError
 
     def describe(self, query: str) -> list[str] | None:
-        """The type of each result column, None when the engine rejects the query."""
         raise NotImplementedError
 
     def python(self, engine_type: str) -> str | None:
@@ -85,7 +83,6 @@ class Engine:
 
 @functools.cache
 def _declared(dialect: str, sql_type: str) -> str | None:
-    """The Python type sqlty gives a column declared as `sql_type`."""
     try:
         columns = core.analyze_select(
             "SELECT c FROM z", dialect=dialect, schema_sql=f"CREATE TABLE z (c {sql_type} NOT NULL)"
@@ -99,7 +96,6 @@ LITERAL = re.compile(r"typing\.Literal\[(.*)\]")
 
 
 def _parts(python_type: str | None) -> set[str]:
-    """The types of a union, a literal read as its type and `None` left out."""
     parts = set()
     for part in (python_type or "").split(" | "):
         if literal := LITERAL.fullmatch(part):
@@ -211,7 +207,6 @@ class SQLite(Engine):
 class MySQL(Engine):
     dialect = "mysql"
     title = "MySQL"
-    # sqlty types a MySQL truth value as `bool` on purpose (docs/reference/types.md).
     TOLERATED = frozenset({("bool", "int")})
     EXAMPLE = re.compile(r"mysql> (SELECT .*?);", re.S | re.I)
 
@@ -376,7 +371,6 @@ def report(engine: Engine, results: Results) -> str:
 
 
 def _admitted(found: set[str]) -> set[str]:
-    """What a value of `found` may be: an `int` where a `float` is expected (PEP 484)."""
     return found | {"int"} if "float" in found else found
 
 

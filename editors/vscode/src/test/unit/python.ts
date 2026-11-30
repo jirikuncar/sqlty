@@ -1,4 +1,3 @@
-// `@vscode/python-extension` for unit tests: the interpreter selected is `python.selected`.
 import { event } from "./vscode";
 
 export const python = { selected: undefined as string | undefined };

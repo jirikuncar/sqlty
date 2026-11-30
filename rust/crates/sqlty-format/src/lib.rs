@@ -36,13 +36,9 @@ use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 
-/// psycopg's `%s`, `%(name)s` and `%%`, the `?` of SQLite and MySQL drivers, and the `{name}`
-/// fields of `str.format` and `sql.SQL` templates, which sqruff does not read as values.
 static PLACEHOLDER: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(r"%(?:\([^)]*\))?[sbt]|%%|\?|\{\w*\}"));
 
-/// The most words and symbols of a query given to sqruff, whose parser takes seconds past a
-/// few thousand.
 const MAX_TOKENS: usize = 4096;
 
 fn too_long(query: &str) -> bool {
@@ -74,7 +70,6 @@ fn format_with(linter: &Linter, source: &str, style: &ImportStyle) -> String {
                 .find_map(|quote| text.strip_prefix(quote)?.strip_suffix(quote))
                 .filter(|body| !body.contains('\\'))?;
             let start = literal.start + 3;
-            // A query starts with its marker line.
             let marker = body.find('\n').map_or(body.len(), |n| n + 1);
             let query = &body[marker..];
             let formatted = format_query(linter, query)?;
@@ -120,7 +115,6 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle) -> Vec<Finding>
     let queries = Queries::new(source, style, &[]);
     let mut found = Vec::new();
     for literals in queries.literals() {
-        // Inside the closing quote, one or three of them.
         let Some(query) = literals.last().and_then(|last| {
             queries
                 .at(last.end - 1)
@@ -131,7 +125,6 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle) -> Vec<Finding>
         if too_long(&query.text) {
             continue;
         }
-        // Same length, so offsets in the query hold.
         let protected = PLACEHOLDER.replace_all(&query.text, |found: &regex::Captures| {
             "p".repeat(found[0].len())
         });
@@ -161,15 +154,12 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle) -> Vec<Finding>
     found
 }
 
-/// What sqruff makes of `sql`, or `None` when it fails or panics on it.
 fn sqruff(linter: &Linter, sql: &str, fix: bool) -> Option<LintedFile> {
     catch_unwind(AssertUnwindSafe(|| linter.lint_string(sql, None, fix)))
         .ok()?
         .ok()
 }
 
-/// `query` laid out, at the indentation of its first line, with its surrounding whitespace
-/// kept; `None` when sqruff changes more than whitespace.
 fn format_query(linter: &Linter, query: &str) -> Option<String> {
     let trimmed = query.trim_end();
     let body = trimmed.trim_start_matches(['\r', '\n']);
@@ -215,8 +205,6 @@ fn format_query(linter: &Linter, query: &str) -> Option<String> {
     Some(format!("{lead}{}{trail}", indented.join("\n")))
 }
 
-/// Call `f` with a linter of the sqruff `rules` setting in `dialect`, built once per thread:
-/// its rules take a second to build.
 fn with_linter<T>(dialect: &str, rules: &'static str, f: impl FnOnce(&Linter) -> T) -> T {
     thread_local! {
         static LINTERS: RefCell<HashMap<(String, &'static str), Rc<Linter>>> = RefCell::default();
@@ -231,8 +219,6 @@ fn with_linter<T>(dialect: &str, rules: &'static str, f: impl FnOnce(&Linter) ->
     f(&linter)
 }
 
-/// A linter with the sqruff `rules` setting in the sqlty `dialect`. It reads no
-/// configuration file.
 #[expect(clippy::expect_used, reason = "the raw templater is built in")]
 fn linter(dialect: &str, rules: &str) -> Linter {
     Linter::new(config(dialect, rules), None, None, false).expect("the raw templater exists")

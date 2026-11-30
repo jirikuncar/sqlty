@@ -32,7 +32,6 @@ impl Names for NoNames {
     }
 }
 
-/// `names` without `hidden`, so an alias that refers to itself is unknown.
 struct Hiding<'a> {
     names: &'a dyn Names,
     hidden: &'a str,
@@ -169,8 +168,6 @@ pub fn unwrap_qualifiers<'e>(
     (annotation, required)
 }
 
-/// The value of a `Literal[...]` item: a `str`, a `bool` or an `int` constant, a negative one
-/// too, the `int` in decimal (`0x10` is `16`).
 pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
     match expr {
         Expr::StringLiteral(text) => Some(Lit::Str(crate::parse::text(text, source))),
@@ -247,7 +244,6 @@ impl<'a> Resolver<'a> {
                             let hiding = Hiding { names, hidden: id };
                             self.resolve(alias, alias_source, &hiding)
                         }
-                        // Only where `names` answers the same name differently each time.
                         Found::Type(found) => Some(found),
                     };
                 }
@@ -309,7 +305,6 @@ impl<'a> Resolver<'a> {
         source: &str,
         names: &dyn Names,
     ) -> Option<Ty> {
-        // Every member is resolved, as each may fill a cache of `names`.
         let resolved: Vec<Option<Ty>> = members
             .into_iter()
             .map(|member| self.resolve(member, source, names))

@@ -1,10 +1,3 @@
-"""Row checks in Rust (``sqlty_python::rows``).
-
-Generated modules name their row types in ``SQL[Row](...)`` calls over a small schema.
-Raise the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -213,7 +206,6 @@ FIRST = (
 
 @st.composite
 def fitted(draw: st.DrawFn) -> str:
-    """A row type and queries whose columns are named for its fields."""
     fields = draw(
         st.lists(st.tuples(st.sampled_from(NAMES[:4]), st.sampled_from(FIELD_TYPES)), max_size=4)
     )
@@ -244,7 +236,6 @@ def diagnosed(
     import_style: str | None = None,
     module: str = "pkg.mod",
 ) -> int:
-    """How many diagnostics Rust reports for ``source``."""
     rust = row_diagnostics(
         source,
         version=sys.version_info[:2],

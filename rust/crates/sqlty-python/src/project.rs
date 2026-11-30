@@ -200,10 +200,6 @@ fn read_required(
     }
 }
 
-/// `config` of `path` on top of the file its `extend` names, recursively. `rules`, `types`
-/// and `databases` merge key by key; any other key replaces the extended one. The
-/// `schema` and `queries` of an extended file are rebased onto `base`, the directory the
-/// relative paths of `config` start from.
 fn extended(
     mut config: Config,
     path: &Path,
@@ -264,7 +260,6 @@ fn extended(
     })
 }
 
-/// `schema` and `queries` of `table`, relative to `from`, made relative to `to`.
 fn rebase(table: &mut Table, from: &Path, to: &Path) {
     for key in ["schema", "queries"] {
         let entries = match table.get(key) {
@@ -301,8 +296,6 @@ pub fn normalized(path: &Path) -> PathBuf {
     found
 }
 
-/// `path` relative to the directory `base`, both absolute and normalized, as
-/// `os.path.relpath` spells it with `/`.
 fn relative(path: &Path, base: &Path) -> String {
     let path: Vec<_> = path.components().collect();
     let base: Vec<_> = base.components().collect();
