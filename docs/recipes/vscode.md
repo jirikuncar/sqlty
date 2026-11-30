@@ -144,7 +144,10 @@ opens the list. After `JOIN`, the tables a foreign
 key links to one in scope come first, with the `ON` clause that joins them:
 `orders ON orders.user_id = u.id`. A typed word in an expression also completes to the
 functions the schema defines and the dialect's built-ins, after the columns, and inserts
-`name(`.
+`name(`. Last come the keywords and clause skeletons that fit the cursor: the statements in
+an empty query, `DISTINCT` after `SELECT`, `ALL` and `SELECT … FROM …` after `UNION`, and
+after a finished clause the clauses the dialect allows next, such as `WHERE`, `ORDER BY`,
+`RETURNING` or `ON CONFLICT`. A skeleton is a snippet: Tab moves to its next blank.
 
 A string completes exactly when `sqlty check` checks it, by the same rules:
 

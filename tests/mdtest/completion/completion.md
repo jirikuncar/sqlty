@@ -1,6 +1,6 @@
 # Completion
 
-`core.complete_source` lists the table, column and function names that can be typed at a cursor in
+`core.complete_source` lists the table, column and function names and the keywords that can be typed at a cursor in
 a query string. A string gets completion exactly when `sqlty check` checks it. The
 `<CURSOR>` marks where the cursor is; `# completions:` lists `label kind detail`.
 
@@ -32,6 +32,8 @@ fetch_all("SELECT <CURSOR> FROM users", tuple[int, str])
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ## Configured function
@@ -225,6 +227,8 @@ q = "--sql\nSELECT <CURSOR> FROM users u JOIN users v ON u.id = v.id"
 # completions: v.email column v
 # completions: v.id column v
 # completions: v.name column v
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ```python
@@ -232,6 +236,8 @@ q = "--sql\nSELECT <CURSOR> FROM users, users"
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ## Columns before FROM
@@ -410,7 +416,17 @@ run(query<CURSOR>)
 
 ```python
 q = "--sql\nSELECT * FROM users <CURSOR>"
-# completions: None
+# completions: WHERE keyword -
+# completions: JOIN keyword -
+# completions: LEFT JOIN keyword -
+# completions: INNER JOIN keyword -
+# completions: CROSS JOIN keyword -
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: ...
 ```
 
 ## Tables by the selected columns
