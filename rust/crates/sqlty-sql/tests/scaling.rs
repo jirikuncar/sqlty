@@ -1,7 +1,5 @@
 //! Editor and check work grows at worst linearly with the parts of a query: 16 times the
 //! CTEs, `WHEN`s or nesting may cost at most 32 times, far from the 256 of a quadratic pass.
-//! Times are the CPU time of the test's thread, a POSIX clock.
-#![cfg(unix)]
 
 use std::hint::black_box;
 use std::time::Duration;
@@ -21,7 +19,9 @@ fn schema() -> String {
 }
 
 /// The CPU time of this thread. In wall time, a neighbour holding the core stretches a
-/// long run more than a short one, which often ends within its time slice.
+/// long run more than a short one, which often ends within its time slice. Work a timed
+/// call hands to other threads is not counted: the calls run on the caller's thread.
+#[cfg(unix)]
 fn thread_time() -> Duration {
     let mut now = libc::timespec {
         tv_sec: 0,
@@ -33,6 +33,13 @@ fn thread_time() -> Duration {
         0
     );
     Duration::new(now.tv_sec.unsigned_abs(), now.tv_nsec.unsigned_abs() as u32)
+}
+
+/// Wall time since the first call, where POSIX thread clocks are missing.
+#[cfg(not(unix))]
+fn thread_time() -> Duration {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
 }
 
 fn best<T>(run: impl Fn() -> T) -> Duration {
