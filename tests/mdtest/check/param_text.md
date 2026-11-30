@@ -53,6 +53,12 @@ conn.execute("SELECT id FROM users WHERE price = %s", ("1,50",))
 conn.execute("SELECT id FROM users WHERE score = %s", ("high",))
 # error: [param-type-mismatch] "parameter 1 is '1_0.5', which is not valid input for double precision"
 conn.execute("SELECT id FROM users WHERE ratio = %s", ("1_0.5",))
+# error: [param-type-mismatch] "parameter 1 is '1e39', which is not valid input for real"
+conn.execute("SELECT id FROM users WHERE score = %s", ("1e39",))
+# error: [param-type-mismatch] "parameter 1 is '1e-400', which is not valid input for double precision"
+conn.execute("SELECT id FROM users WHERE ratio = %s", ("1e-400",))
+# error: [param-type-mismatch] "parameter 1 is '1e-20000', which is not valid input for numeric"
+conn.execute("SELECT id FROM users WHERE price = %s", ("1e-20000",))
 # error: [param-type-mismatch] "parameter 1 is 'o', which is not valid input for boolean"
 conn.execute("SELECT id FROM users WHERE admin = %s", ("o",))
 # error: [param-type-mismatch] "parameter 1 is 'a0eebc99', which is not valid input for uuid"

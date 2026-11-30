@@ -630,6 +630,26 @@ TRUNCATE teams CASCADE;
 COMMIT;
 ```
 
+## Dropping an index locks its table
+
+`against.sql`:
+
+```sql
+CREATE TABLE teams (id BIGINT PRIMARY KEY);
+CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);
+CREATE INDEX users_email ON users (email);
+```
+
+```sql migration
+SET lock_timeout = '1s';
+BEGIN;
+ALTER TABLE teams ADD COLUMN name TEXT;
+-- error: [missing-concurrently]
+-- error: [multi-table-lock] "locks `users` while this transaction still holds `teams`"
+DROP INDEX users_email;
+COMMIT;
+```
+
 ## A backfill of a column the code writes the table without
 
 `app/q.py`:
