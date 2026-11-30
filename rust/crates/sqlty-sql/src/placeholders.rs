@@ -103,6 +103,18 @@ pub fn rewrite(sql: &str, styles: Styles) -> Rewritten {
     }
 }
 
+/// Whether a `%(name)s` or `:name` placeholder of `sql` appears more than once.
+pub(crate) fn repeats_name(sql: &str, styles: Styles) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut repeated = false;
+    scan(sql, styles, |_, _, token| {
+        if let Token::Named(name) = token {
+            repeated |= !seen.insert(name);
+        }
+    });
+    repeated
+}
+
 /// The byte ranges of the `%s` and `%(name)s` placeholders of `sql`, which sqlparser reads
 /// as the `%` operator; `%%` is not one.
 ///

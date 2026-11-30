@@ -1055,12 +1055,6 @@ impl<'a> Module<'a, '_> {
                 self.ctx
                     .report(diagnostic.rule, diagnostic.message.clone(), line, span);
             }
-            let conflicts = self
-                .enabled(Rule::RejectedQuery)
-                .then(|| self.ctx.analyses.param_conflicts(&query));
-            for message in conflicts.into_iter().flatten() {
-                self.ctx.report(Rule::RejectedQuery, message, line, span);
-            }
         }
     }
 

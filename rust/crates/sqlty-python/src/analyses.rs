@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use sqlty_sql::analyzer::SchemaData;
-use sqlty_sql::analyzer::{analyze_params, parse, route, row_type, Column, Param, Parsed};
+use sqlty_sql::analyzer::{
+    analyze_params, param_conflicts, parse, route, row_type, Column, Param, Parsed,
+};
 use sqlty_sql::diagnostics::NameDiagnostic;
 
 use crate::options::Options;
@@ -60,18 +62,23 @@ impl<'a> Analyses<'a> {
         ANALYZED.with(|count| count.set(count.get() + 1));
         let (dialect, schema) = self.routed(query);
         let parsed = Rc::new(self.parse(query, dialect));
-        let (columns, diagnostics) = parsed.analyze_with_diagnostics(schema);
+        let (columns, mut diagnostics) = parsed.analyze_with_diagnostics(schema);
+        let params = parsed
+            .repeats_param(query)
+            .then(|| parsed.params(query, schema));
+        if let Some(Some(params)) = &params {
+            diagnostics.extend(param_conflicts(params));
+        }
         let analysis = Rc::new(Analysis {
             row_type: columns.as_deref().and_then(row_type),
             parsed,
             columns,
             diagnostics,
         });
-        self.known
-            .borrow_mut()
-            .entry(query.to_string())
-            .or_default()
-            .analysis = Some(Rc::clone(&analysis));
+        let mut known = self.known.borrow_mut();
+        let slot = known.entry(query.to_string()).or_default();
+        slot.analysis = Some(Rc::clone(&analysis));
+        slot.params = params.or(slot.params.take());
         analysis
     }
 
@@ -98,25 +105,6 @@ impl<'a> Analyses<'a> {
         params
     }
 
-    /// Why PostgreSQL rejects the parameters of `query`: each used where it cannot match.
-    pub(crate) fn param_conflicts(&self, query: &str) -> Vec<String> {
-        if self.routed(query).0 != "postgres" || !names_placeholders(query) {
-            return Vec::new();
-        }
-        let params = self.params(query).unwrap_or_default();
-        let conflicts = params.into_iter().filter_map(|param| {
-            let (a, b) = param.conflict?;
-            let label = match param.name {
-                Some(name) => format!("`{name}`"),
-                None => param.index.to_string(),
-            };
-            Some(format!(
-                "parameter {label} types {a} and {b} cannot be matched"
-            ))
-        });
-        conflicts.collect()
-    }
-
     fn routed(&self, query: &str) -> (&'a str, Option<&'a SchemaData>) {
         route(query, self.options.dialect.name(), self.options.schema)
     }
@@ -126,14 +114,4 @@ impl<'a> Analyses<'a> {
         PARSED.with(|count| count.set(count.get() + 1));
         parse(query, dialect)
     }
-}
-
-/// Whether `query` may use a placeholder twice: only `%(name)s`, `$1` and `:name` repeat.
-fn names_placeholders(query: &str) -> bool {
-    let bytes = query.as_bytes();
-    bytes.windows(2).enumerate().any(|(at, pair)| match pair {
-        [b'%', b'('] | [b'$', b'0'..=b'9'] => true,
-        [b':', next] => next.is_ascii_alphabetic() && (at == 0 || bytes[at - 1] != b':'),
-        _ => false,
-    })
 }

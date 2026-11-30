@@ -377,7 +377,9 @@ pub fn check_queries(
             if !names {
                 continue;
             }
-            for diagnostic in parsed.analyze_with_diagnostics(schema).1 {
+            let mut diagnostics = parsed.analyze_with_diagnostics(schema).1;
+            diagnostics.extend(parsed.param_conflicts(&body[statement.clone()], schema));
+            for diagnostic in diagnostics {
                 let mut message = diagnostic.message;
                 let embed = embeds
                     .iter()

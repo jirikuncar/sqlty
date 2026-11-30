@@ -649,7 +649,8 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
         );
         return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>()});
     }
-    let (columns, found) = parsed.analyze_with_diagnostics(schema);
+    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
+    found.extend(parsed.param_conflicts(sql, schema));
     let params = parsed.params(sql, schema).unwrap_or_default();
     let mut diagnostics: Vec<Value> = found
         .into_iter()

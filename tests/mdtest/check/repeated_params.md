@@ -42,23 +42,27 @@ SELECT id FROM person WHERE :name IS NULL OR first_name = :name
 
 ## Uses PostgreSQL cannot match
 
-PostgreSQL gives a parameter the type of its first use and rejects a later use of
-another type category: `operator does not exist: text = integer`.
+PostgreSQL gives a parameter the type of its first use, a cast included, and rejects a
+later use of another type category: `operator does not exist: text = integer`.
 
 ```python
 # error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
 a = "--sql\nDELETE FROM person WHERE id = %(x)s OR first_name = %(x)s"
 # error: [rejected-query] "parameter 1 types TEXT and DATE cannot be matched"
 b = "--sql\nDELETE FROM person WHERE first_name = $1 OR born = $1"
+# error: [rejected-query] "parameter `x` types TEXT and INT cannot be matched"
+c = "--sql\nDELETE FROM person WHERE %(x)s::text IS NULL OR id = %(x)s"
 ```
 
-Numbers match each other, and a cast converts its parameter, so these are accepted:
+Numbers match each other, a later cast converts its parameter, and an `UPDATE` stores a
+value its `WHERE` typed by assignment, so these are accepted:
 
 ```python
 # error:
 a = "--sql\nDELETE FROM person WHERE id = %(x)s OR score = %(x)s"
 b = "--sql\nDELETE FROM person WHERE %(x)s::int = 1 OR %(x)s::text = 'a'"
 c = "--sql\nDELETE FROM person WHERE first_name = %(x)s OR %(x)s::int = 1"
+d = "--sql\nUPDATE person SET first_name = %(x)s WHERE id = %(x)s"
 ```
 
 So is a query passed to a helper that takes `Annotated[LiteralString, SQL]`:
@@ -71,6 +75,20 @@ def execute(query: Annotated[LiteralString, SQL], /, **params: object) -> None: 
 
 # error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
 execute("DELETE FROM person WHERE id = %(x)s OR first_name = %(x)s", x=1)
+```
+
+And a named query of a `.sql` file:
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+queries = ["queries.sql"]
+```
+
+```sql
+-- name: forget
+-- error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
+DELETE FROM person WHERE id = :x OR first_name = :x;
 ```
 
 ### SQLite compares any values

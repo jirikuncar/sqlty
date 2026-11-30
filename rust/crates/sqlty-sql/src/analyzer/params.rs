@@ -75,7 +75,8 @@ pub struct Param {
 
 /// What a parameter's uses say about it. The first use that types it wins, and so does the
 /// first that says anything about nullability. A later use of another type category
-/// conflicts with it, unless the first was a cast, which converts what it is given.
+/// conflicts with it, as PostgreSQL fixes the type at the first; storing it in a column
+/// never does, as an assignment converts what it is given.
 #[derive(Default)]
 struct Hint {
     typed: Typed,
@@ -86,6 +87,8 @@ struct Hint {
     cast: bool,
     untyped: Option<&'static str>,
     conflict: Option<(String, String)>,
+    /// Typed first by the column it is stored in, which PostgreSQL may have typed otherwise.
+    stored: bool,
 }
 
 #[derive(Default)]
@@ -174,6 +177,15 @@ impl Hints {
         hint.record(typed, nullability);
     }
 
+    /// [`Hints::add_column`] of a parameter stored in a column, which conflicts with no use.
+    fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+        let hint = self.0.entry(index).or_default();
+        let conflict = hint.conflict.take();
+        hint.stored |= hint.typed.python.is_none();
+        self.add_column(index, typed, nullability);
+        self.0.entry(index).or_default().conflict = conflict;
+    }
+
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
         let hint = self.0.entry(index).or_default();
         hint.values = Some(None);
@@ -189,7 +201,7 @@ impl Hint {
             // A parameter is compared with a value set, not limited to it: `str`, not `Literal`.
             typed.python = typed.python.map(|python| Rc::from(widen(&python)));
             hint.typed = typed;
-        } else if hint.conflict.is_none() && !hint.cast {
+        } else if hint.conflict.is_none() && !hint.stored {
             let types = [hint.typed.clone(), typed];
             hint.conflict = unmatched(&types).map(|(a, b)| (a.to_string(), b.to_string()));
         }
@@ -224,13 +236,7 @@ pub(super) fn params_of(
     schema: Option<&SchemaData>,
     parsed: Option<&Parsed>,
 ) -> Option<Vec<Param>> {
-    let styles = Styles {
-        question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
-        sigil_names: dialect == SqlDialect::Sqlite,
-        dollar_numbers: dialect == SqlDialect::Postgres,
-        backslash_escapes: dialect == SqlDialect::MySql,
-    };
+    let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
@@ -312,6 +318,65 @@ pub(super) fn params_of(
     )
 }
 
+/// The placeholder spellings `dialect` reads.
+fn styles(dialect: SqlDialect) -> Styles {
+    Styles {
+        question_marks: dialect != SqlDialect::Postgres,
+        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
+        sigil_names: dialect == SqlDialect::Sqlite,
+        dollar_numbers: dialect == SqlDialect::Postgres,
+        backslash_escapes: dialect == SqlDialect::MySql,
+    }
+}
+
+/// Whether a placeholder of `parsed`, `sql` as given to [`parse`], appears twice: only such a
+/// parameter can have types with no common one.
+///
+/// [`parse`]: super::parse
+pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
+    let twice = |c| sql.bytes().filter(|&b| b == c).nth(1).is_some();
+    twice(b'$') && repeats_number(parsed)
+        || (sql.matches("%(").nth(1).is_some() || twice(b':'))
+            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+}
+
+/// Why PostgreSQL rejects `params`: each one used where its types have no common one.
+pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
+    params.iter().filter_map(|param| {
+        let (a, b) = param.conflict.as_ref()?;
+        let label = match &param.name {
+            Some(name) => format!("`{name}`"),
+            None => param.index.to_string(),
+        };
+        Some(format!(
+            "parameter {label} types {a} and {b} cannot be matched"
+        ))
+    })
+}
+
+/// Whether a `$N` placeholder of `parsed` appears more than once.
+fn repeats_number(parsed: &Parsed) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let numbered = |text: &str| {
+        text.strip_prefix('$')?
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+    };
+    parsed.first().is_some_and(|stmt| {
+        visit_expressions(stmt, |expr| match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) if numbered(text).is_some_and(|n| !seen.insert(n)) => {
+                    ControlFlow::Break(())
+                }
+                _ => ControlFlow::Continue(()),
+            },
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break()
+    })
+}
+
 /// The most parameters a query can bind: PostgreSQL's wire protocol counts them in 16 bits.
 const MAX_PARAMS: usize = u16::MAX as usize;
 
@@ -371,10 +436,11 @@ impl<'a> Analyzer<'a> {
                     TableFactor::Table { name, .. } => Some(table_key(name, self.dialect)),
                     _ => None,
                 };
-                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
+                // PostgreSQL types the WHERE before the assignments.
                 if let Some(selection) = &update.selection {
                     analyzer.walk_params(selection, &scope, out);
                 }
+                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
             }
             Statement::Delete(delete) => {
                 let (FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables)) =
@@ -696,7 +762,7 @@ impl<'a> Analyzer<'a> {
         let Some(col) = self.schema.column(table, column).flatten() else {
             return;
         };
-        out.add_column(
+        out.add_stored(
             index,
             col.typed(self.dialect),
             Nullability::declared(col.not_null),

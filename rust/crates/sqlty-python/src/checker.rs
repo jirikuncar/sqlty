@@ -541,11 +541,6 @@ impl Checker<'_> {
                 related,
             );
         }
-        if self.rules.is_enabled(Rule::RejectedQuery) {
-            for message in self.analyses.param_conflicts(query) {
-                self.report(Rule::RejectedQuery, message, at);
-            }
-        }
     }
 
     /// `select-star` and `select-star-no-schema`: a `*` or `t.*` that shapes the result.
