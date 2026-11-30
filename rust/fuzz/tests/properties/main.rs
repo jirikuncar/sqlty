@@ -7,6 +7,7 @@ mod analyzer;
 mod draw;
 mod editor;
 mod engine;
+mod extensions;
 mod foreign_keys;
 mod input;
 mod migrations;

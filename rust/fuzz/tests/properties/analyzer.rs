@@ -211,7 +211,7 @@ const PYTHON_TO_PG: [(&str, &[&str]); 9] = [
 ];
 
 /// `DECIMAL(10, 2)` -> `numeric`, `ARRAY<INT>` and `ARRAY<ARRAY<INT>>` -> `int4[]`.
-fn normalise(sql_type: &str) -> String {
+pub(crate) fn normalise(sql_type: &str) -> String {
     let upper = sql_type.trim().to_uppercase();
     if let Some(inner) = upper
         .strip_prefix("ARRAY<")
@@ -231,7 +231,12 @@ fn normalise(sql_type: &str) -> String {
 }
 
 /// Why sqlty's column differs from the server's, or `None` when they agree.
-fn compare(ours: &Column, name: &str, server_type: &str, server_kind: &str) -> Option<String> {
+pub(crate) fn compare(
+    ours: &Column,
+    name: &str,
+    server_type: &str,
+    server_kind: &str,
+) -> Option<String> {
     if ours.name != name {
         return Some(format!("name {:?}, server says {name:?}", ours.name));
     }
@@ -254,9 +259,9 @@ fn compare(ours: &Column, name: &str, server_type: &str, server_kind: &str) -> O
 }
 
 /// The client, and `oid -> (name, kind)` of every type; an array's is its element's with `[]`.
-type Server = (postgres::Client, HashMap<u32, (String, String)>);
+pub(crate) type Server = (postgres::Client, HashMap<u32, (String, String)>);
 
-static SERVER: LazyLock<Option<Mutex<Server>>> = LazyLock::new(|| {
+pub(crate) static SERVER: LazyLock<Option<Mutex<Server>>> = LazyLock::new(|| {
     let dsn = std::env::var("SQLTY_PG_DSN").ok()?;
     let mut client =
         postgres::Client::connect(&dsn, postgres::NoTls).expect("connects to SQLTY_PG_DSN");
