@@ -332,6 +332,9 @@ struct FunctionDef {
     /// Types one argument at least, at any position, must have.
     #[serde(default, rename = "any-argument")]
     any_argument: Vec<String>,
+    /// The first and last position `any-argument` reads, counting from 0; all by default.
+    #[serde(default, rename = "any-positions")]
+    any_positions: Vec<usize>,
     #[serde(rename = "type")]
     result: String,
     nullability: String,
@@ -350,6 +353,18 @@ impl FunctionDef {
                 self.id
             ));
         }
+        let any_to = match self.any_positions[..] {
+            [] => usize::MAX,
+            [_] if !self.any_argument.is_empty() => usize::MAX,
+            [first, last] if !self.any_argument.is_empty() && first <= last => last + 1,
+            _ => {
+                return Err(format!(
+                    "rule {} ({file}): `any-positions` is a first and an optional last \
+                     position of `any-argument`",
+                    self.id
+                ));
+            }
+        };
         if self.arguments.len() > 2 {
             return Err(format!(
                 "rule {} ({file}): `arguments` reads the first two arguments only",
@@ -368,6 +383,8 @@ impl FunctionDef {
             left,
             right: arguments.next().unwrap_or_default(),
             any: self.any_argument,
+            any_from: self.any_positions.first().copied().unwrap_or(0),
+            any_to,
             result: self.result,
             nullability: self.nullability,
             shadows: self.shadows,
@@ -397,6 +414,11 @@ struct RuleDef {
     /// A function rule's `any-argument`.
     #[serde(skip)]
     any: Vec<String>,
+    /// The positions `any` reads, from `any_from` up to before `any_to`.
+    #[serde(skip)]
+    any_from: usize,
+    #[serde(skip)]
+    any_to: usize,
     #[serde(rename = "type")]
     result: String,
     #[serde(default = "operands")]
@@ -1032,7 +1054,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             out,
             "    // rule {} ({}), {name}\n    FunctionRule {{\n        id: {:?},\n        \
              references: {},\n        reasoning: {:?},\n        dialects: &[{}],\n        \
-             argument: {},\n        second: {},\n        any: {},\n        result: {result},\n        \
+             argument: {},\n        second: {},\n        any: {},\n        any_from: {},\n        any_to: {},\n        result: {result},\n        \
              nullability: {nullability},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
@@ -1043,6 +1065,11 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             operand(&rule.left),
             operand(&rule.right),
             operand(&rule.any),
+            def.any_from,
+            match def.any_to {
+                usize::MAX => "usize::MAX".to_string(),
+                to => to.to_string(),
+            },
             rule.extension,
         );
     }

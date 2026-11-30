@@ -1,8 +1,8 @@
 name: Fuzz
 
 # Nightly, with Fuzz the engine, and on demand: the property tests of rust/fuzz, the analyzer
-# compared with PostgreSQL among them, and the Hypothesis tests of tests/ generating cases (the
-# suite runs their examples only).
+# compared with PostgreSQL and MySQL among them, and the Hypothesis tests of tests/ generating
+# cases (the suite runs their examples only).
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -35,9 +35,22 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: probe
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     env:
       SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
       SQLTY_FUZZ_EXAMPLES: ${{ inputs.examples || '2000' }}
       SQLTY_FUZZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
 

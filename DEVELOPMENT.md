@@ -86,7 +86,6 @@ make test-mdtest     # mdtest only
 make test-e2e        # e2e only
 make update-mdtest   # fill in mdtest assertions with actual values
 make test-coverage   # each package's own tests with coverage, and its gate
-make check-no-exec-harness  # the CI check that guards the no-exec harness
 ```
 
 ### Rust tests
@@ -211,6 +210,8 @@ database rejects is skipped, with the reason.
 - `input`: with `SQLTY_PG_DSN`, text `param-type-mismatch` rejects for a parameter type,
   `pg_input_is_valid` rejects too, and for decimal numbers, `boolean` and `uuid` it rejects
   all the server does.
+- `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
+  rustmy fetches has the Python type sqlty infers for its column.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \

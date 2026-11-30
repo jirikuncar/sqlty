@@ -63,6 +63,47 @@ SELECT ISNULL(note) AS a FROM events
 -- columns: a: int (BIGINT)
 ```
 
+### `BIT`, unsigned and `TIMESTAMP` operands
+
+A `BIT` value meets a number as a number and anything else as a binary string.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE flags (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, ratio DOUBLE NOT NULL, born YEAR NOT NULL, big BIGINT UNSIGNED NOT NULL, name VARCHAR(5) NOT NULL, stamp TIMESTAMP NOT NULL);
+```
+
+```sql
+SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS c, COALESCE(bits, born) AS d, COALESCE(bits, big) AS e, COALESCE(bits, name) AS f, COALESCE(bits, b'1') AS g FROM flags
+-- columns: a: decimal.Decimal (DECIMAL)
+-- columns: b: decimal.Decimal (DECIMAL)
+-- columns: c: float (DOUBLE)
+-- columns: d: int (UINT)
+-- columns: e: int (UBIGINT)
+-- columns: f: bytes (VARBINARY)
+-- columns: g: bytes (VARBINARY)
+```
+
+An integer literal is signed, and so are `TRUE` and `FALSE`, so it meets a `BIGINT UNSIGNED` at
+`DECIMAL`.
+
+```sql
+SELECT COALESCE(big, 4) AS a, IF(id > 1, big, -1) AS b, COALESCE(big, big) AS c, COALESCE(big, TRUE) AS d FROM flags
+-- columns: a: decimal.Decimal (DECIMAL)
+-- columns: b: decimal.Decimal (DECIMAL)
+-- columns: c: int (UBIGINT)
+-- columns: d: decimal.Decimal (DECIMAL)
+```
+
+A `TIMESTAMP` meets other dates and times as a `DATETIME`, and a string as a string.
+
+```sql
+SELECT COALESCE(stamp, '2024-01-02') AS a, COALESCE(stamp, stamp) AS b, IF(id > 1, stamp, CAST('2024-01-02' AS DATE)) AS c FROM flags
+-- columns: a: str (TEXT)
+-- columns: b: datetime.datetime (TIMESTAMPTZ)
+-- columns: c: datetime.datetime | None (DATETIME)
+```
+
 ## Grouping
 
 `GROUPING` tells a `WITH ROLLUP` super-aggregate row by a non-null `int`.
@@ -189,6 +230,29 @@ SELECT CONCAT('a', data) AS a, CONCAT_WS(',', 'a', data) AS b, ELT(1, 'a', data)
 -- columns: g: str (TEXT)
 ```
 
+`GROUP_CONCAT` does too.
+
+```sql
+SELECT GROUP_CONCAT(data) AS a, GROUP_CONCAT('a', data) AS b, GROUP_CONCAT(id) AS c FROM files
+-- columns: a: bytes | None (BLOB)
+-- columns: b: bytes | None (BLOB)
+-- columns: c: str | None (TEXT)
+-- rules: a: mysql.aggregate.group-concat-binary / mysql.aggregate.group-concat-binary
+-- rules: b: mysql.aggregate.group-concat-binary / mysql.aggregate.group-concat-binary
+-- rules: c: common.aggregate.text / common.aggregate.text
+```
+
+Bytes that are not valid in the character set make a cast to `CHAR` `NULL`.
+
+```sql
+SELECT CAST(data AS CHAR) AS a, CAST(data AS CHAR(4)) AS b, CAST(data AS BINARY) AS c, CAST(id AS CHAR) AS d, CAST(data AS NCHAR) AS e FROM files
+-- columns: a: str | None (CHAR)
+-- columns: b: str | None (CHAR(4))
+-- columns: c: bytes (BINARY)
+-- columns: d: str (CHAR)
+-- columns: e: str | None (CHAR)
+```
+
 Hexadecimal and bit-value literals are binary strings.
 
 ```sql
@@ -196,6 +260,43 @@ SELECT X'41' AS a, 0x41 AS b, b'101' AS c FROM files
 -- columns: a: bytes (VARBINARY)
 -- columns: b: bytes (VARBINARY)
 -- columns: c: bytes (VARBINARY)
+```
+
+### `BIT` values in string functions
+
+A `BIT` value is a binary string to the string functions, but a number to `EXPORT_SET` and `MAKE_SET`
+and to the bit aggregates.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE masks (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, name VARCHAR(5) NOT NULL);
+```
+
+```sql
+SELECT LOWER(bits) AS a, TRIM(bits) AS b, SUBSTRING(bits, 1) AS c, CONCAT(name, bits) AS d, CONCAT_WS(',', name, bits) AS e, ELT(1, name, bits) AS f, REGEXP_SUBSTR(bits, 'a') AS g, EXPORT_SET(bits, 'y', 'n') AS h FROM masks
+-- columns: a: bytes (VARBINARY)
+-- columns: b: bytes (VARBINARY)
+-- columns: c: bytes (VARBINARY)
+-- columns: d: bytes (VARBINARY)
+-- columns: e: bytes (VARBINARY)
+-- columns: f: bytes | None (VARBINARY)
+-- columns: g: bytes | None (VARBINARY)
+-- columns: h: str (TEXT)
+-- rules: a: mysql.string.binary / mysql.string.binary
+-- rules: b: - / -
+-- rules: c: - / -
+-- rules: d: mysql.string.bit-any-argument / mysql.string.bit-any-argument
+-- rules: e: mysql.string.binary-any-argument-leading / mysql.string.binary-any-argument-leading
+-- rules: f: mysql.string.binary-any-argument-nullable / mysql.string.binary-any-argument-nullable
+-- rules: g: mysql.string.binary-nullable / mysql.string.binary-nullable
+-- rules: h: mysql.string.text / mysql.string.text
+```
+
+```sql
+SELECT GROUP_CONCAT(bits) AS a, BIT_AND(bits) AS b FROM masks
+-- columns: a: bytes | None (BLOB)
+-- columns: b: int (BIGINT)
 ```
 
 ## Numbers

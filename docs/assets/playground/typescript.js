@@ -2,7 +2,7 @@
 // npm/eslint-plugin by `make playground`) on the `sql` tagged templates of the source. ESLint
 // reads templates from a TypeScript syntax tree; this reads them with a scanner that skips
 // comments and strings, enough for the examples a playground holds.
-import { check, drivers, tsType } from "./core.js";
+import { check, compose, drivers, tsType } from "./core.js";
 
 export { drivers, tsType };
 
@@ -115,4 +115,9 @@ export function lint(source, settings) {
     queries.push({ line: line(template.tag.start), sql: found.sql, type: found.type, columns: found.columns ?? [], params: found.params ?? [] });
   }
   return { diagnostics, queries };
+}
+
+/** The query of each `sql` template of `source`: its `sql`, and `at` and `range` mapping offsets, as `compose` gives them. */
+export function queries(source, dialect) {
+  return templates(source).map(({ quasis, expressions }) => compose(quasis, expressions, dialect));
 }
