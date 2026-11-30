@@ -13,7 +13,7 @@ use ruff_text_size::{Ranged, TextRange};
 use super::extract::classify;
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{is_name, Found, Names, Resolver, TYPING_MODULES};
+use super::resolve::{is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
@@ -28,7 +28,7 @@ pub struct Source {
     pub comments: Vec<TextRange>,
     pub lines: Lines,
     /// `ParsedSource.typing_aliases`.
-    pub aliases: Arc<Table>,
+    pub aliases: Arc<TypingAliases>,
     /// `ParsedSource.imported_names`.
     pub imports: Table,
     /// Every import, in `ast.walk` order.
@@ -73,7 +73,7 @@ impl Source {
         Some(Source {
             lines: Lines::new(&text),
             text,
-            aliases: Arc::new(typing_aliases(imports.typing)),
+            aliases: Arc::new(TypingAliases::of(&imports.entries)),
             imports: imports.imported,
             entries: imports.entries,
             module: None,
@@ -308,42 +308,6 @@ pub trait Index: Send + Sync {
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)>;
 }
 
-/// `typing.__all__` of Python 3.14 and 3.15, the names `from typing import *` binds.
-const TYPING_ALL: &str =
-    "AbstractSet Annotated Any AnyStr AsyncContextManager AsyncGenerator AsyncIterable \
-     AsyncIterator Awaitable BinaryIO ByteString Callable ChainMap ClassVar Collection \
-     Concatenate Container ContextManager Coroutine Counter DefaultDict Deque Dict Final \
-     ForwardRef FrozenSet Generator Generic Hashable IO ItemsView Iterable Iterator \
-     KeysView List Literal LiteralString Mapping MappingView Match MutableMapping \
-     MutableSequence MutableSet NamedTuple Never NewType NoDefault NoExtraItems NoReturn \
-     NotRequired Optional OrderedDict ParamSpec ParamSpecArgs ParamSpecKwargs Pattern \
-     Protocol ReadOnly Required Reversible Self Sequence Set Sized SupportsAbs \
-     SupportsBytes SupportsComplex SupportsFloat SupportsIndex SupportsInt SupportsRound \
-     TYPE_CHECKING Text TextIO Tuple Type TypeAlias TypeAliasType TypeForm TypeGuard \
-     TypeIs TypeVar TypeVarTuple TypedDict Union Unpack ValuesView assert_never \
-     assert_type cast clear_overloads dataclass_transform disjoint_base \
-     evaluate_forward_ref final get_args get_origin get_overloads get_protocol_members \
-     get_type_hints is_protocol is_typeddict no_type_check no_type_check_decorator \
-     overload override reveal_type runtime_checkable";
-
-/// The typing aliases of a module: `from typing import *` as importing each name of
-/// `typing.__all__`.
-fn typing_aliases(pairs: Vec<(String, String)>) -> Table {
-    pairs
-        .into_iter()
-        .flat_map(|(local, original)| {
-            if local == "*" {
-                TYPING_ALL
-                    .split_whitespace()
-                    .map(|name| (name.to_string(), name.to_string()))
-                    .collect()
-            } else {
-                vec![(local, original)]
-            }
-        })
-        .collect()
-}
-
 /// A row type of another module, with the row types of that module, which its nested types
 /// refer to.
 #[derive(Clone)]
@@ -498,7 +462,7 @@ pub(crate) fn bound_names(body: &[Stmt]) -> HashMap<&str, usize> {
 const PYDANTIC_HOOKS: [&str; 2] = ["__get_pydantic_core_schema__", "__get_validators__"];
 
 /// `_plain_class`: whether a class is known by its bases alone.
-fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
+fn plain_class(node: &StmtClassDef, aliases: &TypingAliases) -> bool {
     node.decorator_list.is_empty()
         && node
             .arguments
@@ -527,7 +491,7 @@ enum Local {
 
 /// `_module_types`: the aliases, `NewType`s and plain classes of a module, by name; a name
 /// bound more than once, or a generic `type X[T] = ...`, is left out.
-fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<String, Local> {
+fn module_types(body: &[Stmt], aliases: &TypingAliases, imports: &Table) -> HashMap<String, Local> {
     let mut found: HashMap<String, Local> = HashMap::new();
     for (index, stmt) in body.iter().enumerate() {
         if let Some((name, _)) = type_alias(stmt, aliases) {
@@ -562,7 +526,7 @@ fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<Stri
 }
 
 /// `X = T` with `T` a type expression, `X: TypeAlias = T` or `type X = T`: `X` and `T`.
-fn type_alias<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)> {
+fn type_alias<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
     let (target, value): (&Expr, &Expr) = match stmt {
         Stmt::Assign(node) if node.targets.len() == 1 && is_type_expr(&node.value) => {
             (&node.targets[0], &node.value)
@@ -577,7 +541,7 @@ fn type_alias<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)
 }
 
 /// `X = NewType("X", T)` with `T` a type expression: `X` and `T`.
-fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)> {
+fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
     let Stmt::Assign(node) = stmt else {
         return None;
     };

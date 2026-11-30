@@ -10,7 +10,8 @@ use ruff_text_size::Ranged;
 use super::info::{Annotation, Dict, Kind, TypeInfo};
 use super::pydantic::{is_strict_name, Known};
 use super::resolve::{
-    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, QUALIFIERS,
+    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, TypingAliases,
+    QUALIFIERS,
 };
 use super::stdlib::{stdlib_class, Version};
 use super::symbols::{Index, ModuleTypes, Source};
@@ -18,7 +19,7 @@ use super::ty::{consistent, is_subclass, is_subtype, Promotions, Ty};
 use crate::frozen::Table;
 use crate::unparse::unparse;
 
-type Aliases = Table;
+type Aliases = TypingAliases;
 
 /// A statement of a class body that says something of its fields.
 pub enum Item<'a> {

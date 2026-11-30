@@ -471,3 +471,33 @@ class Row(TypedDict):
 # rows:   c: Annotated[Union[int, None], 1] -> int | None
 # rows:   d?: Dict[str, Any] -> dict[str, typing.Any]
 ```
+
+A later import of the name from another module hides it, whether `typing` was imported
+by name or by star; a later star import binds it again.
+
+```python
+from typing import List, TypedDict
+from mylib import List
+class Row(TypedDict):
+    x: List[str]
+# rows: Row TypedDict
+# rows:   x: List[str] -> ?
+```
+
+```python
+from typing import *
+from mylib import List
+class Row(TypedDict):
+    x: List[str]
+# rows: Row TypedDict
+# rows:   x: List[str] -> ?
+```
+
+```python
+from mylib import List
+from typing import *
+class Row(TypedDict):
+    x: List[str]
+# rows: Row TypedDict
+# rows:   x: List[str] -> list[str]
+```

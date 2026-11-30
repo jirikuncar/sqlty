@@ -19,7 +19,6 @@ use crate::analyses::Analyses;
 use crate::checker::{
     unchecked_form, unchecked_message, without_none, wrapped_queries, Diagnostic,
 };
-use crate::frozen::Table;
 use crate::options::Options;
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
@@ -32,6 +31,7 @@ use crate::types::extract::extract_type_definitions;
 use crate::types::generic::specialize;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
+use crate::types::resolve::TypingAliases;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{Index, ModuleTypes, Source};
 use crate::types::ty::{builtins, Lit, Promotions, Ty};
@@ -696,7 +696,7 @@ fn json_diagnostics(
     annotation: Option<&Annotation>,
     column: &RowColumn,
     defs: &Dict<Arc<TypeInfo>>,
-    aliases: &Table,
+    aliases: &TypingAliases,
     rules: &RuleConfig,
 ) -> Vec<Finding> {
     let (Some(shape), Some(annotation)) = (&column.json, annotation) else {
@@ -975,7 +975,7 @@ pub(crate) struct RowShape {
     is_tuple: bool,
     /// `(label, resolved type, annotation)` of each column.
     targets: Vec<(String, Option<Ty>, Annotation)>,
-    aliases: Arc<Table>,
+    aliases: Arc<TypingAliases>,
 }
 
 /// What each column of the row type `text` must be; `None` when unchecked.
