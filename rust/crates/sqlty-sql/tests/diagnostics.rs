@@ -12,6 +12,7 @@ CREATE TABLE tags (order_id INTEGER, label TEXT);
 CREATE TABLE docs (id INTEGER PRIMARY KEY, body JSONB NOT NULL CHECK (jsonb_typeof(body) = 'object'), meta JSON);
 CREATE TABLE shapes (id INTEGER PRIMARY KEY, area CIRCLE);
 CREATE TABLE states (id INTEGER PRIMARY KEY, status TEXT CHECK (status IN ('open', 'shut')), level INT CHECK (level IN (1)));
+CREATE TABLE flags (id INTEGER PRIMARY KEY, code CHAR(2) CHECK (code IN ('a ', 'bc')));
 CREATE TABLE tagged (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, a TEXT, CHECK (kind = 'a' AND a IS NOT NULL OR kind = 'b'), CHECK (kind IN ('a', 'b') AND tagged.a IS NULL OR kind = 'c'));
 CREATE VIEW tagged_view AS SELECT * FROM tagged;
 CREATE FUNCTION order_count() RETURNS INT LANGUAGE sql AS 'SELECT 1';
@@ -41,6 +42,10 @@ const CASES: &[Case] = &[
     ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] parameter 1 types INT and TEXT cannot be matched"]),
     ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] parameter `x` types INT and TEXT cannot be matched"]),
     ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
+    ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
+    ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
+    ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
+    ("sqlite", "UPDATE flags SET code = 'a' WHERE true", &["[literal-write] `flags.code` is 'a ' or 'bc', not 'a'"]),
     ("postgres", "UPDATE states SET id = 2 WHERE status = 'gone' OR status IN ('open', 'lost') OR level = '2'", &[]),
     ("mysql", "SELECT id FROM states WHERE status = 'gone'", &[]),
     ("postgres", "UPDATE states SET (status, level) = (SELECT 'gone', 2) WHERE id = 1", &[]),
