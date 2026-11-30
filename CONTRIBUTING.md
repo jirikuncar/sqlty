@@ -77,8 +77,7 @@ extension. The version comes from `rust/Cargo.toml` (`[workspace.package]`).
 
 To release:
 
-1. Write the release notes in `RELEASE_NOTES.md` (they name the release, as `sqlty X.Y.Z`)
-   and set the version everywhere it is written (`rust/Cargo.toml` and `Cargo.lock`, the plugin
+1. Set the version everywhere it is written (`rust/Cargo.toml` and `Cargo.lock`, the plugin
    manifests of `.claude-plugin/`, `.codex-plugin/` and `.cursor-plugin/`, and the `rev:` quoted
    in the docs and skills), and merge it:
 
@@ -91,7 +90,7 @@ To release:
    manifests keep `version`: Claude Code then offers an update on a release, not on every
    commit, which matches the skills to the `sqlty` users install, and
    `claude plugin validate --strict` passes. The VS Code extension takes its version from
-   the release. `test_release_notes_are_for_this_version` fails until the notes name it.
+   the release.
 2. Run the Release workflow on `main` by hand (`workflow_dispatch`). Pull requests
    build the Linux x86_64 wheel only when packaging changes, and a nightly run every wheel; this run builds every wheel and the sdist, installs each wheel on every supported Python, and publishes
    to TestPyPI. Install from there and run `sqlty version`.
@@ -102,10 +101,11 @@ To release:
    ```
 
    It checks that `main` is at that version, reuses or builds everything, drafts the
-   GitHub Release `vX.Y.Z` with the notes and the `sqlty-vet` archives (an immutable
-   release takes assets only as a draft) and publishes it, then publishes PyPI, npm,
-   Homebrew and the Go tag, starts the VS Code workflow and installs each to check it. A
-   failed job re-runs on its own; a re-run of the release step finishes its draft.
+   GitHub Release `vX.Y.Z` with the `sqlty-vet` archives (an immutable release takes
+   assets only as a draft; a draft of that tag you wrote keeps its notes) and publishes it, then publishes PyPI, npm,
+   Homebrew and the Go tag, starts the VS Code workflow and installs each to check it. The
+   notes stay editable after publishing. A failed job re-runs on its own; a re-run of the
+   release step finishes its draft.
 
 Supporting a new CPython means adding it to `requires-python` and the classifiers in
 `pyproject.toml`, the test matrix in `.github/workflows/tests.yml`, and the wheel

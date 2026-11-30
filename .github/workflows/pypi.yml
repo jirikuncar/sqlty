@@ -1,8 +1,8 @@
 name: Release
 
 # One run by hand releases: `gh workflow run pypi.yml -f version=X.Y.Z` on main builds (or
-# reuses) everything, publishes the GitHub Release with RELEASE_NOTES.md and the sqlty-vet
-# archives, then PyPI, npm, Homebrew and the VS Code extension. Without a version it
+# reuses) everything, publishes the GitHub Release with the sqlty-vet archives, then PyPI,
+# npm, Homebrew and the VS Code extension. Without a version it
 # publishes to TestPyPI and packs the rest without publishing.
 on:
   workflow_dispatch:
@@ -72,7 +72,6 @@ jobs:
             [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::release from main"; exit 1; }
             built=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
             [ "$VERSION" = "$built" ] || { echo "::error::main is at $built, not $VERSION"; exit 1; }
-            grep -qF "sqlty $VERSION" RELEASE_NOTES.md || { echo "::error::RELEASE_NOTES.md is not about $VERSION"; exit 1; }
             ! gh api "repos/$REPO/releases/tags/v$VERSION" --silent 2>/dev/null || { echo "::error::v$VERSION is released"; exit 1; }
           fi
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
@@ -412,7 +411,7 @@ jobs:
           run-id: ${{ needs.reuse.outputs.run-id || github.run_id }}
           github-token: ${{ github.token }}
 
-      # A re-run finds the draft of a failed attempt and finishes it.
+      # A draft of the version, written by hand or left by a failed attempt, keeps its notes.
       - name: Draft, attach sqlty-vet, publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -422,9 +421,9 @@ jobs:
           python3 scripts/package_binaries.py vet dist/bin dist/release
           draft=$(gh api "repos/$GH_REPO/releases" --jq "[.[] | select(.tag_name == \"$TAG\")][0].draft")
           if [ "$draft" = true ]; then
-            gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --target "$GITHUB_SHA"
           else
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file RELEASE_NOTES.md
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes ""
           fi
           gh release upload "$TAG" dist/release/* --clobber
           gh release edit "$TAG" --draft=false --latest

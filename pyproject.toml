@@ -217,8 +217,6 @@ exclude = ["site", ".vale", ".github", "tests", "scripts/compat/reports", "plans
 front-matter-title = ""
 
 [tool.rumdl.per-file-ignores]
-# The body of the GitHub Release, which has the title.
-"RELEASE_NOTES.md" = ["MD041"]
 # The logo and demo GIF need HTML for light/dark variants, width and centering.
 "README.md" = ["MD033"]
 "npm/*/README.md" = ["MD033"]
