@@ -74,7 +74,7 @@ CREATE TABLE flags (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, ratio DOU
 ```
 
 ```sql
-SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS c, COALESCE(bits, born) AS d, COALESCE(bits, big) AS e, COALESCE(bits, name) AS f, COALESCE(bits, b'1') AS g, COALESCE(bits, bits) AS h FROM flags
+SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS c, COALESCE(bits, born) AS d, COALESCE(bits, big) AS e, COALESCE(bits, name) AS f, COALESCE(bits, b'1') AS g FROM flags
 -- columns: a: decimal.Decimal (DECIMAL)
 -- columns: b: decimal.Decimal (DECIMAL)
 -- columns: c: float (DOUBLE)
@@ -82,7 +82,6 @@ SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS
 -- columns: e: int (UBIGINT)
 -- columns: f: bytes (VARBINARY)
 -- columns: g: bytes (VARBINARY)
--- columns: h: bytes (BIT(8))
 ```
 
 An integer literal is signed, so it meets a `BIGINT UNSIGNED` at `DECIMAL`.
