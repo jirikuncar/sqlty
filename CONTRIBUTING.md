@@ -100,7 +100,7 @@ To release:
 Supporting a new CPython means adding it to `requires-python` and the classifiers in
 `pyproject.toml`, the test matrix in `.github/workflows/tests.yml`, and the wheel
 build in `.github/workflows/pypi.yml`. Dropping one removes it from the same places.
-See [Supported Python versions](docs/installation.md#supported-python-versions).
+See [Supported Python versions](docs/installation/index.md#supported-python-versions).
 
 ## License
 
