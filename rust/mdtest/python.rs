@@ -36,7 +36,7 @@ const PYTHON: [&str; 10] = [
 const COMPLETIONS_SHOWN: usize = 10;
 const MAX_QUERY_VARIANTS: i64 = 64;
 
-/// sqruff's findings in a module, as `(message, span, query start)`.
+/// sqruff's findings in a module, passed in so this harness need not depend on sqruff.
 pub type Lint = fn(&str, &str, &ImportStyle) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
 pub type Format = fn(&str, &str, &ImportStyle) -> String;

@@ -96,7 +96,8 @@ impl JsonShape {
         (parser.at == parser.bytes.len()).then_some(shape)
     }
 
-    /// The shape of a value that is `self` or `other`.
+    /// The narrowest shape covering `self` and `other`: an integer and a number make a
+    /// number, two objects merge their members, and unrelated shapes make `Any`.
     pub fn unify(&self, other: &JsonShape) -> JsonShape {
         match (self, other) {
             (a, b) if a == b => a.clone(),

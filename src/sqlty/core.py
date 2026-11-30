@@ -315,7 +315,7 @@ def fix_source(source: str | ParsedSource, settings: Settings = DEFAULT) -> str:
 def check_source(
     source: str | ParsedSource, settings: Settings = DEFAULT, *, row_usage: RowUsage | None = None
 ) -> list[Diagnostic]:
-    """Check Python source for SQL type issues.
+    """The diagnostics ``sqlty check`` reports for ``source``, without importing or running it.
 
     A column that can be NULL infers as ``T | None`` (``narrow-type`` compares against
     that), and ``nullable-mismatch`` reports a row field that does not admit ``None`` for it.

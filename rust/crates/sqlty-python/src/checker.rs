@@ -1,15 +1,11 @@
-//! Lint checker for SQL type issues in Python source code.
+//! The lexing pass: what a module's strings and `SQL[T](...)` calls tell without its syntax
+//! tree, so it runs on a module that does not parse too.
 //!
-//! Checks for:
-//! - `stale-rewrite`: `--sql` strings not wrapped in `SQL[T](...)`
-//! - `stale-type`: `SQL[T]` annotation doesn't match current inference
-//! - `select-star`: `SELECT *` usage
-//! - `select-star-no-schema`: `SELECT *` with no schema available
-//! - `inline-sql-comment`: `"--sql SELECT ..."` (space) makes query a SQL comment
-//! - `untyped-query`: `SQL[UNTYPED]` query has no inferable row type
-//! - `fstring-skipped` / `tstring-skipped`: interpolated `--sql` strings are never rewritten
-//! - `unchecked-query`: a `--sql` string that is not plain literals (raw, bytes, `SQL[T](q + x)`),
-//!   unless the wrapper call is one of `any_calls`
+//! It reports `--sql` strings left unwrapped (`stale-rewrite`) or whose marker the database
+//! misreads (`inline-sql-comment`, `mysql-sql-marker`), `SQL[T]` annotations the inferred row
+//! type does not match (`stale-type`, `narrow-type`, `untyped-query`, ...), `SELECT *`, strings it
+//! cannot read (`fstring-skipped`, `tstring-skipped`, `unchecked-query`, unless the call is
+//! one of `any_calls`), and what the analyzer finds in each query.
 
 use regex::Regex;
 use std::collections::HashMap;
@@ -80,7 +76,7 @@ fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
 
 pub(crate) const QUOTES: [&str; 4] = ["\"\"\"", "'''", "\"", "'"];
 
-/// A diagnostic result from checking source code.
+/// One finding of a check: where it points, how loudly it reports and the edits that fix it.
 #[derive(Debug)]
 pub struct Diagnostic {
     /// The rule that fired.
@@ -110,7 +106,8 @@ pub struct Related {
     pub span: Range<usize>,
 }
 
-/// Check Python source code for SQL type issues.
+/// The lexing-pass diagnostics of `source`, without the imports their fixes need; the
+/// `SQL[typing.Any](...)` calls at `any_calls` are not `unchecked-query`.
 pub fn check_source(
     source: &str,
     options: &Options,
@@ -121,7 +118,7 @@ pub fn check_source(
     check_source_with(&scan, options, rules, any_calls, &Analyses::new(options))
 }
 
-/// [`check_source`] with [`add_fix_imports`], scanning `source` once.
+/// [`check_source`] with the imports its fixes need added to them, scanning `source` once.
 pub fn check_source_with_imports(
     source: &str,
     options: &Options,
@@ -864,8 +861,8 @@ fn holds_start(starts: &[usize], span: &Range<usize>) -> bool {
     starts.get(first).is_some_and(|&start| start < span.end)
 }
 
-/// `(line, annotation, query, annotation_span)` of a `{wrapper}[T](...)` call: see
-/// [`wrapped_queries`].
+/// `(line, annotation, query, annotation_span)` of a `{wrapper}[T](...)` call: `T` as written
+/// without `| None`, the query when its strings are literals, and the byte range of `T`.
 pub type WrappedQuery = (usize, String, Option<String>, (usize, usize));
 
 pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {

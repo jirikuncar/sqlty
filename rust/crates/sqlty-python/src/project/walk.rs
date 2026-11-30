@@ -148,8 +148,8 @@ impl Discovery {
         Ok(found)
     }
 
-    /// [`find`] of the absolute normalized `directory`, each directory read once; a file
-    /// the host has not read yet is asked for again.
+    /// [`find`](super::find) of the absolute normalized `directory`, each directory read
+    /// once; a file the host has not read yet is asked for again.
     pub fn find(&self, directory: &Path) -> Result<Option<Arc<Found>>, FindError> {
         if let Some(found) = self.state().found.get(directory) {
             return found.clone();

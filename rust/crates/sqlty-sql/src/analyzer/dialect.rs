@@ -86,7 +86,7 @@ impl SqlDialect {
         "teradata",
     ];
 
-    /// The canonical name.
+    /// The canonical name, the one [`str::parse`] reads back to this dialect.
     pub fn name(self) -> &'static str {
         match self {
             Self::Postgres => "postgres",

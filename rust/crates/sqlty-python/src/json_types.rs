@@ -23,7 +23,7 @@ use crate::types::stdlib::Version;
 use crate::types::symbols::Source;
 use crate::unparse::{repr_str, unparse};
 
-/// The line above a generated class.
+/// The line above a generated class, so `strip` and a later run tell it from the user's own.
 pub const MARKER: &str = "# sqlty: generated";
 const ANY: &str = "typing.Any";
 
@@ -31,7 +31,8 @@ fn is_any(item: &Expr, text: &str) -> bool {
     matches!(unparse(item, text).as_str(), ANY | "Any")
 }
 
-/// `source` with the `typing.Any` row items of JSON columns of known shape typed.
+/// `text` with the `typing.Any` row items of JSON columns of known shape typed; unchanged
+/// when it does not parse.
 pub fn add_json_types(text: &str, options: &Options<'_>, version: Version) -> String {
     let Some(source) = Source::new(text, version) else {
         return text.to_string();

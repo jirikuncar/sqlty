@@ -13,7 +13,9 @@ use super::{SchemaColumn, SchemaData};
 pub(super) static STAR_ITEM: LazyLock<Regex> =
     LazyLock::new(|| crate::regex(r"^(?:(\w+)\s*\.\s*)?\*$"));
 
-/// Expand SELECT * into an explicit `col::TYPE` list, keeping other projections verbatim.
+/// The query with the `*` of its SELECT list written out as `col::TYPE` items, so the row
+/// type no longer changes with the schema; other items stay verbatim. `None` without a schema
+/// or when a star cannot be expanded.
 pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<String> {
     let (dialect, schema) = super::route(sql, dialect, schema);
     let schema = schema.filter(|schema| !schema.is_empty())?;

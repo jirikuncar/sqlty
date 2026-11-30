@@ -1,5 +1,6 @@
 //! The calls that run a query: calls of the helpers a module defines (functions with a
-//! parameter marked `Annotated[str, SQL]`), driver calls ([`crate::drivers`]) and `--sql` t-strings ([`crate::templates`]).
+//! parameter marked `Annotated[str, SQL]`), driver calls ([`crate::drivers`]) and `--sql`
+//! t-strings ([`crate::templates`]).
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -34,7 +35,8 @@ pub fn is_marked(query: &str) -> bool {
     MARKER.is_match(query)
 }
 
-/// How a method is called.
+/// How a helper is defined, which tells whether a call passes its first parameter
+/// (`self`, `cls`) or the receiver does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Function,
@@ -43,7 +45,8 @@ pub enum Kind {
     Instance,
 }
 
-/// A function with a marked query parameter, see `sqlty._helpers.Helper`.
+/// A function that runs the query it is passed: one with a parameter marked
+/// `Annotated[str, SQL]`, or one `[[tool.sqlty.functions]]` names; see `sqlty._helpers.Helper`.
 #[derive(Clone, Debug)]
 pub struct Helper {
     pub name: String,
@@ -59,11 +62,12 @@ pub struct Helper {
     pub database: Option<String>,
 }
 
-/// A call that runs a query, see `sqlty._helpers.HelperCall`.
+/// A call that runs a query: a helper call, a driver call or a `--sql` t-string.
 #[derive(Clone, Debug)]
 pub struct Call<'a> {
     pub line: usize,
-    /// `None` for a query that is not a string literal.
+    /// The query's text; `None` when it is neither a literal nor built from literals the
+    /// engine can follow.
     pub query: Option<String>,
     /// The row type the call names.
     pub row: Option<&'a Expr>,
@@ -346,8 +350,9 @@ pub(crate) fn parameter_names(function: &StmtFunctionDef) -> HashSet<String> {
         .collect()
 }
 
-/// `index_functions`: the functions and methods of `source` with a marked query
-/// parameter, by name (`Class.method`).
+/// The functions and methods of `source` with a marked query parameter, by name
+/// (`Class.method`). Of several definitions of a name, one with a row parameter wins, then
+/// one that is not an `@overload`.
 pub fn index_functions(source: &Source) -> Dict<Helper> {
     let (annotated, marker) = marker_names(source);
     let mut found: Dict<((bool, bool), Helper)> = Dict::new();

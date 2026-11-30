@@ -30,7 +30,8 @@ pub struct Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
-    /// A checker of `schema` in `dialect`, with the helpers of `helpers`.
+    /// A checker of `schema` in `dialect`, with the helpers of `helpers`; fails on an
+    /// unknown dialect or import style.
     #[expect(clippy::too_many_arguments, reason = "each is a setting of the check")]
     pub fn new(
         dialect: &'static str,

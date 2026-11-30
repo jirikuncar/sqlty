@@ -153,7 +153,7 @@ pub fn one_query_schema(tables: usize) -> String {
 
 const TYPICAL: &str = include_str!("../../../../benchmarks/one_query.sql");
 
-/// The queries of [`TYPICAL`] by name, each on one line.
+/// The queries of `benchmarks/one_query.sql` by name, each on one line.
 pub fn typical_queries() -> impl Iterator<Item = (&'static str, String)> {
     TYPICAL
         .split("-- name: ")

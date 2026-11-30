@@ -22,7 +22,7 @@ const CLASSES: [&str; 5] = ["SQL", "Identifier", "Literal", "Placeholder", "Comp
 const MUTATORS: [&str; 8] = [
     "append", "extend", "insert", "pop", "remove", "clear", "sort", "reverse",
 ];
-/// What `render` gives for a composition with a dynamic part.
+/// What a host reports as the SQL of a composition [`render`] finds [`Rendered::Unchecked`].
 pub const UNCHECKED: &str = "unchecked";
 
 /// The query of a `SQL[R]("...")` call, with the `P` of `SQL[R, P]` and its source.
@@ -83,7 +83,7 @@ impl<'a> Value<'a> {
         )
     }
 
-    /// The text of a `str`.
+    /// The text of a `str`, or the query of a `SQL[R]("...")` call, which is one.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(text) => Some(text),
@@ -561,7 +561,8 @@ struct Function {
     params: HashSet<String>,
 }
 
-/// `PsycopgScan`: what a walk of a module collects to follow names and imports.
+/// What one walk of a module collects to evaluate its `psycopg.sql` compositions: the
+/// `psycopg` names it imports, the names it assigns and the parameters of its functions.
 pub struct Scan<'a> {
     source: &'a Source,
     functions: Vec<Function>,
@@ -774,7 +775,8 @@ impl<'a> Scan<'a> {
     }
 }
 
-/// `ParsedSource.constants`: the value of the one module-level assignment to `name`.
+/// The value of the one module-level assignment to `name`, which another module may import;
+/// `None` when the module binds it more than once, or by other than an assignment.
 pub fn constant<'a>(source: &'a Source, name: &str) -> Option<&'a Expr> {
     value(source.body(), bindings(source), name)
 }
@@ -896,7 +898,8 @@ pub struct Run<'a, 'r> {
     scan: &'r Scan<'a>,
     resolve: Option<Resolver<'a, 'r>>,
     lookup: Option<Lookup<'a, 'r>>,
-    /// Whether a `psycopg.sql` class was called.
+    /// Whether a `psycopg.sql` class was called, which tells a composition with a dynamic part
+    /// from an expression that is no composition.
     pub seen: bool,
     depth: usize,
 }
@@ -933,7 +936,8 @@ impl<'a, 'r> Run<'a, 'r> {
         found
     }
 
-    /// `_Run.value`: the value of `node`, its names read with `lookup` when one is given.
+    /// The value of `node`, its names read with `lookup` when one is given; nesting past 64
+    /// levels is [`Stop::Dynamic`].
     pub fn value(&mut self, node: &Expr) -> Eval<Value<'a>> {
         self.depth += 1;
         let found = if self.depth > 64 {
@@ -1045,7 +1049,7 @@ impl<'a, 'r> Run<'a, 'r> {
     }
 }
 
-/// What `PsycopgScan.render` gives for an expression.
+/// What [`render`] makes of an expression.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Rendered {
     /// The SQL of a composition.
@@ -1056,8 +1060,8 @@ pub enum Rendered {
     None,
 }
 
-/// `PsycopgScan.render`: the SQL of a psycopg composition; `None` where Python computes
-/// something this model does not.
+/// The SQL a psycopg composition renders to, so the query it builds can be checked; `None`
+/// where Python computes something this model does not.
 pub fn render<'a>(
     scan: &Scan<'a>,
     expr: &Expr,

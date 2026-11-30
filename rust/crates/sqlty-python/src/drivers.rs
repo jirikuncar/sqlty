@@ -1,6 +1,7 @@
-//! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a receiver the file shows is a
-//! psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or cursor, and the
-//! `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` helpers.
+//! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a
+//! receiver the file shows is a psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or
+//! cursor, and the `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and
+//! `sqlty.drivers.rustmy` helpers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -124,7 +125,8 @@ pub fn may_hold(text: &str) -> bool {
 
 /// The driver calls of `body`, in source order.
 ///
-/// `imported` is `ParsedSource.imported_names` as `(local, dotted)` pairs, first binding first.
+/// `imported` maps the module's local names to the dotted names they import, as
+/// `ParsedSource.imported_names` does.
 pub fn find(source: &str, body: &[Stmt], imported: &Table) -> Vec<DriverCall> {
     let scan = Scan::new(body);
     find_in(

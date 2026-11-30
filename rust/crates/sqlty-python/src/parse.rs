@@ -13,7 +13,7 @@
 //!   one level as in `ast`: CPython gives up somewhere between 1,000 and 10,000 levels.
 //!
 //! The parser recurses once per nesting level and needs up to about 1 KiB of stack per
-//! byte of a deeply nested source, so it runs on a stack of [`STACK_PER_BYTE`] per byte;
+//! byte of a deeply nested source, so it runs on a stack of `STACK_PER_BYTE` per byte;
 //! a source longer than [`MAX_LEN`] is left to Python rather than risk overflowing it.
 
 use ruff_python_ast::token::TokenKind;

@@ -49,7 +49,8 @@ fn too_long(query: &str) -> bool {
     words + query.chars().filter(char::is_ascii_punctuation).count() > MAX_TOKENS
 }
 
-/// `source` with every query string sqruff can lay out formatted in `dialect`.
+/// `source` with its query strings laid out in `dialect`; a query sqruff cannot parse, or
+/// of more than 4096 tokens, is left as it is.
 pub fn format_source(source: &str, dialect: &str, style: &ImportStyle) -> String {
     with_linter(dialect, "rules = layout", |linter| {
         format_with(linter, source, style)

@@ -1,4 +1,5 @@
-//! The migration checks of `sqlty breaking`, with the user's severities and suppressions.
+//! The migration checks of `sqlty breaking` and the schema checks of `sqlty check`, with the
+//! user's severities and suppressions.
 
 use crate::checker::{query_sites, Diagnostic, SiteKind};
 use crate::queries::{split, Format};
@@ -105,7 +106,8 @@ fn diagnosed(
 }
 
 /// The queries of a Python module (`format` `None`) or a `.sql` query file in `format`,
-/// shown as `path`, each as `(path:line, sql)`.
+/// each as `(path:line, sql)`: the deployed writers [`check_migrations_with`] checks a
+/// backfill against.
 pub fn queries_of(
     path: &str,
     text: &str,

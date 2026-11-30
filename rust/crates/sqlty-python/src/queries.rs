@@ -280,7 +280,8 @@ fn is_sqlc(rest: &str) -> bool {
     rest.trim_start().starts_with(':')
 }
 
-/// Check each statement of each named query of `source`: `unparsed-query`, `select-star` and
+/// Check each statement of each named query of `source` against the database its first line
+/// names (`-- sqlty: db=name`, else `unknown-database`): `unparsed-query`, `select-star` and
 /// the name rules, at the name when the analyzer knows where it is written, else at the
 /// statement; without what its `-- sqlty: ignore` comments drop, with their `unused-ignore`.
 pub fn check_queries(

@@ -2,8 +2,8 @@
 //!
 //! [`run`] reads a JSON request and answers in JSON. Built for `wasm32-unknown-unknown`, the
 //! module exports `buffer(len)` (where to write a request of `len` bytes), `run()` (answers
-//! it, returning the answer's length) and `output()` (where the answer is). Offsets are UTF-16 code units, as
-//! JavaScript strings count them.
+//! it, returning the answer's length) and `output()` (where the answer is). Offsets are
+//! UTF-16 code units, as JavaScript strings count them.
 //!
 //! The target aborts on a panic: `run()` traps, leaving the instance unusable, and `output()`
 //! and `output_len()` give the panic's message. The host asks a new instance again, with the
@@ -124,8 +124,8 @@ fn postgres() -> String {
 /// - `hover`: what the word at `offset` is, in Markdown; `null` when nothing.
 /// - `signature`: the overloads of the built-in function whose arguments hold `offset`, each
 ///   with its documentation `url` and the `[start, end]` of each parameter in its `label`,
-///   and the active overload and parameter (the count of parameters past the last, which VS Code
-///   and Monaco highlight none for); `null` outside a call.
+///   and the active overload and parameter (the count of parameters past the last, which
+///   VS Code and Monaco highlight none for); `null` outside a call.
 /// - `format`: `formatted`, what `sqlty format` makes of the source. Not part of `analyze`,
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
@@ -145,8 +145,9 @@ fn postgres() -> String {
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
 /// `config` is a `sqlty.toml` whose `dialect`, `driver`, `import-style`, `param-types`,
-/// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` apply; another key, or an invalid one, is an `error`, as `sqlty check` reports
-/// it. `settings` replaces it with a table `config` answered, `extend` applied.
+/// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy`
+/// apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
+/// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
     let request: Request = match serde_json::from_str(request) {

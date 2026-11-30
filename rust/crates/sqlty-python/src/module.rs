@@ -1,6 +1,7 @@
 //! What a module imports and calls, from one parse with `ruff_python_parser`.
 //!
-//! - [`Facts::names`] / [`Facts::attributes`]: what calls name, `f(...)` / `x.f(...)`, sorted and unique.
+//! - [`Facts::names`] / [`Facts::attributes`]: what calls name, `f(...)` / `x.f(...)`, sorted
+//!   and unique.
 //! - [`Facts::imports`]: every `import` and `from ... import`, in `ast.walk` order.
 //! - [`Facts::any_calls`]: `(offset, callee)` of each `X[T](...)` whose `T` is `typing.Any`,
 //!   before matching the wrapper.
@@ -31,13 +32,14 @@ pub struct Import {
     pub level: u32,
 }
 
-/// The imports of a module.
+/// The imports of a module, which decide what its names refer to.
 pub struct Imports {
     /// Every alias, in `ast.walk` order.
     pub entries: Vec<Import>,
-    /// `ParsedSource.imported_names`.
+    /// Absolute imports, local name to dotted name (`D` to `decimal.Decimal`); the first
+    /// binding wins.
     pub imported: Table,
-    /// `ParsedSource.typing_aliases` as pairs, a later pair wins.
+    /// `(local, original)` names of `typing` and its members, a later pair wins.
     pub typing: Vec<(String, String)>,
 }
 
@@ -107,7 +109,7 @@ impl Imports {
     }
 }
 
-/// See the module documentation.
+/// What a module imports and calls, from one parse, so Python need not walk its own `ast`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     /// The name of every `f(...)` call, sorted and unique.

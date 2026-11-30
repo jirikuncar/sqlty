@@ -52,7 +52,7 @@ SQL_TOKENS: dict[str, _TokenType] = {
 
 
 class SQLTyLexer(Lexer):
-    """Python, with the SQL of query strings colored by sqlty."""
+    """Python, with the SQL of query strings colored by sqlty in the ``dialect`` option."""
 
     name = "SQLTy"
     aliases = ["sqlty"]

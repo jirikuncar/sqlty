@@ -50,9 +50,10 @@ struct Call {
 
 /// The built-in function whose argument list holds byte `cursor` of `query`, in the
 /// dialect `schema` routes it to; the innermost call; `None` outside one, in grouping
-/// parentheses, in a `[...]` or `{...}` literal, or in a `'...'` string or a comment. An argument
-/// passed by name (`days => 1`) makes that parameter active, and no parameter is active after one. O(length
-/// of the query) to read the context, then O(log n) in the size of the catalog.
+/// parentheses, in a `[...]` or `{...}` literal, or in a `'...'` string or a comment. An
+/// argument passed by name (`days => 1`) makes that parameter active, and no parameter is
+/// active after one. O(length of the query) to read the context, then O(log n) in the size
+/// of the catalog.
 pub fn signature_help(
     query: &str,
     cursor: usize,

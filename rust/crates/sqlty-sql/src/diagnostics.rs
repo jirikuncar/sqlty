@@ -1,8 +1,7 @@
 //! Why a name, function, type or construct could not be resolved while inferring a query.
 //!
-//! The analyzer records a [`NameDiagnostic`] into a `Diagnostics` sink whenever a result
-//! column ends up untyped, so every untyped column has a reason. The sink is shared by the
-//! analyzers of subqueries and CTEs; a catalog-based schema loader can record into it too.
+//! The analyzer records a [`NameDiagnostic`] whenever a result column ends up untyped, so
+//! every untyped column has a reason; those of subqueries and CTEs join their query's.
 
 use std::cell::RefCell;
 use std::ops::Range;

@@ -129,7 +129,7 @@ fn answer<T>(
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`] and `len` points at a `usize`.
+/// `answer` comes from [`sqlty_query`] or [`sqlty_severities`] and `len` points at a `usize`.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usize) -> *const u8 {
     let answer = unsafe { &*answer };
@@ -137,11 +137,11 @@ pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usi
     answer.0.as_ptr()
 }
 
-/// Free an answer of [`sqlty_query`].
+/// Free an answer of [`sqlty_query`] or [`sqlty_severities`].
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`] and is not used after.
+/// `answer` comes from [`sqlty_query`] or [`sqlty_severities`] and is not used after.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_free(answer: *mut Answer) {
     drop(unsafe { Box::from_raw(answer) });

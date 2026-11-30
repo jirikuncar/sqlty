@@ -113,7 +113,7 @@ impl Source {
             .get_or_init(|| module_types(self.body(), &self.aliases, &self.imports))
     }
 
-    /// The source as the module `module`.
+    /// The source as the module `module`, so its relative imports resolve from there.
     #[must_use]
     pub fn named(mut self, module: Option<&str>) -> Source {
         self.module = module.map(str::to_string);
@@ -173,8 +173,8 @@ impl Source {
         (start + indent, start + content)
     }
 
-    /// `ParsedSource.type_aliases`: the module-level aliases of row types: `type Row = ...`,
-    /// `Row: TypeAlias = ...`, and `Row = tuple[...]` or `Row = OtherRow`.
+    /// The module-level aliases a row type may be named through: `type Row = ...` (not
+    /// generic), `Row: TypeAlias = ...`, and `Row = tuple[...]` or `Row = OtherRow`.
     pub fn type_aliases(&self) -> HashMap<&str, &Expr> {
         let mut aliases = HashMap::new();
         let row = |value: &Expr| match value {

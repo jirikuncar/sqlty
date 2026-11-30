@@ -19,7 +19,8 @@ pub struct Location {
     column: usize,
 }
 
-/// Parse `FILE:LINE:COL`.
+/// Reads the `FILE:LINE:COL` of `sqlty complete`, splitting at the last two colons so the
+/// path may hold colons.
 pub fn location(value: &str) -> Result<Location, String> {
     let invalid = || format!("expected FILE:LINE:COL, got {}", sqlty_project::repr(value));
     let (rest, column) = value.rsplit_once(':').ok_or_else(invalid)?;

@@ -26,8 +26,9 @@ pub type Functions = Frozen<(String, String)>;
 /// What `imports_of` gives: the functions, and the modules by local name.
 pub type Targets = (Functions, Table);
 
-/// `_imports_of`: the local names `entries` bind to imported functions `(module, name)`
-/// and to modules, in the module `module`.
+/// The local names `entries` bind to imported functions `(module, name)` and to modules,
+/// which tell what a call of the module `module` reaches in another; relative imports are
+/// left out when `module` is `None`.
 pub fn imports_of(entries: &[Import], module: Option<&str>) -> Targets {
     let mut functions = Vec::new();
     let mut modules = Vec::new();
@@ -231,7 +232,7 @@ pub fn defines_helpers(text: &str) -> bool {
     text.contains("Annotated") && text.contains("sqlty") && text.contains("SQL")
 }
 
-/// The helpers `source` defines, as `Builder::add` indexes them; read only where
+/// The helpers `source` defines, as [`Builder::add_found`] takes them; read only where
 /// [`defines_helpers`].
 pub fn helpers_of(source: &Source) -> Dict<Helper> {
     index_functions(source)
@@ -564,15 +565,15 @@ impl HelperIndex {
         self.tree.clone()
     }
 
-    /// `HelperIndex.get`: the helper `name` (maybe `Class.method`) of `module`, following
-    /// the names the module re-exports.
+    /// The helper `name` (maybe `Class.method`) of `module`, following the names the module
+    /// re-exports, so a helper imported through a package is still found.
     pub fn get(&self, module: &str, name: &str) -> Option<&Helper> {
         self.get_at(module, name, 0)
     }
 
-    /// `HelperIndex.fragment`: the value of `NAME` or `module.NAME` that `source` imports
-    /// from a checked module, with the source it is an expression of. Only a module-level
-    /// name assigned once counts; `module` names `source` when it has no name of its own.
+    /// The value of `NAME` or `module.NAME` that `source` imports from a checked module, with
+    /// the source it is an expression of, so a query built from it can be read. Only a
+    /// module-level name assigned once counts; `module` names `source` when it has none.
     pub fn fragment<'a>(
         &'a self,
         source: &Source,
@@ -598,8 +599,8 @@ impl HelperIndex {
         }
     }
 
-    /// The row types of `source`, a module of the index, as `extract_type_definitions`
-    /// reads them.
+    /// The row types of `source`, read once per module; `None` unless `source` is the parsed
+    /// module the index holds.
     pub fn definitions(&self, source: &Source) -> Option<Defs> {
         let module = source.module.as_deref()?;
         let known = self.tree.sources.get(module)?.source()?;

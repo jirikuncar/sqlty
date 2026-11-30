@@ -10,8 +10,9 @@
 //! | qmark | `?`, `?NNN` | sqlite3, MySQL |
 //! | named | `:name` | sqlite3, SQLAlchemy's `text()` |
 //!
-//! [`rewrite`] turns the first four into numbered placeholders (`$N` in PostgreSQL, else
-//! `?N`; a `$N` written in the query is left as it is) and reports the name of each parameter, so the analyzer reads every style the same way.
+//! [`rewrite`] turns the others, and SQLite's `@name` and `$name`, into numbered
+//! placeholders (`$N` in PostgreSQL, else `?N`) and reports the name of each parameter, so
+//! the analyzer reads every style the same way.
 //! Quoted strings, quoted identifiers and comments are skipped, so a `?` or `:name` there
 //! is text, and `%%` becomes `%`.
 
@@ -53,8 +54,8 @@ pub struct Rewritten {
     pub(crate) numbered: Vec<(std::ops::Range<usize>, usize)>,
 }
 
-/// `sql` with its placeholders respelled `$N`, numbered in order of appearance; a name
-/// used again keeps its number.
+/// `sql` with its placeholders respelled `$N` or `?N` (see [`Styles::dollar_numbers`]),
+/// numbered in order of appearance; a name used again keeps its number.
 ///
 /// # Examples
 ///

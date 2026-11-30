@@ -1,5 +1,5 @@
-//! The `sqlty` command line: `rewrite`, `strip`, `format`, `check`, `rule`, `skill` and
-//! `version`, on the files of a [`Host`].
+//! The `sqlty` command line, written once against a [`Host`] so the native executable and
+//! the Python package run the same commands.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
@@ -37,25 +37,25 @@ pub trait Host {
     fn out(&mut self, text: &str);
     /// Write to standard error.
     fn err(&mut self, text: &str);
-    /// Report a warning, as Python's `logging` does.
+    /// Report a warning: to Python's `logging` in the package, to standard error otherwise.
     fn warn(&mut self, message: &str);
-    /// Report an error, as Python's `logging` does.
+    /// Report an error: to Python's `logging` in the package, to standard error otherwise.
     fn error(&mut self, message: &str);
-    /// The files commands read.
+    /// Where commands read sources, configs and schemas, so a host can serve files not on disk.
     fn files(&self) -> Arc<dyn Files + Send + Sync>;
-    /// Replace the file at `path`.
+    /// Replace the file at `path`, creating its directories; `Err` is the reason shown.
     fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String>;
     /// Run `command`; whether it succeeded, and its standard error.
     fn run(&mut self, command: &[String]) -> Result<(bool, String), String>;
     /// The current directory, absolute.
     fn cwd(&self) -> PathBuf;
-    /// An environment variable.
+    /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
     fn env(&self, name: &str) -> Option<String>;
     /// The Python the sources are read as.
     fn python(&self) -> Version;
     /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.
     fn extra_roots(&self) -> Vec<PathBuf>;
-    /// The version of sqlty.
+    /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
 }
 

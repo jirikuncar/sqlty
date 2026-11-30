@@ -371,7 +371,7 @@ impl Ty {
         }
     }
 
-    /// `_union_members`.
+    /// `_union_members`: the members of a union, or the type itself.
     pub fn members(&self) -> &[Ty] {
         match self {
             Ty::Union(members) => members,
@@ -446,7 +446,7 @@ impl Ty {
         }
     }
 
-    /// `admits_none`.
+    /// `admits_none`: whether a `None` value fits; `None` when a member can't be told.
     pub fn admits_none(&self) -> Option<bool> {
         let verdicts: Vec<Option<bool>> = self
             .members()

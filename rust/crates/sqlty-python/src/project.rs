@@ -79,7 +79,8 @@ pub trait Files {
     /// The file at `path`.
     fn read(&self, path: &Path) -> Read;
 
-    /// The entries of the directory at `path`.
+    /// The entries of the directory at `path`; a host that cannot list answers
+    /// [`Listing::Missing`], so nothing is discovered there.
     fn list(&self, _path: &Path) -> Listing {
         Listing::Missing
     }
@@ -108,7 +109,7 @@ pub struct Found {
     /// The table, `extend` applied: the `schema` and `queries` an extended file names are
     /// relative to the directory of `file`, like its own.
     pub config: Config,
-    /// The file.
+    /// The file it came from, whose directory the paths of `config` are relative to.
     pub file: PathBuf,
 }
 

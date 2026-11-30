@@ -93,7 +93,7 @@ pub struct Found {
 pub struct Settings<'a> {
     pub options: &'a Options<'a>,
     pub rules: &'a RuleConfig,
-    /// The modules of the checked paths.
+    /// The modules of the checked paths, where a row type imported from one is resolved.
     pub index: Option<&'a Arc<dyn Index>>,
     /// The dotted name of the module.
     pub module: Option<&'a str>,

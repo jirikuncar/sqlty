@@ -36,7 +36,7 @@ pub trait ArgTypes {
     /// The text of `expr` when it is a `str` literal, or a name `stack` binds once to one.
     fn arg_text(&self, expr: &Expr, stack: &[Scope]) -> Option<String>;
 
-    /// `expr` passed for the parameter `key`.
+    /// What a check compares with the placeholder `key`: the type and literal text of `expr`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
         Param {
             key,
@@ -45,7 +45,8 @@ pub trait ArgTypes {
         }
     }
 
-    /// The arguments a tuple or list literal, or a dict literal of string keys, passes.
+    /// The arguments a tuple or list literal, or a dict literal of string keys, passes;
+    /// `None` for anything else or a starred item, as the count of arguments is then unknown.
     fn literal_params(&self, arg: &Expr, stack: &[Scope]) -> Option<Vec<Param>> {
         let items = match arg {
             Expr::Tuple(tuple) => &tuple.elts,

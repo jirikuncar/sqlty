@@ -161,7 +161,7 @@ pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
 }
 
 /// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
-/// holds are `TypedDict`s too, and of `models` models.
+/// holds are `TypedDict`s too, and of `models` models; `None` for a class that is no row.
 pub fn classify<'e>(
     bases: impl IntoIterator<Item = &'e Expr>,
     decorators: impl IntoIterator<Item = &'e Expr>,

@@ -58,7 +58,8 @@ pub struct FileSettings {
     pub schema_files: Vec<PathBuf>,
     /// Where each of `schema_files` starts in `schema_sql`.
     pub schema_starts: Vec<usize>,
-    /// `types`, with those of `driver`, sorted.
+    /// The column type overrides the schema is loaded with: `types` over those of
+    /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
     /// `import-style`.
     pub import_style: Option<String>,
@@ -72,7 +73,7 @@ pub struct FileSettings {
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
     pub rules: HashMap<String, String>,
-    /// `max-query-variants`, with `preview`.
+    /// `max-query-variants`, or [`MAX_QUERY_VARIANTS`]; `None` unless `preview` is on.
     pub variants: Option<usize>,
     /// `coerce-row-types`.
     pub coerce: HashSet<String>,
@@ -380,7 +381,8 @@ fn sorted(mut types: Vec<(String, String)>) -> Vec<(String, String)> {
     types
 }
 
-/// The schema `text` defines in `dialect`, with the column types `types` overrides.
+/// The schema `text` defines in `dialect`, with the column types `types` overrides; fails
+/// on an invalid entry of `types`.
 pub fn load_schema(
     text: &str,
     dialect: &'static str,

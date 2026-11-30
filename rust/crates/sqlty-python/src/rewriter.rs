@@ -1,13 +1,11 @@
-//! Python source rewriter — rewrite/strip `--sql` strings.
+//! Writing the row type of each `--sql` string into the source, and taking it out again.
 //!
-//! Handles:
-//! - `rewrite_source()`: `"--sql\n..." → SQL[T]("--sql\n...")`
-//! - `strip_source()`: `SQL[T]("--sql\n...") → "--sql\n..."`
+//! - [`rewrite_source_with`]: `"--sql\n..."` to `SQL[T]("--sql\n...")`
+//! - [`strip_source`]: `SQL[T]("--sql\n...")` to `"--sql\n..."`
 //!
-//! Both work on the tokens of the whole source (see `tokens`), so triple-quoted
-//! strings spanning lines and implicitly concatenated strings are one query.
-//! The rewriter never modifies string content — it only adds/removes
-//! the `SQL[T]()` wrapper.  This guarantees `strip(rewrite(x)) == x`.
+//! Both work on the tokens of the whole source, so triple-quoted strings spanning lines and
+//! implicitly concatenated strings are one query. String content is never changed, only
+//! the `SQL[T](...)` wrapper, so `strip(rewrite(x)) == x`.
 
 use std::borrow::Cow;
 use std::cell::LazyCell;
@@ -102,13 +100,12 @@ impl ImportStyle {
     }
 }
 
-/// Rewrite Python source: `"--sql\n..."` → `SQL[T]("--sql\n...")`.
+/// `source` with each `"--sql\n..."` string wrapped as `SQL[T]("--sql\n...")`, `T` the row
+/// type of its query, and the imports of `SQL` and of the modules `T` names added at the top.
 ///
-/// Adds necessary imports (SQL and the `TYPE_MODULES` row types use) at the top.
-/// Never modifies string content — only adds the `SQL[T]()` wrapper.
-/// With `options.untyped`, row-returning queries of unknown row type become
-/// `SQL[UNTYPED](...)`. With `keep_lines`, imports go on existing lines (see
-/// `insert_inline`).
+/// String content is never changed, so [`strip_source`] gives `source` back. With
+/// `options.untyped`, a row-returning query of unknown row type becomes `SQL[UNTYPED](...)`.
+/// With `keep_lines`, imports join existing lines so no line number moves.
 pub fn rewrite_source_with(source: &str, options: &Options, keep_lines: bool) -> String {
     let scan = Scan::new(source, &options.style.wrapper_name);
     rewrite_scan(&scan, options, keep_lines, &|_| false).unwrap_or_else(|| source.to_string())
@@ -346,7 +343,7 @@ pub(crate) fn wraps(
     replacements
 }
 
-/// Strip Python source: `SQL[T]("--sql\n...")` → `"--sql\n..."`.
+/// Undo [`rewrite_source_with`]: `SQL[T]("--sql\n...")` to `"--sql\n..."`.
 ///
 /// A wrapper whose argument is `--sql` string literals (implicitly concatenated,
 /// with comments and a trailing comma) is replaced by them. When they can't stand

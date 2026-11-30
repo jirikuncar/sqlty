@@ -8,7 +8,8 @@ use super::{Schema, SchemaData};
 /// The name of the top-level database, which a marker may name like any other.
 pub const DEFAULT: &str = "default";
 
-/// The databases a schema routes queries to.
+/// The databases of a project with several: a query whose first line says `sqlty: db=NAME`
+/// is read with that database's dialect and schema.
 #[derive(Default)]
 pub struct Databases {
     /// The name of the database the schema is.

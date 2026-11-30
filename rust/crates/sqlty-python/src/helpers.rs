@@ -1,5 +1,5 @@
-//! What finding helper calls reads of a module: which scopes mention a helper name, and the
-//! class of a call's receiver.
+//! What finding helper calls reads of a module: a pattern of the helper names, and the
+//! lines a scope spans with its decorators, to tell which scopes mention one.
 
 use std::sync::{Arc, Mutex};
 

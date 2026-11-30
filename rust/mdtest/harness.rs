@@ -27,7 +27,8 @@ pub fn root() -> PathBuf {
         .unwrap()
 }
 
-/// Runs every owned assertion; panics with every failure.
+/// Runs every owned assertion of the files whose path contains `MDTEST_FILTER`; panics
+/// listing every failure, or with `MDTEST_UPDATE` set writes the actual values instead.
 pub fn run(runner: &dyn Runner) {
     let root = root();
     let filter = std::env::var("MDTEST_FILTER").unwrap_or_default();

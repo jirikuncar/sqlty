@@ -22,10 +22,8 @@ use super::query::{Analyzer, Column};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
 
-/// Load schema from CREATE TABLE, VIEW, DOMAIN and TYPE ... AS ENUM statements; in
-/// PostgreSQL also ALTER, DROP, search_path and functions (see `crate::catalog`).
-/// Returns the `(kind, name)` of the tables that could not be parsed even without
-/// their constraints and of the views that could not be parsed.
+/// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
+/// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
 pub fn load_schema_with_skipped(schema_sql: &str, dialect: &str) -> (Schema, Vec<SkippedObject>) {
     let (catalog, skipped) = crate::catalog::load(schema_sql, dialect);
     (Arc::new(catalog), skipped)
@@ -124,7 +122,8 @@ pub fn composite_columns(name: &str, dialect: &str, schema: &SchemaData) -> Opti
     )
 }
 
-/// Infer the Python return type for a SQL query, e.g. `tuple[int, str]`.
+/// The row type `check` writes for `sql`, e.g. `tuple[int, str]`; `None` when a column is
+/// untyped or `sql` returns no rows.
 pub fn infer_type(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<String> {
     analyze_select(sql, dialect, schema).and_then(|columns| row_type(&columns))
 }

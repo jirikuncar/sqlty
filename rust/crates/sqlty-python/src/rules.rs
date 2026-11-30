@@ -113,7 +113,8 @@ impl RuleConfig {
         }
     }
 
-    /// The configuration reporting what either does, each rule at the stricter severity.
+    /// The configuration reporting what either does, each rule at the stricter severity and
+    /// `missing-lock-timeout` at the shorter `max`.
     pub fn strictest(&self, other: &Self) -> Self {
         let rank = |severity| match severity {
             Severity::Error => 2,

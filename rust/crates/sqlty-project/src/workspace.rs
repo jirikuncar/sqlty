@@ -217,7 +217,8 @@ impl Workspace {
         &self.order
     }
 
-    /// The files that are not UTF-8, with why: `invalid start byte at byte 3`.
+    /// The files that could not be read or are not UTF-8, with why: `unreadable`, or
+    /// `invalid start byte at byte 3`.
     pub fn unreadable(&self) -> &[(PathBuf, String)] {
         &self.unreadable
     }
@@ -492,8 +493,8 @@ impl Workspace {
         Ok(found)
     }
 
-    /// The schema checks of the schema files under the paths, relative to the current
-    /// directory when under it, sorted: `(path, diagnostics, text)`.
+    /// The schema checks of the PostgreSQL schema files under the paths, relative to the
+    /// current directory when under it, sorted: `(path, diagnostics, text)`.
     pub fn schema_diagnostics(&mut self) -> Result<Vec<CheckedSchema>, String> {
         let roots: Vec<PathBuf> = self.paths.iter().map(|path| self.resolved(path)).collect();
         let cwd = self.files.canonical(&self.flags.cwd);
@@ -590,7 +591,8 @@ impl Workspace {
         builder.build()
     }
 
-    /// The index with the `functions` of `settings` registered.
+    /// The helpers of the read modules, with the `functions` of `settings` registered;
+    /// built once per set of `functions` until a module changes.
     pub fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = self.index();
         if settings.functions.is_empty() {
@@ -1076,7 +1078,8 @@ fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
 }
 
-/// `work` of every item, in order, on all cores.
+/// `work` of every item, in order, on all cores, each on a stack that grows for deeply
+/// nested sources.
 pub fn par_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     pool().install(|| {
         items

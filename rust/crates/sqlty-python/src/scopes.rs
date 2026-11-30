@@ -90,7 +90,7 @@ pub struct Scan<'a> {
 }
 
 impl<'a> Scan<'a> {
-    /// Walks `body`.
+    /// Walks `body` once, for every check of the module to share.
     pub fn new(body: &'a [Stmt]) -> Self {
         #[cfg(test)]
         WALKS.with(|count| count.set(count.get() + 1));
@@ -384,8 +384,8 @@ pub(crate) fn literal_type(expr: &Expr) -> Option<&'static str> {
     }
 }
 
-/// The type of an instance of the class spelled `name`, when it is
-/// a known one.
+/// The type of an instance of the class spelled `name`, as [`Param::kind`] spells it: a
+/// builtin, `list` for any sequence or one of [`IMPORTED`]; `None` for any other class.
 pub fn class_of(name: Option<String>, imported: &Table) -> Option<String> {
     {
         let name = name?;
@@ -457,7 +457,8 @@ pub fn dotted(expr: &Expr) -> Option<String> {
     Some(parts.join("."))
 }
 
-/// `name` with its first part replaced by what it was imported as.
+/// `name` with its first part replaced by what it was imported as; `None` when that part is
+/// not imported.
 pub fn qualified(name: Option<String>, imported: &Table) -> Option<String> {
     let name = name?;
     let (head, rest) = name.split_once('.').unwrap_or((&name, ""));

@@ -79,9 +79,9 @@ fn parse_at(text: &str, range: TextRange) -> Option<Expr> {
 /// `specialize`: `info` with `params`, the type parameters of its class, replaced by `args`,
 /// expressions of `source`.
 ///
-/// `None` when the class takes a different number of arguments. An argument that cannot be
-/// resolved leaves the fields it fills unknown. `names` are those of the module that names
-/// `Row[...]`.
+/// `None` when the class is not generic or takes a different number of arguments. An
+/// argument that cannot be resolved leaves the fields it fills unknown. `names` are those of
+/// the module that names `Row[...]`.
 pub fn specialize(
     info: &TypeInfo,
     params: &[String],

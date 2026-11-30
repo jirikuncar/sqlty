@@ -113,7 +113,7 @@ def row_form[T, D](query: SQL[T] | SQLTemplate[T], default: D, /) -> TypeForm[T]
 
 
 def row_form(query: object, default: object = _MISSING, /) -> object:
-    """Return the row type ``T`` a ``SQL[T](...)`` instance was built with.
+    """Return the row type ``T`` a ``SQL[T](...)`` or ``SQLTemplate[T](...)`` was built with.
 
     The type is read from ``__orig_class__``, so it exists only for queries
     constructed as ``SQL[T](...)``. Plain strings, annotation-only

@@ -17,7 +17,8 @@ use crate::scopes::Lines;
 use crate::types::generic::is_word;
 use crate::types::symbols::Source;
 
-/// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment.
+/// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment, or `-- sqlty: ignore` in a
+/// `.sql` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ignore {
     /// The 1-based line it is on.
@@ -218,8 +219,9 @@ pub fn suppressed(
     found
 }
 
-/// `apply_suppressions`: `diagnostics` without those a comment covering their line suppresses,
-/// then an `unused-ignore` for each comment, or rule of one, that suppresses nothing.
+/// `diagnostics` without those a comment covering their line suppresses, then an
+/// `unused-ignore` for each comment, or rule of one, that suppresses nothing; unchanged when
+/// one of them is an `internal-error`.
 pub fn apply(ignores: &[Ignore], diagnostics: Vec<Reported>, rules: &RuleConfig) -> Vec<Reported> {
     apply_marked(ignores, diagnostics, rules, "#")
 }

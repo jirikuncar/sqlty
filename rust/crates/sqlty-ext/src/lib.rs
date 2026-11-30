@@ -8,7 +8,7 @@
 //! - Inference: `infer_type`, `analyze_select`, `analyze_columns`, `analyze_params`,
 //!   `analyze_query`, `explain_select`, `expand_star`, `returns_rows`.
 //! - Source: `rewrite_source`, `add_param_types`, `strip_source`, `fix_source`, `check_source`,
-//!   `wrapped_queries`, `query_sites`.
+//!   `query_sites`.
 //! - Schema: `load_schema`, `schema_skipped_objects`, `name_rules`, `rules`.
 //! - Configuration: `validate_config` and the key lists.
 //!
@@ -18,8 +18,8 @@
 //! `sqlty/_core.pyi` must match the signatures here.
 //!
 //! The crate is a `cdylib`, so it has no Rust API and no doc tests; the unit tests cover
-//! the pieces that need no interpreter (the schema cache, `schema_for`, nullability
-//! mapping). The `#[pyfunction]`s are exercised from Python by `tests/`.
+//! the pieces that need no interpreter (the schema cache, `schema_for`). The
+//! `#[pyfunction]`s are exercised from Python by `tests/`.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 

@@ -30,7 +30,8 @@ pub enum Configs {
 pub struct Flags {
     /// Which configuration each directory reads.
     pub configs: Configs,
-    /// The `-c` assignments, validated; their schema and discovery keys taken out.
+    /// The `-c` assignments, validated; `schema` is taken out into [`Flags::schema`], the
+    /// discovery keys by [`Flags::take_discovery`].
     pub overrides: Table,
     /// `--error/--warn/--ignore`, the last flag of a rule winning.
     pub severities: Vec<(String, String)>,
@@ -90,7 +91,8 @@ impl Flags {
         })
     }
 
-    /// The discovery keys of `-c`: `exclude`, `extend-exclude` and `respect-gitignore`.
+    /// Takes `exclude`, `extend-exclude` and `respect-gitignore` out of the `-c` overrides:
+    /// they choose which files are read, not how a file is checked.
     pub fn take_discovery(&mut self) -> Table {
         ["exclude", "extend-exclude", "respect-gitignore"]
             .into_iter()
@@ -98,7 +100,8 @@ impl Flags {
             .collect()
     }
 
-    /// The discovery keys of `--config-file`.
+    /// The discovery keys of `--config-file`, which hold for every directory; `None`
+    /// without one.
     pub fn fixed_discovery(&self) -> Option<Table> {
         let Configs::File { table, .. } = &self.configs else {
             return None;

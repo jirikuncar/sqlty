@@ -99,7 +99,7 @@ impl Section {
         titles.join(" - ")
     }
 
-    /// `[tool.sqlty]`.
+    /// The section's `[tool.sqlty]` table, empty when its config has none.
     pub fn settings(&self) -> &toml::Table {
         static EMPTY: LazyLock<toml::Table> = LazyLock::new(toml::Table::new);
         self.config
@@ -143,7 +143,7 @@ impl Section {
             .collect()
     }
 
-    /// The `schema` files, joined in order.
+    /// The files the `schema` setting names, joined in order; `None` when it names none.
     pub fn schema_sql(&self) -> Option<String> {
         self.joined(self.setting("schema"))
     }

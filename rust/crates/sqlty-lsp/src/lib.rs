@@ -1,13 +1,12 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover, signature help and SQL highlighting for Python files, and the diagnostics and
-//! highlighting of `.sql` query files.
+//! hover, signature help, go to definition and SQL highlighting for Python files, and the
+//! diagnostics, go to definition and highlighting of `.sql` query files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
-//! owns a [`Workspace`] per project root: a breaking baseline is checked in Python, which
-//! holds the GIL, so two checks could not overlap anyway. The worker checks the newest text of each buffer and publishes the
-//! result only while that text is current. Completion is answered on the protocol thread
-//! from what the buffer's last check left (see [`CompletionContext`]), never behind a check;
-//! so are hover, signature help and semantic tokens.
+//! owns a [`Workspace`] per project root. The worker checks the newest text of each buffer
+//! and publishes the result only while that text is current. Completion is answered on the
+//! protocol thread from what the buffer's last check left (see [`CompletionContext`]), never
+//! behind a check; so are hover, signature help and semantic tokens.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
@@ -121,8 +120,9 @@ pub struct Edit {
     pub replacement: String,
 }
 
-/// What completion, hover, go to definition and highlighting read of a project for a buffer, as its last check left
-/// it: the schema, how the file is read, and where its helper calls pass a query.
+/// What completion, hover, go to definition and highlighting read of a project for a
+/// buffer, as its last check left it: the schema, how the file is read, and where its
+/// helper calls pass a query.
 #[derive(Clone)]
 pub struct CompletionContext {
     /// The schema the buffer is checked against, shared: a reload swaps it.
@@ -159,8 +159,8 @@ pub trait Workspace {
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
-    /// What completion, hover and go to definition in the buffer of `path` read, after
-    /// [`Workspace::check`] read it; `None` offers none of them.
+    /// What completion, hover, go to definition and highlighting in the buffer of `path`
+    /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
         None
     }

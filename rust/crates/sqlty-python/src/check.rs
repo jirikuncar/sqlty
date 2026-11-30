@@ -2,7 +2,7 @@
 //! reports them: the lexing pass of [`crate::checker`], then the calls that run a query
 //! ([`crate::calls`]) against their parameters, names and row types ([`crate::rows`]).
 //!
-//! [`diagnostics`] answers `None` for a module that needs what is not read here yet.
+//! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -308,8 +308,8 @@ fn accepts(expected: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// Why a value of type `actual` can't be passed for a parameter
-/// of type `expected`.
+/// Why a value of type `actual` can't be passed for a parameter of type `expected`, as the
+/// driver would refuse it; `None` when it can, or when a type is unknown.
 pub fn mismatch(
     expected: Option<&str>,
     nullable: Option<bool>,
@@ -1207,7 +1207,8 @@ pub struct Site {
     pub start: Option<usize>,
 }
 
-/// The helper calls of `source`, by line.
+/// The helper calls of `source`, by line, leaving out the queries the lexer already reads
+/// by their marker.
 pub fn sites(
     source: &Source,
     helpers: Option<&HelperIndex>,
@@ -1322,7 +1323,8 @@ pub fn unparsed(text: &str, run: &Run<'_>) -> Found {
     }
 }
 
-/// The byte offset of each `SQL[T](...)` call of `source` whose `T` is `typing.Any`.
+/// The byte offset of each `SQL[T](...)` call of `source` whose `T` is `typing.Any`: an
+/// opt-out of row typing that `unchecked-query` must not report.
 pub fn any_calls(source: &Source, style: &ImportStyle) -> Vec<usize> {
     any_calls_in(&ModuleFacts::new(source), style)
 }

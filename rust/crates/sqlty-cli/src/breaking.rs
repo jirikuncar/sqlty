@@ -124,8 +124,7 @@ pub struct File {
     pub settings: Arc<FileSettings>,
 }
 
-/// What a schema is loaded from, owned: two equal keys check queries alike.
-/// `types` of a configuration, sorted.
+/// The `types` of a configuration, sorted, so that equal overrides compare equal.
 pub type Types = Vec<(String, String)>;
 
 type Key = (Option<Arc<str>>, &'static str, Types);
@@ -705,7 +704,7 @@ pub(crate) fn configured(index: &HelperIndex, settings: &FileSettings) -> Arc<He
     forked.build()
 }
 
-/// Run `sqlty breaking`.
+/// Runs `sqlty breaking`: [`EXIT_FOUND`] when a finding is an error, else 0.
 pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     if args.against.is_none() && args.save.is_none() {
         return Err("sqlty breaking needs --against, --save or both".to_string());

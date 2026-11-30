@@ -46,8 +46,8 @@ pub struct SchemaColumn {
     pub sql_type: String,
     /// The Python type when it is not the one `sql_type` maps to (an enum's `Literal`).
     pub python_type: Option<String>,
-    /// Declared `NOT NULL`, `PRIMARY KEY` or an identity / `serial` column. Not used for
-    /// inference yet.
+    /// Declared `NOT NULL`, `PRIMARY KEY` or an identity / `serial` column: a read of it
+    /// is non-null unless an outer join makes it nullable.
     pub not_null: bool,
     /// Whether an INSERT that leaves the column out still gives it a value: a `DEFAULT`,
     /// `serial`, identity, generated or auto-increment column, or SQLite's rowid.
@@ -161,8 +161,9 @@ enum Relation {
     Unknown,
 }
 
-/// The resolved schema: what the analyzer reads. Built by `load`; shared, so caching it
-/// is cheap. Each named database shares the data of a schema it loads with another.
+/// The resolved schema the analyzer reads, built by
+/// [`load_schema_with_skipped`](crate::analyzer::load_schema_with_skipped); cloning it is
+/// cheap. Each named database shares the data of a schema it loads with another.
 #[derive(Clone, Default)]
 pub struct Catalog {
     data: Arc<CatalogData>,
@@ -177,7 +178,8 @@ impl Catalog {
         }
     }
 
-    /// Whether `other` shares this catalog's data.
+    /// Whether `other` was loaded from the same schema, whatever databases it routes to: a
+    /// pointer check, not a comparison of contents.
     pub fn shares_data(&self, other: &Catalog) -> bool {
         Arc::ptr_eq(&self.data, &other.data)
     }
