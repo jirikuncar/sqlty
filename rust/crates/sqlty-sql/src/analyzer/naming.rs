@@ -14,6 +14,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::complete::{Candidate, CandidateKind, PLACEHOLDER};
 use super::dialect::SqlDialect;
 use super::names::table_key;
 use super::query::Analyzer;
@@ -26,7 +27,7 @@ impl Analyzer<'_> {
     /// Names the strings that `expr` compares a column with and the column's known values
     /// hold: `'paid'` in `status = 'paid'`, `'paid' <> status` or `status IN ('paid')`.
     pub(super) fn name_compared_members(&self, expr: &Expr, scope: &Scope) {
-        if !self.diag.names_wanted() {
+        if !self.diag.members_wanted() {
             return;
         }
         match expr {
@@ -67,7 +68,7 @@ impl Analyzer<'_> {
         column: Option<&str>,
         value: &Expr,
     ) {
-        if !self.diag.names_wanted() {
+        if !self.diag.members_wanted() {
             return;
         }
         let key = table_key(table, self.dialect);
@@ -77,7 +78,8 @@ impl Analyzer<'_> {
         self.name_members(values.unwrap_or_default(), [value]);
     }
 
-    /// Names each string of `constants` that `values` hold as an enum member.
+    /// Names each string of `constants` that `values` hold as an enum member; the completion
+    /// placeholder among them completes to the strings of `values`.
     fn name_members<'e>(&self, values: &[Value], constants: impl IntoIterator<Item = &'e Expr>) {
         constants
             .into_iter()
@@ -88,6 +90,12 @@ impl Analyzer<'_> {
                 }) => Some((text, span)),
                 _ => None,
             })
+            .inspect(|(text, _)| {
+                if text.as_str() == PLACEHOLDER {
+                    self.diag
+                        .probe(|| values.iter().filter_map(value_candidate).collect());
+                }
+            })
             .filter(|(text, _)| {
                 values
                     .iter()
@@ -95,6 +103,20 @@ impl Analyzer<'_> {
             })
             .for_each(|(_, span)| self.diag.name(*span, Highlight::EnumMember));
     }
+}
+
+fn value_candidate(value: &Value) -> Option<Candidate> {
+    let Value::Str(text) = value else {
+        return None;
+    };
+    Some(Candidate {
+        label: text.replace('\'', "''"),
+        kind: CandidateKind::Value,
+        detail: None,
+        sql_type: None,
+        nullable: None,
+        description: None,
+    })
 }
 
 /// The names `stmt` defines or reads relations by, one pass over its tree.
