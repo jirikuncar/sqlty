@@ -19,7 +19,7 @@ q = SQL[tuple[str]]("--sql\nSELECT 1::INTEGER "
 # fixed:                     "AS n")
 ```
 
-### Unwrapped
+`rewrite` wraps the whole concatenation:
 
 ```python
 q = ("--sql\nSELECT 1::INTEGER "
@@ -28,7 +28,7 @@ q = ("--sql\nSELECT 1::INTEGER "
 # rewritten:      "AS n"))
 ```
 
-### Stripped
+`strip` removes the wrapper, keeping the parentheses the strings need:
 
 ```python
 from sqlty import SQL
@@ -40,8 +40,6 @@ r = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER " "AS n")
 # stripped:                      "AS n")
 # stripped: r = "--sql\nSELECT 1::INTEGER " "AS n"
 ```
-
-### Parentheses kept when the strings need them
 
 ```python
 from sqlty import SQL
@@ -150,9 +148,9 @@ q = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 r = SQL[models.Any]("--sql\nSELECT 1::INTEGER" + suffix)
 ```
 
-## `SQL[Any]` still reports interpolated strings
+## Interpolated strings in a wrapper are reported
 
-Only `unchecked-query` is skipped.
+An f-string is reported once, and `SQL[Any]` skips only `unchecked-query`.
 
 ```python
 from typing import Any
@@ -162,6 +160,8 @@ from sqlty import SQL
 q = SQL[Any](f"--sql\nSELECT {column} FROM users")
 # error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
 r = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
+# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
+s = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## Interpolated or raw parts skip the whole concatenation
@@ -200,15 +200,6 @@ q = mod.SQL[tuple[str]]("--sql\nSELECT 1::INTEGER AS n")
 # stripped: import mod
 # stripped:
 # stripped: q = mod.SQL[tuple[str]]("--sql\nSELECT 1::INTEGER AS n")
-```
-
-## An f-string in a wrapper is reported once
-
-```python
-from sqlty import SQL
-
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-q = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## Comments after a trailing comma are kept

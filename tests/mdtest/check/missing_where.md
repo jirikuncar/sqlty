@@ -29,7 +29,7 @@ g = SQL("--sql\nWITH u AS (UPDATE users SET name = 'x' RETURNING id) SELECT id F
 h = SQL("--sql\ndelete from public.users")
 ```
 
-Any `WHERE` is the opt-in:
+Any `WHERE` is the opt-in, and a comment can ignore the rule:
 
 ```python
 from sqlty import SQL
@@ -40,15 +40,7 @@ c = SQL("--sql\nWITH d AS (DELETE FROM users WHERE id = 1 RETURNING id) SELECT i
 d = SQL("--sql\nSELECT 1")
 e = SQL("--sql\nINSERT INTO users (id) VALUES (1)")
 f = SQL("--sql\nEXPLAIN DELETE FROM sessions")
-# error:
-```
-
-Ignored by a comment:
-
-```python
-from sqlty import SQL
-
-a = SQL("--sql\nDELETE FROM sessions")  # sqlty: ignore[missing-where]
+g = SQL("--sql\nDELETE FROM sessions")  # sqlty: ignore[missing-where]
 # error:
 ```
 

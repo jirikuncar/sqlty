@@ -39,10 +39,12 @@ class UserModel(BaseModel):
 from .models import User as Person
 ```
 
-## From imports, module imports and aliases
+## From imports, module imports, aliases and package re-exports
 
 ```python
+import pkg
 import pkg.models as m
+from pkg import Person
 from pkg.models import User, UserData, UserModel
 from pkg.models import UserRow as Row
 from sqlty import SQL
@@ -58,19 +60,12 @@ d = SQL[UserData]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS name")
 # error: [column-type-mismatch] "UserModel.name is str but query column 'name' infers int"
 e = SQL[UserModel]("--sql\nSELECT 1::INTEGER AS id, 2::INTEGER AS name")
 ok = SQL[Row]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS name")
-```
 
-## Package re-exports
-
-```python
-import pkg
-from pkg import Person
-from sqlty import SQL
-
+# A package re-exports a type of its module:
 # error: [column-type-mismatch] "Person.id is str but query column 'id' infers int"
-a = SQL[Person]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS name")
+f = SQL[Person]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS name")
 # error: [column-type-mismatch] "pkg.Person.id is str but query column 'id' infers int"
-b = SQL[pkg.Person]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS name")
+g = SQL[pkg.Person]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS name")
 ```
 
 ## Unresolvable types stay silent

@@ -24,7 +24,11 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Ignore one rule on one line
+## A comment ignores the diagnostics on its line
+
+`# sqlty: ignore[rule]` drops one rule, several rules go in one comment, and a
+bare `# sqlty: ignore` drops every diagnostic. In a multi-line call the comment
+applies to the reported line.
 
 ```python
 from typing import TypedDict
@@ -33,40 +37,23 @@ from sqlty import SQL
 class User(TypedDict):
     id: str
 
-# error:
-query = SQL[User]("--sql\nSELECT id FROM users")  # sqlty: ignore[column-type-mismatch]
-```
-
-## Bare ignore drops every diagnostic on its line
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")  # sqlty: ignore
-```
-
-## Several rules in one comment
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict, closed=True):
+class Closed(TypedDict, closed=True):
     id: str
     email: str
 
 # error:
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")  # sqlty: ignore[column-type-mismatch, typeddict-key-mismatch]
+a = SQL[User]("--sql\nSELECT id FROM users")  # sqlty: ignore[column-type-mismatch]
+b = SQL[User]("--sql\nSELECT id, name FROM users")  # sqlty: ignore
+c = SQL[Closed]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")  # sqlty: ignore[column-type-mismatch, typeddict-key-mismatch]
+d = SQL[User](  # sqlty: ignore[column-type-mismatch]
+    "--sql\nSELECT id::INTEGER FROM users"
+)
 ```
 
-## Unlisted rule is still reported
+## What an ignore does not cover
 
-The comment names a rule that does not fire on its line, so the type mismatch stays.
+A comment naming a rule that does not fire on its line leaves the type mismatch.
+An ignore covers only its own line, and a hash inside a string is not a comment.
 
 ```python
 from typing import TypedDict
@@ -77,53 +64,13 @@ class User(TypedDict):
 
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
 # error: [unused-ignore] "'# sqlty: ignore[column-name-mismatch]' suppresses no diagnostic"
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-name-mismatch]
-```
-
-## Ignore only covers its own line
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
+a = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-name-mismatch]
 
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
-
-# error:
-r = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-type-mismatch]
-```
-
-## A hash inside a string is not a comment
-
-The comment text sits in a string on the reported line, so the diagnostic stays.
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
+b = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
 
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users WHERE name = '# sqlty: ignore'")
-```
-
-## Ignore in a multi-line call applies to the reported line
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
-
-# error:
-q = SQL[User](  # sqlty: ignore[column-type-mismatch]
-    "--sql\nSELECT id::INTEGER FROM users"
-)
+c = SQL[User]("--sql\nSELECT id::INTEGER FROM users WHERE name = '# sqlty: ignore'")
 ```
 
 ## Fix keeps the comment

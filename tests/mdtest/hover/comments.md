@@ -35,7 +35,7 @@ ALTER TABLE kept ALTER COLUMN key TYPE BIGINT;
 schema = "schema.sql"
 ```
 
-### Column
+A column shows its comment, and so does its result column:
 
 ```python
 q = "--sql\nSELECT id FROM users WHERE full_na<CURSOR>me = ''"
@@ -44,8 +44,6 @@ q = "--sql\nSELECT id FROM users WHERE full_na<CURSOR>me = ''"
 # hover: Shown on the profile
 ```
 
-### Result column
-
 ```python
 q = "--sql\nSELECT full_na<CURSOR>me FROM users"
 # hover: Result column `full_name`: `str | None` (`TEXT`)
@@ -53,7 +51,7 @@ q = "--sql\nSELECT full_na<CURSOR>me FROM users"
 # hover: Shown on the profile
 ```
 
-### Table
+A table shows its comment above its columns:
 
 ```python
 q = "--sql\nSELECT 1 FROM use<CURSOR>rs"
@@ -66,14 +64,12 @@ q = "--sql\nSELECT 1 FROM use<CURSOR>rs"
 # hover: - `email` `TEXT NULL`
 ```
 
-### Removed comment
+A comment set to `IS NULL` is gone:
 
 ```python
 q = "--sql\nSELECT id FROM users WHERE ema<CURSOR>il = ''"
 # hover: Column `email` of `users`: `TEXT NULL`
 ```
-
-### Computed select item
 
 The comment of a column a computed item reads is not the result column's.
 
@@ -86,7 +82,7 @@ q = "--sql\nSELECT LENGTH(full_name) || full_na<CURSOR>me AS x FROM users"
 # hover: PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (anynonarray || text → text)
 ```
 
-### View column
+A view column has its own comment:
 
 ```python
 q = "--sql\nSELECT 1 FROM names n WHERE n.full_na<CURSOR>me = ''"
@@ -94,8 +90,6 @@ q = "--sql\nSELECT 1 FROM names n WHERE n.full_na<CURSOR>me = ''"
 # hover:
 # hover: As shown
 ```
-
-### Dropped table
 
 A table created again after a `DROP` has none of the comments of the one dropped.
 
@@ -105,9 +99,7 @@ q = "--sql\nSELECT 1 FROM go<CURSOR>ne"
 # hover: - `id` `INT NULL`
 ```
 
-### Renamed table and column
-
-An empty comment is none.
+A comment follows a rename, and an empty comment is none.
 
 ```python
 q = "--sql\nSELECT 1 FROM kept WHERE ke<CURSOR>y = 1"
@@ -141,7 +133,7 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-### Column
+A column and the table show their comments:
 
 ```python
 q = "--sql\nSELECT name FROM users WHERE i<CURSOR>d = 1"
@@ -149,8 +141,6 @@ q = "--sql\nSELECT name FROM users WHERE i<CURSOR>d = 1"
 # hover:
 # hover: Key
 ```
-
-### Table
 
 ```python
 q = "--sql\nSELECT 1 FROM use<CURSOR>rs"
@@ -163,7 +153,7 @@ q = "--sql\nSELECT 1 FROM use<CURSOR>rs"
 # hover: - `email` `TEXT NULL`
 ```
 
-### Modified columns
+A modified column keeps only the comment it writes:
 
 ```python
 q = "--sql\nSELECT id FROM users WHERE na<CURSOR>me = ''"
@@ -193,8 +183,6 @@ COMMENT ON COLUMN t.a IS 'Counted';
 dialect = "duckdb"
 schema = "schema.sql"
 ```
-
-### Column
 
 ```python
 q = "--sql\nSELECT 1 FROM t WHERE <CURSOR>a = 1"
@@ -230,14 +218,12 @@ COMMENT ON COLUMN v.id IS NULL;
 schema = "schema.sql"
 ```
 
-### View column
+A view column whose comment was removed has none:
 
 ```python
 q = "--sql\nSELECT 1 FROM v WHERE i<CURSOR>d = 1"
 # hover: Column `id` of `v`: `INT NULL`
 ```
-
-### Column
 
 ```python
 q = "--sql\nSELECT 1 FROM t WHERE i<CURSOR>d = 1"
@@ -263,7 +249,7 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-### Without `=`
+`COMMENT` without `=`, with a doubled quote:
 
 ```python
 q = "--sql\nSELECT 1 FROM <CURSOR>t"
@@ -274,7 +260,7 @@ q = "--sql\nSELECT 1 FROM <CURSOR>t"
 # hover: - `id` `INT NULL`
 ```
 
-### Escaped
+A backslash escape:
 
 ```python
 q = "--sql\nSELECT 1 FROM <CURSOR>u"

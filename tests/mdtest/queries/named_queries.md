@@ -70,8 +70,6 @@ SELECT id, nme FROM users WHERE id = $1;
 SELECT id, name FROM users ORDER BY name;
 ```
 
-### Placeholders
-
 sqlc's `sqlc.arg(name)`, `sqlc.narg(name)` and `@name` are parameters, not columns:
 
 ```sql
@@ -83,8 +81,6 @@ SELECT id FROM users WHERE email = sqlc.arg(user_email) AND name = @user_name;
 -- error:
 SELECT id FROM users WHERE name = sqlc.narg('name') OR '@x' = name;
 ```
-
-### Embed
 
 `sqlc.embed(t)` names a table or alias of the `FROM` clause, not a column, and is not a
 `SELECT *`:

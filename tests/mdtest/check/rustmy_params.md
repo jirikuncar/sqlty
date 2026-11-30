@@ -16,10 +16,16 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-## A cursor of a connection
+## Cursors
+
+A cursor of a connection, or a function that takes one. A single value binds to the
+one `%s`, so `%s` takes a sequence and `%(name)s` a mapping. `executemany` checks
+each row, and a row may be a single value too. A cursor class and a prepared cursor
+are cursors, and so is one from a blocking pool.
 
 ```python
 import rustmy
+from rustmy.cursors import DictCursor, PreparedCursor
 
 with rustmy.connect(host="localhost", database="app") as conn:
     with conn.cursor() as cur:
@@ -37,14 +43,8 @@ with rustmy.connect(host="localhost", database="app") as conn:
         cur.execute("DELETE FROM users WHERE id = %(id)s", {"ident": 1})
         # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
         cur.execute("DELETE FROM users WHERE id = %s", args=(b"1",))
-```
 
-## A single value
-
-```python
-import rustmy
-
-def find(cur: rustmy.Cursor, user_id: int, name: str) -> None:
+def single_value(cur: rustmy.Cursor, user_id: int, name: str) -> None:
     cur.execute("SELECT id FROM users WHERE id = %s", user_id)
     cur.execute("SELECT id FROM users WHERE name = %s", name)
     cur.execute("SELECT '%%(x' AS t, id FROM users WHERE id = %s", user_id)
@@ -56,59 +56,46 @@ def find(cur: rustmy.Cursor, user_id: int, name: str) -> None:
     cur.execute("SELECT id FROM users WHERE id = %(id)s", user_id)
     # error: [param-type-mismatch] "parameters are a single int, which rustmy binds only to `%s`: pass a mapping"
     cur.executemany("DELETE FROM users WHERE id = %(id)s", [1])
-```
 
-## `%s` takes a sequence and `%(name)s` a mapping
-
-```python
-import rustmy
-
-def find(cur: rustmy.Cursor) -> None:
+def sequence_or_mapping(cur: rustmy.Cursor) -> None:
     # error: [param-type-mismatch] "parameters are a mapping, which rustmy binds only to `%(name)s`: pass a sequence"
     cur.execute("SELECT id FROM users WHERE id = %s", {"id": 1})
     # error: [param-type-mismatch] "parameters are a sequence, which rustmy binds only to `%s`: pass a mapping"
     cur.execute("SELECT id FROM users WHERE id = %(id)s", [1])
     # error: [param-type-mismatch] "query mixes `%s` and `%(name)s` placeholders, which rustmy rejects"
     cur.execute("SELECT id FROM users WHERE id = %s OR name = %(name)s", (1, "a"))
-```
 
-## executemany checks each row
-
-A row may be a single value too.
-
-```python
-import rustmy
-
-conn = rustmy.connect(host="localhost", database="app")
-cur = conn.cursor()
-cur.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [(1, "a"), (2, "b")])
-cur.executemany("DELETE FROM users WHERE id = %s", [1, 2])
+many_conn = rustmy.connect(host="localhost", database="app")
+many = many_conn.cursor()
+many.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [(1, "a"), (2, "b")])
+many.executemany("DELETE FROM users WHERE id = %s", [1, 2])
 # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
-cur.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [(1, "a"), (2,)])
+many.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [(1, "a"), (2,)])
 # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
-cur.executemany("DELETE FROM users WHERE id = %s", seq_of_args=[(1, 2)])
-```
+many.executemany("DELETE FROM users WHERE id = %s", seq_of_args=[(1, 2)])
 
-## Cursor classes and prepared cursors
-
-```python
-import rustmy
-from rustmy.cursors import DictCursor, PreparedCursor
-
-def run(conn: rustmy.Connection, prepared: PreparedCursor) -> None:
+def classes(conn: rustmy.Connection, prepared: PreparedCursor) -> None:
     rows = conn.cursor(DictCursor)
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
     rows.execute("SELECT id FROM users WHERE id = %s")
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
     prepared.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+
+pool = rustmy.Pool(host="localhost", database="app")
+with pool.acquire() as pooled, pooled.cursor() as pooled_cur:
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
+    pooled_cur.execute("SELECT id FROM users WHERE id = %s")
 ```
 
 ## asyncio and pools
 
-`rustmy.aio` connections, cursors and pools, and the connections a pool lends.
+`rustmy.aio` connections, cursors and pools, and the connections a pool lends, also
+when imported from the defining modules.
 
 ```python
 from rustmy import aio
+from rustmy.aio.connections import connect
+from rustmy.aio.pool import create_pool
 
 async def main() -> None:
     conn = await aio.connect(host="localhost", database="app")
@@ -123,26 +110,8 @@ async def main() -> None:
 async def find(cur: aio.DictCursor) -> None:
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     await cur.execute("SELECT id FROM users WHERE id = %s", b"1")
-```
 
-## A blocking pool
-
-```python
-import rustmy
-
-pool = rustmy.Pool(host="localhost", database="app")
-with pool.acquire() as conn, conn.cursor() as cur:
-    # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
-    cur.execute("SELECT id FROM users WHERE id = %s")
-```
-
-## Imported from the defining modules
-
-```python
-from rustmy.aio.connections import connect
-from rustmy.aio.pool import create_pool
-
-async def main() -> None:
+async def imported() -> None:
     conn = await connect(host="localhost", database="app")
     pool = await create_pool(host="localhost", database="app")
     async with conn.cursor() as cur, pool.acquire() as leased:

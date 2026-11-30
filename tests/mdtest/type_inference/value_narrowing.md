@@ -121,8 +121,6 @@ SELECT status FROM orders WHERE status = 'lost'
 
 ## Case-insensitive comparisons
 
-### citext
-
 A `citext` column compares without case, so `tag = 'A'` also matches `'a'`: it
 is not narrowed.
 

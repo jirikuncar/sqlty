@@ -38,6 +38,29 @@ SELECT * FROM users
 -- columns: age: int | None (INT)
 ```
 
+A cast keeps the nullability of its operand:
+
+```sql
+SELECT id::BIGINT, age::BIGINT, (age) FROM users
+-- inferred: tuple[int, int | None, int | None]
+```
+
+`rewrite` emits `T | None`, and `sqlty check` flags the old annotation as stale:
+
+```python
+from sqlty import SQL
+
+q = "--sql\nSELECT id, name FROM users"
+# rewritten: q = SQL[tuple[int, str | None]]("--sql\nSELECT id, name FROM users")
+```
+
+```python
+from sqlty import SQL
+
+# error: [narrow-type] "SQL[tuple[int, str]] should be SQL[tuple[int, str | None]]"
+q = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+```
+
 ## Table-level and ALTER TABLE constraints
 
 ```toml
@@ -126,24 +149,6 @@ Nothing says `id` can be NULL, so a cast is not made optional.
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users
 -- inferred: tuple[int, str]
-```
-
-## A cast keeps the nullability of its operand
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER NOT NULL, age INTEGER);
-```
-
-```sql
-SELECT id::BIGINT, age::BIGINT, (age) FROM users
--- inferred: tuple[int, int | None, int | None]
 ```
 
 ## Outer joins null-extend the optional side
@@ -306,33 +311,4 @@ CREATE TABLE posts (id INTEGER NOT NULL, user_id INTEGER NOT NULL);
 ```sql
 SELECT u.id, u.name, p.id FROM users u LEFT JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int, str | None, int | None]
-```
-
-## Rewrite emits T | None
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-```
-
-```python
-from sqlty import SQL
-
-q = "--sql\nSELECT id, name FROM users"
-# rewritten: q = SQL[tuple[int, str | None]]("--sql\nSELECT id, name FROM users")
-```
-
-The row type is stale once nullability is on: `sqlty check` flags the old annotation.
-
-```python
-from sqlty import SQL
-
-# error: [narrow-type] "SQL[tuple[int, str]] should be SQL[tuple[int, str | None]]"
-q = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
 ```

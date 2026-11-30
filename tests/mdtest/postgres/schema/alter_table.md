@@ -9,144 +9,111 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## ADD COLUMN
-
 `schema.sql`:
 
 ```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-ALTER TABLE users ADD COLUMN age INTEGER NOT NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS name TEXT;
-```
+CREATE TABLE add_col (id INTEGER PRIMARY KEY, name TEXT);
+ALTER TABLE add_col ADD COLUMN age INTEGER NOT NULL;
+ALTER TABLE add_col ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS name TEXT;
 
-```sql
-SELECT * FROM users
--- inferred: tuple[int, str | None, int, datetime.datetime | None]
-```
+CREATE TABLE drop_col (id INTEGER PRIMARY KEY, name TEXT, legacy TEXT);
+ALTER TABLE drop_col DROP COLUMN legacy;
+ALTER TABLE drop_col DROP COLUMN IF EXISTS never_existed;
 
-## DROP COLUMN
+CREATE TABLE rename_col (id INTEGER PRIMARY KEY, full_name TEXT);
+ALTER TABLE rename_col RENAME COLUMN full_name TO name;
 
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, legacy TEXT);
-ALTER TABLE users DROP COLUMN legacy;
-ALTER TABLE users DROP COLUMN IF EXISTS never_existed;
-```
-
-```sql
-SELECT * FROM users
--- inferred: tuple[int, str | None]
-```
-
-## RENAME COLUMN
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, full_name TEXT);
-ALTER TABLE users RENAME COLUMN full_name TO name;
-```
-
-```sql
-SELECT id, name FROM users
--- inferred: tuple[int, str | None]
-```
-
-## ALTER COLUMN TYPE
-
-`schema.sql`:
-
-```sql
 CREATE TABLE events (id INTEGER, payload TEXT, at TIMESTAMP);
 ALTER TABLE events ALTER COLUMN id TYPE BIGINT, ALTER COLUMN at SET DATA TYPE TIMESTAMPTZ;
 ALTER TABLE events ALTER COLUMN payload TYPE JSONB USING payload::jsonb;
+
+CREATE TABLE nullability (id INTEGER, name TEXT NOT NULL, age INTEGER);
+ALTER TABLE nullability ALTER COLUMN id SET NOT NULL;
+ALTER TABLE nullability ALTER COLUMN name DROP NOT NULL;
+ALTER TABLE nullability ALTER COLUMN age SET DEFAULT 0;
+
+CREATE TABLE accounts (id INTEGER, balance NUMERIC(10, 2));
+ALTER TABLE accounts RENAME TO wallets;
+
+CREATE TABLE only_t (id INTEGER);
+ALTER TABLE IF EXISTS ONLY nothing ADD COLUMN x INTEGER;
+ALTER TABLE ONLY only_t ADD COLUMN y TEXT;
+
+CREATE TABLE constrained (id INTEGER, email TEXT);
+ALTER TABLE constrained ADD CONSTRAINT constrained_pk PRIMARY KEY (id);
+ALTER TABLE constrained ADD CONSTRAINT constrained_email UNIQUE (email);
+ALTER TABLE constrained DROP CONSTRAINT constrained_email;
+ALTER TABLE constrained OWNER TO app;
+ALTER TABLE constrained ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE base (id INTEGER, name TEXT);
+CREATE VIEW names AS SELECT * FROM base;
+ALTER TABLE base ADD COLUMN age INTEGER;
 ```
+
+## Columns
+
+`ADD COLUMN`, with `IF NOT EXISTS`:
+
+```sql
+SELECT * FROM add_col
+-- inferred: tuple[int, str | None, int, datetime.datetime | None]
+```
+
+`DROP COLUMN`, with `IF EXISTS`:
+
+```sql
+SELECT * FROM drop_col
+-- inferred: tuple[int, str | None]
+```
+
+`RENAME COLUMN`:
+
+```sql
+SELECT id, name FROM rename_col
+-- inferred: tuple[int, str | None]
+```
+
+`ALTER COLUMN TYPE`, with `USING`:
 
 ```sql
 SELECT * FROM events
 -- inferred: tuple[int | None, typing.Any, datetime.datetime | None]
 ```
 
-## SET and DROP NOT NULL, defaults
-
-Nullability is kept in the catalog. It does not change an inferred type yet, and
-`SET DEFAULT` changes nothing.
-
-`schema.sql`:
+`SET` and `DROP NOT NULL` are kept in the catalog, but do not change an inferred type yet, and
+`SET DEFAULT` changes nothing:
 
 ```sql
-CREATE TABLE users (id INTEGER, name TEXT NOT NULL, age INTEGER);
-ALTER TABLE users ALTER COLUMN id SET NOT NULL;
-ALTER TABLE users ALTER COLUMN name DROP NOT NULL;
-ALTER TABLE users ALTER COLUMN age SET DEFAULT 0;
-```
-
-```sql
-SELECT * FROM users
+SELECT * FROM nullability
 -- inferred: tuple[int, str | None, int | None]
 ```
 
-## RENAME TO
+## Tables
 
-`schema.sql`:
-
-```sql
-CREATE TABLE accounts (id INTEGER, balance NUMERIC(10, 2));
-ALTER TABLE accounts RENAME TO wallets;
-```
+`RENAME TO` moves the table:
 
 ```sql
 SELECT id, balance FROM wallets
 -- inferred: tuple[int | None, decimal.Decimal | None]
 ```
 
-## ONLY, IF EXISTS and statements without a table
-
-`ALTER TABLE IF EXISTS` on a table the schema does not define is skipped.
-
-`schema.sql`:
+`ONLY` is read through, and `ALTER TABLE IF EXISTS` on a table the schema does not define is
+skipped:
 
 ```sql
-CREATE TABLE users (id INTEGER);
-ALTER TABLE IF EXISTS ONLY nothing ADD COLUMN x INTEGER;
-ALTER TABLE ONLY users ADD COLUMN y TEXT;
-```
-
-```sql
-SELECT * FROM users
+SELECT * FROM only_t
 -- inferred: tuple[int | None, str | None]
 ```
 
-## Constraints and ownership change no column
-
-`schema.sql`:
+Constraints and ownership change no column:
 
 ```sql
-CREATE TABLE users (id INTEGER, email TEXT);
-ALTER TABLE users ADD CONSTRAINT users_pk PRIMARY KEY (id);
-ALTER TABLE users ADD CONSTRAINT users_email UNIQUE (email);
-ALTER TABLE users DROP CONSTRAINT users_email;
-ALTER TABLE users OWNER TO app;
-ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-```
-
-```sql
-SELECT * FROM users
+SELECT * FROM constrained
 -- inferred: tuple[int, str | None]
 ```
 
-## Used in a view
-
-A view reads the table as it was when the view was created.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER, name TEXT);
-CREATE VIEW names AS SELECT * FROM users;
-ALTER TABLE users ADD COLUMN age INTEGER;
-```
+A view reads the table as it was when the view was created:
 
 ```sql
 SELECT * FROM names

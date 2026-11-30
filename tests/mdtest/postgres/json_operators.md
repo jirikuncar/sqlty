@@ -39,9 +39,10 @@ SELECT $1::TEXT::JSONB -> 'a' AS known, NULL -> 'a' AS unknown FROM docs
 -- columns: unknown: typing.Any (JSONB)
 ```
 
-## Deleting
+## Deleting and testing
 
-`#-` and `jsonb - key` give the `jsonb` that remains, NULL only when an operand is.
+`#-` and `jsonb - key` give the `jsonb` that remains, NULL only when an operand is. The
+test operators give `bool`.
 
 ```sql
 SELECT b #- '{a}' AS path, b - 'a' AS key, b - 1 AS element, b - ARRAY['a', 'b'] AS keys FROM docs
@@ -50,8 +51,6 @@ SELECT b #- '{a}' AS path, b - 'a' AS key, b - 1 AS element, b - ARRAY['a', 'b']
 -- columns: element: typing.Any (JSONB)
 -- columns: keys: typing.Any (JSONB)
 ```
-
-## Tests
 
 ```sql
 SELECT b ? 'a' AS has, b ?| ARRAY['a'] AS any_of, b ?& ARRAY['a'] AS all_of, b @> '{"a": 1}' AS contains, '{"a": 1}' <@ b AS within FROM docs

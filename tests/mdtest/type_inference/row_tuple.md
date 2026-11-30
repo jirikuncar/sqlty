@@ -2,14 +2,12 @@
 
 Rows are typed as `tuple[T, ...]`, one element per column.
 
-## Two columns
+## Columns
 
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users
 -- inferred: tuple[int, str]
 ```
-
-## Many columns
 
 ```sql
 SELECT

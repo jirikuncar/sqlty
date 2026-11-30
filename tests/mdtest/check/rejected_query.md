@@ -30,8 +30,6 @@ c = SQL("--sql\nSELECT CASE WHEN b THEN iv ELSE tm END FROM t")
 d = SQL("--sql\nSELECT coalesce(i, d) FROM t")
 ```
 
-## Results of one category
-
 Numbers, dates and timestamps promote; a string literal, `NULL` and a parameter
 take the type of the other results.
 

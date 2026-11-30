@@ -23,10 +23,14 @@ CREATE TABLE lines (
 );
 ```
 
-## Nested TypedDicts that fit
+## What fits
+
+Nested TypedDicts and lists, members that can be null, `total=False` keys, unions and
+optional columns fit. `Any`, `object` and classes sqlty cannot see into accept any shape; so
+does a JSON column of unknown shape.
 
 ```python
-from typing import NotRequired, TypedDict
+from typing import Any, TypedDict
 
 from sqlty import SQL
 
@@ -42,6 +46,7 @@ class Order(TypedDict):
     lines: list[Line]
 
 
+# error:
 q = SQL[Order]("""--sql
 SELECT
     o.id,
@@ -52,7 +57,61 @@ SELECT
     ) AS lines
 FROM orders o LEFT JOIN lines l ON l.order_id = o.id
 GROUP BY o.id""")
-# error:
+
+
+class NoteLine(TypedDict):
+    note: str | None
+
+
+class NoteOrder(TypedDict):
+    lines: list[NoteLine]
+
+
+n = SQL[NoteOrder]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_object('note', note)), '[]') AS lines FROM lines")
+
+
+class PartialDoc(TypedDict, total=False):
+    id: int
+    total: float
+
+
+class PartialRow(TypedDict):
+    doc: PartialDoc
+
+
+p = SQL[PartialRow]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
+
+
+class AnyRow(TypedDict):
+    a: Any
+    b: object
+    c: dict[str, Any]
+    d: list[Any]
+    e: Any | None
+
+
+a = SQL[AnyRow]("""--sql
+SELECT
+    jsonb_build_object('id', id) AS a,
+    jsonb_agg(id) AS b,
+    jsonb_build_object('id', id, 'n', jsonb_agg(total)) AS c,
+    jsonb_agg(jsonb_build_object('id', id)) AS d,
+    to_jsonb(total) AS e
+FROM orders GROUP BY id, total""")
+
+
+class IdDoc(TypedDict):
+    id: int
+
+
+class UnionRow(TypedDict):
+    doc: IdDoc | None
+    docs: list[IdDoc] | IdDoc
+
+
+u = SQL[UnionRow]("""--sql
+SELECT jsonb_build_object('id', id) AS doc, jsonb_agg(jsonb_build_object('id', id)) AS docs
+FROM orders GROUP BY id""")
 ```
 
 ## A scalar of the wrong type
@@ -130,24 +189,6 @@ q = SQL[Order]("""--sql
 SELECT o.id, jsonb_agg(jsonb_build_object('sku', l.sku)) AS lines
 FROM orders o LEFT JOIN lines l ON l.order_id = o.id
 GROUP BY o.id""")
-```
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Line(TypedDict):
-    note: str | None
-
-
-class Order(TypedDict):
-    lines: list[Line]
-
-
-q = SQL[Order]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_object('note', note)), '[]') AS lines FROM lines")
-# error:
 ```
 
 ### An extracted member keeps its null
@@ -272,27 +313,6 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id, 'total', total) AS doc FROM orders")
 ```
 
-## total=False
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Doc(TypedDict, total=False):
-    id: int
-    total: float
-
-
-class Row(TypedDict):
-    doc: Doc
-
-
-q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
-# error:
-```
-
 ## Maps
 
 `jsonb_object_agg()` builds an object with arbitrary keys: a `dict[str, ...]`.
@@ -337,59 +357,6 @@ class Row(TypedDict):
 # error: [json-shape-mismatch] "Row.doc is Doc but query column 'doc' builds JSON that does not fit: doc is Doc but the query builds a map"
 q = SQL[Row]("""--sql
 SELECT coalesce(jsonb_agg(id), '[]') AS ids, coalesce(jsonb_object_agg(id::TEXT, id), '{}') AS doc FROM orders""")
-```
-
-## Annotations that always fit
-
-`Any`, `object` and classes sqlty cannot see into accept any shape; so does a JSON column of
-unknown shape.
-
-```python
-from typing import Any, TypedDict
-
-from sqlty import SQL
-
-
-class Row(TypedDict):
-    a: Any
-    b: object
-    c: dict[str, Any]
-    d: list[Any]
-    e: Any | None
-
-
-q = SQL[Row]("""--sql
-SELECT
-    jsonb_build_object('id', id) AS a,
-    jsonb_agg(id) AS b,
-    jsonb_build_object('id', id, 'n', jsonb_agg(total)) AS c,
-    jsonb_agg(jsonb_build_object('id', id)) AS d,
-    to_jsonb(total) AS e
-FROM orders GROUP BY id, total""")
-# error:
-```
-
-## Unions and optional columns
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Doc(TypedDict):
-    id: int
-
-
-class Row(TypedDict):
-    doc: Doc | None
-    docs: list[Doc] | Doc
-
-
-q = SQL[Row]("""--sql
-SELECT jsonb_build_object('id', id) AS doc, jsonb_agg(jsonb_build_object('id', id)) AS docs
-FROM orders GROUP BY id""")
-# error:
 ```
 
 ## Dataclasses

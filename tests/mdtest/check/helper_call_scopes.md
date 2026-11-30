@@ -95,10 +95,11 @@ def read(path: str) -> str:
 from pkg.api import rows as r
 ```
 
-### Called under the first name
+### Called under either name
 
 ```python
 from pkg.api import rows
+from pkg.short import r
 
 try:
     pass
@@ -107,13 +108,6 @@ except ValueError as e:
 
 # error: [column-type-mismatch]
 rows("SELECT name FROM users", tuple[int])
-```
-
-### Called under the second name
-
-```python
-from pkg.short import r
-
 # error: [column-type-mismatch]
 r("SELECT name FROM users", tuple[int])
 ```

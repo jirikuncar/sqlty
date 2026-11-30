@@ -61,7 +61,7 @@ SELECT COALESCE(n, '1'), COALESCE(v, 'x'), COALESCE(NULL, 1), COALESCE(a, ARRAY[
 -- columns: coalesce: list[int] (ARRAY<INT>)
 ```
 
-## GREATEST and LEAST
+`GREATEST` and `LEAST` resolve the same way.
 
 ```sql
 SELECT GREATEST(i, 1.5), LEAST(i, b), GREATEST(tx, 'a'), LEAST(r, d) FROM t
@@ -140,7 +140,7 @@ SELECT n FROM t UNION SELECT '1'
 -- columns: n: decimal.Decimal (DECIMAL(10, 2))
 ```
 
-## Smallint and integer literals
+## Integer literals
 
 An integer literal is an `integer`, so it widens a `smallint`.
 
@@ -151,9 +151,7 @@ SELECT s + 1, s + s, s + b FROM t
 -- columns: ?column?: int (BIGINT)
 ```
 
-## Integer literals too big for a bigint
-
-PostgreSQL reads them as `numeric`.
+PostgreSQL reads an integer literal too big for a `bigint` as `numeric`.
 
 ```sql
 SELECT 9223372036854775807, 9223372036854775808, 9223372036854775808 + i FROM t

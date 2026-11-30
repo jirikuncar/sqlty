@@ -83,15 +83,11 @@ query = "--sql\nSELECT some_extension_function(id) AS x FROM users"
 ## Checks skip unknown columns
 
 ```python
+from typing import NamedTuple
 from sqlty import SQL
 
 # error: [unknown-function] "function `some_extension_function` is not known to sqlty, so its result is untyped"
 q = SQL[tuple[int, bytes]]("--sql\nSELECT id, some_extension_function(id) FROM users")
-```
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
 
 class Row(NamedTuple):
     id: int

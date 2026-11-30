@@ -9,16 +9,25 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## CASE with a NULL branch, with and without a cast
-
-The `CASE` takes the type of its other branch, and casting it keeps the NULL; `float` is
-double precision.
-
 `schema.sql`:
 
 ```sql
 CREATE TABLE trades (id BIGSERIAL PRIMARY KEY, amount NUMERIC NOT NULL, price NUMERIC NOT NULL);
+CREATE TABLE test_sqrt (n DOUBLE PRECISION, m DOUBLE PRECISION NOT NULL);
+CREATE FUNCTION mark_email_verified(p_user_id UUID)
+RETURNS TEXT AS $$
+BEGIN
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TABLE counters (id SERIAL PRIMARY KEY, step INTEGER NOT NULL);
+CREATE TABLE ticks (id INTEGER PRIMARY KEY, step INTEGER);
 ```
+
+## CASE with a NULL branch, with and without a cast
+
+The `CASE` takes the type of its other branch, and casting it keeps the NULL; `float` is
+double precision.
 
 ```sql
 SELECT t.id,
@@ -33,12 +42,6 @@ FROM trades t
 
 `|/` is strict: NULL in, NULL out.
 
-`schema.sql`:
-
-```sql
-CREATE TABLE test_sqrt (n DOUBLE PRECISION, m DOUBLE PRECISION NOT NULL);
-```
-
 ```sql
 SELECT |/ n AS root_n, |/ m AS root_m FROM test_sqrt
 -- inferred: tuple[float | None, float]
@@ -48,17 +51,6 @@ SELECT |/ n AS root_n, |/ m AS root_m FROM test_sqrt
 
 A PL/pgSQL function can `RETURN NULL` for any declared return type, so its result is
 nullable.
-
-`schema.sql`:
-
-```sql
-CREATE FUNCTION mark_email_verified(p_user_id UUID)
-RETURNS TEXT AS $$
-BEGIN
-    RETURN NULL;
-END;
-$$ LANGUAGE plpgsql;
-```
 
 ```sql
 SELECT mark_email_verified($1) AS result
@@ -70,12 +62,6 @@ SELECT mark_email_verified($1) AS result
 
 `SERIAL` is `integer` with a default, so it adds like one.
 
-`schema.sql`:
-
-```sql
-CREATE TABLE counters (id SERIAL PRIMARY KEY, step INTEGER NOT NULL);
-```
-
 ```sql
 SELECT id + step AS next_id FROM counters
 -- inferred: tuple[int]
@@ -86,18 +72,12 @@ SELECT id + step AS next_id FROM counters
 An unaliased `CASE` takes the name of its `ELSE` branch when that is a column, as
 PostgreSQL names it, and `case` otherwise.
 
-`schema.sql`:
-
 ```sql
-CREATE TABLE counters (id INTEGER PRIMARY KEY, step INTEGER);
-```
-
-```sql
-SELECT CASE WHEN id > 0 THEN id ELSE step END FROM counters
+SELECT CASE WHEN id > 0 THEN id ELSE step END FROM ticks
 -- columns: step: int | None (INT)
 ```
 
 ```sql
-SELECT CASE WHEN id > 0 THEN step ELSE 0 END FROM counters
+SELECT CASE WHEN id > 0 THEN step ELSE 0 END FROM ticks
 -- columns: case: int | None (INT)
 ```

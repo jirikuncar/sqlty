@@ -17,21 +17,23 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Placeholder first
+## Placeholder and NULL arguments are skipped
+
+A placeholder first:
 
 ```sql
 SELECT coalesce(%(since)s, created_at) AS since FROM users
 -- inferred: tuple[datetime.datetime | None]
 ```
 
-## NULL first
+`NULL` first:
 
 ```sql
 SELECT coalesce(NULL, created_at) AS created_at FROM users
 -- inferred: tuple[datetime.datetime | None]
 ```
 
-## GREATEST and LEAST skip them too
+`GREATEST` and `LEAST` skip them too:
 
 ```sql
 SELECT greatest(%(a)s, NULL, id) AS g, least(NULL, name) AS l FROM users
@@ -39,7 +41,7 @@ SELECT greatest(%(a)s, NULL, id) AS g, least(NULL, name) AS l FROM users
 -- columns: l: str (TEXT)
 ```
 
-## Nothing known stays unknown
+With nothing known, the type stays unknown:
 
 ```sql
 SELECT coalesce(NULL, %(x)s) AS x

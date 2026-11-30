@@ -43,8 +43,6 @@ SELECT CAST(x AS UNION(n INT, s VARCHAR)) AS u
 -- columns: u: int | str (UNION(n INT, s VARCHAR))
 ```
 
-### A union inside a field
-
 A `STRUCT`'s value type is the union of its field types; a union nested in one of them
 stays inside its brackets.
 

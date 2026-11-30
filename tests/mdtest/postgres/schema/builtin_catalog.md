@@ -7,9 +7,16 @@ The common system relations are known without any schema file content.
 dialect = "postgres"
 ```
 
-## pg_catalog
+## Without a schema file
 
-`pg_catalog` is always searched, so its relations need no qualifier.
+The built-in relations are there even when the project has no schema.
+
+```sql
+SELECT relname, relnatts FROM pg_class
+-- inferred: tuple[str, int]
+```
+
+## With a schema
 
 ```toml
 [tool.sqlty]
@@ -21,6 +28,8 @@ schema = "schema.sql"
 ```sql
 CREATE TABLE users (id INTEGER PRIMARY KEY);
 ```
+
+`pg_catalog` is always searched, so its relations need no qualifier.
 
 ```sql
 SELECT c.relname, c.relkind, c.reltuples, c.relhasindex FROM pg_class c
@@ -44,8 +53,6 @@ SELECT typname, typtype, typlen FROM pg_type
 -- inferred: tuple[str, str, int]
 ```
 
-### Views
-
 Every view of `pg_catalog` is known, generated from PostgreSQL 17 by
 `scripts/refresh_pg_catalog.py`. PostgreSQL does not record whether a view column can
 be NULL, so each one can.
@@ -65,8 +72,6 @@ SELECT relname, n_tup_ins, n_tup_upd FROM pg_stat_xact_user_tables
 -- inferred: tuple[str | None, int | None, int | None]
 ```
 
-### Hash functions
-
 The hash support functions, which PostgreSQL does not document, are typed from the
 catalog: they bucket or shard rows.
 
@@ -75,20 +80,7 @@ SELECT hashtext('a'), hashtextextended('a', 0), hashint8extended(NULL, 0)
 -- inferred: tuple[int, int, int | None]
 ```
 
-## information_schema
-
-It is not on the search path: a bare `columns` is not the system view.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY);
-```
+`information_schema` is not on the search path: a bare `columns` is not the system view.
 
 ```sql
 SELECT table_schema, table_name, table_type FROM information_schema.tables
@@ -104,15 +96,6 @@ FROM information_schema.columns WHERE table_name = 'users'
 ```sql
 SELECT column_name FROM columns
 -- inferred: None
-```
-
-## Without a schema file
-
-The built-in relations are there even when the project has no schema.
-
-```sql
-SELECT relname, relnatts FROM pg_class
--- inferred: tuple[str, int]
 ```
 
 ## Other dialects do not have them
@@ -149,6 +132,7 @@ schema = "schema.sql"
 
 ```sql
 CREATE TABLE pg_class (x INTEGER);
+CREATE TABLE pg_orders (id INTEGER, total NUMERIC(10, 2));
 ```
 
 ```sql
@@ -161,19 +145,7 @@ SELECT x FROM public.pg_class
 -- inferred: tuple[int | None]
 ```
 
-## A table with a pg_ prefix that is not a system relation
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE pg_orders (id INTEGER, total NUMERIC(10, 2));
-```
+A table with a `pg_` prefix that is not a system relation is the user's:
 
 ```sql
 SELECT id, total FROM pg_orders

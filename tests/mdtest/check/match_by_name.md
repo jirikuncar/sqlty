@@ -21,21 +21,46 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## TypedDict keys in a different order
+## Order and defaults do not matter
+
+Fields in a different order than the columns match, and fields with defaults are
+optional.
 
 ```python
+from dataclasses import dataclass, field
 from typing import TypedDict
+from pydantic import BaseModel
 from sqlty import SQL
 
-class User(TypedDict):
+class Keys(TypedDict):
     name: str
     id: int
 
+@dataclass
+class Ordered:
+    name: str
+    id: int
+
+@dataclass
+class Defaults:
+    id: int
+    name: str
+    email: str | None = None
+    tags: list[str] = field(default_factory=list)
+
+class Model(BaseModel):
+    id: int
+    name: str
+    email: str | None = None
+
 # error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
+a = SQL[Keys]("--sql\nSELECT id, name FROM users")
+b = SQL[Ordered]("--sql\nSELECT id, name FROM users")
+c = SQL[Defaults]("--sql\nSELECT id, name FROM users")
+d = SQL[Model]("--sql\nSELECT id, name FROM users")
 ```
 
-## TypedDict types are checked by name
+## TypedDict
 
 ```python
 from typing import TypedDict
@@ -49,7 +74,7 @@ class User(TypedDict):
 query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
-## TypedDict column without a key
+A column without a key:
 
 ```python
 from typing import TypedDict
@@ -63,7 +88,7 @@ class User(TypedDict):
 query = SQL[User]("--sql\nSELECT id, name, email FROM users")
 ```
 
-## TypedDict column that matches no key
+A column that matches no key:
 
 ```python
 from typing import NotRequired, TypedDict
@@ -78,39 +103,9 @@ class User(TypedDict):
 query = SQL[User]("--sql\nSELECT id, name, created_at FROM users")
 ```
 
-## Dataclass fields in a different order
+## Dataclass
 
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class User:
-    name: str
-    id: int
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## Dataclass fields with defaults are optional
-
-```python
-from dataclasses import dataclass, field
-from sqlty import SQL
-
-@dataclass
-class User:
-    id: int
-    name: str
-    email: str | None = None
-    tags: list[str] = field(default_factory=list)
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## Dataclass required field missing from the query
+A required field missing from the query, and a column that matches no field:
 
 ```python
 from dataclasses import dataclass
@@ -123,10 +118,12 @@ class User:
     email: str | None = None
 
 # error: [column-count-mismatch] "User has 2 required and 3 total fields but query returns 1 columns"
-query = SQL[User]("--sql\nSELECT id FROM users")
+a = SQL[User]("--sql\nSELECT id FROM users")
+# error: [typeddict-key-mismatch] "User has no field for query column 'created_at'"
+b = SQL[User]("--sql\nSELECT id, name, created_at FROM users")
 ```
 
-## Dataclass column without a field
+A column without a field:
 
 ```python
 from dataclasses import dataclass
@@ -141,23 +138,7 @@ class User:
 query = SQL[User]("--sql\nSELECT id, name, email FROM users")
 ```
 
-## Dataclass column that matches no field
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class User:
-    id: int
-    name: str
-    email: str | None = None
-
-# error: [typeddict-key-mismatch] "User has no field for query column 'created_at'"
-query = SQL[User]("--sql\nSELECT id, name, created_at FROM users")
-```
-
-## Dataclass annotations that take no column
+### Annotations that take no column
 
 A `ClassVar`, the `KW_ONLY` marker and a `field(init=False)` are not arguments
 of the constructor `class_row` calls, so no column fills them.
@@ -181,7 +162,7 @@ query = SQL[User]("--sql\nSELECT id, name FROM users")
 labelled = SQL[User]("--sql\nSELECT id, name, name AS label FROM users")
 ```
 
-## Dataclass fields of a base class
+### Fields of a base class
 
 A dataclass inherits the fields of the dataclasses it extends in the same
 module, bases first.
@@ -207,39 +188,27 @@ short = SQL[User]("--sql\nSELECT name FROM users")
 typed = SQL[User]("--sql\nSELECT name AS id, name FROM users")
 ```
 
-## Pydantic fields with defaults are optional
+## Pydantic
+
+Pydantic drops columns without a field by default (`extra="ignore"`), so they are
+fetched for nothing. A required field missing from the query is reported too.
 
 ```python
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlty import SQL
 
 class User(BaseModel):
     id: int
-    name: str
-    email: str | None = None
+    name: str = Field(...)
 
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## Pydantic reports columns without a field
-
-Pydantic drops them by default (`extra="ignore"`), so they are fetched for nothing.
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class User(BaseModel):
-    id: int
-    name: str
-
+# error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
+a = SQL[User]("--sql\nSELECT id FROM users")
 # error: [typeddict-key-mismatch] "User has no field for query column 'created_at'"
 # error: [typeddict-key-mismatch] "User has no field for query column 'email'"
-query = SQL[User]("--sql\nSELECT id, name, email, created_at FROM users")
+b = SQL[User]("--sql\nSELECT id, name, email, created_at FROM users")
 ```
 
-## Pydantic class variables and private attributes
+### Class variables and private attributes
 
 A `ClassVar` and a private `_attribute` are not fields of a model.
 
@@ -259,7 +228,7 @@ query = SQL[User]("--sql\nSELECT id FROM users")
 cached = SQL[User]("--sql\nSELECT id, name AS _cache FROM users")
 ```
 
-## Pydantic fields and config of a base model
+### Fields and config of a base model
 
 A model inherits the fields and the `extra` setting of the models it extends
 in the same module.
@@ -289,20 +258,6 @@ short = SQL[User]("--sql\nSELECT name FROM users")
 extra = SQL[User]("--sql\nSELECT id, name, email FROM users")
 # error:
 kept = SQL[OpenUser]("--sql\nSELECT id, name, email FROM users")
-```
-
-## Pydantic required field missing from the query
-
-```python
-from pydantic import BaseModel, Field
-from sqlty import SQL
-
-class User(BaseModel):
-    id: int
-    name: str = Field(...)
-
-# error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
-query = SQL[User]("--sql\nSELECT id FROM users")
 ```
 
 ## NamedTuple stays positional

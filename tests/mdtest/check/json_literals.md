@@ -18,7 +18,7 @@ CREATE TABLE orders (
 );
 ```
 
-## Literal-valued members fit their base type
+## Literal-valued members and constants fit their base type
 
 ```python
 from typing import TypedDict
@@ -26,41 +26,30 @@ from typing import TypedDict
 from sqlty import SQL
 
 
-class Doc(TypedDict):
+class Order(TypedDict):
     status: str
     priority: int
 
 
-class Row(TypedDict):
+class OrderRow(TypedDict):
     id: int
-    doc: Doc
+    doc: Order
 
 
-q = SQL[Row]("""--sql
-SELECT id, jsonb_build_object('status', status, 'priority', priority) AS doc FROM orders""")
-# error:
-```
-
-## Constants in a JSON object
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Doc(TypedDict):
+class Meta(TypedDict):
     kind: str
     version: int
 
 
-class Row(TypedDict):
-    doc: Doc
+class MetaRow(TypedDict):
+    doc: Meta
 
 
-q = SQL[Row]("""--sql
+orders = SQL[OrderRow]("""--sql
+SELECT id, jsonb_build_object('status', status, 'priority', priority) AS doc FROM orders""")
+
+constants = SQL[MetaRow]("""--sql
 SELECT jsonb_build_object('kind', 'order', 'version', 1) AS doc FROM orders""")
-# error:
 ```
 
 ## A wrong scalar is still reported

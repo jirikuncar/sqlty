@@ -10,15 +10,22 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## ->> with a cast and with COALESCE
-
-A cast keeps the NULL of a missing key, and `COALESCE` with a literal removes it.
-
 `schema.sql`:
 
 ```sql
 CREATE TABLE jobs (id BIGSERIAL PRIMARY KEY, data JSONB NOT NULL);
+CREATE TABLE chatters (id INTEGER PRIMARY KEY, username TEXT NOT NULL);
+CREATE TABLE rooms (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES chatters(id),
+    receiver_name TEXT
+);
+CREATE TABLE team (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
 ```
+
+## ->> with a cast and with COALESCE
+
+A cast keeps the NULL of a missing key, and `COALESCE` with a literal removes it.
 
 ```sql
 SELECT id,
@@ -33,17 +40,6 @@ FROM jobs
 
 `json_build_object` builds an object with null members rather than returning NULL, while a
 `CASE` with a NULL branch is nullable.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE chatters (id INTEGER PRIMARY KEY, username TEXT NOT NULL);
-CREATE TABLE rooms (
-    id INTEGER PRIMARY KEY,
-    owner_id INTEGER NOT NULL REFERENCES chatters(id),
-    receiver_name TEXT
-);
-```
 
 ```sql
 SELECT r.id,
@@ -61,12 +57,6 @@ LEFT JOIN chatters c ON c.username = r.receiver_name
 ## jsonb_agg with and without COALESCE
 
 `jsonb_agg` over no rows is NULL; `COALESCE` with an empty array is not.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE team (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
-```
 
 ```sql
 SELECT jsonb_agg(team)::text AS teams,

@@ -35,12 +35,9 @@ b = "--sql\nINSERT INTO t (f) SELECT 1"
 c = "--sql\nINSERT INTO t (g) VALUES (1)"
 # error: [insert-missing-column] "leaves out `f`"
 d = SQL[tuple[int]]("--sql\nINSERT INTO t (g) VALUES (1) RETURNING a")
-```
 
-Without a column list, the values fill the columns in order, and the columns
-past them get their defaults:
-
-```python
+# Without a column list, the values fill the columns in order, and the columns
+# past them get their defaults:
 # error: [insert-missing-column] "leaves out `f`"
 e = "--sql\nINSERT INTO t VALUES (DEFAULT)"
 # error:
@@ -149,11 +146,8 @@ CREATE TABLE t (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, a INT NOT NULL, b IN
 a = "-- sql\nINSERT INTO t (a) VALUES (1)"
 # error: [insert-missing-column] "leaves out `a`"
 b = "-- sql\nINSERT INTO t SET b = 1"
-```
 
-Without a column list, MySQL wants a value for every column, or none:
-
-```python
+# Without a column list, MySQL wants a value for every column, or none:
 # error: [insert-value-count] "gives 2 values for 3 columns"
 c = "-- sql\nINSERT INTO t VALUES (NULL, 1)"
 # error:

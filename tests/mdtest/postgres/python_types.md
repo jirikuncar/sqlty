@@ -32,21 +32,21 @@ SELECT total FROM orders
 -- inferred: tuple[decimal.Decimal]
 ```
 
-## Fractional literals and AVG are Decimal
+Fractional literals and `AVG` are `Decimal` too.
 
 ```sql
 SELECT 1.5, AVG(total), AVG(total::DOUBLE PRECISION) FROM orders
 -- inferred: tuple[decimal.Decimal, decimal.Decimal | None, float | None]
 ```
 
-## JSONB holds any JSON value
+## JSON holds any value
 
 ```sql
 SELECT '[]'::jsonb AS tags
 -- inferred: tuple[typing.Any]
 ```
 
-## JSON functions
+So do the JSON functions.
 
 ```sql
 SELECT to_jsonb(id), jsonb_agg(id), jsonb_build_object('a', id) FROM users

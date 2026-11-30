@@ -39,14 +39,14 @@ SELECT id FROM users WHERE name = %s AND age > %s AND born <= %s
 -- params: 3: datetime.date (DATE)
 ```
 
-### Parameter on the left
+A parameter on the left side:
 
 ```sql
 SELECT id FROM users WHERE %s < age
 -- params: 1: int (INT)
 ```
 
-### Native numbering
+Native numbering:
 
 ```sql
 SELECT id FROM users WHERE name = $2 AND id = $1
@@ -54,7 +54,7 @@ SELECT id FROM users WHERE name = $2 AND id = $1
 -- params: 2: str (TEXT)
 ```
 
-### Named parameters share one entry
+Named parameters share one entry:
 
 ```sql
 SELECT id FROM users WHERE id = %(id)s OR age > %(id)s OR name = %(name)s
@@ -79,7 +79,7 @@ INSERT INTO users (id, name, uid) VALUES (:id, :name, :uid)
 -- params: uid: uuid.UUID (UUID) NOT NULL
 ```
 
-### Qualified columns, joins and subqueries
+Qualified columns, joins and subqueries:
 
 ```sql
 SELECT u.id
@@ -91,7 +91,7 @@ WHERE u.name = %s
 -- params: 3: int (INT)
 ```
 
-### Common table expressions and derived tables
+Common table expressions and derived tables:
 
 ```sql
 WITH t AS (SELECT id AS k FROM users WHERE name = %s)
@@ -122,22 +122,20 @@ SELECT id FROM users WHERE id = ANY(%s) AND name = ANY($2)
 -- params: 2: list[str] (ARRAY<TEXT>)
 ```
 
-### Searching an array column
+Searching an array column:
 
 ```sql
 SELECT id FROM users WHERE %s = ANY(tags)
 -- params: 1: str (TEXT)
 ```
 
-### Elements of an ARRAY
+Elements of an `ARRAY`:
 
 ```sql
 SELECT id FROM users WHERE id = ALL(ARRAY[%s, %s])
 -- params: 1: int (INT)
 -- params: 2: int (INT)
 ```
-
-### LIKE ANY and LIKE ALL
 
 `LIKE ANY ($1)` and `LIKE ALL ($1)` match against an array of patterns.
 
@@ -173,7 +171,7 @@ INSERT INTO users (id, name, age) VALUES (%s, %s, %s)
 -- params: 3: int (INT) NULL
 ```
 
-### Without a column list
+Without a column list:
 
 ```sql
 INSERT INTO orders VALUES (%s, %s, %s), (%s, %s, %s)
@@ -185,7 +183,7 @@ INSERT INTO orders VALUES (%s, %s, %s), (%s, %s, %s)
 -- params: 6: decimal.Decimal (DECIMAL(10, 2)) NOT NULL
 ```
 
-### ON CONFLICT DO UPDATE
+`ON CONFLICT DO UPDATE`:
 
 ```sql
 INSERT INTO users (id, name) VALUES (%s, %s)
@@ -195,8 +193,6 @@ ON CONFLICT (id) DO UPDATE SET name = %s, age = %s
 -- params: 3: str (TEXT) NOT NULL
 -- params: 4: int (INT) NULL
 ```
-
-### INSERT ... SELECT
 
 Every row of a `UNION` is stored, so both sides take the target columns. Only the left
 side of `EXCEPT` and `INTERSECT` is.
@@ -277,8 +273,6 @@ DELETE FROM orders WHERE user_id = %s AND total > %s
 -- params: 2: decimal.Decimal (DECIMAL(10, 2))
 ```
 
-### Row assignments
-
 `SET (a, b) = (...)` stores each value in its column, by position, from a row or a
 subquery.
 
@@ -310,8 +304,6 @@ UPDATE users SET (nope, age) = (SELECT %s, %s)
 -- params: 1: None (None)
 -- params: 2: int (INT) NULL
 ```
-
-### A COALESCE fallback
 
 A parameter before the last argument of `COALESCE` may be NULL: a later argument stands
 in for it. The last one is not.
@@ -353,7 +345,7 @@ SELECT lpad(name, %s, %s), coalesce(age, %s) FROM users WHERE lower(name) = lowe
 -- params: 4: str (TEXT)
 ```
 
-### SUBSTRING bounds and server functions
+`SUBSTRING` bounds and server functions:
 
 ```sql
 SELECT substr(name, %s), substring(name FROM %s FOR %s), pg_notify(%s, %s), pg_advisory_lock(%s) FROM users
@@ -451,7 +443,7 @@ INSERT INTO events (id, n, at, span, note, ids, doc, ip) SELECT n, n, %s + n * I
 -- params: 3: None (None)
 ```
 
-### Rows, CASE and AT TIME ZONE
+Rows, `CASE` and `AT TIME ZONE`:
 
 ```sql
 SELECT CASE WHEN n > %s THEN %s ELSE note END, at AT TIME ZONE %s FROM events WHERE (id, note) = (%s, %s)
@@ -462,7 +454,7 @@ SELECT CASE WHEN n > %s THEN %s ELSE note END, at AT TIME ZONE %s FROM events WH
 -- params: 5: str (TEXT)
 ```
 
-### INSERT ... SELECT and functions in FROM
+`INSERT ... SELECT` and functions in `FROM`:
 
 ```sql
 INSERT INTO events (id, n, note) SELECT %s, %s, %s

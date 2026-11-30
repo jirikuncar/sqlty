@@ -9,7 +9,7 @@ declares `NOT NULL` is not optional.
 dialect = "postgres"
 ```
 
-## List indexes
+## Indexes, enums and constraints
 
 ```sql
 SELECT c.relname, i.indisunique, i.indisprimary, i.indkey, i.indexprs, i.indpred
@@ -22,16 +22,12 @@ SELECT schemaname, tablename, indexname, indexdef FROM pg_indexes
 -- inferred: tuple[str | None, str | None, str | None, str | None]
 ```
 
-## Enums
-
 ```sql
 SELECT t.typname, e.enumlabel, e.enumsortorder
 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
 ORDER BY e.enumsortorder
 -- inferred: tuple[str, str, float]
 ```
-
-## Constraints
 
 ```sql
 SELECT conname, contype, conrelid, confrelid, conkey, confkey, conbin FROM pg_constraint
@@ -52,7 +48,7 @@ JOIN information_schema.constraint_column_usage ccu USING (constraint_name)
 -- inferred: tuple[str | None, str | None, str | None]
 ```
 
-## Columns and defaults
+## Columns, functions and dependencies
 
 ```sql
 SELECT a.attname, a.atttypid, a.attnotnull, a.attidentity, d.adbin
@@ -66,8 +62,6 @@ FROM information_schema.columns
 -- inferred: tuple[str | None, str | None, str | None, int | None]
 ```
 
-## Functions
-
 ```sql
 SELECT proname, prokind, proargtypes, proallargtypes, proargmodes, proargnames, prosrc
 FROM pg_proc
@@ -79,8 +73,6 @@ SELECT routine_schema, routine_name, routine_type, created FROM information_sche
 -- inferred: tuple[str | None, str | None, str | None, datetime.datetime | None]
 ```
 
-## Dependencies and comments
-
 ```sql
 SELECT classid, objid, objsubid, refobjid, deptype FROM pg_depend
 -- inferred: tuple[int, int, int, int, str]
@@ -91,7 +83,7 @@ SELECT objoid, objsubid, description FROM pg_description
 -- inferred: tuple[int, int, str]
 ```
 
-## Roles, settings and activity
+## Roles, settings, databases and statistics
 
 ```sql
 SELECT rolname, rolsuper, rolconnlimit, rolvaliduntil, rolconfig FROM pg_roles
@@ -108,8 +100,6 @@ SELECT pid, usename, client_addr, backend_xid, query_start, state FROM pg_stat_a
 -- inferred: tuple[int | None, str | None, ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface | None, str | None, datetime.datetime | None, str | None]
 ```
 
-## Databases and statistics
-
 ```sql
 SELECT datname, datcollate, datctype, datlocale, datconnlimit FROM pg_database WHERE datname = current_database()
 -- inferred: tuple[str, str, str, str | None, int]
@@ -120,7 +110,7 @@ SELECT n_distinct, null_frac, most_common_freqs FROM pg_stats WHERE tablename = 
 -- inferred: tuple[float | None, float | None, list[float] | None]
 ```
 
-## Tables, views, sequences and schemas
+## Tables, views, types and namespaces
 
 ```sql
 SELECT schemaname, tablename, tableowner, hasindexes FROM pg_tables
@@ -146,8 +136,6 @@ SELECT schema_name, schema_owner FROM information_schema.schemata
 SELECT table_name, view_definition, is_updatable FROM information_schema.views
 -- inferred: tuple[str | None, str | None, str | None]
 ```
-
-## Types and namespaces
 
 ```sql
 SELECT n.nspname, n.nspacl, t.typtype, t.typinput, t.typacl

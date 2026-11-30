@@ -17,6 +17,10 @@ CREATE TABLE users (id INTEGER, name TEXT);
 CREATE FUNCTION lpad(n INTEGER) RETURNS TEXT LANGUAGE sql AS $$ SELECT n::text $$;
 ```
 
+`substr` and `SUBSTRING` of one argument, which SQL's `SUBSTRING` syntax parses, are reported
+too. Optional and repeated parameters, `count(*)`, named arguments and a function the schema
+defines are not.
+
 ```python
 from sqlty import SQL
 
@@ -30,13 +34,6 @@ q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users ORDER BY lower(*)")
 q = SQL("--sql\nSELECT lower(*) FROM users")
 # error: [argument-count-mismatch] "`ltrim` takes 1 or 2 arguments, got 3: ltrim(string: text[, characters: text]) -> text; ltrim(bytes: bytea, bytesremoved: bytea) -> bytea"
 q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users WHERE ltrim(name, 'x', 'y') = ''")
-```
-
-`substr` and `SUBSTRING` of one argument, which SQL's `SUBSTRING` syntax parses, are reported
-too.
-
-```python
-from sqlty import SQL
 
 # error: [argument-count-mismatch]
 q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
@@ -44,14 +41,6 @@ q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
 q = SQL[tuple[str | None]]("--sql\nSELECT substring(name) FROM users")
 # error:
 r = SQL[tuple[str | None, str | None]]("--sql\nSELECT substring(name FROM 2), substring(name FOR 1) FROM users")
-```
-
-Optional and repeated parameters, `count(*)`, named arguments and a function the schema defines
-are not reported.
-
-```python
-from sqlty import SQL
-
 # error:
 q = SQL[tuple[str | None, str | None, str, str | None]](
     "--sql\nSELECT ltrim(name), ltrim(name, 'x'), concat(name, name, name), lpad(id) FROM users"

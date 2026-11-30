@@ -146,6 +146,8 @@ CREATE FUNCTION first_user() RETURNS users LANGUAGE sql AS 'SELECT * FROM users 
 CREATE FUNCTION ids() RETURNS SETOF integer LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION bounds(IN a integer, OUT lo integer, OUT hi integer)
     LANGUAGE sql AS 'SELECT a, a';
+CREATE VIEW named AS SELECT id, upper(name) AS shout FROM users WHERE name IS NOT NULL;
+CREATE FUNCTION named_users() RETURNS SETOF named LANGUAGE sql AS 'SELECT * FROM named';
 ```
 
 ```sql
@@ -198,15 +200,7 @@ SELECT b.id FROM users u, LATERAL all_users() AS b
 -- inferred: tuple[int]
 ```
 
-## SETOF a view
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-CREATE VIEW named AS SELECT id, upper(name) AS shout FROM users WHERE name IS NOT NULL;
-CREATE FUNCTION named_users() RETURNS SETOF named LANGUAGE sql AS 'SELECT * FROM named';
-```
+`SETOF` a view gives the view's columns:
 
 ```sql
 SELECT * FROM named_users()
@@ -256,6 +250,10 @@ CREATE FUNCTION accepted(ids integer[]) RETURNS SETOF integer
 CREATE FUNCTION admission(ids integer[]) RETURNS TABLE(admitted boolean)
     LANGUAGE sql STABLE COST 10 LEAKPROOF ROWS 1
     AS $_$ SELECT EXISTS (SELECT FROM accepted($1)) $_$;
+CREATE TABLE support (id integer NOT NULL);
+CREATE FUNCTION tickets() RETURNS SETOF support
+    LANGUAGE sql STABLE ROWS 1e+06
+    AS $_$ SELECT * FROM support $_$;
 ```
 
 ```sql
@@ -268,19 +266,8 @@ SELECT a.admitted FROM admission('{1}') AS a
 -- inferred: tuple[bool | None]
 ```
 
-## A return type named like a planner hint
-
-A type named `support` is the return type, not a `SUPPORT` hint. `pg_dump`
+A type named `support` is the return type, not a `SUPPORT` hint, and `pg_dump`
 writes a large estimate in exponent form.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE support (id integer NOT NULL);
-CREATE FUNCTION tickets() RETURNS SETOF support
-    LANGUAGE sql STABLE ROWS 1e+06
-    AS $_$ SELECT * FROM support $_$;
-```
 
 ```sql
 SELECT id FROM tickets()

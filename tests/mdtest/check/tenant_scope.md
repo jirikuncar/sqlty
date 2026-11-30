@@ -63,13 +63,8 @@ cast = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id = %(org)s:
 
 # error:
 reversed = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE %s = org_id")
-```
 
-A constant, a comparison other than `=`, and a pin under `OR` do not.
-
-```python
-from sqlty import SQL
-
+# A constant, a comparison other than `=`, and a pin under `OR` do not.
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 constant = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id = 1")
 
@@ -99,13 +94,8 @@ using = SQL[tuple[int]]("--sql\nSELECT i.id FROM invoices i JOIN projects p USIN
 
 # error:
 chained = SQL[tuple[int]]("--sql\nSELECT i.id FROM invoices i, projects p, orgs o WHERE i.org_id = p.org_id AND p.org_id = o.id AND o.id = %s")
-```
 
-A `LEFT JOIN`'s `ON` pins the joined table, not the one it keeps every row of.
-
-```python
-from sqlty import SQL
-
+# A `LEFT JOIN`'s `ON` pins the joined table, not the one it keeps every row of.
 # error:
 left = SQL[tuple[str, int | None]]("--sql\nSELECT p.name, i.id FROM projects p LEFT JOIN invoices i ON i.org_id = p.org_id WHERE p.org_id = %s")
 
@@ -203,14 +193,8 @@ joined = SQL[tuple[int]]("--sql\nWITH p AS (SELECT id, org_id FROM projects WHER
 
 # error:
 grouped = SQL[tuple[int]]("--sql\nSELECT n FROM (SELECT org_id, count(*)::INT AS n FROM projects GROUP BY org_id) c WHERE c.org_id = %s")
-```
 
-The tenant table is reported where the CTE reads it when the query reading the CTE does
-not pin the key, or the CTE does not return it.
-
-```python
-from sqlty import SQL
-
+# The tenant table is reported where the CTE reads it when the query reading the CTE does not pin the key, or the CTE does not return it.
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 unpinned = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects) SELECT name FROM p")
 
@@ -231,26 +215,15 @@ same_name = SQL[tuple[str]]("--sql\nWITH x AS (SELECT p.name, p.org_id, i.org_id
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 recursive = SQL[tuple[int]]("--sql\nWITH RECURSIVE r AS (SELECT id, org_id FROM projects UNION ALL SELECT id, org_id FROM r) SELECT id FROM r WHERE org_id = %s")
-```
 
-MERGE is not judged, so a CTE or derived table it reads is judged by its body.
-
-```python
-from sqlty import SQL
-
+# MERGE is not judged, so a CTE or derived table it reads is judged by its body.
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 merge_cte = SQL("--sql\nWITH p AS (SELECT id, org_id FROM projects) MERGE INTO invoices i USING p ON i.project_id = p.id WHEN MATCHED THEN DELETE")
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 merge_derived = SQL("--sql\nMERGE INTO invoices i USING (SELECT id, org_id FROM projects) p ON i.project_id = p.id WHEN MATCHED THEN DELETE")
-```
 
-A window, `DISTINCT ON`, a `LIMIT` or a grouping that is not by the tenant key reads the
-rows of every tenant before the outer query picks some, so the CTE is judged by its body.
-
-```python
-from sqlty import SQL
-
+# A window, `DISTINCT ON`, a `LIMIT` or a grouping that is not by the tenant key reads the rows of every tenant before the outer query picks some, so the CTE is judged by its body.
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 ranked = SQL[tuple[str]]("--sql\nSELECT name FROM (SELECT name, org_id, row_number() OVER () AS n FROM projects) r WHERE r.org_id = %s AND n = 1")
 
@@ -262,13 +235,8 @@ by_name = SQL[tuple[int]]("--sql\nSELECT n FROM (SELECT max(org_id) AS org_id, c
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 first = SQL[tuple[str]]("--sql\nSELECT name FROM (SELECT DISTINCT ON (name) name, org_id FROM projects) d WHERE d.org_id = %s")
-```
 
-A CTE read by an UPDATE or DELETE, or by a subquery, is pinned by that statement.
-
-```python
-from sqlty import SQL
-
+# A CTE read by an UPDATE or DELETE, or by a subquery, is pinned by that statement.
 # error:
 update = SQL("--sql\nWITH p AS (SELECT id, org_id FROM projects) UPDATE invoices SET project_id = p.id FROM p WHERE p.org_id = invoices.org_id AND invoices.org_id = %s")
 
@@ -326,23 +294,12 @@ copied = SQL("--sql\nINSERT INTO invoices (org_id, project_id) SELECT org_id, id
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 copied_all = SQL("--sql\nINSERT INTO invoices (org_id, project_id) SELECT org_id, id FROM projects")
-```
 
-A query source sets the tenant key from its own columns, which that query pins; a
-constant in its select list is reported.
-
-```python
-from sqlty import SQL
-
+# A query source sets the tenant key from its own columns, which that query pins; a constant in its select list is reported.
 # error: [tenant-scope] "INSERT into `invoices` does not set `org_id` from a parameter"
 constant = SQL("--sql\nINSERT INTO invoices (org_id, project_id) SELECT 1, id FROM projects WHERE org_id = %s")
-```
 
-An upsert or an UPDATE that moves a row to another tenant is reported.
-
-```python
-from sqlty import SQL
-
+# An upsert or an UPDATE that moves a row to another tenant is reported.
 # error: [tenant-scope] "UPDATE of `projects` does not set `org_id` from a parameter"
 upsert = SQL("--sql\nINSERT INTO projects (id, org_id, name) VALUES (%s, %s, %s) ON CONFLICT (id) DO UPDATE SET org_id = 1")
 

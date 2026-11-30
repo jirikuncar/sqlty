@@ -24,7 +24,7 @@ SELECT 1.5 AS ratio, TRUE AS flag, NULL AS nothing
 -- columns: nothing: None (None)
 ```
 
-## Quotes and backslashes in a string
+Quotes and backslashes in a string:
 
 ```sql
 SELECT 'it''s' AS quoted, 'a\b' AS slash
@@ -32,7 +32,7 @@ SELECT 'it''s' AS quoted, 'a\b' AS slash
 -- columns: slash: typing.Literal['a\\b'] (None)
 ```
 
-## CASE over constants
+## CASE and COALESCE over constants
 
 ```sql
 SELECT CASE WHEN n > 0 THEN 'positive' WHEN n < 0 THEN 'negative' ELSE 'zero' END AS sign
@@ -55,7 +55,7 @@ FROM (SELECT 1 AS n, 'x' AS name) t
 -- columns: size: str (TEXT)
 ```
 
-## COALESCE with constants
+`COALESCE` over constants:
 
 ```sql
 SELECT COALESCE(NULL, 'none') AS label, COALESCE(x::TEXT, 'none') AS other

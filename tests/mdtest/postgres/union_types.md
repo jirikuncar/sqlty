@@ -11,6 +11,11 @@ come from the leftmost branch.
 ```sql
 CREATE TABLE events (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
 CREATE TABLE archived_events (id BIGINT PRIMARY KEY, amount BIGINT NOT NULL);
+CREATE VIEW all_events AS SELECT amount FROM events UNION ALL SELECT amount FROM archived_events;
+CREATE TYPE mood AS ENUM ('happy', 'sad');
+CREATE DOMAIN percent AS integer;
+CREATE TABLE a (m mood, p percent, tags TEXT[], ids INTEGER[]);
+CREATE TABLE b (m mood, p percent, tags TEXT[], ids BIGINT[]);
 ```
 
 ```toml
@@ -26,7 +31,7 @@ SELECT amount FROM events UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
 ```
 
-## SUM over a promoted union is numeric
+`SUM` over a promoted union is numeric:
 
 ```sql
 SELECT sum(amount) AS total
@@ -34,7 +39,14 @@ FROM (SELECT amount FROM events UNION ALL SELECT amount FROM archived_events) AS
 -- inferred: tuple[decimal.Decimal | None]
 ```
 
-## NULL and placeholder branches take the other branch's type
+A view over a union resolves the same way:
+
+```sql
+SELECT sum(amount) AS total FROM all_events
+-- inferred: tuple[decimal.Decimal | None]
+```
+
+## NULL, placeholder and literal branches take the other branch's type
 
 ```sql
 SELECT NULL AS amount UNION ALL SELECT amount FROM events
@@ -46,19 +58,16 @@ SELECT $1 AS amount UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
 ```
 
-## A view over a union
-
-`schema.sql`:
+A literal takes the column's type:
 
 ```sql
-CREATE TABLE events (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
-CREATE TABLE archived_events (id BIGINT PRIMARY KEY, amount BIGINT NOT NULL);
-CREATE VIEW all_events AS SELECT amount FROM events UNION ALL SELECT amount FROM archived_events;
+SELECT 0 AS amount UNION ALL SELECT amount FROM archived_events
+-- columns: amount: int (BIGINT)
 ```
 
 ```sql
-SELECT sum(amount) AS total FROM all_events
--- inferred: tuple[decimal.Decimal | None]
+SELECT 1.5 AS amount UNION ALL SELECT amount FROM events
+-- columns: amount: decimal.Decimal (DECIMAL)
 ```
 
 ## INTERSECT and EXCEPT
@@ -88,18 +97,6 @@ UNION ALL (SELECT amount::DOUBLE PRECISION FROM archived_events EXCEPT SELECT NU
 SELECT id AS key, amount AS value FROM events UNION SELECT amount, id FROM archived_events
 -- columns: key: int (BIGINT)
 -- columns: value: int (BIGINT)
-```
-
-## Literals take the column's type
-
-```sql
-SELECT 0 AS amount UNION ALL SELECT amount FROM archived_events
--- columns: amount: int (BIGINT)
-```
-
-```sql
-SELECT 1.5 AS amount UNION ALL SELECT amount FROM events
--- columns: amount: decimal.Decimal (DECIMAL)
 ```
 
 ## Different categories are unknown
@@ -153,15 +150,6 @@ SELECT n FROM t
 ```
 
 ## Enums, domains and arrays keep their type
-
-`schema.sql`:
-
-```sql
-CREATE TYPE mood AS ENUM ('happy', 'sad');
-CREATE DOMAIN percent AS integer;
-CREATE TABLE a (m mood, p percent, tags TEXT[], ids INTEGER[]);
-CREATE TABLE b (m mood, p percent, tags TEXT[], ids BIGINT[]);
-```
 
 ```sql
 SELECT m, p, tags FROM a UNION SELECT m, p, tags FROM b

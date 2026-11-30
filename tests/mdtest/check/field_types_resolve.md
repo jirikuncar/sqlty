@@ -21,7 +21,9 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## from __future__ import annotations
+## Annotations that are unknown stay silent
+
+With `from __future__ import annotations`:
 
 ```python
 from __future__ import annotations
@@ -38,20 +40,41 @@ class User(TypedDict):
 query = SQL[User]("--sql\nSELECT id, created_at FROM users")
 ```
 
-## An import that cannot be resolved
+An import that cannot be resolved, in a TypedDict and in a dataclass, next to
+a type alias and a `type` statement from the same module:
 
 ```python
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TypedDict
 from myapp.ids import UserId
 from sqlty import SQL
 
-class User(TypedDict):
+UserName = str
+type UserLabel = str
+
+class Row(TypedDict):
     id: UserId
     created_at: datetime
 
+@dataclass
+class Data:
+    id: UserId
+    created_at: datetime
+
+class Aliased(TypedDict):
+    id: int
+    name: UserName | None
+
+class Typed(TypedDict):
+    id: int
+    name: UserLabel
+
 # error:
-query = SQL[User]("--sql\nSELECT id, created_at FROM users")
+a = SQL[Row]("--sql\nSELECT id, created_at FROM users")
+b = SQL[Data]("--sql\nSELECT id, created_at FROM users")
+c = SQL[Aliased]("--sql\nSELECT id, name FROM users")
+d = SQL[Typed]("--sql\nSELECT id, name FROM users")
 ```
 
 ## A resolved field is still checked next to an unresolved one
@@ -67,53 +90,4 @@ class User(TypedDict):
 
 # error: [column-type-mismatch] "User.name is int but query column 'name' infers str"
 query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## A type alias from the same module
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-UserName = str
-
-class User(TypedDict):
-    id: int
-    name: UserName | None
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## A `type` statement from the same module
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-type UserName = str
-
-class User(TypedDict):
-    id: int
-    name: UserName
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## A dataclass with an unresolved import
-
-```python
-from dataclasses import dataclass
-from datetime import datetime
-from myapp.ids import UserId
-from sqlty import SQL
-
-@dataclass
-class User:
-    id: UserId
-    created_at: datetime
-
-# error:
-query = SQL[User]("--sql\nSELECT id, created_at FROM users")
 ```

@@ -13,26 +13,19 @@ stale-rewrite = "ignore"
 q = "--sql\nSELECT 'a\\b' AS s, name FROM users u"
 ```
 
-## Placeholders - a finding on one is dropped
+## Findings sqlty leaves alone
+
+A finding on a placeholder is dropped, layout is left to sqlty format, and a
+suppression sits on the line the query starts.
 
 ```python
 # error:
-q = "--sql\nSELECT a FROM t JOIN u ON t.id = u.id WHERE x = %(x)s AND y = %s"
-```
-
-## Layout - left to sqlty format
-
-```python
+a = "--sql\nSELECT a FROM t JOIN u ON t.id = u.id WHERE x = %(x)s AND y = %s"
 # error:
-q = """--sql
+b = """--sql
 select a,b from t where x=1"""
-```
-
-## Suppression - on the line the query starts
-
-```python
 # error:
-q = "--sql\nSELECT name FROM users GROUP BY 1 ORDER BY name"  # sqlty: ignore[sqruff]
+c = "--sql\nSELECT name FROM users GROUP BY 1 ORDER BY name"  # sqlty: ignore[sqruff]
 ```
 
 ## Off by default

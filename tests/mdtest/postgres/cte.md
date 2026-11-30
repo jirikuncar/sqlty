@@ -5,7 +5,9 @@
 dialect = "postgres"
 ```
 
-## Simple CTE
+## Plain CTEs
+
+A CTE is read like a table, and several can be chained.
 
 ```sql
 WITH active_users AS (
@@ -14,8 +16,6 @@ WITH active_users AS (
 SELECT id::INTEGER, name::TEXT FROM active_users
 -- inferred: tuple[int, str]
 ```
-
-## Multiple CTEs
 
 ```sql
 WITH
@@ -36,7 +36,9 @@ LEFT JOIN user_orders o ON u.id = o.user_id
 -- inferred: tuple[int, str, int]
 ```
 
-## WITH RECURSIVE — tree traversal
+## WITH RECURSIVE
+
+A tree traversal, and a counter that generates a series.
 
 ```sql
 WITH RECURSIVE category_tree AS (
@@ -56,8 +58,6 @@ ORDER BY depth, name
 -- inferred: tuple[int, str, int]
 ```
 
-## WITH RECURSIVE — generate series equivalent
-
 ```sql
 WITH RECURSIVE counter AS (
     SELECT 1::INTEGER as n
@@ -68,7 +68,9 @@ SELECT n::INTEGER FROM counter
 -- inferred: tuple[int]
 ```
 
-## CTE with INSERT RETURNING (writable CTE)
+## Writable CTEs
+
+A CTE can be an `INSERT` or `DELETE ... RETURNING`.
 
 ```sql
 WITH new_user AS (
@@ -79,8 +81,6 @@ WITH new_user AS (
 SELECT id::INTEGER, name::TEXT, email::TEXT FROM new_user
 -- inferred: tuple[int, str, str]
 ```
-
-## CTE with DELETE RETURNING (writable CTE)
 
 ```sql
 WITH deleted_users AS (

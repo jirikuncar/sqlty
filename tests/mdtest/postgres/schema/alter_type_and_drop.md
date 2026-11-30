@@ -107,7 +107,7 @@ SELECT k FROM t
 -- inferred: tuple[typing.Literal['x', 'y'] | None]
 ```
 
-## DROP TABLE and DROP VIEW
+## DROP
 
 `schema.sql`:
 
@@ -118,9 +118,22 @@ CREATE VIEW names AS SELECT name FROM users;
 DROP TABLE old_users;
 DROP VIEW names;
 DROP TABLE IF EXISTS never_existed;
+
+CREATE TABLE reborn (id INTEGER);
+DROP TABLE reborn;
+CREATE TABLE reborn (id TEXT, name TEXT);
+
+CREATE TYPE status AS ENUM ('new');
+CREATE DOMAIN percent AS INTEGER;
+CREATE TABLE t (s status, p percent);
+DROP TYPE status;
+DROP DOMAIN percent;
+
+CREATE TABLE scratch.tmp (id INTEGER);
+DROP SCHEMA scratch CASCADE;
 ```
 
-A dropped table is no longer in the schema, so its columns are unknown:
+A dropped table or view is no longer in the schema, so its columns are unknown:
 
 ```sql
 SELECT id FROM old_users
@@ -137,56 +150,22 @@ SELECT name FROM users
 -- inferred: tuple[str | None]
 ```
 
-## DROP and CREATE again
-
-The table defined last wins, whichever order the statements come in.
-
-`schema.sql`:
+The table defined last wins, whichever order the statements come in:
 
 ```sql
-CREATE TABLE users (id INTEGER);
-DROP TABLE users;
-CREATE TABLE users (id TEXT, name TEXT);
-```
-
-```sql
-SELECT * FROM users
+SELECT * FROM reborn
 -- inferred: tuple[str | None, str | None]
 ```
 
-## DROP TYPE and DROP DOMAIN
-
-`schema.sql`:
-
-```sql
-CREATE TYPE status AS ENUM ('new');
-CREATE DOMAIN percent AS INTEGER;
-CREATE TABLE t (s status, p percent);
-DROP TYPE status;
-DROP DOMAIN percent;
-```
+A dropped type or domain leaves its columns unknown, and a dropped schema takes its
+tables:
 
 ```sql
 SELECT p FROM t
 -- inferred: None
 ```
 
-## DROP SCHEMA
-
-`schema.sql`:
-
-```sql
-CREATE TABLE scratch.tmp (id INTEGER);
-CREATE TABLE users (id INTEGER);
-DROP SCHEMA scratch CASCADE;
-```
-
 ```sql
 SELECT id FROM scratch.tmp
 -- inferred: None
-```
-
-```sql
-SELECT id FROM users
--- inferred: tuple[int | None]
 ```
