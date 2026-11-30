@@ -109,3 +109,22 @@ fn query_reuses_a_schema_by_its_key() {
     let answer = ask(&json!({"op": "query", "sql": sql, "schema_key": "a"}));
     assert_eq!(answer["columns"][0]["nullable"], false);
 }
+
+#[test]
+fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
+    let sql = "SELECT 'é', na, left(name, 3) FROM users";
+    let at = |text: &str| sql[..sql.find(text).expect("in sql")].chars().count();
+    let complete =
+        ask(&json!({"op": "complete", "sql": sql, "schema": SCHEMA, "offset": at(", left")}));
+    assert_eq!(
+        (&complete["start"], &complete["end"]),
+        (&json!(at("na")), &json!(at(", left")))
+    );
+    assert_eq!(complete["items"][0]["label"], "name");
+    let hover =
+        ask(&json!({"op": "hover", "sql": sql, "schema": SCHEMA, "offset": at("users") + 1}));
+    assert_eq!(hover["start"], at("users"));
+    let signature =
+        ask(&json!({"op": "signature", "sql": sql, "schema": SCHEMA, "offset": at("3)")}));
+    assert_eq!(signature["active_parameter"], 1);
+}
