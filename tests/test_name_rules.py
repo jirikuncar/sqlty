@@ -19,6 +19,8 @@ DEFAULTS = {
     "column-alias-count": "error",
     "literal-write": "error",
     "unmatched-literal": "warn",
+    "null-write": "error",
+    "nullable-write": "warn",
     "ungrouped-column": "error",
     "unknown-function": "warn",
     "argument-count-mismatch": "error",

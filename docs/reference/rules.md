@@ -55,6 +55,8 @@ stale-type = "error"
 | [`column-alias-count`](rules/column-alias-count.md) | Names | error | no | Column alias list that does not fit the relation it renames |
 | [`literal-write`](rules/literal-write.md) | Names | error | no | INSERT or UPDATE writes a constant an enum or CHECK list does not allow |
 | [`unmatched-literal`](rules/unmatched-literal.md) | Names | warn | no | WHERE compares a column with a constant its enum or CHECK list never holds |
+| [`null-write`](rules/null-write.md) | Names | error | no | INSERT, UPDATE or MERGE writes NULL to a NOT NULL column |
+| [`nullable-write`](rules/nullable-write.md) | Names | warn | no | INSERT, UPDATE or MERGE writes a value that can be NULL to a NOT NULL column |
 | [`ungrouped-column`](rules/ungrouped-column.md) | Names | error | no | Grouped query selects a column it neither groups by nor aggregates |
 | [`fanout-aggregate`](rules/fanout-aggregate.md) | Names | warn | no | Aggregate over rows a one-to-many join repeats |
 | [`chasm-join`](rules/chasm-join.md) | Names | warn | no | Aggregating query joins one table one-to-many to two others |
