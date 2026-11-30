@@ -458,6 +458,13 @@ fn strings_complete_to_the_values_of_their_column() {
         values("SELECT id FROM days WHERE (mood = '|') AND id = 1"),
         ["fine:Value:", "it''s ok:Value:"]
     );
+    for sql in [
+        "SELECT id FROM days WHERE mood IN ('|'",
+        "SELECT id FROM days WHERE mood = '|' AND",
+        "INSERT INTO days (id, mood) VALUES (1, '|'",
+    ] {
+        assert_eq!(values(sql), ["fine:Value:", "it''s ok:Value:"], "{sql}");
+    }
     assert!(values("SELECT id FROM days WHERE n = '|").is_empty());
     assert!(values("SELECT id FROM days WHERE note = '|").is_empty());
     assert!(values("SELECT '|").is_empty());

@@ -474,7 +474,7 @@ def complete_source(
     *,
     limit: int = 200,
 ) -> Completions | None:
-    r"""The table, column and function names and the keywords that complete at 1-based ``line`` and ``column`` of ``source``.
+    r"""The table, column and function names, keywords and column values that complete at 1-based ``line`` and ``column`` of ``source``.
 
     ``column`` counts characters, as ``sqlty check --output-format json`` does. The cursor
     must be in a query ``check`` reads: a ``--sql`` marked string, the argument of

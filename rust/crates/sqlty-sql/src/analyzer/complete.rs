@@ -137,8 +137,8 @@ pub struct Completions {
 /// functions whose name starts with a typed word, O(log n + k) in each function catalog.
 /// In `ORDER BY` and `GROUP BY`, the aliases and positions of the select list come first,
 /// typed by one analysis of the statement before the clause. Then the keywords and clause
-/// skeletons that fit there. Nothing completes in a string
-/// or a comment.
+/// skeletons that fit there. In a string compared with a column or written to it, the
+/// strings the column holds, and nothing else; nothing completes in a comment.
 pub fn complete(
     query: &str,
     cursor: usize,
@@ -1009,23 +1009,17 @@ fn values(
     limit: usize,
 ) -> Completions {
     let replace = typed.start + 1..typed.end;
-    let rest = &query[typed.end..];
     let before = &query[..typed.start];
-    // Nothing typed after the string yet: close the parentheses it is in.
-    let after = string_end(rest).map_or_else(
-        || {
-            let open = lex(before).and_then(|tokens| {
-                let last = tokens.last()?;
-                Some(last.depth + usize::from(last.text == "("))
-            });
-            ")".repeat(open.unwrap_or(0))
-        },
-        |end| rest[end..].to_string(),
-    );
-    let probe = format!("{before}'{PLACEHOLDER}'{after}");
+    let rest = &query[typed.end..];
+    let probe = |after: &str| {
+        parse(&format!("{before}'{PLACEHOLDER}'{after}"), dialect.name()).probe(schema)
+    };
+    // What follows the string may not parse yet: then only the parentheses it is in close.
+    let probed = string_end(rest)
+        .and_then(|end| probe(&rest[end..]))
+        .or_else(|| probe(&")".repeat(lex(before).map_or(0, |t| cursor_depth(&t)))));
     let typed = &query[replace.clone()];
-    let mut candidates: Vec<Candidate> = parse(&probe, dialect.name())
-        .probe(schema)
+    let mut candidates: Vec<Candidate> = probed
         .unwrap_or_default()
         .into_iter()
         .filter(|candidate| candidate.label.starts_with(typed))
