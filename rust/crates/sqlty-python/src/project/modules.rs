@@ -1,7 +1,7 @@
 //! The dotted names a checked file is imported by, from its packages (the directories up
 //! through those holding an `__init__.py`) and the checked directories.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
@@ -116,26 +116,21 @@ impl Packages {
                 _ => path.parent().map(Path::to_path_buf).unwrap_or_default(),
             })
             .collect();
-        let mut seen: Vec<&Path> = Vec::new();
+        let mut seen = HashSet::new();
         for directory in files.iter().filter_map(|file| file.parent()) {
-            if seen.contains(&directory) {
+            if !seen.insert(directory) {
                 continue;
             }
-            seen.push(directory);
             let mut root = directory;
             for _ in self.package_path(directory) {
                 root = root.parent().unwrap_or(root);
             }
             roots.push(root.to_path_buf());
         }
-        let mut found: Vec<PathBuf> = Vec::new();
-        for root in roots {
-            let resolved = self.files.canonical(&normalized(&cwd.join(root)));
-            if !found.contains(&resolved) {
-                found.push(resolved);
-            }
-        }
-        found
+        let resolved = unique(roots)
+            .into_iter()
+            .map(|root| self.files.canonical(&normalized(&cwd.join(root))));
+        unique(resolved)
     }
 }
 
@@ -156,13 +151,16 @@ pub fn helper_roots(
         .filter(|root| config_dir.is_none_or(|project| root.starts_with(project)));
     roots.extend(inside.cloned());
     roots.extend(extra.iter().cloned());
-    let mut found: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        if !found.contains(&root) {
-            found.push(root);
-        }
-    }
-    found
+    unique(roots)
+}
+
+/// `paths` in order, each once.
+fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    paths
+        .into_iter()
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
 }
 
 /// `path` under `root`, compared as the platform compares paths.
