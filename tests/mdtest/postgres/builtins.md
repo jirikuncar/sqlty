@@ -364,6 +364,14 @@ SELECT box '(2,2),(0,0)' + point '(1,1)' AS moved, point '(0,0)' <-> point '(3,4
 -- columns: bits: str (VARBIT)
 ```
 
+`<^` and `>^`, written without spaces, stay one operator:
+
+```sql
+SELECT point '(0,0)'<^point '(1,1)' AS below, point '(1,1)'>^point '(0,0)' AS above
+-- columns: below: bool (BOOLEAN)
+-- columns: above: bool (BOOLEAN)
+```
+
 ## Syntax sqlparser does not read
 
 sqlparser rejects some PostgreSQL syntax. When a query does not parse, sqlty respells that
