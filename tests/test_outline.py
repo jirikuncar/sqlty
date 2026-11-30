@@ -88,7 +88,7 @@ CASES = {
 
 @pytest.mark.parametrize("text", CASES.values(), ids=CASES.keys())
 def test_cases(text: str) -> None:
-    assert type_definitions(text, "m", VERSION) is not None
+    assert type_definitions(text, "m", VERSION) == []
 
 
 DECLINED = {

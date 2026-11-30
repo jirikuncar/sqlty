@@ -116,7 +116,7 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 | `# definition:` | `python`, at its `<CURSOR>` | `locate::definition`: `file:line text` in the schema, `query text` in the query; `None` for none |
 | `# signature:` | `python`, at its `<CURSOR>` | `locate::signature_help`: an overload per line, the active one after `> ` with its parameter in `**`; `None` for none |
 | `# highlighted:` | `python`, whole code | `Queries::highlights`: `kind text` per colored token, a line each; `None` for none |
-| `# rows:` | `python`, whole code | `extract_type_definitions`: each row type (`name kind` and its openness), then a line per field, `name?:` when not required, `annotation -> type` (`?` unknown); `None` for none |
+| `# rows:` | `python`, whole code | `extract_type_definitions`: each row type as `name kind` plus `as`, `params=`, `closed`, `extra_items=`, `owner=`, `bases=`, `allows_extra` where they apply, an `error:` line per inheritance error, then a line per field: `name?:` when not required, `annotation -> type` (`?` unknown), then `lax`, `opaque`, `columns=`, `coerced=`; `None` for none |
 | `# error: [rule] "message"` | end of its line, or on the line above | `sqlty check`; `sqlty breaking` with an `against.sql` |
 
 - Consecutive comments of one kind form a multi-line value.
