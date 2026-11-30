@@ -102,6 +102,25 @@ fn name_index(c: &mut Criterion) {
                 });
             });
         }
+        let joined =
+            "SELECT a.id, b.parent_id FROM app.t0000 a JOIN app.t0001 b ON b.parent_id = a.id";
+        group.bench_function(format!("hover_column_{tables}_tables"), |b| {
+            b.iter(|| analyzer::hover(black_box(joined), 16, "postgres", Some(&schema)));
+        });
+        group.bench_function(format!("definition_column_{tables}_tables"), |b| {
+            b.iter(|| analyzer::definition(black_box(joined), 16, "postgres", Some(&schema), None));
+        });
+        group.bench_function(format!("signature_help_{tables}_tables"), |b| {
+            let call = "SELECT lpad(a.id::text, ";
+            b.iter(|| {
+                analyzer::signature_help(black_box(call), call.len(), "postgres", Some(&schema))
+            });
+        });
+        group.bench_function(format!("highlight_{tables}_tables"), |b| {
+            b.iter(|| {
+                sqlty_sql::highlight::highlight(black_box(joined), "postgres", Some(&schema))
+            });
+        });
     }
     group.finish();
 }
