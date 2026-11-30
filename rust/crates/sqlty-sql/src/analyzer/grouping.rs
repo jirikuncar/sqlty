@@ -10,8 +10,7 @@ use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, Value, Visit,
-    Visitor,
+    Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, Visit, Visitor,
 };
 
 use super::dialect::SqlDialect;
@@ -65,16 +64,16 @@ impl Analyzer<'_> {
         }
         let mut grouped = Grouped::default();
         for key in &keys {
-            match key {
-                Expr::Value(value) if matches!(value.value, Value::Number(..)) => {
-                    let position = value.value.to_string().parse::<usize>().ok();
-                    if let Some(item) =
-                        position.and_then(|n| select.projection.get(n.wrapping_sub(1)))
-                    {
+            match super::query::position(key, self.dialect) {
+                Some(n) => {
+                    let item = usize::try_from(n)
+                        .ok()
+                        .and_then(|n| select.projection.get(n.wrapping_sub(1)));
+                    if let Some(item) = item {
                         grouped.items.insert(item as *const SelectItem);
                     }
                 }
-                key => match self.resolve_reference(key, scope) {
+                None => match self.resolve_reference(key, scope) {
                     Some(found) => {
                         grouped
                             .columns
