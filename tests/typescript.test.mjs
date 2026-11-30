@@ -159,6 +159,8 @@ export default [{
     quoted: 'it\'s "q"',
   });
   assert.deepEqual(eslintOptions("  "), { options: {} });
+  const commented = '// "sqlty/check-sql": was off\n/* "sqlty/check-sql": "off" */ const s = "//"; "sqlty/check-sql": ["warn", { driver: "pg" }]';
+  assert.deepEqual(eslintOptions(commented), { options: { driver: "pg" } });
   assert.deepEqual(eslintOptions('"sqlty/check-sql": "off"'), { options: null });
   assert.deepEqual(eslintOptions('"sqlty/check-sql": 1'), { options: {} });
   const errors = [
@@ -169,6 +171,12 @@ export default [{
     ['"sqlty/check-sql": ["error", { 1: 2 }]', "expected a key at offset 31"],
     ['"sqlty/check-sql": ["error", { a: 1 // no end', "expected , at offset 45"],
     ['"sqlty/check-sql": ', "only literal values are read, not the end at offset 19"],
+    ['"sqlty/check-sql": ["error", "sql"]', "the options of sqlty/check-sql are an object"],
+    ['"sqlty/check-sql": ["error", { driver: "p" }]', "driver is one of pg, postgres"],
+    ['"sqlty/check-sql": ["error", { driver: "constructor" }]', "driver is one of pg, postgres"],
+    ['"sqlty/check-sql": ["error", { targets: "sql" }]', "targets is a list of { tag }"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: 1 }] }]', "targets is a list of { tag }"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(/" }] }]', "Invalid regular expression: /^(?:()$/: Unterminated group"],
   ];
   for (const [config, message] of errors) assert.equal(eslintOptions(config).error.replace("eslint.config.js: ", ""), message, config);
   assert.equal(settingsOf({ rules: { "unknown-column": "warn" } }).config, '[rules]\n"unknown-column" = "warn"\n');

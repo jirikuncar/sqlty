@@ -1004,7 +1004,9 @@ document.modelContext
     annotations: { readOnlyHint: true, untrustedContentHint: true },
     execute: async ({ source, schema, dialect: chosen } = {}) => {
       const asked = request("analyze");
-      const answer = ask({ ...asked, source: source ?? asked.source, schema: schema ?? asked.schema, dialect: chosen ?? asked.dialect });
+      // The TypeScript example's config is its eslint.config.js.
+      const config = language === "typescript" ? "" : asked.config;
+      const answer = ask({ ...asked, config, source: source ?? asked.source, schema: schema ?? asked.schema, dialect: chosen ?? asked.dialect });
       if (answer.error) return JSON.stringify({ error: answer.error });
       const found = answer.diagnostics.map(({ rule, message, severity, line }) => ({ rule, message, severity, line }));
       return JSON.stringify({ diagnostics: found });

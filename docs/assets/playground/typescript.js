@@ -127,21 +127,44 @@ export function queries(source, dialect, targets) {
 
 /**
  * The options of the `sqlty/check-sql` rule in `config`, an eslint.config.js, read without
- * running it: `{ options }`, `{ options: null }` when the rule is off, or `{ error }` for what
- * is not a literal. A blank config gives the default options.
+ * running it and checked as the rule's schema checks them: `{ options }`, `{ options: null }`
+ * when the rule is off, or `{ error }`. A blank config gives the default options.
  */
 export function eslintOptions(config) {
   if (!config.trim()) return { options: {} };
-  const rule = /(["'])sqlty\/check-sql\1\s*:\s*/g.exec(config);
-  if (!rule) return { error: "eslint.config.js does not configure sqlty/check-sql" };
-  const reader = literal(config, rule.index + rule[0].length);
+  const rule = /(["'])sqlty\/check-sql\1\s*:\s*/g;
+  const code = uncommented(config);
+  const found = rule.exec(code);
+  if (!found) return { error: "eslint.config.js does not configure sqlty/check-sql" };
   try {
-    const value = reader.value();
+    const value = literal(config, found.index + found[0].length).value();
     const [severity, options = {}] = Array.isArray(value) ? value : [value];
-    return { options: severity === "off" || severity === 0 ? null : options };
+    if (severity === "off" || severity === 0) return { options: null };
+    checked(options);
+    return { options };
   } catch (error) {
     return { error: `eslint.config.js: ${error.message}` };
   }
+}
+
+/** Throws what the rule's schema would say of `options`, the regex of a tag included. */
+function checked(options) {
+  if (typeof options !== "object" || Array.isArray(options)) throw new Error("the options of sqlty/check-sql are an object");
+  if (options.driver !== undefined && !Object.hasOwn(drivers, options.driver)) {
+    throw new Error(`driver is one of ${Object.keys(drivers).join(", ")}`);
+  }
+  const { targets } = options;
+  if (targets !== undefined && !(Array.isArray(targets) && targets.every((target) => typeof target?.tag === "string"))) {
+    throw new Error("targets is a list of { tag }");
+  }
+  settingsOf(options);
+}
+
+/** `text` with its comments blanked, offsets kept. */
+function uncommented(text) {
+  return text.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, (found) =>
+    found.startsWith("/") ? found.replace(/[^\n]/g, " ") : found,
+  );
 }
 
 const NAME = /[A-Za-z_$][\w$]*/y;
