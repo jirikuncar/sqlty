@@ -1,8 +1,8 @@
 # MySQL binary string arguments
 
 A string function returns a binary string when a string argument is one, which drivers
-return as `bytes`. `ELT`, `EXPORT_SET` and `MAKE_SET` read their first argument as a
-number, so only the arguments after it count.
+return as `bytes`. `ELT`, `EXPORT_SET` and `MAKE_SET` read their first argument, and
+`EXPORT_SET` its fifth, as a number, so only the others count.
 
 `schema.sql`:
 
@@ -19,19 +19,21 @@ schema = "schema.sql"
 ## Index and bits arguments
 
 ```sql
-SELECT ELT(data, name) AS a, EXPORT_SET(data, 'y', 'n') AS b, MAKE_SET(data, name) AS c, ELT(1, name, data) AS d, EXPORT_SET(5, 'y', data) AS e, MAKE_SET(1, name, data) AS f FROM files
+SELECT ELT(data, name) AS a, EXPORT_SET(data, 'y', 'n') AS b, MAKE_SET(data, name) AS c, ELT(1, name, data) AS d, EXPORT_SET(5, 'y', data) AS e, MAKE_SET(1, name, data) AS f, EXPORT_SET(5, 'y', 'n', ',', data) AS g FROM files
 -- columns: a: str | None (TEXT)
 -- columns: b: str (TEXT)
 -- columns: c: str (TEXT)
 -- columns: d: bytes | None (VARBINARY)
 -- columns: e: bytes (VARBINARY)
 -- columns: f: bytes (VARBINARY)
+-- columns: g: str (TEXT)
 -- rules: a: mysql.string.text-nullable / mysql.string.text-nullable
 -- rules: b: mysql.string.text / mysql.string.text
 -- rules: c: mysql.string.text / mysql.string.text
 -- rules: d: mysql.string.binary-any-argument-nullable / mysql.string.binary-any-argument-nullable
--- rules: e: mysql.string.binary-later-argument / mysql.string.binary-later-argument
+-- rules: e: mysql.string.binary-export-set / mysql.string.binary-export-set
 -- rules: f: mysql.string.binary-later-argument / mysql.string.binary-later-argument
+-- rules: g: mysql.string.text / mysql.string.text
 ```
 
 ## `SUBSTRING_INDEX`

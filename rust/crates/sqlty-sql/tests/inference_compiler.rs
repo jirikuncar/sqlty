@@ -325,6 +325,10 @@ fn function_rules_read_the_first_two_arguments() {
             FUNCTION.replace("argument = [\"@integer\"]", "arguments = [[], [], []]"),
             "`arguments` reads the first two arguments only",
         ),
+        (
+            FUNCTION.replace("argument = [\"@integer\"]", "any-positions = [1]"),
+            "`any-positions` is a first and an optional last position",
+        ),
     ];
     for (text, expected) in cases {
         let message = error("rules/common/a.inference.toml", &text);
@@ -344,6 +348,13 @@ fn function_rules_read_any_argument() {
         predicates(&code, "any"),
         ["BINARY | BLOB | BYTEA | VARBINARY"]
     );
+    assert!(
+        code.contains("any_from: 0,\n        any_to: usize::MAX,"),
+        "{code}"
+    );
+    let some = any.replace("any-argument", "any-positions = [1, 3]\nany-argument");
+    let code = compile_one("rules/common/a.inference.toml", &some).unwrap();
+    assert!(code.contains("any_from: 1,\n        any_to: 4,"), "{code}");
     let unconditional = format!(
         "{any}{}",
         FUNCTION

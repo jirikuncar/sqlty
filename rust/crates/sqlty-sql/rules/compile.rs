@@ -332,9 +332,9 @@ struct FunctionDef {
     /// Types one argument at least, at any position, must have.
     #[serde(default, rename = "any-argument")]
     any_argument: Vec<String>,
-    /// Types one argument at least, after the first, must have.
-    #[serde(default, rename = "later-argument")]
-    later_argument: Vec<String>,
+    /// The first and last position `any-argument` reads, counting from 0; all by default.
+    #[serde(default, rename = "any-positions")]
+    any_positions: Vec<usize>,
     #[serde(rename = "type")]
     result: String,
     nullability: String,
@@ -353,12 +353,18 @@ impl FunctionDef {
                 self.id
             ));
         }
-        if !self.any_argument.is_empty() && !self.later_argument.is_empty() {
-            return Err(format!(
-                "rule {} ({file}): give `any-argument` or `later-argument`, not both",
-                self.id
-            ));
-        }
+        let any_to = match self.any_positions[..] {
+            [] => usize::MAX,
+            [_] if !self.any_argument.is_empty() => usize::MAX,
+            [first, last] if !self.any_argument.is_empty() && first <= last => last + 1,
+            _ => {
+                return Err(format!(
+                    "rule {} ({file}): `any-positions` is a first and an optional last \
+                     position of `any-argument`",
+                    self.id
+                ));
+            }
+        };
         if self.arguments.len() > 2 {
             return Err(format!(
                 "rule {} ({file}): `arguments` reads the first two arguments only",
@@ -376,12 +382,9 @@ impl FunctionDef {
             dialects: self.dialects,
             left,
             right: arguments.next().unwrap_or_default(),
-            any_from: usize::from(!self.later_argument.is_empty()),
-            any: if self.later_argument.is_empty() {
-                self.any_argument
-            } else {
-                self.later_argument
-            },
+            any: self.any_argument,
+            any_from: self.any_positions.first().copied().unwrap_or(0),
+            any_to,
             result: self.result,
             nullability: self.nullability,
             shadows: self.shadows,
@@ -408,12 +411,14 @@ struct RuleDef {
     left: Vec<String>,
     #[serde(default)]
     right: Vec<String>,
-    /// A function rule's `any-argument` or `later-argument`.
+    /// A function rule's `any-argument`.
     #[serde(skip)]
     any: Vec<String>,
-    /// The position `any` starts at: 1 for `later-argument`.
+    /// The positions `any` reads, from `any_from` up to before `any_to`.
     #[serde(skip)]
     any_from: usize,
+    #[serde(skip)]
+    any_to: usize,
     #[serde(rename = "type")]
     result: String,
     #[serde(default = "operands")]
@@ -1049,7 +1054,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             out,
             "    // rule {} ({}), {name}\n    FunctionRule {{\n        id: {:?},\n        \
              references: {},\n        reasoning: {:?},\n        dialects: &[{}],\n        \
-             argument: {},\n        second: {},\n        any: {},\n        any_from: {},\n        result: {result},\n        \
+             argument: {},\n        second: {},\n        any: {},\n        any_from: {},\n        any_to: {},\n        result: {result},\n        \
              nullability: {nullability},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
@@ -1061,6 +1066,10 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             operand(&rule.right),
             operand(&rule.any),
             def.any_from,
+            match def.any_to {
+                usize::MAX => "usize::MAX".to_string(),
+                to => to.to_string(),
+            },
             rule.extension,
         );
     }
