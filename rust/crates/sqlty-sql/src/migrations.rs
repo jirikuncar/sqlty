@@ -1370,6 +1370,14 @@ impl Model {
                 tables
             }
             Statement::CreateIndex(index) if !index.concurrently => vec![key(&index.table_name)],
+            Statement::Drop {
+                object_type: ObjectType::Index,
+                names,
+                ..
+            } => names
+                .iter()
+                .filter_map(|name| self.index_tables.get(&key(name)).cloned())
+                .collect(),
             Statement::RefreshMaterializedView(refresh) if !refresh.concurrently => {
                 vec![key(&refresh.name)]
             }
@@ -3569,6 +3577,10 @@ mod tests {
             (
                 "BEGIN; TRUNCATE users; DROP TABLE teams; COMMIT;",
                 &[MultiTableLock],
+            ),
+            (
+                "BEGIN; ALTER TABLE teams ADD COLUMN b int; DROP INDEX users_email; COMMIT;",
+                &[MissingConcurrently, MultiTableLock],
             ),
             (
                 "BEGIN; CREATE TABLE t (id int); ALTER TABLE t ADD COLUMN a int; ALTER TABLE users ADD COLUMN a int; COMMIT;",
