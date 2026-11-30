@@ -60,11 +60,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           REUSE: ${{ github.event_name != 'pull_request' }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
             rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/stage_skills.sh skills src | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
+          # Publishing a release that was not drafted with draft-release would leave it without
+          # sqlty-vet for good: stop before anything is published.
+          if [ "$EVENT" = release ]; then
+            attached=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '[.assets[].name | select(test("^sqlty-vet-.*[.]tar[.]gz$"))] | length')
+            [ "$attached" = 4 ] || { echo "::error::$TAG has $attached of 4 sqlty-vet archives: run this workflow with draft-release before publishing"; exit 1; }
+          fi
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
             pushed=$(gh api "repos/$REPO/actions/runs/$run" --jq '(.event == "schedule" or .event == "workflow_dispatch" or .event == "push") and .head_branch == "main" and .path == ".github/workflows/pypi.yml" and .repository.full_name == env.REPO')
             if [ "$pushed" = true ]; then
@@ -412,7 +420,7 @@ jobs:
           python3 scripts/package_binaries.py vet dist/bin dist/release
           draft=$(gh api "repos/$GH_REPO/releases" --jq "[.[] | select(.tag_name == \"$tag\")][0].draft")
           case $draft in
-            true) ;;
+            true) gh release edit "$tag" --target "$GITHUB_SHA" ;;
             false) echo "::error::$tag is published, and an immutable release takes no assets"; exit 1 ;;
             *) gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --notes "" ;;
           esac
