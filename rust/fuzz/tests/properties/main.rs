@@ -5,6 +5,7 @@
 
 mod analyzer;
 mod draw;
+mod drivers;
 mod editor;
 mod engine;
 mod extensions;
