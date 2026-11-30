@@ -33,7 +33,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
 | Lint | `sqlc vet`: rules you write in CEL | Over 70 built-in rules, many with fixes |
 | Breaking changes | `sqlc verify`, against queries pushed to sqlc's hosted service | `sqlty breaking`, against a git revision or a snapshot, locally |
-| Other languages | Go, Kotlin, TypeScript and more, through plugins | Python |
+| Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5 |
 | Editor | Generated code is plain Python | Language server, VS Code extension, playground |
 
 ## The same query in both
@@ -114,6 +114,10 @@ Choose SQLTy if:
 
 Use both: SQLTy reads sqlc's query files (`query-format = "sqlc"`), so the Python side of a
 polyglot repo can check the same `.sql` files sqlc generates Go from.
+
+In Go, sqlc generates the functions you call, while SQLTy for Go (preview) checks
+`sqlty.SQL[R, P]` constants and your own structs in `go vet`, with no generated code. It runs
+them with pgx v5 through `pgxq`, and supports only PostgreSQL.
 
 ## What SQLTy is missing
 
