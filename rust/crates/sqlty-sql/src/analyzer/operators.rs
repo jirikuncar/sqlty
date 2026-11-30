@@ -344,12 +344,16 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
             _ => {}
         }
     }
-    // An integer literal is an `integer`, so it widens a `smallint`.
+    // An integer literal is a PostgreSQL `integer`, so it widens a `smallint`, and signed in
+    // MySQL, so it widens a `BIGINT UNSIGNED` to `DECIMAL`.
     let widens = |literal: &Typed, other: &Typed| {
-        postgres
-            && literal.sql.is_none()
+        literal.sql.is_none()
             && python_kind(literal) == Some("int")
-            && operand_type(other) == Some("SMALLINT")
+            && match dialect {
+                SqlDialect::Postgres => operand_type(other) == Some("SMALLINT"),
+                SqlDialect::MySql => operand_type(other) == Some("UBIGINT"),
+                _ => false,
+            }
     };
     if !widens(&left, &right) && !widens(&right, &left) {
         if left.sql.is_none() && left.python == right.python {
@@ -372,10 +376,18 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         let elem = common_type(elem(x), elem(y), dialect)?.sql?;
         return Some(from_sql_type(&format!("ARRAY<{elem}>"), dialect));
     }
-    let (a, b) = (category(&left)?, category(&right)?);
     if dialect == SqlDialect::MySql {
+        // `TRUE` and `FALSE` are the integers 1 and 0.
+        fn mysql_category(typed: &Typed) -> Option<&str> {
+            match python_kind(typed) {
+                Some("bool") if typed.sql.is_none() => Some("BOOLEAN"),
+                _ => category(typed),
+            }
+        }
+        let (a, b) = (mysql_category(&left)?, mysql_category(&right)?);
         return mysql_common_type(a, b).map(|common| from_sql_type(common, dialect));
     }
+    let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
     let common = if let (Some(x), Some(y)) = (numeric_rank(a), numeric_rank(b)) {
         NUMERIC_RANKS[x.max(y)][0]
@@ -413,9 +425,11 @@ fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
 }
 
 /// MySQL's aggregation of the types of `CASE`, `IF`, `COALESCE` or `UNION` inputs: numbers
-/// widen, temporal types meet at `DATETIME`, a binary string wins and other mixes are text.
+/// widen, temporal types meet at `DATETIME`, a binary string or `BIT` wins over non-numbers
+/// and other mixes are text.
 fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
-    const TEMPORAL: [&str; 4] = ["DATE", "TIME", "DATETIME", "TIMESTAMP"];
+    // MySQL's `TIMESTAMP` is a `TIMESTAMPTZ`.
+    const TEMPORAL: [&str; 5] = ["DATE", "TIME", "DATETIME", "TIMESTAMP", "TIMESTAMPTZ"];
     const BINARY: [&str; 6] = [
         "VARBINARY",
         "BINARY",
@@ -438,6 +452,17 @@ fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
             || BINARY.contains(&ty)
             || matches!(ty, "TEXT" | "VARCHAR" | "CHAR" | "JSON")
     };
+    if a != b && (a == "BIT" || b == "BIT") {
+        let other = if a == "BIT" { b } else { a };
+        // As MySQL 8 merges them: a number, unsigned when the other is, else a binary string.
+        return Some(match (other, mysql_integer(other)) {
+            ("FLOAT" | "REAL" | "DOUBLE", _) => "DOUBLE",
+            (_, Some((4, true))) => "UBIGINT",
+            ("YEAR", _) | (_, Some((_, true))) => "UINT",
+            _ if rank(other).is_some() => "DECIMAL",
+            _ => "VARBINARY",
+        });
+    }
     if !known(a) || !known(b) {
         return None;
     }

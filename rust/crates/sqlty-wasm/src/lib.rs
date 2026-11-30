@@ -730,6 +730,7 @@ fn candidate_kind(kind: CandidateKind) -> &'static str {
         CandidateKind::Function => "function",
         CandidateKind::Keyword => "keyword",
         CandidateKind::Result => "result",
+        CandidateKind::Value => "value",
     }
 }
 

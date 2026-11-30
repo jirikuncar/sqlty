@@ -94,12 +94,13 @@ impl Catalog {
     /// name no relation has counts for none; a relation with none is left out.
     ///
     /// The candidates are the first `limit` relations of each column's list, the rarest
-    /// column's included, and the first `limit` the prefix finds; each is counted by binary
-    /// search in every list. O(n² × limit × log C) for n columns: never a function of how
-    /// many tables there are.
+    /// column's included, and `prefixed`, what [`Catalog::visible_relations_with_prefix`]
+    /// found for `prefix`; each is counted by binary search in every list.
+    /// O(n² × limit × log C) for n columns: never a function of how many tables there are.
     pub fn relations_with_columns(
         &self,
         columns: &[&str],
+        prefixed: &[RelationRef<'_>],
         prefix: &str,
         limit: usize,
     ) -> Vec<(RelationRef<'_>, usize)> {
@@ -123,7 +124,7 @@ impl Catalog {
             .collect();
         if !prefix.is_empty() {
             candidates.extend(
-                self.visible_relations_with_prefix(prefix, limit)
+                prefixed
                     .iter()
                     .filter_map(|relation| {
                         let key = split(relation.name.key);

@@ -2,7 +2,7 @@
 //! CTEs, `WHEN`s or nesting may cost at most 32 times, far from the 256 of a quadratic pass.
 
 use std::hint::black_box;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use sqlty_sql::analyzer::{
     analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped,
@@ -18,12 +18,36 @@ fn schema() -> String {
     )
 }
 
+/// The CPU time of this thread. In wall time, a neighbour holding the core stretches a
+/// long run more than a short one, which often ends within its time slice. Work a timed
+/// call hands to other threads is not counted: the calls run on the caller's thread.
+#[cfg(unix)]
+fn thread_time() -> Duration {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is a valid `timespec` for the call to write.
+    assert_eq!(
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut now) },
+        0
+    );
+    Duration::new(now.tv_sec.unsigned_abs(), now.tv_nsec.unsigned_abs() as u32)
+}
+
+/// Wall time since the first call, where POSIX thread clocks are missing.
+#[cfg(not(unix))]
+fn thread_time() -> Duration {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
 fn best<T>(run: impl Fn() -> T) -> Duration {
     (0..3)
         .map(|_| {
-            let start = Instant::now();
+            let start = thread_time();
             black_box(run());
-            start.elapsed()
+            thread_time() - start
         })
         .min()
         .unwrap_or_default()
