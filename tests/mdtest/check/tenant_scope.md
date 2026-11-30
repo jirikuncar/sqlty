@@ -259,6 +259,10 @@ moved = SQL("--sql\nUPDATE projects SET org_id = 2 WHERE org_id = %s")
 
 # error:
 handed = SQL("--sql\nUPDATE projects SET org_id = %s WHERE org_id = %s AND id = %s")
+
+# Suppressed
+# error:
+report = SQL[tuple[int]]("--sql\nSELECT count(*)::INT FROM projects")  # sqlty: ignore[tenant-scope]
 ```
 
 ### Composite keys
@@ -294,15 +298,6 @@ by_org = SQL[tuple[int]]("--sql\nSELECT id FROM sites WHERE org_id = %s AND regi
 
 # error: [tenant-scope] "`orgs` is read without `orgs.id = <parameter>` and `orgs.region = <parameter>`"
 children = SQL[tuple[int]]("--sql\nSELECT id FROM orgs WHERE parent_id = %s")
-```
-
-### Suppressed
-
-```python
-from sqlty import SQL
-
-# error:
-report = SQL[tuple[int]]("--sql\nSELECT count(*)::INT FROM projects")  # sqlty: ignore[tenant-scope]
 ```
 
 ## MySQL
@@ -456,11 +451,18 @@ CREATE POLICY tenant ON dropped USING (org_id = current_setting('app.org_id')::i
 ALTER POLICY tenant ON dropped USING (true);
 ```
 
-### Forced policies that pin the key for every command
+The owner of a table without `FORCE ROW LEVEL SECURITY` skips its policies.
+`WITH CHECK (true)` lets an `INSERT` write a row of another tenant, and a permissive
+`USING (true)` for `SELECT` shows every row. `session-functions` names the functions a policy
+reads the session's tenant from, such as Supabase's `auth.uid()`, also in the form `pg_dump`
+writes. `columns` makes `dumped.owner` a tenant key whether the policy pins it or not, and
+`ALTER POLICY` replaces the condition: the policy no longer pins `org_id`, which `columns` makes
+a tenant key.
 
 ```python
 from sqlty import SQL
 
+# Forced policies that pin the key for every command
 # error:
 names = SQL[tuple[str]]("--sql\nSELECT name FROM projects")
 
@@ -469,17 +471,8 @@ narrowed = SQL[tuple[int]]("--sql\nSELECT id FROM narrowed")
 
 # error:
 checked = SQL[tuple[int]]("--sql\nSELECT id FROM checked")
-```
 
-### Policies the database does not enforce for every role or command
-
-The owner of a table without `FORCE ROW LEVEL SECURITY` skips its policies.
-`WITH CHECK (true)` lets an `INSERT` write a row of another tenant, and a permissive
-`USING (true)` for `SELECT` shows every row.
-
-```python
-from sqlty import SQL
-
+# Policies the database does not enforce for every role or command
 # error: [tenant-scope] "`unforced` is read without `unforced.org_id = <parameter>`"
 unforced = SQL[tuple[int]]("--sql\nSELECT id FROM unforced")
 
@@ -491,32 +484,15 @@ open_to_all = SQL[tuple[int]]("--sql\nSELECT id FROM open_to_all")
 
 # error:
 scoped = SQL[tuple[int]]("--sql\nSELECT id FROM unforced WHERE org_id = %s")
-```
 
-### Session functions
-
-`session-functions` names the functions a policy reads the session's tenant from, such
-as Supabase's `auth.uid()`, also in the form `pg_dump` writes. `columns` makes
-`dumped.owner` a tenant key whether the policy pins it or not.
-
-```python
-from sqlty import SQL
-
+# Session functions
 # error:
 notes = SQL[tuple[str | None]]("--sql\nSELECT body FROM notes")
 
 # error:
 dumped = SQL[tuple[int]]("--sql\nSELECT id FROM dumped")
-```
 
-### ALTER POLICY
-
-`ALTER POLICY` replaces the condition: the policy no longer pins `org_id`, which
-`columns` makes a tenant key.
-
-```python
-from sqlty import SQL
-
+# ALTER POLICY
 # error: [tenant-scope] "`dropped` is read without `dropped.org_id = <parameter>`"
 dropped = SQL[tuple[int]]("--sql\nSELECT id FROM dropped")
 ```

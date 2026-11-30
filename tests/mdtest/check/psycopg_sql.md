@@ -37,12 +37,22 @@ from sqlty import SQL
 def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
 ```
 
-## Literal sql.SQL, unfilled fields and format()
+## Composed queries
 
 `{}` and `{name}` are fields of `.format()`. Without it, psycopg sends them as they are,
 and the query does not parse.
 
+A name bound once at module or function scope is followed, and so is a module-level
+constant used inside `format()`. A `Literal` renders as `NULL`. A dynamic part stays
+unchecked, and so does a list filled in place (`append`, `extend`, an item assigned): it is
+not the list it was bound to, so a `.join()` of it is dynamic too. `typing.Any` as the row
+type opts out explicitly, so it is not reported. A query that is no psycopg composition is
+skipped silently. A `--sql` marker inside `sql.SQL` is not a stale rewrite, and one in the
+first literal reaches the checks.
+
 ```python
+import typing as t
+from typing import Any
 from psycopg import sql
 from db import fetch_all
 
@@ -55,13 +65,62 @@ fetch_all(sql.SQL("SELECT id FROM users WHERE name = {name}"), int)
 fetch_all(sql.SQL("UPDATE users SET {} WHERE id = 1 RETURNING id").format(sql.SQL("name = 'x'")), int)
 
 # identifiers, joins and placeholders
-query = sql.SQL("SELECT {cols} FROM {table} WHERE id = {id}").format(
+composed = sql.SQL("SELECT {cols} FROM {table} WHERE id = {id}").format(
     cols=sql.SQL(", ").join([sql.Identifier("id"), sql.Identifier("name")]),
     table=sql.Identifier("users"),
     id=sql.Placeholder("id"),
 )
 # error: [column-type-mismatch]
-rows = fetch_all(query, tuple[int, int])
+rows = fetch_all(composed, tuple[int, int])
+
+# error: [column-type-mismatch]
+marked = fetch_all(sql.SQL("--sql\nSELECT {} FROM users").format(sql.Identifier("id")), str)
+unwrapped = sql.SQL("--sql\nSELECT id, name FROM users")
+
+COLUMNS = "id, name"
+USERS = sql.Identifier("users")
+
+def users() -> None:
+    query = sql.Composed([sql.SQL("SELECT " + COLUMNS + " FROM "), USERS])
+    # error: [column-type-mismatch]
+    fetch_all(query, tuple[int, int])
+
+def by_name(name: str) -> None:
+    # error: [column-type-mismatch]
+    fetch_all(sql.SQL("SELECT id FROM users WHERE name = {}").format(sql.Literal(name)), str)
+
+def by_column(column: str) -> list[int]:
+    # error: [unchecked-query]
+    return fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), int)
+
+def search(name: str | None, email: str | None) -> list[int]:
+    parts: list[sql.Composable] = []
+    if name is not None:
+        parts.append(sql.SQL("name = %(name)s"))
+    if email is not None:
+        parts.append(sql.SQL("email = %(email)s"))
+    query = sql.SQL("SELECT id FROM users WHERE {}").format(sql.SQL(" AND ").join(parts))
+    # error: [unchecked-query]
+    return fetch_all(query, int)
+
+def replaced(name: str) -> list[int]:
+    parts = [sql.SQL("TRUE")]
+    parts[0] = sql.SQL("name = %(name)s")
+    query = sql.SQL("SELECT id FROM users WHERE {}").format(sql.SQL(" AND ").join(parts))
+    # error: [unchecked-query]
+    return fetch_all(query, int)
+
+def fixed() -> list[int]:
+    parts = [sql.SQL("name IS NOT NULL"), sql.SQL("email IS NOT NULL")]
+    query = sql.SQL("SELECT id FROM users WHERE {}").format(sql.SQL(" AND ").join(parts))
+    return fetch_all(query, int)
+
+def opted_out(column: str) -> None:
+    fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), Any)
+    fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), t.Any)
+
+def run(query: sql.Composable) -> list[int]:
+    return fetch_all(query, int)
 ```
 
 ## Import aliases
@@ -99,104 +158,6 @@ def fetch_all[T](query: Annotated[LiteralString | psycopg.sql.Composable, SQL], 
 rows = fetch_all(psycopg.sql.SQL("SELECT id FROM users"), str)
 ```
 
-## Constants and Composed
-
-A name bound once at module or function scope is followed, and so is a
-module-level constant used inside `format()`.
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-COLUMNS = "id, name"
-USERS = sql.Identifier("users")
-
-def users() -> None:
-    query = sql.Composed([sql.SQL("SELECT " + COLUMNS + " FROM "), USERS])
-    # error: [column-type-mismatch]
-    fetch_all(query, tuple[int, int])
-```
-
-## Literal renders as NULL
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-def by_name(name: str) -> None:
-    # error: [column-type-mismatch]
-    fetch_all(sql.SQL("SELECT id FROM users WHERE name = {}").format(sql.Literal(name)), str)
-```
-
-## Dynamic parts stay unchecked
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-def by_column(column: str) -> list[int]:
-    # error: [unchecked-query]
-    return fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), int)
-```
-
-A list filled in place (`append`, `extend`, an item assigned) is not the list it was
-bound to, so a `.join()` of it is dynamic too:
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-def search(name: str | None, email: str | None) -> list[int]:
-    parts: list[sql.Composable] = []
-    if name is not None:
-        parts.append(sql.SQL("name = %(name)s"))
-    if email is not None:
-        parts.append(sql.SQL("email = %(email)s"))
-    query = sql.SQL("SELECT id FROM users WHERE {}").format(sql.SQL(" AND ").join(parts))
-    # error: [unchecked-query]
-    return fetch_all(query, int)
-
-def replaced(name: str) -> list[int]:
-    parts = [sql.SQL("TRUE")]
-    parts[0] = sql.SQL("name = %(name)s")
-    query = sql.SQL("SELECT id FROM users WHERE {}").format(sql.SQL(" AND ").join(parts))
-    # error: [unchecked-query]
-    return fetch_all(query, int)
-
-def fixed() -> list[int]:
-    parts = [sql.SQL("name IS NOT NULL"), sql.SQL("email IS NOT NULL")]
-    query = sql.SQL("SELECT id FROM users WHERE {}").format(sql.SQL(" AND ").join(parts))
-    return fetch_all(query, int)
-```
-
-`typing.Any` as the row type opts out explicitly, so it is not reported:
-
-```python
-import typing as t
-from typing import Annotated, Any, LiteralString
-from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
-
-def by_column(column: str) -> None:
-    # error:
-    fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), Any)
-    # error:
-    fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), t.Any)
-```
-
-A query that is no psycopg composition is skipped silently:
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-def run(query: sql.Composable) -> list[int]:
-    # error:
-    return fetch_all(query, int)
-```
-
 ## A class named `Any` does not opt out of unchecked-query
 
 ```python
@@ -213,14 +174,7 @@ def by_column(column: str) -> list[Any]:
     return fetch_all(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)), Any)
 ```
 
-## A --sql marker inside sql.SQL is not a stale rewrite
-
-```python
-from psycopg import sql
-
-# error:
-query = sql.SQL("--sql\nSELECT id, name FROM users")
-```
+## A --sql marker inside sql.SQL is left alone by rewrite
 
 `rewrite` leaves it alone:
 
@@ -231,16 +185,6 @@ query = sql.SQL("--sql\nSELECT id::INTEGER FROM users")
 # rewritten: from psycopg import sql
 # rewritten:
 # rewritten: query = sql.SQL("--sql\nSELECT id::INTEGER FROM users")
-```
-
-## A marker in the first literal reaches the checks
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-# error: [column-type-mismatch]
-rows = fetch_all(sql.SQL("--sql\nSELECT {} FROM users").format(sql.Identifier("id")), str)
 ```
 
 ## Rewrite still wraps next to sql.SQL, including with an aliased wrapper

@@ -65,38 +65,23 @@ b = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN NOT MATCHED THEN
 c = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = p.nickname"
 # error:
 d = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.name WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, s.name)"
-```
 
-## A condition on the write narrows its values
-
-A MERGE clause runs where its condition holds and those of the earlier clauses of its kind
-do not.
-
-```python
-# error:
+# A condition on the write narrows its values
+# A MERGE clause runs where its condition holds and those of the earlier clauses of its kind do not.
 a = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED AND s.tag IS NOT NULL THEN UPDATE SET first_name = s.tag"
 b = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN NOT MATCHED AND s.tag IS NOT NULL THEN INSERT (id, first_name) VALUES (s.id, s.tag)"
 c = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED AND s.tag IS NULL THEN DELETE WHEN MATCHED THEN UPDATE SET first_name = s.tag"
 d = "--sql\nINSERT INTO person (id, first_name, nickname) VALUES (1, 'a', NULL) ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.nickname WHERE EXCLUDED.nickname IS NOT NULL"
 e = "--sql\nINSERT INTO person (id, first_name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET first_name = person.nickname WHERE person.nickname IS NOT NULL"
-```
 
-A parameter's nullability is for the caller's types to tell, also through a VALUES list
-or `unnest` it fills.
-
-```python
-# error:
+# A parameter's nullability is for the caller's types to tell, also through a VALUES list or `unnest` it fills.
 a = "--sql\nUPDATE person SET first_name = s.name FROM (VALUES (%s, %s)) AS s(id, name) WHERE s.id = person.id"
 b = "--sql\nMERGE INTO person p USING (VALUES (%s, %s)) AS s(id, name) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.name WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, s.name)"
 c = "--sql\nINSERT INTO person (id, first_name) SELECT id, name FROM unnest(%s::int[], %s::text[]) AS s(id, name)"
-```
 
-A set operation's rows are each checked on their own.
-
-```python
+# A set operation's rows are each checked on their own.
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
 a = "--sql\nINSERT INTO person (id, first_name) SELECT 21, 'a' UNION ALL SELECT 22, NULL"
-# error:
 b = "--sql\nINSERT INTO person (id, first_name) SELECT id + 200, name FROM pet UNION SELECT id + 300, name FROM pet"
 ```
 

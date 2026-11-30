@@ -55,46 +55,22 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 
 ## Parameter rules
 
-### param-type-mismatch
-
 ```python
 from typing import Annotated, LiteralString
 from sqlty import SQL
 
 def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...]) -> None: ...
+
+def execute_named(query: Annotated[LiteralString, SQL], params: dict[str, object]) -> None: ...
 
 # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
 execute("SELECT 1 FROM users LIMIT %s", (b"1",))
-```
-
-### param-count-mismatch
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...]) -> None: ...
 
 # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
 execute("SELECT 1 FROM users WHERE id = %s AND name = %s", (1,))
-```
-
-### extra-param
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def execute(query: Annotated[LiteralString, SQL], params: dict[str, object]) -> None: ...
 
 # error: [extra-param] "call passes extra parameter 'name'"
-execute("SELECT 1 FROM users WHERE id = %(id)s", {"id": 1, "name": "a"})
-```
-
-### params-type-mismatch
-
-```python
-from sqlty import SQL
+execute_named("SELECT 1 FROM users WHERE id = %(id)s", {"id": 1, "name": "a"})
 
 # error: [params-type-mismatch] "tuple[int, int] has 2 items but the query has 1 parameter"
 q = SQL[tuple[int], tuple[int, int]]("--sql\nSELECT 1 FROM users LIMIT %s")
@@ -118,8 +94,6 @@ q = SQL[tuple[str]]("--sql\nSELECT name FROM users GROUP BY 1 ORDER BY name")
 
 ## Rewrite rules
 
-### narrow-type
-
 ```python
 from sqlty import SQL
 
@@ -127,15 +101,9 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error: [narrow-type] "SQL[int] should be SQL[tuple[int]]"
 count = SQL[int]("--sql\nSELECT count(*)::INTEGER FROM users")
-```
-
-### unchecked-query
-
-```python
-from sqlty import SQL
 
 # error: [unchecked-query] "--sql query is not plain string literals, so it is not checked or rewritten"
-q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM " + table)
+dynamic = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM " + table)
 ```
 
 ### dynamic-query

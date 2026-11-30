@@ -55,14 +55,11 @@ CREATE TABLE shipments (
 
 ## Single-column keys
 
-### Allowed
-
 The referenced column, either operand order; the same column of another row.
 
 ```python
 from sqlty import SQL
 
-# error:
 v1 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id")
 v2 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN customers c ON o.customer_id = c.id")
 v3 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o, customers c WHERE c.id = o.customer_id")
@@ -75,26 +72,14 @@ v7 = SQL[tuple[int]]("--sql\nSELECT n.vip_id FROM vip_notes n JOIN vip v ON v.cu
 v8 = SQL[tuple[int]]("--sql\nSELECT e.id FROM employees e JOIN employees m ON m.id = e.manager_id")
 v9 = SQL[tuple[int]]("--sql\nSELECT e.id FROM employees e JOIN employees p ON p.manager_id = e.manager_id")
 v10 = SQL[tuple[int]]("--sql\nSELECT e.id FROM employees e WHERE e.manager_id = e.id")
-```
 
-Two foreign keys referencing the same column (siblings), or reaching it through a
-chain of foreign keys:
-
-```python
-from sqlty import SQL
-
-# error:
+# Two foreign keys referencing the same column (siblings), or reaching it through a chain of foreign keys:
 a = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN vip v ON v.customer_id = o.customer_id")
 b = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN vip v USING (customer_id)")
 c = SQL[tuple[int]]("--sql\nSELECT n.vip_id FROM vip_notes n JOIN customers c ON c.id = n.vip_id")
 d = SQL[tuple[int]]("--sql\nSELECT n.vip_id FROM vip_notes n JOIN orders o ON o.customer_id = n.vip_id")
-```
 
-### Reported
-
-```python
-from sqlty import SQL
-
+# Reported.
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 v1 = SQL[tuple[str]]("--sql\nSELECT p.name FROM orders o JOIN products p ON p.id = o.customer_id")
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
@@ -121,15 +106,8 @@ v11 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN products p ON o.id 
 # Both sides hold a foreign key: each side is judged, the first failing one is reported.
 # error: [foreign-key-mismatch] "stock.product_id references products.id, not orders.customer_id"
 v12 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s JOIN orders o ON s.product_id = o.customer_id")
-```
 
-### In subqueries of conditions
-
-A subquery of a condition is judged in its own scope, which sees the outer one.
-
-```python
-from sqlty import SQL
-
+# A subquery of a condition is judged in its own scope, which sees the outer one.
 v1 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)")
 v2 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM customers c WHERE c.id IN (SELECT customer_id FROM orders))")
 
@@ -175,15 +153,12 @@ v6 = SQL[tuple[int]]("--sql\nSELECT 1 FROM reviews r JOIN orders o USING (custom
 
 ## Composite keys
 
-### Allowed
-
 Every column with its own referenced column, of one row, in any order, with `AND` and any
 other conditions; `USING`; the same key of another row.
 
 ```python
 from sqlty import SQL
 
-# error:
 v1 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region AND w.code = s.code")
 v2 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON s.code = w.code AND s.region = w.region AND s.product_id = 3")
 v3 = SQL[tuple[str]]("--sql\nSELECT code FROM stock JOIN warehouses USING (region, code)")
@@ -198,29 +173,15 @@ v9 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON (w.
 
 # A key with a column `IS NULL` references no row:
 v10 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region AND s.code IS NULL")
-```
 
-A key column and its referenced column equal to the same constant or parameter, as
-a tenant is:
-
-```python
-from sqlty import SQL
-
-# error:
+# A key column and its referenced column equal to the same constant or parameter, as a tenant is:
 v1 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.code = s.code AND w.region = $1 WHERE s.region = $1")
 v2 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.code = s.code AND w.region = 'eu' AND 'eu' = s.region")
 
 # A single-item `IN` list pins as `=` does:
 v3 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.code = s.code AND w.region IN ('eu') AND s.region IN ('eu')")
-```
 
-Equal through other columns, constants or parameters, as a tenant compared with a
-third table's is; `IS NOT DISTINCT FROM` reads as `=`, and a cast column as itself:
-
-```python
-from sqlty import SQL
-
-# error:
+# Equal through other columns, constants or parameters, as a tenant compared with a third table's is; `IS NOT DISTINCT FROM` reads as `=`, and a cast column as itself:
 v1 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN stock t ON t.region = s.region JOIN warehouses w ON w.region = t.region AND w.code = s.code")
 v2 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.code = s.code AND w.region = :r WHERE :r = s.region")
 v3 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region IS NOT DISTINCT FROM s.region AND w.code = s.code")
@@ -234,15 +195,8 @@ v8 = SQL[tuple[str]]("--sql\nSELECT s.code FROM stock s WHERE EXISTS (SELECT w.*
 v9 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region AND lower(w.code) = lower(s.code)")
 v10 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region AND COALESCE(w.code = s.code, false)")
 v11 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON CASE WHEN s.code = w.code THEN w.region = s.region END")
-```
 
-### Reported
-
-Columns swapped:
-
-```python
-from sqlty import SQL
-
+# Columns swapped:
 # error: [foreign-key-mismatch] "stock.region references warehouses.region, not warehouses.code"
 # error: [foreign-key-mismatch] "stock.code references warehouses.code, not warehouses.region"
 v1 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.code = s.region AND w.region = s.code")
@@ -321,42 +275,29 @@ CREATE TABLE tasks (
 );
 ```
 
-### Allowed
-
 ```python
 from sqlty import SQL
 
-# error:
 a = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id")
 b = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id JOIN users u ON u.tenant_id = t.tenant_id AND u.id = p.owner_id")
 c = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t WHERE t.assignee_id IN (SELECT u.id FROM users u WHERE u.tenant_id = t.tenant_id)")
 d = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t WHERE t.tenant_id = $1 AND t.assignee_id IN (SELECT id FROM users WHERE tenant_id = $1)")
 e = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t JOIN projects p ON p.tenant_id = t.tenant_id AND t.assignee_id = p.owner_id")
-```
 
-### Reported
-
-The rest of the key against no row, or a `?` written twice, which binds two parameters:
-
-```python
-from sqlty import SQL
-
+# The rest of the key against no row, or a `?` written twice, which binds two parameters:
 # error: [foreign-key-mismatch] "tasks (tenant_id, assignee_id) references users (tenant_id, id), compared with u on assignee_id only"
 a = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t JOIN users u ON u.id = t.assignee_id")
 # error: [foreign-key-mismatch] "tasks (tenant_id, assignee_id) references users (tenant_id, id), compared with users on assignee_id only"
 b = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t WHERE t.tenant_id = ? AND t.assignee_id IN (SELECT id FROM users WHERE tenant_id = ?)")
 ```
 
-## Tuples with `IN`
+## Tuples with `IN` and what is not judged
 
 Row values pair up by position, in `IN` lists and in `IN` subqueries, `NOT IN` too.
-
-### Allowed
 
 ```python
 from sqlty import SQL
 
-# error:
 v1 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s WHERE (s.region, s.code) IN (SELECT region, code FROM warehouses)")
 v2 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s WHERE (s.region, s.code) NOT IN (SELECT w.region, w.code FROM warehouses w)")
 v3 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s JOIN warehouses w ON (s.region, s.code) IN ((w.region, w.code), ('eu', 'a'))")
@@ -369,13 +310,8 @@ v9 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s, warehouses w WHERE (s.region
 
 # Siblings: both keys reference `warehouses (region, code)`.
 v10 = SQL[tuple[int]]("--sql\nSELECT 1 FROM shipments s WHERE (s.from_region, s.from_code) IN (SELECT to_region, to_code FROM shipments)")
-```
 
-### Reported
-
-```python
-from sqlty import SQL
-
+# Reported.
 # error: [foreign-key-mismatch] "stock.region references warehouses.region, not warehouses.code"
 # error: [foreign-key-mismatch] "stock.code references warehouses.code, not warehouses.region"
 v1 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s WHERE (s.region, s.code) IN (SELECT code, region FROM warehouses)")
@@ -391,16 +327,8 @@ v5 = SQL[tuple[int]]("--sql\nSELECT s.id FROM shipments s WHERE (s.from_region, 
 # Only part of the key in the tuple:
 # error: [foreign-key-mismatch] "stock (region, code) references warehouses (region, code), compared with warehouses on region only"
 v6 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s WHERE (s.region, s.product_id) IN (SELECT region, 1 FROM warehouses)")
-```
 
-## Not judged
-
-Neither side has a foreign key, constants, parameters, CTEs and derived tables.
-
-```python
-from sqlty import SQL
-
-# error:
+# Not judged: neither side has a foreign key, constants, parameters, CTEs and derived tables.
 v1 = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o JOIN products p ON p.id = o.id")
 v2 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id = 3")
 v3 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id = :customer")

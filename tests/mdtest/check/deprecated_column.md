@@ -58,6 +58,19 @@ q = SQL[tuple[str | None]]("--sql\nWITH u AS (SELECT email AS legacy_email FROM 
 # `SELECT *` is not a read by name
 # error: [select-star]
 q_2 = SQL[tuple[int, str | None, str | None]]("--sql\nSELECT * FROM users")
+
+# Upserts and multi-table updates write
+upsert = SQL("--sql\nINSERT INTO users (id, legacy_email) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET legacy_email = EXCLUDED.legacy_email")
+
+# error: [deprecated-column] "`users.legacy_email` is deprecated"
+upsert_read = SQL("--sql\nINSERT INTO users (id, email) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET email = users.legacy_email")
+
+# Grouping, ordering and inserted values
+# error: [deprecated-column] "`users.legacy_email` is deprecated"
+grouped = SQL[tuple[int]]("--sql\nSELECT count(*)::int FROM users GROUP BY legacy_email ORDER BY legacy_email")
+
+# error: [deprecated-column] "`users.legacy_email` is deprecated"
+inserted = SQL("--sql\nINSERT INTO users (id, email) SELECT id + 1000, legacy_email FROM users")
 ```
 
 ## Rule severity
@@ -74,23 +87,7 @@ from sqlty import SQL
 q = SQL[tuple[str | None]]("--sql\nSELECT legacy_email FROM users")
 ```
 
-## Upserts and multi-table updates write
-
-```python
-from sqlty import SQL
-
-# error:
-upsert = SQL("--sql\nINSERT INTO users (id, legacy_email) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET legacy_email = EXCLUDED.legacy_email")
-```
-
-```python
-from sqlty import SQL
-
-# error: [deprecated-column] "`users.legacy_email` is deprecated"
-upsert = SQL("--sql\nINSERT INTO users (id, email) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET email = users.legacy_email")
-```
-
-### In MySQL
+## In MySQL
 
 ```toml
 [tool.sqlty]
@@ -100,16 +97,11 @@ dialect = "mysql"
 ```python
 from sqlty import SQL
 
-# error:
 q = SQL("-- sql\nUPDATE users u JOIN orders o ON o.user_id = u.id SET u.legacy_email = %s WHERE o.id = %s")
-```
-
-```python
-from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
 # error: [missing-where] "`UPDATE` without `WHERE` changes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
-q = SQL("-- sql\nUPDATE users u JOIN orders o ON o.user_id = u.id SET o.id = u.legacy_email")
+r = SQL("-- sql\nUPDATE users u JOIN orders o ON o.user_id = u.id SET o.id = u.legacy_email")
 ```
 
 ## A field of a deprecated composite column
@@ -133,18 +125,3 @@ from sqlty import SQL
 q = SQL[tuple[str | None]]("--sql\nSELECT (legacy_addr).* FROM people")
 ```
 
-## Grouping, ordering and inserted values
-
-```python
-from sqlty import SQL
-
-# error: [deprecated-column] "`users.legacy_email` is deprecated"
-q = SQL[tuple[int]]("--sql\nSELECT count(*)::int FROM users GROUP BY legacy_email ORDER BY legacy_email")
-```
-
-```python
-from sqlty import SQL
-
-# error: [deprecated-column] "`users.legacy_email` is deprecated"
-q = SQL("--sql\nINSERT INTO users (id, email) SELECT id + 1000, legacy_email FROM users")
-```

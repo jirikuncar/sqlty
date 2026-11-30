@@ -81,10 +81,14 @@ query = SQL[User]("--sql\nSELECT id FROM users")
 ## Undeclared columns
 
 `extra="forbid"` rejects them, also as a class `Config`. `ignore` is the default: the
-column is fetched and dropped, and still reported.
+column is fetched and dropped, and still reported. `extra="allow"` keeps them. So may a
+config not read from source: a shared constant, a spread and an inherited config. A model
+nested in a JSON column reads its keys as a row reads columns: by alias, with undeclared
+keys reported unless the model allows them.
 
 ```python
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated, LiteralString
+from pydantic import BaseModel, ConfigDict, Field
 from sqlty import SQL
 
 class User(BaseModel):
@@ -93,41 +97,8 @@ class User(BaseModel):
 
 # error: [typeddict-key-mismatch] "User has no field for query column 'name'"
 query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
 
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class User(BaseModel):
-    id: int
-
-    class Config:
-        extra = "forbid"
-
-# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-class User(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: int
-
-# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-`extra="allow"` keeps them. So may a config not read from source: a shared constant, a
-spread and an inherited config.
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
+# `extra="allow"` keeps the columns, also from a shared constant, a spread and an inherited config.
 CONFIG = ConfigDict(extra="allow")
 
 class Allowing(BaseModel):
@@ -148,23 +119,12 @@ class Base(BaseModel):
 class Child(Base):
     id: int
 
-# error:
 allowing = SQL[Allowing]("--sql\nSELECT id, name FROM users")
 shared = SQL[Shared]("--sql\nSELECT id, name FROM users")
 spread = SQL[Spread]("--sql\nSELECT id, name FROM users")
 child = SQL[Child]("--sql\nSELECT id, name FROM users")
-```
 
-## Extra keys of a JSON object built into a model
-
-A model nested in a JSON column reads its keys as a row reads columns: by alias, with
-undeclared keys reported unless the model allows them.
-
-```python
-from typing import Annotated, LiteralString
-from pydantic import BaseModel, ConfigDict, Field
-from sqlty import SQL
-
+# A model nested in a JSON column reads its keys by alias.
 def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> T: ...
 
 class Info(BaseModel):
@@ -195,4 +155,30 @@ aliased = fetch_one("SELECT jsonb_build_object('name', 'a'::TEXT) AS info", Alia
 # error: [typeddict-key-mismatch] "Info has no field for query column 'id'"
 # error: [typeddict-key-mismatch] "Info has no field for query column 'password_hash'"
 user = fetch_one("SELECT 1::INTEGER AS id, 'a'::TEXT AS name, 'x'::TEXT AS password_hash", Info)
+```
+
+```python
+from pydantic import BaseModel
+from sqlty import SQL
+
+class User(BaseModel):
+    id: int
+
+    class Config:
+        extra = "forbid"
+
+# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
+query = SQL[User]("--sql\nSELECT id, name FROM users")
+```
+
+```python
+from pydantic import BaseModel, ConfigDict
+from sqlty import SQL
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: int
+
+# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
+query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```

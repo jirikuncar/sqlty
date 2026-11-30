@@ -15,51 +15,30 @@ their bases (PEP 728). Key-set violations are `typeddict-key-mismatch`.
 `ReadOnly`, `Required` and `NotRequired` are stripped, and a `NotRequired` key may be absent from an open TypedDict.
 
 ```python
-from typing import ReadOnly, TypedDict
+import typing
+from typing import NotRequired, NotRequired as Opt, ReadOnly, TypedDict
 from sqlty import SQL
 
-class User(TypedDict):
+class Plain(TypedDict):
     id: ReadOnly[int]
     name: ReadOnly[str | None]
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-```python
-from typing import ReadOnly, TypedDict
-from sqlty import SQL
 
 class User(TypedDict):
     id: ReadOnly[str]
 
-# error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
-```
-
-```python
-import typing
-from typing import NotRequired as Opt
-from sqlty import SQL
-
-class User(typing.TypedDict, total=False):
+class Marked(typing.TypedDict, total=False):
     id: typing.Required[typing.ReadOnly[int]]
     name: Opt[typing.ReadOnly[str]]
 
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-```python
-from typing import NotRequired, TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
+class Absent(TypedDict):
     id: int
     name: NotRequired[str]
 
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
-# error:
+a = SQL[Plain]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
+b = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
+c = SQL[Marked]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+d = SQL[Absent]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
 ## Closed TypedDicts
@@ -67,39 +46,25 @@ q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
 A closed TypedDict matches columns by key.
 
 ```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict, closed=True):
-    id: int
-    name: str
-
-q = SQL[User]("--sql\nSELECT name::TEXT, id::INTEGER FROM users")
-# error:
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict, closed=True):
-    id: int
-    name: str
-
-# error: [column-count-mismatch] "User has 2 fields but query returns 3 columns"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT, email::TEXT FROM users")
-```
-
-```python
 from typing import NotRequired, TypedDict
 from sqlty import SQL
 
+class Keyed(TypedDict, closed=True):
+    id: int
+    name: str
+
 class User(TypedDict, closed=True):
+    id: int
+    name: str
+
+class Lax(TypedDict, closed=True):
     id: int
     email: NotRequired[str]
 
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
-# error:
+a = SQL[Keyed]("--sql\nSELECT name::TEXT, id::INTEGER FROM users")
+# error: [column-count-mismatch] "User has 2 fields but query returns 3 columns"
+b = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT, email::TEXT FROM users")
+c = SQL[Lax]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
 ```python
@@ -132,47 +97,25 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 Extra columns must match the `extra_items` type, and `Never` or `NoReturn` closes the TypedDict.
 
 ```python
-from typing import ReadOnly, TypedDict
+from typing import Never, ReadOnly, TypedDict
 from sqlty import SQL
 
-class Metrics(TypedDict, extra_items=ReadOnly[int]):
+class Flex(TypedDict, extra_items=ReadOnly[int]):
     day: str
-
-q = SQL[Metrics]("--sql\nSELECT day::TEXT, views::INTEGER, clicks::INTEGER FROM stats")
-# error:
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
 
 class Metrics(TypedDict, extra_items=int):
     day: str
-
-# error: [column-type-mismatch] "Metrics.ratio is extra_items int but query column 'ratio' infers float"
-q = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Metrics(TypedDict, extra_items=int):
-    day: str
-
-# error: [typeddict-key-mismatch] "Metrics.day is required but missing from query"
-q = SQL[Metrics]("--sql\nSELECT views::INTEGER FROM stats")
-```
-
-```python
-from typing import Never, TypedDict
-from sqlty import SQL
 
 class User(TypedDict, extra_items=Never):
     id: int
 
+a = SQL[Flex]("--sql\nSELECT day::TEXT, views::INTEGER, clicks::INTEGER FROM stats")
+# error: [column-type-mismatch] "Metrics.ratio is extra_items int but query column 'ratio' infers float"
+b = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
+# error: [typeddict-key-mismatch] "Metrics.day is required but missing from query"
+c = SQL[Metrics]("--sql\nSELECT views::INTEGER FROM stats")
 # error: [column-count-mismatch] "User has 1 fields but query returns 2 columns"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+d = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
 ```python
@@ -205,9 +148,17 @@ class Base(TypedDict, closed=True):
 class User(Base):
     note: ReadOnly[str]
 
+class Counts(TypedDict, extra_items=int):
+    day: str
+
+class Metrics(Counts):
+    pass
+
 # error: [typeddict-key-mismatch] "User has no key for query column 'email'"
 # error: [typeddict-key-mismatch] "User.note is required but missing from query"
-q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
+a = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
+# error: [column-type-mismatch] "Metrics.ratio is extra_items int but query column 'ratio' infers float"
+b = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
 ```
 
 ```python
@@ -244,20 +195,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 from typing import TypedDict
 from sqlty import SQL
 
-class Base(TypedDict, extra_items=int):
-    day: str
-
-class Metrics(Base):
-    pass
-
-# error: [column-type-mismatch] "Metrics.ratio is extra_items int but query column 'ratio' infers float"
-q = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
 class Base(TypedDict):
     id: int
 
@@ -276,39 +213,25 @@ An import that cannot be resolved forces the AST fallback, which reads the same 
 ```python
 import typing as t
 import not_installed
+from typing import Never as Nothing, NotRequired, TypedDict
 from sqlty import SQL
 
-class User(t.TypedDict):
+class Plain(t.TypedDict):
     id: t.ReadOnly[int]
     name: t.NotRequired[t.ReadOnly[str]]
 
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-```python
-import not_installed
-from typing import TypedDict
-from sqlty import SQL
-
 class Metrics(TypedDict, extra_items=int):
     day: str
-
-# error: [column-type-mismatch] "Metrics.ratio is extra_items int but query column 'ratio' infers float"
-q = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
-```
-
-```python
-import not_installed
-from typing import Never as Nothing, NotRequired, TypedDict
-from sqlty import SQL
 
 class User(TypedDict, extra_items=Nothing):
     id: int
     name: NotRequired[str]
 
+a = SQL[Plain]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error: [column-type-mismatch] "Metrics.ratio is extra_items int but query column 'ratio' infers float"
+b = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
 # error: [typeddict-key-mismatch] "User has no key for query column 'email'"
-q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
+c = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 ```
 
 ```python

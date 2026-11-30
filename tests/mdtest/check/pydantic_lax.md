@@ -22,51 +22,38 @@ schema = "schema.sql"
 
 ## Lax mode accepts conversions Pydantic performs
 
+Pydantic models take `Decimal` for `int`, `int` for `Decimal` and the like. `TypedDict` rows are not
+converted, and conversions Pydantic rejects are still reported.
+
 ```python
-import datetime
+import datetime as dt
 from decimal import Decimal
+from typing import TypedDict
 from pydantic import BaseModel
 from sqlty import SQL
 
-class Usage(BaseModel):
+class Converted(BaseModel):
     total: int
     price: Decimal
     active: bool
-    day: datetime.datetime
+    day: dt.datetime
 
-# error:
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total, id AS price, active, day FROM usage GROUP BY id, active, day")
-```
-
-## TypedDict rows are not converted
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Usage(TypedDict):
+class Typed(TypedDict):
     total: int
 
-# error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-## Conversions Pydantic rejects are still reported
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class Usage(BaseModel):
+class Rejected(BaseModel):
     total: str
 
+query = SQL[Converted]("--sql\nSELECT sum(records) AS total, id AS price, active, day FROM usage GROUP BY id, active, day")
 # error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
+typed = SQL[Typed]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch]
+rejected = SQL[Rejected]("--sql\nSELECT sum(records) AS total FROM usage")
 ```
 
 ## Each conversion, lax and strict
 
-### Decimal to int
+### Decimal and float to int
 
 ```python
 from pydantic import BaseModel, ConfigDict
@@ -79,27 +66,12 @@ class Strict(BaseModel):
     model_config = ConfigDict(strict=True)
     value: int
 
-lax = SQL[Lax]("--sql\nSELECT price AS value FROM usage")
+lax_decimal = SQL[Lax]("--sql\nSELECT price AS value FROM usage")
 # error: [column-type-mismatch] "Strict.value is int but query column 'value' infers decimal.Decimal"
-strict = SQL[Strict]("--sql\nSELECT price AS value FROM usage")
-```
-
-### float to int
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-class Lax(BaseModel):
-    value: int
-
-class Strict(BaseModel):
-    model_config = ConfigDict(strict=True)
-    value: int
-
-lax = SQL[Lax]("--sql\nSELECT ratio AS value FROM usage")
+strict_decimal = SQL[Strict]("--sql\nSELECT price AS value FROM usage")
+lax_float = SQL[Lax]("--sql\nSELECT ratio AS value FROM usage")
 # error: [column-type-mismatch] "Strict.value is int but query column 'value' infers float"
-strict = SQL[Strict]("--sql\nSELECT ratio AS value FROM usage")
+strict_float = SQL[Strict]("--sql\nSELECT ratio AS value FROM usage")
 ```
 
 ### int to Decimal
@@ -158,9 +130,13 @@ lax = SQL[Lax]("--sql\nSELECT active AS value FROM usage")
 strict = SQL[Strict]("--sql\nSELECT active AS value FROM usage")
 ```
 
-### date to datetime
+### Dates and datetimes
+
+A `date` field accepts a `datetime` column in strict mode too: `datetime` is a
+subclass of `date`.
 
 ```python
+import datetime as dt
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 from sqlty import SQL
@@ -172,31 +148,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(strict=True)
     value: datetime
 
-lax = SQL[Lax]("--sql\nSELECT day AS value FROM usage")
-# error: [column-type-mismatch] "Strict.value is datetime but query column 'value' infers datetime.date"
-strict = SQL[Strict]("--sql\nSELECT day AS value FROM usage")
-```
-
-### datetime to date
-
-A `date` field accepts a `datetime` column in strict mode too: `datetime` is a
-subclass of `date`.
-
-```python
-import datetime as dt
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-class Lax(BaseModel):
+class LaxDate(BaseModel):
     value: dt.date
 
-class Strict(BaseModel):
+class StrictDate(BaseModel):
     model_config = ConfigDict(strict=True)
     value: dt.date
 
-lax = SQL[Lax]("--sql\nSELECT created AS value FROM usage")
-# error:
-strict = SQL[Strict]("--sql\nSELECT created AS value FROM usage")
+lax = SQL[Lax]("--sql\nSELECT day AS value FROM usage")
+# error: [column-type-mismatch] "Strict.value is datetime but query column 'value' infers datetime.date"
+strict = SQL[Strict]("--sql\nSELECT day AS value FROM usage")
+lax_date = SQL[LaxDate]("--sql\nSELECT created AS value FROM usage")
+strict_date = SQL[StrictDate]("--sql\nSELECT created AS value FROM usage")
 ```
 
 ### list to tuple, set, frozenset and deque
@@ -231,88 +194,48 @@ strict = SQL[Strict]("--sql\nSELECT ARRAY['x']::TEXT[] AS tags")
 
 A strict model or field reports the conversions that lax mode accepts.
 
-### `ConfigDict(strict=True)`
+### Strict model and field forms
 
 ```python
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field
 from sqlty import SQL
 
-class Usage(BaseModel):
+class FromConfigDict(BaseModel):
     model_config = ConfigDict(strict=True)
     total: int
 
-# error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-### `Field(strict=True)`
-
-```python
-from pydantic import BaseModel, Field
-from sqlty import SQL
-
-class Usage(BaseModel):
+class FromField(BaseModel):
     total: int = Field(strict=True)
 
-# error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-### Class keyword
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class Usage(BaseModel, strict=True):
+class FromKeyword(BaseModel, strict=True):
     total: int
 
-# error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-### `class Config`
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class Usage(BaseModel):
+class FromConfig(BaseModel):
     class Config:
         strict = True
 
     total: int
 
-# error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-### `model_config` dict
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class Usage(BaseModel):
+class FromDict(BaseModel):
     model_config = {"strict": True}
     total: int
 
-# error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-### `Field(strict=True)` in `Annotated`
-
-```python
-from typing import Annotated
-from pydantic import BaseModel, Field
-from sqlty import SQL
-
-class Usage(BaseModel):
+class FromAnnotatedField(BaseModel):
     total: Annotated[int, Field(strict=True)]
 
 # error: [column-type-mismatch]
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
+config_dict = SQL[FromConfigDict]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch]
+field = SQL[FromField]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch]
+keyword = SQL[FromKeyword]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch]
+config = SQL[FromConfig]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch]
+config_dict_literal = SQL[FromDict]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch]
+annotated_field = SQL[FromAnnotatedField]("--sql\nSELECT sum(records) AS total FROM usage")
 ```
 
 ### `Strict()` in `Annotated`
@@ -330,33 +253,29 @@ class Usage(BaseModel):
 query = SQL[Usage]("--sql\nSELECT sum(records) AS total, active FROM usage GROUP BY active")
 ```
 
-### Other metadata stays lax, `Optional` is looked through
+### Strict types and lax metadata
+
+Other metadata stays lax, `Optional` is looked through.
 
 ```python
 from typing import Annotated, Optional
 from annotated_types import Gt
-from pydantic import BaseModel, StrictInt
-from sqlty import SQL
-
-class Usage(BaseModel):
-    total: Annotated[int, Gt(0)] | None
-    peak: Optional[StrictInt]
-
-# error: [column-type-mismatch] "Usage.peak is StrictInt but query column 'peak' infers decimal.Decimal"
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total, sum(records) AS peak FROM usage")
-```
-
-### `StrictInt`
-
-```python
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, StrictStr
+from pydantic.types import StrictFloat
 from sqlty import SQL
 
 class Usage(BaseModel):
     total: StrictInt | None = Field(default=None, strict=False)
+    peak: Optional[StrictInt]
+    limited: Annotated[int, Gt(0)] | None
+    ratio: StrictFloat
+    name: StrictStr
 
 # error: [column-type-mismatch] "Usage.total is StrictInt but query column 'total' infers decimal.Decimal"
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total FROM usage")
+# error: [column-type-mismatch] "Usage.peak is StrictInt but query column 'peak' infers decimal.Decimal"
+# error: [column-type-mismatch] "Usage.ratio is StrictFloat but query column 'ratio' infers decimal.Decimal"
+# error: [column-type-mismatch] "Usage.name is StrictStr but query column 'name' infers int"
+query = SQL[Usage]("--sql\nSELECT sum(records) AS total, sum(records) AS peak, sum(records) AS limited, price AS ratio, id AS name FROM usage GROUP BY price, id")
 ```
 
 ### `StrictBool`
@@ -372,33 +291,6 @@ class Usage(pydantic.BaseModel):
 query = SQL[Usage]("--sql\nSELECT active FROM usage")
 ```
 
-### `StrictFloat`
-
-```python
-from pydantic import BaseModel
-from pydantic.types import StrictFloat
-from sqlty import SQL
-
-class Usage(BaseModel):
-    ratio: StrictFloat
-
-# error: [column-type-mismatch] "Usage.ratio is StrictFloat but query column 'ratio' infers decimal.Decimal"
-query = SQL[Usage]("--sql\nSELECT price AS ratio FROM usage")
-```
-
-### `StrictStr`
-
-```python
-from pydantic import BaseModel, StrictStr
-from sqlty import SQL
-
-class Usage(BaseModel):
-    name: StrictStr
-
-# error: [column-type-mismatch] "Usage.name is StrictStr but query column 'name' infers int"
-query = SQL[Usage]("--sql\nSELECT id AS name FROM usage")
-```
-
 ### A lax field in a strict model
 
 ```python
@@ -412,6 +304,22 @@ class Usage(BaseModel):
 
 # error: [column-type-mismatch] "Usage.active is bool but query column 'active' infers int"
 query = SQL[Usage]("--sql\nSELECT sum(records) AS total, active FROM usage GROUP BY active")
+```
+
+### Strict members of a union
+
+```python
+from typing import Annotated, Union
+from pydantic import BaseModel, Strict, StrictInt
+from sqlty import SQL
+
+class Usage(BaseModel):
+    total: Annotated[int, Strict()] | None
+    records: Union[StrictInt, None]
+
+# error: [column-type-mismatch] "Usage.total is Annotated[int, Strict()] but query column 'total' infers decimal.Decimal"
+# error: [column-type-mismatch] "Usage.records is Union[StrictInt, None] but query column 'records' infers decimal.Decimal"
+query = SQL[Usage]("--sql\nSELECT sum(records) AS total, sum(records) AS records FROM usage")
 ```
 
 ## Pydantic dataclasses
@@ -444,10 +352,15 @@ configured = SQL[Configured]("--sql\nSELECT sum(records) AS total FROM usage")
 
 ## Other row types are not converted
 
+A nested import does not rebind the module-level `dataclass`.
+
 ```python
 from dataclasses import dataclass
 from typing import NamedTuple
 from sqlty import SQL
+
+def convert() -> None:
+    from pydantic.dataclasses import dataclass
 
 @dataclass
 class Plain:
@@ -460,39 +373,6 @@ class Tuple(NamedTuple):
 plain = SQL[Plain]("--sql\nSELECT sum(records) AS total FROM usage")
 # error: [column-type-mismatch] "Tuple.total is int but query column 'total' infers decimal.Decimal"
 named = SQL[Tuple]("--sql\nSELECT sum(records) AS total FROM usage")
-```
-
-## Strict members of a union
-
-```python
-from typing import Annotated, Union
-from pydantic import BaseModel, Strict, StrictInt
-from sqlty import SQL
-
-class Usage(BaseModel):
-    total: Annotated[int, Strict()] | None
-    records: Union[StrictInt, None]
-
-# error: [column-type-mismatch] "Usage.total is Annotated[int, Strict()] but query column 'total' infers decimal.Decimal"
-# error: [column-type-mismatch] "Usage.records is Union[StrictInt, None] but query column 'records' infers decimal.Decimal"
-query = SQL[Usage]("--sql\nSELECT sum(records) AS total, sum(records) AS records FROM usage")
-```
-
-## A nested import does not rebind a module-level name
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-def convert() -> None:
-    from pydantic.dataclasses import dataclass
-
-@dataclass
-class Plain:
-    total: int
-
-# error: [column-type-mismatch]
-plain = SQL[Plain]("--sql\nSELECT sum(records) AS total FROM usage")
 ```
 
 ## Rows named in `coerce-row-types`
@@ -545,39 +425,23 @@ class Day(TypedDict):
     created: datetime.datetime
 ```
 
-### Fields take the conversions and inputs of a model
+Each field takes the conversions and inputs of a model, a row not named stays strict, and a coerced
+field still rejects what Pydantic does not convert.
 
 ```python
 from sqlty import SQL
-from rows import Child, Pair, Usage
+from rows import Base, Child, Pair, Strict, Usage
 from pkg import Day
 
 usage = SQL[Usage]("--sql\nSELECT price AS total, 'low'::TEXT AS level FROM usage")
 child = SQL[Child]("--sql\nSELECT price AS total, 'x'::TEXT AS token, day AS created FROM usage")
 pair = SQL[Pair]("--sql\nSELECT price AS total, active FROM usage")
 day = SQL[Day]("--sql\nSELECT day AS created FROM usage")
-# error:
-```
-
-### A row not named stays strict
-
-```python
-from sqlty import SQL
-from rows import Base, Strict
-
 # error: [column-type-mismatch] "Strict.total is int but query column 'total' infers decimal.Decimal"
 strict = SQL[Strict]("--sql\nSELECT price AS total FROM usage")
 # error: [column-type-mismatch] "Base.total is int but query column 'total' infers decimal.Decimal"
 # error: [column-type-mismatch] "Base.token is SecretStr but query column 'token' infers str"
 base = SQL[Base]("--sql\nSELECT price AS total, 'x'::TEXT AS token FROM usage")
-```
-
-### A coerced field still rejects what Pydantic does not convert
-
-```python
-from sqlty import SQL
-from rows import Usage
-
 # error: [column-type-mismatch] "Usage.total is int but query column 'total' infers str"
-usage = SQL[Usage]("--sql\nSELECT 'x'::TEXT AS total, 'low'::TEXT AS level FROM usage")
+rejected = SQL[Usage]("--sql\nSELECT 'x'::TEXT AS total, 'low'::TEXT AS level FROM usage")
 ```

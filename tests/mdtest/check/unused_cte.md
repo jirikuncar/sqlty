@@ -19,7 +19,6 @@ a = SQL("--sql\nWITH unused AS (SELECT 1) SELECT 2")
 b = SQL("--sql\nWITH a AS (SELECT 1 AS x), b AS (SELECT x FROM a) SELECT 2")
 
 # Reads by a later CTE, a subquery, `TABLE` and a recursive CTE read by the statement count:
-# error:
 a_2 = SQL("--sql\nWITH a AS (SELECT 1 AS x), b AS (SELECT x FROM a) SELECT x FROM b")
 b_2 = SQL("--sql\nWITH a AS (SELECT 1 AS x) SELECT 2 WHERE 1 IN (SELECT x FROM a)")
 c = SQL("--sql\nWITH a AS (SELECT 1 AS x) TABLE a")
@@ -65,7 +64,6 @@ from sqlty import SQL
 a = SQL("--sql\nWITH unused AS (SELECT 1) SELECT 2")
 
 # Any CTE of a SQLite `WITH` may read any other, `RECURSIVE` or not:
-# error:
 a_2 = SQL("--sql\nWITH a AS (SELECT * FROM b), b AS (SELECT 1 AS x) SELECT * FROM a")
 b = SQL("--sql\nWITH r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r")
 ```
@@ -82,6 +80,5 @@ from sqlty import SQL
 
 # error: [unused-cte] "CTE `unused` is never read"
 a = SQL("--sql\nWITH unused AS (SELECT 1) SELECT 2")
-# error:
 b = SQL("--sql\nWITH a AS (SELECT 1 AS x) FROM a")
 ```

@@ -114,7 +114,8 @@ q = SQL[tuple[str]]("--sql\nSELECT 1::INTEGER" + suffix)
 ```
 
 `SQL[Any]` opts out explicitly, so it is not reported. `Any` is resolved
-through the module's `typing` imports, aliases and `Annotated` included.
+through the module's `typing` imports, aliases and `Annotated` included. An f-string is reported
+once, and `SQL[Any]` skips only `unchecked-query`.
 
 ```python
 import typing
@@ -123,7 +124,6 @@ from typing import Annotated, Any
 from typing import Any as A
 from sqlty import SQL
 
-# error:
 q = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 r = SQL[typing.Any](r"--sql\nSELECT 1::INTEGER")
 s = SQL[A]("--sql\nSELECT 1::INTEGER" + suffix)
@@ -134,6 +134,12 @@ w = SQL[
     Any  # dynamic
 ]("--sql\nSELECT 1::INTEGER" + suffix)
 ž = "ř"; x = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
+# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
+y = SQL[Any](f"--sql\nSELECT {column} FROM users")
+# error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
+z = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
+# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
+aa = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## A name `Any` that is not `typing.Any` does not opt out
@@ -147,22 +153,6 @@ class Any: ...
 q = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 # error: [unchecked-query] "--sql query is not plain string literals, so it is not checked or rewritten"
 r = SQL[models.Any]("--sql\nSELECT 1::INTEGER" + suffix)
-```
-
-## Interpolated strings in a wrapper are reported
-
-An f-string is reported once, and `SQL[Any]` skips only `unchecked-query`.
-
-```python
-from typing import Any
-from sqlty import SQL
-
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-q = SQL[Any](f"--sql\nSELECT {column} FROM users")
-# error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
-r = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-s = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## Interpolated or raw parts skip the whole concatenation

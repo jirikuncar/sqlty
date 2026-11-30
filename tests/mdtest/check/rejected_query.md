@@ -17,6 +17,9 @@ CREATE TABLE t (i INT, d DATE, ts TIMESTAMPTZ, b BOOLEAN NOT NULL, tx TEXT, n NU
 
 ## Results of different type categories
 
+Numbers, dates and timestamps promote; a string literal, `NULL` and a parameter
+take the type of the other results. `SELECT *` with no `FROM` selects no columns.
+
 ```python
 from sqlty import SQL
 
@@ -28,17 +31,12 @@ b = SQL("--sql\nSELECT CASE WHEN b THEN true ELSE 1 END FROM t")
 c = SQL("--sql\nSELECT CASE WHEN b THEN iv ELSE tm END FROM t")
 # error: [rejected-query] "argument types INT and DATE cannot be matched"
 d = SQL("--sql\nSELECT coalesce(i, d) FROM t")
-```
+# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+e = SQL("--sql\nSELECT *")
 
-Numbers, dates and timestamps promote; a string literal, `NULL` and a parameter
-take the type of the other results.
-
-```python
-from sqlty import SQL
-
-# error:
-a = SQL("--sql\nSELECT greatest(i, n), coalesce(d, ts), coalesce(d, '2020-01-01') FROM t")
-b = SQL("--sql\nSELECT coalesce(i, $1), CASE WHEN b THEN NULL ELSE d END FROM t")
+# The types promote.
+f = SQL("--sql\nSELECT greatest(i, n), coalesce(d, ts), coalesce(d, '2020-01-01') FROM t")
+g = SQL("--sql\nSELECT coalesce(i, $1), CASE WHEN b THEN NULL ELSE d END FROM t")
 ```
 
 ## JSON and UUID match no other category
@@ -79,9 +77,10 @@ SELECT coalesce(j, tx) AS a, CASE WHEN b THEN u ELSE tx END AS c FROM d
 -- columns: c: None (None)
 ```
 
-## Other dialects
+## SQLite
 
-Only PostgreSQL is judged: MySQL and SQLite convert the results.
+Only PostgreSQL judges the types of results: SQLite converts them. `SELECT *` with no `FROM`
+selects no columns. A hex literal is a 64-bit integer, in two's complement.
 
 ```toml
 [tool.sqlty]
@@ -91,34 +90,15 @@ dialect = "sqlite"
 ```python
 from sqlty import SQL
 
-# error:
 a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END FROM t")
-```
-
-## SELECT * with no FROM
-
-```python
-from sqlty import SQL
-
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
-a = SQL("--sql\nSELECT *")
+b = SQL("--sql\nSELECT *")
+# error: [rejected-query] "hex literal too big: 0x1FFFFFFFFFFFFFFFF"
+c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
+d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
 ```
 
-### SQLite
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-```
-
-```python
-from sqlty import SQL
-
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
-a = SQL("--sql\nSELECT *")
-```
-
-### MySQL
+## MySQL
 
 ```toml
 [tool.sqlty]
@@ -132,7 +112,7 @@ from sqlty import SQL
 a = SQL("-- sql\nSELECT *")
 ```
 
-### DuckDB
+## DuckDB
 
 ```toml
 [tool.sqlty]
@@ -146,7 +126,7 @@ from sqlty import SQL
 a = SQL("--sql\nSELECT *")
 ```
 
-### ClickHouse reads system.one
+## ClickHouse reads system.one
 
 ```toml
 [tool.sqlty]
@@ -158,22 +138,4 @@ from sqlty import SQL
 
 # error:
 a = SQL("--sql\nSELECT *")
-```
-
-## SQLite hex literals
-
-A hex literal is a 64-bit integer, in two's complement.
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-```
-
-```python
-from sqlty import SQL
-
-# error: [rejected-query] "hex literal too big: 0x1FFFFFFFFFFFFFFFF"
-a = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
-# error:
-b = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
 ```

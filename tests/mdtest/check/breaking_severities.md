@@ -29,20 +29,17 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
 
 ## An unset name rule is turned on
 
-Nothing is configured, so the dropped function is reported.
+Nothing is configured, so the dropped function is reported, in the select list and
+outside it, unless an inline comment suppresses it.
 
 ```python
 # error: [unknown-function] "slug"
 slugs = "--sql\nSELECT slug(id) FROM users"
-```
 
-## A dropped function called in `WHERE`
-
-A call outside the select list is checked against the other schema too.
-
-```python
 # error: [unknown-function] "slug"
 filtered = "--sql\nSELECT id FROM users WHERE slug(id) = 'a'"
+
+suppressed = "--sql\nSELECT slug(id) FROM users"  # sqlty: ignore[unknown-function]
 ```
 
 ## A rule the project ignores stays ignored
@@ -89,11 +86,4 @@ CREATE FUNCTION slug(id INTEGER) RETURNS TEXT AS 'SELECT id::text' LANGUAGE sql 
 ```python
 # error:
 shapes = "--sql\nSELECT st_asgeojson(bio) FROM users"
-```
-
-## An inline suppression holds
-
-```python
-# error:
-slugs = "--sql\nSELECT slug(id) FROM users"  # sqlty: ignore[unknown-function]
 ```

@@ -39,13 +39,10 @@ q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users WHERE ltrim(name, 'x', '
 q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
 # error: [argument-count-mismatch]
 q = SQL[tuple[str | None]]("--sql\nSELECT substring(name) FROM users")
-# error:
 r = SQL[tuple[str | None, str | None]]("--sql\nSELECT substring(name FROM 2), substring(name FOR 1) FROM users")
-# error:
 q = SQL[tuple[str | None, str | None, str, str | None]](
     "--sql\nSELECT ltrim(name), ltrim(name, 'x'), concat(name, name, name), lpad(id) FROM users"
 )
-# error:
 q = SQL[tuple[int]]("--sql\nSELECT count(*) FROM users")
 q = SQL[tuple[str]]("--sql\nSELECT make_interval(days => 1)::text")
 r = SQL[tuple[str]]("--sql\nSELECT row_to_json(u.*)::text FROM users u")
@@ -112,15 +109,10 @@ from sqlty import SQL
 
 # error: [argument-count-mismatch] "`lower` takes 1 argument, got 2: lower(string: VARCHAR) -> VARCHAR"
 q = SQL[tuple[str | None]]("--sql\nSELECT lower(name, name) FROM users")
-```
 
-A star stands for the columns it reads, so it is not counted.
-
-```python
-from sqlty import SQL
-
+# A star stands for the columns it reads, so it is not counted.
 # error: [unknown-function] "function `struct_pack` is not known to sqlty"
-q = SQL("--sql\nSELECT struct_pack(*) FROM users")
+r = SQL("--sql\nSELECT struct_pack(*) FROM users")
 ```
 
 ## SQLite

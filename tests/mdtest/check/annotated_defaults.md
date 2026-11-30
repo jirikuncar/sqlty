@@ -18,74 +18,48 @@ schema = "schema.sql"
 ```
 
 ## TypedDict fields with a default
+## TypedDict fields with a default
 
-A `Field(default_factory=...)` in the `Annotated` metadata makes the field optional.
-
-```python
-from typing import Annotated, TypedDict
-from pydantic import Field
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str
-    tags: Annotated[list[str], Field(default_factory=list)]
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-A `Field(default=...)` does the same.
-
-```python
-from typing import Annotated, TypedDict
-from pydantic import Field
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    email: Annotated[str, Field(default="")]
-
-# error:
-query = SQL[User]("--sql\nSELECT id FROM users")
-```
-
-A `NotRequired` wrapper around `Annotated` keeps it optional.
+A `Field(default_factory=...)` or `Field(default=...)` in the `Annotated` metadata makes the field
+optional, also under a `NotRequired` wrapper. A bare `Field()` keeps the field required.
 
 ```python
 from typing import Annotated, NotRequired, TypedDict
 from pydantic import Field
 from sqlty import SQL
 
-class User(TypedDict):
+class Factory(TypedDict):
+    id: int
+    name: str
+    tags: Annotated[list[str], Field(default_factory=list)]
+
+class Default(TypedDict):
+    id: int
+    email: Annotated[str, Field(default="")]
+
+class Wrapped(TypedDict):
     id: int
     tags: NotRequired[Annotated[list[str], Field(default_factory=list)]]
-
-# error:
-query = SQL[User]("--sql\nSELECT id FROM users")
-```
-
-## A bare Field() keeps the field required
-
-```python
-from typing import Annotated, TypedDict
-from pydantic import Field
-from sqlty import SQL
 
 class User(TypedDict):
     id: int
     name: Annotated[str, Field(...)]
     email: Annotated[str, Field()]
 
+factory = SQL[Factory]("--sql\nSELECT id, name FROM users")
+default = SQL[Default]("--sql\nSELECT id FROM users")
+wrapped = SQL[Wrapped]("--sql\nSELECT id FROM users")
 # error: [column-count-mismatch] "User has 3 fields but query returns 1 columns"
 query = SQL[User]("--sql\nSELECT id FROM users")
 ```
 
 ## Dataclass and Pydantic fields with Annotated defaults
 
+An optional field is still type checked.
+
 ```python
 from dataclasses import dataclass, field
-from typing import Annotated
+from typing import Annotated, TypedDict
 from pydantic import BaseModel, Field
 from sqlty import SQL
 
@@ -98,23 +72,12 @@ class Profile(BaseModel):
     id: int
     tags: Annotated[list[str], Field(default_factory=list)]
 
-# error:
-a = SQL[Account]("--sql\nSELECT id FROM users")
-# error:
-b = SQL[Profile]("--sql\nSELECT id FROM users")
-```
-
-## An optional field is still type checked
-
-```python
-from typing import Annotated, TypedDict
-from pydantic import Field
-from sqlty import SQL
-
 class User(TypedDict):
     id: int
     name: Annotated[int, Field(default=0)]
 
+a = SQL[Account]("--sql\nSELECT id FROM users")
+b = SQL[Profile]("--sql\nSELECT id FROM users")
 # error: [column-type-mismatch] "User.name is Annotated[int, Field(default=0)] but query column 'name' infers str"
 query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```

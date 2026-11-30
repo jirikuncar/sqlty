@@ -24,11 +24,11 @@ schema = "schema.sql"
 ## Order and defaults do not matter
 
 Fields in a different order than the columns match, and fields with defaults are
-optional.
+optional. A `NamedTuple` stays positional.
 
 ```python
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 from pydantic import BaseModel
 from sqlty import SQL
 
@@ -53,11 +53,19 @@ class Model(BaseModel):
     name: str
     email: str | None = None
 
-# error:
+class User(NamedTuple):
+    name: str
+    id: int
+
 a = SQL[Keys]("--sql\nSELECT id, name FROM users")
 b = SQL[Ordered]("--sql\nSELECT id, name FROM users")
 c = SQL[Defaults]("--sql\nSELECT id, name FROM users")
 d = SQL[Model]("--sql\nSELECT id, name FROM users")
+# error: [column-name-mismatch] "User.id doesn't match query column 'name'"
+# error: [column-name-mismatch] "User.name doesn't match query column 'id'"
+# error: [column-type-mismatch] "User.id is int but query column 'name' infers str"
+# error: [column-type-mismatch] "User.name is str but query column 'id' infers int"
+query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
 ## TypedDict
@@ -72,20 +80,8 @@ class User(TypedDict):
 
 # error: [column-type-mismatch] "User.name is int but query column 'name' infers str"
 query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-A column without a key:
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str
-
 # error: [column-count-mismatch] "User has 2 fields but query returns 3 columns"
-query = SQL[User]("--sql\nSELECT id, name, email FROM users")
+extra = SQL[User]("--sql\nSELECT id, name, email FROM users")
 ```
 
 A column that matches no key:
@@ -105,15 +101,19 @@ query = SQL[User]("--sql\nSELECT id, name, created_at FROM users")
 
 ## Dataclass
 
-A required field missing from the query, and a column that matches no field:
+A required field missing from the query, and a column that matches no field. A dataclass inherits
+the fields of the dataclasses it extends in the same module, bases first.
 
 ```python
 from dataclasses import dataclass
 from sqlty import SQL
 
 @dataclass
-class User:
+class Row:
     id: int
+
+@dataclass
+class User(Row):
     name: str
     email: str | None = None
 
@@ -121,21 +121,11 @@ class User:
 a = SQL[User]("--sql\nSELECT id FROM users")
 # error: [typeddict-key-mismatch] "User has no field for query column 'created_at'"
 b = SQL[User]("--sql\nSELECT id, name, created_at FROM users")
-```
-
-A column without a field:
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class User:
-    id: int
-    name: str
-
-# error: [column-count-mismatch] "User has 2 fields but query returns 3 columns"
-query = SQL[User]("--sql\nSELECT id, name, email FROM users")
+query = SQL[User]("--sql\nSELECT id, name FROM users")
+# error: [column-count-mismatch] "User has 2 required and 3 total fields but query returns 1 columns"
+short = SQL[User]("--sql\nSELECT name FROM users")
+# error: [column-type-mismatch] "User.id is int but query column 'id' infers str"
+typed = SQL[User]("--sql\nSELECT name AS id, name FROM users")
 ```
 
 ### Annotations that take no column
@@ -156,56 +146,47 @@ class User:
     name: str
     label: str = field(init=False, default="")
 
-# error:
 query = SQL[User]("--sql\nSELECT id, name FROM users")
 # error: [column-count-mismatch] "User has 2 fields but query returns 3 columns"
 labelled = SQL[User]("--sql\nSELECT id, name, name AS label FROM users")
-```
-
-### Fields of a base class
-
-A dataclass inherits the fields of the dataclasses it extends in the same
-module, bases first.
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class Row:
-    id: int
-
-@dataclass
-class User(Row):
-    name: str
-    email: str | None = None
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-# error: [column-count-mismatch] "User has 2 required and 3 total fields but query returns 1 columns"
-short = SQL[User]("--sql\nSELECT name FROM users")
-# error: [column-type-mismatch] "User.id is int but query column 'id' infers str"
-typed = SQL[User]("--sql\nSELECT name AS id, name FROM users")
+# error: [column-count-mismatch] "User has 2 fields but query returns 3 columns"
+unknown = SQL[User]("--sql\nSELECT id, name, email FROM users")
 ```
 
 ## Pydantic
 
 Pydantic drops columns without a field by default (`extra="ignore"`), so they are
-fetched for nothing. A required field missing from the query is reported too.
+fetched for nothing. A required field missing from the query is reported too. A model inherits the
+fields and the `extra` setting of the models it extends in the same module.
 
 ```python
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlty import SQL
 
-class User(BaseModel):
+class Row(BaseModel):
     id: int
+
+class User(Row):
     name: str = Field(...)
+
+class Open(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    id: int
+
+class OpenUser(Open):
+    name: str
 
 # error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
 a = SQL[User]("--sql\nSELECT id FROM users")
 # error: [typeddict-key-mismatch] "User has no field for query column 'created_at'"
 # error: [typeddict-key-mismatch] "User has no field for query column 'email'"
 b = SQL[User]("--sql\nSELECT id, name, email, created_at FROM users")
+query = SQL[User]("--sql\nSELECT id, name FROM users")
+# error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
+short = SQL[User]("--sql\nSELECT name FROM users")
+# error: [typeddict-key-mismatch] "User has no field for query column 'email'"
+extra = SQL[User]("--sql\nSELECT id, name, email FROM users")
+kept = SQL[OpenUser]("--sql\nSELECT id, name, email FROM users")
 ```
 
 ### Class variables and private attributes
@@ -222,59 +203,9 @@ class User(BaseModel):
     table: ClassVar[str]
     _cache: dict[str, int] = {}
 
-# error:
 query = SQL[User]("--sql\nSELECT id FROM users")
 # error: [typeddict-key-mismatch] "User has no field for query column '_cache'"
 cached = SQL[User]("--sql\nSELECT id, name AS _cache FROM users")
-```
-
-### Fields and config of a base model
-
-A model inherits the fields and the `extra` setting of the models it extends
-in the same module.
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-class Row(BaseModel):
-    id: int
-
-class User(Row):
-    name: str
-
-class Open(BaseModel):
-    model_config = ConfigDict(extra="allow")
-    id: int
-
-class OpenUser(Open):
-    name: str
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-# error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
-short = SQL[User]("--sql\nSELECT name FROM users")
-# error: [typeddict-key-mismatch] "User has no field for query column 'email'"
-extra = SQL[User]("--sql\nSELECT id, name, email FROM users")
-# error:
-kept = SQL[OpenUser]("--sql\nSELECT id, name, email FROM users")
-```
-
-## NamedTuple stays positional
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
-
-class User(NamedTuple):
-    name: str
-    id: int
-
-# error: [column-name-mismatch] "User.id doesn't match query column 'name'"
-# error: [column-name-mismatch] "User.name doesn't match query column 'id'"
-# error: [column-type-mismatch] "User.id is int but query column 'name' infers str"
-# error: [column-type-mismatch] "User.name is str but query column 'id' infers int"
-query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
 ## Declared case of column names

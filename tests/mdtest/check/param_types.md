@@ -23,7 +23,7 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## A params argument
+## Arguments of params, `*args` and `**params`
 
 Text is accepted for any type: the server coerces it, so a `str` is never a mismatch.
 Numbers are interchangeable. PostgreSQL has no implicit cast between `boolean` and
@@ -31,10 +31,16 @@ the number types, and the drivers send `True` as a `boolean`, so `age = %s` with
 `True` fails on the server. An explicit cast takes any argument: the server converts
 the value, so only `None` for a `NOT NULL` target is reported.
 
+`None` for a `NOT NULL` column is reported, but a comparison does not say whether
+`None` is valid, so it is not. `= ANY(%s)` takes a list. A dict literal, or `**params`
+keywords, binds `%(name)s` placeholders, and `*args` binds `$1`. Arguments of unknown
+type are skipped, and a call without the params is not checked.
+
 ```python
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, LiteralString
+from uuid import UUID
 from sqlty import SQL
 
 def fetch_all[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...], form: type[T], /) -> list[T]: ...
@@ -64,40 +70,8 @@ cast = fetch_all("SELECT %s::text, CAST(%s AS int), %s::text[]", (1, date(2020, 
 compatible = fetch_all("SELECT id FROM users WHERE id = %s AND born = %s", (1, datetime.now()), int)
 # error: [param-type-mismatch] "parameter 2 expects datetime.date, got decimal.Decimal"
 decimal_date = fetch_all("SELECT id FROM users WHERE id = %s AND born = %s", (1, Decimal("1")), int)
-```
 
-### MySQL and SQLite take either
-
-They read `TRUE` as `1`.
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-```
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...], form: type[T], /) -> list[T]: ...
-
-# error:
-age = fetch_all("SELECT id FROM users WHERE age = %s", (True,), int)
-```
-
-## Other helper shapes
-
-`None` for a `NOT NULL` column is reported, but a comparison does not say whether
-`None` is valid, so it is not. `= ANY(%s)` takes a list. A dict literal, or `**params`
-keywords, binds `%(name)s` placeholders, and `*args` binds `$1`. Arguments of unknown
-type are skipped, and a call without the params is not checked.
-
-```python
-from datetime import date
-from typing import Annotated, LiteralString
-from uuid import UUID
-from sqlty import SQL
-
+# Other helper shapes.
 def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...]) -> None: ...
 def execute_default(query: Annotated[LiteralString, SQL], params: tuple[object, ...] = ()) -> None: ...
 def execute_named(query: Annotated[LiteralString, SQL], params: dict[str, object], /) -> None: ...
@@ -143,6 +117,25 @@ def f(x, y: "list[int]", *rest):
     execute("DELETE FROM users WHERE id = %s", tuple(rest))
 
 execute_default("DELETE FROM users WHERE id = %s")
+```
+
+### MySQL and SQLite take either
+
+They read `TRUE` as `1`.
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def fetch_all[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...], form: type[T], /) -> list[T]: ...
+
+# error:
+age = fetch_all("SELECT id FROM users WHERE age = %s", (True,), int)
 ```
 
 ## Rule configuration

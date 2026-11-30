@@ -70,24 +70,16 @@ class Typed(TypedDict):
     id: int
     name: UserLabel
 
-# error:
 a = SQL[Row]("--sql\nSELECT id, created_at FROM users")
 b = SQL[Data]("--sql\nSELECT id, created_at FROM users")
 c = SQL[Aliased]("--sql\nSELECT id, name FROM users")
 d = SQL[Typed]("--sql\nSELECT id, name FROM users")
-```
 
-## A resolved field is still checked next to an unresolved one
-
-```python
-from typing import TypedDict
-from myapp.ids import UserId
-from sqlty import SQL
-
+# A resolved field is still checked next to an unresolved one.
 class User(TypedDict):
     id: UserId
     name: int
 
 # error: [column-type-mismatch] "User.name is int but query column 'name' infers str"
-query = SQL[User]("--sql\nSELECT id, name FROM users")
+e = SQL[User]("--sql\nSELECT id, name FROM users")
 ```

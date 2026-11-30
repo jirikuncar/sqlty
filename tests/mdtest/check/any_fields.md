@@ -12,110 +12,51 @@ runtime or read from source (when an import is unavailable).
 dialect = "postgres"
 ```
 
-## Accepted annotation forms
+## Annotation forms
 
-Each column fits its field, whether the annotations are resolved
-at runtime or only read from source (an import is unavailable).
-
-```python
-import typing
-import typing as t
-from typing import Annotated, Any, NamedTuple, Optional, Union
-from typing import Any as A
-from sqlty import SQL
-
-class Row(NamedTuple):
-    a: Any
-    b: int | Any
-    c: Optional[Union[str, Any]]
-    d: int | str
-    e: float
-    f: typing.Any
-    g: t.Any
-    h: A
-    i: Annotated[int, "id"]
-
-q = SQL[Row]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
-# error:
-```
-
-The same fields read from source:
-
-```python
-import not_installed
-import typing
-import typing as t
-from typing import Annotated, Any, NamedTuple, Optional, Union
-from typing import Any as A
-from sqlty import SQL
-
-class Row(NamedTuple):
-    a: Any
-    b: int | Any
-    c: Optional[Union[str, Any]]
-    d: int | str
-    e: float
-    f: typing.Any
-    g: t.Any
-    h: A
-    i: Annotated[int, "id"]
-
-q = SQL[Row]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
-# error:
-```
-
-## Dataclass fields
-
-A union containing the column type accepts it, and `int` columns fit `float` fields.
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class Row:
-    id: int | str
-
-q = SQL[Row]("--sql\nSELECT id::INTEGER FROM users")
-# error:
-```
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class Row:
-    ratio: float
-
-q = SQL[Row]("--sql\nSELECT ratio::INTEGER FROM users")
-# error:
-```
-
-## `extra_items=Any` accepts any extra column
-
-```python
-from typing import Any, TypedDict
-from sqlty import SQL
-
-class Metrics(TypedDict, extra_items=Any):
-    day: str
-
-q = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT, views::INTEGER FROM stats")
-# error:
-```
-
-## Rejected annotation forms
-
+Each accepted column fits its field, whether the annotations are resolved
+or only read from source (an import is unavailable). A union containing the column type
+accepts it, and `int` columns fit `float` fields. `extra_items=Any` accepts any extra column.
 A `bool` field can't hold every `INTEGER` value, and a union without the column type
 does not fit either.
 
 ```python
+from dataclasses import dataclass
 import typing
 import typing as t
 from typing import Annotated, Any, NamedTuple, Optional, Union
 from typing import Any as A
+from typing import TypedDict
 from sqlty import SQL
+
+class Ok(NamedTuple):
+    a: Any
+    b: int | Any
+    c: Optional[Union[str, Any]]
+    d: int | str
+    e: float
+    f: typing.Any
+    g: t.Any
+    h: A
+    i: Annotated[int, "id"]
+
+ok = SQL[Ok]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
+
+@dataclass
+class IdUnion:
+    id: int | str
+
+@dataclass
+class Ratio:
+    ratio: float
+
+id_union = SQL[IdUnion]("--sql\nSELECT id::INTEGER FROM users")
+ratio = SQL[Ratio]("--sql\nSELECT ratio::INTEGER FROM users")
+
+class Metrics(TypedDict, extra_items=Any):
+    day: str
+
+metrics = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT, views::INTEGER FROM stats")
 
 class Row(NamedTuple):
     x: str | bytes
@@ -135,6 +76,19 @@ import typing as t
 from typing import Annotated, Any, NamedTuple, Optional, Union
 from typing import Any as A
 from sqlty import SQL
+
+class Ok(NamedTuple):
+    a: Any
+    b: int | Any
+    c: Optional[Union[str, Any]]
+    d: int | str
+    e: float
+    f: typing.Any
+    g: t.Any
+    h: A
+    i: Annotated[int, "id"]
+
+ok = SQL[Ok]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
 
 class Row(NamedTuple):
     x: str | bytes

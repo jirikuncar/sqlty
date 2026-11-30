@@ -23,31 +23,39 @@ CREATE TABLE lines (
 );
 ```
 
-## What fits
+## What fits and what does not
 
 Nested TypedDicts and lists, members that can be null, `total=False` keys, unions and
 optional columns fit. `Any`, `object` and classes sqlty cannot see into accept any shape; so
 does a JSON column of unknown shape.
 
+A scalar of the wrong type is reported. A numeric value is an integer in JSON when it is integral, so Python reads an `int` or a
+`float`; `Decimal` fits too.
+
+`->` and `#>` take a member with the `null` it can hold: psycopg loads a JSON `null` as
+`None`, and a JSON `null` passes `IS NOT NULL`. An array element can be missing, so it can
+be `None` too. A member every object has, of a non-null value, is never `None`.
+
+A helper's `tuple[...]` row type is checked item by item.
+
 ```python
-from typing import Any, TypedDict
+from decimal import Decimal
+from typing import Annotated, Any, LiteralString, TypedDict
 
 from sqlty import SQL
 
-
-class Line(TypedDict):
+class Item(TypedDict):
     sku: str
     qty: int
     note: str | None
 
 
-class Order(TypedDict):
+class Basket(TypedDict):
     id: int
-    lines: list[Line]
+    lines: list[Item]
 
 
-# error:
-q = SQL[Order]("""--sql
+basket = SQL[Basket]("""--sql
 SELECT
     o.id,
     coalesce(
@@ -67,7 +75,7 @@ class NoteOrder(TypedDict):
     lines: list[NoteLine]
 
 
-n = SQL[NoteOrder]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_object('note', note)), '[]') AS lines FROM lines")
+notes = SQL[NoteOrder]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_object('note', note)), '[]') AS lines FROM lines")
 
 
 class PartialDoc(TypedDict, total=False):
@@ -79,7 +87,7 @@ class PartialRow(TypedDict):
     doc: PartialDoc
 
 
-p = SQL[PartialRow]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
+partial = SQL[PartialRow]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
 
 
 class AnyRow(TypedDict):
@@ -90,7 +98,7 @@ class AnyRow(TypedDict):
     e: Any | None
 
 
-a = SQL[AnyRow]("""--sql
+anyrow = SQL[AnyRow]("""--sql
 SELECT
     jsonb_build_object('id', id) AS a,
     jsonb_agg(id) AS b,
@@ -109,17 +117,9 @@ class UnionRow(TypedDict):
     docs: list[IdDoc] | IdDoc
 
 
-u = SQL[UnionRow]("""--sql
+union = SQL[UnionRow]("""--sql
 SELECT jsonb_build_object('id', id) AS doc, jsonb_agg(jsonb_build_object('id', id)) AS docs
 FROM orders GROUP BY id""")
-```
-
-## A scalar of the wrong type
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
 
 
 class Line(TypedDict):
@@ -133,21 +133,9 @@ class Order(TypedDict):
 
 
 # error: [json-shape-mismatch] "Order.lines is list[Line] but query column 'lines' builds JSON that does not fit: lines[].qty is str but the query builds an integer"
-q = SQL[Order]("""--sql
+scalar = SQL[Order]("""--sql
 SELECT o.id, (SELECT coalesce(jsonb_agg(jsonb_build_object('sku', l.sku, 'qty', l.qty)), '[]') FROM lines l WHERE l.order_id = o.id) AS lines
 FROM orders o""")
-```
-
-## A number fits int, float and Decimal, not str
-
-A numeric value is an integer in JSON when it is integral, so Python reads an `int` or a
-`float`; `Decimal` fits too.
-
-```python
-from decimal import Decimal
-from typing import TypedDict
-
-from sqlty import SQL
 
 
 class Summary(TypedDict):
@@ -159,48 +147,9 @@ class Summary(TypedDict):
 
 
 # error: [json-shape-mismatch] "Summary.d is str but query column 'd' builds JSON"
-q = SQL[Summary]("""--sql
+number = SQL[Summary]("""--sql
 SELECT id, to_jsonb(total) AS a, to_jsonb(total) AS b, to_jsonb(total) AS c, to_jsonb(total) AS d
 FROM orders""")
-```
-
-## A member that can be null
-
-A `LEFT JOIN` null-extends the row, so every member of `jsonb_agg(jsonb_build_object(...))`
-can be `null`.
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Line(TypedDict):
-    sku: str
-
-
-class Order(TypedDict):
-    id: int
-    lines: list[Line]
-
-
-# error: [json-shape-mismatch] "Order.lines is list[Line] but query column 'lines' builds JSON that does not fit: lines[].sku can be null but is declared str"
-q = SQL[Order]("""--sql
-SELECT o.id, jsonb_agg(jsonb_build_object('sku', l.sku)) AS lines
-FROM orders o LEFT JOIN lines l ON l.order_id = o.id
-GROUP BY o.id""")
-```
-
-### An extracted member keeps its null
-
-`->` and `#>` take a member with the `null` it can hold: psycopg loads a JSON `null` as
-`None`, and a JSON `null` passes `IS NOT NULL`. An array element can be missing, so it can
-be `None` too. A member every object has, of a non-null value, is never `None`.
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
 
 
 class Row(TypedDict):
@@ -213,7 +162,7 @@ class Row(TypedDict):
 # error: [json-shape-mismatch] "Row.nested is dict[str, str] but query column 'nested' builds JSON that does not fit: nested.x can be null but is declared str"
 # error: [nullable-mismatch] "Row.first is str but query column 'first' can be NULL"
 # error: [nullable-mismatch] "Row.note is str but query column 'note' can be NULL"
-q = SQL[Row]("""--sql
+extracted = SQL[Row]("""--sql
 SELECT
     jsonb_build_object('a', note) -> 'a' AS note,
     jsonb_build_object('a', jsonb_build_object('b', sku)) #> '{a,b}' AS sku,
@@ -222,27 +171,20 @@ SELECT
 FROM lines
 WHERE jsonb_build_object('a', note) -> 'a' IS NOT NULL
 GROUP BY note, sku""")
-```
-
-## Elements that can be null
-
-A helper's `tuple[...]` row type is checked item by item.
-
-```python
-from typing import Annotated, LiteralString
-
-from sqlty import SQL
 
 
 def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> T: ...
 
 
 # error: [json-shape-mismatch] "tuple[list[str]] item 0 is list[str] but query column 'notes' builds JSON that does not fit: notes[] can be null but is declared str"
-a = fetch_one("SELECT coalesce(jsonb_agg(note), '[]') AS notes FROM lines", tuple[list[str]])
-b = fetch_one("SELECT coalesce(jsonb_agg(note), '[]') AS notes FROM lines", tuple[list[str | None]])
+elements = fetch_one("SELECT coalesce(jsonb_agg(note), '[]') AS notes FROM lines", tuple[list[str]])
+nullable = fetch_one("SELECT coalesce(jsonb_agg(note), '[]') AS notes FROM lines", tuple[list[str | None]])
 ```
 
-## Required and optional keys
+## Null members and required keys
+
+A `LEFT JOIN` null-extends the row, so every member of `jsonb_agg(jsonb_build_object(...))`
+can be `null`.
 
 An object that only some branches build has optional members; a required key must be
 built every time. A key the query never builds is missing.
@@ -251,6 +193,21 @@ built every time. A key the query never builds is missing.
 from typing import NotRequired, TypedDict
 
 from sqlty import SQL
+
+class Line(TypedDict):
+    sku: str
+
+
+class Order(TypedDict):
+    id: int
+    lines: list[Line]
+
+
+# error: [json-shape-mismatch] "Order.lines is list[Line] but query column 'lines' builds JSON that does not fit: lines[].sku can be null but is declared str"
+member = SQL[Order]("""--sql
+SELECT o.id, jsonb_agg(jsonb_build_object('sku', l.sku)) AS lines
+FROM orders o LEFT JOIN lines l ON l.order_id = o.id
+GROUP BY o.id""")
 
 
 class Strict(TypedDict):
@@ -269,17 +226,20 @@ class Row(TypedDict):
 
 
 # error: [json-shape-mismatch] "Row.strict is Strict but query column 'strict' builds JSON that does not fit: strict.extra is required by Strict but the query may omit it"
-q = SQL[Row]("""--sql
+optional = SQL[Row]("""--sql
 SELECT
     CASE WHEN total > 0 THEN jsonb_build_object('id', id, 'extra', 'x') ELSE jsonb_build_object('id', id) END AS strict,
     CASE WHEN total > 0 THEN jsonb_build_object('id', id, 'extra', 'x') ELSE jsonb_build_object('id', id) END AS loose
 FROM orders""")
 ```
 
+## A required key the query does not build
+
 ```python
 from typing import TypedDict
 
 from sqlty import SQL
+
 
 
 class Doc(TypedDict):
@@ -295,10 +255,13 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
 ```
 
+## A key the type does not declare
+
 ```python
 from typing import TypedDict
 
 from sqlty import SQL
+
 
 
 class Doc(TypedDict):

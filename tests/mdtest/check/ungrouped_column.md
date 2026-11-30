@@ -18,12 +18,17 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team TEXT);
 CREATE TABLE orders (id INTEGER NOT NULL, user_id INTEGER NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL);
 ```
 
-## Not grouped
+## Grouping
 
 A column outside the `GROUP BY` and its aggregates is reported. A primary key covers its table's
 other columns, and `orders` has none, so its `id` covers nothing. `*` and `t.*` select every
 column of their tables, and a whole-row reference such as `row_to_json(o)` reads them all, so
 each must be grouped. Columns of derived tables and CTEs have no primary key to group by.
+
+A position in parentheses is a position, as PostgreSQL reads it. `*` over a `JOIN ... USING` is
+not judged. Aggregates, window functions and subqueries hold their own columns, a column of an
+unknown table is not judged, and a column of the outer query is grouped, or not, by the outer
+query.
 
 ```python
 from sqlty import SQL
@@ -56,19 +61,8 @@ d = SQL[tuple[str, int]]("--sql\nSELECT s.status, count(*) FROM (SELECT status, 
 e = SQL[tuple[int, int]]("--sql\nWITH t AS (SELECT total FROM orders) SELECT total, count(*) FROM t")
 # error: [ungrouped-column] "column `unnamed_subquery.n` must appear in GROUP BY"
 f = SQL[tuple[int, int, int]]("--sql\nSELECT orders.id, n, count(*) FROM orders, (SELECT 1 AS n) GROUP BY orders.id")
-```
 
-## Grouped
-
-A position in parentheses is a position, as PostgreSQL reads it. `*` over a `JOIN ... USING` is
-not judged. Aggregates, window functions and subqueries hold their own columns, a column of an
-unknown table is not judged, and a column of the outer query is grouped, or not, by the outer
-query.
-
-```python
-from sqlty import SQL
-
-# error:
+# Grouped, not reported:
 a = SQL[tuple[str, int]]("--sql\nSELECT status, sum(total) FROM orders GROUP BY status")
 b = SQL[tuple[str, int]]("--sql\nSELECT o.status, sum(total) FROM orders AS o GROUP BY status")
 c = SQL[tuple[str, int]]("--sql\nSELECT lower(status), count(*) FROM orders GROUP BY lower(status)")

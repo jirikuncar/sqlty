@@ -26,7 +26,16 @@ CREATE TABLE vip (customer_id INTEGER PRIMARY KEY REFERENCES customers);
 CREATE TABLE employees (id INTEGER PRIMARY KEY, manager_id INTEGER REFERENCES employees);
 ```
 
-## Different entities
+## Entity mismatches
+
+Different entities are reported; two columns of one composite key are told apart by their column.
+
+A foreign key holds keys of the column it references, through any number of foreign keys, a
+self-reference included. `USING` compares the named columns. Columns that are no key, constants,
+CTEs and derived tables carry no entity.
+
+A subquery with a CTE or a set operation is judged too, read by the same reader as
+`foreign-key-mismatch`.
 
 ```python
 from sqlty import SQL
@@ -47,51 +56,26 @@ f = SQL[tuple[int]]("--sql\nSELECT 1 FROM vip v JOIN order_items i ON i.order_id
 # Two columns of one composite key are told apart by their column:
 # error: [entity-mismatch] "order_items.order_id holds orders keys, order_items.product_id holds products keys"
 q = SQL[tuple[int]]("--sql\nSELECT 1 FROM order_items a JOIN order_items b ON a.order_id = b.product_id")
-```
 
-## Same entity
+# Same entity
+g = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id")
+h = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id IN (SELECT customer_id FROM vip)")
+i = SQL[tuple[int]]("--sql\nSELECT 1 FROM vip v JOIN orders o ON o.customer_id = v.customer_id")
+j = SQL[tuple[int]]("--sql\nSELECT e.id FROM employees e JOIN employees m ON m.id = e.manager_id")
+k = SQL[tuple[int]]("--sql\nSELECT v.customer_id FROM vip v JOIN orders USING (customer_id)")
+l = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN order_items i ON i.order_id = o.id")
 
-A foreign key holds keys of the column it references, through any number of
-foreign keys, a self-reference included. `USING` compares the named columns.
+# Not judged
+m = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.total = o.id")
+n = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id = 3")
+o = SQL[tuple[int]]("--sql\nWITH orders AS (SELECT 1 AS id) SELECT 1 FROM orders o JOIN products p ON p.id = o.id")
+p = SQL[tuple[int]]("--sql\nSELECT 1 FROM (SELECT customer_id AS id FROM orders) o JOIN products p ON p.id = o.id")
 
-```python
-from sqlty import SQL
-
-# error:
-a = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id")
-b = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id IN (SELECT customer_id FROM vip)")
-c = SQL[tuple[int]]("--sql\nSELECT 1 FROM vip v JOIN orders o ON o.customer_id = v.customer_id")
-d = SQL[tuple[int]]("--sql\nSELECT e.id FROM employees e JOIN employees m ON m.id = e.manager_id")
-e = SQL[tuple[int]]("--sql\nSELECT v.customer_id FROM vip v JOIN orders USING (customer_id)")
-f = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN order_items i ON i.order_id = o.id")
-```
-
-## Not judged
-
-Columns that are no key, constants, CTEs and derived tables carry no entity.
-
-```python
-from sqlty import SQL
-
-# error:
-a = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.total = o.id")
-b = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id = 3")
-c = SQL[tuple[int]]("--sql\nWITH orders AS (SELECT 1 AS id) SELECT 1 FROM orders o JOIN products p ON p.id = o.id")
-d = SQL[tuple[int]]("--sql\nSELECT 1 FROM (SELECT customer_id AS id FROM orders) o JOIN products p ON p.id = o.id")
-```
-
-## In subqueries of conditions
-
-Read by the same reader as `foreign-key-mismatch`: a subquery with a CTE or a set
-operation is judged too.
-
-```python
-from sqlty import SQL
-
+# In subqueries of conditions
 # error: [entity-mismatch] "products.id holds products keys, orders.customer_id holds customers keys"
-a = SQL[tuple[int]]("--sql\nSELECT 1 WHERE EXISTS (WITH c AS (SELECT 1 FROM orders o JOIN products p ON p.id = o.customer_id) SELECT 1 FROM c)")
+r = SQL[tuple[int]]("--sql\nSELECT 1 WHERE EXISTS (WITH c AS (SELECT 1 FROM orders o JOIN products p ON p.id = o.customer_id) SELECT 1 FROM c)")
 # error: [entity-mismatch] "products.id holds products keys, customers.id holds customers keys"
-b = SQL[tuple[int]]("--sql\nSELECT 1 WHERE 1 IN (SELECT 2 UNION SELECT 1 FROM customers c JOIN products p ON p.id = c.id)")
+s = SQL[tuple[int]]("--sql\nSELECT 1 WHERE 1 IN (SELECT 2 UNION SELECT 1 FROM customers c JOIN products p ON p.id = c.id)")
 ```
 
 ## With `foreign-key-mismatch` on
@@ -104,7 +88,10 @@ foreign-key-mismatch = "warn"
 ```
 
 ```python
+from typing import Annotated, LiteralString
 from sqlty import SQL
+
+def run(query: Annotated[LiteralString, SQL], /) -> None: ...
 
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 a = SQL[tuple[str]]("--sql\nSELECT p.name FROM orders o JOIN products p ON p.id = o.customer_id")
@@ -113,16 +100,8 @@ b = SQL[tuple[str]]("--sql\nSELECT p.name FROM customers c JOIN products p ON p.
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 # error: [entity-mismatch] "products.id holds products keys, customers.id holds customers keys"
 c = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, customers c, products p WHERE p.id IN (o.customer_id, c.id)")
-```
 
-A query passed to a helper too:
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def run(query: Annotated[LiteralString, SQL], /) -> None: ...
-
+# A query passed to a helper too
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 run("SELECT p.name FROM orders o JOIN products p ON p.id = o.customer_id")
 ```

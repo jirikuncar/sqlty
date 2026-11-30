@@ -14,13 +14,19 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email VARCHAR(25
 schema = "schema.sql"
 ```
 
-## Nested function in a method
+## Nested scopes and calls that are not followed
+
+A call in a nested function of a method is found. A helper called through a subscript, a `**`
+mapping for a helper's `**params`, a query built by a call, one looked up by a key that is not a
+string and a generator argument leave their queries unchecked.
 
 ```python
 from typing import Annotated, LiteralString
 from sqlty import SQL
 
 def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+def run(query: Annotated[LiteralString, SQL], **params: object) -> None: ...
+def build() -> LiteralString: ...
 
 class Repo:
     def names(self):
@@ -31,21 +37,6 @@ class Repo:
 
 def unrelated(x):
     return [a for a in range(x)]
-```
-
-## Calls that are not followed
-
-A helper called through a subscript, a `**` mapping for a helper's `**params`, a query
-built by a call, one looked up by a key that is not a string and a generator argument
-leave their queries unchecked.
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
-def run(query: Annotated[LiteralString, SQL], **params: object) -> None: ...
-def build() -> LiteralString: ...
 
 helpers = [fetch_all]
 a = helpers[0]("SELECT name FROM users", int)
@@ -59,7 +50,6 @@ def outer(query: Annotated[LiteralString, SQL]) -> None:
     class Inner:
         def method(self) -> None:
             fetch_all(query, int)
-# error:
 ```
 
 ## Helpers re-exported under another name
@@ -95,24 +85,7 @@ def read(path: str) -> str:
 from pkg.api import rows as r
 ```
 
-### Called under either name
-
-```python
-from pkg.api import rows
-from pkg.short import r
-
-try:
-    pass
-except ValueError as e:
-    pass
-
-# error: [column-type-mismatch]
-rows("SELECT name FROM users", tuple[int])
-# error: [column-type-mismatch]
-r("SELECT name FROM users", tuple[int])
-```
-
-### Beside a helper of the module's own
+### Called under either name or beside a helper of the module's own
 
 A module that imports a helper and defines one of its own finds calls to both.
 
@@ -120,6 +93,12 @@ A module that imports a helper and defines one of its own finds calls to both.
 from typing import Annotated, LiteralString
 from sqlty import SQL
 from pkg.api import rows
+from pkg.short import r
+
+try:
+    pass
+except ValueError as e:
+    pass
 
 def fetch_own[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
 
@@ -129,4 +108,6 @@ def read():
 
 # error: [column-type-mismatch]
 rows("SELECT name FROM users", tuple[int])
+# error: [column-type-mismatch]
+r("SELECT name FROM users", tuple[int])
 ```

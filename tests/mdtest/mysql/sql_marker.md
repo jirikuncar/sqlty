@@ -36,12 +36,31 @@ c = "--sql SELECT id FROM users"
 # rewritten: c = "--sql SELECT id FROM users"
 ```
 
-## Stale type
+## Diagnostics
+
+`mysql-sql-marker` reports the `--sql` marker, and the `-- sql` marker is only
+type checked. A wrapper split over lines by a formatter is reported on the
+string's line. The marker line may end with blanks or a `--` comment, in either
+spelling.
 
 ```python
+from sqlty import SQL
+
 # error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
 # error: [narrow-type] "SQL[tuple[str, str]] should be SQL[tuple[int, str]]"
 a = SQL[tuple[str, str]]("--sql\nSELECT id, name FROM users")
+
+# error: [narrow-type] "SQL[tuple[str, str]] should be SQL[tuple[int, str]]"
+b = SQL[tuple[str, str]]("-- sql\nSELECT id, name FROM users")
+
+c = SQL[tuple[int]](
+    "--sql\nSELECT CAST(1 AS SIGNED) AS n",  # error: [mysql-sql-marker]
+)
+# error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
+d = SQL[tuple[int]]("""--sql -- users
+SELECT CAST(1 AS SIGNED) AS n""")
+e = SQL[tuple[int]]("""-- sql -- users
+SELECT CAST(1 AS SIGNED) AS n""")
 ```
 
 ## The `-- sql` marker
@@ -58,13 +77,6 @@ c = "-- sql query notes"
 # rewritten: b = SQL[tuple[int]]("""-- sql
 # rewritten: SELECT id FROM users""")
 # rewritten: c = "-- sql query notes"
-```
-
-```python
-from sqlty import SQL
-
-# error: [narrow-type] "SQL[tuple[str, str]] should be SQL[tuple[int, str]]"
-a = SQL[tuple[str, str]]("-- sql\nSELECT id, name FROM users")
 ```
 
 ```python
@@ -117,21 +129,8 @@ a = SQL[tuple[int]]("--sql\nSELECT CAST(1 AS SIGNED) AS n")
 
 ## Formatter layout and trailing comments
 
-A wrapper split over lines by a formatter is reported on the string's line.
+A wrapper split over lines by a formatter is fixed on the string's line.
 The marker line may end with blanks or a `--` comment, in either spelling.
-
-```python
-from sqlty import SQL
-
-a = SQL[tuple[int]](
-    "--sql\nSELECT CAST(1 AS SIGNED) AS n",  # error: [mysql-sql-marker]
-)
-# error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
-b = SQL[tuple[int]]("""--sql -- users
-SELECT CAST(1 AS SIGNED) AS n""")
-c = SQL[tuple[int]]("""-- sql -- users
-SELECT CAST(1 AS SIGNED) AS n""")
-```
 
 ```python
 from sqlty import SQL

@@ -47,11 +47,14 @@ WITH a AS (WITH c AS (SELECT x FROM d), d AS (SELECT name AS x FROM users) SELEC
 ```python
 from sqlty import SQL
 
-# error:
 p = SQL[tuple[int]]("--sql\nWITH a AS (SELECT x FROM b), b AS (SELECT id AS x FROM users) SELECT x FROM a")
 q = SQL[tuple[int]]("--sql\nWITH a AS (SELECT x FROM c), b AS (SELECT id AS x FROM users), c AS (SELECT x FROM b) SELECT x FROM a")
 r = SQL[tuple[int]]("--sql\nWITH a AS (WITH b AS (SELECT 1 AS x) SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM b")
 s = SQL[tuple[int]]("--sql\nWITH a AS (SELECT id AS x FROM main.users), users AS (SELECT x FROM a) SELECT x FROM users")
+
+# SQLite rejects CTEs that read each other with `circular reference`.
+# error: [unknown-table] "table `a` is not defined in the schema"
+t = SQL("--sql\nWITH a AS (SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM a")
 ```
 
 ## Later CTEs in other roles
@@ -65,17 +68,6 @@ WITH a AS (SELECT x FROM b WHERE x = ?), b AS (SELECT id AS x FROM users) SELECT
 -- A later CTE shadows a table of the same name.
 WITH a AS (SELECT name FROM users), users AS (SELECT 1 AS name) SELECT name FROM a
 -- inferred: tuple[int]
-```
-
-## A cycle
-
-SQLite rejects CTEs that read each other with `circular reference`.
-
-```python
-from sqlty import SQL
-
-# error: [unknown-table] "table `a` is not defined in the schema"
-q = SQL("--sql\nWITH a AS (SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM a")
 ```
 
 ## PostgreSQL reads only earlier CTEs

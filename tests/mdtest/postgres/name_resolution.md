@@ -97,26 +97,15 @@ d = SQL[tuple[int]]('--sql\nSELECT "userId" FROM t')
 e = SQL[tuple[str]]("--sql\nSELECT name FROM t")
 f = SQL[tuple[str]]('--sql\nSELECT "Name" FROM t')
 g = SQL[tuple[int]]('--sql\nSELECT t."userId" FROM t')
-```
 
-### Quoted and unquoted relations are different
-
-```python
-from sqlty import SQL
-
+# Quoted and unquoted relations are different.
 a = SQL[tuple[int]]('--sql\nSELECT id FROM "Users"')
 b = SQL[tuple[str]]("--sql\nSELECT id FROM users")
 c = SQL[tuple[str]]("--sql\nSELECT id FROM USERS")
 # error: [unknown-table] "table `USERS` is not defined in the schema"
 d = SQL[tuple[str]]('--sql\nSELECT id FROM "USERS"')
-```
 
-### Aliases and CTEs
-
-```python
-from sqlty import SQL
-
-# error:
+# Aliases and CTEs.
 a = SQL[tuple[int]]('--sql\nSELECT s."userId" FROM t AS s')
 b = SQL[tuple[int]]('--sql\nSELECT "userId" FROM (SELECT "userId" FROM t) AS s')
 c = SQL[tuple[int]]('--sql\nWITH "Q" AS (SELECT id FROM t) SELECT id FROM "Q"')
@@ -148,6 +137,9 @@ from sqlty import SQL
 # error: [unknown-column] "column `oid` does not exist in `t`"
 a = SQL[tuple[int]]("--sql\nSELECT oid FROM t")
 b = SQL[tuple[int]]("--sql\nSELECT oid FROM legacy")
+
+# A column the table declares wins over a system column of the same name.
+c = SQL[tuple[str, int]]("--sql\nSELECT t.ctid, t.id FROM t")
 ```
 
 ```sql
@@ -158,15 +150,6 @@ SELECT ctid, xmin, xmax, cmin, cmax, tableoid FROM t
 -- columns: cmin: str (CID)
 -- columns: cmax: str (CID)
 -- columns: tableoid: int (OID)
-```
-
-A column the table declares wins over a system column of the same name.
-
-```python
-from sqlty import SQL
-
-# error:
-a = SQL[tuple[str, int]]("--sql\nSELECT t.ctid, t.id FROM t")
 ```
 
 ## Schema-qualified built-in functions
