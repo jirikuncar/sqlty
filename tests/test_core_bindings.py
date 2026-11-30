@@ -100,6 +100,11 @@ def test_cursor_defaults() -> None:
     found = _core.complete_source(source, 26, schema_sql="CREATE VIEW v AS SELECT 1 AS a;")
     assert found is not None
     assert found[3][0] == ("v", "view", "public", None, None)
+    source = 'q = "--sql\\nSELECT a FROM t WHERE a = \'"\n'
+    schema = "CREATE TABLE t (a TEXT CHECK (a IN ('x')));"
+    found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
+    assert found is not None
+    assert found[3] == [("x", "value", None, None, None)]
 
 
 def test_a_function_call_is_highlighted() -> None:

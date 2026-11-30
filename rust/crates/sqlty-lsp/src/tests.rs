@@ -14,7 +14,7 @@ use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severit
 /// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
-        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
+        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT, state TEXT CHECK (state IN ('open')));\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
     );
     for i in 0..540 {
         sql += &format!("CREATE TABLE t{i} (id INT);\n");
@@ -816,7 +816,7 @@ fn completion_after_a_dot_lists_the_columns() {
         "Column of `u`: `TEXT NULL`\n\nShown on the profile"
     );
 
-    let text = "q = \"--sql\\nSEL\"\nk = \"--sql\\nSELECT id FROM users UNION A\"\no = \"--sql\\nSELECT id AS n FROM users ORDER BY \"\n";
+    let text = "q = \"--sql\\nSEL\"\nk = \"--sql\\nSELECT id FROM users UNION A\"\no = \"--sql\\nSELECT id AS n FROM users ORDER BY \"\ns = \"--sql\\nSELECT id FROM orders WHERE state = '\"\n";
     client.change("file:///work/q.py", 2, text);
     let skeleton = &client.complete("file:///work/q.py", 0, 15)["items"][0];
     assert_eq!(skeleton["kind"], 15, "a snippet");
@@ -832,6 +832,11 @@ fn completion_after_a_dot_lists_the_columns() {
     assert_eq!(
         (&result["label"], &result["kind"]),
         (&json!("n"), &json!(5))
+    );
+    let value = &client.complete("file:///work/q.py", 3, 49)["items"][0];
+    assert_eq!(
+        (&value["label"], &value["kind"]),
+        (&json!("open"), &json!(20))
     );
     client.shutdown();
 }
