@@ -343,6 +343,8 @@ SELECT total FROM orders o
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ### Before a backtick-quoted name
@@ -361,6 +363,7 @@ SELECT total FROM orders o
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
 ```
 
 ## Functions
@@ -657,6 +660,8 @@ q = "--sql\nSELECT <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
 # completions: "Line".qty column line
 # completions: "Order".id column order
 # completions: "Order".total column order
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 A quoted name the query gives something else is not the table's.

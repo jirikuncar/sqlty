@@ -1,6 +1,8 @@
 //! Cases the editor fuzz properties (`rust/fuzz/tests/properties/editor.rs`) found.
 
-use sqlty_sql::analyzer::{complete, definition, hover, load_schema_with_skipped, Definition};
+use sqlty_sql::analyzer::{
+    complete, definition, hover, load_schema_with_skipped, CandidateKind, Definition,
+};
 use sqlty_sql::highlight::{highlight, Highlight};
 
 const SCHEMA: &str = "CREATE TABLE users (id INT, name TEXT, email TEXT);
@@ -17,12 +19,14 @@ fn cursor(sql: &str) -> (String, usize) {
     (sql.replacen('|', "", 1), sql.find('|').unwrap_or_default())
 }
 
+/// The names completed at `|`, keywords left out.
 fn labels(sql: &str) -> Vec<String> {
     let (sql, at) = cursor(sql);
     let (schema, _) = load_schema_with_skipped(SCHEMA, "postgres");
     complete(&sql, at, "postgres", Some(&schema), 50)
         .candidates
         .into_iter()
+        .filter(|c| c.kind != CandidateKind::Keyword)
         .map(|c| c.label)
         .collect()
 }
