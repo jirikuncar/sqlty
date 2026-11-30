@@ -37,13 +37,12 @@ runs:
         if [[ ! -x $bin/sqlty-vet ]]; then
           if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
           platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
-          package=cli-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
+          package=vet-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
           tarball=$RUNNER_TEMP/$package-$VERSION.tgz
-          curl -fsSL -o "$tarball" "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz"
+          if ! curl -fsSL -o "$tarball" "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz"; then echo "::error::sqlty $VERSION does not ship @sqlty/$package"; exit 1; fi
           want=$(curl -fsSL "https://registry.npmjs.org/@sqlty/$package/$VERSION" | jq -r .dist.integrity)
           got=sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 | tr -d '\n')
           if [[ $got != "$want" ]]; then echo "::error::$package $VERSION: $got is not $want"; exit 1; fi
-          if ! tar -tzf "$tarball" package/bin/sqlty-vet >/dev/null 2>&1; then echo "::error::sqlty $VERSION does not ship sqlty-vet"; exit 1; fi
           mkdir -p "$bin"
           tar -xzf "$tarball" -C "$bin" --strip-components=2 package/bin/sqlty-vet
         fi

@@ -6,9 +6,9 @@ description: Type raw SQL in Go as a generic SQL[R, P] string and check each que
 
 !!! warning "Preview"
     `go get github.com/jirikuncar/sqlty/go` gives `sqlty.SQL` and `pgxq`, which need no
-    engine. The analyzer links the engine: `sqlty-vet` comes prebuilt with the native
-    `sqlty` for macOS and Linux with glibc 2.35 or newer (not Alpine), and the golangci-lint
-    plugin builds from a checkout.
+    engine. The analyzer links the engine: `sqlty-vet` comes prebuilt for macOS and
+    Linux with glibc 2.35 or newer (not Alpine), and the golangci-lint plugin builds
+    from a checkout.
 
 A query in Go is a string, and the struct you scan it into is a guess. pgx reports a
 wrong guess when the query runs, here on the row of a user without posts:
@@ -121,9 +121,9 @@ A schema file that cannot be read is reported at the first query, as `sqlty: ...
 
 ## Run it in go vet
 
-`brew install jirikuncar/sqlty/sqlty` installs `sqlty-vet` beside `sqlty`. From a
-checkout of the repository, `make go-vet` builds it into `rust/target/go/`. Then run it
-on your module:
+`brew install jirikuncar/sqlty/sqlty-vet` installs `sqlty-vet` on its own, without
+`sqlty`. From a checkout of the repository, `make go-vet` builds it into
+`rust/target/go/`. Then run it on your module:
 
 ```console
 $ go vet -vettool=$(which sqlty-vet) ./...

@@ -310,7 +310,7 @@ jobs:
           name: binary-${{ matrix.target }}
           path: dist/
 
-  # The go vet tool, beside sqlty in the npm and Homebrew packages of each platform it is
+  # The go vet tool, in npm and Homebrew packages of its own for each platform it is
   # built for. cgo links the build machine's C library: glibc of the oldest Linux runner.
   build-sqlty-vet:
     name: Build sqlty-vet (${{ matrix.target }})
@@ -793,8 +793,7 @@ jobs:
           for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
             (cd "$package" && npm pack --silent --pack-destination "$GITHUB_WORKSPACE/dist/tarballs")
           done
-          python3 scripts/package_binaries.py homebrew "$version" dist/tarballs > sqlty.rb
-          cat sqlty.rb
+          python3 scripts/package_binaries.py homebrew "$version" dist/tarballs dist/Formula | xargs cat
 
       - name: Push the formula to the tap
         if: github.event_name == 'release'
@@ -803,11 +802,11 @@ jobs:
         run: |
           git clone --depth 1 "https://x-access-token:$TOKEN@github.com/jirikuncar/homebrew-sqlty.git" tap
           mkdir -p tap/Formula
-          cp sqlty.rb tap/Formula/sqlty.rb
+          cp dist/Formula/*.rb tap/Formula/
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/sqlty.rb
+          git add Formula
           git diff --cached --quiet || git commit -m "sqlty $VERSION"
           git push origin HEAD:main
 
