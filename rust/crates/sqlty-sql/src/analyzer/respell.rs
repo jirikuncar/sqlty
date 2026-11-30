@@ -278,6 +278,7 @@ fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
             t.kind == Kind::Other
                 && t.end == t.start + 1
                 && b"+-*/<>=~!@#%^&|`?".contains(&sql.as_bytes()[t.start])
+                && !is_placeholder(&sql[t.start..])
         })
     };
     let joined = |j: usize| tokens[j].start == tokens[j - 1].end;
@@ -293,9 +294,14 @@ fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
         (
             tokens[i].start,
             tokens[end].end,
-            format!("OPERATOR(\"{operator}\")"),
+            format!(" OPERATOR(\"{operator}\") "),
         )
     })
+}
+
+/// psycopg's `%s`, `%b`, `%t` or `%(name)s`.
+fn is_placeholder(text: &str) -> bool {
+    matches!(text.as_bytes(), [b'%', b's' | b'b' | b't' | b'(', ..])
 }
 
 /// SQLite's `0X1F` or `0x_1F`, which sqlparser reads as `0 AS X1F` or `0 AS x_1F`, as the

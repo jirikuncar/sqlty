@@ -81,9 +81,11 @@ fn calls(client: &mut postgres::Client, extension: &str) -> Vec<Call> {
         .collect()
 }
 
-fn query((name, operator, _): &Call, args: &[String]) -> String {
+/// The query calling `call` on `args`, with an operator `spaced` from them or not.
+fn query((name, operator, _): &Call, args: &[String], spaced: bool) -> String {
+    let space = if spaced { " " } else { "" };
     let call = if *operator {
-        format!("{} {name} {}", args[0], args[1])
+        format!("{}{space}{name}{space}{}", args[0], args[1])
     } else {
         format!("{name}({})", args.join(", "))
     };
@@ -128,9 +130,9 @@ fn extension_calls_have_the_server_types() {
         );
     };
     let mut problems = Vec::new();
-    for (extension, call) in CALLS.iter() {
+    for ((extension, call), spaced) in CALLS.iter().flat_map(|c| [(c, true), (c, false)]) {
         let nulls: Vec<String> = call.2.iter().map(|t| format!("NULL::{t}")).collect();
-        let sql = query(call, &nulls);
+        let sql = query(call, &nulls, spaced);
         let (client, types) = &mut *server
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -185,7 +187,7 @@ fn extension_calls_return_null_only_where_typed() {
                     format!("{}::{t}", d.pick(values))
                 })
                 .collect();
-            (*extension, query(call, &args))
+            (*extension, query(call, &args, d.bool()))
         },
         |(extension, sql)| {
             let results = {

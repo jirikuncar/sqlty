@@ -81,6 +81,21 @@ SELECT path ^<@ parent AS below, path ^~ '*.b'::lquery AS matches, ARRAY[path] ?
 -- rules: ancestor: postgres.ltree.first-match / postgres.ltree.first-match
 ```
 
+Written without spaces, or before a placeholder, which the operator does not type:
+
+```sql
+SELECT path^<@parent AS below FROM nodes WHERE path ^<@%s
+-- columns: below: bool | None (BOOLEAN)
+-- params: 1: None (None)
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int]]("--sql\nSELECT id FROM nodes WHERE path ^<@%s")
+```
+
 ## Without `CREATE EXTENSION`
 
 `schema.sql`:

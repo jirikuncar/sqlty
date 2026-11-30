@@ -85,6 +85,21 @@ SELECT 1 FROM docs WHERE b ? $1 AND b ?| $2 AND b ?& $3 AND b @> $4 AND $5 <@ b
 -- params: 5: typing.Any (JSONB)
 ```
 
+Also written without a space before psycopg's placeholders:
+
+```sql
+SELECT 1 FROM docs WHERE b?%s AND b ?|%s
+-- params: 1: str (TEXT)
+-- params: 2: list[str] (ARRAY<TEXT>)
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int]]("--sql\nSELECT 1 FROM docs WHERE b?%s AND b ?|%s")
+```
+
 Next to a value that is not JSON, a placeholder gets no type from these
 operators:
 
