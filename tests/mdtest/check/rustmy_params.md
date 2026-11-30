@@ -58,6 +58,20 @@ def find(cur: rustmy.Cursor, user_id: int, name: str) -> None:
     cur.executemany("DELETE FROM users WHERE id = %(id)s", [1])
 ```
 
+## `%s` takes a sequence and `%(name)s` a mapping
+
+```python
+import rustmy
+
+def find(cur: rustmy.Cursor) -> None:
+    # error: [param-type-mismatch] "parameters are a mapping, which rustmy binds only to `%(name)s`: pass a sequence"
+    cur.execute("SELECT id FROM users WHERE id = %s", {"id": 1})
+    # error: [param-type-mismatch] "parameters are a sequence, which rustmy binds only to `%s`: pass a mapping"
+    cur.execute("SELECT id FROM users WHERE id = %(id)s", [1])
+    # error: [param-type-mismatch] "query mixes `%s` and `%(name)s` placeholders, which rustmy rejects"
+    cur.execute("SELECT id FROM users WHERE id = %s OR name = %(name)s", (1, "a"))
+```
+
 ## executemany checks each row
 
 A row may be a single value too.
