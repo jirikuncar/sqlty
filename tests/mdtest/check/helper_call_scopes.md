@@ -117,3 +117,22 @@ from pkg.short import r
 # error: [column-type-mismatch]
 r("SELECT name FROM users", tuple[int])
 ```
+
+### Beside a helper of the module's own
+
+A module that imports a helper and defines one of its own finds calls to both.
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+from pkg.api import rows
+
+def fetch_own[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+
+def read():
+    # error: [column-type-mismatch]
+    return fetch_own("SELECT name FROM users", tuple[int])
+
+# error: [column-type-mismatch]
+rows("SELECT name FROM users", tuple[int])
+```
