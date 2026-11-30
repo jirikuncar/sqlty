@@ -96,8 +96,12 @@ fn calls_whose_arguments_are_not_counted_are_not_reported() {
     ] {
         assert!(reported(sql, "postgres").is_empty(), "{sql}");
     }
-    assert!(reported("SELECT lower(name, 1) FROM users", "sqlite").is_empty());
-    assert!(reported("SELECT substr(name), substring(name) FROM users", "sqlite").is_empty());
+    assert!(reported("SELECT lower(name, 1) FROM users", "clickhouse").is_empty());
+    assert!(reported(
+        "SELECT substr(name), substring(name) FROM users",
+        "clickhouse"
+    )
+    .is_empty());
 }
 
 #[test]
