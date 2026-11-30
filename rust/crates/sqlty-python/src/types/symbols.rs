@@ -469,7 +469,6 @@ fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
         && node.type_params.is_none()
         && classify(
             node.bases(),
-            node.decorator_list.iter().map(|d| &d.expression),
             aliases,
             &|_| false,
             &|_| false,

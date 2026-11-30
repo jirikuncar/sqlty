@@ -67,6 +67,31 @@ class Frozen:
 # rows:   id: int
 ```
 
+### Dataclass decorators imported under another name
+
+```python
+import dataclasses as d
+from dataclasses import dataclass as dc
+
+@dc
+class A:
+    id: int
+
+@dc(frozen=True)
+class B:
+    id: int
+
+@d.dataclass
+class C:
+    id: int
+# rows: A dataclass
+# rows:   id: int
+# rows: B dataclass
+# rows:   id: int
+# rows: C dataclass
+# rows:   id: int
+```
+
 ### Classes that are not row types
 
 A plain class and a row type without fields hold no row type.

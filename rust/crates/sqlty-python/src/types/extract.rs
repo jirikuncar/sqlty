@@ -164,11 +164,10 @@ pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
     Vec::new()
 }
 
-/// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
-/// holds are `TypedDict`s too, and of `models` models.
+/// `_classify_class`: the kind of row a class is by its bases. Subclasses of the names
+/// `typeddicts` holds are `TypedDict`s too, and of `models` models.
 pub fn classify<'e>(
     bases: impl IntoIterator<Item = &'e Expr>,
-    decorators: impl IntoIterator<Item = &'e Expr>,
     aliases: &Aliases,
     typeddicts: &dyn Fn(&str) -> bool,
     models: &dyn Fn(&str) -> bool,
@@ -192,10 +191,18 @@ pub fn classify<'e>(
             return Some(Kind::Protocol);
         }
     }
-    decorators
-        .into_iter()
-        .any(|decorator| get_name(decorator) == Some("dataclass"))
-        .then_some(Kind::Dataclass)
+    None
+}
+
+/// Whether a decorator is `dataclass`, called or not, under whatever name it is imported.
+fn is_dataclass(decorator: &Expr, imports: &Table) -> bool {
+    let callee = match decorator {
+        Expr::Call(call) => &call.func,
+        other => other,
+    };
+    get_name(callee) == Some("dataclass")
+        || qualname(callee, Some(imports))
+            .is_some_and(|name| name.rsplit('.').next() == Some("dataclass"))
 }
 
 /// `_functional_classes`: `R = TypedDict("R", {...})` and `N = NamedTuple("N", [(...)])` at
@@ -951,11 +958,16 @@ pub fn extract_type_definitions(
     for (position, node) in classes.iter().enumerate() {
         let kind = classify(
             node.bases.iter().copied(),
-            node.decorators.iter().copied(),
             aliases,
             &|name| typeddict_nodes.contains_key(name) || imported_kind(name, Kind::TypedDict),
             &|name| model_nodes.contains_key(name) || imported_kind(name, Kind::BaseModel),
-        );
+        )
+        .or_else(|| {
+            node.decorators
+                .iter()
+                .any(|decorator| is_dataclass(decorator, &source.imports))
+                .then_some(Kind::Dataclass)
+        });
         let Some(kind) = kind else {
             continue;
         };
