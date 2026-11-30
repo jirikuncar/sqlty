@@ -478,12 +478,11 @@ impl<'a> Finder<'a, '_> {
 
     /// The value of the `type` statement that is the one binding of `name`.
     fn alias(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
-        for &scope in chain.iter().rev() {
-            if let Some(found) = self.of(scope).get(name) {
-                return (found.len() == 1).then(|| self.aliases[&scope].get(name).copied())?;
-            }
-        }
-        None
+        let scope = *chain
+            .iter()
+            .rev()
+            .find(|&&scope| self.of(scope).contains_key(name))?;
+        (self.of(scope)[name].len() == 1).then(|| self.aliases[&scope].get(name).copied())?
     }
 
     fn lookup(&mut self, name: &str, chain: &[Scope]) -> Option<Vec<Binding<'a>>> {
