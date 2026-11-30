@@ -15,7 +15,7 @@ use crate::engine;
 
 /// Column types, and a literal of each for COALESCE and VALUES.
 #[rustfmt::skip]
-const TYPES: [(&str, &str); 18] = [
+const TYPES: [(&str, &str); 26] = [
     ("BIGINT", "2::BIGINT"), ("BOOLEAN", "TRUE"), ("BYTEA", "'\\x00'::BYTEA"),
     ("DATE", "DATE '2024-01-01'"), ("DOUBLE PRECISION", "2.5::DOUBLE PRECISION"),
     ("INTEGER", "1"), ("INTEGER[]", "ARRAY[1]"), ("INTERVAL", "INTERVAL '1 day'"),
@@ -23,6 +23,9 @@ const TYPES: [(&str, &str); 18] = [
     ("SMALLINT", "3::SMALLINT"), ("TEXT", "'a'"), ("TEXT[]", "ARRAY['a']"),
     ("TIMESTAMP", "TIMESTAMP '2024-01-01 00:00:00'"), ("TIMESTAMPTZ", "now()"),
     ("UUID", "gen_random_uuid()"), ("VARCHAR(20)", "'b'::VARCHAR(20)"),
+    ("JSON", "'[1]'::JSON"), ("INT4RANGE", "'[1,3)'::INT4RANGE"), ("BIT(3)", "B'101'"),
+    ("POINT", "POINT(1, 2)"), ("INTEGER[][]", "ARRAY[[1, 2], [3, 4]]"), ("INET", "'10.0.0.1'::INET"),
+    ("TIME", "TIME '01:02:03'"), ("TSTZRANGE", "tstzrange(now(), NULL)"),
 ];
 const NUMERIC: [&str; 6] = [
     "INTEGER",
@@ -211,7 +214,7 @@ const PYTHON_TO_PG: [(&str, &[&str]); 9] = [
 ];
 
 /// `DECIMAL(10, 2)` -> `numeric`, `ARRAY<INT>` and `ARRAY<ARRAY<INT>>` -> `int4[]`.
-fn normalise(sql_type: &str) -> String {
+pub(crate) fn normalise(sql_type: &str) -> String {
     let upper = sql_type.trim().to_uppercase();
     if let Some(inner) = upper
         .strip_prefix("ARRAY<")
@@ -231,7 +234,12 @@ fn normalise(sql_type: &str) -> String {
 }
 
 /// Why sqlty's column differs from the server's, or `None` when they agree.
-fn compare(ours: &Column, name: &str, server_type: &str, server_kind: &str) -> Option<String> {
+pub(crate) fn compare(
+    ours: &Column,
+    name: &str,
+    server_type: &str,
+    server_kind: &str,
+) -> Option<String> {
     if ours.name != name {
         return Some(format!("name {:?}, server says {name:?}", ours.name));
     }
@@ -254,9 +262,9 @@ fn compare(ours: &Column, name: &str, server_type: &str, server_kind: &str) -> O
 }
 
 /// The client, and `oid -> (name, kind)` of every type; an array's is its element's with `[]`.
-type Server = (postgres::Client, HashMap<u32, (String, String)>);
+pub(crate) type Server = (postgres::Client, HashMap<u32, (String, String)>);
 
-static SERVER: LazyLock<Option<Mutex<Server>>> = LazyLock::new(|| {
+pub(crate) static SERVER: LazyLock<Option<Mutex<Server>>> = LazyLock::new(|| {
     let dsn = std::env::var("SQLTY_PG_DSN").ok()?;
     let mut client =
         postgres::Client::connect(&dsn, postgres::NoTls).expect("connects to SQLTY_PG_DSN");
@@ -274,6 +282,25 @@ static SERVER: LazyLock<Option<Mutex<Server>>> = LazyLock::new(|| {
     Some(Mutex::new((client, types)))
 });
 
+/// Create the tables of `case` with `rows` rows whose nullable columns are all NULL.
+fn load(client: &mut postgres::Client, case: &Case, rows: usize) {
+    for (name, columns) in &case.tables {
+        let values: Vec<&str> = columns
+            .iter()
+            .map(|(_, kind, not_null)| if *not_null { literal(kind) } else { "NULL" })
+            .collect();
+        let rows: String = (0..rows)
+            .map(|i| format!("INSERT INTO {name} VALUES ({i}, {});", values.join(", ")))
+            .collect();
+        let table = ddl(&(name.clone(), columns.clone()));
+        client
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS {name} CASCADE; {table} {rows}"
+            ))
+            .expect("loads the tables");
+    }
+}
+
 /// The server prepares each query and runs it over 0 to 2 rows whose nullable columns are
 /// all NULL: it must agree on names and types, and return NULL only where sqlty allows it.
 #[test]
@@ -288,21 +315,7 @@ fn server_agrees() {
             let (client, types) = &mut *server
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for (name, columns) in &case.tables {
-                let values: Vec<&str> = columns
-                    .iter()
-                    .map(|(_, kind, not_null)| if *not_null { literal(kind) } else { "NULL" })
-                    .collect();
-                let rows: String = (0..rows)
-                    .map(|i| format!("INSERT INTO {name} VALUES ({i}, {});", values.join(", ")))
-                    .collect();
-                let table = ddl(&(name.clone(), columns.clone()));
-                client
-                    .batch_execute(&format!(
-                        "DROP TABLE IF EXISTS {name} CASCADE; {table} {rows}"
-                    ))
-                    .expect("loads the tables");
-            }
+            load(client, &case, rows);
             // A combination the server rejects (say `max` of an array) says nothing about sqlty.
             let (Ok(statement), Ok(results)) = (
                 client.prepare(&case.query),
@@ -430,6 +443,99 @@ fn type_names_map_to_valid_python_types() {
                 name,
                 python_type,
                 unknown
+            );
+            Ok(())
+        },
+    );
+}
+
+/// Fetch `query` with `driver` (`psycopg` or `asyncpg`) and check each value against the
+/// Python type sqlty gives its column, as `tests/test_driver_values.py` does per type.
+const FETCH: &str = r#"
+import asyncio, os, asyncpg, psycopg
+from tests._value_types import matches
+
+def fetch(driver, query):
+    dsn = os.environ["SQLTY_PG_DSN"]
+    if driver == "asyncpg":
+        async def rows():
+            conn = await asyncpg.connect(dsn)
+            try:
+                return [tuple(row) for row in await conn.fetch(query)]
+            finally:
+                await conn.close()
+        return asyncio.run(rows())
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(query).fetchall()
+
+def check(driver, query, types):
+    wrong = [
+        f"{value!r} ({type(value).__name__}) is not {python_type}"
+        for row in fetch(driver, query)
+        for value, python_type in zip(row, types)
+        if python_type is not None and not matches(value, python_type)
+    ]
+    assert not wrong, wrong
+"#;
+
+/// The values psycopg and asyncpg return have the Python types sqlty infers with each
+/// driver's types.
+#[test]
+fn driver_values_have_the_python_types() {
+    let Some(server) = SERVER.as_ref() else {
+        return eprintln!(
+            "driver_values_have_the_python_types: set SQLTY_PG_DSN to compare with a server"
+        );
+    };
+    if crate::python::run("import asyncpg, psycopg").is_err() {
+        return eprintln!("driver_values_have_the_python_types: set SQLTY_FUZZ_PYTHON to a Python with psycopg and asyncpg");
+    }
+    let asyncpg = sqlty_sql::analyzer::TypeOverrides::new(
+        &sqlty_python::config::driver_types("asyncpg", "postgres"),
+        "postgres",
+    )
+    .expect("asyncpg's types");
+    check(
+        |d| (cases(d), d.int(1, 2), d.bool()),
+        |(case, rows, use_asyncpg)| {
+            let (driver, schema) = if use_asyncpg {
+                let overrides = asyncpg.clone();
+                (
+                    "asyncpg",
+                    analyzer::load_schema_with_overrides(&case.schema(), "postgres", overrides).0,
+                )
+            } else {
+                ("psycopg", engine::schema(&case.schema(), "postgres"))
+            };
+            let columns = engine::analyze_select(&case.query, "postgres", Some(&schema));
+            prop_assert!(columns.is_some(), "not analyzed");
+            let types: Vec<String> = columns
+                .unwrap_or_default()
+                .iter()
+                .map(|column| {
+                    column
+                        .display_type()
+                        .map_or("None".into(), |t| crate::python::literal(&t))
+                })
+                .collect();
+            let (client, _) = &mut *server
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            load(client, &case, rows);
+            if client.prepare(&case.query).is_err() {
+                return Err(TestCaseError::reject("the server rejects the query"));
+            }
+            let checked = crate::python::run(&format!(
+                "{FETCH}\ncheck({driver:?}, {}, [{}])\n",
+                crate::python::literal(&case.query),
+                types.join(", ")
+            ));
+            prop_assert!(
+                checked.is_ok(),
+                "{}\n{}\n{driver}: {}",
+                case.schema(),
+                case.query,
+                checked.unwrap_err()
             );
             Ok(())
         },

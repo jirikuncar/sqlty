@@ -1132,15 +1132,16 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             }
         }
     }
-    if !custom.is_empty() {
-        out.push_str("        BinaryOperator::Custom(name) => match name.as_str() {\n");
-        for (text, start, end) in custom {
-            let _ = writeln!(
-                out,
-                "            {text:?} => &BINARY_RULES[{start}..{end}],"
-            );
-        }
-        out.push_str("            _ => &[],\n        },\n");
+    out.push_str("        BinaryOperator::Custom(name) => custom_rules(name),\n");
+    // `OPERATOR(schema.op)`, and the operators sqlparser splits, respelled `OPERATOR("op")`.
+    out.push_str(
+        "        BinaryOperator::PGCustomBinaryOperator(parts) => parts\n            .last()\n            .map_or(&[], |name| custom_rules(name.trim_matches('\"'))),\n",
+    );
+    out.push_str("        _ => &[],\n    }\n}\n\n");
+    out.push_str("/// The rules of the operator sqlparser reads as `Custom(name)`.\n");
+    out.push_str("fn custom_rules(name: &str) -> &'static [BinaryRule] {\n    match name {\n");
+    for (text, start, end) in custom {
+        let _ = writeln!(out, "        {text:?} => &BINARY_RULES[{start}..{end}],");
     }
     out.push_str("        _ => &[],\n    }\n}\n\n");
     out.push_str("/// The rules of the prefix operator `op`, in the order they are tried.\n");
