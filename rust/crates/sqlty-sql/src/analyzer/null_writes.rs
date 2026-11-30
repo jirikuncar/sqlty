@@ -4,231 +4,143 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, Assignment, AssignmentTarget, CastKind, Expr, Insert, Merge, MergeAction,
-    MergeClauseKind, MergeInsertExpr, MergeInsertKind, MergeUpdateExpr, MergeUpdateKind,
-    ObjectName, OnConflict, OnConflictAction, OnInsert, Query, SetExpr, Spanned, Statement,
-    TableFactor, TableObject, TableWithJoins, Update, Value,
+    visit_expressions, Assignment, CastKind, Expr, Merge, MergeAction, MergeClauseKind,
+    MergeInsertExpr, MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr,
+    Spanned, TableWithJoins, Value,
 };
 
 use super::dialect::SqlDialect;
-use super::dml::written_rows;
+use super::dml::{assigned_values, written_rows};
 use super::names::{object_name, table_key};
 use super::narrowing::Learned;
-use super::nullability::{Facts, Nullability};
+use super::nullability::Nullability;
 use super::query::{Analyzer, Column};
-use super::scope::{table_scope, Scope, Source};
-use crate::catalog::fold;
+use super::scope::{table_scope, Scope};
+use crate::ddl::RowEvents;
 use crate::diagnostics::{NameDiagnostic, Rule};
 
-/// The columns an INSERT lists, folded, in the order its values come.
-type Listed = Vec<Option<String>>;
-
 impl Analyzer<'_> {
-    /// The checks of the values `stmt` writes to its target. `scope` is what an UPDATE's
-    /// values read, through `analyzer`; `inserted` the columns of an INSERT's query.
-    /// PostgreSQL only: SQLite and MySQL fill some NOT NULL columns given NULL (a rowid, an
-    /// `AUTO_INCREMENT`).
-    pub(super) fn check_null_writes(
-        &self,
-        stmt: &Statement,
-        analyzer: &Analyzer,
-        scope: &Scope,
-        inserted: Option<&[Column]>,
-    ) {
+    /// The statements whose writes to `table` are checked for NULL. PostgreSQL only: SQLite
+    /// and MySQL fill some NOT NULL columns given NULL (a `rowid`, an `AUTO_INCREMENT`). A
+    /// BEFORE row trigger may replace the value.
+    pub(super) fn null_checked(&self, table: &ObjectName) -> RowEvents {
         if self.dialect != SqlDialect::Postgres || !self.judges_names() {
-            return;
+            return RowEvents::default();
         }
-        match stmt {
-            Statement::Insert(
-                insert @ Insert {
-                    table: TableObject::TableName(name),
-                    ..
-                },
-            ) => {
-                let key = table_key(name, self.dialect);
-                let triggers = self.schema.row_triggers(&key);
-                let listed = self.listed(&key, &insert.columns);
-                let inserted = match insert.source.as_deref() {
-                    Some(source) if !triggers.insert => {
-                        self.check_inserted(name, &listed, source, inserted)
-                    }
-                    _ => Vec::new(),
-                };
-                if let Some(OnInsert::OnConflict(OnConflict {
-                    action: OnConflictAction::DoUpdate(update),
-                    ..
-                })) = &insert.on
-                {
-                    if triggers.update {
-                        return;
-                    }
-                    let mut upsert = scope.clone();
-                    upsert.push(Source::named("excluded".to_string(), key.to_string()));
-                    // `EXCLUDED` is the row the INSERT proposed.
-                    let excluded = inserted
-                        .into_iter()
-                        .map(|column| ("excluded".to_string(), self.column_key(&column)))
-                        .collect();
-                    let facts = self.facts.with(Learned::columns(excluded));
-                    self.check_assigned(name, &update.assignments, analyzer, &upsert, &facts);
-                }
-            }
-            Statement::Update(
-                update @ Update {
-                    table:
-                        TableWithJoins {
-                            relation: TableFactor::Table { name, .. },
-                            ..
-                        },
-                    ..
-                },
-            ) => {
-                if self
-                    .schema
-                    .row_triggers(&table_key(name, self.dialect))
-                    .update
-                {
-                    return;
-                }
-                let learned = update
-                    .selection
-                    .as_ref()
-                    .map(|cond| analyzer.learn(cond, true, scope));
-                let facts = self.facts.with(learned.unwrap_or_default());
-                self.check_assigned(name, &update.assignments, analyzer, scope, &facts);
-            }
-            Statement::Merge(
-                merge @ Merge {
-                    table: TableFactor::Table { name, .. },
-                    ..
-                },
-            ) => {
-                let key = table_key(name, self.dialect);
-                let triggers = self.schema.row_triggers(&key);
-                let source = [TableWithJoins {
-                    relation: merge.source.clone(),
-                    joins: Vec::new(),
-                }];
-                let Ok((reader, mut read)) = self.scope_of(&source);
-                table_scope(&merge.table, self.dialect)
-                    .into_iter()
-                    .for_each(|target| read.push(target));
-                for clause in &merge.clauses {
-                    match &clause.action {
-                        MergeAction::Update(MergeUpdateExpr {
-                            kind: MergeUpdateKind::Set(assignments),
-                            ..
-                        }) if !triggers.update => {
-                            let matched = clause.clause_kind == MergeClauseKind::Matched;
-                            let learned = matched.then(|| reader.learn(&merge.on, true, &read));
-                            let facts = self.facts.with(learned.unwrap_or_default());
-                            self.check_assigned(name, assignments, &reader, &read, &facts);
-                        }
-                        MergeAction::Insert(MergeInsertExpr {
-                            columns,
-                            kind: MergeInsertKind::Values(values),
-                            ..
-                        }) if !triggers.insert => {
-                            let listed = self.listed(&key, columns);
-                            for row in &values.rows {
-                                for (column, value) in listed.iter().zip(row.iter()) {
-                                    let nullability =
-                                        || reader.nullability(value, &read, &self.facts);
-                                    self.check_null_write(
-                                        name,
-                                        column.as_deref(),
-                                        value,
-                                        nullability,
-                                    );
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
+        let triggers = self.schema.row_triggers(&table_key(table, self.dialect));
+        RowEvents {
+            insert: !triggers.insert,
+            update: !triggers.update,
         }
     }
 
-    /// The folded names of `columns`, or of the visible columns of the table `key` when the
-    /// list is empty.
-    fn listed(&self, key: &str, columns: &[ObjectName]) -> Listed {
-        if columns.is_empty() {
-            let table = self.schema.table(key).into_iter().flatten();
-            return table
-                .filter(|column| !column.invisible)
-                .map(|column| Some(column.name.clone()))
-                .collect();
-        }
-        columns
-            .iter()
-            .map(|column| {
-                let ident = column.0.last().and_then(|part| part.as_ident())?;
-                Some(fold(ident, self.dialect))
-            })
-            .collect()
-    }
-
-    /// The checks of the rows `source` inserts into the `listed` columns of `table`; the
-    /// columns it never writes NULL to.
-    fn check_inserted(
+    /// The checks of the rows `source` inserts into the `listed` columns of `table`, typed
+    /// as `columns` when it is one SELECT; what they prove of `EXCLUDED`.
+    pub(super) fn check_inserted_nulls(
         &self,
         table: &ObjectName,
-        listed: &Listed,
+        listed: &[Option<String>],
         source: &Query,
         columns: Option<&[Column]>,
-    ) -> Vec<String> {
+    ) -> Learned {
         let mut rows = Vec::new();
         written_rows(&source.body, &mut rows);
-        let values = matches!(source.body.as_ref(), SetExpr::Values(_));
-        let columns = columns.filter(|_| !values);
         let mut non_null = vec![!rows.is_empty(); listed.len()];
-        for row in &rows {
+        for row in rows {
             for (at, (column, value)) in listed.iter().zip(row).enumerate() {
-                let nullability = || match columns {
-                    None => self.nullability(value, &Scope::new(), &self.facts),
-                    Some(columns) => columns
+                // A branch of a set operation reads its own FROM, which `columns` types as a
+                // whole.
+                let nullability = || match (source.body.as_ref(), columns) {
+                    (SetExpr::Values(_), _) => self.nullability(value, &Scope::new(), &self.facts),
+                    (SetExpr::Select(_), Some(columns)) => columns
                         .get(at)
                         .map_or(Nullability::Unknown, |column| column.nullability),
+                    _ => Nullability::Unknown,
                 };
                 non_null[at] &= self.check_null_write(table, column.as_deref(), value, nullability);
             }
         }
-        listed
-            .iter()
-            .zip(non_null)
-            .filter_map(|(column, non_null)| column.clone().filter(|_| non_null))
-            .collect()
+        let excluded = |(column, non_null): (&Option<String>, bool)| {
+            let column = column.as_deref().filter(|_| non_null)?;
+            Some(("excluded".to_string(), self.column_key(column)))
+        };
+        Learned::columns(listed.iter().zip(non_null).filter_map(excluded).collect())
     }
 
-    /// The checks of each `SET column = value` and each column of `SET (a, b) = (x, y)`,
-    /// whose values `analyzer` reads in `scope`, knowing `facts`.
-    fn check_assigned(
+    /// The checks of `assignments` to `table`, whose values `analyzer` reads in `scope`,
+    /// where `selection` holds and what `known` proves.
+    pub(super) fn check_assigned_nulls(
         &self,
         table: &ObjectName,
         assignments: &[Assignment],
-        analyzer: &Analyzer,
-        scope: &Scope,
-        facts: &Facts,
+        selection: Option<&Expr>,
+        (analyzer, scope): (&Analyzer, &Scope),
+        known: Learned,
     ) {
-        for assignment in assignments {
-            let targets = match &assignment.target {
-                AssignmentTarget::ColumnName(column) => std::slice::from_ref(column),
-                AssignmentTarget::Tuple(columns) => columns.as_slice(),
-            };
-            let values = match &assignment.value {
-                Expr::Tuple(values) => values.iter().collect(),
-                value => vec![value],
-            };
-            if targets.len() != values.len() {
-                continue;
+        let learned = selection.map(|cond| analyzer.learn(cond, true, scope));
+        let facts = self.facts.with(known).with(learned.unwrap_or_default());
+        for (column, value) in assigned_values(assignments) {
+            let column = self.target_name(column);
+            let nullability = || analyzer.nullability(value, scope, &facts);
+            self.check_null_write(table, column.as_deref(), value, nullability);
+        }
+    }
+
+    /// The checks of the actions of `merge` into `name`. A clause runs where its condition holds and
+    /// those of the earlier clauses of its kind are not true.
+    pub(super) fn check_merge_nulls(&self, merge: &Merge, name: &ObjectName) {
+        let checked = self.null_checked(name);
+        let source = [TableWithJoins {
+            relation: merge.source.clone(),
+            joins: Vec::new(),
+        }];
+        let Ok((reader, mut read)) = self.scope_of(&source);
+        table_scope(&merge.table, self.dialect)
+            .into_iter()
+            .for_each(|target| read.push(target));
+        let matched = reader.learn(&merge.on, true, &read);
+        for (at, clause) in merge.clauses.iter().enumerate() {
+            let kind = by_target(&clause.clause_kind);
+            let earlier = merge.clauses[..at]
+                .iter()
+                .filter(|earlier| by_target(&earlier.clause_kind) == kind)
+                .filter_map(|earlier| earlier.predicate.as_ref());
+            let mut facts = earlier.fold(self.facts.clone(), |facts, cond| {
+                let learned = reader.learn_not_true(cond, &read, &facts);
+                facts.with(learned)
+            });
+            if let Some(cond) = &clause.predicate {
+                facts = facts.with(reader.learn(cond, true, &read));
             }
-            for (column, value) in targets.iter().zip(values) {
-                let ident = column.0.last().and_then(|part| part.as_ident());
-                let column = ident.map(|ident| fold(ident, self.dialect));
-                let nullability = || analyzer.nullability(value, scope, facts);
-                self.check_null_write(table, column.as_deref(), value, nullability);
+            if *kind == MergeClauseKind::Matched {
+                facts = facts.with(matched.clone());
+            }
+            let check = |column: Option<&str>, value: &Expr| {
+                let nullability = || reader.nullability(value, &read, &facts);
+                self.check_null_write(name, column, value, nullability);
+            };
+            match &clause.action {
+                MergeAction::Update(MergeUpdateExpr {
+                    kind: MergeUpdateKind::Set(assignments),
+                    ..
+                }) if checked.update => {
+                    for (column, value) in assigned_values(assignments) {
+                        check(self.target_name(column).as_deref(), value);
+                    }
+                }
+                MergeAction::Insert(MergeInsertExpr {
+                    columns,
+                    kind: MergeInsertKind::Values(values),
+                    ..
+                }) if checked.insert => {
+                    let listed = self.listed(name, columns);
+                    for row in &values.rows {
+                        for (column, value) in listed.iter().zip(row.iter()) {
+                            check(column.as_deref(), value);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -282,6 +194,14 @@ impl Analyzer<'_> {
             related: Vec::new(),
         });
         false
+    }
+}
+
+/// `kind`, with `NOT MATCHED` as `NOT MATCHED BY TARGET`, which it means.
+fn by_target(kind: &MergeClauseKind) -> &MergeClauseKind {
+    match kind {
+        MergeClauseKind::NotMatched => &MergeClauseKind::NotMatchedByTarget,
+        kind => kind,
     }
 }
 

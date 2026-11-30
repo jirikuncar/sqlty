@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 
 use sqlparser::ast::{
-    Assignment, AssignmentTarget, Expr, FromTable, Ident, MergeAction, MergeClauseKind, ObjectName,
-    OnConflict, OnConflictAction, OnInsert, OutputClause, Query, SelectItem, SetExpr, SetOperator,
-    Statement, TableObject, TableWithJoins, UpdateTableFromKind,
+    Assignment, AssignmentTarget, Expr, FromTable, Ident, Merge, MergeAction, MergeClauseKind,
+    ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Query, SelectItem, SetExpr,
+    SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
 };
 
 use super::dialect::SqlDialect;
@@ -417,17 +417,15 @@ impl Analyzer<'_> {
                         &insert.columns
                     };
                     self.check_target_columns(name, columns);
+                    let checked = self.null_checked(name);
+                    let mut excluded = Learned::default();
                     if let Some(source) = insert.source.as_deref() {
-                        let listed: Vec<Option<String>> = if insert.columns.is_empty() {
-                            let table = self.schema.table(&table_key(name, self.dialect));
-                            let visible = table.into_iter().flatten().filter(|c| !c.invisible);
-                            visible.map(|column| Some(column.name.clone())).collect()
-                        } else {
-                            columns
-                                .iter()
-                                .map(|column| self.target_name(column))
-                                .collect()
-                        };
+                        let listed = self.listed(name, &insert.columns);
+                        if checked.insert {
+                            let inserted = source_columns.as_ref().and_then(|c| c.as_ref().ok());
+                            let inserted = inserted.and_then(Option::as_deref);
+                            excluded = self.check_inserted_nulls(name, &listed, source, inserted);
+                        }
                         let mut rows = Vec::new();
                         written_rows(&source.body, &mut rows);
                         for row in rows {
@@ -468,18 +466,18 @@ impl Analyzer<'_> {
                             let check = |expr| analyzer.check_references(expr, &upsert);
                             update.assignments.iter().for_each(|a| check(&a.value));
                             update.selection.iter().for_each(check);
+                            if checked.update {
+                                self.check_assigned_nulls(
+                                    name,
+                                    &update.assignments,
+                                    update.selection.as_ref(),
+                                    (&analyzer, &upsert),
+                                    excluded,
+                                );
+                            }
                         }
                     }
                 }
-                let inserted = source_columns
-                    .as_ref()
-                    .and_then(|columns| columns.as_ref().ok());
-                self.check_null_writes(
-                    stmt,
-                    &analyzer,
-                    &scope,
-                    inserted.and_then(Option::as_deref),
-                );
             }
             Statement::Update(update) => {
                 let targets: Vec<ObjectName> = assigned_columns(&update.assignments);
@@ -493,21 +491,30 @@ impl Analyzer<'_> {
                         })
                     });
                     exprs.for_each(|expr| analyzer.check_written(&expr, &scope));
-                } else if let sqlparser::ast::TableFactor::Table { name, .. } =
-                    &update.table.relation
-                {
+                } else if let TableFactor::Table { name, .. } = &update.table.relation {
                     self.check_target_columns(name, &targets);
                     self.check_assigned_values(name, &update.assignments);
+                    if self.null_checked(name).update {
+                        self.check_assigned_nulls(
+                            name,
+                            &update.assignments,
+                            update.selection.as_ref(),
+                            (&analyzer, &scope),
+                            Learned::default(),
+                        );
+                    }
                 }
                 update.assignments.iter().for_each(|a| check(&a.value));
                 update.selection.iter().for_each(check);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
-                if multi.is_none() {
-                    self.check_null_writes(stmt, &analyzer, &scope, None);
-                }
             }
-            Statement::Merge(_) => self.check_null_writes(stmt, &analyzer, &scope, None),
+            Statement::Merge(
+                merge @ Merge {
+                    table: TableFactor::Table { name, .. },
+                    ..
+                },
+            ) => self.check_merge_nulls(merge, name),
             Statement::Delete(delete) => {
                 delete.selection.iter().for_each(check);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
@@ -598,8 +605,22 @@ impl Analyzer<'_> {
         }
     }
 
+    /// The folded names of `columns`, or of the visible columns of `table` when the list is
+    /// empty.
+    pub(super) fn listed(&self, table: &ObjectName, columns: &[ObjectName]) -> Vec<Option<String>> {
+        if columns.is_empty() {
+            let table = self.schema.table(&table_key(table, self.dialect));
+            let visible = table.into_iter().flatten().filter(|c| !c.invisible);
+            return visible.map(|column| Some(column.name.clone())).collect();
+        }
+        columns
+            .iter()
+            .map(|column| self.target_name(column))
+            .collect()
+    }
+
     /// The folded name of the column `column` (`col` or `t.col`) names.
-    fn target_name(&self, column: &ObjectName) -> Option<String> {
+    pub(super) fn target_name(&self, column: &ObjectName) -> Option<String> {
         let ident = column.0.last().and_then(|part| part.as_ident())?;
         Some(fold(ident, self.dialect))
     }
@@ -607,23 +628,10 @@ impl Analyzer<'_> {
     /// [`Analyzer::check_written_value`] of each `SET column = value` and each column of
     /// `SET (a, b) = (x, y)`.
     fn check_assigned_values(&self, table: &ObjectName, assignments: &[Assignment]) {
-        for assignment in assignments {
-            let targets = match &assignment.target {
-                AssignmentTarget::ColumnName(column) => std::slice::from_ref(column),
-                AssignmentTarget::Tuple(columns) => columns.as_slice(),
-            };
-            let values = match &assignment.value {
-                Expr::Tuple(values) => values.iter().collect(),
-                Expr::Nested(value) => vec![value.as_ref()],
-                value => vec![value],
-            };
-            if targets.len() == values.len() {
-                for (column, value) in targets.iter().zip(values) {
-                    let column = self.target_name(column);
-                    self.check_written_value(table, column.as_deref(), value);
-                    self.name_written_members(table, column.as_deref(), value);
-                }
-            }
+        for (column, value) in assigned_values(assignments) {
+            let column = self.target_name(column);
+            self.check_written_value(table, column.as_deref(), value);
+            self.name_written_members(table, column.as_deref(), value);
         }
     }
 
@@ -741,6 +749,25 @@ pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
 }
 
 /// The columns `assignments` set, those of `(a, b) = ...` included.
+/// Each column `assignments` set, with its value: `SET (a, b) = (x, y)` sets `a` to `x`.
+pub(super) fn assigned_values(
+    assignments: &[Assignment],
+) -> impl Iterator<Item = (&ObjectName, &Expr)> {
+    assignments.iter().flat_map(|assignment| {
+        let targets = match &assignment.target {
+            AssignmentTarget::ColumnName(column) => std::slice::from_ref(column),
+            AssignmentTarget::Tuple(columns) => columns.as_slice(),
+        };
+        let values = match &assignment.value {
+            Expr::Tuple(values) => values.iter().collect(),
+            Expr::Nested(value) => vec![value.as_ref()],
+            value => vec![value],
+        };
+        let matched = targets.len() == values.len();
+        targets.iter().zip(values).filter(move |_| matched)
+    })
+}
+
 fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
     assignments
         .iter()

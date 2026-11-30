@@ -16,7 +16,8 @@ Default severity: **warn**
 Reports a value that can be NULL, such as a nullable column, a scalar subquery or a
 `LEFT JOIN` column, that a write puts in a column the schema declares `NOT NULL`. It
 checks the same statements as [`null-write`](null-write.md), which reports a literal
-`NULL`. A `WHERE` that rules NULL out is taken into account, and
+`NULL`. A condition that rules NULL out is taken into account: a `WHERE`, the `AND` of
+a `MERGE` clause and the earlier clauses of its kind, and
 `ON CONFLICT DO UPDATE SET col = EXCLUDED.col` follows the value the INSERT proposed.
 A parameter's nullability is not known here: `sqlty check` compares the Python type
 of the argument with the column (see
