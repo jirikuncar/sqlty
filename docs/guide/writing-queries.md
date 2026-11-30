@@ -121,11 +121,11 @@ typed `float`, and reads a `BOOLEAN` as an integer. In PostgreSQL, built-in func
 `COALESCE`, `GREATEST`, `LEAST`, `VALUES`, `ARRAY[...]` and `UNION` resolve one type
 for their inputs as the server does: string literals and `NULL` take the type of
 the others, and numbers promote, so `COALESCE(int_col, 1.5)` is `numeric`. MySQL
-merges the types of `CASE`, `IF`, `COALESCE` and `UNION` inputs as the server does:
-numbers widen, a string literal makes a date a string, and a binary string wins, so
-`COALESCE(date_col, '')` is `str`. In the other dialects `COALESCE`, `GREATEST` and
-`LEAST` take the first argument of known type, skipping `NULL` and placeholders. Cast
-the whole expression to type it:
+merges the types of `CASE`, `IF`, `COALESCE`, `GREATEST`, `LEAST` and `UNION` inputs as
+the server does: numbers widen, a string literal makes a date a string, and a binary
+string wins, so `COALESCE(date_col, '')` is `str`. In the other dialects `COALESCE`,
+`GREATEST` and `LEAST` take the first argument of known type, skipping `NULL` and
+placeholders. Cast the whole expression to type it:
 
 ```python
 unknown = "--sql\nSELECT COUNT(*), 1, x::INTEGER + 1, name FROM t"
