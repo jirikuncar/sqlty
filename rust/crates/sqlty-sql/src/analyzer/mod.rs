@@ -17,6 +17,7 @@ mod databases;
 mod definition;
 mod dialect;
 mod dml;
+mod duplicates;
 mod entities;
 mod explain;
 mod expr;
@@ -77,6 +78,7 @@ pub use databases::{
 };
 pub use definition::{definition, Definition};
 pub use dialect::{SqlDialect, UnknownDialect};
+pub use duplicates::duplicate_columns;
 pub use explain::{explain_select, ColumnRules};
 use expr::from_sql_type;
 pub use hover::{hover, Hover};
