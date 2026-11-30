@@ -29,3 +29,7 @@ insta.workspace = true
 # For `tests/inference_compiler.rs`, which tests the build script's compiler.
 serde = { version = "1", features = ["derive"] }
 toml = "1.1"
+
+# For `tests/scaling.rs`, which times the CPU of its thread.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
