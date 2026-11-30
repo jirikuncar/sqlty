@@ -23,7 +23,7 @@ reasoning = "`->` on a json value gives json; a missing member gives NULL."
 | Key | Required | Meaning |
 |-----|----------|---------|
 | `id` | yes | Unique name, `<directory>.<topic>.<name>` |
-| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text, or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
+| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text (or reads in `OPERATOR(...)`), or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
 | `dialects` | in a dialect directory | `postgres`, `mysql`, `sqlite`, `clickhouse`, `duckdb`; a rule in `common/` has none and applies to every dialect |
 | `left`, `right` | no | SQL types the operand may have; absent means any operand |
 | `type` | yes | The result: a canonical SQL type (`TEXT`, `JSONB`, ...) or one of the results below |
