@@ -8,7 +8,7 @@
 //! plain list of constants gives no set, and a set that would exceed [`MAX_VALUES`] is
 //! dropped in favour of the plain `str` or `int`.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{BinaryOperator, CastKind, Expr, Ident, Value as SqlValue, ValueWithSpan};
 
@@ -160,6 +160,25 @@ pub(crate) fn excludes(allowed: &[Value], constants: &[Value]) -> bool {
     constants
         .iter()
         .all(|value| std::mem::discriminant(value) == kind && !allowed.contains(value))
+}
+
+/// Each of `constants` as the value of `known` it equals when trailing spaces are ignored,
+/// as PostgreSQL compares `CHAR(n)`: `'a'` is the stored `'a '`.
+pub(crate) fn unpadded(known: &[Value], constants: Vec<Value>) -> Vec<Value> {
+    let trimmed = |value: &Value| match value {
+        Value::Str(text) => Value::Str(text.trim_end_matches(' ').to_owned()),
+        Value::Int(_) => value.clone(),
+    };
+    let stored: FxHashMap<Value, &Value> =
+        known.iter().map(|value| (trimmed(value), value)).collect();
+    constants
+        .into_iter()
+        .map(|value| {
+            stored
+                .get(&trimmed(&value))
+                .map_or(value, |&known| known.clone())
+        })
+        .collect()
 }
 
 /// `values` as SQL constants for a message, the last joined with `last`: `'a', 'b' or 'c'`.
