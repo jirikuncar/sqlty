@@ -1,31 +1,3 @@
-"""Column names, types and nullability against SQLite and a live MySQL server.
-
-Every query of the MySQL and SQLite mdtests and docs that runs against an explicit
-schema is run on the database, and its result columns are compared with
-``core.analyze_select``.
-
-- SQLite runs in every test run, on an in-memory database. Names come from
-  ``cursor.description``; the declared type of each column of a ``SELECT``, from a
-  temporary view.
-- MySQL runs when ``SQLTY_MYSQL_DSN`` points to a disposable server (see
-  ``tests/test_driver_values.py``). The database ``sqlty_describe`` (one per xdist
-  worker) is dropped and created again for each schema. Names come from
-  ``cursor.description``; types and nullability, from ``CREATE TEMPORARY TABLE ... AS``
-  the query. MySQL's nullability is only reported, by
-  ``scripts/compat/mysql_nullability.py``: the server says nullable for many expressions
-  sqlty proves non-null.
-
-What is compared:
-
-- Names must be equal.
-- The Python type must be one the server's type maps to: a SQLite column declared
-  ``INTEGER`` is ``int``, a MySQL ``varbinary`` is ``bytes``. Columns sqlty leaves
-  untyped or types with ``typing.Any``, sections with type overrides, and server types
-  without one Python type (SQLite's ``NUMERIC`` affinity, MySQL's ``json``) are not.
-- Queries the database rejects are skipped. ``KNOWN_DIFFERENCES`` lists understood
-  mismatches.
-"""
-
 from __future__ import annotations
 
 import os
@@ -45,7 +17,6 @@ from tests._mdtest.parser import parse
 ROOT = Path(__file__).parent.parent
 SOURCES = [ROOT / "tests" / "mdtest", ROOT / "docs"]
 
-# Understood mismatches, by "<dialect>:<file>:<line>" of the query, with the reason.
 KNOWN_DIFFERENCES: dict[str, str] = {
     "mysql:tests/mdtest/mysql/functions.md:338": "MySQL predicates are `int`; sqlty types `MEMBER OF` like `IN`",
     "mysql:tests/mdtest/mysql/functions.md:539": "MySQL predicates are `int`; sqlty types `SOUNDS LIKE` like `=`",
@@ -57,7 +28,6 @@ KNOWN_DIFFERENCES: dict[str, str] = {
     "sqlite:tests/mdtest/type_inference/query_shapes.md:577": "sqlty does not read the columns of a table function",
 }
 
-# MySQL column type, without its length or attributes -> Python types sqlty may give it
 MYSQL_TYPES = {
     "tinyint": {"int", "bool"},
     "smallint": {"int"},
@@ -97,7 +67,6 @@ class Case:
 
 
 def corpus(dialect: str) -> list[Case]:
-    """The queries of `dialect`'s sections that have a schema and no type overrides."""
     cases = []
     for path in sorted(p for source in SOURCES for p in source.rglob("*.md")):
         for section in parse(path):
@@ -119,7 +88,6 @@ def corpus(dialect: str) -> list[Case]:
 
 
 def python_type(column: core.ColumnInfo) -> str | None:
-    """The Python type of a column without ``| None``; a literal is the type of its values."""
     python = (column.python_type or "").removesuffix(" | None")
     if python.startswith("typing.Literal["):
         value = python.removeprefix("typing.Literal[")
@@ -128,7 +96,6 @@ def python_type(column: core.ColumnInfo) -> str | None:
 
 
 def compare(ours: list[core.ColumnInfo], server: list[tuple[str, set[str] | None]]) -> list[str]:
-    """Why sqlty's columns differ from the server's ``(name, Python types)``."""
     if len(ours) != len(server):
         return [f"{len(ours)} columns, the server says {len(server)}"]
     problems = []
@@ -150,7 +117,6 @@ def check(case: Case, dialect: str, problems: list[str]) -> None:
 
 
 def sqlite_types(declared: str) -> set[str] | None:
-    """The Python types of a declared SQLite type, by its affinity."""
     declared = declared.upper()
     if "INT" in declared:
         return {"int"}
@@ -163,7 +129,6 @@ def sqlite_types(declared: str) -> set[str] | None:
 
 def describe_sqlite(case: Case) -> list[tuple[str, set[str] | None]]:
     with closing(sqlite3.connect(":memory:")) as conn:
-        # A recursive CTE without a bound would run forever.
         conn.set_progress_handler(lambda: 1, 1_000_000)
         try:
             conn.executescript(case.schema_sql)
@@ -190,8 +155,6 @@ DATABASE = "_".join(filter(None, ["sqlty_describe", os.environ.get("PYTEST_XDIST
 
 
 class MySQL:
-    """A connection that loads each distinct schema once, into a fresh database."""
-
     def __init__(self, conn: Any) -> None:
         self.conn = conn
         self.loaded: str | None = None
@@ -214,8 +177,6 @@ class MySQL:
             pytest.skip(f"MySQL rejects the schema: {self.rejected}")
 
     def describe(self, query: str) -> list[tuple[str, str | None, bool | None]]:
-        """``(name, type, nullable)`` of each column of `query`; nothing is written. The
-        type and nullability are ``None`` when MySQL cannot make a table of the result."""
         with self.conn.cursor() as cursor:
             try:
                 self.conn.begin()
@@ -278,7 +239,6 @@ def test_matches_mysql(case: Case, mysql: MySQL) -> None:
 
 
 def test_known_differences_name_queries() -> None:
-    """Each known difference is keyed by a query's line, so a line that moved is caught here."""
     queries = {
         f"{dialect}:{case.id}" for dialect in ("mysql", "sqlite") for case in corpus(dialect)
     }

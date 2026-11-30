@@ -1,7 +1,3 @@
-//! `--sql` t-strings read in Rust (`sqlty_python::templates`): in modules Python compiles,
-//! each query holds one `%s` per parameter type, whatever fields, specs, conversions and
-//! concatenations the t-strings hold.
-
 use proptest::prelude::*;
 use regex::Regex;
 use std::sync::LazyLock;

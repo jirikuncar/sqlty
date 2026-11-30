@@ -1,5 +1,3 @@
-"""Row type fields naming types imported from other checked modules (#160)."""
-
 from __future__ import annotations
 
 import ast

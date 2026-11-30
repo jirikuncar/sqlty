@@ -1,11 +1,3 @@
-"""``psycopg.sql`` compositions rendered in Rust (``sqlty_python::compose``) and by psycopg.
-
-Each ``run(...)`` argument is also evaluated with the real ``psycopg.sql`` classes against
-the module constants; where both render, the SQL must match. Rust renders every
-``sql.Literal(...)`` as ``NULL``, so those are left out. ``rust/fuzz`` (``compose``)
-generates more.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -33,7 +25,6 @@ names.append("b")
 
 
 def psycopg(expression: str, scope: dict[str, object]) -> object:
-    """``expression`` rendered by psycopg, or the reason it is not."""
     try:
         return eval(expression, dict(scope)).as_string(None)  # noqa: S307
     except Exception as error:  # noqa: BLE001
@@ -48,7 +39,6 @@ def constants() -> dict[str, object]:
 
 
 def same(source: str, **scope: object) -> int:
-    """How many compositions Rust renders as psycopg does; raises where they differ."""
     rust = rendered_compositions(source, sys.version_info[:2])
     assert rust is not None
     data = source.encode()
@@ -98,7 +88,6 @@ def test_cases(expression: str) -> None:
     assert rendered_compositions(source, sys.version_info[:2])[0][2] not in (None, "unchecked")
 
 
-# Expressions psycopg renders or rejects that the generated ones reach only by chance.
 EDGES = [
     "sql.SQL('{}').format(-1)",
     "sql.SQL(', ').join(['a\\x00'])",

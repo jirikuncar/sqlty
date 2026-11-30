@@ -1,22 +1,3 @@
-//! Narrowing: what a condition proves about NULLs.
-//!
-//! A row that survives `WHERE x IS NOT NULL`, or `WHERE x = 1`, or an inner join's
-//! `ON a.id = b.a_id`, has a non-null `x`. The same holds inside the conditions
-//! themselves: the right side of `a AND b` is read where `a` is true, that of `a OR b`
-//! where `a` is false, and a `CASE` branch where its `WHEN` holds and the earlier ones do
-//! not.
-//!
-//! What a condition proves is a [`Learned`] set of columns and expressions. A
-//! non-null column of a null-extended relation also proves the relation present, which
-//! [`Facts`] reads as no longer null-extended.
-//!
-//! A condition can hold in several ways: `a IS NOT NULL OR c IS NOT NULL` proves `a` in
-//! one and `c` in the other, and nothing about either in both. [`Analyzer::learn_cases`]
-//! keeps each way, a disjunction of [`Learned`] conjunctions, and drops the ways that
-//! contradict themselves (`a IS NULL AND a IS NOT NULL`), so that `COALESCE(a, c)` is
-//! known not NULL under it. Past [`MAX_CASES`] ways, they merge into what all of them
-//! prove.
-
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -42,23 +23,15 @@ use crate::diagnostics::Rule;
 use crate::values::Value;
 use rustc_hash::FxHashSet;
 
-/// Columns and expressions proven not NULL.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Learned {
-    /// `(reference, column)` pairs.
     columns: FxHashSet<(String, String)>,
-    /// References whose relation has a row, because a column of it is not NULL.
     present: FxHashSet<String>,
-    /// Expressions such as `doc -> 'k'`.
     exprs: FxHashSet<ExprKey>,
-    /// `(reference, column, values)`: the values `col = 'x'` or `col IN (...)` leaves.
     values: Vec<ColumnValues>,
-    /// `(reference, column)` pairs proven NULL, by `col IS NULL`.
     null: FxHashSet<(String, String)>,
 }
 
-/// `into` with the items of `learned` it lacks. A shared list is copied only for a new one:
-/// facts a `CASE` relearns at each `WHEN` would copy all of them each time.
 fn add<T: Clone + PartialEq>(into: &mut Rc<Vec<T>>, learned: impl IntoIterator<Item = T>) {
     let new: Vec<T> = learned
         .into_iter()
@@ -69,7 +42,6 @@ fn add<T: Clone + PartialEq>(into: &mut Rc<Vec<T>>, learned: impl IntoIterator<I
     }
 }
 
-/// `into` with `other` added, moving the smaller set into the larger.
 fn extend_set<T: Eq + std::hash::Hash, S: std::hash::BuildHasher>(
     into: &mut HashSet<T, S>,
     mut other: HashSet<T, S>,
@@ -80,10 +52,8 @@ fn extend_set<T: Eq + std::hash::Hash, S: std::hash::BuildHasher>(
     into.extend(other);
 }
 
-/// The values a column of a relation is limited to.
 pub(super) type ColumnValues = (String, String, Vec<Value>);
 
-/// `known` with `found` added: the sets of one column intersect, as `AND` does.
 pub(super) fn restrict(
     known: &mut Vec<ColumnValues>,
     found: impl IntoIterator<Item = ColumnValues>,
@@ -100,7 +70,6 @@ pub(super) fn restrict(
 }
 
 impl Learned {
-    /// `(reference, column)` pairs known not to be NULL, and nothing else.
     pub(super) fn columns(columns: Vec<(String, String)>) -> Self {
         Learned {
             columns: columns.into_iter().collect(),
@@ -108,8 +77,6 @@ impl Learned {
         }
     }
 
-    /// This, minus what it says about the `(reference, column)` pairs of `columns`, which
-    /// an UPDATE overwrites. Expressions may read them, so none is kept.
     pub(super) fn without(mut self, columns: &[(String, String)]) -> Self {
         self.columns.retain(|pair| !columns.contains(pair));
         self.null.retain(|pair| !columns.contains(pair));
@@ -122,13 +89,10 @@ impl Learned {
         self
     }
 
-    /// Whether this limits the values of a column.
     pub(super) fn limits_values(&self) -> bool {
         !self.values.is_empty()
     }
 
-    /// Whether no row can satisfy this: a column is proven both NULL and not NULL, or
-    /// proven not NULL and limited to no values.
     fn contradicts(&self) -> bool {
         self.null.iter().any(|pair| self.columns.contains(pair))
             || self.values.iter().any(|(r, c, values)| {
@@ -145,9 +109,7 @@ impl Learned {
         self
     }
 
-    /// What both hold: facts that follow from either side of an `OR`.
     fn intersect(self, other: &Learned) -> Learned {
-        // A column limited on both sides takes the values of either.
         let values = self
             .values
             .iter()
@@ -189,10 +151,8 @@ impl Learned {
     }
 }
 
-/// The most ways a condition holds that [`Analyzer::learn_cases`] keeps apart.
 const MAX_CASES: usize = 32;
 
-/// What all of `cases` prove: what a condition proves whichever way it holds.
 pub(super) fn merge(cases: Vec<Learned>) -> Learned {
     cases
         .into_iter()
@@ -200,7 +160,6 @@ pub(super) fn merge(cases: Vec<Learned>) -> Learned {
         .unwrap_or_default()
 }
 
-/// The ways both `left` and `right` hold: each way of one with each way of the other.
 fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     if let ([_], [_]) = (left.as_slice(), right.as_slice()) {
         let (l, r) = (left.remove(0), right.remove(0));
@@ -215,14 +174,11 @@ fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     possible(cases)
 }
 
-/// The ways `left` or `right` holds.
 fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned> {
     left.extend(right);
     possible(left)
 }
 
-/// `cases` without the ones no row satisfies, unless none is left, merged past
-/// [`MAX_CASES`].
 fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
     if cases.iter().any(|case| !case.contradicts()) {
         cases.retain(|case| !case.contradicts());
@@ -234,12 +190,10 @@ fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
 }
 
 impl Facts {
-    /// These facts and what a condition proved.
     pub(super) fn with(&self, learned: Learned) -> Facts {
         self.clone().and(learned)
     }
 
-    /// [`Facts::with`], adding in place to the lists no other facts share.
     pub(super) fn and(mut self, learned: Learned) -> Facts {
         let columns: Vec<(String, String)> = learned
             .columns
@@ -268,8 +222,6 @@ impl Facts {
         self
     }
 
-    /// These facts and what the conditions of a SELECT prove, given as the `cases` they
-    /// can hold in: what all prove, and each case apart in [`Facts::cases`].
     pub(super) fn with_cases(&self, mut cases: Vec<Learned>) -> Facts {
         if cases.len() == 1 {
             return self.with(cases.remove(0));
@@ -279,12 +231,10 @@ impl Facts {
         facts
     }
 
-    /// Whether these facts limit the values of a column.
     pub(super) fn limits_values(&self) -> bool {
         !self.values.is_empty()
     }
 
-    /// These facts in each way the conditions in force can hold, when there are several.
     pub(super) fn cases(&self) -> impl Iterator<Item = Facts> + '_ {
         self.cases.iter().map(|case| {
             let mut facts = self.with(case.clone());
@@ -294,10 +244,6 @@ impl Facts {
     }
 }
 
-/// The conditions every row of a SELECT satisfies: WHERE, HAVING, and the ON of inner
-/// joins. An ON that an outer join null-extends does not count: it is satisfied by the
-/// rows that are there, and the extended ones are not. That is the right side of a
-/// `LEFT` or `FULL` join, and everything left of a `RIGHT` or `FULL` one.
 pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
     fn extends_left(join: &Join) -> bool {
         matches!(
@@ -324,7 +270,6 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
         }
     }
     fn chain<'s>(table: &'s TableWithJoins, into: &mut Vec<&'s Expr>) {
-        // `later[k]`: whether a join after the k-th relation null-extends it.
         let mut later = vec![false; table.joins.len() + 1];
         for (k, join) in table.joins.iter().enumerate() {
             if extends_left(join) {
@@ -356,7 +301,6 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
 }
 
 impl<'a> Analyzer<'a> {
-    /// The facts in force inside `select`, once its conditions are applied.
     pub(super) fn narrow_select(&self, select: &Select, scope: &Scope, facts: &Facts) -> Facts {
         let mut cases = vec![Learned::default()];
         for cond in conditions(select) {
@@ -365,14 +309,10 @@ impl<'a> Analyzer<'a> {
         if !cases.iter().any(Learned::limits_values) && !facts.limits_values() {
             return facts.with_cases(cases);
         }
-        // What all cases prove makes an outer join's row present, so its `CHECK`s hold.
         let proven = facts.with(merge(cases.clone()));
         facts.with_cases(self.checked(cases, scope, &proven))
     }
 
-    /// `cases` combined with the `CHECK`s of the tables of `scope`, which hold for every row:
-    /// under `kind = 'card'`, only the `kind = 'card'` arm of a `CHECK` is left. Only where
-    /// a case limits the values of a column, which is what tells the arms apart.
     pub(super) fn checked(
         &self,
         mut cases: Vec<Learned>,
@@ -387,9 +327,6 @@ impl<'a> Analyzer<'a> {
         cases
     }
 
-    /// The `CHECK` conditions of the schema tables of `scope`, with their columns qualified
-    /// by the source's reference, that are true for each row they read: a `CHECK` passes a
-    /// row it is NULL for, and an outer join's NULL row passes none.
     fn checks_in(&self, scope: &Scope, facts: &Facts) -> Vec<Expr> {
         let mut found = Vec::new();
         let named = scope
@@ -424,13 +361,10 @@ impl<'a> Analyzer<'a> {
         found
     }
 
-    /// What is proven not NULL when `cond` evaluates to `truth`, whichever way it does.
     pub(super) fn learn(&self, cond: &Expr, truth: bool, scope: &Scope) -> Learned {
         merge(self.learn_cases(cond, truth, scope))
     }
 
-    /// What is proven not NULL when `cond` evaluates to `truth`, for each way it can: the
-    /// sides of an `OR` that holds, of an `AND` that fails.
     #[recursive::recursive]
     pub(super) fn learn_cases(&self, cond: &Expr, truth: bool, scope: &Scope) -> Vec<Learned> {
         use BinaryOperator::*;
@@ -463,7 +397,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// [`Self::learn`] of a condition that is no `AND`, `OR` or `NOT`.
     fn learn_one(&self, cond: &Expr, truth: bool, scope: &Scope) -> Learned {
         use BinaryOperator::*;
         match cond {
@@ -478,15 +411,12 @@ impl<'a> Analyzer<'a> {
                 }
                 learned
             }
-            // `x IS NOT NULL` false, `x IS NULL` true and the like say nothing about `x`.
             Expr::IsNull(_)
             | Expr::IsNotNull(_)
             | Expr::IsTrue(_)
             | Expr::IsFalse(_)
             | Expr::IsNotTrue(_)
             | Expr::IsNotFalse(_) => Learned::default(),
-            // An empty subquery or array makes `x IN (...)` false and `x NOT IN (...)` true
-            // for a NULL `x`: only `x IN (...)` being true proves `x` is there.
             Expr::In {
                 expr: inner,
                 target: InTarget::Subquery(_),
@@ -566,8 +496,6 @@ impl<'a> Analyzer<'a> {
                     .extend(self.values_besides(right, &[left.as_ref()], scope));
                 learned
             }
-            // `x IS DISTINCT FROM NULL` is `x IS NOT NULL`; against anything else, `x` may
-            // be NULL whether it holds or not.
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)
                 if truth == matches!(cond, Expr::IsDistinctFrom(..)) =>
             {
@@ -584,15 +512,10 @@ impl<'a> Analyzer<'a> {
                 self.learn_exists(subquery, scope)
             }
             Expr::Exists { .. } => Learned::default(),
-            // A condition that is true, or false, is not NULL, and neither are the operands
-            // whose NULL would have made it NULL.
             other => self.proven(other, scope),
         }
     }
 
-    /// What a `CASE` branch after `cond` learns where `cond` did not hold: the column of
-    /// `column = constant` or `column IN (constants)` keeps its other values, whether
-    /// `cond` was false or NULL.
     pub(super) fn learn_skipped(&self, cond: &Expr, scope: &Scope) -> Learned {
         let (column, constants): (&Expr, Vec<&Expr>) = match cond {
             Expr::Nested(inner) => return self.learn_skipped(inner, scope),
@@ -622,8 +545,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The values a column of known values keeps besides `constants`: where `column <>
-    /// constant` or `column NOT IN (constants)` holds, or `column = constant` does not.
     fn values_besides(
         &self,
         column: &Expr,
@@ -642,9 +563,6 @@ impl<'a> Analyzer<'a> {
         vec![(reference, name, kept)]
     }
 
-    /// Records `unmatched-literal` for each term of the `AND` of `selection`, a `WHERE`,
-    /// that compares a column of known values with constants it never holds:
-    /// `column = constant` or `column IN (constants)`.
     pub(super) fn check_unmatched(&self, selection: &Expr, scope: &Scope) {
         if !self.diag.enabled() || !self.judges_names() {
             return;
@@ -689,9 +607,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `column = constant` or `column IN (constants)`: the values the column keeps. Only
-    /// where comparison is exact: MySQL compares with case-insensitive collations by
-    /// default, and a `citext` column ignores case.
     fn column_values(
         &self,
         column: &Expr,
@@ -715,7 +630,6 @@ impl<'a> Analyzer<'a> {
         {
             return None;
         }
-        // `status = '1'` compares as `status = 1`: a constant of another kind is not a value.
         let kind = super::literals::python_kind(&typed);
         let same = |value: &Value| match value {
             Value::Str(_) => kind == Some("str"),
@@ -731,8 +645,6 @@ impl<'a> Analyzer<'a> {
         Some((reference, name, values))
     }
 
-    /// `constants` as a column of `sql_type` and the values `known` compares them: a
-    /// PostgreSQL `CHAR(n)` ignores trailing spaces.
     pub(super) fn as_compared(
         &self,
         sql_type: Option<&str>,
@@ -748,8 +660,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// What is proven not NULL where `cond` is not true: false, or NULL. Only a condition
-    /// that cannot be NULL tells anything, as a row that fails `a > 5` may hold a NULL `a`.
     pub(super) fn learn_not_true(&self, cond: &Expr, scope: &Scope, facts: &Facts) -> Learned {
         if self.nullability(cond, scope, facts) == Nullability::NonNull {
             self.learn(cond, false, scope)
@@ -758,8 +668,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// What a correlated `EXISTS (SELECT ... WHERE cond)` that holds proves about the
-    /// relations of `scope`: what `cond` proves about them, as some row satisfied it.
     fn learn_exists(&self, query: &Query, scope: &Scope) -> Learned {
         let SetExpr::Select(select) = query.body.as_ref() else {
             return Learned::default();
@@ -791,8 +699,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Whether this call is NULL for a NULL argument, as far as narrowing goes: the rule
-    /// that types it makes it NULL when an argument is, and it is no always valued aggregate.
     fn is_strict_call(&self, name: &str, args: &[&Expr], scope: &Scope) -> bool {
         matches!(
             self.function_rule(name, args, scope),
@@ -803,7 +709,6 @@ impl<'a> Analyzer<'a> {
         ) && lookup(name).is_none_or(|info| info.behavior != Behavior::AlwaysValued)
     }
 
-    /// What is not NULL when `expr` is not NULL.
     #[recursive::recursive]
     fn proven(&self, expr: &Expr, scope: &Scope) -> Learned {
         use BinaryOperator::*;
@@ -822,8 +727,6 @@ impl<'a> Analyzer<'a> {
                 return self.proven(inner, scope)
             }
             Expr::UnaryOp { expr: inner, .. } => return self.proven(inner, scope),
-            // A literal's nullability is fixed; a placeholder reads as `NULL` here, and
-            // `WHERE id = %(id)s` must not make every `NULL` in the query non-null.
             Expr::Value(_) => return learned,
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
@@ -832,7 +735,6 @@ impl<'a> Analyzer<'a> {
                 } else if let (Some(_), Expr::Identifier(ident)) =
                     (self.whole_row_table(expr, scope), expr)
                 {
-                    // A null-extended row is NULL as a whole; a matched one is not.
                     learned.present.insert(fold(ident, self.dialect));
                 }
                 return learned;
@@ -852,7 +754,6 @@ impl<'a> Analyzer<'a> {
                 target: InTarget::List(_),
                 ..
             } => return self.proven(inner, scope),
-            // Over an empty set they are false or true, not NULL, whatever the left side is.
             Expr::In {
                 target: InTarget::Subquery(_) | InTarget::Unnest(_) | InTarget::Table { .. },
                 ..
@@ -916,7 +817,6 @@ mod tests {
         "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, c TEXT, doc JSONB NOT NULL);
         CREATE TABLE u (id INTEGER PRIMARY KEY, t_id INTEGER NOT NULL, n INTEGER);";
 
-    /// One mark per result column: `N` nullable, `-` non-null, `?` unknown.
     fn marks(sql: &str) -> String {
         let schema = Some(load_schema(SCHEMA, "postgres"));
         analyze_select(sql, "postgres", schema.as_deref())
@@ -981,7 +881,6 @@ mod tests {
             ("SELECT a, c FROM t WHERE lower(c) = 'x'", "N-"),
             ("SELECT a FROM t WHERE a::BIGINT = 1", "-"),
             ("SELECT lower(c) FROM t WHERE lower(c) IS NOT NULL", "-"),
-        // lower(c) is only NULL for a NULL c, so upper(c) is not NULL either.
             ("SELECT lower(c), upper(c), c FROM t WHERE lower(c) IS NOT NULL", "---"),
         ]);
     }
@@ -990,11 +889,7 @@ mod tests {
     #[rustfmt::skip]
     fn test_json_key_test_does_not_narrow_the_accessor() {
         check(&[
-        // `doc ? 'k'` is also true for an array holding the string 'k', where `doc -> 'k'`
-        // is NULL.
             ("SELECT doc -> 'k', doc ->> 'k', doc -> 'j' FROM t WHERE doc ? 'k'", "NNN"),
-        // A JSON `null` passes `IS NOT NULL`, and psycopg loads it as `None`; its text does
-        // not.
             ("SELECT doc -> 'k', doc ->> 'k' FROM t WHERE doc -> 'k' IS NOT NULL AND doc ->> 'k' IS NOT NULL", "N-"),
             ("SELECT doc -> 'k' FROM t WHERE NOT doc ? 'k'", "N"),
         ]);
@@ -1024,20 +919,15 @@ mod tests {
     #[rustfmt::skip]
     fn test_inner_join_conditions_narrow() {
         check(&[
-        // A condition on a column of an outer-joined relation drops the extended rows.
             ("SELECT t.id, u.id, u.n FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL", "--N"),
             ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.n > 1", "--"),
             ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NULL", "-N"),
             ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE t.id = 1 OR u.id = 1", "-N"),
             ("SELECT t.id, u.id FROM t RIGHT JOIN u ON u.t_id = t.id WHERE t.id = 1", "--"),
             ("SELECT t.id, u.id FROM t FULL JOIN u ON u.t_id = t.id WHERE t.id = 1", "-N"),
-        // The ON of an outer join filters nothing on the preserved side.
             ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id AND u.n IS NOT NULL", "-N"),
-        // The ON of an inner join joined later narrows an earlier outer join.
             ("SELECT t.id, u.id, v.id FROM t LEFT JOIN u ON u.t_id = t.id JOIN t v ON v.id = u.n", "---"),
             ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL AND u.n IS NULL", "--"),
-        // An inner join's ON holds for the rows of its own side only: a RIGHT JOIN after
-        // it null-extends them, and a LEFT JOIN before it null-extends the group.
             ("SELECT t.id, u.id, v.id FROM t JOIN u ON u.t_id = t.id RIGHT JOIN t v ON v.id = u.n", "NN-"),
             ("SELECT t.id, u.id, v.id FROM t LEFT JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "-NN"),
             ("SELECT t.id, u.id, v.id FROM t JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "---"),
@@ -1048,11 +938,9 @@ mod tests {
     #[rustfmt::skip]
     fn test_narrowing_stays_inside_the_select() {
         check(&[
-        // The outer WHERE does not reach into a derived table or a CTE.
             ("SELECT d.a FROM (SELECT a FROM t) d WHERE d.a IS NOT NULL", "-"),
             ("SELECT a, (SELECT a FROM t t2 WHERE t2.id = t.id) FROM t WHERE a IS NOT NULL", "-N"),
             ("SELECT a, (SELECT max(a) FROM t t2) FROM t WHERE a IS NOT NULL", "-N"),
-        // A correlated subquery reads the outer row's facts.
             ("SELECT (SELECT t.a) FROM t WHERE t.a IS NOT NULL", "-"),
             ("SELECT (SELECT t.a) FROM t", "N"),
         ]);

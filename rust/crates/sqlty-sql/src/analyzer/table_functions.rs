@@ -1,8 +1,3 @@
-//! Built-in functions read as row sources in `FROM`: `generate_series`, `unnest`, the JSON
-//! `*_each` and `*_array_elements` families, SQLite's `json_each`, the PostgreSQL functions
-//! that return `record` through OUT parameters, and in PostgreSQL any other function a rule
-//! types, as one column.
-
 use sqlparser::ast::{
     DataType, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArgumentList,
     FunctionArguments, Ident, ObjectName, SelectItem, TableAlias,
@@ -22,16 +17,12 @@ use super::query::{rename_columns, Analyzer, Column};
 use super::scope::Scope;
 use super::Inferred;
 
-/// The rows of a built-in function in `FROM`, before the alias is applied.
 pub(super) struct FunctionRows {
     pub(super) columns: Vec<Column>,
-    /// One unnamed result column, which a bare table alias renames (`generate_series(1, 3)
-    /// AS n`); a function with named result columns keeps them.
     pub(super) scalar: bool,
 }
 
 impl FunctionRows {
-    /// The columns as the query sees them: the alias applied, and `ordinality` added.
     pub(super) fn named(
         mut self,
         alias: Option<&TableAlias>,
@@ -55,7 +46,6 @@ impl FunctionRows {
     }
 }
 
-/// PostgreSQL's built-in set-returning functions.
 const SET_RETURNING: &[&str] = &[
     "GENERATE_SERIES",
     "GENERATE_SUBSCRIPTS",
@@ -78,8 +68,6 @@ const SET_RETURNING: &[&str] = &[
 ];
 
 impl Analyzer<'_> {
-    /// Whether a call returns a set of rows: a built-in set-returning function, or a
-    /// function the schema declares `SETOF` or `TABLE`.
     pub(super) fn is_set_returning(&self, func: &Function) -> bool {
         let count = arg_list(&func.args).len();
         match self
@@ -92,8 +80,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// How many of the select list's expressions call a set-returning function, outside
-    /// subqueries.
     pub(super) fn set_returning_items(&self, items: &[SelectItem]) -> usize {
         items
             .iter()
@@ -126,8 +112,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Rows of the built-in function `name` (lower case) called with `args` in `FROM`;
-    /// `None` when it is not one the analyzer knows in this dialect.
     pub(super) fn builtin_rows(
         &self,
         name: &str,
@@ -229,7 +213,6 @@ impl Analyzer<'_> {
                     return Ok(None);
                 };
                 let key = table_key(row_type, self.dialect);
-                // A key the JSON lacks takes the base row's field, NULL in `NULL::t`.
                 self.schema
                     .table(&key)
                     .or_else(|| self.schema.composite(&key))
@@ -259,7 +242,6 @@ impl Analyzer<'_> {
                     .collect(),
             )),
             _ => {
-                // Any other function in `FROM` gives a column of its result, named after it.
                 let call = Expr::Function(Function {
                     name: ObjectName::from(vec![Ident::new(name)]),
                     uses_odbc_syntax: false,
@@ -294,7 +276,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// The leading unnamed expression arguments of a table function call.
 pub(super) fn table_args(args: &[FunctionArg]) -> Vec<&Expr> {
     args.iter()
         .map_while(|arg| match arg {

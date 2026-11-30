@@ -1,8 +1,3 @@
-//! Modules of type definitions: imports of typing, pydantic and the standard library, then
-//! aliases, `NewType`s and classes of every kind (`TypedDict`, `NamedTuple`, dataclasses,
-//! pydantic models, protocols) deriving from one another, with nested annotations. Other
-//! properties check queries against them.
-
 use crate::draw::Draw;
 
 pub const IMPORTS: &[&str] = &[
@@ -410,7 +405,6 @@ const SIMPLE: &[&str] = &[
     "Annotated[int,Field(default=1)]",
 ];
 
-/// Classes `F0`, `F1`, ... of one kind, each deriving from some of those before it.
 fn family(d: &mut Draw<'_>) -> String {
     let headers = d.pick(&FAMILIES);
     let mut out = String::new();

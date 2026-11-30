@@ -1,0 +1,13 @@
+benchmarks/synth.py 2
+rust/crates/sqlty-python/src/project/walk.rs 1
+rust/crates/sqlty-sql/src/analyzer/complete.rs 36
+rust/crates/sqlty-sql/src/analyzer/definition.rs 20
+rust/crates/sqlty-sql/src/analyzer/hover.rs 21
+rust/crates/sqlty-sql/src/analyzer/signature_help.rs 12
+src/sqlty/_decode.py 1
+src/sqlty/_helpers.py 2
+src/sqlty/_source.py 5
+tests/_no_exec.py 4
+tests/_value_types.py 1
+tests/test_docs.py 2
+tests/test_no_exec.py 4

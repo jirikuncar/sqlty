@@ -1,7 +1,3 @@
-//! `ast.unparse` written in Rust (`sqlty_python::unparse`) against the one of Python:
-//! generated expressions, float literals and f-/t-string interpolations unparse alike, and
-//! unparsing what Rust wrote gives it back.
-
 use std::sync::atomic::Ordering;
 use std::sync::LazyLock;
 
@@ -12,7 +8,6 @@ use crate::definitions::repr;
 use crate::draw::{check, Draw};
 use crate::python;
 
-/// Field text read as the tokenizer of the interpreter does, as the extension sets it.
 static LEGACY: LazyLock<()> = LazyLock::new(|| {
     let current = "import ast\nassert ast.parse(\"t'{a !r}'\").body[0].value.values[0].str != 'a'";
     LEGACY_FIELD_TEXT.store(python::run(current).is_err(), Ordering::Relaxed);
@@ -27,8 +22,6 @@ fn unparse(source: &str) -> Option<String> {
     ))
 }
 
-/// Python's `ast.unparse` of `source` is what Rust unparses, also from that output; skipped
-/// where Python does not parse `source`.
 fn same(source: &str) -> Result<(), TestCaseError> {
     let once = unparse(source);
     let twice = once.as_deref().and_then(unparse);
@@ -46,8 +39,6 @@ fn same(source: &str) -> Result<(), TestCaseError> {
     python::run(&script).map_err(|error| TestCaseError::fail(format!("{error}\n{source}")))
 }
 
-/// Assigned in every Unicode version the two sides may carry; newer characters may print
-/// escaped on one side only.
 const CHARS: &[char] = &[
     'a',
     'b',
@@ -105,8 +96,6 @@ fn text(d: &mut Draw<'_>) -> String {
     d.list(0, 6, |d| d.pick(CHARS)).into_iter().collect()
 }
 
-/// A string literal of `text`, each character not ASCII printed as its escape when `escaped`,
-/// as `repr` writes most of them.
 fn literal(text: &str, escaped: bool) -> String {
     let mut out = String::new();
     for c in repr(text).chars() {

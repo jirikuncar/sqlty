@@ -1,6 +1,3 @@
-//! `textDocument/hover`, answered on the protocol thread from the buffer's text and what
-//! its last check left, as completion is.
-
 use lsp_types::{
     Hover, HoverContents, HoverParams, MarkupContent, MarkupKind, PositionEncodingKind,
 };
@@ -11,8 +8,6 @@ use crate::completion::moved;
 use crate::text::LineIndex;
 use crate::Document;
 
-/// What the word at the position of `params` in `document` is; `None` outside a checked
-/// query, on a word that names nothing, or before the buffer's first check.
 pub(crate) fn hover(
     document: &Document,
     params: &HoverParams,

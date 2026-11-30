@@ -1,10 +1,3 @@
-"""No test repeats another: a copy costs run time and says nothing new.
-
-An mdtest under ``tests/`` is a copy when another section reads the same input and
-asserts at least what it does. Documentation pages may overlap: they are read, not run
-for coverage. A Python test is a copy when its decorators, signature and body match.
-"""
-
 from __future__ import annotations
 
 import ast

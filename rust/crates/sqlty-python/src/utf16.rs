@@ -10,8 +10,6 @@
 /// assert_eq!([units.at(2), units.at(10), units.at(15)], [1, 7, 12]);
 /// ```
 pub struct Utf16 {
-    /// The byte after each non-ASCII character, and the bytes saved up to it: a character
-    /// takes fewer UTF-16 units than UTF-8 bytes.
     saved: Vec<(usize, usize)>,
 }
 

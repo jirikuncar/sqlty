@@ -1,10 +1,3 @@
-//! Named databases: a query picks the catalog and dialect it is read against with a
-//! `sqlty:db=NAME` token on its first line, `--sql sqlty:db=analytics` in a string or
-//! `-- sqlty: db=analytics` atop a `.sql` file.
-//!
-//! A schema loaded with [`Databases`] knows its own name and the other databases of the
-//! project; [`route`] turns `(query, dialect, schema)` into the pair the query names.
-
 use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
@@ -15,7 +8,8 @@ use super::{Schema, SchemaData};
 /// The name of the top-level database, which a marker may name like any other.
 pub const DEFAULT: &str = "default";
 
-/// The databases a schema routes queries to.
+/// The databases of a project with several: a query whose first line says `sqlty: db=NAME`
+/// is read with that database's dialect and schema.
 #[derive(Default)]
 pub struct Databases {
     /// The name of the database the schema is.

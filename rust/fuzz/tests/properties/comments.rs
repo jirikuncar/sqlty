@@ -1,7 +1,3 @@
-//! `# sqlty: ignore` comments read in Rust (`sqlty_python::suppress`) are those Python's
-//! `tokenize` finds: the same lines, rules and byte spans, in lines of every shape that holds
-//! a comment, or a string spelling one.
-
 use proptest::prelude::*;
 use sqlty_python::suppress::{ignores, unparsed_ignores};
 use sqlty_python::types::symbols::Source;
@@ -105,7 +101,6 @@ fn ignore_comments_are_those_tokenize_finds() {
             .map(|i| (i.line, i.rules, i.span.0, i.span.1))
             .collect();
         let rust = serde_json::to_string(&rust).expect("JSON");
-        // `tokenize` stops at what does not lex; Rust reads every comment the lexer finds.
         let script = format!(
             "{TOKENIZED}\nsource = {}\ntry:\n    compile(source, '<source>', 'exec')\n\
              except SyntaxError:\n    pass\nelse:\n    \

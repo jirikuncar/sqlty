@@ -2,7 +2,6 @@
 
 use sqlty_sql::analyzer::{definition, load_schema_with_skipped, Definition};
 
-/// What the name at `|` of `sql` is defined as: the query's or the schema's text there.
 fn at(schema_sql: &str, dialect: &str, sql: &str) -> Option<String> {
     let cursor = sql.find('|')?;
     let sql = sql.replacen('|', "", 1);

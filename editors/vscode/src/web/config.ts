@@ -1,23 +1,11 @@
 import * as vscode from "vscode";
 
-/** The engine of `sqlty_wasm.wasm`: a JSON request in, a JSON answer out. */
 export type Engine = (request: Record<string, unknown>) => any;
 
-/** The sqlty table of a file, as the engine's `config` op answers it. */
 export type Table = Record<string, unknown>;
 
-/**
- * What a file is checked with: the merged table, the text of its schema files, and the
- * directory of the file holding the table, against which the engine routes each file to
- * its database and overrides.
- */
 export type Project = { settings: Table; schema: string; base?: string } | { error: string };
 
-/**
- * The project of the file in `directory`, as `sqlty check` finds it: the engine's `project`
- * op asks for each file it reads, applies `extend`, and gives `schema` relative to the
- * directory of the file that holds the table.
- */
 export async function project(engine: Engine, directory: vscode.Uri): Promise<Project> {
   const files: Record<string, string | null> = {};
   for (;;) {
@@ -56,10 +44,6 @@ function schemasOf(table: Table, base: vscode.Uri): Schemas | undefined {
   return Array.isArray(schema) ? { base, entries: schema as string[] } : undefined;
 }
 
-/**
- * The schema files concatenated: each entry is a file, a directory (its `*.sql` files,
- * recursively) or a glob, in the order `sqlty check` reads them.
- */
 async function readSchemas(schemas: Schemas | undefined): Promise<string> {
   if (schemas === undefined) {
     return "";

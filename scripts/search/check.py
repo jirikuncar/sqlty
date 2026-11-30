@@ -224,7 +224,7 @@ def main() -> None:
             continue
         try:
             results[name] = list(run())
-        except Exception as error:  # one failing source must not hide the others
+        except Exception as error:
             results[name] = f"Failed: {type(error).__name__}: {error}"
     stamp = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
     (args.out / "results.json").write_text(

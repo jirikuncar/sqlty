@@ -1,8 +1,3 @@
-"""Reading row types from source: nothing a checked module names is imported or run.
-
-What ``check`` reads is frozen in ``tests/mdtest/types/``.
-"""
-
 import importlib.util
 import sys
 import warnings
@@ -52,7 +47,6 @@ def test_application_imports_are_not_executed(marker_module) -> None:
 
 
 def test_type_modules_allow_imports() -> None:
-    """``type-modules`` is gone: ``check`` imports no module, so the key is rejected."""
     with pytest.raises(
         ValueError, match="'type-modules' in \\[tool.sqlty\\]: removed, since `check`"
     ):
@@ -86,12 +80,10 @@ def _generator() -> ModuleType:
 
 
 def test_every_inferred_python_type_is_checked():
-    """The standard-library table knows every scalar type the Rust engine infers."""
     scalars = {name for name in _core.python_types() if "[" not in name}
     assert scalars - _generator().PYTHON_TYPE_MAP.keys() == set()
 
 
 def test_stdlib_table_matches_typeshed() -> None:
-    """``stdlib_table.rs`` is what typeshed gives (``make generate-stdlib-types``)."""
     module = _generator()
     assert module.OUTPUT.read_text() == module.generate(), "run `make generate-stdlib-types`"

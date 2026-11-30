@@ -1,12 +1,5 @@
-// What each driver gives JavaScript for a PostgreSQL type, by the canonical spelling sqlty
-// reports as `sql_type` (`INT`, `ARRAY<BIGINT>`). A type missing here arrives as the text
-// PostgreSQL sends: a `string`.
-
 const INTERVAL = 'import("postgres-interval").IPostgresInterval';
 
-// node-postgres 8 parses with pg-types 2.2: lib/textParsers.js registers these OIDs.
-// int8 and numeric stay strings, interval becomes an object, and only the arrays it
-// registers are parsed (numeric[] into numbers); any other array is its literal text.
 const pg = {
   scalars: {
     SMALLINT: "number",
@@ -65,9 +58,6 @@ const pg = {
   },
 };
 
-// postgres.js 3.4 parses with src/types.js: int2, int4, oid, float4 and float8 as numbers,
-// json and jsonb, bool, date and both timestamps as Date, bytea; every array of those, as it
-// fetches array types on connect. int8, numeric and interval stay strings.
 const scalars = {
   SMALLINT: "number",
   INT: "number",

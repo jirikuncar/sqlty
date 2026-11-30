@@ -1,10 +1,3 @@
-"""Query variants read in Rust (``sqlty_python::variants``).
-
-Functions bind the parts of a query along ``if``, ``match``, loops and ``try``, call
-functions of the module and compose with ``psycopg.sql``; ``rust/fuzz`` (``checks``)
-generates more, and packages using them.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -53,7 +46,6 @@ SIGNATURES = [
 
 
 def same(source: str, limit: int = 64) -> int:
-    """How many calls Rust reads the variants of for ``source``."""
     found = call_variants(source, sys.version_info[:2], limit)
     assert found is not None
     return sum(bool(read) for _, read, *_ in found)

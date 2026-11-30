@@ -1,6 +1,3 @@
-//! Choices drawn from a byte string, so a failing case shrinks with its bytes: proptest
-//! drops and lowers bytes, and every draw falls back to its first choice once they run out.
-
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fmt::Debug;
@@ -101,7 +98,6 @@ fn run<T: Debug>(
         rng_seed: RngSeed::Fixed(seed),
         failure_persistence: None,
         max_shrink_iters: 4096,
-        // Duplicates are rejected too: a space smaller than `cases` ends the run.
         max_global_rejects: cases.saturating_mul(20),
         ..Config::default()
     };
@@ -112,7 +108,6 @@ fn run<T: Debug>(
         let case = case(&mut Draw(Unstructured::new(&bytes)));
         let shown = format!("{case:#?}");
         let mut seen = seen.borrow_mut();
-        // Like Hypothesis, run each case once; shrinking may revisit them.
         if !seen.failed && seen.passed.contains(&shown) {
             seen.duplicates += 1;
             return Err(TestCaseError::reject("seen"));

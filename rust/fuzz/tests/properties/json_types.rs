@@ -1,7 +1,3 @@
-//! `sqlty_python::json_types`: the `TypedDict`s of JSON columns of known shape are written
-//! once: writing them again leaves the module as it is, whatever objects, arrays,
-//! aggregates and literals nest in the columns, and wherever the queries are.
-
 use std::sync::LazyLock;
 
 use proptest::prelude::*;

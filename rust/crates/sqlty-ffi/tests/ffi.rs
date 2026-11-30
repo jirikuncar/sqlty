@@ -10,7 +10,6 @@ use sqlty_ffi::{
     sqlty_severities, Answer, Project,
 };
 
-/// A project directory with `files`, named after the test.
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("sqlty-ffi-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("creates the project");
@@ -94,7 +93,6 @@ type Ask = fn(*mut Project, &[u8]) -> Value;
 
 #[test]
 fn a_schema_that_does_not_exist_is_a_warning_once() {
-    // Whichever entry point asks first gets the warning; the next answer has none.
     let entries: [(&str, Ask); 2] = [
         ("query", |project, file| query(project, file, b"SELECT 1")),
         ("severities", severities),

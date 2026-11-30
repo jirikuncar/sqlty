@@ -1,8 +1,3 @@
-//! The whole check of generated modules never panics: row types over a small schema, helper
-//! calls, driver calls, t-strings and `SQL[R, P]`, packages whose modules re-export helpers
-//! and types and import each other in cycles, registered helpers, and functions binding the
-//! parts of a query along every kind of block.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -74,7 +69,6 @@ fn rules(rules: Rules) -> RuleConfig {
     RuleConfig::from_overrides(Some(overrides.collect())).expect("known rules")
 }
 
-/// A helper registered as `[[tool.sqlty.functions]]`: path, query, row and database.
 type Registered = (
     &'static str,
     &'static str,
@@ -82,10 +76,8 @@ type Registered = (
     Option<&'static str>,
 );
 
-/// What `sqlty check` runs on a module, with the helpers of a tree.
 #[derive(Debug)]
 struct Run {
-    /// The modules of the tree, the checked one last; `pkg.__init__` for a package.
     modules: Vec<(&'static str, String)>,
     registered: Vec<Registered>,
     dialect: usize,
@@ -153,8 +145,6 @@ fn run(modules: Vec<(&'static str, String)>) -> Run {
         variants: None,
     }
 }
-
-// Row types: `SQL[Row](...)` over [`SCHEMA`].
 
 const COLUMNS: &[&str] = &[
     "id",
@@ -344,14 +334,12 @@ fn row_query(d: &mut Draw<'_>) -> String {
     format!("q = SQL[{row}](\"--sql\\n{query}\")\n")
 }
 
-/// Definitions of [`definitions::module`], aliases and queries naming them.
 fn row_source(d: &mut Draw<'_>) -> String {
     let mut out = "from sqlty import SQL\n".to_string() + &definitions::module(d);
     out += &d.list(0, 3, |d| d.pick(ALIASES)).concat();
     out + &d.list(1, 5, row_query).concat()
 }
 
-/// A row type and queries whose columns are named for its fields.
 fn fitted(d: &mut Draw<'_>) -> String {
     let fields = d.list(0, 4, |d| (d.pick(&NAMES[..4]), d.pick(FIELD_TYPES)));
     let body: String = fields
@@ -445,8 +433,6 @@ fn checks_of_fitted_rows_do_not_panic() {
     );
 }
 
-// Helper calls, driver calls, t-strings and `SQL[R, P]` in one module.
-
 const HEAD: &str = "import datetime, decimal, uuid
 import DRIVER, sqlite3, asyncpg
 import sqlty
@@ -539,7 +525,6 @@ lite = sqlite3.connect(\"\")
 async def main(n: int, s: str, q: str, pg: asyncpg.Connection, *rest):
 ";
 
-/// The arguments after a query: positional, a tuple, a list, a dict, keywords or `params=`.
 fn arguments(d: &mut Draw<'_>) -> String {
     let values = d.list(0, 3, |d| d.pick(VALUES));
     let keyed = |sep: &str| -> Vec<String> {
@@ -626,7 +611,6 @@ fn call_source(d: &mut Draw<'_>) -> String {
         + d.pick(PARAMS)
         + SETUP
         + &d.list(1, 6, module_call).concat();
-    // Without psycopg, a helper call whose query is not a literal is read in Rust too.
     source.replace("DRIVER", d.pick(&["psycopg", "aiosqlite"]))
 }
 
@@ -646,8 +630,6 @@ fn checks_of_generated_calls_do_not_panic() {
         },
     );
 }
-
-// Packages: helpers, types and aliases re-exported, imported in cycles and registered.
 
 const TREE_HEAD: &str = "import sqlty
 from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeAlias, TypedDict, overload
@@ -845,8 +827,6 @@ fn checks_of_generated_packages_do_not_panic() {
         Ok(())
     });
 }
-
-// Query variants: the parts of a query bound along `if`, `match`, loops and `try`.
 
 const VARIANTS_HEAD: &str = "import psycopg
 from psycopg import sql
@@ -1107,8 +1087,6 @@ fn function_module(d: &mut Draw<'_>) -> String {
     format!("{VARIANTS_HEAD}{}\n{tail}", lines.join("\n"))
 }
 
-/// `query_variants` of the first argument of every call of a plain name, as
-/// `_core.call_variants` reads them.
 fn call_variants(source: &str, limit: usize) {
     let Some(source) = Source::new(source, VERSION) else {
         return;
@@ -1286,8 +1264,6 @@ fn checks_of_query_variants_in_packages_do_not_panic() {
     });
 }
 
-// Helper calls: imports and calls of helpers in every block kind.
-
 const HEADER: &str = "from typing import Annotated\nfrom sqlty import SQL\n";
 const SITES_DB: &str = "def fetch_all[T](query: Annotated[str, SQL], form: type[T], /, **params: object) -> list[T]: ...
 def execute(query: Annotated[str, SQL], params: tuple[object, ...] = ()) -> None: ...
@@ -1380,8 +1356,6 @@ fn site_statement(d: &mut Draw<'_>) -> String {
     }
 }
 
-/// Up to `leaves` lists of statements, in blocks at most four deep as a block may repeat
-/// its body.
 fn site_block(d: &mut Draw<'_>, leaves: &mut usize, depth: usize) -> Vec<String> {
     if *leaves <= 1 || depth == 4 || d.int(0, 2) == 0 {
         *leaves = leaves.saturating_sub(1);

@@ -1,7 +1,3 @@
-//! What Rust reads of a module (`sqlty_python::module::facts`) against Python's `ast`: called
-//! names and attributes, imports, `typing` aliases and the `X[Any](...)` calls of wrappers, in
-//! modules nesting imports, driver bindings and calls in every block kind.
-
 use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
@@ -90,7 +86,6 @@ def same(text, rust):
         assert offsets == any_calls(tree, text, wrapper), (wrapper, offsets)
 "#;
 
-/// Python's reading of `text` is what Rust reads.
 fn same(text: &str) -> Result<(), TestCaseError> {
     let rust = sqlty_python::module::facts(text).map(|found| {
         let imports: Vec<_> = found
@@ -362,8 +357,6 @@ fn wrap(body: Vec<String>, kind: &str) -> Vec<String> {
     }
 }
 
-/// Blocks of up to `leaves` lists of up to `width` statements, nested in `kinds` at most
-/// [`DEPTH`] deep, as a block may repeat its body three times.
 fn block(
     d: &mut Draw<'_>,
     (leaves, depth): (&mut usize, usize),

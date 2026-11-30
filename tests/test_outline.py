@@ -1,8 +1,3 @@
-"""Rust reads every Python syntax: a file it declines has no row types.
-
-The row types it reads are frozen in ``tests/mdtest/types/``.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -104,8 +99,6 @@ DECLINED = {
 
 @pytest.mark.parametrize("text", DECLINED.values(), ids=DECLINED.keys())
 def test_declined_files_have_no_types(text: str) -> None:
-    """A file that does not parse, or that Rust declines where ``ast`` reads it, has no
-    types: there is no fallback."""
     assert type_definitions(text, "m", VERSION) is None
 
 

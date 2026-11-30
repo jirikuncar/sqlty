@@ -1,8 +1,3 @@
-//! Migration rules (`sqlty breaking` on new migration statements) over random migrations:
-//! they never panic, report spans inside the file in order, ignore comments and blank lines,
-//! report nothing for statements the baseline already has, and exempt tables the migration
-//! creates while no rows are copied in.
-
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
@@ -30,7 +25,6 @@ CREATE TABLE events_old (at DATE NOT NULL, kind TEXT, CHECK (at < '2020-01-01'))
 const OLD: [&str; 3] = ["users", "teams", "events_old"];
 const NEW: [&str; 2] = ["fresh", "\"Fresh\""];
 
-/// Statements on `{t}`, a table; `{c}` is a column every table has.
 #[rustfmt::skip]
 const ON_TABLE: &[&str] = &[
     "ALTER TABLE {t} ADD COLUMN extra INT",
@@ -85,7 +79,6 @@ const ON_TABLE: &[&str] = &[
     "DROP TABLE {t} CASCADE",
 ];
 
-/// Statements on no table of their own.
 #[rustfmt::skip]
 const OTHER: &[&str] = &[
     "ALTER TYPE mood ADD VALUE 'meh'",
@@ -109,7 +102,6 @@ const OTHER: &[&str] = &[
     "SELECT 1",
 ];
 
-/// Columns every table of [`OLD`] and [`NEW`] has.
 const COLUMNS: [&str; 2] = ["id", "team_id"];
 
 fn on(draw: &mut Draw<'_>, tables: &[&str]) -> String {
@@ -118,7 +110,6 @@ fn on(draw: &mut Draw<'_>, tables: &[&str]) -> String {
         .replace("{c}", draw.pick(&COLUMNS))
 }
 
-/// A migration of up to 16 statements on the baseline's tables, new ones and none.
 fn migration(draw: &mut Draw<'_>) -> Vec<String> {
     let mut statements = Vec::new();
     for table in NEW {
@@ -148,7 +139,6 @@ fn rules(found: &[Finding]) -> Vec<Rule> {
     found.iter().map(|finding| finding.rule).collect()
 }
 
-/// Spans inside `sql`, on character boundaries, in order.
 fn spans_hold(sql: &str, found: &[Finding]) -> Result<(), TestCaseError> {
     for finding in found {
         let span = &finding.span;
@@ -188,7 +178,6 @@ fn migration_findings_are_stable() {
     );
 }
 
-/// Rules that judge a statement whatever the rows of its table.
 const ANY_TABLE: [Rule; 4] = [
     Rule::ConcurrentlyInTransaction,
     Rule::EnumValueInTransaction,
@@ -232,7 +221,6 @@ fn tables_the_migration_creates_are_exempt() {
     );
 }
 
-/// SQL-ish tokens, broken quoting and keywords out of place included.
 #[rustfmt::skip]
 const TOKENS: &[&str] = &[
     "ALTER", "TABLE", "INDEX", "TYPE", "ADD", "DROP", "VALUE", "CONSTRAINT", "COLUMN", "CREATE", "UNIQUE",
@@ -267,19 +255,14 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
     Some(Mutex::new(client))
 });
 
-/// The baseline's tables with rows, as `oid`s that outlive a rename or a drop.
 const WITH_ROWS: &str = "SELECT string_agg(oid::text, ',') FROM pg_class
     WHERE relnamespace = 'migration'::regnamespace
     AND relname IN ('users', 'teams', 'events_old', 'events_default')";
 
-/// The tables of `WITH_ROWS` this session holds a lock on that blocks writes.
 const WRITE_LOCKS: &str = "SELECT DISTINCT relation::oid::text FROM pg_locks
     WHERE pid = pg_backend_pid() AND relation::oid::text = ANY(string_to_array($1, ','))
     AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')";
 
-/// What PostgreSQL did with a migration: the statements it ran, up to the first that failed,
-/// the SQLSTATE of that failure, and whether a statement of a transaction locked a table with
-/// rows against writes while an earlier one held another.
 struct Ran {
     statements: usize,
     error: Option<String>,
@@ -330,10 +313,6 @@ fn run_on_server(client: &mut postgres::Client, statements: &[String]) -> Ran {
     ran
 }
 
-/// With `SQLTY_PG_DSN`, PostgreSQL runs each migration: `concurrently-in-transaction` fires
-/// exactly when it refuses a `CONCURRENTLY` or `VACUUM` statement in a transaction, `enum-value-in-transaction` whenever it
-/// refuses a new enum value, and `multi-table-lock` exactly when a transaction holds write
-/// locks on two tables with rows.
 #[test]
 fn server_agrees_on_migrations() {
     let Some(server) = SERVER.as_ref() else {

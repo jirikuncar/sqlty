@@ -39,7 +39,6 @@ def _itself(row: Any) -> Any:
 
 
 def _plan(form: object) -> tuple[bool, _Plan]:
-    """Whether rows are read as dicts, and how, given the column names, one becomes ``form``."""
     origin = get_origin(form) or form
     if origin is tuple:
         return False, lambda names: _itself
@@ -134,8 +133,6 @@ class AsyncRows[T]:
         await self.close()
 
 
-# mypy reads ``MYPY`` as true, pyright and ty as false. mypy cannot infer ``P`` from a
-# TypedDict literal (python/mypy#19201), so it keeps the signature that does not check ``P``.
 MYPY: Final = False
 
 if MYPY:
@@ -190,8 +187,6 @@ else:
         return await _execute_async(conn, query, params)
 
 
-# ``params`` is not checked against ``P`` here: with ``P = Any``, ty finds a ``P`` overload
-# ambiguous with the ``form`` one and loses ``T``. ``query.bind(params)`` checks it.
 @overload
 def scalar[T](
     conn: Connection, query: SQL[tuple[T]] | Bound[tuple[T]], /, params: Params = None

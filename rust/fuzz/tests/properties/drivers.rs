@@ -1,6 +1,3 @@
-//! psycopg and rustmy calls: sqlty reports a parameter mismatch exactly where the driver's
-//! own conversion of the query and its arguments fails, with `SQLTY_FUZZ_PYTHON` having both.
-
 use std::sync::LazyLock;
 
 use proptest::prelude::*;
@@ -12,8 +9,6 @@ use crate::{engine, python};
 const SCHEMA: &str =
     "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);";
 
-/// A driver: its module, dialect and how it converts a query with its arguments, failing
-/// where the call would.
 struct Driver {
     name: &'static str,
     dialect: &'static str,
@@ -24,8 +19,6 @@ const DRIVERS: [Driver; 2] = [
     Driver {
         name: "psycopg",
         dialect: "postgres",
-        // Without arguments psycopg sends the query as it is, `%s` included.
-        // psycopg's own conversion, from a private module: pinned by uv.lock.
         convert: "import re\nfrom psycopg._queries import PostgresQuery\nfrom psycopg.adapt import Transformer\n\
             def convert(query, args):\n    if not args and re.search('%[s(]', query.replace('%%', '')):\n        raise ValueError(query)\n    PostgresQuery(Transformer()).convert(query, args)\n",
     },
@@ -40,7 +33,6 @@ const DRIVERS: [Driver; 2] = [
 static SCHEMAS: LazyLock<[Schema; 2]> =
     LazyLock::new(|| DRIVERS.map(|driver| engine::schema(SCHEMA, driver.dialect)));
 
-/// Conditions with a placeholder of either kind, and `%%`.
 const TERMS: [&str; 7] = [
     "id = %s",
     "age = %s",
@@ -51,7 +43,6 @@ const TERMS: [&str; 7] = [
     "id = 2",
 ];
 
-/// The arguments of `execute`: a tuple, a list, a mapping or a single value.
 fn arguments(d: &mut Draw<'_>) -> String {
     let values = ["1", "'x'", "None"];
     match d.int(0, 3) {
@@ -92,7 +83,6 @@ fn calls_fail_where_the_driver_fails() {
             driver.name
         );
         let found = engine::check(&source, driver.dialect, &SCHEMAS[at], None);
-        // A value of the wrong type is not a binding error.
         let mismatch = found.iter().any(|(rule, message)| {
             *rule == "param-count-mismatch"
                 || (*rule == "param-type-mismatch" && !message.starts_with("parameter "))

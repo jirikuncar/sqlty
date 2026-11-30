@@ -1,5 +1,3 @@
-"""CLI behavior that needs files on disk: config discovery and flag precedence."""
-
 from __future__ import annotations
 
 import codecs
@@ -21,7 +19,6 @@ from tests._core_views import RULES, main
 
 
 def test_cli_rewrite_untyped(tmp_path, monkeypatch):
-    """``untyped`` comes from [tool.sqlty]; ``--untyped`` overrides it."""
     source = 'q = "--sql\\nSELECT x, y FROM pairs"\n'
     sentinel = 'from sqlty import SQL\nfrom sqlty import UNTYPED\nq = SQL[UNTYPED]("--sql\\nSELECT x, y FROM pairs")\n'
     target = tmp_path / "q.py"
@@ -42,7 +39,6 @@ def test_cli_rewrite_untyped(tmp_path, monkeypatch):
 
 
 def test_each_file_uses_its_nearest_config(tmp_path, monkeypatch, capsys) -> None:
-    """One invocation over two projects applies each project's [tool.sqlty]."""
     source = 'q = "--sql\\nSELECT id FROM users"\n'
     for name, config in (("a", 'schema = "schema.sql"'), ("b", 'import-style = "import sqlty"')):
         (tmp_path / name).mkdir()
@@ -129,7 +125,6 @@ def test_threads_do_not_change_the_output(tmp_path, monkeypatch, capsys, command
     (tmp_path / "rows.py").write_text(
         "from typing import TypedDict\nclass User(TypedDict):\n    name: str | None\n"
     )
-    # Enough files that a thread takes them two at a time.
     for n in range(40):
         (tmp_path / f"q{n}.py").write_text(
             "from rows import User\n"
@@ -241,7 +236,6 @@ def test_rewrite_reports_skipped_strings(tmp_path, monkeypatch, capsys, config, 
 )
 # fmt: on
 def test_an_unparseable_schema_is_reported_once(tmp_path, monkeypatch, caplog, schema, warning) -> None:
-    """A table or view the parser rejects is named in a warning; so is a statement that would set a key."""
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     (tmp_path / "schema.sql").write_text(schema)
     for name in ("a.py", "b.py"):
@@ -310,7 +304,6 @@ def test_check_reads_type_overrides(tmp_path, monkeypatch, capsys) -> None:
 
 
 def test_check_statistics_counts_queries(tmp_path, monkeypatch, capsys) -> None:
-    """``--statistics`` ends with one line counting queries by how far sqlty types them."""
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "warn"\n'
     )
@@ -340,7 +333,6 @@ def test_check_statistics_counts_queries(tmp_path, monkeypatch, capsys) -> None:
 
 
 def test_too_large_schema_is_reported(tmp_path, monkeypatch, caplog) -> None:
-    """A table past the column limit is named in a warning."""
     columns = ", ".join(f"c{i} INTEGER" for i in range(4097))
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     (tmp_path / "schema.sql").write_text(f"CREATE TABLE wide ({columns});")
@@ -354,7 +346,6 @@ def test_too_large_schema_is_reported(tmp_path, monkeypatch, caplog) -> None:
 
 
 def test_dialect_that_does_not_check_names_is_noted(tmp_path, monkeypatch, caplog, capsys) -> None:
-    """A typo passes unseen in a dialect whose names are not checked, so ``check`` says so."""
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\ndialect = "duckdb"\n'
     )
@@ -375,8 +366,6 @@ def test_dialect_that_does_not_check_names_is_noted(tmp_path, monkeypatch, caplo
 
 
 def test_check_never_imports_the_checked_modules(tmp_path, monkeypatch, capsys) -> None:
-    """A module that writes a file when imported is read from source, and the key that
-    allowed importing one is rejected."""
     marker = tmp_path / "marker"
     (tmp_path / "ids.py").write_text(
         f"import pathlib\npathlib.Path({str(marker)!r}).write_text('imported')\n"
@@ -403,7 +392,6 @@ def test_check_never_imports_the_checked_modules(tmp_path, monkeypatch, capsys) 
 
 
 def test_configured_functions_apply_to_their_own_project(tmp_path, monkeypatch, capsys) -> None:
-    """``[[tool.sqlty.functions]]`` of one project do not check another project's files."""
     call = 'from lib import run\n\nrun(q="--sql\\nSELECT 1::INTEGER AS n", row=tuple[str])\n'
     function = '[[tool.sqlty.functions]]\nimport-path = "lib.run"\nquery-param = "q"\n'
     for name, config in (("a", function + 'return-type-param = "row"\n'), ("b", "")):
@@ -447,7 +435,6 @@ def _helper_project(root, import_path: str = "pkg.h.fetch_all") -> None:
 def test_configured_functions_outside_the_checked_paths_bind_positionally(
     tmp_path, monkeypatch, capsys, import_path, helper, caller, also_checked
 ) -> None:
-    """A configured helper's parameters are read from its module when only callers are checked."""
     _helper_project(tmp_path, import_path)
     (tmp_path / helper).parent.mkdir(parents=True)
     reexport = "from .h import fetch_all\n" if import_path == "pkg.fetch_all" else ""
@@ -466,7 +453,6 @@ def test_configured_functions_outside_the_checked_paths_bind_positionally(
 def test_configured_functions_bind_only_where_their_module_is_found(
     tmp_path, monkeypatch, capsys
 ) -> None:
-    """A project without the helper's module does not bind calls by another project's copy."""
     for name in ("a", "b"):
         _helper_project(tmp_path / name)
         (tmp_path / name / "use.py").write_text(f"from pkg.h import fetch_all{HELPER_CALL}")
@@ -483,7 +469,6 @@ def test_configured_functions_bind_only_where_their_module_is_found(
 
 
 def test_configured_function_modules_are_never_imported(tmp_path, monkeypatch, capsys) -> None:
-    """The module of a configured helper outside the checked paths is read, not executed."""
     marker = tmp_path / "imported.txt"
     _helper_project(tmp_path)
     (tmp_path / "pkg").mkdir()
@@ -504,7 +489,6 @@ def test_configured_function_modules_are_never_imported(tmp_path, monkeypatch, c
 
 
 def test_complete_lists_the_names_at_a_cursor(tmp_path, monkeypatch, capsys) -> None:
-    """``sqlty complete`` reads the file's settings and helpers, as ``check`` does."""
     _helper_project(tmp_path)
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "h.py").write_text("def fetch_all(query, form): ...\n")
@@ -552,7 +536,6 @@ def test_complete_lists_tables_and_joins(tmp_path, monkeypatch, capsys) -> None:
 
 
 def _run(argv: list[str], capsys) -> tuple[int, str, str]:
-    """Run ``main`` and return (exit code, stdout, stderr)."""
     code = 0
     try:
         main(argv)
@@ -569,19 +552,16 @@ def _out(*argv: str) -> str:
 
 
 def _files(*argv: str) -> list[str]:
-    """The files ``check`` reads, as ``--show-files`` prints them."""
     return [Path(line).as_posix() for line in _out("check", "--show-files", *argv).splitlines()]
 
 
 def _settings(path: Path, *flags: str) -> dict:
-    """The settings of ``path``, as ``--show-settings`` prints them."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.touch()
     return tomllib.loads(_out("check", "--show-settings", *flags, str(path)))
 
 
 def _threaded(argv: list[str], threads: str, cwd: Path) -> tuple[int, str, str]:
-    """Run ``sqlty`` in a new process on ``threads`` threads: (exit code, stdout, stderr)."""
     env = {**os.environ, "RAYON_NUM_THREADS": threads}
     found = subprocess.run(
         [sys.executable, "-m", "sqlty", *argv], cwd=cwd, env=env, capture_output=True, text=True
@@ -646,7 +626,6 @@ def test_exclude_and_extend_exclude(tmp_path, monkeypatch, capsys) -> None:
 
     sep = os.sep
     assert checked('extend-exclude = ["migrations", "gen/*", "skip_me.py"]\n') == {f"keep{sep}m.py"}
-    # `exclude` replaces the defaults, so .venv is walked again.
     assert checked('exclude = ["migrations", "gen", "keep"]\n') == {f".venv{sep}m.py"}
 
 
@@ -730,7 +709,6 @@ def test_check_exit_codes(tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.chdir(tmp_path)
 
     assert _run(["check", "ok.py"], capsys)[0] == 0
-    # narrow-type is an error by default, stale-type a warning.
     assert _run(["check", "bad.py"], capsys)[0] == 1
     assert _run(["check", "wide.py"], capsys)[0] == 0
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty.rules]\nnarrow-type = "warn"\n')
@@ -739,12 +717,10 @@ def test_check_exit_codes(tmp_path, monkeypatch, capsys) -> None:
     assert _run(["check", "wide.py"], capsys)[0] == 1
 
 
-class PanicException(BaseException):
-    """What a Rust panic raises: not an ``Exception``."""
+class PanicException(BaseException): ...
 
 
 def _crash(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], exc: BaseException):
-    """Run ``sqlty version`` with the engine's entry point raising ``exc``: (exit code, stderr)."""
     from sqlty import _core
 
     def crash(argv: list[str]) -> int:
@@ -765,7 +741,6 @@ def test_internal_error_exits_2(monkeypatch, capsys) -> None:
 
 @pytest.mark.parametrize("files", [1, 5000])
 def test_a_closed_pipe_is_not_an_internal_error(tmp_path, files) -> None:
-    """``sqlty ... | head``: the reader leaves before the first write or before the flush."""
     for n in range(files):
         (tmp_path / f"q{n}.py").touch()
     read, write = os.pipe()
@@ -794,7 +769,6 @@ def test_an_interrupt_is_not_an_internal_error(monkeypatch, capsys) -> None:
 
 
 def _issue_url(title: str, output: str) -> str:
-    """The new-issue link of a crash: the form prefilled with the percent-encoded title and output."""
     return (
         "https://github.com/jirikuncar/sqlty/issues/new?template=bug_report.yml"
         f"&title=Crash%3A%20{title}&output={output}&version="
@@ -805,7 +779,6 @@ def _issue_url(title: str, output: str) -> str:
     ("message", "title", "output"),
     [
         ("boom\nmore", "RuntimeError%3A%20boom", "RuntimeError%3A%20boom%0Amore"),
-        # 14 characters of "RuntimeError: ", then é up to 80 in the title and 2000 in the output
         (
             "\u00e9" * 3000,
             "RuntimeError%3A%20" + "%C3%A9" * 66,
@@ -945,7 +918,6 @@ def _tree(root: Path, *paths: str) -> None:
     ],
 )
 def test_exclude_flags(tmp_path: Path, monkeypatch, capsys, command, flags, expected) -> None:
-    """``--exclude`` replaces the config and default excludes; ``--extend-exclude`` adds to them."""
     files = ("keep.py", "legacy/old.py", "gen/x.py", "node_modules/m.py", "sub/build/b.py")
     _tree(tmp_path, *files)
     for name in files:
@@ -1008,7 +980,6 @@ def test_isolated_skips_an_invalid_config(tmp_path, monkeypatch, capsys) -> None
     ],
 )
 def test_config_file_replaces_discovery(tmp_path, monkeypatch, name, content) -> None:
-    """``--config`` applies to every path; its relative paths start at the current directory."""
     project = tmp_path / "project"
     _tree(project, "db/schema.sql", "pkg/q.py")
     (project / "db" / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);")
@@ -1051,7 +1022,6 @@ def test_requires_python_comes_from_the_nearest_pyproject_holding_it(tmp_path) -
 
 
 def test_requires_python_skips_a_pyproject_without_it(tmp_path, monkeypatch) -> None:
-    """Without a config, the search starts at the current directory."""
     (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.15"\n')
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "pyproject.toml").write_text('[project]\nname = "app"\n')
@@ -1096,7 +1066,6 @@ def test_config_and_isolated_are_exclusive(capsys) -> None:
 
 
 def test_inline_config_overrides(tmp_path, monkeypatch, capsys) -> None:
-    """``-c`` applies on top of the discovered config; rule tables merge key by key."""
     _tree(tmp_path, "db/schema.sql", "gen/g.py", "q.py")
     (tmp_path / "db" / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);")
     (tmp_path / "pyproject.toml").write_text(
@@ -1175,7 +1144,6 @@ def test_inline_config_errors(tmp_path, monkeypatch, capsys, value, message) -> 
 
 
 def test_rule_severity_flags(tmp_path, monkeypatch, capsys) -> None:
-    """``--error``/``--warn``/``--ignore`` override config and ``-c``; the last flag per rule wins."""
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\n[tool.sqlty.rules]\nselect-star-no-schema = "ignore"\n'
     )
@@ -1330,7 +1298,6 @@ def test_overrides_set_rule_severities_per_path(tmp_path, monkeypatch, capsys) -
 
 
 def test_a_symlink_out_of_the_project_matches_no_glob(tmp_path, monkeypatch) -> None:
-    """Globs match where a symlink points, relative to the config."""
     project, outside = tmp_path / "proj", tmp_path / "outside"
     project.mkdir()
     outside.mkdir()
@@ -1598,7 +1565,6 @@ def test_invalid_databases_are_errors(tmp_path, monkeypatch, capsys, database, m
 
 
 def _gitignore_project(tmp_path: Path, config: str = "") -> set[str]:
-    """A git work tree with ignored files; returns the files `check` reads."""
     (tmp_path / ".git" / "info").mkdir(parents=True)
     (tmp_path / ".git" / "info" / "exclude").write_text("local.py\n")
     (tmp_path / ".gitignore").write_text("generated/\n*_pb2.py\n!keep_pb2.py\n")
@@ -1781,7 +1747,6 @@ def test_redundant_optional_does_not_depend_on_threads(tmp_path, monkeypatch, ca
     )
     (tmp_path / "app").mkdir()
     row = "class {}(TypedDict):\n    id: int\n    x: int | None\n"
-    # Enough row types that reading the module overlaps the other thread's checks.
     padding = "".join(row.format(f"P{n}") for n in range(2000))
     (tmp_path / "app" / "rows.py").write_text(
         "from typing import TypedDict\n" + row.format("R") + row.format("S") + padding

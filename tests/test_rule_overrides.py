@@ -1,5 +1,3 @@
-"""The engine rejects rule overrides it cannot read instead of guessing."""
-
 import pytest
 
 from sqlty import core

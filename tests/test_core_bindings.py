@@ -1,5 +1,3 @@
-"""Edges of the ``sqlty._core`` bindings no other test reaches."""
-
 import sys
 
 import pytest

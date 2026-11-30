@@ -1,8 +1,3 @@
-"""``sqlty_python::json_types``: the ``TypedDict``s of JSON columns, written once.
-
-``rust/fuzz`` (``json_types``) generates modules of nested JSON columns.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -16,7 +11,6 @@ SCHEMA = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, tags JSONB, bor
 
 
 def same(source: str, **options: str) -> str:
-    """What Rust writes for ``source``, which it leaves as it is when written again."""
     written = rust_json_types(source, version=VERSION, schema_sql=SCHEMA, **options)
     assert rust_json_types(written, version=VERSION, schema_sql=SCHEMA, **options) == written, (
         written
@@ -85,7 +79,6 @@ def test_a_class_is_written_once() -> None:
     )
     written = same(reformatted + "\n")
     assert "Doc = typing.TypedDict('Doc', {'a b': int})" in written
-    # A formatter's double quotes are still the class that was written.
     double = written.replace("'Doc', {'a b': int}", '"Doc", {"a b": int}').replace(
         "tuple[Doc]", "tuple[typing.Any]"
     )

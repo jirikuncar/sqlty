@@ -239,8 +239,6 @@ fn completions_qualify_columns_of_several_relations() {
     assert_eq!(labels("SELECT | FROM t AS x(c), v AS w(d)"), ["w.d", "x.c"]);
 }
 
-/// On a pool, schema statements are parsed in batches while the batch before them is
-/// applied: the schema reads as it does on one thread.
 #[test]
 fn a_schema_loads_on_a_pool_as_on_one_thread() {
     let mut sql = String::from("CREATE VIEW early AS SELECT * FROM t1;\n");

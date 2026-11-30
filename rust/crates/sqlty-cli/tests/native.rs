@@ -96,7 +96,6 @@ fn writes_ascii_json_and_sarif_uris_for_any_file_name() {
         "{out}"
     );
     assert!(out.is_ascii(), "{out}");
-    // An absolute path is a file URI with the characters of a URI escaped.
     let absolute = root.join("a b%.py");
     let args = [
         "check",
@@ -111,7 +110,6 @@ fn writes_ascii_json_and_sarif_uris_for_any_file_name() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
-/// A backslash in a file name is a character on Unix, and a separator in a relative URI.
 #[cfg(unix)]
 #[test]
 fn escapes_a_backslash_in_a_file_name_and_writes_it_as_a_slash_in_sarif() {
@@ -134,7 +132,6 @@ fn walks_as_the_discovery_flags_say() {
         ("app/q.py", "q = \"--sql\\nSELECT id FROM users\"\n"),
         ("app/.gitignore", "gen.py\n"),
         generated,
-        // A directory with a `.git` is a repository, whose `.gitignore` files apply.
         ("app/.git/HEAD", ""),
     ];
     let root = project("walk", &files);
@@ -162,7 +159,6 @@ const DATABASES: &str = "[tool.sqlty]\nschema = \"migrations/\"\n\
     [tool.sqlty.databases.events]\nschema = \"events/\"\ninclude = [\"events/**\"]\n";
 const MIGRATIONS: (&str, &str) = ("pyproject.toml", "[tool.sqlty]\nschema = \"migrations/\"\n");
 
-/// `sqlty breaking` against the snapshot `snapshot.json`; its exit code, output and errors.
 fn breaking(root: &Path, args: &[&str]) -> (i32, String, String) {
     let args: Vec<&str> = ["breaking"]
         .into_iter()
@@ -265,8 +261,6 @@ fn a_snapshot_keeps_the_settings_of_its_files() {
     write(&root, "schema.sql", &format!("{OLD_SCHEMA}{bigint}"));
     let (code, out, _) = breaking(&root, &["--against", "snapshot.json"]);
     assert_eq!(code, 1, "{out}");
-    // The helper, the function and the type of INT come from the snapshot, and so does
-    // ignoring the dropped table.
     let found: Vec<&str> = out.lines().map(|line| &line[..9]).collect();
     assert_eq!(
         found,
@@ -347,7 +341,6 @@ fn a_schema_shared_by_two_configurations_is_judged_with_the_files_and_rules_of_b
     ];
     let root = project("siblings", &files);
     save_snapshot(&root);
-    // `app` sorts first and is new: only the probe of `jobs` finds a baseline.
     write(
         &root,
         "app/pyproject.toml",
@@ -411,7 +404,6 @@ fn migrations_are_judged_against_the_schema_of_the_baseline() {
     save_snapshot(&root);
     let same = breaking(&root, &["--against", "snapshot.json"]);
     assert_eq!(same, (0, String::new(), String::new()));
-    // A warning does not fail the command. The baseline that has only the first migration finds the second one new.
     std::fs::remove_file(root.join("migrations/0002.sql")).expect("removes");
     save_snapshot(&root);
     write(&root, "migrations/0002.sql", INDEX);
@@ -500,7 +492,6 @@ fn rejects_a_snapshot_of_another_shape() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
-/// A `PATH` of one directory that holds a `git` it may not run.
 #[cfg(unix)]
 #[test]
 fn names_why_git_did_not_start() {
@@ -571,7 +562,6 @@ fn checks_out_the_schema_a_configuration_reaches_outside_its_directory() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
-/// Messages of the language server until one holds `wanted`, after sending `requests`.
 fn serve(root: &Path, requests: &[String], wanted: &str) -> (Vec<String>, i32) {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::process::Stdio;
@@ -629,7 +619,6 @@ fn initialize(root: &Path, options: &str) -> String {
 
 #[test]
 fn serves_the_language_server() {
-    // A schema pattern that matches nothing: the server logs the warning and goes on.
     let config = (
         "pyproject.toml",
         "[tool.sqlty]\nschema = [\"schema.sql\", \"none/*.sql\"]\n",

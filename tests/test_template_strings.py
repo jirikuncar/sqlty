@@ -1,8 +1,3 @@
-"""``--sql`` t-strings read in Rust (``sqlty_python::templates``).
-
-``rust/fuzz`` (``templates``) generates modules of them.
-"""
-
 from __future__ import annotations
 
 import re
@@ -16,7 +11,6 @@ MARKER = re.compile(r"\s*--\s?sql(?:\s|$)")
 
 
 def marked(text: str) -> list[tuple[str, list[str | None]]]:
-    """The query and parameter types of each ``--sql`` t-string whose fields all pass values."""
     return [
         (query, list(params))
         for _, _, query, params in template_strings(text) or []
