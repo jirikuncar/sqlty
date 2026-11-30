@@ -74,9 +74,8 @@ pub struct Param {
 }
 
 /// What a parameter's uses say about it. The first use that types it wins, and so does the
-/// first that says anything about nullability. A later use of another type category
-/// conflicts with it, as PostgreSQL fixes the type at the first; storing it in a column
-/// never does, as an assignment converts what it is given.
+/// first that says anything about nullability. A later comparison with another type category
+/// conflicts with it, as PostgreSQL fixes the type at the first.
 #[derive(Default)]
 struct Hint {
     typed: Typed,
@@ -161,9 +160,9 @@ impl Hints {
             .get_or_insert("TEXT");
     }
 
-    /// [`Hints::add`] of a parameter stored in, or compared by `=` or `IN` with, a column
+    /// The hint of parameter `index`, stored in, or compared by `=` or `IN` with, a column
     /// of type `typed`: its value set, unless the column ignores case, joins the others.
-    fn add_column(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+    fn column_values(&mut self, index: usize, typed: &Typed) -> &mut Hint {
         let exact = !typed
             .sql()
             .is_some_and(|sql| sql.eq_ignore_ascii_case("CITEXT"));
@@ -174,16 +173,28 @@ impl Hints {
             (Some(Some(known)), Some(column)) => Some(crate::values::union(known, column.to_vec())),
             _ => None,
         });
+        hint
+    }
+
+    /// [`Hints::add_compared`] with a column.
+    fn add_column(&mut self, index: usize, typed: Typed) {
+        self.column_values(index, &typed).compare(typed);
+    }
+
+    /// A parameter stored in a column, which conflicts with no use: an assignment converts
+    /// what it is given.
+    fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+        let hint = self.column_values(index, &typed);
+        hint.stored |= hint.typed.python.is_none();
         hint.record(typed, nullability);
     }
 
-    /// [`Hints::add_column`] of a parameter stored in a column, which conflicts with no use.
-    fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+    /// [`Hints::add`] of a parameter compared with a value of type `typed`, which conflicts
+    /// with an earlier use of a type it cannot be matched with.
+    fn add_compared(&mut self, index: usize, typed: Typed) {
         let hint = self.0.entry(index).or_default();
-        let conflict = hint.conflict.take();
-        hint.stored |= hint.typed.python.is_none();
-        self.add_column(index, typed, nullability);
-        self.0.entry(index).or_default().conflict = conflict;
+        hint.values = Some(None);
+        hint.compare(typed);
     }
 
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
@@ -201,13 +212,26 @@ impl Hint {
             // A parameter is compared with a value set, not limited to it: `str`, not `Literal`.
             typed.python = typed.python.map(|python| Rc::from(widen(&python)));
             hint.typed = typed;
-        } else if hint.conflict.is_none() && !hint.stored {
-            let types = [hint.typed.clone(), typed];
-            hint.conflict = unmatched(&types).map(|(a, b)| (a.to_string(), b.to_string()));
         }
         if hint.nullability == Nullability::Unknown {
             hint.nullability = nullability;
         }
+    }
+
+    /// [`Hint::record`] of a comparison, which PostgreSQL resolves with the type the first
+    /// use fixed: a value of another category matches it only through an implicit cast,
+    /// which only `time` to `interval` is.
+    fn compare(&mut self, typed: Typed) {
+        if self.typed.python.is_some() && self.conflict.is_none() && !self.stored {
+            let types = [self.typed.clone(), typed.clone()];
+            let cast = |a: &str, b: &str| {
+                a.starts_with("TIME") && !a.starts_with("TIMES") && b == "INTERVAL"
+            };
+            self.conflict = unmatched(&types)
+                .filter(|&(a, b)| !cast(a, b) && !cast(b, a))
+                .map(|(a, b)| (a.to_string(), b.to_string()));
+        }
+        self.record(typed, Nullability::Unknown);
     }
 }
 
@@ -808,9 +832,9 @@ impl<'a> Analyzer<'a> {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-            out.add_column(index, typed, Nullability::Unknown);
+            out.add_column(index, typed);
         } else {
-            out.add(index, typed, Nullability::Unknown);
+            out.add_compared(index, typed);
         }
     }
 

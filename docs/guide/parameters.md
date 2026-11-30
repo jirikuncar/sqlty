@@ -57,7 +57,7 @@ only when the query does not parse otherwise.
 A `NOT NULL` target column also makes the parameter non-null, and a nullable
 one nullable. Where the context says nothing (a bare `SELECT %s`, an unknown
 table) the parameter stays untyped. A named parameter, or `$1`, used more than once
-takes the type of its first typed use; in PostgreSQL a later use of another type,
+takes the type of its first typed use; in PostgreSQL a later comparison with another type,
 such as `id = %(x)s OR name = %(x)s`, is reported as
 [`rejected-query`](../reference/rules/rejected-query.md).
 

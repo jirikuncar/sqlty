@@ -65,6 +65,16 @@ c = "--sql\nDELETE FROM person WHERE first_name = %(x)s OR %(x)s::int = 1"
 d = "--sql\nUPDATE person SET first_name = %(x)s WHERE id = %(x)s"
 ```
 
+Only comparisons are checked: an operator such as `||` or `+` takes the type the parameter
+already has, and `time` casts to `interval` implicitly.
+
+```python
+# error:
+a = "--sql\nDELETE FROM person WHERE id = %(x)s OR first_name || %(x)s = 'a'"
+b = "--sql\nDELETE FROM person WHERE born = %(x)s OR %(x)s + 1 > born"
+c = "--sql\nDELETE FROM person WHERE %(x)s = INTERVAL '1 hour' OR %(x)s = TIME '10:00'"
+```
+
 So is a query passed to a helper that takes `Annotated[LiteralString, SQL]`:
 
 ```python

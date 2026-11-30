@@ -445,6 +445,8 @@ const PARAMS: &[Case] = &[
     ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
     ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
     ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status || $1 = 'x'", &["1: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
     ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
     ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
     ("postgres", "UPDATE states SET level = %s WHERE status = %s", &["1: int (INT) Nullable of typing.Literal[1]", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),

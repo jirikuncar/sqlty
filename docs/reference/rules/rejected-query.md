@@ -62,16 +62,15 @@ r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s EN
 ## Why is this bad?
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
-`operator does not exist: date = integer`, `SELECT * with no tables specified is not valid`. SQLite says `no tables
-specified`, `hex literal too big` and, for `EXTRACT`, `near "FROM": syntax
-error`. MySQL `No tables used`, DuckDB
+`operator does not exist: date = integer`, `SELECT * with no tables specified is not
+valid`. SQLite says `no tables specified`, `hex literal too big` and, for `EXTRACT`,
+`near "FROM": syntax error`. MySQL `No tables used`, DuckDB
 `* expression without FROM clause`. The column has no type to infer.
 
 ## How to fix
 
 Cast the results to one type (`day::text`), pass a parameter for each type, select the
-columns by name, or
-spell the number in decimal. In SQLite, read a date part with `strftime`:
+columns by name, or spell the number in decimal. In SQLite, read a date part with `strftime`:
 `strftime('%Y', day)`.
 
 ## Configuration
