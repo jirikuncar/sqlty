@@ -6,8 +6,8 @@
   comparison pages,
   ``FAQPage`` on the FAQ, whose ``h2``s are the questions and the text up to the next
   heading their answers, so the markup always says what the page shows. A page in
-  ``PROBLEMS`` gets one from the ``h3``s of the named section: each problem it solves, and a
-  comparison page from its "Common questions".
+  ``PROBLEMS`` gets one from the ``h3``s of the named section: each problem it solves, and any
+  page from its "Common questions", such as a comparison or an installation page.
 - ``sitemap.xml``: ``lastmod`` of each URL.
 - ``llms.txt``: a note on each link, from the page's description, and the rule pages in a
   section per rule group.
@@ -239,7 +239,7 @@ def json_ld(site: Path, dates: dict[str, str]) -> dict[str, Page]:
             blocks.append(faq(page, [s for s in page.sections if s["tag"] == "h2"]))
         if url in PROBLEMS:
             blocks.append(faq(page, subsections(page, PROBLEMS[url])))
-        if url.startswith("vs-") and (questions := subsections(page, "common-questions")):
+        if questions := subsections(page, "common-questions"):
             blocks.append(faq(page, questions))
         path.write_text(embed(html, *blocks))
     return pages
