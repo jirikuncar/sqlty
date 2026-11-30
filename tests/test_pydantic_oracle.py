@@ -1,11 +1,3 @@
-"""Pydantic agrees with `check` on which columns its types accept.
-
-For each type of the static table (``pydantic_types``), a model with one field per column
-type is checked against a query of each column, and ``TypeAdapter(T).validate_python``
-is run on values a driver returns for that column. Pydantic is imported here, never by
-sqlty. What ``check`` reads each type as is frozen in ``tests/mdtest/types/pydantic_models.md``.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -51,8 +43,6 @@ TEXT = [
     "{}",
     "x",
 ]
-# Column -> (SQL, the values a driver returns, by Python type). Several values of one
-# type stand for any value of it: a constrained type accepts one of them.
 COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
     "integer": ("1::INTEGER", [[1, 0, -1]]),
     "float8": ("1.5::FLOAT8", [[1.5, -1.5, 1.0, -1.0]]),
@@ -94,8 +84,6 @@ _FLOATS = {
     "confloat",
 }
 _NUMBERS = {"PositiveInt", "NegativeInt", "NonNegativeInt", "NonPositiveInt"} | _FLOATS
-# Public names of `pydantic.types` and `pydantic.networks` `check` leaves unknown on purpose:
-# metadata, generic wrappers, paths checked against the file system, and functions.
 UNKNOWN = {
     "AllowInfNan",
     "Base64Encoder",
@@ -120,10 +108,8 @@ UNKNOWN = {
     "UrlConstraints",
     "validate_email",
 }
-# Strict types take no lax conversions, which the comparison below is about.
 STRICT = {"StrictInt", "StrictFloat", "StrictBool", "StrictStr", "StrictBytes"}
 
-# Where pydantic and `check` disagree, and why: (reason, types, columns).
 EXCEPTIONS = [
     (
         "pydantic parses text and bytes into numbers, sizes and times, and converts "
@@ -184,7 +170,6 @@ def _annotation(name: str) -> str:
 
 @functools.cache
 def _known() -> list[str]:
-    """The public names of pydantic's types that `check` reads a model's field as."""
     names = sorted({*types.__all__, *networks.__all__})
     fields = "".join(f"    {name}: {_annotation(name)}\n" for name in names)
     source = f"import pydantic\nclass R(pydantic.BaseModel):\n{fields}"
@@ -196,7 +181,6 @@ def _known() -> list[str]:
 
 
 def _types() -> dict[str, tuple[str, typing.Any]]:
-    """Each type `check` knows, by name: its annotation, and the type pydantic builds for it."""
     found = {}
     for name in sorted(set(_known()) - STRICT):
         annotation = _annotation(name)
@@ -231,7 +215,6 @@ def _accepts(tp: typing.Any, values: list[object]) -> bool:
     return False
 
 
-# Feeding True to an IPv*Network trips a Python 3.15 deprecation inside `ipaddress`.
 @pytest.mark.filterwarnings("ignore::DeprecationWarning:ipaddress")
 @pytest.mark.filterwarnings("ignore::pydantic.warnings.PydanticDeprecatedSince20")
 @pytest.mark.parametrize("name", sorted(_types()))
@@ -248,5 +231,4 @@ def test_pydantic_agrees(name: str) -> None:
 
 
 def test_table_covers_pydantic() -> None:
-    """Every public type of pydantic is known to `check` or left unknown on purpose."""
     assert sorted({*types.__all__, *networks.__all__} - set(_known())) == sorted(UNKNOWN)

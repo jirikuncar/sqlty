@@ -14,7 +14,6 @@ use crate::module::Import;
 pub const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
 pub const QUALIFIERS: [&str; 3] = ["ReadOnly", "Required", "NotRequired"];
 
-/// `typing.__all__` of Python 3.14 and 3.15, the names `from typing import *` binds.
 const TYPING_ALL: &str =
     "AbstractSet Annotated Any AnyStr AsyncContextManager AsyncGenerator AsyncIterable \
      AsyncIterator Awaitable BinaryIO ByteString Callable ChainMap ClassVar Collection \
@@ -44,9 +43,7 @@ static TYPING: LazyLock<Table> = LazyLock::new(|| {
 /// an import from another module hides the name.
 #[derive(Clone, Debug, Default)]
 pub struct TypingAliases {
-    /// The names imported one by one, `None` for one hidden.
     names: Frozen<Option<String>>,
-    /// Whether `typing` or `typing_extensions` is star-imported.
     star: bool,
 }
 
@@ -113,7 +110,8 @@ pub trait Names {
     fn get(&self, name: &str) -> Option<Found<'_>>;
 }
 
-/// No names.
+/// [`Names`] for an annotation read without its module's own names: only builtins,
+/// `typing` and the [`Resolver`]'s imports resolve.
 pub struct NoNames;
 
 impl Names for NoNames {
@@ -122,7 +120,6 @@ impl Names for NoNames {
     }
 }
 
-/// `names` without `hidden`, so an alias that refers to itself is unknown.
 struct Hiding<'a> {
     names: &'a dyn Names,
     hidden: &'a str,
@@ -193,7 +190,7 @@ fn is_generic(class: &Arc<Class>) -> bool {
         .any(|generic| Arc::ptr_eq(generic, class))
 }
 
-/// `_get_name`: the simple name of an expression.
+/// `_get_name`: the last name an expression spells: `X` of `X`, `mod.X` or `X(...)`.
 pub fn get_name(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Name(name) => Some(name.id.as_str()),
@@ -203,7 +200,7 @@ pub fn get_name(expr: &Expr) -> Option<&str> {
     }
 }
 
-/// `_is_name`.
+/// `_is_name`: whether [`get_name`] of `expr` is `name`, directly or through a local alias.
 pub fn is_name(expr: &Expr, name: &str, aliases: &TypingAliases) -> bool {
     get_name(expr).is_some_and(|n| aliases.get(n).map_or(n, String::as_str) == name)
 }
@@ -259,8 +256,6 @@ pub fn unwrap_qualifiers<'e>(
     (annotation, required)
 }
 
-/// The value of a `Literal[...]` item: a `str`, a `bool` or an `int` constant, a negative one
-/// too, the `int` in decimal (`0x10` is `16`).
 pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
     match expr {
         Expr::StringLiteral(text) => Some(Lit::Str(crate::parse::text(text, source))),
@@ -337,7 +332,6 @@ impl<'a> Resolver<'a> {
                             let hiding = Hiding { names, hidden: id };
                             self.resolve(alias, alias_source, &hiding)
                         }
-                        // Only where `names` answers the same name differently each time.
                         Found::Type(found) => Some(found),
                     };
                 }
@@ -405,7 +399,6 @@ impl<'a> Resolver<'a> {
         source: &str,
         names: &dyn Names,
     ) -> Option<Ty> {
-        // Every member is resolved, as each may fill a cache of `names`.
         let resolved: Vec<Option<Ty>> = members
             .into_iter()
             .map(|member| self.resolve(member, source, names))

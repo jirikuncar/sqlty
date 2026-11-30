@@ -1,5 +1,3 @@
-"""Guards against checking or rewriting time growing with strings x file size."""
-
 import time
 
 import pytest
@@ -41,7 +39,6 @@ def _queries(count: int) -> str:
 
 
 def test_wrapped_and_unwrapped_queries_scale_linearly() -> None:
-    # 8x the queries must cost well under the 64x a per-string scan of the calls would
     small, large = _queries(500), _queries(4000)
     for fn in (_core.check_source, _core.rewrite_source, _core.query_sites):
         assert _best_of(fn, large) < 24 * _best_of(fn, small) + 0.005, fn.__name__
@@ -95,7 +92,6 @@ def _check_seconds(root, monkeypatch, count: int, key: str, files: dict[str, str
     ],
 )
 def test_many_schema_or_query_files_scale_linearly(tmp_path, monkeypatch, key, files) -> None:
-    # 8x the files must cost well under the 64x a pairwise comparison of the paths would
     small = _check_seconds(tmp_path, monkeypatch, 1000, key, files)
     large = _check_seconds(tmp_path, monkeypatch, 8000, key, files)
     assert large < 12 * small + 0.05

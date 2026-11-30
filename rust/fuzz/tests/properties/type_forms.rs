@@ -1,7 +1,3 @@
-//! The Python types sqlty gives SQL types are well formed however deeply arrays, structs,
-//! unions and maps nest them: standard library classes, no empty `tuple[]`, and unions of
-//! two or more distinct members, none a union itself.
-
 use std::sync::LazyLock;
 
 use proptest::prelude::*;
@@ -57,7 +53,6 @@ const SCALARS: &[&str] = &[
 ];
 const DIALECTS: [&str; 2] = ["postgres", "duckdb"];
 
-/// Per dialect, its schema and the scalars it types.
 static TYPED: LazyLock<[(Schema, Vec<&str>); 2]> = LazyLock::new(|| {
     DIALECTS.map(|dialect| {
         let schema = engine::schema("CREATE TABLE t (c TEXT NOT NULL)", dialect);
@@ -107,7 +102,6 @@ fn spelling(d: &mut Draw<'_>, dialect: usize, leaves: &mut usize) -> String {
     }
 }
 
-/// `text` split at `separator` outside brackets.
 fn split(text: &str, separator: char) -> Vec<&str> {
     let (mut parts, mut depth, mut start) = (Vec::new(), 0, 0);
     for (i, c) in text.char_indices() {

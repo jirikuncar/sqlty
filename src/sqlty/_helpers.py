@@ -1,16 +1,3 @@
-"""Helpers whose query parameter is marked ``Annotated[LiteralString, SQL]``.
-
-A call passing a string literal to such a parameter is a checked query, with
-no ``--sql`` marker or ``SQL[T]`` wrapper. The row type is the argument bound
-to the parameter annotated ``type[T]`` / ``TypeForm[T]`` where ``T`` also
-appears in the return annotation.
-
-Usage:
-    index = HelperIndex()
-    index.add("pkg.queries", source_of_pkg_queries)
-    check_source(ParsedSource(source, "pkg.app"), Settings(helpers=index))
-"""
-
 from __future__ import annotations
 
 import sys
@@ -34,17 +21,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Helper:
-    """A function with a marked query parameter.
-
-    ``positional`` lists the parameters a call may bind by position, ``keywords``
-    those it may bind by name. ``row`` is ``None`` when no ``type[T]`` parameter
-    shares ``T`` with the return type. A method is named ``Class.method`` and its
-    ``self`` / ``cls`` is not listed; ``kind`` is ``instance`` for a method that is
-    only callable on an instance (a call through the class would shift the arguments).
-    ``configured`` marks a helper of ``[[tool.sqlty.functions]]``, and ``database`` the
-    named database its queries are read against.
-    """
-
     name: str
     positional: tuple[str, ...]
     keywords: frozenset[str]
@@ -59,7 +35,6 @@ class Helper:
 
 
 def _helper_of(name: str, fields: tuple[Any, ...]) -> Helper:
-    """The ``Helper`` of what Rust reads of one (``ModuleIndex.helpers``)."""
     positional, keywords, *rest = fields
     return Helper(name, tuple(positional), frozenset(keywords), *rest)
 
@@ -77,25 +52,21 @@ class HelperIndex:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        # How the index was filled, to build it again in Rust.
         self._steps: list[tuple[str, str, str, str | None, list[Path], str | None]] = []
         self._rust: tuple[int, ModuleIndex] | None = None
         self._forked: tuple[HelperIndex, int] | None = None
 
     @property
     def modules(self) -> dict[str, dict[str, Helper]]:
-        """The helpers by module and name (``Class.method`` for a method)."""
         return {
             module: {name: _helper_of(name, fields) for name, fields in found.items()}
             for module, found in index_helpers(self.rust()).items()
         }
 
     def rust(self) -> ModuleIndex:
-        """The index as Rust reads it."""
         with self._lock:
             if self._rust is None or self._rust[0] != len(self._steps):
                 parent, forked_at = self._forked or (None, 0)
-                # A fork of an index that has not changed since shares what Rust read of it.
                 if parent is not None and len(parent._steps) == forked_at:
                     built = index_extended(parent.rust(), self._steps[forked_at:])
                 else:
@@ -104,7 +75,6 @@ class HelperIndex:
             return self._rust[1]
 
     def fork(self) -> HelperIndex:
-        """A copy whose later ``register`` calls do not reach this index."""
         other = HelperIndex()
         other._lock = self._lock
         other._steps = list(self._steps)
@@ -112,7 +82,6 @@ class HelperIndex:
         return other
 
     def add(self, module: str, source: str | ParsedSource) -> bool:
-        """Index the helpers of ``source`` as module ``module``; whether it has any."""
         parsed = ParsedSource.of(source)
         if parsed.module is None:
             parsed.module = module

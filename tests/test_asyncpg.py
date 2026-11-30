@@ -1,5 +1,3 @@
-"""The ``sqlty.drivers.asyncpg`` helpers, on an executor that returns mappings as asyncpg returns records."""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,8 +14,6 @@ ROWS = [{"id": 1, "name": "ada"}, {"id": 2, "name": "bob"}]
 
 
 class Executor:
-    """Like asyncpg, takes only an exact ``str`` as a query."""
-
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
         self.calls: list[tuple[str, tuple[Any, ...], float | None]] = []

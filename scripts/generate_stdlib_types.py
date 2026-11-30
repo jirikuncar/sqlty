@@ -29,7 +29,6 @@ from pathlib import Path
 import mypy
 
 ROOT = Path(__file__).resolve().parent.parent
-# The classes of the inferred column types, by name.
 PYTHON_TYPE_MAP: dict[str, typing.Any] = {
     "int": int,
     "str": str,
@@ -75,8 +74,6 @@ COLUMN_TYPES = {
 
 
 class Stubs:
-    """The classes and re-exports of the typeshed stubs under ``root``."""
-
     def __init__(self, root: Path) -> None:
         self.classes: dict[str, ast.ClassDef] = {}
         self.names: dict[str, dict[str, str]] = {}
@@ -124,7 +121,6 @@ class Stubs:
                             exports.add(alias.name)
 
     def resolve(self, module: str, node: ast.expr) -> str | None:
-        """The qualified name of the class ``node`` spells in ``module``."""
         if isinstance(node, ast.Subscript):
             return self.resolve(module, node.value)
         if isinstance(node, ast.Name):
@@ -141,7 +137,6 @@ class Stubs:
         return None
 
     def canonical(self, qualname: str, depth: int = 0) -> str | None:
-        """Where the class ``qualname`` is defined, following re-exports."""
         if qualname in self.classes:
             return qualname
         module, _, name = qualname.rpartition(".")
@@ -155,7 +150,6 @@ class Stubs:
         return None
 
     def public(self) -> dict[str, str]:
-        """Each public ``module.Name`` of a class, by where the class is defined."""
         found: dict[str, str] = {}
         for module in self.names:
             if any(part.startswith("_") for part in module.split(".")):
@@ -182,7 +176,6 @@ class Stubs:
         return found
 
     def is_open(self, qualname: str) -> bool:
-        """Whether ``qualname`` is a protocol or an ABC, which a column type may match unseen."""
         module, node = qualname.rpartition(".")[0], self.classes[qualname]
         bases = [b.value if isinstance(b, ast.Subscript) else b for b in node.bases]
         metaclasses = [k.value for k in node.keywords if k.arg == "metaclass"]
@@ -196,7 +189,6 @@ BASES = {(): 0, ("int",): 1, ("str",): 2, ("dict",): 3, ("typing.Any",): 4, ("li
 
 
 def generate() -> str:
-    """The table, as ``sqlty_python::types::stdlib_table``."""
     stubs = Stubs(STDLIB)
     columns = {stubs.canonical(q): name for q, name in COLUMN_TYPES.items()}
     classes: list[str] = []

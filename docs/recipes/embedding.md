@@ -92,4 +92,4 @@ The engine checks one module at a time and runs no Python: a helper or a type
 imported from another module is not followed, and keys of `sqlty.toml` that name files,
 such as `schema`, are errors in `config`. The `project` request reads a project's
 configuration through the files the host passes it. For a whole project, run the
-[`sqlty` CLI](../installation.md).
+[`sqlty` CLI](../installation/index.md).

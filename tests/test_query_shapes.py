@@ -1,5 +1,3 @@
-"""The shape of the query bindings; the query cases themselves are mdtests."""
-
 import pytest
 
 from sqlty import _core

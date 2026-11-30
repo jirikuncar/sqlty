@@ -1,8 +1,3 @@
-//! `psycopg.sql` compositions rendered in Rust (`sqlty_python::compose`) and by psycopg:
-//! each `run(...)` argument of a generated module is also evaluated with the real
-//! `psycopg.sql` classes against the module constants, and where both render, the SQL must
-//! match. Rust renders every `sql.Literal(...)` as `NULL`, so those are left out.
-
 use proptest::prelude::*;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::Expr;
@@ -92,7 +87,6 @@ const CALLEES: &[&str] = &[
 const KEYWORDS: &[&str] = &["a", "b", "obj", "seq", "name", "format"];
 const SQL_CLASSES: &[&str] = &["sql.SQL", "SQL", "s.SQL", "psycopg.sql.SQL"];
 
-/// `(args, kwargs)` joined into a call's argument list.
 fn arguments(d: &mut Draw<'_>, mut item: impl FnMut(&mut Draw<'_>) -> String) -> String {
     let mut parts = d.list(0, 3, &mut item);
     for keyword in d.subset(KEYWORDS, 0, 2) {
@@ -101,7 +95,6 @@ fn arguments(d: &mut Draw<'_>, mut item: impl FnMut(&mut Draw<'_>) -> String) ->
     parts.join(", ")
 }
 
-/// Any expression over the atoms, most of which psycopg rejects.
 fn wild(d: &mut Draw<'_>, leaves: &mut usize) -> String {
     if *leaves <= 1 || d.int(0, 2) == 0 {
         *leaves = leaves.saturating_sub(1);
@@ -163,7 +156,6 @@ fn part(d: &mut Draw<'_>, leaves: &mut usize) -> String {
     }
 }
 
-/// Expressions that mostly build a composition, some with a part gone wrong.
 fn composition(d: &mut Draw<'_>, leaves: &mut usize) -> String {
     if *leaves <= 1 || d.int(0, 2) == 0 {
         *leaves = leaves.saturating_sub(1);

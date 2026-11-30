@@ -1,10 +1,3 @@
-"""Differential test of ``sqlty_python::module``: what Rust reads of a module against ``ast``.
-
-The corpus is every Python file of the repository and every Python block of the Markdown
-tests; ``rust/fuzz`` (``facts``) generates modules nesting imports, aliases, driver bindings
-and calls in every block kind. Driver calls are left to the driver tests.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -120,7 +113,6 @@ def assert_same(text: str) -> None:
         assert found == any_calls(tree, text, wrapper), (wrapper, text)
 
 
-# Projects of the `sqlty` executable cases, with files that are not UTF-8 on purpose.
 CLI_CASES = ROOT / "rust" / "crates" / "sqlty-cli" / "tests" / "cli"
 
 

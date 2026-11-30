@@ -44,10 +44,8 @@ fn main() {
     .unwrap();
 }
 
-/// The dialects with a `functions/<dialect>.txt`.
 const CATALOGS: &[&str] = &["postgres", "duckdb", "mysql", "sqlite"];
 
-/// `functions/<dialect>.txt`, compiled to a `Catalog` static per dialect.
 fn function_catalog(crate_dir: &Path) -> String {
     let dir = crate_dir.join("functions");
     println!("cargo:rerun-if-changed={}", dir.display());

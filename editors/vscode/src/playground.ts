@@ -2,10 +2,8 @@ import type { Table } from "./web/config";
 
 export const PLAYGROUND = "https://sqlty.kuncar.dev/playground/";
 
-/** As `docs/assets/playground/share.js`: longer links break in browsers and chat apps. */
 export const MAX_LINK = 8000;
 
-/** The keys the playground's config takes; `dialect` has its own control. */
 const KEYS = [
   "deprecated-columns",
   "driver",
@@ -27,7 +25,6 @@ export function session(source: string, project: { settings: Table; schema: stri
   return { source, schema, dialect, config: toml(kept) };
 }
 
-/** `session` as `share.js` encodes it: its JSON, deflated, as base64url. */
 export async function encode(session: Session): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(session));
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"));

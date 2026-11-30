@@ -1,5 +1,3 @@
-"""End-to-end tests for magic codec with runtime execution and type checking."""
-
 import os
 import subprocess
 import sys
@@ -17,7 +15,6 @@ def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
 
 
 def transform(tmp_path: Path, source: str) -> str:
-    """The text ``python -m sqlty.magic`` prints for a ``# coding: sqlty`` source."""
     test_file = tmp_path / "test_source.py"
     test_file.write_text(f"# coding: sqlty\n{source}")
     result = run("-m", "sqlty.magic", test_file)
@@ -26,7 +23,6 @@ def transform(tmp_path: Path, source: str) -> str:
 
 
 def test_magic_codec_basic_transformation(tmp_path: Path) -> None:
-    """Test basic codec transformation with --sql strings."""
     transformed = transform(
         tmp_path,
         'q1 = """--sql\nSELECT 1::INTEGER\n"""\nq2 = """--sql\nSELECT id::INTEGER, name::TEXT\n"""\n',
@@ -36,7 +32,6 @@ def test_magic_codec_basic_transformation(tmp_path: Path) -> None:
 
 
 def test_magic_codec_auto_imports(tmp_path: Path) -> None:
-    """Test that codec adds all necessary imports automatically."""
     transformed = transform(
         tmp_path,
         'q1 = """--sql\nSELECT created_at::TIMESTAMP\n"""\nq2 = """--sql\nSELECT user_id::UUID\n"""\n',
@@ -49,7 +44,6 @@ def test_magic_codec_auto_imports(tmp_path: Path) -> None:
 
 
 def test_magic_codec_execution(tmp_path: Path) -> None:
-    """Test executing transformed code produces SQL instances."""
     transformed = transform(
         tmp_path,
         'q1 = """--sql\nSELECT 1::INTEGER\n"""\n'
@@ -68,7 +62,6 @@ def test_magic_codec_execution(tmp_path: Path) -> None:
 
 
 def test_magic_codec_no_transformation_without_prefix(tmp_path: Path) -> None:
-    """Test that strings without --sql prefix are not transformed."""
     transformed = transform(
         tmp_path, 'regular_string = "SELECT 1::INTEGER"\nanother_string = "Just a normal string"\n'
     )
@@ -86,7 +79,6 @@ def test_magic_codec_no_transformation_without_prefix(tmp_path: Path) -> None:
     reason="mypy not available",
 )
 def test_magic_codec_mypy_validation(tmp_path: Path) -> None:
-    """Test that mypy understands the transformed types."""
     transformed = transform(
         tmp_path,
         "from sqlty import SQL\n\n"

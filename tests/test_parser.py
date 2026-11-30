@@ -1,5 +1,3 @@
-"""How the engine reads SQL types and statements across dialects."""
-
 from __future__ import annotations
 
 import re
@@ -18,8 +16,6 @@ class TestParser:
 
 
 class TestQueryInput:
-    """The ``--sql`` marker is read before parsing."""
-
     @pytest.mark.parametrize(
         ("sql", "expected"),
         [
@@ -34,7 +30,6 @@ class TestQueryInput:
 
 
 def _type_table() -> dict[str, str]:
-    """``SQL_TO_PYTHON_TYPE`` of the analyzer, without ``ENUM`` (its values are needed to parse)."""
     source = (
         Path(__file__).resolve().parent.parent / "rust/crates/sqlty-sql/src/analyzer/sql_type.rs"
     ).read_text()
@@ -46,7 +41,6 @@ def _type_table() -> dict[str, str]:
 
 
 def _postgres_extension_types() -> set[str]:
-    """``POSTGRES_EXTENSION_TYPES`` of the analyzer: mapped in PostgreSQL only."""
     source = (
         Path(__file__).resolve().parent.parent / "rust/crates/sqlty-sql/src/analyzer/sql_type.rs"
     ).read_text()
@@ -57,7 +51,6 @@ def _postgres_extension_types() -> set[str]:
 @pytest.mark.parametrize("dialect", ["postgres", "mysql", "sqlite"])
 @pytest.mark.parametrize(("sql_type", "python_type"), sorted(_type_table().items()))
 def test_type_names(sql_type: str, python_type: str, dialect: str):
-    """A mapped type name, cast or in a schema, is its Python type."""
     if (sql_type, dialect) == ("TIME", "mysql"):
         python_type = "datetime.timedelta"
     if dialect == "sqlite" and python_type in (
@@ -67,7 +60,6 @@ def test_type_names(sql_type: str, python_type: str, dialect: str):
         "datetime.datetime",
         "uuid.UUID",
     ):
-        # sqlite3 returns stored integers and text: SQLite has no such storage class.
         python_type = "int" if python_type == "bool" else "str"
     schema = f"CREATE TABLE t (c {sql_type} NOT NULL);"
     cast = core.infer_type(f"SELECT CAST(x AS {sql_type}) FROM t", dialect=dialect)
@@ -102,7 +94,6 @@ def test_returns_rows(sql: str, expected: bool):
 
 @pytest.mark.parametrize("imports", ["", "import not_installed\n"])
 def test_check_source_typeddict_inheritance_lines(imports: str):
-    """typeddict-inheritance errors sit on the offending subclass's class line."""
     from sqlty.core import Settings, check_source
 
     source = imports + (

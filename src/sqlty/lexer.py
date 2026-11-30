@@ -52,13 +52,12 @@ SQL_TOKENS: dict[str, _TokenType] = {
 
 
 class SQLTyLexer(Lexer):
-    """Python, with the SQL of query strings colored by sqlty."""
+    """Python, with the SQL of query strings colored by sqlty in the ``dialect`` option."""
 
     name = "SQLTy"
     aliases = ["sqlty"]
 
     def get_tokens_unprocessed(self, text: str) -> Iterator[tuple[int, _TokenType, str]]:
-        # `highlight_source` counts UTF-8 bytes; Pygments counts characters.
         char = [i for i, c in enumerate(text) for _ in c.encode()] + [len(text)]
         spans = [
             (char[h.start], char[h.end], SQL_TOKENS[h.kind])

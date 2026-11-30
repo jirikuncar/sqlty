@@ -1,5 +1,3 @@
-"""Type stubs for the Rust extension module (sqlty._core)."""
-
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, final
@@ -318,15 +316,9 @@ def highlight_source(
     helper_starts: list[int] = ...,
 ) -> list[tuple[int, int, str, list[str]]]: ...
 def skills() -> list[tuple[str, str]]: ...
-def cli(args: list[str]) -> int:
-    """Run ``sqlty ARGS...`` (``args[0]`` is the program); the exit code."""
-
-def write_profile() -> None:
-    """Write the coverage profile of an instrumented build; ``os._exit`` skips it."""
-
-def cli_reference() -> list[tuple[str, str, list[tuple[str, str]]]]:
-    """``(name, usage, [(option, help)])`` of the root and each command of ``sqlty``."""
-
+def cli(args: list[str]) -> int: ...
+def write_profile() -> None: ...
+def cli_reference() -> list[tuple[str, str, list[tuple[str, str]]]]: ...
 def schema_skipped_objects(
     schema_sql: str | Schema, *, dialect: str = "postgres"
 ) -> list[tuple[str, str]]: ...

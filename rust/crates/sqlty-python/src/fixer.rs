@@ -17,7 +17,6 @@ use crate::scan::Scan;
 use crate::suppress;
 use crate::types::symbols::Source;
 
-/// The rules whose diagnostics carry a fix.
 const FIXABLE: [Rule; 11] = [
     Rule::InlineSqlComment,
     Rule::MysqlSqlMarker,
@@ -32,8 +31,6 @@ const FIXABLE: [Rule; 11] = [
     Rule::UnknownFunction,
 ];
 
-/// Fixing one problem can reveal another (a `"--sql SELECT"` fixed into a query is then
-/// wrapped); a pass applies every fix that does not overlap another, up to this many.
 const MAX_PASSES: usize = 8;
 
 /// [`fix_source`] of a module, leaving alone what its `# sqlty: ignore` comments suppress
@@ -65,12 +62,12 @@ pub fn fix_module(
     )
 }
 
-/// `check_source` plus the edits of its diagnostics: fix `inline-sql-comment`,
-/// `mysql-sql-marker`, `stale-rewrite`, `select-star`, `stale-type`, `optional-row`, `untyped-query`,
-/// `unknown-column` and `unknown-function`,
-/// except where a `# sqlty: ignore` comment on the line the rule reports (`suppressed`, by
-/// line of `source`) suppresses that rule. The imports the fixes need are added last, so
-/// the lines of `suppressed` hold for every pass.
+/// `source` with the edits of its [`check_source`] diagnostics applied, for the fixable
+/// rules (`inline-sql-comment`, `mysql-sql-marker`, `stale-rewrite`, `select-star`,
+/// `stale-type`, `narrow-type`, `optional-row`, `untyped-query`, `unknown-column`,
+/// `unknown-table` and `unknown-function`), except where a `# sqlty: ignore` comment on the
+/// line the rule reports (`suppressed`, by line of `source`) suppresses that rule. The
+/// imports the fixes need are added last, so the lines of `suppressed` hold for every pass.
 ///
 /// User-defined row types (`SQL[User]`) are never changed, except to drop a `| None`.
 pub fn fix_source(
@@ -126,7 +123,6 @@ pub fn fix_source(
     fix_imports(fixed, &options.style, &type_modules(options), &introduced)
 }
 
-/// Add the `modules` imports new row types need; drop an `UNTYPED` import no longer used.
 fn fix_imports(
     mut source: String,
     style: &ImportStyle,

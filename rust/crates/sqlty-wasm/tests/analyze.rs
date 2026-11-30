@@ -53,7 +53,6 @@ fn analyze_types_each_query_and_its_parameters() {
 
 #[test]
 fn analyze_highlights_a_long_line_in_utf16_units() {
-    // Each offset used to be counted from the start of the source: quadratic in its length.
     let source = format!(
         "é = \"--sql\\nSELECT 'ü', {}\"\n",
         vec!["1"; 50_000].join(", ")
@@ -112,7 +111,6 @@ fn complete_and_hover_at_a_utf16_offset() {
     signature_help_names_the_active_parameter();
 }
 
-/// Checked from `complete_and_hover_at_a_utf16_offset`.
 fn signature_help_names_the_active_parameter() {
     let source = "é = \"--sql\\nSELECT left(name, 3) FROM users\"";
     let cursor = source.find('3').unwrap() - 1;
@@ -330,7 +328,6 @@ fn parameters_stored_in_a_column_know_if_they_take_none() {
 
 #[test]
 fn an_offset_past_the_end_is_the_end() {
-    // "é" is one UTF-16 unit but two bytes: a clamp counted in units would land inside the query.
     let source = "é = \"--sql\\nSELECT * FROM \"";
     let end = source.encode_utf16().count();
     let at = |op: &str, offset: usize| {
@@ -430,7 +427,6 @@ fn analyze_keeps_what_ignore_comments_suppress() {
     assert_eq!(answer["diagnostics"], json!([]));
     assert_eq!(answer["fixed"], source);
 
-    // A source that does not parse is read by its strings, and its comments by the lexer.
     let broken = "q = \"--sql\\nSELECT 1 FROM\"{}\ndef f(:\n";
     let rules = |source: String| {
         let answer = ask(&json!({"op": "analyze", "source": source, "dialect": "postgres"}));

@@ -4,8 +4,6 @@ use std::any::Any;
 
 const NEW_ISSUE: &str = "https://github.com/jirikuncar/sqlty/issues/new?template=bug_report.yml";
 
-/// Characters of the cause kept in the title and the output field: a link stays well under
-/// GitHub's URL limit.
 const TITLE: usize = 80;
 const OUTPUT: usize = 2000;
 

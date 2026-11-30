@@ -1,11 +1,3 @@
-// The sqlty engine compiled to WebAssembly (rust/crates/sqlty-wasm), started from the bytes
-// of `sqlty_wasm.wasm`: the docs playground, the VS Code extension and `index.js` load it.
-//
-// A panic traps and leaves the instance unusable: a spare instance answers the request again
-// with what it panicked with, which `analyze` reports as `internal-error`. The browser's main
-// thread instantiates a module this large only asynchronously, so the spare is made in
-// advance; until the next one is ready, another panic instantiates one synchronously where
-// the host allows it, as Node.js and the VS Code extension host do.
 export async function load(bytes) {
   const module = await WebAssembly.compile(bytes);
   const start = () => WebAssembly.instantiate(module);

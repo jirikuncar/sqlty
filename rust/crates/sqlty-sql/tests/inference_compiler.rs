@@ -28,8 +28,6 @@ fn error(path: &str, text: &str) -> String {
     compile_one(path, text).expect_err("the rules must not compile")
 }
 
-/// The types of each operand predicate `field` of the generated code, from the comment
-/// beside its mask.
 fn predicates<'a>(code: &'a str, field: &str) -> Vec<&'a str> {
     code.split(&format!("{field}: Some(0x"))
         .skip(1)
@@ -183,13 +181,11 @@ fn duplicate_ids_are_errors() {
 fn a_later_rule_an_earlier_one_covers_is_an_error() {
     let general = VALID.replace("left = [\"@json\"]\n", "");
     let specific = VALID.replace("test.long-arrow", "test.specific");
-    // Specific before general is fine: the general rule catches the rest.
     let ok = format!(
         "{specific}\n{}",
         general.replace("test.long-arrow", "test.general")
     );
     assert!(compile_one("rules/common/a.inference.toml", &ok).is_ok());
-    // General before specific makes the specific one unreachable.
     let shadowed = format!("{general}\n{specific}");
     let message = error("rules/common/a.inference.toml", &shadowed);
     assert!(

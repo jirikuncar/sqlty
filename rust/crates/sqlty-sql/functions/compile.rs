@@ -1,12 +1,3 @@
-//! The function catalog compiler: `functions/<dialect>.txt` to Rust source. `build.rs`
-//! runs it; `tests/function_catalog_compiler.rs` tests it.
-//!
-//! A line is `name(parameters) -> result<TAB>page`, or `name(parameters)<TAB>page` when the
-//! documentation gives no result. A parameter is `name: type` or `type`, `VARIADIC` before it
-//! when it repeats; `[, ...]` holds optional parameters, and `...` repeats the parameter before
-//! it. A type may hold `(...)` and `[...]` (`MAP(K, V)`, `FLOAT[3]`): a `[` right after a type
-//! is part of it unless a `,` follows. `# docs: URL` sets the base of the pages.
-
 use std::fmt::Write as _;
 
 struct Parameter {

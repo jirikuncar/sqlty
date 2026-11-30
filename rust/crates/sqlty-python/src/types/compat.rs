@@ -11,7 +11,8 @@ use super::ty::{builtins, column_type, is_subtype, Lit, Promotions, Ty};
 ///
 /// `Any`, unions and the `int` to `float` promotion are accepted; narrower fields (`bool`
 /// for an `int` column) are not, unless the field is lax. An annotation that can't be
-/// resolved or decided counts as compatible.
+/// resolved or decided counts as compatible; a column no field holds, only when its type
+/// is unknown.
 pub fn check_type_compatibility(
     user_type: &TypeInfo,
     column_name: &str,
@@ -48,7 +49,7 @@ pub fn accepts(
 }
 
 /// `field_type`: the resolved annotation of the field that holds `column_name`, `| None`
-/// kept.
+/// kept, or the `extra_items` type for an undeclared key.
 pub fn field_type<'a>(user_type: &'a TypeInfo, column_name: &str) -> Option<&'a Ty> {
     if user_type.has_field(column_name) {
         user_type

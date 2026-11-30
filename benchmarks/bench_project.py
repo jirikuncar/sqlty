@@ -47,29 +47,20 @@ SIZES = {
     "full": {"files": 10_000, "queries": 3_000, "tables": 500},
     "ci": {"files": 8_000, "queries": 2_400, "tables": 400},
 }
-# Query files of three queries each, beside 200 modules.
 SQL_FILES = 500
-# Modules a pre-commit hook passes, and the queries of the module open in the editor.
 PRECOMMIT_FILES = 5
 EDITOR_QUERIES = 100
-# Runs of each scenario: they are short, and a run over budget is measured again anyway.
 SCENARIO_REPEATS = 3
-# Times of 5 ms or less are noise on a shared runner: they are reported, not budgeted.
 MIN_BUDGETED_S = 0.005
 ATTEMPTS = 3
-# A check must beat the database round trip that types the same query: PostgreSQL Parse and
-# Describe over a Unix socket, about 100 us on a machine whose calibration loop takes 20 ms
-# (AGENTS.md "Check budget"). A slower runner gets a proportionally larger budget.
 ROUND_TRIP_US = 100
 ROUND_TRIP_CALIBRATION_S = 0.02
-# The string literals synth.py writes queries as, and a module holding one of them.
 QUERY = re.compile(r'"((?:--sql\\n)?(?:SELECT|WITH) (?:[^"\\]|\\.)*)"')
 MARKER = "--sql\\n"
 MODULE = "from typing import Any\nfrom sqlty import SQL\n{query}\n"
 
 
 def calibrate() -> float:
-    """Seconds for a fixed pure-Python loop (best of 5), the unit times are divided by."""
     best = float("inf")
     for _ in range(5):
         t = time.perf_counter()
@@ -82,15 +73,10 @@ def calibrate() -> float:
 
 
 def _rss_mb(ru_maxrss: int) -> float:
-    """``ru_maxrss`` is bytes on macOS and KiB on Linux."""
     return ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
 
 def run_measured(cmd: list[str], cwd: str) -> tuple[float, float, int]:
-    """Run ``cmd``; return ``(wall_seconds, peak_rss_mb, exit_code)`` of that child.
-
-    Linux starts a child's peak RSS at its parent's, so sqlty runs only in children
-    (``in_child``): imported here, it would raise the peak of every command measured."""
     assert "sqlty" not in sys.modules, "run sqlty in a child: in_child()"
     start = time.perf_counter()
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -113,14 +99,11 @@ def summarize(runs: list[tuple[float, float, int]]) -> dict[str, float]:
 
 
 def in_child(worker: str, arg: str) -> Any:
-    """What ``worker`` (``python_us``, ``one_query`` or ``micro``) returns for ``arg``,
-    run in a child."""
     cmd = [sys.executable, __file__, "--worker", worker, arg]
     return json.loads(subprocess.run(cmd, check=True, capture_output=True).stdout)
 
 
 def worker_schema_load(schema_path: str) -> None:
-    """Child entry: parse a schema through one query and print the time it took."""
     from sqlty import core
 
     sql = Path(schema_path).read_text()
@@ -132,8 +115,6 @@ def worker_schema_load(schema_path: str) -> None:
 
 
 def micro(tables: int, rounds: int = 200) -> dict[str, float]:
-    """Microseconds per ``analyze_select``/``analyze_params`` call, and per ``analyze_query``,
-    both of one parse as ``check`` asks them, per query kind (schema cached)."""
     from sqlty import _core, core
 
     schema = synth.schema_sql(tables)
@@ -141,7 +122,7 @@ def micro(tables: int, rounds: int = 200) -> dict[str, float]:
     out: dict[str, float] = {}
     for name, sql, _fields, _params in synth.KINDS:
         q = sql.format(t=f"t{i:04d}", p=f"t{i - 1:04d}", v=f"v{i:04d}", f=f"f{i:04d}")
-        core.analyze_select(q, schema_sql=schema)  # loads and caches the schema
+        core.analyze_select(q, schema_sql=schema)
         for fn_name, fn in (
             ("analyze_select", core.analyze_select),
             ("analyze_params", core.analyze_params),
@@ -158,7 +139,6 @@ def micro(tables: int, rounds: int = 200) -> dict[str, float]:
 
 
 def best_s(fn, rounds: int = 3) -> float:
-    """Best of ``rounds`` wall times of ``fn()``, in seconds."""
     best = float("inf")
     for _ in range(rounds):
         t = time.perf_counter()
@@ -168,9 +148,6 @@ def best_s(fn, rounds: int = 3) -> float:
 
 
 def python_us(root: Path) -> list[float]:
-    """Microseconds of Python type inference per file: ``check_source`` of the file minus
-    the SQL inference of its queries, each timed as ``check_source`` of a module that holds
-    only that query, minus one without any. Schema cached."""
     from sqlty import core
 
     settings = core.Settings(schema_sql=(root / "schema.sql").read_text())
@@ -196,8 +173,6 @@ def python_us(root: Path) -> list[float]:
 
 
 def ruff_us(root: Path) -> float:
-    """Microseconds per file of ``ruff check`` on one thread, startup subtracted: the
-    budget of Python type inference (AGENTS.md "Check budget")."""
     ruff = shutil.which("ruff") or str(Path(sys.executable).parent / "ruff")
     env = {**os.environ, "RAYON_NUM_THREADS": "1"}
     args = [ruff, "check", "--no-cache", "--isolated", "--exit-zero", "--silent"]
@@ -208,9 +183,8 @@ def ruff_us(root: Path) -> float:
 
 
 def commit_then_migrate(root: Path) -> str:
-    """Commit the project, then add a migration to its schema; the project's path."""
     git = ["git", "-c", "user.name=bench", "-c", "user.email=bench@example.com"]
-    shutil.rmtree(root / ".git", ignore_errors=True)  # a kept project, measured again
+    shutil.rmtree(root / ".git", ignore_errors=True)
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "baseline"]):
         subprocess.run([*git, *args], cwd=root, check=True)
     with (root / "schema.sql").open("a") as schema:
@@ -239,7 +213,6 @@ def run(size: str, repeats: int, keep: str | None, exe: str) -> dict:
         for name, text in (
             ("schema_load", (root / "schema.sql").read_text()),
             ("schema_load_unresolved_alters", synth.unresolved_alter_schema(2000)),
-            # The name index completion reads is pointers into the catalog: O(N), no copy.
             ("schema_load_5000", synth.schema_sql(5000)),
         ):
             sp = root / f"{name}.sql"
@@ -280,17 +253,13 @@ def run(size: str, repeats: int, keep: str | None, exe: str) -> dict:
 
 
 def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
-    """The runs users wait on besides a full check: a pre-commit hook that checks or
-    rewrites the changed files, an editor, and query files."""
     out: dict[str, dict[str, float]] = {}
     repeats = SCENARIO_REPEATS
     pkg = root / synth.PKG
     texts = {f: f.read_text() for f in sorted(pkg.glob("mod*.py"))}
     checked = [str(f.relative_to(root)) for f, s in texts.items() if "SQL[" in s]
     out["precommit"] = measure([exe, "check", "-q", *checked[:PRECOMMIT_FILES]], str(root), repeats)
-    # Files with bare `--sql` strings, restored after each run so every run writes them.
     bare = [f for f, s in texts.items() if '= "--sql' in s][:PRECOMMIT_FILES]
-    # Without paths, check and rewrite would run on the whole project.
     assert checked and bare
     runs = []
     for _ in range(repeats):
@@ -321,15 +290,11 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
     return out
 
 
-# Turns on once a one-query check fits the budget: until then `one_query_us` is reported only.
 ENFORCE_ONE_QUERY = False
 ONE_QUERY_SQL = Path(__file__).parent / "one_query.sql"
 
 
 def one_query(tables: int, rounds: int = 200) -> dict[str, float]:
-    """Microseconds for ``check_source`` of a module holding one query of ``one_query.sql``
-    (also the Criterion group ``one_query``), as ``sqlty rewrite`` types it, schema loaded
-    once: what ``sqlty check`` spends per query."""
     from sqlty import core
 
     settings = core.Settings(schema_sql=core.load_schema(synth.schema_sql(tables)))
@@ -351,7 +316,6 @@ def one_query(tables: int, rounds: int = 200) -> dict[str, float]:
 
 
 def one_query_lines(us: dict[str, float], calibration_s: float) -> tuple[list[str], bool]:
-    """Each ``one_query_us`` against the round trip budget, and whether one is over it."""
     limit = ROUND_TRIP_US * calibration_s / ROUND_TRIP_CALIBRATION_S
     lines = [
         f"one_query.{name}: {v:.0f} us, {'OVER' if v > limit else 'under'} round trip {limit:.0f} us"
@@ -361,8 +325,6 @@ def one_query_lines(us: dict[str, float], calibration_s: float) -> tuple[list[st
 
 
 def check_one_query(result: dict, tables: int) -> bool:
-    """Print ``one_query_us`` against the round trip; ``False`` when ``ENFORCE_ONE_QUERY``
-    and a query is over it in each of ``ATTEMPTS`` measurements."""
     us, cal = result["one_query_us"], result["calibration_s"]
     lines, over = one_query_lines(us, cal)
     for attempt in range(2, ATTEMPTS + 1):
@@ -377,17 +339,14 @@ def check_one_query(result: dict, tables: int) -> bool:
 
 
 def flatten(result: dict) -> dict[str, tuple[str, float]]:
-    """Budgeted values as ``{name: (kind, value)}``; times are in calibration units."""
     cal = result["calibration_s"]
     flat: dict[str, tuple[str, float]] = {}
     for name, m in result["metrics"].items():
-        # A server's CPU time, where measured, stands for its request round trips.
         time_key, kind = ("cpu_s", "cpu") if "cpu_s" in m else ("wall_s", "wall")
         if m[time_key] >= MIN_BUDGETED_S:
             flat[f"{name}.{kind}"] = ("time", m[time_key] / cal)
         if "rss_mb" in m:
             flat[f"{name}.rss"] = ("rss", m["rss_mb"])
-    # Per-kind microsecond timings are too noisy to budget one by one: budget the sums.
     for fn in ("analyze_select", "analyze_params", "analyze_query"):
         timings = [us for name, us in result["micro_us"].items() if name.startswith(fn + ".")]
         if timings:
@@ -396,7 +355,6 @@ def flatten(result: dict) -> dict[str, tuple[str, float]]:
 
 
 def compare(result: dict, baseline: dict, time_tol: float, rss_tol: float) -> list[str]:
-    """Human-readable lines for the metrics over budget (empty when within budget)."""
     new, old = flatten(result), flatten(baseline)
     failures = []
     for name in sorted(new.keys() - old.keys()):
@@ -414,9 +372,6 @@ def compare(result: dict, baseline: dict, time_tol: float, rss_tol: float) -> li
 
 
 def over_budget(result: dict) -> list[str]:
-    """Lines for the inference slower than its budget (AGENTS.md "Check budget"): SQL of
-    a query (``analyze_query``) than a database round trip, Python of a file than
-    ``ruff check`` of it."""
     limit = ROUND_TRIP_US * result["calibration_s"] / ROUND_TRIP_CALIBRATION_S
     failures = [
         f"sql.{name.split('.', 1)[1]}: {us:.0f} us > round trip {limit:.0f} us"
@@ -486,7 +441,6 @@ def main() -> int:
     failures = []
     if args.compare:
         failures = over(result)
-        # Another job on a shared runner can slow one run: measure again before failing.
         for attempt in range(2, ATTEMPTS + 1):
             if not failures:
                 break

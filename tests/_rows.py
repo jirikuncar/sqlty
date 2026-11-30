@@ -1,5 +1,3 @@
-"""Row types the driver tests share: a dataclass, a NamedTuple, a TypedDict and a Protocol."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

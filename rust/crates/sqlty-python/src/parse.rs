@@ -14,7 +14,7 @@
 //!   one level as in `ast`: CPython gives up somewhere between 1,000 and 10,000 levels.
 //!
 //! The parser recurses once per nesting level and needs up to about 1 KiB of stack per
-//! byte of a deeply nested source, so it runs on a stack of [`STACK_PER_BYTE`] per byte;
+//! byte of a deeply nested source, so it runs on a stack of `STACK_PER_BYTE` per byte;
 //! a source longer than [`MAX_LEN`] is left to Python rather than risk overflowing it.
 
 use ruff_python_ast::token::TokenKind;
@@ -69,7 +69,6 @@ pub fn module(source: &str) -> Option<Parsed<ModModule>> {
 
 /// The expression `source`, when `ast.parse(source, mode="eval")` reads it the same.
 pub fn expression(source: &str) -> Option<Parsed<ModExpression>> {
-    // A last line of only blanks after a line break is an indent to Python's tokenizer.
     let last = source.rsplit(['\n', '\r']).next().unwrap_or("");
     if last.len() < source.len() && !last.is_empty() && last.chars().all(|c| " \t\x0c".contains(c))
     {
@@ -107,8 +106,6 @@ pub fn text(literal: &ExprStringLiteral, source: &str) -> String {
         .to_string()
 }
 
-/// `parse(source)` on a stack that fits it. `parse` also checks and drops what it rejects
-/// there: freeing a deep tree recurses as deep as parsing it.
 fn guarded<T: Send>(source: &str, parse: impl FnOnce(&str) -> Option<T> + Send) -> Option<T> {
     if source.len() > MAX_LEN
         || source.starts_with('\u{feff}')
@@ -121,7 +118,6 @@ fn guarded<T: Send>(source: &str, parse: impl FnOnce(&str) -> Option<T> + Send) 
     stacker::maybe_grow(stack, stack, || parse(source))
 }
 
-/// Whether `source` may spell a surrogate: `\ud800` to `\udfff`, or `\U0000d800` to `\U0000dfff`.
 fn has_surrogate_escape(source: &str) -> bool {
     let bytes = source.as_bytes();
     let mut i = 0;
@@ -161,10 +157,8 @@ pub fn may_nest_surrogate(source: &str) -> bool {
     })
 }
 
-/// The most digits of a decimal integer literal `ast.parse` reads (`sys.get_int_max_str_digits`).
 const MAX_INT_DIGITS: usize = 4300;
 
-/// Whether a decimal integer literal has more digits than Python converts.
 fn has_huge_int<T>(parsed: &Parsed<T>, source: &str) -> bool {
     parsed.tokens().iter().any(|token| {
         token.kind() == TokenKind::Int && token.range().len().to_usize() > MAX_INT_DIGITS && {
@@ -213,7 +207,6 @@ fn within_limits<T>(parsed: &Parsed<T>) -> bool {
     true
 }
 
-/// Whether the leading `from __future__` imports, which `ast.parse` checks, are ones Python knows.
 fn known_futures(body: &[Stmt]) -> bool {
     let mut rest = body;
     if let [Stmt::Expr(expr), tail @ ..] = rest {
@@ -264,7 +257,6 @@ impl Depth {
 
 impl<'a> Visitor<'a> for Depth {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        // `ast` nests each `elif` in the `orelse` of the one before it.
         let elifs = match stmt {
             Stmt::If(node) => node.elif_else_clauses.len(),
             _ => 0,
@@ -279,7 +271,6 @@ impl<'a> Visitor<'a> for Depth {
     #[recursive::recursive]
     fn visit_expr(&mut self, expr: &'a Expr) {
         let interpolated = matches!(expr, Expr::FString(_) | Expr::TString(_));
-        // Each f- or t-string counts the format specs nested in it afresh.
         let spec = self.spec;
         if interpolated {
             self.interpolated += 1;

@@ -1,9 +1,3 @@
-"""End-to-end test for the magic codec.
-
-This test demonstrates the full codec functionality by creating a test file
-that uses the --sql prefix and verifying it works correctly.
-"""
-
 import codecs
 import io
 import os
@@ -66,7 +60,6 @@ def test_codec_works_for_subsequently_imported_files(tmp_path):
 
 
 def test_decode_accepts_buffer_types():
-    """decode() accepts any bytes-like object, as the codec protocol requires."""
     src = b'q = "--sql\\nSELECT 1::INTEGER"'
     expected = decode(src)
     assert decode(bytearray(src)) == expected
@@ -102,7 +95,6 @@ def test_decoded_coding_declaration_on_line_two():
     ],
 )
 def test_decode_script_mode_keeps_lines(body: str, first: str):
-    """Running a script decodes ``"\\n" + rest`` and drops the first line (#111)."""
     source = "\n" + body + 'q = "--sql\\nSELECT NOW()::TIMESTAMP"\n'
     text, _ = decode(source.encode())
     assert text.count("\n") == source.count("\n")
@@ -111,7 +103,6 @@ def test_decode_script_mode_keeps_lines(body: str, first: str):
 
 
 def _print_decoded(directory: Path, source: bytes) -> subprocess.CompletedProcess[bytes]:
-    """``python -m sqlty.magic q.py`` in ``directory``, whose config the codec reads."""
     (directory / "q.py").write_bytes(source)
     done = subprocess.run(
         [sys.executable, "-m", "sqlty.magic", "q.py"],

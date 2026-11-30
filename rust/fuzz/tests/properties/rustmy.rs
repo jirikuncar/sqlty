@@ -1,12 +1,8 @@
-//! Random MySQL schemas, rows and queries, with `SQLTY_MYSQL_DSN`: each value rustmy returns
-//! has the Python type sqlty infers for its column, NULL only where that type allows it.
-
 use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
 use crate::engine;
 
-/// Column types, and a value of each.
 #[rustfmt::skip]
 const TYPES: [(&str, &str); 26] = [
     ("TINYINT", "1"), ("SMALLINT", "2"), ("MEDIUMINT", "-3"), ("INT", "3"),
@@ -164,8 +160,6 @@ fn cases(d: &mut Draw<'_>) -> Case {
     }
 }
 
-/// Load `schema` and `rows` into `SQLTY_MYSQL_DSN`'s database, fetch `query` through rustmy
-/// and check each value against the Python type sqlty gives its column.
 const FETCH: &str = r#"
 import os
 from contextlib import closing

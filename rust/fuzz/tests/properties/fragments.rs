@@ -1,8 +1,3 @@
-//! Sequences of tricky fragments (strings ending in brackets, implicit concatenation across
-//! comments and line continuations, wrappers, f- and t-strings): `rewrite`, `strip` and
-//! `check --fix` keep valid Python valid and every comment, `rewrite` and `strip` keep every
-//! string as it is, and `check --fix` is idempotent. Python reads the strings and comments.
-
 use proptest::prelude::*;
 use sqlty_python::fixer::fix_module;
 use sqlty_python::options::Options;

@@ -1,8 +1,3 @@
-"""Tests that mypy, pyright, and ty all accept SQL[T] usage patterns.
-
-Each checker runs once on every file in tests/typechecks/, so pyright starts once.
-"""
-
 from __future__ import annotations
 
 import re
@@ -35,12 +30,6 @@ CHECKERS = {
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_checker_agrees(checker: str) -> None:
-    """Each checker agrees with sqlty on tests/typechecks/.
-
-    It accepts SQL[T] usage (reveal_type() verifies the inferred types), rejects an
-    SQL[UNTYPED] row used as tuple[int], and reports exactly the lines of params_misuse.py
-    whose ``# error:`` comment names it.
-    """
     if not shutil.which(checker):
         pytest.skip(f"{checker} not installed")
     command, pattern = CHECKERS[checker]

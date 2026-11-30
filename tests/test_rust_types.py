@@ -1,8 +1,3 @@
-"""Row types read in Rust (``sqlty._core.type_definitions``) across Python versions.
-
-What ``check`` reads is frozen in ``tests/mdtest/types/``.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -13,7 +8,6 @@ VERSION = sys.version_info[:2]
 
 
 def test_python_version() -> None:
-    """A module is known in the Python versions that have it."""
     source = "import asynchat, annotationlib\nclass Row(TypedDict):\n    a: asynchat.async_chat\n    b: annotationlib.Format\n"
     old, new = (type_definitions(source, None, version) for version in ((3, 11), (3, 14)))
     assert old is not None and new is not None

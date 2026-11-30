@@ -1,6 +1,7 @@
 //! What a module imports and calls, from one parse with `ruff_python_parser`.
 //!
-//! - [`Facts::names`] / [`Facts::attributes`]: what calls name, `f(...)` / `x.f(...)`, sorted and unique.
+//! - [`Facts::names`] / [`Facts::attributes`]: what calls name, `f(...)` / `x.f(...)`, sorted
+//!   and unique.
 //! - [`Facts::imports`]: every `import` and `from ... import`, in `ast.walk` order.
 //! - [`Facts::any_calls`]: `(offset, callee)` of each `X[T](...)` whose `T` is `typing.Any`,
 //!   before matching the wrapper.
@@ -32,13 +33,14 @@ pub struct Import {
     pub level: u32,
 }
 
-/// The imports of a module.
+/// The imports of a module, which decide what its names refer to.
 pub struct Imports {
     /// Every alias, in `ast.walk` order.
     pub entries: Vec<Import>,
-    /// `ParsedSource.imported_names`.
+    /// Absolute imports, local name to dotted name (`D` to `decimal.Decimal`); the first
+    /// binding wins.
     pub imported: Table,
-    /// `ParsedSource.typing_aliases` as pairs, a later pair wins.
+    /// `(local, original)` names of `typing` and its members, a later pair wins.
     pub typing: Vec<(String, String)>,
 }
 
@@ -108,7 +110,7 @@ impl Imports {
     }
 }
 
-/// See the module documentation.
+/// What a module imports and calls, from one parse, so Python need not walk its own `ast`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     /// The name of every `f(...)` call, sorted and unique.
@@ -180,7 +182,6 @@ enum ImportStmt<'a> {
     Plain(&'a StmtImport),
 }
 
-/// Imports at any depth, with the depth `ast` gives them: one more than the node holding them.
 fn collect_imports<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, ImportStmt<'a>)>) {
     for stmt in body {
         match stmt {
@@ -199,7 +200,6 @@ fn collect_imports<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, Imp
             }
             Stmt::If(node) => {
                 collect_imports(&node.body, depth + 1, out);
-                // `ast` nests each `elif` in the `orelse` of the one before it.
                 for (index, clause) in node.elif_else_clauses.iter().enumerate() {
                     let nested = depth + 1 + index + usize::from(clause.test.is_some());
                     collect_imports(&clause.body, nested, out);
@@ -223,7 +223,6 @@ fn collect_imports<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, Imp
     }
 }
 
-/// Local names of `typing` and its members, to the originals; a later import wins.
 struct Aliases<'p>(&'p TypingAliases);
 
 impl Aliases<'_> {
@@ -231,7 +230,6 @@ impl Aliases<'_> {
         self.0.get(name).map(String::as_str)
     }
 
-    /// The `typing` member `expr` names.
     fn member<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
         match expr {
             Expr::Name(name) => self.get(name.id.as_str()),
@@ -249,7 +247,6 @@ impl Aliases<'_> {
         }
     }
 
-    /// Whether `expr` is `typing.Any`, quoted or in `Annotated` too, as `is_any` decides.
     fn is_any(&self, expr: &Expr) -> bool {
         match expr {
             Expr::StringLiteral(text) => crate::parse::expression(text.value.to_str())
@@ -287,7 +284,6 @@ impl<'a> Visitor<'a> for Calls<'_> {
     }
 }
 
-/// `(offset, callee)` of `call` when it is `X[T](...)` with `T` being `typing.Any`.
 fn any_call(call: &ExprCall, aliases: &Aliases<'_>) -> Option<(usize, String)> {
     let Expr::Subscript(sub) = call.func.as_ref() else {
         return None;
@@ -297,7 +293,6 @@ fn any_call(call: &ExprCall, aliases: &Aliases<'_>) -> Option<(usize, String)> {
         .then(|| (sub.value.start().to_usize(), callee(&sub.value)))
 }
 
-/// `(offset, callee)` of each `X[T](...)` among `calls` whose `T` is `typing.Any`, by offset.
 pub(crate) fn any_calls_among<'a>(
     calls: impl Iterator<Item = &'a ExprCall>,
     typing: &TypingAliases,
@@ -309,7 +304,6 @@ pub(crate) fn any_calls_among<'a>(
     found
 }
 
-/// `expr` spelled as `ast.unparse` would end it: a dotted name, with `?` for a base that is not a name.
 fn callee(expr: &Expr) -> String {
     let mut parts = Vec::new();
     let mut node = expr;
@@ -333,7 +327,6 @@ mod tests {
 
     #[test]
     fn nested_imports_keep_ast_order() {
-        // `ast` lists the deeper import last, so its binding wins.
         let found = facts(
             "if x:\n    from typing import Any as T\nfrom typing import List as T\nq = SQL[T](1)\n",
         )
@@ -343,7 +336,6 @@ mod tests {
 
     #[test]
     fn relative_typing_import_aliases_too() {
-        // `typing_aliases` reads `node.module` alone, as Python does.
         let found = facts("from .typing import Any\nq = SQL[Any](1)\n").unwrap();
         assert_eq!(found.any_calls, [(28, "SQL".to_string())]);
     }

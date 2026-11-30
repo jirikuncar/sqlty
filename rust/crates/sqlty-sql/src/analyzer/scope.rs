@@ -1,5 +1,3 @@
-//! Name resolution: table scopes, CTE and view sources, `*` expansion and column lookup.
-
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -27,35 +25,22 @@ use super::tenancy::Carried;
 use super::typed::Typed;
 use super::{Inferred, SchemaColumn};
 
-/// What a name in the query can refer to: a FROM item under the name it is read by.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Source {
-    /// The alias, or the table name when there is none, lower-cased; empty for a source that
-    /// cannot be named.
     pub(super) reference: String,
     pub(super) table: Table,
-    /// Where the query names it: its alias, else its table name; empty when unknown.
     pub(super) span: Span,
-    /// The names its alias list gives the columns.
     pub(super) renames: Option<Rc<Renames>>,
 }
 
-/// The relation behind a [`Source`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Table {
-    /// A schema table or view, a CTE (by its name), or a derived table or table function
-    /// (by `(alias)`): anything whose columns can be looked up.
     Named(String),
-    /// A source whose columns the analyzer does not read: a table function, `UNNEST`, a
-    /// system catalog, an unaliased subquery. Holds what it is, for messages.
     Opaque(String),
-    /// The tables of a DML statement's `FROM`/`USING`: they hide columns from RETURNING
-    /// names, but `RETURNING *` lists the target table only.
     ExtraSources,
 }
 
 impl Table {
-    /// The key the columns of a [`Table::Named`] source are looked up by.
     pub(super) fn named(&self) -> Option<&str> {
         match self {
             Table::Named(key) => Some(key),
@@ -63,7 +48,6 @@ impl Table {
         }
     }
 
-    /// What a source is whose columns are not read, for messages.
     pub(super) fn opaque_description(&self) -> Option<&str> {
         match self {
             Table::Named(_) => None,
@@ -83,29 +67,22 @@ impl Source {
         }
     }
 
-    /// This source, written at `span`.
     pub(super) fn at(self, span: Span) -> Self {
         Source { span, ..self }
     }
 
-    /// This source, its columns renamed by `renames`.
     pub(super) fn renamed(self, renames: Option<Rc<Renames>>) -> Self {
         Source { renames, ..self }
     }
 }
 
-/// The sources a statement reads, in query order, found by reference without a scan once
-/// there are more than [`SCANNED`].
 #[derive(Clone, Debug, Default)]
 pub(super) struct Scope {
     sources: Vec<Source>,
-    /// The position of the first source of each reference, built on the first lookup.
     index: OnceCell<FxHashMap<Box<str>, usize>>,
-    /// These sources followed by an outer scope, kept for the subqueries that read both.
     correlated: OnceCell<(Rc<Scope>, Rc<Scope>)>,
 }
 
-/// The most sources [`Scope::position`] scans.
 const SCANNED: usize = 8;
 
 impl Scope {
@@ -123,15 +100,12 @@ impl Scope {
         self.sources.push(source);
     }
 
-    /// Moves the first source to the end.
     pub(super) fn rotate_first_last(&mut self) {
         self.sources.rotate_left(1);
         self.index = OnceCell::new();
         self.correlated = OnceCell::new();
     }
 
-    /// These sources, then those of `outer`: what a subquery correlated to them reads.
-    /// Built once per outer scope, so subqueries of one clause share it.
     pub(super) fn with_outer(&self, outer: &Rc<Scope>) -> Rc<Scope> {
         if let Some((seen, combined)) = self.correlated.get() {
             if Rc::ptr_eq(seen, outer) {
@@ -139,14 +113,12 @@ impl Scope {
             }
         }
         let combined = Rc::new(Scope::from([&self[..], &outer[..]].concat()));
-        // A second outer scope is rare: only the first is kept.
         let _ = self
             .correlated
             .set((Rc::clone(outer), Rc::clone(&combined)));
         combined
     }
 
-    /// The position of the first source read by `reference`.
     pub(super) fn position(&self, reference: &str) -> Option<usize> {
         if self.sources.len() <= SCANNED {
             return self
@@ -164,12 +136,10 @@ impl Scope {
         index.get(reference).copied()
     }
 
-    /// The first source read by `reference`.
     pub(super) fn find(&self, reference: &str) -> Option<&Source> {
         self.position(reference).map(|at| &self.sources[at])
     }
 
-    /// Whether a source is read by `reference`.
     pub(super) fn reads(&self, reference: &str) -> bool {
         self.position(reference).is_some()
     }
@@ -227,7 +197,6 @@ pub(super) fn table_scope(factor: &TableFactor, dialect: SqlDialect) -> Scope {
     vec![table_source(factor, dialect)].into()
 }
 
-/// The one source a table factor of FROM gives.
 pub(super) fn table_source(factor: &TableFactor, dialect: SqlDialect) -> Source {
     match factor {
         TableFactor::Table {
@@ -246,8 +215,6 @@ pub(super) fn table_source(factor: &TableFactor, dialect: SqlDialect) -> Source 
     }
 }
 
-/// Where a FROM item is written: its table and alias, or the alias of a subquery.
-/// O(1): neither spans a subquery nor a function's arguments.
 pub(super) fn written_at(factor: &TableFactor) -> Span {
     let alias = match factor {
         TableFactor::Table { name, alias, .. } => {
@@ -267,7 +234,6 @@ pub(super) fn written_at(factor: &TableFactor) -> Span {
         .map_or(Span::empty(), |alias| alias.name.span)
 }
 
-/// The last part of a table's name, as the query writes it.
 fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
     match factor {
         TableFactor::Table { name, .. } => name.0.last()?.as_ident(),
@@ -275,8 +241,6 @@ fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
     }
 }
 
-/// The virtual table a derived table's columns are kept under: `(alias)`, or one named
-/// after the subquery's place in the statement when it has no alias.
 fn derived_table(factor: &TableFactor) -> String {
     match factor {
         TableFactor::Derived {
@@ -286,7 +250,6 @@ fn derived_table(factor: &TableFactor) -> String {
     }
 }
 
-/// A FROM item the analyzer cannot read the columns of.
 pub(super) fn opaque_source(factor: &TableFactor) -> Source {
     let (alias, description) = match factor {
         TableFactor::Table {
@@ -318,8 +281,6 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
     }
 }
 
-/// Sources of a SELECT: each FROM relation followed by its joins (`FROM a, b` counts two),
-/// looking into unaliased parentheses such as `FROM (a JOIN b ON ...)`.
 pub(super) fn relations(from: &[TableWithJoins]) -> std::vec::IntoIter<&TableFactor> {
     fn push<'a>(table: &'a TableWithJoins, into: &mut Vec<&'a TableFactor>) {
         for factor in
@@ -341,7 +302,6 @@ pub(super) fn relations(from: &[TableWithJoins]) -> std::vec::IntoIter<&TableFac
     factors.into_iter()
 }
 
-/// Whether any join in `from`, nested ones included, merges columns.
 pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
     let nested = |factor: &TableFactor| match factor {
         TableFactor::NestedJoin {
@@ -359,7 +319,6 @@ pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
     })
 }
 
-/// The name a relation is referred to by: its alias, else its table or function name.
 pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
     let alias = match factor {
         TableFactor::Table { name, alias, .. } => {
@@ -392,8 +351,6 @@ pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
     alias.map(|alias| alias.name.value.to_lowercase())
 }
 
-/// Lowercased names of the columns joins merge, nested joins included; `*` for `NATURAL`.
-/// A merged column is not ambiguous, whichever side it is read from.
 pub(super) fn merged_columns(from: &[TableWithJoins], dialect: SqlDialect) -> Vec<String> {
     let mut merged = Vec::new();
     for table in from {
@@ -423,8 +380,6 @@ pub(super) fn merged_columns(from: &[TableWithJoins], dialect: SqlDialect) -> Ve
     merged
 }
 
-/// Whether a join merges same-named columns (`USING`, `NATURAL`) or keeps one side (semi
-/// and anti joins), so `*` does not list every column of both.
 pub(super) fn merges_columns(join: &Join) -> bool {
     use JoinOperator::*;
     matches!(
@@ -436,7 +391,6 @@ pub(super) fn merges_columns(join: &Join) -> bool {
     )
 }
 
-/// The constraint of a join, when its operator has one.
 pub(super) fn join_constraint(join: &Join) -> Option<&JoinConstraint> {
     use JoinOperator::*;
     match &join.join_operator {
@@ -460,7 +414,6 @@ pub(super) fn join_constraint(join: &Join) -> Option<&JoinConstraint> {
     }
 }
 
-/// The table an alias (or table name) refers to.
 pub(super) fn resolve(reference: &str, scope: &Scope) -> Table {
     let reference = reference.to_lowercase();
     scope
@@ -468,21 +421,12 @@ pub(super) fn resolve(reference: &str, scope: &Scope) -> Table {
         .map_or(Table::Named(reference), |source| source.table.clone())
 }
 
-/// Output columns of the CTEs and derived tables in scope, by table key: a CTE's
-/// name, or `(alias)` for a derived table.
-///
-/// Cloned for every SELECT, subquery and CTE the analyzer descends into, so the map and its
-/// column lists are shared; an insert copies the map (pointers only) when it is shared.
 #[derive(Clone, Default)]
 pub(super) struct Virtuals {
     tables: Rc<HashMap<String, Rc<[Column]>>>,
-    /// The names of the tables wider than [`INDEXED_WIDTH`].
     names: Rc<HashMap<String, Rc<NameIndex>>>,
-    /// Output columns no two rows of a table share, when known (see `output_key`).
     keys: Rc<HashMap<String, Vec<String>>>,
-    /// What a CTE or derived table tells the query reading it about tenant keys.
     tenancy: Rc<HashMap<String, Rc<Carried>>>,
-    /// Subqueries analyzed against exactly these tables; any insert starts a fresh memo.
     pub(super) memo: SubqueryMemo,
 }
 
@@ -491,7 +435,6 @@ impl Virtuals {
         self.tables.get(table).map(|columns| &**columns)
     }
 
-    /// The names of the CTEs in scope.
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         self.tables
             .keys()
@@ -548,10 +491,8 @@ impl Virtuals {
     }
 }
 
-/// Narrower relations are scanned: building an index costs more than the lookups it saves.
 const INDEXED_WIDTH: usize = 64;
 
-/// The positions of a relation's columns by lower-cased name, in column order.
 pub(super) struct NameIndex(HashMap<String, Vec<u32>>);
 
 impl NameIndex {
@@ -568,8 +509,6 @@ impl NameIndex {
         })
     }
 
-    /// The first of `columns` (the ones indexed) whose name is `column` as `same` matches it,
-    /// which never matches names that differ in more than case.
     fn find<'c>(
         &self,
         columns: &'c [Column],
@@ -584,7 +523,6 @@ impl NameIndex {
     }
 }
 
-/// The lower-case name of a function called in `FROM`, without its schema.
 fn function_name_of(name: &ObjectName) -> String {
     name.0
         .last()
@@ -594,13 +532,10 @@ fn function_name_of(name: &ObjectName) -> String {
 }
 
 impl<'a> Analyzer<'a> {
-    /// Columns of a CTE, derived table or schema view; a CTE hides a view of its name.
     pub(super) fn virtual_columns(&self, table: &str) -> Option<&[Column]> {
         self.virtuals.get(table).or_else(|| self.schema.view(table))
     }
 
-    /// The first column of [`Self::virtual_columns`] named `column`, as `same_column`
-    /// matches it; `None` when `table` is not one.
     pub(super) fn virtual_column(&self, table: &str, column: &str) -> Option<Option<&Column>> {
         let columns = self.virtual_columns(table)?;
         let index = self.name_index(table, columns);
@@ -611,7 +546,6 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// Whether [`Self::virtual_columns`] of `table` hold a `*` the analyzer could not read.
     pub(super) fn has_unknown_star(&self, table: &str) -> bool {
         let Some(columns) = self.virtual_columns(table) else {
             return false;
@@ -626,7 +560,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The index of `columns`, the virtual columns of `table`, when it is wide.
     fn name_index(&self, table: &str, columns: &[Column]) -> Option<Rc<NameIndex>> {
         match self.virtuals.names.get(table) {
             Some(index) => Some(Rc::clone(index)),
@@ -649,8 +582,6 @@ impl<'a> Analyzer<'a> {
         Some(index)
     }
 
-    /// Rows of a call to the function `name` with `args` arguments in `FROM`, when the
-    /// schema defines it.
     pub(super) fn function_rows(&self, name: &ObjectName, args: usize) -> Option<Vec<Column>> {
         let column =
             |name: String, typed: Typed| Column::from_typed(name, typed, Nullability::Unknown);
@@ -673,8 +604,6 @@ impl<'a> Analyzer<'a> {
         )
     }
 
-    /// Whether a table reference reads a virtual source: a CTE or view by its bare
-    /// name, or a view by its schema-qualified name.
     pub(super) fn is_virtual(&self, name: &ObjectName) -> bool {
         let table = table_key(name, self.dialect);
         if name.0.len() == 1 {
@@ -684,22 +613,17 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Whether `name` is a PostgreSQL system relation the catalog does not model: the
-    /// modelled ones (`pg_class`, `information_schema.columns`, ...) are tables with columns.
     pub(super) fn is_system_catalog(&self, name: &ObjectName) -> bool {
         self.schema
             .is_unmodelled_system_relation(&table_key(name, self.dialect))
     }
 
-    /// An analyzer for a subquery of an expression: its names may refer to `scope`.
     pub(super) fn correlated(&self, scope: &Scope) -> Analyzer<'a> {
         let mut inner = self.clone();
         inner.outer = scope.with_outer(&self.outer);
         inner
     }
 
-    /// Scope of a FROM clause, and an analyzer that knows its derived tables. A
-    /// `LATERAL` subquery is analyzed with the relations before it.
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
@@ -713,7 +637,6 @@ impl<'a> Analyzer<'a> {
                 scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
-            // A built-in set-returning function, which may read the relations before it.
             let builtin = match factor {
                 TableFactor::Table {
                     name,
@@ -765,7 +688,6 @@ impl<'a> Analyzer<'a> {
                 scope.push(Source::named(reference, table).at(written_at(factor)));
                 continue;
             }
-            // `LATERAL f(x)` is a `Function`, `f(x)` a `Table` with arguments.
             let schema_function = match factor {
                 TableFactor::Table {
                     name,
@@ -816,10 +738,8 @@ impl<'a> Analyzer<'a> {
                 TableFactor::Derived {
                     subquery, alias, ..
                 } => {
-                    // A LATERAL subquery reads the relations before it.
                     let mut inner = analyzer.clone();
                     inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
-                    // Without an alias its columns are no nodes a pin can name.
                     inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner
                         .query_columns(subquery)?
@@ -834,15 +754,12 @@ impl<'a> Analyzer<'a> {
                     analyzer.virtuals.insert(table.clone(), columns);
                     analyzer.virtuals.set_key(&table, key);
                     analyzer.virtuals.set_carried(&table, carried);
-                    // Without an alias (SQLite, PostgreSQL 16) its columns are read unqualified.
                     let reference = alias
                         .as_ref()
                         .map(|alias| alias.name.value.to_lowercase())
                         .unwrap_or_default();
                     scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
-                // A misspelled function reads as a relation sqlty does not know, which nothing
-                // else reports.
                 other if misspelled => {
                     let reference = relation_name(other).unwrap_or_default();
                     let table = format!("({reference})");
@@ -877,10 +794,6 @@ impl<'a> Analyzer<'a> {
         Ok((analyzer, scope))
     }
 
-    /// The columns a function in `FROM` declares in its column definition list,
-    /// `json_to_recordset(x) AS t(a int, b text)`, or a `JSON_TABLE` in its `COLUMNS`
-    /// clause, and its reference. A column can be NULL: a record or document that lacks the
-    /// member has a NULL there.
     fn defined_columns(&self, factor: &TableFactor) -> Option<(String, Vec<Column>)> {
         if let TableFactor::JsonTable {
             columns,
@@ -894,7 +807,6 @@ impl<'a> Analyzer<'a> {
                     JsonTableColumn::Named(column) => Some(Column::from_typed(
                         alias_name(&column.name, self.dialect),
                         self.cast_typed(&column.r#type),
-                        // `EXISTS PATH` is 1 or 0.
                         if column.exists {
                             Nullability::NonNull
                         } else {
@@ -906,7 +818,6 @@ impl<'a> Analyzer<'a> {
                         self.cast_typed(&DataType::Int(None)),
                         Nullability::NonNull,
                     )),
-                    // A nested path repeats the outer columns per element.
                     JsonTableColumn::Nested(_) => None,
                 })
                 .collect::<Option<Vec<Column>>>()?;
@@ -922,8 +833,6 @@ impl<'a> Analyzer<'a> {
                         default,
                         nullable,
                     } => {
-                        // PostgreSQL's postfix `NOT NULL` makes the parser read `PATH 'p' NOT
-                        // NULL` as the path `'p' IS NOT NULL`.
                         let not_null = !nullable
                             || [path, default]
                                 .into_iter()
@@ -979,10 +888,6 @@ impl<'a> Analyzer<'a> {
         Some((alias.name.value.to_lowercase(), columns))
     }
 
-    /// Whether `*` (or `t.*`) reads only sources with known columns: schema tables, and
-    /// CTEs and derived tables whose own columns are known.
-    ///
-    /// `USING`/`NATURAL` joins merge columns, so their stars are unresolved.
     pub(super) fn star_resolvable(&self, from: &[TableWithJoins], reference: Option<&str>) -> bool {
         if reference.is_none() && any_merging_join(from) {
             return false;
@@ -1009,7 +914,6 @@ impl<'a> Analyzer<'a> {
             })
     }
 
-    /// Sources a star reads: the one `reference` names, or every scope table.
     pub(super) fn star_sources(reference: Option<&str>, scope: &Scope) -> Vec<Source> {
         match reference {
             Some(reference) => {
@@ -1025,7 +929,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Tables a star reads: the one `reference` names, or every scope table.
     pub(super) fn star_tables(reference: Option<&str>, scope: &Scope) -> Vec<Table> {
         Self::star_sources(reference, scope)
             .into_iter()
@@ -1033,8 +936,6 @@ impl<'a> Analyzer<'a> {
             .collect()
     }
 
-    /// Expand `*` (all scope tables) or `t.*` from the sources, or `None` if unknown. Past
-    /// [`MAX_COLUMNS`], the rest are left out.
     pub(super) fn star_columns(
         &self,
         reference: Option<&str>,
@@ -1083,7 +984,6 @@ impl<'a> Analyzer<'a> {
         Some(star)
     }
 
-    /// Expand `*` or `t.*` into schema columns, as `SELECT *` rewriting writes them.
     pub(super) fn schema_star_columns(
         &self,
         reference: Option<&str>,

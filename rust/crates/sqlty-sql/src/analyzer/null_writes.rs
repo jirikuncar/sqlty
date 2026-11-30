@@ -1,6 +1,3 @@
-//! `null-write` and `nullable-write`: a NULL, or a value that can be NULL, written to a
-//! NOT NULL column.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
@@ -20,9 +17,6 @@ use crate::ddl::RowEvents;
 use crate::diagnostics::{NameDiagnostic, Rule};
 
 impl Analyzer<'_> {
-    /// The statements whose writes to `table` are checked for NULL. PostgreSQL only: SQLite
-    /// and MySQL fill some NOT NULL columns given NULL (a `rowid`, an `AUTO_INCREMENT`). A
-    /// BEFORE row trigger may replace the value.
     pub(super) fn null_checked(&self, table: &ObjectName) -> RowEvents {
         if self.dialect != SqlDialect::Postgres || !self.judges_names() {
             return RowEvents::default();
@@ -34,8 +28,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The checks of the rows `source` inserts into the `listed` columns of `table`, typed
-    /// as `columns` when it is one SELECT; what they prove of `EXCLUDED`.
     pub(super) fn check_inserted_nulls(
         &self,
         table: &ObjectName,
@@ -48,8 +40,6 @@ impl Analyzer<'_> {
         let mut non_null = vec![!rows.is_empty(); listed.len()];
         for row in rows {
             for (at, (column, value)) in listed.iter().zip(row).enumerate() {
-                // A branch of a set operation reads its own FROM, which `columns` types as a
-                // whole.
                 let nullability = || match (source.body.as_ref(), columns) {
                     (SetExpr::Values(_), _) => self.nullability(value, &Scope::new(), &self.facts),
                     (SetExpr::Select(select), Some(columns)) if !has_placeholder(&select.from) => {
@@ -69,8 +59,6 @@ impl Analyzer<'_> {
         Learned::columns(listed.iter().zip(non_null).filter_map(excluded).collect())
     }
 
-    /// The checks of `assignments` to `table`, whose values `analyzer` reads in `scope` of
-    /// the tables `from`, where `selection` holds and what `known` proves.
     pub(super) fn check_assigned_nulls(
         &self,
         table: &ObjectName,
@@ -81,8 +69,6 @@ impl Analyzer<'_> {
     ) {
         let learned = selection.map(|cond| analyzer.learn(cond, true, scope));
         let facts = self.facts.with(known).with(learned.unwrap_or_default());
-        // A parameter's nullability is for the caller's types to tell, also through a VALUES
-        // or `unnest` it fills.
         let parameters = from.iter().any(has_placeholder);
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
@@ -94,8 +80,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The checks of the actions of `merge` into `name`. A clause runs where its condition
-    /// holds and those of the earlier clauses of its kind are not true.
     pub(super) fn check_merge_nulls(&self, merge: &Merge, name: &ObjectName) {
         let checked = self.null_checked(name);
         if checked == RowEvents::default() {
@@ -111,7 +95,6 @@ impl Analyzer<'_> {
             .for_each(|target| read.push(target));
         let matched = reader.learn(&merge.on, true, &read);
         let parameters = has_placeholder(&merge.source);
-        // What the earlier clauses of each kind leave: their conditions are not true.
         let mut skipped: Vec<(&MergeClauseKind, Facts)> = Vec::new();
         for clause in &merge.clauses {
             let kind = by_target(&clause.clause_kind);
@@ -162,9 +145,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// `null-write` when `value`, written to `column` of `table`, is NULL and the column is
-    /// NOT NULL; `nullable-write` when its `nullability` says it can be. Whether the value
-    /// is never NULL.
     fn check_null_write(
         &self,
         table: &ObjectName,
@@ -174,7 +154,6 @@ impl Analyzer<'_> {
     ) -> bool {
         let key = table_key(table, self.dialect);
         let column = column.and_then(|column| self.schema.column(&key, column).flatten());
-        // Whether a parameter is NULL is for the caller's types to tell.
         let nullability = if is_null(value) {
             Nullability::Nullable
         } else if has_placeholder(value) {
@@ -214,7 +193,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// `kind`, with `NOT MATCHED` as `NOT MATCHED BY TARGET`, which it means.
 fn by_target(kind: &MergeClauseKind) -> &MergeClauseKind {
     match kind {
         MergeClauseKind::NotMatched => &MergeClauseKind::NotMatchedByTarget,
@@ -222,7 +200,6 @@ fn by_target(kind: &MergeClauseKind) -> &MergeClauseKind {
     }
 }
 
-/// `NULL`, also cast or in parentheses.
 fn is_null(value: &Expr) -> bool {
     match value {
         Expr::Value(value) => value.value == Value::Null,

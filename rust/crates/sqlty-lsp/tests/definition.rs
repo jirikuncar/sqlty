@@ -15,7 +15,6 @@ use sqlty_sql::analyzer::load_schema_with_skipped;
 const TABLES: &str = "CREATE TABLE users (id INT, name TEXT);";
 const RENAMES: &str = "-- later\nALTER TABLE users RENAME COLUMN name TO full_name;";
 
-/// The project under `/DIALECT`: its schema is `tables.sql` then `renames.sql`.
 struct Project {
     root: PathBuf,
 }
@@ -118,7 +117,6 @@ impl Client {
         Value::Null
     }
 
-    /// Open `uri` and wait for its first check.
     fn open(&self, uri: &str, language: &str, text: &str) {
         let document = json!({"uri": uri, "languageId": language, "version": 1, "text": text});
         self.notify("textDocument/didOpen", json!({"textDocument": document}));
@@ -130,7 +128,6 @@ impl Client {
         }
     }
 
-    /// `file line:character-character` of the definition at `needle` in the line `line`.
     fn definition(&mut self, uri: &str, line: u32, character: usize) -> String {
         let position = json!({"line": line, "character": character});
         let found = self.request(

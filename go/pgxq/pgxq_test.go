@@ -25,7 +25,6 @@ var (
 	countIDs  = sqlty.SQL[int64, sqlty.NoParams]("SELECT count(*) FROM users")
 )
 
-// db answers every query with its rows, or with err.
 type db struct {
 	rows    [][]any
 	err     error
@@ -165,7 +164,6 @@ func TestEachYieldsAFailureLast(t *testing.T) {
 	}
 }
 
-// results answers the queued queries of a batch with rows.
 type results struct {
 	pgx.BatchResults
 	rows [][]any

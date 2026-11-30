@@ -1,6 +1,3 @@
-//! The dotted names a checked file is imported by, from its packages (the directories up
-//! through those holding an `__init__.py`) and the checked directories.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
@@ -154,7 +151,6 @@ pub fn helper_roots(
     unique(roots)
 }
 
-/// `paths` in order, each once.
 fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     paths
@@ -163,7 +159,6 @@ fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `path` under `root`, compared as the platform compares paths.
 fn strip(path: &Path, root: &Path) -> Option<PathBuf> {
     let depth = fold(path)
         .strip_prefix(fold(root))
@@ -190,7 +185,6 @@ fn stem(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// `os.path.splitext(name)[0]`: a leading dot is not an extension.
 fn stem_of(name: &str) -> String {
     let start = name.len() - name.trim_start_matches('.').len();
     match name[start..].rfind('.') {

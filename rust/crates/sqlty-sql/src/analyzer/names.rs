@@ -1,5 +1,3 @@
-//! Output-column names, following PostgreSQL's naming of unaliased expressions.
-
 use std::borrow::Cow;
 
 use sqlparser::ast::TrimWhereField;
@@ -10,7 +8,6 @@ use crate::catalog::folded;
 use super::dialect::SqlDialect;
 use super::query::leftmost_select;
 
-/// Lowercased unqualified name, which is how aliases and qualifiers are compared: `public.users` -> `users`.
 pub(super) fn object_name(name: &ObjectName) -> String {
     name.0
         .last()
@@ -19,8 +16,6 @@ pub(super) fn object_name(name: &ObjectName) -> String {
         .unwrap_or_default()
 }
 
-/// The key a table reference is looked up by: `schema.name` when qualified, else `name`,
-/// each part folded as the dialect does (PostgreSQL keeps quoted case).
 pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> {
     let idents = || name.0.iter().filter_map(|part| part.as_ident());
     let skip = idents().count().saturating_sub(2);
@@ -40,7 +35,6 @@ pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> 
     }
 }
 
-/// PostgreSQL's name for an unquoted identifier is lowercase.
 pub(super) fn ident_name(ident: &Ident) -> String {
     match ident.quote_style {
         Some(_) => ident.value.clone(),
@@ -48,8 +42,6 @@ pub(super) fn ident_name(ident: &Ident) -> String {
     }
 }
 
-/// The name an alias gives an output column: PostgreSQL folds an unquoted one to lower case;
-/// the other dialects keep it as written.
 pub(super) fn alias_name(ident: &Ident, dialect: SqlDialect) -> String {
     if dialect == SqlDialect::Postgres {
         ident_name(ident)
@@ -58,10 +50,6 @@ pub(super) fn alias_name(ident: &Ident, dialect: SqlDialect) -> String {
     }
 }
 
-/// Name of an unaliased result column, as PostgreSQL picks it: a column's name (also under
-/// a cast), a function's name, a few keywords (`case`, `exists`, `array`, ...), the target
-/// type of a cast of an unnamed value (`1::int` is `int4`), and `?column?` for anything
-/// else.
 pub(super) fn column_name(expr: &Expr) -> String {
     let name = figure_name(expr);
     if name.is_empty() {
@@ -71,15 +59,10 @@ pub(super) fn column_name(expr: &Expr) -> String {
     }
 }
 
-/// [`column_name`], empty when PostgreSQL gives the column no name of its own.
 pub(super) fn figure_name(expr: &Expr) -> String {
     name_strength(expr).0
 }
 
-/// How firmly an expression names its column: an own name (a column, a function, a
-/// keyword like `case`) is `Named`, a type name taken from a cast is `Weak` and a cast
-/// replaces it, and no name at all is `None`. This is PostgreSQL's `FigureColname`:
-/// `x::int` is `x`, `'a'::text` is `text` and `'a'::text::int` is `int4`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Strength {
     None,
@@ -123,7 +106,6 @@ fn name_strength(expr: &Expr) -> (String, Strength) {
             .map(ident_name)
             .unwrap_or_default()),
         Expr::Extract { .. } => named("extract"),
-        // The ELSE result's own name, else a weak `case` (`FigureColnameInternal`, T_CaseExpr).
         Expr::Case { else_result, .. } => match else_result.as_deref().map(name_strength) {
             Some((name, Strength::Named)) => (name, Strength::Named),
             _ => ("case".to_string(), Strength::Weak),
@@ -153,7 +135,6 @@ fn name_strength(expr: &Expr) -> (String, Strength) {
     }
 }
 
-/// The name PostgreSQL gives `value::type` when `value` has none: the type's own name.
 pub(super) fn type_column_name(data_type: &DataType) -> String {
     let text = data_type.to_string().to_lowercase();
     let base = text.split(['(', '[']).next().unwrap_or_default().trim();
@@ -187,7 +168,6 @@ pub(super) fn type_column_name(data_type: &DataType) -> String {
     .to_string()
 }
 
-/// A scalar subquery is named after its single column.
 fn scalar_subquery_name(query: &Query) -> (String, Strength) {
     match leftmost_select(&query.body).and_then(|select| select.projection.first()) {
         Some(SelectItem::UnnamedExpr(expr)) => name_strength(expr),
@@ -196,9 +176,6 @@ fn scalar_subquery_name(query: &Query) -> (String, Strength) {
     }
 }
 
-/// A compound access `t.col[1].field`: sqlparser reads `t.col` in it as an identifier followed
-/// by a dot access. Returns the column reference `t.col` and the accesses that follow it, or
-/// `root` and the whole chain when the access does not start that way.
 pub(super) fn split_access<'e>(
     root: &'e Expr,
     chain: &'e [AccessExpr],

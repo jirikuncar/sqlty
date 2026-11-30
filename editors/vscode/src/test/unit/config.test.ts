@@ -14,7 +14,6 @@ before(async () => {
   engine = await loadEngine(Uri.file(resolve(".")) as never);
 });
 
-/** A new directory holding `files`, by path relative to it. */
 function tree(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sqlty-config-"));
   for (const [path, text] of Object.entries(files)) {

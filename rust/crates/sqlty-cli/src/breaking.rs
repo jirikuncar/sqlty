@@ -1,19 +1,3 @@
-//! `sqlty breaking`: the queries and schema of two revisions, checked across.
-//!
-//! During a rolling deploy the code of one revision runs against the schema of another.
-//! `--against` names the baseline `A`; `--head` (the working tree by default) names `B`.
-//! The backward check reads the queries of `A` against the schema of `B` (migrate first),
-//! the forward check the queries of `B` against the schema of `A` (deploy first). Each
-//! reports only what the other schema breaks: diagnostics a query does not already get
-//! against its own schema.
-//!
-//! Every revision but the working tree is checked out with `git worktree add --detach`
-//! into a temporary directory, removed afterwards, so the working tree is never touched.
-//! Only the analyzed paths, the files of the directories above them and the schema are
-//! checked out, unless a configuration reads more (see [`checkout`]). A baseline can also
-//! be a snapshot `--save` wrote, which needs no git history, or a schema file, which has
-//! no queries and so is only checked forward.
-
 use std::borrow::BorrowMut;
 use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
@@ -95,7 +79,6 @@ impl Direction {
         Self::from_str(name, false).unwrap_or(Self::Both)
     }
 
-    /// The name of a finding's direction: backward, forward or migration, never both.
     fn name(self) -> &'static str {
         match self {
             Self::Forward => "forward",
@@ -141,8 +124,7 @@ pub struct File {
     pub settings: Arc<FileSettings>,
 }
 
-/// What a schema is loaded from, owned: two equal keys check queries alike.
-/// `types` of a configuration, sorted.
+/// The `types` of a configuration, sorted, so that equal overrides compare equal.
 pub type Types = Vec<(String, String)>;
 
 type Key = (Option<Arc<str>>, &'static str, Types);
@@ -166,7 +148,6 @@ impl Against {
         }
     }
 
-    /// No schema: what a baseline without the database gives.
     fn none(own: &FileSettings) -> Self {
         Self {
             key: (None, own.dialect, own.types.clone()),
@@ -174,7 +155,6 @@ impl Against {
         }
     }
 
-    /// `own` with this schema, `None` when it is `own`'s.
     fn settings(self, own: &FileSettings) -> Option<FileSettings> {
         if self.key == key_of(own) {
             return None;
@@ -250,7 +230,6 @@ impl Revision<Workspace> {
     }
 }
 
-/// `path` relative to `root`, as it is when it is not under it.
 fn relative(root: &Path, path: &Path) -> PathBuf {
     root.join(path)
         .strip_prefix(root)
@@ -445,7 +424,6 @@ pub fn baselines(
         }
     }
     let disk = Shared(Arc::new(sqlty_project::Disk));
-    // The disk reads every directory, so it never needs one read first.
     let (found, _) = project::schema_files(&[against.to_string()], cwd, &disk).unwrap_or_default();
     let texts: Vec<String> = found.iter().filter_map(|file| disk.text(file)).collect();
     if texts.is_empty() {
@@ -458,10 +436,8 @@ pub fn baselines(
     Ok(vec![Baseline::SchemaFiles(against.to_string(), files)])
 }
 
-/// A file to check, with the other schema and its helpers.
 type Work = (File, FileSettings, Option<Arc<HelperIndex>>);
 
-/// The files of `queries` whose schema `schemas` changes.
 fn pending(queries: &mut dyn Queries, schemas: &mut dyn Schemas) -> Result<Vec<Work>, String> {
     let mut work = Vec::new();
     for file in queries.files()? {
@@ -521,38 +497,24 @@ pub fn compare(
         .collect())
 }
 
-/// Where a baseline is asked for the schema a set of migrations had.
 #[derive(Debug, PartialEq)]
 enum Probe {
-    /// A file of the head checked against the set's schema.
     File(PathBuf),
-    /// A database no file of the head is checked against: its configuration's directory
-    /// and its name.
     Database(PathBuf, String),
 }
 
-/// The migrations of one database of the head, in the order they run.
 struct Migrations {
-    /// Each file or database of the head checked against this schema, every one of
-    /// which may have had another in the baseline.
     probes: Vec<Probe>,
     settings: Arc<FileSettings>,
-    /// For each file: its shown path, where it is read from and the strictest rules of
-    /// the configurations that name it.
     files: Vec<(PathBuf, PathBuf, RuleConfig)>,
-    /// The texts, read when a baseline first differs.
     texts: OnceCell<Vec<Arc<str>>>,
-    /// The queries of the files of the head checked against this schema, `(path:line, sql)`.
     writers: Vec<(String, String)>,
 }
 
-/// The address of a schema text: equal for the files that share it.
 fn address(sql: &Arc<str>) -> *const u8 {
     Arc::as_ptr(sql).cast()
 }
 
-/// The PostgreSQL schemas of the head, each list of schema files once, with the strictest
-/// rules of the configurations that name it.
 fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, String> {
     let sources: Vec<_> = head
         .workspace
@@ -628,7 +590,6 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
         let schema = source.settings.schema_sql.as_ref().map(address);
         let written = schema.and_then(|schema| writers.remove(&schema));
         sets[at].writers.extend(written.into_iter().flatten());
-        // Each configuration reads its own text, so no file is probed twice.
         let found = schema.and_then(|schema| routed.get(&schema));
         let probes = &mut sets[at].probes;
         match found {
@@ -639,8 +600,6 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
     Ok(sets)
 }
 
-/// What the new statements of the migrations `sets` lock, against each schema `schemas`
-/// gives their files and databases.
 fn migrations(
     against: &str,
     sets: &[Migrations],
@@ -651,7 +610,6 @@ fn migrations(
     let mut reported: HashMap<_, usize> = HashMap::new();
     for set in sets {
         let own = &set.settings;
-        // Most probes share a few texts: compare each text once, by address first.
         let mut asked = HashSet::new();
         let mut judged = HashSet::new();
         for probe in &set.probes {
@@ -682,7 +640,6 @@ fn migrations(
             let found = check_migrations_with(&baseline, &checked, &set.writers);
             for (((path, ..), text), found) in set.files.iter().zip(texts).zip(found) {
                 for diagnostic in found {
-                    // A statement several baselines or databases judge: once, the strictest.
                     let key = (path.clone(), diagnostic.rule, diagnostic.span.clone());
                     match reported.entry(key) {
                         Entry::Occupied(at) => {
@@ -708,7 +665,6 @@ fn migrations(
     Ok(findings)
 }
 
-/// The helpers of `files`, with the `functions` of `settings` found among them.
 pub(crate) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
     let mut builder = Builder::new(version);
     for file in files {
@@ -729,7 +685,6 @@ pub(crate) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
     builder.build()
 }
 
-/// `index` with the `functions` of `settings` registered, found among its modules only.
 pub(crate) fn configured(index: &HelperIndex, settings: &FileSettings) -> Arc<HelperIndex> {
     let mut forked = index.fork();
     let read = |_: &Path| None;
@@ -749,7 +704,7 @@ pub(crate) fn configured(index: &HelperIndex, settings: &FileSettings) -> Arc<He
     forked.build()
 }
 
-/// Run `sqlty breaking`.
+/// Runs `sqlty breaking`: [`EXIT_FOUND`] when a finding is an error, else 0.
 pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     if args.against.is_none() && args.save.is_none() {
         return Err("sqlty breaking needs --against, --save or both".to_string());
@@ -855,9 +810,6 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     Ok(if error { EXIT_FOUND } else { 0 })
 }
 
-/// Print each finding: `path:line: [rule] message (direction)`, a JSON array with a
-/// `direction` and `against` per finding, GitHub Actions annotations at each finding's
-/// severity, or a SARIF log.
 fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputFormat) {
     let message = |finding: &Finding| {
         let title = match finding.direction {
@@ -973,10 +925,8 @@ impl Worktree {
             std::process::id(),
             ADDED.fetch_add(1, Ordering::Relaxed)
         ));
-        // A process of the same id left it behind.
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-        // Named like the repository, so its files have the module names they have there.
         let name = root.file_name().unwrap_or_default();
         let mut worktree = Self {
             repository: root.to_path_buf(),
@@ -1017,10 +967,6 @@ impl Drop for Worktree {
 
 const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
-/// Check out what checking `paths` reads: each path, the files of the directories above
-/// it (where its configuration is found) and the schema and query files the
-/// configurations name. Everything when a path is the root or a configuration reads more:
-/// `functions` modules, `databases`, a glob or a file outside the repository.
 fn checkout(checkout: &Path, paths: &[PathBuf]) -> Result<(), String> {
     let full = |checkout: &Path| git(checkout, &["reset", "--hard", "--quiet"]).map(|_| ());
     if paths.iter().any(|path| path == Path::new(".")) {
@@ -1093,12 +1039,10 @@ fn checkout(checkout: &Path, paths: &[PathBuf]) -> Result<(), String> {
     restore(checkout, &needed, &listed)
 }
 
-/// The directory of the relative `name`, `.` at the top.
 fn parent(name: &Path) -> &Path {
     name.parent().map_or(Path::new("."), dot)
 }
 
-/// `path` and the directories above it, as relative paths: `a/b` gives `a` and `.`.
 fn parents(path: &Path) -> impl Iterator<Item = &Path> {
     path.ancestors().skip(1).map(dot)
 }
@@ -1110,7 +1054,6 @@ fn dot(path: &Path) -> &Path {
     }
 }
 
-/// `path` relative to `base`, through `..` where it is outside.
 fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let path: Vec<Component<'_>> = path.components().collect();
     let base: Vec<Component<'_>> = base.components().collect();
@@ -1130,7 +1073,6 @@ fn relative_to(path: &Path, base: &Path) -> PathBuf {
     }
 }
 
-/// Check out the files and directories of `names` that HEAD has.
 fn restore(checkout: &Path, names: &[PathBuf], listed: &[PathBuf]) -> Result<(), String> {
     let directories: BTreeSet<&Path> = listed
         .iter()
@@ -1160,7 +1102,6 @@ fn spawn_error(error: &std::io::Error) -> String {
     }
 }
 
-/// The standard output of `git ARGS...` in `cwd`, trimmed.
 fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     let output = Command::new("git").args(args).current_dir(cwd).output();
     let output = output.map_err(|error| spawn_error(&error))?;

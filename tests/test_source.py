@@ -1,5 +1,3 @@
-"""Rust reads each source file: Python neither parses nor tokenizes it."""
-
 from __future__ import annotations
 
 import ast
@@ -41,7 +39,6 @@ PLAIN = "import os\n\n\ndef f(x):\n    return os.path.join(x, 'a')  # an ordinar
 
 @pytest.fixture
 def parses(monkeypatch: pytest.MonkeyPatch) -> collections.Counter[str]:
-    """Module-source ``ast.parse`` calls by source text (quoted annotations are not counted)."""
     counter: collections.Counter[str] = collections.Counter()
     real = ast.parse
 
@@ -157,7 +154,6 @@ def test_what_rust_does_not_model_is_reported_unchecked():
         "from sqlty import SQL\n"
         "def run[T](q: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...\n"
     )
-    # `str.isdigit` digits that `int` may not read.
     source = helper + "run(sql.SQL('SELECT {٣}').format(1, 2, 3, 4), int)\n"
     assert [(d["rule"], d["line"]) for d in check_source(source)] == [("unchecked-query", 5)]
 
@@ -166,7 +162,6 @@ def test_a_source_that_does_not_parse_is_read_by_its_strings(parses, tokenized):
     source = "q = '--sql\\nSELECT 1 FROM'  # sqlty: ignore[stale-rewrite]\ndef f(:\n"
     assert [d["rule"] for d in check_source(source)] == ["unparsed-query", "unused-ignore"]
     assert not parses
-    # Rust reads the comments of a source it does not parse with its lexer.
     assert not tokenized
 
 

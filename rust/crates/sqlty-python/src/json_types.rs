@@ -23,7 +23,7 @@ use crate::types::stdlib::Version;
 use crate::types::symbols::Source;
 use crate::unparse::{repr_str, unparse};
 
-/// The line above a generated class.
+/// The line above a generated class, so `strip` and a later run tell it from the user's own.
 pub const MARKER: &str = "# sqlty: generated";
 const ANY: &str = "typing.Any";
 
@@ -31,7 +31,8 @@ fn is_any(item: &Expr, text: &str) -> bool {
     matches!(unparse(item, text).as_str(), ANY | "Any")
 }
 
-/// `source` with the `typing.Any` row items of JSON columns of known shape typed.
+/// `text` with the `typing.Any` row items of JSON columns of known shape typed; unchanged
+/// when it does not parse.
 pub fn add_json_types(text: &str, options: &Options<'_>, version: Version) -> String {
     let Some(source) = Source::new(text, version) else {
         return text.to_string();
@@ -93,7 +94,6 @@ pub fn add_json_types(text: &str, options: &Options<'_>, version: Version) -> St
     module.with_classes(edited)
 }
 
-/// The top-level names of a module and the classes generated for it so far.
 struct Module<'a> {
     source: &'a Source,
     taken: HashSet<String>,
@@ -146,7 +146,6 @@ impl<'a> Module<'a> {
         }
     }
 
-    /// The Python type of a JSON value; objects get a class `name`.
     fn type_of(&mut self, value: &JsonValue, name: &str) -> String {
         let written = match &value.shape {
             JsonShape::Integer => "int".to_string(),
@@ -170,7 +169,6 @@ impl<'a> Module<'a> {
         }
     }
 
-    /// The name of a `TypedDict` class with `fields`, written once per module.
     fn typed_dict(&mut self, fields: &[JsonField], name: &str) -> String {
         let types: Vec<(&str, String)> = fields
             .iter()
@@ -202,7 +200,6 @@ impl<'a> Module<'a> {
         ANY.to_string()
     }
 
-    /// Whether the module holds the generated statement `code` under `name`, however spelled.
     fn is_existing(&self, name: &str, code: &str) -> bool {
         let Some(existing) = self.existing.get(name) else {
             return false;
@@ -216,7 +213,6 @@ impl<'a> Module<'a> {
         })
     }
 
-    /// `edited` with the new classes after the imports, or after the generated ones.
     fn with_classes(self, mut edited: String) -> String {
         static GROUP: LazyLock<Regex> = LazyLock::new(|| {
             let block = format!(
@@ -252,7 +248,6 @@ impl<'a> Module<'a> {
             .body()
             .iter()
             .rfind(|stmt| matches!(stmt, Stmt::Import(_) | Stmt::ImportFrom(_)));
-        // Where the line after the imports started before the edits, counted in characters.
         let before = header.map_or(0, |stmt| {
             let line = self
                 .source
@@ -279,7 +274,6 @@ fn local(alias: &ruff_python_ast::Alias) -> String {
     name.split('.').next().unwrap_or(name).to_string()
 }
 
-/// Whether `key` can name a class field: an identifier that is not a keyword.
 fn is_field_name(key: &str) -> bool {
     crate::parse::expression(key).is_some_and(|parsed| {
         let body = &parsed.syntax().body;
@@ -306,7 +300,6 @@ fn class(name: &str, fields: &[(&str, String)]) -> String {
     )
 }
 
-/// `order_lines` as `OrderLines`; a name with no letters is `Json`.
 fn pascal(name: &str) -> String {
     let mut written = String::new();
     for word in name

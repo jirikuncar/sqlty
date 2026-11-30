@@ -1,6 +1,3 @@
-//! The settings of one file: the database of `[tool.sqlty.databases]` it belongs to, and
-//! the rules of the `[[tool.sqlty.overrides]]` that match it.
-
 use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
@@ -8,7 +5,7 @@ use toml::{Table, Value};
 use super::glob::{self, Globs};
 use super::Files;
 
-/// Where a file of a project stands.
+/// The database and override rules a file of a project is checked with.
 #[derive(Debug, Default, PartialEq)]
 pub struct Route {
     /// The first database whose `queries` name the file or whose `include` matches it
@@ -97,7 +94,8 @@ impl Router {
         }
     }
 
-    /// Whether the project has overrides.
+    /// Whether the project has overrides, without which every file of a database reads the
+    /// same rules.
     pub fn overrides(&self) -> bool {
         !self.overrides.is_empty()
     }
@@ -142,8 +140,8 @@ impl Router {
     }
 }
 
-/// `table` as the file of `route` reads it: its database's keys on top, `rules` and
-/// `types` merged, then the rules of its overrides.
+/// `table` as the file of `route` reads it: its database's keys on top, `rules`, `types`
+/// and `deprecated-columns` merged, then the rules of its overrides.
 pub fn file_table(table: &Table, route: &Route) -> Table {
     let mut merged = table.clone();
     merged.remove("databases");
@@ -197,7 +195,6 @@ pub fn names_query_file(path: &Path, resolved: &Path, base: &Path, queries: &[St
     })
 }
 
-/// A key holding a string or a list of them.
 fn strings(table: &Table, key: &str) -> Vec<String> {
     match table.get(key) {
         Some(Value::String(text)) => vec![text.clone()],

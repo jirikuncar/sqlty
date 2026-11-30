@@ -1,6 +1,3 @@
-//! A class deriving from one to three real classes: Rust knows its row type exactly where
-//! CPython's `type()` builds it (layout conflicts, MRO errors, duplicate or invalid bases).
-
 use std::sync::Arc;
 
 use proptest::prelude::*;

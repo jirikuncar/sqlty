@@ -1,5 +1,3 @@
-//! Python itself: string literals, and one interpreter that runs generated code.
-
 use std::io::{BufRead, BufReader, Write};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{LazyLock, Mutex};
@@ -19,7 +17,6 @@ for line in sys.stdin:
         print(json.dumps(repr(error)), flush=True)
 "#;
 
-/// `SQLTY_FUZZ_PYTHON` (`python3`), with this checkout's `sqlty` and `tests` importable.
 static INTERPRETER: LazyLock<Mutex<(ChildStdin, BufReader<ChildStdout>)>> = LazyLock::new(|| {
     let python = std::env::var("SQLTY_FUZZ_PYTHON").unwrap_or_else(|_| "python3".into());
     #[expect(

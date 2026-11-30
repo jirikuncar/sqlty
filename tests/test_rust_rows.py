@@ -1,9 +1,3 @@
-"""Row checks in Rust (``sqlty_python::rows``).
-
-Modules name their row types in ``SQL[Row](...)`` calls over a small schema; ``rust/fuzz``
-(``checks``) generates more.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -42,7 +36,6 @@ def diagnosed(
     import_style: str | None = None,
     module: str = "pkg.mod",
 ) -> int:
-    """How many diagnostics Rust reports for ``source``."""
     rust = row_diagnostics(
         source,
         version=sys.version_info[:2],
