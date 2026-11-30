@@ -757,3 +757,97 @@ dialect = "clickhouse"
 SELECT CAST(x AS INT8) AS c FROM t
 -- columns: c: int (TINYINT)
 ```
+
+## Values kept
+
+A cast to a number, date, time or duration gives a Python type that keeps the value; SQLite stores decimals as floats and dates as text.
+
+### Values kept in postgres
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+```
+
+```sql
+SELECT CAST(x AS BIGINT) AS c FROM t
+-- columns: c: int (BIGINT)
+
+SELECT CAST(x AS DECIMAL(10, 2)) AS c FROM t
+-- columns: c: decimal.Decimal (DECIMAL(10, 2))
+
+SELECT CAST(x AS DATE) AS c FROM t
+-- columns: c: datetime.date (DATE)
+
+SELECT CAST(x AS TIMESTAMPTZ) AS c FROM t
+-- columns: c: datetime.datetime (TIMESTAMPTZ)
+
+SELECT CAST(x AS INTERVAL) AS c FROM t
+-- columns: c: datetime.timedelta (INTERVAL)
+```
+
+### Values kept in mysql
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+```sql
+SELECT CAST(x AS SIGNED) AS c FROM t
+-- columns: c: int (BIGINT)
+
+SELECT CAST(x AS DECIMAL(10, 2)) AS c FROM t
+-- columns: c: decimal.Decimal (DECIMAL(10, 2))
+
+SELECT CAST(x AS DATE) AS c FROM t
+-- columns: c: datetime.date (DATE)
+
+SELECT CAST(x AS TIME) AS c FROM t
+-- columns: c: datetime.timedelta (TIME)
+```
+
+### Values kept in sqlite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```sql
+SELECT CAST(x AS INTEGER) AS c FROM t
+-- columns: c: int (INT)
+
+SELECT CAST(x AS DECIMAL(10, 2)) AS c FROM t
+-- columns: c: float (DECIMAL(10, 2))
+
+SELECT CAST(x AS DATE) AS c FROM t
+-- columns: c: str (DATE)
+
+SELECT CAST(x AS TIMESTAMP) AS c FROM t
+-- columns: c: str (TIMESTAMP)
+```
+
+### Values kept in duckdb
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+```sql
+SELECT CAST(x AS HUGEINT) AS c FROM t
+-- columns: c: int (INT128)
+
+SELECT CAST(x AS DECIMAL(10, 2)) AS c FROM t
+-- columns: c: decimal.Decimal (DECIMAL(10, 2))
+
+SELECT CAST(x AS DATE) AS c FROM t
+-- columns: c: datetime.date (DATE)
+
+SELECT CAST(x AS TIMESTAMP) AS c FROM t
+-- columns: c: datetime.datetime (TIMESTAMP)
+
+SELECT CAST(x AS INTERVAL) AS c FROM t
+-- columns: c: datetime.timedelta (INTERVAL)
+```

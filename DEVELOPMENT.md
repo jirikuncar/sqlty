@@ -211,6 +211,18 @@ database rejects is skipped, with the reason.
 - `input`: with `SQLTY_PG_DSN`, text `param-type-mismatch` rejects for a parameter type,
   `pg_input_is_valid` rejects too, and for decimal numbers, `boolean` and `uuid` it rejects
   all the server does.
+- `checks`: generated modules (row types of every kind over a small schema, helper and
+  driver calls, t-strings, `SQL[R, P]`), packages re-exporting helpers and types in
+  cycles, registered helpers and functions binding query parts in every block kind are
+  checked without a panic.
+- `unparse`, `comments`, `facts`, `templates`: Rust's `ast.unparse`, `# sqlty: ignore`
+  comments, module facts (calls, imports, `typing` aliases, `X[Any](...)`) and t-string
+  queries against what Python's `ast`, `tokenize` and `compile` read.
+- `compose`: `psycopg.sql` compositions against psycopg rendering them.
+- `fragments`: `rewrite`, `strip` and `check --fix` of tricky fragments keep every
+  string and comment, and the fix is idempotent.
+- `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
+  of nested SQL types are well formed.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \

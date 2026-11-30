@@ -1,24 +1,16 @@
 """Helper calls found in Rust (``sqlty_python::helpers``).
 
 The corner cases pin down how a call is resolved where a name is bound more than once or
-an import is unusual; the expected calls document the behaviour. Generated modules then mix
-those imports and calls in every block kind. Raise the number of generated examples with
-``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
+an import is unusual; the expected calls document the behaviour. ``rust/fuzz`` (``checks``)
+mixes those imports and calls in every block kind.
 """
 
 from __future__ import annotations
 
-import ast
-import os
-
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
 from sqlty.core import HelperIndex, ParsedSource, helper_sites
 
-EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 HEADER = "from typing import Annotated\nfrom sqlty import SQL\n"
 DB = HEADER + (
     ""
@@ -180,120 +172,3 @@ def test_corner_cases(text: str, expected: list[tuple[int, str]], index: HelperI
 def test_a_file_defining_helpers_calls_them(index: HelperIndex) -> None:
     text = DB + "fetch_all('SELECT 1', int)\n"
     assert both(text, index, "pkg.db") == [(len(text.splitlines()), "SELECT 1")]
-
-
-IMPORTS = [
-    "from pkg.db import fetch_all",
-    "from pkg.db import fetch_all as f",
-    "from pkg.db import execute",
-    "from pkg.db import execute as f",
-    "from pkg.db import Db",
-    "from pkg.db import Db as D",
-    "from other import fetch_all",
-    "from pkg import fa",
-    "from pkg import fa as f",
-    "from pkg import db",
-    "import pkg.db",
-    "import pkg.db as db",
-    "import pkg",
-    "from sqlty.drivers.psycopg import execute",
-    "from . import db",
-]
-CALLEES = [
-    "fetch_all",
-    "f",
-    "execute",
-    "fa",
-    "Db.run",
-    "Db.make",
-    "Db.fetch",
-    "D.run",
-    "db.execute",
-    "db.fetch_all",
-    "pkg.db.execute",
-    "pkg.fa",
-    "pkg.Db.run",
-    "self.fetch",
-    "self.db.fetch",
-    "r.fetch",
-]
-ARGUMENTS = [
-    "'SELECT 1'",
-    "'SELECT 1', int",
-    "'SELECT 1', tuple[int, str]",
-    "'SELECT 1', (1, 'a')",
-    "query='SELECT 1'",
-    "'SELECT 1', form=int",
-    "'SELECT 1', int, a=1, b=None",
-    "'SELECT 1', 1, d",
-    "'SELECT 1', *a",
-    "*a",
-    "'SELECT %s', params=[1.5]",
-    "'SELECT 1', int, **k",
-    '"""SELECT\n    1""", int',
-    "q, int",
-    "f'SELECT {n}'",
-]
-BINDINGS = [
-    "r = Db()",
-    "r: Db = make()",
-    "self.db = Db()",
-    "d = date(2020, 1, 1)",
-    "fetch_all = None",
-    "def execute(): pass",
-]
-calls = st.builds(lambda c, a: f"{c}({a})", st.sampled_from(CALLEES), st.sampled_from(ARGUMENTS))
-statements = st.one_of(
-    st.sampled_from(IMPORTS),
-    st.sampled_from(BINDINGS),
-    calls,
-    calls.map(lambda call: f"x = [{call} for _ in y]"),
-)
-
-
-def _wrap(body: list[str], kind: str) -> list[str]:
-    inner = [f"    {line}" for line in body] or ["    pass"]
-    match kind:
-        case "if":
-            return ["if c:", *inner, "else:", *inner]
-        case "try":
-            return ["try:", *inner, "except ImportError:", *inner]
-        case "def":
-            return ["def f(r: Db, n: int = 1):", *inner]
-        case "class":
-            return [
-                "class C:",
-                "    def __init__(self):",
-                "        self.db = Db()",
-                "    @staticmethod" if "static" in body[0] else "    @deco",
-                "    def m(self):",
-                *[f"    {line}" for line in inner],
-            ]
-    return body
-
-
-blocks = st.recursive(
-    st.lists(statements, min_size=1, max_size=5),
-    lambda inner: st.builds(
-        lambda body, kind, rest: _wrap(body, kind) + rest,
-        inner,
-        st.sampled_from(["if", "try", "def", "class"]),
-        inner,
-    ),
-    max_leaves=10,
-)
-
-
-@settings(max_examples=EXAMPLES, deadline=None, suppress_health_check=list(HealthCheck))
-@given(
-    st.lists(st.sampled_from(IMPORTS), min_size=1, max_size=4),
-    blocks,
-    st.sampled_from(["\n", "\r\n", "\r"]),
-)
-def test_generated_modules(index: HelperIndex, imports: list[str], lines: list[str], newline: str):
-    text = "\n".join(["from datetime import date", *imports, *lines, ""]).replace("\n", newline)
-    try:
-        ast.parse(text)
-    except SyntaxError:
-        return
-    both(text, index)

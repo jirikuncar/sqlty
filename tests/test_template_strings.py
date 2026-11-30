@@ -1,23 +1,17 @@
 """``--sql`` t-strings read in Rust (``sqlty_python::templates``).
 
-Raise the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
+``rust/fuzz`` (``templates``) generates modules of them.
 """
 
 from __future__ import annotations
 
-import ast
-import os
 import re
 
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
 from sqlty import SQLTemplate
 from sqlty._core import template_strings
 
-EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 MARKER = re.compile(r"\s*--\s?sql(?:\s|$)")
 
 
@@ -58,62 +52,6 @@ CASES = {
 def test_cases(text: str, expected: list[tuple[str, list[str | None]]]) -> None:
     for newline in ("\n", "\r\n", "\r"):
         assert marked(text.replace("\n", newline)) == expected
-
-
-FIELDS = st.sampled_from(
-    [
-        "{n}",
-        "{s:b}",
-        "{x:t}",
-        "{1}",
-        "{'a'}",
-        "{n=:s}",
-        "{n=}",
-        "{n!r}",
-        "{n:{w}}",
-        "{n:}",
-        "{ n }",
-        "{(n, s)}",
-    ]
-)
-TEXT = st.sampled_from(["SELECT ", "%", " AND ", "\\n", "{{", "}}", "é", "\n"])
-
-
-@st.composite
-def template(draw: st.DrawFn) -> str:
-    parts = []
-    for i in range(draw(st.integers(1, 2))):
-        quote = draw(st.sampled_from(['"""', "'''"]))
-        head = "--sql\n" if i == 0 and draw(st.booleans()) else ""
-        body = "".join(draw(st.lists(st.one_of(FIELDS, TEXT), max_size=5)))
-        parts.append(f"{draw(st.sampled_from(['t', 'T', 'rt', 'Tr']))}{quote}{head}{body}{quote}")
-    return "(" + " ".join(parts) + ")"
-
-
-@settings(max_examples=EXAMPLES, deadline=None, suppress_health_check=list(HealthCheck))
-@given(
-    st.lists(
-        st.tuples(template(), st.sampled_from(["module", "def", "method"])), min_size=1, max_size=4
-    ),
-    st.sampled_from(["\n", "\r\n", "\r"]),
-)
-def test_generated_modules(templates: list[tuple[str, str]], newline: str) -> None:
-    lines = ["n = 1", "s: str = f()"]
-    for text, scope in templates:
-        match scope:
-            case "def":
-                lines += ["def f(n: float, w):", f"    q = {text}"]
-            case "method":
-                lines += ["class C:", "    def m(self, s: bytes):", f"        q = {text}"]
-            case _:
-                lines.append(f"q = {text}")
-    source = "\n".join([*lines, ""]).replace("\n", newline)
-    try:
-        ast.parse(source)
-    except SyntaxError:
-        return
-    for query, params in marked(source):
-        assert query.count("%s") == len(params), source
 
 
 def test_repr_shows_the_template() -> None:

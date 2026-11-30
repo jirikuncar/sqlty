@@ -20,8 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import example, given
-from hypothesis import strategies as st
 
 import sqlty.core as core
 from sqlty._core import query_sites
@@ -29,7 +27,6 @@ from sqlty.core import Diagnostic, ParsedSource, helper_sites
 from tests._core_views import NAME_RULES
 from tests._mdtest.parser import parse
 from tests._mdtest.runner import comments, string_constants, without_generated
-from tests.test_rust_types import FUZZ, parses
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKDOWN = [
@@ -290,40 +287,14 @@ def test_crlf_outputs(source: str, options: core.Settings) -> None:
     assert core.fix_source(crlf, options) == to_crlf(core.fix_source(source, options))
 
 
-_FRAGMENTS = [
-    'x = f"{"("}"\n',
-    'y = 1 if"(" else 2\n',
-    'def f():\n    return"("\n',
-    '"""Doc."""\n',
-    "# it's a (comment\n",
-    'a = "--sql\\nSELECT 1::INTEGER AS n"\n',
-    "b = ('--sql\\nSELECT 1::INTEGER '  # c\n     'AS n')\n",
-    'c = "--sql\\nSELECT 1::INTEGER " \\\r\n    "AS n"\n',
-    "d = SQL[tuple[str]](\n    '--sql\\nSELECT 1::INTEGER '\n    'AS n'\n)\n",
-    'e = SQL[tuple[str]]("""--sql\nSELECT 1::INTEGER AS n"""  # c\n)\n',
-    'g = SQL[tuple[int]]("--sql\\nSELECT 1 AS n -- \\"(\\"")\n',
-    'h = SQL[T]("--sql\\nSELECT 1" + x), mod.SQL[T]("--sql\\nSELECT 1")\n',
-    'i = (f"--sql\\nSELECT {x} "\n     "AS n")\n',
-    "j = r'--sql\\nSELECT 1::INTEGER'\n",
-    "k = [\n    SQL[tuple[int]]('--sql\\nSELECT 1::INTEGER', ),\n]\n",
-    'l = t"{x:{"("}}"\n',
-    "m = '--sql\\nVALUES (1, 2)'\n",
-    'n = f"""{x:\n}"""\n',
-    'o = SQL[tuple[str]]("--sql\\nSELECT 1::INTEGER",  # c\n)\n',
-    'p = mod.SQL[tuple[str]]("--sql\\nSELECT 1::INTEGER")\n',
-    '"""Example: SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER AS n")"""\n',
-    'r = (a\n@ b, "--sql\\nSELECT 1::INTEGER "\n"AS n")\n',
-]
-
-
-@FUZZ
-@example(fragments=[_FRAGMENTS[6], _FRAGMENTS[17], _FRAGMENTS[0]], untyped=True)
-@given(st.lists(st.sampled_from(_FRAGMENTS), min_size=1, max_size=5), st.booleans())
-def test_fuzz_fragments(fragments: list[str], untyped: bool) -> None:
-    """Sequences of tricky fragments: outputs stay valid and keep their strings."""
-    source = "".join(fragments)
-    if parses(source):
-        _check_outputs(source, core.Settings(untyped=untyped))
+def test_fragments() -> None:
+    """Fragments that once broke the outputs; ``rust/fuzz`` (``fragments``) combines more."""
+    source = (
+        "b = ('--sql\\nSELECT 1::INTEGER '  # c\n     'AS n')\n"
+        'n = f"""{x:\n}"""\n'
+        'x = f"{"("}"\n'
+    )
+    _check_outputs(source, core.Settings(untyped=True))
 
 
 def test_sum_of_an_unknown_schema_column_is_untyped() -> None:

@@ -4,18 +4,28 @@
 //!     SQLTY_FUZZ_EXAMPLES=5000 cargo test --release --manifest-path rust/fuzz/Cargo.toml
 
 mod analyzer;
+mod checks;
+mod comments;
+mod compose;
+mod definitions;
 mod draw;
 mod drivers;
 mod editor;
 mod engine;
 mod extensions;
+mod facts;
 mod foreign_keys;
+mod fragments;
 mod input;
+mod json_types;
 mod migrations;
 mod newtypes;
 mod params;
 mod python;
 mod rules;
 mod suppress;
+mod templates;
+mod type_forms;
 mod typing;
+mod unparse;
 mod variants;
