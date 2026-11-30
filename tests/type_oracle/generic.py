@@ -1,5 +1,3 @@
-"""Generic row types with their type arguments applied: ``SQL[Row[int]]`` for ``class Row[T]``."""
-
 from __future__ import annotations
 
 import ast
@@ -58,7 +56,6 @@ def specialize(
 
 
 def _type_params(node: ast.ClassDef) -> list[str]:
-    """``T`` of ``class Row[T]``, or of a ``Generic[T]`` base."""
     if node.type_params:
         return [param.name for param in node.type_params if isinstance(param, ast.TypeVar)]
     for base in node.bases:

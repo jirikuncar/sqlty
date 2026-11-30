@@ -39,7 +39,6 @@ pub struct Hover {
     pub contents: String,
 }
 
-/// Columns a relation lists at most.
 const SHOWN: usize = 50;
 
 /// What the word at byte `cursor` of `query` is; `None` outside a word, or for a word that
@@ -104,8 +103,6 @@ pub fn hover(
     })
 }
 
-/// Whether the select item of the word at `at` is that column alone: `name` or `t.name`,
-/// then an alias or nothing.
 fn reads_only(tokens: &[Tok], at: usize) -> bool {
     let is = |at: usize, words: &[&str]| {
         tokens
@@ -122,8 +119,6 @@ fn reads_only(tokens: &[Tok], at: usize) -> bool {
     starts && ends
 }
 
-/// The column, table, view or CTE completion offers for exactly `word`; a result key is
-/// [`result_key`]'s.
 fn candidate(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<Candidate> {
     let found = complete(query, word.span.end, dialect, Some(schema), SHOWN);
     let typed = schema.fold_typed(&word.text);
@@ -133,7 +128,6 @@ fn candidate(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Opt
         .find(|c| c.kind != CandidateKind::Result && schema.fold_typed(&c.label) == typed)
 }
 
-/// What [`candidate`] is, in Markdown.
 fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<String> {
     let candidate = &candidate(query, word, dialect, schema)?;
     let mut text = match candidate.kind {
@@ -151,7 +145,6 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
         CandidateKind::Cte => format!("CTE `{}` of the query", candidate.label),
         CandidateKind::Function => function(word, None, dialect, schema)?,
         CandidateKind::Keyword | CandidateKind::Result | CandidateKind::Value => return None,
-        // No word is a join, whose label holds its `ON`.
         CandidateKind::Table | CandidateKind::View | CandidateKind::Join => {
             let name = match &candidate.detail {
                 Some(schema) => format!("{schema}.{}", candidate.label),
@@ -196,9 +189,6 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
     Some(text)
 }
 
-/// The function a word names: whether the schema defines it, and the overloads of the
-/// dialect's built-in that take `arguments` (all of them when none does or the count is
-/// unknown), with the documentation of the first.
 fn function(
     word: &Tok,
     arguments: Option<usize>,
@@ -240,8 +230,6 @@ fn function(
     Some(text)
 }
 
-/// How many arguments the call whose `(` is token `open` passes, up to its `ORDER BY`, `)` or
-/// the end.
 fn arguments(tokens: &[Tok], open: usize) -> usize {
     let inner = tokens[open].depth + 1;
     let mut brackets = 0usize;
@@ -269,7 +257,6 @@ fn arguments(tokens: &[Tok], open: usize) -> usize {
     }
 }
 
-/// The columns of the relation a word before `dot` names: an alias, a table or a CTE.
 fn qualifier(
     query: &str,
     word: &Tok,
@@ -282,7 +269,6 @@ fn qualifier(
     if found.candidates[0].kind != CandidateKind::Column {
         return None;
     }
-    // The source is folded; a quoted qualifier keeps its case.
     if word.text.starts_with(['"', '`']) {
         source.clone_from(&word.text);
     }
@@ -293,7 +279,6 @@ fn qualifier(
     ))
 }
 
-/// `title`, then a line per column, at most [`SHOWN`].
 fn listed(title: String, columns: &[Candidate], more: bool) -> String {
     let mut text = title;
     for column in columns.iter().take(SHOWN) {
@@ -308,7 +293,6 @@ fn listed(title: String, columns: &[Candidate], more: bool) -> String {
     text
 }
 
-/// `TEXT NOT NULL`, `TEXT NULL`, or `TEXT` when nullability is unknown.
 fn typed_as(column: &Candidate) -> String {
     let sql_type = column.sql_type.as_deref().unwrap_or("?");
     match column.nullable {
@@ -318,7 +302,6 @@ fn typed_as(column: &Candidate) -> String {
     }
 }
 
-/// The result column a top-level select item gives, with the rules that typed it.
 fn result_column(
     query: &str,
     item: &SelectItem,
@@ -334,7 +317,6 @@ fn result_column(
     Some(described(query, item.index, column, dialect, schema))
 }
 
-/// The result column at `index` of `query`, with the rule that typed it.
 fn described(
     query: &str,
     index: usize,
@@ -349,7 +331,6 @@ fn described(
         (None, Some(sql)) => write!(text, ": `{sql}`"),
         (None, None) => Ok(()),
     };
-    // Each rule decides both type and nullability.
     let rule = explain_select(query, dialect, Some(schema))
         .and_then(|rules| rules.into_iter().nth(index))
         .and_then(|rules| rules.type_rule);
@@ -363,15 +344,10 @@ fn described(
     text
 }
 
-/// A top-level select item of the query's first `SELECT`.
 pub(super) struct SelectItem {
-    /// Its position among the select items.
     index: usize,
-    /// How many select items there are.
     count: usize,
-    /// The position of the first `*` or `alias.*` item, which expands to many columns.
     star: Option<usize>,
-    /// The depth of its top level.
     depth: usize,
 }
 
@@ -386,7 +362,6 @@ impl SelectItem {
     }
 }
 
-/// Words that end a select list.
 pub(super) const AFTER_SELECT: [&str; 14] = [
     "FROM",
     "INTO",
@@ -404,16 +379,12 @@ pub(super) const AFTER_SELECT: [&str; 14] = [
     "EXCEPT",
 ];
 
-/// The select item of the first `SELECT` at the top level that holds `tokens[at]`; `None`
-/// when the statement is no `SELECT` or the token is outside its select list.
 fn select_item(tokens: &[Tok], at: usize) -> Option<SelectItem> {
     let list = select_list(tokens, first_select(tokens)?);
     let index = list.items.iter().position(|item| item.contains(&at))?;
     Some(SelectItem::of(index, &list))
 }
 
-/// The result column a whole `ORDER BY` or `GROUP BY` key at `tokens[at]` names by alias
-/// or position. In `GROUP BY`, a column in scope wins over an alias, as in PostgreSQL.
 fn result_key(
     query: &str,
     tokens: &[Tok],
@@ -439,7 +410,6 @@ fn result_key(
     Some(described(keys.analyzed, index, column, dialect, schema))
 }
 
-/// Words that may follow a whole key.
 const AFTER_KEY: [&str; 15] = [
     "ASC",
     "DESC",
@@ -458,7 +428,6 @@ const AFTER_KEY: [&str; 15] = [
     "QUALIFY",
 ];
 
-/// The first `SELECT` at the top level, when the statement is a query.
 fn first_select(tokens: &[Tok]) -> Option<usize> {
     let is = |tok: &Tok, words: &[&str]| {
         tok.word && words.iter().any(|w| tok.text.eq_ignore_ascii_case(w))
@@ -487,7 +456,6 @@ mod tests {
         CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, total INTEGER);
         CREATE VIEW user_names AS SELECT id, name FROM users;";
 
-    /// The hover at the `|` of `sql`, with the word it covers.
     fn at(sql: &str) -> Option<(String, String)> {
         let cursor = sql.find('|').expect("a cursor");
         let sql = sql.replacen('|', "", 1);

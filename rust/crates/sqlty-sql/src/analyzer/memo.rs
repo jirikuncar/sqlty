@@ -1,14 +1,3 @@
-//! Memo of subquery analysis: each scalar subquery is analyzed once per context.
-//!
-//! The type, the nullability and the JSON shape of an expression are three walks over it, and
-//! each of them needs the columns of a subquery the expression contains. Without a memo a
-//! subquery nested `d` levels deep is analyzed `2^d` times.
-//!
-//! An entry is valid for one analysis context: the CTEs and derived tables in scope (the memo
-//! belongs to a [`Virtuals`](super::scope::Virtuals), whose every change starts a fresh one),
-//! the enclosing scopes, the merged columns and the facts. The query is part of the key by
-//! value, not by address, because the analyzer builds and drops temporary expressions.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -22,10 +11,8 @@ use super::scope::Scope;
 use super::{Column, Inferred};
 use rustc_hash::FxHasher;
 
-/// Columns of a subquery, shared between the walks that read them.
 pub(super) type SubqueryColumns = Rc<Inferred<Option<Vec<Column>>>>;
 
-/// Whether an analysis reports diagnostics for what it finds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reporting {
     Record,
@@ -37,9 +24,7 @@ struct Entry {
     outer: Rc<Scope>,
     merged: Rc<[String]>,
     facts: Facts,
-    /// Whether the analysis recorded diagnostics; a silent one cannot stand in for it.
     recorded: bool,
-    /// Untyped results the analysis accounted for, replayed on a hit.
     explained: usize,
     columns: SubqueryColumns,
 }
@@ -75,7 +60,6 @@ impl SubqueryMemo {
     fn insert(&self, key: u64, query: &Query, ctx: &Analyzer<'_>, found: (SubqueryColumns, usize)) {
         let mut map = self.0.borrow_mut();
         let bucket = map.entry(key).or_default();
-        // A recording entry replaces a silent one for the same context.
         bucket.retain(|old| old.recorded || !old.same_context(query, ctx));
         bucket.push(Entry {
             query: query.clone(),
@@ -90,8 +74,6 @@ impl SubqueryMemo {
 }
 
 impl<'a> Analyzer<'a> {
-    /// Columns of `query` read as a subquery of the expression being analyzed in `scope`,
-    /// from the memo when this context has analyzed it before.
     pub(super) fn subquery_columns(
         &self,
         query: &Query,
@@ -116,7 +98,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// The first column of a subquery's result, when it has one.
 pub(super) fn first_column(columns: &SubqueryColumns) -> Inferred<Option<&Column>> {
     let columns = (**columns).as_ref().unwrap_or_else(|never| match *never {});
     Ok(columns.as_ref().and_then(|columns| columns.first()))

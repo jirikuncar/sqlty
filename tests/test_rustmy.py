@@ -1,12 +1,3 @@
-"""``sqlty.drivers.rustmy`` and the rustmy calls ``sqlty check`` reports.
-
-The helpers run on a stand-in connection serving fixed rows, and on ``SQLTY_MYSQL_DSN``.
-Each call case is one call on a rustmy cursor. The source holding the call is checked with
-``check_source``, then the same source runs against ``SQLTY_MYSQL_DSN`` with the same
-schema, as a temporary table: a call sqlty reports must fail there, and a call it leaves
-alone must not. rustmy comes from the ``rustmy`` dependency group.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +25,6 @@ def run(conn: rustmy.Connection) -> None:
     {call}
 """
 
-# Each call, and the rules sqlty reports for it: none when it is left alone, and the call
-# fails at run time when one starts with `param-`.
 CASES: list[tuple[str, list[str]]] = [
     ('cur.execute("SELECT id FROM users WHERE id = %s", (1,))', []),
     ('cur.execute("SELECT id FROM users WHERE id = %s", 1)', []),
@@ -145,8 +134,6 @@ FORMS: list[tuple[Any, Any]] = [
 
 
 class _Cursor:
-    """A rustmy cursor's reading half, over ``rows`` of ``QUERY``'s columns."""
-
     def __init__(self, as_dict: bool, rows: list[tuple[Any, ...]]) -> None:
         self.description = [("id",), ("name",)] if rows and len(rows[0]) == 2 else [("n",)]
         names = [column[0] for column in self.description]
@@ -214,8 +201,6 @@ class _AsyncCursor:
 
 
 class _Connection:
-    """Serves ``rows`` to every cursor, as dicts to a ``DictCursor``."""
-
     def __init__(self, rows: list[tuple[Any, ...]]) -> None:
         self.rows = rows
         self.cursors: list[_Cursor] = []

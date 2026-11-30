@@ -1,11 +1,3 @@
-"""The check of a module against the other modules of a tree, in Rust.
-
-Generated packages define helpers, row types and aliases, re-export them, import each
-other in cycles and register configured functions; a module using them is checked with
-their ``index``. Raise the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -219,7 +211,6 @@ def diagnosed(
     rules: dict[str, str] | None = None,
     variants: int | None = None,
 ) -> int:
-    """How many diagnostics Rust reports for the last of ``modules``, -1 where it declines it."""
     index = HelperIndex()
     for name, source in modules.items():
         index.add(name.removesuffix(".__init__"), ParsedSource(source, name))
@@ -384,7 +375,6 @@ def test_registered_file_rust_does_not_read(tmp_path: Path) -> None:
         (second / "ext.py").write_text(helper)
         index = HelperIndex()
         index.register("ext.run", "sql", "row", roots=[first, second])
-        # The first root holding the file ends the search: the helper takes keywords only.
         positional, keywords, *_ = _core.index_helpers(index.rust())["ext"]["run"]
         assert (positional, keywords) == ([], ["row", "sql"])
 
@@ -400,7 +390,6 @@ def test_names_follow_a_module_added_later() -> None:
 
 
 def test_one_index_on_two_threads() -> None:
-    """Modules importing each other's row types are read whole by the thread that is first."""
     modules, _, _ = REVIEWED["cyclic rows"]
     pad = "".join(f"class Pad{i}(TypedDict):\n    v{i}: int\n" for i in range(200))
     apps = [
@@ -426,7 +415,6 @@ def test_one_index_on_two_threads() -> None:
 
 
 def test_index_in_a_forked_child() -> None:
-    """A child forked after an index was built, as by ``sqlty breaking``, builds one too."""
     script = (
         "import os, sys\n"
         "from sqlty._core import module_index\n"

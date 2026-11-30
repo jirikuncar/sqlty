@@ -1,6 +1,3 @@
-//! `textDocument/signatureHelp`, answered on the protocol thread from the buffer's text and
-//! what its last check left, as hover is.
-
 use lsp_types::{
     Documentation, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel,
     PositionEncodingKind, SignatureHelp, SignatureHelpParams, SignatureInformation,
@@ -12,8 +9,6 @@ use crate::completion::moved;
 use crate::text::LineIndex;
 use crate::Document;
 
-/// The overloads of the built-in function whose arguments hold the position of `params`;
-/// `None` outside a call of one in a checked query, or before the buffer's first check.
 pub(crate) fn signature_help(
     document: &Document,
     params: &SignatureHelpParams,
@@ -41,7 +36,6 @@ pub(crate) fn signature_help(
                 kind: MarkupKind::Markdown,
                 value: format!("[Documentation]({})", signature.url()),
             })),
-            // Labels are ASCII: a byte offset is a UTF-16 one.
             parameters: Some(
                 signature
                     .parameters
@@ -59,7 +53,6 @@ pub(crate) fn signature_help(
         })
         .collect();
     let active = &found.signatures[found.active_signature];
-    // Past the last parameter, no parameter is highlighted.
     let parameter = found.active_parameter.unwrap_or(active.parameters.len());
     Some(SignatureHelp {
         signatures,

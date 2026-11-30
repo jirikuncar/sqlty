@@ -1,11 +1,3 @@
-"""Rows from SQLAlchemy 2.0: its column types, functions and operators per dialect.
-
-Column axis: every `TypeEngine` of `sqlalchemy.types` and of the dialect's module that
-builds without arguments, compiled to DDL, with its `python_type`. Function axis: the
-generic SQL functions over typed columns, with `func.<name>(...).type.python_type`.
-Operator axis: binary operators between typed columns, with the result's `python_type`.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -14,7 +6,6 @@ from collections.abc import Iterator
 from harness import Row
 
 DIALECTS = {"postgres": "postgresql", "mysql": "mysql", "sqlite": "sqlite"}
-# The typed table the function and operator axes read.
 COLUMNS = {
     "i": "Integer",
     "b": "BigInteger",
@@ -48,7 +39,6 @@ def _python(type_engine: object) -> str | None:
         python = type_engine.python_type  # type: ignore[attr-defined]
     except NotImplementedError:
         return None
-    # SQLAlchemy 2.1 says `object` where 2.0 raised: it has no Python type either way.
     if python is object:
         return None
     module = python.__module__
@@ -68,7 +58,7 @@ def _columns(
             try:
                 type_engine = cls()
                 ddl = type_engine.compile(dialect=engine_dialect)
-            except Exception:  # a type that needs arguments or this dialect lacks
+            except Exception:
                 continue
             if ddl in seen:
                 continue
@@ -88,7 +78,6 @@ def _table(sa: object, engine_dialect: object) -> object:
     metadata = sa.MetaData()
 
     def build(kind: str) -> object:
-        # MySQL's VARCHAR needs a length.
         return sa.String(100) if kind == "String" else getattr(sa, kind)()
 
     columns = [sa.Column(name, build(kind), nullable=False) for name, kind in COLUMNS.items()]
@@ -140,7 +129,7 @@ def _functions(
     for name, call in calls.items():
         try:
             sql = _sql(call, engine_dialect)
-        except Exception:  # a function this dialect can't compile
+        except Exception:
             continue
         yield Row(
             "sqlalchemy",
@@ -179,7 +168,7 @@ def _operators(
     for name, expr in pairs.items():
         try:
             sql = _sql(expr, engine_dialect)
-        except Exception:  # an operator this dialect can't compile
+        except Exception:
             continue
         yield Row(
             "sqlalchemy", version, dialect, "expression", sql, _python(expr.type), name, schema

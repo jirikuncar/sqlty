@@ -1,6 +1,3 @@
-//! What the command line sets over the configuration files: `--config-file`, `--isolated`,
-//! `-c/--config`, `--error/--warn/--ignore`, `--schema`, `--dialect` and `--untyped`.
-
 use std::path::{Path, PathBuf};
 
 use sqlty_python::config;
@@ -33,7 +30,8 @@ pub enum Configs {
 pub struct Flags {
     /// Which configuration each directory reads.
     pub configs: Configs,
-    /// The `-c` assignments, validated; their schema and discovery keys taken out.
+    /// The `-c` assignments, validated; `schema` is taken out into [`Flags::schema`], the
+    /// discovery keys by [`Flags::take_discovery`].
     pub overrides: Table,
     /// `--error/--warn/--ignore`, the last flag of a rule winning.
     pub severities: Vec<(String, String)>,
@@ -47,8 +45,6 @@ pub struct Flags {
     pub cwd: PathBuf,
 }
 
-/// A configuration a directory reads: its table, the directory its paths start from and
-/// how messages name it.
 pub(crate) struct Loaded {
     pub table: Table,
     pub base: Option<PathBuf>,
@@ -95,7 +91,8 @@ impl Flags {
         })
     }
 
-    /// The discovery keys of `-c`: `exclude`, `extend-exclude` and `respect-gitignore`.
+    /// Takes `exclude`, `extend-exclude` and `respect-gitignore` out of the `-c` overrides:
+    /// they choose which files are read, not how a file is checked.
     pub fn take_discovery(&mut self) -> Table {
         ["exclude", "extend-exclude", "respect-gitignore"]
             .into_iter()
@@ -103,7 +100,8 @@ impl Flags {
             .collect()
     }
 
-    /// The discovery keys of `--config-file`.
+    /// The discovery keys of `--config-file`, which hold for every directory; `None`
+    /// without one.
     pub fn fixed_discovery(&self) -> Option<Table> {
         let Configs::File { table, .. } = &self.configs else {
             return None;
@@ -116,14 +114,12 @@ impl Flags {
         )
     }
 
-    /// The severities of `-c rules.X` and `--error/--warn/--ignore`, which win over every file.
     pub(crate) fn rules(&self) -> Vec<(String, String)> {
         let mut rules = config::rule_entries(self.overrides.get("rules"));
         rules.extend(self.severities.iter().cloned());
         rules
     }
 
-    /// Where `key` of a configuration named `label` came from, for messages.
     pub(crate) fn origin(&self, key: &str, label: &str) -> String {
         if self.overrides.contains_key(key) {
             "--config".to_string()
@@ -132,8 +128,6 @@ impl Flags {
         }
     }
 
-    /// The configuration of `directory`, with `-c` and the rule flags on top; `warn` takes
-    /// what a configuration that is not TOML says.
     pub(crate) fn load(
         &self,
         directory: &Path,

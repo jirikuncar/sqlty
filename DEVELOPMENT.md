@@ -39,6 +39,7 @@ runs only it). Each runs when the files it depends on change:
 | `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
+| `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |

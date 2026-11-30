@@ -84,7 +84,6 @@ pub fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
     if dialect != "postgres" {
         return Vec::new();
     }
-    // asyncpg loads a multirange as a list of ranges.
     let (range, multirange) = match driver {
         "psycopg" => (
             "psycopg.types.range.Range",
@@ -713,8 +712,6 @@ pub fn suggest(name: &str, choices: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// `difflib.SequenceMatcher(None, a, b).ratio()`: twice the matched characters over the
-/// total. Junk heuristics never apply, since names are shorter than 200 characters.
 fn ratio(a: &[char], b: &[char]) -> f64 {
     let total = a.len() + b.len();
     if total == 0 {
@@ -723,8 +720,6 @@ fn ratio(a: &[char], b: &[char]) -> f64 {
     2.0 * matched(a, b) as f64 / total as f64
 }
 
-/// Characters in the matching blocks: the longest common run (the earliest in `a`, then in
-/// `b`), then the same on each side of it.
 fn matched(a: &[char], b: &[char]) -> usize {
     let (mut best, mut start_a, mut start_b) = (0, 0, 0);
     for i in 0..a.len() {

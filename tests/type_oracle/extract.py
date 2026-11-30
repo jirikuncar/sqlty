@@ -1,5 +1,3 @@
-"""Find the user-defined row types of a source and resolve their fields, all from the AST."""
-
 from __future__ import annotations
 
 import ast
@@ -44,29 +42,6 @@ def extract_type_definitions(
     helpers: Resolver | None = None,
     module: str | None = None,
 ) -> dict[str, TypeInfo]:
-    """Extract type definitions from Python source code.
-
-    Finds class definitions that are:
-    - ``TypedDict`` subclasses
-    - ``NamedTuple`` subclasses
-    - ``@dataclass``-decorated classes
-    - Pydantic ``BaseModel`` subclasses
-    - ``Protocol`` classes, whose attributes a row must have
-
-    Field types are read from the AST; nothing is imported or executed. Names imported
-    from modules of ``helpers`` (a ``Resolver``) are read from those modules' source,
-    standard-library classes from typeshed's class graph (see ``stdlib``) and Pydantic's
-    types from a table (see ``pydantic_types``); any other imported name is unknown.
-    ``module`` is the name of ``source``, for relative imports.
-
-    Args:
-        source: Python source code, or a ``ParsedSource`` whose tree is reused.
-        helpers: modules of the checked paths.
-        module: dotted name of ``source``.
-
-    Returns:
-        Dictionary mapping type name to TypeInfo.
-    """
     parsed = ParsedSource.of(source)
     if (outlined := outline(parsed)) is None:
         return {}
@@ -76,9 +51,7 @@ def extract_type_definitions(
     imports = parsed.imported_names
     names = ModuleTypes(parsed, helpers, module)
 
-    # Phase 1: AST scan — find recognized classes; TypedDict subclasses
-    # are recognized when their base is a TypedDict defined earlier or imported
-    recognized: list[tuple[ast.ClassDef, str]] = []  # (node, kind)
+    recognized: list[tuple[ast.ClassDef, str]] = []
     typeddict_nodes: dict[str, ast.ClassDef] = {}
     model_nodes: dict[str, ast.ClassDef] = {}
     dataclass_nodes: dict[str, ast.ClassDef] = {}
@@ -113,12 +86,9 @@ def extract_type_definitions(
     if not recognized:
         return {}
 
-    # Phase 2: resolve each class's fields
     result: dict[str, TypeInfo] = {}
     typeddicts = {name: info for name, info in imported_bases.items() if info.kind == "TypedDict"}
-    # Dataclasses and Pydantic models, whose fields their subclasses inherit.
     bases = {name: info for name, info in imported_bases.items() if info.kind != "TypedDict"}
-    # The bases from other modules each class inherits, through those defined in the file too.
     imported: dict[str, list[TypeInfo]] = {}
     for node, kind in recognized:
         keywords = {k.arg: k.value for k in node.keywords if k.arg}
@@ -149,7 +119,6 @@ def extract_type_definitions(
         required -= defaulted
         info = TypeInfo(name=node.name, fields=fields, kind=kind, required=required)
         info.lineno = node.lineno
-        # A row that has a Protocol's attributes may have more.
         info.allows_extra = kind == "Protocol"
         info.module = module
         if kind == "BaseModel":
@@ -163,7 +132,6 @@ def extract_type_definitions(
         known_types = _IMPORTED_TYPES | pydantic_names(model=bool(configs))
         info.field_types = _ast_key_types(nodes, aliases, names, imports, known_types)
         if configs:
-            # Pydantic validates an enum by value: a `str` column fills a `Color` field.
             info.field_types = {
                 n: None if _has_enum(tp) else tp for n, tp in info.field_types.items()
             }
@@ -213,7 +181,6 @@ def _coerced(
     imports: dict[str, str],
     parents: list[TypeInfo],
 ) -> TypeInfo:
-    """``info`` read as a Pydantic validator reads it: every field lax, Pydantic types by input."""
     out = copy.copy(info)
     field_types = _ast_key_types(
         nodes, info.aliases, names, imports, _IMPORTED_TYPES | pydantic_names(model=True)
@@ -227,7 +194,6 @@ def _coerced(
 
 
 def _has_enum(tp: typing.Any) -> bool:
-    """Whether ``tp`` is an ``enum.Enum`` class, or has one among its arguments."""
     enum = stdlib_class("enum.Enum")
     if isinstance(tp, type) and not isinstance(tp, types.GenericAlias):
         return enum is not None and issubclass(tp, enum)

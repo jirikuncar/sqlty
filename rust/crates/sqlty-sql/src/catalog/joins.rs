@@ -1,10 +1,3 @@
-//! The tables a foreign key links to a table, for join completion.
-//!
-//! A table keeps its own foreign keys, child to parent. [`ReferencedBy`] is the reverse,
-//! built once by `load`: the keys pointing at each table, sorted by parent and child name,
-//! so the children of a table whose name starts with a prefix are a binary search and a
-//! walk over the matches.
-
 use std::sync::Arc;
 
 use super::index::split;
@@ -20,13 +13,10 @@ pub struct Join<'a> {
     pub pairs: Vec<(&'a str, &'a str)>,
 }
 
-/// Foreign keys by the table they reference: `(parent key, child key, index of the key in
-/// the child's list)`, sorted by parent, then child name.
 #[derive(Clone, Default)]
 pub(super) struct ReferencedBy(Vec<(Arc<str>, Arc<str>, usize)>);
 
 impl ReferencedBy {
-    /// The reverse of `catalog`'s foreign keys. O(F log F) for F keys.
     pub(super) fn new(catalog: &Catalog) -> Self {
         let mut found = Vec::new();
         for (child, relation) in &catalog.relations {

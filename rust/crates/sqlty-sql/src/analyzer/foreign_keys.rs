@@ -1,14 +1,3 @@
-//! `foreign-key-mismatch`: a foreign key column compared with a column other than itself
-//! or the one it references.
-//!
-//! `orders.customer_id REFERENCES customers (id)` may be compared with `customers.id`,
-//! with `orders.customer_id` of another row, or with a column holding the same keys: one
-//! referencing `customers.id` too, or reaching it through a chain of foreign keys. The
-//! columns of a composite key are compared with their referenced columns of one row, all
-//! of them.
-//!
-//! The comparisons read here are judged by `entity-mismatch` too (see `entities.rs`).
-
 use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::ops::ControlFlow;
@@ -28,24 +17,15 @@ use super::scope::{relation_name, Scope};
 use crate::catalog::ForeignKey;
 use crate::diagnostics::{Diagnostics, Rule};
 
-/// A name a comparison reads, borrowed from the query where it can be.
 type Name<'n> = Cow<'n, str>;
 
-/// A schema table column a comparison reads: names of the query (`'n`), and of the
-/// catalog (`'s`).
 #[derive(Clone)]
 struct Column<'s, 'n> {
-    /// The row it is read from: its source's reference, behind the `IN` subquery it is
-    /// read in.
     row: Name<'n>,
-    /// Its source's reference, for messages.
     reference: Name<'n>,
-    /// The catalog key of its table.
     table: &'s str,
     name: &'s str,
-    /// The foreign keys its table declares.
     keys: Vec<&'s ForeignKey>,
-    /// Read from an enclosing query, which may compare the rest of a key.
     outer: bool,
 }
 
@@ -54,7 +34,6 @@ impl<'s> Column<'s, '_> {
         format!("{}.{}", short(self.table), self.name)
     }
 
-    /// The `(table key, column)` each foreign key of the column references it to.
     fn targets(&self) -> impl Iterator<Item = (&'s str, &'s str)> + Clone + '_ {
         self.keys.iter().filter_map(|fk| {
             let at = fk.columns.iter().position(|c| *c == self.name)?;
@@ -78,7 +57,6 @@ fn owned(name: Name<'_>) -> Name<'static> {
     Cow::Owned(name.into_owned())
 }
 
-/// A column located in its scope, before its table's keys are looked up.
 struct Located<'s, 'n> {
     outer: bool,
     row: Name<'n>,
@@ -101,7 +79,6 @@ impl<'s> Located<'s, '_> {
     }
 }
 
-/// Two columns compared, and where.
 #[derive(Clone)]
 struct Pair<'s, 'n> {
     left: Column<'s, 'n>,
@@ -109,7 +86,6 @@ struct Pair<'s, 'n> {
     span: Span,
 }
 
-/// A comparison of two schema table columns: the foreign keys and the entities it reads.
 #[derive(Clone)]
 struct Compared<'s, 'n> {
     keys: Option<Pair<'s, 'n>>,
@@ -131,30 +107,20 @@ impl<'s> Compared<'s, '_> {
     }
 }
 
-/// A column of a row.
 type RowColumn<'n> = (Name<'n>, Name<'n>);
 
-/// Comparisons that hold together: the terms of one `AND`.
 #[derive(Default)]
 struct Group<'s, 'r> {
     pairs: Vec<Compared<'s, 'r>>,
-    /// The pairs before it come from the enclosing `AND`, judged one by one there.
     seeded: usize,
-    /// `(row, column, value)` of each column equal to a constant or parameter.
     pinned: Vec<(Name<'r>, Name<'r>, String)>,
-    /// `(row, column)` of each column `IS NULL`.
     nulls: Vec<RowColumn<'r>>,
-    /// `(row, column)` pairs of each column `=` another, keys or not, subqueries' included.
     equal: Vec<[RowColumn<'r>; 2]>,
-    /// The rows each term that is no comparison reads: `lower(a.code) = lower(b.code)`.
     unread: Vec<Vec<Name<'r>>>,
-    /// Split into alternatives (`OR` branches, `IN` list items), each judging the keys
-    /// with this group's terms.
     split: bool,
 }
 
 impl<'s, 'r> Group<'s, 'r> {
-    /// An alternative of this group: its terms, and more.
     fn alternative(&self) -> Group<'s, 'r> {
         Group {
             pairs: self.pairs.clone(),
@@ -167,7 +133,6 @@ impl<'s, 'r> Group<'s, 'r> {
         }
     }
 
-    /// This group, owning what it borrowed from the expressions it read.
     fn into_owned(self) -> Group<'s, 'static> {
         let pair = |(row, column): RowColumn<'_>| (owned(row), owned(column));
         Group {
@@ -193,7 +158,6 @@ impl<'s, 'r> Group<'s, 'r> {
         }
     }
 
-    /// The columns and values `=` holds equal, each named by its class.
     fn classes(&self) -> Classes<'_> {
         let mut classes = Classes::default();
         for [a, b] in &self.equal {
@@ -206,14 +170,12 @@ impl<'s, 'r> Group<'s, 'r> {
     }
 }
 
-/// A column of a row, or a constant or parameter.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Node<'g> {
     Column(&'g str, &'g str),
     Value(&'g str),
 }
 
-/// Equality classes of [`Node`]s, a union-find.
 #[derive(Default)]
 struct Classes<'g> {
     parent: FxHashMap<Node<'g>, Node<'g>>,
@@ -234,7 +196,6 @@ impl<'g> Classes<'g> {
         }
     }
 
-    /// Whether `column` of `row` equals `other` of `other_row`.
     fn equal(&self, (row, column): (&str, &str), (other_row, other): (&str, &str)) -> bool {
         fn find<'x>(parent: &FxHashMap<Node<'x>, Node<'x>>, mut node: Node<'x>) -> Node<'x> {
             while let Some(&next) = parent.get(&node) {
@@ -248,11 +209,6 @@ impl<'g> Classes<'g> {
 }
 
 impl<'s> Analyzer<'s> {
-    /// Records, for the comparisons of `select` in `ON`, `USING`, `WHERE` and `HAVING`,
-    /// `foreign-key-mismatch` for a foreign key column compared with a column it does not
-    /// reference and for a composite key compared only in part or across rows, and
-    /// `entity-mismatch` for columns holding keys of different entities, shown only where
-    /// `foreign-key-mismatch` does not report that comparison.
     pub(super) fn check_comparisons(&self, select: &Select, scope: &Scope) {
         if !self.diag.enabled() || !self.judges_names() {
             return;
@@ -336,7 +292,6 @@ impl<'s> Analyzer<'s> {
         }
     }
 
-    /// The schema table column `expr` reads in `scope`, its row behind `subquery`.
     fn locate<'r>(
         &'r self,
         expr: &'r Expr,
@@ -367,7 +322,6 @@ impl<'s> Analyzer<'s> {
         })
     }
 
-    /// `left` compared with `right`, when either holds keys.
     fn compared<'n>(
         &self,
         left: Located<'s, 'n>,
@@ -385,7 +339,6 @@ impl<'s> Analyzer<'s> {
         })
     }
 
-    /// `left` compared with `right`, when either is part of a foreign key.
     fn pair<'n>(
         &self,
         left: Located<'s, 'n>,
@@ -413,8 +366,6 @@ impl<'s> Analyzer<'s> {
         })
     }
 
-    /// A foreign key column may be compared with itself, the column it references, or a
-    /// column holding the same keys. Returns whether it reports the pair.
     fn judge_pair(&self, pair: &Pair<'s, '_>) -> bool {
         let (left, right) = (&pair.left, &pair.right);
         let (to_left, to_right) = (left.targets(), right.targets());
@@ -427,7 +378,6 @@ impl<'s> Analyzer<'s> {
         };
         let catalog = self.schema.catalog();
         let entity = |column: &Column<'s, '_>| catalog.entity(column.table, column.name);
-        // A column of the same name that is no key, of a log or audit table say.
         let unkeyed = |column: &Column<'s, '_>, empty: bool| empty && entity(column).is_none();
         let allowed = (left.table == right.table && left.name == right.name)
             || to_left.clone().any(|target| is(right, target))
@@ -462,9 +412,6 @@ impl<'s> Analyzer<'s> {
         true
     }
 
-    /// Each composite key of a row compared with its referenced columns: all of them, of
-    /// one row. A key column and its referenced column both equal to a constant or
-    /// parameter count as compared.
     fn judge_composites<'r>(
         &self,
         group: &Group<'s, 'r>,
@@ -517,8 +464,6 @@ impl<'s> Analyzer<'s> {
                 .map(|(m, _)| m)
                 .filter(|m| {
                     let other = &*m.columns[0].1.row;
-                    // `p.tree = n.tree` of a self-referencing key reads both ways: the other
-                    // way is part of a complete match.
                     let within = matches.iter().zip(&complete).any(|(whole, complete)| {
                         !std::ptr::eq(*m, whole)
                             && *complete
@@ -526,9 +471,6 @@ impl<'s> Analyzer<'s> {
                                 whole.columns.iter().any(|(_, _, i)| i == index)
                             }) || *whole.columns[0].1.row == *other)
                     });
-                    // `a.tenant_id = b.tenant_id`, which every key of the tenant shares, a
-                    // row of an enclosing query, which may compare the rest, or a term read as
-                    // no comparison relating both rows.
                     !within
                         && !m.shared()
                         && !(m.outer && m.selects_rest(projected))
@@ -599,7 +541,6 @@ impl<'s> Analyzer<'s> {
         }
     }
 
-    /// Records a composite key compared with columns of more than one row.
     fn across_rows(&self, m: &Match) -> bool {
         if m.rows().len() < 2 {
             return false;
@@ -624,17 +565,12 @@ impl<'s> Analyzer<'s> {
     }
 }
 
-/// The columns of a row's composite key compared with their referenced columns.
 struct Match<'s, 'n, 'g> {
     row: Name<'n>,
     table: &'s str,
-    /// The foreign keys of `table`, `fk` among them.
     siblings: &'g [&'s ForeignKey],
-    /// A row of an enclosing query is compared, which may compare the rest of the key.
     outer: bool,
     fk: &'s ForeignKey,
-    /// The position in the key of each column compared, what it is compared with, and
-    /// the index of the pair comparing them.
     columns: Vec<(usize, &'g Column<'s, 'n>, usize)>,
     span: Span,
 }
@@ -647,9 +583,6 @@ impl Match<'_, '_, '_> {
         rows
     }
 
-    /// Whether every column of the key is compared with its referenced column, or equal
-    /// to it through other columns, constants or parameters, or one is NULL, so the key
-    /// references no row.
     fn complete(&self, group: &Group, classes: &Classes) -> bool {
         let other = &*self.columns[0].1.row;
         let null = |column: &String| {
@@ -667,8 +600,6 @@ impl Match<'_, '_, '_> {
             })
     }
 
-    /// Whether the query selects the referenced columns not compared, as `IN (SELECT ...)`
-    /// compares them with the rest of the key of an enclosing query's row.
     fn selects_rest(&self, projected: &[RowColumn]) -> bool {
         let other = &self.columns[0].1.row;
         self.fk.referred.iter().enumerate().all(|(at, referred)| {
@@ -679,8 +610,6 @@ impl Match<'_, '_, '_> {
         })
     }
 
-    /// Whether each column compared is part of another foreign key of the table too, as a
-    /// tenant column every key of a tenant shares.
     fn shared(&self) -> bool {
         self.columns.iter().all(|(at, _, _)| {
             let column = &self.fk.columns[*at];
@@ -691,7 +620,6 @@ impl Match<'_, '_, '_> {
     }
 }
 
-/// A table's name without its schema.
 fn short(table: &str) -> &str {
     table.rsplit('.').next().unwrap_or(table)
 }
@@ -700,18 +628,14 @@ fn list(columns: &[String]) -> String {
     format!("({})", columns.join(", "))
 }
 
-/// Reads the comparisons of conditions into groups of terms that hold together.
 struct Reader<'r, 's> {
     analyzer: &'r Analyzer<'s>,
     scope: &'r Scope,
     subqueries: usize,
-    /// The groups of `OR` branches and `IN` list items, each an alternative.
     groups: Vec<Group<'s, 'r>>,
 }
 
 impl<'r, 's> Reader<'r, 's> {
-    /// Reads the terms of one `AND` into `group`, then each `OR` branch and `IN` list item
-    /// into an alternative of it.
     fn conjunction(&mut self, terms: Vec<&'r Expr>, group: &mut Group<'s, 'r>) {
         let (mut branches, mut lists) = (Vec::new(), Vec::new());
         let mut alternatives = Vec::new();
@@ -753,8 +677,6 @@ impl<'r, 's> Reader<'r, 's> {
         }
     }
 
-    /// Reads `expr` into `group` when it is a comparison, and the alternatives of an `IN`
-    /// list into `alternatives`.
     fn comparison<'g>(
         &mut self,
         expr: &'g Expr,
@@ -818,7 +740,6 @@ impl<'r, 's> Reader<'r, 's> {
         }
     }
 
-    /// Reads `left = right` (`pin`) or `left <> right` into `group`, row values by position.
     fn compare<'g>(
         &self,
         left: &'g Expr,
@@ -858,13 +779,11 @@ impl<'r, 's> Reader<'r, 's> {
                 Some((column, value)) => group.pinned.extend(
                     pinned(pin, value).map(|v| (column.row, Cow::Borrowed(column.name), v)),
                 ),
-                // `lower(w.code) = lower(s.code)`
                 None => group.unread.push(self.rows(&[left, right])),
             },
         }
     }
 
-    /// The rows the columns of `exprs` are read from, outside subqueries.
     fn rows<'g>(&self, exprs: &[&Expr]) -> Vec<Name<'g>> {
         let mut rows = Rows {
             reader: self,
@@ -877,8 +796,6 @@ impl<'r, 's> Reader<'r, 's> {
         rows.rows
     }
 
-    /// `expr IN (SELECT ...)`: each column of `expr` with the subquery's column at its
-    /// position, read in the subquery's scope.
     fn subquery<'g>(&mut self, expr: &'g Expr, subquery: &Query, group: &mut Group<'s, 'g>)
     where
         'r: 'g,
@@ -923,8 +840,6 @@ impl<'r, 's> Reader<'r, 's> {
                     .extend(self.analyzer.compared(left, right, span));
             }
         }
-        // `WHERE u.tenant_id = t.tenant_id` or `= $1` of the subquery ties its row to the
-        // outer one; it is judged where the subquery is analyzed.
         for term in inner.selection.iter().flat_map(conjuncts) {
             let (Expr::BinaryOp {
                 left,
@@ -957,7 +872,6 @@ impl<'r, 's> Reader<'r, 's> {
     }
 }
 
-/// `column` compared with `expr`, when `expr` is a constant or parameter.
 fn constant_of<'s, 'n, 'e>(
     column: Option<Located<'s, 'n>>,
     expr: &'e Expr,
@@ -968,8 +882,6 @@ fn constant_of<'s, 'n, 'e>(
     }
 }
 
-/// The value a column `=` (`pin`) a constant or parameter holds. A `?` or `%s` is a
-/// different parameter each time it is written.
 fn pinned(pin: bool, value: &ValueWithSpan) -> Option<String> {
     match &value.value {
         Value::Null => None,
@@ -978,8 +890,6 @@ fn pinned(pin: bool, value: &ValueWithSpan) -> Option<String> {
     }
 }
 
-/// Visits a term that is no comparison, reading each comparison in it, outside subqueries,
-/// as a group of its own. Subqueries are judged where their columns are read.
 struct Nested<'r, 'a, 's> {
     reader: &'r mut Reader<'a, 's>,
     queries: usize,
@@ -1000,7 +910,6 @@ impl Visitor for Nested<'_, '_, '_> {
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         if self.queries == 0 {
-            // Its rows need not hold for the query's rows: `CASE`, `NOT`, `COALESCE`.
             let mut group = Group {
                 split: true,
                 ..Group::default()
@@ -1016,7 +925,6 @@ impl Visitor for Nested<'_, '_, '_> {
     }
 }
 
-/// Collects the rows of the columns an expression reads, outside subqueries.
 struct Rows<'r, 'a, 's, 'g> {
     reader: &'r Reader<'a, 's>,
     queries: usize,

@@ -1,5 +1,3 @@
-//! `column-alias-count`: a column alias list that does not fit the relation it renames.
-
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -13,7 +11,6 @@ use super::query::{Analyzer, Column};
 use super::scope::Source;
 use crate::diagnostics::Rule;
 
-/// What a column alias list renames.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Renamed {
     Cte,
@@ -23,15 +20,12 @@ pub(super) enum Renamed {
 }
 
 impl Analyzer<'_> {
-    /// Records `column-alias-count` when `alias` names more columns than `columns`, or
-    /// fewer where the database also rejects that; skipped for a width not known.
     pub(super) fn check_alias_count(
         &self,
         alias: &TableAlias,
         columns: &[Column],
         renamed: Renamed,
     ) {
-        // A function of one composite or untyped column returns its fields.
         let composite = renamed == Renamed::Function
             && matches!(columns, [column] if column.python_type.is_none());
         if alias.columns.is_empty() || composite || columns.iter().any(Column::is_unknown_star) {
@@ -40,13 +34,11 @@ impl Analyzer<'_> {
         self.check_alias_width(alias, columns.len(), renamed);
     }
 
-    /// [`Self::check_alias_count`] of a relation `width` columns wide.
     pub(super) fn check_alias_width(&self, alias: &TableAlias, width: usize, renamed: Renamed) {
         let names = alias.columns.len();
         if names == 0 || names == width || !self.diag.enabled() {
             return;
         }
-        // PostgreSQL keeps the remaining names of a shorter list; MySQL and SQLite do not.
         let judged = match self.dialect {
             SqlDialect::Postgres => names > width,
             SqlDialect::Other("duckdb") => {
@@ -73,8 +65,6 @@ impl Analyzer<'_> {
         );
     }
 
-    /// Checks the alias list of a schema table read under `alias` and renames the columns
-    /// of `source` by it.
     pub(super) fn rename_schema_table(&self, alias: &TableAlias, source: &mut Source) {
         let Some(columns) = source
             .table
@@ -89,42 +79,28 @@ impl Analyzer<'_> {
     }
 }
 
-/// The names an alias list gives the columns of a FROM item, indexed both ways.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Renames {
-    /// Each renamed column, in order.
     columns: Vec<Rename>,
-    /// The position in `columns` of each alias and each original name, by lookup key.
     by_alias: HashMap<String, usize>,
     by_original: HashMap<String, usize>,
-    /// The names more than one column has: an alias listed twice, or one a column the list
-    /// does not rename keeps.
     ambiguous: HashSet<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Rename {
-    /// The output name the list gives the column.
     pub(super) alias: String,
-    /// The name of the column in its relation.
     pub(super) original: String,
-    /// The alias as SQL spells it, quotes kept.
     pub(super) spelling: String,
 }
 
-/// What a column name means under an alias list.
 pub(super) enum Named<'r> {
-    /// The column of that name, which the list does not rename.
     Own,
-    /// The column the list renamed from this name.
     From(&'r str),
-    /// None: the list renamed the column of that name.
     Replaced,
 }
 
 impl Renames {
-    /// The renames `alias` gives the columns named `originals`, in order; `None` without a
-    /// column list.
     pub(super) fn new(
         alias: &TableAlias,
         originals: impl Iterator<Item = String>,
@@ -172,7 +148,6 @@ impl Renames {
         Some(Rc::new(renames))
     }
 
-    /// What `column` (case folded) names; the first column of a name several have.
     pub(super) fn named(&self, column: &str) -> Named<'_> {
         match self.by_alias.get(column) {
             Some(&index) => Named::From(&self.columns[index].original),
@@ -181,24 +156,20 @@ impl Renames {
         }
     }
 
-    /// Whether more than one column has the name `column` (case folded).
     pub(super) fn is_ambiguous(&self, column: &str) -> bool {
         self.ambiguous.contains(column)
     }
 
-    /// Whether more than one column has the same name.
     pub(super) fn repeats_a_name(&self) -> bool {
         !self.ambiguous.is_empty()
     }
 
-    /// The rename of the column named `original` in its relation.
     pub(super) fn of(&self, original: &str) -> Option<&Rename> {
         self.by_original
             .get(original)
             .map(|&index| &self.columns[index])
     }
 
-    /// The renames in order.
     pub(super) fn iter(&self) -> impl Iterator<Item = &Rename> {
         self.columns.iter()
     }

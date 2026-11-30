@@ -1,5 +1,3 @@
-//! One check at a time, the newest buffer first.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -27,7 +25,6 @@ pub(crate) fn work<W, F>(
         loaded: HashMap::new(),
     };
     while let Ok(first) = queue.recv() {
-        // Jobs that arrived during the last check: the last edit of a buffer is checked once.
         let mut checks: Vec<Uri> = Vec::new();
         for job in std::iter::once(first).chain(queue.try_iter()) {
             match job {
@@ -56,7 +53,6 @@ struct Workspaces<'a, W, F> {
     open: F,
     roots: &'a [PathBuf],
     settings: &'a Settings,
-    /// By project root; an error is shown once, when the root is first loaded.
     loaded: HashMap<PathBuf, Result<W, String>>,
 }
 
@@ -79,7 +75,6 @@ where
         self.loaded.get_mut(&root)?.as_mut().ok()
     }
 
-    /// Open the workspace of `root` and publish what it finds in files that are not open.
     fn load(&mut self, root: PathBuf, shared: &Shared) {
         let mut loaded = (self.open)(&root, self.settings);
         match &mut loaded {
@@ -89,7 +84,6 @@ where
         self.loaded.insert(root, loaded);
     }
 
-    /// Open every loaded workspace again: its settings or schema changed.
     fn reload(&mut self, shared: &Shared) {
         let roots: Vec<PathBuf> = self.loaded.drain().map(|(root, _)| root).collect();
         let stale: Vec<Uri> = shared.background().drain().map(|(uri, _)| uri).collect();
@@ -105,8 +99,6 @@ where
     }
 }
 
-/// Publish [`Workspace::breaking`] for the files that are not open; an open file's checks
-/// include its own.
 fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
     let found = match workspace.breaking() {
         Ok(found) => found,
@@ -196,8 +188,6 @@ where
     }
 }
 
-/// The edit of `kind`, [`FIX_ALL`](crate::FIX_ALL), [`FORMAT`], [`REWRITE`] or [`STRIP`], to the
-/// whole buffer; `None` when it changes nothing.
 fn source_action<W, F>(
     workspaces: &mut Workspaces<'_, W, F>,
     shared: &Shared,

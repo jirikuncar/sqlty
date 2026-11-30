@@ -1,6 +1,3 @@
-//! The files `sqlty check` reads: the `.py` files under a directory, without what the
-//! excludes and `.gitignore` leave out, and the files a `schema` or `queries` entry names.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -63,7 +60,6 @@ struct State {
     chains: HashMap<PathBuf, Option<Chain>>,
 }
 
-/// The `.gitignore` specs of a directory, from the work tree's root down.
 type Chain = Arc<Vec<(PathBuf, Gitignore)>>;
 
 impl Discovery {
@@ -112,7 +108,6 @@ impl Discovery {
         self
     }
 
-    /// Command-line globs relative to `cwd`: `./gen` and `$PWD/gen` are `gen`.
     fn relative_globs(&self, globs: &[String]) -> Vec<String> {
         globs
             .iter()
@@ -136,13 +131,11 @@ impl Discovery {
             .collect()
     }
 
-    /// The configuration governing `directory` and the directory its paths start from.
     fn config(&self, directory: &Path) -> Result<Option<(Table, PathBuf)>, FindError> {
         let directory = self.resolved(directory);
         if let Some(found) = self.state().configs.get(&directory) {
             return Ok(found.clone());
         }
-        // A file that is not TOML excludes nothing; checking reports it.
         let found = match self.find(&directory) {
             Err(FindError::Syntax(_)) => None,
             found => found?,
@@ -155,8 +148,8 @@ impl Discovery {
         Ok(found)
     }
 
-    /// [`find`] of the absolute normalized `directory`, each directory read once; a file
-    /// the host has not read yet is asked for again.
+    /// [`find`](super::find) of the absolute normalized `directory`, each directory read
+    /// once; a file the host has not read yet is asked for again.
     pub fn find(&self, directory: &Path) -> Result<Option<Arc<Found>>, FindError> {
         if let Some(found) = self.state().found.get(directory) {
             return found.clone();
@@ -269,9 +262,6 @@ impl Discovery {
         self.excludes.path(&self.resolved(path), base, globs)
     }
 
-    /// Whether the entry `name` of `directory` (relative to the globs' base, `None` outside
-    /// it, where only globs without a slash match) matches an exclude glob. A glob without
-    /// a slash matches a name at any depth; every glob matches the relative path.
     fn excluded_entry(&self, name: &str, directory: Option<&str>, globs: &[String]) -> bool {
         self.excludes.entry(name, directory, globs)
     }
@@ -313,7 +303,6 @@ impl Discovery {
             .collect();
         let respects = self.respects_gitignore(current)?;
         let in_repository = entries.iter().any(|(name, _)| name == ".git");
-        // Read when an entry first needs it: a directory with nothing to walk reads none.
         let mut chain = None;
         let (mut files, mut directories) = (Vec::new(), Vec::new());
         for (name, kind) in entries {
@@ -373,8 +362,6 @@ impl Discovery {
         self.chain_in(directory, in_repository)
     }
 
-    /// [`Self::chain`] of a `directory` already listed, which holds `.git` when
-    /// `in_repository`.
     fn chain_in(&self, directory: &Path, in_repository: bool) -> Result<Option<Chain>, FindError> {
         if let Some(chain) = self.state().chains.get(directory) {
             return Ok(chain.clone());
@@ -413,7 +400,6 @@ impl Discovery {
         };
         let mut builder = GitignoreBuilder::new(base);
         for line in text.lines() {
-            // A line git does not read is left out, as git leaves it out.
             let _ = builder.add_line(None, line);
         }
         Ok(builder
@@ -465,8 +451,6 @@ pub fn schema_files(
     Ok((found, empty))
 }
 
-/// Every `*.sql` file under `directory`, sorted by path, not walking into linked
-/// directories.
 fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindError> {
     let mut found = Vec::new();
     let mut todo = vec![directory.to_path_buf()];
@@ -488,15 +472,12 @@ fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindEr
     Ok(found)
 }
 
-/// The files `pattern` matches under `base`, as `glob.glob(pattern, root_dir=base,
-/// recursive=True)` lists them, sorted as their relative paths sort.
 fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathBuf>, FindError> {
     let (root, pattern) = match pattern.strip_prefix('/') {
         Some(rest) => (PathBuf::from("/"), rest),
         None => (base.to_path_buf(), pattern),
     };
     let parts: Vec<&str> = pattern.split('/').filter(|part| !part.is_empty()).collect();
-    // `(relative path, kind)` of what the parts so far match; the root first.
     let mut matched: Vec<(String, Kind)> = vec![(String::new(), Kind::Dir)];
     for (index, part) in parts.iter().enumerate() {
         let last = index + 1 == parts.len();
@@ -551,9 +532,6 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .collect())
 }
 
-/// Whether the `.gitignore` files of the `chain` of its directory ignore the resolved
-/// `path`: those from the root of the work tree down, a deeper file and a later line
-/// overriding, `.git/info/exclude` first.
 fn ignored(chain: Option<&Chain>, path: &Path, is_dir: bool) -> bool {
     let mut verdict = false;
     for (_, spec) in chain.into_iter().flat_map(|chain| chain.iter()) {
@@ -575,8 +553,6 @@ fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, F
     }
 }
 
-/// The entries under `directory` that `**` reaches, by path relative to it: every one whose
-/// name does not start with `.`, walking into directories and the links to them.
 fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
     let mut found = Vec::new();
     let mut todo = vec![String::new()];
@@ -589,7 +565,6 @@ fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)
                 true => name,
                 false => format!("{relative}/{name}"),
             };
-            // A link that loops is walked at most this deep.
             if matches!(kind, Kind::Dir | Kind::LinkedDir) && path.matches('/').count() < 64 {
                 todo.push(path.clone());
             }
@@ -605,9 +580,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    /// Files by absolute path; a directory is every prefix of one, a `None` file a link to
-    /// a directory, `/unread`, a directory `unread` and a file `<unread>` are not read yet,
-    /// a directory `gone` is missing and a file `<binary>` is not UTF-8.
     struct Tree(BTreeMap<PathBuf, Option<&'static str>>);
 
     impl Tree {

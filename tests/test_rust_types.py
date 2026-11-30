@@ -1,11 +1,3 @@
-"""Row types read in Rust (``sqlty_python::types``) against ``tests.type_oracle``.
-
-Every module of the test suite and its docs, and generated ones, must give the same row
-types, field for field, and the same answers on how their field types relate. Raise the
-number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -167,7 +159,6 @@ def corpus() -> typing.Iterator[str]:
 
 
 def test_corpus() -> None:
-    """The sources of the test suite, the modules its strings hold, and the docs' examples."""
     checked = found = 0
     for text in corpus():
         with warnings.catch_warnings():
@@ -177,7 +168,7 @@ def test_corpus() -> None:
             except SyntaxError, ValueError:
                 continue
         if type_definitions(text, "m", VERSION) is None:
-            continue  # more than Rust reads: 256 KiB, a surrogate escape
+            continue
         checked += 1
         found += len(same(text))
     assert checked > 1000 and found > 500
@@ -304,8 +295,6 @@ REAL = [
 
 @pytest.mark.parametrize("first", REAL)
 def test_bases_python_can_combine(first: str) -> None:
-    """Every class of two or three of the real classes: known where ``type()`` builds it,
-    with the same subclasses."""
     head = "import datetime, uuid, decimal, ipaddress\nfrom typing import Any, TypedDict\n"
     pairs = [f"class P{i}({first}, {second}): ...\n" for i, second in enumerate(REAL)]
     triples = [
@@ -324,7 +313,6 @@ def test_bases_python_can_combine(first: str) -> None:
 
 
 def test_python_version() -> None:
-    """A module is known in the Python versions that have it."""
     source = "import asynchat, annotationlib\nclass Row(TypedDict):\n    a: asynchat.async_chat\n    b: annotationlib.Format\n"
     old, new = (type_definitions(source, None, version) for version in ((3, 11), (3, 14)))
     assert old is not None and new is not None
@@ -665,7 +653,6 @@ SIMPLE = st.sampled_from(
 
 @st.composite
 def families(draw: st.DrawFn) -> str:
-    """Classes of one kind, each deriving from some of those before it."""
     headers = FAMILIES[draw(st.sampled_from(sorted(FAMILIES)))]
     out = []
     for i in range(draw(st.integers(2, 4))):

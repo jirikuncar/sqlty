@@ -1,9 +1,3 @@
-"""End-to-end tests for ``sqlty breaking``: two revisions, checked across.
-
-The diagnostics themselves are specified by ``docs/guide/breaking-changes.md``; these
-cover the baselines (git revisions, snapshots, schema files), worktree cleanup,
-directions, paths and exit codes."""
-
 import json
 import os
 import subprocess
@@ -37,7 +31,6 @@ def commit(repo: Path, schema: str, code: str, message: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """A repository whose second commit drops `bio` and adds `handle`, code included."""
     repo = tmp_path / "repo"
     (repo / "app").mkdir(parents=True)
     git(repo, "init", "-q")
@@ -93,7 +86,6 @@ def test_paths_limit_the_files_in_both_revisions(cli: Cli, repo: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-# Only what the paths read is checked out, unless the config reads more.
 @pytest.mark.parametrize(
     ("config", "schema_dir"),
     [
@@ -313,9 +305,6 @@ def test_outside_a_repository_is_an_error(cli: Cli, tmp_path: Path) -> None:
     assert result.stderr.startswith("sqlty: error: fatal: not a git repository")
 
 
-# Severities follow `check`: a finding fails the run only at `error`, and is annotated at
-# its own level. `unknown-function` is `warn` by default, so dropping a function an old
-# query calls is a warning, not a failure.
 FUNCTION_SCHEMA = (
     "CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);\n"
     "CREATE FUNCTION slug(id INTEGER) RETURNS TEXT AS 'SELECT id::text' LANGUAGE sql STRICT;\n"
@@ -528,7 +517,6 @@ def test_query_files_are_compared_in_both_directions(cli: Cli, repo: Path) -> No
 
 @pytest.fixture
 def migrations(tmp_path: Path) -> Path:
-    """A repository whose schema is a directory of migrations, the second adding an index."""
     repo = tmp_path / "repo"
     (repo / "app").mkdir(parents=True)
     (repo / "migrations").mkdir()
@@ -614,7 +602,6 @@ def test_a_baseline_with_the_same_schema_has_no_new_statements(cli: Cli, migrati
 
 
 def configure(repo: Path, where: str, config: str) -> None:
-    """Move the configuration to `where`, committed, leaving the second migration uncommitted."""
     (repo / "pyproject.toml").unlink()
     (repo / where).mkdir(exist_ok=True)
     (repo / where / "pyproject.toml").write_text(config)
@@ -781,7 +768,6 @@ def test_a_migration_two_databases_list_is_reported_once_at_the_stricter_severit
 
 
 def baseline_of(cli: Cli, repo: Path, against: str) -> str:
-    """`HEAD`, or a snapshot of it saved next to the repository."""
     if against == "HEAD":
         return against
     saved = cli(["breaking", "--head", "HEAD", "--save", "../head.json"], {"cwd": repo})

@@ -1,12 +1,5 @@
-// Natural language to SQL in the browser: a small model writes the query and sqlty checks it
-// against the schema, sending the problems back until the query is clean. No DOM: the
-// playground and scripts/ask_eval both use it.
-
 const VENDOR = new URL("../vendor/", import.meta.url).href;
 
-// Picked by scripts/ask_eval (36 questions on PostgreSQL): Coder 1.5B with `rules` 29 exact at
-// 23 s a question on CPU, Coder 0.5B with `examples` 21 at 14 s. Coder 3B scored 31 but is
-// under the Qwen Research License; Qwen3, Qwen3.5, Gemma 3 and Llama 3.2 scored 3 to 19.
 export const MODELS = [
   {
     id: "qwen2.5-coder-1.5b",
@@ -29,14 +22,10 @@ export const MODELS = [
 export const modelUrl = (model) => `https://huggingface.co/${model.repo}/resolve/main/${model.file}`;
 
 const DIALECTS = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite" };
-// A bare --sql string is what the model writes: its being unwrapped is no problem.
 const UNWRAPPED = "stale-rewrite";
 
 export const HERE = "# <the new query goes here>";
 
-// Prompt variants the eval compares (scripts/ask_eval): `rules` adds the instructions small
-// models miss, `examples` two worked questions on another schema, `hints` the columns of the
-// query's tables to sqlty's feedback.
 export const VARIANTS = {
   base: {},
   rules: { rules: true },
@@ -102,7 +91,6 @@ export function messages({ schema, dialect, question, source, rules = false, exa
   ];
 }
 
-// Columns by table, from CREATE TABLE statements.
 export function tables(schema) {
   const found = new Map();
   for (const [, name, body] of schema.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\)\s*;/gi)) {
@@ -115,7 +103,6 @@ export function tables(schema) {
   return found;
 }
 
-// The file around `line` (1-based, the new query goes after it), at most `limit` characters.
 export function around(source, line, limit = 4000) {
   const lines = source.split("\n");
   lines.splice(line, 0, HERE);
@@ -147,8 +134,6 @@ export function problems(engine, { sql, schema, dialect, config = "" }) {
   };
 }
 
-// Ask `complete` (messages in, text out) for a query, and send sqlty's problems back at most
-// `repairs` times. Every attempt is kept, so a caller can show what was fixed.
 export async function answer({ complete, engine, schema, dialect, config, question, source, repairs = 2, ...prompt }) {
   const conversation = messages({ schema, dialect, question, source, ...prompt });
   const known = prompt.hints ? tables(schema) : new Map();
@@ -175,8 +160,6 @@ export async function answer({ complete, engine, schema, dialect, config, questi
   return { sql: attempts.at(-1).sql, attempts };
 }
 
-// What wllama checks before it starts (WebAssembly exception handling and SIMD, the same
-// probes), and OPFS, its only place to cache a model.
 const EXCEPTIONS = [0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 6, 64, 25, 11, 11];
 const SIMD = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11];
 

@@ -1,4 +1,3 @@
-// Package users holds the queries of the example, typed with sqlty.SQL.
 package users
 
 import (

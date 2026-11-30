@@ -10,7 +10,6 @@ import * as vscode from "vscode";
 import { breakingAgainst, checkWorkspace, rules } from "../../workspace";
 import { calls, diagnostics, output, ui, Uri, workspace } from "./vscode";
 
-/** A `sqlty` that prints `stdout` and exits with `code`. */
 function cli(stdout: string, code = 0): { command: string; args: string[] } {
   const path = join(mkdtempSync(join(tmpdir(), "sqlty-cli-")), "sqlty");
   writeFileSync(path, `#!/bin/sh\ncat <<'EOF'\n${stdout}\nEOF\nexit ${code}\n`);

@@ -1,7 +1,3 @@
-//! What sqlparser reads of a query: the `--sql` marker line dropped, psycopg placeholders
-//! as numbered ones, and the syntax it rejects respelled. Every fix is an edit on one token stream
-//! ([`super::tokens`]), so none lands inside a string literal, a quoted name or a comment.
-
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
@@ -11,30 +7,12 @@ use super::dialect::SqlDialect;
 use super::respell::respell;
 use super::tokens::{apply, tokens, Edit, Kind, Token};
 
-/// A leading `--sql` marker line: MySQL only reads `--` followed by whitespace as a comment.
 static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
 
-/// What a psycopg placeholder (`%s`) reads as, in PostgreSQL and elsewhere: a parameter
-/// numbered as none is, which can be NULL since a caller may bind `None`.
 pub(super) const PSYCOPG: [&str; 2] = ["$00", "?00"];
 
-/// What a placeholder its call binds to a value that excludes `None` reads as: numbered as
-/// none is, in PostgreSQL and elsewhere, and never NULL.
 pub(super) const BOUND: [&str; 2] = ["$0", "?0"];
 
-/// `sql` as sqlparser should read it: the `--sql` marker line dropped (a leading space
-/// form like `--sql SELECT 1` leaves nothing), psycopg placeholders (`%s`, `%(name)s`,
-/// `%b`, `%t`) as [`PSYCOPG`] placeholders, values of unknown type, and `%%` as `%`, and the syntax sqlparser
-/// rejects respelled as the closest it reads:
-///
-/// - ISO's `BINARY LARGE OBJECT` as `BLOB` and `T MULTISET` as the array `T[]`;
-/// - in PostgreSQL, `FOR NO KEY UPDATE` as `FOR UPDATE`, `FOR KEY SHARE` as `FOR SHARE`
-///   and `OF` keeping only its first table;
-/// - in PostgreSQL and MySQL, a `TABLE name` query as `SELECT * FROM name`;
-/// - the rest of [`respell`].
-///
-/// A placeholder in a string literal is left alone, as the database would read it, but
-/// `%%` there still becomes `%`, as psycopg sends it.
 pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let marker = SQL_MARKER.find(sql).map_or(0, |marker| marker.end());
     let sql = &sql[marker..];
@@ -70,26 +48,18 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     }
 }
 
-/// A query as sqlparser reads it, from [`parser_input`].
 pub(super) struct Input<'a> {
-    /// The query without [`respell`]'s edits, which MySQL and SQLite name columns from.
     pub(super) source: Cow<'a, str>,
-    /// The query with them, when it has any.
     respelled: Option<String>,
-    /// The length of the `--sql` line before the query.
     marker: usize,
-    /// The edits that made [`Input::text`]: start, end and the length of the new text.
     moves: Vec<(usize, usize, usize)>,
 }
 
 impl Input<'_> {
-    /// What sqlparser parses.
     pub(super) fn text(&self) -> &str {
         self.respelled.as_deref().unwrap_or(&self.source)
     }
 
-    /// Where the byte at `offset` of [`Input::text`] was in the query; an offset inside an
-    /// edit's text maps to the edit's start, or its end with `end`.
     pub(super) fn original(&self, offset: usize, end: bool) -> usize {
         let mut shift = 0isize;
         for &(start, stop, len) in &self.moves {
@@ -105,7 +75,6 @@ impl Input<'_> {
         self.marker + offset.saturating_add_signed(-shift)
     }
 
-    /// [`Input::original`] of each of `sorted` offsets, in one pass over the edits.
     pub(super) fn originals(&self, sorted: &[usize]) -> Vec<usize> {
         let mut moves = self.moves.iter().peekable();
         let mut shift = 0isize;
@@ -138,9 +107,6 @@ impl Input<'_> {
     }
 }
 
-/// Schema DDL with ISO's `BINARY LARGE OBJECT` as `BLOB` and `T MULTISET` as `T[]`, and in
-/// SQLite the array spellings of ORMs as `T ARRAY`: `T[]`, `ARRAY_T` and a bare `ARRAY`
-/// (`ANY ARRAY`).
 pub(crate) fn iso_types(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
@@ -153,8 +119,6 @@ pub(crate) fn iso_types(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
     apply(sql, edits)
 }
 
-/// SQLite's array spelling at token `i` as `T ARRAY`. SQLite accepts any type name, so
-/// `INT[]`, `ARRAY_DATE` and `ARRAY` are only names; the ORMs that declare them store JSON text.
 fn sqlite_array(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     let text = |j: usize| tokens.get(j).map_or("", |t| &sql[t.start..t.end]);
     let token = &tokens[i];
@@ -162,7 +126,6 @@ fn sqlite_array(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
         return;
     }
     let word = text(i);
-    // The type of a column definition, or a type on its own (a `[tool.sqlty.types]` key).
     let declares = i == 0
         || (is_name(text(i - 1))
             && i >= 2
@@ -191,7 +154,6 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
         if dialect == SqlDialect::Postgres && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
         }
-        // sqlparser reads `TABLE name` only after a set operator or a `WITH`.
         let set_operator = |j: usize| {
             ["UNION", "INTERSECT", "EXCEPT"]
                 .iter()
@@ -211,7 +173,6 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
     }
 }
 
-/// ISO types at token `i`: `BINARY LARGE OBJECT` as `BLOB`, `T MULTISET` as `T[]`.
 fn iso_type(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     let word = |j: usize, name: &str| {
         tokens
@@ -225,13 +186,11 @@ fn iso_type(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     }
 }
 
-/// Whether only whitespace, and some, separates `before` from `after`.
 fn spaced(sql: &str, before: &Token, after: &Token) -> bool {
     let gap = &sql[before.end..after.start];
     !gap.is_empty() && gap.bytes().all(|b| b.is_ascii_whitespace())
 }
 
-/// Whether a token is a plain or double-quoted name, or one in backticks.
 fn is_name(text: &str) -> bool {
     text.starts_with(['"', '`'])
         || text
@@ -240,8 +199,6 @@ fn is_name(text: &str) -> bool {
             .is_some_and(|b| b == b'_' || b.is_ascii_alphanumeric())
 }
 
-/// PostgreSQL's row-lock clause at the `FOR` of token `i`, as sqlparser reads it: `NO KEY
-/// UPDATE` as `UPDATE`, `KEY SHARE` as `SHARE`, and `OF` with only its first table.
 fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     let text = |j: usize| tokens.get(j).map_or("", |t| &sql[t.start..t.end]);
     let word = |j: usize, name: &str| {
@@ -285,7 +242,6 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     }
 }
 
-/// psycopg placeholders as [`PSYCOPG`] and `%%` as `%`; in a string literal, only `%%`.
 fn placeholders(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
     let placeholder = PSYCOPG[usize::from(dialect != SqlDialect::Postgres)];
     let bytes = sql.as_bytes();

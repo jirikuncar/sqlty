@@ -18,11 +18,6 @@ pub struct Project(Mutex<Result<Workspace, String>>);
 /// A JSON answer, owned by the engine until [`sqlty_answer_free`].
 pub struct Answer(Vec<u8>);
 
-/// The UTF-8 text at `ptr`, or `""` for none.
-///
-/// # Safety
-///
-/// `ptr` points at `len` bytes, or `len` is 0.
 unsafe fn text<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
     if len == 0 {
         return Ok("");
@@ -116,7 +111,6 @@ pub unsafe extern "C" fn sqlty_severities(
     })
 }
 
-/// The JSON answer of `run` on the workspace of `project`, or of why it could not run.
 fn answer<T>(
     project: &Project,
     request: Result<T, String>,
@@ -135,7 +129,7 @@ fn answer<T>(
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`] and `len` points at a `usize`.
+/// `answer` comes from [`sqlty_query`] or [`sqlty_severities`] and `len` points at a `usize`.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usize) -> *const u8 {
     let answer = unsafe { &*answer };
@@ -143,11 +137,11 @@ pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usi
     answer.0.as_ptr()
 }
 
-/// Free an answer of [`sqlty_query`].
+/// Free an answer of [`sqlty_query`] or [`sqlty_severities`].
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`] and is not used after.
+/// `answer` comes from [`sqlty_query`] or [`sqlty_severities`] and is not used after.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_free(answer: *mut Answer) {
     drop(unsafe { Box::from_raw(answer) });

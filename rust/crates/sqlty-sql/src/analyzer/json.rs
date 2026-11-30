@@ -1,7 +1,3 @@
-//! Shapes of the JSON a query builds: `jsonb_build_object()`, `jsonb_agg()`, `to_jsonb()`,
-//! `->` and friends (PostgreSQL). The column type stays `Any`; the shape is kept next to it
-//! (see [`Column::json`]) so row types can be checked against it.
-
 use std::rc::Rc;
 
 use sqlparser::ast::{BinaryOperator, DataType, Expr, UnaryOperator, Value};
@@ -20,14 +16,12 @@ use super::scope::Scope;
 use super::typed::Typed;
 use super::{Inferred, ANY, DECIMAL};
 
-/// Deepest composite type or array nesting `to_jsonb()` follows.
 const MAX_DEPTH: usize = 8;
 
 fn is_json_type(data_type: &DataType) -> bool {
     matches!(data_type, DataType::JSON | DataType::JSONB)
 }
 
-/// The string literal `expr` is, looking through parentheses and casts to text.
 fn string_literal(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Nested(inner) => string_literal(inner),
@@ -48,7 +42,6 @@ pub(super) fn is_null_literal(expr: &Expr) -> bool {
     }
 }
 
-/// The index `expr` is, such as `0` or `-1`.
 fn index_literal(expr: &Expr) -> Option<i64> {
     match expr {
         Expr::Nested(inner) => index_literal(inner),
@@ -64,7 +57,6 @@ fn index_literal(expr: &Expr) -> Option<i64> {
     }
 }
 
-/// The keys of a text path: `'{a,b}'` or `ARRAY['a', 'b']`.
 fn path_keys(expr: &Expr) -> Option<Vec<String>> {
     match expr {
         Expr::Nested(inner) => path_keys(inner),
@@ -89,8 +81,6 @@ fn path_keys(expr: &Expr) -> Option<Vec<String>> {
     }
 }
 
-/// What `->` or `#>` extracts: its shape, whether it can be missing (SQL `NULL`) and
-/// whether it can be a JSON `null`.
 #[derive(Clone, Debug)]
 pub(super) struct Extracted {
     pub(super) shape: JsonShape,
@@ -106,7 +96,6 @@ impl Extracted {
     };
 }
 
-/// The member `key` of an object or map.
 fn member(base: &JsonShape, key: &str) -> Extracted {
     match base {
         JsonShape::Object(fields) => {
@@ -128,7 +117,6 @@ fn member(base: &JsonShape, key: &str) -> Extracted {
     }
 }
 
-/// An element of an array, missing when the index is out of range.
 fn element(base: &JsonShape) -> Extracted {
     match base {
         JsonShape::Array(value) => Extracted {
@@ -140,8 +128,6 @@ fn element(base: &JsonShape) -> Extracted {
     }
 }
 
-/// `base` followed along the path keys, an array being indexed by a number. A JSON
-/// `null` on the way makes the rest of the path missing.
 fn follow(base: &JsonShape, keys: &[String]) -> Extracted {
     let start = Extracted {
         shape: base.clone(),
@@ -162,7 +148,6 @@ fn follow(base: &JsonShape, keys: &[String]) -> Extracted {
     })
 }
 
-/// The value that is any of `values`; unknown (`Any`) when there are none.
 fn unify_all(values: impl IntoIterator<Item = JsonShape>) -> JsonShape {
     values
         .into_iter()
@@ -171,8 +156,6 @@ fn unify_all(values: impl IntoIterator<Item = JsonShape>) -> JsonShape {
 }
 
 impl<'a> Analyzer<'a> {
-    /// The shape of the JSON a projected expression builds, when it is JSON of a known
-    /// shape; `sql_type` is the type of the expression.
     pub(super) fn column_json(
         &self,
         expr: &Expr,
@@ -188,7 +171,6 @@ impl<'a> Analyzer<'a> {
         Ok((shape != JsonShape::Any).then_some(shape))
     }
 
-    /// The shape of a JSON expression; `Any` when it is not known.
     #[recursive::recursive]
     fn json_shape(&self, expr: &Expr, scope: &Scope) -> Inferred<JsonShape> {
         match expr {
@@ -217,7 +199,6 @@ impl<'a> Analyzer<'a> {
                 else_result,
                 ..
             } => {
-                // A branch is read where its WHEN holds and the earlier ones do not.
                 let mut skipped = self.facts.clone();
                 let mut shapes = Vec::new();
                 for when in conditions {
@@ -250,7 +231,6 @@ impl<'a> Analyzer<'a> {
                 let name = self.builtin_name(&func.name);
                 let args = positional_args(&func.args);
                 match &func.filter {
-                    // The rows of `FILTER (WHERE ...)` satisfy the condition.
                     Some(filter) => {
                         let mut inner = self.clone();
                         inner.facts = self.facts.with(self.learn(filter, true, scope));
@@ -265,8 +245,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// What `left -> right` or `left #> right` (`op` in `expr`) extracts from a JSON value
-    /// of known shape.
     fn extracted(
         &self,
         left: &Expr,
@@ -289,8 +267,6 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// What PostgreSQL's `->` or `#>` in `expr` extracts from a JSON value; `None` for any
-    /// other expression.
     pub(super) fn json_extract(&self, expr: &Expr, scope: &Scope) -> Option<Extracted> {
         if let Expr::Function(func) = expr {
             let name = self.builtin_name(&func.name);
@@ -323,8 +299,6 @@ impl<'a> Analyzer<'a> {
         self.extracted(left, right, expr, scope).ok()
     }
 
-    /// `jsonb_extract_path(base, key, ...)`: `base #> '{key, ...}'` when every key is a
-    /// literal.
     fn extract_path(&self, base: &Expr, keys: &[&Expr], scope: &Scope) -> Inferred<Extracted> {
         let shape = self.json_shape(base, scope)?;
         let keys: Option<Vec<String>> = keys
@@ -334,8 +308,6 @@ impl<'a> Analyzer<'a> {
         Ok(keys.map_or(Extracted::UNKNOWN, |keys| follow(&shape, &keys)))
     }
 
-    /// References of the relations a condition proves present with `r IS NOT NULL` or
-    /// `r.* IS NOT NULL`, which `learn` does not read.
     fn row_guards(&self, cond: &Expr, scope: &Scope) -> Vec<String> {
         match cond {
             Expr::Nested(inner) => self.row_guards(inner, scope),
@@ -366,8 +338,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A JSON operand: a string literal is JSON text where JSON is expected, as in
-    /// `COALESCE(jsonb_agg(x), '[]')`.
     fn json_operand(&self, expr: &Expr, scope: &Scope) -> Inferred<JsonShape> {
         match expr {
             Expr::Value(_) => Ok(string_literal(expr)
@@ -434,8 +404,6 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// `jsonb_build_object(k1, v1, k2, v2, ...)`: an object when every key is a literal,
-    /// else a map of the values.
     fn build_object(&self, args: &[&Expr], scope: &Scope) -> Inferred<JsonShape> {
         if !args.len().is_multiple_of(2) {
             return Ok(JsonShape::Any);
@@ -446,7 +414,6 @@ impl<'a> Analyzer<'a> {
         for pair in args.as_chunks::<2>().0 {
             let value = self.json_value(pair[1], scope)?;
             match string_literal(pair[0]) {
-                // The last of repeated keys wins, as in `jsonb`.
                 Some(key) => {
                     fields.retain(|field| field.name != key);
                     fields.push(JsonField {
@@ -468,7 +435,6 @@ impl<'a> Analyzer<'a> {
         }))
     }
 
-    /// The JSON a SQL value converts to, and whether it can be `null`.
     fn json_value(&self, expr: &Expr, scope: &Scope) -> Inferred<JsonValue> {
         if let Some((reference, row)) = self.whole_row(expr, scope) {
             return Ok(JsonValue::new(
@@ -476,7 +442,6 @@ impl<'a> Analyzer<'a> {
                 row.nullable || self.facts.is_null_extended(&reference),
             ));
         }
-        // psycopg loads a JSON `null` as `None`, like a SQL `NULL`.
         let nullable = self.nullability(expr, scope, &self.facts) == Nullability::Nullable
             || self
                 .json_extract(expr, scope)
@@ -487,8 +452,6 @@ impl<'a> Analyzer<'a> {
         } else {
             self.shape_of_type(&typed, 0)
         };
-        // MySQL has no boolean type: a BOOLEAN column is a TINYINT, which JSON gets as a
-        // number; only TRUE and FALSE are JSON booleans.
         let shape = match (self.dialect, &shape, expr) {
             (SqlDialect::MySql, JsonShape::Boolean, Expr::Value(_)) => shape,
             (
@@ -502,8 +465,6 @@ impl<'a> Analyzer<'a> {
         Ok(JsonValue::new(shape, nullable))
     }
 
-    /// A reference to a whole row (`to_jsonb(t)`, `jsonb_agg(t)`): the source's columns as
-    /// an object, and the reference. A column called like the source wins, as in PostgreSQL.
     fn whole_row(&self, expr: &Expr, scope: &Scope) -> Option<(String, JsonValue)> {
         let Expr::Identifier(ident) = expr else {
             return None;
@@ -527,7 +488,6 @@ impl<'a> Analyzer<'a> {
         Some((reference, JsonValue::new(JsonShape::Object(fields), false)))
     }
 
-    /// The shape of the JSON a column of a CTE, view or derived table holds.
     fn column_shape(&self, expr: &Expr, scope: &Scope) -> JsonShape {
         let Some((_, table, column)) = self.locate_column(expr, scope) else {
             return JsonShape::Any;
@@ -538,7 +498,6 @@ impl<'a> Analyzer<'a> {
             .unwrap_or(JsonShape::Any)
     }
 
-    /// The JSON a column converts to.
     fn column_shape_of(&self, col: &Column) -> JsonShape {
         match (&col.json, col.sql_type.as_deref().map(type_base)) {
             (Some(shape), _) => shape.clone(),
@@ -547,7 +506,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The shape of the JSON a SQL value of this type converts to (`to_jsonb()`).
     fn shape_of_type(&self, typed: &Typed, depth: usize) -> JsonShape {
         if depth > MAX_DEPTH {
             return JsonShape::Any;
@@ -578,17 +536,14 @@ impl<'a> Analyzer<'a> {
             None | Some(ANY) => JsonShape::Any,
             Some("bool") => JsonShape::Boolean,
             Some("int") => JsonShape::Integer,
-            // A value set is its `str` or `int` base.
             Some(python) if crate::values::base(python) == Some("int") => JsonShape::Integer,
             Some("float" | DECIMAL) => JsonShape::Number,
             Some(python) if is_container(python) => JsonShape::Any,
-            // Text, dates, UUIDs, enums, ...: converted to strings.
             Some(_) => JsonShape::String,
         }
     }
 }
 
-/// Whether a Python type is a builtin container, which converts to no known JSON.
 fn is_container(python_type: &str) -> bool {
     ["list[", "dict[", "tuple[", "set["]
         .iter()

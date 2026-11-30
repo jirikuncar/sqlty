@@ -1,8 +1,3 @@
-//! The Python assertions of the mdtest suite (`# error:`, `# rewritten:`, `# fixed:`, ...) and
-//! the SQL ones of `driver` sections, through sqlty-python's public API. sqlty-format runs the
-//! ones that need sqruff (`# formatted:`, `sqruff` diagnostics); pytest runs `# decoded:`,
-//! which needs the Python codec.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -38,11 +33,10 @@ const PYTHON: [&str; 10] = [
     "signature",
     "highlighted",
 ];
-/// `# completions:` lists the first ones, then `...`: the system catalogs make lists long.
 const COMPLETIONS_SHOWN: usize = 10;
 const MAX_QUERY_VARIANTS: i64 = 64;
 
-/// sqruff's findings in a module, as `(message, span, query start)`.
+/// sqruff's findings in a module, passed in so this harness need not depend on sqruff.
 pub type Lint = fn(&str, &str, &ImportStyle) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
 pub type Format = fn(&str, &str, &ImportStyle) -> String;
@@ -107,7 +101,6 @@ impl harness::Runner for Python {
             }
             (None, "sql") => run.queries(&text, own)?,
             (None, _) => run.check(&text, own)?,
-            // `sqlty breaking`: what the other schema adds.
             (Some(against), "sql") => {
                 let own = run.queries(&text, own)?;
                 let found = run.queries(&text, Some(against))?;
@@ -162,7 +155,6 @@ fn key(found: &Diagnostic) -> (usize, &'static str, String) {
     (found.line, found.rule.name(), found.message.clone())
 }
 
-/// Whether the section turns `sqruff` on: its diagnostics need sqlty-format's linter.
 fn lints(section: &Section) -> bool {
     section
         .setting("rules")
@@ -171,7 +163,6 @@ fn lints(section: &Section) -> bool {
         .is_some_and(|severity| severity != "ignore")
 }
 
-/// The settings of a section, read as `tests/_mdtest/runner.py` reads them.
 struct Run<'s> {
     section: &'s Section,
     dialect: &'static str,
@@ -185,7 +176,6 @@ struct Run<'s> {
     variants: Option<usize>,
     coerce: HashSet<String>,
     helpers: Option<Arc<HelperIndex>>,
-    /// The schema of `against.sql`, which `# error:` compares with as `sqlty breaking` does.
     against: Option<Schema>,
     sqruff: Option<(Lint, Format)>,
 }
@@ -368,13 +358,11 @@ impl<'s> Run<'s> {
         })
     }
 
-    /// `core.rewrite_source`: the wrappers, then the JSON and parameter types.
     fn rewrite(&self, text: &str) -> Result<String, String> {
         let rewritten = rewriter::rewrite_source_with(text, &self.options(self.untyped)?, false);
         self.typed(text, rewritten)
     }
 
-    /// `core.fix_source`: the fixes, then the JSON and parameter types.
     fn fix(&self, text: &str) -> Result<String, String> {
         let parsed = Source::new(text, VERSION);
         let fixed = fixer::fix_module(
@@ -399,8 +387,6 @@ impl<'s> Run<'s> {
         Ok(written)
     }
 
-    /// `core.check_source`: the module's diagnostics, its `# sqlty: ignore` comments applied,
-    /// without the `redundant-optional` another of its queries refutes.
     fn check(&self, text: &str, schema: Option<&Schema>) -> Result<Vec<Diagnostic>, String> {
         let options = Options::new(
             self.dialect,
@@ -448,7 +434,6 @@ impl<'s> Run<'s> {
             .collect())
     }
 
-    /// `check` of a `.sql` file of named queries.
     fn queries(&self, text: &str, schema: Option<&Schema>) -> Result<Vec<Diagnostic>, String> {
         let format = self.section.str_setting("query-format").unwrap_or("auto");
         let format = format
@@ -465,7 +450,6 @@ impl<'s> Run<'s> {
         ))
     }
 
-    /// The queries `check` reads, with those helper calls pass.
     fn queries_of<'t>(&self, text: &'t str) -> Result<locate::Queries<'t>, String> {
         let starts: Vec<usize> = Source::new(text, VERSION)
             .map(|parsed| {
@@ -478,7 +462,6 @@ impl<'s> Run<'s> {
         Ok(locate::Queries::new(text, &self.style()?, &starts))
     }
 
-    /// `file:line text` of `range` of the joined schema files.
     fn in_schema(&self, range: std::ops::Range<usize>) -> String {
         let mut start = 0;
         for (name, text) in self.section.schema_files() {
@@ -506,7 +489,6 @@ impl<'s> Run<'s> {
         Ok(start + column - 1)
     }
 
-    /// The imports rewrite adds, which `# rewritten:` leaves out.
     fn imports(&self) -> HashSet<String> {
         let style = self
             .import_style
@@ -526,7 +508,6 @@ impl<'s> Run<'s> {
     }
 }
 
-/// The labelled `.py` files as modules (`pkg/db.py` is `pkg.db`), plus `functions`.
 fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     let modules: Vec<(String, &String)> = section
         .files
@@ -584,8 +565,6 @@ fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     Some(index.build())
 }
 
-/// Whether `requires-python` rules out every Python before 3.15, which reads
-/// `TypedDict(closed=True)`.
 fn requires_closed(requires: &str) -> bool {
     let bound = regex::Regex::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)").unwrap();
     let closed = bound.captures_iter(requires).any(|found| {
@@ -595,7 +574,6 @@ fn requires_closed(requires: &str) -> bool {
     closed
 }
 
-/// The 1-based line and column (in characters) of byte `offset`.
 fn position(text: &str, offset: usize) -> (usize, usize) {
     let offset = offset.min(text.len());
     let before = &text[..offset];
@@ -620,7 +598,6 @@ fn candidate_kind(kind: CandidateKind) -> &'static str {
     }
 }
 
-/// `type` or `type.modifier`, as the LSP legend names them.
 fn highlight_kind(kind: Highlight) -> String {
     std::iter::once(kind.token_type())
         .chain(kind.modifiers().iter().copied())
@@ -628,8 +605,6 @@ fn highlight_kind(kind: Highlight) -> String {
         .join(".")
 }
 
-/// `output`, which must be valid Python with the same comments when `source` is; with
-/// `same_strings`, the same strings too: rewrite and strip only add or remove wrappers.
 fn parses(source: &str, output: String, same_strings: bool) -> Result<String, String> {
     if ruff_python_parser::parse_module(source).is_err() {
         return Ok(output);
@@ -651,8 +626,6 @@ fn parses(source: &str, output: String, same_strings: bool) -> Result<String, St
     Ok(output)
 }
 
-/// `source` without the classes `json-types = "typing.TypedDict"` generates, which are new
-/// code with comments and strings of their own.
 fn without_generated(source: &str) -> String {
     let generated = regex::Regex::new(
         r"# sqlty: generated\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|\w+ = typing\.TypedDict\([^\r\n]*\)\r?\n)",
@@ -675,8 +648,6 @@ fn comments(source: &str) -> Vec<String> {
     found
 }
 
-/// Every string value, implicit concatenation applied, sorted; those in the subscript of a
-/// called wrapper (`SQL[...](...)`) are the row type rewrite writes and strip removes.
 fn strings(source: &str) -> Vec<String> {
     #[derive(Default)]
     struct Strings {
@@ -705,7 +676,6 @@ fn strings(source: &str) -> Vec<String> {
     strings.found
 }
 
-/// `source` without the import lines rewrite adds, also where `;` joins them.
 fn without_imports(source: &str, imports: &HashSet<String>) -> String {
     source
         .lines()
@@ -723,8 +693,6 @@ fn without_imports(source: &str, imports: &HashSet<String>) -> String {
         .join("\n")
 }
 
-/// `# signature:` lines: each overload, the active one after `> ` with its active parameter
-/// in `**`.
 fn signature_lines(help: &analyzer::SignatureHelp) -> String {
     let lines: Vec<String> = help
         .signatures

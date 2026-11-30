@@ -1,5 +1,3 @@
-//! DML statements: whether they return rows and the scope of their target tables.
-
 use std::collections::HashSet;
 
 use sqlparser::ast::{
@@ -32,9 +30,6 @@ pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
     }
 }
 
-/// Whether a query stores its rows instead of returning them: PostgreSQL's
-/// `SELECT ... INTO table`, MySQL's `SELECT ... INTO @variable`. Only the first `SELECT` of
-/// a set operation may have `INTO`.
 pub(super) fn selects_into(body: &SetExpr) -> bool {
     match body {
         SetExpr::Select(select) => select.into.is_some(),
@@ -44,7 +39,6 @@ pub(super) fn selects_into(body: &SetExpr) -> bool {
     }
 }
 
-/// The non-empty top-level RETURNING list of INSERT/UPDATE/DELETE/MERGE.
 pub(super) fn returning(stmt: &Statement) -> Option<&[SelectItem]> {
     let items = match stmt {
         Statement::Insert(insert) => &insert.returning,
@@ -63,7 +57,6 @@ pub(super) fn returning(stmt: &Statement) -> Option<&[SelectItem]> {
     items.as_deref().filter(|items| !items.is_empty())
 }
 
-/// A MERGE's source, which its `RETURNING` reads before the target.
 pub(super) fn merge_source(stmt: &Statement) -> Option<Vec<TableWithJoins>> {
     match stmt {
         Statement::Merge(merge) => Some(vec![TableWithJoins {
@@ -74,8 +67,6 @@ pub(super) fn merge_source(stmt: &Statement) -> Option<Vec<TableWithJoins>> {
     }
 }
 
-/// The references of a MERGE's source when a `WHEN NOT MATCHED BY SOURCE` action returns
-/// target rows that no source row matched: the source's columns are NULL in them.
 pub(super) fn unmatched_sources(stmt: &Statement, dialect: SqlDialect) -> Vec<String> {
     let Statement::Merge(merge) = stmt else {
         return Vec::new();
@@ -93,7 +84,6 @@ pub(super) fn unmatched_sources(stmt: &Statement, dialect: SqlDialect) -> Vec<St
         .collect()
 }
 
-/// The tables of UPDATE's FROM and DELETE's USING, which the statement joins to its target.
 pub(super) fn joined_tables(stmt: &Statement) -> Option<&[TableWithJoins]> {
     match stmt {
         Statement::Update(update) => update.from.as_ref().map(|from| match from {
@@ -106,7 +96,6 @@ pub(super) fn joined_tables(stmt: &Statement) -> Option<&[TableWithJoins]> {
     }
 }
 
-/// The tables MySQL's multi-table UPDATE and DELETE join, the targets among them.
 fn multi_table(stmt: &Statement) -> Option<&[TableWithJoins]> {
     match stmt {
         Statement::Update(update) if !update.table.joins.is_empty() => {
@@ -124,7 +113,6 @@ fn multi_table(stmt: &Statement) -> Option<&[TableWithJoins]> {
     }
 }
 
-/// Tables a DML statement writes to, for resolving RETURNING columns.
 pub(super) fn dml_scope(stmt: &Statement, dialect: SqlDialect) -> Scope {
     match stmt {
         Statement::Insert(insert) => match &insert.table {
@@ -170,9 +158,6 @@ pub(super) fn dml_scope(stmt: &Statement, dialect: SqlDialect) -> Scope {
 }
 
 impl Analyzer<'_> {
-    /// What `RETURNING` knows about the target's columns: those the statement writes with a
-    /// value that is never NULL are not NULL in the rows it returns, and so are those the
-    /// `WHERE` of an UPDATE or DELETE proves, unless an UPDATE sets them.
     pub(super) fn written_facts(&self, stmt: &Statement, scope: &Scope) -> Facts {
         let mut quiet = self.clone();
         quiet.diag = Diagnostics::default();
@@ -180,7 +165,6 @@ impl Analyzer<'_> {
             return self.facts.clone();
         };
         let key = scope.first().and_then(|source| source.table.named());
-        // A `BEFORE` row trigger may change any column of the row `RETURNING` returns.
         let triggers = key.map_or_else(RowEvents::default, |key| self.schema.row_triggers(key));
         let triggered = match stmt {
             Statement::Insert(insert) => {
@@ -207,7 +191,6 @@ impl Analyzer<'_> {
         };
         let learned =
             selection.map_or_else(Learned::default, |cond| quiet.learn(cond, true, scope));
-        // SET reads the row WHERE let through; RETURNING returns it as SET leaves it.
         let seen = self.facts.with(learned.clone());
         let kept = match stmt {
             Statement::Update(update) => {
@@ -245,7 +228,6 @@ impl Analyzer<'_> {
                         .map(|ident| ident.value.clone())
                         .collect()
                 };
-                // `None` for `DEFAULT VALUES`, which writes no column.
                 let values = insert
                     .source
                     .as_deref()
@@ -254,8 +236,6 @@ impl Analyzer<'_> {
                     None => Some(0),
                     Some(values) => values.as_ref().map(Vec::len),
                 };
-                // A column the INSERT leaves out gets its DEFAULT; `VALUES` shorter than the
-                // table leaves out the last columns.
                 let listed: Option<Vec<String>> = if insert.columns.is_empty() {
                     written.map(|count| {
                         table
@@ -303,8 +283,6 @@ impl Analyzer<'_> {
                         action: OnConflictAction::DoNothing,
                         ..
                     })) => inserted,
-                    // A row that conflicts is returned as updated: a column keeps its old value
-                    // unless SET gives it one, which may read the row `EXCLUDED` from `VALUES`.
                     Some(OnInsert::OnConflict(OnConflict {
                         action: OnConflictAction::DoUpdate(update),
                         ..
@@ -366,8 +344,6 @@ impl Analyzer<'_> {
         kept.with(Learned::columns(columns))
     }
 
-    /// The names an INSERT, UPDATE or DELETE reads and writes: its target tables, the
-    /// columns it sets, and those its values, conditions and source query read.
     pub(super) fn dml_names(&self, stmt: &Statement) {
         if !self.diag.enabled() {
             return;
@@ -377,8 +353,6 @@ impl Analyzer<'_> {
             self.check_table(&source.table, None);
         }
         self.check_tenant_dml(stmt);
-        // Conditions and values may also read the tables of UPDATE's FROM and DELETE's USING,
-        // and those MySQL's multi-table UPDATE and DELETE join, targets included.
         let multi = multi_table(stmt);
         let (analyzer, scope) = match (multi, joined_tables(stmt)) {
             (None, None) => (self.clone(), scope),
@@ -395,9 +369,6 @@ impl Analyzer<'_> {
         let check = |expr| analyzer.check_references(expr, &scope);
         match stmt {
             Statement::Insert(insert) => {
-                // Its diagnostics are recorded; the columns give the width of a query source.
-                // Nothing reads the types of a plain VALUES source, and outside PostgreSQL it
-                // is not analyzed: MySQL's may name the columns set before them.
                 let untyped_values = |source: &Query| {
                     self.dialect != SqlDialect::Postgres
                         && insert.returning.is_none()
@@ -449,8 +420,6 @@ impl Analyzer<'_> {
                             self.check_value_count(name, columns.len(), widths.as_deref());
                         }
                     }
-                    // PostgreSQL's `ON CONFLICT DO UPDATE` reads the target and `EXCLUDED`, the
-                    // row that was not inserted. SQLite reads a bare name as the target's.
                     if let (Some(OnInsert::OnConflict(on_conflict)), SqlDialect::Postgres) =
                         (&insert.on, self.dialect)
                     {
@@ -481,7 +450,6 @@ impl Analyzer<'_> {
             }
             Statement::Update(update) => {
                 let targets: Vec<ObjectName> = assigned_columns(&update.assignments);
-                // A target of a join is a column of any of its tables.
                 if multi.is_some() {
                     let exprs = targets.iter().filter_map(|target| {
                         let mut idents = idents(target)?;
@@ -531,8 +499,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Records `insert-value-count` for a row of `widths` values that doesn't match the
-    /// `count` columns an INSERT names.
     fn check_value_count(&self, table: &ObjectName, count: usize, widths: Option<&[usize]>) {
         if !self.judges_names() {
             return;
@@ -542,9 +508,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The checks of an INSERT without a column list, which writes the visible columns of
-    /// `table` in order. PostgreSQL fills the columns past the values with their defaults;
-    /// MySQL and SQLite want a value for each, or none at all (`VALUES ()`, `DEFAULT VALUES`).
     fn check_implicit_columns(&self, table: &ObjectName, widths: Option<&[usize]>) {
         if !self.judges_names() {
             return;
@@ -586,8 +549,6 @@ impl Analyzer<'_> {
         );
     }
 
-    /// Records `insert-missing-column` for each `NOT NULL` column of the schema table
-    /// `table` without a default that the folded column names `set` leave out.
     fn check_missing_columns(&self, table: &ObjectName, set: &[String]) {
         if !self.judges_names() {
             return;
@@ -612,8 +573,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The folded names of `columns`, or of the visible columns of `table` when the list is
-    /// empty.
     pub(super) fn listed(&self, table: &ObjectName, columns: &[ObjectName]) -> Vec<Option<String>> {
         if columns.is_empty() {
             let table = self.schema.table(&table_key(table, self.dialect));
@@ -626,14 +585,11 @@ impl Analyzer<'_> {
             .collect()
     }
 
-    /// The folded name of the column `column` (`col` or `t.col`) names.
     pub(super) fn target_name(&self, column: &ObjectName) -> Option<String> {
         let ident = column.0.last().and_then(|part| part.as_ident())?;
         Some(fold(ident, self.dialect))
     }
 
-    /// [`Analyzer::check_written_value`] of each `SET column = value` and each column of
-    /// `SET (a, b) = (x, y)`.
     fn check_assigned_values(&self, table: &ObjectName, assignments: &[Assignment]) {
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
@@ -642,9 +598,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Records `literal-write` when `value` is a constant the values of `column` of `table`
-    /// (an enum, or a `CHECK (column IN (...))`) leave out. Comparison is exact only in
-    /// PostgreSQL and SQLite: MySQL compares with case-insensitive collations by default.
     fn check_written_value(&self, table: &ObjectName, column: Option<&str>, value: &Expr) {
         if !self.judges_names()
             || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite)
@@ -679,8 +632,6 @@ impl Analyzer<'_> {
         );
     }
 
-    /// Records `unknown-column` for each of `columns` (`col` or `t.col`) that the schema
-    /// table `table` does not have.
     fn check_target_columns(&self, table: &ObjectName, columns: &[ObjectName]) {
         if !self.judges_names() {
             return;
@@ -710,8 +661,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// RETURNING may read the tables of `FROM`, `USING` and `MERGE ... USING`, which are not
-/// resolved here.
 fn other_sources() -> Source {
     Source {
         reference: String::new(),
@@ -721,8 +670,6 @@ fn other_sources() -> Source {
     }
 }
 
-/// The number of values in each row an INSERT writes: those of its VALUES rows, the columns
-/// of its query, or none for `DEFAULT VALUES`. `None` when unknown.
 fn insert_widths(
     insert: &sqlparser::ast::Insert,
     columns: Option<&super::Inferred<Option<Vec<super::query::Column>>>>,
@@ -745,7 +692,6 @@ fn idents(name: &ObjectName) -> Option<Vec<Ident>> {
     name.0.iter().map(|part| part.as_ident().cloned()).collect()
 }
 
-/// The names of the columns `assignments` set one by one, in order.
 pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
     assignments
         .iter()
@@ -756,7 +702,6 @@ pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
         .collect()
 }
 
-/// Each column `assignments` set, with its value: `SET (a, b) = (x, y)` sets `a` to `x`.
 pub(super) fn assigned_values(
     assignments: &[Assignment],
 ) -> impl Iterator<Item = (&ObjectName, &Expr)> {
@@ -775,7 +720,6 @@ pub(super) fn assigned_values(
     })
 }
 
-/// The columns `assignments` set, those of `(a, b) = ...` included.
 fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
     assignments
         .iter()
@@ -786,9 +730,6 @@ fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
         .collect()
 }
 
-/// The expressions of each row `body`, an INSERT source, writes: the rows of `VALUES` and
-/// the items of a `SELECT`, of each side of `UNION` and the left of `EXCEPT` or `INTERSECT`.
-/// A `SELECT` with a `*` gives none; `TABLE t` is read as `SELECT * FROM t`.
 pub(super) fn written_rows<'q>(body: &'q SetExpr, into: &mut Vec<Vec<&'q Expr>>) {
     match body {
         SetExpr::Values(values) => into.extend(values.rows.iter().map(|row| row.iter().collect())),

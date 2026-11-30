@@ -1,5 +1,3 @@
-"""Unit tests of the Python row-type reader, the oracle of ``test_rust_types``."""
-
 import ast
 import datetime
 import sys
@@ -27,8 +25,6 @@ TYPING = "typing" if sys.version_info >= (3, 15) else "typing_extensions"
 
 
 class TestParseTupleAnnotation:
-    """Tests for parse_tuple_annotation."""
-
     def test_single_type(self):
         result = parse_tuple_annotation("tuple[int]")
         assert result == [("_0", "int")]
@@ -64,8 +60,6 @@ class TestParseTupleAnnotation:
 
 
 class TestExtractTypeDefinitions:
-    """Tests for extract_type_definitions."""
-
     def test_typeddict(self):
         source = """
 from typing import TypedDict
@@ -237,7 +231,6 @@ class Config:
         ]
 
     def test_dataclass_with_call_decorator(self):
-        """@dataclass() with parentheses should also be recognized."""
         source = """
 from dataclasses import dataclass
 
@@ -251,7 +244,6 @@ class Item:
         assert types["Item"].kind == "dataclass"
 
     def test_dataclass_frozen(self):
-        """@dataclass(frozen=True) should be recognized."""
         source = """
 from dataclasses import dataclass
 
@@ -266,10 +258,7 @@ class Item:
 
 
 class TestFieldTypes:
-    """Field annotations resolve to ``typing`` objects, read from source."""
-
     def test_field_types_available(self):
-        """A TypedDict's fields resolve to the builtin classes."""
         source = """
 from typing import TypedDict
 
@@ -282,7 +271,6 @@ class User(TypedDict):
         assert user.field_types == {"id": int, "name": str}
 
     def test_datetime_resolved(self):
-        """datetime.datetime annotation resolves to actual datetime class."""
         source = """
 import datetime
 from typing import TypedDict
@@ -298,7 +286,6 @@ class Event(TypedDict):
         assert event.field_types["event_date"] is datetime.date
 
     def test_uuid_resolved(self):
-        """uuid.UUID annotation resolves to actual UUID class."""
         source = """
 import uuid
 from typing import TypedDict
@@ -311,7 +298,6 @@ class Token(TypedDict):
         assert token.field_types["token_id"] is uuid.UUID
 
     def test_optional_kept(self):
-        """``int | None`` keeps its ``None``; the compatibility check unwraps it."""
         source = """
 from typing import TypedDict
 
@@ -325,11 +311,6 @@ class User(TypedDict):
         assert check_type_compatibility(user, "id", "int")
 
     def test_from_datetime_import(self):
-        """'from datetime import datetime' resolves correctly.
-
-        This is a key advantage over AST string comparison where
-        'datetime' != 'datetime.datetime'.
-        """
         source = """
 from datetime import datetime
 from typing import TypedDict
@@ -343,7 +324,6 @@ class Event(TypedDict):
         assert event.field_types["created_at"] is datetime.datetime
 
     def test_dataclass_resolved(self):
-        """Dataclass fields are resolved."""
         source = """
 from dataclasses import dataclass
 
@@ -358,7 +338,6 @@ class Product:
         assert product.field_types == {"id": int, "name": str, "price": float}
 
     def test_namedtuple_resolved(self):
-        """NamedTuple fields are resolved."""
         source = """
 from typing import NamedTuple
 
@@ -372,8 +351,6 @@ class Row(NamedTuple):
 
 
 class TestCheckTypeCompatibility:
-    """Tests for check_type_compatibility using resolved types."""
-
     def _make_type_info(self, source: str, name: str) -> TypeInfo:
         types = extract_type_definitions(source)
         return types[name]
@@ -402,7 +379,6 @@ class User(TypedDict):
         assert check_type_compatibility(user, "id", "int") is False
 
     def test_optional_compatible(self):
-        """int | None should be compatible with int."""
         source = """
 from typing import TypedDict
 
@@ -414,10 +390,6 @@ class User(TypedDict):
         assert check_type_compatibility(user, "id", "int") is True
 
     def test_datetime_via_from_import(self):
-        """'from datetime import datetime' should match 'datetime.datetime'.
-
-        This is the key case where runtime checking beats string comparison.
-        """
         source = """
 from datetime import datetime
 from typing import TypedDict
@@ -440,7 +412,6 @@ class Token(TypedDict):
         assert check_type_compatibility(token, "token_id", "uuid.UUID") is True
 
     def test_unknown_column_type(self):
-        """None column type should always be compatible (can't validate)."""
         source = """
 from typing import TypedDict
 
@@ -451,7 +422,6 @@ class User(TypedDict):
         assert check_type_compatibility(user, "id", None) is True
 
     def test_missing_field(self):
-        """Field not in the type should return False."""
         source = """
 from typing import TypedDict
 
@@ -463,8 +433,6 @@ class User(TypedDict):
 
 
 class TestTypedDictQualifiers:
-    """Qualifiers and PEP 728 metadata."""
-
     SOURCE = """\
 {imports}
 from {typing} import Never, NotRequired, ReadOnly, TypedDict
@@ -600,8 +568,6 @@ def test_a_functional_named_tuple_with_a_field_not_a_pair_is_skipped():
 
 
 class TestTypedDictInheritance:
-    """PEP 728 inheritance errors and openness fallback."""
-
     CASES: typing.ClassVar = {
         "AddsKey": ["AddsKey cannot add key 'name' to closed base Closed"],
         "Widens": ["Widens cannot set extra_items=str: base Closed is closed"],
@@ -691,7 +657,6 @@ def test_subtype_and_consistency(src, dst, subtype, consistent):
     ],
 )
 def test_field_accepts(annotation: str, column: str | None, ok: bool):
-    """String-only annotations (``SQL[tuple[...]]`` items) use the same subtype check."""
     assert field_accepts(annotation, column) is ok
 
 
@@ -810,7 +775,6 @@ def test_application_imports_are_not_executed(marker_module) -> None:
 
 
 def test_type_modules_allow_imports() -> None:
-    """``type-modules`` is gone: ``check`` imports no module, so the key is rejected."""
     with pytest.raises(
         ValueError, match="'type-modules' in \\[tool.sqlty\\]: removed, since `check`"
     ):
@@ -835,7 +799,6 @@ q = SQL[User]("--sql\\nSELECT 1::INTEGER AS id")
 
 
 def test_every_inferred_python_type_is_checked():
-    """A Python type the Rust engine infers but the row-type checks don't know is never checked."""
     from sqlty._core import python_types
     from tests.type_oracle.info import PYTHON_TYPE_MAP
 
@@ -844,7 +807,6 @@ def test_every_inferred_python_type_is_checked():
 
 
 def test_stdlib_table_matches_typeshed() -> None:
-    """``_stdlib.py`` is what typeshed gives (``make generate-stdlib-types``)."""
     import importlib.util
 
     path = Path(__file__).resolve().parent.parent / "scripts" / "generate_stdlib_types.py"

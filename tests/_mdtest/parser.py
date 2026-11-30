@@ -1,14 +1,3 @@
-"""Markdown -> test sections.
-
-A heading opens a section; sections with assertions are tests. Setup
-(``toml`` config and labelled files) is inherited by nested sections, code
-never is.
-
-Each code block with assertions is a unit: a ``sql`` block on its own, a
-``python`` block together with the assertion-free python blocks right before
-it (literate setup). Blocks after it are not part of it.
-"""
-
 from __future__ import annotations
 
 import re
@@ -62,7 +51,6 @@ PY_KINDS: tuple[Kind, ...] = (
     "highlighted",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
-# Where `# completions:`, `# hover:`, `# definition:` and `# signature:` ask; removed from the code every assertion reads.
 CURSOR = "<CURSOR>"
 
 _PY_ASSERTION = re.compile(rf"^(\s*)#\s+({'|'.join(PY_KINDS)})(\[[^\]]*\])?:(?: (.*))?$")
@@ -87,19 +75,17 @@ class ParseError(Exception):
 class Assertion:
     kind: Kind
     expected: str
-    line: int  # md line of the first comment line
-    span: int = 1  # consecutive comment lines merged into ``expected``
+    line: int
+    span: int = 1
     comment: str = "#"
     indent: str = ""
-    target: int | None = None  # ``error``: md line of the code it applies to
-    trailing: bool = False  # ``error`` written at the end of its code line
-    range: str | None = None  # ``error[9:19]``: the columns the diagnostic underlines
+    target: int | None = None
+    trailing: bool = False
+    range: str | None = None
 
 
 @dataclass
 class Code:
-    """Source with assertion comments removed; ``md_lines[i]`` maps line ``i + 1``."""
-
     text: str
     md_lines: list[int]
 
@@ -107,11 +93,9 @@ class Code:
 @dataclass
 class Unit:
     lang: Literal["python", "sql"]
-    lines: list[tuple[int, str]]  # (md line, text), assertion comments removed
+    lines: list[tuple[int, str]]
     assertions: list[Assertion]
-    # A ```` ```sql migration ```` block: a migration run on top of `against.sql`.
     migration: bool = False
-    # A ```` ```sql schema ```` block: the schema itself, whose `-- error:` `sqlty check` reports.
     schema: bool = False
 
     @property
@@ -121,7 +105,6 @@ class Unit:
 
     @property
     def cursor(self) -> tuple[int, int] | None:
-        """The 1-based line and column of the ``<CURSOR>`` marker, which ``code`` leaves out."""
         for line, (_, text) in enumerate(self.lines, 1):
             if (column := text.find(CURSOR)) >= 0:
                 return line, column + 1
@@ -138,7 +121,7 @@ class Section:
     files: dict[str, str] = field(default_factory=dict)
     directives: dict[str, str] = field(default_factory=dict)
     units: list[Unit] = field(default_factory=list)
-    setup: list[tuple[int, str]] = field(default_factory=list)  # python awaiting a unit
+    setup: list[tuple[int, str]] = field(default_factory=list)
 
     @property
     def name(self) -> str:
@@ -146,11 +129,9 @@ class Section:
 
     @property
     def schema_sql(self) -> str | None:
-        """The ``schema`` files, joined in order."""
         return self.joined(self.settings.get("schema", []))
 
     def joined(self, schema: str | list[str]) -> str | None:
-        """The files ``schema`` names, joined in order; ``None`` when it names none."""
         names = [schema] if isinstance(schema, str) else schema
         return "\n".join(self.files[n] for n in names) if names else None
 
@@ -180,9 +161,6 @@ class Section:
 
 
 def parse(path: Path, text: str | None = None) -> list[Section]:
-    """Parse a Markdown file into sections that carry assertions."""
-    # Lines end at `\n` only, as the updater and the Rust harness count them: `splitlines`
-    # also breaks at form feeds and other separators a code block may hold.
     lines = (path.read_text() if text is None else text).removesuffix("\n").split("\n")
     root = Section(path=path, titles=[], level=0, line=0)
     stack = [root]
@@ -343,7 +321,6 @@ def _add_sql(
 
 
 def _append(assertions: list[Assertion], new: Assertion) -> None:
-    """Merge a comment continuing the previous assertion of the same kind."""
     prev = assertions[-1] if assertions else None
     if (
         new.kind != "error"

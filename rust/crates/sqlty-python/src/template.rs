@@ -1,9 +1,3 @@
-//! Reading a t-string as a query: a field that only passes a value becomes a `%s`
-//! placeholder. psycopg's `:s`, `:b` and `:t` only choose the wire format; in a module
-//! that uses psycopg, its `:l` literal is a value too, its `:i` identifier is read where
-//! it can't change the result columns, and its `:q` snippet is inlined when it names a
-//! template of the module.
-
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -12,33 +6,23 @@ use sqlty_sql::analyzer::{parse_error, returns_rows};
 use crate::rewriter::marked_query;
 use crate::tokens::{field_end, string_end, tokenize, Kind};
 
-/// An import of psycopg or of sqlty's psycopg helpers.
 static PSYCOPG: LazyLock<Regex> = LazyLock::new(|| {
     sqlty_sql::regex(
         r"(?m)^[ \t]*(?:(?:import|from)[ \t]+(?:sqlty\.drivers\.)?psycopg\b|from[ \t]+sqlty\.drivers[ \t]+import\b[^\n]*\bpsycopg\b)",
     )
 });
 
-/// What a `:i` field reads as, so the query still parses.
 const IDENTIFIER: &str = "\"sqlty_identifier\"";
 
-/// What a field that passes a value reads as.
 const PLACEHOLDER: &str = "%s";
 
-/// What a `:l` field reads as where a placeholder doesn't parse.
 const LITERAL: &str = "'sqlty_literal'";
 
-/// How deep `:q` snippets may nest, which also stops a template that names itself.
 const NESTING: usize = 8;
 
-/// The text of a t-string literal (prefix and quotes included) of the module `source` as
-/// a query: each field that passes a value becomes a `%s` placeholder, `{{` and `}}`
-/// become braces, and a `%` of the text is escaped as `%%`. `Err` holds the first field
-/// that changes the SQL in a way sqlty can't follow, such as `{name!r}` or `{x:>10}`.
 pub(crate) fn template_content(literal: &str, source: &str) -> Result<String, String> {
     let read = |value| read(literal, source, 0, value);
     let mut query = read(PLACEHOLDER)?;
-    // A `:l` field also goes where a parameter can't, such as `NOTIFY`'s payload.
     if query.literal
         && marked_query(&query.sql).is_some_and(|sql| parse_error(&sql, "postgres").is_some())
     {
@@ -54,16 +38,12 @@ pub(crate) fn template_content(literal: &str, source: &str) -> Result<String, St
     }
 }
 
-/// A t-string read as a query.
 struct Query {
     sql: String,
-    /// The first `:i` field.
     identifier: Option<String>,
-    /// Whether a `:l` field was read.
     literal: bool,
 }
 
-/// The query of `literal`, with `value` for each `:l` field.
 fn read(literal: &str, source: &str, depth: usize, value: &str) -> Result<Query, String> {
     let quoted = literal.trim_start_matches(|c: char| c.is_ascii_alphabetic());
     let triple = quoted.starts_with("\"\"\"") || quoted.starts_with("'''");
@@ -139,8 +119,6 @@ fn read(literal: &str, source: &str, depth: usize, value: &str) -> Result<Query,
     })
 }
 
-/// A replacement field split into its expression and the rest: `""`, or a `:spec`.
-/// `None` for a conversion (`!r`), a nested spec or a `{x=}` debug field.
 fn split_field(field: &str) -> Option<(&str, &str)> {
     let bytes = field.as_bytes();
     let mut depth = 0usize;
@@ -176,8 +154,6 @@ fn split_field(field: &str) -> Option<(&str, &str)> {
     (!field.trim().is_empty()).then_some((field, ""))
 }
 
-/// The t-string literal `name` is assigned at module level of `source`, when that is
-/// the name's only module-level assignment.
 fn module_template<'a>(name: &str, source: &'a str) -> Option<&'a str> {
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return None;
@@ -205,7 +181,6 @@ fn module_template<'a>(name: &str, source: &'a str) -> Option<&'a str> {
         .then(|| text(value))
 }
 
-/// Whether `at` starts its line: a module-level statement, not an indented one.
 fn line_start(source: &str, at: usize) -> bool {
     at == 0 || source.as_bytes()[at - 1] == b'\n'
 }
