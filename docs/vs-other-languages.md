@@ -27,7 +27,7 @@ art. None was run hands-on, so every fact comes from the project's own README or
 | [postgresql-typed](https://github.com/dylex/postgresql-typed) | Haskell | `[pgSQL\|...\|]` quasi-quotes | Template Haskell asks the database at compile time | Yes | PostgreSQL |
 | [Cornucopia](https://github.com/cornucopia-rs/cornucopia) | Rust | `.sql` files with `--!` names | Prepares queries on a database | Yes | PostgreSQL |
 | [Squirrel](https://github.com/giacomocavalieri/squirrel) | Gleam | One query per `.sql` file | Connects to PostgreSQL | Yes | PostgreSQL 16+ |
-| SQLTy | Python | Inline strings, `.sql` query files | Your `CREATE TABLE` files and migrations | No | PostgreSQL, MySQL, SQLite |
+| SQLTy | Python; Go in preview | Inline strings, `.sql` query files | Your `CREATE TABLE` files and migrations | No | PostgreSQL, MySQL, SQLite |
 
 ## What they share with SQLTy
 
@@ -44,13 +44,13 @@ art. None was run hands-on, so every fact comes from the project's own README or
 ## When to look elsewhere
 
 If you write Java, Kotlin, Scala, Haskell, Rust or Gleam, use your language's tool. SQLTy checks
-Python.
+Python, and Go in preview.
 
 ## Common questions
 
 ### Does SQLTy check Java, Kotlin or Rust code?
 
-No. SQLTy checks Python. Rust support is tracked in
+No. SQLTy checks Python, and Go in preview. Rust support is tracked in
 [#855](https://github.com/jirikuncar/sqlty/issues/855).
 
 ## Sources
