@@ -292,6 +292,20 @@ class Row(TypedDict):
 # rows:   f5: Tuple[int] -> tuple[int]
 ```
 
+### Nested format specs
+
+CPython's tokenizer limits format specs to two levels within one f-string; an f-string
+nested in a field starts its own count.
+
+```python
+from typing import Annotated, TypedDict
+
+class Row(TypedDict):
+    a: Annotated[int, f'{r:{(lambda:f'{f'{'':}':{''}}')}}']
+# rows: Row TypedDict
+# rows:   a: Annotated[int, f'''{r:{(lambda: f"""{f"{'':}":{''}}""")}}'''] -> int
+```
+
 ## NewType
 
 Only a `NewType` of a type expression, named as its variable, is one.
