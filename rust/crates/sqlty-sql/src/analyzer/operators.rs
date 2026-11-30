@@ -413,7 +413,8 @@ fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
 }
 
 /// MySQL's aggregation of the types of `CASE`, `IF`, `COALESCE` or `UNION` inputs: numbers
-/// widen, temporal types meet at `DATETIME`, a binary string wins and other mixes are text.
+/// widen, temporal types meet at `DATETIME`, a binary string or `BIT` wins over non-numbers
+/// and other mixes are text.
 fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
     const TEMPORAL: [&str; 4] = ["DATE", "TIME", "DATETIME", "TIMESTAMP"];
     const BINARY: [&str; 6] = [
@@ -438,6 +439,17 @@ fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
             || BINARY.contains(&ty)
             || matches!(ty, "TEXT" | "VARCHAR" | "CHAR" | "JSON")
     };
+    if a != b && (a == "BIT" || b == "BIT") {
+        let other = if a == "BIT" { b } else { a };
+        // As MySQL 8 merges them: a number, unsigned when the other is, else a binary string.
+        return Some(match (other, mysql_integer(other)) {
+            ("FLOAT" | "REAL" | "DOUBLE", _) => "DOUBLE",
+            (_, Some((4, true))) => "UBIGINT",
+            ("YEAR", _) | (_, Some((_, true))) => "UINT",
+            _ if rank(other).is_some() => "DECIMAL",
+            _ => "VARBINARY",
+        });
+    }
     if !known(a) || !known(b) {
         return None;
     }

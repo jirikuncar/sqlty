@@ -63,6 +63,28 @@ SELECT ISNULL(note) AS a FROM events
 -- columns: a: int (BIGINT)
 ```
 
+### `BIT` operands
+
+A `BIT` value meets a number as a number and anything else as a binary string.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE flags (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, ratio DOUBLE NOT NULL, born YEAR NOT NULL, big BIGINT UNSIGNED NOT NULL, name VARCHAR(5) NOT NULL);
+```
+
+```sql
+SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS c, COALESCE(bits, born) AS d, COALESCE(bits, big) AS e, COALESCE(bits, name) AS f, COALESCE(bits, b'1') AS g, COALESCE(bits, bits) AS h FROM flags
+-- columns: a: decimal.Decimal (DECIMAL)
+-- columns: b: decimal.Decimal (DECIMAL)
+-- columns: c: float (DOUBLE)
+-- columns: d: int (UINT)
+-- columns: e: int (UBIGINT)
+-- columns: f: bytes (VARBINARY)
+-- columns: g: bytes (VARBINARY)
+-- columns: h: bytes (BIT(8))
+```
+
 ## Grouping
 
 `GROUPING` tells a `WITH ROLLUP` super-aggregate row by a non-null `int`.
