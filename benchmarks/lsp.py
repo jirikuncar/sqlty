@@ -145,7 +145,11 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
     position["character"] += len("FROM t")
     times: dict[str, list[float]] = {method: [] for method in REQUESTS}
     for method, count in REQUESTS.items():
-        params = doc if method.startswith("textDocument/semanticTokens") else {**doc, "position": position}
+        params = (
+            doc
+            if method.startswith("textDocument/semanticTokens")
+            else {**doc, "position": position}
+        )
         for _ in range(count):
             t = time.perf_counter()
             result = server.request(method, params)
