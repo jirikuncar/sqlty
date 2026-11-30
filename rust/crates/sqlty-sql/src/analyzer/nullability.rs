@@ -32,7 +32,7 @@ use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
 use super::scope::{table_source, Scope};
 use crate::catalog::fold;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Whether a column can be NULL.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,8 +66,8 @@ impl Nullability {
 pub(super) struct Facts {
     /// References of relations an outer join null-extends: all their columns can be NULL.
     null_extended: Rc<Vec<String>>,
-    /// `(reference, column)` pairs the conditions in force rule out as NULL.
-    pub(super) non_null: Rc<Vec<(String, String)>>,
+    /// The columns of each reference that the conditions in force rule out as NULL.
+    pub(super) non_null: Rc<FxHashMap<String, FxHashSet<String>>>,
     /// References whose relation has a row in each result row: a null-extended relation
     /// with a column the conditions rule out as NULL cannot be the all-NULL row.
     pub(super) present: Rc<Vec<String>>,
@@ -139,10 +139,10 @@ impl Facts {
                 .any(|(r, key)| r == reference && key.iter().all(|(r, c)| self.is_non_null(r, c)))
     }
 
-    fn is_non_null(&self, reference: &str, column: &str) -> bool {
+    pub(super) fn is_non_null(&self, reference: &str, column: &str) -> bool {
         self.non_null
-            .iter()
-            .any(|(r, c)| r == reference && c == column)
+            .get(reference)
+            .is_some_and(|columns| columns.contains(column))
     }
 
     /// Whether no row can satisfy these facts: a column is proven both NULL and not NULL,
@@ -189,7 +189,9 @@ impl Facts {
             }
         }
         forget(&mut self.null_extended, |r| shadowed(r));
-        forget(&mut self.non_null, |(r, _)| shadowed(r));
+        if self.non_null.keys().any(&shadowed) {
+            Rc::make_mut(&mut self.non_null).retain(|r, _| !shadowed(r));
+        }
         forget(&mut self.present, |r| shadowed(r));
         forget(&mut self.matched, |(r, key)| {
             shadowed(r) || key.iter().any(|(r, _)| shadowed(r))
@@ -1218,14 +1220,17 @@ impl<'a> Analyzer<'a> {
                 },
                 None => when.condition.clone(),
             };
-            let taken = skipped.with(self.learn(&condition, true, scope));
-            if reached(&taken) {
-                results.push(self.branch_nullability(&when.result, scope, &taken));
+            {
+                let taken = skipped.with(self.learn(&condition, true, scope));
+                if reached(&taken) {
+                    results.push(self.branch_nullability(&when.result, scope, &taken));
+                }
             }
+            // `taken` is gone, so what the next `WHEN` adds goes into these lists in place.
             let unmatched = self.learn_not_true(&condition, scope, &skipped);
             skipped = skipped
-                .with(unmatched)
-                .with(self.learn_skipped(&condition, scope));
+                .and(unmatched)
+                .and(self.learn_skipped(&condition, scope));
         }
         // Without ELSE, a row no WHEN matches yields NULL.
         if reached(&skipped) {

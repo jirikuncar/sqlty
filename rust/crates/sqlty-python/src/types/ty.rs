@@ -644,6 +644,12 @@ mod tests {
                     }));
                 }
                 assert_eq!(chain.admits_none(), Some(true));
+                let Ty::NewType(top) = &chain else {
+                    unreachable!()
+                };
+                let shared = top.supertype.clone();
+                drop(chain);
+                assert_eq!(shared.admits_none(), Some(true));
             })
             .map(std::thread::JoinHandle::join);
         assert!(matches!(dropped, Ok(Ok(()))));
