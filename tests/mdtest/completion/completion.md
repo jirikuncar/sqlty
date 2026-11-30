@@ -1,6 +1,6 @@
 # Completion
 
-`core.complete_source` lists the table, column and function names that can be typed at a cursor in
+`core.complete_source` lists the table, column and function names and the keywords that can be typed at a cursor in
 a query string. A string gets completion exactly when `sqlty check` checks it. The
 `<CURSOR>` marks where the cursor is; `# completions:` lists `label kind detail`.
 
@@ -32,6 +32,8 @@ fetch_all("SELECT <CURSOR> FROM users", tuple[int, str])
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ## Configured function
@@ -158,11 +160,27 @@ q = "--sql\nSELECT * FROM orders JOIN us<CURSOR>"
 
 ## Prefix
 
-Only names that start with the word before the cursor complete.
+Names that start with the word before the cursor complete first.
 
 ```python
 q = "--sql\nSELECT * FROM users u WHERE u.e<CURSOR>"
 # completions: email column u
+```
+
+## Subsequence
+
+Columns and CTEs also match when the typed letters appear in order, the first at the start
+of a word: names whose words start with them (`uid` and `u_i` for `user_id`) come after the
+prefix matches, then the rest. Tables match by prefix only.
+
+```python
+q = "--sql\nSELECT uid<CURSOR> FROM orders"
+# completions: user_id column orders
+```
+
+```python
+q = "--sql\nWITH recent_orders AS (SELECT 1) SELECT * FROM ro<CURSOR>"
+# completions: recent_orders cte -
 ```
 
 ## Qualified names
@@ -209,6 +227,8 @@ q = "--sql\nSELECT <CURSOR> FROM users u JOIN users v ON u.id = v.id"
 # completions: v.email column v
 # completions: v.id column v
 # completions: v.name column v
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ```python
@@ -216,6 +236,8 @@ q = "--sql\nSELECT <CURSOR> FROM users, users"
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ## Columns before FROM
@@ -394,7 +416,17 @@ run(query<CURSOR>)
 
 ```python
 q = "--sql\nSELECT * FROM users <CURSOR>"
-# completions: None
+# completions: WHERE keyword -
+# completions: JOIN keyword -
+# completions: LEFT JOIN keyword -
+# completions: INNER JOIN keyword -
+# completions: CROSS JOIN keyword -
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: ...
 ```
 
 ## Tables by the selected columns

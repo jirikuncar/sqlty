@@ -173,6 +173,78 @@ def remove(conn: Conn, age: bytes) -> None:
     conn.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
+### Subscripted, in a `type` alias too
+
+`Connection[Row]` is a `Connection`, whatever its row type.
+
+```python
+from psycopg import AsyncConnection, Connection, Cursor
+
+type Conn = Connection[tuple[object, ...]]
+type Generic[R] = Connection[R]
+
+async def remove(
+    bare: Connection,
+    conn: Connection[tuple[object, ...]],
+    aconn: AsyncConnection[dict[str, object]],
+    cur: Cursor[tuple[int]],
+    aliased: Conn,
+    generic: Generic[tuple[int]],
+    age: bytes,
+) -> None:
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    bare.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    conn.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    await aconn.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    cur.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    aliased.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    generic.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    aliased.execute("DELETE FROM users WHERE age = %s", (age,))
+```
+
+#### A `type` statement is only an annotation
+
+Its value is never evaluated as a query or a connection, and it rebinds the name.
+
+```python
+import psycopg
+
+type Q = "DELETE FROM users WHERE age = %s"
+type conn = psycopg.connect("dbname=x")
+Conn = psycopg.Connection
+type Conn = int
+
+def remove(c: psycopg.Connection, other: Conn, age: bytes) -> None:
+    c.execute(Q, (age,))
+    conn.execute("DELETE FROM users WHERE age = %s", (b"1",))
+    other.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error:
+```
+
+#### Through an older alias
+
+```python
+from typing import TypeAlias
+from psycopg import Connection
+
+Conn = Connection[tuple[object, ...]]
+Typed: TypeAlias = Connection[tuple[int]]
+
+def remove(conn: Conn, typed: Typed, age: bytes) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    typed.execute("DELETE FROM users WHERE age = %s", (age,))
+```
+
 ## Unrecognised receivers and unknown arguments are skipped
 
 ```python

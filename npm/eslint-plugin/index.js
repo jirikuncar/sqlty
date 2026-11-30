@@ -138,7 +138,7 @@ const checkSql = {
         for (const problem of found.problems) {
           const loc = { start: sourceCode.getLocFromIndex(problem.start), end: sourceCode.getLocFromIndex(problem.end) };
           const fixes = problem.fix.map((edit) => (fixer) => fixer.replaceTextRange([edit.start, edit.end], edit.replacement));
-          if (problem.rule !== "row-type") {
+          if (problem.rule !== "row-type" || !found.type) {
             const suggest = problem.fix.map((edit, i) => ({ messageId: "apply", data: { replacement: edit.replacement }, fix: fixes[i] }));
             context.report({ loc, messageId: "sql", data: { message: problem.message, rule: problem.rule }, suggest });
             continue;

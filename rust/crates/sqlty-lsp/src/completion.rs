@@ -6,8 +6,8 @@
 
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionList,
-    CompletionParams, CompletionResponse, CompletionTextEdit, Documentation, MarkupContent,
-    MarkupKind, PositionEncodingKind, TextEdit,
+    CompletionParams, CompletionResponse, CompletionTextEdit, Documentation, InsertTextFormat,
+    MarkupContent, MarkupKind, PositionEncodingKind, TextEdit,
 };
 use serde_json::json;
 use sqlty_python::locate::{self, Queries};
@@ -64,7 +64,7 @@ pub(crate) fn resolve(mut item: CompletionItem) -> CompletionItem {
     item
 }
 
-fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> CompletionItem {
+fn item(mut candidate: Candidate, rank: usize, range: lsp_types::Range) -> CompletionItem {
     let (kind, documentation) = match candidate.kind {
         CandidateKind::Table => (CompletionItemKind::STRUCT, "table"),
         CandidateKind::View => (CompletionItemKind::STRUCT, "view"),
@@ -72,7 +72,15 @@ fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> Completio
         CandidateKind::Column => (CompletionItemKind::FIELD, "column"),
         CandidateKind::Join => (CompletionItemKind::STRUCT, "join on a foreign key"),
         CandidateKind::Function => (CompletionItemKind::FUNCTION, "function"),
+        CandidateKind::Keyword if candidate.detail.is_some() => {
+            (CompletionItemKind::SNIPPET, "clause")
+        }
+        CandidateKind::Keyword => (CompletionItemKind::KEYWORD, "keyword"),
+        CandidateKind::Result => (CompletionItemKind::FIELD, "result column"),
     };
+    let snippet = (candidate.kind == CandidateKind::Keyword)
+        .then(|| candidate.detail.take())
+        .flatten();
     let function = candidate.kind == CandidateKind::Function;
     let nullability = match candidate.nullable {
         Some(true) => " NULL",
@@ -105,12 +113,13 @@ fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> Completio
                 description: Some(source),
             }),
         sort_text: Some(format!("{rank:04}")),
+        insert_text_format: snippet.is_some().then_some(InsertTextFormat::SNIPPET),
         text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
             range,
-            if function {
-                format!("{}(", candidate.label)
-            } else {
-                candidate.label.clone()
+            match snippet {
+                Some(snippet) => snippet,
+                None if function => format!("{}(", candidate.label),
+                None => candidate.label.clone(),
             },
         ))),
 

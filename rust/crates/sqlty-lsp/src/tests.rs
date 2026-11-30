@@ -815,6 +815,24 @@ fn completion_after_a_dot_lists_the_columns() {
         resolved["documentation"]["value"],
         "Column of `u`: `TEXT NULL`\n\nShown on the profile"
     );
+
+    let text = "q = \"--sql\\nSEL\"\nk = \"--sql\\nSELECT id FROM users UNION A\"\no = \"--sql\\nSELECT id AS n FROM users ORDER BY \"\n";
+    client.change("file:///work/q.py", 2, text);
+    let skeleton = &client.complete("file:///work/q.py", 0, 15)["items"][0];
+    assert_eq!(skeleton["kind"], 15, "a snippet");
+    assert_eq!(skeleton["insertTextFormat"], 2);
+    assert_eq!(skeleton["textEdit"]["newText"], "SELECT ${1} FROM ${2}");
+    let keyword = &client.complete("file:///work/q.py", 1, 40)["items"][0];
+    assert_eq!(
+        (&keyword["label"], &keyword["kind"]),
+        (&json!("ALL"), &json!(14))
+    );
+    assert!(keyword.get("insertTextFormat").is_none());
+    let result = &client.complete("file:///work/q.py", 2, 47)["items"][0];
+    assert_eq!(
+        (&result["label"], &result["kind"]),
+        (&json!("n"), &json!(5))
+    );
     client.shutdown();
 }
 
