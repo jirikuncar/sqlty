@@ -42,6 +42,35 @@ SELECT id::INTEGER, (data->>'age')::INTEGER FROM users
 -- inferred: tuple[int, int | None]
 ```
 
+## JSON results cast to text
+
+```sql
+SELECT
+    category::TEXT,
+    jsonb_agg(name)::TEXT
+FROM products
+GROUP BY category
+-- inferred: tuple[str, str]
+```
+
+```sql
+SELECT
+    json_build_object('id', id, 'name', name)::TEXT
+FROM users
+-- inferred: tuple[str]
+```
+
+```sql
+SELECT
+    u.id::INTEGER,
+    u.name::TEXT,
+    COALESCE(jsonb_agg(p.title), '[]'::jsonb)::TEXT
+FROM users u
+LEFT JOIN posts p ON u.id = p.user_id
+GROUP BY u.id, u.name
+-- inferred: tuple[int, str, str]
+```
+
 ## json_build_object — basic
 
 ```sql

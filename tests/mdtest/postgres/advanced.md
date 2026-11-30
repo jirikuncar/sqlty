@@ -16,6 +16,27 @@ FROM users
 -- inferred: tuple[int, str, int]
 ```
 
+## Window functions — RANK and PARTITION BY
+
+```sql
+SELECT
+    id::INTEGER,
+    score::FLOAT,
+    RANK() OVER (ORDER BY score DESC)::INTEGER,
+    DENSE_RANK() OVER (ORDER BY score DESC)::INTEGER
+FROM scores
+-- inferred: tuple[int, float, int, int]
+```
+
+```sql
+SELECT
+    user_id::INTEGER,
+    post_id::INTEGER,
+    ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at)::INTEGER
+FROM posts
+-- inferred: tuple[int, int, int]
+```
+
 ## Window function — running total
 
 ```sql

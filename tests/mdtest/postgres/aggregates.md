@@ -68,6 +68,26 @@ HAVING COUNT(*) > 5
 -- inferred: tuple[str, int, float, datetime.date, float]
 ```
 
+## Aggregates over CASE and STRING_AGG
+
+```sql
+SELECT
+    category::TEXT,
+    SUM(CASE WHEN active THEN 1 ELSE 0 END)::INTEGER
+FROM products
+GROUP BY category
+-- inferred: tuple[str, int]
+```
+
+```sql
+SELECT
+    user_id::INTEGER,
+    STRING_AGG(tag, ', ')::TEXT
+FROM user_tags
+GROUP BY user_id
+-- inferred: tuple[int, str]
+```
+
 ## MIN and MAX of varchar are text
 
 PostgreSQL has no `min` or `max` for `varchar`; it reads the column as `text`.

@@ -48,6 +48,7 @@ CREATE TABLE public.u (y TEXT NOT NULL);
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[int]]("--sql\nSELECT x FROM t")
 b = SQL[tuple[str]]("--sql\nSELECT y FROM u")
 ```
@@ -115,6 +116,7 @@ d = SQL[tuple[str]]('--sql\nSELECT id FROM "USERS"')
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[int]]('--sql\nSELECT s."userId" FROM t AS s')
 b = SQL[tuple[int]]('--sql\nSELECT "userId" FROM (SELECT "userId" FROM t) AS s')
 c = SQL[tuple[int]]('--sql\nWITH "Q" AS (SELECT id FROM t) SELECT id FROM "Q"')
@@ -220,10 +222,11 @@ CREATE TABLE Users (Id INT NOT NULL, `userId` INT NOT NULL);
 ```python
 from sqlty import SQL
 
-a = SQL[tuple[int]]("--sql\nSELECT id FROM users")
-b = SQL[tuple[int]]("--sql\nSELECT ID FROM db.USERS")
-c = SQL[tuple[int]]("--sql\nSELECT `USERID` FROM users")
-d = SQL[tuple[int]]("--sql\nSELECT userid FROM `Users`")
+# error:
+a = SQL[tuple[int]]("-- sql\nSELECT id FROM users")
+b = SQL[tuple[int]]("-- sql\nSELECT ID FROM db.USERS")
+c = SQL[tuple[int]]("-- sql\nSELECT `USERID` FROM users")
+d = SQL[tuple[int]]("-- sql\nSELECT userid FROM `Users`")
 ```
 
 ### sqlite
@@ -247,6 +250,7 @@ CREATE TABLE Users (Id INTEGER NOT NULL, "userId" INTEGER NOT NULL);
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[int]]("--sql\nSELECT id FROM users")
 b = SQL[tuple[int]]('--sql\nSELECT "USERID" FROM "USERS"')
 c = SQL[tuple[int]]("--sql\nSELECT USERID FROM main.users")

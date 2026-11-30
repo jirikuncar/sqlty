@@ -1,11 +1,13 @@
 # PostgreSQL RETURNING Clause
 
+INSERT, UPDATE, DELETE and MERGE return the rows `RETURNING` names, so the query has a row type; without it the statement has none. The first sections check the row type (`inferred`), later ones the name and SQL type of each column (`columns`).
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
-## INSERT RETURNING single column
+## INSERT RETURNING
 
 ```sql
 INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com')
@@ -13,7 +15,7 @@ RETURNING id::INTEGER
 -- inferred: tuple[int]
 ```
 
-## INSERT RETURNING multiple columns
+Several columns, and several rows from `VALUES`.
 
 ```sql
 INSERT INTO users (name, email)
@@ -22,8 +24,6 @@ RETURNING id::INTEGER, name::TEXT, created_at::TIMESTAMP
 -- inferred: tuple[int, str, datetime.datetime]
 ```
 
-## INSERT with multiple VALUES rows
-
 ```sql
 INSERT INTO users (name, email)
 VALUES ('Alice', 'alice@example.com'), ('Bob', 'bob@example.com')
@@ -31,7 +31,7 @@ RETURNING id::INTEGER, name::TEXT
 -- inferred: tuple[int, str]
 ```
 
-## INSERT ON CONFLICT DO UPDATE RETURNING
+## INSERT ON CONFLICT RETURNING
 
 ```sql
 INSERT INTO users (email, name)
@@ -41,8 +41,6 @@ RETURNING id::INTEGER, name::TEXT, email::TEXT
 -- inferred: tuple[int, str, str]
 ```
 
-## INSERT ON CONFLICT DO NOTHING RETURNING
-
 ```sql
 INSERT INTO users (email, name)
 VALUES ('alice@example.com', 'Alice')
@@ -50,8 +48,6 @@ ON CONFLICT (email) DO NOTHING
 RETURNING id::INTEGER
 -- inferred: tuple[int]
 ```
-
-## INSERT ON CONFLICT with an index predicate
 
 The conflict target can name a partial unique index: `WHERE` before `DO` is dropped.
 
@@ -102,7 +98,7 @@ INSERT INTO tickets (id, title) OVERRIDING SYSTEM VALUE VALUES (%s, %s)
 -- params: 2: str (TEXT) NOT NULL
 ```
 
-## UPDATE RETURNING single column
+## UPDATE RETURNING
 
 ```sql
 UPDATE users SET name = 'Bob' WHERE id = 1
@@ -110,15 +106,13 @@ RETURNING id::INTEGER
 -- inferred: tuple[int]
 ```
 
-## UPDATE RETURNING multiple columns
-
 ```sql
 UPDATE users SET name = 'Bob', email = 'bob@new.com' WHERE id = 1
 RETURNING id::INTEGER, name::TEXT, email::TEXT, updated_at::TIMESTAMP
 -- inferred: tuple[int, str, str, datetime.datetime]
 ```
 
-## UPDATE with FROM clause RETURNING
+Tables of a `FROM` clause can be returned too.
 
 ```sql
 UPDATE orders o
@@ -129,7 +123,7 @@ RETURNING o.id::INTEGER, o.status::TEXT, s.tracking_number::TEXT
 -- inferred: tuple[int, str, str]
 ```
 
-## DELETE RETURNING single column
+## DELETE RETURNING
 
 ```sql
 DELETE FROM users WHERE active = false
@@ -137,36 +131,11 @@ RETURNING id::INTEGER
 -- inferred: tuple[int]
 ```
 
-## DELETE RETURNING multiple columns
-
 ```sql
 DELETE FROM users WHERE last_login < NOW() - INTERVAL '1 year'
 RETURNING id::INTEGER, name::TEXT, email::TEXT, last_login::TIMESTAMP
 -- inferred: tuple[int, str, str, datetime.datetime]
 ```
-
-## DML without RETURNING returns None
-
-```sql
-INSERT INTO users (name) VALUES ('test')
--- inferred: None
-```
-
-## UPDATE without RETURNING returns None
-
-```sql
-UPDATE users SET name = 'test' WHERE id = 1
--- inferred: None
-```
-
-## DELETE without RETURNING returns None
-
-```sql
-DELETE FROM users WHERE id = 1
--- inferred: None
-```
-
-## DELETE RETURNING without WHERE
 
 `RETURNING` directly after the table name is a clause, not a table alias.
 
@@ -175,7 +144,7 @@ DELETE FROM users RETURNING id::INTEGER
 -- inferred: tuple[int]
 ```
 
-## WITH ... DELETE RETURNING
+## WITH before a DELETE, UPDATE or INSERT
 
 ```sql
 WITH stale AS (SELECT id FROM sessions WHERE expired)
@@ -184,16 +153,12 @@ RETURNING users.id::INTEGER, users.name::TEXT
 -- inferred: tuple[int, str]
 ```
 
-## WITH ... UPDATE RETURNING
-
 ```sql
 WITH banned AS (SELECT user_id FROM reports)
 UPDATE users SET active = false FROM banned WHERE users.id = banned.user_id
 RETURNING id::INTEGER
 -- inferred: tuple[int]
 ```
-
-## WITH ... INSERT RETURNING
 
 ```sql
 WITH incoming AS (SELECT 'Alice' AS name)
@@ -202,13 +167,85 @@ RETURNING id::INTEGER, name::TEXT
 -- inferred: tuple[int, str]
 ```
 
-## INSERT ... SELECT without RETURNING returns None
+## MERGE RETURNING
 
-The inner SELECT feeds the insert; the statement itself returns no rows.
+`MERGE ... RETURNING` needs PostgreSQL 17 or later.
 
 ```sql
-INSERT INTO archive SELECT id::INTEGER FROM users
+MERGE INTO users u USING staged s ON u.id = s.id
+WHEN MATCHED THEN UPDATE SET name = s.name
+WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.id, s.name)
+RETURNING merge_action(), u.id::INTEGER, u.name::TEXT
+-- inferred: tuple[str, int, str]
+```
+
+`merge_action()` is the command run for the row: `INSERT`, `UPDATE` or `DELETE`.
+
+```sql
+MERGE INTO users
+USING updates ON users.id = updates.id
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED THEN INSERT (name) VALUES (updates.name)
+RETURNING merge_action() AS action, id::INTEGER
+-- columns: action: str (TEXT)
+-- columns: id: int (INT)
+```
+
+## MERGE RETURNING * returns the source's columns, then the target's
+
+`schema.sql`:
+```sql
+CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
+CREATE TABLE staged (id INTEGER NOT NULL, note TEXT NOT NULL);
+```
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+```sql
+MERGE INTO users u USING staged s ON u.id = s.id
+WHEN MATCHED THEN DELETE
+RETURNING *
+-- inferred: tuple[int, str, int, str | None]
+```
+
+### A source of unknown columns
+
+`RETURNING *` has the source's columns too, so they must be known.
+
+```sql
+MERGE INTO users u USING unknown_source s ON u.id = s.id
+WHEN MATCHED THEN DELETE
+RETURNING *
 -- inferred: None
+```
+
+### WHEN NOT MATCHED BY SOURCE
+
+A target row no source row matches is returned with NULL source columns.
+
+```sql
+MERGE INTO users u USING staged s ON u.id = s.id
+WHEN MATCHED THEN UPDATE SET name = s.note
+WHEN NOT MATCHED BY SOURCE THEN DELETE
+RETURNING merge_action() AS action, s.id AS staged_id, s.note, u.id
+-- columns: action: str (TEXT)
+-- columns: staged_id: int | None (INT)
+-- columns: note: str | None (TEXT)
+-- columns: id: int (INT)
+```
+
+`DO NOTHING` returns no row, so it leaves the source's columns as they are.
+
+```sql
+MERGE INTO users u USING staged s ON u.id = s.id
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED BY SOURCE THEN DO NOTHING
+RETURNING s.id AS staged_id, u.id
+-- columns: staged_id: int (INT)
+-- columns: id: int (INT)
 ```
 
 ## RETURNING * expands the target table from the schema
@@ -277,19 +314,38 @@ UPDATE child c SET note = 'x' FROM parent p WHERE p.id = c.parent_id RETURNING *
 -- columns: grand_id: int (INT)
 ```
 
-## MERGE RETURNING
+## RETURNING * without a schema
 
-`MERGE ... RETURNING` needs PostgreSQL 17 or later.
+The columns are unknown, so there is no column list.
 
 ```sql
-MERGE INTO users u USING staged s ON u.id = s.id
-WHEN MATCHED THEN UPDATE SET name = s.name
-WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.id, s.name)
-RETURNING merge_action(), u.id::INTEGER, u.name::TEXT
--- inferred: tuple[str, int, str]
+UPDATE users SET name = 'John' RETURNING *
+-- columns: *: None (None)
 ```
 
-## MERGE without RETURNING returns None
+```sql
+DELETE FROM users WHERE active = false RETURNING *
+-- columns: *: None (None)
+```
+
+## Statements without RETURNING have no row type
+
+The inner `SELECT` of an `INSERT ... SELECT` feeds the insert; the statement itself returns no rows.
+
+```sql
+INSERT INTO users (name) VALUES ('test')
+-- inferred: None
+```
+
+```sql
+UPDATE users SET name = 'test' WHERE id = 1
+-- inferred: None
+```
+
+```sql
+DELETE FROM users WHERE id = 1
+-- inferred: None
+```
 
 ```sql
 MERGE INTO users u USING staged s ON u.id = s.id
@@ -297,59 +353,254 @@ WHEN MATCHED THEN DELETE
 -- inferred: None
 ```
 
-## MERGE RETURNING * returns the source's columns, then the target's
-
-`schema.sql`:
 ```sql
-CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
-CREATE TABLE staged (id INTEGER NOT NULL, note TEXT NOT NULL);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-```sql
-MERGE INTO users u USING staged s ON u.id = s.id
-WHEN MATCHED THEN DELETE
-RETURNING *
--- inferred: tuple[int, str, int, str | None]
-```
-
-### A source of unknown columns
-
-`RETURNING *` has the source's columns too, so they must be known.
-
-```sql
-MERGE INTO users u USING unknown_source s ON u.id = s.id
-WHEN MATCHED THEN DELETE
-RETURNING *
+INSERT INTO archive SELECT id::INTEGER FROM users
 -- inferred: None
 ```
 
-### WHEN NOT MATCHED BY SOURCE
-
-A target row no source row matches is returned with NULL source columns.
+The columns of such a statement are `None` too.
 
 ```sql
-MERGE INTO users u USING staged s ON u.id = s.id
-WHEN MATCHED THEN UPDATE SET name = s.note
-WHEN NOT MATCHED BY SOURCE THEN DELETE
-RETURNING merge_action() AS action, s.id AS staged_id, s.note, u.id
+UPDATE users SET name = 'John' WHERE id = 1
+-- columns: None
+```
+
+```sql
+DELETE FROM users WHERE id = 1
+-- columns: None
+```
+
+```sql
+INSERT INTO users (name) VALUES ('John')
+-- columns: None
+```
+
+## RETURNING column types
+
+Each returned column has a Python type and the SQL type it comes from.
+
+```sql
+UPDATE users
+SET name = 'John', age = 30, active = true
+WHERE id = 1
+RETURNING id::INTEGER, name::TEXT, age::INTEGER, active::BOOLEAN, updated_at::TIMESTAMP
+-- columns: id: int (INT)
+-- columns: name: str (TEXT)
+-- columns: age: int (INT)
+-- columns: active: bool (BOOLEAN)
+-- columns: updated_at: datetime.datetime (TIMESTAMP)
+```
+
+```sql
+DELETE FROM orders
+WHERE status = 'cancelled'
+RETURNING order_id::INTEGER, total::FLOAT, created_at::TIMESTAMP, cancelled::BOOLEAN
+-- columns: order_id: int (INT)
+-- columns: total: float (DOUBLE)
+-- columns: created_at: datetime.datetime (TIMESTAMP)
+-- columns: cancelled: bool (BOOLEAN)
+```
+
+```sql
+UPDATE events
+SET status = 'completed'
+RETURNING
+    id::INTEGER,
+    created_at::TIMESTAMP,
+    completed_at::TIMESTAMPTZ,
+    scheduled_date::DATE,
+    scheduled_time::TIME
+-- columns: id: int (INT)
+-- columns: created_at: datetime.datetime (TIMESTAMP)
+-- columns: completed_at: datetime.datetime (TIMESTAMPTZ)
+-- columns: scheduled_date: datetime.date (DATE)
+-- columns: scheduled_time: datetime.time (TIME)
+```
+
+```sql
+INSERT INTO users (name) VALUES ('John') RETURNING user_id::UUID, name::TEXT
+-- columns: user_id: uuid.UUID (UUID)
+-- columns: name: str (TEXT)
+```
+
+```sql
+UPDATE settings
+SET config = '{"key": "value"}'::jsonb
+RETURNING id::INTEGER, config::JSONB
+-- columns: id: int (INT)
+-- columns: config: typing.Any (JSONB)
+```
+
+## RETURNING expressions
+
+An expression without an alias is named after its function.
+
+```sql
+UPDATE products
+SET price = price * 1.1
+RETURNING id::INTEGER, (price * 1.1)::FLOAT
+-- columns: id: int (INT)
+-- columns: float8: float (DOUBLE)
+```
+
+```sql
+UPDATE products
+SET price = price * 1.1, updated_at = NOW()
+RETURNING id::INTEGER, (price * 1.1)::FLOAT AS new_price, UPPER(name)::TEXT AS upper_name
+-- columns: id: int (INT)
+-- columns: new_price: float (DOUBLE)
+-- columns: upper_name: str (TEXT)
+```
+
+## Complex statements with RETURNING
+
+The row type does not depend on how complicated the rest of the statement is: subqueries, joins, CTEs, `CASE`, `LATERAL` and window functions around it change nothing.
+
+```sql
+DELETE FROM orders
+USING users, products
+WHERE orders.user_id = users.id
+AND orders.product_id = products.id
+AND users.active = false
+RETURNING orders.id::INTEGER, users.email::TEXT, products.name::TEXT
+-- columns: id: int (INT)
+-- columns: email: str (TEXT)
+-- columns: name: str (TEXT)
+```
+
+```sql
+UPDATE users
+SET total_orders = (SELECT COUNT(*) FROM orders WHERE orders.user_id = users.id)
+WHERE active = true
+RETURNING id::INTEGER, total_orders::INTEGER
+-- columns: id: int (INT)
+-- columns: total_orders: int (INT)
+```
+
+```sql
+UPDATE users
+SET tier = 'premium'
+FROM (
+    SELECT user_id, SUM(total) as total_spent
+    FROM orders
+    GROUP BY user_id
+    HAVING SUM(total) > 1000
+) AS high_spenders
+WHERE users.id = high_spenders.user_id
+RETURNING users.id::INTEGER, users.tier::TEXT, high_spenders.total_spent::FLOAT
+-- columns: id: int (INT)
+-- columns: tier: str (TEXT)
+-- columns: total_spent: float (DOUBLE)
+```
+
+```sql
+WITH inactive_users AS (
+    SELECT id FROM users WHERE last_login < NOW() - INTERVAL '1 year'
+)
+DELETE FROM orders
+WHERE user_id IN (SELECT id FROM inactive_users)
+RETURNING id::INTEGER, user_id::INTEGER, created_at::TIMESTAMP
+-- columns: id: int (INT)
+-- columns: user_id: int (INT)
+-- columns: created_at: datetime.datetime (TIMESTAMP)
+```
+
+```sql
+INSERT INTO audit_log (user_id, action, timestamp)
+SELECT id, 'login', NOW()
+FROM users
+WHERE active = true
+RETURNING id::INTEGER, user_id::INTEGER, action::TEXT, timestamp::TIMESTAMP
+-- columns: id: int (INT)
+-- columns: user_id: int (INT)
 -- columns: action: str (TEXT)
--- columns: staged_id: int | None (INT)
--- columns: note: str | None (TEXT)
--- columns: id: int (INT)
+-- columns: timestamp: datetime.datetime (TIMESTAMP)
 ```
 
-`DO NOTHING` returns no row, so it leaves the source's columns as they are.
+```sql
+UPDATE order_items
+SET discount = discounts.percentage
+FROM orders
+INNER JOIN users ON orders.user_id = users.id
+INNER JOIN discounts ON users.tier = discounts.tier
+WHERE order_items.order_id = orders.id
+RETURNING order_items.id::INTEGER, order_items.discount::FLOAT, users.tier::TEXT
+-- columns: id: int (INT)
+-- columns: discount: float (DOUBLE)
+-- columns: tier: str (TEXT)
+```
 
 ```sql
-MERGE INTO users u USING staged s ON u.id = s.id
-WHEN MATCHED THEN DELETE
-WHEN NOT MATCHED BY SOURCE THEN DO NOTHING
-RETURNING s.id AS staged_id, u.id
--- columns: staged_id: int (INT)
+DELETE FROM users
+WHERE id IN (
+    SELECT user_id FROM orders
+    WHERE status = 'cancelled'
+    AND created_at < (
+        SELECT MIN(created_at) FROM orders WHERE status = 'completed'
+    )
+)
+RETURNING id::INTEGER, email::TEXT, created_at::TIMESTAMP
 -- columns: id: int (INT)
+-- columns: email: str (TEXT)
+-- columns: created_at: datetime.datetime (TIMESTAMP)
+```
+
+```sql
+UPDATE users
+SET tier = CASE
+    WHEN total_spent > 10000 THEN 'platinum'
+    WHEN total_spent > 5000 THEN 'gold'
+    WHEN total_spent > 1000 THEN 'silver'
+    ELSE 'bronze'
+END
+RETURNING id::INTEGER, tier::TEXT, total_spent::FLOAT
+-- columns: id: int (INT)
+-- columns: tier: str (TEXT)
+-- columns: total_spent: float (DOUBLE)
+```
+
+```sql
+MERGE INTO inventory
+USING (
+    SELECT product_id, SUM(quantity) as qty
+    FROM order_items
+    GROUP BY product_id
+) AS orders
+ON inventory.product_id = orders.product_id
+WHEN MATCHED AND orders.qty > 0 THEN
+    UPDATE SET quantity = inventory.quantity - orders.qty
+WHEN NOT MATCHED THEN
+    INSERT (product_id, quantity) VALUES (orders.product_id, 0)
+RETURNING inventory.product_id::INTEGER, inventory.quantity::INTEGER, orders.qty::INTEGER
+-- columns: product_id: int (INT)
+-- columns: quantity: int (INT)
+-- columns: qty: int (INT)
+```
+
+```sql
+UPDATE users
+SET last_order_date = latest.order_date
+FROM LATERAL (
+    SELECT MAX(created_at) as order_date
+    FROM orders
+    WHERE orders.user_id = users.id
+) AS latest
+WHERE users.active = true
+RETURNING users.id::INTEGER, users.last_order_date::DATE
+-- columns: id: int (INT)
+-- columns: last_order_date: datetime.date (DATE)
+```
+
+```sql
+DELETE FROM duplicates
+WHERE id NOT IN (
+    SELECT id FROM (
+        SELECT id, ROW_NUMBER() OVER (PARTITION BY email ORDER BY created_at DESC) as rn
+        FROM duplicates
+    ) t WHERE rn = 1
+)
+RETURNING id::INTEGER, email::TEXT, created_at::TIMESTAMP
+-- columns: id: int (INT)
+-- columns: email: str (TEXT)
+-- columns: created_at: datetime.datetime (TIMESTAMP)
 ```

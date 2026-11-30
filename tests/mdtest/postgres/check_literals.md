@@ -34,6 +34,13 @@ SELECT status, priority, channel, note FROM orders
 -- columns: note: str | None (TEXT)
 ```
 
+The rewrite writes the literals into the row type.
+
+```python
+q = "--sql\nSELECT status, priority, note FROM orders"
+# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid', 'refunded'], typing.Literal[1, 2, 3] | None, str | None]]("--sql\nSELECT status, priority, note FROM orders")
+```
+
 ## ANY (ARRAY[...]), with the casts pg_dump writes
 
 `schema.sql`:
@@ -353,24 +360,6 @@ SELECT mood FROM people UNION SELECT other FROM people
 SELECT mood, CASE WHEN id > 1 THEN mood ELSE 'sad' END AS m FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] (MOOD)
 -- columns: m: typing.Literal['sad', 'ok', 'happy'] (MOOD)
-```
-
-## Rewrite
-
-```python
-q = "--sql\nSELECT status, priority, note FROM orders"
-# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid', 'refunded'], typing.Literal[1, 2, 3] | None, str | None]]("--sql\nSELECT status, priority, note FROM orders")
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'refunded')),
-    priority INTEGER CHECK (priority IN (1, 2, 3)),
-    note TEXT
-);
 ```
 
 ## Collations and citext

@@ -51,21 +51,23 @@ SELECT jsonb_build_object(
 -- json: doc: {id: integer, name: string, bio: string | null, score: number, active: boolean, created: string}
 ```
 
-## json_build_object
+`json_build_object` gives the same shapes.
 
 ```sql
 SELECT json_build_object('id', id, 'tags', tags) AS doc FROM users
 -- json: doc: {id: integer, tags: [string]}
 ```
 
-## Computed keys make a map
+## Object keys
+
+A computed key makes a map.
 
 ```sql
 SELECT jsonb_build_object(name, id) AS by_name FROM users
 -- json: by_name: {[key]: integer}
 ```
 
-## Duplicate keys keep the last
+A duplicate key keeps the last value.
 
 ```sql
 SELECT jsonb_build_object('a', id, 'a', name) AS doc FROM users
@@ -136,18 +138,13 @@ FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id
 -- json: orders: [{id: integer | null, total: number | null}]
 ```
 
-## FILTER drops the rows an outer join null-extends
-
-`FILTER (WHERE o.id IS NOT NULL)` keeps the matched rows only, so their members are not
-nullable.
+`FILTER (WHERE o.id IS NOT NULL)` drops the rows an outer join null-extends.
 
 ```sql
 SELECT u.id, jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total)) FILTER (WHERE o.id IS NOT NULL) AS orders
 FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id
 -- json: orders: [{id: integer, total: number}]
 ```
-
-## FILTER with a whole-row or NOT NULL column guard
 
 `o IS NOT NULL`, `o.* IS NOT NULL` and a `NOT NULL` column of `o` all prove that the
 outer-joined row is there.
@@ -189,7 +186,7 @@ SELECT '{"a": 1, "b": [true, "x"], "c": null}'::jsonb AS doc
 -- json: doc: {a: integer, b: [any], c: any | null}
 ```
 
-## Invalid literal has no shape
+An invalid literal has no shape.
 
 ```sql
 SELECT '{'::jsonb AS doc
@@ -206,7 +203,7 @@ SELECT to_jsonb(name) AS name, to_jsonb(tags) AS tags, to_jsonb(home) AS home, t
 -- json: everything: {id: integer, name: string, bio: string | null, score: number, active: boolean, created: string, tags: [string], home: {street: string | null, zip: string | null} | null, prefs: any}
 ```
 
-## row_to_json
+`row_to_json` is the same as `to_jsonb` of a row.
 
 ```sql
 SELECT row_to_json(o) AS doc FROM orders o
@@ -221,7 +218,7 @@ SELECT jsonb_object_agg(name, id) AS ids, jsonb_object_agg(name, jsonb_build_obj
 -- json: bios: {[key]: {bio: string | null}}
 ```
 
-## coalesce(jsonb_object_agg(...), '{}') stays a map
+`coalesce(..., '{}')` keeps the map.
 
 ```sql
 SELECT coalesce(jsonb_object_agg(name, id), '{}') AS ids FROM users
@@ -264,7 +261,7 @@ FROM users
 -- json: name: string
 ```
 
-## ->> is text
+`->>` is text and has no shape.
 
 ```sql
 SELECT jsonb_build_object('a', id) ->> 'a' AS a FROM users
