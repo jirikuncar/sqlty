@@ -67,6 +67,8 @@ pub enum CandidateKind {
     /// A result column an `ORDER BY` or `GROUP BY` key names by alias or position, whose
     /// detail is its select item.
     Result,
+    /// A string the compared or written column holds: an enum label or a `CHECK` constant.
+    Value,
 }
 
 /// One completion.
@@ -147,8 +149,12 @@ pub fn complete(
     let (dialect, schema) = super::route(query, dialect, schema);
     let dialect = SqlDialect::from_name(dialect);
     let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
-    let Some(before) = query.get(..cursor).and_then(lex) else {
-        return Completions::default();
+    let before = match query.get(..cursor).map(tokens) {
+        Some(Ok(before)) => before,
+        Some(Err(open)) if query[open..].starts_with('\'') => {
+            return values(query, open..cursor, dialect, schema, limit);
+        }
+        _ => return Completions::default(),
     };
     let Some((context, prefix)) = context(&before, cursor) else {
         let replace = word(&before, cursor);
@@ -993,9 +999,67 @@ pub(super) struct Tok {
     pub(super) depth: usize,
 }
 
+/// The strings the column a string literal is compared with or written to holds, for a
+/// cursor in that literal: `typed` spans what it holds so far, after its opening quote.
+fn values(
+    query: &str,
+    typed: Range<usize>,
+    dialect: SqlDialect,
+    schema: &SchemaData,
+    limit: usize,
+) -> Completions {
+    let replace = typed.start + 1..typed.end;
+    let rest = &query[typed.end..];
+    let before = &query[..typed.start];
+    // Nothing typed after the string yet: close the parentheses it is in.
+    let after = string_end(rest).map_or_else(
+        || {
+            let open = lex(before).and_then(|tokens| {
+                let last = tokens.last()?;
+                Some(last.depth + usize::from(last.text == "("))
+            });
+            ")".repeat(open.unwrap_or(0))
+        },
+        |end| rest[end..].to_string(),
+    );
+    let probe = format!("{before}'{PLACEHOLDER}'{after}");
+    let typed = &query[replace.clone()];
+    let mut candidates: Vec<Candidate> = parse(&probe, dialect.name())
+        .probe(schema)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|candidate| candidate.label.starts_with(typed))
+        .collect();
+    let incomplete = candidates.len() > limit;
+    candidates.truncate(limit);
+    Completions {
+        candidates,
+        replace,
+        incomplete,
+    }
+}
+
 /// The tokens of `text`, without comments; `None` when `text` ends inside a
 /// string or a comment. A quoted name left open at the end is a word.
 pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
+    tokens(text).ok()
+}
+
+/// The bytes of `rest`, which follows a string's opening quote, up to and including its
+/// closing one; a doubled quote is part of the string.
+fn string_end(rest: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        at += rest[at..].find('\'')? + 1;
+        if !rest[at..].starts_with('\'') {
+            return Some(at);
+        }
+        at += 1;
+    }
+}
+
+/// [`lex`], or where the string or comment that `text` ends inside starts.
+fn tokens(text: &str) -> Result<Vec<Tok>, usize> {
     let mut tokens = Vec::new();
     let mut depth = 0usize;
     let mut chars = text.char_indices().peekable();
@@ -1009,7 +1073,7 @@ pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
         } else if rest.starts_with("/*") {
             skip_to(rest.find("*/").map(|n| n + 2))
         } else if c == '\'' {
-            let end = skip_to(rest[1..].find('\'').map(|n| n + 2))?;
+            let end = skip_to(string_end(&rest[1..]).map(|n| n + 1)).ok_or(start)?;
             tokens.push(Tok {
                 text: text[start..end].to_string(),
                 word: false,
@@ -1050,12 +1114,12 @@ pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
             }
             Some(start + c.len_utf8())
         };
-        let end = end?;
+        let end = end.ok_or(start)?;
         while chars.peek().is_some_and(|&(at, _)| at < end) {
             chars.next();
         }
     }
-    Some(tokens)
+    Ok(tokens)
 }
 
 #[cfg(test)]

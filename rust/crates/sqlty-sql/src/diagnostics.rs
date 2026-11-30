@@ -77,7 +77,9 @@ struct Inner {
     at: Vec<Span>,
     /// Untyped results accounted for so far, recorded or deliberately silent.
     explained: usize,
-    /// The columns the completion placeholder could name, once the analyzer reaches it.
+    /// Whether a completion placeholder is looked for.
+    probing: bool,
+    /// What the completion placeholder could name or hold, once the analyzer reaches it.
     probe: Option<Vec<crate::analyzer::Candidate>>,
     /// What each name resolved to, when highlighting asked for it.
     names: Option<Vec<(Span, crate::highlight::Highlight)>>,
@@ -124,6 +126,15 @@ impl Diagnostics {
         })))
     }
 
+    /// A sink that collects and records what the completion placeholder completes to.
+    pub(crate) fn probing() -> Self {
+        Diagnostics(Rc::new(RefCell::new(Inner {
+            enabled: true,
+            probing: true,
+            ..Inner::default()
+        })))
+    }
+
     /// The columns [`Diagnostics::probe`] recorded, when the analyzer reached the placeholder.
     pub(crate) fn probed(&self) -> Option<Vec<crate::analyzer::Candidate>> {
         self.0.borrow_mut().probe.take()
@@ -158,6 +169,13 @@ impl Diagnostics {
     /// Whether names are recorded.
     pub(crate) fn names_wanted(&self) -> bool {
         self.0.borrow().names.is_some()
+    }
+
+    /// Whether the strings a column is compared with or written are wanted: to name them,
+    /// or to complete the placeholder among them.
+    pub(crate) fn members_wanted(&self) -> bool {
+        let inner = self.0.borrow();
+        inner.names.is_some() || inner.probing
     }
 
     /// The names recorded, in the order the analyzer resolved them.

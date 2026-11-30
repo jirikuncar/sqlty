@@ -472,11 +472,12 @@ impl Parsed {
             .collect()
     }
 
-    /// The columns the analyzer finds in scope of the completion placeholder; `None` when
+    /// The columns the analyzer finds in scope of the completion placeholder, or the strings
+    /// the column a placeholder string is compared with or written to holds; `None` when
     /// the query does not parse or the analyzer never reaches it.
     pub(super) fn probe(&self, schema: &SchemaData) -> Option<Vec<super::Candidate>> {
         let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.diag = Diagnostics::collecting();
+        analyzer.diag = Diagnostics::probing();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let _ = analyzer.statement_columns(self.first()?);
         analyzer.diag.probed()

@@ -150,7 +150,7 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
         }
         CandidateKind::Cte => format!("CTE `{}` of the query", candidate.label),
         CandidateKind::Function => function(word, None, dialect, schema)?,
-        CandidateKind::Keyword | CandidateKind::Result => return None,
+        CandidateKind::Keyword | CandidateKind::Result | CandidateKind::Value => return None,
         // No word is a join, whose label holds its `ON`.
         CandidateKind::Table | CandidateKind::View | CandidateKind::Join => {
             let name = match &candidate.detail {
