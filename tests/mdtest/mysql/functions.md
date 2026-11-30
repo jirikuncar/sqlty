@@ -84,13 +84,15 @@ SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS
 -- columns: g: bytes (VARBINARY)
 ```
 
-An integer literal is signed, so it meets a `BIGINT UNSIGNED` at `DECIMAL`.
+An integer literal is signed, and so are `TRUE` and `FALSE`, so it meets a `BIGINT UNSIGNED` at
+`DECIMAL`.
 
 ```sql
-SELECT COALESCE(big, 4) AS a, IF(id > 1, big, -1) AS b, COALESCE(big, big) AS c FROM flags
+SELECT COALESCE(big, 4) AS a, IF(id > 1, big, -1) AS b, COALESCE(big, big) AS c, COALESCE(big, TRUE) AS d FROM flags
 -- columns: a: decimal.Decimal (DECIMAL)
 -- columns: b: decimal.Decimal (DECIMAL)
 -- columns: c: int (UBIGINT)
+-- columns: d: decimal.Decimal (DECIMAL)
 ```
 
 A `TIMESTAMP` meets other dates and times as a `DATETIME`, and a string as a string.

@@ -376,10 +376,18 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         let elem = common_type(elem(x), elem(y), dialect)?.sql?;
         return Some(from_sql_type(&format!("ARRAY<{elem}>"), dialect));
     }
-    let (a, b) = (category(&left)?, category(&right)?);
     if dialect == SqlDialect::MySql {
+        // `TRUE` and `FALSE` are the integers 1 and 0.
+        fn mysql_category(typed: &Typed) -> Option<&str> {
+            match python_kind(typed) {
+                Some("bool") if typed.sql.is_none() => Some("BOOLEAN"),
+                _ => category(typed),
+            }
+        }
+        let (a, b) = (mysql_category(&left)?, mysql_category(&right)?);
         return mysql_common_type(a, b).map(|common| from_sql_type(common, dialect));
     }
+    let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
     let common = if let (Some(x), Some(y)) = (numeric_rank(a), numeric_rank(b)) {
         NUMERIC_RANKS[x.max(y)][0]
