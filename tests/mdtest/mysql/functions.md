@@ -63,7 +63,7 @@ SELECT ISNULL(note) AS a FROM events
 -- columns: a: int (BIGINT)
 ```
 
-### `BIT` operands
+### `BIT` and unsigned operands
 
 A `BIT` value meets a number as a number and anything else as a binary string.
 
@@ -83,6 +83,15 @@ SELECT COALESCE(bits, 0) AS a, COALESCE(bits, id) AS b, COALESCE(bits, ratio) AS
 -- columns: f: bytes (VARBINARY)
 -- columns: g: bytes (VARBINARY)
 -- columns: h: bytes (BIT(8))
+```
+
+An integer literal is signed, so it meets a `BIGINT UNSIGNED` at `DECIMAL`.
+
+```sql
+SELECT COALESCE(big, 4) AS a, IF(id > 1, big, -1) AS b, COALESCE(big, big) AS c FROM flags
+-- columns: a: decimal.Decimal (DECIMAL)
+-- columns: b: decimal.Decimal (DECIMAL)
+-- columns: c: int (UBIGINT)
 ```
 
 ## Grouping

@@ -344,12 +344,16 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
             _ => {}
         }
     }
-    // An integer literal is an `integer`, so it widens a `smallint`.
+    // An integer literal is a PostgreSQL `integer`, so it widens a `smallint`, and signed in
+    // MySQL, so it widens a `BIGINT UNSIGNED` to `DECIMAL`.
     let widens = |literal: &Typed, other: &Typed| {
-        postgres
-            && literal.sql.is_none()
+        literal.sql.is_none()
             && python_kind(literal) == Some("int")
-            && operand_type(other) == Some("SMALLINT")
+            && match dialect {
+                SqlDialect::Postgres => operand_type(other) == Some("SMALLINT"),
+                SqlDialect::MySql => operand_type(other) == Some("UBIGINT"),
+                _ => false,
+            }
     };
     if !widens(&left, &right) && !widens(&right, &left) {
         if left.sql.is_none() && left.python == right.python {
