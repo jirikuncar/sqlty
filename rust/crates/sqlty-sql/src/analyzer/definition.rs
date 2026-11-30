@@ -19,6 +19,7 @@
 //! assert_eq!(&schema_sql[range], "name");
 //! ```
 
+use std::cmp::Reverse;
 use std::ops::Range;
 
 use super::complete::{
@@ -71,6 +72,7 @@ pub fn definition(
         schema_sql,
         items: items(&tokens),
         ctes: ctes(&tokens),
+        opens: opens(&tokens),
     };
     names.at(at)
 }
@@ -86,6 +88,34 @@ struct Names<'a> {
     schema_sql: Option<&'a str>,
     items: Vec<Item>,
     ctes: Vec<Cte>,
+    /// The `(` around each token, `None` at the top.
+    opens: Vec<Option<usize>>,
+}
+
+/// The `(` around each token: of `)`, its own.
+fn opens(tokens: &[Tok]) -> Vec<Option<usize>> {
+    let mut stack = Vec::new();
+    tokens
+        .iter()
+        .enumerate()
+        .map(|(at, tok)| {
+            let around = stack.last().copied();
+            match tok.text.as_str() {
+                "(" => stack.push(at),
+                ")" => return stack.pop(),
+                _ => {}
+            }
+            around
+        })
+        .collect()
+}
+
+/// The tokens that name the `FROM`, `JOIN`, `UPDATE` and `INTO` items: an alias, else the
+/// last part of the name.
+pub(super) fn relation_names(tokens: &[Tok]) -> impl Iterator<Item = usize> {
+    items(tokens)
+        .into_iter()
+        .filter_map(|item| item.alias.or(item.name.last().copied()))
 }
 
 /// A `FROM`, `JOIN`, `UPDATE` or `INTO` item: token positions.
@@ -146,7 +176,7 @@ impl Names<'_> {
             return self.qualifier(at);
         }
         if dot_before && at >= 2 && tokens[at - 2].word {
-            let source = self.source(&self.fold(at - 2), tokens[at].depth)?;
+            let source = self.source(&self.fold(at - 2), at)?;
             return self.column_of(source, &self.fold(at));
         }
         if let Some(item) = self.listing(at) {
@@ -195,7 +225,7 @@ impl Names<'_> {
     /// relation of the schema.
     fn qualifier(&self, at: usize) -> Option<Definition> {
         let name = self.fold(at);
-        match self.source(&name, self.tokens[at].depth) {
+        match self.source(&name, at) {
             Some(item) => match item.alias {
                 Some(alias) => self.query_at(alias),
                 None => self.relation(item),
@@ -208,20 +238,57 @@ impl Names<'_> {
     }
 
     /// The item an alias, or the last part of the name of an item without one, stands
-    /// for: of those, the one nearest the query level at `depth`.
-    fn source(&self, name: &str, depth: usize) -> Option<&Item> {
+    /// for: of those, the one nearest the query level of `at`.
+    fn source(&self, name: &str, at: usize) -> Option<&Item> {
+        self.nearest(at, |tok| self.fold(tok) == name)
+    }
+
+    /// The item a column candidate comes from: its `detail` is lower-cased, also for a
+    /// quoted name.
+    fn source_of(&self, detail: &str, at: usize) -> Option<&Item> {
+        let lowered = |tok: usize| {
+            self.tokens[tok]
+                .text
+                .trim_matches(['"', '`'])
+                .to_lowercase()
+        };
+        self.nearest(at, |tok| lowered(tok) == detail)
+    }
+
+    /// Of the items `is` holds for by their alias or last name part, the one nearest the
+    /// query level of `at`.
+    fn nearest(&self, at: usize, is: impl Fn(usize) -> bool) -> Option<&Item> {
+        let depth = self.tokens[at].depth;
         let names = |item: &Item| match (item.alias, item.name.last()) {
-            (Some(alias), _) => self.fold(alias) == name,
-            (None, Some(&last)) => self.fold(last) == name,
+            (Some(alias), _) => is(alias),
+            (None, Some(&last)) => is(last),
             (None, None) => false,
+        };
+        // An item in the parentheses around `at`, or around them, before one of a sibling.
+        let encloses = |item: &Item| {
+            let tok = item.alias.or(item.name.last().copied());
+            tok.is_some_and(|tok| self.group(tok, item.depth) == self.group(at, item.depth))
         };
         self.items
             .iter()
             .filter(|item| names(item))
-            .min_by_key(|item| match item.depth <= depth {
-                true => depth - item.depth,
-                false => usize::MAX / 2 + item.depth - depth,
+            .min_by_key(|item| {
+                let distance = match item.depth <= depth {
+                    true => depth - item.depth,
+                    false => usize::MAX / 4 + item.depth - depth,
+                };
+                (!(item.depth <= depth && encloses(item)), distance)
             })
+    }
+
+    /// The `(` that opens the parentheses at `depth` around token `at`, `None` at the top.
+    fn group(&self, at: usize, depth: usize) -> Option<usize> {
+        let outer = depth.checked_sub(1)?;
+        let mut open = self.opens[at]?;
+        while self.tokens[open].depth > outer {
+            open = self.opens[open]?;
+        }
+        (self.tokens[open].depth == outer).then_some(open)
     }
 
     /// The column `name` of the relation `item` reads: a select item of a subquery or a
@@ -317,10 +384,14 @@ impl Names<'_> {
             Some(self.schema),
             SHOWN,
         );
-        let candidate = found.candidates.iter().find(|c| {
-            c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name
-        })?;
-        let source = self.source(candidate.detail.as_deref()?, word.depth)?;
+        // The innermost relation that has the column, as the database resolves it.
+        let source = found
+            .candidates
+            .iter()
+            .filter(|c| c.kind == CandidateKind::Column && self.schema.fold_typed(&c.label) == name)
+            .filter_map(|c| self.source_of(c.detail.as_deref()?, at))
+            .filter(|item| item.depth <= word.depth)
+            .min_by_key(|item| Reverse(item.depth))?;
         self.column_of(source, name)
     }
 
@@ -364,11 +435,22 @@ fn name_in(text: &str, name: &str, column: bool, schema: &SchemaData) -> Option<
     let spelled: Vec<usize> = (0..tokens.len())
         .filter(|&at| tokens[at].word && schema.fold_typed(&tokens[at].text) == name)
         .collect();
+    let is = |at: usize, words: &[&str]| {
+        tokens
+            .get(at)
+            .is_some_and(|tok| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w)))
+    };
+    // A column after `.` ends a dotted name that does not follow `TABLE`: not `app.status`
+    // in `CREATE TABLE app.status (status INT)`.
+    let names_relation = |at: usize| {
+        let mut first = at;
+        while first >= 2 && is(first - 1, &["."]) && tokens[first - 2].word {
+            first -= 2;
+        }
+        is(at + 1, &["."]) || first.checked_sub(1).is_some_and(|i| is(i, &RELATION[..3]))
+    };
     let introduced = spelled.iter().find(|&&at| {
-        at > 0
-            && after
-                .iter()
-                .any(|word| tokens[at - 1].text.eq_ignore_ascii_case(word))
+        at > 0 && is(at - 1, after) && !(column && is(at - 1, &["."]) && names_relation(at))
     });
     let at = *introduced.or(spelled.first())?;
     Some(tokens[at].span.clone())
@@ -392,6 +474,10 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
         let depth = tok.depth;
         if listing.len() <= depth {
             listing.resize(depth + 1, false);
+        }
+        // Parentheses start and end the levels inside them, a `FROM` list of a level with them.
+        if tok.text == "(" || tok.text == ")" {
+            listing.truncate(depth + 1);
         }
         i += 1;
         let opens = tok.word
