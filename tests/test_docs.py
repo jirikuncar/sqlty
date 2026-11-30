@@ -146,7 +146,8 @@ def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
         '<h3 id="both">Can I use both?</h3><p>Yes.</p></article>'
     )
     script.json_ld(tmp_path, {})
-    blocks = [json.loads(b) for b in re.findall(r"<script[^>]*>(.*?)</script>", page.read_text())]
+    scripts = page.read_text().split('<script type="application/ld+json">')[1:]
+    blocks = [json.loads(s.split("</script>", 1)[0]) for s in scripts]
     assert [b["@type"] for b in blocks] == ["BreadcrumbList", "TechArticle", "FAQPage"]
     assert blocks[1]["keywords"] == "x alternative, typed SQL"
     assert blocks[2]["mainEntity"][0]["name"] == "Can I use both?"
