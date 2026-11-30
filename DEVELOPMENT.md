@@ -218,6 +218,8 @@ database rejects is skipped, with the reason.
 - `unparse`, `comments`, `facts`, `templates`: Rust's `ast.unparse`, `# sqlty: ignore`
   comments, module facts (calls, imports, `typing` aliases, `X[Any](...)`) and t-string
   queries against what Python's `ast`, `tokenize` and `compile` read.
+- `bases`: a class of one to three real bases has a known row type exactly where
+  CPython's `type()` builds it.
 - `compose`: `psycopg.sql` compositions against psycopg rendering them.
 - `fragments`: `rewrite`, `strip` and `check --fix` of tricky fragments keep every
   string and comment, and the fix is idempotent.

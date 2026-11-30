@@ -4,6 +4,7 @@
 //!     SQLTY_FUZZ_EXAMPLES=5000 cargo test --release --manifest-path rust/fuzz/Cargo.toml
 
 mod analyzer;
+mod bases;
 mod checks;
 mod comments;
 mod compose;
