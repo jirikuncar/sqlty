@@ -39,11 +39,8 @@ SELECT coalesce(NULL, created_at) AS created_at FROM users
 SELECT greatest(%(a)s, NULL, id) AS g, least(NULL, name) AS l FROM users
 -- columns: g: int (INT)
 -- columns: l: str (TEXT)
-```
 
-With nothing known, the type stays unknown:
-
-```sql
+-- With nothing known, the type stays unknown:
 SELECT coalesce(NULL, %(x)s) AS x
 -- columns: x: None (None)
 ```

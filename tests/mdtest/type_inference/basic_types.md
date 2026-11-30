@@ -5,11 +5,8 @@
 ```sql
 SELECT id::INTEGER FROM users
 -- inferred: tuple[int]
-```
 
-All integer-like SQL types map to Python `int`:
-
-```sql
+-- All integer-like SQL types map to Python `int`:
 SELECT a::INTEGER, b::BIGINT, c::SMALLINT, d::TINYINT FROM t
 -- inferred: tuple[int, int, int, int]
 ```

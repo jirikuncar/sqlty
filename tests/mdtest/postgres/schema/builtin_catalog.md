@@ -127,11 +127,8 @@ SELECT relname FROM pg_class
 
 SELECT x FROM public.pg_class
 -- inferred: tuple[int | None]
-```
 
-A table with a `pg_` prefix that is not a system relation is the user's:
-
-```sql
+-- A table with a `pg_` prefix that is not a system relation is the user's:
 SELECT id, total FROM pg_orders
 -- inferred: tuple[int | None, decimal.Decimal | None]
 ```

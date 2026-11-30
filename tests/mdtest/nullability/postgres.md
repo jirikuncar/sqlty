@@ -35,11 +35,8 @@ A function or operator is NULL when one of its arguments is.
 ```sql
 SELECT lower(name), lower(nick), age + 1, id + 1, name || nick FROM users
 -- inferred: tuple[str, str | None, int | None, int, str | None]
-```
 
-Comparisons and `IS [NOT] NULL` tests:
-
-```sql
+-- Comparisons and `IS [NOT] NULL` tests:
 SELECT age > 18, id > 18, age IS NULL, nick IS NOT NULL, nick IS DISTINCT FROM 'x' FROM users
 -- inferred: tuple[bool | None, bool, bool, bool, bool]
 ```
@@ -116,18 +113,12 @@ Over an empty input an aggregate other than `COUNT` is NULL.
 ```sql
 SELECT count(*), count(nick), max(id), sum(age), avg(id) FROM users
 -- inferred: tuple[int, int, int | None, int | None, decimal.Decimal | None]
-```
 
-Every group of a `GROUP BY` has a row, so only a nullable argument gives NULL.
-
-```sql
+-- Every group of a `GROUP BY` has a row, so only a nullable argument gives NULL.
 SELECT name, count(*), max(id), max(age), min(score) FROM users GROUP BY name
 -- inferred: tuple[str, int, int, int | None, decimal.Decimal | None]
-```
 
-A `FILTER` can leave a group empty.
-
-```sql
+-- A `FILTER` can leave a group empty.
 SELECT name, max(id) FILTER (WHERE age > 18) FROM users GROUP BY name
 -- inferred: tuple[str, int | None]
 ```
@@ -137,11 +128,8 @@ SELECT name, max(id) FILTER (WHERE age > 18) FROM users GROUP BY name
 ```sql
 SELECT name, array_agg(id), array_agg(age) FROM users GROUP BY name
 -- inferred: tuple[str, list[int], list[int]]
-```
 
-Without `GROUP BY`, `array_agg` of no rows is NULL.
-
-```sql
+-- Without `GROUP BY`, `array_agg` of no rows is NULL.
 SELECT array_agg(id) FROM users
 -- inferred: tuple[list[int] | None]
 ```

@@ -37,11 +37,8 @@ SELECT amount FROM events UNION ALL SELECT amount FROM archived_events
 SELECT sum(amount) AS total
 FROM (SELECT amount FROM events UNION ALL SELECT amount FROM archived_events) AS u
 -- inferred: tuple[decimal.Decimal | None]
-```
 
-A view over a union resolves the same way:
-
-```sql
+-- A view over a union resolves the same way:
 SELECT sum(amount) AS total FROM all_events
 -- inferred: tuple[decimal.Decimal | None]
 ```
@@ -54,11 +51,8 @@ SELECT NULL AS amount UNION ALL SELECT amount FROM events
 
 SELECT $1 AS amount UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
-```
 
-A literal takes the column's type:
-
-```sql
+-- A literal takes the column's type:
 SELECT 0 AS amount UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
 
@@ -142,11 +136,8 @@ SELECT n FROM t
 ```sql
 SELECT m, p, tags FROM a UNION SELECT m, p, tags FROM b
 -- inferred: tuple[typing.Literal['happy', 'sad'] | None, int | None, list[str] | None]
-```
 
-Arrays resolve by their elements.
-
-```sql
+-- Arrays resolve by their elements.
 SELECT ids FROM a UNION SELECT ids FROM b
 -- columns: ids: list[int] | None (ARRAY<BIGINT>)
 

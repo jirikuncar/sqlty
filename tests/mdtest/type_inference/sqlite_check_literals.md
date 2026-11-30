@@ -35,11 +35,8 @@ SELECT status, priority, note FROM orders
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 -- columns: priority: typing.Literal[1, 2] | None (INT)
 -- columns: note: typing.Literal['a', 'b'] | None (TEXT)
-```
 
-Values carry through `CASE`, `UNION` and views.
-
-```sql
+-- Values carry through `CASE`, `UNION` and views.
 SELECT status FROM paid UNION ALL SELECT CASE WHEN 1 THEN 'x' ELSE 'y' END
 -- columns: status: typing.Literal['pending', 'paid', 'x', 'y'] (TEXT)
 ```

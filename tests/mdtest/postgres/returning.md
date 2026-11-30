@@ -13,11 +13,8 @@ dialect = "postgres"
 INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com')
 RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-Several columns, and several rows from `VALUES`.
-
-```sql
+-- Several columns, and several rows from `VALUES`.
 INSERT INTO users (name, email)
 VALUES ('Alice', 'alice@example.com')
 RETURNING id::INTEGER, name::TEXT, created_at::TIMESTAMP
@@ -43,11 +40,8 @@ VALUES ('alice@example.com', 'Alice')
 ON CONFLICT (email) DO NOTHING
 RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-The conflict target can name a partial unique index: `WHERE` before `DO` is dropped.
-
-```sql
+-- The conflict target can name a partial unique index: `WHERE` before `DO` is dropped.
 INSERT INTO users (email, name)
 VALUES ('alice@example.com', 'Alice')
 ON CONFLICT (email) WHERE name <> ')DO(' DO NOTHING
@@ -100,11 +94,8 @@ RETURNING id::INTEGER
 UPDATE users SET name = 'Bob', email = 'bob@new.com' WHERE id = 1
 RETURNING id::INTEGER, name::TEXT, email::TEXT, updated_at::TIMESTAMP
 -- inferred: tuple[int, str, str, datetime.datetime]
-```
 
-Tables of a `FROM` clause can be returned too.
-
-```sql
+-- Tables of a `FROM` clause can be returned too.
 UPDATE orders o
 SET status = 'shipped'
 FROM shipments s
@@ -322,11 +313,8 @@ WHEN MATCHED THEN DELETE
 
 INSERT INTO archive SELECT id::INTEGER FROM users
 -- inferred: None
-```
 
-The columns of such a statement are `None` too.
-
-```sql
+-- The columns of such a statement are `None` too.
 UPDATE users SET name = 'John' WHERE id = 1
 -- columns: None
 

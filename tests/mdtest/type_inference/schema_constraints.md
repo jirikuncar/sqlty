@@ -58,18 +58,12 @@ SELECT id, name FROM trimmed
 ```sql
 SELECT id, user_id FROM tickets
 -- inferred: tuple[int, int | None]
-```
 
-The same clauses on a column:
-
-```sql
+-- The same clauses on a column:
 SELECT id, name, user_id FROM invoices
 -- inferred: tuple[int, str, int]
-```
 
-A semicolon inside a dollar-quoted function body, a string or a comment does not end the statement:
-
-```sql
+-- A semicolon inside a dollar-quoted function body, a string or a comment does not end the statement:
 SELECT id, label FROM events
 -- inferred: tuple[int, str | None]
 ```

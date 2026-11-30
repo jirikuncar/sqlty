@@ -14,18 +14,12 @@ Positional:
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users WHERE id = %s
 -- inferred: tuple[int, str]
-```
 
-Named:
-
-```sql
+-- Named:
 SELECT id::INTEGER FROM users WHERE id = %(id)s AND name LIKE 'a%%'
 -- inferred: tuple[int]
-```
 
-psycopg 3 also accepts `%b` and `%t`, and any name without `)`.
-
-```sql
+-- psycopg 3 also accepts `%b` and `%t`, and any name without `)`.
 SELECT id::INTEGER FROM users WHERE data = %b AND name = %(user-name)t
 -- inferred: tuple[int]
 ```
@@ -54,11 +48,8 @@ SELECT $$it's %s$$::TEXT, E'it\'s %s'::TEXT, '%s'::TEXT WHERE x = %s
 
 SELECT '%s' AS a, '100%%' AS b
 -- inferred: tuple[typing.Literal['%s'], typing.Literal['100%']]
-```
 
-A placeholder in a comment is not read either.
-
-```sql
+-- A placeholder in a comment is not read either.
 SELECT id::INTEGER FROM users /* %(name)s */ WHERE id = %(id)s -- or %s
 -- inferred: tuple[int]
 ```

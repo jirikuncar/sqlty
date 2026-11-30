@@ -150,11 +150,8 @@ SELECT * FROM accounts
 
 SELECT * FROM accounts_old
 -- columns: id: int (INT)
-```
 
-A table renamed into another database keeps its columns.
-
-```sql
+-- A table renamed into another database keeps its columns.
 SELECT * FROM archive.events
 -- columns: id: int (INT)
 -- columns: kind: str | None (VARCHAR(20))

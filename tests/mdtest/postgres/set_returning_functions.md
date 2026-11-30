@@ -70,11 +70,8 @@ SELECT p.id, t.tag FROM posts p, unnest(p.tags) AS t(tag)
 SELECT p.id, t FROM posts p CROSS JOIN LATERAL unnest(p.tags) WITH ORDINALITY AS t
 -- columns: id: int (INT)
 -- columns: t: str | None (TEXT)
-```
 
-A text search vector unnests into its lexemes, with their positions and weights:
-
-```sql
+-- A text search vector unnests into its lexemes, with their positions and weights:
 SELECT * FROM unnest('cat:3 fat:2,4 rat:5A'::tsvector)
 -- columns: lexeme: str (TEXT)
 -- columns: positions: list[int] | None (ARRAY<SMALLINT>)
@@ -194,11 +191,8 @@ SELECT * FROM generate_subscripts(ARRAY[1, 2], 1) AS i, lower('A'), posts, upper
 -- columns: doc: typing.Any (JSONB)
 -- columns: published: datetime.datetime (TIMESTAMPTZ)
 -- columns: tag: str | None (TEXT)
-```
 
-An aggregate is not allowed in `FROM`, so its star stays unknown:
-
-```sql
+-- An aggregate is not allowed in `FROM`, so its star stays unknown:
 SELECT * FROM count(1)
 -- columns: *: None (None)
 ```
@@ -242,21 +236,15 @@ SELECT * FROM XMLTABLE('/r/i' PASSING ('<r><i a="1">x</i></r>'::xml) COLUMNS n F
 -- columns: a: int | None (INT)
 -- columns: v: str (TEXT)
 -- columns: d: str (TEXT)
-```
 
-The options of a column come in any order, and a bare `NULL` is the default:
-
-```sql
+-- The options of a column come in any order, and a bare `NULL` is the default:
 SELECT * FROM XMLTABLE('/r' PASSING ('<r><c>1</c></r>'::xml) COLUMNS a int NOT NULL PATH 'c', b text DEFAULT 'x' PATH 'b', c text NULL PATH 'c', d text NOT NULL DEFAULT 'y' PATH 'd') AS x
 -- columns: a: int (INT)
 -- columns: b: str (TEXT)
 -- columns: c: str | None (TEXT)
 -- columns: d: str (TEXT)
-```
 
-Without an alias, its name is `xmltable`, and a column list renames it:
-
-```sql
+-- Without an alias, its name is `xmltable`, and a column list renames it:
 SELECT xmltable.a FROM XMLTABLE('/r' PASSING (XMLPARSE(DOCUMENT '<r a="1"/>')) COLUMNS a int PATH '@a')
 -- columns: a: int | None (INT)
 

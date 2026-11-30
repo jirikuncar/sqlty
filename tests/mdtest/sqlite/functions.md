@@ -251,11 +251,8 @@ SELECT unistr(note) AS a, unistr_quote(note) AS b, sqlite_compileoption_get(id) 
 -- columns: b: str (TEXT)
 -- columns: c: str | None (TEXT)
 -- columns: d: int (BIGINT)
-```
 
-A blob literal is a blob.
-
-```sql
+-- A blob literal is a blob.
 SELECT X'41' AS a FROM events
 -- columns: a: bytes (VARBINARY)
 ```
@@ -268,11 +265,8 @@ SELECT 0x1F AS a, -0x10 AS b, 0x8000000000000000 AS c, 1_000 AS d FROM events
 -- columns: b: int (None)
 -- columns: c: int (None)
 -- columns: d: int (None)
-```
 
-The `0x` prefix is case-insensitive.
-
-```sql
+-- The `0x` prefix is case-insensitive.
 SELECT 0X1F AS a, -0XFF AS b FROM events
 -- columns: a: int (None)
 -- columns: b: int (None)
@@ -305,11 +299,8 @@ SELECT id & 3 AS a, id | 4 AS b, ~id AS c, name & 1 AS d, note | 1 AS e FROM eve
 -- columns: c: int (BIGINT)
 -- columns: d: int (BIGINT)
 -- columns: e: int | None (BIGINT)
-```
 
-So do the shifts `<<` and `>>`.
-
-```sql
+-- So do the shifts `<<` and `>>`.
 SELECT id << 2 AS a, note >> 1 AS b, id << 1 | 1 AS c FROM events
 -- columns: a: int (BIGINT)
 -- columns: b: int | None (BIGINT)

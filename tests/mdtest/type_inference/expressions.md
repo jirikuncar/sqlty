@@ -40,11 +40,8 @@ SELECT MIN(placed::DATE), MAX(quantity::INTEGER) FROM orders
 ```sql
 SELECT COALESCE(nickname::TEXT, 'anonymous'), COALESCE(score::FLOAT, 0) FROM users
 -- inferred: tuple[str, float]
-```
 
-Parentheses change nothing:
-
-```sql
+-- Parentheses change nothing:
 SELECT (id::INTEGER) FROM users
 -- inferred: tuple[int]
 ```
@@ -63,11 +60,8 @@ SELECT CASE WHEN active THEN 1::INTEGER ELSE 0 END FROM users
 ```sql
 SELECT EXISTS (SELECT 1 FROM orders), id IN (SELECT user_id FROM orders) FROM users
 -- inferred: tuple[bool, bool]
-```
 
-A scalar subquery takes its column's type:
-
-```sql
+-- A scalar subquery takes its column's type:
 SELECT (SELECT MAX(total::INTEGER) FROM orders) AS best FROM users
 -- inferred: tuple[int | None]
 ```
@@ -79,11 +73,8 @@ Window and JSON functions:
 ```sql
 SELECT ROW_NUMBER() OVER (ORDER BY id), json_build_object('id', id) FROM users
 -- inferred: tuple[int, typing.Any]
-```
 
-Array casts are `list`:
-
-```sql
+-- Array casts are `list`:
 SELECT tags::TEXT[] FROM posts
 -- inferred: tuple[list[str]]
 ```

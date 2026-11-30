@@ -43,11 +43,8 @@ SELECT * FROM untyped
 -- columns: id: int (INT)
 -- columns: payload: None ()
 -- columns: extra: None (ANY)
-```
 
-A name of several words is one type.
-
-```sql
+-- A name of several words is one type.
 SELECT * FROM words
 -- columns: a: int (UNSIGNED_BIG_INT)
 -- columns: b: str | None (VARYING_CHARACTER(255))
@@ -69,11 +66,8 @@ SELECT * FROM arrays
 -- columns: e: str | None (ARRAY<TIMESTAMPTZ>)
 -- columns: array_ids: str | None (TEXT)
 -- columns: array: int | None (INT)
-```
 
-A name without a mapping of its own takes its affinity.
-
-```sql
+-- A name without a mapping of its own takes its affinity.
 SELECT * FROM unknown_names
 -- columns: a: int | None (MYINT)
 -- columns: b: str | None (CHARS)
@@ -82,11 +76,8 @@ SELECT * FROM unknown_names
 -- columns: e: float | None (FLOATY)
 -- columns: f: float | None (DOUBLED)
 -- columns: g: float | None (SOMETHING)
-```
 
-A cast to such a name follows the same rules.
-
-```sql
+-- A cast to such a name follows the same rules.
 SELECT CAST('1' AS MYINT) AS a, CAST(1 AS CHARS) AS b
 -- columns: a: int (MYINT)
 -- columns: b: str (CHARS)

@@ -50,20 +50,14 @@ SELECT tags & extra AS common, tags | 5 AS with_five, tags + extra AS joined, ta
 -- rules: joined: postgres.intarray.combine / postgres.intarray.combine
 -- rules: without_five: postgres.intarray.combine / postgres.intarray.combine
 -- rules: position: postgres.intarray.index / postgres.intarray.index
-```
 
-Placeholders take `integer[]`, or `integer` after `#`:
-
-```sql
+-- Placeholders take `integer[]`, or `integer` after `#`:
 SELECT id FROM posts WHERE icount(tags & $1) > 0 AND icount($2 | tags) > 0 AND tags # $3 > 0
 -- params: 1: list[int] (ARRAY<INT>)
 -- params: 2: list[int] (ARRAY<INT>)
 -- params: 3: int (INT)
-```
 
-The operators are those of integer arrays only:
-
-```sql
+-- The operators are those of integer arrays only:
 SELECT words | words AS w, tags & 5 AS t FROM posts
 -- columns: w: None (None)
 -- columns: t: None (None)

@@ -29,11 +29,8 @@ SELECT j -> 'a' AS ja, b -> 'a' AS ba, j #> '{a,b}' AS jp, b #> '{a,b}' AS bp, j
 -- columns: bp: typing.Any (JSONB)
 -- columns: jt: str | None (TEXT)
 -- columns: bt: str | None (TEXT)
-```
 
-A value of unknown type is read as `jsonb`:
-
-```sql
+-- A value of unknown type is read as `jsonb`:
 SELECT $1::TEXT::JSONB -> 'a' AS known, NULL -> 'a' AS unknown FROM docs
 -- columns: known: typing.Any (JSONB)
 -- columns: unknown: typing.Any (JSONB)
@@ -78,11 +75,8 @@ SELECT 1 FROM docs WHERE b ? $1 AND b ?| $2 AND b ?& $3 AND b @> $4 AND $5 <@ b
 -- params: 3: list[str] (ARRAY<TEXT>)
 -- params: 4: typing.Any (JSONB)
 -- params: 5: typing.Any (JSONB)
-```
 
-Also written without a space before psycopg's placeholders:
-
-```sql
+-- Also written without a space before psycopg's placeholders:
 SELECT 1 FROM docs WHERE b?%s AND b ?|%s
 -- params: 1: str (TEXT)
 -- params: 2: list[str] (ARRAY<TEXT>)

@@ -73,32 +73,20 @@ Unqualified:
 ```sql
 SELECT (SELECT n) FROM a
 -- inferred: tuple[int | None]
-```
 
-Aliased:
-
-```sql
+-- Aliased:
 SELECT (SELECT x.n + 1) FROM a x
 -- inferred: tuple[int | None]
-```
 
-Correlated:
-
-```sql
+-- Correlated:
 SELECT (SELECT max(b.total) FROM b WHERE b.a_id = a.id) FROM a
 -- inferred: tuple[decimal.Decimal | None]
-```
 
-The inner table shadows the outer one:
-
-```sql
+-- The inner table shadows the outer one:
 SELECT (SELECT b.id FROM b WHERE b.a_id = a.id) FROM a
 -- inferred: tuple[int | None]
-```
 
-With `LATERAL`:
-
-```sql
+-- With `LATERAL`:
 SELECT l.m FROM a, LATERAL (SELECT a.n * 2 AS m) l
 -- inferred: tuple[int | None]
 

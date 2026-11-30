@@ -30,11 +30,8 @@ schema = "schema.sql"
 ```sql
 SELECT total FROM orders
 -- inferred: tuple[decimal.Decimal]
-```
 
-Fractional literals and `AVG` are `Decimal` too.
-
-```sql
+-- Fractional literals and `AVG` are `Decimal` too.
 SELECT 1.5, AVG(total), AVG(total::DOUBLE PRECISION) FROM orders
 -- inferred: tuple[decimal.Decimal, decimal.Decimal | None, float | None]
 ```
@@ -44,11 +41,8 @@ SELECT 1.5, AVG(total), AVG(total::DOUBLE PRECISION) FROM orders
 ```sql
 SELECT '[]'::jsonb AS tags
 -- inferred: tuple[typing.Any]
-```
 
-So do the JSON functions.
-
-```sql
+-- So do the JSON functions.
 SELECT to_jsonb(id), jsonb_agg(id), jsonb_build_object('a', id) FROM users
 -- inferred: tuple[typing.Any, typing.Any, typing.Any]
 ```
@@ -104,11 +98,8 @@ SELECT ROW(1, 'a'), (1, 'a') AS pair
 ```sql
 SELECT 'a'::citext, 'a'::name, 'a'::xml, 'a'::tsvector, 'a'::money, 'a'::macaddr
 -- inferred: tuple[str, str, str, str, str, str]
-```
 
-The same types as prefixed literals:
-
-```sql
+-- The same types as prefixed literals:
 SELECT citext 'a', name 'a', money '1', bpchar 'a'
 -- columns: citext: str (CITEXT)
 -- columns: name: str (NAME)
@@ -132,11 +123,8 @@ SELECT 0x1F AS a, 0x1F + 1 AS b, 1_000 AS c, 0xFFFFFFFFFFFFFFFF AS d
 -- columns: b: int (INT)
 -- columns: c: int (None)
 -- columns: d: decimal.Decimal (None)
-```
 
-The `0x`, `0o` and `0b` prefixes are case-insensitive, and `_` may follow them.
-
-```sql
+-- The `0x`, `0o` and `0b` prefixes are case-insensitive, and `_` may follow them.
 SELECT 0X1F AS a, 0x_1F AS b, 0o17 AS c, 0O7_7 AS d, 0b101 AS e, 0B1_0 + 1 AS f,
        0o7777777777777777777777 AS g
 -- columns: a: int (None)

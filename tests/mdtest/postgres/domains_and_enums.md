@@ -124,11 +124,8 @@ SELECT history, labels FROM orders
 
 SELECT history[1], labels[1] FROM orders
 -- inferred: tuple[typing.Literal['pending', 'paid'] | None, str | None]
-```
 
-An array a query builds of enum values lists the labels too:
-
-```sql
+-- An array a query builds of enum values lists the labels too:
 SELECT ARRAY[status] AS a, ARRAY(SELECT status FROM orders) AS b, array_agg(status) AS c FROM orders GROUP BY status
 -- columns: a: list[typing.Literal['pending', 'paid']] (ARRAY<ORDER_STATUS>)
 -- columns: b: list[typing.Literal['pending', 'paid']] (ARRAY<ORDER_STATUS>)

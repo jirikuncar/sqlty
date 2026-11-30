@@ -77,11 +77,8 @@ SELECT path ^<@ parent AS below, path ^~ '*.b'::lquery AS matches, ARRAY[path] ?
 -- rules: matches: postgres.ltree.unindexed / postgres.ltree.unindexed
 -- rules: first: postgres.ltree.first-match / postgres.ltree.first-match
 -- rules: ancestor: postgres.ltree.first-match / postgres.ltree.first-match
-```
 
-Written without spaces, or before a placeholder, which the operator does not type:
-
-```sql
+-- Written without spaces, or before a placeholder, which the operator does not type:
 SELECT path^<@parent AS below FROM nodes WHERE path ^<@%s
 -- columns: below: bool | None (BOOLEAN)
 -- params: 1: None (None)

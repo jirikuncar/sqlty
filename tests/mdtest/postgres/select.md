@@ -71,11 +71,8 @@ SELECT
     (SELECT COUNT(*) FROM orders WHERE user_id = users.id)::INTEGER
 FROM users
 -- inferred: tuple[int, str, int]
-```
 
-The cast can sit inside the subquery.
-
-```sql
+-- The cast can sit inside the subquery.
 SELECT
     u.id::INTEGER,
     u.name::TEXT,
@@ -154,11 +151,8 @@ SELECT
     CASE WHEN active THEN 'active'::TEXT ELSE 'inactive'::TEXT END
 FROM users
 -- inferred: tuple[int, str]
-```
 
-The cast can also wrap the whole `CASE`.
-
-```sql
+-- The cast can also wrap the whole `CASE`.
 SELECT
     id::INTEGER,
     CASE

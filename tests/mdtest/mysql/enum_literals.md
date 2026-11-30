@@ -31,11 +31,8 @@ SELECT status, kind, plan, level FROM orders
 -- columns: kind: typing.Literal['a', 'b'] | None (ENUM('a', 'b'))
 -- columns: plan: str | None (VARCHAR(10))
 -- columns: level: int | None (INT)
-```
 
-Values carry through views, `CASE` and `UNION`.
-
-```sql
+-- Values carry through views, `CASE` and `UNION`.
 SELECT kind FROM orders UNION SELECT 'c'
 -- columns: kind: typing.Literal['a', 'b', 'c'] | None (ENUM('a', 'b'))
 

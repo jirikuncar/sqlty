@@ -36,11 +36,8 @@ SELECT * FROM users
 -- columns: email: str (TEXT)
 -- columns: name: str | None (TEXT)
 -- columns: age: int | None (INT)
-```
 
-A cast keeps the nullability of its operand:
-
-```sql
+-- A cast keeps the nullability of its operand:
 SELECT id::BIGINT, age::BIGINT, (age) FROM users
 -- inferred: tuple[int, int | None, int | None]
 ```
@@ -181,11 +178,8 @@ SELECT u.id, p.id FROM users u RIGHT JOIN posts p ON p.user_id = u.id
 
 SELECT u.id, p.id FROM users u FULL JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int | None, int | None]
-```
 
-An inner join and a cross join null-extend nothing.
-
-```sql
+-- An inner join and a cross join null-extend nothing.
 SELECT u.id, p.id FROM users u JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int, int]
 ```
@@ -213,20 +207,14 @@ FROM users u
 LEFT JOIN posts p ON p.user_id = u.id
 LEFT JOIN tags t ON t.post_id = p.id
 -- inferred: tuple[int, int | None, str | None]
-```
 
-An outer join to a parenthesised group null-extends all of the group.
-
-```sql
+-- An outer join to a parenthesised group null-extends all of the group.
 SELECT u.id, p.id, t.tag
 FROM users u
 LEFT JOIN (posts p JOIN tags t ON t.post_id = p.id) ON p.user_id = u.id
 -- inferred: tuple[int, int | None, str | None]
-```
 
-An inner join after a `RIGHT JOIN` keeps the null-extension of the left side.
-
-```sql
+-- An inner join after a `RIGHT JOIN` keeps the null-extension of the left side.
 SELECT u.id, p.id, t.tag
 FROM users u
 RIGHT JOIN posts p ON p.user_id = u.id
@@ -258,11 +246,8 @@ WITH u AS (SELECT id, nick FROM users) SELECT id, nick FROM u
 
 SELECT d.id, d.nick FROM (SELECT id, nick FROM users) d
 -- inferred: tuple[int, str | None]
-```
 
-A derived table on the optional side of an outer join is optional as a whole.
-
-```sql
+-- A derived table on the optional side of an outer join is optional as a whole.
 SELECT p.id, d.id FROM posts p LEFT JOIN (SELECT id FROM users) d ON d.id = p.user_id
 -- inferred: tuple[int, int | None]
 ```

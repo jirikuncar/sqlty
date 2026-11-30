@@ -62,11 +62,8 @@ SELECT age FROM users WHERE age IN (18, 21)
 
 SELECT age FROM users WHERE age BETWEEN 18 AND 65
 -- inferred: tuple[int]
-```
 
-Through a strict function or arithmetic: `lower(nick)` is NULL only for a NULL `nick`.
-
-```sql
+-- Through a strict function or arithmetic: `lower(nick)` is NULL only for a NULL `nick`.
 SELECT nick FROM users WHERE lower(nick) = 'x'
 -- inferred: tuple[str]
 
@@ -125,39 +122,27 @@ SELECT COALESCE(age, length(nick)), age + length(nick) FROM users WHERE age IS N
 
 SELECT COALESCE(age, length(nick)) FROM users WHERE NOT (age IS NULL AND nick IS NULL)
 -- inferred: tuple[int]
-```
 
-The cases of an `AND` of `OR`s are each pair of their sides.
-
-```sql
+-- The cases of an `AND` of `OR`s are each pair of their sides.
 SELECT
     COALESCE(age, length(nick)),
     CASE WHEN age IS NULL THEN length(nick) ELSE age END
 FROM users
 WHERE (age IS NOT NULL AND id > 1) OR (age IS NULL AND nick IS NOT NULL)
 -- inferred: tuple[int, int]
-```
 
-Past 32 cases, they merge into what all of them prove, as for a column.
-
-```sql
+-- Past 32 cases, they merge into what all of them prove, as for a column.
 SELECT COALESCE(age, length(nick)) FROM users
 WHERE (age IS NOT NULL OR nick IS NOT NULL)
     AND (id = 1 OR id = 2) AND (id = 3 OR id = 4) AND (id = 5 OR id = 6)
     AND (id = 7 OR id = 8) AND (id = 9 OR id = 10)
 -- inferred: tuple[int | None]
-```
 
-A side that contradicts itself holds for no row and proves everything.
-
-```sql
+-- A side that contradicts itself holds for no row and proves everything.
 SELECT age, nick FROM users WHERE (age IS NULL AND age > 18) OR nick IS NOT NULL
 -- inferred: tuple[int | None, str]
-```
 
-A `CASE` branch no row reaches does not make it nullable.
-
-```sql
+-- A `CASE` branch no row reaches does not make it nullable.
 SELECT CASE WHEN age IS NULL THEN NULL ELSE age END FROM users WHERE age IS NOT NULL
 -- inferred: tuple[int]
 ```
@@ -206,11 +191,8 @@ NULL there, so the accessor stays optional. The column itself is narrowed.
 ```sql
 SELECT (prefs -> 'theme')::TEXT, (prefs ->> 'theme')::TEXT, (prefs -> 'lang')::TEXT FROM users WHERE prefs ? 'theme'
 -- inferred: tuple[str | None, str | None, str | None]
-```
 
-Testing the accessor itself narrows it:
-
-```sql
+-- Testing the accessor itself narrows it:
 SELECT (prefs -> 'theme')::TEXT FROM users WHERE (prefs -> 'theme') IS NOT NULL
 -- inferred: tuple[str]
 ```
@@ -236,11 +218,8 @@ SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users
 ```sql
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.id IS NULL
 -- inferred: tuple[int, int | None]
-```
 
-An `OR` keeps the join optional unless both sides prove the relation.
-
-```sql
+-- An `OR` keeps the join optional unless both sides prove the relation.
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE users.id = 1 OR orders.id = 1
 -- inferred: tuple[int, int | None]
 
@@ -271,11 +250,8 @@ SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users
 ```sql
 SELECT users.id, orders.id, o2.id FROM users LEFT JOIN orders ON orders.user_id = users.id JOIN orders o2 ON o2.id = orders.id
 -- inferred: tuple[int, int, int]
-```
 
-An inner join inside the group that a `LEFT JOIN` null-extends narrows only the group:
-
-```sql
+-- An inner join inside the group that a `LEFT JOIN` null-extends narrows only the group:
 SELECT users.id, orders.id, o2.id FROM users LEFT JOIN (orders JOIN orders o2 ON o2.id = orders.id) ON orders.user_id = users.id
 -- inferred: tuple[int, int | None, int | None]
 ```
@@ -296,11 +272,8 @@ SELECT c.n FROM users LEFT JOIN (SELECT count(*) AS n FROM orders) c ON TRUE
 SELECT jsonb_build_object('n', c.n) AS doc FROM users
 LEFT JOIN LATERAL (SELECT count(*) AS n FROM orders WHERE orders.user_id = users.id) c ON TRUE
 -- json: doc: {n: integer}
-```
 
-A condition other than `TRUE` can fail, and a grouped query can return no row.
-
-```sql
+-- A condition other than `TRUE` can fail, and a grouped query can return no row.
 SELECT c.n FROM users LEFT JOIN (SELECT count(*) AS n FROM orders) c ON c.n > 0
 -- inferred: tuple[int | None]
 
@@ -416,11 +389,8 @@ SELECT
     (SELECT name FROM teams WHERE p.region = teams.region AND p.code = teams.code)
 FROM players p
 -- inferred: tuple[str, str | None, str]
-```
 
-A nullable key, another condition and a null-extended outer row can find no row.
-
-```sql
+-- A nullable key, another condition and a null-extended outer row can find no row.
 SELECT
     (SELECT t.name FROM teams t WHERE t.id = p.coach_id),
     (SELECT t.name FROM teams t WHERE t.id = p.team_id AND t.motto IS NOT NULL),
@@ -552,18 +522,12 @@ SELECT
     CASE WHEN age IS NULL THEN age ELSE 0 END
 FROM users
 -- inferred: tuple[int, int, int | None, int | None]
-```
 
-A simple `CASE` tests equality with its operand.
-
-```sql
+-- A simple `CASE` tests equality with its operand.
 SELECT CASE age WHEN 18 THEN age ELSE 0 END, CASE nick WHEN 'x' THEN nick END FROM users
 -- inferred: tuple[int, str | None]
-```
 
-Later branches see the earlier conditions fail.
-
-```sql
+-- Later branches see the earlier conditions fail.
 SELECT CASE WHEN age IS NULL THEN 0 WHEN nick IS NULL THEN 1 ELSE age + length(nick) END FROM users
 -- inferred: tuple[int]
 ```
@@ -586,19 +550,13 @@ present.
 SELECT CASE WHEN orders.total IS NOT NULL THEN json_build_object('id', orders.id, 'total', orders.total, 'note', orders.note) END AS doc
 FROM users LEFT JOIN orders ON orders.user_id = users.id
 -- json: doc: {id: integer, total: number, note: string | null}
-```
 
-A guard on another relation does not narrow the joined row.
-
-```sql
+-- A guard on another relation does not narrow the joined row.
 SELECT CASE WHEN users.age IS NOT NULL THEN json_build_object('id', orders.id, 'user_id', orders.user_id) END AS doc
 FROM users LEFT JOIN orders ON orders.user_id = users.id
 -- json: doc: {id: integer | null, user_id: integer | null}
-```
 
-Later branches see the earlier conditions fail.
-
-```sql
+-- Later branches see the earlier conditions fail.
 SELECT CASE WHEN orders.id IS NULL THEN NULL ELSE json_build_object('id', orders.id) END AS doc
 FROM users LEFT JOIN orders ON orders.user_id = users.id
 -- json: doc: {id: integer}
@@ -651,11 +609,8 @@ FROM orders o LEFT JOIN owners w ON w.id = o.owner_id
 SELECT w.name FROM orders o LEFT JOIN owners w ON w.region = o.region AND w.code = o.code
 WHERE o.region IS NOT NULL AND o.code IS NOT NULL
 -- inferred: tuple[str]
-```
 
-Part of the key, or a join on columns that are no foreign key, can find no row.
-
-```sql
+-- Part of the key, or a join on columns that are no foreign key, can find no row.
 SELECT w.name FROM orders o LEFT JOIN owners w ON w.region = o.region AND w.code = o.code
 WHERE o.region IS NOT NULL
 -- inferred: tuple[str | None]
@@ -674,11 +629,8 @@ SELECT age FROM (SELECT age FROM users WHERE age IS NOT NULL) d
 
 SELECT d.age FROM (SELECT age FROM users) d WHERE d.age IS NOT NULL
 -- inferred: tuple[int]
-```
 
-A subquery reads the facts of the query around it:
-
-```sql
+-- A subquery reads the facts of the query around it:
 SELECT (SELECT users.age) FROM users WHERE users.age IS NOT NULL
 -- inferred: tuple[int]
 

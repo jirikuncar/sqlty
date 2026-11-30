@@ -29,11 +29,8 @@ CREATE TABLE u (id INTEGER PRIMARY KEY, a INTEGER);
 ```sql
 SELECT CASE WHEN a > 5 THEN 1 ELSE a END FROM t
 -- inferred: tuple[int | None]
-```
 
-A condition that cannot be NULL does narrow the later branches.
-
-```sql
+-- A condition that cannot be NULL does narrow the later branches.
 SELECT CASE WHEN a IS NULL THEN 0 ELSE a END FROM t
 -- inferred: tuple[int]
 ```
@@ -53,11 +50,8 @@ SELECT CASE WHEN a > 0 THEN 5::float / a ELSE NULL END AS ratio FROM t WHERE id 
 
 SELECT CASE WHEN a > 0 THEN a END, a FROM t WHERE a = %(a)s
 -- inferred: tuple[int | None, int]
-```
 
-The right side of an `OR` is read where the left one is false or NULL.
-
-```sql
+-- The right side of an `OR` is read where the left one is false or NULL.
 SELECT a > 5 OR a = 1, (a > 5 OR a IS NOT NULL) FROM t
 -- inferred: tuple[bool | None, bool | None]
 ```
@@ -105,11 +99,8 @@ SELECT a FROM t WHERE NOT (a = ANY (ARRAY[1, 2]))
 
 SELECT a FROM t WHERE NOT (a IN (SELECT g FROM t))
 -- inferred: tuple[int | None]
-```
 
-The positive forms still narrow, and so does a list.
-
-```sql
+-- The positive forms still narrow, and so does a list.
 SELECT a, id FROM t WHERE a IN (SELECT g FROM t)
 -- inferred: tuple[int, int]
 
@@ -141,11 +132,8 @@ SELECT
     first_value(a) OVER (ORDER BY id)
 FROM t
 -- inferred: tuple[int, int, int | None, int | None, int | None]
-```
 
-A frame named elsewhere is not read, so it may be empty.
-
-```sql
+-- A frame named elsewhere is not read, so it may be empty.
 SELECT last_value(id) OVER w FROM t WINDOW w AS (ORDER BY id)
 -- inferred: tuple[int | None]
 ```
@@ -200,11 +188,8 @@ SELECT g = ANY (nums), g = ALL (nums), unnest(nums) FROM t
 
 SELECT g IN (SELECT unnest(nums)) FROM t
 -- inferred: tuple[bool | None]
-```
 
-An array spelled out lists its elements.
-
-```sql
+-- An array spelled out lists its elements.
 SELECT g = ANY (ARRAY[1, 2]), g = ANY (ARRAY[1, a]) FROM t
 -- inferred: tuple[bool, bool | None]
 ```
@@ -240,11 +225,8 @@ SELECT a FROM t WHERE jsonb_build_object('k', a) IS NOT NULL
 ```sql
 SELECT a FROM t GROUP BY a HAVING array_agg(a) IS NOT NULL
 -- inferred: tuple[int | None]
-```
 
-A strict function still narrows.
-
-```sql
+-- A strict function still narrows.
 SELECT a FROM t WHERE abs(a) IS NOT NULL
 -- inferred: tuple[int]
 ```
@@ -262,11 +244,8 @@ WITH RECURSIVE r(x, y) AS (
 )
 SELECT x, y FROM r
 -- inferred: tuple[int | None, int | None]
-```
 
-A shift that spreads NULL over several rounds is followed to the end.
-
-```sql
+-- A shift that spreads NULL over several rounds is followed to the end.
 WITH RECURSIVE r(x, y, z) AS (
     SELECT 1, 1, 1
     UNION ALL
@@ -274,11 +253,8 @@ WITH RECURSIVE r(x, y, z) AS (
 )
 SELECT x, y, z FROM r
 -- inferred: tuple[int | None, int | None, int | None]
-```
 
-A column that stays non-null in both terms is non-null.
-
-```sql
+-- A column that stays non-null in both terms is non-null.
 WITH RECURSIVE r(n, m) AS (
     SELECT 1, 1
     UNION ALL
@@ -325,11 +301,8 @@ SELECT "userId", "Email" FROM accounts WHERE "userId" IS NOT NULL
 
 SELECT a."userId" FROM accounts AS a WHERE a."userId" = 1
 -- inferred: tuple[int]
-```
 
-A left-joined relation with a quoted alias is back once a condition proves its row.
-
-```sql
+-- A left-joined relation with a quoted alias is back once a condition proves its row.
 SELECT "A".id FROM accounts LEFT JOIN accounts AS "A" ON "A"."userId" = accounts.id WHERE "A"."userId" IS NOT NULL
 -- inferred: tuple[int]
 ```

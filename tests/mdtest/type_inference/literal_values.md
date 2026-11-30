@@ -13,20 +13,14 @@ SELECT 'paid' AS status, 3 AS n, -1 AS offset
 -- columns: status: typing.Literal['paid'] (None)
 -- columns: n: int (None)
 -- columns: offset: int (None)
-```
 
-Other constants keep their types.
-
-```sql
+-- Other constants keep their types.
 SELECT 1.5 AS ratio, TRUE AS flag, NULL AS nothing
 -- columns: ratio: decimal.Decimal (None)
 -- columns: flag: bool (None)
 -- columns: nothing: None (None)
-```
 
-Quotes and backslashes in a string:
-
-```sql
+-- Quotes and backslashes in a string:
 SELECT 'it''s' AS quoted, 'a\b' AS slash
 -- columns: quoted: typing.Literal['it\'s'] (None)
 -- columns: slash: typing.Literal['a\\b'] (None)
@@ -38,18 +32,12 @@ SELECT 'it''s' AS quoted, 'a\b' AS slash
 SELECT CASE WHEN n > 0 THEN 'positive' WHEN n < 0 THEN 'negative' ELSE 'zero' END AS sign
 FROM (SELECT 1 AS n) t
 -- columns: sign: typing.Literal['positive', 'negative', 'zero'] (None)
-```
 
-A `CASE` without `ELSE` can also be NULL.
-
-```sql
+-- A `CASE` without `ELSE` can also be NULL.
 SELECT CASE WHEN n > 0 THEN 1 END AS flag FROM (SELECT 1 AS n) t
 -- columns: flag: typing.Literal[1] | None (None)
-```
 
-A branch that is not a constant makes the plain type.
-
-```sql
+-- A branch that is not a constant makes the plain type.
 SELECT CASE WHEN n > 0 THEN 'big' ELSE name::TEXT END AS size
 FROM (SELECT 1 AS n, 'x' AS name) t
 -- columns: size: str (TEXT)
@@ -69,18 +57,12 @@ FROM (SELECT 'a' AS x) t
 ```sql
 SELECT 'a' AS kind UNION ALL SELECT 'b' UNION ALL SELECT 'a'
 -- columns: kind: typing.Literal['a', 'b'] (None)
-```
 
-A branch with no known values widens the column to its type.
-
-```sql
+-- A branch with no known values widens the column to its type.
 SELECT 'a' AS kind UNION ALL SELECT kind::TEXT FROM (SELECT 'x' AS kind) t
 -- columns: kind: str (TEXT)
-```
 
-An integer constant still widens a `smallint`, and unknown types still yield.
-
-```sql
+-- An integer constant still widens a `smallint`, and unknown types still yield.
 SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT n::BIGINT FROM (SELECT 3 AS n) t
 -- columns: n: int (BIGINT)
 ```

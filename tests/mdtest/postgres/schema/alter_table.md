@@ -104,18 +104,12 @@ skipped:
 ```sql
 SELECT * FROM only_t
 -- inferred: tuple[int | None, str | None]
-```
 
-Constraints and ownership change no column:
-
-```sql
+-- Constraints and ownership change no column:
 SELECT * FROM constrained
 -- inferred: tuple[int, str | None]
-```
 
-A view reads the table as it was when the view was created:
-
-```sql
+-- A view reads the table as it was when the view was created:
 SELECT * FROM names
 -- inferred: tuple[int | None, str | None]
 ```

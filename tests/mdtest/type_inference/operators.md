@@ -79,11 +79,8 @@ SELECT id + 1 AS a, id + big AS b, id * ratio AS c, big - id AS d, id + %(n)s AS
 -- columns: c: float | None (DOUBLE)
 -- columns: d: int | None (BIGINT)
 -- columns: e: int | None (INT)
-```
 
-A decimal literal is `NUMERIC`.
-
-```sql
+-- A decimal literal is `NUMERIC`.
 SELECT id * 2.5 AS a, ratio + 0.5 AS b FROM users
 -- columns: a: decimal.Decimal (DECIMAL)
 -- columns: b: float | None (DOUBLE)

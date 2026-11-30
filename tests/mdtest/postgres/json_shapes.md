@@ -65,11 +65,8 @@ A computed key makes a map.
 ```sql
 SELECT jsonb_build_object(name, id) AS by_name FROM users
 -- json: by_name: {[key]: integer}
-```
 
-A duplicate key keeps the last value.
-
-```sql
+-- A duplicate key keeps the last value.
 SELECT jsonb_build_object('a', id, 'a', name) AS doc FROM users
 -- json: doc: {a: string}
 ```
@@ -184,11 +181,8 @@ SELECT '[]'::jsonb AS items, '{}'::jsonb AS empty, '[1, 2.5, null]'::jsonb AS mi
 ```sql
 SELECT '{"a": 1, "b": [true, "x"], "c": null}'::jsonb AS doc
 -- json: doc: {a: integer, b: [any], c: any | null}
-```
 
-An invalid literal has no shape.
-
-```sql
+-- An invalid literal has no shape.
 SELECT '{'::jsonb AS doc
 -- json: None
 ```

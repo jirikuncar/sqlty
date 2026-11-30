@@ -25,11 +25,8 @@ A subscript keeps the column name, also through a derived table.
 ```sql
 SELECT tags[1] FROM (SELECT ARRAY[name] AS tags FROM users) AS t
 -- columns: tags: str | None (TEXT)
-```
 
-An element has the element type; a slice keeps the array type. A cast keeps the name.
-
-```sql
+-- An element has the element type; a slice keeps the array type. A cast keeps the name.
 SELECT tags[1], users.tags[2], tags[1:2], tags[1]::TEXT, (tags)[1] FROM users
 -- columns: tags: str | None (TEXT)
 -- columns: tags: str | None (TEXT)
@@ -45,11 +42,8 @@ subscript yields `text` ([Arrays](https://www.postgresql.org/docs/17/arrays.html
 SELECT ('{{a,b},{c,d}}'::text[][])[1], ('{{a,b},{c,d}}'::text[][])[1][2]
 -- columns: text: str | None (TEXT)
 -- columns: text: str | None (TEXT)
-```
 
-A slice in any subscript makes every subscript a slice, so the result stays an array.
-
-```sql
+-- A slice in any subscript makes every subscript a slice, so the result stays an array.
 SELECT ('{{a,b},{c,d}}'::text[][])[1:2][1], ('{{a,b},{c,d}}'::text[][])[1][1:2]
 -- columns: text: list[list[str]] | None (ARRAY<ARRAY<TEXT>>)
 -- columns: text: list[list[str]] | None (ARRAY<ARRAY<TEXT>>)
@@ -63,11 +57,8 @@ The field names the column, and a known composite types it.
 SELECT (home).street, (users.home).zip FROM users
 -- columns: street: str | None (TEXT)
 -- columns: zip: int | None (INT)
-```
 
-A field after a subscript ends the run of subscripts.
-
-```sql
+-- A field after a subscript ends the run of subscripts.
 SELECT (ARRAY[home])[1].zip FROM users
 -- columns: zip: int | None (INT)
 ```

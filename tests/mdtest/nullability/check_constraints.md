@@ -124,11 +124,8 @@ SELECT p.iban FROM payments p WHERE p.kind IN ('cash', 'iban') AND p.id > 1
 
 SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 -- inferred: tuple[str]
-```
 
-The columns of an alias list are matched to the `CHECK` by position:
-
-```sql
+-- The columns of an alias list are matched to the `CHECK` by position:
 SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
 -- inferred: tuple[str, str | None]
 ```
@@ -181,11 +178,8 @@ SELECT card_last4 FROM loose WHERE kind = 'card' OR id > 1
 
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id WHERE p.kind = 'card' OR r.id > 1
 -- inferred: tuple[str | None]
-```
 
-A `CHECK` of another shape, a function or another operator, is not read.
-
-```sql
+-- A `CHECK` of another shape, a function or another operator, is not read.
 SELECT a FROM other WHERE kind = 'a'
 -- inferred: tuple[str | None]
 ```
@@ -294,11 +288,8 @@ SELECT card_last4, iban FROM searched WHERE kind = 'card'
 
 SELECT iban FROM searched WHERE kind = 'iban'
 -- inferred: tuple[str]
-```
 
-No `WHEN` matches `'cash'`, so the `CHECK` says nothing about it.
-
-```sql
+-- No `WHEN` matches `'cash'`, so the `CHECK` says nothing about it.
 SELECT card_last4, iban FROM searched WHERE kind = 'cash'
 -- inferred: tuple[str | None, str | None]
 ```
@@ -336,11 +327,8 @@ SELECT a, b, c, d FROM odd WHERE kind = 'a'
 
 SELECT e FROM odd WHERE kind = '1'
 -- inferred: tuple[str | None]
-```
 
-A `THEN TRUE` arm requires nothing, and the `ELSE` covers the other values.
-
-```sql
+-- A `THEN TRUE` arm requires nothing, and the `ELSE` covers the other values.
 SELECT a FROM tagged WHERE kind = 'b'
 -- inferred: tuple[str]
 
@@ -413,11 +401,8 @@ schema = "altered.sql"
 ```sql
 SELECT card_last4, iban FROM payments WHERE kind = 'iban'
 -- inferred: tuple[str | None, str | None]
-```
 
-A `CHECK` added by `ALTER TABLE` narrows as one in `CREATE TABLE` does.
-
-```sql
+-- A `CHECK` added by `ALTER TABLE` narrows as one in `CREATE TABLE` does.
 SELECT a FROM added WHERE kind = 'a'
 -- inferred: tuple[str]
 ```

@@ -49,11 +49,8 @@ SELECT status FROM orders WHERE status IN ('paid', 'shipped') AND status IN ('ne
 
 SELECT status FROM orders WHERE status = 'new' OR status = 'paid'
 -- inferred: tuple[typing.Literal['new', 'paid']]
-```
 
-An `OR` side that says nothing about the column keeps every value.
-
-```sql
+-- An `OR` side that says nothing about the column keeps every value.
 SELECT status FROM orders WHERE status = 'new' OR id = 1
 -- inferred: tuple[typing.Literal['new', 'paid', 'shipped']]
 ```
@@ -79,18 +76,12 @@ SELECT CASE WHEN status = 'shipped' THEN 'paid' ELSE status END AS s FROM orders
 
 SELECT CASE WHEN status IN ('new') THEN 'early' WHEN status = 'paid' THEN status ELSE status END AS s FROM orders
 -- inferred: tuple[typing.Literal['early', 'paid', 'shipped']]
-```
 
-A simple `CASE status WHEN 'shipped'` is `CASE WHEN status = 'shipped'`.
-
-```sql
+-- A simple `CASE status WHEN 'shipped'` is `CASE WHEN status = 'shipped'`.
 SELECT CASE status WHEN 'shipped' THEN 'paid' WHEN 'new' THEN status ELSE status END AS s FROM orders
 -- inferred: tuple[typing.Literal['paid', 'new']]
-```
 
-A `WHEN` that also tests something else may fail with any value of the column.
-
-```sql
+-- A `WHEN` that also tests something else may fail with any value of the column.
 SELECT CASE WHEN status = 'shipped' AND id > 1 THEN 'paid' ELSE status END AS s FROM orders
 -- inferred: tuple[typing.Literal['paid', 'new', 'shipped']]
 ```

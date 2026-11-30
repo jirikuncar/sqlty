@@ -40,20 +40,14 @@ SELECT COALESCE(i, 1.5), COALESCE(i, b), COALESCE(s, 1), COALESCE(r, d), COALESC
 -- columns: coalesce: int (INT)
 -- columns: coalesce: float (DOUBLE)
 -- columns: coalesce: float (FLOAT)
-```
 
-Dates and timestamps meet at the preferred type of their category.
-
-```sql
+-- Dates and timestamps meet at the preferred type of their category.
 SELECT COALESCE(dt, ts), COALESCE(ts, tz), COALESCE(dt, tz) FROM t
 -- columns: coalesce: datetime.datetime (TIMESTAMP)
 -- columns: coalesce: datetime.datetime (TIMESTAMPTZ)
 -- columns: coalesce: datetime.datetime (TIMESTAMPTZ)
-```
 
-A string literal is `unknown` and takes the other argument's type; `NULL` is ignored.
-
-```sql
+-- A string literal is `unknown` and takes the other argument's type; `NULL` is ignored.
 SELECT COALESCE(n, '1'), COALESCE(v, 'x'), COALESCE(NULL, 1), COALESCE(a, ARRAY[1]) FROM t
 -- columns: coalesce: decimal.Decimal (DECIMAL(10, 2))
 -- columns: coalesce: str (VARCHAR(10))
@@ -143,11 +137,8 @@ SELECT s + 1, s + s, s + b FROM t
 -- columns: ?column?: int (INT)
 -- columns: ?column?: int (SMALLINT)
 -- columns: ?column?: int (BIGINT)
-```
 
-PostgreSQL reads an integer literal too big for a `bigint` as `numeric`.
-
-```sql
+-- PostgreSQL reads an integer literal too big for a `bigint` as `numeric`.
 SELECT 9223372036854775807, 9223372036854775808, 9223372036854775808 + i FROM t
 -- columns: ?column?: int (None)
 -- columns: ?column?: decimal.Decimal (None)
@@ -188,11 +179,8 @@ SELECT r + r, r + 1, r * i, r + n, r - b FROM t
 -- columns: ?column?: float (DOUBLE)
 -- columns: ?column?: float (DOUBLE)
 -- columns: ?column?: float (DOUBLE)
-```
 
-Dates, times and intervals.
-
-```sql
+-- Dates, times and intervals.
 SELECT 1 + dt, dt + '10:00'::time, '10:00'::time + INTERVAL '1 hour', '10:00'::time - '09:00'::time, INTERVAL '1 day' / 2 FROM t
 -- columns: ?column?: datetime.date (DATE)
 -- columns: ?column?: datetime.datetime (TIMESTAMP)
@@ -220,11 +208,8 @@ SELECT dt AT TIME ZONE 'UTC', '2024-01-01 10:00' AT TIME ZONE 'UTC', NULL AT TIM
 -- columns: timezone: datetime.datetime (TIMESTAMP)
 -- columns: timezone: datetime.datetime (TIMESTAMP)
 -- columns: timezone: datetime.datetime | None (TIMESTAMP)
-```
 
-A time of day becomes a `timetz`.
-
-```sql
+-- A time of day becomes a `timetz`.
 SELECT TIME '10:00' AT TIME ZONE 'UTC' FROM t
 -- columns: timezone: datetime.time (TIMETZ)
 ```

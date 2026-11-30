@@ -70,11 +70,8 @@ array.
 SELECT SUM(price) AS presale_orders_platform_fee FROM ticket t WHERE t.status <> ALL ($1)
 -- inferred: tuple[decimal.Decimal | None]
 -- params: 1: list[str] (ARRAY<TEXT>)
-```
 
-Without `GROUP BY`, `array_agg` with `DISTINCT` or `FILTER` can see no rows too.
-
-```sql
+-- Without `GROUP BY`, `array_agg` with `DISTINCT` or `FILTER` can see no rows too.
 WITH x AS (
     SELECT array_agg(DISTINCT my_table.col) AS col1,
            array_agg(DISTINCT my_table.col) FILTER (WHERE my_table.col > 10) AS col2

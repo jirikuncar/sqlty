@@ -299,11 +299,8 @@ CREATE TABLE refunds (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK (status
 ```sql
 SELECT status FROM orders UNION SELECT status FROM refunds
 -- columns: status: typing.Literal['pending', 'paid', 'refunded'] (TEXT)
-```
 
-A constant joins the values; a column of unknown values widens them.
-
-```sql
+-- A constant joins the values; a column of unknown values widens them.
 SELECT status FROM orders UNION ALL SELECT 'cancelled'
 -- columns: status: typing.Literal['pending', 'paid', 'cancelled'] (TEXT)
 
@@ -316,11 +313,8 @@ FROM (SELECT o.id, o.status, 'n'::TEXT AS name FROM orders o) t
 -- columns: a: typing.Literal['pending', 'paid', 'none'] (TEXT)
 -- columns: b: typing.Literal['pending', 'paid', 'first'] (TEXT)
 -- columns: c: str (TEXT)
-```
 
-A function of the column gives the plain type.
-
-```sql
+-- A function of the column gives the plain type.
 SELECT upper(status) AS up, status || '!' AS bang, lower(status)::TEXT AS low
 FROM orders
 -- columns: up: str (TEXT)

@@ -136,11 +136,8 @@ SELECT name FROM names
 
 SELECT name FROM users
 -- inferred: tuple[str | None]
-```
 
-The table defined last wins, whichever order the statements come in:
-
-```sql
+-- The table defined last wins, whichever order the statements come in:
 SELECT * FROM reborn
 -- inferred: tuple[str | None, str | None]
 ```

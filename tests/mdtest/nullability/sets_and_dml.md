@@ -33,11 +33,8 @@ SELECT age FROM admins UNION ALL SELECT age FROM admins
 
 SELECT age FROM admins UNION ALL SELECT age FROM users UNION ALL SELECT age FROM admins
 -- inferred: tuple[int | None]
-```
 
-A literal `NULL` branch makes the column optional.
-
-```sql
+-- A literal `NULL` branch makes the column optional.
 SELECT age FROM admins UNION ALL SELECT NULL::INTEGER
 -- inferred: tuple[int | None]
 ```

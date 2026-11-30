@@ -81,11 +81,8 @@ SELECT akeys(tags) AS keys, hstore_to_matrix(tags) AS pairs, skeys(tags) AS key,
 -- rules: without: postgres.hstore.transform / postgres.hstore.transform
 -- rules: json: postgres.hstore.json / postgres.hstore.json
 -- rules: jsonb: postgres.hstore.jsonb / postgres.hstore.jsonb
-```
 
-A strict function is NULL only for a NULL argument; `hstore(key, value)` only for a NULL key.
-
-```sql
+-- A strict function is NULL only for a NULL argument; `hstore(key, value)` only for a NULL key.
 SELECT akeys(extra) AS keys, hstore('a', NULL) AS pair, hstore(NULL, name) AS no_key FROM items
 -- columns: keys: list[str] | None (ARRAY<TEXT>)
 -- columns: pair: dict[str, str | None] (HSTORE)
@@ -93,11 +90,8 @@ SELECT akeys(extra) AS keys, hstore('a', NULL) AS pair, hstore(NULL, name) AS no
 -- rules: keys: postgres.hstore.arrays / postgres.hstore.arrays
 -- rules: pair: postgres.hstore.construct / postgres.hstore.construct
 -- rules: no_key: postgres.hstore.construct / postgres.hstore.construct
-```
 
-A set-returning function reads as a row source:
-
-```sql
+-- A set-returning function reads as a row source:
 SELECT k FROM items, skeys(tags) AS k
 -- columns: k: str (TEXT)
 ```
@@ -166,11 +160,8 @@ CREATE TABLE items (tags ext.hstore NOT NULL);
 ```sql
 SELECT ext.akeys(tags) AS keys FROM items
 -- columns: keys: list[str] (ARRAY<TEXT>)
-```
 
-The schema qualifies only the extension's functions:
-
-```sql
+-- The schema qualifies only the extension's functions:
 SELECT ext.lower('A') AS lowered FROM items
 -- columns: lowered: None (None)
 ```

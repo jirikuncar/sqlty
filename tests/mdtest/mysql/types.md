@@ -12,11 +12,8 @@ dialect = "mysql"
 ```sql
 SELECT CAST(a AS SIGNED), CAST(b AS UNSIGNED INTEGER), CAST(c AS YEAR) FROM t
 -- inferred: tuple[int, int, int]
-```
 
-MySQL's only array type is the `... ARRAY` cast used by multi-valued indexes.
-
-```sql
+-- MySQL's only array type is the `... ARRAY` cast used by multi-valued indexes.
 SELECT CAST(doc->'$.zips' AS UNSIGNED ARRAY) FROM t
 -- inferred: tuple[list[int] | None]
 ```
@@ -27,11 +24,8 @@ SELECT CAST(doc->'$.zips' AS UNSIGNED ARRAY) FROM t
 ```sql
 SELECT CAST(a AS NUMERIC(8,3) UNSIGNED), CAST(b AS FIXED UNSIGNED) FROM t
 -- inferred: None
-```
 
-PostgreSQL's `INT[]` is a parse error in MySQL, so nothing is inferred.
-
-```sql
+-- PostgreSQL's `INT[]` is a parse error in MySQL, so nothing is inferred.
 SELECT CAST(tags AS INT[]) FROM t
 -- inferred: None
 ```

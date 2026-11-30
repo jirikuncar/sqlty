@@ -25,18 +25,12 @@ schema = "schema.sql"
 ```sql
 SELECT id, name, email FROM users
 -- inferred: tuple[int, str, str | None]
-```
 
-Boolean and date columns are looked up the same way:
-
-```sql
+-- Boolean and date columns are looked up the same way:
 SELECT id, name, active, birth_date FROM users
 -- inferred: tuple[int, str, bool | None, datetime.date | None]
-```
 
-Explicit casts override schema-inferred types:
-
-```sql
+-- Explicit casts override schema-inferred types:
 SELECT id::FLOAT, name FROM users
 -- inferred: tuple[float, str]
 ```
@@ -66,11 +60,8 @@ SELECT SUM(quantity) FROM products
 
 SELECT SUM(price) FROM products
 -- inferred: tuple[float | None]
-```
 
-An explicit cast overrides the schema, also for a column the schema does not have:
-
-```sql
+-- An explicit cast overrides the schema, also for a column the schema does not have:
 SELECT SUM(quantity::FLOAT) FROM products
 -- inferred: tuple[float | None]
 
@@ -79,18 +70,12 @@ SELECT SUM(price::INTEGER) FROM products
 
 SELECT SUM(unknown_col::INTEGER) FROM products
 -- inferred: tuple[int | None]
-```
 
-A column missing from the schema is untyped, as for any other aggregate; `unknown-column` says why.
-
-```sql
+-- A column missing from the schema is untyped, as for any other aggregate; `unknown-column` says why.
 SELECT SUM(quantty) FROM products
 -- inferred: None
-```
 
-A table missing from the schema falls back to `Decimal`:
-
-```sql
+-- A table missing from the schema falls back to `Decimal`:
 SELECT SUM(amount) FROM orders
 -- inferred: tuple[decimal.Decimal | None]
 ```
@@ -162,11 +147,8 @@ A qualified star and aliased columns resolve through table aliases:
 ```sql
 SELECT u.*, o.placed FROM users u JOIN orders o ON o.user_id = u.id
 -- inferred: tuple[int, str | None, datetime.datetime | None]
-```
 
-Unqualified columns search the joined tables in order:
-
-```sql
+-- Unqualified columns search the joined tables in order:
 SELECT name, placed FROM users JOIN orders ON user_id = users.id
 -- inferred: tuple[str | None, datetime.datetime | None]
 ```

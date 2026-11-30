@@ -41,11 +41,8 @@ SELECT CAST(concat(name, nick) AS CHAR), CAST(concat(name, name) AS CHAR), CAST(
 ```sql
 SELECT CAST(if(age > 18, name, nick) AS CHAR), CAST(if(age > 18, name, 'minor') AS CHAR) FROM users
 -- inferred: tuple[str | None, str]
-```
 
-Aggregates follow the same rules as in PostgreSQL.
-
-```sql
+-- Aggregates follow the same rules as in PostgreSQL.
 SELECT count(*), max(id), max(age) FROM users
 -- inferred: tuple[int, int | None, int | None]
 
@@ -139,11 +136,8 @@ SELECT max(age, 18), max(id, 1), max(id) FROM users
 
 SELECT name, max(age), max(id) FROM users GROUP BY name
 -- inferred: tuple[str, int | None, int]
-```
 
-A cast keeps the nullability of what it casts. A scalar subquery with no row is NULL.
-
-```sql
+-- A cast keeps the nullability of what it casts. A scalar subquery with no row is NULL.
 SELECT (SELECT nick FROM users u WHERE u.id = users.id + 1), (SELECT count(*) FROM users) FROM users
 -- inferred: tuple[str | None, int]
 ```
@@ -207,11 +201,8 @@ SELECT a FROM single_key
 
 SELECT code FROM no_rowid
 -- inferred: tuple[str]
-```
 
-Both options may be given, separated by a comma.
-
-```sql
+-- Both options may be given, separated by a comma.
 SELECT * FROM both_options
 -- inferred: tuple[str, str | None]
 

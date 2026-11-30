@@ -37,26 +37,17 @@ SELECT id FROM users WHERE name = %s AND age > %s AND born <= %s
 -- params: 1: str (TEXT)
 -- params: 2: int (INT)
 -- params: 3: datetime.date (DATE)
-```
 
-A parameter on the left side:
-
-```sql
+-- A parameter on the left side:
 SELECT id FROM users WHERE %s < age
 -- params: 1: int (INT)
-```
 
-Native numbering:
-
-```sql
+-- Native numbering:
 SELECT id FROM users WHERE name = $2 AND id = $1
 -- params: 1: int (INT)
 -- params: 2: str (TEXT)
-```
 
-Named parameters share one entry:
-
-```sql
+-- Named parameters share one entry:
 SELECT id FROM users WHERE id = %(id)s OR age > %(id)s OR name = %(name)s
 -- params: id: int (INT)
 -- params: name: str (TEXT)
@@ -75,11 +66,8 @@ INSERT INTO users (id, name, uid) VALUES (:id, :name, :uid)
 -- params: id: int (INT) NOT NULL
 -- params: name: str (TEXT) NOT NULL
 -- params: uid: uuid.UUID (UUID) NOT NULL
-```
 
-Qualified columns, joins and subqueries:
-
-```sql
+-- Qualified columns, joins and subqueries:
 SELECT u.id
 FROM users u JOIN orders o ON o.user_id = u.id AND o.total > %s
 WHERE u.name = %s
@@ -87,11 +75,8 @@ WHERE u.name = %s
 -- params: 1: decimal.Decimal (DECIMAL(10, 2))
 -- params: 2: str (TEXT)
 -- params: 3: int (INT)
-```
 
-Common table expressions and derived tables:
-
-```sql
+-- Common table expressions and derived tables:
 WITH t AS (SELECT id AS k FROM users WHERE name = %s)
 SELECT k FROM t WHERE k = %s AND k IN (SELECT a FROM (SELECT age AS a FROM users WHERE id = %s) s)
 -- params: 1: str (TEXT)
@@ -118,18 +103,12 @@ WHERE id BETWEEN %s AND %s AND name IN (%s, 'a') AND name LIKE %s
 SELECT id FROM users WHERE id = ANY(%s) AND name = ANY($2)
 -- params: 1: list[int] (ARRAY<INT>)
 -- params: 2: list[str] (ARRAY<TEXT>)
-```
 
-Searching an array column:
-
-```sql
+-- Searching an array column:
 SELECT id FROM users WHERE %s = ANY(tags)
 -- params: 1: str (TEXT)
-```
 
-Elements of an `ARRAY`:
-
-```sql
+-- Elements of an `ARRAY`:
 SELECT id FROM users WHERE id = ALL(ARRAY[%s, %s])
 -- params: 1: int (INT)
 -- params: 2: int (INT)
@@ -142,11 +121,8 @@ SELECT id FROM users WHERE name LIKE ANY (%s) AND name ILIKE ALL ($2) AND name N
 -- params: 1: list[str] (ARRAY<TEXT>)
 -- params: 2: list[str] (ARRAY<TEXT>)
 -- params: 3: str (TEXT)
-```
 
-A pattern array built by a function is not a parameter.
-
-```sql
+-- A pattern array built by a function is not a parameter.
 SELECT id FROM users WHERE name LIKE ANY (string_to_array(%s, ','))
 -- params: 1: None (None)
 ```
@@ -167,11 +143,8 @@ INSERT INTO users (id, name, age) VALUES (%s, %s, %s)
 -- params: 1: int (INT) NOT NULL
 -- params: 2: str (TEXT) NOT NULL
 -- params: 3: int (INT) NULL
-```
 
-Without a column list:
-
-```sql
+-- Without a column list:
 INSERT INTO orders VALUES (%s, %s, %s), (%s, %s, %s)
 -- params: 1: int (INT) NOT NULL
 -- params: 2: int (INT) NOT NULL
@@ -225,11 +198,8 @@ expression:
 ```sql
 INSERT INTO users (id, name) VALUES ($1 + 1, $1)
 -- params: 1: int (None) NOT NULL
-```
 
-A parenthesized query or one with a `WITH` clause is stored as well:
-
-```sql
+-- A parenthesized query or one with a `WITH` clause is stored as well:
 INSERT INTO users (name, age) (SELECT %s, %s)
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
@@ -281,11 +251,8 @@ UPDATE users SET (age) = ROW(%s), (name, born) = ROW(%s, %s)
 -- params: 1: int (INT) NULL
 -- params: 2: str (TEXT) NOT NULL
 -- params: 3: datetime.date (DATE) NULL
-```
 
-A column the schema doesn't have types nothing:
-
-```sql
+-- A column the schema doesn't have types nothing:
 UPDATE users SET (nope, age) = (SELECT %s, %s)
 -- params: 1: None (None)
 -- params: 2: int (INT) NULL
@@ -425,11 +392,8 @@ INSERT INTO events (id, n, at, span, note, ids, doc, ip) SELECT n, n, %s + n * I
 -- params: 1: datetime.datetime (TIMESTAMP)
 -- params: 2: datetime.timedelta (INTERVAL)
 -- params: 3: None (None)
-```
 
-Rows, `CASE` and `AT TIME ZONE`:
-
-```sql
+-- Rows, `CASE` and `AT TIME ZONE`:
 SELECT CASE WHEN n > %s THEN %s ELSE note END, at AT TIME ZONE %s FROM events WHERE (id, note) = (%s, %s)
 -- params: 1: int (INT)
 -- params: 2: str (TEXT)

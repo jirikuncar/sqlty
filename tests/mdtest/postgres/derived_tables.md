@@ -33,19 +33,13 @@ A CTE exposes its columns, with their nullability, to the query that reads it.
 WITH recent AS (SELECT id, name FROM users)
 SELECT id, name FROM recent
 -- inferred: tuple[int, str]
-```
 
-Later CTEs see earlier ones:
-
-```sql
+-- Later CTEs see earlier ones:
 WITH a AS (SELECT id, email FROM users), b AS (SELECT email FROM a)
 SELECT email FROM b
 -- inferred: tuple[str | None]
-```
 
-A column alias list renames the columns, and a star expands over them:
-
-```sql
+-- A column alias list renames the columns, and a star expands over them:
 WITH r(uid, label) AS (SELECT id, name FROM users)
 SELECT label, uid FROM r
 -- inferred: tuple[str, int]
@@ -53,11 +47,8 @@ SELECT label, uid FROM r
 WITH r AS (SELECT id, created_at FROM users)
 SELECT * FROM r
 -- inferred: tuple[int, datetime.datetime | None]
-```
 
-A recursive CTE uses the non-recursive term:
-
-```sql
+-- A recursive CTE uses the non-recursive term:
 WITH RECURSIVE t AS (
     SELECT id, name FROM users
     UNION ALL
@@ -65,22 +56,16 @@ WITH RECURSIVE t AS (
 )
 SELECT id, name FROM t
 -- inferred: tuple[int, str]
-```
 
-A writable CTE exposes its `RETURNING` columns:
-
-```sql
+-- A writable CTE exposes its `RETURNING` columns:
 WITH new_user AS (
     INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com')
     RETURNING id, name, email
 )
 SELECT id, name, email FROM new_user
 -- inferred: tuple[int, str, str]
-```
 
-A CTE shadows a schema table of the same name:
-
-```sql
+-- A CTE shadows a schema table of the same name:
 WITH users AS (SELECT 1 AS other)
 SELECT other FROM users
 -- inferred: tuple[int]
@@ -99,11 +84,8 @@ SELECT x, y FROM (SELECT id, name FROM users) AS t(x, y)
 
 SELECT t.* FROM (SELECT name, created_at FROM users) AS t
 -- inferred: tuple[str, datetime.datetime | None]
-```
 
-A `LATERAL` subquery sees the rows before it:
-
-```sql
+-- A `LATERAL` subquery sees the rows before it:
 SELECT u.id, o.status
 FROM users u
 JOIN LATERAL (SELECT status FROM orders WHERE user_id = u.id LIMIT 1) o ON true

@@ -43,11 +43,8 @@ FROM users
 -- columns: n: datetime.time (TIMETZ)
 -- columns: o: datetime.timedelta (INTERVAL)
 -- columns: p: uuid.UUID (UUID)
-```
 
-An aggregate keeps its own type, and a cast on it wins:
-
-```sql
+-- An aggregate keeps its own type, and a cast on it wins:
 SELECT COUNT(*) FROM users
 -- columns: count: int (BIGINT)
 

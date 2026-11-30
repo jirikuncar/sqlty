@@ -69,11 +69,8 @@ SELECT l2_distance(embedding, draft) AS l2, cosine_distance(embedding, embedding
 -- rules: taxicab: postgres.vector.distances / postgres.vector.distances
 -- rules: norm: postgres.vector.distances / postgres.vector.distances
 -- rules: dims: postgres.vector.dimensions / postgres.vector.dimensions
-```
 
-pgvector 0.7 adds `halfvec`, `sparsevec`, `||` and the functions below:
-
-```sql
+-- pgvector 0.7 adds `halfvec`, `sparsevec`, `||` and the functions below:
 SELECT l2_normalize(embedding) AS unit, subvector(embedding, 1, 2) AS head, binary_quantize(embedding) AS bits, subvector(embedding::halfvec(3), 1, 2) AS half, embedding::halfvec(3) || embedding::halfvec(3) AS halves, embedding::halfvec(3) <-> embedding::halfvec(3) AS half_l2, '{1:1}/3'::sparsevec <=> '{2:1}/3'::sparsevec AS sparse_cosine, embedding || draft AS joined, binary_quantize(embedding) <~> binary_quantize(draft) AS hamming, hamming_distance(binary_quantize(embedding), binary_quantize(embedding)) AS bit_distance, embedding::halfvec(3) + embedding::halfvec(3) AS half_sum FROM items
 -- columns: unit: str (VECTOR(3))
 -- columns: head: str (VECTOR)

@@ -53,26 +53,17 @@ SELECT doc -> 'a' AS a, jsonb_build_object('id', id) AS obj, json_agg(id) AS ids
 -- columns: obj: str (JSONB)
 -- columns: ids: str (JSON)
 -- columns: b: str | None (TEXT)
-```
 
-An array of JSON is a list of text:
-
-```sql
+-- An array of JSON is a list of text:
 SELECT tags FROM shapes
 -- columns: tags: list[str] | None (ARRAY<JSONB>)
-```
 
-The branches of a set operation agree:
-
-```sql
+-- The branches of a set operation agree:
 SELECT doc -> 'a' AS a, at FROM shapes UNION ALL SELECT doc, point(1, 2) FROM shapes
 -- columns: a: str | None (JSONB)
 -- columns: at: asyncpg.Point | None (POINT)
-```
 
-An array expression is a list of what asyncpg loads:
-
-```sql
+-- An array expression is a list of what asyncpg loads:
 SELECT array_agg(flags) AS f, array_agg(at) AS p, array_agg(doc) AS d FROM shapes
 -- columns: f: list[asyncpg.BitString] | None (ARRAY<BIT(3)>)
 -- columns: p: list[asyncpg.Point] | None (ARRAY<POINT>)
