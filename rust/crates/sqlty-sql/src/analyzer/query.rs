@@ -226,12 +226,6 @@ impl<'a> Analyzer<'a> {
                         recursive = true;
                     }
                 }
-                let mut body = inner.clone();
-                // MERGE is not judged, so its CTEs are judged by their bodies.
-                let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
-                body.tenant_sink = (!recursive && !merge)
-                    .then(|| inner.tenant_sink(&cte.query))
-                    .flatten();
                 let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
                     let mut columns = inner
                         .query_columns(&cte.query)?
@@ -239,8 +233,19 @@ impl<'a> Analyzer<'a> {
                     rename_columns(&mut columns, &cte.alias, self.dialect);
                     Ok(columns)
                 };
-                let mut columns = columns_of(&body)?;
-                let carried = body.carried(&columns);
+                // Dropped before `inner` grows: a live copy would make each insert copy the
+                // CTEs so far.
+                let (mut columns, carried) = {
+                    let mut body = inner.clone();
+                    // MERGE is not judged, so its CTEs are judged by their bodies.
+                    let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
+                    body.tenant_sink = (!recursive && !merge)
+                        .then(|| inner.tenant_sink(&cte.query))
+                        .flatten();
+                    let columns = columns_of(&body)?;
+                    let carried = body.carried(&columns);
+                    (columns, carried)
+                };
                 // A column of a recursive CTE is non-null only if it is in the anchor and in
                 // the recursive term reading the rows so far: repeat until nothing changes.
                 for _ in 0..=columns.len() + 1 {

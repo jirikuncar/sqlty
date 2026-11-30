@@ -25,4 +25,5 @@ and 5000 tables.
 | Column before any `FROM` | O(log C + k) for the C columns of the schema, k capped | entry counts |
 | Relations by selected columns after `FROM` | O(n² × k × log C) for n selected columns: the first k relations of each column and of the prefix, each counted by binary search | entry counts |
 | Index build | O(N log N + F log F + C log C) per schema load, two pointers per name, three words per foreign key and two `u32` per column | `index_shares_the_catalog_keys`, `bench-ci` `schema_load_5000` RSS |
+| Hover, definition, signature help, highlighting | O(query), linear in its CTEs, `WHEN`s, nesting and statements | `sqlty-sql` `tests/scaling.rs`, Criterion at 50/540/5000 tables; `bench-ci` `lsp_*` measures them (budgeted once in the baseline) |
 | Per keystroke | never O(N), never waiting behind a check | `completion_is_answered_while_a_check_runs` (`sqlty-lsp`) |

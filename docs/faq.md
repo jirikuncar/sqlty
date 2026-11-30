@@ -149,9 +149,10 @@ SQL or maps tables to classes. See [Why SQLTy?](motivation.md).
 asyncpg_typed checks types you declare by hand when asyncpg prepares each query
 on a live PostgreSQL server. sqlty infers the types from casts or a schema and
 checks them statically, with no database, for PostgreSQL, MySQL, SQLite and
-DuckDB, and it also infers nullability. asyncpg_typed types the rows asyncpg
-returns and compares `StrEnum` values with the database; sqlty does neither yet.
-See [asyncpg_typed](motivation.md#asyncpg_typed).
+DuckDB, and it also infers nullability. asyncpg_typed types the rows of asyncpg's
+own methods (sqlty through its `sqlty.drivers.asyncpg` helpers) and compares `StrEnum`
+values with the database, which sqlty doesn't yet.
+See [asyncpg_typed](vs-asyncpg-typed.md).
 
 ## Which Python versions are supported?
 
