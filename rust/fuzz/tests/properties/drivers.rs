@@ -25,6 +25,7 @@ const DRIVERS: [Driver; 2] = [
         name: "psycopg",
         dialect: "postgres",
         // Without arguments psycopg sends the query as it is, `%s` included.
+        // psycopg's own conversion, from a private module: pinned by uv.lock.
         convert: "import re\nfrom psycopg._queries import PostgresQuery\nfrom psycopg.adapt import Transformer\n\
             def convert(query, args):\n    if not args and re.search('%[s(]', query.replace('%%', '')):\n        raise ValueError(query)\n    PostgresQuery(Transformer()).convert(query, args)\n",
     },

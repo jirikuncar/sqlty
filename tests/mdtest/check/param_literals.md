@@ -174,6 +174,8 @@ from sqlty import SQL
 a = SQL[tuple[int], tuple[Literal[-1, 0x10]]]("--sql\nSELECT id FROM moves WHERE step = %s")
 # error: [params-type-mismatch] "tuple[Literal[-2, 1]] item 1 is Literal[-2, 1] but query parameter 1 is never -2, 1"
 b = SQL[tuple[int], tuple[Literal[-2, 1]]]("--sql\nSELECT id FROM moves WHERE step = %s")
+# Not an integer literal, so not checked.
+c = SQL[tuple[int], tuple[Literal[--1]]]("--sql\nSELECT id FROM moves WHERE step = %s")
 ```
 
 ### SQLite

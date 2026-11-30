@@ -182,7 +182,9 @@ pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
             )),
             _ => None,
         },
-        Expr::UnaryOp(unary) if unary.op == UnaryOp::USub => {
+        Expr::UnaryOp(unary)
+            if unary.op == UnaryOp::USub && unary.operand.is_number_literal_expr() =>
+        {
             match literal_value(&unary.operand, source)? {
                 Lit::Int(digits) if digits != "0" => Some(Lit::Int(format!("-{digits}"))),
                 Lit::Int(zero) => Some(Lit::Int(zero)),
