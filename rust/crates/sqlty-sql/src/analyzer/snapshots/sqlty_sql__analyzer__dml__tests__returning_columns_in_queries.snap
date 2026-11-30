@@ -20,6 +20,7 @@ UPDATE t SET note = 'x' RETURNING *
 id: int | INT | NonNull
 name: str | TEXT | NonNull
 note: str | TEXT | NonNull
+[missing-where] `UPDATE` without `WHERE` changes every row of `t`: add a `WHERE`, or `WHERE true` to mean it
 
 UPDATE t SET note = u.extra::text FROM u WHERE t.id = u.id RETURNING *
 id: int | INT | NonNull

@@ -46,7 +46,7 @@ A data-modifying CTE runs unread:
 ```python
 from sqlty import SQL
 
-# error:
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 a = SQL("--sql\nWITH gone AS (DELETE FROM users RETURNING id) SELECT 1")
 ```
 
