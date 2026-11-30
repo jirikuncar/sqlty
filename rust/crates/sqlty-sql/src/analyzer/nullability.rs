@@ -1016,17 +1016,23 @@ impl<'a> Analyzer<'a> {
     }
 
     /// MySQL casts a value that is not a date or time to one as NULL when it does not read
-    /// as one, such as `CAST('abc' AS DATE)`. A value of unknown type keeps its nullability.
+    /// as one, such as `CAST('abc' AS DATE)`, and bytes to `CHAR` when they are not valid
+    /// text. A value of unknown type keeps its nullability.
     fn mysql_cast_can_fail(&self, inner: &Expr, data_type: &DataType, scope: &Scope) -> bool {
         let target = data_type.to_string().to_uppercase();
+        let temporal = target.starts_with("DATE") || target.starts_with("TIME") || target == "YEAR";
+        let text = target.starts_with("CHAR") && !target.contains("BINARY");
         self.dialect == SqlDialect::MySql
-            && (target.starts_with("DATE") || target.starts_with("TIME") || target == "YEAR")
-            && self.expr(inner, scope).is_ok_and(|typed| {
-                typed.is_known()
-                    && !matches!(
-                        operand_type(&typed),
-                        Some("DATE" | "DATETIME" | "TIMESTAMP" | "TIME")
-                    )
+            && (temporal || text)
+            && self.expr(inner, scope).is_ok_and(|typed| match temporal {
+                true => {
+                    typed.is_known()
+                        && !matches!(
+                            operand_type(&typed),
+                            Some("DATE" | "DATETIME" | "TIMESTAMP" | "TIME")
+                        )
+                }
+                false => python_kind(&typed) == Some("bytes"),
             })
     }
 
