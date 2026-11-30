@@ -468,6 +468,8 @@ mod tests {
                 "column-alias-count",
                 "literal-write",
                 "unmatched-literal",
+                "null-write",
+                "nullable-write",
                 "ungrouped-column",
                 "fanout-aggregate",
                 "chasm-join",
