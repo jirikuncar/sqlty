@@ -125,7 +125,8 @@ impl Excludes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 
-    fn compiled(&self, globs: &[String]) -> Globs {
+    /// `globs` compiled, once per set.
+    pub(crate) fn compiled(&self, globs: &[String]) -> Globs {
         let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = cache.get(globs) {
             return found.clone();
