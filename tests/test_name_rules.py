@@ -21,6 +21,7 @@ DEFAULTS = {
     "unmatched-literal": "warn",
     "ungrouped-column": "error",
     "unknown-function": "warn",
+    "argument-count-mismatch": "error",
     "unknown-type": "warn",
     "unsupported-syntax": "warn",
     "fanout-aggregate": "warn",

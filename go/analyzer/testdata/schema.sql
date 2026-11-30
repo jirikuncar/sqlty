@@ -1,0 +1,38 @@
+CREATE TABLE users (
+    id BIGSERIAL PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE posts (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users (id),
+    title TEXT NOT NULL
+);
+
+CREATE TABLE kinds (
+    small SMALLINT NOT NULL,
+    regular INTEGER NOT NULL,
+    flag BOOLEAN NOT NULL,
+    ratio DOUBLE PRECISION NOT NULL,
+    approx REAL NOT NULL,
+    price NUMERIC(10, 2) NOT NULL,
+    born DATE NOT NULL,
+    token UUID NOT NULL,
+    raw BYTEA NOT NULL,
+    code VARCHAR(20) NOT NULL,
+    tags TEXT[] NOT NULL,
+    doc JSONB NOT NULL
+);
+
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+
+CREATE TABLE extras (
+    feeling mood NOT NULL,
+    span INTERVAL NOT NULL,
+    addr INET NOT NULL,
+    mac MACADDR NOT NULL,
+    ref OID NOT NULL,
+    cost NUMERIC NOT NULL
+);

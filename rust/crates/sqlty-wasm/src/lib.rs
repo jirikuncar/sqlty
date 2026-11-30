@@ -615,8 +615,9 @@ fn cached(
     })
 }
 
-/// The answer of `query`: what one parse of `sql` tells, as `check` reports it.
-fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConfig) -> Value {
+/// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
+/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same.
+pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConfig) -> Value {
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
     let parsed = parse(sql, routed);
@@ -674,6 +675,7 @@ fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConf
         "columns": columns.map(|columns| columns.iter().map(|column| json!({
             "name": column.name,
             "sql_type": column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?)),
+            "python_type": column.python_type,
             "nullable": nullable(column.nullability),
         })).collect::<Vec<_>>()),
         "params": params.iter().map(|param| json!({

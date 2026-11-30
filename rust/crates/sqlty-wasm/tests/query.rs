@@ -20,12 +20,23 @@ fn query_types_bare_sql_and_its_parameters() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "INT", "nullable": false},
-                {"name": "email", "sql_type": "TEXT", "nullable": true},
+                {"name": "id", "sql_type": "INT", "python_type": "int", "nullable": false},
+                {"name": "email", "sql_type": "TEXT", "python_type": "str", "nullable": true},
             ],
             "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null}],
             "diagnostics": [],
         })
+    );
+}
+
+#[test]
+fn query_answers_the_labels_of_an_enum_column_as_its_python_type() {
+    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL);";
+    let answer = ask(&json!({"op": "query", "sql": "SELECT m FROM t", "schema": schema}));
+    assert_eq!(answer["columns"][0]["sql_type"], "MOOD");
+    assert_eq!(
+        answer["columns"][0]["python_type"],
+        "typing.Literal['sad', 'ok']"
     );
 }
 
