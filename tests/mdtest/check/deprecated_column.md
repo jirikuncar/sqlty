@@ -148,6 +148,7 @@ q = SQL("-- sql\nUPDATE users u JOIN orders o ON o.user_id = u.id SET u.legacy_e
 from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
+# error: [missing-where] "`UPDATE` without `WHERE` changes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 q = SQL("-- sql\nUPDATE users u JOIN orders o ON o.user_id = u.id SET o.id = u.legacy_email")
 ```
 
