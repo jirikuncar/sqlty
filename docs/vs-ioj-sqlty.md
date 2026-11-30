@@ -1,6 +1,6 @@
 ---
 title: "SQLTy vs ioj/sqlty: two projects with one name"
-description: "jirikuncar/sqlty (SQLTy, a static SQL type checker for Python) is unrelated to ioj/sqlty, a Go code generator for pgx. How they differ."
+description: "jirikuncar/sqlty (SQLTy, a static SQL type checker for Python, with Go in preview) is unrelated to ioj/sqlty, a Go code generator for pgx. How they differ."
 keywords:
   - "ioj/sqlty"
   - "sqlty Go"
@@ -15,14 +15,14 @@ These are two unrelated projects with the same name. [ioj/sqlty](https://github.
 is a Go code generator: it reads PgTyped-style `/* @name GetUser @one */` queries from `.sql`
 files, prepares them on a live PostgreSQL and generates pgx v5 code. SQLTy
 ([jirikuncar/sqlty](https://github.com/jirikuncar/sqlty), `pip install sqlty`) is a static type
-checker for SQL in Python. It reads your schema files and
-never connects to a database.
+checker for SQL in Python, and in Go as a [`go vet` analyzer](recipes/go.md) (preview). It
+reads your schema files and never connects to a database.
 
 ## Quick comparison
 
 | | ioj/sqlty (b0be6ba) | SQLTy 0.9 |
 |---|---|---|
-| Language | Go | Python |
+| Language | Go | Python; Go in preview |
 | Approach | Generates Go functions from `.sql` files | Checks inline SQL and `.sql` query files against your types |
 | Needs a database | Yes: `dbUrl`, `PREPARE` | No |
 | Nullability | From the source column only: a LEFT JOIN column came out as `string`, and the run failed with "cannot scan NULL" | Inferred through joins and expressions |
@@ -39,8 +39,8 @@ never connects to a database.
 
 ## Which should you choose?
 
-Pick by language and approach. For Go code generation from PostgreSQL, ioj/sqlty. For static
-checks of the SQL in Python code, SQLTy.
+Pick by approach. For generated Go functions from `.sql` files, ioj/sqlty. For your own structs
+and SQL constants checked in `go vet` with no database, or for Python, SQLTy.
 
 ## Common questions
 

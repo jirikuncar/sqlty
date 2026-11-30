@@ -163,3 +163,7 @@ Teradata
 SQLMesh
 unbatched
 Hackage
+gorm
+scany
+sqlvet
+testcontainers
