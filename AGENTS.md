@@ -90,6 +90,9 @@ CI by design and needs a maintainer. The harness: [no-exec](.claude/rules/no-exe
 
 ## Repository
 
+- No code comments. A decision the code cannot show goes in [`adr/`](adr/README.md), a hack in
+  an issue; public docs say what problem the item solves. `scripts/check_comments.py` lets a
+  file's count in `scripts/comment-baseline.txt` only fall ([`delete-comment`](.claude/skills/delete-comment/SKILL.md)).
 - Never force-push, `--force-with-lease` included: resolve a rejected push without
   rewriting remote history.
 - Follow the [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions)
