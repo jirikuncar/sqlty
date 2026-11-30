@@ -157,10 +157,10 @@ def vet(binaries: Path, out: Path) -> list[Path]:
     return written
 
 
-def homebrew(version: str, tarballs: Path, names: list[str]) -> dict[str, str]:
-    """The Homebrew formulae ``names`` of the release ``version``, by name."""
+def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
+    """The Homebrew formulae ``wanted`` of the release ``version``, by name."""
     formulae = {}
-    for formula in names:
+    for formula in wanted:
         desc, file, url, installed, test = FORMULAE[formula]
         stanzas = {}
         for target, (platform, arch) in TARGETS.items():
