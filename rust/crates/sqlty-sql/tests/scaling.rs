@@ -89,3 +89,8 @@ fn work_grows_linearly_with_nested_subqueries() {
         format!("SELECT u.id FROM {open}users{close} u")
     });
 }
+
+#[test]
+fn work_grows_linearly_with_statements() {
+    grows_linearly(|n| "SELECT a.id FROM users a; ".repeat(n) + "SELECT u.id FROM users u");
+}
