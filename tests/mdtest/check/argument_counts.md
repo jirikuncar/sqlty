@@ -32,6 +32,20 @@ q = SQL("--sql\nSELECT lower(*) FROM users")
 q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users WHERE ltrim(name, 'x', 'y') = ''")
 ```
 
+`substr` and `SUBSTRING` of one argument, which SQL's `SUBSTRING` syntax parses, are reported
+too.
+
+```python
+from sqlty import SQL
+
+# error: [argument-count-mismatch]
+q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
+# error: [argument-count-mismatch]
+q = SQL[tuple[str | None]]("--sql\nSELECT substring(name) FROM users")
+# error:
+r = SQL[tuple[str | None, str | None]]("--sql\nSELECT substring(name FROM 2), substring(name FOR 1) FROM users")
+```
+
 Optional and repeated parameters, `count(*)`, named arguments and a function the schema defines
 are not reported.
 

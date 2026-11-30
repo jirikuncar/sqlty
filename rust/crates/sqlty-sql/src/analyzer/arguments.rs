@@ -7,6 +7,7 @@ use sqlparser::ast::{
     visit_expressions, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Spanned,
     Statement,
 };
+use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
 use super::names::table_key;
@@ -18,8 +19,17 @@ impl Analyzer<'_> {
     /// Reports each call in `stmt` whose arguments fit no overload of its built-in.
     pub(super) fn check_argument_counts(&self, stmt: &Statement) {
         let _ = visit_expressions(stmt, |expr| {
-            if let Expr::Function(func) = expr {
-                self.check_arguments(func);
+            match expr {
+                Expr::Function(func) => self.check_arguments(func),
+                // `substr(x)`: parsed as SQL's `SUBSTRING` with neither `FROM` nor `FOR`.
+                Expr::Substring {
+                    expr,
+                    substring_from: None,
+                    substring_for: None,
+                    shorthand,
+                    ..
+                } => self.check_substring(*shorthand, expr.span()),
+                _ => {}
             }
             ControlFlow::<()>::Continue(())
         });
@@ -59,7 +69,24 @@ impl Analyzer<'_> {
             return;
         }
         let star = list.args.iter().any(|arg| star(arg) == Some(true));
-        let count = list.args.len();
+        self.check_count(overloads, list.args.len(), star, func.name.span());
+    }
+
+    /// Reports a `SUBSTRING` or `SUBSTR` of one argument, at `span`, against the overloads of
+    /// `substr`, which PostgreSQL's catalog lists for both.
+    fn check_substring(&self, shorthand: bool, span: Span) {
+        let named = |name: &str| Some(signatures(self.dialect, name)).filter(|o| !o.is_empty());
+        let overloads = match shorthand {
+            true => named("SUBSTR"),
+            false => named("SUBSTRING").or_else(|| named("SUBSTR")),
+        };
+        if let Some(overloads) = overloads {
+            self.check_count(overloads, 1, false, span);
+        }
+    }
+
+    /// Reports a call of `count` arguments, `star` among them, that none of `overloads` takes.
+    fn check_count(&self, overloads: &[Signature], count: usize, star: bool, span: Span) {
         if !star && overloads.iter().any(|s| s.accepts(count)) {
             return;
         }
@@ -77,7 +104,7 @@ impl Analyzer<'_> {
                 overload.label
             );
         }
-        let _at = self.diag.at(func.name.span());
+        let _at = self.diag.at(span);
         self.diag.record(Rule::ArgumentCountMismatch, message);
     }
 }
