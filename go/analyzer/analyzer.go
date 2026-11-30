@@ -50,7 +50,7 @@ func projectFor(dir string) *engine.Project {
 // SQLArgs returns R and P when t is sqlty.SQL[R, P].
 func SQLArgs(t types.Type) (r, p types.Type, ok bool) {
 	n, isNamed := types.Unalias(t).(*types.Named)
-	if !isNamed || n.Obj().Name() != "SQL" || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != sqltyPath {
+	if !isNamed || n.Obj().Name() != "SQL" || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != sqltyPath || n.TypeArgs().Len() != 2 {
 		return nil, nil, false
 	}
 	args := n.TypeArgs()

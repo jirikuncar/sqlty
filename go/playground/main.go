@@ -60,6 +60,7 @@ func main() {
 // check answers what go vet with sqlty-vet reports on source, a file of package main, and the
 // queries it holds; offsets are UTF-16 code units of source.
 func check(source string) map[string]any {
+	analyzer.Forget()
 	fset := token.NewFileSet()
 	units := offsets(source)
 	at := func(pos token.Pos) int { return units[fset.Position(pos).Offset] }
@@ -116,11 +117,11 @@ func check(source string) map[string]any {
 	if _, err := analyzer.Analyzer.Run(pass); err != nil {
 		add("internal-error", err.Error(), 0, 0)
 	}
-	return map[string]any{"diagnostics": found, "queries": queries(fset, pkg, info, file, at)}
+	return map[string]any{"diagnostics": found, "queries": queries(fset, pkg, info, file, source, units)}
 }
 
 // queries are the sqlty.SQL[R, P] constants of file, as the analyzer checks them.
-func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *ast.File, at func(token.Pos) int) []query {
+func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *ast.File, source string, units []int) []query {
 	out := []query{}
 	qualifier := func(p *types.Package) string {
 		if p == pkg {
@@ -143,7 +144,7 @@ func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *as
 			Line:    fset.Position(e.Pos()).Line,
 			RowType: types.TypeString(r, qualifier),
 			Params:  types.TypeString(p, qualifier),
-			Value:   value(e, sql, at),
+			Value:   value(fset, e, sql, source, units),
 			SQL:     sql,
 			Columns: []engine.Column{},
 			Types:   []string{},
@@ -160,17 +161,22 @@ func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *as
 	return out
 }
 
-// value is where sql, the value of e, lies in the source when it is a string literal that
-// spells it as is: a raw string, or a quoted one without escapes.
-func value(e ast.Expr, sql string, at func(token.Pos) int) []int {
+// value is where sql, the value of e, lies in source when it is a string literal that spells
+// it as is: a raw string without carriage returns, or a quoted one without escapes.
+func value(fset *token.FileSet, e ast.Expr, sql, source string, units []int) []int {
 	if call, ok := e.(*ast.CallExpr); ok && len(call.Args) == 1 {
 		e = call.Args[0]
 	}
 	lit, ok := ast.Unparen(e).(*ast.BasicLit)
-	if !ok || lit.Value[1:len(lit.Value)-1] != sql {
+	if !ok {
 		return nil
 	}
-	return []int{at(lit.Pos() + 1), at(lit.End() - 1)}
+	start := fset.Position(lit.Pos()).Offset + 1
+	end := start + len(lit.Value) - 2
+	if end >= len(source) || source[start-1:end+1] != lit.Value || source[start:end] != sql {
+		return nil
+	}
+	return []int{units[start], units[end]}
 }
 
 // imported reads the packages of the export data that make go-playground embedded.

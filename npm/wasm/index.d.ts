@@ -35,6 +35,8 @@ export type BreakingRequest = Source & { op: "breaking"; before: string };
  * so a new schema text needs a new key.
  */
 export type QueryRequest = Omit<Source, "source"> & { op: "query"; sql: string; schema_key?: string };
+/** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
+export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
 /** Validates the sqlty table of the file `path` holding `source`. */
 export type ConfigRequest = { op: "config"; source: string; path: string; required?: boolean };
 /** Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file). */
@@ -51,6 +53,7 @@ export type Request =
   | SignatureRequest
   | BreakingRequest
   | QueryRequest
+  | SeveritiesRequest
   | ConfigRequest
   | ProjectRequest;
 
@@ -155,6 +158,7 @@ export type Answer =
   | Signatures
   | { diagnostics: Diagnostic[] }
   | QueryAnswer
+  | { severities: Record<string, "error" | "warn" | "ignore"> }
   | { need: "schema" }
   | { config: Settings }
   | ProjectAnswer
@@ -169,6 +173,7 @@ export interface Engine {
   (request: SignatureRequest): Signatures | null | Failure;
   (request: BreakingRequest): { diagnostics: Diagnostic[] } | Failure;
   (request: QueryRequest): QueryAnswer | { need: "schema" } | Failure;
+  (request: SeveritiesRequest): { severities: Record<string, "error" | "warn" | "ignore"> } | Failure;
   (request: ConfigRequest): { config: Settings } | null | Failure;
   (request: ProjectRequest): ProjectAnswer | Failure;
   (request: Request): Answer | Failure;

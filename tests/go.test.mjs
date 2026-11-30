@@ -58,3 +58,24 @@ test("completion and hover find a query by its text, in UTF-16 units", () => {
   assert.deepEqual(query.range(7, 11), [start + 7, start + 11]);
   assert.deepEqual(queries({ error: "Loading" }), []);
 });
+
+test("sqlty.SQL written as a type is checked, not a crash", () => {
+  const source = 'package q\n\nimport "github.com/jirikuncar/sqlty/go"\n\nvar Q sqlty.SQL[string, sqlty.NoParams] = "SELECT nme FROM users"\n';
+  assert.deepEqual(vet(source).diagnostics.map(({ rule }) => rule), ["unknown-column"]);
+});
+
+test("each check reads sqlty.toml as it is now", () => {
+  const ignore = '[rules]\nnullable-mismatch = "ignore"\n';
+  const rules = (config) => vet(SOURCE, config).diagnostics.map(({ rule }) => rule);
+  assert.deepEqual(rules(""), ["nullable-mismatch", "unknown-column"]);
+  assert.deepEqual(rules(ignore), ["unknown-column"]);
+  assert.deepEqual(rules(""), ["nullable-mismatch", "unknown-column"]);
+  assert.deepEqual(rules("[rules"), ["internal-error"]);
+  assert.deepEqual(rules(ignore), ["unknown-column"]);
+  assert.deepEqual(rules("[rules"), ["internal-error"]);
+});
+
+test("a raw string with a carriage return has no text to complete in", () => {
+  const source = 'package q\r\n\r\nimport "github.com/jirikuncar/sqlty/go"\r\n\r\nvar Q = sqlty.SQL[string, sqlty.NoParams](`SELECT\r\n name FROM users`)\r\n';
+  assert.deepEqual(queries(vet(source)), []);
+});
