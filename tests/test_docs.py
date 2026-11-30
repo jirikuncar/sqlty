@@ -470,6 +470,14 @@ def test_every_place_has_the_release_version() -> None:
     assert found.returncode == 0, f"run `scripts/bump_version.py VERSION`:\n{found.stderr}"
 
 
+def test_release_notes_are_for_this_version() -> None:
+    """The release run publishes `RELEASE_NOTES.md` as the body of the release it makes."""
+    version = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())["workspace"]["package"]
+    notes = (ROOT / "RELEASE_NOTES.md").read_text()
+
+    assert f"sqlty {version['version']}" in notes, "write the notes of this release"
+
+
 COMPARISONS = [ROOT / "docs" / "alternatives.md", *sorted((ROOT / "docs").glob("vs-*.md"))]
 
 

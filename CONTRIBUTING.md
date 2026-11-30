@@ -71,13 +71,14 @@ change it, and the release notes list each change.
 
 ## Releases
 
-Maintainers publish releases from GitHub Releases; the
-[Release workflow](.github/workflows/pypi.yml) builds wheels and uploads them to
-PyPI with trusted publishing. The version comes from `rust/Cargo.toml` (`[workspace.package]`).
+One run of the [Release workflow](.github/workflows/pypi.yml) by hand publishes a release
+everywhere: the GitHub Release, PyPI (trusted publishing), npm, Homebrew and the VS Code
+extension. The version comes from `rust/Cargo.toml` (`[workspace.package]`).
 
 To release:
 
-1. Set the version everywhere it is written (`rust/Cargo.toml` and `Cargo.lock`, the plugin
+1. Write the release notes in `RELEASE_NOTES.md` (they name the release, as `sqlty X.Y.Z`)
+   and set the version everywhere it is written (`rust/Cargo.toml` and `Cargo.lock`, the plugin
    manifests of `.claude-plugin/`, `.codex-plugin/` and `.cursor-plugin/`, and the `rev:` quoted
    in the docs and skills), and merge it:
 
@@ -90,14 +91,21 @@ To release:
    manifests keep `version`: Claude Code then offers an update on a release, not on every
    commit, which matches the skills to the `sqlty` users install, and
    `claude plugin validate --strict` passes. The VS Code extension takes its version from
-   the release tag.
+   the release. `test_release_notes_are_for_this_version` fails until the notes name it.
 2. Run the Release workflow on `main` by hand (`workflow_dispatch`). Pull requests
    build the Linux x86_64 wheel only when packaging changes, and a nightly run every wheel; this run builds every wheel and the sdist, installs each wheel on every supported Python, and publishes
-   to TestPyPI. Install from there and run `sqlty version`. With **draft-release** checked
-   it also drafts the GitHub Release `vX.Y.Z` with the `sqlty-vet` archives attached: an
-   immutable release takes assets only while it is a draft.
-3. Write the notes in that draft and publish it. The workflow uploads to PyPI, npm and
-   Homebrew.
+   to TestPyPI. Install from there and run `sqlty version`.
+3. Release, from the Actions tab or as an agent would:
+
+   ```bash
+   gh workflow run pypi.yml --ref main -f version=X.Y.Z
+   ```
+
+   It checks that `main` is at that version, reuses or builds everything, drafts the
+   GitHub Release `vX.Y.Z` with the notes and the `sqlty-vet` archives (an immutable
+   release takes assets only as a draft) and publishes it, then publishes PyPI, npm,
+   Homebrew and the Go tag, starts the VS Code workflow and installs each to check it. A
+   failed job re-runs on its own; a re-run of the release step finishes its draft.
 
 Supporting a new CPython means adding it to `requires-python` and the classifiers in
 `pyproject.toml`, the test matrix in `.github/workflows/tests.yml`, and the wheel

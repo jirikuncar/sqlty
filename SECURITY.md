@@ -39,7 +39,7 @@ the fix is released. It credits the reporter unless you ask otherwise.
    Keep the commit message neutral: it is public on merge.
 4. **Release.** Merge from the advisory page, then follow the release steps in
    [CONTRIBUTING.md](CONTRIBUTING.md#releases) without waiting: the TestPyPI
-   run with draft-release, then publish the draft GitHub Release `vX.Y.Z` (not a prerelease, which VS Code
+   run, then the release run (`gh workflow run pypi.yml -f version=X.Y.Z`) for `vX.Y.Z` (not a prerelease, which VS Code
    skips). Check that PyPI, npm, Homebrew and both VS Code registries got it.
 5. **Disclose.** Set the patched version in the advisory and publish it. GitHub
    reviews it, adds it to the GitHub Advisory Database and may alert

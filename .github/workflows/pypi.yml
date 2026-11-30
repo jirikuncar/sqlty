@@ -1,14 +1,16 @@
 name: Release
 
+# One run by hand releases: `gh workflow run pypi.yml -f version=X.Y.Z` on main builds (or
+# reuses) everything, publishes the GitHub Release with RELEASE_NOTES.md and the sqlty-vet
+# archives, then PyPI, npm, Homebrew and the VS Code extension. Without a version it
+# publishes to TestPyPI and packs the rest without publishing.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
-      draft-release:
-        description: Draft the release of this version with the sqlty-vet archives attached
-        type: boolean
-        default: false
+      version:
+        description: Release this version, the one in rust/Cargo.toml
+        type: string
+        default: ""
   # Every wheel and binary, once a day when their inputs changed, so a release finds that
   # build of them (see `reuse`) and a macOS or Windows break shows up the next morning.
   schedule:
@@ -60,18 +62,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           REUSE: ${{ github.event_name != 'pull_request' }}
-          EVENT: ${{ github.event_name }}
-          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ inputs.version }}
         run: |
           key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
             rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/stage_skills.sh skills src | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
-          # Publishing a release that was not drafted with draft-release would leave it without
-          # sqlty-vet for good: stop before anything is published.
-          if [ "$EVENT" = release ]; then
-            attached=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '[.assets[].name | select(test("^sqlty-vet-.*[.]tar[.]gz$"))] | length')
-            [ "$attached" = 4 ] || { echo "::error::$TAG has $attached of 4 sqlty-vet archives: run this workflow with draft-release before publishing"; exit 1; }
+          if [ -n "$VERSION" ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::release from main"; exit 1; }
+            built=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
+            [ "$VERSION" = "$built" ] || { echo "::error::main is at $built, not $VERSION"; exit 1; }
+            grep -qF "sqlty $VERSION" RELEASE_NOTES.md || { echo "::error::RELEASE_NOTES.md is not about $VERSION"; exit 1; }
+            ! gh api "repos/$REPO/releases/tags/v$VERSION" --silent 2>/dev/null || { echo "::error::v$VERSION is released"; exit 1; }
           fi
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
             pushed=$(gh api "repos/$REPO/actions/runs/$run" --jq '(.event == "schedule" or .event == "workflow_dispatch" or .event == "push") and .head_branch == "main" and .path == ".github/workflows/pypi.yml" and .repository.full_name == env.REPO')
@@ -386,13 +388,13 @@ jobs:
           name: binary-vet-${{ matrix.package }}
           path: dist/
 
-  # An immutable release takes assets only as a draft: a run by hand with draft-release
-  # creates the draft (or updates it) with the sqlty-vet archives, then the maintainer
-  # writes its notes and publishes it, which runs the publish jobs.
-  draft-release:
-    name: Draft the release with sqlty-vet
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' && inputs.draft-release && github.ref == 'refs/heads/main' }}
-    needs: [reuse, build-sqlty-vet]
+  # An immutable release takes assets only as a draft: draft it with the sqlty-vet archives,
+  # then publish it, before any registry gets the version. GITHUB_TOKEN publishes it, which
+  # starts no `release` workflow, so this run publishes everything itself.
+  github-release:
+    name: Publish the GitHub Release
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && inputs.version }}
+    needs: [reuse, build-wheels, build-sdist, build-binaries, build-sqlty-vet, build-wasm, build-eslint-plugin]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -410,34 +412,51 @@ jobs:
           run-id: ${{ needs.reuse.outputs.run-id || github.run_id }}
           github-token: ${{ github.token }}
 
-      - name: Attach the sqlty-vet archives
+      # A re-run finds the draft of a failed attempt and finishes it.
+      - name: Draft, attach sqlty-vet, publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: v${{ inputs.version }}
         run: |
-          version=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
-          tag=v$version
           python3 scripts/package_binaries.py vet dist/bin dist/release
-          draft=$(gh api "repos/$GH_REPO/releases" --jq "[.[] | select(.tag_name == \"$tag\")][0].draft")
-          case $draft in
-            true) gh release edit "$tag" --target "$GITHUB_SHA" ;;
-            false) echo "::error::$tag is published, and an immutable release takes no assets"; exit 1 ;;
-            *) gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --notes "" ;;
-          esac
-          gh release upload "$tag" dist/release/* --clobber
+          draft=$(gh api "repos/$GH_REPO/releases" --jq "[.[] | select(.tag_name == \"$TAG\")][0].draft")
+          if [ "$draft" = true ]; then
+            gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file RELEASE_NOTES.md
+          fi
+          gh release upload "$TAG" dist/release/* --clobber
+          gh release edit "$TAG" --draft=false --latest
+
+  # The extension's workflow, from the release tag: a release GITHUB_TOKEN published starts
+  # no `release` workflow, a dispatch does.
+  publish-vscode:
+    name: Start the VS Code release
+    if: inputs.version
+    needs: github-release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: gh workflow run vscode.yml --ref "v$VERSION" -f version="$VERSION"
 
   # pkg.go.dev and `go get` find the Go module of a release by its go/ tag.
   tag-go-module:
     name: Tag the Go module
-    if: github.event_name == 'release' && github.event.action == 'published'
-    needs: [publish-to-npm]
+    if: inputs.version
+    needs: [github-release, publish-to-npm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Push go/${{ github.event.release.tag_name }}
+      - name: Push go/${{ inputs.version && format('v{0}', inputs.version) }}
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
@@ -446,7 +465,8 @@ jobs:
   # The released sqlty-vet, as users get it: downloaded by the Go action from the release.
   test-go-action:
     name: Run the Go action with the release (${{ matrix.os }})
-    if: github.event_name == 'release' && github.event.action == 'published'
+    if: inputs.version
+    needs: github-release
     strategy:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15]
@@ -483,8 +503,8 @@ jobs:
 
   publish-to-pypi:
     name: Publish to PyPI
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'release' && github.event.action == 'published') }}
-    needs: [reuse, build-wheels, build-sdist]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && inputs.version }}
+    needs: [reuse, build-wheels, build-sdist, github-release]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -506,7 +526,7 @@ jobs:
 
   publish-to-testpypi:
     name: Publish to TestPyPI
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' && !inputs.version }}
     needs: [reuse, build-wheels, build-sdist]
     runs-on: ubuntu-latest
     environment:
@@ -532,8 +552,8 @@ jobs:
   # A run by hand packs and checks every package without publishing it.
   publish-to-npm:
     name: Publish to npm
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-binaries]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' }}
+    needs: [reuse, build-binaries, github-release]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -567,7 +587,7 @@ jobs:
         env:
           # Only for a package's first release: later ones publish through trusted publishing.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          DRY_RUN: ${{ github.event_name != 'release' && '--dry-run' || '' }}
+          DRY_RUN: ${{ !inputs.version && '--dry-run' || '' }}
         run: |
           version=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
           for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
@@ -611,7 +631,7 @@ jobs:
 
       - name: Check the package
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
         run: |
           version=$(node -p "require('./npm/wasm/package.json').version")
           [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
@@ -626,8 +646,8 @@ jobs:
 
   publish-wasm-to-npm:
     name: Publish @sqlty/wasm to npm
-    if: github.event_name == 'release' && github.event.action == 'published'
-    needs: build-wasm
+    if: inputs.version
+    needs: [build-wasm, github-release]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -689,7 +709,7 @@ jobs:
       - name: Check the package
         working-directory: npm
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
         run: |
           version=$(node -p "require('./eslint-plugin/package.json').version")
           [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
@@ -710,7 +730,7 @@ jobs:
   # on it, so it would not install before.
   publish-eslint-plugin-to-npm:
     name: Publish @sqlty/eslint-plugin to npm
-    if: github.event_name == 'release' && github.event.action == 'published'
+    if: inputs.version
     needs: [build-eslint-plugin, publish-wasm-to-npm]
     runs-on: ubuntu-latest
     environment:
@@ -762,7 +782,7 @@ jobs:
   # Installs the release from the registry, retrying until it is served, and lints the demo.
   verify-eslint-plugin:
     name: Verify @sqlty/eslint-plugin from npm
-    if: github.event_name == 'release' && github.event.action == 'published'
+    if: inputs.version
     needs: publish-eslint-plugin-to-npm
     runs-on: ubuntu-latest
 
@@ -779,7 +799,7 @@ jobs:
       # Outside the repository, so the demo resolves the published plugin, not the checkout.
       - name: Install and lint the demo
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
         run: | # zizmor: ignore[adhoc-packages]
           version=${TAG#v}
           demo="$RUNNER_TEMP/demo"
@@ -802,8 +822,8 @@ jobs:
   # pushing it.
   publish-to-homebrew:
     name: Update the Homebrew tap
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-sqlty-vet, publish-to-npm]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' }}
+    needs: [reuse, build-sqlty-vet, github-release, publish-to-npm]
     runs-on: ubuntu-latest
     environment:
       name: homebrew
@@ -836,7 +856,7 @@ jobs:
       # and the sqlty-vet archives of the release, or of these binaries in a run by hand.
       - name: Write the formula
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -856,7 +876,7 @@ jobs:
           cat dist/Formula/*.rb
 
       - name: Push the formula to the tap
-        if: github.event_name == 'release'
+        if: inputs.version
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -873,7 +893,7 @@ jobs:
   # Installs the published release from each source on every supported platform and runs it.
   verify-release:
     name: Verify ${{ matrix.source }} on ${{ matrix.image || matrix.os }}
-    if: github.event_name == 'release' && github.event.action == 'published'
+    if: inputs.version
     needs: [publish-to-pypi, publish-to-npm, publish-wasm-to-npm, publish-to-homebrew]
     runs-on: ${{ matrix.os }}
     strategy:
@@ -899,7 +919,7 @@ jobs:
       fail-fast: false
 
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ inputs.version && format('v{0}', inputs.version) }}
       SOURCE: ${{ matrix.source }}
       PYTHONS: ${{ matrix.pythons }}
       IMAGE: ${{ matrix.image }}
