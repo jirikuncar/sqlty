@@ -16,6 +16,7 @@ mod newtypes;
 mod params;
 mod python;
 mod rules;
+mod rustmy;
 mod suppress;
 mod typing;
 mod variants;
