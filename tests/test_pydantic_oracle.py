@@ -40,7 +40,6 @@ TEXT = [
     "{}",
     "x",
 ]
-# type stand for any value of it: a constrained type accepts one of them.
 COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
     "integer": ("1::INTEGER", [[1, 0, -1]]),
     "float8": ("1.5::FLOAT8", [[1.5, -1.5, 1.0, -1.0]]),

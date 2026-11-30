@@ -59,4 +59,6 @@ cargo fmt --all --manifest-path rust/Cargo.toml && uv run ruff format <changed .
 ```
 
 Then clippy (`missing_docs` needs docs on `pub` items), affected tests, coverage, and the
-`review` skill on the branch. Never raise a count in `scripts/comment-baseline.txt`.
+`review` skill on the branch. Never raise a count in `scripts/comment-baseline.txt`: the
+script fails a row above origin/main's, or a higher total. A renamed file takes its old
+row under the new path.

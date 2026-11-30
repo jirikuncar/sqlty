@@ -7,6 +7,8 @@ Per-file counts live in scripts/comment-baseline.txt and may only fall.
 
     uv run scripts/check_comments.py         # fail on a file over its count, lower the others
     uv run scripts/check_comments.py --list  # every comment as path:line: text
+
+A row may not rise above origin/main's, nor the total: a renamed file takes its old row.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import re
 import subprocess
 import sys
 import tokenize
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,11 +31,17 @@ SUFFIXES = {".py", ".pyi", ".rs", ".go", ".js", ".mjs", ".ts", ".sh"}
 SKIPPED = re.compile(
     r"^(rust/crates/sqlty-cli/tests/cli/|tests/typechecks/|tests/fixtures/|go/analyzer/(testdata|_badconfig)/"
     r"|rust/crates/sqlty-python/src/types/stdlib_table\.rs$|rust/crates/sqlty-sql/src/analyzer/pg_record_functions\.rs$"
-    r"|tests/type_oracle/_stdlib\.py$)"
+    r"|tests/type_oracle/_stdlib\.py$|examples/)"
 )
 
 HASH_DIRECTIVE = re.compile(
-    r"^#(!|\s*-\*-|\s*(type|noqa|pragma|fmt|pyright|mypy|ty|ruff|isort|shellcheck|coding)\b|\s*sqlty:)"
+    r"^#(!|\s*-\*-|\s*(type|pyright|mypy|ty|ruff|isort|pragma|sqlty):|\s*noqa\b"
+    r"|\s*fmt: *(off|on|skip)\b|\s*shellcheck |\s*(-\*- )?coding[:=])"
+)
+RAW_STRING = re.compile(r'b?r(#*)"')
+CHAR = re.compile(r"'(\\(u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'")
+BEFORE_REGEX = re.compile(
+    r"(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|void|yield))\s*$"
 )
 SLASH_DIRECTIVE = re.compile(
     r"^(//go:|//\s*\+build|//nolint|//export\b|//line\b|// Code generated|//\s*SAFETY:"
@@ -89,37 +98,43 @@ def _python(source: str) -> list[Comment]:
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT:
             row, col = token.start
-            script = script != (token.string.rstrip() in {"# /// script", "# ///"})
-            if not script and token.string.rstrip() != "# ///":
+            text = token.string.rstrip()
+            if script or text == "# /// script":
+                script = text != "# ///"
+            else:
                 found.append(Comment(row, 1, not lines[row - 1][:col].strip(), token.string))
     return found
 
 
 def _docstrings(source: str, rel: str) -> list[Comment]:
     parts = rel.split("/")
-    api = parts[:2] == ["src", "sqlty"] and not any(
-        p.startswith("_") and p != "__init__.py" for p in parts[2:]
+    stub = rel.endswith(".pyi")
+    api = parts[:2] == ["src", "sqlty"] and (
+        stub or not any(p.startswith("_") and p != "__init__.py" for p in parts[2:])
     )
+    tree = ast.parse(source)
+    public: set[ast.AST] = {tree} if api or "__doc__" in source else set()
+
+    def exported(node: ast.AST) -> None:
+        for child in _statements(getattr(node, "body", [])):
+            if isinstance(child, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) and (
+                stub or not child.name.startswith("_") or child.name.endswith("__")
+            ):
+                public.add(child)
+                if isinstance(child, ast.ClassDef):
+                    exported(child)
+
+    if api:
+        exported(tree)
     lines = source.splitlines()
     found = []
-
-    def visit(node: ast.AST, public: bool) -> None:
-        body = getattr(node, "body", [])
-        match body[:1]:
-            case [ast.Expr(value=ast.Constant(value=str())) as doc] if not public and not (
-                isinstance(node, ast.Module) and "__doc__" in source
-            ):
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        match node.body[:1]:
+            case [ast.Expr(value=ast.Constant(value=str())) as doc] if node not in public:
                 span = (doc.end_lineno or doc.lineno) - doc.lineno + 1
                 found.append(Comment(doc.lineno, span, True, lines[doc.lineno - 1].strip()))
-        for child in body:
-            if isinstance(child, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-                name = child.name
-                exported = not name.startswith("_") or (
-                    name.startswith("__") and name.endswith("__")
-                )
-                visit(child, public and exported and isinstance(node, ast.Module | ast.ClassDef))
-
-    visit(ast.parse(source), api)
     return found
 
 
@@ -127,7 +142,20 @@ def _pub_module(path: Path) -> bool:
     folder = path.parent.parent if path.name == "mod.rs" else path.parent
     name = path.parent.name if path.name == "mod.rs" else path.stem
     declares = re.compile(rf"^\s*pub mod {re.escape(name)}\s*;", re.M)
-    return any(declares.search(f.read_text(errors="replace")) for f in folder.glob("*.rs"))
+    parents = [*folder.glob("*.rs"), folder.parent / f"{folder.name}.rs"]
+    return any(declares.search(f.read_text(errors="replace")) for f in parents if f.is_file())
+
+
+def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    for child in body:
+        yield child
+        match child:
+            case ast.If(body=then, orelse=orelse):
+                yield from _statements(then + orelse)
+            case ast.Try(body=tried, handlers=handlers, orelse=orelse, finalbody=final):
+                yield from _statements(
+                    tried + [s for h in handlers for s in h.body] + orelse + final
+                )
 
 
 def _rust_docs(found: list[Comment], source: str, rel: str, pub_module: bool) -> list[Comment]:
@@ -197,10 +225,6 @@ def _shell(source: str) -> list[Comment]:
     return found
 
 
-REGEX_BEFORE = set("(,=:[!&|?{};+-*%<>~^")
-REGEX_KEYWORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield")
-
-
 def _c_like(source: str, suffix: str) -> list[Comment]:
     found: list[Comment] = []
     n = len(source)
@@ -234,21 +258,17 @@ def _c_like(source: str, suffix: str) -> list[Comment]:
             found.append(Comment(row, text.count("\n") + 1, own_line(i), text))
             row += text.count("\n")
             i = j
-        elif (
-            suffix == ".rs"
-            and (raw := re.match(r'b?r(#*)"', source[i:]))
-            and _word_start(source, i)
-        ):
+        elif suffix == ".rs" and (raw := RAW_STRING.match(source, i)) and _word_start(source, i):
             close = '"' + raw.group(1)
-            j = source.find(close, i + raw.end())
+            j = source.find(close, raw.end())
             j = n if j == -1 else j + len(close)
             row += source.count("\n", i, j)
             i = j
         elif char == '"' or (char == "'" and suffix != ".rs") or (char == "`" and suffix != ".rs"):
             i, row = _skip_string(source, i, row, templates, suffix)
         elif char == "'" and suffix == ".rs":
-            lit = re.match(r"'(\\(u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'", source[i:])
-            i += lit.end() if lit else 1
+            lit = CHAR.match(source, i)
+            i = lit.end() if lit else i + 1
         elif char == "}" and templates and templates[-1] == 0:
             templates.pop()
             i, row = _skip_string(source, i, row, templates, suffix, template=True)
@@ -294,14 +314,7 @@ def _skip_string(
 def _regex_allowed(source: str, i: int) -> bool:
     if source.startswith("//", i) or source.startswith("/*", i):
         return False
-    before = source[:i].rstrip()
-    if not before:
-        return True
-    if before[-1] in REGEX_BEFORE:
-        return True
-    return before.endswith(REGEX_KEYWORDS) and _word_start(
-        before, len(before) - len(before.split()[-1])
-    )
+    return bool(BEFORE_REGEX.search(source, max(0, i - 16), i))
 
 
 def _skip_regex(source: str, i: int) -> int:
@@ -363,20 +376,36 @@ def counts() -> dict[str, int]:
     return {p: c for p, c in sorted(found.items()) if c}
 
 
-def read_baseline() -> dict[str, int]:
-    if not BASELINE.exists():
-        return {}
-    rows = (line.rsplit(" ", 1) for line in BASELINE.read_text().splitlines() if line.strip())
+def parse_baseline(text: str) -> dict[str, int]:
+    rows = (line.rsplit(" ", 1) for line in text.splitlines() if line.strip())
     return {path: int(count) for path, count in rows}
+
+
+def main_baseline() -> dict[str, int] | None:
+    name = BASELINE.relative_to(ROOT).as_posix()
+    shown = subprocess.run(
+        ["git", "show", f"origin/main:{name}"], cwd=ROOT, capture_output=True, text=True
+    )
+    return parse_baseline(shown.stdout) if shown.returncode == 0 else None
 
 
 def write_baseline(found: dict[str, int]) -> None:
     BASELINE.write_text("".join(f"{p} {c}\n" for p, c in sorted(found.items())))
 
 
+def raised(baseline: dict[str, int], main: dict[str, int]) -> list[str]:
+    errors = [
+        f"{p}: {c} allowed, {main[p]} on main." for p, c in baseline.items() if c > main.get(p, c)
+    ]
+    if sum(baseline.values()) > sum(main.values()):
+        errors.append(f"{sum(baseline.values())} comments allowed, {sum(main.values())} on main.")
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true", help="print every comment")
+    parser.add_argument("--init", action="store_true", help="write the baseline from scratch")
     args = parser.parse_args(argv)
 
     if args.list:
@@ -386,19 +415,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = counts()
-    if not BASELINE.exists():
+    if args.init:
         write_baseline(found)
         return 0
-    baseline = read_baseline()
-    over = {p: c for p, c in found.items() if c > baseline.get(p, 0)}
-    for rel, count in over.items():
-        print(f"{rel}: {count} comments, {baseline.get(rel, 0)} allowed. Delete the new ones.")
-    lowered = {p: min(c, found.get(p, 0)) for p, c in baseline.items()}
-    lowered = {p: c for p, c in lowered.items() if c}
+    if not BASELINE.exists():
+        print(f"{BASELINE.relative_to(ROOT)} is missing.")
+        return 1
+    baseline = parse_baseline(BASELINE.read_text())
+    errors = raised(baseline, upstream) if (upstream := main_baseline()) is not None else []
+    for rel, count in found.items():
+        if count > baseline.get(rel, 0):
+            errors.append(f"{rel}: {count} comments, {baseline.get(rel, 0)} allowed.")
+    for error in errors:
+        print(error)
+    lowered = {p: n for p, c in baseline.items() if (n := min(c, found.get(p, 0)))}
     if lowered != baseline:
         write_baseline(lowered)
         print(f"Lowered {BASELINE.relative_to(ROOT)}: stage it.")
-    return 1 if over or lowered != baseline else 0
+    return 1 if errors or lowered != baseline else 0
 
 
 if __name__ == "__main__":

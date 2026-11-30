@@ -133,7 +133,6 @@ class AsyncRows[T]:
         await self.close()
 
 
-# mypy reads ``MYPY`` as true, pyright and ty as false. mypy cannot infer ``P`` from a
 MYPY: Final = False
 
 if MYPY:

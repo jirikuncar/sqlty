@@ -22,7 +22,8 @@ Reserve Important for findings that break behavior users rely on:
   `ruff check`, or cost that grows faster than linearly with any input size (AGENTS.md
   "Check budget").
 - A guard weakened: coverage gate, no-exec harness, clippy lints, an mdtest
-  assertion removed or loosened, a test skipped, xfailed or deleted to get green.
+  assertion removed or loosened, a test skipped, xfailed or deleted to get green, a count
+  raised in `scripts/comment-baseline.txt`.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
 Also Important: code the change adds or grows that makes the next change harder (see
@@ -109,8 +110,9 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
-- **Comments say why**, briefly. No comments that restate the code, no history
-  ("previously", "now"), no commented-out code.
+- **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
+  issue; public docs say what problem the item solves and are never stale
+  (`scripts/check_comments.py`).
 - **Rust**: no I/O in `sqlty-sql`/`sqlty-python` (host traits instead), no `clone`
   to satisfy the borrow checker where a borrow works, no allocation in hot lookups
   (`rule_dispatch_does_not_allocate`), completion stays sub-linear in the number of

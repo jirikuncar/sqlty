@@ -51,7 +51,6 @@ def row_factory[T](form: TypeForm[T]) -> BaseRowFactory[T]:
     raise TypeError(f"no psycopg row factory for {form!r}")
 
 
-# mypy reads ``MYPY`` as true, pyright and ty as false. mypy cannot infer ``P`` from a
 MYPY: Final = False
 
 if MYPY:

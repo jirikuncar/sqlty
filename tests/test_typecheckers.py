@@ -49,7 +49,6 @@ def test_ty(path: Path) -> None:
         capture_output=True,
         text=True,
     )
-    # ty uses "error" prefix for errors; "warning" and "info" are fine
     errors = [line for line in result.stdout.splitlines() if line.startswith("error")]
     assert not errors, "ty errors:\n" + "\n".join(errors)
 

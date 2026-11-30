@@ -1,5 +1,3 @@
-"""scripts/check_comments.py: comments counted per file, and the ratchet on them."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -32,6 +30,9 @@ CASES = [
     ("a.py", 'x = "# no"  # yes\n# own\n', [(1, "# yes"), (2, "# own")]),
     ("a.py", "#!/usr/bin/env python\n# type: ignore\nx = 1  # noqa: E501\n", []),
     ("a.py", "# /// script\n# dependencies = []\n# ///\n# coding: sqlty\n# pragma: no cover\n", []),
+    ("a.py", "# ///\n# type checkers read this\n", [(1, "# ///"), (2, "# type checkers read this")]),
+    ("src/sqlty/a.py", 'if MYPY:\n    def f():\n        """Doc."""\n', []),
+    ("src/sqlty/_a.pyi", 'def f():\n    """Doc."""\n', []),
     ("a.py", '"""Doc."""\ndef f():\n    """Doc."""\n', [(1, '"""Doc."""'), (3, '"""Doc."""')]),
     ("a.py", '"""Usage."""\nprint(__doc__)\n', []),
     ("src/sqlty/a.py", '"""Doc."""\nclass A:\n    def f(self):\n        """Doc."""\n', []),
@@ -73,6 +74,9 @@ def test_a_pub_module_keeps_its_docs(tmp_path: Path) -> None:
     (tmp_path / "lib.rs").write_text("pub mod a;\nmod b;\n")
     assert found(tmp_path, "a.rs", "//! Public.\n") == []
     assert found(tmp_path, "b.rs", "//! Private.\n") == [(1, "//! Private.")]
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a.rs").write_text("pub mod c;\n")
+    assert found(tmp_path, "a/c.rs", "//! Public.\n") == []
 
 
 @pytest.fixture
@@ -93,23 +97,30 @@ def baseline(repo: Path) -> str:
     return (repo / "scripts" / "comment-baseline.txt").read_text()
 
 
-def test_first_run_records_the_counts(repo: Path) -> None:
-    assert check_comments.main([]) == 0
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+def test_init_records_the_counts(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert check_comments.main([]) == 1
+    assert "missing" in capsys.readouterr().out
+    assert check_comments.main(["--init"]) == 0
     assert baseline(repo) == "a.py 2\n"
+    assert check_comments.main([]) == 0
 
 
 def test_a_new_comment_fails(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    check_comments.main([])
+    check_comments.main(["--init"])
     (repo / "b.rs").write_text("// new\nfn f() {}\n")
     assert check_comments.main([]) == 1
-    assert "b.rs: 1 comments, 0 allowed" in capsys.readouterr().out
+    assert "b.rs: 1 comments, 0 allowed." in capsys.readouterr().out
     assert baseline(repo) == "a.py 2\n"
 
 
 def test_a_deleted_comment_lowers_the_baseline(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    check_comments.main([])
+    check_comments.main(["--init"])
     (repo / "a.py").write_text("# one\n")
     assert check_comments.main([]) == 1
     assert "stage it" in capsys.readouterr().out
@@ -118,6 +129,23 @@ def test_a_deleted_comment_lowers_the_baseline(
     check_comments.main([])
     assert baseline(repo) == ""
     assert check_comments.main([]) == 0
+
+
+def test_the_baseline_may_not_rise_above_main(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    check_comments.main(["--init"])
+    git(repo, "add", ".")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / "scripts" / "comment-baseline.txt").write_text("a.py 2\nb.rs 1\n")
+    (repo / "b.rs").write_text("// new\nfn f() {}\n")
+    assert check_comments.main([]) == 1
+    assert "3 comments allowed, 2 on main." in capsys.readouterr().out
+    (repo / "scripts" / "comment-baseline.txt").write_text("a.py 3\n")
+    (repo / "a.py").write_text("# one\n# two\n# three\n")
+    assert check_comments.main([]) == 1
+    assert "a.py: 3 allowed, 2 on main." in capsys.readouterr().out
 
 
 def test_list_prints_every_comment(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
