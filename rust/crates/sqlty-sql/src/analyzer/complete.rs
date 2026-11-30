@@ -180,19 +180,25 @@ pub fn complete(
                 Some(qualifier) => schema.relations_with_prefix(typed, Some(qualifier), limit + 1),
                 None => schema.visible_relations_with_prefix(typed, limit + 1),
             };
-            let mut found: Vec<Candidate> = relations
-                .into_iter()
-                .map(|relation| relation_candidate(relation, schema, dialect))
-                .collect();
+            let mut first = rustc_hash::FxHashSet::default();
             if qualifier.is_none() && rows && !join {
                 let selected =
                     selected_columns(&before[..before.len() - usize::from(!prefix.is_empty())]);
                 ranked = schema
-                    .relations_with_columns(&selected, typed, limit + 1)
+                    .relations_with_columns(&selected, &relations, typed, limit + 1)
                     .into_iter()
-                    .map(|(relation, _)| relation_candidate(relation, schema, dialect))
+                    .map(|(relation, _)| {
+                        first.insert(relation.name.key);
+                        relation_candidate(relation, schema, dialect)
+                    })
                     .collect();
             }
+            // `finish_ranked` would drop those `ranked` holds.
+            let mut found: Vec<Candidate> = relations
+                .into_iter()
+                .filter(|relation| !first.contains(relation.name.key))
+                .map(|relation| relation_candidate(relation, schema, dialect))
+                .collect();
             if join {
                 let scope = &before[..before.len() - usize::from(!prefix.is_empty())];
                 found.extend(joins(scope, typed, schema, dialect, limit + 1));
