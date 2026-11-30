@@ -2,7 +2,7 @@
 
 A column limited by `CHECK (col IN (...))`, `CHECK (col = 'a' OR col = 'b')` or
 `CHECK (col = ANY (ARRAY[...]))` is a `typing.Literal` of the listed values when it is a
-text or integer column. So is a column of a domain with such a `CHECK (VALUE IN (...))`.
+text or integer column, or a `CHAR(n)` column whose values are all `n` characters long. So is a column of a domain with such a `CHECK (VALUE IN (...))`.
 The SQL type stays the column's own. A `CHECK` that is not a plain list of constants
 gives no values, and neither does a list of more than 32.
 
@@ -135,6 +135,29 @@ SELECT code, n, s FROM t
 -- columns: code: str | None (CHAR(2))
 -- columns: n: int | None (INT)
 -- columns: s: str | None (TEXT)
+```
+
+## CHAR(n) values as long as n
+
+A `CHAR(n)` value of `n` characters comes back as it was written, so a flag column is a
+`Literal` of its values. `CHARACTER` without a length is `CHAR(1)`.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE person (
+    id INTEGER PRIMARY KEY,
+    has_pets CHAR(1) NOT NULL CHECK (has_pets IN ('Y', 'N')),
+    grade CHARACTER CHECK (grade = 'A' OR grade = 'B'),
+    code CHAR(2) CHECK (code IN ('ab', 'c'))
+);
+```
+
+```sql
+SELECT has_pets, grade, code FROM person
+-- columns: has_pets: typing.Literal['Y', 'N'] (CHAR(1))
+-- columns: grade: typing.Literal['A', 'B'] | None (CHAR)
+-- columns: code: str | None (CHAR(2))
 ```
 
 ## More than 32 values

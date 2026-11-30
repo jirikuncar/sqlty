@@ -639,6 +639,16 @@ pub(super) fn narrowed(
     }
     let name = sql_type.split(['(', '<']).next().unwrap_or_default().trim();
     let fits = match checked.first()? {
+        Value::Str(_) if name == "CHAR" => {
+            // A `CHAR(n)` value shorter than `n` comes back padded with spaces.
+            let width = sql_type
+                .split_once('(')
+                .and_then(|(_, n)| n.trim_end_matches(')').parse().ok());
+            let width = width.unwrap_or(1);
+            checked
+                .iter()
+                .all(|value| matches!(value, Value::Str(text) if text.chars().count() == width))
+        }
         Value::Str(_) => matches!(name, "TEXT" | "VARCHAR"),
         Value::Int(_) => matches!(
             name,

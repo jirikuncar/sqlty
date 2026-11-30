@@ -222,8 +222,8 @@ orders = "--sql\nSELECT status, note, CASE WHEN id > 1 THEN 'late' ELSE 'early' 
 A computed value (arithmetic, `upper(col)`, `col || 'x'`, `SUM`) is the plain `str` or
 `int` again, so the values are always a superset of what the query can return. A set of
 more than 32 values is not tracked: the column is the plain type. Not tracked either: a
-`CHECK` in MySQL (before 8.0.16 it is parsed and ignored), `CHAR(n)` columns (the database
-pads them), columns with a collation that may equate strings (`COLLATE NOCASE`, any
+`CHECK` in MySQL (before 8.0.16 it is parsed and ignored), `CHAR(n)` columns with a value
+shorter than `n` (the database pads it), columns with a collation that may equate strings (`COLLATE NOCASE`, any
 `COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a `CHECK ... NOT VALID`. After
 `ALTER TABLE ... DROP CONSTRAINT` the table's columns, and the text and integer columns of
 the views declared so far, lose their values, as constraints are not followed by name; a MySQL
