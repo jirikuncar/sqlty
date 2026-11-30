@@ -19,7 +19,7 @@ for line in sys.stdin:
         print(json.dumps(repr(error)), flush=True)
 "#;
 
-/// `SQLTY_FUZZ_PYTHON` (`python3`), with this checkout's `sqlty` importable.
+/// `SQLTY_FUZZ_PYTHON` (`python3`), with this checkout's `sqlty` and `tests` importable.
 static INTERPRETER: LazyLock<Mutex<(ChildStdin, BufReader<ChildStdout>)>> = LazyLock::new(|| {
     let python = std::env::var("SQLTY_FUZZ_PYTHON").unwrap_or_else(|_| "python3".into());
     #[expect(
@@ -30,7 +30,12 @@ static INTERPRETER: LazyLock<Mutex<(ChildStdin, BufReader<ChildStdout>)>> = Lazy
         .args(["-c", SERVER])
         .env(
             "PYTHONPATH",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../src"),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../src:",
+                env!("CARGO_MANIFEST_DIR"),
+                "/../.."
+            ),
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
