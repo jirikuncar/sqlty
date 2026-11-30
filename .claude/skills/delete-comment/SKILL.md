@@ -30,7 +30,7 @@ the names it mentions. One label per block; when mixed, the first that applies:
 
 | Label | When | Action |
 |-------|------|--------|
-| keep | A tool or test reads it: doctest (`>>>`, a Rust code fence), generator header, PEP 723 block | Leave it |
+| keep | A tool or test reads it: doctest (`>>>`, a Rust code fence), generator header, PEP 723 block; or it is in a no-exec guard file (`GUARD` in `scripts/check_no_exec_harness.py`), which only a maintainer changes | Leave it |
 | excuse | Admits a workaround, TODO, known gap, "for now", an upstream bug the code bends around | Delete; file an issue |
 | decision | A chosen alternative and why: numbers, spec, security boundary, cross-file invariant | Delete; add to an ADR |
 | stale | Names code, behaviour or tools that no longer match | Delete |

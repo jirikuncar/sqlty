@@ -1,3 +1,21 @@
+"""Fail when a branch weakens the no-exec harness (AGENTS.md#no-exec).
+
+    python scripts/check_no_exec_harness.py origin/main    # compare HEAD with its merge base
+
+CI runs the copy of this script from the base branch, so a branch cannot edit the rules it
+is held to. Against the merge base, HEAD must:
+
+- keep the guard (``tests/_no_exec.py``, ``tests/test_no_exec.py``, this script) unchanged
+  and enabled in ``pyproject.toml``;
+- only remove lines from ``tests/no_exec_allowlist.txt``;
+- keep every mdtest assertion (``# error:``, ``-- columns:``, ...) of the base; a bare
+  ``# error:`` may become a specific one, and a copy may go while a block with the same
+  setup and code still asserts it at the same line;
+- add no skip or xfail, and remove no test function.
+
+Needs only the standard library and git.
+"""
+
 from __future__ import annotations
 
 import collections
@@ -32,6 +50,7 @@ def git(*args: str) -> str:
 
 
 def files(rev: str) -> dict[str, str]:
+    """The text of the Markdown and Python files that hold tests, at ``rev``."""
     names = [
         n
         for n in git("ls-tree", "-r", "--name-only", rev).splitlines()
@@ -41,6 +60,11 @@ def files(rev: str) -> dict[str, str]:
 
 
 def contexts(text: str) -> collections.defaultdict[str, set[Context]]:
+    """The contexts of each assertion line of a Markdown file.
+
+    A block reads the setup of its headings (config, files, directives) and the
+    assertion-free python blocks right before it, as the mdtest runner does.
+    """
     found: collections.defaultdict[str, set[Context]] = collections.defaultdict(set)
     setup: list[tuple[int, list[str]]] = []
     literate: list[str] = []
