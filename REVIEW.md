@@ -55,7 +55,7 @@ Also Important: code the change adds or grows that makes the next change harder 
   (`panic=abort`) traps, so the playground and VS Code web restart the engine. Prefer
   `Option`/`Result` combinators.
 - **Parity.** A behavior change lands in every host that runs it (`sqlty-cli`,
-  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `editors/vscode`, the playground
+  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty-ffi` and `go/`, `editors/vscode`, the playground
   settings it reads). Differences on purpose are listed in the plan, not silent.
 - **CPython parity.** `unparse` and anything that rebuilds Python text matches
   `ast.unparse`/the interpreter, including `LEGACY_FIELD_TEXT` for t-/f-string
@@ -117,6 +117,8 @@ Also Important: code the change adds or grows that makes the next change harder 
   tables (see `.claude/rules/completion-budget.md`).
 - **Performance claims** and changes on a check path come with numbers from
   `make bench-ci`, `bench-rust` or a script in the PR, against the merge base, same machine, and identical output.
+- **Comparison pages**: a change that adds a feature listed under "What SQLTy is missing",
+  or changes a row, on a `docs/vs-*.md` page updates that page.
 - **Public surface**: new API in `sqlty.core.__all__` and
   `docs/reference/python-api.md`; new config keys in `KEY_DOCS` (`scripts/generate_docs.py`) and the playground
   and VS Code settings; generated docs current (`make generate-docs`).

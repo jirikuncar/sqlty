@@ -348,3 +348,11 @@ CREATE TABLE later (id INT PRIMARY KEY);";
         .map(str::to_string)
     );
 }
+
+#[test]
+fn a_stray_closing_parenthesis_keeps_the_subquery() {
+    assert_eq!(
+        pg("SELECT s.i|d) FROM (SELECT id FROM users) s").as_deref(),
+        Some("query id")
+    );
+}

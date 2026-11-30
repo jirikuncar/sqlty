@@ -61,6 +61,15 @@ test("skipTypeAnnotations reports the SQL only, and an engine error stops the ch
   assert.match(lint(source, settings({ dialect: "nope" })).error, /nope/);
 });
 
+test("columns that fieldTransform gives one key are reported without a row type", () => {
+  const source = 'sql`SELECT name, name AS "Name" FROM users`';
+  const found = lint(source, settings({ target: { tag: "sql", fieldTransform: "pascal" } }));
+  assert.deepEqual(
+    found.diagnostics.map(({ rule, message }) => [rule, message]),
+    [["row-type", "Columns `name` and `Name` both become the key `Name`: alias one"]],
+  );
+});
+
 test("the schema is sent again once the engine no longer holds its key", () => {
   let sent = 0;
   const counting = { key: "fresh", text: () => (sent++, text) };

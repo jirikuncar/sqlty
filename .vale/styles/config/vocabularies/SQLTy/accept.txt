@@ -44,9 +44,11 @@ Env
 ESLint
 Esqueleto
 formatter
+func
 Giacomo
 github
 glibc
+gopls
 insta
 isort
 Jiri
@@ -76,6 +78,8 @@ Params
 paramstyles
 pathspec
 PEPs
+pggen
+pgx
 prek
 preprocessor
 Prisma
@@ -150,3 +154,12 @@ Pygments
 attrs
 msgspec
 asyncmy
+pgx
+pgdeadbolt
+pgcrypto
+(?i)querysets?
+Trino
+Teradata
+SQLMesh
+unbatched
+Hackage

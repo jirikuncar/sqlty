@@ -21,6 +21,9 @@ CREATE FUNCTION tag_count(x INT, y nope) RETURNS INT LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION all_orders() RETURNS SETOF orders LANGUAGE sql AS 'SELECT * FROM orders';
 CREATE VIEW lost AS SELECT * FROM nowhere;
 CREATE VIEW order_totals AS SELECT order_id, SUM(amount) AS total, unknown_fn(order_id) AS doc FROM order_items GROUP BY order_id;
+CREATE TABLE audited (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE FUNCTION fill() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+CREATE TRIGGER fill BEFORE INSERT OR UPDATE ON audited FOR EACH ROW EXECUTE FUNCTION fill();
 ";
 
 /// `(dialect, query, diagnostics as "[rule] message")`, against `SCHEMA`.
@@ -42,6 +45,27 @@ const CASES: &[Case] = &[
     ("postgres", "INSERT INTO states (id, status) (SELECT 1, 'gone')", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "WITH RECURSIVE t(id, s) AS (SELECT 1, 'open' UNION ALL SELECT 2, 'shut' UNION ALL SELECT id + 1, s FROM t WHERE s = 'shut' AND id < 9) SELECT id FROM t", &[]),
     ("sqlite", "SELECT id FROM states WHERE status = 'gone' AND level IN ()", &["[unmatched-literal] `states.status` is never 'gone', so this WHERE matches no row"]),
+    ("postgres", "UPDATE customers SET name = NULL WHERE id = 1", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "UPDATE customers SET (name, email) = (email, NULL), (name) = (SELECT 'a', 'b') WHERE id = 1", &["[nullable-write] `customers.name` is NOT NULL, but `email` can be NULL"]),
+    ("postgres", "UPDATE customers SET name = email WHERE email IS NOT NULL", &[]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, (NULL)), (2, $1), (3, 'a')", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "INSERT INTO order_items VALUES (1, 2, NULL::NUMERIC)", &["[null-write] `order_items.amount` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "INSERT INTO customers (id, name) SELECT o.id, o.note FROM orders o", &["[nullable-write] `customers.name` is NOT NULL, but `o.note` can be NULL"]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", &[]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = customers.email", &["[nullable-write] `customers.name` is NOT NULL, but `customers.email` can be NULL"]),
+    ("postgres", "MERGE INTO customers c USING orders o ON c.id = o.id WHEN MATCHED AND o.note IS NULL THEN DELETE WHEN MATCHED THEN UPDATE SET name = o.note WHEN NOT MATCHED THEN INSERT (id, name) VALUES (o.id, NULL)", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "MERGE INTO customers c USING orders o ON c.id = o.id WHEN MATCHED AND o.note IS NOT NULL THEN UPDATE SET name = o.note WHEN NOT MATCHED AND o.note IS NOT NULL THEN INSERT (id, name) VALUES (o.id, o.note) WHEN NOT MATCHED THEN INSERT (id, name) VALUES (o.id, o.note)", &["[nullable-write] `customers.name` is NOT NULL, but `o.note` can be NULL"]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = customers.email WHERE customers.email IS NOT NULL", &[]),
+    ("postgres", "INSERT INTO customers (id, name) SELECT id, name FROM customers UNION ALL SELECT 2, 'a' UNION ALL SELECT 3, NULL", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "UPDATE customers SET name = s.n FROM (VALUES ($1, $2)) AS s(id, n) WHERE s.id = customers.id", &[]),
+    ("postgres", "MERGE INTO customers c USING (VALUES ($1, $2)) AS s(id, n) ON c.id = s.id WHEN MATCHED THEN UPDATE SET name = s.n", &[]),
+    ("postgres", "INSERT INTO customers (id, name) SELECT id, n FROM unnest($1::int[], $2::text[]) AS s(id, n)", &[]),
+    ("postgres", "UPDATE audited SET name = NULL WHERE id = 1", &[]),
+    ("postgres", "INSERT INTO audited VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET name = NULL", &[]),
+    ("postgres", "MERGE INTO audited a USING orders o ON a.id = o.id WHEN MATCHED THEN UPDATE SET name = NULL WHEN NOT MATCHED THEN INSERT VALUES (o.id, NULL)", &[]),
+    ("sqlite", "UPDATE customers SET name = NULL WHERE id = 1", &[]),
+    ("sqlite", "WITH a AS (SELECT label FROM c), b AS (SELECT label FROM c), c AS (SELECT label FROM tags) SELECT a.label FROM a, b", &[]),
+    ("sqlite", "WITH a AS (SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM a", &["[unknown-table] table `a` is not defined in the schema"]),
     ("postgres", "UPDATE states SET status = 'shut', level = level, id = 2 WHERE id = 1", &[]),
     ("mysql", "UPDATE states SET status = 'gone' WHERE id = 1", &[]),
     ("postgres", "SELECT o.id, SUM(i.amount), SUM(p.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[fanout-aggregate] SUM(p.amount) aggregates payments, whose rows repeat once per order_items row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),

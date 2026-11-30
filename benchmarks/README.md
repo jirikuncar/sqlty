@@ -40,8 +40,11 @@ maximum of `--repeats` runs (RSS from `wait4` of that child).
   module of 100 queries; RSS of the server.
 - `lsp_edit`, `lsp_edit_p95`: a full-text change of that module to its diagnostics,
   median and p95 of 20 edits.
-- `lsp_hover`, `lsp_completion`: request to response on a table name, total of 100
-  hovers and 20 completions.
+- `lsp_hover`, `lsp_completion`, `lsp_definition`: request to response on a table name,
+  total of 100 hovers, 20 completions and 100 definitions.
+- `lsp_highlight`: the semantic tokens of that module, total of 20 requests.
+- The `lsp_*` times are the median of 3 servers, since one server's
+  latency varies by up to 60% from run to run on a CI runner; `lsp_open`'s RSS is the largest.
 - `schema_load`: parse the 400-500 table schema through one `analyze_select`.
 - `schema_load_unresolved_alters`: 2000 tables plus 2000 `ALTER TABLE` on tables
   that do not exist.

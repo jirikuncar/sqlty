@@ -137,12 +137,18 @@ nullability once selected. With nothing typed and several tables in scope, colum
 qualified, `o.user_id` and `u.id`, so the inserted name is never ambiguous. Before the
 query has a `FROM`, a typed column name completes from every table that has it, each
 naming its table, so a query can be written columns first; after `FROM`, the tables that
-have the selected columns come first. Typing `.`
+have the selected columns come first. A column of the tables in scope also matches when the
+typed letters appear in it in order from the start of a word, `uid` for `user_id` and `usd`
+for `used_at`, after those that start with them. Typing `.`
 opens the list. After `JOIN`, the tables a foreign
 key links to one in scope come first, with the `ON` clause that joins them:
-`orders ON orders.user_id = u.id`. A typed word in an expression also completes to the
-functions the schema defines and the dialect's built-ins, after the columns, and inserts
-`name(`.
+`orders ON orders.user_id = u.id`. In `ORDER BY` and `GROUP BY`, the aliases and positions
+of the select list come first, and hover on one shows the result column it names. A typed
+word in an expression also completes to the functions the schema defines and the dialect's built-ins, after the columns, and inserts
+`name(`. Last come the keywords and clause skeletons that fit the cursor: the statements in
+an empty query, `DISTINCT` after `SELECT`, `ALL` and `SELECT … FROM …` after `UNION`, and
+after a finished clause the clauses the dialect allows next, such as `WHERE`, `ORDER BY`,
+`RETURNING` or `ON CONFLICT`. A skeleton is a snippet: Tab moves to its next blank.
 
 A string completes exactly when `sqlty check` checks it, by the same rules:
 

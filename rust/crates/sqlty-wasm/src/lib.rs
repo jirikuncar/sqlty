@@ -43,8 +43,8 @@ use sqlty_python::rules::{Rule, Severity};
 use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows, suppress};
 use sqlty_sql::analyzer::{
-    explain_select, load_schema_with_overrides, load_schema_with_skipped, parse, route, row_type,
-    CandidateKind, Nullability, RuleRef, Schema, SchemaData, TypeOverrides,
+    duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped, parse,
+    route, row_type, CandidateKind, Nullability, RuleRef, Schema, SchemaData, TypeOverrides,
 };
 
 #[derive(Deserialize)]
@@ -615,8 +615,9 @@ fn cached(
     })
 }
 
-/// The answer of `query`: what one parse of `sql` tells, as `check` reports it.
-fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConfig) -> Value {
+/// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
+/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same.
+pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConfig) -> Value {
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
     let parsed = parse(sql, routed);
@@ -650,7 +651,7 @@ fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConf
     }
     let (columns, found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
-    let diagnostics: Vec<Value> = found
+    let mut diagnostics: Vec<Value> = found
         .into_iter()
         .filter(|found| !found.shadowed_by.is_some_and(|rule| rules.is_enabled(rule)))
         .filter_map(|found| {
@@ -658,11 +659,23 @@ fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConf
             diagnostic(found.rule, found.message, span, found.replacement)
         })
         .collect();
+    // JavaScript drivers return each row as an object, keyed by column name.
+    if let Some(columns) = &columns {
+        let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
+        diagnostics.extend(
+            duplicate_columns(&names, sql, routed, schema)
+                .into_iter()
+                .filter_map(|message| {
+                    diagnostic(Rule::DuplicateColumn, message, 0..sql.len(), None)
+                }),
+        );
+    }
     json!({
         "returns_rows": parsed.returns_rows(),
         "columns": columns.map(|columns| columns.iter().map(|column| json!({
             "name": column.name,
             "sql_type": column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?)),
+            "python_type": column.python_type,
             "nullable": nullable(column.nullability),
         })).collect::<Vec<_>>()),
         "params": params.iter().map(|param| json!({
@@ -715,6 +728,8 @@ fn candidate_kind(kind: CandidateKind) -> &'static str {
         CandidateKind::Column => "column",
         CandidateKind::Join => "join",
         CandidateKind::Function => "function",
+        CandidateKind::Keyword => "keyword",
+        CandidateKind::Result => "result",
     }
 }
 

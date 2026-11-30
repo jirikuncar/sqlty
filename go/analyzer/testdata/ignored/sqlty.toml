@@ -1,0 +1,4 @@
+schema = "../schema.sql"
+
+[rules]
+column-name-mismatch = "ignore"

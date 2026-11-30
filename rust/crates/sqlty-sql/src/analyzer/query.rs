@@ -20,6 +20,7 @@ use crate::values;
 use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
+use super::ctes::CteOrders;
 use super::dialect::SqlDialect;
 use super::dml::{
     dml_scope, joined_tables, merge_source, returning, selects_into, unmatched_sources,
@@ -134,6 +135,8 @@ pub(super) struct Analyzer<'a> {
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
     /// Where the SELECTs a CTE or derived table returns leave their tenant tables.
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
+    /// The order the CTEs of each SQLite `WITH` are typed in.
+    pub(super) cte_orders: CteOrders,
 }
 
 impl<'a> Analyzer<'a> {
@@ -149,6 +152,7 @@ impl<'a> Analyzer<'a> {
             explain: None,
             source: None,
             view_names: Rc::default(),
+            cte_orders: CteOrders::default(),
             tenant_sink: None,
         }
     }
@@ -202,7 +206,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn query_columns(&self, query: &Query) -> Inferred<Option<Vec<Column>>> {
         if let Some(with) = &query.with {
             let mut inner = self.clone();
-            for cte in &with.cte_tables {
+            for cte in self.cte_orders.of(with, self.dialect) {
                 let name = fold(&cte.alias.name, self.dialect);
                 let mut recursive = false;
                 if let (true, SetExpr::SetOperation { left, .. }) =
@@ -222,12 +226,6 @@ impl<'a> Analyzer<'a> {
                         recursive = true;
                     }
                 }
-                let mut body = inner.clone();
-                // MERGE is not judged, so its CTEs are judged by their bodies.
-                let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
-                body.tenant_sink = (!recursive && !merge)
-                    .then(|| inner.tenant_sink(&cte.query))
-                    .flatten();
                 let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
                     let mut columns = inner
                         .query_columns(&cte.query)?
@@ -235,8 +233,19 @@ impl<'a> Analyzer<'a> {
                     rename_columns(&mut columns, &cte.alias, self.dialect);
                     Ok(columns)
                 };
-                let mut columns = columns_of(&body)?;
-                let carried = body.carried(&columns);
+                // Dropped before `inner` grows: a live copy would make each insert copy the
+                // CTEs so far.
+                let (mut columns, carried) = {
+                    let mut body = inner.clone();
+                    // MERGE is not judged, so its CTEs are judged by their bodies.
+                    let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
+                    body.tenant_sink = (!recursive && !merge)
+                        .then(|| inner.tenant_sink(&cte.query))
+                        .flatten();
+                    let columns = columns_of(&body)?;
+                    let carried = body.carried(&columns);
+                    (columns, carried)
+                };
                 // A column of a recursive CTE is non-null only if it is in the anchor and in
                 // the recursive term reading the rows so far: repeat until nothing changes.
                 for _ in 0..=columns.len() + 1 {

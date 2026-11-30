@@ -24,8 +24,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use super::complete::{complete, lex, Candidate, CandidateKind, Tok};
+use super::result_keys::{result_keys, select_list, SelectList};
 use super::signature_help::unquoted;
-use super::{analyze_select, explain_select, SchemaData, SqlDialect};
+use super::{analyze_select, explain_select, Column, SchemaData, SqlDialect};
 use crate::catalog::Columns;
 use crate::signatures::signatures;
 
@@ -63,7 +64,9 @@ pub fn hover(
             .flatten()
     };
     let contents = if tokens.get(at + 1).is_some_and(|tok| tok.text == ".") {
-        qualifier(query, &tokens[at + 1], dialect, schema)
+        qualifier(query, word, &tokens[at + 1], dialect, schema)
+    } else if let Some(text) = result_key(query, &tokens, at, dialect, schema) {
+        Some(text)
     } else {
         match select_item(&tokens, at) {
             Some(item) if word.depth == item.depth => {
@@ -119,14 +122,15 @@ fn reads_only(tokens: &[Tok], at: usize) -> bool {
     starts && ends
 }
 
-/// The column, table, view or CTE completion offers for exactly `word`.
+/// The column, table, view or CTE completion offers for exactly `word`; a result key is
+/// [`result_key`]'s.
 fn candidate(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<Candidate> {
     let found = complete(query, word.span.end, dialect, Some(schema), SHOWN);
     let typed = schema.fold_typed(&word.text);
     found
         .candidates
         .into_iter()
-        .find(|c| schema.fold_typed(&c.label) == typed)
+        .find(|c| c.kind != CandidateKind::Result && schema.fold_typed(&c.label) == typed)
 }
 
 /// What [`candidate`] is, in Markdown.
@@ -146,6 +150,7 @@ fn named(query: &str, word: &Tok, dialect: &str, schema: &SchemaData) -> Option<
         }
         CandidateKind::Cte => format!("CTE `{}` of the query", candidate.label),
         CandidateKind::Function => function(word, None, dialect, schema)?,
+        CandidateKind::Keyword | CandidateKind::Result => return None,
         // No word is a join, whose label holds its `ON`.
         CandidateKind::Table | CandidateKind::View | CandidateKind::Join => {
             let name = match &candidate.detail {
@@ -265,11 +270,21 @@ fn arguments(tokens: &[Tok], open: usize) -> usize {
 }
 
 /// The columns of the relation a word before `dot` names: an alias, a table or a CTE.
-fn qualifier(query: &str, dot: &Tok, dialect: &str, schema: &SchemaData) -> Option<String> {
+fn qualifier(
+    query: &str,
+    word: &Tok,
+    dot: &Tok,
+    dialect: &str,
+    schema: &SchemaData,
+) -> Option<String> {
     let found = complete(query, dot.span.end, dialect, Some(schema), SHOWN);
-    let source = found.candidates.first()?.detail.clone()?;
+    let mut source = found.candidates.first()?.detail.clone()?;
     if found.candidates[0].kind != CandidateKind::Column {
         return None;
+    }
+    // The source is folded; a quoted qualifier keeps its case.
+    if word.text.starts_with(['"', '`']) {
+        source.clone_from(&word.text);
     }
     Some(listed(
         format!("Relation `{source}`"),
@@ -316,6 +331,17 @@ fn result_column(
         Some(star) => star > item.index && columns.len() >= item.count,
     };
     let column = columns.get(item.index).filter(|_| fits)?;
+    Some(described(query, item.index, column, dialect, schema))
+}
+
+/// The result column at `index` of `query`, with the rule that typed it.
+fn described(
+    query: &str,
+    index: usize,
+    column: &Column,
+    dialect: &str,
+    schema: &SchemaData,
+) -> String {
     let mut text = format!("Result column `{}`", column.name);
     let _ = match (column.display_type(), &column.sql_type) {
         (Some(python), Some(sql)) => write!(text, ": `{python}` (`{sql}`)"),
@@ -325,7 +351,7 @@ fn result_column(
     };
     // Each rule decides both type and nullability.
     let rule = explain_select(query, dialect, Some(schema))
-        .and_then(|rules| rules.into_iter().nth(item.index))
+        .and_then(|rules| rules.into_iter().nth(index))
         .and_then(|rules| rules.type_rule);
     if let Some(rule) = rule {
         let _ = write!(
@@ -334,11 +360,11 @@ fn result_column(
             rule.id, rule.reasoning, rule.reference
         );
     }
-    Some(text)
+    text
 }
 
 /// A top-level select item of the query's first `SELECT`.
-struct SelectItem {
+pub(super) struct SelectItem {
     /// Its position among the select items.
     index: usize,
     /// How many select items there are.
@@ -347,6 +373,17 @@ struct SelectItem {
     star: Option<usize>,
     /// The depth of its top level.
     depth: usize,
+}
+
+impl SelectItem {
+    fn of(index: usize, list: &SelectList) -> Self {
+        SelectItem {
+            index,
+            count: list.items.len(),
+            star: list.star,
+            depth: list.depth,
+        }
+    }
 }
 
 /// Words that end a select list.
@@ -370,6 +407,59 @@ pub(super) const AFTER_SELECT: [&str; 14] = [
 /// The select item of the first `SELECT` at the top level that holds `tokens[at]`; `None`
 /// when the statement is no `SELECT` or the token is outside its select list.
 fn select_item(tokens: &[Tok], at: usize) -> Option<SelectItem> {
+    let list = select_list(tokens, first_select(tokens)?);
+    let index = list.items.iter().position(|item| item.contains(&at))?;
+    Some(SelectItem::of(index, &list))
+}
+
+/// The result column a whole `ORDER BY` or `GROUP BY` key at `tokens[at]` names by alias
+/// or position. In `GROUP BY`, a column in scope wins over an alias, as in PostgreSQL.
+fn result_key(
+    query: &str,
+    tokens: &[Tok],
+    at: usize,
+    dialect: &str,
+    schema: &SchemaData,
+) -> Option<String> {
+    let word = &tokens[at];
+    let ends = tokens.get(at + 1).is_none_or(|next| {
+        next.depth < word.depth
+            || matches!(next.text.as_str(), "," | ";")
+            || (next.word && AFTER_KEY.iter().any(|w| next.text.eq_ignore_ascii_case(w)))
+    });
+    let keys = ends.then(|| result_keys(query, &tokens[..at], dialect, schema))??;
+    let index = keys.named(&word.text)?;
+    let position = word.text.starts_with(|c: char| c.is_ascii_digit());
+    let shadowed =
+        || candidate(query, word, dialect, schema).is_some_and(|c| c.kind == CandidateKind::Column);
+    if !keys.order && !position && shadowed() {
+        return None;
+    }
+    let column = keys.results[index].column.as_ref()?;
+    Some(described(keys.analyzed, index, column, dialect, schema))
+}
+
+/// Words that may follow a whole key.
+const AFTER_KEY: [&str; 15] = [
+    "ASC",
+    "DESC",
+    "NULLS",
+    "COLLATE",
+    "LIMIT",
+    "OFFSET",
+    "FETCH",
+    "HAVING",
+    "ORDER",
+    "WINDOW",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "FOR",
+    "QUALIFY",
+];
+
+/// The first `SELECT` at the top level, when the statement is a query.
+fn first_select(tokens: &[Tok]) -> Option<usize> {
     let is = |tok: &Tok, words: &[&str]| {
         tok.word && words.iter().any(|w| tok.text.eq_ignore_ascii_case(w))
     };
@@ -381,56 +471,10 @@ fn select_item(tokens: &[Tok], at: usize) -> Option<SelectItem> {
     let first = tokens
         .iter()
         .position(|tok| tok.depth == depth && is(tok, &["SELECT"]))?;
-    if tokens[..first]
+    let dml = tokens[..first]
         .iter()
-        .any(|tok| tok.depth == depth && is(tok, &["INSERT", "UPDATE", "DELETE", "MERGE"]))
-    {
-        return None;
-    }
-    let mut i = first + 1;
-    if tokens
-        .get(i)
-        .is_some_and(|tok| is(tok, &["DISTINCT", "ALL"]))
-    {
-        i += 1;
-        if tokens.get(i).is_some_and(|tok| is(tok, &["ON"])) {
-            i += 1;
-            while tokens
-                .get(i)
-                .is_some_and(|tok| tok.depth > depth || tok.text == "(")
-            {
-                i += 1;
-            }
-            i += 1;
-        }
-    }
-    let (mut index, mut held, mut star) = (0, None, None);
-    let mut starts = true;
-    for (n, tok) in tokens.iter().enumerate().skip(i) {
-        if tok.depth < depth || (tok.depth == depth && (tok.text == ";" || is(tok, &AFTER_SELECT)))
-        {
-            break;
-        }
-        if tok.depth == depth && tok.text == "," {
-            index += 1;
-            starts = true;
-            continue;
-        }
-        let after_dot = n > 0 && tokens[n - 1].text == ".";
-        if tok.depth == depth && tok.text == "*" && (starts || after_dot) && star.is_none() {
-            star = Some(index);
-        }
-        starts = false;
-        if n == at {
-            held = Some(index);
-        }
-    }
-    Some(SelectItem {
-        index: held?,
-        count: index + 1,
-        star,
-        depth,
-    })
+        .any(|tok| tok.depth == depth && is(tok, &["INSERT", "UPDATE", "DELETE", "MERGE"]));
+    (!dml).then_some(first)
 }
 
 #[cfg(test)]

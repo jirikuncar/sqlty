@@ -303,7 +303,12 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
     synth.write_module(editor, queries=EDITOR_QUERIES, tables=spec["tables"])
     table = "t" + editor.read_text().split("FROM t", 1)[1][:4]
     try:
-        out.update(lsp.measure(exe, root, editor, table))
+        runs = [lsp.measure(exe, root, editor, table) for _ in range(repeats)]
+        for name, metrics in runs[0].items():
+            out[name] = {
+                key: (max if key == "rss_mb" else statistics.median)(run[name][key] for run in runs)
+                for key in metrics
+            }
     finally:
         editor.unlink()
 

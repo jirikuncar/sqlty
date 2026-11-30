@@ -5,11 +5,14 @@
 
 mod analyzer;
 mod draw;
+mod editor;
 mod engine;
 mod foreign_keys;
+mod input;
 mod migrations;
 mod newtypes;
 mod params;
 mod python;
+mod rules;
 mod suppress;
 mod variants;
