@@ -332,6 +332,9 @@ struct FunctionDef {
     /// Types one argument at least, at any position, must have.
     #[serde(default, rename = "any-argument")]
     any_argument: Vec<String>,
+    /// Types one argument at least, after the first, must have.
+    #[serde(default, rename = "later-argument")]
+    later_argument: Vec<String>,
     #[serde(rename = "type")]
     result: String,
     nullability: String,
@@ -347,6 +350,12 @@ impl FunctionDef {
         if !self.argument.is_empty() && !self.arguments.is_empty() {
             return Err(format!(
                 "rule {} ({file}): give `argument` or `arguments`, not both",
+                self.id
+            ));
+        }
+        if !self.any_argument.is_empty() && !self.later_argument.is_empty() {
+            return Err(format!(
+                "rule {} ({file}): give `any-argument` or `later-argument`, not both",
                 self.id
             ));
         }
@@ -367,7 +376,12 @@ impl FunctionDef {
             dialects: self.dialects,
             left,
             right: arguments.next().unwrap_or_default(),
-            any: self.any_argument,
+            any_from: usize::from(!self.later_argument.is_empty()),
+            any: if self.later_argument.is_empty() {
+                self.any_argument
+            } else {
+                self.later_argument
+            },
             result: self.result,
             nullability: self.nullability,
             shadows: self.shadows,
@@ -394,9 +408,12 @@ struct RuleDef {
     left: Vec<String>,
     #[serde(default)]
     right: Vec<String>,
-    /// A function rule's `any-argument`.
+    /// A function rule's `any-argument` or `later-argument`.
     #[serde(skip)]
     any: Vec<String>,
+    /// The position `any` starts at: 1 for `later-argument`.
+    #[serde(skip)]
+    any_from: usize,
     #[serde(rename = "type")]
     result: String,
     #[serde(default = "operands")]
@@ -1032,7 +1049,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             out,
             "    // rule {} ({}), {name}\n    FunctionRule {{\n        id: {:?},\n        \
              references: {},\n        reasoning: {:?},\n        dialects: &[{}],\n        \
-             argument: {},\n        second: {},\n        any: {},\n        result: {result},\n        \
+             argument: {},\n        second: {},\n        any: {},\n        any_from: {},\n        result: {result},\n        \
              nullability: {nullability},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
@@ -1043,6 +1060,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             operand(&rule.left),
             operand(&rule.right),
             operand(&rule.any),
+            def.any_from,
             rule.extension,
         );
     }

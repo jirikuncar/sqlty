@@ -102,7 +102,8 @@ argument. `arguments` gives one for each of the first two instead, an empty list
 admitting any: `arguments = [[], ["JSON", "JSONB"]]` matches a JSON second
 argument. `any-argument` matches when at least one argument, at any position, has one of
 its types: `any-argument = ["@binary"]` types MySQL `CONCAT('a', bytes_col)` as a
-binary string. `nullability` is required:
+binary string. `later-argument` does the same for the arguments after the first, as for
+`MAKE_SET(bits, 'a', bytes_col)`. `nullability` is required:
 
 | `nullability` | NULL when |
 |---------------|-----------|

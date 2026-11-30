@@ -236,6 +236,8 @@ pub(crate) struct FunctionRule {
     second: Option<u128>,
     /// The SQL types one argument at least must have; `None` for any arguments.
     any: Option<u128>,
+    /// The position of the first argument `any` reads.
+    any_from: usize,
     pub(crate) result: FunctionType,
     pub(crate) nullability: FunctionNullability,
     /// The bit of the extension the rule requires; 0 for none.
@@ -288,9 +290,11 @@ impl FunctionRule {
         self.available(dialect, extensions)
             && admits(self.argument, argument)
             && admits(self.second, second)
-            && self
-                .any
-                .is_none_or(|_| all.iter().any(|&operand| admits(self.any, operand)))
+            && self.any.is_none_or(|_| {
+                all.iter()
+                    .skip(self.any_from)
+                    .any(|&operand| admits(self.any, operand))
+            })
     }
 }
 

@@ -22,13 +22,23 @@ reasoning = "A string function of a binary string gives a binary string, which M
 
 [[function]]
 id = "mysql.string.binary-any-argument"
-functions = ["CONCAT", "EXPORT_SET", "MAKE_SET"]
+function = "CONCAT"
 dialects = ["mysql"]
 any-argument = ["@binary"]
 type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
 reasoning = "These build their result from all their string arguments, so one binary string makes it a binary string."
+
+[[function]]
+id = "mysql.string.binary-later-argument"
+functions = ["EXPORT_SET", "MAKE_SET"]
+dialects = ["mysql"]
+later-argument = ["@binary"]
+type = "VARBINARY"
+nullability = "strict"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
+reasoning = "These build their result from their string arguments, so one binary string makes it a binary string; the first argument is a number of bits."
 
 [[function]]
 id = "mysql.string.binary-any-argument-leading"
@@ -44,11 +54,11 @@ reasoning = "These build their result from all their string arguments, so one bi
 id = "mysql.string.binary-any-argument-nullable"
 function = "ELT"
 dialects = ["mysql"]
-any-argument = ["@binary"]
+later-argument = ["@binary"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
-reasoning = "These build their result from all their string arguments, so one binary string makes it a binary string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
+reasoning = "The result is one of the string arguments after the index, so one binary string among them makes it a binary string. It is NULL for an index out of range."
 
 [[function]]
 id = "mysql.string.binary-pattern"
