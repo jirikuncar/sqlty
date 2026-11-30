@@ -97,7 +97,7 @@ fn known_and_unjudged_functions_are_not_reported() {
         ),
         ("SELECT id FROM active_users()", "postgres"),
         ("SELECT x FROM other.rows_of(1) AS r(x)", "postgres"),
-        ("SELECT x FROM generate_seriez(1, 3) AS r(x)", "sqlite"),
+        ("SELECT x FROM generate_seriez(1, 3) AS r(x)", "clickhouse"),
         ("SELECT x FROM read_csvv('a.csv') AS r(x)", "duckdb"),
     ] {
         assert!(

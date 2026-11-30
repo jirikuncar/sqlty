@@ -259,7 +259,7 @@ q = "--sql\nSELECT left(name, <CURSOR>) FROM users"
 # signature: > left(string: text, **n: integer**) -> text
 ```
 
-PostgreSQL's and MySQL's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's names parameters without types. SQLite shows none yet.
+PostgreSQL's, MySQL's and SQLite's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's and SQLite's name parameters without types.
 
 ## Go to definition
 
