@@ -30,7 +30,7 @@ To try it first, the [playground](../playground.md) runs sqlty in your browser.
 | ESLint | `npm install --save-dev @sqlty/eslint-plugin` | ESLint plugin for `sql` templates, from the next release |
 | Go | `go get github.com/jirikuncar/sqlty/go` | `sqlty.SQL` and `pgxq`; `sqlty-vet` checks them, see [Go](go.md) |
 | JavaScript | `npm install @sqlty/wasm` | The engine as WebAssembly, see [Embedding in JavaScript](../recipes/embedding.md) |
-| Claude Code | `/plugin marketplace add jirikuncar/sqlty` | Agent Skills, see [Coding agents](../recipes/agents.md) |
+| Claude Code | `/plugin marketplace add jirikuncar/sqlty`, then `/plugin install sqlty@sqlty` | Agent Skills, see [Coding agents](../recipes/agents.md) |
 
 ## Python package or native executable
 
@@ -42,7 +42,8 @@ Both run the same Rust engine and read the same configuration.
 - The **native executable** needs no Python. It checks code written for any Python 3
   version, so it fits CI images, pre-commit and editors outside the project's
   environment. Builds are static for Linux (x86_64 and aarch64), and native for macOS and
-  Windows.
+  Windows. Outside a virtual environment it finds the project's from `VIRTUAL_ENV`, an
+  active Conda environment or the nearest `.venv`.
 
 Code that imports `sqlty` needs the package anyway, so the native executable is for
 running the command, not for the annotations.
@@ -51,7 +52,7 @@ running the command, not for the annotations.
 
 - Python 3.14 or 3.15 for the `sqlty` package, see
   [Supported Python versions](#supported-python-versions).
-- A [Rust toolchain](https://rustup.rs/) only when no wheel matches your platform, or to
+- A [Rust toolchain](https://rustup.rs/) 1.99 or newer, only when no wheel matches your platform, or to
   build from a git checkout.
 
 ### Optional dependencies
@@ -140,7 +141,7 @@ editor reports what `sqlty check` reports in CI. See [VS Code](../recipes/vscode
 
 ### How do I upgrade?
 
-`uv add sqlty@latest`, `pip install -U sqlty`, `brew upgrade sqlty`, or
+`uv lock --upgrade-package sqlty`, `pip install -U sqlty`, `brew upgrade sqlty`, or
 `npx @sqlty/cli@latest`. `pre-commit autoupdate` moves the hooks to the latest release.
 
 ## Next steps
