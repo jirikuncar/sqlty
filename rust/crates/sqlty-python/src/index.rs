@@ -236,6 +236,7 @@ pub struct HelperIndex {
     read: Arc<Mutex<Read>>,
     names: HashSet<String>,
     pattern: Option<Regex>,
+    words: Option<Arc<Regex>>,
 }
 
 /// Whether a module of `text` may define helpers; no other is read for them.
@@ -251,12 +252,23 @@ pub fn helpers_of(source: &Source) -> Dict<Helper> {
 
 /// A pattern matching any of `names`, `None` for none.
 fn alternation(names: &HashSet<String>) -> Option<Regex> {
-    let mut sorted: Vec<&String> = names.iter().collect();
-    sorted.sort();
-    let escaped: Vec<String> = sorted.iter().map(|name| regex::escape(name)).collect();
+    let escaped = escaped(names);
     (!escaped.is_empty())
         .then(|| Regex::new(&escaped.join("|")).ok())
         .flatten()
+}
+
+/// `\b(?:name|...)\b`, `None` when there are too many names for one pattern.
+fn words(names: &HashSet<String>) -> Option<Arc<Regex>> {
+    let pattern = format!(r"\b(?:{})\b", escaped(names).join("|"));
+    Regex::new(&pattern).ok().map(Arc::new)
+}
+
+/// `names`, sorted and escaped for a pattern.
+fn escaped(names: &HashSet<String>) -> Vec<String> {
+    let mut sorted: Vec<&String> = names.iter().collect();
+    sorted.sort();
+    sorted.iter().map(|name| regex::escape(name)).collect()
 }
 
 /// An index being filled.
@@ -505,6 +517,7 @@ impl Builder {
             added = renamed;
         }
         let pattern = alternation(&names);
+        let words = words(&names);
         let tree = self.tree.unwrap_or_else(|| {
             Arc::new_cyclic(|this| Tree {
                 this: this.clone(),
@@ -523,6 +536,7 @@ impl Builder {
             read: self.read,
             names,
             pattern,
+            words,
         })
     }
 }
@@ -557,6 +571,11 @@ impl HelperIndex {
     /// The unqualified names of the indexed helpers, methods included.
     pub fn names(&self) -> &HashSet<String> {
         &self.names
+    }
+
+    /// `\b(?:name|...)\b` of [`Self::names`].
+    pub(crate) fn words(&self) -> Option<Arc<Regex>> {
+        self.words.clone()
     }
 
     /// Whether `text` contains the name of some helper, so it may call one.

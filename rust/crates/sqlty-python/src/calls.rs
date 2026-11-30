@@ -496,23 +496,40 @@ pub fn helper_calls_in<'a, 't>(
         std::borrow::Cow::Owned(Default::default())
     };
     let (functions, modules) = &*targets;
-    let mut names: HashSet<String> = own
+    let own_names: HashSet<String> = own
         .iter()
         .map(|(name, _)| name.rsplit('.').next().unwrap_or(name).to_string())
         .collect();
-    if let Some(helpers) = helpers.filter(|_| imported) {
-        names.extend(helpers.names().iter().cloned());
-        let renamed: Vec<String> = functions
-            .iter()
-            .filter(|(_, (_, original))| names.contains(original))
-            .map(|(local, _)| local.clone())
-            .collect();
-        names.extend(renamed);
-    }
-    let mut names: Vec<String> = names.into_iter().collect();
-    names.sort();
     // No pattern holds too many names: every scope is read.
-    let pattern = mentions(&names);
+    let pattern = match helpers.filter(|_| imported) {
+        Some(helpers) => {
+            let known = helpers.names();
+            let renamed = functions
+                .iter()
+                .filter(|(_, (_, original))| {
+                    known.contains(original) || own_names.contains(original)
+                })
+                .map(|(local, _)| local);
+            let mut added: Vec<&String> = (own_names.iter().chain(renamed))
+                .filter(|name| !known.contains(*name))
+                .collect();
+            // Most modules add no name, and share the index's pattern.
+            match added.is_empty() {
+                true => helpers.words(),
+                false => {
+                    added.extend(known);
+                    added.sort();
+                    added.dedup();
+                    mentions(&added.into_iter().cloned().collect::<Vec<_>>())
+                }
+            }
+        }
+        None => {
+            let mut names: Vec<String> = own_names.into_iter().collect();
+            names.sort();
+            mentions(&names)
+        }
+    };
     if pattern
         .as_ref()
         .is_some_and(|pattern| only_imported(text, pattern))

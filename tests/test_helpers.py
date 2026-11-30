@@ -95,6 +95,18 @@ def test_check_source_with_index():
     assert check_source(use.replace("db", "elsewhere"), Settings(helpers=index)) == []
 
 
+def test_own_helpers_beside_indexed_ones():
+    index = HelperIndex()
+    assert index.add("db", DB)
+    own = DB.replace("fetch_all", "fetch_own")
+    use = (
+        own + 'from db import fetch_all\n\ndef f():\n    return fetch_own("SELECT 1::TEXT", int)\n'
+    )
+    assert [d["rule"] for d in check_source(use, Settings(helpers=index))] == [
+        "column-type-mismatch"
+    ]
+
+
 def test_statistics_count_helper_queries(project, capsys):
     (project / "use.py").write_text(
         "from pkg.db import fetch_all\n"
