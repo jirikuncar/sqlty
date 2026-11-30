@@ -85,6 +85,11 @@ fn name_index(c: &mut Criterion) {
         let queries = [
             ("complete_relation", "SELECT * FROM t004", 18),
             (
+                "complete_relation_by_columns",
+                "SELECT id, name FROM t004",
+                25,
+            ),
+            (
                 "complete_alias_columns",
                 "SELECT a. FROM app.t0000 a JOIN app.t0001 b ON b.parent_id = a.id",
                 9,
