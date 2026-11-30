@@ -57,6 +57,18 @@ pub(super) struct Learned {
     null: FxHashSet<(String, String)>,
 }
 
+/// `into` with the items of `learned` it lacks. A shared list is copied only for a new one:
+/// facts a `CASE` relearns at each `WHEN` would copy all of them each time.
+fn add<T: Clone + PartialEq>(into: &mut Rc<Vec<T>>, learned: impl IntoIterator<Item = T>) {
+    let new: Vec<T> = learned
+        .into_iter()
+        .filter(|item| !into.contains(item))
+        .collect();
+    if !new.is_empty() {
+        Rc::make_mut(into).extend(new);
+    }
+}
+
 /// `into` with `other` added, moving the smaller set into the larger.
 fn extend_set<T: Eq + std::hash::Hash, S: std::hash::BuildHasher>(
     into: &mut HashSet<T, S>,
@@ -225,21 +237,20 @@ impl Facts {
     /// These facts and what a condition proved.
     pub(super) fn with(&self, learned: Learned) -> Facts {
         let mut facts = self.clone();
-        if !learned.columns.is_empty() {
-            Rc::make_mut(&mut facts.non_null).extend(learned.columns);
-        }
-        if !learned.present.is_empty() {
-            Rc::make_mut(&mut facts.present).extend(learned.present);
-        }
-        if !learned.exprs.is_empty() {
-            Rc::make_mut(&mut facts.non_null_exprs).extend(learned.exprs);
+        add(&mut facts.non_null, learned.columns);
+        add(&mut facts.present, learned.present);
+        let exprs: Vec<ExprKey> = learned
+            .exprs
+            .into_iter()
+            .filter(|expr| !facts.non_null_exprs.contains(expr))
+            .collect();
+        if !exprs.is_empty() {
+            Rc::make_mut(&mut facts.non_null_exprs).extend(exprs);
         }
         if !learned.values.is_empty() {
             restrict(Rc::make_mut(&mut facts.values), learned.values);
         }
-        if !learned.null.is_empty() {
-            Rc::make_mut(&mut facts.null).extend(learned.null);
-        }
+        add(&mut facts.null, learned.null);
         facts
     }
 

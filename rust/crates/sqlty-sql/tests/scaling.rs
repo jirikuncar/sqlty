@@ -70,3 +70,13 @@ fn work_grows_linearly_with_ctes() {
         format!("WITH {} SELECT u.id FROM c0 u", ctes.join(", "))
     });
 }
+
+#[test]
+fn work_grows_linearly_with_whens() {
+    grows_linearly(|n| {
+        let whens: Vec<String> = (0..n)
+            .map(|i| format!("WHEN u.id = {i} THEN lower(u.name)"))
+            .collect();
+        format!("SELECT CASE {} END, u.id FROM users u", whens.join(" "))
+    });
+}
