@@ -25,7 +25,7 @@ const LISTS: [&str; 6] = [
     "Collection",
     "Iterable",
 ];
-const MAPPINGS: [&str; 4] = ["dict", "Dict", "Mapping", "MutableMapping"];
+pub(super) const MAPPINGS: [&str; 4] = ["dict", "Dict", "Mapping", "MutableMapping"];
 /// Classes that can never hold a JSON value of another kind.
 const BUILTINS: [&str; 9] = [
     "bool",

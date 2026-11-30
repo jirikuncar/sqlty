@@ -11,17 +11,35 @@ export const fields = {
   "screaming snake": (name) => fields.snake(name).toUpperCase(),
 };
 
+const same = (name) => name;
 const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
-/** The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it. */
+/**
+ * The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it; `undefined`
+ * when two columns would share a key.
+ */
 export function rowType(columns, target, driver, overrides = {}) {
-  const rename = fields[target.fieldTransform] ?? ((name) => name);
-  const members = columns.map(({ name, sql_type, nullable }) => {
+  const rename = fields[target.fieldTransform] ?? same;
+  const keys = columns.map(({ name }) => key(rename(name)));
+  if (new Set(keys).size < keys.length) return undefined;
+  const members = columns.map(({ sql_type, nullable }, i) => {
     const type = tsType(sql_type, driver, overrides);
-    return `${key(rename(name))}: ${nullable ? `${type} | null` : type}`;
+    return `${keys[i]}: ${nullable ? `${type} | null` : type}`;
   });
   const type = members.length ? `{ ${members.join("; ")} }` : "Record<string, never>";
   return target.transform ? target.transform.replaceAll("{type}", type) : type;
+}
+
+/** The first two of `columns` that `target`'s `fieldTransform` gives one key, as `[first, second, key]`. */
+function sharedKey(columns, target) {
+  const rename = fields[target.fieldTransform] ?? same;
+  const seen = new Map();
+  for (const { name } of columns) {
+    const shared = key(rename(name));
+    const first = seen.get(shared);
+    if (first !== undefined && first !== name) return [first, name, shared];
+    seen.set(shared, name);
+  }
 }
 
 const ESCAPE = /\\(u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|\r\n|[^])/y;
@@ -123,7 +141,20 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
   if (!answer.returns_rows || !answer.columns || problems.length) return result;
   const type = rowType(answer.columns, target, drivers[settings.driver ?? "postgres"], settings.overrides);
   result.type = type;
-  if (target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
+  const shared = !type && !target.skipTypeAnnotations && sharedKey(answer.columns, target);
+  if (shared) {
+    const [first, second, name] = shared;
+    problems.push({
+      rule: "row-type",
+      message: `Columns \`${first}\` and \`${second}\` both become the key \`${name}\`: alias one`,
+      severity: "error",
+      missing: false,
+      start: tag.start,
+      end: tag.end,
+      fix: [],
+    });
+  }
+  if (!type || target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
   const [start, end] = typeArguments ? [typeArguments.start, typeArguments.end] : [tag.end, tag.end];
   problems.push({
     rule: "row-type",
