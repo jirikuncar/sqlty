@@ -136,7 +136,7 @@ q = SQL("--sql\nSELECT struct_pack(*) FROM users")
 
 ## SQLite
 
-SQLite has no function catalog, so nothing is reported.
+SQLite's catalog is the forms its documentation gives, which name parameters but no types.
 
 ```toml
 [tool.sqlty]
@@ -153,6 +153,19 @@ CREATE TABLE users (id INTEGER, name TEXT);
 ```python
 from sqlty import SQL
 
-# error:
+# error: [argument-count-mismatch] "`lower` takes 1 argument, got 2: lower(X)"
 q = SQL[tuple[str | None]]("--sql\nSELECT lower(name, 1) FROM users")
+r = SQL[tuple[str | None]]("--sql\nSELECT printf('%s', name) FROM users")
+```
+
+Arguments the documentation says may all be absent are optional, and a repeated one takes
+one or more.
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[str, str, str]]("--sql\nSELECT date(), json_object(), json_set('{}') FROM users")
+r = SQL[tuple[str]]("--sql\nSELECT json_object('a', 1, 'b', 2)")
+# error: [argument-count-mismatch] "`coalesce` takes at least 2 arguments, got 1: coalesce(X, Y, ...)"
+s = SQL[tuple[str | None]]("--sql\nSELECT coalesce(name) FROM users")
 ```

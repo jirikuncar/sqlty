@@ -4,6 +4,7 @@
     uv run --with duckdb==2.0.0 python scripts/generate_function_catalog.py duckdb
     SQLTY_MYSQL_DSN=mysql://root@127.0.0.1:3306/ \
         uv run --with pymysql python scripts/generate_function_catalog.py mysql
+    uv run python scripts/generate_function_catalog.py sqlite
 
 Writes `rust/crates/sqlty-sql/functions/<dialect>.txt`, one overload per line:
 
@@ -31,6 +32,12 @@ MySQL: the syntax that the help tables (`mysql.help_topic`) of a MySQL 8.4 serve
 each function, which the documentation's pages are generated with too; it names parameters
 but no types and no result. A form with keywords (`CAST(expr AS type)`, `COUNT(DISTINCT ...)`)
 is left out, an optional part with keywords (`[USING charset_name]`) and `[DISTINCT]` dropped.
+
+SQLite: the forms that the pages of core, aggregate, date and time, math and JSON functions
+give, which name parameters but no types and no result; `json_each` and `json_tree` return
+`TABLE`, as does `pragma_<name>(argument, schema)` for each pragma of `PRAGMA pragma_list` that
+the `sqlite3` module's SQLite reads as a table, both arguments optional. A list ending in `...` repeats its last parameter, optional where the page says the
+repeated arguments may all be absent (`json_object([label, value, ...])`).
 """
 
 from __future__ import annotations
@@ -39,6 +46,7 @@ import argparse
 import html
 import os
 import re
+import sqlite3
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -404,6 +412,69 @@ def mysql_catalog(dsn: str) -> tuple[str, list[str]]:
     return f"mysql.help_topic of MySQL {version}", [f"{line}\t{doc}" for line, doc in lines.items()]
 
 
+SQLITE_DOCS = "https://www.sqlite.org/"
+SQLITE_PAGES = (
+    "lang_corefunc.html",
+    "lang_aggfunc.html",
+    "lang_datefunc.html",
+    "lang_mathfunc.html",
+    "json1.html",
+)
+# Calls whose repeated arguments the documentation says may all be absent ("zero or more",
+# "the time-value (and all modifiers) may be omitted"), by the arguments that come first.
+SQLITE_OPTIONAL = {
+    **dict.fromkeys(("json_array", "jsonb_array", "json_object", "jsonb_object"), 0),
+    **dict.fromkeys(("json_insert", "json_replace", "json_set", "json_remove"), 1),
+    **dict.fromkeys(("jsonb_insert", "jsonb_replace", "jsonb_set", "jsonb_remove"), 1),
+    **dict.fromkeys(("date", "time", "datetime", "julianday", "unixepoch"), 0),
+    "strftime": 1,
+}
+SQLITE_TABLES = {"json_each", "json_tree", "jsonb_each", "jsonb_tree"}
+SQLITE_FORMS = re.compile(
+    r'<a name="(\w+)"></a>\s*<dt><p><b>(.*?)</b></dt>'
+    r"|<li value='\d+'>\s*<a href='#(\w+)'>(.*?)</li>"
+    r"|<li> (<b>\w+\(</b>.*?)</li>",
+    re.S,
+)
+
+
+def sqlite_signature(name: str, arguments: str) -> str:
+    """The signature of a documented form: `...` repeats what comes before it."""
+    params = [p.strip().replace("-", "_") for p in arguments.split(",") if p.strip()]
+    variadic = "..." in params
+    if variadic:
+        params = [p.rstrip("0123456789") for p in params[: params.index("...")]]
+        params = [p for i, p in enumerate(params) if not i or p != params[i - 1]]
+    required = SQLITE_OPTIONAL.get(name, len(params))
+    head, rest = params[:required], params[required:] + ["..."] * variadic
+    optional = f"[{', ' if head else ''}{', '.join(rest)}]" if required < len(params) else ""
+    if not optional and variadic:
+        head.append("...")
+    result = " -> TABLE" if name in SQLITE_TABLES else ""
+    return f"{name}({', '.join(head)}{optional}){result}"
+
+
+def sqlite_catalog() -> list[str]:
+    lines: dict[str, str] = {}
+    for page in SQLITE_PAGES:
+        with urllib.request.urlopen(SQLITE_DOCS + page) as response:
+            source = response.read().decode()
+        for found in SQLITE_FORMS.finditer(source):
+            anchor = found[1] or found[3]
+            forms = text(found[2] or found[4] or found[5])
+            for name, arguments in re.findall(r"(\w+)\(([^()]*)\)", forms):
+                line = sqlite_signature(name, arguments)
+                lines.setdefault(line, f"{page}#{anchor}" if anchor else page)
+    con = sqlite3.connect(":memory:")
+    for (pragma,) in con.execute("PRAGMA pragma_list").fetchall():
+        try:
+            con.execute(f"SELECT * FROM pragma_{pragma} LIMIT 0")
+        except sqlite3.OperationalError:
+            continue
+        lines[f"pragma_{pragma}([argument[, schema]]) -> TABLE"] = f"pragma.html#pragma_{pragma}"
+    return [f"{line}\t{doc}" for line, doc in lines.items()]
+
+
 def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:
     header = [
         f"# Built-in functions of {dialect}, from {source}.",
@@ -415,12 +486,19 @@ def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql"])
+    parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql", "sqlite"])
     args = parser.parse_args()
     if args.dialect == "postgres":
         text = render("postgres", POSTGRES_DOCS, POSTGRES_SOURCE, postgres())
     elif args.dialect == "duckdb":
         text = render("duckdb", DUCKDB_DOCS, DUCKDB_SOURCE, duckdb_catalog())
+    elif args.dialect == "sqlite":
+        text = render(
+            "sqlite",
+            SQLITE_DOCS,
+            f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
+            sqlite_catalog(),
+        )
     else:
         text = render("mysql", MYSQL_DOCS, *mysql_catalog(os.environ["SQLTY_MYSQL_DSN"]))
     (OUTPUT / f"{args.dialect}.txt").write_text(text)

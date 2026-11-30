@@ -91,10 +91,12 @@ fn catalogs(dialect: SqlDialect) -> &'static [&'static Catalog] {
     static PG: [&Catalog; 1] = [&POSTGRES];
     static DUCK: [&Catalog; 1] = [&DUCKDB];
     static MY: [&Catalog; 1] = [&MYSQL];
+    static SQ: [&Catalog; 1] = [&SQLITE];
     match dialect {
         SqlDialect::Postgres | SqlDialect::Other("generic") => &PG,
         SqlDialect::Other("duckdb") => &DUCK,
         SqlDialect::MySql => &MY,
+        SqlDialect::Sqlite => &SQ,
         _ => &[],
     }
 }

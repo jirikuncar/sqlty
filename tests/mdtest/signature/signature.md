@@ -257,6 +257,30 @@ q = "--sql\nSELECT CONCAT(<CURSOR>) FROM orders"
 # signature: > concat(**str1**[, ...])
 ```
 
+## SQLite
+
+SQLite's catalog is the forms its documentation gives, which name parameters but no types.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+q = "--sql\nSELECT printf('%d %s', id, <CURSOR>) FROM orders"
+# signature: > printf(**FORMAT**, ...)
+```
+
+```python
+q = "--sql\nSELECT json_object('id', id, <CURSOR>) FROM orders"
+# signature: > json_object([label, **value**, ...])
+```
+
+```python
+q = "--sql\nSELECT date(<CURSOR>) FROM orders"
+# signature: > date([**time_value**, modifier, ...])
+```
+
 ## Dialects without a catalog
 
 ```toml

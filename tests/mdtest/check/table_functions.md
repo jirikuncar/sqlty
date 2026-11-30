@@ -132,8 +132,6 @@ q = SQL("-- sql\nSELECT * FROM generate_series(1, 3)")
 
 ## SQLite
 
-SQLite has no function catalog, so its table functions are not checked.
-
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
@@ -149,6 +147,27 @@ CREATE TABLE users (id INTEGER, name TEXT);
 ```python
 from sqlty import SQL
 
+# error: [unknown-function] "table function `generate_seriez` is not known to sqlty"
 # error: [unsupported-syntax] "`*` reads table function generate_seriez, which sqlty does not read the columns of"
 q = SQL("--sql\nSELECT * FROM generate_seriez(1, 3)")
+# error: [unknown-function] "table function `json_eaach` is not known to sqlty; did you mean `json_each`?"
+r = SQL("--sql\nSELECT key FROM json_eaach('{}')")
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL("--sql\nSELECT key FROM json_each('{}')")
+r = SQL("--sql\nSELECT key FROM json_tree('{}', '$.a')")
+```
+
+A pragma's table function, `pragma_table_info`, is known too, though sqlty does not read its
+columns.
+
+```python
+from sqlty import SQL
+
+# error: [unsupported-syntax] "column `name` may come from table function pragma_table_info, which sqlty does not read the columns of"
+q = SQL[tuple[str]]("--sql\nSELECT name FROM pragma_table_info('users')")
 ```
