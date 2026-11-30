@@ -110,6 +110,23 @@ def find(cur: psycopg.Cursor, user_id: int, name: str) -> None:
     cur.executemany("DELETE FROM users WHERE id = %s", [1, 2])
 ```
 
+## `%s` takes a sequence and `%(name)s` a mapping
+
+psycopg raises for a mapping of `%s` parameters, a sequence of `%(name)s` ones, and a
+query with both.
+
+```python
+import psycopg
+
+def find(cur: psycopg.Cursor) -> None:
+    # error: [param-type-mismatch] "parameters are a mapping, which psycopg binds only to `%(name)s`: pass a sequence"
+    cur.execute("SELECT id FROM users WHERE id = %s", {"id": 1})
+    # error: [param-type-mismatch] "parameters are a sequence, which psycopg binds only to `%s`: pass a mapping"
+    cur.execute("SELECT id FROM users WHERE id = %(id)s", (1,))
+    # error: [param-type-mismatch] "query mixes `%s` and `%(name)s` placeholders, which psycopg rejects"
+    cur.execute("SELECT id FROM users WHERE id = %s OR name = %(name)s", {"name": "a"})
+```
+
 ## A query bound to a name or wrapped in SQL
 
 ```python

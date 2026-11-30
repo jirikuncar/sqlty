@@ -69,6 +69,13 @@ pub fn check_with(
         .collect()
 }
 
+/// `sqlty check --fix` of `source`.
+pub fn fix(source: &str, dialect: &str, schema: &Schema) -> String {
+    let options = Options::new(dialect, Some(schema), None, false).expect("a known dialect");
+    let rules = RuleConfig::from_overrides(None).expect("the default rules");
+    sqlty_python::fixer::fix_source(source, &options, &rules, &Default::default())
+}
+
 /// `core.rewrite_source`: row types, then parameter types.
 pub fn rewrite(source: &str, schema: &Schema, style: Option<&str>) -> String {
     let options =

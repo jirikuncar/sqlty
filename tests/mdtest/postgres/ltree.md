@@ -63,6 +63,39 @@ SELECT id FROM nodes WHERE path <@ $1 AND $2 @> path AND path ~ $3
 -- params: 3: str (LQUERY)
 ```
 
+### Operators sqlparser splits
+
+sqlparser reads `^<@` and `?~` as two operators; PostgreSQL reads one. The `^` operators
+are the ones after them without an index, and the `?` operators give the first path of an
+array that matches.
+
+```sql
+SELECT path ^<@ parent AS below, path ^~ '*.b'::lquery AS matches, ARRAY[path] ?~ '*.b'::lquery AS first, ARRAY[path] ?@> parent AS ancestor FROM nodes
+-- columns: below: bool | None (BOOLEAN)
+-- columns: matches: bool (BOOLEAN)
+-- columns: first: str | None (LTREE)
+-- columns: ancestor: str | None (LTREE)
+-- rules: below: postgres.ltree.unindexed / postgres.ltree.unindexed
+-- rules: matches: postgres.ltree.unindexed / postgres.ltree.unindexed
+-- rules: first: postgres.ltree.first-match / postgres.ltree.first-match
+-- rules: ancestor: postgres.ltree.first-match / postgres.ltree.first-match
+```
+
+Written without spaces, or before a placeholder, which the operator does not type:
+
+```sql
+SELECT path^<@parent AS below FROM nodes WHERE path ^<@%s
+-- columns: below: bool | None (BOOLEAN)
+-- params: 1: None (None)
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int]]("--sql\nSELECT id FROM nodes WHERE path ^<@%s")
+```
+
 ## Without `CREATE EXTENSION`
 
 `schema.sql`:
