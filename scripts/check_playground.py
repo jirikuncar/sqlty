@@ -675,6 +675,16 @@ def typescript(page: Page) -> None:
         }}"""
     )
     assert diagnostics == [], diagnostics
+    page.click('[data-file="python"]')
+    at(page, "SELECT nme", len("SELECT nme"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")
+    page.wait_for_selector(".suggest-widget .monaco-list-row")
+    assert "name" in page.inner_text(".suggest-widget")
+    page.keyboard.press("Escape")
+    at(page, "nme FROM users`", len("nme FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
+    page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
+    page.keyboard.press("Escape")
     page.select_option("[data-driver]", "pg")
     page.wait_for_timeout(500)
     shared = page.url

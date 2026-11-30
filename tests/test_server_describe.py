@@ -47,12 +47,12 @@ SOURCES = [ROOT / "tests" / "mdtest", ROOT / "docs"]
 
 # Understood mismatches, by "<dialect>:<file>:<line>" of the query, with the reason.
 KNOWN_DIFFERENCES: dict[str, str] = {
-    "mysql:tests/mdtest/mysql/functions.md:201": "MySQL predicates are `int`; sqlty types `MEMBER OF` like `IN`",
-    "mysql:tests/mdtest/mysql/functions.md:337": "MySQL predicates are `int`; sqlty types `SOUNDS LIKE` like `=`",
-    "mysql:tests/mdtest/mysql/functions.md:376": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
-    "mysql:tests/mdtest/mysql/functions.md:379": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
-    "mysql:tests/mdtest/mysql/functions.md:388": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
-    "mysql:tests/mdtest/mysql/functions.md:508": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
+    "mysql:tests/mdtest/mysql/functions.md:338": "MySQL predicates are `int`; sqlty types `MEMBER OF` like `IN`",
+    "mysql:tests/mdtest/mysql/functions.md:539": "MySQL predicates are `int`; sqlty types `SOUNDS LIKE` like `=`",
+    "mysql:tests/mdtest/mysql/functions.md:578": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
+    "mysql:tests/mdtest/mysql/functions.md:583": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
+    "mysql:tests/mdtest/mysql/functions.md:600": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
+    "mysql:tests/mdtest/mysql/functions.md:735": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
     "sqlite:tests/mdtest/sqlite/types.md:61": "`INT[]` has INTEGER affinity, but the JSON text ORMs store stays text",
     "sqlite:tests/mdtest/type_inference/query_shapes.md:577": "sqlty does not read the columns of a table function",
 }

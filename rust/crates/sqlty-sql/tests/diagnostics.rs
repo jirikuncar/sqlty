@@ -12,6 +12,7 @@ CREATE TABLE tags (order_id INTEGER, label TEXT);
 CREATE TABLE docs (id INTEGER PRIMARY KEY, body JSONB NOT NULL CHECK (jsonb_typeof(body) = 'object'), meta JSON);
 CREATE TABLE shapes (id INTEGER PRIMARY KEY, area CIRCLE);
 CREATE TABLE states (id INTEGER PRIMARY KEY, status TEXT CHECK (status IN ('open', 'shut')), level INT CHECK (level IN (1)));
+CREATE TABLE flags (id INTEGER PRIMARY KEY, code CHAR(2) CHECK (code IN ('a ', 'bc')));
 CREATE TABLE tagged (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, a TEXT, CHECK (kind = 'a' AND a IS NOT NULL OR kind = 'b'), CHECK (kind IN ('a', 'b') AND tagged.a IS NULL OR kind = 'c'));
 CREATE VIEW tagged_view AS SELECT * FROM tagged;
 CREATE FUNCTION order_count() RETURNS INT LANGUAGE sql AS 'SELECT 1';
@@ -38,6 +39,10 @@ const CASES: &[Case] = &[
     ("sqlite", "INSERT INTO states (id, status) SELECT 1, 'gone' UNION ALL SELECT 2, 'open' EXCEPT SELECT 3, 'lost'", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "SELECT s.id FROM states s WHERE s.status IN ('gone', 'lost') AND level = 1", &["[unmatched-literal] `s.status` is never 'gone' or 'lost', so this WHERE matches no row"]),
     ("postgres", "DELETE FROM states WHERE 2 = level", &["[unmatched-literal] `states.level` is never 2, so this WHERE matches no row"]),
+    ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
+    ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
+    ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
+    ("sqlite", "UPDATE flags SET code = 'a' WHERE true", &["[literal-write] `flags.code` is 'a ' or 'bc', not 'a'"]),
     ("postgres", "UPDATE states SET id = 2 WHERE status = 'gone' OR status IN ('open', 'lost') OR level = '2'", &[]),
     ("mysql", "SELECT id FROM states WHERE status = 'gone'", &[]),
     ("postgres", "UPDATE states SET (status, level) = (SELECT 'gone', 2) WHERE id = 1", &[]),
@@ -342,7 +347,7 @@ const COLUMNS: &[Case] = &[
     ("postgres", "SELECT '{1}'::INT[] AS d", &["d: list[int] (ARRAY<INT>)"]),
     ("mysql", "SELECT CAST(1 AS INT ZEROFILL) AS a, CAST(1 AS INTEGER(11)) AS b", &["a: int (INT)", "b: int (INT(11))"]),
     ("clickhouse", "SELECT CAST(1 AS Nested(a Int32)) AS a", &["a: None (NESTED(A INT32))"]),
-    ("mysql", "SELECT id + INTERVAL 1 DAY AS a, ADDDATE(1, 2) AS b, TIMESTAMPADD(DAY, 1, 5) AS c, id <=> 1 AS d, CASE WHEN true THEN TRUE ELSE 1 END AS e, IF(true, POINT(1, 2), 1) AS f, IF(true, CAST(1 AS UNSIGNED), CAST(2 AS UNSIGNED)) AS g, IF(true, 1, CAST(1 AS UNSIGNED)) AS h, IF(true, CAST(1 AS UNSIGNED), 1) AS i, IF(true, 1, 2) AS j FROM orders", &["a: None (None)", "b: None (None)", "c: None (None)", "d: bool (BOOLEAN)", "e: bool (None)", "f: bytes (POINT)", "g: int (UBIGINT)", "h: int (UBIGINT)", "i: int (UBIGINT)", "j: typing.Literal[1, 2] (None)"]),
+    ("mysql", "SELECT id + INTERVAL 1 DAY AS a, ADDDATE(1, 2) AS b, TIMESTAMPADD(DAY, 1, 5) AS c, id <=> 1 AS d, CASE WHEN true THEN TRUE ELSE 1 END AS e, IF(true, POINT(1, 2), 1) AS f, IF(true, CAST(1 AS UNSIGNED), CAST(2 AS UNSIGNED)) AS g, IF(true, 1, CAST(1 AS UNSIGNED)) AS h, IF(true, CAST(1 AS UNSIGNED), 1) AS i, IF(true, 1, 2) AS j FROM orders", &["a: None (None)", "b: None (None)", "c: None (None)", "d: bool (BOOLEAN)", "e: int (INT)", "f: bytes (POINT)", "g: int (UBIGINT)", "h: decimal.Decimal (DECIMAL)", "i: decimal.Decimal (DECIMAL)", "j: typing.Literal[1, 2] (None)"]),
     ("postgres", "SELECT -note AS a, note ~ 'a' AS b, @ id AS c FROM orders", &["a: str | None (TEXT)", "b: bool | None (BOOLEAN)", "c: int (INT)"]),
     ("sqlite", "SELECT CASE WHEN id THEN 1 ELSE 'a' END AS a, CASE WHEN id THEN 1 ELSE 1.5 END AS b FROM orders", &["a: int | str (None)", "b: float (DOUBLE)"]),
     ("snowflake", "SELECT CAST(NULL AS ARRAY) AS a", &["a: list | None (ARRAY)"]),

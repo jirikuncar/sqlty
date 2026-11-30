@@ -50,4 +50,5 @@ Pass the arguments one of the listed overloads takes.
 Not checked for a function the schema defines with `CREATE FUNCTION`, which may take other
 arguments or have defaults, for a call with named arguments, for a table function in `FROM`, for
 a star argument in DuckDB, which expands to columns, or in a dialect without a function catalog
-(SQLite). The `generic` dialect reads PostgreSQL's catalog.
+(one other than PostgreSQL, MySQL, SQLite and DuckDB). The `generic` dialect reads PostgreSQL's
+catalog.

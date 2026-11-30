@@ -47,3 +47,13 @@ type = "JSON"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions"
 reasoning = "The manual describes each of these as returning a JSON value."
+
+[[function]]
+id = "mysql.aggregate.group-concat-binary"
+function = "GROUP_CONCAT"
+dialects = ["mysql"]
+any-argument = ["@binary", "BIT"]
+type = "BLOB"
+nullability = "aggregate"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (GROUP_CONCAT(): The return value is a nonbinary or binary string, depending on whether the arguments are nonbinary or binary strings. The result type is TEXT or BLOB unless group_concat_max_len is less than or equal to 512)"
+reasoning = "Binary string arguments, `BIT` values included, concatenate into a binary string, which MySQL drivers return as bytes."

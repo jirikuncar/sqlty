@@ -492,4 +492,3 @@ def find(column: Literal["id", "foo"]) -> list[tuple[int]]:
     # error: [column-type-mismatch] "'foo' infers str (variant: line 8)"
     return fetch_all(sql.SQL("SELECT {} FROM foos").format(sql.Identifier(column)), tuple[int])
 ```
-

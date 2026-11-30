@@ -56,6 +56,27 @@ i = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE level = '3' AND status =
 j = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE status <> 'refunded'")
 ```
 
+## CHAR padding
+
+PostgreSQL ignores trailing spaces when it compares `CHAR(n)` values.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE person (
+    id INTEGER PRIMARY KEY,
+    has_pets CHAR(1) NOT NULL CHECK (has_pets IN ('Y', 'N')),
+    code CHAR(2) NOT NULL CHECK (code IN ('a ', 'bc'))
+);
+```
+
+```python
+a = "--sql\nDELETE FROM person WHERE code = 'a'"
+b = "--sql\nDELETE FROM person WHERE has_pets IN ('Y ', 'X')"
+# error: [unmatched-literal] "`person.code` is never 'b', so this WHERE matches no row"
+c = "--sql\nDELETE FROM person WHERE code = 'b'"
+```
+
 ## MySQL is not judged
 
 MySQL compares with case-insensitive collations by default.

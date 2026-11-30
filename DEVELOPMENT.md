@@ -225,6 +225,8 @@ database rejects is skipped, with the reason.
   string and comment, and the fix is idempotent.
 - `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
   of nested SQL types are well formed.
+- `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
+  rustmy fetches has the Python type sqlty infers for its column.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \

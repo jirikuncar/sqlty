@@ -124,4 +124,3 @@ from sqlty import SQL
 # error: [deprecated-column] "`people.legacy_addr` is deprecated"
 q = SQL[tuple[str | None]]("--sql\nSELECT (legacy_addr).* FROM people")
 ```
-

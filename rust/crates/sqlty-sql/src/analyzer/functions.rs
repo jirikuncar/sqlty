@@ -338,6 +338,7 @@ impl<'a> Analyzer<'a> {
                     Some(bits @ ("BIT" | "VARBIT")) if self.dialect == SqlDialect::Postgres => {
                         sql(bits)
                     }
+                    Some("BIT") if self.dialect == SqlDialect::MySql => sql("VARBINARY"),
                     _ => sql("TEXT"),
                 }
             }

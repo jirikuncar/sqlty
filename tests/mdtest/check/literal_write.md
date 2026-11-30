@@ -54,6 +54,41 @@ m = "--sql\nINSERT INTO orders (status) SELECT 'paid' EXCEPT SELECT 'refunded'"
 n = "--sql\nINSERT INTO orders SELECT * FROM orders"
 ```
 
+## CHAR padding
+
+PostgreSQL pads a `CHAR(n)` value to `n` characters and ignores trailing spaces when it
+compares one, so `'a'` and `'Y '` are allowed values. SQLite stores and compares them as
+written.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE person (
+    id INTEGER PRIMARY KEY,
+    has_pets CHAR(1) NOT NULL CHECK (has_pets IN ('Y', 'N')),
+    code CHAR(2) NOT NULL CHECK (code IN ('a ', 'bc'))
+);
+```
+
+```python
+a = "--sql\nINSERT INTO person (id, has_pets, code) VALUES (1, 'Y ', 'a')"
+# error: [literal-write] "`person.code` is 'a ' or 'bc', not 'b'"
+b = "--sql\nUPDATE person SET code = 'b' WHERE id = %s"
+```
+
+### SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+```python
+# error: [literal-write] "`person.has_pets` is 'Y' or 'N', not 'Y '"
+a = "--sql\nUPDATE person SET has_pets = 'Y ' WHERE id = ?"
+```
+
 ## MySQL compares without case
 
 ```toml

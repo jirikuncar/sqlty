@@ -24,6 +24,7 @@ mod newtypes;
 mod params;
 mod python;
 mod rules;
+mod rustmy;
 mod suppress;
 mod templates;
 mod type_forms;
