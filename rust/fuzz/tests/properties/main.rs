@@ -5,6 +5,7 @@
 
 mod analyzer;
 mod draw;
+mod editor;
 mod engine;
 mod foreign_keys;
 mod input;
