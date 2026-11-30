@@ -153,6 +153,28 @@ def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
     assert blocks[2]["mainEntity"][0]["name"] == "Can I use both?"
 
 
+def test_structured_data_of_an_installation_page(tmp_path: Path) -> None:
+    """Any page's common questions are FAQ, not only a comparison page's."""
+    script = _script("structured_data")
+    root = "https://example.com/"
+    (tmp_path / "installation" / "go").mkdir(parents=True)
+    (tmp_path / "index.html").write_text(
+        f'<link rel="canonical" href="{root}"><meta property="og:site_name" content="SQLTy">'
+    )
+    page = tmp_path / "installation" / "go" / "index.html"
+    page.write_text(
+        f'<head><title>Go - SQLTy</title><link rel="canonical" href="{root}installation/go/">'
+        '</head><a href="https://github.com/o/r/edit/main/docs/installation/go.md">Edit</a>'
+        '<article><h1>Go</h1><h2 id="common-questions">Common questions</h2>'
+        '<h3 id="cgo">Does it need cgo?</h3><p>No.</p></article>'
+    )
+    script.json_ld(tmp_path, {})
+    scripts = page.read_text().split('<script type="application/ld+json">')[1:]
+    blocks = [json.loads(s.split("</script>", 1)[0]) for s in scripts]
+    assert [b["@type"] for b in blocks] == ["BreadcrumbList", "FAQPage"]
+    assert blocks[1]["mainEntity"][0]["name"] == "Does it need cgo?"
+
+
 def test_structured_data_groups_rules_in_llms_txt() -> None:
     script = _script("structured_data")
     root = "https://example.com/"
