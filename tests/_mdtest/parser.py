@@ -37,6 +37,7 @@ Kind = Literal[
     "definition",
     "signature",
     "highlighted",
+    "rows",
 ]
 SQL_KINDS: tuple[Kind, ...] = (
     "inferred",
@@ -60,6 +61,7 @@ PY_KINDS: tuple[Kind, ...] = (
     "definition",
     "signature",
     "highlighted",
+    "rows",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
 # Where `# completions:`, `# hover:`, `# definition:` and `# signature:` ask; removed from the code every assertion reads.

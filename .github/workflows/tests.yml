@@ -270,7 +270,7 @@ jobs:
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
       - name: Run the tests that read the docs
-        run: uv run pytest tests/test_docs.py tests/test_core_invariants.py tests/test_duplicates.py tests/test_rust_types.py docs README.md
+        run: uv run pytest tests/test_docs.py tests/test_core_invariants.py tests/test_duplicates.py docs README.md
 
   free-threaded:
     name: Threads on free-threaded Python ${{ matrix.python }}

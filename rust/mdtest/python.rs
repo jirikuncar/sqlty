@@ -18,7 +18,10 @@ use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::suppress;
+use sqlty_python::types::extract::extract_type_definitions;
+use sqlty_python::types::info::{Annotation, Kind, TypeInfo};
 use sqlty_python::types::symbols::Source;
+use sqlty_python::types::ty::Ty;
 use sqlty_python::{
     breaking, check, config, fixer, json_types, locate, params, queries, rewriter, rows,
 };
@@ -26,7 +29,7 @@ use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
 
 const VERSION: (u8, u8) = (3, 14);
-const PYTHON: [&str; 10] = [
+const PYTHON: [&str; 11] = [
     "error",
     "rewritten",
     "rewritten-file",
@@ -37,6 +40,7 @@ const PYTHON: [&str; 10] = [
     "definition",
     "signature",
     "highlighted",
+    "rows",
 ];
 /// `# completions:` lists the first ones, then `...`: the system catalogs make lists long.
 const COMPLETIONS_SHOWN: usize = 10;
@@ -364,8 +368,28 @@ impl<'s> Run<'s> {
                     lines.join("\n")
                 }
             }
+            "rows" => self.rows(text),
             _ => return Err(format!("not a Python assertion: {kind}")),
         })
+    }
+
+    /// `# rows:` lines: each row type the module defines, as `extract_type_definitions` reads
+    /// it, with the labelled `.py` files as the modules it imports from.
+    fn rows(&self, text: &str) -> String {
+        let Some(source) = Source::new(text, VERSION) else {
+            return "None".to_string();
+        };
+        let index = self.helpers.as_ref().map(|index| index.types());
+        let found = extract_type_definitions(&Arc::new(source), index.as_ref(), None);
+        let lines: Vec<String> = found
+            .iter()
+            .flat_map(|(name, info)| row_lines(name, info))
+            .collect();
+        if lines.is_empty() {
+            "None".to_string()
+        } else {
+            lines.join("\n")
+        }
     }
 
     /// `core.rewrite_source`: the wrappers, then the JSON and parameter types.
@@ -593,6 +617,95 @@ fn requires_closed(requires: &str) -> bool {
         (part(1), part(2)) >= (3, 15)
     });
     closed
+}
+
+/// A row type: `name kind` and what sets its openness, its errors, then a line per field,
+/// `?` after the name of one not required: `name: annotation -> type` (`?` unknown), only the
+/// annotation where the two read alike, then what Pydantic adds.
+fn row_lines(name: &str, info: &TypeInfo) -> Vec<String> {
+    let mut head = vec![name.to_string(), info.kind.as_str().to_string()];
+    if info.name != name {
+        head.push(format!("as {}", info.name));
+    }
+    if !info.type_params.is_empty() {
+        head.push(format!("params={}", info.type_params.join(",")));
+    }
+    if info.closed {
+        head.push("closed".to_string());
+    }
+    if let Some(extra) = &info.extra_items {
+        let tp = info
+            .extra_items_type
+            .as_ref()
+            .map_or_else(|| resolved(extra, "?"), shown);
+        let tp = if info.extra_items_readonly {
+            format!("ReadOnly[{tp}]")
+        } else {
+            tp
+        };
+        head.push(format!("extra_items={tp}"));
+    }
+    if info.owner != info.name {
+        head.push(format!("owner={}", info.owner));
+    }
+    if !info.bases.is_empty() {
+        head.push(format!("bases={}", info.bases.join(",")));
+    }
+    if info.allows_extra {
+        head.push("allows_extra".to_string());
+    }
+    let mut lines = vec![head.join(" ")];
+    lines.extend(info.errors.iter().map(|error| format!("  error: {error}")));
+    for (field, written) in &info.fields {
+        let annotation = info
+            .annotations
+            .get(field)
+            .map_or_else(|| written.clone(), Annotation::unparse);
+        let tp = info.field_types.get(field).and_then(Option::as_ref);
+        let tp = tp.map_or("?".to_string(), shown);
+        let optional = if info.required.contains(field) {
+            ""
+        } else {
+            "?"
+        };
+        let mut line = format!("  {field}{optional}: {}", resolved(&annotation, &tp));
+        if info.lax.contains(field) {
+            line.push_str(" lax");
+        }
+        if info.opaque.contains(field) {
+            line.push_str(" opaque");
+        }
+        let columns = info.column_names(field);
+        if info.kind == Kind::BaseModel && columns != [field.as_str()] {
+            line.push_str(&format!(" columns={}", columns.join(",")));
+        }
+        let coerced = info.coerced.as_ref().map(|types| {
+            let tp = types.get(field).and_then(Option::as_ref);
+            tp.map_or("?".to_string(), shown)
+        });
+        if let Some(coerced) = coerced.filter(|coerced| *coerced != tp) {
+            line.push_str(&format!(" coerced={coerced}"));
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// `written -> tp`, or `written` alone where it reads as `tp`.
+fn resolved(written: &str, tp: &str) -> String {
+    if written == tp {
+        written.to_string()
+    } else {
+        format!("{written} -> {tp}")
+    }
+}
+
+/// A type as `repr` names it, a class by its qualified name.
+fn shown(tp: &Ty) -> String {
+    let repr = tp.repr();
+    repr.strip_prefix("<class '")
+        .and_then(|name| name.strip_suffix("'>"))
+        .map_or_else(|| repr.clone(), str::to_string)
 }
 
 /// The 1-based line and column (in characters) of byte `offset`.

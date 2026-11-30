@@ -40,7 +40,6 @@ DOCS_TESTS = [
     "tests/test_docs.py",
     "tests/test_core_invariants.py",
     "tests/test_duplicates.py",
-    "tests/test_rust_types.py",
 ]
 # The Markdown whose queries the database tests run.
 CORPUS = ["tests/mdtest/**", "docs/**.md"]

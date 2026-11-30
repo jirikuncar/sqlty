@@ -239,9 +239,8 @@ A crash leaves its input in `artifacts/run/`; `cargo +nightly fuzz fmt -O -a run
 <file>` prints it. The `Fuzz the engine` workflow runs it every night and
 uploads the input when it fails.
 
-The Hypothesis tests of `tests/` (the Rust engine against the Python oracle in
-`tests/type_oracle`, round trips over tricky fragments) run only their `@example`s in the
-suite. The `Fuzz` workflow generates `SQLTY_FUZZ_EXAMPLES` cases for each of them as well:
+The Hypothesis tests of `tests/` (round trips over tricky fragments, invariants of the
+engine) run only their `@example`s in the suite. The `Fuzz` workflow generates `SQLTY_FUZZ_EXAMPLES` cases for each of them as well:
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 uv run pytest --hypothesis-profile=fuzz --no-cov
@@ -336,8 +335,7 @@ go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go ve
 tests/
 ├── _mdtest/             # mdtest plugin: parser, the codec's `# decoded:`, --update-mdtest
 ├── mdtest/              # The specification, as Markdown tests
-├── e2e/                 # CLI end-to-end tests and their fixtures
-└── type_oracle/         # Python row-type reader, the oracle for the Rust one
+└── e2e/                 # CLI end-to-end tests and their fixtures
 ```
 
 ### Magic codec internals

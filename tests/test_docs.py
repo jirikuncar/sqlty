@@ -41,10 +41,6 @@ MODULES = sorted(
     for m in pkgutil.walk_packages(sqlty.__path__, "sqlty.")
     if not m.name.endswith("__main__") and m.name != "sqlty._core"
 )
-ORACLE = sorted(
-    m.name
-    for m in pkgutil.walk_packages([str(ROOT / "tests" / "type_oracle")], "tests.type_oracle.")
-)
 WITH_EXAMPLES = {"sqlty", "sqlty.core"}
 
 
@@ -256,7 +252,7 @@ def test_python_api_table_lists_every_core_function() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["sqlty", "sqlty.drivers.psycopg", "sqlty.drivers.asyncpg", *MODULES, *ORACLE]
+    "name", ["sqlty", "sqlty.drivers.psycopg", "sqlty.drivers.asyncpg", *MODULES]
 )
 def test_module_doctests(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """``>>>`` examples in docstrings match what the code returns."""
