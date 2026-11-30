@@ -2,7 +2,7 @@ import { load } from "./engine.js";
 import { released, versions } from "./release.js";
 import { decode, encode, MAX_LINK } from "./share.js";
 import { fold, unfold } from "./steps.js";
-import { drivers, lint, tsType } from "./typescript.js";
+import { drivers, lint, queries, tsType } from "./typescript.js";
 
 const MONACO = new URL("../vendor/monaco/vs", import.meta.url).href;
 const LEGEND = [
@@ -339,10 +339,23 @@ monaco.languages.registerDocumentSemanticTokensProvider("python", {
   releaseDocumentSemanticTokens() {},
 });
 
-monaco.languages.registerCompletionItemProvider("python", {
+// What `op` answers at `position`. The engine finds the query of Python itself; of TypeScript,
+// it gets the query holding the cursor, and its offsets map back to the source.
+function located(op, model, position) {
+  const offset = model.getOffsetAt(position);
+  if (language !== "typescript") return ask(request(op, offset));
+  const query = queries(model.getValue(), dialect.value).find((query) => query.at(offset) !== undefined);
+  if (!query) return null;
+  const found = ask({ ...request(op, query.at(offset)), source: "", sql: query.sql });
+  if (found?.start === undefined) return found;
+  const [start, end] = query.range(found.start, found.end);
+  return op === "complete" ? { ...found, start: Math.min(start, offset), end: offset } : { ...found, start, end };
+}
+
+const completions = {
   triggerCharacters: [" ", ".", ","],
   provideCompletionItems(model, position) {
-    const found = ask(request("complete", model.getOffsetAt(position)));
+    const found = located("complete", model, position);
     if (!found?.items) return { suggestions: [] };
     const range = monaco.Range.fromPositions(
       model.getPositionAt(found.start),
@@ -367,7 +380,8 @@ monaco.languages.registerCompletionItemProvider("python", {
       }),
     };
   },
-});
+};
+for (const id of ["python", "typescript"]) monaco.languages.registerCompletionItemProvider(id, completions);
 
 const quickFixes = {
   provideCodeActions(model, range, context) {
@@ -407,9 +421,9 @@ const quickFixes = {
 };
 for (const id of ["python", "typescript"]) monaco.languages.registerCodeActionProvider(id, quickFixes);
 
-monaco.languages.registerHoverProvider("python", {
+const hovers = {
   provideHover(model, position) {
-    const found = ask(request("hover", model.getOffsetAt(position)));
+    const found = located("hover", model, position);
     if (!found?.contents) return null;
     return {
       range: monaco.Range.fromPositions(
@@ -419,13 +433,14 @@ monaco.languages.registerHoverProvider("python", {
       contents: [{ value: found.contents }],
     };
   },
-});
+};
+for (const id of ["python", "typescript"]) monaco.languages.registerHoverProvider(id, hovers);
 
-monaco.languages.registerSignatureHelpProvider("python", {
+const signatureHelp = {
   signatureHelpTriggerCharacters: ["(", ","],
   signatureHelpRetriggerCharacters: [","],
   provideSignatureHelp(model, position) {
-    const found = ask(request("signature", model.getOffsetAt(position)));
+    const found = located("signature", model, position);
     if (!found?.signatures) return null;
     const signatures = found.signatures.map((signature) => ({
       label: signature.label,
@@ -441,7 +456,8 @@ monaco.languages.registerSignatureHelpProvider("python", {
       dispose() {},
     };
   },
-});
+};
+for (const id of ["python", "typescript"]) monaco.languages.registerSignatureHelpProvider(id, signatureHelp);
 
 // What @sqlty/eslint-plugin reports on queries.ts, in the shape `analyze` answers.
 function linted() {

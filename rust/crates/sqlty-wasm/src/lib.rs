@@ -43,8 +43,8 @@ use sqlty_python::rules::{Rule, Severity};
 use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows, suppress};
 use sqlty_sql::analyzer::{
-    duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped, parse,
-    route, row_type, CandidateKind, Nullability, RuleRef, Schema, SchemaData, TypeOverrides,
+    self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
+    parse, route, row_type, CandidateKind, Nullability, RuleRef, Schema, SchemaData, TypeOverrides,
 };
 
 #[derive(Deserialize)]
@@ -73,9 +73,9 @@ struct Request {
     op: Op,
     #[serde(default)]
     source: String,
-    /// The bare SQL of `query`.
+    /// The bare SQL of `query`, or the query `complete`, `hover` and `signature` read.
     #[serde(default)]
-    sql: String,
+    sql: Option<String>,
     #[serde(default)]
     schema: String,
     /// A name for `schema` that a later request may send in place of its text: one without
@@ -135,7 +135,8 @@ fn postgres() -> String {
 ///   `sqlty rewrite`, `sqlty strip` and `sqlty check --fix` make of the source: `rewritten`,
 ///   `stripped` and `fixed`.
 /// - `complete`: the completions at `offset`, and the `range` they replace; `null` outside
-///   a query.
+///   a query. `complete`, `hover` and `signature` read `sql`, when sent, as the query and
+///   `offset` as an offset into it, for a host that finds the query itself.
 /// - `hover`: what the word at `offset` is, in Markdown; `null` when nothing.
 /// - `signature`: the overloads of the built-in function whose arguments hold `offset`, each
 ///   with its documentation `url` and the `[start, end]` of each parameter in its `label`,
@@ -265,7 +266,14 @@ pub fn run(request: &str) -> String {
             settings.variants,
         )
     };
-    let offset = byte_offset(source, request.offset);
+    let bare = request.sql.is_some();
+    let sql = request.sql.as_deref().unwrap_or_default();
+    let sql_units = sqlty_python::utf16::Utf16::new(sql);
+    let at = |byte: usize| match bare {
+        true => sql_units.at(byte),
+        false => units.at(byte),
+    };
+    let offset = byte_offset(if bare { sql } else { source }, request.offset);
     let queries = Queries::new(source, &options.style, &[]);
     let params = |source: String| match param_types {
         true => add_param_types(&source, &options, false),
@@ -300,11 +308,14 @@ pub fn run(request: &str) -> String {
             "fixed": params(fix_module(source, Source::new(source, VERSION).as_ref(), &options, &rules, None, None)),
             })
         }
-        SourceOp::Complete => match locate::complete(&queries, offset, dialect, options.schema, 50)
-        {
+        SourceOp::Complete => match if bare {
+            Some(analyzer::complete(sql, offset, dialect, options.schema, 50))
+        } else {
+            locate::complete(&queries, offset, dialect, options.schema, 50)
+        } {
             Some(found) => json!({
-                "start": utf16(found.replace.start),
-                "end": utf16(found.replace.end),
+                "start": at(found.replace.start),
+                "end": at(found.replace.end),
                 "items": found.candidates.iter().map(|candidate| json!({
                     "label": candidate.label,
                     "kind": candidate_kind(candidate.kind),
@@ -315,16 +326,24 @@ pub fn run(request: &str) -> String {
             }),
             None => Value::Null,
         },
-        SourceOp::Hover => match locate::hover(&queries, offset, dialect, options.schema) {
+        SourceOp::Hover => match if bare {
+            analyzer::hover(sql, offset, dialect, options.schema)
+        } else {
+            locate::hover(&queries, offset, dialect, options.schema)
+        } {
             Some(found) => json!({
-                "start": utf16(found.range.start),
-                "end": utf16(found.range.end),
+                "start": at(found.range.start),
+                "end": at(found.range.end),
                 "contents": found.contents,
             }),
             None => Value::Null,
         },
         SourceOp::Signature => {
-            match locate::signature_help(&queries, offset, dialect, options.schema) {
+            match if bare {
+                analyzer::signature_help(sql, offset, dialect, options.schema)
+            } else {
+                locate::signature_help(&queries, offset, dialect, options.schema)
+            } {
                 Some(found) => json!({
                     "signatures": found.signatures.iter().map(|signature| json!({
                         "label": signature.label,
@@ -340,7 +359,7 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
-        SourceOp::Query => query(&request.sql, dialect, options.schema, &rules),
+        SourceOp::Query => query(sql, dialect, options.schema, &rules),
         SourceOp::Breaking => {
             let against = check(&options, &schema);
             options.schema = before.as_deref();
