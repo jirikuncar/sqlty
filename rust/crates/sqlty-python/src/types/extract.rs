@@ -862,7 +862,7 @@ fn has_enum(tp: &Ty, version: Version) -> bool {
             stdlib_class("enum.Enum", version).is_some_and(|e| is_subclass(class, &e))
         }
         Ty::Generic(_, args) | Ty::Union(args) => args.iter().any(|arg| has_enum(arg, version)),
-        Ty::Never | Ty::Literal(_) | Ty::NewType(_) => false,
+        Ty::Never | Ty::Literal(_) | Ty::NewType(_) | Ty::Ellipsis => false,
     }
 }
 

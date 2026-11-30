@@ -286,6 +286,7 @@ H = Optional[int, str]
 I = Union[int]
 J = Union[int, int | None, None]
 K = Annotated[int | None, 1]
+L = t.Tuple[str, ...] | None
 class Row(TypedDict):
     a: A
     b: B
@@ -298,6 +299,7 @@ class Row(TypedDict):
     i: I
     j: J
     k: K
+    l: L
 class Model(BaseModel):
     a: A
     b: B
@@ -310,9 +312,10 @@ class Model(BaseModel):
     i: I
     j: J
     k: K
+    l: L
 # rows: Row TypedDict
 # rows:   a: A -> tuple[()]
-# rows:   b: B -> tuple[int, typing.Any]
+# rows:   b: B -> tuple[int, ...]
 # rows:   c: C -> list[()]
 # rows:   d: D -> dict[str, typing.Any]
 # rows:   e: E -> list[int]
@@ -322,9 +325,10 @@ class Model(BaseModel):
 # rows:   i: I -> int
 # rows:   j: J -> int | None
 # rows:   k: K -> int | None
+# rows:   l: L -> tuple[str, ...] | None
 # rows: Model BaseModel
 # rows:   a: A -> tuple[()] lax
-# rows:   b: B -> tuple[int, typing.Any] lax
+# rows:   b: B -> tuple[int, ...] lax
 # rows:   c: C -> list[()] lax
 # rows:   d: D -> dict[str, typing.Any] lax
 # rows:   e: E -> list[int] lax
@@ -334,6 +338,7 @@ class Model(BaseModel):
 # rows:   i: I -> int lax
 # rows:   j: J -> int | None lax
 # rows:   k: K -> int | None lax
+# rows:   l: L -> tuple[str, ...] | None lax
 ```
 
 ## Standard library

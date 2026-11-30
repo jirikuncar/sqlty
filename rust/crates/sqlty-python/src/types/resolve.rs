@@ -280,9 +280,15 @@ impl<'a> Resolver<'a> {
                 }
                 if let Some(Ty::Class(origin)) = self.resolve(&sub.value, source, names) {
                     if is_generic(&origin) {
-                        let args = slice_items(&sub.slice)
+                        let items = slice_items(&sub.slice);
+                        let variadic = Arc::ptr_eq(&origin, &builtins().tuple)
+                            && matches!(items, [_, Expr::EllipsisLiteral(_)]);
+                        let args = items
                             .iter()
-                            .map(|arg| self.resolve(arg, source, names).unwrap_or_else(Ty::any))
+                            .map(|arg| match arg {
+                                Expr::EllipsisLiteral(_) if variadic => Ty::Ellipsis,
+                                _ => self.resolve(arg, source, names).unwrap_or_else(Ty::any),
+                            })
                             .collect();
                         return Some(Ty::Generic(origin, args));
                     }

@@ -1029,7 +1029,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
         Ty::Generic(_, args) => !args.is_empty(),
         Ty::Literal(values) => !values.is_empty(),
         Ty::Union(_) => true,
-        Ty::Never | Ty::Class(_) | Ty::NewType(_) => false,
+        Ty::Never | Ty::Class(_) | Ty::NewType(_) | Ty::Ellipsis => false,
     };
     if container || has_args {
         return None;

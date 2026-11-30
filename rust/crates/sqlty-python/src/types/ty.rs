@@ -294,6 +294,8 @@ pub enum Ty {
     /// Two members or more, none of them a union, no two the same.
     Union(Vec<Ty>),
     NewType(Arc<NewType>),
+    /// The `...` of `tuple[T, ...]`, its second argument.
+    Ellipsis,
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -344,6 +346,7 @@ impl Ty {
                     && b.iter().all(|m| a.iter().any(|n| m.same(n)))
             }
             (Ty::NewType(a), Ty::NewType(b)) => Arc::ptr_eq(a, b),
+            (Ty::Ellipsis, Ty::Ellipsis) => true,
             _ => false,
         }
     }
@@ -420,6 +423,7 @@ impl Ty {
                 members.join(" | ")
             }
             Ty::NewType(new) => format!("{}.{}", new.module, new.name),
+            Ty::Ellipsis => "...".to_string(),
         }
     }
 
@@ -464,7 +468,7 @@ impl Ty {
                 Ty::NewType(_) => member.base().admits_none(),
                 // `None` is never a value of the `Literal`s read here.
                 Ty::Class(_) | Ty::Generic(..) | Ty::Literal(_) => Some(false),
-                Ty::Never | Ty::Union(_) => None,
+                Ty::Never | Ty::Union(_) | Ty::Ellipsis => None,
             })
             .collect();
         if verdicts.contains(&Some(true)) {
