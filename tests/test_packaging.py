@@ -115,38 +115,21 @@ def site_dir(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_magic_pth_does_not_import_sqlty_at_startup(site_dir: Path) -> None:
-    """The .pth line runs in every interpreter, so it must not import sqlty (#108)."""
-    result = _startup(
-        site_dir,
-        "import codecs\n"
-        "codecs.lookup('utf-8')\n"
-        "print(sorted(m for m in sys.modules if m.split('.')[0] == 'sqlty'))\n"
-        "print('importlib.metadata' in sys.modules)",
-    )
+# fmt: off
+@pytest.mark.parametrize(("code", "env", "expected"), [
+    ("import codecs\ncodecs.lookup('utf-8')\n"
+     "print(sorted(m for m in sys.modules if m.split('.')[0] == 'sqlty'))\n"
+     "print('importlib.metadata' in sys.modules)", {}, ["[]", "False"]),
+    ("import coded\nprint('sqlty.magic' in sys.modules)", {}, ["SQL", "True"]),
+    ("import codecs\ntry:\n    codecs.lookup('sqlty')\nexcept LookupError:\n    print('unknown')\n"
+     "print('sqlty' in sys.modules)", {"SQLTY_NO_MAGIC": "1"}, ["unknown", "False"]),
+], ids=["does-not-import-sqlty-at-startup", "registers-codec-lazily", "respects-sqlty-no-magic"])
+# fmt: on
+def test_magic_pth_startup(site_dir: Path, code: str, env: dict[str, str], expected: list[str]) -> None:
+    """The .pth line runs in every interpreter, so it must not import sqlty at startup (#108)."""
+    result = _startup(site_dir, code, **env)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["[]", "False"]
-
-
-def test_magic_pth_registers_codec_lazily(site_dir: Path) -> None:
-    result = _startup(site_dir, "import coded\nprint('sqlty.magic' in sys.modules)")
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["SQL", "True"]
-
-
-def test_magic_pth_respects_sqlty_no_magic(site_dir: Path) -> None:
-    result = _startup(
-        site_dir,
-        "import codecs\n"
-        "try:\n"
-        "    codecs.lookup('sqlty')\n"
-        "except LookupError:\n"
-        "    print('unknown')\n"
-        "print('sqlty' in sys.modules)",
-        SQLTY_NO_MAGIC="1",
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["unknown", "False"]
+    assert result.stdout.split() == expected
 
 
 Q = 'q = "--sql\\nSELECT 1::INTEGER AS x"\n'

@@ -111,12 +111,9 @@ EXPRESSIONS = st.recursive(LEAVES, _expressions, max_leaves=6)
 @FUZZ
 @given(EXPRESSIONS)
 def test_generated_expressions(source: str) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        try:
-            expected = ast.unparse(ast.parse(source, mode="eval").body)
-        except SyntaxError, ValueError:
-            return
+    expected = expected_unparse(source)
+    if expected is None:
+        return
     assert unparse_expression(source) == expected, source
     assert unparse_expression(expected) == expected, source
 

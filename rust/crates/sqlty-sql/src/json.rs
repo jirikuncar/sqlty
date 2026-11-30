@@ -424,13 +424,6 @@ mod tests {
     }
 
     #[test]
-    fn invalid_literal_has_no_shape() {
-        assert_eq!(JsonShape::of_literal("{"), None);
-        assert_eq!(JsonShape::of_literal("[1,]"), None);
-        assert_eq!(JsonShape::of_literal("1 2"), None);
-    }
-
-    #[test]
     fn deeply_nested_literal_is_not_read() {
         let text = "[".repeat(10_000);
         assert_eq!(JsonShape::of_literal(&text), None);
@@ -483,6 +476,9 @@ mod tests {
             (" false ", Some(JsonShape::Boolean)),
             ("-1e3", Some(JsonShape::Number)),
             (r#""\n\t\r\b\f\"\\\/\u00e9\ud800""#, Some(JsonShape::String)),
+            ("{", None),
+            ("[1,]", None),
+            ("1 2", None),
             ("nul", None),
             ("nulx", None),
             ("-", None),

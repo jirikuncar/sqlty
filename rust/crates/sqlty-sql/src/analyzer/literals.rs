@@ -142,40 +142,24 @@ mod tests {
             Some("TEXT".to_string()),
         );
         assert_eq!(strip(column, dialect), Typed::of_sql("TEXT", dialect));
-    }
-
-    #[test]
-    fn strip_leaves_plain_types_alone() {
-        let int = Typed::of_sql("INT", SqlDialect::Postgres);
-        assert_eq!(strip(int.clone(), SqlDialect::Postgres), int);
-        assert_eq!(strip(Typed::UNKNOWN, SqlDialect::Postgres), Typed::UNKNOWN);
-    }
-
-    #[test]
-    fn strip_keeps_the_sql_type_of_an_enum_without_a_python_type() {
+        let int = Typed::of_sql("INT", dialect);
+        assert_eq!(strip(int.clone(), dialect), int);
+        assert_eq!(strip(Typed::UNKNOWN, dialect), Typed::UNKNOWN);
         let enum_value = Typed::new(
             Some("typing.Literal['a']".to_string()),
             Some("mood".to_string()),
         );
-        let stripped = strip(enum_value, SqlDialect::Postgres);
+        let stripped = strip(enum_value, dialect);
         assert_eq!(stripped.python(), None);
         assert_eq!(stripped.sql(), Some("mood"));
     }
 
     #[test]
-    fn merge_unites_two_sets() {
+    fn merge_unites_sets_and_gives_the_plain_type_otherwise() {
         let merged = merge(&set(&["a", "b"]), &set(&["b", "c"]), SqlDialect::Postgres);
         assert_eq!(show(merged), "typing.Literal['a', 'b', 'c'] | ?");
-    }
-
-    #[test]
-    fn merge_ignores_inputs_without_a_set() {
         let plain = Typed::python_only("str");
         assert_eq!(show(merge(&plain, &plain, SqlDialect::Postgres)), "no sets");
-    }
-
-    #[test]
-    fn merge_with_one_set_gives_the_plain_type() {
         let text_column = Typed::of_sql("TEXT", SqlDialect::Postgres);
         let merged = merge(&set(&["a"]), &text_column, SqlDialect::Postgres);
         assert_eq!(show(merged), "str | TEXT");

@@ -184,6 +184,7 @@ class TestParser:
                 "c5::SET('a'), c6::JSON, c7::BLOB, c8::TEXT, c9::POINT",
             ),
             ("INT8, INT", "sqlite", "c0::BIGINT, c1::INT"),
+            ("INT, INT3 UNSIGNED", "mysql", "c0::INT, c1::UMEDIUMINT"),
             ("STRING COLLATE UTF8_LCASE", "databricks", "c0::TEXT"),
             (
                 "INT(5) ZEROFILL, VARCHAR(3) COLLATE utf8mb4_bin",
@@ -209,12 +210,6 @@ class TestParser:
     def test_mysql_only_column_skips_table(self, dialect: str):
         schema = "CREATE TABLE t (a INT, b SET('x'));"
         assert core.infer_type("SELECT a FROM t", dialect=dialect, schema_sql=schema) is None
-
-    def test_int3_unsigned_column(self):
-        schema = "CREATE TABLE t (a INT, b INT3 UNSIGNED);"
-        columns = core.analyze_select("SELECT * FROM t", dialect="mysql", schema_sql=schema)
-        assert columns is not None
-        assert [c.sql_type for c in columns] == ["INT", "UMEDIUMINT"]
 
     def test_merge_without_returning_not_wrapped(self):
         source = 'q = "--sql\\nMERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE"'

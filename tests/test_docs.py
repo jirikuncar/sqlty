@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pygments.lexers import get_lexer_by_name
 
 import sqlty
@@ -295,8 +296,6 @@ def test_pygments_lexer_colors_sql_in_query_strings() -> None:
 
 
 def test_rule_docs() -> None:
-    import yaml
-
     assert {p.stem for p in RULE_DOCS.glob("*.md")} == set(RULES)
     orders: list[int] = []
     for rule in RULES.values():
@@ -350,8 +349,6 @@ SITE_PAGES = sorted(ROOT.glob("docs/**/*.md"))
 def test_page_fits_search_results(page: Path) -> None:
     """The <title> and meta description of overrides/main.html fit what search results show:
     60 and 160 characters."""
-    import yaml
-
     text = page.read_text()
     meta = yaml.safe_load(text.split("---\n", 2)[1]) if text.startswith("---\n") else {}
     heading = meta.get("title") or re.search(r"^# (.+)$", text, re.M)[1]
@@ -388,8 +385,6 @@ def test_links(page: Path) -> None:
 def test_agent_skill_frontmatter(skill: Path) -> None:
     """An Agent Skill follows https://agentskills.io/specification: YAML front matter with its
     folder's name and a description, and a body of at most 500 lines."""
-    import yaml
-
     text = skill.read_text()
     assert text.startswith("---\n"), skill
     _, front, body = text.split("---\n", 2)
@@ -474,24 +469,16 @@ COMPARISONS = [ROOT / "docs" / "alternatives.md", *sorted((ROOT / "docs").glob("
 
 
 @pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
-def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
-    """A release re-verifies each comparison page, then sets its `verified` to the new version."""
-    import yaml
-
+def test_comparison_page_is_verified_and_has_search_metadata(page: Path) -> None:
+    """A release re-verifies each comparison page, then sets its `verified` to the new version.
+    Keywords are for <meta name="keywords"> and TechArticle; questions for FAQPage JSON-LD."""
     cargo = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())
-    meta = yaml.safe_load(page.read_text().split("---\n", 2)[1])
+    text = page.read_text()
+    meta = yaml.safe_load(text.split("---\n", 2)[1])
     assert meta["verified"] == cargo["workspace"]["package"]["version"], (
         "see the release skill: re-verify the page"
     )
-
-
-@pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
-def test_comparison_page_has_search_metadata(page: Path) -> None:
-    """Keywords for <meta name="keywords"> and TechArticle; questions for FAQPage JSON-LD."""
-    import yaml
-
-    text = page.read_text()
-    assert yaml.safe_load(text.split("---\n", 2)[1])["keywords"]
+    assert meta["keywords"]
     assert page.name == "alternatives.md" or "\n## Common questions\n\n### " in text
 
 

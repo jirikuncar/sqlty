@@ -29,38 +29,23 @@ TYPING = "typing" if sys.version_info >= (3, 15) else "typing_extensions"
 class TestParseTupleAnnotation:
     """Tests for parse_tuple_annotation."""
 
-    def test_single_type(self):
-        result = parse_tuple_annotation("tuple[int]")
-        assert result == [("_0", "int")]
-
-    def test_two_types(self):
-        result = parse_tuple_annotation("tuple[int, str]")
-        assert result == [("_0", "int"), ("_1", "str")]
-
-    def test_three_types(self):
-        result = parse_tuple_annotation("tuple[int, str, bool]")
-        assert result == [("_0", "int"), ("_1", "str"), ("_2", "bool")]
-
-    def test_complex_types(self):
-        result = parse_tuple_annotation("tuple[int, datetime.datetime, uuid.UUID]")
-        assert result == [
-            ("_0", "int"),
-            ("_1", "datetime.datetime"),
-            ("_2", "uuid.UUID"),
-        ]
-
-    def test_nested_generic(self):
-        result = parse_tuple_annotation("tuple[list[int], dict[str, int]]")
-        assert result == [("_0", "list[int]"), ("_1", "dict[str, int]")]
+    # fmt: off
+    @pytest.mark.parametrize(("annotation", "expected"), [
+        ("tuple[int]", [("_0", "int")]),
+        ("tuple[int, str]", [("_0", "int"), ("_1", "str")]),
+        ("tuple[int, str, bool]", [("_0", "int"), ("_1", "str"), ("_2", "bool")]),
+        ("tuple[int, datetime.datetime, uuid.UUID]", [("_0", "int"), ("_1", "datetime.datetime"), ("_2", "uuid.UUID")]),
+        ("tuple[list[int], dict[str, int]]", [("_0", "list[int]"), ("_1", "dict[str, int]")]),
+        ("tuple[]", []),
+    ], ids=["single", "two", "three", "complex", "nested-generic", "empty"])
+    # fmt: on
+    def test_tuple_types(self, annotation, expected):
+        assert parse_tuple_annotation(annotation) == expected
 
     def test_not_tuple(self):
         assert parse_tuple_annotation("User") is None
         assert parse_tuple_annotation("int") is None
         assert parse_tuple_annotation("list[int]") is None
-
-    def test_empty_tuple(self):
-        result = parse_tuple_annotation("tuple[]")
-        assert result == []
 
 
 class TestExtractTypeDefinitions:
@@ -79,6 +64,7 @@ class User(TypedDict):
         user = types["User"]
         assert user.kind == "TypedDict"
         assert user.fields == [("id", "int"), ("name", "str")]
+        assert user.field_types == {"id": int, "name": str}
 
     def test_namedtuple(self):
         source = """
@@ -161,6 +147,8 @@ class Event(TypedDict):
             ("created_at", "datetime.datetime"),
             ("event_date", "datetime.date"),
         ]
+        assert event.field_types["created_at"] is datetime.datetime
+        assert event.field_types["event_date"] is datetime.date
 
     def test_uuid_type(self):
         source = """
@@ -175,6 +163,8 @@ class Token(TypedDict):
         assert "Token" in types
         token = types["Token"]
         assert token.fields == [("token_id", "uuid.UUID"), ("value", "str")]
+        assert token.field_types["token_id"] is uuid.UUID
+        assert check_type_compatibility(token, "token_id", "uuid.UUID") is True
 
     def test_optional_types_normalized(self):
         source = """
@@ -217,45 +207,12 @@ class Empty(TypedDict):
         types = extract_type_definitions("this is not valid python {{{")
         assert types == {}
 
-    def test_dataclass_with_defaults(self):
-        source = """
+    @pytest.mark.parametrize("decorator", ["@dataclass()", "@dataclass(frozen=True)"])
+    def test_dataclass_decorator_call(self, decorator):
+        source = f"""
 from dataclasses import dataclass
 
-@dataclass
-class Config:
-    host: str
-    port: int
-    debug: bool
-"""
-        types = extract_type_definitions(source)
-        assert "Config" in types
-        config = types["Config"]
-        assert config.fields == [
-            ("host", "str"),
-            ("port", "int"),
-            ("debug", "bool"),
-        ]
-
-    def test_dataclass_with_call_decorator(self):
-        """@dataclass() with parentheses should also be recognized."""
-        source = """
-from dataclasses import dataclass
-
-@dataclass()
-class Item:
-    id: int
-    name: str
-"""
-        types = extract_type_definitions(source)
-        assert "Item" in types
-        assert types["Item"].kind == "dataclass"
-
-    def test_dataclass_frozen(self):
-        """@dataclass(frozen=True) should be recognized."""
-        source = """
-from dataclasses import dataclass
-
-@dataclass(frozen=True)
+{decorator}
 class Item:
     id: int
     name: str
@@ -267,48 +224,6 @@ class Item:
 
 class TestFieldTypes:
     """Field annotations resolve to ``typing`` objects, read from source."""
-
-    def test_field_types_available(self):
-        """A TypedDict's fields resolve to the builtin classes."""
-        source = """
-from typing import TypedDict
-
-class User(TypedDict):
-    id: int
-    name: str
-"""
-        types = extract_type_definitions(source)
-        user = types["User"]
-        assert user.field_types == {"id": int, "name": str}
-
-    def test_datetime_resolved(self):
-        """datetime.datetime annotation resolves to actual datetime class."""
-        source = """
-import datetime
-from typing import TypedDict
-
-class Event(TypedDict):
-    id: int
-    created_at: datetime.datetime
-    event_date: datetime.date
-"""
-        types = extract_type_definitions(source)
-        event = types["Event"]
-        assert event.field_types["created_at"] is datetime.datetime
-        assert event.field_types["event_date"] is datetime.date
-
-    def test_uuid_resolved(self):
-        """uuid.UUID annotation resolves to actual UUID class."""
-        source = """
-import uuid
-from typing import TypedDict
-
-class Token(TypedDict):
-    token_id: uuid.UUID
-"""
-        types = extract_type_definitions(source)
-        token = types["Token"]
-        assert token.field_types["token_id"] is uuid.UUID
 
     def test_optional_kept(self):
         """``int | None`` keeps its ``None``; the compatibility check unwraps it."""
@@ -341,6 +256,7 @@ class Event(TypedDict):
         types = extract_type_definitions(source)
         event = types["Event"]
         assert event.field_types["created_at"] is datetime.datetime
+        assert check_type_compatibility(event, "created_at", "datetime.datetime") is True
 
     def test_dataclass_resolved(self):
         """Dataclass fields are resolved."""
@@ -400,44 +316,6 @@ class User(TypedDict):
 """
         user = self._make_type_info(source, "User")
         assert check_type_compatibility(user, "id", "int") is False
-
-    def test_optional_compatible(self):
-        """int | None should be compatible with int."""
-        source = """
-from typing import TypedDict
-
-class User(TypedDict):
-    id: int | None
-    name: str
-"""
-        user = self._make_type_info(source, "User")
-        assert check_type_compatibility(user, "id", "int") is True
-
-    def test_datetime_via_from_import(self):
-        """'from datetime import datetime' should match 'datetime.datetime'.
-
-        This is the key case where runtime checking beats string comparison.
-        """
-        source = """
-from datetime import datetime
-from typing import TypedDict
-
-class Event(TypedDict):
-    created_at: datetime
-"""
-        event = self._make_type_info(source, "Event")
-        assert check_type_compatibility(event, "created_at", "datetime.datetime") is True
-
-    def test_uuid_compatibility(self):
-        source = """
-import uuid
-from typing import TypedDict
-
-class Token(TypedDict):
-    token_id: uuid.UUID
-"""
-        token = self._make_type_info(source, "Token")
-        assert check_type_compatibility(token, "token_id", "uuid.UUID") is True
 
     def test_unknown_column_type(self):
         """None column type should always be compatible (can't validate)."""

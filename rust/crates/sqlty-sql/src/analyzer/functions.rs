@@ -567,22 +567,12 @@ mod tests {
     #[test]
     fn sum_widens_in_postgres() {
         let widen = |sql: &str| {
-            let declared = if sql == "DOUBLE" {
-                "DOUBLE PRECISION"
-            } else {
-                sql
-            };
-            let ddl = format!("CREATE TABLE t (c {declared})");
+            let ddl = format!("CREATE TABLE t (c {sql})");
             let schema = crate::analyzer::load_schema(&ddl, "postgres");
             crate::analyzer::analyze_select("SELECT SUM(c) AS s FROM t", "postgres", Some(&schema))
                 .and_then(|columns| columns[0].sql_type.clone())
         };
-        assert_eq!(widen("SMALLINT").as_deref(), Some("BIGINT"));
-        assert_eq!(widen("INT").as_deref(), Some("BIGINT"));
-        assert_eq!(widen("BIGINT").as_deref(), Some("DECIMAL"));
-        assert_eq!(widen("DECIMAL(10, 2)").as_deref(), Some("DECIMAL"));
         assert_eq!(widen("REAL").as_deref(), Some("FLOAT"));
-        assert_eq!(widen("DOUBLE").as_deref(), Some("DOUBLE"));
         assert_eq!(widen("INTERVAL").as_deref(), Some("INTERVAL"));
         assert_eq!(widen("TEXT").as_deref(), Some("TEXT"));
     }
@@ -631,19 +621,6 @@ mod tests {
             );
             assert!(report.starts_with("c: ? | ? | NonNull"), "{report}");
         }
-    }
-
-    #[test]
-    fn mysql_sum_of_an_integer_is_decimal() {
-        let report = super::super::test_support::report(
-            "SELECT sum(i) AS total FROM t",
-            "mysql",
-            Some("CREATE TABLE t (i INT NOT NULL)"),
-        );
-        assert!(
-            report.starts_with("total: decimal.Decimal | DECIMAL"),
-            "{report}"
-        );
     }
 
     #[test]

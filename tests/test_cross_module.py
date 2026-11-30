@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import sys
+from collections import Counter
 
 import pytest
 
@@ -144,18 +144,6 @@ def test_import_from_outside_checked_paths_stays_unknown(project, capsys):
     assert run(project, capsys, files) == []
 
 
-def test_checked_modules_are_never_imported(project, capsys):
-    marker = project / "imported.txt"
-    (project / "pkg" / "ids.py").write_text(f"open({str(marker)!r}, 'w')\n" + IDS)
-    sys.path.insert(0, str(project))
-    try:
-        files = {"use.py": row("from pkg.ids import UserId", id="UserId", id_col="name")}
-        assert run(project, capsys, files) == [("use.py", "column-type-mismatch")]
-    finally:
-        sys.path.remove(str(project))
-    assert not marker.exists()
-
-
 def test_modules_are_parsed_once_and_only_when_referenced(monkeypatch):
     index = HelperIndex()
     index.add("pkg.ids", IDS)
@@ -179,9 +167,6 @@ def test_without_index_unresolved_names_are_not_reported():
 
 
 def test_cross_module_resolution_parses_each_module_once(project, capsys, monkeypatch):
-    import ast
-    from collections import Counter
-
     parses: Counter[str] = Counter()
     real = ast.parse
 

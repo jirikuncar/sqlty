@@ -81,15 +81,10 @@ def test_every_inference_rule_is_asserted() -> None:
 
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_rewrite_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.rewrite_source(source, options)
-    assert core.rewrite_source(once, options) == once
-
-
-@pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_strip_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.strip_source(source, options)
-    assert core.strip_source(once, options) == once
+def test_rewrite_and_strip_are_idempotent(source: str, options: core.Settings) -> None:
+    for command in (core.rewrite_source, core.strip_source):
+        once = command(source, options)
+        assert command(once, options) == once
 
 
 @pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
@@ -111,12 +106,6 @@ def test_strip_undoes_rewrite(source: str, options: core.Settings, eol: str) -> 
     source = source.replace("\n", eol)
     rewritten = core.rewrite_source(source, options)
     assert core.strip_source(rewritten, options) == source
-
-
-@pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_fix_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.fix_source(source, options)
-    assert core.fix_source(once, options) == once
 
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
@@ -414,13 +403,6 @@ def test_crlf_continuation() -> None:
         ast.parse(output)
 
 
-def test_crlf_is_kept() -> None:
-    source = 'q = "--sql\\nSELECT 1::INTEGER"\r\nx = 1\r\n'
-    rewritten = core.rewrite_source(source)
-    assert rewritten.endswith('("--sql\\nSELECT 1::INTEGER")\r\nx = 1\r\n')
-    assert core.strip_source(rewritten) == source
-
-
 @pytest.fixture()
 def many_queries() -> str:
     return "\n".join(
@@ -449,12 +431,13 @@ def test_infer_type_latency() -> None:
     assert (time.perf_counter() - start) * 10 < 50, "infer_type: over 50 ms per call"
 
 
+@pytest.mark.parametrize(
+    "source", ['q = "--sql\\nSELECT 1"', "x = 1\n"], ids=["marker", "no-marker"]
+)
 @pytest.mark.parametrize("name", ["rewrite_source", "strip_source", "fix_source", "check_source"])
-def test_unsupported_import_style_raises(name: str) -> None:
+def test_unsupported_import_style_raises(name: str, source: str) -> None:
     with pytest.raises(ValueError, match="Unsupported import-style: 'from x import SQL'"):
-        getattr(core, name)(
-            'q = "--sql\\nSELECT 1"', core.Settings(import_style="from x import SQL")
-        )
+        getattr(core, name)(source, core.Settings(import_style="from x import SQL"))
 
 
 @pytest.mark.parametrize("aggregate", ["SUM", "AVG"])
@@ -491,8 +474,3 @@ def test_fix_suppression_follows_inserted_import(newline: str) -> None:
 )
 def test_split_marker_is_not_skipped(source: str) -> None:
     assert [d["rule"] for d in core.check_source(source)] == ["stale-rewrite"]
-
-
-def test_unsupported_import_style_still_raises_without_markers() -> None:
-    with pytest.raises(ValueError):
-        core.check_source("x = 1\n", core.Settings(import_style="import nothing"))

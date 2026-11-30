@@ -267,9 +267,21 @@ MODULE_HEAD = (
 )
 
 
-@pytest.mark.parametrize("module", MODULES.values(), ids=MODULES.keys())
-def test_modules(module: str) -> None:
-    same(MODULE_HEAD + module)
+LINES = {
+    "decorated class on a continued line": (
+        "from dataclasses import dataclass\n@dataclass\nclass \\\n    Row:\n    a: int\n"
+    ),
+    "typing class": "import typing\nclass Row(typing.TypedDict):\n    a: typing.Pattern\n",
+    "CRLF": "from typing import Literal, TypedDict\r\nclass Row(TypedDict):\r\n    a: Literal['''x\r\ny''']\r\n",
+    "under try": "from typing import TypedDict\ntry:\n    class Row(TypedDict):\n        a: int\nexcept E:\n    class Row(TypedDict):\n        b: int\n",
+    "nested": "from typing import TypedDict\nclass Outer:\n    class Row(TypedDict):\n        a: int\n",
+}
+SOURCES = {**{name: MODULE_HEAD + module for name, module in MODULES.items()}, **LINES}
+
+
+@pytest.mark.parametrize("source", SOURCES.values(), ids=SOURCES.keys())
+def test_modules(source: str) -> None:
+    same(source)
 
 
 REAL = [
@@ -725,22 +737,6 @@ def test_generated_relations(
     source = "\n".join([*imports, *definitions]) + f"\nclass Row({kind}):\n{fields}"
     if parses(source):
         assert type_relations(source, VERSION, COLUMNS) == python_relations(source), source
-
-
-LINES = {
-    "decorated class on a continued line": (
-        "from dataclasses import dataclass\n@dataclass\nclass \\\n    Row:\n    a: int\n"
-    ),
-    "typing class": "import typing\nclass Row(typing.TypedDict):\n    a: typing.Pattern\n",
-    "CRLF": "from typing import Literal, TypedDict\r\nclass Row(TypedDict):\r\n    a: Literal['''x\r\ny''']\r\n",
-    "under try": "from typing import TypedDict\ntry:\n    class Row(TypedDict):\n        a: int\nexcept E:\n    class Row(TypedDict):\n        b: int\n",
-    "nested": "from typing import TypedDict\nclass Outer:\n    class Row(TypedDict):\n        a: int\n",
-}
-
-
-@pytest.mark.parametrize("source", LINES.values(), ids=LINES.keys())
-def test_lines(source: str) -> None:
-    same(source)
 
 
 def test_surrogate_in_a_string_annotation_is_declined() -> None:

@@ -8,19 +8,15 @@ from tests._core_views import RULES
 SOURCE = 'q = "--sql\\nSELECT 1::INTEGER"\n'
 
 
-def test_unknown_severity_is_a_value_error() -> None:
+@pytest.mark.parametrize("engine", [core.check_source, core.fix_source])
+def test_unknown_severity_is_a_value_error(engine) -> None:
     with pytest.raises(ValueError, match="unknown severity for rule stale-rewrite: loud"):
-        core.check_source(SOURCE, core.Settings(rules={"stale-rewrite": "loud"}))
+        engine(SOURCE, core.Settings(rules={"stale-rewrite": "loud"}))
 
 
 def test_unknown_rule_is_a_value_error() -> None:
     with pytest.raises(ValueError, match="unknown rule: no-such-rule"):
         core.check_source(SOURCE, core.Settings(rules={"no-such-rule": "error"}))
-
-
-def test_fix_source_rejects_unknown_severity() -> None:
-    with pytest.raises(ValueError, match="unknown severity"):
-        core.fix_source(SOURCE, core.Settings(rules={"stale-rewrite": "loud"}))
 
 
 def test_valid_overrides_still_apply() -> None:

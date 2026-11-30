@@ -17,6 +17,10 @@ def _name_rules(sql: str, dialect: str, schema: str) -> list[str]:
     return [d["rule"] for d in found if d["rule"] in NAME_RULES]
 
 
+def _columns(found: list[tuple[str, str, bool]] | None) -> str | None:
+    return found and ", ".join(f"{name}: {python}" for name, python, _ in found)
+
+
 SCHEMA = "CREATE TABLE t (a INT NOT NULL, b TEXT); CREATE VIEW v AS SELECT * FROM nope;"
 # fmt: off
 SHAPES = [
@@ -61,8 +65,7 @@ SHAPES = [
 @pytest.mark.parametrize(("dialect", "sql", "columns", "rules"), SHAPES)
 def test_shapes(dialect: str, sql: str, columns: str, rules: list[str]) -> None:
     found = _core.analyze_select(sql, dialect=dialect, schema_sql=SCHEMA)
-    assert found is not None
-    assert ", ".join(f"{name}: {python}" for name, python, _ in found) == columns
+    assert _columns(found) == columns
     assert _name_rules(sql, dialect, SCHEMA) == rules
 
 
@@ -231,13 +234,10 @@ EXPRESSIONS = [
     ("postgres", "SELECT w.* FROM (SELECT 1 AS a) w GROUP BY w.a", "a: int", []),
     ("postgres", "SELECT p.*, c.* FROM p JOIN c ON c.pid = p.id GROUP BY p.id", "id: int, name: str, id: int, pid: int, arr: list[int] | None", ["ungrouped-column", "ungrouped-column", "ungrouped-column"]),
     ("postgres", "SELECT s FROM (SELECT 1 AS a) s", "s: None", []),
-    ("postgres", "SELECT i FROM f WHERE c = 1", "i: int | None", []),
     ("mysql", "SELECT usernme FROM u", "usernme: None", ["unknown-column"]),
-    ("postgres", "SELECT * FROM bad", "*: None", ["unsupported-syntax"]),
     ("postgres", "SELECT * FROM ut", "a: int | None, b: None", ["unknown-type"]),
     ("postgres", "SELECT * FROM f, LATERAL generate_series(1, i)", "i: int | None, tx: str | None, iv: datetime.timedelta | None, dt: datetime.date | None, vb: str | None, c: typing.Literal[1, 2] | None, generate_series: int", []),
     ("postgres", "SELECT x.* FROM f", "*: None", ["unknown-table"]),
-    ("postgres", "SELECT *", "*: None", ["rejected-query"]),
     ("postgres", "WITH w AS (SELECT DISTINCT i FROM f) SELECT * FROM (WITH w AS (SELECT i FROM f) SELECT * FROM w) x", "i: int | None", ["unused-cte"]),
     ("postgres", "SELECT 1 AS x FROM c WHERE c.pid IN (SELECT 1 UNION SELECT 2)", "x: int", []),
     ("postgres", "SELECT 1 AS x FROM c WHERE c.pid IN (SELECT * FROM p)", "x: int", []),
@@ -257,7 +257,6 @@ EXPRESSIONS = [
     ("postgres", "SELECT NULLIF(NULL, 1)", "nullif: None", ["unsupported-syntax"]),
     ("mysql", "SELECT DATE_ADD(dtm) FROM f", "DATE_ADD(dtm): None", ["unsupported-syntax"]),
     ("mysql", "SELECT FLOOR(d), CEIL(d), ROUND(d), TRUNCATE(d, 0) FROM f", "FLOOR(d): decimal.Decimal | None, CEIL(d): decimal.Decimal | None, ROUND(d): decimal.Decimal | None, TRUNCATE(d, 0): decimal.Decimal | None", []),
-    ("postgres", "SELECT * FROM (SELECT 1 AS a) s GROUP BY a", "a: int", []),
     ("postgres", "SELECT bad FROM bad GROUP BY 1", "bad: None", []),
     ("postgres", "SELECT (SELECT x.id FROM p x, c x)", "id: int | None", ["duplicate-alias"]),
     ("mysql", "SELECT i / (2) FROM f", "i / (2): decimal.Decimal | None", []),
@@ -267,13 +266,11 @@ EXPRESSIONS = [
     ("mysql", "SELECT COALESCE(i, CAST(1 AS SIGNED)) FROM f", "COALESCE(i, CAST(1 AS SIGNED)): int", []),
     ("mysql", "SELECT CASE WHEN TRUE THEN i ELSE y END FROM f, m", "CASE WHEN TRUE THEN i ELSE y END: int | None", []),
     ("postgres", "SELECT 0x1F", "?column?: int", []),
-    ("postgres", "SELECT s FROM (SELECT 1 AS a) s", "s: None", []),
     ("postgres", "SELECT x.c FROM f x WHERE x.c = 1", "c: typing.Literal[1]", []),
     ("postgres", "SELECT (c) FROM f WHERE c = 1", "c: typing.Literal[1]", []),
     ("postgres", "SELECT f.c FROM f WHERE c = 1", "c: typing.Literal[1]", []),
     ("mysql", "SELECT UserNam FROM u", "UserNam: None", ["unknown-column"]),
     ("postgres", "SELECT nope.* FROM p", "*: None", ["unknown-table"]),
-    ("postgres", "SELECT *", "*: None", ["rejected-query"]),
     ("postgres", "SELECT CAST(NULL AS BINARY LARGE OBJECT)", "blob: bytes | None", []),
     ("postgres", "SELECT * FROM json_array_elements('[1]')", "value: typing.Any", []),
     ("postgres", "SELECT MOD(i, 2) FROM f", "mod: int | None", []),
@@ -300,8 +297,7 @@ EXPRESSIONS = [
 def test_expressions(dialect: str, sql: str, columns: str, rules: list[str]) -> None:
     schema = EXPRESSION_SCHEMAS[dialect]
     found = _core.analyze_select(sql, dialect=dialect, schema_sql=schema)
-    assert found is not None
-    assert ", ".join(f"{name}: {python}" for name, python, _ in found) == columns
+    assert _columns(found) == columns
     assert _name_rules(sql, dialect, schema) == rules
 
 
@@ -339,7 +335,7 @@ STATEMENTS = [
 def test_statements(dialect: str, sql: str, columns: str | None, rules: list[str]) -> None:
     schema = STATEMENT_SCHEMAS[dialect]
     found = _core.analyze_select(sql, dialect=dialect, schema_sql=schema)
-    assert (found and ", ".join(f"{name}: {python}" for name, python, _ in found)) == columns
+    assert _columns(found) == columns
     assert _name_rules(sql, dialect, schema) == rules
 
 

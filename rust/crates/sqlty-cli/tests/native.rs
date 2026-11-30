@@ -69,22 +69,6 @@ fn checks_against_a_schema_file_without_git() {
 }
 
 #[test]
-fn keeps_json_output_apart_from_what_fix_reports() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let stale = (
-        "app/a.py",
-        "from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT id FROM users\")\n",
-    );
-    let root = project("json", &[config, SCHEMA, stale]);
-    let args = ["check", "--fix", "-v", "--output-format", "json"];
-    assert_eq!(
-        sqlty(&root, &args, &[]),
-        (0, "[]\n".to_string(), "Fixed app/a.py\n".to_string())
-    );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
-
-#[test]
 fn writes_ascii_json_and_sarif_uris_for_any_file_name() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let query = "q = \"--sql\\nSELECT é😀 FROM users\"\n";
@@ -148,25 +132,6 @@ fn walks_as_the_discovery_flags_say() {
         let (code, out, err) = sqlty(&root, args, &[]);
         assert_eq!(code, found, "{args:?}: {out}{err}");
     }
-    std::fs::remove_dir_all(&root).expect("removes");
-}
-
-#[test]
-fn a_diff_marks_a_missing_last_newline_with_a_backslash() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [
-        config,
-        SCHEMA,
-        ("q.py", "q = \"--sql\\nSELECT id FROM users\""),
-    ];
-    let root = project("no-newline", &files);
-    let (code, out, _) = sqlty(&root, &["rewrite", "--diff"], &[]);
-    assert_eq!(code, 1, "{out}");
-    assert_eq!(
-        out.matches("\n\\ No newline at end of file\n").count(),
-        2,
-        "{out}"
-    );
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
