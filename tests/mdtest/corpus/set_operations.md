@@ -46,4 +46,3 @@ GROUP BY thing
 -- inferred: tuple[str, bool]
 -- params: 1: str (TEXT)
 ```
-

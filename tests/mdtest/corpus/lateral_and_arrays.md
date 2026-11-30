@@ -60,4 +60,3 @@ JOIN LATERAL (
 SELECT * FROM unnest($1::BIGINT[], $2::BOOLEAN[]) AS t(user_id, admin)
 -- inferred: tuple[int | None, bool | None]
 ```
-

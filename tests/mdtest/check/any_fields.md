@@ -14,7 +14,7 @@ dialect = "postgres"
 
 ## Accepted annotation forms
 
-Each `INTEGER` column fits these fields, whether the annotations are resolved
+Each column fits its field, whether the annotations are resolved
 at runtime or only read from source (an import is unavailable).
 
 ```python
@@ -35,7 +35,7 @@ class Row(NamedTuple):
     h: A
     i: Annotated[int, "id"]
 
-q = SQL[Row]("--sql\nSELECT a::INTEGER, b::INTEGER, c::INTEGER, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
+q = SQL[Row]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
 # error:
 ```
 
@@ -60,7 +60,7 @@ class Row(NamedTuple):
     h: A
     i: Annotated[int, "id"]
 
-q = SQL[Row]("--sql\nSELECT a::INTEGER, b::INTEGER, c::INTEGER, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
+q = SQL[Row]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
 # error:
 ```
 

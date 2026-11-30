@@ -61,4 +61,3 @@ WITH x AS (
 SELECT x.col1, x.col2 FROM x
 -- inferred: tuple[list[int] | None, list[int] | None]
 ```
-

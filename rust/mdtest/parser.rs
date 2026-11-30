@@ -347,7 +347,10 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
             if text.trim().is_empty() {
                 continue;
             }
-            if found.as_ref().is_none_or(|f| &f[2] == "error") {
+            if found
+                .as_ref()
+                .is_none_or(|f| &f[2] == "error" || repeats(&assertions, &f[2], md))
+            {
                 section.units.push(Unit {
                     lang: "sql",
                     lines: std::mem::take(&mut lines),
@@ -382,6 +385,14 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
             schema,
         });
     }
+}
+
+/// Whether `kind` is already asserted and does not continue the last assertion.
+fn repeats(assertions: &[Assertion], kind: &str, line: usize) -> bool {
+    let continues = assertions
+        .last()
+        .is_some_and(|last| last.kind == kind && last.line + last.span == line);
+    !continues && assertions.iter().any(|a| a.kind == kind)
 }
 
 /// Merges a comment continuing the previous assertion of the same kind.

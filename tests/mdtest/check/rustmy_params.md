@@ -156,4 +156,3 @@ async def run_async(conn: aio.Connection) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 0"
     await scalar_async(conn, BY_ID)
 ```
-

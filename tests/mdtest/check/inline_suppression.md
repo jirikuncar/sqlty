@@ -68,6 +68,7 @@ a = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-na
 
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
 b = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
+r = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-type-mismatch]
 
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
 c = SQL[User]("--sql\nSELECT id::INTEGER FROM users WHERE name = '# sqlty: ignore'")

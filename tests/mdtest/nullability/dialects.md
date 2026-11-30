@@ -238,4 +238,3 @@ schema = "schema.sql"
 SELECT sqrt(x), ln(x), log(x), log(2, x), log2(x), log10(x), acos(x), asin(x), atan(x), pow(x, 2) FROM m
 -- inferred: tuple[float | None, float | None, float | None, float | None, float | None, float | None, float | None, float | None, float, float | None]
 ```
-

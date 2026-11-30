@@ -15,4 +15,3 @@ x = "SELECT id FROM users"
 # error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
 x_2 = "--sql\nSELECT 1::INTEGER AS n"
 ```
-

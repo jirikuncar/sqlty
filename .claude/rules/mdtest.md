@@ -55,8 +55,8 @@ its row to the table of `docs/reference/rules.md`.
   assertion-free python blocks right before it (literate setup); later
   blocks are not part of it. Prose may sit between blocks.
 - A `sql` block holds one query per run of assertions: the next query starts
-  on the first code line or `-- error:` after a `-- inferred:`, `-- columns:`
-  and the like. Write variants of one behavior as queries of one block.
+  on the first code line, `-- error:` or repeated assertion kind after a
+  `-- inferred:`, `-- columns:` and the like. Write variants of one behavior as queries of one block.
 - Other languages (`bash`, `text`, ...) and blocks tagged ```` ```python ignore ````
   are prose.
 - Directives: `<!-- mdtest:skip reason -->`, `<!-- mdtest:xfail reason -->`.

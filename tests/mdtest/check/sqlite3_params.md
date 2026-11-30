@@ -54,4 +54,3 @@ with sqlite3.connect("app.db") as conn:
     # error: [param-count-mismatch] "call is missing parameter 'other'"
     conn.execute("SELECT id FROM users WHERE id = @id OR id = $other", {"id": 1})
 ```
-

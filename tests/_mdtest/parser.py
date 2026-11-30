@@ -324,7 +324,11 @@ def _add_sql(
         if not (migration or schema) and any(a.kind != "error" for a in assertions):
             if not text.strip():
                 continue
-            if not match or match.group(2) == "error":
+            if (
+                not match
+                or match.group(2) == "error"
+                or _repeats(assertions, match.group(2), start + offset)
+            ):
                 section.units.append(Unit("sql", lines, assertions))
                 lines, assertions = [], []
         if match:
@@ -347,6 +351,13 @@ def _add_sql(
             lines.append((start + offset, text))
     if assertions:
         section.units.append(Unit("sql", lines, assertions, migration=migration, schema=schema))
+
+
+def _repeats(assertions: list[Assertion], kind: str, line: int) -> bool:
+    """Whether ``kind`` is already asserted and does not continue the last assertion."""
+    last = assertions[-1]
+    continues = last.kind == kind and last.line + last.span == line
+    return not continues and any(a.kind == kind for a in assertions)
 
 
 def _append(assertions: list[Assertion], new: Assertion) -> None:

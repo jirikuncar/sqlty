@@ -4,12 +4,16 @@
 
 ## What the inference returns
 
-Input that does not parse, or is empty, has no type.
+Input that does not parse, or is empty, has no type, nor has `*` without a schema.
 
 ```sql
 not valid sql at all {{{}}
 -- inferred: None
 
+-- inferred: None
+
+-- `*` without a schema
+SELECT * FROM users
 -- inferred: None
 
 -- A literal cast

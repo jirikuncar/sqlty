@@ -51,4 +51,3 @@ SELECT product_id, description FROM product_view
 SELECT id, first_name FROM v_union_mixed
 -- inferred: tuple[int, str | None]
 ```
-

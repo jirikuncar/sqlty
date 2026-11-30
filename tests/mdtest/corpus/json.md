@@ -53,4 +53,3 @@ SELECT jsonb_agg(team)::text AS teams,
 FROM team
 -- inferred: tuple[str | None, str]
 ```
-

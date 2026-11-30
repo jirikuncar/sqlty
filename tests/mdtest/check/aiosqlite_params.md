@@ -67,7 +67,7 @@ async def update(cur: aiosqlite.Cursor) -> None:
     await cur.execute("UPDATE users SET age = ? WHERE id = ?", (1,))
 
 # Unrecognised receivers are skipped
-async def remove(db, other: "aiosqlite.Connection") -> None:
+async def remove_unknown(db, other: "aiosqlite.Connection") -> None:
     await db.execute("DELETE FROM users WHERE id = ?")
     await other.execute("DELETE FROM users WHERE id = ?")
 
@@ -79,4 +79,3 @@ class Repository:
         await self.db.execute("DELETE FROM users WHERE id = ?")
 # error:
 ```
-

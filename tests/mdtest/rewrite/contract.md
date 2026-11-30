@@ -67,6 +67,8 @@ q = "--sql\nSELECT id::INTEGER INTO TEMP backup FROM users"
 # rewritten-file: q = "--sql\nSELECT id::INTEGER INTO TEMP backup FROM users"
 ```
 
+### MySQL `SELECT ... INTO @variable`
+
 MySQL's `SELECT ... INTO @variable` stores the row in the variables and returns
 none.
 

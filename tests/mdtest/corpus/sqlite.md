@@ -106,4 +106,3 @@ WITH RECURSIVE client_tree AS (
 SELECT id FROM client_tree
 -- inferred: tuple[str]
 ```
-
