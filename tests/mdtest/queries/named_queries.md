@@ -51,9 +51,10 @@ A script (`#`) holds several statements, each checked:
 
 ```sql
 -- name: reset#
+-- error: [missing-where] "`DELETE` without `WHERE` removes every row of `post`: add a `WHERE`, or `WHERE true` to mean it"
 -- error: [unknown-table] "table `post` is not defined in the schema"
 DELETE FROM post;
--- error:
+-- error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 DELETE FROM users;
 ```
 

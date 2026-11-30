@@ -34,7 +34,7 @@ var Rename = sqlty.SQL[User, func(name string, id int64)]("UPDATE users SET name
 
 var Delete = sqlty.SQL[sqlty.NoRows, func()]("DELETE FROM users WHERE id = $1") // want "\\[param-count-mismatch\\] query takes 1 parameters, but P func\\(\\) has 0"
 
-var Wrapped = sqlty.SQL[sqlty.NoRows, int]("DELETE FROM users") // want "\\[params-type-mismatch\\] P of sqlty\\.SQL is int, not a func type such as func\\(id int64\\)"
+var Wrapped = sqlty.SQL[sqlty.NoRows, int]("DELETE FROM users WHERE true") // want "\\[params-type-mismatch\\] P of sqlty\\.SQL is int, not a func type such as func\\(id int64\\)"
 
 var Counted = sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("SELECT 1") // want "\\[column-count-mismatch\\] query returns 1 columns, but its row type is sqlty\\.NoRows"
 

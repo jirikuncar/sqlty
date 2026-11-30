@@ -24,6 +24,7 @@ b = SQL[Pair]("--sql\nSELECT 1::INTEGER, 'x'::TEXT")
 c = SQL[Single]("--sql\nSELECT 1::INTEGER, 2::INTEGER")
 # error: [column-type-mismatch] "Plain item 0 is int but query column 'text' infers str"
 d = SQL[Plain]("--sql\nSELECT 'x'::TEXT, 'y'::TEXT")
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `nope`: add a `WHERE`, or `WHERE true` to mean it"
 e = SQL[Pair]("--sql\nDELETE FROM nope")
 f = SQL[Many]("--sql\nSELECT 'x'::TEXT")
 ```

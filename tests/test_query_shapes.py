@@ -51,8 +51,8 @@ SHAPES = [
     ("postgres", "SELECT t.*, v.* FROM t, v", "a: int, b: str | None, *: None", ["unsupported-syntax"]),
     ("postgres", "SELECT * FROM t, (SELECT * FROM v) s", "*: None", ["unsupported-syntax"]),
     ("postgres", "WITH w AS (SELECT * FROM v) SELECT * FROM w", "*: None", ["unsupported-syntax"]),
-    ("postgres", "WITH w AS (DELETE FROM t) SELECT * FROM w", "*: None", []),
-    ("postgres", "DELETE FROM v RETURNING *", "*: None", ["unsupported-syntax"]),
+    ("postgres", "WITH w AS (DELETE FROM t) SELECT * FROM w", "*: None", ["missing-where"]),
+    ("postgres", "DELETE FROM v RETURNING *", "*: None", ["unsupported-syntax", "missing-where"]),
     ("postgres", "SELECT * FROM t JOIN v USING (a)", "*: None", ["unsupported-syntax"]),
 ]
 # fmt: on
@@ -313,8 +313,8 @@ STATEMENT_SCHEMAS = {
 }
 # fmt: off
 STATEMENTS = [
-    ("postgres", "UPDATE t SET (a, b) = (1, 'x') RETURNING a, b", "a: int, b: str | None", []),
-    ("postgres", "UPDATE t SET (a, nope) = (1, 'x')", None, ["unknown-column"]),
+    ("postgres", "UPDATE t SET (a, b) = (1, 'x') RETURNING a, b", "a: int, b: str | None", ["missing-where"]),
+    ("postgres", "UPDATE t SET (a, nope) = (1, 'x')", None, ["unknown-column", "missing-where"]),
     ("postgres", "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET (b, c) = ('x', 2) RETURNING a, b", "a: int, b: str | None", []),
     ("postgres", "INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING", None, []),
     ("postgres", "MERGE INTO t USING u ON t.a = u.a WHEN MATCHED THEN UPDATE SET (a, b) = (1, 'x')", None, []),
@@ -323,9 +323,9 @@ STATEMENTS = [
     ("sqlite", "INSERT INTO t VALUES (1, 'x', 2) ON CONFLICT DO UPDATE SET (a, b) = (2, 'y') RETURNING a", "a: int", []),
     ("postgres", "INSERT INTO t SELECT * FROM nope", None, ["unknown-table"]),
     ("postgres", "INSERT INTO nope VALUES (1)", None, ["unknown-table"]),
-    ("postgres", "UPDATE ONLY t SET a = 1 RETURNING a", "a: int", []),
-    ("postgres", "UPDATE trg SET a = 1 RETURNING a", "a: int | None", []),
-    ("postgres", "UPDATE t* SET a = 1 RETURNING a", "a: int", []),
+    ("postgres", "UPDATE ONLY t SET a = 1 RETURNING a", "a: int", ["missing-where"]),
+    ("postgres", "UPDATE trg SET a = 1 RETURNING a", "a: int | None", ["missing-where"]),
+    ("postgres", "UPDATE t* SET a = 1 RETURNING a", "a: int", ["missing-where"]),
     ("postgres", "DELETE FROM t USING u WHERE t.a = u.a RETURNING t.a", "a: int", []),
     ("mysql", "INSERT INTO t SET (a, b) = (1, 'x')", None, []),
     ("mysql", "UPDATE (SELECT 1 AS a) AS x SET a = 1", None, []),
