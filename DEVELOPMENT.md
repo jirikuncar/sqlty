@@ -205,8 +205,8 @@ database rejects is skipped, with the reason.
   built-in called with the wrong number of arguments, an unused CTE) report exactly its
   rule; with `SQLTY_PG_DSN`, PostgreSQL rejects exactly those with a defect it rejects.
 - `input`: with `SQLTY_PG_DSN`, text `param-type-mismatch` rejects for a parameter type,
-  `pg_input_is_valid` rejects too, and for numbers, `boolean` and `uuid` it rejects all the
-  server does.
+  `pg_input_is_valid` rejects too, and for decimal numbers, `boolean` and `uuid` it rejects
+  all the server does.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \
