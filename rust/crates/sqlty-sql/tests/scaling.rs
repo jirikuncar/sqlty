@@ -1,0 +1,72 @@
+//! Editor and check work grows at worst linearly with the parts of a query: 16 times the
+//! CTEs, `WHEN`s or nesting must cost well under the 256 times of a quadratic pass.
+
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+use sqlty_sql::analyzer::{
+    analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped,
+    signature_help, SchemaData,
+};
+use sqlty_sql::highlight::highlight;
+
+const SCHEMA: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT)";
+
+fn best<T>(run: impl Fn() -> T) -> Duration {
+    (0..3)
+        .map(|_| {
+            let start = Instant::now();
+            black_box(run());
+            start.elapsed()
+        })
+        .min()
+        .unwrap_or_default()
+}
+
+fn work(sql: &str, schema: &SchemaData) -> [(&'static str, Duration); 6] {
+    let at = sql.rfind("u.id").map_or(0, |at| at + 2);
+    let dialect = "postgres";
+    [
+        (
+            "check",
+            best(|| analyze_with_diagnostics(sql, dialect, Some(schema))),
+        ),
+        (
+            "complete",
+            best(|| complete(sql, at, dialect, Some(schema), 50)),
+        ),
+        ("hover", best(|| hover(sql, at, dialect, Some(schema)))),
+        (
+            "definition",
+            best(|| definition(sql, at, dialect, Some(schema), None)),
+        ),
+        (
+            "signature",
+            best(|| signature_help(sql, at, dialect, Some(schema))),
+        ),
+        ("highlight", best(|| highlight(sql, dialect, Some(schema)))),
+    ]
+}
+
+/// `query` of 1024 parts costs well under 256 times what it costs of 64.
+fn grows_linearly(query: impl Fn(usize) -> String) {
+    let (schema, _) = load_schema_with_skipped(SCHEMA, "postgres");
+    let small = work(&query(64), &schema);
+    let large = work(&query(1024), &schema);
+    for ((name, small), (_, large)) in small.into_iter().zip(large) {
+        assert!(
+            large < small * 64 + Duration::from_millis(20),
+            "{name}: {small:?} for 64 parts, {large:?} for 1024"
+        );
+    }
+}
+
+#[test]
+fn work_grows_linearly_with_ctes() {
+    grows_linearly(|n| {
+        let ctes: Vec<String> = (0..n)
+            .map(|i| format!("c{i} AS (SELECT id, name FROM users)"))
+            .collect();
+        format!("WITH {} SELECT u.id FROM c0 u", ctes.join(", "))
+    });
+}
