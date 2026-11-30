@@ -276,7 +276,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT 1 UNION (WITH c AS (SELECT 2) SELECT * FROM c)", &[]),
     ("postgres", "SELECT l.* FROM lost l", &["[unsupported-syntax] `*` reads view `lost`, whose columns are not typed"]),
     ("generic", "SELECT 1 UNION TABLE orders", &["[unsupported-syntax] a TABLE query is not typed"]),
-    ("sqlite", "SELECT * FROM generate_series(1, 3)", &["[unknown-function] table function `generate_series` is not known to sqlty", "[unsupported-syntax] `*` reads table function generate_series, which sqlty does not read the columns of"]),
+    ("sqlite", "SELECT * FROM generate_series(1, 3)", &["[unsupported-syntax] `*` reads table function generate_series, which sqlty does not read the columns of"]),
     ("duckdb", "SELECT * FROM range(3)", &["[unsupported-syntax] `*` reads table function range, which sqlty does not read the columns of"]),
     ("postgres", "SELECT all_orders()", &[]),
 ];

@@ -268,7 +268,7 @@ dialect = "sqlite"
 
 ```python
 q = "--sql\nSELECT printf('%d %s', id, <CURSOR>) FROM orders"
-# signature: > printf(**FORMAT**, ...)
+# signature: > printf([**FORMAT**, ...])
 ```
 
 ```python

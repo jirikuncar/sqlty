@@ -147,8 +147,7 @@ CREATE TABLE users (id INTEGER, name TEXT);
 ```python
 from sqlty import SQL
 
-# error: [unknown-function] "table function `generate_seriez` is not known to sqlty"
-# error: [unsupported-syntax] "`*` reads table function generate_seriez, which sqlty does not read the columns of"
+# error: [unknown-function] "table function `generate_seriez` is not known to sqlty; did you mean `generate_series`?"
 q = SQL("--sql\nSELECT * FROM generate_seriez(1, 3)")
 # error: [unknown-function] "table function `json_eaach` is not known to sqlty; did you mean `json_each`?"
 r = SQL("--sql\nSELECT key FROM json_eaach('{}')")

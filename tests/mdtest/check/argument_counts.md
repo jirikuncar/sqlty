@@ -158,14 +158,15 @@ q = SQL[tuple[str | None]]("--sql\nSELECT lower(name, 1) FROM users")
 r = SQL[tuple[str | None]]("--sql\nSELECT printf('%s', name) FROM users")
 ```
 
-Arguments the documentation says may all be absent are optional, and a repeated one takes
-one or more.
+Arguments SQLite registers a function without are optional, and a repeated one takes one or
+more.
 
 ```python
 from sqlty import SQL
 
-q = SQL[tuple[str, str, str]]("--sql\nSELECT date(), json_object(), json_set('{}') FROM users")
-r = SQL[tuple[str]]("--sql\nSELECT json_object('a', 1, 'b', 2)")
+q = SQL[tuple[str, str, str, str]]("--sql\nSELECT date(), json_object(), json_set('{}'), char() FROM users")
+r = SQL[tuple[str | None]]("--sql\nSELECT json_pretty(name, '  ') FROM users")
+t = SQL[tuple[str]]("--sql\nSELECT json_object('a', 1, 'b', 2)")
 # error: [argument-count-mismatch] "`coalesce` takes at least 2 arguments, got 1: coalesce(X, Y, ...)"
 s = SQL[tuple[str | None]]("--sql\nSELECT coalesce(name) FROM users")
 ```
