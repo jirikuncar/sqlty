@@ -129,6 +129,30 @@ def test_structured_data_lists_the_problems_a_page_solves() -> None:
     ]
 
 
+def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
+    """A comparison page gets a TechArticle with its keywords and its common questions as FAQ."""
+    script = _script("structured_data")
+    root = "https://example.com/"
+    (tmp_path / "vs-x").mkdir()
+    (tmp_path / "index.html").write_text(
+        f'<link rel="canonical" href="{root}"><meta property="og:site_name" content="SQLTy">'
+    )
+    page = tmp_path / "vs-x" / "index.html"
+    page.write_text(
+        f'<head><title>SQLTy vs X - SQLTy</title><link rel="canonical" href="{root}vs-x/">'
+        '<meta name="keywords" content="x alternative, typed SQL"></head>'
+        '<a href="https://github.com/o/r/edit/main/docs/vs-x.md">Edit</a><article>'
+        '<h1>SQLTy vs X</h1><h2 id="common-questions">Common questions</h2>'
+        '<h3 id="both">Can I use both?</h3><p>Yes.</p></article>'
+    )
+    script.json_ld(tmp_path, {})
+    scripts = page.read_text().split('<script type="application/ld+json">')[1:]
+    blocks = [json.loads(s.split("</script>", 1)[0]) for s in scripts]
+    assert [b["@type"] for b in blocks] == ["BreadcrumbList", "TechArticle", "FAQPage"]
+    assert blocks[1]["keywords"] == "x alternative, typed SQL"
+    assert blocks[2]["mainEntity"][0]["name"] == "Can I use both?"
+
+
 def test_structured_data_groups_rules_in_llms_txt() -> None:
     script = _script("structured_data")
     root = "https://example.com/"
@@ -444,6 +468,31 @@ def test_every_place_has_the_release_version() -> None:
         text=True,
     )
     assert found.returncode == 0, f"run `scripts/bump_version.py VERSION`:\n{found.stderr}"
+
+
+COMPARISONS = [ROOT / "docs" / "alternatives.md", *sorted((ROOT / "docs").glob("vs-*.md"))]
+
+
+@pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
+def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
+    """A release re-verifies each comparison page, then sets its `verified` to the new version."""
+    import yaml
+
+    cargo = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())
+    meta = yaml.safe_load(page.read_text().split("---\n", 2)[1])
+    assert meta["verified"] == cargo["workspace"]["package"]["version"], (
+        "see the release skill: re-verify the page"
+    )
+
+
+@pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
+def test_comparison_page_has_search_metadata(page: Path) -> None:
+    """Keywords for <meta name="keywords"> and TechArticle; questions for FAQPage JSON-LD."""
+    import yaml
+
+    text = page.read_text()
+    assert yaml.safe_load(text.split("---\n", 2)[1])["keywords"]
+    assert page.name == "alternatives.md" or "\n## Common questions\n\n### " in text
 
 
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:
