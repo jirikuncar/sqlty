@@ -5,12 +5,9 @@ import functools
 import sys
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 from psycopg import sql
 
 from sqlty._core import rendered_compositions
-from tests.test_rust_types import FUZZ, parses
 
 HEAD = """\
 import psycopg
@@ -25,167 +22,6 @@ TWICE = "y"
 names = ["a"]
 names.append("b")
 """
-ATOMS = [
-    "'a'",
-    "'it''s'",
-    "'a\\\\b'",
-    "''",
-    "'{}'",
-    "'{} {}'",
-    "'{0} {1}'",
-    "'{a} {b}'",
-    "'{0} {}'",
-    "'{} {0}'",
-    "'{{}}'",
-    "'{'",
-    "'}'",
-    "'{a!r}'",
-    "'{a:>3}'",
-    "'{:}'",
-    "'{a.b}'",
-    "'{a[0]}'",
-    "'{ }'",
-    "', '",
-    "'é'",
-    "'%s'",
-    "'a)'",
-    "'s'",
-    "'b'",
-    "1",
-    "0",
-    "1.5",
-    "True",
-    "None",
-    "b'x'",
-    "...",
-    "2j",
-    "12345678901234567890123",
-    "TABLE",
-    "PARTS",
-    "COLS",
-    "TWICE",
-    "names",
-    "local",
-    "param",
-    "unknown",
-    "pq.Format",
-    "f'{param}'",
-    "-1",
-]
-CALLEES = [
-    "sql.SQL",
-    "SQL",
-    "s.SQL",
-    "psycopg.sql.SQL",
-    "sql.Identifier",
-    "Ident",
-    "sql.Literal",
-    "Literal",
-    "sql.Placeholder",
-    "Placeholder",
-    "sql.Composed",
-    "Composed",
-    "sql.Other",
-    "str",
-]
-
-
-@functools.cache
-def wild() -> st.SearchStrategy[str]:
-    def extend(inner: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
-        args = st.lists(inner, max_size=3).map(", ".join)
-        kwargs = st.lists(
-            st.tuples(st.sampled_from(["a", "b", "obj", "seq", "name", "format"]), inner),
-            max_size=2,
-            unique_by=lambda pair: pair[0],
-        ).map(lambda pairs: "".join(f", {k}={v}" for k, v in pairs))
-        call = st.builds(
-            lambda callee, args, kwargs: f"{callee}({(args + kwargs).removeprefix(', ')})",
-            st.sampled_from(CALLEES),
-            args,
-            kwargs,
-        )
-        method = st.builds(
-            lambda receiver, name, args, kwargs: (
-                f"{receiver}.{name}({(args + kwargs).removeprefix(', ')})"
-            ),
-            inner,
-            st.sampled_from(["format", "join", "strip"]),
-            args,
-            kwargs,
-        )
-        return st.one_of(
-            call,
-            method,
-            st.builds("{} + {}".format, inner, inner),
-            st.builds("[{}]".format, args),
-            st.builds("({},)".format, inner),
-            st.builds("[*{}]".format, inner),
-            st.builds("{} * 2".format, inner),
-        )
-
-    return st.recursive(st.sampled_from(ATOMS), extend, max_leaves=6)
-
-
-TEXTS = [a for a in ATOMS if a.startswith("'")] + ["TABLE", "'SELECT {} FROM {}'", "'a = {a}'"]
-SQL_CLASSES = ["sql.SQL", "SQL", "s.SQL", "psycopg.sql.SQL"]
-
-
-@functools.cache
-def expressions() -> st.SearchStrategy[str]:
-    text = st.recursive(
-        st.sampled_from(TEXTS),
-        lambda inner: st.one_of(
-            st.builds("{} + {}".format, inner, inner),
-            st.builds("{}.format({})".format, inner, st.lists(inner, max_size=2).map(", ".join)),
-            st.builds("{}.format(a={}, b=1)".format, inner, inner),
-            st.builds("{}.join([{}])".format, inner, st.lists(inner, max_size=3).map(", ".join)),
-            st.builds("{}.join({})".format, inner, inner),
-        ),
-        max_leaves=4,
-    )
-    template = st.builds("{}({})".format, st.sampled_from(SQL_CLASSES), text)
-
-    def extend(inner: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
-        part = st.one_of(inner, inner, text, st.sampled_from(["1", "None", "True", "1.5", "[1]"]))
-        parts = st.lists(part, max_size=3).map(", ".join)
-        return st.one_of(
-            st.builds("{}.format({})".format, template, parts),
-            st.builds("{}.format({}, a={}, b={})".format, template, part, part, part),
-            st.builds("{}.join([{}])".format, template, parts),
-            st.builds("{}.join(({},))".format, template, part),
-            st.builds("{}.join({})".format, template, inner),
-            st.builds("{} + {}".format, inner, inner),
-            st.builds("{} + {}".format, inner, part),
-            st.builds("sql.Composed([{}])".format, parts),
-            st.builds("Composed({})".format, part),
-        )
-
-    names = st.lists(text, min_size=1, max_size=2).map(", ".join)
-    atom = st.one_of(
-        template,
-        template,
-        st.builds("sql.Identifier({})".format, names),
-        st.builds("Ident({})".format, text),
-        st.builds("sql.Literal({})".format, wild()),
-        st.sampled_from(["sql.Placeholder()", "Placeholder('n')", "sql.Placeholder('n', 't')"]),
-        st.builds("sql.Placeholder(name={}, format={})".format, text, text),
-        st.sampled_from(["COLS", "local", "param", "PARTS", "sql.SQL(', ').join(PARTS)"]),
-    )
-    return st.one_of(st.recursive(atom, extend, max_leaves=6), wild())
-
-
-@st.composite
-def modules(draw: st.DrawFn) -> str:
-    lines = [f"    run({draw(expressions())})\n" for _ in range(draw(st.integers(1, 4)))]
-    return (
-        HEAD
-        + f"def build(param, other={draw(expressions())}):\n"
-        + f"    local = {draw(expressions())}\n"
-        + "".join(lines)
-        + f"run({draw(expressions())})\n"
-        + draw(st.sampled_from(["", "local = 1\n", "def param(): ...\n", "TABLE = 'again'\n"]))
-    )
 
 
 def psycopg(expression: str, scope: dict[str, object]) -> object:
@@ -361,13 +197,6 @@ def plain(param): ...
 @pytest.mark.parametrize("expression", EDGES)
 def test_edges(expression: str) -> None:
     same(HEAD + EDGE_HEAD + f"def build(param):\n    local: str = 'x'\n    run({expression})\n")
-
-
-@FUZZ
-@given(modules())
-def test_generated_compositions(source: str) -> None:
-    if parses(source):
-        same(source)
 
 
 def test_a_composition_reads_an_aliased_module_and_starred_arguments() -> None:

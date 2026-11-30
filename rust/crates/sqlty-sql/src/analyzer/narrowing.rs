@@ -830,177 +830,120 @@ mod tests {
             .collect()
     }
 
+    fn check(cases: &[(&str, &str)]) {
+        for (sql, expected) in cases {
+            assert_eq!(marks(sql), *expected, "{sql}");
+        }
+    }
+
     #[test]
+    #[rustfmt::skip]
     fn test_where_narrows_columns() {
-        assert_eq!(marks("SELECT a, b FROM t"), "NN");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a IS NOT NULL"), "-N");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a = 1"), "-N");
-        assert_eq!(marks("SELECT a, b FROM t WHERE 1 < a"), "-N");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a = b"), "--");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a IN (1, 2)"), "-N");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a BETWEEN 1 AND 2"), "-N");
-        assert_eq!(marks("SELECT a, c FROM t WHERE c LIKE 'x%'"), "N-");
-        assert_eq!(
-            marks("SELECT a, b FROM t WHERE a > 1 AND b IS NOT NULL"),
-            "--"
-        );
-        assert_eq!(marks("SELECT a, b FROM t WHERE NOT (a IS NULL)"), "-N");
-        assert_eq!(marks("SELECT a FROM t WHERE (a IS NOT NULL)"), "-");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a IS TRUE"), "-N");
-        assert_eq!(marks("SELECT a, b FROM t WHERE a > 1 IS TRUE"), "-N");
-        assert_eq!(marks("SELECT * FROM t WHERE a IS NOT NULL"), "--NN-");
+        check(&[
+            ("SELECT a, b FROM t", "NN"),
+            ("SELECT a, b FROM t WHERE a IS NOT NULL", "-N"),
+            ("SELECT a, b FROM t WHERE a = 1", "-N"),
+            ("SELECT a, b FROM t WHERE 1 < a", "-N"),
+            ("SELECT a, b FROM t WHERE a = b", "--"),
+            ("SELECT a, b FROM t WHERE a IN (1, 2)", "-N"),
+            ("SELECT a, b FROM t WHERE a BETWEEN 1 AND 2", "-N"),
+            ("SELECT a, c FROM t WHERE c LIKE 'x%'", "N-"),
+            ("SELECT a, b FROM t WHERE a > 1 AND b IS NOT NULL", "--"),
+            ("SELECT a, b FROM t WHERE NOT (a IS NULL)", "-N"),
+            ("SELECT a FROM t WHERE (a IS NOT NULL)", "-"),
+            ("SELECT a, b FROM t WHERE a IS TRUE", "-N"),
+            ("SELECT a, b FROM t WHERE a > 1 IS TRUE", "-N"),
+            ("SELECT * FROM t WHERE a IS NOT NULL", "--NN-"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_conditions_that_prove_nothing() {
-        assert_eq!(marks("SELECT a FROM t WHERE a IS NULL"), "N");
-        assert_eq!(marks("SELECT a FROM t WHERE a IS NOT DISTINCT FROM 1"), "N");
-        assert_eq!(marks("SELECT a FROM t WHERE a IS NOT TRUE"), "N");
-        assert_eq!(marks("SELECT a FROM t WHERE NOT (a > 1)"), "-");
-        assert_eq!(marks("SELECT a FROM t WHERE a = ALL (ARRAY[1])"), "N");
-        assert_eq!(marks("SELECT a FROM t WHERE a > 1 OR b > 1"), "N");
-        assert_eq!(marks("SELECT a FROM t WHERE a > 1 OR a IS NOT NULL"), "-");
-        assert_eq!(marks("SELECT a, b FROM t WHERE COALESCE(a, b) > 1"), "NN");
-        assert_eq!(
-            marks("SELECT a FROM t WHERE a IS NULL OR a > 1 AND false"),
-            "N"
-        );
+        check(&[
+            ("SELECT a FROM t WHERE a IS NULL", "N"),
+            ("SELECT a FROM t WHERE a IS NOT DISTINCT FROM 1", "N"),
+            ("SELECT a FROM t WHERE a IS NOT TRUE", "N"),
+            ("SELECT a FROM t WHERE NOT (a > 1)", "-"),
+            ("SELECT a FROM t WHERE a = ALL (ARRAY[1])", "N"),
+            ("SELECT a FROM t WHERE a > 1 OR b > 1", "N"),
+            ("SELECT a FROM t WHERE a > 1 OR a IS NOT NULL", "-"),
+            ("SELECT a, b FROM t WHERE COALESCE(a, b) > 1", "NN"),
+            ("SELECT a FROM t WHERE a IS NULL OR a > 1 AND false", "N"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_narrowing_through_expressions() {
-        assert_eq!(marks("SELECT a, b FROM t WHERE a + 1 > 1"), "-N");
-        assert_eq!(marks("SELECT a, c FROM t WHERE lower(c) = 'x'"), "N-");
-        assert_eq!(marks("SELECT a FROM t WHERE a::BIGINT = 1"), "-");
-        assert_eq!(
-            marks("SELECT lower(c) FROM t WHERE lower(c) IS NOT NULL"),
-            "-"
-        );
-        assert_eq!(
-            marks("SELECT lower(c), upper(c), c FROM t WHERE lower(c) IS NOT NULL"),
-            "---"
-        );
+        check(&[
+            ("SELECT a, b FROM t WHERE a + 1 > 1", "-N"),
+            ("SELECT a, c FROM t WHERE lower(c) = 'x'", "N-"),
+            ("SELECT a FROM t WHERE a::BIGINT = 1", "-"),
+            ("SELECT lower(c) FROM t WHERE lower(c) IS NOT NULL", "-"),
+            ("SELECT lower(c), upper(c), c FROM t WHERE lower(c) IS NOT NULL", "---"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_json_key_test_does_not_narrow_the_accessor() {
-        assert_eq!(
-            marks("SELECT doc -> 'k', doc ->> 'k', doc -> 'j' FROM t WHERE doc ? 'k'"),
-            "NNN"
-        );
-        assert_eq!(
-            marks("SELECT doc -> 'k', doc ->> 'k' FROM t WHERE doc -> 'k' IS NOT NULL AND doc ->> 'k' IS NOT NULL"),
-            "N-"
-        );
-        assert_eq!(marks("SELECT doc -> 'k' FROM t WHERE NOT doc ? 'k'"), "N");
+        check(&[
+            ("SELECT doc -> 'k', doc ->> 'k', doc -> 'j' FROM t WHERE doc ? 'k'", "NNN"),
+            ("SELECT doc -> 'k', doc ->> 'k' FROM t WHERE doc -> 'k' IS NOT NULL AND doc ->> 'k' IS NOT NULL", "N-"),
+            ("SELECT doc -> 'k' FROM t WHERE NOT doc ? 'k'", "N"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_right_side_of_and_and_or() {
-        assert_eq!(
-            marks("SELECT a IS NOT NULL AND a > 1, a > 1 AND a IS NOT NULL, a IS NULL OR a > 1 FROM t"),
-            "-N-"
-        );
-        assert_eq!(
-            marks("SELECT a > 1 AND b > 1, a IS NULL AND b > 1 FROM t"),
-            "NN"
-        );
+        check(&[
+            ("SELECT a IS NOT NULL AND a > 1, a > 1 AND a IS NOT NULL, a IS NULL OR a > 1 FROM t", "-N-"),
+            ("SELECT a > 1 AND b > 1, a IS NULL AND b > 1 FROM t", "NN"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_case_branches_see_their_condition() {
-        assert_eq!(
-            marks("SELECT CASE WHEN a IS NOT NULL THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 0 ELSE a END FROM t"),
-            "--"
-        );
-        assert_eq!(
-            marks("SELECT CASE WHEN a IS NULL THEN a ELSE 0 END, CASE WHEN a > 1 THEN a ELSE 0 END FROM t"),
-            "N-"
-        );
-        assert_eq!(
-            marks("SELECT CASE a WHEN 1 THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 1 WHEN b IS NULL THEN 2 ELSE a + b END FROM t"),
-            "--"
-        );
-        assert_eq!(marks("SELECT CASE WHEN a IS NULL THEN 1 END FROM t"), "N");
+        check(&[
+            ("SELECT CASE WHEN a IS NOT NULL THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 0 ELSE a END FROM t", "--"),
+            ("SELECT CASE WHEN a IS NULL THEN a ELSE 0 END, CASE WHEN a > 1 THEN a ELSE 0 END FROM t", "N-"),
+            ("SELECT CASE a WHEN 1 THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 1 WHEN b IS NULL THEN 2 ELSE a + b END FROM t", "--"),
+            ("SELECT CASE WHEN a IS NULL THEN 1 END FROM t", "N"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_inner_join_conditions_narrow() {
-        assert_eq!(
-            marks(
-                "SELECT t.id, u.id, u.n FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL"
-            ),
-            "--N"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.n > 1"),
-            "--"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NULL"),
-            "-N"
-        );
-        assert_eq!(
-            marks(
-                "SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE t.id = 1 OR u.id = 1"
-            ),
-            "-N"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id FROM t RIGHT JOIN u ON u.t_id = t.id WHERE t.id = 1"),
-            "--"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id FROM t FULL JOIN u ON u.t_id = t.id WHERE t.id = 1"),
-            "-N"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id AND u.n IS NOT NULL"),
-            "-N"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id, v.id FROM t LEFT JOIN u ON u.t_id = t.id JOIN t v ON v.id = u.n"),
-            "---"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL AND u.n IS NULL"),
-            "--"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id, v.id FROM t JOIN u ON u.t_id = t.id RIGHT JOIN t v ON v.id = u.n"),
-            "NN-"
-        );
-        assert_eq!(
-            marks("SELECT t.id, u.id, v.id FROM t LEFT JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id"),
-            "-NN"
-        );
-        assert_eq!(
-            marks(
-                "SELECT t.id, u.id, v.id FROM t JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id"
-            ),
-            "---"
-        );
+        check(&[
+            ("SELECT t.id, u.id, u.n FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL", "--N"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.n > 1", "--"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NULL", "-N"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE t.id = 1 OR u.id = 1", "-N"),
+            ("SELECT t.id, u.id FROM t RIGHT JOIN u ON u.t_id = t.id WHERE t.id = 1", "--"),
+            ("SELECT t.id, u.id FROM t FULL JOIN u ON u.t_id = t.id WHERE t.id = 1", "-N"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id AND u.n IS NOT NULL", "-N"),
+            ("SELECT t.id, u.id, v.id FROM t LEFT JOIN u ON u.t_id = t.id JOIN t v ON v.id = u.n", "---"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL AND u.n IS NULL", "--"),
+            ("SELECT t.id, u.id, v.id FROM t JOIN u ON u.t_id = t.id RIGHT JOIN t v ON v.id = u.n", "NN-"),
+            ("SELECT t.id, u.id, v.id FROM t LEFT JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "-NN"),
+            ("SELECT t.id, u.id, v.id FROM t JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "---"),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_narrowing_stays_inside_the_select() {
-        assert_eq!(
-            marks("SELECT d.a FROM (SELECT a FROM t) d WHERE d.a IS NOT NULL"),
-            "-"
-        );
-        assert_eq!(
-            marks("SELECT a, (SELECT a FROM t t2 WHERE t2.id = t.id) FROM t WHERE a IS NOT NULL"),
-            "-N"
-        );
-        assert_eq!(
-            marks("SELECT a, (SELECT max(a) FROM t t2) FROM t WHERE a IS NOT NULL"),
-            "-N"
-        );
-        assert_eq!(
-            marks("SELECT (SELECT t.a) FROM t WHERE t.a IS NOT NULL"),
-            "-"
-        );
-        assert_eq!(marks("SELECT (SELECT t.a) FROM t"), "N");
+        check(&[
+            ("SELECT d.a FROM (SELECT a FROM t) d WHERE d.a IS NOT NULL", "-"),
+            ("SELECT a, (SELECT a FROM t t2 WHERE t2.id = t.id) FROM t WHERE a IS NOT NULL", "-N"),
+            ("SELECT a, (SELECT max(a) FROM t t2) FROM t WHERE a IS NOT NULL", "-N"),
+            ("SELECT (SELECT t.a) FROM t WHERE t.a IS NOT NULL", "-"),
+            ("SELECT (SELECT t.a) FROM t", "N"),
+        ]);
     }
 
     #[test]

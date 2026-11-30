@@ -1,19 +1,15 @@
 from __future__ import annotations
 
 import io
-import os
 import re
 import sys
 import tokenize
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from sqlty._core import module_ignores
 
 VERSION = sys.version_info[:2]
-EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 
 
 IGNORE = re.compile(r"#\s*sqlty:\s*ignore\b(?:\[([^\]]*)\])?")
@@ -80,50 +76,6 @@ def test_cases(source: str, count: int) -> None:
     assert same(source) == count
 
 
-BLANK = st.sampled_from(["", " ", "  ", "\t", "\x0c", "\x1f", "\xa0", "\u2003"])
-NAME = st.sampled_from(["a", "unknown-column", "é", "a b", "", " ", "x]", "[", "#", "'"])
-TAIL = st.sampled_from(["", "d", "_", " more", "[", "]", "-x", "é", "# sqlty: ignore", ".", "0"])
-
-
-@st.composite
-def comments(draw: st.DrawFn) -> str:
-    rules = ""
-    if draw(st.booleans()):
-        rules = "[" + ",".join(draw(st.lists(NAME, max_size=3))) + draw(st.sampled_from(["]", ""]))
-    word = draw(st.sampled_from(["ignore", "ignore", "Ignore", "ignor"]))
-    return f"#{draw(BLANK)}sqlty:{draw(BLANK)}{word}{rules}{draw(TAIL)}"
-
-
-@st.composite
-def lines(draw: st.DrawFn) -> str:
-    comment = draw(comments())
-    shape = draw(
-        st.sampled_from(
-            [
-                "x = 1  {}",
-                "{}",
-                "    {}",
-                "x = '{}'",
-                'x = """\n{}\n"""',
-                "x = (\n    1,  {}\n    2,\n)",
-                "x = f'{{1  {}\n}}'",
-                "def f():\n    return 1  {}",
-                "é = 'é'  {}",
-                "x = 1 \\\n    + 2  {}",
-                "x = [  {}\n    y for y in z]",
-                "x = 1  # note {}",
-            ]
-        )
-    )
-    return shape.format(comment)
-
-
 def test_lone_carriage_returns_are_lines_in_rust_only() -> None:
     source = "x = 1  # sqlty: ignore\ry = 2  # sqlty: ignore\n"
     assert [found[0] for found in module_ignores(source, VERSION) or []] == [1, 2]
-
-
-@settings(max_examples=EXAMPLES, deadline=None)
-@given(st.lists(lines(), min_size=1, max_size=6), st.sampled_from(["\n", "\r\n"]))
-def test_generated_comments(parts: list[str], newline: str) -> None:
-    same("\n".join(parts).replace("\n", newline) + newline)

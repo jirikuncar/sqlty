@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import functools
 import ipaddress
 import re
+import sys
 import typing
 import uuid
 
 import pydantic
 import pytest
+from pydantic import networks, types
 
+from sqlty._core import type_definitions
 from sqlty.core import check_source
-from tests.type_oracle import pydantic_types
 
 UTC = datetime.UTC
 TEXT = [
@@ -72,8 +75,40 @@ COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
 
 
 _IP = {"IPvAnyAddress", "IPvAnyInterface", "IPvAnyNetwork"}
-_FLOATS = {name for name, (tp, _) in pydantic_types.TYPES.items() if tp is float} | {"confloat"}
-_NUMBERS = {name for name, (tp, _) in pydantic_types.TYPES.items() if tp is int} | _FLOATS
+_FLOATS = {
+    "PositiveFloat",
+    "NegativeFloat",
+    "NonNegativeFloat",
+    "NonPositiveFloat",
+    "FiniteFloat",
+    "confloat",
+}
+_NUMBERS = {"PositiveInt", "NegativeInt", "NonNegativeInt", "NonPositiveInt"} | _FLOATS
+UNKNOWN = {
+    "AllowInfNan",
+    "Base64Encoder",
+    "DirectoryPath",
+    "Discriminator",
+    "EncodedBytes",
+    "EncodedStr",
+    "EncoderProtocol",
+    "FailFast",
+    "FilePath",
+    "GetPydanticSchema",
+    "ImportString",
+    "NewPath",
+    "OnErrorOmit",
+    "Secret",
+    "SocketPath",
+    "Strict",
+    "StringConstraints",
+    "Tag",
+    "confrozenset",
+    "conset",
+    "UrlConstraints",
+    "validate_email",
+}
+STRICT = {"StrictInt", "StrictFloat", "StrictBool", "StrictStr", "StrictBytes"}
 
 EXCEPTIONS = [
     (
@@ -125,21 +160,38 @@ EXCEPTIONS = [
 ]
 
 
+def _annotation(name: str) -> str:
+    if name == "conlist":
+        return "pydantic.conlist(int)"
+    if name.startswith("con"):
+        return f"pydantic.{name}()"
+    return f"pydantic.{name}[int]" if name == "Json" else f"pydantic.{name}"
+
+
+@functools.cache
+def _known() -> list[str]:
+    names = sorted({*types.__all__, *networks.__all__})
+    fields = "".join(f"    {name}: {_annotation(name)}\n" for name in names)
+    source = f"import pydantic\nclass R(pydantic.BaseModel):\n{fields}"
+    found = type_definitions(source, None, sys.version_info[:2])
+    assert found is not None
+    line = next(line for line in found[0].splitlines() if line.startswith("field_types: "))
+    unknown = line.removeprefix("field_types: ").split("; ")
+    return [name for name in names if f"{name}=None" not in unknown]
+
+
 def _types() -> dict[str, tuple[str, typing.Any]]:
-    found = {
-        name: (f"pydantic.{name}", getattr(pydantic, name))
-        for name in [*pydantic_types.TYPES, *pydantic_types.NETWORKS]
-    }
-    found |= {
-        name: (f"pydantic.{name}(int)", getattr(pydantic, name)(int))
-        if name == "conlist"
-        else (f"pydantic.{name}()", getattr(pydantic, name)())
-        for name in pydantic_types.CONSTRAINED
-    }
-    found |= {
-        name: (f"pydantic.{name}[int]", getattr(pydantic, name)[int])
-        for name in pydantic_types.GENERIC
-    }
+    found = {}
+    for name in sorted(set(_known()) - STRICT):
+        annotation = _annotation(name)
+        tp = getattr(pydantic, name)
+        if name == "conlist":
+            tp = tp(int)
+        elif name.startswith("con"):
+            tp = tp()
+        elif name == "Json":
+            tp = tp[int]
+        found[name] = (annotation, tp)
     return found
 
 
@@ -179,12 +231,4 @@ def test_pydantic_agrees(name: str) -> None:
 
 
 def test_table_covers_pydantic() -> None:
-    from pydantic import networks, types
-
-    from tests.type_oracle.ast_fields import _STRICT_TYPES
-
-    table = [*pydantic_types.TYPES, *pydantic_types.CONSTRAINED, *pydantic_types.GENERIC]
-    assert sorted(types.__all__) == sorted([*table, *_STRICT_TYPES, *pydantic_types.UNKNOWN_TYPES])
-    assert sorted(networks.__all__) == sorted(
-        [*pydantic_types.NETWORKS, *pydantic_types.UNKNOWN_NETWORKS]
-    )
+    assert sorted({*types.__all__, *networks.__all__} - set(_known())) == sorted(UNKNOWN)

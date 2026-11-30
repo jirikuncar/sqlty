@@ -10,7 +10,6 @@ import pytest
 from sqlty._core import module_ignores, query_sites
 from sqlty.core import ParsedSource, Settings, check_source
 from tests._core_views import main
-from tests.type_oracle.outline import classes, outline
 
 SCHEMA = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n"
 
@@ -65,11 +64,23 @@ def tokenized(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     return calls
 
 
-def test_check_source_parses_nothing(parses):
-    source = HELPER + USER_TYPE.replace("from pkg.db import fetch_all\n", "")
-    diagnostics = check_source(source, Settings(schema_sql=SCHEMA))
-    assert [d["rule"] for d in diagnostics] == []
+WIDE_COMMENT = (
+    "        #     " + " ".join(["-" * 29, "x:", " " * 20, "8.8MB", " " * 20, "# s.memory"]) + "\n"
+)
+
+
+# fmt: off
+@pytest.mark.parametrize(("source", "settings"), [
+    (HELPER + USER_TYPE.replace("from pkg.db import fetch_all\n", ""), Settings(schema_sql=SCHEMA)),
+    (PLAIN, Settings()),
+    ('import os\nq = SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER")\n', Settings()),
+    (WIDE_COMMENT * 40, Settings()),
+], ids=["helper-and-row-type", "marker-free", "wrapper-without-row-type", "dashes-in-wide-comments"])
+# fmt: on
+def test_check_source_parses_and_tokenizes_nothing(source, settings, parses, tokenized):
+    assert check_source(source, settings) == []
     assert not parses
+    assert not tokenized
 
 
 def test_helper_calls_bound_the_work(monkeypatch):
@@ -107,12 +118,6 @@ def test_cli_parses_nothing(tmp_path, monkeypatch, parses, tokenized, capsys):
     assert not tokenized
 
 
-def test_marker_free_file_is_neither_parsed_nor_tokenized(parses, tokenized):
-    assert check_source(PLAIN) == []
-    assert not parses
-    assert not tokenized
-
-
 @pytest.mark.parametrize(
     "source", ['q = "-" "-sql\\nSELECT 1"', 'q = ("-"  # split\n     "-sql\\nSELECT 1")']
 )
@@ -128,23 +133,6 @@ def test_rust_reads_ignore_comments_as_tokenize_does() -> None:
     ]
 
 
-def test_dashes_in_wide_comments_are_skipped_quickly(parses, tokenized):
-    line = (
-        "        #     "
-        + " ".join(["-" * 29, "x:", " " * 20, "8.8MB", " " * 20, "# s.memory"])
-        + "\n"
-    )
-    assert check_source(line * 40) == []
-    assert not parses
-    assert not tokenized
-
-
-def test_wrapper_without_row_type_is_not_parsed(parses):
-    source = 'import os\nq = SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER")\n'
-    assert check_source(source) == []
-    assert not parses
-
-
 def test_parsed_source_is_reused(parses):
     parsed = ParsedSource(HELPER + USER_TYPE)
     assert check_source(parsed, Settings(schema_sql=SCHEMA)) == check_source(
@@ -156,10 +144,8 @@ def test_parsed_source_is_reused(parses):
 def test_parsed_source_facts():
     parsed = ParsedSource("import typing as t\nclass A:\n    class B: ...\nf(g(1))\n")
     assert parsed.typing_aliases == {"t": "typing"}
-    assert [c.name for c in classes(parsed)] == ["A", "B"]
     assert parsed.facts is not None and parsed.facts.names == ["f", "g"]
     assert ParsedSource("def f(:").facts is None
-    assert outline(ParsedSource("def f(:")) is None
 
 
 def test_what_rust_does_not_model_is_reported_unchecked():

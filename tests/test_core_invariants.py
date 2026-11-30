@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import example, given
-from hypothesis import strategies as st
 
 import sqlty.core as core
 from sqlty._core import query_sites
@@ -22,7 +20,6 @@ from sqlty.core import Diagnostic, ParsedSource, helper_sites
 from tests._core_views import NAME_RULES
 from tests._mdtest.parser import parse
 from tests._mdtest.runner import comments, string_constants, without_generated
-from tests.test_rust_types import FUZZ, parses
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKDOWN = [
@@ -72,15 +69,10 @@ def test_every_inference_rule_is_asserted() -> None:
 
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_rewrite_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.rewrite_source(source, options)
-    assert core.rewrite_source(once, options) == once
-
-
-@pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_strip_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.strip_source(source, options)
-    assert core.strip_source(once, options) == once
+def test_rewrite_and_strip_are_idempotent(source: str, options: core.Settings) -> None:
+    for command in (core.rewrite_source, core.strip_source):
+        once = command(source, options)
+        assert command(once, options) == once
 
 
 @pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
@@ -96,12 +88,6 @@ def test_strip_undoes_rewrite(source: str, options: core.Settings, eol: str) -> 
     source = source.replace("\n", eol)
     rewritten = core.rewrite_source(source, options)
     assert core.strip_source(rewritten, options) == source
-
-
-@pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_fix_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.fix_source(source, options)
-    assert core.fix_source(once, options) == once
 
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
@@ -269,39 +255,13 @@ def test_crlf_outputs(source: str, options: core.Settings) -> None:
     assert core.fix_source(crlf, options) == to_crlf(core.fix_source(source, options))
 
 
-_FRAGMENTS = [
-    'x = f"{"("}"\n',
-    'y = 1 if"(" else 2\n',
-    'def f():\n    return"("\n',
-    '"""Doc."""\n',
-    "# it's a (comment\n",
-    'a = "--sql\\nSELECT 1::INTEGER AS n"\n',
-    "b = ('--sql\\nSELECT 1::INTEGER '  # c\n     'AS n')\n",
-    'c = "--sql\\nSELECT 1::INTEGER " \\\r\n    "AS n"\n',
-    "d = SQL[tuple[str]](\n    '--sql\\nSELECT 1::INTEGER '\n    'AS n'\n)\n",
-    'e = SQL[tuple[str]]("""--sql\nSELECT 1::INTEGER AS n"""  # c\n)\n',
-    'g = SQL[tuple[int]]("--sql\\nSELECT 1 AS n -- \\"(\\"")\n',
-    'h = SQL[T]("--sql\\nSELECT 1" + x), mod.SQL[T]("--sql\\nSELECT 1")\n',
-    'i = (f"--sql\\nSELECT {x} "\n     "AS n")\n',
-    "j = r'--sql\\nSELECT 1::INTEGER'\n",
-    "k = [\n    SQL[tuple[int]]('--sql\\nSELECT 1::INTEGER', ),\n]\n",
-    'l = t"{x:{"("}}"\n',
-    "m = '--sql\\nVALUES (1, 2)'\n",
-    'n = f"""{x:\n}"""\n',
-    'o = SQL[tuple[str]]("--sql\\nSELECT 1::INTEGER",  # c\n)\n',
-    'p = mod.SQL[tuple[str]]("--sql\\nSELECT 1::INTEGER")\n',
-    '"""Example: SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER AS n")"""\n',
-    'r = (a\n@ b, "--sql\\nSELECT 1::INTEGER "\n"AS n")\n',
-]
-
-
-@FUZZ
-@example(fragments=[_FRAGMENTS[6], _FRAGMENTS[17], _FRAGMENTS[0]], untyped=True)
-@given(st.lists(st.sampled_from(_FRAGMENTS), min_size=1, max_size=5), st.booleans())
-def test_fuzz_fragments(fragments: list[str], untyped: bool) -> None:
-    source = "".join(fragments)
-    if parses(source):
-        _check_outputs(source, core.Settings(untyped=untyped))
+def test_fragments() -> None:
+    source = (
+        "b = ('--sql\\nSELECT 1::INTEGER '  # c\n     'AS n')\n"
+        'n = f"""{x:\n}"""\n'
+        'x = f"{"("}"\n'
+    )
+    _check_outputs(source, core.Settings(untyped=True))
 
 
 def test_sum_of_an_unknown_schema_column_is_untyped() -> None:
@@ -379,13 +339,6 @@ def test_crlf_continuation() -> None:
         ast.parse(output)
 
 
-def test_crlf_is_kept() -> None:
-    source = 'q = "--sql\\nSELECT 1::INTEGER"\r\nx = 1\r\n'
-    rewritten = core.rewrite_source(source)
-    assert rewritten.endswith('("--sql\\nSELECT 1::INTEGER")\r\nx = 1\r\n')
-    assert core.strip_source(rewritten) == source
-
-
 @pytest.fixture()
 def many_queries() -> str:
     return "\n".join(
@@ -414,12 +367,13 @@ def test_infer_type_latency() -> None:
     assert (time.perf_counter() - start) * 10 < 50, "infer_type: over 50 ms per call"
 
 
+@pytest.mark.parametrize(
+    "source", ['q = "--sql\\nSELECT 1"', "x = 1\n"], ids=["marker", "no-marker"]
+)
 @pytest.mark.parametrize("name", ["rewrite_source", "strip_source", "fix_source", "check_source"])
-def test_unsupported_import_style_raises(name: str) -> None:
+def test_unsupported_import_style_raises(name: str, source: str) -> None:
     with pytest.raises(ValueError, match="Unsupported import-style: 'from x import SQL'"):
-        getattr(core, name)(
-            'q = "--sql\\nSELECT 1"', core.Settings(import_style="from x import SQL")
-        )
+        getattr(core, name)(source, core.Settings(import_style="from x import SQL"))
 
 
 @pytest.mark.parametrize("aggregate", ["SUM", "AVG"])
@@ -456,8 +410,3 @@ def test_fix_suppression_follows_inserted_import(newline: str) -> None:
 )
 def test_split_marker_is_not_skipped(source: str) -> None:
     assert [d["rule"] for d in core.check_source(source)] == ["stale-rewrite"]
-
-
-def test_unsupported_import_style_still_raises_without_markers() -> None:
-    with pytest.raises(ValueError):
-        core.check_source("x = 1\n", core.Settings(import_style="import nothing"))

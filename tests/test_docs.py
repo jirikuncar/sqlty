@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pygments.lexers import get_lexer_by_name
 
 import sqlty
@@ -37,10 +38,6 @@ MODULES = sorted(
     m.name
     for m in pkgutil.walk_packages(sqlty.__path__, "sqlty.")
     if not m.name.endswith("__main__") and m.name != "sqlty._core"
-)
-ORACLE = sorted(
-    m.name
-    for m in pkgutil.walk_packages([str(ROOT / "tests" / "type_oracle")], "tests.type_oracle.")
 )
 WITH_EXAMPLES = {"sqlty", "sqlty.core"}
 
@@ -267,7 +264,7 @@ def test_python_api_table_lists_every_core_function() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["sqlty", "sqlty.drivers.psycopg", "sqlty.drivers.asyncpg", *MODULES, *ORACLE]
+    "name", ["sqlty", "sqlty.drivers.psycopg", "sqlty.drivers.asyncpg", *MODULES]
 )
 def test_module_doctests(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """``>>>`` examples in docstrings match what the code returns."""
@@ -307,8 +304,6 @@ def test_pygments_lexer_colors_sql_in_query_strings() -> None:
 
 
 def test_rule_docs() -> None:
-    import yaml
-
     assert {p.stem for p in RULE_DOCS.glob("*.md")} == set(RULES)
     orders: list[int] = []
     for rule in RULES.values():
@@ -359,8 +354,6 @@ SITE_PAGES = sorted(ROOT.glob("docs/**/*.md"))
 
 @pytest.mark.parametrize("page", SITE_PAGES, ids=[str(p.relative_to(ROOT)) for p in SITE_PAGES])
 def test_page_fits_search_results(page: Path) -> None:
-    import yaml
-
     text = page.read_text()
     meta = yaml.safe_load(text.split("---\n", 2)[1]) if text.startswith("---\n") else {}
     heading = meta.get("title") or re.search(r"^# (.+)$", text, re.M)[1]
@@ -395,8 +388,6 @@ def test_links(page: Path) -> None:
     "skill", sorted(ROOT.glob("skills/*/SKILL.md")), ids=lambda p: p.parent.name
 )
 def test_agent_skill_frontmatter(skill: Path) -> None:
-    import yaml
-
     text = skill.read_text()
     assert text.startswith("---\n"), skill
     _, front, body = text.split("---\n", 2)
@@ -477,22 +468,14 @@ COMPARISONS = [ROOT / "docs" / "alternatives.md", *sorted((ROOT / "docs").glob("
 
 
 @pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
-def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
-    import yaml
-
+def test_comparison_page_is_verified_and_has_search_metadata(page: Path) -> None:
     cargo = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())
-    meta = yaml.safe_load(page.read_text().split("---\n", 2)[1])
+    text = page.read_text()
+    meta = yaml.safe_load(text.split("---\n", 2)[1])
     assert meta["verified"] == cargo["workspace"]["package"]["version"], (
         "see the release skill: re-verify the page"
     )
-
-
-@pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
-def test_comparison_page_has_search_metadata(page: Path) -> None:
-    import yaml
-
-    text = page.read_text()
-    assert yaml.safe_load(text.split("---\n", 2)[1])["keywords"]
+    assert meta["keywords"]
     assert page.name == "alternatives.md" or "\n## Common questions\n\n### " in text
 
 

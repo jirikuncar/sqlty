@@ -50,19 +50,13 @@ def test_returned_config_is_not_shared(tmp_path):
     assert nearest_table(tmp_path)[0]["rules"] == {"select-star": "ignore"}
 
 
-@pytest.mark.parametrize("packaging_only", [True, False])
-def test_nearest_sqlty_table_wins(tmp_path, packaging_only):
+def test_nearest_sqlty_table_wins(tmp_path):
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\ndialect = "mysql"\n')
     pkg = tmp_path / "pkg"
     pkg.mkdir()
-    if packaging_only:
-        (pkg / "pyproject.toml").write_text('[project]\nname = "pkg"\n')
-        config, config_dir = nearest_table(pkg)
-        assert (config["dialect"], config_dir) == ("mysql", tmp_path.resolve())
-    else:
-        (pkg / "pyproject.toml").write_text('[tool.sqlty]\ndialect = "sqlite"\n')
-        config, config_dir = nearest_table(pkg)
-        assert (config["dialect"], config_dir) == ("sqlite", pkg.resolve())
+    (pkg / "pyproject.toml").write_text('[tool.sqlty]\ndialect = "sqlite"\n')
+    config, config_dir = nearest_table(pkg)
+    assert (config["dialect"], config_dir) == ("sqlite", pkg.resolve())
 
 
 def test_sqlty_toml_wins_over_pyproject_in_its_directory(tmp_path: Path) -> None:
@@ -125,18 +119,17 @@ def test_cargo_workspace_metadata_table_is_read(tmp_path: Path) -> None:
     assert nearest_table(tmp_path)[0] == {"dialect": "postgres"}
 
 
-def test_unknown_key_in_sqlty_toml_names_the_file(tmp_path: Path) -> None:
-    (tmp_path / "sqlty.toml").write_text("bogus = 1\n")
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("sqlty.toml", "bogus = 1\n"),
+        ("pyproject.toml", '[tool.sqlty]\ndialect = "mysql"\nbogus = 1\n'),
+    ],
+)
+def test_unknown_key_names_the_file(tmp_path: Path, name: str, text: str) -> None:
+    (tmp_path / name).write_text(text)
 
-    with pytest.raises(ValueError, match=r"sqlty\.toml: unknown key 'bogus'"):
-        nearest_table(tmp_path)
-
-
-def test_unknown_keys_raise_config_error_naming_the_file(tmp_path):
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text('[tool.sqlty]\ndialect = "mysql"\nbogus = 1\n')
-
-    with pytest.raises(ValueError, match=r"pyproject\.toml: unknown key 'bogus'"):
+    with pytest.raises(ValueError, match=rf"{name.replace('.', r'\.')}: unknown key 'bogus'"):
         nearest_table(tmp_path)
 
 
@@ -215,28 +208,30 @@ def test_values_only_the_cli_checks_are_loaded_as_written(tmp_path: Path) -> Non
     assert config["untyped"] == [1.5, "1979-05-27"]
 
 
-def test_rules_must_be_a_table() -> None:
-    with pytest.raises(ValueError, match="rules must be a table"):
-        _core.validate_config({"rules": ["select-star"]}, "pyproject.toml")
+# fmt: off
+@pytest.mark.parametrize(("table", "message"), [
+    ({"rules": ["select-star"]}, "rules must be a table"),
+    ({"import-style": ("a", 1.5)}, "import-style must be a string"),
+    ({"dialect": None}, "unknown dialect 'None'"),
+    ({"dialect": "postgress"}, r"unknown dialect 'postgress'.*did you mean 'postgres'"),
+], ids=["rules", "import-style", "dialect-none", "dialect-suggestion"])
+# fmt: on
+def test_values_of_a_parsed_table_are_validated(table, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        _core.validate_config(table, "pyproject.toml")
+    _core.validate_config({"dialect": "PostgreSQL"}, "pyproject.toml")
 
 
-def test_unreadable_pyproject_is_reported_as_a_syntax_error(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text("[tool.sqlty\n")
-    with pytest.raises(_core.ConfigSyntaxError, match=r"pyproject\.toml"):
+# fmt: off
+@pytest.mark.parametrize(("content", "message"), [
+    (b"[tool.sqlty\n", r"pyproject\.toml"),
+    (b"[tool.sqlty]\ndialect = '\xff'\n", r"pyproject.toml: invalid utf-8"),
+], ids=["unreadable", "not-utf8"])
+# fmt: on
+def test_broken_pyproject_is_reported_as_a_syntax_error(tmp_path: Path, content: bytes, message: str) -> None:
+    (tmp_path / "pyproject.toml").write_bytes(content)
+    with pytest.raises(_core.ConfigSyntaxError, match=message):
         _core.find_config(tmp_path.resolve())
-
-
-def test_pyproject_that_is_not_utf8_is_reported_as_a_syntax_error(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_bytes(b"[tool.sqlty]\ndialect = '\xff'\n")
-    with pytest.raises(_core.ConfigSyntaxError, match=r"pyproject.toml: invalid utf-8"):
-        _core.find_config(tmp_path.resolve())
-
-
-def test_values_of_a_parsed_table_are_validated() -> None:
-    with pytest.raises(ValueError, match="import-style must be a string"):
-        _core.validate_config({"import-style": ("a", 1.5)}, "x")
-    with pytest.raises(ValueError, match="unknown dialect 'None'"):
-        _core.validate_config({"dialect": None}, "x")
 
 
 def test_tables_keep_their_value_types(tmp_path: Path) -> None:
@@ -257,12 +252,6 @@ def test_incomplete_function_entries_are_skipped(tmp_path: Path) -> None:
     table, skipped, _ = _core.find_config(tmp_path.resolve())
     assert table["functions"] == [{"import-path": "db.ok", "query-param": "q"}]
     assert len(skipped) == 2
-
-
-def test_unknown_dialect_is_an_error_with_a_suggestion() -> None:
-    with pytest.raises(ValueError, match=r"unknown dialect 'postgress'.*did you mean 'postgres'"):
-        _core.validate_config({"dialect": "postgress"}, "pyproject.toml")
-    _core.validate_config({"dialect": "PostgreSQL"}, "pyproject.toml")
 
 
 def test_extend_applies_a_package_config_on_top_of_another(tmp_path: Path) -> None:

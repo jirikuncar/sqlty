@@ -1,5 +1,7 @@
 # ALTER TYPE and DROP in the schema
 
+`ALTER TYPE` and `DROP` change the schema that later queries read.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
@@ -62,9 +64,7 @@ CREATE TABLE notes (id INTEGER PRIMARY KEY, feel feel);
 SELECT mood FROM checkins
 -- inferred: tuple[typing.Literal['happy', 'sad', 'ok']]
 -- columns: mood: typing.Literal['happy', 'sad', 'ok'] (FEEL)
-```
 
-```sql
 SELECT feel FROM notes
 -- inferred: tuple[typing.Literal['happy', 'sad', 'ok'] | None]
 ```
@@ -90,24 +90,18 @@ ALTER TYPE kind OWNER TO app;
 ```sql
 SELECT (p).a FROM t
 -- inferred: None
-```
 
-```sql
 SELECT (o).a FROM t
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT s FROM t
 -- inferred: None
-```
 
-```sql
 SELECT k FROM t
 -- inferred: tuple[typing.Literal['x', 'y'] | None]
 ```
 
-## DROP TABLE and DROP VIEW
+## DROP
 
 `schema.sql`:
 
@@ -118,75 +112,42 @@ CREATE VIEW names AS SELECT name FROM users;
 DROP TABLE old_users;
 DROP VIEW names;
 DROP TABLE IF EXISTS never_existed;
-```
 
-A dropped table is no longer in the schema, so its columns are unknown:
+CREATE TABLE reborn (id INTEGER);
+DROP TABLE reborn;
+CREATE TABLE reborn (id TEXT, name TEXT);
 
-```sql
-SELECT id FROM old_users
--- inferred: None
-```
-
-```sql
-SELECT name FROM names
--- inferred: None
-```
-
-```sql
-SELECT name FROM users
--- inferred: tuple[str | None]
-```
-
-## DROP and CREATE again
-
-The table defined last wins, whichever order the statements come in.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER);
-DROP TABLE users;
-CREATE TABLE users (id TEXT, name TEXT);
-```
-
-```sql
-SELECT * FROM users
--- inferred: tuple[str | None, str | None]
-```
-
-## DROP TYPE and DROP DOMAIN
-
-`schema.sql`:
-
-```sql
 CREATE TYPE status AS ENUM ('new');
 CREATE DOMAIN percent AS INTEGER;
 CREATE TABLE t (s status, p percent);
 DROP TYPE status;
 DROP DOMAIN percent;
-```
 
-```sql
-SELECT p FROM t
--- inferred: None
-```
-
-## DROP SCHEMA
-
-`schema.sql`:
-
-```sql
 CREATE TABLE scratch.tmp (id INTEGER);
-CREATE TABLE users (id INTEGER);
 DROP SCHEMA scratch CASCADE;
 ```
 
-```sql
-SELECT id FROM scratch.tmp
--- inferred: None
-```
+A dropped table or view is no longer in the schema, so its columns are unknown:
 
 ```sql
-SELECT id FROM users
--- inferred: tuple[int | None]
+SELECT id FROM old_users
+-- inferred: None
+
+SELECT name FROM names
+-- inferred: None
+
+SELECT name FROM users
+-- inferred: tuple[str | None]
+
+-- The table defined last wins, whichever order the statements come in:
+SELECT * FROM reborn
+-- inferred: tuple[str | None, str | None]
+
+-- A dropped type or domain leaves its columns unknown, and a dropped schema takes its
+-- tables:
+SELECT p FROM t
+-- inferred: None
+
+SELECT id FROM scratch.tmp
+-- inferred: None
 ```

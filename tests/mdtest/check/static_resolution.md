@@ -12,10 +12,12 @@ dialect = "postgres"
 
 ## Local aliases
 
-### Assignment
+An alias by assignment, by a `type` statement or a `TypeAlias` annotation, an alias of an alias,
+a `NewType` of an alias and an alias defined after the class all appear by name in the message.
+A `Literal` alias is checked against its values.
 
 ```python
-from typing import TypedDict
+from typing import Literal, TypedDict
 from sqlty import SQL
 
 Id = int
@@ -25,9 +27,15 @@ class Row(TypedDict):
 
 # error: [column-type-mismatch] "Row.id is Id but query column 'id' infers str"
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
-```
 
-### `type` statement
+# A `Literal` alias is checked against its values.
+Status = Literal["new", "old"]
+
+class StatusRow(TypedDict):
+    status: Status
+
+status = SQL[StatusRow]("--sql\nSELECT 'gone'::TEXT AS status")
+```
 
 ```python
 from typing import TypedDict
@@ -42,8 +50,6 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 ```
 
-### `TypeAlias` annotation
-
 ```python
 from typing import TypeAlias, TypedDict
 from sqlty import SQL
@@ -56,8 +62,6 @@ class Row(TypedDict):
 # error: [column-type-mismatch] "Row.id is Id but query column 'id' infers str"
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 ```
-
-### Alias of an alias
 
 ```python
 from typing import TypedDict
@@ -73,8 +77,6 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 ```
 
-### `NewType` of an alias
-
 ```python
 from typing import NewType, TypedDict
 from sqlty import SQL
@@ -89,8 +91,6 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 ```
 
-### Alias defined after the class
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -104,24 +104,9 @@ Id = int
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 ```
 
-### `Literal` alias
-
-```python
-from typing import Literal, TypedDict
-from sqlty import SQL
-
-Status = Literal["new", "old"]
-
-class Row(TypedDict):
-    status: Status
-
-# error:
-q = SQL[Row]("--sql\nSELECT 'gone'::TEXT AS status")
-```
-
 ## String annotations
 
-### Builtin
+A quoted builtin and `from __future__ import annotations` resolve like the plain names.
 
 ```python
 from typing import TypedDict
@@ -133,8 +118,6 @@ class Row(TypedDict):
 # error: [column-type-mismatch] "Row.id is 'int' but query column 'id' infers str"
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 ```
-
-### `from __future__ import annotations`
 
 ```python
 from __future__ import annotations
@@ -153,7 +136,7 @@ q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id")
 
 ## Standard library classes
 
-### Module attribute
+A class reached as a module attribute or as an imported name is a class sqlty knows.
 
 ```python
 import ipaddress
@@ -170,8 +153,6 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT 1::INTEGER AS address, 1::INTEGER AS path")
 ```
 
-### Imported name
-
 ```python
 from fractions import Fraction
 from pathlib import Path
@@ -186,8 +167,6 @@ class Row(TypedDict):
 # error: [column-type-mismatch] "Row.ratio is Fraction but query column 'ratio' infers str"
 q = SQL[Row]("--sql\nSELECT 1::INTEGER AS path, 'x'::TEXT AS ratio")
 ```
-
-### Derived from a column type
 
 A class keeps the column types it derives from: a `StrEnum` field wants an enum
 member, not any `str`, and an `OrderedDict` takes what a `dict` takes.
@@ -215,17 +194,18 @@ q = SQL[Row]("--sql\nSELECT 'x'::TEXT AS color, 1::INTEGER AS level, '{}'::JSONB
 Pydantic's types come from a static table, so `check`
 gives the same result whether pydantic is installed or not.
 
-### Model fields take what Pydantic validates
+### Model fields
 
-A model validates its input: `AnyUrl` takes the `str` a `TEXT` column holds,
-`ByteSize` an `int`. Each comment is the value the driver returns.
+A model validates its input.
 
 ```python
 import pydantic
-from pydantic import AnyUrl, BaseModel, EmailStr, HttpUrl, Json
+from pydantic import AnyUrl, BaseModel, EmailStr, HttpUrl, Json, conint, constr, condecimal
 from sqlty import SQL
 
-class Row(BaseModel):
+# A model validates its input: `AnyUrl` takes the `str` a `TEXT` column holds,
+# `ByteSize` an `int`. Each comment is the value the driver returns.
+class Valid(BaseModel):
     email: EmailStr  # 'a@b.co'
     name: pydantic.NameEmail  # 'A <a@b.co>'
     url: AnyUrl  # 'https://a.co'
@@ -238,23 +218,13 @@ class Row(BaseModel):
     size: pydantic.ByteSize  # 1024
     address: pydantic.IPvAnyAddress  # IPv4Address('127.0.0.1')
 
-# error:
-q = SQL[Row]("""--sql
+valid = SQL[Valid]("""--sql
 SELECT 'a@b.co'::TEXT AS email, 'A <a@b.co>'::TEXT AS name,
     'https://a.co'::TEXT AS url, 'https://a.co'::TEXT AS http, 's3cret'::TEXT AS secret,
     '1'::TEXT AS count, '2000-01-01'::TIMESTAMP AS past, '2000-01-01'::TIMESTAMPTZ AS aware,
     '2100-01-01'::DATE AS due, 1024::INTEGER AS size, '127.0.0.1'::INET AS address""")
-```
 
-### Real mismatches
-
-Pydantic rejects each of these values.
-
-```python
-import pydantic
-from pydantic import BaseModel, conint, constr, condecimal
-from sqlty import SQL
-
+# Pydantic rejects each of these values.
 class Row(BaseModel):
     email: pydantic.EmailStr  # 1
     url: pydantic.AnyUrl  # 1
@@ -321,7 +291,7 @@ q = SQL[Row]("--sql\nSELECT 'a@b.co'::TEXT AS email, 'x'::TEXT AS count")
 
 ## User classes
 
-### Subclass of a builtin
+A subclass of a builtin, an enum and a class from another module are compared by name.
 
 ```python
 from typing import TypedDict
@@ -336,8 +306,6 @@ class Row(TypedDict):
 # error: [column-type-mismatch] "Row.email is Email but query column 'email' infers int"
 q = SQL[Row]("--sql\nSELECT 1::INTEGER AS email")
 ```
-
-### Enum
 
 ```python
 import enum
@@ -354,12 +322,12 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT 1::INTEGER AS color")
 ```
 
-### Base column type
-
 The driver returns a plain `str`, which is not an `Email`.
 
 ```python
+import functools
 from typing import TypedDict
+from not_installed import Base
 from sqlty import SQL
 
 class Email(str):
@@ -370,9 +338,32 @@ class Row(TypedDict):
 
 # error: [column-type-mismatch] "Row.email is Email but query column 'email' infers str"
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS email")
-```
 
-### From another module
+# A base `check` can't read makes the class unknown, as does a decorator, a keyword
+# such as `metaclass=`, or a Pydantic validation hook.
+class Mail(Base):
+    pass
+
+@functools.total_ordering
+class Code(str):
+    pass
+
+class Meta(str, metaclass=type):
+    pass
+
+class Hooked(str):
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source, handler):
+        return handler(str)
+
+class Unknown(TypedDict):
+    email: Mail
+    code: Code
+    meta: Meta
+    hooked: Hooked
+
+unknown = SQL[Unknown]("--sql\nSELECT 1::INTEGER AS email, 1::INTEGER AS code, 1::INTEGER AS meta, 1::INTEGER AS hooked")
+```
 
 `emails.py`:
 
@@ -391,42 +382,6 @@ class Row(TypedDict):
 
 # error: [column-type-mismatch] "Row.email is Email but query column 'email' infers int"
 q = SQL[Row]("--sql\nSELECT 1::INTEGER AS email")
-```
-
-### Unknown base
-
-A base `check` can't read makes the class unknown, as does a decorator, a keyword
-such as `metaclass=`, or a Pydantic validation hook.
-
-```python
-import functools
-from typing import TypedDict
-from not_installed import Base
-from sqlty import SQL
-
-class Email(Base):
-    pass
-
-@functools.total_ordering
-class Code(str):
-    pass
-
-class Meta(str, metaclass=type):
-    pass
-
-class Hooked(str):
-    @classmethod
-    def __get_pydantic_core_schema__(cls, source, handler):
-        return handler(str)
-
-class Row(TypedDict):
-    email: Email
-    code: Code
-    meta: Meta
-    hooked: Hooked
-
-# error:
-q = SQL[Row]("--sql\nSELECT 1::INTEGER AS email, 1::INTEGER AS code, 1::INTEGER AS meta, 1::INTEGER AS hooked")
 ```
 
 ### Enum in a Pydantic model
@@ -465,7 +420,7 @@ r = SQL[Row]("--sql\nSELECT 'red'::TEXT AS color, 200::INTEGER AS status")
 
 ## Other modules
 
-### Alias chain
+An alias chain, a name re-exported from a package and a module that is not installed:
 
 `ids.py`:
 
@@ -480,6 +435,7 @@ UserId = NewType("UserId", Alias)
 
 ```python
 from typing import TypedDict
+from not_installed import Thing
 from sqlty import SQL
 from ids import Alias, Name, UserId
 
@@ -492,9 +448,13 @@ class Row(TypedDict):
 # error: [column-type-mismatch] "Row.name is Name but query column 'name' infers int"
 # error: [column-type-mismatch] "Row.other is Alias but query column 'other' infers str"
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id, 'b'::TEXT AS other, 1::INTEGER AS name")
-```
 
-### Re-export from a package
+# A module that is not installed
+class Missing(TypedDict):
+    thing: Thing
+
+missing = SQL[Missing]("--sql\nSELECT 1::INTEGER AS thing")
+```
 
 `pkg/__init__.py`:
 
@@ -524,18 +484,4 @@ class Row(TypedDict):
 # error: [column-type-mismatch] "Row.id is UserId but query column 'id' infers str"
 # error: [column-type-mismatch] "Row.other is pkg.ids.UserId but query column 'other' infers str"
 q = SQL[Row]("--sql\nSELECT 'a'::TEXT AS id, 'b'::TEXT AS other")
-```
-
-### Module that is not available
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-from not_installed import Thing
-
-class Row(TypedDict):
-    thing: Thing
-
-# error:
-q = SQL[Row]("--sql\nSELECT 1::INTEGER AS thing")
 ```

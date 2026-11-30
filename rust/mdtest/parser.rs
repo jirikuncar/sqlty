@@ -8,7 +8,7 @@ pub const CURSOR: &str = "<CURSOR>";
 
 const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|error";
 const PY_KINDS: &str =
-    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted";
+    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows";
 
 static PY_ASSERTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(\s*)#\s+({PY_KINDS})(\[[^\]]*\])?:(?: (.*))?$")).unwrap()
@@ -21,7 +21,7 @@ static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$").unwrap());
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([^`]+)`:\s*$").unwrap());
+static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([\w./-]+\.\w+)`:\s*$").unwrap());
 static DIRECTIVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$").unwrap());
 
@@ -334,7 +334,25 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
     let mut pending: Vec<usize> = Vec::new();
     for (offset, text) in body.iter().enumerate() {
         let md = start + offset;
-        if let Some(found) = SQL_ASSERTION.captures(text) {
+        let found = SQL_ASSERTION.captures(text);
+        if !(migration || schema) && assertions.iter().any(|a| a.kind != "error") {
+            if text.trim().is_empty() {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_none_or(|f| &f[2] == "error" || repeats(&assertions, &f[2], md))
+            {
+                section.units.push(Unit {
+                    lang: "sql",
+                    lines: std::mem::take(&mut lines),
+                    assertions: std::mem::take(&mut assertions),
+                    migration,
+                    schema,
+                });
+            }
+        }
+        if let Some(found) = found {
             let mut new = assertion(&found[2], found.get(3).map(|v| v.as_str()), md, "--");
             new.indent = found[1].to_string();
             if new.kind == "error" {
@@ -359,6 +377,13 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
             schema,
         });
     }
+}
+
+fn repeats(assertions: &[Assertion], kind: &str, line: usize) -> bool {
+    let continues = assertions
+        .last()
+        .is_some_and(|last| last.kind == kind && last.line + last.span == line);
+    !continues && assertions.iter().any(|a| a.kind == kind)
 }
 
 fn append(assertions: &mut Vec<Assertion>, new: Assertion) {

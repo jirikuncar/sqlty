@@ -125,7 +125,6 @@ q = "--sql\nSELECT total + 1 AS ne<CURSOR>xt FROM orders"
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "mysql"
 ```
 
@@ -144,7 +143,6 @@ A dialect without documentation of its own, such as `generic`, gets every refere
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "generic"
 ```
 

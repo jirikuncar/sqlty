@@ -160,6 +160,21 @@ fn failures_name_the_assertion_and_the_diagnostic() {
 }
 
 #[test]
+fn each_query_of_a_sql_block_is_checked_on_its_own() {
+    let path = write(
+        "queries",
+        "## A\n\n```toml\n[tool.sqlty]\ndriver = \"psycopg\"\n```\n\n```sql\nSELECT 1::INTEGER\n-- inferred: tuple[int]\n\nSELECT 'a'::TEXT\n-- inferred: tuple[int]\n```\n",
+    );
+    assert_eq!(
+        run(&path, false),
+        vec![
+            "sample.md:13: `-- inferred:` failed\n  expected: tuple[int]\n  actual:   tuple[str]"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
 fn a_passing_xfail_is_a_failure() {
     let source = "## A\n\n<!-- mdtest:xfail fixed -->\n\n```toml\n[tool.sqlty]\ndriver = \"psycopg\"\n```\n\n```sql\nSELECT 1::INTEGER\n-- inferred: tuple[int]\n```\n\n## B\n\n<!-- mdtest:skip -->\n\n```python\nq = 1\n# stripped: wrong\n```\n";
     let path = write("xfail", source);

@@ -414,7 +414,6 @@ q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
 [tool.sqlty]
 dialect = "sqlite"
 param-types = true
-schema = "schema.sql"
 ```
 
 ```python
@@ -469,7 +468,6 @@ d = "--sql\nSELECT id FROM payments WHERE kind = %s::pay_kind"
 ```toml
 [tool.sqlty]
 param-types = false
-schema = "schema.sql"
 ```
 
 ```python

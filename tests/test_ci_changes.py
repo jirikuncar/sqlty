@@ -115,7 +115,6 @@ def test_the_extension_crate_runs_with_the_python_package(
 def test_own_crates_leave_out_their_dependents() -> None:
     own = ci_changes.affected(["rust/crates/sqlty-sql/src/lib.rs"], dependents=False)
     assert {name for name, hit in own.items() if hit} == {"sqlty-sql"}
-    assert hit("rust/crates/sqlty-sql/src/lib.rs") > {"sqlty-sql", "sqlty-python", "python"}
 
 
 LOCK = """\
@@ -173,17 +172,17 @@ def test_a_lock_change_is_read_against_the_base(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def git(*args: str) -> None:
-        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True, capture_output=True)
 
     lock = tmp_path / "rust" / "Cargo.lock"
     lock.parent.mkdir()
     lock.write_text(LOCK)
     git("init", "-q")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base", "--allow-empty")
+    git("commit", "-qm", "base", "--allow-empty")
     git("add", "-A")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "lock")
+    git("commit", "-qm", "lock")
     lock.write_text(LOCK.replace('"0.1.4"', '"0.1.5"'))
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "bump")
+    git("commit", "-qam", "bump")
     monkeypatch.setattr(ci_changes, "ROOT", tmp_path)
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))

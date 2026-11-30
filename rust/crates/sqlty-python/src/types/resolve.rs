@@ -314,24 +314,6 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// `_annotation_type`: an annotation known only as text, without its module's imports.
-pub fn annotation_type(annotation: &str, version: Version) -> Option<Ty> {
-    static GENERICS: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
-        ["List", "Dict", "Set", "FrozenSet", "Tuple"]
-            .iter()
-            .map(|name| ((*name).to_string(), (*name).to_string()))
-            .collect()
-    });
-    let parsed = crate::parse::expression(annotation)?;
-    let resolver = Resolver {
-        aliases: &GENERICS,
-        imports: None,
-        known: Known::Imported,
-        version,
-    };
-    resolver.resolve(&parsed.syntax().body, annotation, &NoNames)
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {

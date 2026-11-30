@@ -346,31 +346,19 @@ mod tests {
     }
 
     #[test]
-    fn check_in_list_and_any_array() {
+    fn check_reads_in_lists_arrays_or_and_and() {
         assert_eq!(check("status IN ('a', 'b')"), Some(strs(&["a", "b"])));
         assert_eq!(
             check("(status)::text = ANY ((ARRAY['a'::text, 'b'::text])::text[])"),
             Some(strs(&["a", "b"]))
         );
-    }
-
-    #[test]
-    fn check_in_list_drops_duplicates() {
         assert_eq!(check("status IN ('a', 'b', 'a')"), Some(strs(&["a", "b"])));
         assert_eq!(check("status = ANY (ARRAY['a', 'a'])"), Some(strs(&["a"])));
-    }
-
-    #[test]
-    fn check_or_and_null_arm() {
         assert_eq!(
             check("status = 'a' OR status = 'b' OR status IS NULL"),
             Some(strs(&["a", "b"]))
         );
         assert_eq!(check("status = 'a' OR length(status) > 3"), None);
-    }
-
-    #[test]
-    fn check_and_keeps_what_it_understands() {
         assert_eq!(
             check("status IN ('a', 'b', 'c') AND status <> ''"),
             Some(strs(&["a", "b", "c"]))

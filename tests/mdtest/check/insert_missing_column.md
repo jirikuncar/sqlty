@@ -27,29 +27,22 @@ CREATE TABLE t (
 ```python
 from sqlty import SQL
 
-# error:
 a = "--sql\nINSERT INTO t (f) VALUES (1)"
-# error:
 b = "--sql\nINSERT INTO t (f) SELECT 1"
 # error: [insert-missing-column] "INSERT into `t` leaves out `f`, which is NOT NULL and has no default"
 c = "--sql\nINSERT INTO t (g) VALUES (1)"
 # error: [insert-missing-column] "leaves out `f`"
 d = SQL[tuple[int]]("--sql\nINSERT INTO t (g) VALUES (1) RETURNING a")
-```
 
-Without a column list, the values fill the columns in order, and the columns
-past them get their defaults:
-
-```python
+# Without a column list, the values fill the columns in order, and the columns
+# past them get their defaults:
 # error: [insert-missing-column] "leaves out `f`"
 e = "--sql\nINSERT INTO t VALUES (DEFAULT)"
-# error:
 f = "--sql\nINSERT INTO t VALUES (DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, 1)"
 # error: [insert-missing-column] "leaves out `f`"
 g = "--sql\nINSERT INTO t DEFAULT VALUES"
 # error: [insert-value-count] "gives 8 values for 7 columns"
 h = "--sql\nINSERT INTO t VALUES (DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, 1, 2, 3)"
-# error:
 i = "--sql\nINSERT INTO t (f, g) SELECT f, g FROM t"
 # error: [insert-value-count] "gives 1 value for 2 columns"
 j = "--sql\nINSERT INTO t (f, g) VALUES (1, 2), (3)"
@@ -123,7 +116,6 @@ CREATE TABLE band (
 ```python
 from sqlty import SQL
 
-# error:
 a = SQL[tuple[int]]("--sql\nINSERT INTO band (name) VALUES (%s) RETURNING id")
 # error: [insert-missing-column] "leaves out `name`"
 b = "--sql\nINSERT INTO band (id) VALUES (1)"
@@ -149,14 +141,10 @@ CREATE TABLE t (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, a INT NOT NULL, b IN
 a = "-- sql\nINSERT INTO t (a) VALUES (1)"
 # error: [insert-missing-column] "leaves out `a`"
 b = "-- sql\nINSERT INTO t SET b = 1"
-```
 
-Without a column list, MySQL wants a value for every column, or none:
-
-```python
+# Without a column list, MySQL wants a value for every column, or none:
 # error: [insert-value-count] "gives 2 values for 3 columns"
 c = "-- sql\nINSERT INTO t VALUES (NULL, 1)"
-# error:
 d = "-- sql\nINSERT INTO t VALUES (NULL, 1, 2)"
 # error: [insert-missing-column] "leaves out `a`"
 # error: [insert-missing-column] "leaves out `b`"
@@ -181,15 +169,12 @@ CREATE TABLE v (id INT PRIMARY KEY NOT NULL, a INT);
 ```
 
 ```python
-# error:
 a = "--sql\nINSERT INTO t (a) VALUES (1)"
-# error:
 b = "--sql\nINSERT INTO u (a) VALUES (1)"
 # error: [insert-missing-column] "leaves out `id`"
 c = "--sql\nINSERT INTO v (a) VALUES (1)"
 # error: [insert-value-count] "gives 1 value for 2 columns"
 d = "--sql\nINSERT INTO t VALUES (1)"
-# error:
 e = "--sql\nINSERT INTO t VALUES (NULL, 1)"
 ```
 
@@ -214,7 +199,6 @@ CREATE TRIGGER events_audit AFTER INSERT ON events FOR EACH ROW EXECUTE FUNCTION
 ```
 
 ```python
-# error:
 a = "--sql\nINSERT INTO issues (title) VALUES (%s)"
 # error: [insert-missing-column] "leaves out `kind`"
 b = "--sql\nINSERT INTO events (id) VALUES (1)"

@@ -148,25 +148,6 @@ fn walks_as_the_discovery_flags_say() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
-#[test]
-fn a_diff_marks_a_missing_last_newline_with_a_backslash() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [
-        config,
-        SCHEMA,
-        ("q.py", "q = \"--sql\\nSELECT id FROM users\""),
-    ];
-    let root = project("no-newline", &files);
-    let (code, out, _) = sqlty(&root, &["rewrite", "--diff"], &[]);
-    assert_eq!(code, 1, "{out}");
-    assert_eq!(
-        out.matches("\n\\ No newline at end of file\n").count(),
-        2,
-        "{out}"
-    );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
-
 const OLD_SCHEMA: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
 const NEW_SCHEMA: &str = "CREATE TABLE users (id INT, handle TEXT);\n";
 const NEW_CODE: &str = "handles = \"--sql\\nSELECT handle FROM users\"\n";

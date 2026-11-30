@@ -26,6 +26,7 @@ Kind = Literal[
     "definition",
     "signature",
     "highlighted",
+    "rows",
 ]
 SQL_KINDS: tuple[Kind, ...] = (
     "inferred",
@@ -49,6 +50,7 @@ PY_KINDS: tuple[Kind, ...] = (
     "definition",
     "signature",
     "highlighted",
+    "rows",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
 CURSOR = "<CURSOR>"
@@ -59,7 +61,7 @@ _MISPLACED = re.compile(rf"^\s*#\s+({'|'.join(SQL_KINDS)}):")
 _TRAILING_ERROR = re.compile(r"^(.*?\S)\s+#\s+error(\[[^\]]*\])?:(?: (.*))?$")
 _FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_LABEL = re.compile(r"^`([^`]+)`:\s*$")
+_LABEL = re.compile(r"^`([\w./-]+\.\w+)`:\s*$")
 _DIRECTIVE = re.compile(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$")
 
 
@@ -298,7 +300,18 @@ def _add_sql(
     assertions: list[Assertion] = []
     pending: list[Assertion] = []
     for offset, text in enumerate(body):
-        if match := _SQL_ASSERTION.match(text):
+        match = _SQL_ASSERTION.match(text)
+        if not (migration or schema) and any(a.kind != "error" for a in assertions):
+            if not text.strip():
+                continue
+            if (
+                not match
+                or match.group(2) == "error"
+                or _repeats(assertions, match.group(2), start + offset)
+            ):
+                section.units.append(Unit("sql", lines, assertions))
+                lines, assertions = [], []
+        if match:
             indent, kind, value = match.groups()
             assertion = Assertion(
                 cast(Kind, kind),
@@ -318,6 +331,12 @@ def _add_sql(
             lines.append((start + offset, text))
     if assertions:
         section.units.append(Unit("sql", lines, assertions, migration=migration, schema=schema))
+
+
+def _repeats(assertions: list[Assertion], kind: str, line: int) -> bool:
+    last = assertions[-1]
+    continues = last.kind == kind and last.line + last.span == line
+    return not continues and any(a.kind == kind for a in assertions)
 
 
 def _append(assertions: list[Assertion], new: Assertion) -> None:

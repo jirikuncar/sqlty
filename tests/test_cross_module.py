@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import sys
+from collections import Counter
 
 import pytest
 
@@ -177,9 +178,6 @@ def test_without_index_unresolved_names_are_not_reported():
 
 
 def test_cross_module_resolution_parses_each_module_once(project, capsys, monkeypatch):
-    import ast
-    from collections import Counter
-
     parses: Counter[str] = Counter()
     real = ast.parse
 

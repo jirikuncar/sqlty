@@ -174,23 +174,25 @@ mod tests {
     }
 
     #[test]
-    fn test_stale_type_updated() {
-        assert_eq!(
-            fix("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER\")"),
-            "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")"
-        );
-    }
-
-    #[test]
-    fn test_wrapper_argument_spans_to_closing_paren() {
-        assert_eq!(
-            fix("q = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")"),
-            "q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")"
-        );
-        assert_eq!(
-            fix("q = SQL[tuple[str]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)"),
-            "q = SQL[tuple[int]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)"
-        );
+    fn test_types_updated_and_imports_added() {
+        let user = "from sqlty import SQL\nq = SQL[User](\"--sql\\nSELECT 1::INTEGER\")";
+        #[rustfmt::skip]
+        let cases = [
+            ("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER\")",
+             "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")"),
+            ("q = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")",
+             "q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")"),
+            ("q = SQL[tuple[str]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)",
+             "q = SQL[tuple[int]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)"),
+            (user, user),
+            ("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")",
+             "import datetime\nfrom sqlty import SQL\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")"),
+            ("from sqlty import SQL\r\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")\r\n",
+             "import datetime\r\nfrom sqlty import SQL\r\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")\r\n"),
+        ];
+        for (source, fixed) in cases {
+            assert_eq!(fix(source), fixed, "{source}");
+        }
     }
 
     #[test]
@@ -201,28 +203,6 @@ b = f"--sql SELECT 1""#),
             r#"from sqlty import SQL
 a = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 b = f"--sql SELECT 1""#
-        );
-    }
-
-    #[test]
-    fn test_user_types_untouched() {
-        let source = "from sqlty import SQL\nq = SQL[User](\"--sql\\nSELECT 1::INTEGER\")";
-        assert_eq!(fix(source), source);
-    }
-
-    #[test]
-    fn test_datetime_import_added() {
-        assert_eq!(
-            fix("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")"),
-            "import datetime\nfrom sqlty import SQL\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")"
-        );
-    }
-
-    #[test]
-    fn test_datetime_import_uses_crlf() {
-        assert_eq!(
-            fix("from sqlty import SQL\r\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")\r\n"),
-            "import datetime\r\nfrom sqlty import SQL\r\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")\r\n"
         );
     }
 

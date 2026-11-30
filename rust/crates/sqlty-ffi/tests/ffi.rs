@@ -19,6 +19,12 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     root
 }
 
+fn open_project(name: &str, files: &[(&str, &str)]) -> (PathBuf, *mut Project) {
+    let root = project(name, files);
+    let project = open(root.to_str().expect("UTF-8").as_bytes());
+    (root, project)
+}
+
 fn open(root: &[u8]) -> *mut Project {
     unsafe { sqlty_open(root.as_ptr(), root.len()) }
 }
@@ -47,7 +53,7 @@ fn path(root: &Path, file: &str) -> Vec<u8> {
 
 #[test]
 fn a_query_is_read_with_the_settings_of_its_file() {
-    let root = project(
+    let (root, project) = open_project(
         "settings",
         &[
             (
@@ -60,7 +66,6 @@ fn a_query_is_read_with_the_settings_of_its_file() {
             ),
         ],
     );
-    let project = open(root.to_str().expect("UTF-8").as_bytes());
     let file = path(&root, "users.go");
     let answer = severities(project, &file);
     assert_eq!(answer["severities"]["unknown-column"], "warn");
@@ -84,47 +89,33 @@ fn a_query_is_read_with_the_settings_of_its_file() {
     unsafe { sqlty_close(project) };
 }
 
-#[test]
-fn a_schema_that_does_not_exist_is_a_warning_once() {
-    let root = project("missing", &[("sqlty.toml", "schema = \"missing.sql\"\n")]);
-    let project = open(root.to_str().expect("UTF-8").as_bytes());
-    let file = path(&root, "q.go");
-    let first = query(project, &file, b"SELECT 1");
-    assert!(
-        first["warnings"][0]
-            .as_str()
-            .expect("a warning")
-            .contains("missing.sql"),
-        "{first}"
-    );
-    assert_eq!(query(project, &file, b"SELECT 1")["warnings"], json!([]));
-    unsafe { sqlty_close(project) };
-}
+type Ask = fn(*mut Project, &[u8]) -> Value;
 
 #[test]
-fn severities_answer_the_warnings_before_any_query() {
-    let root = project(
-        "missing-severities",
-        &[("sqlty.toml", "schema = \"absent.sql\"\n")],
-    );
-    let project = open(root.to_str().expect("UTF-8").as_bytes());
-    let file = path(&root, "q.go");
-    let first = severities(project, &file);
-    assert!(
-        first["warnings"][0]
-            .as_str()
-            .expect("a warning")
-            .contains("absent.sql"),
-        "{first}"
-    );
-    assert_eq!(query(project, &file, b"SELECT 1")["warnings"], json!([]));
-    unsafe { sqlty_close(project) };
+fn a_schema_that_does_not_exist_is_a_warning_once() {
+    let entries: [(&str, Ask); 2] = [
+        ("query", |project, file| query(project, file, b"SELECT 1")),
+        ("severities", severities),
+    ];
+    for (name, first_ask) in entries {
+        let (root, project) = open_project(name, &[("sqlty.toml", "schema = \"missing.sql\"\n")]);
+        let file = path(&root, "q.go");
+        let first = first_ask(project, &file);
+        assert!(
+            first["warnings"][0]
+                .as_str()
+                .expect("a warning")
+                .contains("missing.sql"),
+            "{first}"
+        );
+        assert_eq!(query(project, &file, b"SELECT 1")["warnings"], json!([]));
+        unsafe { sqlty_close(project) };
+    }
 }
 
 #[test]
 fn text_that_is_not_utf8_is_an_error() {
-    let root = project("utf8", &[]);
-    let project = open(root.to_str().expect("UTF-8").as_bytes());
+    let (_, project) = open_project("utf8", &[]);
     let answer = query(project, &[0xff], b"SELECT 1");
     assert!(answer["error"]
         .as_str()

@@ -9,65 +9,30 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## TRIM(BOTH FROM x) in a CHECK constraint
-
 `schema.sql`:
 
 ```sql
-CREATE TABLE users (
+CREATE TABLE trimmed (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    CONSTRAINT users_name_check CHECK (length(TRIM(BOTH FROM name)) > 0)
+    CONSTRAINT trimmed_name_check CHECK (length(TRIM(BOTH FROM name)) > 0)
 );
-```
 
-```sql
-SELECT id, name FROM users
--- inferred: tuple[int, str]
-```
-
-## ON DELETE SET NULL with a column list
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER, org_id INTEGER, PRIMARY KEY (org_id, id));
-CREATE TABLE orders (
+CREATE TABLE members (id INTEGER, org_id INTEGER, PRIMARY KEY (org_id, id));
+CREATE TABLE tickets (
     id INTEGER PRIMARY KEY,
     org_id INTEGER NOT NULL,
     user_id INTEGER,
-    FOREIGN KEY (org_id, user_id) REFERENCES users (org_id, id) ON DELETE SET NULL (user_id)
+    FOREIGN KEY (org_id, user_id) REFERENCES members (org_id, id) ON DELETE SET NULL (user_id)
 );
-```
 
-```sql
-SELECT id, user_id FROM orders
--- inferred: tuple[int, int | None]
-```
-
-## Column-level CHECK and REFERENCES
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY);
-CREATE TABLE orders (
+CREATE TABLE owners (id INTEGER PRIMARY KEY);
+CREATE TABLE invoices (
     id INTEGER PRIMARY KEY,
     name TEXT CHECK (length(TRIM(BOTH FROM name)) > 0) NOT NULL,
-    user_id INTEGER REFERENCES users (id) ON DELETE SET NULL (user_id) NOT NULL
+    user_id INTEGER REFERENCES owners (id) ON DELETE SET NULL (user_id) NOT NULL
 );
-```
 
-```sql
-SELECT id, name, user_id FROM orders
--- inferred: tuple[int, str, int]
-```
-
-## Semicolon inside a dollar-quoted function body
-
-`schema.sql`:
-
-```sql
 CREATE FUNCTION touch() RETURNS trigger AS $$
 BEGIN
     NEW.updated_at := now();
@@ -81,7 +46,21 @@ CREATE FUNCTION tagged() RETURNS text AS $body$ SELECT 'a;b'; $body$ LANGUAGE sq
 CREATE TABLE events (id INTEGER PRIMARY KEY, label TEXT DEFAULT 'x;y');
 ```
 
+`TRIM(BOTH FROM x)` in a table `CHECK`:
+
 ```sql
+SELECT id, name FROM trimmed
+-- inferred: tuple[int, str]
+
+-- `ON DELETE SET NULL` with a column list
+SELECT id, user_id FROM tickets
+-- inferred: tuple[int, int | None]
+
+-- The same clauses on a column:
+SELECT id, name, user_id FROM invoices
+-- inferred: tuple[int, str, int]
+
+-- A semicolon inside a dollar-quoted function body, a string or a comment does not end the statement:
 SELECT id, label FROM events
 -- inferred: tuple[int, str | None]
 ```

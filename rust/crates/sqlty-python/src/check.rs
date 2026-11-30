@@ -1761,7 +1761,6 @@ mod tests {
 
     #[test]
     fn a_query_with_a_row_class_is_analyzed_once() {
-        use crate::analyses::ANALYZED;
         let (schema, _) = analyzer::load_schema_with_skipped(
             "CREATE TABLE users (id INTEGER NOT NULL, name TEXT);",
             "postgres",
@@ -1798,25 +1797,13 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_without_a_message_has_an_unknown_cause() {
+    fn small_helpers_follow_their_rules() {
         assert_eq!(crate::report::cause(&42), "unknown cause");
         assert_eq!(crate::report::cause(&"static"), "static");
-    }
-
-    #[test]
-    fn a_dict_keeps_the_first_place_and_the_last_value_of_a_key() {
         assert_eq!(dict([("a", 1), ("b", 2), ("a", 3)]), [("a", 3), ("b", 2)]);
-    }
-
-    #[test]
-    fn an_unknown_type_fits_and_a_bare_list_fits_only_a_list() {
         assert!(fits(None, Some("int")));
         assert!(fits(Some("list"), Some("list[int]")));
         assert!(!fits(Some("list"), Some("int")));
-    }
-
-    #[test]
-    fn a_key_is_spelled_as_python_writes_it() {
         assert_eq!(key_text(&Key::Index(1)), "1");
         assert_eq!(key_text(&Key::Name("a".into())), "'a'");
     }

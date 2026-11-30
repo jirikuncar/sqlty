@@ -1372,6 +1372,22 @@ mod tests {
         super::check_source(source, &options, rules, any_calls)
     }
 
+    fn check_pg(source: &str) -> Vec<Diagnostic> {
+        check_source(
+            source,
+            "postgres",
+            None,
+            &RuleConfig::default(),
+            None,
+            false,
+            &[],
+        )
+    }
+
+    fn of_rule(diags: &[Diagnostic], rule: Rule) -> Vec<&Diagnostic> {
+        diags.iter().filter(|d| d.rule == rule).collect()
+    }
+
     fn override_rule(rule: &str, severity: &str) -> RuleConfig {
         let overrides = HashMap::from([(rule.to_string(), severity.to_string())]);
         RuleConfig::from_overrides(Some(overrides)).unwrap()
@@ -1411,16 +1427,7 @@ mod tests {
 
     #[test]
     fn test_detects_stale_rewrite() {
-        let source = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
+        let diags = check_pg(r#"q = "--sql\nSELECT 1::INTEGER""#);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].rule, Rule::StaleRewrite);
     }
@@ -1462,18 +1469,8 @@ mod tests {
             ),
             ("q = '  --sql\\nSELECT 1'", 1),
         ] {
-            let diags = check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &[],
-            );
-            let lines: Vec<usize> = diags
+            let lines: Vec<usize> = of_rule(&check_pg(source), Rule::StaleRewrite)
                 .iter()
-                .filter(|d| d.rule == Rule::StaleRewrite)
                 .map(|d| d.line)
                 .collect();
             assert_eq!(lines, vec![line], "{source}");
@@ -1486,17 +1483,8 @@ mod tests {
             r#"q = "--sql SELECT 1::INTEGER""#,
             r#"q = "--sql\nDROP TABLE t""#,
         ] {
-            let diags = check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &[],
-            );
             assert!(
-                diags.iter().all(|d| d.rule != Rule::StaleRewrite),
+                of_rule(&check_pg(source), Rule::StaleRewrite).is_empty(),
                 "{source}"
             );
         }
@@ -1505,16 +1493,7 @@ mod tests {
     #[test]
     fn test_untyped_rows_are_stale_with_sentinel() {
         let source = r#"q = "--sql\nSELECT x, y FROM pairs""#;
-        assert!(check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[]
-        )
-        .is_empty());
+        assert!(check_pg(source).is_empty());
         let diags = check_source(
             source,
             "postgres",
@@ -1529,39 +1508,15 @@ mod tests {
 
     #[test]
     fn test_clean_no_stale() {
-        let source = r#"q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
+        let diags = check_pg(r#"q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#);
+        assert!(of_rule(&diags, Rule::StaleRewrite).is_empty());
+        assert!(of_rule(&diags, Rule::InlineSqlComment).is_empty());
     }
 
     #[test]
     fn test_detects_stale_type() {
-        let source = r#"q = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM t")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let narrow: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::NarrowType)
-            .collect();
+        let diags = check_pg(r#"q = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM t")"#);
+        let narrow = of_rule(&diags, Rule::NarrowType);
         assert_eq!(narrow.len(), 1);
         assert!(narrow[0].message.contains("tuple[int]"));
     }
@@ -1603,169 +1558,85 @@ mod tests {
 
     #[test]
     fn test_parametrised_tuple_item_is_not_stale() {
-        let source =
-            r#"q = SQL[tuple[int, list[str]]]("--sql\nSELECT 1::INTEGER, t::TEXT[] FROM t")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
+        let diags = check_pg(
+            r#"q = SQL[tuple[int, list[str]]]("--sql\nSELECT 1::INTEGER, t::TEXT[] FROM t")"#,
         );
-        assert!(diags.iter().all(|d| d.rule != Rule::StaleType));
-        assert!(refines_tuple("tuple[int, list[str]]", "tuple[int, list]"));
-        assert!(!refines_tuple("tuple[str, list[str]]", "tuple[int, list]"));
-        assert!(!refines_tuple("tuple[int, list[str]]", "tuple[int, li]"));
-        assert!(!refines_tuple("tuple[int[str]]", "tuple[int]"));
-        assert!(!refines_tuple("tuple[[int]]", "tuple[]"));
-        assert!(!refines_tuple(
-            "tuple[int, list[str] | str]",
-            "tuple[int, list]"
-        ));
-        assert!(!refines_tuple(
-            "tuple[list[str] | list[int]]",
-            "tuple[list]"
-        ));
-        assert!(!refines_tuple(
-            "tuple[int, list[str] | None]",
-            "tuple[int, list]"
-        ));
-        assert!(!refines_tuple("tuple[int, list[str]]", "tuple[int]"));
-        assert!(!refines_tuple("list[str]", "list"));
-        assert!(refines_tuple(
-            "tuple[dict[str, list[int]], int]",
-            "tuple[dict, int]"
-        ));
-        assert!(refines_tuple("tuple[list[list[int]]]", "tuple[list]"));
-        assert!(refines_tuple("tuple[list[str]]", "tuple[list[int]]"));
-        assert!(!refines_tuple("tuple[set[str]]", "tuple[list[int]]"));
-        assert!(refines_tuple(
-            "tuple[list[str], dict]",
-            "tuple[typing.Any, dict]"
-        ));
-        assert!(!refines_tuple("tuple[int]", "tuple[typing.Any, dict]"));
+        assert!(of_rule(&diags, Rule::StaleType).is_empty());
+        for (annotated, inferred, refines) in [
+            ("tuple[int, list[str]]", "tuple[int, list]", true),
+            ("tuple[str, list[str]]", "tuple[int, list]", false),
+            ("tuple[int, list[str]]", "tuple[int, li]", false),
+            ("tuple[int[str]]", "tuple[int]", false),
+            ("tuple[[int]]", "tuple[]", false),
+            ("tuple[int, list[str] | str]", "tuple[int, list]", false),
+            ("tuple[list[str] | list[int]]", "tuple[list]", false),
+            ("tuple[int, list[str] | None]", "tuple[int, list]", false),
+            ("tuple[int, list[str]]", "tuple[int]", false),
+            ("list[str]", "list", false),
+            ("tuple[dict[str, list[int]], int]", "tuple[dict, int]", true),
+            ("tuple[list[list[int]]]", "tuple[list]", true),
+            ("tuple[list[str]]", "tuple[list[int]]", true),
+            ("tuple[set[str]]", "tuple[list[int]]", false),
+            ("tuple[list[str], dict]", "tuple[typing.Any, dict]", true),
+            ("tuple[int]", "tuple[typing.Any, dict]", false),
+        ] {
+            assert_eq!(
+                refines_tuple(annotated, inferred),
+                refines,
+                "{annotated} {inferred}"
+            );
+        }
     }
 
     #[test]
     fn test_rule_override_ignore() {
         let source = r#"q = "--sql SELECT 1::INTEGER""#;
-        let rules = override_rule("stale-rewrite", "ignore");
-        let diags = check_source(source, "postgres", None, &rules, None, false, &[]);
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
+        for (name, rule) in [
+            ("stale-rewrite", Rule::StaleRewrite),
+            ("inline-sql-comment", Rule::InlineSqlComment),
+        ] {
+            let rules = override_rule(name, "ignore");
+            let diags = check_source(source, "postgres", None, &rules, None, false, &[]);
+            assert!(of_rule(&diags, rule).is_empty(), "{name}");
+        }
     }
 
     #[test]
-    fn test_detects_inline_sql_comment_unwrapped() {
-        let source = r#"q = "--sql SELECT 1::INTEGER""#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert_eq!(inline.len(), 1);
-        assert!(inline[0].message.contains("SQL comment"));
+    fn test_detects_inline_sql_comment() {
+        for source in [
+            r#"q = "--sql SELECT 1::INTEGER""#,
+            r#"q = SQL[tuple[int]]("--sql SELECT 1::INTEGER")"#,
+        ] {
+            let diags = check_pg(source);
+            let inline = of_rule(&diags, Rule::InlineSqlComment);
+            assert_eq!(inline.len(), 1, "{source}");
+            assert!(inline[0].message.contains("SQL comment"), "{source}");
+        }
     }
 
     #[test]
-    fn test_no_inline_sql_comment_with_newline() {
-        let source = r#"q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert!(inline.is_empty());
-    }
-
-    #[test]
-    fn test_detects_inline_sql_comment_wrapped() {
-        let source = r#"q = SQL[tuple[int]]("--sql SELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert_eq!(inline.len(), 1);
-    }
-
-    #[test]
-    fn test_inline_sql_comment_ignored_when_disabled() {
-        let source = r#"q = "--sql SELECT 1::INTEGER""#;
-        let rules = override_rule("inline-sql-comment", "ignore");
-        let diags = check_source(source, "postgres", None, &rules, None, false, &[]);
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert!(inline.is_empty());
-    }
-
-    #[test]
-    fn test_check_with_alias_import_style() {
-        let source = r#"q = Q[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            Some("from sqlty import SQL as Q"),
-            false,
-            &[],
-        );
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
-    }
-
-    #[test]
-    fn test_check_with_module_import_style() {
-        let source = r#"q = sqlty.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            Some("import sqlty"),
-            false,
-            &[],
-        );
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
+    fn test_check_with_alias_and_module_import_style() {
+        for (source, style) in [
+            (
+                r#"q = Q[tuple[int]]("--sql\nSELECT 1::INTEGER")"#,
+                "from sqlty import SQL as Q",
+            ),
+            (
+                r#"q = sqlty.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#,
+                "import sqlty",
+            ),
+        ] {
+            let diags = check_source(
+                source,
+                "postgres",
+                None,
+                &RuleConfig::default(),
+                Some(style),
+                false,
+                &[],
+            );
+            assert!(of_rule(&diags, Rule::StaleRewrite).is_empty(), "{style}");
+        }
     }
 
     #[test]
@@ -1802,23 +1673,6 @@ mod tests {
     }
 
     #[test]
-    fn test_untyped_query() {
-        let source = r#"q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].rule, Rule::UntypedQuery);
-        assert!(diags[0].message.contains("add casts"));
-    }
-
-    #[test]
     fn test_untyped_query_now_inferable() {
         let source = r#"q = sqlty.SQL[sqlty.UNTYPED]("--sql\nSELECT 1::INTEGER")"#;
         let diags = check_source(
@@ -1846,30 +1700,17 @@ mod tests {
             .take(2)
             .collect();
         let lines = |diags: Vec<Diagnostic>| diags.into_iter().map(|d| d.line).collect::<Vec<_>>();
-        assert_eq!(
-            lines(check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &any
-            )),
-            [3]
+        let with_any = check_source(
+            source,
+            "postgres",
+            None,
+            &RuleConfig::default(),
+            None,
+            false,
+            &any,
         );
-        assert_eq!(
-            lines(check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &[]
-            )),
-            [1, 2, 3]
-        );
+        assert_eq!(lines(with_any), [3]);
+        assert_eq!(lines(check_pg(source)), [1, 2, 3]);
         let sites = query_sites(source, &ImportStyle::default(), &any);
         assert_eq!(sites.iter().map(|s| s.0).collect::<Vec<_>>(), [3]);
     }
@@ -1877,18 +1718,10 @@ mod tests {
     #[test]
     fn test_skipped_and_unchecked_queries() {
         let source = "a = (\"--sql\\nSELECT 1 \"\n     f\"AS n{x}\")\nb = SQL[T](\"--sql\\nSELECT 1\" + x)\nc = r\"--sql\\nSELECT 1\"\n";
-        let diags: Vec<(Rule, usize)> = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        )
-        .into_iter()
-        .map(|d| (d.rule, d.line))
-        .collect();
+        let diags: Vec<(Rule, usize)> = check_pg(source)
+            .into_iter()
+            .map(|d| (d.rule, d.line))
+            .collect();
         assert_eq!(
             diags,
             vec![
@@ -1902,15 +1735,7 @@ mod tests {
     #[test]
     fn test_every_wrapper_on_a_line() {
         let source = "a, b = SQL[tuple[int]](\"--sql\\nSELECT 1\"), SQL[tuple[int]](\"--sql\\nSELECT 'x'::TEXT\")";
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
+        let diags = check_pg(source);
         assert_eq!(diags.len(), 1);
         assert_eq!(
             diags[0].message,

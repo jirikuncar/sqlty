@@ -2875,6 +2875,8 @@ mod tests {
             ("ALTER TABLE users SET UNLOGGED", &[TableRewrite]),
             ("ALTER TABLE users SET TABLESPACE fast", &[TableRewrite]),
             ("ALTER TABLE IF EXISTS ONLY public.users SET TABLESPACE fast", &[TableRewrite]),
+            ("ALTER TABLE users SET TABLESPACE fast NOWAIT", &[TableRewrite]),
+            ("ALTER TABLE ALL IN TABLESPACE pg_default SET TABLESPACE fast", &[]),
             ("ALTER TABLE users ADD CONSTRAINT no_overlap EXCLUDE USING gist (team_id WITH =)", &[ConstraintScan]),
             ("ALTER TABLE users DISABLE TRIGGER ALL", &[]),
             ("ALTER TABLE orders DISABLE TRIGGER ALL", &[DisableTriggerAll]),
@@ -3263,22 +3265,6 @@ mod tests {
         ] {
             let migration = format!("SET lock_timeout = '1s'; {migration};");
             assert_eq!(rules(&baseline, &migration), expected, "{migration}");
-        }
-    }
-
-    #[test]
-    fn set_tablespace_names_one_table() {
-        for (migration, expected) in [
-            (
-                "ALTER TABLE users SET TABLESPACE fast NOWAIT",
-                &[Rule::TableRewrite][..],
-            ),
-            (
-                "ALTER TABLE ALL IN TABLESPACE pg_default SET TABLESPACE fast",
-                &[],
-            ),
-        ] {
-            assert_eq!(one(migration), expected, "{migration}");
         }
     }
 

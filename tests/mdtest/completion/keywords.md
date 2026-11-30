@@ -252,7 +252,6 @@ q = "--sql\nSELECT id FROM users WHERE name = 'a <CURSOR>"
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "mysql"
 ```
 
@@ -296,7 +295,6 @@ q = "--sql\nDELETE FROM users WHERE id = 1 <CURSOR>"
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "duckdb"
 ```
 

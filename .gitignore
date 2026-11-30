@@ -65,8 +65,6 @@ bench-result.json
 !.claude/skills/status/
 !.claude/skills/triage/
 
-# Hypothesis example database
-.hypothesis/
 *.snap.new
 docs/assets/vendor/
 

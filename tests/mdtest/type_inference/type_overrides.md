@@ -27,7 +27,7 @@ CREATE TABLE events (
 );
 ```
 
-### Schema columns
+The override applies to schema columns,
 
 ```sql
 SELECT day, done, price, note FROM events
@@ -35,25 +35,16 @@ SELECT day, done, price, note FROM events
 -- columns: done: bool | None (BOOLEAN)
 -- columns: price: decimal.Decimal (DECIMAL(10, 2))
 -- columns: note: str (TEXT)
-```
 
-### Casts
-
-```sql
+-- to casts,
 SELECT CAST(note AS DATE) AS d FROM events
 -- columns: d: datetime.date (DATE)
-```
 
-### Expressions that return the column's values
-
-```sql
+-- to expressions that return the column's values,
 SELECT MAX(day) AS last FROM events
 -- columns: last: datetime.date | None (DATE)
-```
 
-### Expressions of another type
-
-```sql
+-- and not to expressions of another type.
 SELECT day || '' AS text FROM events
 -- columns: text: str (TEXT)
 ```

@@ -1108,6 +1108,7 @@ impl Visitor for Walker<'_, '_> {
 mod tests {
     use super::*;
     use crate::analyzer::load_schema;
+    use std::collections::HashMap;
 
     const SCHEMA: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, \
                           age INTEGER, born DATE, tags TEXT[], uid UUID NOT NULL);
@@ -1120,9 +1121,8 @@ mod tests {
         }
     }
 
-    fn params(sql: &str, dialect: &str) -> Vec<String> {
-        let schema = load_schema(&schema_for(dialect), dialect);
-        analyze_params(sql, dialect, Some(&schema))
+    fn params_in(sql: &str, dialect: &str, schema: &SchemaData) -> Vec<String> {
+        analyze_params(sql, dialect, Some(schema))
             .unwrap_or_else(|| panic!("{sql} does not parse"))
             .iter()
             .map(|p| {
@@ -1136,35 +1136,33 @@ mod tests {
             .collect()
     }
 
+    fn params(sql: &str, dialect: &str) -> Vec<String> {
+        params_in(sql, dialect, &load_schema(&schema_for(dialect), dialect))
+    }
+
     fn pg(sql: &str) -> Vec<String> {
         params(sql, "postgres")
     }
 
+    fn assert_pg(cases: &[(&str, &[&str])]) {
+        for (sql, expected) in cases {
+            assert_eq!(pg(sql), *expected, "{sql}");
+        }
+    }
+
     #[test]
+    #[rustfmt::skip]
     fn comparisons() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = %s AND name <> %s"),
-            ["int", "str"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE %s < age"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users u WHERE u.born >= $1"),
-            ["datetime.date"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id BETWEEN %s AND %s"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE name LIKE %s"), ["str"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = %s OR id = %s"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE 1 = %s"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE %s = ANY(ARRAY['a', 'b'])"),
-            ["str"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users WHERE id = %s AND name <> %s", &["int", "str"]),
+            ("SELECT 1 FROM users WHERE %s < age", &["int"]),
+            ("SELECT 1 FROM users u WHERE u.born >= $1", &["datetime.date"]),
+            ("SELECT 1 FROM users WHERE id BETWEEN %s AND %s", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE name LIKE %s", &["str"]),
+            ("SELECT 1 FROM users WHERE id = %s OR id = %s", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE 1 = %s", &["int"]),
+            ("SELECT 1 FROM users WHERE %s = ANY(ARRAY['a', 'b'])", &["str"]),
+        ]);
     }
 
     #[test]
@@ -1187,131 +1185,78 @@ mod tests {
     }
 
     #[test]
+    #[rustfmt::skip]
     fn lists_and_arrays() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id IN (%s, %s)"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE name IN (%s, 'a')"), ["str"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ANY(%s)"), ["list[int]"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ANY($1)"), ["list[int]"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE %s = ANY(tags)"), ["str"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id IN (SELECT user_id FROM orders WHERE total > %s)"),
-            ["decimal.Decimal"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM orders WHERE user_id IN (SELECT id FROM users WHERE name = %s)"),
-            ["str"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM orders WHERE %s IN (SELECT id FROM users)"),
-            ["int"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users WHERE id IN (%s, %s)", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE name IN (%s, 'a')", &["str"]),
+            ("SELECT 1 FROM users WHERE id = ANY(%s)", &["list[int]"]),
+            ("SELECT 1 FROM users WHERE id = ANY($1)", &["list[int]"]),
+            ("SELECT 1 FROM users WHERE %s = ANY(tags)", &["str"]),
+            ("SELECT 1 FROM users WHERE id IN (SELECT user_id FROM orders WHERE total > %s)", &["decimal.Decimal"]),
+            ("SELECT 1 FROM orders WHERE user_id IN (SELECT id FROM users WHERE name = %s)", &["str"]),
+            ("SELECT 1 FROM orders WHERE %s IN (SELECT id FROM users)", &["int"]),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn inserts_and_updates() {
-        assert_eq!(
-            pg("INSERT INTO users (id, name, age) VALUES (%s, %s, %s)"),
-            ["int!", "str!", "int?"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users VALUES (%s, %s, %s), (%s, %s, %s)"),
-            ["int!", "str!", "int?", "int!", "str!", "int?"]
-        );
-        assert_eq!(
-            pg("UPDATE users SET name = %s, age = %s WHERE id = %s"),
-            ["str!", "int?", "int"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET name = %s WHERE users.age > %s"),
-            ["int!", "str!", "str!", "int"]
-        );
-        assert_eq!(pg("DELETE FROM users WHERE id = %s LIMIT 1"), ["int"]);
+        assert_pg(&[
+            ("INSERT INTO users VALUES (%s, %s, %s), (%s, %s, %s)", &["int!", "str!", "int?", "int!", "str!", "int?"]),
+            ("INSERT INTO users (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET name = %s WHERE users.age > %s", &["int!", "str!", "str!", "int"]),
+            ("DELETE FROM users WHERE id = %s LIMIT 1", &["int"]),
+            ("INSERT INTO users (id, name) SELECT id, %s FROM users WHERE age = %s", &["str!", "int"]),
+        ]);
         assert_eq!(
             params("INSERT INTO users (id, name) VALUES (?, ?)", "sqlite"),
             ["int!", "str!"]
         );
-        assert_eq!(
-            pg("INSERT INTO users (id, name) SELECT id, %s FROM users WHERE age = %s"),
-            ["str!", "int"]
-        );
     }
 
     #[test]
+    #[rustfmt::skip]
     fn casts_limits_and_functions() {
-        assert_eq!(
-            pg("SELECT %s::int, CAST(%s AS date), %s::text[]"),
-            ["int", "datetime.date", "list[str]"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users LIMIT %s OFFSET %s"), ["int", "int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users OFFSET $1 ROWS FETCH FIRST $2 ROWS ONLY"),
-            ["int", "int"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE lower(name) = lower(%s)"),
-            ["str",]
-        );
-        assert_eq!(pg("SELECT lpad(name, %s, %s) FROM users"), ["int", "str"]);
-        assert_eq!(pg("SELECT coalesce(age, %s) FROM users"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE name = %s::text AND age = %s"),
-            ["str", "int"]
-        );
-        assert_eq!(pg("SELECT %s, %s"), ["-", "-"]);
+        assert_pg(&[
+            ("SELECT 1 FROM users LIMIT %s OFFSET %s", &["int", "int"]),
+            ("SELECT 1 FROM users OFFSET $1 ROWS FETCH FIRST $2 ROWS ONLY", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE lower(name) = lower(%s)", &["str"]),
+            ("SELECT lpad(name, %s, %s) FROM users", &["int", "str"]),
+            ("SELECT coalesce(age, %s) FROM users", &["int"]),
+            ("SELECT 1 FROM users WHERE name = %s::text AND age = %s", &["str", "int"]),
+            ("SELECT %s, %s", &["-", "-"]),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn scopes() {
-        assert_eq!(
-            pg("SELECT 1 FROM users u JOIN orders o ON o.user_id = u.id AND o.total > %s WHERE u.name = %s"),
-            ["decimal.Decimal", "str"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND u.age > %s)"),
-            ["int"]
-        );
-        assert_eq!(
-            pg("WITH t AS (SELECT id AS k FROM users WHERE name = %s) SELECT 1 FROM t WHERE k = %s"),
-            ["str", "int"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM (SELECT age AS a FROM users) s WHERE s.a = %s"),
-            ["int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM nosuch WHERE x = %s"), ["-"]);
-        assert_eq!(
-            pg("SELECT 1 UNION SELECT id FROM users WHERE name = %s"),
-            ["str"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users u JOIN orders o ON o.user_id = u.id AND o.total > %s WHERE u.name = %s", &["decimal.Decimal", "str"]),
+            ("SELECT 1 FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND u.age > %s)", &["int"]),
+            ("WITH t AS (SELECT id AS k FROM users WHERE name = %s) SELECT 1 FROM t WHERE k = %s", &["str", "int"]),
+            ("SELECT 1 FROM (SELECT age AS a FROM users) s WHERE s.a = %s", &["int"]),
+            ("SELECT 1 FROM nosuch WHERE x = %s", &["-"]),
+            ("SELECT 1 UNION SELECT id FROM users WHERE name = %s", &["str"]),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn spellings() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = $2 AND name = $1"),
-            ["str", "int"]
-        );
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = ?1", "sqlite"),
-            ["int"]
-        );
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = :id AND name = :n", "sqlite"),
-            ["int", "str"]
-        );
-        assert_eq!(params("SELECT 1 FROM users WHERE id = ?", "mysql"), ["int"]);
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = %s", "mysql"),
-            ["int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ?"), ["int"]);
-        assert_eq!(
-            pg("SELECT '[]'::jsonb ? 'a' FROM users WHERE id = %s"),
-            ["int"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users WHERE id = $2 AND name = $1", &["str", "int"]),
+            ("SELECT 1 FROM users WHERE id = ?", &["int"]),
+            ("SELECT '[]'::jsonb ? 'a' FROM users WHERE id = %s", &["int"]),
+        ]);
+        for (sql, dialect, expected) in [
+            ("SELECT 1 FROM users WHERE id = ?1", "sqlite", &["int"][..]),
+            ("SELECT 1 FROM users WHERE id = :id AND name = :n", "sqlite", &["int", "str"]),
+            ("SELECT 1 FROM users WHERE id = ?", "mysql", &["int"]),
+            ("SELECT 1 FROM users WHERE id = %s", "mysql", &["int"]),
+        ] {
+            assert_eq!(params(sql, dialect), expected, "{dialect}: {sql}");
+        }
     }
 
     #[test]
@@ -1338,21 +1283,10 @@ mod tests {
     fn rarer_shapes() {
         const MORE: &str = "CREATE TABLE things (x mytype, ip INET);
             CREATE FUNCTION f(x mytype, y INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';";
-        let found = |dialect: &str, sql: &str| -> Vec<String> {
-            let schema = load_schema(&format!("{}{MORE}", schema_for(dialect)), dialect);
-            analyze_params(sql, dialect, Some(&schema))
-                .unwrap()
-                .iter()
-                .map(|p| {
-                    let mark = match p.nullability {
-                        Nullability::NonNull => "!",
-                        Nullability::Nullable => "?",
-                        Nullability::Unknown => "",
-                    };
-                    format!("{}{mark}", p.python_type.as_deref().unwrap_or("-"))
-                })
-                .collect()
-        };
+        let schemas: HashMap<&str, _> = ["postgres", "mysql", "sqlite"]
+            .into_iter()
+            .map(|d| (d, load_schema(&format!("{}{MORE}", schema_for(d)), d)))
+            .collect();
         let inet = "ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface";
         for (dialect, sql, expected) in [
             (
@@ -1529,7 +1463,11 @@ mod tests {
             ),
             ("postgres", "SELECT f(%s, %s)", vec!["-", "int"]),
         ] {
-            assert_eq!(found(dialect, sql), expected, "{sql}");
+            assert_eq!(
+                params_in(sql, dialect, &schemas[dialect]),
+                expected,
+                "{sql}"
+            );
         }
     }
 

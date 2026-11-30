@@ -149,22 +149,38 @@ def test_threads_do_not_change_the_output(tmp_path, monkeypatch, capsys, command
     assert out or err or written != sorted(files.values())
 
 
-def test_invalid_untyped_config_is_an_error(tmp_path, capsys) -> None:
-    _project(tmp_path, "untyped = true\n")
+# fmt: off
+@pytest.mark.parametrize(
+    ("files", "argv", "messages"),
+    [
+        ({"pyproject.toml": "[tool.sqlty]\nuntyped = true\n"}, ["check", "--show-settings", "."], ["untyped must be 'skip' or 'sentinel'"]),
+        ({"pyproject.toml": '[tool.sqlty]\nimport-style = "from x import SQL"\n'}, ["check", "--show-settings", "."], ["Unsupported import-style: 'from x import SQL'"]),
+        ({"pyproject.toml": "[tool.sqlty]\nbogus = 1\n"}, ["check", "."], ["unknown key 'bogus' in [tool.sqlty]"]),
+        ({"pyproject.toml": '[tool.sqlty.rules]\nselect-starr = "error"\n'}, ["check", "."], ["pyproject.toml: unknown rule 'select-starr'", "did you mean 'select-star'?"]),
+        ({"pyproject.toml": '[tool.sqlty.rules]\nselect-star = "fatal"\n'}, ["check", "."], ["invalid severity 'fatal' for rule 'select-star'"]),
+        ({"pyproject.toml": '[tool.sqlty]\nimport_style = "import sqlty"\n'}, ["rewrite", "."], ["did you mean 'import-style'?"]),
+        ({"sqlty.toml": 'untyped = "nope"\n'}, ["check", "."], ["sqlty.toml: untyped must be 'skip' or 'sentinel'"]),
+        ({"Cargo.toml": '[package.metadata.sqlty]\nuntyped = "nope"\n'}, ["check", "."], ["Cargo.toml: untyped must be 'skip' or 'sentinel'"]),
+        ({"pyproject.toml": '[tool.sqlty]\nrespect-gitignore = "no"\n'}, ["check", "."], ["respect-gitignore must be true or false"]),
+        ({"pyproject.toml": '[tool.sqlty]\nformat-command = "ruff format"\n'}, ["check", "."], ["format-command must be a list of strings"]),
+        ({"pyproject.toml": '[tool.sqlty]\njson-types = "pydantic"\n'}, ["rewrite", "."], ["json-types must be 'typing.Any' or 'typing.TypedDict'"]),
+        ({"pyproject.toml": '[tool.sqlty]\nquery-format = "aiosq"\n'}, ["check", "."], ["unknown query-format 'aiosq' (did you mean 'aiosql'?)"]),
+    ],
+    ids=["untyped", "import-style", "unknown-key", "unknown-rule", "severity", "snake-case-key", "sqlty-toml", "cargo-toml", "gitignore", "format-command", "json-types", "query-format"],
+)
+# fmt: on
+def test_a_bad_config_is_a_clean_error(tmp_path, monkeypatch, capsys, files, argv, messages) -> None:
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    (tmp_path / "q.py").write_text("x = 1\n")
+    monkeypatch.chdir(tmp_path)
 
-    code, _, err = _run(["check", "--show-settings", str(tmp_path)], capsys)
+    code, _, err = _run(argv, capsys)
 
     assert code == 2
-    assert "untyped must be 'skip' or 'sentinel'" in err
-
-
-def test_invalid_import_style_config_is_an_error(tmp_path, capsys) -> None:
-    _project(tmp_path, 'import-style = "from x import SQL"\n')
-
-    code, _, err = _run(["check", "--show-settings", str(tmp_path)], capsys)
-
-    assert code == 2
-    assert "Unsupported import-style: 'from x import SQL'" in err
+    assert "Traceback" not in err
+    for message in messages:
+        assert message in err
 
 
 F_SKIPPED = "q.py:2: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
@@ -196,20 +212,39 @@ def test_rewrite_reports_skipped_strings(tmp_path, monkeypatch, capsys, config, 
     assert "skipped" not in out
 
 
-def test_unparseable_schema_table_is_reported_once(tmp_path, monkeypatch, caplog) -> None:
+# fmt: off
+@pytest.mark.parametrize(
+    ("schema", "warning"),
+    [
+        (
+            "CREATE TABLE ok (id INTEGER CHECK (id > 0));\nCREATE TABLE public.bad (id INTEGER DEFAULT %s);",
+            "Schema table public.bad could not be parsed; its columns are unknown",
+        ),
+        (
+            "CREATE TABLE ok (id INTEGER);\nCREATE VIEW public.bad (a) AS SELECT id FROM (;",
+            "Schema view public.bad could not be parsed; its columns are unknown",
+        ),
+        (
+            "CREATE TABLE ok (id INTEGER NOT NULL, meta TEXT);\n"
+            "ALTER TABLE ONLY ok\n    ADD CONSTRAINT pk PRIMARY KEY (id) WITH (fillfactor = 70);\n"
+            "ALTER TABLE ONLY ok ALTER COLUMN meta SET STATISTICS 200;\n",
+            "Schema statement could not be parsed and is ignored: "
+            "ALTER TABLE ONLY ok ADD CONSTRAINT pk PRIMARY KEY (id) WITH (fillfactor = 70)",
+        ),
+    ],
+    ids=["table", "view", "statement"],
+)
+# fmt: on
+def test_an_unparseable_schema_is_reported_once(tmp_path, monkeypatch, caplog, schema, warning) -> None:
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
-    (tmp_path / "schema.sql").write_text(
-        "CREATE TABLE ok (id INTEGER CHECK (id > 0));\nCREATE TABLE public.bad (id INTEGER DEFAULT %s);"
-    )
+    (tmp_path / "schema.sql").write_text(schema)
     for name in ("a.py", "b.py"):
         (tmp_path / name).write_text('q = "--sql\\nSELECT id FROM ok"\n')
     monkeypatch.chdir(tmp_path)
 
     main(["rewrite", "a.py", "b.py"])
 
-    assert [r.getMessage() for r in caplog.records if "could not be parsed" in r.getMessage()] == [
-        "Schema table public.bad could not be parsed; its columns are unknown"
-    ]
+    assert [r.getMessage() for r in caplog.records if "could not be parsed" in r.getMessage()] == [warning]
 
 
 def test_check_explain_prints_the_rules_under_a_type_diagnostic(
@@ -297,21 +332,6 @@ def test_check_statistics_counts_queries(tmp_path, monkeypatch, capsys) -> None:
     assert capsys.readouterr().out == ""
 
 
-def test_unparseable_schema_view_is_reported(tmp_path, monkeypatch, caplog) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
-    (tmp_path / "schema.sql").write_text(
-        "CREATE TABLE ok (id INTEGER);\nCREATE VIEW public.bad (a) AS SELECT id FROM (;"
-    )
-    (tmp_path / "a.py").write_text('q = "--sql\\nSELECT id FROM ok"\n')
-    monkeypatch.chdir(tmp_path)
-
-    main(["rewrite", "a.py"])
-
-    assert [r.getMessage() for r in caplog.records if "could not be parsed" in r.getMessage()] == [
-        "Schema view public.bad could not be parsed; its columns are unknown"
-    ]
-
-
 def test_too_large_schema_is_reported(tmp_path, monkeypatch, caplog) -> None:
     columns = ", ".join(f"c{i} INTEGER" for i in range(4097))
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
@@ -322,24 +342,6 @@ def test_too_large_schema_is_reported(tmp_path, monkeypatch, caplog) -> None:
 
     assert [r.getMessage() for r in caplog.records if "too large" in r.getMessage()] == [
         "Schema is too large to load; ignored: public.wide"
-    ]
-
-
-def test_unparseable_schema_statement_is_reported(tmp_path, monkeypatch, caplog) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
-    (tmp_path / "schema.sql").write_text(
-        "CREATE TABLE users (id INTEGER NOT NULL, meta TEXT);\n"
-        "ALTER TABLE ONLY users\n    ADD CONSTRAINT pk PRIMARY KEY (id) WITH (fillfactor = 70);\n"
-        "ALTER TABLE ONLY users ALTER COLUMN meta SET STATISTICS 200;\n"
-    )
-    (tmp_path / "a.py").write_text('q = "--sql\\nSELECT id FROM users"\n')
-    monkeypatch.chdir(tmp_path)
-
-    main(["rewrite", "a.py"])
-
-    assert [r.getMessage() for r in caplog.records if "could not be parsed" in r.getMessage()] == [
-        "Schema statement could not be parsed and is ignored: "
-        "ALTER TABLE ONLY users ADD CONSTRAINT pk PRIMARY KEY (id) WITH (fillfactor = 70)"
     ]
 
 
@@ -576,70 +578,6 @@ def _project(tmp_path, config: str) -> None:
     (tmp_path / "q.py").write_text("x = 1\n")
 
 
-def test_unknown_rule_is_a_clean_error(tmp_path, monkeypatch, capsys) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty.rules]\nselect-starr = "error"\n')
-    monkeypatch.chdir(tmp_path)
-
-    code, out, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "Traceback" not in err
-    assert "pyproject.toml: unknown rule 'select-starr'" in err
-    assert "did you mean 'select-star'?" in err
-
-
-def test_invalid_severity_is_a_clean_error(tmp_path, monkeypatch, capsys) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty.rules]\nselect-star = "fatal"\n')
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "invalid severity 'fatal' for rule 'select-star'" in err
-
-
-def test_unknown_key_is_an_error(tmp_path, monkeypatch, capsys) -> None:
-    _project(tmp_path, "bogus = 1\n")
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "unknown key 'bogus' in [tool.sqlty]" in err
-
-
-def test_invalid_value_in_sqlty_toml_names_the_file(tmp_path, monkeypatch, capsys) -> None:
-    (tmp_path / "sqlty.toml").write_text('untyped = "nope"\n')
-    (tmp_path / "q.py").write_text("x = 1\n")
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "sqlty.toml: untyped must be 'skip' or 'sentinel'" in err
-
-
-def test_invalid_value_in_cargo_toml_names_the_file(tmp_path, monkeypatch, capsys) -> None:
-    (tmp_path / "Cargo.toml").write_text('[package.metadata.sqlty]\nuntyped = "nope"\n')
-    (tmp_path / "q.py").write_text("x = 1\n")
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "Cargo.toml: untyped must be 'skip' or 'sentinel'" in err
-
-
-def test_snake_case_key_suggests_the_kebab_case_one(tmp_path, monkeypatch, capsys) -> None:
-    _project(tmp_path, 'import_style = "import sqlty"\n')
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["rewrite", "."], capsys)
-
-    assert code == 2
-    assert "did you mean 'import-style'?" in err
-
-
 def test_missing_path_is_an_error(tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.chdir(tmp_path)
 
@@ -856,16 +794,6 @@ def test_issue_url_prefills_the_bug_report_form(
     url = _issue_url(title, output)
     assert url in err
     assert "&environment=" in err.partition(url)[2]
-
-
-def _run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
-    code = 0
-    try:
-        main(argv)
-    except SystemExit as exc:
-        code = exc.code if isinstance(exc.code, int) else 1
-    captured = capsys.readouterr()
-    return code, captured.out, captured.err
 
 
 def test_version_flag_and_command(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1700,16 +1628,6 @@ def test_ignored_files_named_on_the_command_line_are_checked(tmp_path, monkeypat
     assert _walked(tmp_path, root="generated/a.py") == {"generated/a.py"}
 
 
-def test_respect_gitignore_must_be_a_boolean(tmp_path, monkeypatch, capsys) -> None:
-    _project(tmp_path, 'respect-gitignore = "no"\n')
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "respect-gitignore must be true or false" in err
-
-
 _FORMATTER = """import sys
 from pathlib import Path
 
@@ -1791,16 +1709,6 @@ def test_rewrite_is_idempotent_with_ruff_format(tmp_path, monkeypatch, capsys) -
     assert "All files up to date" in out
 
 
-def test_format_command_must_be_a_list(tmp_path, monkeypatch, capsys) -> None:
-    _project(tmp_path, 'format-command = "ruff format"\n')
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "format-command must be a list of strings" in err
-
-
 def test_redundant_optional_reads_every_query_of_a_shared_row_type(
     tmp_path, monkeypatch, capsys
 ) -> None:
@@ -1858,15 +1766,6 @@ def test_redundant_optional_does_not_depend_on_threads(tmp_path, monkeypatch, ca
     assert [line for out in outputs for line in out.splitlines() if "redundant" in line] == [
         f"app{os.sep}q1.py:4: [redundant-optional] S.x is int | None but query column 'x' is never NULL"
     ]
-
-
-def test_json_types_must_name_a_type(tmp_path, monkeypatch, capsys) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\njson-types = "pydantic"\n')
-    (tmp_path / "q.py").write_text('q = "--sql\\nSELECT 1::INTEGER AS n"\n')
-    monkeypatch.chdir(tmp_path)
-    code, _, err = _run(["rewrite", "."], capsys)
-    assert code == 2
-    assert "json-types must be 'typing.Any' or 'typing.TypedDict'" in err
 
 
 def test_rewrite_generates_typeddicts_for_json_columns(tmp_path, monkeypatch, capsys) -> None:
@@ -2128,16 +2027,6 @@ def test_check_reports_tenant_policies_on_the_schema_files(tmp_path, monkeypatch
         "-- sqlty: ignore[tenant-policy]\n" + (tmp_path / "db" / "002.sql").read_text()
     )
     assert _run(["check", "."], capsys)[:2] == (0, "")
-
-
-def test_unknown_query_format_is_an_error(tmp_path, monkeypatch, capsys) -> None:
-    _project(tmp_path, 'query-format = "aiosq"\n')
-    monkeypatch.chdir(tmp_path)
-
-    code, _, err = _run(["check", "."], capsys)
-
-    assert code == 2
-    assert "unknown query-format 'aiosq' (did you mean 'aiosql'?)" in err
 
 
 def test_check_verbose_prints_the_types_of_named_queries(tmp_path, monkeypatch, capsys) -> None:

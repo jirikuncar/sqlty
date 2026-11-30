@@ -334,21 +334,29 @@ fn apply_marked(
 mod tests {
     use super::*;
 
+    fn diag(rule: Rule, line: usize, span: Range<usize>) -> Diagnostic {
+        Diagnostic {
+            rule,
+            message: String::new(),
+            severity: crate::rules::Severity::Error,
+            line,
+            span,
+            fix: Vec::new(),
+            related: Vec::new(),
+        }
+    }
+
+    fn reported(rule: Rule, line: usize, span: Range<usize>) -> Reported {
+        Reported {
+            diagnostic: diag(rule, line, span),
+            redundant: None,
+        }
+    }
+
     #[test]
     fn a_named_ignore_suppresses_its_rule_without_unused_ignore() {
         let source = Source::new("q = 1  # sqlty: ignore[select-star]\n", (3, 14)).unwrap();
-        let reported = Reported {
-            diagnostic: Diagnostic {
-                rule: Rule::SelectStar,
-                message: String::new(),
-                severity: crate::rules::Severity::Error,
-                line: 1,
-                span: 0..1,
-                fix: Vec::new(),
-                related: Vec::new(),
-            },
-            redundant: None,
-        };
+        let reported = reported(Rule::SelectStar, 1, 0..1);
         let rules = RuleConfig::default().only(&[Rule::SelectStar]);
         assert!(apply(&ignores(&source), vec![reported], &rules).is_empty());
     }
@@ -356,18 +364,7 @@ mod tests {
     #[test]
     fn a_crashed_module_reports_no_unused_ignore() {
         let source = Source::new("q = 1  # sqlty: ignore[select-star]\n", (3, 14)).unwrap();
-        let reported = Reported {
-            diagnostic: Diagnostic {
-                rule: Rule::InternalError,
-                message: String::new(),
-                severity: crate::rules::Severity::Error,
-                line: 1,
-                span: 0..0,
-                fix: Vec::new(),
-                related: Vec::new(),
-            },
-            redundant: None,
-        };
+        let reported = reported(Rule::InternalError, 1, 0..0);
         let rules = RuleConfig::default().only(&[Rule::InternalError, Rule::UnusedIgnore]);
         let kept = apply(&ignores(&source), vec![reported], &rules);
         assert_eq!(kept.len(), 1);
@@ -410,17 +407,8 @@ mod tests {
         assert_eq!(&text[found[1].span.0..found[1].span.1], "--sqlty:ignore");
         assert!(sql_ignores("SELECT 1", &[]).is_empty());
 
-        let diagnostic = |rule, line| Diagnostic {
-            rule,
-            message: String::new(),
-            severity: crate::rules::Severity::Error,
-            line,
-            span: 0..1,
-            fix: Vec::new(),
-            related: Vec::new(),
-        };
         let rules = RuleConfig::default().only(&[Rule::SelectStar, Rule::UnusedIgnore]);
-        let kept = apply_sql(&found, vec![diagnostic(Rule::SelectStar, 4)], &rules);
+        let kept = apply_sql(&found, vec![diag(Rule::SelectStar, 4, 0..1)], &rules);
         let messages: Vec<_> = kept.iter().map(|found| found.message.as_str()).collect();
         assert_eq!(
             messages,
@@ -513,15 +501,7 @@ mod tests {
         );
         assert_eq!(ranges("SELECT a -- sqlty: ignore\nFROM t;"), [(1, 1, 1)]);
         let text = "-- sqlty: ignore[unknown-table]\nSELECT id\nFROM nope;\n";
-        let diagnostic = Diagnostic {
-            rule: Rule::UnknownTable,
-            message: String::new(),
-            severity: crate::rules::Severity::Error,
-            line: 3,
-            span: 22..26,
-            fix: Vec::new(),
-            related: Vec::new(),
-        };
+        let diagnostic = diag(Rule::UnknownTable, 3, 22..26);
         let statements = sqlty_sql::analyzer::statement_ranges(text, "postgres");
         let rules = RuleConfig::default().only(&[Rule::UnknownTable, Rule::UnusedIgnore]);
         let kept = apply_sql(&sql_ignores(text, &statements), vec![diagnostic], &rules);
@@ -532,15 +512,7 @@ mod tests {
     fn a_second_comment_for_one_statement_is_unused() {
         let text =
             "-- sqlty: ignore[select-star]\nSELECT * FROM t; -- sqlty: ignore[select-star]\n";
-        let diagnostic = Diagnostic {
-            rule: Rule::SelectStar,
-            message: String::new(),
-            severity: crate::rules::Severity::Error,
-            line: 2,
-            span: 0..1,
-            fix: Vec::new(),
-            related: Vec::new(),
-        };
+        let diagnostic = diag(Rule::SelectStar, 2, 0..1);
         let rules = RuleConfig::default().only(&[Rule::SelectStar, Rule::UnusedIgnore]);
         let kept = apply_sql(&sql_ignores(text, &[]), vec![diagnostic], &rules);
         let [unused] = kept.as_slice() else {

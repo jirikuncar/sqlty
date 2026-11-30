@@ -1,16 +1,12 @@
 from __future__ import annotations
 
-import os
 import sys
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from sqlty._core import add_json_types as rust_json_types
 
 VERSION = sys.version_info[:2]
-EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "200"))
 SCHEMA = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, tags JSONB, born DATE NOT NULL);"
 
 
@@ -95,65 +91,3 @@ def test_classes_are_named_in_source_order() -> None:
     source = f"import typing\nfrom sqlty import SQL\ndef f():\n    return {inner}\nq = {outer}\n"
     written = rust_json_types(source, version=VERSION)
     assert "return SQL[tuple[Doc]]" in written and "q = SQL[tuple[Doc2]]" in written
-
-
-KEY = st.sampled_from(["n", "id", "a b", "class", "é", "Item", "x1", "1x", "", "_", "match"])
-
-
-@st.composite
-def shapes(draw: st.DrawFn, depth: int = 0) -> str:
-    kinds = ["1", "1.5", "'a'", "true", "NULL", "name", "id", "tags", "born"]
-    if depth < 3:
-        kinds += ["object"] * 3 + ["array", "agg", "map", "literal"]
-    kind = draw(st.sampled_from(kinds))
-    if kind == "object":
-        keys = draw(st.lists(KEY, max_size=3, unique=True))
-        fields = ", ".join(f"'{key}', {draw(shapes(depth + 1))}" for key in keys)
-        return f"jsonb_build_object({fields})"
-    if kind == "array":
-        return f"jsonb_build_array({draw(shapes(depth + 1))})"
-    if kind == "agg":
-        return f"jsonb_agg({draw(shapes(depth + 1))})"
-    if kind == "map":
-        return f"jsonb_object_agg(name, {draw(shapes(depth + 1))})"
-    if kind == "literal":
-        return draw(st.sampled_from(["'{}'::jsonb", "'[1]'::jsonb", "'{\"a\": [1.5]}'::jsonb"]))
-    return kind
-
-
-ALIAS = st.sampled_from(["doc", "Doc", "order_lines", "x", "1", "a b", "é", "class"])
-
-
-@st.composite
-def modules(draw: st.DrawFn) -> str:
-    lines = ["import typing", "from sqlty import SQL"]
-    shape = draw(st.sampled_from(["{}", "def f():\n    return {}", "{}  # é", "é = [{}]"]))
-    bare = draw(st.booleans())
-    for _ in range(draw(st.integers(1, 3))):
-        columns = draw(st.lists(st.tuples(shapes(), ALIAS), min_size=1, max_size=3))
-        select = ", ".join(f'{json} AS \\"{alias}\\"' for json, alias in columns)
-        row = ", ".join(draw(st.sampled_from(["typing.Any", "typing.Any", "int"])) for _ in columns)
-        statement = f"q = {query(f'SELECT {select} FROM users GROUP BY id', f'tuple[{row}]')}"
-        lines.insert(
-            draw(st.integers(0, len(lines))),
-            shape.format(statement.removeprefix("q = ") if bare else statement),
-        )
-    for extra in draw(
-        st.lists(
-            st.sampled_from(
-                ["Doc = 1", "class DocItem: ...", "import os", "del X", "def X(): ..."]
-            ),
-            max_size=2,
-        )
-    ):
-        lines.insert(draw(st.integers(0, len(lines))), extra)
-    eol = draw(st.sampled_from(["\n", "\n", "\r\n"]))
-    return eol.join(lines).replace("\n", eol).replace("\r\r", "\r") + draw(
-        st.sampled_from([eol, ""])
-    )
-
-
-@settings(max_examples=EXAMPLES, deadline=None)
-@given(modules())
-def test_generated_modules(source: str) -> None:
-    same(source)

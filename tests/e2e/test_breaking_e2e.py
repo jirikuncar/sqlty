@@ -22,20 +22,28 @@ def git(repo: Path, *args: str) -> str:
     ).stdout
 
 
+def init_repo(repo: Path) -> None:
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "test")
+
+
+def commit_all(repo: Path, message: str, *paths: str) -> None:
+    git(repo, "add", *(paths or ("-A",)))
+    git(repo, "commit", "-q", "-m", message)
+
+
 def commit(repo: Path, schema: str, code: str, message: str) -> None:
     (repo / "schema.sql").write_text(schema)
     (repo / "app" / "q.py").write_text(code)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", message)
+    commit_all(repo, message)
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "app").mkdir(parents=True)
-    git(repo, "init", "-q")
-    git(repo, "config", "user.email", "test@example.com")
-    git(repo, "config", "user.name", "test")
+    init_repo(repo)
     (repo / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     commit(repo, OLD_SCHEMA, OLD_CODE, "old")
     commit(repo, NEW_SCHEMA, NEW_CODE, "new")
@@ -105,17 +113,14 @@ def test_a_revision_of_some_paths_reads_their_schema(
     repo = tmp_path / "repo"
     for directory in ("app/deep", schema_dir, "other"):
         (repo / directory).mkdir(parents=True)
-    git(repo, "init", "-q")
-    git(repo, "config", "user.email", "test@example.com")
-    git(repo, "config", "user.name", "test")
+    init_repo(repo)
     (repo / "pyproject.toml").write_text(config)
     (repo / "db" / "base.toml").write_text('schema = "schema.sql"\n')
     (repo / "other" / "q.py").write_text(OLD_CODE)
     for schema, code, message in ((OLD_SCHEMA, OLD_CODE, "old"), (NEW_SCHEMA, NEW_CODE, "new")):
         (repo / schema_dir / "schema.sql").write_text(schema)
         (repo / "app" / "deep" / "q.py").write_text(code)
-        git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", message)
+        commit_all(repo, message)
 
     result = cli(
         ["breaking", "--against", "HEAD~1", "--head", "HEAD", "--direction", "forward", "app/deep"],
@@ -147,8 +152,7 @@ def test_a_file_that_is_not_utf8_is_skipped(cli: Cli, repo: Path) -> None:
 
 def test_a_revision_whose_config_is_broken(cli: Cli, repo: Path) -> None:
     (repo / "app" / "pyproject.toml").write_text("[tool.sqlty\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "broken")
+    commit_all(repo, "broken")
     git(repo, "rm", "-q", "app/pyproject.toml")
 
     result = cli(["breaking", "--against", "HEAD", "app"], {"cwd": repo})
@@ -520,14 +524,11 @@ def migrations(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "app").mkdir(parents=True)
     (repo / "migrations").mkdir()
-    git(repo, "init", "-q")
-    git(repo, "config", "user.email", "test@example.com")
-    git(repo, "config", "user.name", "test")
+    init_repo(repo)
     (repo / "pyproject.toml").write_text('[tool.sqlty]\nschema = "migrations/"\n')
     (repo / "migrations" / "0001_users.sql").write_text(OLD_SCHEMA)
     (repo / "app" / "q.py").write_text(OLD_CODE)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "users")
+    commit_all(repo, "users")
     (repo / "migrations" / "0002_index.sql").write_text(
         "SET lock_timeout = '2s';\nCREATE INDEX users_email ON users (email);\n"
     )
@@ -593,8 +594,7 @@ def test_migrations_are_judged_only_for_postgres(cli: Cli, migrations: Path) -> 
 
 
 def test_a_baseline_with_the_same_schema_has_no_new_statements(cli: Cli, migrations: Path) -> None:
-    git(migrations, "add", "-A")
-    git(migrations, "commit", "-q", "-m", "index")
+    commit_all(migrations, "index")
 
     result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
 
@@ -605,8 +605,7 @@ def configure(repo: Path, where: str, config: str) -> None:
     (repo / "pyproject.toml").unlink()
     (repo / where).mkdir(exist_ok=True)
     (repo / where / "pyproject.toml").write_text(config)
-    git(repo, "add", "pyproject.toml", where)
-    git(repo, "commit", "-q", "-m", "config")
+    commit_all(repo, "config", "pyproject.toml", where)
 
 
 def test_a_migration_is_reported_once_with_its_own_severity(cli: Cli, migrations: Path) -> None:
@@ -652,8 +651,7 @@ def test_a_database_severity_keeps_the_top_level_maximum(cli: Cli, migrations: P
     )
     (migrations / "events").mkdir()
     (migrations / "events" / "0001_events.sql").write_text("CREATE TABLE events (id INT);\n")
-    git(migrations, "add", "pyproject.toml", "events")
-    git(migrations, "commit", "-q", "-m", "events")
+    commit_all(migrations, "events", "pyproject.toml", "events")
     (migrations / "events" / "0002_lock.sql").write_text(
         "SET lock_timeout = '1min';\nLOCK TABLE events;\n"
     )
@@ -677,8 +675,7 @@ def test_migrations_of_a_database_without_files_are_judged(
     events = "CREATE TABLE events (id INT, at TIMESTAMP);\n"
     (migrations / "events" / "0001_events.sql").write_text(events)
     (migrations / "baseline.sql").write_text(OLD_SCHEMA + events)
-    git(migrations, "add", "pyproject.toml", "events")
-    git(migrations, "commit", "-q", "-m", "events")
+    commit_all(migrations, "events", "pyproject.toml", "events")
     (migrations / "events" / "0002_index.sql").write_text(
         "SET lock_timeout = '2s';\nCREATE INDEX events_at ON events (at);\n"
     )
@@ -708,8 +705,7 @@ def test_schemas_shared_by_two_configurations_are_judged_once(cli: Cli, migratio
     (migrations / "jobs").mkdir()
     (migrations / "jobs" / "pyproject.toml").write_text(config)
     (migrations / "jobs" / "j.py").write_text(OLD_CODE)
-    git(migrations, "add", "jobs")
-    git(migrations, "commit", "-q", "-m", "jobs")
+    commit_all(migrations, "jobs", "jobs")
 
     result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
 
@@ -727,8 +723,7 @@ def test_a_shared_schema_is_judged_at_the_strictest_severity(
     for name in ("app", "jobs"):
         rules = '[tool.sqlty.rules]\nmissing-concurrently = "error"\n' if name == strict else ""
         (migrations / name / "pyproject.toml").write_text(config + rules)
-    git(migrations, "add", "app", "jobs")
-    git(migrations, "commit", "-q", "-m", "jobs")
+    commit_all(migrations, "jobs", "app", "jobs")
 
     result = cli(["breaking", "--against", "HEAD", "--output-format", "json"], {"cwd": migrations})
 
@@ -755,8 +750,7 @@ def test_a_migration_two_databases_list_is_reported_once_at_the_stricter_severit
     events = "CREATE TABLE events (id INT, at TIMESTAMP);\n"
     (migrations / "events" / "0001_events.sql").write_text(events)
     (migrations / "baseline.sql").write_text(OLD_SCHEMA + events)
-    git(migrations, "add", "pyproject.toml", "events")
-    git(migrations, "commit", "-q", "-m", "events")
+    commit_all(migrations, "events", "pyproject.toml", "events")
 
     result = cli(
         ["breaking", "--against", baseline, "--output-format", "json"], {"cwd": migrations}
@@ -786,8 +780,7 @@ def test_a_shared_schema_is_judged_against_the_baseline_of_each_of_its_files(
     config = '[tool.sqlty]\nschema = "../migrations/"\n'
     configure(migrations, "jobs", config)
     (migrations / "jobs" / "j.py").write_text(OLD_CODE)
-    git(migrations, "add", "jobs")
-    git(migrations, "commit", "-q", "-m", "jobs")
+    commit_all(migrations, "jobs", "jobs")
     (migrations / "app" / "pyproject.toml").write_text(config)
 
     result = cli(
@@ -813,8 +806,7 @@ def test_a_database_is_judged_against_the_baseline_of_each_file_routed_to_it(
     (migrations / "events" / "q.py").write_text("x = 1\n")
     (migrations / "a").mkdir()
     (migrations / "a" / "x.py").write_text(OLD_CODE)
-    git(migrations, "add", "-A")
-    git(migrations, "commit", "-q", "-m", "events")
+    commit_all(migrations, "events")
     baseline = baseline_of(cli, migrations, against)
     (migrations / "pyproject.toml").write_text(config.format('"a/**", "events/**"'))
     (migrations / "events" / "0002_index.sql").write_text(
@@ -841,8 +833,7 @@ def test_the_default_database_no_file_is_routed_to_is_asked_by_name(
     (migrations / "tools").mkdir()
     (migrations / "tools" / "pyproject.toml").write_text("[tool.sqlty]\n")
     (migrations / "tools" / "t.py").write_text("x = 1\n")
-    git(migrations, "add", "pyproject.toml", "events", "tools")
-    git(migrations, "commit", "-q", "-m", "events")
+    commit_all(migrations, "events", "pyproject.toml", "events", "tools")
 
     result = cli(
         ["breaking", "--against", baseline_of(cli, migrations, against)], {"cwd": migrations}

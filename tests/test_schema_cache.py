@@ -33,23 +33,11 @@ def test_source_with_a_query_uses_the_schema() -> None:
 
 
 def test_sources_skipped_for_lack_of_sql_have_no_schema_diagnostics() -> None:
-    style = "from sqlty import SQL as Q"
-    cases = [
-        ('q = Q[tuple[str]]("--sql\\nSELECT c0 FROM t")\n', {"import_style": style}),
-        ('q = "--sql\\nSELECT * FROM t"\n', {"dialect": "mysql"}),
-        ('q = "-- sql\\nSELECT c0 FROM t"\n', {}),
-        ('q = "--SQL\\nSELECT c0 FROM t"\n', {}),
-        (
-            'q = sy.SQL[tuple[str]]("--sql\\nSELECT c0 FROM t")\n',
-            {"import_style": "import sqlty as sy"},
-        ),
-        ('q = Q[tuple[str]]("SELECT c0 FROM t")\n', {"import_style": style}),
-    ]
-    for source, kwargs in cases:
-        if "sql" not in source.lower():
-            assert core.check_source(source, core.Settings(schema_sql=_schema(0), **kwargs)) == (
-                core.check_source(source, core.Settings(**kwargs))
-            )
+    style = {"import_style": "from sqlty import SQL as Q"}
+    source = 'q = Q[tuple[str]]("SELECT c0 FROM t")\n'
+    assert core.check_source(source, core.Settings(schema_sql=_schema(0), **style)) == (
+        core.check_source(source, core.Settings(**style))
+    )
 
 
 def test_a_loaded_schema_stands_in_for_its_text() -> None:

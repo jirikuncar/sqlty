@@ -1053,21 +1053,20 @@ mod tests {
         rewrite_source_with(source, &options, false)
     }
 
+    fn rewrite_pg(source: &str) -> String {
+        rewrite_source(source, "postgres", None, None, false)
+    }
+
     fn strip_source(source: &str, style: Option<&str>) -> String {
         super::strip_source(source, &ImportStyle::or_default(style))
     }
 
     #[test]
     fn test_rewrite_basic() {
-        let result = rewrite_source(
-            r#"q = "--sql\nSELECT 1::INTEGER""#,
-            "postgres",
-            None,
-            None,
-            false,
-        );
+        let result = rewrite_pg(r#"q = "--sql\nSELECT 1::INTEGER""#);
         assert!(result.contains("SQL[tuple[int]]"));
         assert!(result.contains("from sqlty import SQL"));
+        assert!(result.contains(r#""--sql\nSELECT 1::INTEGER""#));
     }
 
     #[test]
@@ -1103,30 +1102,6 @@ mod tests {
     }
 
     #[test]
-    fn test_rewrite_preserves_string_content() {
-        let result = rewrite_source(
-            r#"q = "--sql\nSELECT 1::INTEGER""#,
-            "postgres",
-            None,
-            None,
-            false,
-        );
-        assert!(result.contains(r#""--sql\nSELECT 1::INTEGER""#));
-    }
-
-    #[test]
-    fn test_space_form_is_sql_comment_not_wrapped() {
-        let result = rewrite_source(
-            r#"q = "--sql SELECT 1::INTEGER""#,
-            "postgres",
-            None,
-            None,
-            false,
-        );
-        assert!(!result.contains("SQL["));
-    }
-
-    #[test]
     fn test_strip_basic() {
         let source = r#"from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
@@ -1138,23 +1113,15 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
     #[test]
     fn test_rewrite_idempotent() {
         let source = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let once = rewrite_source(source, "postgres", None, None, false);
-        let twice = rewrite_source(&once, "postgres", None, None, false);
+        let once = rewrite_pg(source);
+        let twice = rewrite_pg(&once);
         assert_eq!(once, twice);
-    }
-
-    #[test]
-    fn test_strip_rewrite_roundtrip() {
-        let original = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let rewritten = rewrite_source(original, "postgres", None, None, false);
-        let stripped = strip_source(&rewritten, None);
-        assert_eq!(stripped.trim(), original.trim());
     }
 
     #[test]
     fn test_concatenated_strings_roundtrip() {
         let source = "q = (\"--sql\\nSELECT 1::INTEGER \"  # c\n     'AS n')\n";
-        let rewritten = rewrite_source(source, "postgres", None, None, false);
+        let rewritten = rewrite_pg(source);
         assert_eq!(
             rewritten,
             "from sqlty import SQL\nq = (SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER \"  # c\n     'AS n'))\n"
@@ -1175,8 +1142,7 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
             "def f():\n    return\"(\"\n",
             "x = \"a\\\r\nb(\"\n",
         ] {
-            let rewritten =
-                rewrite_source(&format!("{prefix}{query}"), "postgres", None, None, false);
+            let rewritten = rewrite_pg(&format!("{prefix}{query}"));
             assert!(
                 rewritten.ends_with(&format!("{prefix}{wrapped}")),
                 "{rewritten}"
@@ -1220,7 +1186,7 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
     #[test]
     fn test_import_in_compound_statement_line_is_not_top_level() {
         let source = "from typing import TYPE_CHECKING\nif TYPE_CHECKING: pass; from sqlty import SQL\nq = \"--sql\\nSELECT 1::INTEGER\"\n";
-        let rewritten = rewrite_source(source, "postgres", None, None, false);
+        let rewritten = rewrite_pg(source);
         assert!(
             rewritten.starts_with("from sqlty import SQL\nfrom typing"),
             "{rewritten}"
@@ -1244,7 +1210,7 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
                 "\"\"\"Doc.\"\"\"\r\nfrom sqlty import SQL\r\nq = SQL[",
             ),
         ] {
-            let rewritten = rewrite_source(source, "postgres", None, None, false);
+            let rewritten = rewrite_pg(source);
             assert!(rewritten.starts_with(expected), "{rewritten:?}");
             assert_eq!(strip_source(&rewritten, None), source);
         }
@@ -1286,15 +1252,6 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
     }
 
     #[test]
-    fn test_non_sql_unchanged() {
-        let source = "x = 42\nname = \"hello\"";
-        assert_eq!(
-            rewrite_source(source, "postgres", None, None, false),
-            source
-        );
-    }
-
-    #[test]
     fn test_strip_preserves_manual() {
         let source = r#"q = SQL[int]("SELECT 1")"#;
         assert_eq!(strip_source(source, None), source);
@@ -1314,102 +1271,53 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
     }
 
     #[test]
-    fn test_rewrite_with_alias() {
-        let result = rewrite_source(
-            r#"q = "--sql\nSELECT 1::INTEGER""#,
-            "postgres",
-            None,
-            Some("from sqlty import SQL as Q"),
-            false,
-        );
-        assert!(result.contains("Q[tuple[int]]"));
-        assert!(result.contains("from sqlty import SQL as Q"));
-        assert!(!result.contains("from sqlty import SQL\n"));
-    }
-
-    #[test]
-    fn test_rewrite_with_module_import() {
-        let result = rewrite_source(
-            r#"q = "--sql\nSELECT 1::INTEGER""#,
-            "postgres",
-            None,
-            Some("import sqlty"),
-            false,
-        );
-        assert!(result.contains("sqlty.SQL[tuple[int]]"));
-        assert!(result.contains("import sqlty"));
-    }
-
-    #[test]
-    fn test_rewrite_with_module_alias() {
-        let result = rewrite_source(
-            r#"q = "--sql\nSELECT 1::INTEGER""#,
-            "postgres",
-            None,
-            Some("import sqlty as sy"),
-            false,
-        );
-        assert!(result.contains("sy.SQL[tuple[int]]"));
-        assert!(result.contains("import sqlty as sy"));
-    }
-
-    #[test]
-    fn test_strip_with_alias_roundtrip() {
+    #[rustfmt::skip]
+    fn test_rewrite_and_strip_per_import_style() {
         let original = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let style = Some("from sqlty import SQL as Q");
-        let rewritten = rewrite_source(original, "postgres", None, style, false);
-        let stripped = strip_source(&rewritten, style);
-        assert_eq!(stripped.trim(), original.trim());
+        for (style, wrapper, import) in [
+            (None, "SQL", "from sqlty import SQL"),
+            (Some("from sqlty import SQL as Q"), "Q", "from sqlty import SQL as Q"),
+            (Some("import sqlty"), "sqlty.SQL", "import sqlty"),
+            (Some("import sqlty as sy"), "sy.SQL", "import sqlty as sy"),
+        ] {
+            let rewritten = rewrite_source(original, "postgres", None, style, false);
+            assert_eq!(
+                rewritten,
+                format!("{import}\nq = {wrapper}[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")")
+            );
+            assert_eq!(strip_source(&rewritten, style), original, "{import}");
+        }
     }
 
     #[test]
-    fn test_strip_with_module_import_roundtrip() {
-        let original = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let style = Some("import sqlty");
-        let rewritten = rewrite_source(original, "postgres", None, style, false);
-        let stripped = strip_source(&rewritten, style);
-        assert_eq!(stripped.trim(), original.trim());
-    }
-
-    #[test]
-    fn test_strip_with_module_alias_roundtrip() {
-        let original = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let style = Some("import sqlty as sy");
-        let rewritten = rewrite_source(original, "postgres", None, style, false);
-        let stripped = strip_source(&rewritten, style);
-        assert_eq!(stripped.trim(), original.trim());
-    }
-
-    #[test]
-    fn test_untyped_skipped_by_default() {
+    fn test_untyped_sentinel_per_import_style() {
         let source = r#"q = "--sql\nSELECT x, y FROM pairs""#;
-        assert_eq!(
-            rewrite_source(source, "postgres", None, None, false),
-            source
-        );
+        for (style, expected) in [
+            (
+                None,
+                "from sqlty import SQL\nfrom sqlty import UNTYPED\nq = SQL[UNTYPED](\"--sql\\nSELECT x, y FROM pairs\")",
+            ),
+            (
+                Some("import sqlty as sy"),
+                "import sqlty as sy\nq = sy.SQL[sy.UNTYPED](\"--sql\\nSELECT x, y FROM pairs\")",
+            ),
+        ] {
+            let result = rewrite_source(source, "postgres", None, style, true);
+            assert_eq!(result, expected);
+            assert_eq!(strip_source(&result, style), source);
+        }
     }
 
     #[test]
-    fn test_untyped_sentinel() {
-        let source = r#"q = "--sql\nSELECT x, y FROM pairs""#;
-        let result = rewrite_source(source, "postgres", None, None, true);
-        assert_eq!(
-            result,
-            "from sqlty import SQL\nfrom sqlty import UNTYPED\nq = SQL[UNTYPED](\"--sql\\nSELECT x, y FROM pairs\")"
-        );
-        assert_eq!(strip_source(&result, None), source);
-    }
-
-    #[test]
-    fn test_untyped_sentinel_module_import() {
-        let source = r#"q = "--sql\nSELECT x, y FROM pairs""#;
-        let style = Some("import sqlty as sy");
-        let result = rewrite_source(source, "postgres", None, style, true);
-        assert_eq!(
-            result,
-            "import sqlty as sy\nq = sy.SQL[sy.UNTYPED](\"--sql\\nSELECT x, y FROM pairs\")"
-        );
-        assert_eq!(strip_source(&result, style), source);
+    fn test_sources_that_are_not_typed_sql_stay_unchanged() {
+        for source in [
+            "x = 42\nname = \"hello\"",
+            r#"q = "--sql\nSELECT x, y FROM pairs""#,
+            "a = f\"--sql\\nSELECT {x}::INTEGER\"\nb = r\"--sql\\nSELECT 1::INTEGER\"",
+            r#"q = "--sql SELECT 1::INTEGER""#,
+        ] {
+            assert_eq!(rewrite_pg(source), source);
+        }
     }
 
     #[test]
@@ -1436,21 +1344,12 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
     #[test]
     fn test_multiline_triple_quoted_roundtrip() {
         let source = "q = \"\"\"--sql\nSELECT id::INTEGER\nFROM users\"\"\"\n";
-        let result = rewrite_source(source, "postgres", None, None, false);
+        let result = rewrite_pg(source);
         assert_eq!(
             result,
             "from sqlty import SQL\nq = SQL[tuple[int]](\"\"\"--sql\nSELECT id::INTEGER\nFROM users\"\"\")\n"
         );
         assert_eq!(strip_source(&result, None), source);
-    }
-
-    #[test]
-    fn test_prefixed_strings_skipped() {
-        let source = "a = f\"--sql\\nSELECT {x}::INTEGER\"\nb = r\"--sql\\nSELECT 1::INTEGER\"";
-        assert_eq!(
-            rewrite_source(source, "postgres", None, None, false),
-            source
-        );
     }
 
     #[test]
@@ -1547,10 +1446,7 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
         let doc = format!("\n\"\"\"Doc.\"\"\"; x = 1\n{Q}");
         assert!(keep_lines(&doc).starts_with("\n\"\"\"Doc.\"\"\"; from sqlty import SQL; x = 1\n"));
         let existing = format!("\nfrom sqlty import SQL\n{Q}");
-        assert_eq!(
-            keep_lines(&existing),
-            rewrite_source(&existing, "postgres", None, None, false)
-        );
+        assert_eq!(keep_lines(&existing), rewrite_pg(&existing));
     }
 
     #[test]

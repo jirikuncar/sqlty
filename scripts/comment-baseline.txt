@@ -11,13 +11,3 @@ tests/_no_exec.py 4
 tests/_value_types.py 1
 tests/test_docs.py 2
 tests/test_no_exec.py 4
-tests/type_oracle/ast_fields.py 11
-tests/type_oracle/compat.py 8
-tests/type_oracle/generic.py 1
-tests/type_oracle/info.py 1
-tests/type_oracle/outline.py 1
-tests/type_oracle/pydantic_types.py 1
-tests/type_oracle/resolver.py 3
-tests/type_oracle/stdlib.py 1
-tests/type_oracle/subtype.py 3
-tests/type_oracle/symbols.py 1

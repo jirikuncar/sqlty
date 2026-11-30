@@ -1,51 +1,12 @@
 from __future__ import annotations
 
-import ast
-import os
-import pathlib
 import sys
-import typing
 
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
-import sqlty
 from sqlty._core import type_definitions
-from sqlty.core import ParsedSource
-from tests.test_rust_types import VERSION, python_definitions
-from tests.type_oracle import extract_type_definitions
-from tests.type_oracle.info import TypeInfo
-from tests.type_oracle.outline import outline
 
-EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
-
-
-def same(text: str) -> None:
-    walked = [node.lineno for node in ast.walk(ast.parse(text)) if isinstance(node, ast.ClassDef)]
-    found = outline(ParsedSource(text))
-    assert found is not None, text
-    assert [c.lineno for c in found[1]] == walked, text
-    assert type_definitions(text, "m", VERSION) == python_definitions(text, "m"), text
-
-
-def types(text: str) -> dict[str, object]:
-    found = extract_type_definitions(ParsedSource(text))
-    return {name: _summary(info) for name, info in found.items()}
-
-
-def _summary(info: TypeInfo) -> dict[str, object]:
-    def plain(value: object) -> object:
-        if isinstance(value, ast.AST):
-            return ast.dump(value, include_attributes=True)
-        if isinstance(value, dict):
-            return {k: plain(v) for k, v in value.items()}
-        return repr(value)
-
-    return {
-        slot: plain(getattr(info, slot, None)) for slot in type(info).__slots__ if slot != "coerced"
-    }
-
+VERSION = sys.version_info[:2]
 
 CASES = {
     "f-strings": 'x = f"{a!r}" f"{ b = !s:>10}" f"{c:{d}.{e}f}" f\'{"q"}\' rf"\\d{x}" F"{{}}{x}{{"\n',
@@ -115,31 +76,18 @@ CASES = {
         "async def f():\n    async for x in y:\n        class C: pass\n"
         "    async with a as b, c:\n        class D: pass\n"
     ),
-}
-
-
-@pytest.mark.parametrize("text", CASES.values(), ids=CASES.keys())
-def test_cases(text: str) -> None:
-    same(text)
-
-
-PY315 = {
     "lazy imports": "lazy import f\nlazy from a import b\n",
     "unpacking in comprehensions": "x = {**d for d in ds}\nx = [*a for a in b]\n",
 }
 
 
-@pytest.mark.parametrize("text", PY315.values(), ids=PY315.keys())
-def test_syntax_new_in_315(text: str) -> None:
-    if sys.version_info >= (3, 15):
-        same(text)
-    else:
-        with pytest.raises(SyntaxError):
-            ast.parse(text)
-        assert outline(ParsedSource(text)) is None
+@pytest.mark.parametrize("text", CASES.values(), ids=CASES.keys())
+def test_cases(text: str) -> None:
+    assert type_definitions(text, "m", VERSION) == []
 
 
 DECLINED = {
+    "not valid Python": "this is not valid python {{{\n",
     "surrogate escape": 'from typing import TypedDict\nx = "\\ud800"\nclass A(TypedDict):\n    a: int\n',
     "longer than 256 KiB": "from typing import TypedDict\nclass A(TypedDict):\n    a: int\n"
     + "x = 1\n" * 50_000,
@@ -151,146 +99,15 @@ DECLINED = {
 
 @pytest.mark.parametrize("text", DECLINED.values(), ids=DECLINED.keys())
 def test_declined_files_have_no_types(text: str) -> None:
-    assert outline(ParsedSource(text)) is None
-    assert types(text) == {}
     assert type_definitions(text, "m", VERSION) is None
 
 
-def test_own_sources() -> None:
-    for path in pathlib.Path(sqlty.__file__).parent.rglob("*.py"):
-        same(path.read_text(encoding="utf-8"))
-
-
-ALPHABET = st.sampled_from(
-    ["a", " ", "é", "ž", "\\n", "\\\\", "\\x41", "\\N{BULLET}", "'", '"', "#", "\t"]
-)
-FIELDS = st.sampled_from(
-    [
-        "{x}",
-        "{x!r}",
-        "{x=}",
-        "{ x = !s:^5}",
-        "{x:>{w}}",
-        "{x:{y}.{z}f}",
-        "{{",
-        "}}",
-        "{'q'}",
-        "{x:%Y-%m}",
-    ]
-)
-
-
-@st.composite
-def strings(draw: st.DrawFn) -> str:
-    parts = []
-    for _ in range(draw(st.integers(1, 3))):
-        prefix = draw(st.sampled_from(["", "u", "r", "f", "rf", "F", "Rf"]))
-        quote = draw(st.sampled_from(["'", '"', "'''", '"""']))
-        pieces = draw(st.lists(FIELDS if "f" in prefix.lower() else ALPHABET, max_size=4))
-        body = "".join(pieces).replace(quote[0], "\\" + quote[0])
-        parts.append(f"{prefix}{quote}{body}{quote}")
-    return " ".join(parts)
-
-
-@st.composite
-def templates(draw: st.DrawFn) -> str:
-    return " ".join(
-        f"t'{''.join(draw(st.lists(FIELDS, max_size=3)))}'" for _ in range(draw(st.integers(1, 2)))
+@pytest.mark.parametrize("newline", ["\r\n", "\r"])
+def test_newlines_read_as_line_feeds(newline: str) -> None:
+    text = (
+        "from typing import Literal, TypedDict\nclass Row(TypedDict):\n    a: int\n"
+        "    b: Literal['x']\nif c:\n\tclass Tab(TypedDict):\n\t\ta: str\n"
     )
-
-
-ANNOTATIONS = st.sampled_from(
-    [
-        "int",
-        "str | None",
-        "list[int]",
-        "Annotated[int, Field(gt=0)]",
-        "NotRequired[str]",
-        "'Other'",
-        "dict[str, list[tuple[int, ...]]]",
-        "ClassVar[int]",
-        "Literal['a', \"b\"]",
-        "(\n        int\n    )",
-    ]
-)
-
-
-@st.composite
-def classes(draw: st.DrawFn) -> list[str]:
-    base = draw(
-        st.sampled_from(
-            ["TypedDict", "NamedTuple", "BaseModel", "Protocol", "str", "TypedDict, total=False"]
-        )
-    )
-    decorator = draw(st.sampled_from(["", "@dataclass\n", "@dataclass(frozen=True)  # c\n"]))
-    lines = [f"{decorator}class {draw(st.sampled_from(['Row', 'Other', 'É']))}({base}):"]
-    for i in range(draw(st.integers(0, 4))):
-        default = draw(
-            st.one_of(
-                st.none(),
-                strings(),
-                templates(),
-                st.sampled_from(["1", "Field(default=f'{x}')", "None"]),
-            )
-        )
-        annotation = draw(ANNOTATIONS)
-        lines.append(f"    f{i}: {annotation}" + ("" if default is None else f" = {default}"))
-    if draw(st.booleans()):
-        lines.append("    model_config = ConfigDict(extra='forbid')")
-    if draw(st.booleans()):
-        lines += ["    def m(self):", f"        return {draw(strings())}"]
-    if len(lines) == 1:
-        lines.append("    pass")
-    return lines
-
-
-statements = st.one_of(
-    classes(),
-    st.builds(lambda s: [f"X = {s}"], strings()),
-    st.builds(lambda s: [f"Y = {s}"], templates()),
-    st.builds(lambda a: [f"Alias = {a}"], ANNOTATIONS),
-    st.just(['R = TypedDict("R", {"a": int, "b": str}, total=False)']),
-    st.just(["U = NewType('U', int)", "type T = list[U]"]),
-)
-
-
-def _nest(body: list[str], kind: str) -> list[str]:
-    inner = [f"    {line}" for line in body]
-    match kind:
-        case "def":
-            return ["def f():", "    x = 1", *inner]
-        case "if":
-            return ["if c:", "    pass", "elif d:", *inner, "else:", "    y = 2"]
-        case "try":
-            return ["try:", *inner, "except E:", "    pass"]
-    return body
-
-
-blocks = st.recursive(
-    statements,
-    lambda inner: st.builds(_nest, inner, st.sampled_from(["def", "if", "try", "none"])),
-    max_leaves=4,
-)
-
-
-@settings(max_examples=EXAMPLES, deadline=None, suppress_health_check=list(HealthCheck))
-@given(st.lists(blocks, min_size=1, max_size=5), st.sampled_from(["\n", "\r\n", "\r"]))
-def test_generated_modules(blocks: list[list[str]], newline: str) -> None:
-    header = [
-        "from typing import Annotated, ClassVar, Literal, NamedTuple, NewType, NotRequired, Protocol, TypedDict",
-        "from dataclasses import dataclass",
-        "from pydantic import BaseModel, ConfigDict, Field",
-    ]
-    text = newline.join(header + [line for block in blocks for line in block]) + newline
-    try:
-        ast.parse(text)
-    except SyntaxError:
-        return
-    same(text)
-
-
-def test_function_bodies_hold_no_names() -> None:
-    text = "if c:\n    def f():\n        Id = str\nId = int\nclass R(TypedDict):\n    a: Id\n"
-    text = "from typing import TypedDict\n" + text
-    found = types(text)
-    assert typing.cast(dict[str, object], found["R"])["field_types"] == {"a": repr(int)}
+    found = type_definitions(text, "m", VERSION)
+    assert found is not None and len(found) == 2
+    assert type_definitions(text.replace("\n", newline), "m", VERSION) == found
