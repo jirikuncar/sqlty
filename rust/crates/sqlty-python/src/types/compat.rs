@@ -1,9 +1,9 @@
 //! Compatibility of a resolved row type with SQL column types.
 
-use ruff_python_ast::{Expr, Number};
+use ruff_python_ast::Expr;
 
 use super::info::TypeInfo;
-use super::resolve::{annotation_type, slice_items};
+use super::resolve::{annotation_type, literal_value, slice_items};
 use super::stdlib::Version;
 use super::ty::{builtins, column_type, is_subtype, Lit, Promotions, Ty};
 
@@ -103,14 +103,7 @@ pub fn column_literal_values(python_type: &str) -> Option<Vec<Lit>> {
             return None;
         }
         for item in slice_items(&sub.slice) {
-            values.push(match item {
-                Expr::StringLiteral(text) => Lit::Str(crate::parse::text(text, python_type)),
-                Expr::BooleanLiteral(value) => Lit::Bool(value.value),
-                Expr::NumberLiteral(number) if matches!(number.value, Number::Int(_)) => {
-                    Lit::Int(crate::unparse::unparse(item, python_type))
-                }
-                _ => return None,
-            });
+            values.push(literal_value(item, python_type)?);
         }
     }
     (!values.is_empty()).then_some(values)

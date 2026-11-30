@@ -83,3 +83,22 @@ type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (ltree2text ( ltree ) → text)"
 reasoning = "A path written as text."
+
+[[rule]]
+id = "postgres.ltree.unindexed"
+operators = ["Custom:^<@", "Custom:^@>", "Custom:^~", "Custom:^?"]
+dialects = ["postgres"]
+extension = "ltree"
+type = "BOOLEAN"
+reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (operators <@, @>, @ and ~ have analogues ^<@, ^@>, ^@, ^~, which are the same except they do not use indexes)"
+reasoning = "Each `^` operator is the operator after it without an index, which tells whether paths match."
+
+[[rule]]
+id = "postgres.ltree.first-match"
+operators = ["Custom:?<@", "Custom:?@>", "Custom:?~", "Custom:?@"]
+dialects = ["postgres"]
+extension = "ltree"
+type = "LTREE"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree[] ?@> ltree → ltree: returns first array entry that is an ancestor of ltree, or NULL if none)"
+reasoning = "The first path of the array that matches, NULL when none does."
