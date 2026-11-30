@@ -171,6 +171,7 @@ fn diagnostic(rule: Rule, line: usize, message: String) -> Diagnostic {
         line,
         span: 0..0,
         fix: Vec::new(),
+        related: Vec::new(),
     }
 }
 
