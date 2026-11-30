@@ -86,6 +86,9 @@ const CONFIG = `# The [tool.sqlty] keys that need no files: dialect, import-styl
 [rules]
 stale-rewrite = "error"
 `;
+const ESLINT_CONFIG = `# The schema is the schema.sql tab. In a project, @sqlty/eslint-plugin reads its options
+# from eslint.config.js: { schema: "schema.sql", driver: "postgres", rules: { ... } }.
+`;
 
 // A release of @sqlty/wasm from npm in place of the build of main, as `?version=0.8.0` asks.
 const RELEASE = new URLSearchParams(location.search).get("version");
@@ -183,7 +186,7 @@ const notes = root.querySelector("[data-notes]");
 const present = root.querySelector("[data-present]");
 const opener = root.querySelector("[data-open]");
 examples.unshift({ name: "Tour", source: SOURCE, schema: SCHEMA, dialect: "postgres", config: CONFIG });
-examples.push({ name: "TypeScript (ESLint plugin)", language: "typescript", source: TYPESCRIPT, schema: SCHEMA, dialect: "postgres", config: "" });
+examples.push({ name: "TypeScript (ESLint plugin)", language: "typescript", source: TYPESCRIPT, schema: SCHEMA, dialect: "postgres", config: ESLINT_CONFIG });
 examples.push({ name: "Tour in steps", deck: new URL("steps.json", import.meta.url) }, { name: "Open a file...", file: true });
 const option = (value, textContent) => Object.assign(document.createElement("option"), { value, textContent });
 const custom = Object.assign(option(-1, "Steps"), { hidden: true });
