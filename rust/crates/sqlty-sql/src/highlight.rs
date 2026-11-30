@@ -186,6 +186,10 @@ pub fn highlight(
                     && KEYWORDS
                         .binary_search(&word.value.to_ascii_uppercase().as_str())
                         .is_ok()
+                    && !(CALLED_KEYWORDS
+                        .iter()
+                        .any(|k| word.value.eq_ignore_ascii_case(k))
+                        && calls.binary_search(&at).is_ok())
                 {
                     Some(Highlight::Keyword)
                 } else if calls.binary_search(&at).is_ok() {
@@ -499,6 +503,10 @@ impl<'s> Offsets<'s> {
         Some(self.at)
     }
 }
+
+/// Keywords that also name a built-in function: `left` in `left(name, 3)` is a call,
+/// `LEFT` in `LEFT JOIN` a keyword.
+const CALLED_KEYWORDS: [&str; 3] = ["LEFT", "REPLACE", "RIGHT"];
 
 /// Sorted, for a binary search.
 const KEYWORDS: &[&str] = &[

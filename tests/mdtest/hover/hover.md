@@ -57,6 +57,28 @@ q = "--sql\nSELECT o.total FROM orders o WHERE <CURSOR>o.user_id = 1"
 # hover: - `user_id` `INT NOT NULL`
 ```
 
+### Quoted
+
+A quoted qualifier keeps its case.
+
+```toml
+[tool.sqlty]
+schema = "quoted.sql"
+```
+
+`quoted.sql`:
+
+```sql
+CREATE TABLE "Order" (id INTEGER, total INTEGER);
+```
+
+```python
+q = "--sql\nSELECT x FROM (SELECT <CURSOR>\"Order\".total AS x FROM \"Order\") AS o"
+# hover: Relation `"Order"`
+# hover: - `id` `INT NULL`
+# hover: - `total` `INT NULL`
+```
+
 ## CTE
 
 ```python

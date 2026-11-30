@@ -35,6 +35,7 @@
 //! assert_eq!(columns, [("id", CandidateKind::Column), ("name", CandidateKind::Column)]);
 //! ```
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::keywords::keywords;
@@ -226,7 +227,7 @@ pub fn complete(
         Context::Column(qualifier) => {
             let mut probe = query[..prefix.start].to_string();
             probe.push_str(PLACEHOLDER);
-            probe.push_str(query[cursor..].trim_start_matches(is_word));
+            probe.push_str(after_word(typed, &query[cursor..]));
             let found = parse(&probe, dialect.name())
                 .probe(schema)
                 .unwrap_or_else(|| scanned_columns(query, &before, schema));
@@ -254,10 +255,12 @@ pub fn complete(
                 .collect();
             // With nothing typed and several relations in scope, `alias.column` says whose it is.
             if blank && found.iter().any(|c| c.detail != found[0].detail) {
+                let tokens = lex(query).unwrap_or_default();
+                let quoted = quoted(&tokens);
                 for candidate in &mut found {
                     if let Some(source) = &candidate.detail {
                         candidate.label =
-                            format!("{}.{}", spelled(source, dialect), candidate.label);
+                            format!("{}.{}", written(&quoted, source, dialect), candidate.label);
                     }
                 }
             }
@@ -763,18 +766,50 @@ fn clause(tokens: &[Tok], mut depth: usize) -> Option<(&str, bool)> {
     None
 }
 
-/// The names of the CTEs `WITH name AS (` and `, name AS (` declare.
+/// The names of the CTEs `WITH [RECURSIVE] name [(columns)] AS [[NOT] MATERIALIZED] (` and
+/// `, name ... AS (` declare.
 fn ctes(tokens: &[Tok]) -> Vec<&str> {
-    tokens
-        .windows(4)
-        .filter(|w| {
-            (w[0].text.eq_ignore_ascii_case("WITH") || w[0].text == ",")
-                && w[1].word
-                && w[2].text.eq_ignore_ascii_case("AS")
-                && w[3].text == "("
-        })
-        .map(|w| w[1].text.as_str())
-        .collect()
+    let is = |at: usize, word: &str| {
+        tokens
+            .get(at)
+            .is_some_and(|t| t.text.eq_ignore_ascii_case(word))
+    };
+    let mut close = vec![tokens.len(); tokens.len()];
+    let mut open = Vec::new();
+    for (at, tok) in tokens.iter().enumerate() {
+        match tok.text.as_str() {
+            "(" => open.push(at),
+            ")" => {
+                if let Some(start) = open.pop() {
+                    close[start] = at;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for (at, tok) in tokens.iter().enumerate() {
+        if !(tok.text.eq_ignore_ascii_case("WITH") || tok.text == ",") {
+            continue;
+        }
+        let name = at + 1 + usize::from(is(at + 1, "RECURSIVE") && is(at, "WITH"));
+        if !tokens.get(name).is_some_and(|t| t.word) {
+            continue;
+        }
+        let mut next = name + 1;
+        if is(next, "(") {
+            next = close[next] + 1;
+        }
+        if !is(next, "AS") {
+            continue;
+        }
+        next += 1 + usize::from(is(next + 1, "NOT"));
+        next += usize::from(is(next, "MATERIALIZED"));
+        if is(next, "(") {
+            found.push(tokens[name].text.as_str());
+        }
+    }
+    found
 }
 
 /// The tables a foreign key links to those the `FROM` and `JOIN` items of `scope` name,
@@ -965,6 +1000,29 @@ pub(super) fn is_keyword(word: &str) -> bool {
     .any(|w| word.eq_ignore_ascii_case(w))
 }
 
+/// How the query writes the relation a column `source` names, which [`Source`] keeps folded:
+/// `"Order"` for the reference `order`.
+///
+/// [`Source`]: super::scope::Source
+fn written(quoted: &HashMap<String, &str>, source: &str, dialect: SqlDialect) -> String {
+    quoted
+        .get(source)
+        .map_or_else(|| spelled(source, dialect), |text| (*text).to_string())
+}
+
+/// The quoted names of the relations `tokens` read, by their folded text; the first
+/// spelling of each.
+fn quoted(tokens: &[Tok]) -> HashMap<String, &str> {
+    let mut found = HashMap::new();
+    let names = super::definition::relation_names(tokens).map(|at| &tokens[at]);
+    for tok in names.filter(|tok| tok.text.starts_with(['"', '`'])) {
+        found
+            .entry(tok.text.trim_matches(['"', '`']).to_lowercase())
+            .or_insert(tok.text.as_str());
+    }
+    found
+}
+
 /// `name` as a query writes it: double-quoted in PostgreSQL when folding would change it.
 fn spelled(name: &str, dialect: SqlDialect) -> String {
     let plain = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
@@ -983,6 +1041,23 @@ fn cursor_depth(tokens: &[Tok]) -> usize {
     tokens
         .last()
         .map_or(0, |tok| tok.depth + usize::from(tok.text == "("))
+}
+
+/// `rest`, the query after the cursor, past the rest of the word `typed` ends with: up to
+/// the closing quote of a quoted word, also of one that starts at the cursor.
+fn after_word<'q>(typed: &str, rest: &'q str) -> &'q str {
+    let quote = |text: &str| text.chars().next().filter(|c| matches!(c, '"' | '`'));
+    let open = quote(typed).filter(|&q| typed.len() == 1 || !typed.ends_with(q));
+    match quote(rest).filter(|_| typed.is_empty()).or(open) {
+        Some(q) => {
+            let quoted = rest
+                .strip_prefix(q)
+                .filter(|_| typed.is_empty())
+                .unwrap_or(rest);
+            quoted.split_once(q).map_or("", |(_, after)| after)
+        }
+        None => rest.trim_start_matches(is_word),
+    }
 }
 
 fn is_word(c: char) -> bool {
