@@ -103,6 +103,16 @@ d = "--sql\nINSERT INTO person (id, first_name, nickname) VALUES (1, 'a', NULL) 
 e = "--sql\nINSERT INTO person (id, first_name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET first_name = person.nickname WHERE person.nickname IS NOT NULL"
 ```
 
+A parameter's nullability is for the caller's types to tell, also through a VALUES list
+or `unnest` it fills.
+
+```python
+# error:
+a = "--sql\nUPDATE person SET first_name = s.name FROM (VALUES (%s, %s)) AS s(id, name) WHERE s.id = person.id"
+b = "--sql\nMERGE INTO person p USING (VALUES (%s, %s)) AS s(id, name) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.name WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, s.name)"
+c = "--sql\nINSERT INTO person (id, first_name) SELECT id, name FROM unnest(%s::int[], %s::text[]) AS s(id, name)"
+```
+
 A set operation's rows are each checked on their own.
 
 ```python

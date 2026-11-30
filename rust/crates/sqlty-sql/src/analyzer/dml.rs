@@ -471,7 +471,7 @@ impl Analyzer<'_> {
                                     name,
                                     &update.assignments,
                                     update.selection.as_ref(),
-                                    (&analyzer, &upsert),
+                                    (&analyzer, &upsert, &[]),
                                     excluded,
                                 );
                             }
@@ -495,11 +495,18 @@ impl Analyzer<'_> {
                     self.check_target_columns(name, &targets);
                     self.check_assigned_values(name, &update.assignments);
                     if self.null_checked(name).update {
+                        let from = match &update.from {
+                            Some(
+                                UpdateTableFromKind::BeforeSet(tables)
+                                | UpdateTableFromKind::AfterSet(tables),
+                            ) => tables.as_slice(),
+                            None => &[],
+                        };
                         self.check_assigned_nulls(
                             name,
                             &update.assignments,
                             update.selection.as_ref(),
-                            (&analyzer, &scope),
+                            (&analyzer, &scope, from),
                             Learned::default(),
                         );
                     }
@@ -748,7 +755,6 @@ pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
         .collect()
 }
 
-/// The columns `assignments` set, those of `(a, b) = ...` included.
 /// Each column `assignments` set, with its value: `SET (a, b) = (x, y)` sets `a` to `x`.
 pub(super) fn assigned_values(
     assignments: &[Assignment],
@@ -768,6 +774,7 @@ pub(super) fn assigned_values(
     })
 }
 
+/// The columns `assignments` set, those of `(a, b) = ...` included.
 fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
     assignments
         .iter()

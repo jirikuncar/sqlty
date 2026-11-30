@@ -6,14 +6,14 @@ use std::ops::ControlFlow;
 use sqlparser::ast::{
     visit_expressions, Assignment, CastKind, Expr, Merge, MergeAction, MergeClauseKind,
     MergeInsertExpr, MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr,
-    Spanned, TableWithJoins, Value,
+    Spanned, TableWithJoins, Value, Visit,
 };
 
 use super::dialect::SqlDialect;
 use super::dml::{assigned_values, written_rows};
 use super::names::{object_name, table_key};
 use super::narrowing::Learned;
-use super::nullability::Nullability;
+use super::nullability::{Facts, Nullability};
 use super::query::{Analyzer, Column};
 use super::scope::{table_scope, Scope};
 use crate::ddl::RowEvents;
@@ -52,9 +52,11 @@ impl Analyzer<'_> {
                 // whole.
                 let nullability = || match (source.body.as_ref(), columns) {
                     (SetExpr::Values(_), _) => self.nullability(value, &Scope::new(), &self.facts),
-                    (SetExpr::Select(_), Some(columns)) => columns
-                        .get(at)
-                        .map_or(Nullability::Unknown, |column| column.nullability),
+                    (SetExpr::Select(select), Some(columns)) if !has_placeholder(&select.from) => {
+                        columns
+                            .get(at)
+                            .map_or(Nullability::Unknown, |column| column.nullability)
+                    }
                     _ => Nullability::Unknown,
                 };
                 non_null[at] &= self.check_null_write(table, column.as_deref(), value, nullability);
@@ -67,29 +69,38 @@ impl Analyzer<'_> {
         Learned::columns(listed.iter().zip(non_null).filter_map(excluded).collect())
     }
 
-    /// The checks of `assignments` to `table`, whose values `analyzer` reads in `scope`,
-    /// where `selection` holds and what `known` proves.
+    /// The checks of `assignments` to `table`, whose values `analyzer` reads in `scope` of
+    /// the tables `from`, where `selection` holds and what `known` proves.
     pub(super) fn check_assigned_nulls(
         &self,
         table: &ObjectName,
         assignments: &[Assignment],
         selection: Option<&Expr>,
-        (analyzer, scope): (&Analyzer, &Scope),
+        (analyzer, scope, from): (&Analyzer, &Scope, &[TableWithJoins]),
         known: Learned,
     ) {
         let learned = selection.map(|cond| analyzer.learn(cond, true, scope));
         let facts = self.facts.with(known).with(learned.unwrap_or_default());
+        // A parameter's nullability is for the caller's types to tell, also through a VALUES
+        // or `unnest` it fills.
+        let parameters = from.iter().any(has_placeholder);
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
-            let nullability = || analyzer.nullability(value, scope, &facts);
+            let nullability = || match parameters {
+                true => Nullability::Unknown,
+                false => analyzer.nullability(value, scope, &facts),
+            };
             self.check_null_write(table, column.as_deref(), value, nullability);
         }
     }
 
-    /// The checks of the actions of `merge` into `name`. A clause runs where its condition holds and
-    /// those of the earlier clauses of its kind are not true.
+    /// The checks of the actions of `merge` into `name`. A clause runs where its condition
+    /// holds and those of the earlier clauses of its kind are not true.
     pub(super) fn check_merge_nulls(&self, merge: &Merge, name: &ObjectName) {
         let checked = self.null_checked(name);
+        if checked == RowEvents::default() {
+            return;
+        }
         let source = [TableWithJoins {
             relation: merge.source.clone(),
             joins: Vec::new(),
@@ -99,24 +110,30 @@ impl Analyzer<'_> {
             .into_iter()
             .for_each(|target| read.push(target));
         let matched = reader.learn(&merge.on, true, &read);
-        for (at, clause) in merge.clauses.iter().enumerate() {
+        let parameters = has_placeholder(&merge.source);
+        // What the earlier clauses of each kind leave: their conditions are not true.
+        let mut skipped: Vec<(&MergeClauseKind, Facts)> = Vec::new();
+        for clause in &merge.clauses {
             let kind = by_target(&clause.clause_kind);
-            let earlier = merge.clauses[..at]
-                .iter()
-                .filter(|earlier| by_target(&earlier.clause_kind) == kind)
-                .filter_map(|earlier| earlier.predicate.as_ref());
-            let mut facts = earlier.fold(self.facts.clone(), |facts, cond| {
-                let learned = reader.learn_not_true(cond, &read, &facts);
-                facts.with(learned)
+            let at = skipped.iter().position(|(seen, _)| *seen == kind);
+            let at = at.unwrap_or_else(|| {
+                skipped.push((kind, self.facts.clone()));
+                skipped.len() - 1
             });
+            let mut facts = skipped[at].1.clone();
             if let Some(cond) = &clause.predicate {
                 facts = facts.with(reader.learn(cond, true, &read));
+                let learned = reader.learn_not_true(cond, &read, &skipped[at].1);
+                skipped[at].1 = skipped[at].1.with(learned);
             }
             if *kind == MergeClauseKind::Matched {
                 facts = facts.with(matched.clone());
             }
             let check = |column: Option<&str>, value: &Expr| {
-                let nullability = || reader.nullability(value, &read, &facts);
+                let nullability = || match parameters {
+                    true => Nullability::Unknown,
+                    false => reader.nullability(value, &read, &facts),
+                };
                 self.check_null_write(name, column, value, nullability);
             };
             match &clause.action {
@@ -219,7 +236,7 @@ fn is_null(value: &Expr) -> bool {
     }
 }
 
-fn has_placeholder(value: &Expr) -> bool {
+fn has_placeholder<V: Visit>(value: &V) -> bool {
     let found = visit_expressions(value, |expr| match expr {
         Expr::Value(value) if matches!(value.value, Value::Placeholder(_)) => {
             ControlFlow::Break(())
