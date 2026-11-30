@@ -189,6 +189,18 @@ SELECT CONCAT('a', data) AS a, CONCAT_WS(',', 'a', data) AS b, ELT(1, 'a', data)
 -- columns: g: str (TEXT)
 ```
 
+`GROUP_CONCAT` does too.
+
+```sql
+SELECT GROUP_CONCAT(data) AS a, GROUP_CONCAT('a', data) AS b, GROUP_CONCAT(id) AS c FROM files
+-- columns: a: bytes | None (BLOB)
+-- columns: b: bytes | None (BLOB)
+-- columns: c: str | None (TEXT)
+-- rules: a: mysql.aggregate.group-concat-binary / mysql.aggregate.group-concat-binary
+-- rules: b: mysql.aggregate.group-concat-binary / mysql.aggregate.group-concat-binary
+-- rules: c: common.aggregate.text / common.aggregate.text
+```
+
 Hexadecimal and bit-value literals are binary strings.
 
 ```sql
