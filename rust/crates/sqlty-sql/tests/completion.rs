@@ -257,3 +257,95 @@ fn a_cut_list_is_incomplete() {
     let labels: Vec<_> = found.candidates.iter().map(|c| c.label.as_str()).collect();
     assert_eq!((labels, found.incomplete), (vec!["ax", "a_xy"], true));
 }
+
+#[test]
+fn keywords_fit_the_clause_and_the_dialect() {
+    const STATEMENTS: [&str; 5] = [
+        "SELECT … FROM …",
+        "WITH … AS (…)",
+        "INSERT INTO … VALUES (…)",
+        "UPDATE … SET …",
+        "DELETE FROM … WHERE …",
+    ];
+    const TAIL: [&str; 6] = [
+        "HAVING",
+        "ORDER BY",
+        "LIMIT",
+        "UNION",
+        "EXCEPT",
+        "INTERSECT",
+    ];
+    let after_from = [
+        &[
+            "WHERE",
+            "JOIN",
+            "LEFT JOIN",
+            "INNER JOIN",
+            "CROSS JOIN",
+            "GROUP BY",
+        ][..],
+        &TAIL,
+    ]
+    .concat();
+    let catalog = load("CREATE TABLE users (id INT, name TEXT)", "postgres");
+    let keywords = |sql: &str, dialect: &str| -> Vec<String> {
+        complete(sql, &catalog, dialect)
+            .into_iter()
+            .filter(|c| c.contains(":Keyword:"))
+            .map(|c| c.split(':').next().unwrap_or_default().to_string())
+            .collect()
+    };
+    #[rustfmt::skip]
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("|", "postgres", &STATEMENTS),
+        ("SELECT 1; |", "postgres", &STATEMENTS),
+        ("up|", "postgres", &["UPDATE … SET …"]),
+        ("SELECT id FROM users WHERE id IN (|", "postgres", &["SELECT … FROM …"]),
+        ("SELECT |", "postgres", &["DISTINCT", "DISTINCT ON (…)"]),
+        ("SELECT |", "mysql", &["DISTINCT"]),
+        ("SELECT id FROM users UNION |", "postgres", &["ALL", "DISTINCT", "SELECT … FROM …"]),
+        ("SELECT id FROM users UNION ALL |", "postgres", &["SELECT … FROM …"]),
+        ("SELECT id FROM users GROUP |", "postgres", &["BY"]),
+        ("SELECT id FROM users LEFT |", "postgres", &["JOIN"]),
+        ("SELECT id |", "postgres", &["FROM"]),
+        ("SELECT * FROM users |", "postgres", &after_from),
+        ("SELECT * FROM users u JOIN users v |", "postgres", &[&["ON", "USING"][..], &after_from].concat()),
+        ("DELETE FROM users |", "postgres", &["WHERE", "RETURNING"]),
+        ("DELETE FROM users |", "mysql", &["WHERE"]),
+        ("UPDATE users SET name = 'a' FROM users u |", "postgres", &["JOIN", "WHERE", "RETURNING"]),
+        ("DELETE FROM users WHERE id = 1 |", "postgres", &["RETURNING"]),
+        ("DELETE FROM users WHERE id = ? |", "mysql", &[]),
+        ("SELECT id FROM users WHERE name = 'a' |", "postgres", &[&["GROUP BY"][..], &TAIL].concat()),
+        ("SELECT id FROM users WHERE id = 1 |", "duckdb", &["GROUP BY", "HAVING", "QUALIFY", "ORDER BY", "LIMIT", "UNION", "EXCEPT", "INTERSECT"]),
+        ("SELECT id FROM users GROUP BY id |", "postgres", &TAIL),
+        ("SELECT id FROM users GROUP BY id HAVING count(*) > 1 |", "postgres", &TAIL[1..]),
+        ("SELECT id FROM users QUALIFY id > 1 |", "duckdb", &TAIL[1..]),
+        ("SELECT id FROM users ORDER BY id |", "postgres", &["ASC", "DESC", "LIMIT"]),
+        ("SELECT id FROM users ORDER BY id DESC |", "postgres", &["LIMIT"]),
+        ("SELECT id FROM users LIMIT 1 |", "postgres", &["OFFSET"]),
+        ("UPDATE users |", "postgres", &["SET"]),
+        ("UPDATE users SET id = 1 |", "postgres", &["WHERE", "RETURNING", "FROM"]),
+        ("UPDATE users SET id = 1 |", "mysql", &["WHERE"]),
+        ("INSERT INTO users |", "postgres", &["VALUES (…)", "SELECT … FROM …"]),
+        ("INSERT INTO users VALUES (1) |", "postgres", &["RETURNING", "ON CONFLICT"]),
+        ("INSERT INTO users VALUES (1) |", "mysql", &["ON DUPLICATE KEY UPDATE"]),
+        ("WITH t AS (SELECT 1) |", "postgres", &["SELECT … FROM …", "INSERT INTO … VALUES (…)", "UPDATE … SET …", "DELETE FROM … WHERE …"]),
+        ("SELECT EXTRACT(YEAR FROM id |", "postgres", &[]),
+        ("SELECT CASE WHEN id = 1 THEN |", "postgres", &[]),
+        ("SELECT id FROM users -- |", "postgres", &[]),
+        ("SELECT id FROM users LIMIT 1 OFFSET 2 |", "postgres", &[]),
+        ("SELECT id FROM users PARTITION BY id |", "postgres", &[]),
+        ("id |", "postgres", &[]),
+        ("DELETE FROM users USING users u |", "postgres", &["WHERE", "RETURNING"]),
+        ("UPDATE users SET id = 1 FROM users u JOIN users v ON u.id = v.id |", "postgres", &["JOIN", "WHERE", "RETURNING"]),
+    ];
+    for (sql, dialect, expected) in cases {
+        assert_eq!(keywords(sql, dialect), *expected, "{dialect}: {sql}");
+    }
+    let sql = "SELECT DISTINCT id FROM users";
+    assert_eq!(
+        analyzer::hover(sql, 10, "postgres", Some(&catalog)),
+        None,
+        "a keyword names nothing"
+    );
+}
