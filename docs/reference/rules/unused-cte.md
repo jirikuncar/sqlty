@@ -28,7 +28,7 @@ A data-modifying CTE runs whether read or not, so it is not reported:
 ```python
 from sqlty import SQL
 
-# error:
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 q = SQL[tuple[int]]("--sql\nWITH gone AS (DELETE FROM users RETURNING id) SELECT 1")
 ```
 

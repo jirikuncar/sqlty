@@ -86,6 +86,7 @@ f = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' WHERE orders.id = 1 RETU
 g = SQL[tuple[int]]("--sql\nSELECT COUNT(*) FROM users u GROUP BY users.name")
 # error: [unknown-table] "`users` is not a table or alias in the FROM clause; did you mean `u`?"
 h = SQL[tuple[int | None]]("--sql\nSELECT u.team_id FROM users u GROUP BY u.team_id HAVING COUNT(users.id) > 1")
+# error: [missing-where] "`UPDATE` without `WHERE` changes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [unknown-table] "`teams` is not a table or alias in the FROM clause"
 i = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' RETURNING teams.id")
 # error: [unknown-table] "`teams` is not a table or alias in the FROM clause"
@@ -639,6 +640,7 @@ a = "-- sql\nUPDATE users u JOIN teams t ON t.id = u.team_id SET t.title = u.nam
 b = "-- sql\nUPDATE users u, teams t SET t.title = u.name WHERE t.id = u.team_id"
 c = "-- sql\nDELETE o FROM orders o JOIN users u ON u.id = o.user_id WHERE u.name = 'x'"
 d = "-- sql\nDELETE o, u FROM orders o, users u WHERE u.id = o.user_id AND total IS NULL"
+# error: [missing-where] "`UPDATE` without `WHERE` changes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [unknown-column] "column `nmae` does not exist in `t`"
 # error: [unknown-column] "column `titel` does not exist in `u`, `t`"
 e = "-- sql\nUPDATE users u JOIN teams t ON t.id = u.team_id SET t.nmae = 'x', titel = 'y'"

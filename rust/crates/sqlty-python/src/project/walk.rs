@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use toml::{Table, Value};
 
-use super::glob::{self, Excludes, Segment};
+use super::glob::{self, Excludes, Globs, Segment};
 use super::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
 
 /// The globs `exclude` has when the configuration does not set it.
@@ -62,8 +62,6 @@ struct State {
     found: HashMap<PathBuf, Result<Option<Arc<Found>>, FindError>>,
     chains: HashMap<PathBuf, Option<Chain>>,
 }
-
-type Rules = Vec<(Option<String>, Vec<String>)>;
 
 /// The `.gitignore` specs of a directory, from the work tree's root down.
 type Chain = Arc<Vec<(PathBuf, Gitignore)>>;
@@ -300,7 +298,7 @@ impl Discovery {
             Listing::Missing => return Ok((Vec::new(), Vec::new())),
             Listing::Unread => return Err(FindError::Need(self.absolute(current))),
         };
-        let rules: Rules = self
+        let rules: Vec<(Option<String>, Globs)> = self
             .exclusions(current)?
             .into_iter()
             .map(|(base, globs)| {
@@ -310,10 +308,13 @@ impl Discovery {
                         relative => relative,
                     }
                 });
-                (relative, globs)
+                (relative, self.excludes.compiled(&globs))
             })
             .collect();
         let respects = self.respects_gitignore(current)?;
+        let in_repository = entries.iter().any(|(name, _)| name == ".git");
+        // Read when an entry first needs it: a directory with nothing to walk reads none.
+        let mut chain = None;
         let (mut files, mut directories) = (Vec::new(), Vec::new());
         for (name, kind) in entries {
             let is_dir = matches!(kind, Kind::Dir | Kind::LinkedDir);
@@ -322,9 +323,18 @@ impl Discovery {
             }
             let excluded = rules
                 .iter()
-                .any(|(directory, globs)| self.excluded_entry(&name, directory.as_deref(), globs));
-            if excluded || (respects && self.ignored(&resolved, &name, is_dir)?) {
+                .any(|(directory, globs)| globs.entry(&name, directory.as_deref()));
+            if excluded {
                 continue;
+            }
+            if respects {
+                let chain = match &chain {
+                    Some(chain) => chain,
+                    None => chain.insert(self.chain_in(&resolved, in_repository)?),
+                };
+                if ignored(chain.as_ref(), &resolved.join(&name), is_dir) {
+                    continue;
+                }
             }
             match kind {
                 Kind::Dir => directories.push(current.join(&name)),
@@ -351,24 +361,6 @@ impl Discovery {
         normalized(&self.cwd.join(path))
     }
 
-    /// Whether the `.gitignore` files of its repository ignore the entry `name` of the
-    /// resolved `directory`: those from the root of the work tree down, a deeper file and a
-    /// later line overriding, `.git/info/exclude` first.
-    fn ignored(&self, directory: &Path, name: &str, is_dir: bool) -> Result<bool, FindError> {
-        let chain = self.chain(directory)?;
-        let path = directory.join(name);
-        let mut verdict = false;
-        for (_, spec) in chain.iter().flat_map(|chain| chain.iter()) {
-            let matched = spec.matched(&path, is_dir);
-            if matched.is_ignore() {
-                verdict = true;
-            } else if matched.is_whitelist() {
-                verdict = false;
-            }
-        }
-        Ok(verdict)
-    }
-
     fn chain(&self, directory: &Path) -> Result<Option<Chain>, FindError> {
         if let Some(chain) = self.state().chains.get(directory) {
             return Ok(chain.clone());
@@ -378,6 +370,15 @@ impl Discovery {
             Listing::Missing => false,
             Listing::Unread => return Err(FindError::Need(directory.to_path_buf())),
         };
+        self.chain_in(directory, in_repository)
+    }
+
+    /// [`Self::chain`] of a `directory` already listed, which holds `.git` when
+    /// `in_repository`.
+    fn chain_in(&self, directory: &Path, in_repository: bool) -> Result<Option<Chain>, FindError> {
+        if let Some(chain) = self.state().chains.get(directory) {
+            return Ok(chain.clone());
+        }
         let chain = match (in_repository, directory.parent()) {
             (true, _) => Some(Arc::new(
                 self.spec(directory, &directory.join(".git/info/exclude"))?,
@@ -548,6 +549,22 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .into_iter()
         .map(|(relative, _)| root.join(relative))
         .collect())
+}
+
+/// Whether the `.gitignore` files of the `chain` of its directory ignore the resolved
+/// `path`: those from the root of the work tree down, a deeper file and a later line
+/// overriding, `.git/info/exclude` first.
+fn ignored(chain: Option<&Chain>, path: &Path, is_dir: bool) -> bool {
+    let mut verdict = false;
+    for (_, spec) in chain.into_iter().flat_map(|chain| chain.iter()) {
+        let matched = spec.matched(path, is_dir);
+        if matched.is_ignore() {
+            verdict = true;
+        } else if matched.is_whitelist() {
+            verdict = false;
+        }
+    }
+    verdict
 }
 
 fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
@@ -789,6 +806,14 @@ mod tests {
         let all =
             Discovery::new(Box::new(project()), Path::new("/repo")).exclude(&["/repo".to_string()]);
         assert_eq!(walked(&all, "app"), ["app/b.py", "app/keep_pb2.py"]);
+        let nothing_to_walk = Tree::new(&[
+            ("/y/.git/HEAD", Some("")),
+            ("/y/a.py", Some("")),
+            ("/y/data/.gitignore", Some("<unread>")),
+            ("/y/data/x.txt", Some("")),
+        ]);
+        let discovery = Discovery::new(Box::new(nothing_to_walk), Path::new("/y"));
+        assert_eq!(walked(&discovery, "."), ["./a.py"]);
     }
 
     #[test]
