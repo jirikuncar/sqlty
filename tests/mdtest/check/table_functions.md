@@ -170,3 +170,19 @@ from sqlty import SQL
 # error: [unsupported-syntax] "column `name` may come from table function pragma_table_info, which sqlty does not read the columns of"
 q = SQL[tuple[str]]("--sql\nSELECT name FROM pragma_table_info('users')")
 ```
+
+## Dialects without a function catalog
+
+ClickHouse has no function catalog, so its table functions are not checked.
+
+```toml
+[tool.sqlty]
+dialect = "clickhouse"
+```
+
+```python
+from sqlty import SQL
+
+# error: [unsupported-syntax] "`*` reads table function generate_seriez, which sqlty does not read the columns of"
+q = SQL("--sql\nSELECT * FROM generate_seriez(1, 3)")
+```
