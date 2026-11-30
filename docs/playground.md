@@ -30,7 +30,6 @@ queries as you type. It runs in your browser. The engine is compiled to
       <select data-driver>
         <option value="postgres">postgres.js</option>
         <option value="pg">node-postgres</option>
-        <option value="pgx" title="The Go checker reads pgx v5">pgx v5</option>
       </select>
     </label>
     <label><span class="sqlty-label">Version</span>
