@@ -657,7 +657,8 @@ impl Workspace {
                 function.database.as_deref(),
             );
         }
-        let forked = forked.build();
+        // On the pool, `build` reads the modules that may rename a helper on all cores.
+        let forked = pool().install(|| forked.build());
         self.configured.insert(key, Arc::clone(&forked));
         forked
     }
