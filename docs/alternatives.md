@@ -24,14 +24,18 @@ for each SQLTy release.
 | [asyncpg_typed](vs-asyncpg-typed.md) | Python | Declared types checked against the server on every call |
 | [aiosql and PugSQL](vs-aiosql.md) | Python | Named queries from `.sql` files, untyped |
 | [ioj/sqlty](vs-ioj-sqlty.md) | Go | Generates pgx code; unrelated to SQLTy despite the name |
+| [pggen](vs-pggen.md) | Go | Generates pgx code from `.sql` files and a live database |
+| [scany and sqlx](vs-scany-sqlx.md) | Go | Scan rows into structs at runtime |
 | [Other languages](vs-other-languages.md) | Java, Kotlin, Scala, Haskell, Rust, Gleam | jOOQ, SQLDelight, doobie, postgresql-typed, Cornucopia, Squirrel |
 
-## ORMs
+## ORMs and query builders
 
 | Tool | How SQLTy fits |
 |------|----------------|
 | [SQLAlchemy](vs-sqlalchemy.md) | Checks the raw SQL you run through `text()` |
 | [Django ORM](vs-django.md) | Checks the raw SQL you run through `connection.cursor()` |
+| [bob](vs-bob.md) | Go: checks raw SQL constants instead of a generated ORM |
+| [go-jet](vs-go-jet.md) | Go: checks raw SQL constants instead of a query builder |
 
 ## SQL linters and libraries
 
@@ -41,6 +45,7 @@ for each SQLTy release.
 | [SQLFluff](vs-sqlfluff.md) | Style of `.sql` files and dbt models |
 | [sqlglot](vs-sqlglot.md) | A parser and transpiler that annotates SQL types |
 | [Inline SQL](vs-inline-sql.md) | SQL highlighting and basic checks in VS Code |
+| [sqlvet](vs-sqlvet.md) | Names and syntax of raw SQL in Go calls |
 
 ## Migration linters
 

@@ -28,17 +28,22 @@ nav = [
       { "asyncpg_typed" = "vs-asyncpg-typed.md" },
       { "aiosql and PugSQL" = "vs-aiosql.md" },
       { "ioj/sqlty" = "vs-ioj-sqlty.md" },
+      { "pggen" = "vs-pggen.md" },
+      { "scany and sqlx" = "vs-scany-sqlx.md" },
       { "Other languages" = "vs-other-languages.md" },
     ] },
-    { "ORMs" = [
+    { "ORMs and query builders" = [
       { "SQLAlchemy" = "vs-sqlalchemy.md" },
       { "Django ORM" = "vs-django.md" },
+      { "bob" = "vs-bob.md" },
+      { "go-jet" = "vs-go-jet.md" },
     ] },
     { "SQL linters and libraries" = [
       { "sqruff" = "vs-sqruff.md" },
       { "SQLFluff" = "vs-sqlfluff.md" },
       { "sqlglot" = "vs-sqlglot.md" },
       { "Inline SQL" = "vs-inline-sql.md" },
+      { "sqlvet" = "vs-sqlvet.md" },
     ] },
     { "Migration linters" = [
       { "Squawk" = "vs-squawk.md" },
