@@ -1,6 +1,6 @@
 """Tests that mypy, pyright, and ty all accept SQL[T] usage patterns.
 
-Each test runs a type checker on a file in tests/typechecks/ and asserts
+Each test runs a type checker once on the files in tests/typechecks/ and asserts
 zero errors. The reveal_type() calls verify the inferred types match.
 """
 
@@ -15,22 +15,18 @@ import pytest
 
 TYPECHECKS_DIR = Path(__file__).parent / "typechecks"
 TYPECHECK_FILES = sorted(TYPECHECKS_DIR.glob("sql_*.py"))
-
-
-def _ids() -> list[str]:
-    return [f.stem for f in TYPECHECK_FILES]
+FILES = [str(f) for f in TYPECHECK_FILES]
 
 
 # --- mypy ---
 
 
-@pytest.mark.parametrize("path", TYPECHECK_FILES, ids=_ids())
-def test_mypy(path: Path) -> None:
+def test_mypy() -> None:
     """mypy reports no errors on SQL[T] usage."""
     if not shutil.which("mypy"):
         pytest.skip("mypy not installed")
     result = subprocess.run(
-        ["mypy", "--no-error-summary", str(path)],
+        ["mypy", "--no-error-summary", *FILES],
         capture_output=True,
         text=True,
     )
@@ -42,13 +38,12 @@ def test_mypy(path: Path) -> None:
 # --- pyright ---
 
 
-@pytest.mark.parametrize("path", TYPECHECK_FILES, ids=_ids())
-def test_pyright(path: Path) -> None:
+def test_pyright() -> None:
     """pyright reports no errors on SQL[T] usage."""
     if not shutil.which("pyright"):
         pytest.skip("pyright not installed")
     result = subprocess.run(
-        ["pyright", str(path)],
+        ["pyright", *FILES],
         capture_output=True,
         text=True,
     )
@@ -58,13 +53,12 @@ def test_pyright(path: Path) -> None:
 # --- ty ---
 
 
-@pytest.mark.parametrize("path", TYPECHECK_FILES, ids=_ids())
-def test_ty(path: Path) -> None:
+def test_ty() -> None:
     """ty reports no errors on SQL[T] usage."""
     if not shutil.which("ty"):
         pytest.skip("ty not installed")
     result = subprocess.run(
-        ["ty", "check", "--project", str(Path(__file__).parent.parent), str(path)],
+        ["ty", "check", "--project", str(Path(__file__).parent.parent), *FILES],
         capture_output=True,
         text=True,
     )
