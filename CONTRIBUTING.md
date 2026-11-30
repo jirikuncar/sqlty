@@ -93,9 +93,11 @@ To release:
    the release tag.
 2. Run the Release workflow on `main` by hand (`workflow_dispatch`). Pull requests
    build the Linux x86_64 wheel only when packaging changes, and a nightly run every wheel; this run builds every wheel and the sdist, installs each wheel on every supported Python, and publishes
-   to TestPyPI. Install from there and run `sqlty version`.
-3. Publish a GitHub Release tagged `vX.Y.Z`. The workflow builds again and uploads to
-   PyPI.
+   to TestPyPI. Install from there and run `sqlty version`. With **draft-release** checked
+   it also drafts the GitHub Release `vX.Y.Z` with the `sqlty-vet` archives attached: an
+   immutable release takes assets only while it is a draft.
+3. Write the notes in that draft and publish it. The workflow uploads to PyPI, npm and
+   Homebrew.
 
 Supporting a new CPython means adding it to `requires-python` and the classifiers in
 `pyproject.toml`, the test matrix in `.github/workflows/tests.yml`, and the wheel

@@ -16,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -270,17 +271,12 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
         executable = tmp_path / "bin" / target / ("sqlty.exe" if platform == "win32" else "sqlty")
         executable.parent.mkdir(parents=True)
         executable.write_text('#!/bin/sh\necho "$@"\nexit 3\n')
-        if platform != "win32":
-            (executable.parent / "sqlty-vet").write_text("#!/bin/sh\n")
     modules = tmp_path / "node_modules"
     packages = package_binaries.npm("1.2.3", tmp_path / "bin", modules)
     main = json.loads((modules / "@sqlty" / "cli" / "package.json").read_text())
     linux = json.loads((modules / "@sqlty" / "cli-linux-x64" / "package.json").read_text())
 
-    unix = [
-        target for target, (platform, _) in package_binaries.TARGETS.items() if platform != "win32"
-    ]
-    assert len(packages) == len(package_binaries.TARGETS) + len(unix) + 2
+    assert len(packages) == len(package_binaries.TARGETS) + 2
     assert main["version"] == "1.2.3"
     assert json.loads((modules / "sqlty" / "package.json").read_text()) == {**main, "name": "sqlty"}
     assert set(main["optionalDependencies"].values()) == {"1.2.3"}
@@ -291,16 +287,7 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
     assert ".agents/skills" in main["files"]
     windows = json.loads((modules / "@sqlty" / "cli-win32-x64" / "package.json").read_text())
     assert (linux["os"], linux["cpu"]) == (["linux"], ["x64"])
-    vet = json.loads((modules / "@sqlty" / "vet-linux-x64" / "package.json").read_text())
     assert (linux["files"], windows["files"]) == (["bin/sqlty"], ["bin/sqlty.exe"])
-    assert (vet["name"], vet["files"], vet["os"]) == (
-        "@sqlty/vet-linux-x64",
-        ["bin/sqlty-vet"],
-        ["linux"],
-    )
-    assert not (modules / "@sqlty" / "vet-win32-x64").exists()
-    assert "vet-linux-x64" not in json.dumps(main)
-    assert "for Linux x64" in (modules / "@sqlty" / "vet-linux-x64" / "README.md").read_text()
     readme = (modules / "@sqlty" / "cli-linux-x64" / "README.md").read_text()
     assert "for Linux x64" in readme
     assert "sqlty-wordmark-light.svg" in readme
@@ -329,25 +316,46 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
     assert f"no prebuilt binary for {platform}-{arch}" in found.stderr
 
 
-def test_npm_needs_sqlty_vet_beside_each_unix_binary(tmp_path: Path) -> None:
+def test_vet_archives_hold_sqlty_vet_and_are_reproducible(tmp_path: Path) -> None:
     package_binaries = _package_binaries()
     for target, (platform, _) in package_binaries.TARGETS.items():
-        executable = tmp_path / "bin" / target / ("sqlty.exe" if platform == "win32" else "sqlty")
-        executable.parent.mkdir(parents=True)
-        executable.write_text("#!/bin/sh\n")
+        if platform != "win32":
+            (tmp_path / "bin" / target).mkdir(parents=True)
+            (tmp_path / "bin" / target / "sqlty-vet").write_text(f"#!/bin/sh\necho {target}\n")
+    archives = package_binaries.vet(tmp_path / "bin", tmp_path / "a")
+    linux = tmp_path / "a" / "sqlty-vet-linux-x64.tar.gz"
+    with tarfile.open(linux) as tar:
+        [member] = tar.getmembers()
+        content = tar.extractfile(member)
+        assert content is not None
+        executable = content.read()
+    os.utime(tmp_path / "bin" / "x86_64-unknown-linux-musl" / "sqlty-vet", (0, 0))
+    package_binaries.vet(tmp_path / "bin", tmp_path / "b")
 
-    with pytest.raises(FileNotFoundError, match="sqlty-vet"):
-        package_binaries.npm("1.2.3", tmp_path / "bin", tmp_path / "node_modules")
+    assert sorted(a.name for a in archives) == [
+        "sqlty-vet-darwin-arm64.tar.gz",
+        "sqlty-vet-darwin-x64.tar.gz",
+        "sqlty-vet-linux-arm64.tar.gz",
+        "sqlty-vet-linux-x64.tar.gz",
+    ]
+    assert (member.name, member.mode, executable) == (
+        "sqlty-vet-linux-x64/sqlty-vet",
+        0o755,
+        b"#!/bin/sh\necho x86_64-unknown-linux-musl\n",
+    )
+    assert linux.read_bytes() == (tmp_path / "b" / linux.name).read_bytes()
 
 
-def test_homebrew_formulae_download_the_npm_packages(tmp_path: Path) -> None:
+def test_homebrew_formulae_download_npm_and_the_release(tmp_path: Path) -> None:
     package_binaries = _package_binaries()
     for platform, arch in package_binaries.TARGETS.values():
-        for kind in ("cli", "vet"):
-            tarball = tmp_path / f"sqlty-{kind}-{platform}-{arch}-1.2.3.tgz"
-            tarball.write_bytes(f"{kind} {arch}".encode())
+        (tmp_path / f"sqlty-cli-{platform}-{arch}-1.2.3.tgz").write_bytes(f"cli {arch}".encode())
+        (tmp_path / f"sqlty-vet-{platform}-{arch}.tar.gz").write_bytes(f"vet {arch}".encode())
     formulae = package_binaries.homebrew("1.2.3", tmp_path)
     sqlty, vet = formulae["sqlty"], formulae["sqlty-vet"]
+    cli_digest = hashlib.sha256(b"cli arm64").hexdigest()
+    vet_digest = hashlib.sha256(b"vet arm64").hexdigest()
+    releases = "https://github.com/jirikuncar/sqlty/releases/download"
 
     assert list(formulae) == ["sqlty", "sqlty-vet"]
     assert (sqlty.splitlines()[0], vet.splitlines()[0]) == (
@@ -355,14 +363,15 @@ def test_homebrew_formulae_download_the_npm_packages(tmp_path: Path) -> None:
         "class SqltyVet < Formula",
     )
     assert 'version "1.2.3"' in sqlty and 'version "1.2.3"' in vet
-    for kind, formula in (("cli", sqlty), ("vet", vet)):
-        digest = hashlib.sha256(f"{kind} arm64".encode()).hexdigest()
-        url = (
-            f"https://registry.npmjs.org/@sqlty/{kind}-darwin-arm64/-/{kind}-darwin-arm64-1.2.3.tgz"
-        )
-        assert f'url "{url}"\n      sha256 "{digest}"' in formula
-        assert "win32" not in formula
+    assert (
+        'url "https://registry.npmjs.org/@sqlty/cli-darwin-arm64/-/cli-darwin-arm64-1.2.3.tgz"'
+        f'\n      sha256 "{cli_digest}"'
+    ) in sqlty
+    assert (
+        f'url "{releases}/v1.2.3/sqlty-vet-darwin-arm64.tar.gz"\n      sha256 "{vet_digest}"'
+    ) in vet
+    assert "win32" not in sqlty + vet
     assert 'bin.install "bin/sqlty"\n' in sqlty
-    assert 'bin.install "bin/sqlty-vet"\n' in vet
+    assert 'bin.install "sqlty-vet"\n' in vet
     assert 'assert_equal "sqlty #{version}\\n", shell_output("#{bin}/sqlty version")' in sqlty
     assert 'shell_output("#{bin}/sqlty-vet -V=full")' in vet

@@ -136,10 +136,10 @@ broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` i
 broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
-In GitHub Actions, the action in the repository's `go` directory installs the
-`sqlty-vet` of its release, checked against the npm registry's digest, and runs it under
-`go vet`. Each finding fails the job and stays in the log; GitHub annotates the first ones
-on their lines:
+In GitHub Actions, the action in the repository's `go` directory downloads the `sqlty-vet`
+of its GitHub Release, checks it against the digest GitHub records for the asset, and runs
+it under `go vet`. Each finding fails the job and stays in the log; GitHub annotates the
+first ones on their lines:
 
 ```yaml
 - uses: actions/setup-go@v7
