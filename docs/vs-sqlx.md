@@ -123,6 +123,33 @@ for your type checker. SQLTy isn't a driver, though.
 
 No, by design: `sqlty check` never connects, so it runs the same everywhere.
 
+### Where does the configuration go?
+
+SQLx 0.9 reads crate-wide settings from one file:
+
+`sqlx.toml`:
+
+```toml
+[common]
+database-url-var = "APP_DATABASE_URL"
+
+[macros.type-overrides]
+'UUID' = "crate::types::MyUuid"
+```
+
+SQLTy reads them from `[tool.sqlty]`:
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = ["schema.sql", "migrations/"]
+
+[tool.sqlty.types]
+"users.id" = "app.types.UserId"
+```
+
+See [Configuration](reference/configuration.md) for every key.
+
 ## Sources
 
 - [SQLx 0.9.0 release notes](https://github.com/transact-rs/sqlx/discussions/4271)
