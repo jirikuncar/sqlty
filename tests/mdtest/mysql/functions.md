@@ -232,6 +232,43 @@ SELECT X'41' AS a, 0x41 AS b, b'101' AS c FROM files
 -- columns: c: bytes (VARBINARY)
 ```
 
+### `BIT` values in string functions
+
+A `BIT` value is a binary string to the string functions, but a number to `EXPORT_SET` and `MAKE_SET`
+and to the bit aggregates.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE masks (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, name VARCHAR(5) NOT NULL);
+```
+
+```sql
+SELECT LOWER(bits) AS a, TRIM(bits) AS b, SUBSTRING(bits, 1) AS c, CONCAT(name, bits) AS d, CONCAT_WS(',', name, bits) AS e, ELT(1, name, bits) AS f, REGEXP_SUBSTR(bits, 'a') AS g, EXPORT_SET(bits, 'y', 'n') AS h FROM masks
+-- columns: a: bytes (VARBINARY)
+-- columns: b: bytes (VARBINARY)
+-- columns: c: bytes (VARBINARY)
+-- columns: d: bytes (VARBINARY)
+-- columns: e: bytes (VARBINARY)
+-- columns: f: bytes | None (VARBINARY)
+-- columns: g: bytes | None (VARBINARY)
+-- columns: h: str (TEXT)
+-- rules: a: mysql.string.binary / mysql.string.binary
+-- rules: b: - / -
+-- rules: c: - / -
+-- rules: d: mysql.string.bit-any-argument / mysql.string.bit-any-argument
+-- rules: e: mysql.string.binary-any-argument-leading / mysql.string.binary-any-argument-leading
+-- rules: f: mysql.string.binary-any-argument-nullable / mysql.string.binary-any-argument-nullable
+-- rules: g: mysql.string.binary-nullable / mysql.string.binary-nullable
+-- rules: h: mysql.string.text / mysql.string.text
+```
+
+```sql
+SELECT GROUP_CONCAT(bits) AS a, BIT_AND(bits) AS b FROM masks
+-- columns: a: bytes | None (BLOB)
+-- columns: b: int (BIGINT)
+```
+
 ## Numbers
 
 ```sql

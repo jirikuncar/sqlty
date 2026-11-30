@@ -4,17 +4,17 @@
 id = "mysql.string.binary"
 functions = ["LPAD", "RPAD", "LEFT", "RIGHT", "MID", "REVERSE", "REPEAT", "UPPER", "LOWER", "UCASE", "LCASE", "INSERT", "LTRIM", "RTRIM", "REPLACE", "REGEXP_REPLACE"]
 dialects = ["mysql"]
-argument = ["@binary"]
+argument = ["@binary", "BIT"]
 type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
-reasoning = "A string function of a binary string gives a binary string, which MySQL drivers return as bytes."
+reasoning = "A string function of a binary string, a `BIT` value included, gives a binary string, which MySQL drivers return as bytes."
 
 [[function]]
 id = "mysql.string.binary-nullable"
 function = "REGEXP_SUBSTR"
 dialects = ["mysql"]
-argument = ["@binary"]
+argument = ["@binary", "BIT"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
@@ -31,10 +31,20 @@ reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operato
 reasoning = "These build their result from all their string arguments, so one binary string makes it a binary string."
 
 [[function]]
+id = "mysql.string.bit-any-argument"
+function = "CONCAT"
+dialects = ["mysql"]
+any-argument = ["BIT"]
+type = "VARBINARY"
+nullability = "strict"
+reference.mysql = "MySQL 8.4 Reference Manual, 11.1.5 Bit-Value Literals (Bit values in result sets are returned as binary values)"
+reasoning = "A `BIT` value is a binary string, so concatenating one gives a binary string."
+
+[[function]]
 id = "mysql.string.binary-any-argument-leading"
 function = "CONCAT_WS"
 dialects = ["mysql"]
-any-argument = ["@binary"]
+any-argument = ["@binary", "BIT"]
 type = "VARBINARY"
 nullability = "leading(1)"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
@@ -44,7 +54,7 @@ reasoning = "These build their result from all their string arguments, so one bi
 id = "mysql.string.binary-any-argument-nullable"
 function = "ELT"
 dialects = ["mysql"]
-any-argument = ["@binary"]
+any-argument = ["@binary", "BIT"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
