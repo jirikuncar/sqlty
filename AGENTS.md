@@ -85,8 +85,7 @@ How to measure, and why 100 µs: [performance](.claude/rules/performance.md).
 
 `check` reads row types from source. It never executes, evaluates or imports what a
 checked file names, so checking an untrusted pull request is safe. The allowlist
-`tests/no_exec_allowlist.txt` is empty: never add a line. A change to a guard file fails
-CI by design and needs a maintainer. The harness: [no-exec](.claude/rules/no-exec.md).
+`tests/no_exec_allowlist.txt` is empty: never add a line. The harness: [no-exec](.claude/rules/no-exec.md).
 
 ## Repository
 

@@ -13,7 +13,12 @@ nav = [
   { "Home" = "index.md" },
   { "Playground" = "playground.md" },
   { "Getting started" = [
-    { "Installation" = "installation.md" },
+    { "Installation" = [
+      { "Overview" = "installation/index.md" },
+      { "Python" = "installation/python.md" },
+      { "TypeScript and JavaScript" = "installation/typescript.md" },
+      { "Go" = "installation/go.md" },
+    ] },
     { "Quickstart" = "quickstart.md" },
     { "Why SQLTy?" = "motivation.md" },
     { "Migration safety" = "migration-safety.md" },
@@ -226,7 +231,7 @@ the Codex, Cursor and Copilot steps are in \
 ]
 "Getting started" = [
   "index.md",
-  "installation.md",
+  "installation/*.md",
   "quickstart.md",
   "motivation.md",
   "migration-safety.md",

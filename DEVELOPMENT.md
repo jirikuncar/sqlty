@@ -86,7 +86,6 @@ make test-mdtest     # mdtest only
 make test-e2e        # e2e only
 make update-mdtest   # fill in mdtest assertions with actual values
 make test-coverage   # each package's own tests with coverage, and its gate
-make check-no-exec-harness  # the CI check that guards the no-exec harness
 ```
 
 ### Rust tests
