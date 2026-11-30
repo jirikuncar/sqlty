@@ -352,7 +352,6 @@ SELECT total FROM orders o
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```python
@@ -442,7 +441,7 @@ q = "--sql\nSELECT u.low<CURSOR> FROM users u"
 
 ## Does not complete
 
-### Unregistered callee
+An unregistered callee, an f-string and a variable are not queries.
 
 ```python
 def run(query: str) -> None: ...
@@ -451,15 +450,11 @@ run("SELECT <CURSOR> FROM users")
 # completions: None
 ```
 
-### f-string
-
 ```python
 table = "users"
 q = f"--sql\nSELECT <CURSOR> FROM {table}"
 # completions: None
 ```
-
-### Variable
 
 ```python
 query = "SELECT id FROM users"
@@ -467,7 +462,7 @@ run(query<CURSOR>)
 # completions: None
 ```
 
-### Alias position
+## Alias position
 
 ```python
 q = "--sql\nSELECT * FROM users <CURSOR>"
@@ -521,6 +516,10 @@ q = "--sql\nSELECT o.user_id, total, FROM <CURSOR> WHERE"
 # completions: ...
 ```
 
+## Dialects
+
+Names compare without case in MySQL and SQLite, and a table name qualifies its columns.
+
 ### MySQL
 
 ```toml
@@ -533,45 +532,6 @@ q = "-- sql\nSELECT Total FROM <CURSOR>"
 # completions: orders table -
 # completions: user_names view -
 # completions: users table -
-```
-
-### SQLite
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-```
-
-```python
-q = "--sql\nSELECT email FROM <CURSOR>"
-# completions: users table -
-# completions: orders table -
-# completions: user_names view -
-```
-
-### DuckDB
-
-```toml
-[tool.sqlty]
-dialect = "duckdb"
-```
-
-```python
-q = "--sql\nSELECT id, name FROM u<CURSOR>"
-# completions: user_names view -
-# completions: users table -
-# completions: unnest function unnest(list: ANY) -> TABLE
-```
-
-## MySQL and SQLite
-
-Names compare without case, and a table name qualifies its columns.
-
-### MySQL
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
 ```
 
 ```python
@@ -589,17 +549,33 @@ dialect = "sqlite"
 ```
 
 ```python
+q = "--sql\nSELECT email FROM <CURSOR>"
+# completions: users table -
+# completions: orders table -
+# completions: user_names view -
+```
+
+```python
 q = "--sql\nSELECT * FROM US<CURSOR>"
 # completions: user_names view -
 # completions: users table -
 ```
 
-## DuckDB table functions
+### DuckDB
 
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
 ```
+
+```python
+q = "--sql\nSELECT id, name FROM u<CURSOR>"
+# completions: user_names view -
+# completions: users table -
+# completions: unnest function unnest(list: ANY) -> TABLE
+```
+
+Table functions such as `read_csv` complete after `FROM`.
 
 ```python
 q = "--sql\nSELECT * FROM read_cs<CURSOR>"
