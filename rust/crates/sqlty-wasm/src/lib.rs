@@ -73,9 +73,9 @@ struct Request {
     op: Op,
     #[serde(default)]
     source: String,
-    /// The bare SQL of `query`.
+    /// The bare SQL of `query`, or the query `complete`, `hover` and `signature` read.
     #[serde(default)]
-    sql: String,
+    sql: Option<String>,
     #[serde(default)]
     schema: String,
     /// A name for `schema` that a later request may send in place of its text: one without
@@ -135,7 +135,7 @@ fn postgres() -> String {
 ///   `sqlty rewrite`, `sqlty strip` and `sqlty check --fix` make of the source: `rewritten`,
 ///   `stripped` and `fixed`.
 /// - `complete`: the completions at `offset`, and the `range` they replace; `null` outside
-///   a query. `complete`, `hover` and `signature` read `sql`, when set, as the query and
+///   a query. `complete`, `hover` and `signature` read `sql`, when sent, as the query and
 ///   `offset` as an offset into it, for a host that finds the query itself.
 /// - `hover`: what the word at `offset` is, in Markdown; `null` when nothing.
 /// - `signature`: the overloads of the built-in function whose arguments hold `offset`, each
@@ -266,8 +266,8 @@ pub fn run(request: &str) -> String {
             settings.variants,
         )
     };
-    let sql = request.sql.as_str();
-    let bare = !sql.is_empty();
+    let bare = request.sql.is_some();
+    let sql = request.sql.as_deref().unwrap_or_default();
     let sql_units = sqlty_python::utf16::Utf16::new(sql);
     let at = |byte: usize| match bare {
         true => sql_units.at(byte),
@@ -359,7 +359,7 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
-        SourceOp::Query => query(&request.sql, dialect, options.schema, &rules),
+        SourceOp::Query => query(sql, dialect, options.schema, &rules),
         SourceOp::Breaking => {
             let against = check(&options, &schema);
             options.schema = before.as_deref();

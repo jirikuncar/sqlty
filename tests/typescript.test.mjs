@@ -100,6 +100,8 @@ test("completion in a template reads its query and maps the replaced word back",
   assert.deepEqual(query.range(found.start, found.end), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
+  const [empty] = queries("sql``", "postgres");
+  assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
 });
 
 test("row types follow the driver, the overrides, transform and fieldTransform", () => {

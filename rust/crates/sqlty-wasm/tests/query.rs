@@ -112,8 +112,12 @@ fn query_reuses_a_schema_by_its_key() {
 
 #[test]
 fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
-    let sql = "SELECT 'é', na, left(name, 3) FROM users";
-    let at = |text: &str| sql[..sql.find(text).expect("in sql")].chars().count();
+    let sql = "SELECT '😀', na, left(name, 3) FROM users";
+    let at = |text: &str| {
+        sql[..sql.find(text).expect("in sql")]
+            .encode_utf16()
+            .count()
+    };
     let complete =
         ask(&json!({"op": "complete", "sql": sql, "schema": SCHEMA, "offset": at(", left")}));
     assert_eq!(
@@ -127,4 +131,10 @@ fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
     let signature =
         ask(&json!({"op": "signature", "sql": sql, "schema": SCHEMA, "offset": at("3)")}));
     assert_eq!(signature["active_parameter"], 1);
+}
+
+#[test]
+fn complete_offers_statements_in_an_empty_query() {
+    let complete = ask(&json!({"op": "complete", "sql": "", "offset": 0}));
+    assert_eq!(complete["items"][0]["label"], "SELECT … FROM …");
 }

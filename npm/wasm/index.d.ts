@@ -19,10 +19,14 @@ type Source = {
 
 export type AnalyzeRequest = Source & { op: "analyze" };
 export type FormatRequest = Source & { op: "format" };
-/** `offset` counts UTF-16 code units, as JavaScript strings do. */
-export type CompleteRequest = Source & { op: "complete"; offset: number };
-export type HoverRequest = Source & { op: "hover"; offset: number };
-export type SignatureRequest = Source & { op: "signature"; offset: number };
+/**
+ * `offset` counts UTF-16 code units, as JavaScript strings do. With `sql`, a host that finds
+ * the query itself sends it bare: `offset` and the answer's offsets are into `sql`.
+ */
+type Cursor = (Source | (Omit<Source, "source"> & { sql: string })) & { offset: number };
+export type CompleteRequest = Cursor & { op: "complete" };
+export type HoverRequest = Cursor & { op: "hover" };
+export type SignatureRequest = Cursor & { op: "signature" };
 /** The diagnostics `source` gets against `schema` but not against `before`, as `sqlty breaking` reports. */
 export type BreakingRequest = Source & { op: "breaking"; before: string };
 /**
