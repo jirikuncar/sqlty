@@ -414,11 +414,7 @@ impl Workspace {
                     let walked = pool()
                         .install(|| walk(&self.discovery, path))
                         .map_err(|error| error.to_string())?;
-                    found.extend(walked.into_iter().map(|path| {
-                        path.components()
-                            .filter(|part| *part != std::path::Component::CurDir)
-                            .collect()
-                    }));
+                    found.extend(walked);
                 }
                 None => return Err(format!("path does not exist: {}", path.display())),
             }
@@ -1086,7 +1082,7 @@ impl Workspace {
     }
 }
 
-/// [`Discovery::walk`], each directory on the pool.
+/// [`Discovery::walk`], each directory on the pool, without `.` parts.
 fn walk(discovery: &Discovery, root: &Path) -> Result<Vec<PathBuf>, FindError> {
     fn visit(discovery: &Discovery, directory: &Path) -> Result<Vec<PathBuf>, FindError> {
         let (mut files, directories) = discovery.entries(directory)?;
@@ -1099,7 +1095,14 @@ fn walk(discovery: &Discovery, root: &Path) -> Result<Vec<PathBuf>, FindError> {
         }
         Ok(files)
     }
-    let mut found = visit(discovery, root)?;
+    let mut found: Vec<PathBuf> = visit(discovery, root)?
+        .into_par_iter()
+        .map(|path| {
+            path.components()
+                .filter(|part| *part != std::path::Component::CurDir)
+                .collect()
+        })
+        .collect();
     found.par_sort();
     Ok(found)
 }
