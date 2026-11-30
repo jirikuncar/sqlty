@@ -90,13 +90,11 @@ Also Important: code the change adds or grows that makes the next change harder 
   copying setup.
 - 100% coverage: Python `fail_under = 100`, Rust gated on an empty
   `cargo llvm-cov report --show-missing-lines` list (nightly). Cover lines with
-  real tests, not `#[coverage(off)]` (test modules and Debug impls only) or Hypothesis luck (tests
-  run explicit examples only). Restructure dead branches: a `?`
-  alone on a line or an unreachable `Err` arm counts as missed.
+  real tests, not `#[coverage(off)]` (test modules and Debug impls only) or fuzz luck.
+  Restructure dead branches: a `?` alone on a line or an unreachable `Err` arm counts as missed.
 - No `pytest.importorskip`, no skips or xfails beyond what
   [writing-tests](.claude/rules/writing-tests.md) allows, no wall-time assertions outside
-  `-m timing`. Hypothesis strategies are built once (`functools.cache`), not per
-  example.
+  `-m timing`.
 - Snapshots (`inline-snapshot`, `make update-mdtest`) are read, not trusted: a
   regenerated expectation must be the right answer.
 
