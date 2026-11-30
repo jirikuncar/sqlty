@@ -220,7 +220,7 @@ def json_ld(site: Path, dates: dict[str, str]) -> dict[str, Page]:
             blocks.append(faq(page, [s for s in page.sections if s["tag"] == "h2"]))
         if url in PROBLEMS:
             blocks.append(faq(page, subsections(page, PROBLEMS[url])))
-        if url.startswith("vs-") and (questions := subsections(page, "common-questions")):
+        if questions := subsections(page, "common-questions"):
             blocks.append(faq(page, questions))
         path.write_text(embed(html, *blocks))
     return pages

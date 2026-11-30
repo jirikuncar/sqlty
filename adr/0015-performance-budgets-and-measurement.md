@@ -18,6 +18,7 @@ sqlty runs on every keystroke and in CI, so speed is a feature with a budget (AG
 - The Rust scaling tests measure the CPU time of the current thread instead of wall time. In wall time a neighbouring process holding the core stretches a long run more than a short one, which often ends within its time slice, skewing the ratio. Work handed to other threads is not counted, because the analyzer calls run on the caller thread. [rust/crates/sqlty-sql/tests/scaling.rs:21](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/tests/scaling.rs#L21)
 - Benchmark corpus repositories are cloned with `GIT_LFS_SKIP_SMUDGE=1`, because Git LFS objects (liberapay's fonts) need credentials and are not code. [benchmarks/corpus.py:68](https://github.com/jirikuncar/sqlty/blob/92f4106/benchmarks/corpus.py#L68)
 - `sqlty.__version__` is resolved lazily in module `__getattr__`, because importing `importlib.metadata` costs about 10 ms at import time. [src/sqlty/__init__.py:15](https://github.com/jirikuncar/sqlty/blob/92f4106/src/sqlty/__init__.py#L15)
+- Language server requests are budgeted by the server's CPU time (all its threads, from Linux `schedstat`), not the round trip, which also counts the client's JSON parsing and thread wake-ups that differ between runners. [benchmarks/bench_project.py:384](https://github.com/jirikuncar/sqlty/blob/ef36406/benchmarks/bench_project.py#L384)
 
 ## Consequences
 
