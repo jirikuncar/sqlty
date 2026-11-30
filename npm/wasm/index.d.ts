@@ -108,7 +108,7 @@ export type Analysis = {
 /** What `query` answers: `columns` is `null` for a statement that returns no rows; offsets count UTF-16 code units of `sql`. */
 export type QueryAnswer = {
   returns_rows: boolean;
-  columns: { name: string; sql_type: string | null; nullable: boolean | null }[] | null;
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null }[];
   diagnostics: Omit<Diagnostic, "line">[];
 };
@@ -118,7 +118,7 @@ export type Completions = {
   end: number;
   items: {
     label: string;
-    kind: "table" | "view" | "cte" | "column" | "join" | "function";
+    kind: "table" | "view" | "cte" | "column" | "join" | "function" | "keyword" | "result";
     detail: string;
     sql_type: string | null;
     nullable: boolean | null;

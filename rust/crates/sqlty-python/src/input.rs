@@ -3,6 +3,8 @@
 //! accepts at least what the server does: date, time and interval text is rejected only
 //! when it cannot hold a value at all, or is an ISO date or time out of range.
 
+use std::str::FromStr;
+
 /// The name PostgreSQL gives `sql_type` in its error, when it rejects `text` as one.
 pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
     if text.contains('\0') {
@@ -14,8 +16,8 @@ pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
         "INT" => ("integer", integer(text, i32::MIN.into(), i32::MAX.into())),
         "BIGINT" => ("bigint", integer(text, i64::MIN.into(), i64::MAX.into())),
         "DECIMAL" | "NUMERIC" => ("numeric", numeric(text)),
-        "FLOAT" => ("real", float(text)),
-        "DOUBLE" => ("double precision", float(text)),
+        "FLOAT" => ("real", float::<f32>(text)),
+        "DOUBLE" => ("double precision", float::<f64>(text)),
         "BOOLEAN" => ("boolean", boolean(text)),
         "UUID" => ("uuid", uuid(text)),
         "DATE" => ("date", datetime(text, date)),
@@ -124,12 +126,38 @@ fn numeric(text: &str) -> bool {
         || special(rest, &["infinity", "inf"])
         || match prefixed(rest) {
             Some((radix, rest)) => digits(rest, radix, true).is_some(),
-            None => decimal(rest, true),
+            None => decimal(rest, true) && numeric_fits(rest),
         }
 }
 
-/// What `strtod` reads, whole: decimal and hexadecimal floats, `inf`, `infinity` and `nan`.
-fn float(text: &str) -> bool {
+/// Whether decimal text fits `numeric`: at most 131072 digits before the point and 16383
+/// after it, the exponent within half of `i32`.
+fn numeric_fits(text: &str) -> bool {
+    let text = text.replace('_', "");
+    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((&text, "0"));
+    let (negative, digits) = signed(exponent);
+    let Some(exponent) = digits
+        .parse::<i64>()
+        .ok()
+        .filter(|e| *e <= i64::from(i32::MAX / 2))
+        .map(|e| if negative { -e } else { e })
+    else {
+        return false;
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let scale = (fraction.len() as i64 - exponent).max(0);
+    // The power of ten of the first nonzero digit.
+    let first = match whole.find(|c: char| c != '0') {
+        Some(at) => Some((whole.len() - at - 1) as i64),
+        None => fraction.find(|c: char| c != '0').map(|at| -(at as i64) - 1),
+    };
+    scale <= 16383 && first.is_none_or(|first| first + exponent <= 131_071)
+}
+
+/// What `strtod` reads, whole: decimal and hexadecimal floats, `inf`, `infinity` and `nan`,
+/// and of decimals those `F` holds, as `float4in` and `float8in` reject overflow and
+/// underflow to zero.
+fn float<F: FromStr + Into<f64>>(text: &str) -> bool {
     let (_, rest) = signed(trim(text));
     if special(rest, &["infinity", "inf", "nan"])
         || rest
@@ -156,8 +184,17 @@ fn float(text: &str) -> bool {
                 && !(whole.is_empty() && fraction.is_empty())
                 && exponent.is_none_or(|e| !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit()))
         }
-        _ => decimal(rest, false),
+        _ => decimal(rest, false) && in_range::<F>(rest),
     }
+}
+
+fn in_range<F: FromStr + Into<f64>>(text: &str) -> bool {
+    let mantissa = text.split(['e', 'E']).next().unwrap_or(text);
+    let zero = !mantissa.bytes().any(|b| (b'1'..=b'9').contains(&b));
+    text.parse::<F>().is_ok_and(|value| {
+        let value: f64 = value.into();
+        value.is_finite() && (value != 0.0 || zero)
+    })
 }
 
 /// `parse_bool_with_len`: a prefix of `true`, `false`, `yes` or `no`, `on`, `off` (two

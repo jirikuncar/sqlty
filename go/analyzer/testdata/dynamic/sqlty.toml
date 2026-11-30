@@ -1,0 +1,4 @@
+schema = "absent.sql"
+
+[rules]
+dynamic-query = "warn"

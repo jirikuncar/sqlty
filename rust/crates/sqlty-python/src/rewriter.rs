@@ -10,6 +10,7 @@
 //! the `SQL[T]()` wrapper.  This guarantees `strip(rewrite(x)) == x`.
 
 use std::borrow::Cow;
+use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -684,6 +685,7 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
         && source
             .lines()
             .any(|line| NO_PARAMS.is_match(line) && Some(line.trim()) != no_params_import);
+    let strings = LazyCell::new(|| string_spans(source));
     let unused = |line: &str| {
         let line = line.trim_end();
         (Some(line) == untyped_import && !untyped_used)
@@ -695,7 +697,7 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
             || TYPE_MODULES.iter().any(|module| {
                 line == format!("import {module}") && !source.contains(&format!("{module}."))
             })
-            || unused_datetime_import(source, line)
+            || unused_datetime_import(source, &strings, line)
     };
     let lines: Vec<(&str, bool)> = lines_in_strings(source).collect();
     let mut kept = String::with_capacity(source.len());
@@ -726,9 +728,13 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     kept
 }
 
-/// Whether `line` is a `from datetime import X` that [`Spelling`] adds, and nothing else
-/// in `source` names what it binds.
-fn unused_datetime_import(source: &str, line: &str) -> bool {
+/// Whether `line` is a `from datetime import X` that [`Spelling`] adds, and no code
+/// outside the `strings` of `source` names what it binds.
+fn unused_datetime_import(
+    source: &str,
+    strings: &LazyCell<Vec<Range<usize>>, impl FnOnce() -> Vec<Range<usize>>>,
+    line: &str,
+) -> bool {
     let Some(rest) = line.strip_prefix("from datetime import ") else {
         return false;
     };
@@ -738,17 +744,29 @@ fn unused_datetime_import(source: &str, line: &str) -> bool {
     {
         return false;
     }
-    word_regex(binding).find_iter(source).count() == 1
+    let in_string = |at: usize| {
+        let before = strings.partition_point(|span| span.start <= at);
+        before > 0 && strings[before - 1].end > at
+    };
+    word_regex(binding)
+        .find_iter(source)
+        .filter(|found| !in_string(found.start()))
+        .count()
+        == 1
+}
+
+fn string_spans(source: &str) -> Vec<Range<usize>> {
+    tokenize(source)
+        .into_iter()
+        .filter(|token| token.kind == Kind::Str)
+        .map(|token| token.span)
+        .collect()
 }
 
 /// Each line of `source` with its line ending, and whether it starts inside a string
 /// literal (the lines of a docstring after its first): text, not code.
 fn lines_in_strings(source: &str) -> impl Iterator<Item = (&str, bool)> {
-    let strings: Vec<Range<usize>> = tokenize(source)
-        .into_iter()
-        .filter(|token| token.kind == Kind::Str)
-        .map(|token| token.span)
-        .collect();
+    let strings = string_spans(source);
     let mut at = 0;
     source.split_inclusive('\n').map(move |line| {
         let start = at;
@@ -916,16 +934,24 @@ impl Spelling {
 
     /// `row_type` spelled as the module can evaluate it.
     pub(crate) fn respell(&self, row_type: String) -> String {
+        self.respell_noting(row_type, &mut Vec::new())
+    }
+
+    /// [`Spelling::respell`], adding each spelling it writes to `used`.
+    pub(crate) fn respell_noting<'s>(
+        &'s self,
+        row_type: String,
+        used: &mut Vec<&'s str>,
+    ) -> String {
         if self.names.is_empty() || !row_type.contains("datetime.") {
             return row_type;
         }
         DATETIME_TYPE
             .replace_all(&row_type, |caps: &regex::Captures| {
                 let canonical = &caps[0];
-                self.names
-                    .iter()
-                    .find(|(name, _)| name == canonical)
-                    .map_or_else(|| canonical.to_string(), |(_, spelled)| spelled.clone())
+                let found = self.names.iter().find(|(name, _)| name == canonical);
+                used.extend(found.map(|(_, spelled)| spelled.as_str()));
+                found.map_or(canonical, |(_, spelled)| spelled).to_string()
             })
             .into_owned()
     }
@@ -941,6 +967,15 @@ impl Spelling {
                         .is_some_and(|(head, _)| word.is_match(head))
                 })
             })
+            .map(|(_, line)| line.clone())
+            .collect()
+    }
+
+    /// The import lines of the `used` spellings.
+    pub(crate) fn imports_of(&self, used: &[&str]) -> Vec<String> {
+        self.imports
+            .iter()
+            .filter(|(spelled, _)| used.contains(&spelled.as_str()))
             .map(|(_, line)| line.clone())
             .collect()
     }

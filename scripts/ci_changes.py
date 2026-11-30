@@ -144,6 +144,8 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ],
         ["sqlty-wasm", "sqlty-lsp"],
     ),
+    # The Go module, which links sqlty-ffi: its tests and go vet on its example.
+    "go": (["go/**", "Makefile"], ["sqlty-ffi"]),
     # Workflows of their own (docs.yml, compat.yml), gated on these outputs too.
     # The site: the docs with the playground, built by zensical and colored by the lexer.
     "site": (

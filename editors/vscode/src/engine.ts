@@ -98,7 +98,11 @@ export async function startEngine(
             if (item.kind === "function") {
               completion.insertText = `${item.label}(`;
             }
-            completion.detail = item.detail;
+            if (item.kind === "keyword" && item.detail) {
+              completion.insertText = new vscode.SnippetString(item.detail);
+            } else {
+              completion.detail = item.detail;
+            }
             completion.range = range;
             completion.sortText = String(index).padStart(4, "0");
             return completion;
@@ -258,6 +262,8 @@ const KINDS: Record<string, vscode.CompletionItemKind> = {
   column: vscode.CompletionItemKind.Field,
   join: vscode.CompletionItemKind.Snippet,
   function: vscode.CompletionItemKind.Function,
+  keyword: vscode.CompletionItemKind.Keyword,
+  result: vscode.CompletionItemKind.Field,
 };
 
 function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnostic {
