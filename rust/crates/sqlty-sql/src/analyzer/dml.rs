@@ -661,7 +661,8 @@ impl Analyzer<'_> {
         ) else {
             return;
         };
-        if !crate::values::excludes(allowed, std::slice::from_ref(&written)) {
+        let written = self.as_compared(Some(&schema_column.sql_type), allowed, vec![written]);
+        if !crate::values::excludes(allowed, &written) {
             return;
         }
         self.diag.record_about(
@@ -671,7 +672,7 @@ impl Analyzer<'_> {
                 object_name(table),
                 schema_column.ident,
                 crate::values::spell(allowed, "or"),
-                crate::values::spell(std::slice::from_ref(&written), "or")
+                crate::values::spell(&written, "or")
             ),
             Some(&key),
             Some(&schema_column.ident),
