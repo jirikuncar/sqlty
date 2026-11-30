@@ -381,8 +381,10 @@ def flatten(result: dict) -> dict[str, tuple[str, float]]:
     cal = result["calibration_s"]
     flat: dict[str, tuple[str, float]] = {}
     for name, m in result["metrics"].items():
-        if m["wall_s"] >= MIN_BUDGETED_S:
-            flat[f"{name}.wall"] = ("time", m["wall_s"] / cal)
+        # A server's CPU time, where measured, stands for its request round trips.
+        time_key, kind = ("cpu_s", "cpu") if "cpu_s" in m else ("wall_s", "wall")
+        if m[time_key] >= MIN_BUDGETED_S:
+            flat[f"{name}.{kind}"] = ("time", m[time_key] / cal)
         if "rss_mb" in m:
             flat[f"{name}.rss"] = ("rss", m["rss_mb"])
     # Per-kind microsecond timings are too noisy to budget one by one: budget the sums.
