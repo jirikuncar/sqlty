@@ -793,7 +793,8 @@ jobs:
           for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
             (cd "$package" && npm pack --silent --pack-destination "$GITHUB_WORKSPACE/dist/tarballs")
           done
-          python3 scripts/package_binaries.py homebrew "$version" dist/tarballs dist/Formula | xargs cat
+          python3 scripts/package_binaries.py homebrew "$version" dist/tarballs dist/Formula
+          cat dist/Formula/*.rb
 
       - name: Push the formula to the tap
         if: github.event_name == 'release'

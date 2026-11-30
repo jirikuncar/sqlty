@@ -83,16 +83,18 @@ FORMULAE = {
 """Formula: its npm platform packages, ``desc`` and ``test``."""
 
 
-def platform_package(main: dict[str, Any], executable: Path, package: Path, version: str) -> None:
-    """Write the npm package ``package`` holding ``executable`` for one platform."""
-    platform, arch = package.name.split("-")[-2:]
-    kind = package.name.removesuffix(f"-{platform}-{arch}")
+def platform_package(
+    main: dict[str, Any], kind: str, target: str, executable: Path, out: Path
+) -> Path:
+    """Write the npm package ``@sqlty/<kind>-<platform>-<arch>`` holding ``executable``."""
+    platform, arch = TARGETS[target]
+    package = out / f"@sqlty/{kind}-{platform}-{arch}"
     (package / "bin").mkdir(parents=True)
     shutil.copy2(executable, package / "bin" / executable.name)
     (package / "bin" / executable.name).chmod(0o755)
     manifest = {
         "name": f"@sqlty/{package.name}",
-        "version": version,
+        "version": main["version"],
         "description": f"The {executable.stem} executable for {platform} {arch}",
         "homepage": main["homepage"],
         "repository": main["repository"],
@@ -105,23 +107,23 @@ def platform_package(main: dict[str, Any], executable: Path, package: Path, vers
     readme = (ROOT / "npm" / kind / "README.md").read_text()
     (package / "README.md").write_text(readme.replace("SYSTEM", f"{SYSTEMS[platform]} {arch}"))
     shutil.copy2(ROOT / "LICENSE", package / "LICENSE")
+    return package
 
 
 def npm(version: str, binaries: Path, out: Path) -> list[Path]:
     """Write the ``@sqlty/cli`` and ``sqlty`` packages and the platform packages to ``out``."""
     main = json.loads((ROOT / "npm/sqlty/package.json").read_text())
-    written = []
-    for target, (platform, arch) in TARGETS.items():
-        name = f"@sqlty/cli-{platform}-{arch}"
-        executable = "sqlty.exe" if platform == "win32" else "sqlty"
-        platform_package(main, binaries / target / executable, out / name, version)
-        main["optionalDependencies"][name] = version
-        written.append(out / name)
-        if platform != "win32":
-            vet = out / f"@sqlty/vet-{platform}-{arch}"
-            platform_package(main, binaries / target / "sqlty-vet", vet, version)
-            written.append(vet)
     main["version"] = version
+    written = []
+    for target, (platform, _) in TARGETS.items():
+        executable = "sqlty.exe" if platform == "win32" else "sqlty"
+        cli = platform_package(main, "cli", target, binaries / target / executable, out)
+        main["optionalDependencies"][f"@sqlty/{cli.name}"] = version
+        written.append(cli)
+        if platform != "win32":
+            written.append(
+                platform_package(main, "vet", target, binaries / target / "sqlty-vet", out)
+            )
     # The unscoped name holds a place for when npm grants it.
     for name in ("@sqlty/cli", "sqlty"):
         package = out / name
