@@ -12,28 +12,9 @@ of them, with `int` -> `float` -> `complex` promotion. Generics, literals and
 other types are given the benefit of the doubt. Only bases defined in the same
 file and spelled as bare names are checked.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
+## Closed bases
 
-## Closed base — adding a key
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, closed=True):
-    id: int
-
-# error: [typeddict-inheritance] "User cannot add key 'name' to closed base Base"
-class User(Base):
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## Closed base — adding a NotRequired key
+A subclass of a closed base may not add a key, and the subclasses below it report it once.
 
 ```python
 from typing import NotRequired, TypedDict
@@ -49,8 +30,6 @@ class User(Base):
 q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
-## Closed base — redeclaring a key and closed=True are allowed
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -65,8 +44,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
 # error:
 ```
 
-## extra_items=Never base — adding a key
-
 ```python
 from typing import Never, TypedDict
 from sqlty import SQL
@@ -80,8 +57,6 @@ class User(Base):
 
 q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
-
-## Grandchild of an invalid subclass reports the subclass once
 
 ```python
 from typing import TypedDict
@@ -101,8 +76,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 r = SQL[Middle]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-## Closed base reached through a pass-through subclass names the declaring base
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -120,7 +93,9 @@ class User(Middle):
 q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-## Multiple inheritance — keys from a sibling base
+## Multiple inheritance
+
+Keys come from every base, and each key names the base that declared it.
 
 A closed base admits no keys from an open sibling, in either base order.
 
@@ -147,8 +122,6 @@ q = SQL[OpenFirst]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 r = SQL[ClosedFirst]("--sql\nSELECT id::INTEGER, name::TEXT, email::TEXT FROM users")
 ```
 
-## Multiple inheritance — one message per key and declaring base
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -169,7 +142,9 @@ class User(Left, Right):
 q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-## Closed base — closed=False cannot reopen
+## Reopening a base
+
+`closed=False` and `extra_items` cannot reopen a closed base or an `extra_items` base.
 
 ```python
 from typing import NotRequired, TypedDict
@@ -186,27 +161,6 @@ class User(Base, closed=False):
 # error: [typeddict-key-mismatch] "User has no key for query column 'email'"
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 ```
-
-## Closed base — closed=False without runtime resolution
-
-```python
-import not_installed
-from typing import NotRequired, TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, closed=True):
-    id: int
-    name: NotRequired[str]
-
-# error: [typeddict-inheritance] "User cannot set closed=False: base Base is closed"
-class User(Base, closed=False):
-    pass
-
-# error: [typeddict-key-mismatch] "User has no key for query column 'email'"
-q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-```
-
-## Closed base — extra_items cannot reopen
 
 ```python
 from typing import NotRequired, TypedDict
@@ -224,8 +178,6 @@ class User(Base, extra_items=str):
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 ```
 
-## extra_items base — closed=False cannot reopen
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -241,7 +193,23 @@ class User(Base, closed=False):
 q = SQL[User]("--sql\nSELECT id::INTEGER, ratio::FLOAT FROM users")
 ```
 
-## Mutable extra_items base — new key must be NotRequired
+```python
+from typing import ReadOnly, TypedDict
+from sqlty import SQL
+
+class Base(TypedDict, extra_items=ReadOnly[int]):
+    id: int
+
+# error: [typeddict-inheritance] "User cannot set closed=False: base Base has extra_items"
+class User(Base, closed=False):
+    pass
+
+q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
+```
+
+## Mutable `extra_items` bases
+
+A new key must be `NotRequired`, of a consistent type, and the base cannot be closed or made read-only.
 
 ```python
 from typing import TypedDict
@@ -257,8 +225,6 @@ class User(Base):
 q = SQL[User]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 ```
 
-## Mutable extra_items base — NotRequired key of the same type is allowed
-
 ```python
 from typing import NotRequired, TypedDict
 from sqlty import SQL
@@ -273,8 +239,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 # error:
 ```
 
-## Mutable extra_items base — new key type must be consistent
-
 ```python
 from typing import NotRequired, TypedDict
 from sqlty import SQL
@@ -288,8 +252,6 @@ class User(Base):
 
 q = SQL[User]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 ```
-
-## Mutable extra_items base — cannot close or change extra_items
 
 ```python
 from typing import TypedDict
@@ -310,8 +272,6 @@ q = SQL[Sealed]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 r = SQL[Flags]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 ```
 
-## Mutable extra_items base — cannot become read-only
-
 ```python
 from typing import ReadOnly, TypedDict
 from sqlty import SQL
@@ -326,39 +286,55 @@ class User(Base, extra_items=ReadOnly[int]):
 q = SQL[User]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 ```
 
-## extra_items type checks without runtime resolution
+## Read-only `extra_items` bases
 
-Builtin scalar types and their unions are compared from source.
+A required key of an assignable type is allowed, and the subclass may narrow or close.
 
 ```python
-import not_installed
-from typing import NotRequired, ReadOnly, TypedDict
+from typing import ReadOnly, TypedDict
 from sqlty import SQL
 
-class Base(TypedDict, extra_items=int | None):
+class Base(TypedDict, extra_items=ReadOnly[int | str]):
     id: int
 
-# error: [typeddict-inheritance] "User.views is int but base Base has extra_items int | None"
 class User(Base):
-    views: NotRequired[int]
+    name: str
 
-# error: [typeddict-inheritance] "Flags cannot set extra_items=bool: base Base has mutable extra_items int | None"
-class Flags(Base, extra_items=bool):
-    pass
-
-class Scores(TypedDict, extra_items=ReadOnly[int | str]):
-    id: int
-
-# error: [typeddict-inheritance] "Ranked.score is float but base Scores has read-only extra_items int | str"
-class Ranked(Scores):
-    score: float
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
-r = SQL[Flags]("--sql\nSELECT id::INTEGER FROM users")
-s = SQL[Ranked]("--sql\nSELECT id::INTEGER, score::FLOAT FROM users")
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error:
 ```
 
-## Read-only extra_items base — undecidable types are not flagged
+```python
+from typing import ReadOnly, TypedDict
+from sqlty import SQL
+
+class Base(TypedDict, extra_items=ReadOnly[int | str]):
+    id: int
+
+# error: [typeddict-inheritance] "User.score is float but base Base has read-only extra_items int | str"
+class User(Base):
+    score: float
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, score::FLOAT FROM users")
+```
+
+```python
+from typing import ReadOnly, TypedDict
+from sqlty import SQL
+
+class Base(TypedDict, extra_items=ReadOnly[int | str]):
+    id: int
+
+class Names(Base, extra_items=str):
+    pass
+
+class Sealed(Base, closed=True):
+    pass
+
+q = SQL[Names]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+r = SQL[Sealed]("--sql\nSELECT id::INTEGER FROM users")
+# error:
+```
 
 ```python
 from collections.abc import Sequence
@@ -396,8 +372,6 @@ t = SQL[Views]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
 # error:
 ```
 
-## extra_items base — Any in a union is not flagged
-
 ```python
 from typing import Any, NotRequired, ReadOnly, TypedDict
 from sqlty import SQL
@@ -433,7 +407,91 @@ t = SQL[Name]("--sql\nSELECT id::INTEGER FROM users")
 # error:
 ```
 
-## extra_items base — Any in a union is not flagged without runtime resolution
+## Open and imported bases
+
+An open base lets a subclass close, add keys and set `closed=False`; an imported base is not checked.
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+
+class Base(TypedDict):
+    id: int
+
+class Open(Base, closed=False):
+    name: str
+
+class User(Open, closed=True):
+    email: str
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT, email::TEXT FROM users")
+# error:
+```
+
+Only bases defined in the same file are known, so a subclass of an imported
+closed TypedDict is not checked.
+
+```python
+from models import Base
+from sqlty import SQL
+
+class User(Base):
+    name: str
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error:
+```
+
+## Without runtime resolution
+
+An import that cannot be resolved forces the AST fallback, which reads the same rules.
+
+```python
+import not_installed
+from typing import NotRequired, TypedDict
+from sqlty import SQL
+
+class Base(TypedDict, closed=True):
+    id: int
+    name: NotRequired[str]
+
+# error: [typeddict-inheritance] "User cannot set closed=False: base Base is closed"
+class User(Base, closed=False):
+    pass
+
+# error: [typeddict-key-mismatch] "User has no key for query column 'email'"
+q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
+```
+
+Builtin scalar types and their unions are compared from source.
+
+```python
+import not_installed
+from typing import NotRequired, ReadOnly, TypedDict
+from sqlty import SQL
+
+class Base(TypedDict, extra_items=int | None):
+    id: int
+
+# error: [typeddict-inheritance] "User.views is int but base Base has extra_items int | None"
+class User(Base):
+    views: NotRequired[int]
+
+# error: [typeddict-inheritance] "Flags cannot set extra_items=bool: base Base has mutable extra_items int | None"
+class Flags(Base, extra_items=bool):
+    pass
+
+class Scores(TypedDict, extra_items=ReadOnly[int | str]):
+    id: int
+
+# error: [typeddict-inheritance] "Ranked.score is float but base Scores has read-only extra_items int | str"
+class Ranked(Scores):
+    score: float
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, views::INTEGER FROM users")
+r = SQL[Flags]("--sql\nSELECT id::INTEGER FROM users")
+s = SQL[Ranked]("--sql\nSELECT id::INTEGER, score::FLOAT FROM users")
+```
 
 ```python
 import not_installed
@@ -468,109 +526,6 @@ q = SQL[Child]("--sql\nSELECT id::INTEGER FROM users")
 r = SQL[Loose]("--sql\nSELECT id::INTEGER FROM users")
 s = SQL[Score]("--sql\nSELECT id::INTEGER, score::FLOAT FROM users")
 t = SQL[Name]("--sql\nSELECT id::INTEGER FROM users")
-# error:
-```
-
-## Read-only extra_items base — required key of an assignable type is allowed
-
-```python
-from typing import ReadOnly, TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, extra_items=ReadOnly[int | str]):
-    id: int
-
-class User(Base):
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## Read-only extra_items base — new key type must be assignable
-
-```python
-from typing import ReadOnly, TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, extra_items=ReadOnly[int | str]):
-    id: int
-
-# error: [typeddict-inheritance] "User.score is float but base Base has read-only extra_items int | str"
-class User(Base):
-    score: float
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, score::FLOAT FROM users")
-```
-
-## Read-only extra_items base — may narrow or close
-
-```python
-from typing import ReadOnly, TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, extra_items=ReadOnly[int | str]):
-    id: int
-
-class Names(Base, extra_items=str):
-    pass
-
-class Sealed(Base, closed=True):
-    pass
-
-q = SQL[Names]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-r = SQL[Sealed]("--sql\nSELECT id::INTEGER FROM users")
-# error:
-```
-
-## Read-only extra_items base — closed=False cannot reopen
-
-```python
-from typing import ReadOnly, TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, extra_items=ReadOnly[int]):
-    id: int
-
-# error: [typeddict-inheritance] "User cannot set closed=False: base Base has extra_items"
-class User(Base, closed=False):
-    pass
-
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
-```
-
-## Open base — subclasses may close, add keys and set closed=False
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Base(TypedDict):
-    id: int
-
-class Open(Base, closed=False):
-    name: str
-
-class User(Open, closed=True):
-    email: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT, email::TEXT FROM users")
-# error:
-```
-
-## Imported bases are not checked
-
-Only bases defined in the same file are known, so a subclass of an imported
-closed TypedDict is not checked.
-
-```python
-from models import Base
-from sqlty import SQL
-
-class User(Base):
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error:
 ```
 

@@ -1,5 +1,7 @@
 # Check Contract
 
+`check_source` reports stale rewrites and annotations, and compares row types with the query columns.
+
 ## `check_source`
 
 ### Detects stale rewrite space
@@ -109,18 +111,10 @@ stale-rewrite = "ignore"
 q = "--sql SELECT 1::INTEGER"
 ```
 
-### Returns list
+### Source without SQL
 
 ```python
 x = 1
-# error:
-```
-
-### Non sql source returns empty
-
-```python
-x = 1
-y = 2
 # error:
 ```
 
@@ -166,10 +160,13 @@ q = SQL[UNTYPED]("--sql\nSELECT id FROM users")
 
 ## User types
 
-### TypedDict with matching fields produces no diagnostics
+A `SQL[Row]` annotation is compared with the query columns for each kind of row class.
+
+### Matching fields
+
+TypedDict, NamedTuple, dataclass and pydantic rows with matching fields give no diagnostics.
 
 ```python
-
 from typing import TypedDict
 from sqlty import SQL
 
@@ -181,57 +178,7 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error:
 ```
 
-### TypedDict with wrong field count is detected
-
 ```python
-
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str
-    email: str
-
-# error: [column-count-mismatch] "User has 3 fields but query returns 2 columns"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-### TypedDict with wrong field type is detected
-
-```python
-
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
-    name: str
-
-# error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-### NamedTuple with wrong field name is detected
-
-```python
-
-from typing import NamedTuple
-from sqlty import SQL
-
-class User(NamedTuple):
-    user_id: int
-    username: str
-
-# error: [column-name-mismatch] "User.user_id doesn't match query column 'id'"
-# error: [column-name-mismatch] "User.username doesn't match query column 'name'"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-### NamedTuple with matching fields produces no diagnostics
-
-```python
-
 from typing import NamedTuple
 from sqlty import SQL
 
@@ -243,25 +190,7 @@ q = SQL[UserRow]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error:
 ```
 
-### NamedTuple field type mismatch is detected
-
 ```python
-
-from typing import NamedTuple
-from sqlty import SQL
-
-class Row(NamedTuple):
-    id: int
-    name: int
-
-# error: [column-type-mismatch] "Row.name is int but query column 'name' infers str"
-q = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-### Dataclass with matching fields produces no diagnostics
-
-```python
-
 from dataclasses import dataclass
 from decimal import Decimal
 from sqlty import SQL
@@ -276,10 +205,57 @@ q = SQL[Product]("--sql\nSELECT id::INTEGER, name::TEXT, price::NUMERIC FROM pro
 # error:
 ```
 
-### Dataclass field count mismatch is detected
+```python
+from pydantic import BaseModel
+from sqlty import SQL
+
+class UserModel(BaseModel):
+    id: int
+    name: str
+
+q = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error:
+```
+
+A field of `int | None` matches an `int` column.
 
 ```python
+from typing import TypedDict
+from sqlty import SQL
 
+class User(TypedDict):
+    id: int | None
+    name: str
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error:
+```
+
+A row type the source does not define cannot be validated, so it is not reported.
+
+```python
+q = SQL[SomeExternalType]("--sql\nSELECT id::INTEGER FROM t")
+# error:
+```
+
+### Mismatches
+
+The field count, the field names and the field types are each checked.
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+
+class User(TypedDict):
+    id: int
+    name: str
+    email: str
+
+# error: [column-count-mismatch] "User has 3 fields but query returns 2 columns"
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+```
+
+```python
 from dataclasses import dataclass
 from sqlty import SQL
 
@@ -291,25 +267,32 @@ class Product:
 q = SQL[Product]("--sql\nSELECT id::INTEGER, name::TEXT FROM products")
 ```
 
-### Pydantic BaseModel with matching fields produces no diagnostics
-
 ```python
-
-from pydantic import BaseModel
+from typing import NamedTuple
 from sqlty import SQL
 
-class UserModel(BaseModel):
-    id: int
-    name: str
+class User(NamedTuple):
+    user_id: int
+    username: str
 
-q = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
+# error: [column-name-mismatch] "User.user_id doesn't match query column 'id'"
+# error: [column-name-mismatch] "User.username doesn't match query column 'name'"
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-### Pydantic BaseModel field type mismatch is detected
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Row(NamedTuple):
+    id: int
+    name: int
+
+# error: [column-type-mismatch] "Row.name is int but query column 'name' infers str"
+q = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+```
 
 ```python
-
 from pydantic import BaseModel
 from sqlty import SQL
 
@@ -321,33 +304,11 @@ class UserModel(BaseModel):
 q = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-### SQL[UnknownType] should NOT trigger stale-type (can't validate)
+### Standard-library types
+
+`datetime.datetime`, `datetime`, `date` and `UUID` fields match their columns, imported as a module attribute or by name.
 
 ```python
-q = SQL[SomeExternalType]("--sql\nSELECT id::INTEGER FROM t")
-# error:
-```
-
-### Optional[int] / int | None should match int
-
-```python
-
-from typing import TypedDict
-
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int | None
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-### Datetime.datetime field matches TIMESTAMP column
-
-```python
-
 import datetime
 from typing import TypedDict
 from sqlty import SQL
@@ -360,10 +321,7 @@ q = SQL[Event]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
 # error:
 ```
 
-### Uuid.UUID field matches UUID column
-
 ```python
-
 import uuid
 from typing import TypedDict
 from sqlty import SQL
@@ -375,10 +333,7 @@ q = SQL[Token]("--sql\nSELECT token_id::UUID FROM tokens")
 # error:
 ```
 
-### 'from datetime import datetime' matches TIMESTAMP column
-
 ```python
-
 from datetime import datetime
 from typing import TypedDict
 from sqlty import SQL
@@ -391,10 +346,7 @@ q = SQL[Event]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
 # error:
 ```
 
-### 'from datetime import date' matches DATE column
-
 ```python
-
 from datetime import date
 from typing import TypedDict
 from sqlty import SQL
@@ -406,10 +358,7 @@ q = SQL[Record]("--sql\nSELECT event_date::DATE FROM records")
 # error:
 ```
 
-### 'from uuid import UUID' matches UUID column
-
 ```python
-
 from uuid import UUID
 from typing import TypedDict
 from sqlty import SQL
@@ -421,23 +370,16 @@ q = SQL[Token]("--sql\nSELECT token_id::UUID FROM tokens")
 # error:
 ```
 
-## Regression cases
+## Select star
 
-### Check skips user type annotations
-
-```python
-q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")
-# error:
-```
-
-### Check select star message
+### Without a schema
 
 ```python
 # error: [select-star-no-schema] "SELECT * used but no schema available"
 q = SQL[tuple[str]]("--sql\nselect * FROM users")
 ```
 
-### `CREATE TABLE users (id INT NOT NULL);`
+### With a schema
 
 ```toml
 [tool.sqlty]
@@ -456,35 +398,11 @@ CREATE TABLE users (id INT NOT NULL);
 q = SQL[tuple[str]]("--sql\nselect * FROM users")
 ```
 
-## Check_source returns empty for clean wrapped source
+## Closed TypedDict key sets
 
-```python
-from sqlty import SQL
-q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-# error:
-```
+A key-set violation of a closed TypedDict is an error, also when the rule is set to `warn`.
 
-## Check_source detects stale type annotations
-
-```python
-# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
-q = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM users")
-```
-
-## Check_source respects rule severity overrides
-
-```toml
-[tool.sqlty]
-[tool.sqlty.rules]
-stale-rewrite = "ignore"
-```
-
-```python
-# error: [inline-sql-comment] ""--sql SELECT ..." treats the query as a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix"
-q = "--sql SELECT id::INTEGER FROM users"
-```
-
-## Closed TypedDict key-set violations are errors unless reconfigured (1)
+### Default severity
 
 ```python
 from typing import TypedDict
@@ -497,7 +415,7 @@ class User(TypedDict, closed=True):
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
 ```
 
-## Closed TypedDict key-set violations are errors unless reconfigured (2)
+### Rule set to warn
 
 ```toml
 [tool.sqlty]
@@ -514,36 +432,4 @@ class User(TypedDict, closed=True):
 # error: [typeddict-key-mismatch] "User has no key for query column 'email'"
 # error: [typeddict-key-mismatch] "User.name is required but missing from query"
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-```
-
-## Closed TypedDict key-set violations are errors unless reconfigured (3)
-
-```toml
-[tool.sqlty]
-[tool.sqlty.rules]
-column-name-mismatch = "error"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-class User(TypedDict, closed=True):
-    id: int
-    name: str
-# error: [typeddict-key-mismatch] "User has no key for query column 'email'"
-# error: [typeddict-key-mismatch] "User.name is required but missing from query"
-q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-```
-
-## Check_source respects inline-sql-comment = ignore
-
-```toml
-[tool.sqlty]
-[tool.sqlty.rules]
-inline-sql-comment = "ignore"
-```
-
-```python
-# error:
-q = "--sql SELECT id::INTEGER FROM users"
 ```

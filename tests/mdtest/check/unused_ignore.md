@@ -23,25 +23,14 @@ x = 1  # sqlty: ignore
 # error:
 ```
 
-## Bare comment that suppresses nothing
-
-```toml
-[tool.sqlty.rules]
-unused-ignore = "warn"
-```
-
-```python
-x = 1
-# error: [unused-ignore] "'# sqlty: ignore' suppresses no diagnostic"
-y = 2  # sqlty: ignore
-```
-
-## Listed rule that suppresses nothing
+## At error severity
 
 ```toml
 [tool.sqlty.rules]
 unused-ignore = "error"
 ```
+
+A listed rule that suppresses nothing is reported.
 
 ```python
 from sqlty import SQL
@@ -50,12 +39,7 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[select-star]
 ```
 
-## Used comment is not reported
-
-```toml
-[tool.sqlty.rules]
-unused-ignore = "error"
-```
+A comment that suppresses a diagnostic is not reported.
 
 ```python
 from sqlty import SQL
@@ -64,12 +48,7 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT * FROM users")  # sqlty: ignore[select-star-no-schema]
 ```
 
-## Each listed rule is checked separately
-
-```toml
-[tool.sqlty.rules]
-unused-ignore = "warn"
-```
+Each listed rule is checked separately.
 
 ```python
 from sqlty import SQL

@@ -27,7 +27,7 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Literal sql.SQL
+`db.py`:
 
 ```python
 from typing import Annotated, LiteralString
@@ -35,6 +35,13 @@ from psycopg import sql
 from sqlty import SQL
 
 def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+```
+
+## Literal sql.SQL
+
+```python
+from psycopg import sql
+from db import fetch_all
 
 # error: [column-type-mismatch]
 names = fetch_all(sql.SQL("SELECT id FROM users"), str)
@@ -46,11 +53,8 @@ names = fetch_all(sql.SQL("SELECT id FROM users"), str)
 and the query does not parse.
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 # error: [unparsed-query] "query does not parse: Expected: identifier, found: { at Line: 1, Column: 18; `{}` is a `.format()` field: fill it with `sql.SQL(...).format(...)`, or pass a value as `%s`"
 fetch_all(sql.SQL("UPDATE users SET {} WHERE id = 1 RETURNING id"), int)
@@ -62,11 +66,8 @@ fetch_all(sql.SQL("UPDATE users SET {} WHERE id = 1 RETURNING id").format(sql.SQ
 ## format() with identifiers, joins and placeholders
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 query = sql.SQL("SELECT {cols} FROM {table} WHERE id = {id}").format(
     cols=sql.SQL(", ").join([sql.Identifier("id"), sql.Identifier("name")]),
@@ -118,11 +119,8 @@ A name bound once at module or function scope is followed, and so is a
 module-level constant used inside `format()`.
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 COLUMNS = "id, name"
 USERS = sql.Identifier("users")
@@ -136,11 +134,8 @@ def users() -> None:
 ## Literal renders as NULL
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 def by_name(name: str) -> None:
     # error: [column-type-mismatch]
@@ -150,11 +145,8 @@ def by_name(name: str) -> None:
 ## Dynamic parts stay unchecked
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 def by_column(column: str) -> list[int]:
     # error: [unchecked-query]
@@ -165,11 +157,8 @@ A list filled in place (`append`, `extend`, an item assigned) is not the list it
 bound to, so a `.join()` of it is dynamic too:
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 def search(name: str | None, email: str | None) -> list[int]:
     parts: list[sql.Composable] = []
@@ -214,11 +203,8 @@ def by_column(column: str) -> None:
 A query that is no psycopg composition is skipped silently:
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 def run(query: sql.Composable) -> list[int]:
     # error:
@@ -264,11 +250,8 @@ query = sql.SQL("--sql\nSELECT id::INTEGER FROM users")
 ## A marker in the first literal reaches the checks
 
 ```python
-from typing import Annotated, LiteralString
 from psycopg import sql
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+from db import fetch_all
 
 # error: [column-type-mismatch]
 rows = fetch_all(sql.SQL("--sql\nSELECT {} FROM users").format(sql.Identifier("id")), str)

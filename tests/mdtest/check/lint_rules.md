@@ -92,19 +92,26 @@ SELECT 1 AS n""")
 c = SQL[tuple[str]]("""--sql\nSELECT 1 AS n""")
 ```
 
-## Unwrapped string with an escaped CRLF marker
+## Unwrapped strings are stale
+
+An escaped CRLF marker, a triple-quoted string, a wrapped string next to an unwrapped one,
+and concatenated or `u` strings (reported on their first line) are all unwrapped.
 
 ```python
+from sqlty import SQL
+
 # error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
 a = "--sql\r\nSELECT 1 AS n"
-```
-
-## Unwrapped triple-quoted string is stale
-
-```python
 # error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
 q = """--sql
 SELECT 1 AS n"""
+# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
+b, c = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER"), "--sql\nSELECT 2::INTEGER"
+# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
+r = ("--sql\nSELECT 1::INTEGER "
+     "AS n")
+# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
+s = u"--sql\nSELECT 2::INTEGER AS m"
 ```
 
 ## Triple-quoted wrappers get select-star and untyped-query
@@ -144,22 +151,4 @@ SELECT 1::INTEGER AS n"""
 # rewritten: q = SQL[tuple[int]]("""
 # rewritten: --sql
 # rewritten: SELECT 1::INTEGER AS n""")
-```
-
-## Wrapped and unwrapped strings on one line
-
-```python
-from sqlty import SQL
-# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
-a, b = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER"), "--sql\nSELECT 2::INTEGER"
-```
-
-## Concatenated and `u` strings are reported on their first line
-
-```python
-# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
-q = ("--sql\nSELECT 1::INTEGER "
-     "AS n")
-# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
-r = u"--sql\nSELECT 2::INTEGER AS m"
 ```

@@ -566,9 +566,6 @@ SET FOREIGN_KEY_CHECKS = 1;
 dialect = "mysql"
 schema = "schema.sql"
 
-[tool.sqlty.rules]
-stale-type = "ignore"
-narrow-type = "ignore"
 ```
 
 ```python
@@ -658,9 +655,6 @@ ALTER TABLE orders ADD CONSTRAINT orders_product FOREIGN KEY (product_id) REFERE
 dialect = "postgres"
 schema = "schema.sql"
 
-[tool.sqlty.rules]
-stale-type = "ignore"
-narrow-type = "ignore"
 ```
 
 A `NOT VALID` key is still declared and meant to hold, so it is judged too.
@@ -690,9 +684,6 @@ CREATE TABLE stock (region TEXT, code TEXT, FOREIGN KEY (region, code) REFERENCE
 dialect = "sqlite"
 schema = "schema.sql"
 
-[tool.sqlty.rules]
-stale-type = "ignore"
-narrow-type = "ignore"
 ```
 
 ```python
@@ -757,9 +748,6 @@ CREATE TABLE archive (id INT PRIMARY KEY, customer_id INT, FOREIGN KEY (customer
 dialect = "mysql"
 schema = "schema.sql"
 
-[tool.sqlty.rules]
-stale-type = "ignore"
-narrow-type = "ignore"
 ```
 
 ```python

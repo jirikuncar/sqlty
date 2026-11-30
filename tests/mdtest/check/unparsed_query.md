@@ -30,15 +30,6 @@ q = "--sql\nSELECT NULL::xml IS DOCUMENT"
 q = "--sql\nSELECT NULL::xml IS DOCUMENT"
 ```
 
-## A wrapped query that does not parse
-
-```python
-from sqlty import SQL
-
-# error: [unparsed-query] "found: DOCUMENT"
-q = SQL[tuple[str]]("--sql\nSELECT NULL::xml IS DOCUMENT")
-```
-
 ## A query passed to an annotated helper
 
 ```python

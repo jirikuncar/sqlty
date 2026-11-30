@@ -104,14 +104,8 @@ b = SQL[tuple[int]]("--sql\nSELECT 1 WHERE 1 IN (SELECT 2 UNION SELECT 1 FROM cu
 A comparison both rules report is reported by `foreign-key-mismatch` only.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
-entity-mismatch = "warn"
 foreign-key-mismatch = "warn"
-stale-type = "ignore"
-narrow-type = "ignore"
 ```
 
 ```python

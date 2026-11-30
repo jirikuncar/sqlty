@@ -303,6 +303,7 @@ import psycopg
 
 conn = psycopg.connect("dbname=x")
 conn.execute("DELETE FROM users WHERE id = %s", **options)
+# error:
 ```
 
 ## asyncpg

@@ -1,6 +1,6 @@
 # Rule summaries
 
-One short example per rule, with two rules raised to `error`.
+Examples of the rules whose page under `docs/reference/rules/` does not show the same one, with two rules raised to `error`.
 
 ```toml
 [tool.sqlty.rules]
@@ -9,19 +9,6 @@ stale-type = "error"
 ```
 
 ## Row type rules
-
-### column-count-mismatch
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-
-# error: [column-count-mismatch] "User has 1 fields but query returns 2 columns"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
 
 ### column-type-mismatch
 
@@ -51,146 +38,6 @@ class User(NamedTuple):
 q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-### nullable-mismatch
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str
-
-# error: [nullable-mismatch] "User.name is str but query column 'name' can be NULL"
-q = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-### json-shape-mismatch
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (id INTEGER PRIMARY KEY, total NUMERIC(10, 2) NOT NULL);
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Doc(TypedDict):
-    id: int
-    total: str
-
-class Order(TypedDict):
-    doc: Doc
-
-# error: [json-shape-mismatch] "Order.doc is Doc but query column 'doc' builds JSON that does not fit: doc.total is str but the query builds a number"
-q = SQL[Order]("--sql\nSELECT jsonb_build_object('id', id, 'total', total) AS doc FROM orders")
-```
-
-### redundant-optional
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-redundant-optional = "warn"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str | None
-
-# error: [redundant-optional] "User.name is str | None but query column 'name' is never NULL"
-q = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-### literal-mismatch
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'refunded'))
-);
-```
-
-```python
-from typing import Literal, TypedDict
-from sqlty import SQL
-
-class Order(TypedDict):
-    id: int
-    status: Literal["pending", "paid"]
-
-# error: [literal-mismatch] "Order.status is Literal['pending', 'paid'] but query column 'status' can be 'refunded'"
-q = SQL[Order]("--sql\nSELECT id, status FROM orders")
-```
-
-### redundant-literal
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-redundant-literal = "warn"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'paid'))
-);
-```
-
-```python
-from typing import Literal, TypedDict
-from sqlty import SQL
-
-class Order(TypedDict):
-    id: int
-    status: Literal["pending", "paid", "refunded"]
-
-# error: [redundant-literal] "Order.status is Literal['pending', 'paid', 'refunded'] but query column 'status' is never 'refunded'"
-q = SQL[Order]("--sql\nSELECT id, status FROM orders")
-```
-
 ### typeddict-key-mismatch
 
 ```python
@@ -204,22 +51,6 @@ class User(TypedDict, closed=True):
 # error: [typeddict-key-mismatch] "User has no key for query column 'email'"
 # error: [typeddict-key-mismatch] "User.name is required but missing from query"
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-```
-
-### typeddict-inheritance
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, closed=True):
-    id: int
-
-# error: [typeddict-inheritance] "User cannot add key 'name' to closed base Base"
-class User(Base):
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
 ## Parameter rules
@@ -271,63 +102,6 @@ q = SQL[tuple[int], tuple[int, int]]("--sql\nSELECT 1 FROM users LIMIT %s")
 
 ## Query rules
 
-### select-star-no-schema
-
-```python
-# error: [select-star-no-schema] "SELECT * used but no schema available"
-q = SQL[tuple[int]]("--sql\nSELECT * FROM users")
-```
-
-### select-star
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-```python
-from sqlty import SQL
-
-# error: [select-star] "SELECT * used — expand to explicit column list"
-q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users")
-```
-
-### inline-sql-comment
-
-```python
-# error: [inline-sql-comment] ""--sql SELECT ..." treats the query as a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix"
-q = "--sql SELECT id::INTEGER FROM users"
-```
-
-### mysql-sql-marker
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-```
-
-```python
-from sqlty import SQL
-
-# error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
-q = SQL[tuple[int]]("--sql\nSELECT CAST(id AS SIGNED) FROM users")
-```
-
-### unparsed-query
-
-```python
-from sqlty import SQL
-
-# error: [unparsed-query] "found: DOCUMENT"
-q = SQL[tuple[str]]("--sql\nSELECT NULL::xml IS DOCUMENT")
-```
-
 ### sqruff
 
 ```toml
@@ -342,37 +116,7 @@ from sqlty import SQL
 q = SQL[tuple[str]]("--sql\nSELECT name FROM users GROUP BY 1 ORDER BY name")
 ```
 
-### unknown-database
-
-```toml
-[tool.sqlty.databases.analytics]
-dialect = "sqlite"
-```
-
-```python
-from sqlty import SQL
-
-# error: [unknown-database] "database `analytic` is not configured; did you mean `analytics`?"
-q = SQL[tuple[int]]("--sql sqlty:db=analytic\nSELECT 1::INTEGER")
-```
-
 ## Rewrite rules
-
-### stale-rewrite
-
-```python
-# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
-q = "--sql\nSELECT id::INTEGER FROM users"
-```
-
-### stale-type
-
-```python
-from sqlty import SQL
-
-# error: [stale-type] "SQL[tuple[int | None]] should be SQL[tuple[int]]"
-q = SQL[tuple[int | None]]("--sql\nSELECT id::INTEGER FROM users")
-```
 
 ### narrow-type
 
@@ -383,21 +127,6 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error: [narrow-type] "SQL[int] should be SQL[tuple[int]]"
 count = SQL[int]("--sql\nSELECT count(*)::INTEGER FROM users")
-```
-
-### fstring-skipped
-
-```python
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-q = f"--sql\nSELECT {column}::INTEGER FROM users"
-```
-
-### tstring-skipped
-
-```python
-user_id = 1
-# error: [tstring-skipped] "t-string with --sql prefix skipped (the field {user_id!r} changes the SQL)"
-q = t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id!r}"
 ```
 
 ### unchecked-query

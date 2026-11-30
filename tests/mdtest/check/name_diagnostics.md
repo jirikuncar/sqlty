@@ -135,14 +135,6 @@ b = SQL[tuple[int]]("-- sql\nSELECT users.id FROM teams")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE teams (id INTEGER PRIMARY KEY);
 ```
 
 ```python
@@ -161,14 +153,6 @@ sqlty does not check names in DuckDB, so neither is reported.
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE teams (id INTEGER PRIMARY KEY);
 ```
 
 ```python
@@ -653,6 +637,7 @@ f = "-- sql\nDELETE o FROM orders o JOIN users u ON u.id = o.user_id WHERE u.nop
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[int]]("--sql\nSELECT nope FROM users")  # sqlty: ignore[unknown-column]
 b = SQL[tuple[int]]("--sql\nSELECT nope FROM missing")  # sqlty: ignore
 ```

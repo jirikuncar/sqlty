@@ -142,7 +142,6 @@ ALTER TABLE users ADD COLUMN bio TEXT;
 ```toml
 [tool.sqlty.rules.missing-lock-timeout]
 severity = "ignore"
-max = "2s"
 ```
 
 ```sql migration
@@ -733,14 +732,6 @@ ALTER TABLE users ADD COLUMN handle TEXT;
 ALTER TABLE users ALTER COLUMN handle SET DEFAULT '';
 -- error:
 UPDATE users SET plan = 'pro', handle = email WHERE id BETWEEN 1 AND 5000;
-```
-
-`app/q.py`:
-
-```python
-from sqlty import SQL
-
-signup = SQL("--sql\nINSERT INTO users (id, email) VALUES (%s, %s)")
 ```
 
 ```sql migration

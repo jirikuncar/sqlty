@@ -160,7 +160,7 @@ short = fetch_one("SELECT id FROM orders", Order)
 
 ## Without a row type parameter
 
-Only `select-star` applies.
+Only `select-star` applies to a helper without one.
 
 ```python
 from typing import Annotated, LiteralString
@@ -174,9 +174,7 @@ run("SELECT id, name FROM users")
 run("SELECT * FROM users")
 ```
 
-## Qualified and RETURNING stars in helper calls
-
-`select-star` finds the same stars in a helper's query as in `SQL[T]`.
+`select-star` finds the same stars in a helper's query as in `SQL[T]`: qualified, `RETURNING` and in a CTE.
 
 ```python
 from typing import Annotated, LiteralString
@@ -202,10 +200,12 @@ from sqlty import SQL
 def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
 def plain[T](query: LiteralString, form: type[T], /) -> list[T]: ...
 
-text = "SELECT name FROM users"
-a = fetch_all(text, int)
+def run(text: LiteralString) -> None:
+    a = fetch_all(text, int)
+
 b = plain("SELECT name FROM users", int)
 c = fetch_all("SELECT name FROM users", Unknown)
+# error:
 ```
 
 ## rewrite and strip leave the calls alone

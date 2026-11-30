@@ -255,6 +255,17 @@ class Order(TypedDict):
 q = SQL[Order]("--sql\nSELECT status FROM orders")
 ```
 
+On a `SQL[tuple[...]]` item it is reported too.
+
+```python
+from typing import Literal
+
+from sqlty import SQL
+
+# error: [redundant-literal] "but its query column is never 'void'"
+q = SQL[tuple[Literal["pending", "paid", "refunded", "void"]]]("--sql\nSELECT status FROM orders")
+```
+
 ## Severity
 
 ```toml
@@ -283,11 +294,6 @@ q = SQL[Order]("--sql\nSELECT status FROM orders")
 
 A `Literal` item of a `SQL[tuple[...]]` wrapper is compared with the inferred values by set,
 so quotes, order, the module spelling and repeats do not make it stale.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 ```python
 from typing import Literal
@@ -336,23 +342,4 @@ from sqlty import SQL
 
 # error: [narrow-type] "should be SQL[tuple[typing.Literal[1, 2, 3] | None]]"
 q = SQL[tuple[Literal[1, 2, 3]]]("--sql\nSELECT priority FROM orders")
-```
-
-`redundant-literal`, when enabled, reports values the column never takes.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-redundant-literal = "warn"
-```
-
-```python
-from typing import Literal
-
-from sqlty import SQL
-
-# error: [redundant-literal] "but its query column is never 'void'"
-q = SQL[tuple[Literal["pending", "paid", "refunded", "void"]]]("--sql\nSELECT status FROM orders")
 ```

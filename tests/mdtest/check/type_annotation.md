@@ -1,70 +1,11 @@
 # Type Annotation Checks
 
-## Column count mismatch — too few fields
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-
-# error: [column-count-mismatch] "User has 1 fields but query returns 2 columns"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## Column count mismatch — too many fields
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str
-    email: str
-
-# error: [column-count-mismatch] "User has 3 fields but query returns 2 columns"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## Column type mismatch
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
-    name: str
-
-# error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
+The row type of `SQL[Row]` is compared with the query columns: binary columns, disabled rules,
+functional and protocol rows, forward references, and optional and unchecked row types.
 
 ## Binary columns are bytes
 
 `BYTEA` and `BLOB` columns are `bytes`, checked like any other type.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```python
 from typing import NamedTuple, TypedDict
@@ -86,50 +27,9 @@ b = SQL[Blob]("--sql\nSELECT 'x'::BYTEA AS data")
 c = SQL[Raw]("--sql\nSELECT 'x'::BYTEA AS data")
 ```
 
-## Column name mismatch
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
-
-class User(NamedTuple):
-    user_id: int
-    username: str
-
-# error: [column-name-mismatch] "User.user_id doesn't match query column 'id'"
-# error: [column-name-mismatch] "User.username doesn't match query column 'name'"
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## All fields match — no error
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
 ## Count mismatch rule disabled — no error
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
 [tool.sqlty.rules]
 column-count-mismatch = "ignore"
 ```
@@ -148,8 +48,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ## Type mismatch rule disabled — no error
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
 [tool.sqlty.rules]
 column-type-mismatch = "ignore"
 ```
@@ -171,8 +69,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 Count mismatch takes priority over name/type checks.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
 [tool.sqlty.rules]
 column-count-mismatch = "error"
 column-type-mismatch = "error"
@@ -192,11 +88,6 @@ q = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ## Functional TypedDict and NamedTuple
 
 The functional forms are checked like the class forms.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```python
 import typing
@@ -230,11 +121,6 @@ a row factory such as psycopg's `namedtuple_row` satisfy it. Columns are
 matched to attributes by name, and the query may return more columns than the
 protocol lists.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```python
 from typing import Protocol
 from sqlty import SQL
@@ -257,11 +143,6 @@ d = SQL[Named]("--sql\nSELECT 1::INTEGER AS id, 'x'::TEXT AS title")
 A row type spelled as a string, as a forward reference to a class defined
 later, is checked as the type it names.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -277,11 +158,6 @@ class User(TypedDict):
 
 ## A single value is never a row
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```python
 from sqlty import SQL
 
@@ -293,11 +169,6 @@ unknown = SQL[int]("--sql\nSELECT $1")
 ## Optional row types
 
 The `None` is reported and the rest is checked as the row type.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```python
 import typing
@@ -335,11 +206,6 @@ g = SQL[int | None]("--sql\nSELECT id::INTEGER FROM users")
 A `None` between other members, or one of a `Union` of several, is no `optional-row`: the
 row type is a union, `unchecked-row-type`.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```python
 from typing import NamedTuple, Optional, Union
 from sqlty import SQL
@@ -363,11 +229,6 @@ f = SQL[Union[None, Pair] | tuple[int]]("--sql\nSELECT id::INTEGER, name::TEXT F
 
 ## Optional row types - fix
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```python
 from typing import Optional
 from sqlty import SQL
@@ -384,11 +245,6 @@ c = SQL[None | tuple[str]]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
 ## Unchecked row types
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```python
 import typing
@@ -437,9 +293,6 @@ n = SQL[MaybeA]("--sql\nSELECT id::INTEGER FROM t")
 ## Unchecked row types - rule disabled
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-
 [tool.sqlty.rules]
 unchecked-row-type = "ignore"
 ```

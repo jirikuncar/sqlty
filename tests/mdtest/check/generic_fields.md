@@ -31,7 +31,7 @@ b = SQL[RowStr]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
 # error:
 ```
 
-## `list[...]` and `NewType` fields without runtime resolution
+Read from source, without runtime resolution:
 
 ```python
 import not_installed
@@ -170,7 +170,7 @@ q = SQL[Row]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
 r = SQL[Bad]("--sql\nSELECT id::TEXT FROM users")
 ```
 
-## `NewType` of a `NewType` and of `list[str]` without runtime resolution
+Read from source, without runtime resolution:
 
 ```python
 import not_installed

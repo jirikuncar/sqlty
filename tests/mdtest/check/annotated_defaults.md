@@ -17,7 +17,9 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## TypedDict field with Field(default_factory=...)
+## TypedDict fields with a default
+
+A `Field(default_factory=...)` in the `Annotated` metadata makes the field optional.
 
 ```python
 from typing import Annotated, TypedDict
@@ -33,7 +35,7 @@ class User(TypedDict):
 query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
-## TypedDict field with Field(default=...)
+A `Field(default=...)` does the same.
 
 ```python
 from typing import Annotated, TypedDict
@@ -48,7 +50,7 @@ class User(TypedDict):
 query = SQL[User]("--sql\nSELECT id FROM users")
 ```
 
-## Required and NotRequired wrappers around Annotated
+A `NotRequired` wrapper around `Annotated` keeps it optional.
 
 ```python
 from typing import Annotated, NotRequired, TypedDict

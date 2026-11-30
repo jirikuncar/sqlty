@@ -3,6 +3,8 @@
 `sqlty check` skips the Rust checker for a file that holds no `--sql` / `-- sql`
 marker, `SQL[` wrapper call or `UNTYPED`. The result is the same as running it.
 
+## Without a marker
+
 ```python
 x = "SELECT id FROM users"
 # error:

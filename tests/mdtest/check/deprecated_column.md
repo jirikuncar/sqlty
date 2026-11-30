@@ -23,39 +23,19 @@ from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated: read `email` instead, it is removed after 2027-02-20"
 by_old = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE legacy_email = %s")
-```
-
-```python
-from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
 # error: [deprecated-column] "`orders.note` is deprecated"
 joined = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN users u ON u.legacy_email = o.note")
-```
-
-```python
-from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
 picked = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > 1 THEN legacy_email END FROM users")
-```
-
-```python
-from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
 returned = SQL[tuple[str | None]]("--sql\nUPDATE users SET email = %s WHERE id = %s RETURNING legacy_email")
-```
-
-```python
-from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
 copied = SQL("--sql\nUPDATE users SET email = legacy_email WHERE email IS NULL")
-```
-
-```python
-from sqlty import SQL
 
 # error: [deprecated-column] "`users.legacy_email` is deprecated"
 nested = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE user_id IN (SELECT id FROM users WHERE legacy_email IS NULL)")
