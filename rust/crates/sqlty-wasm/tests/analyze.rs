@@ -420,6 +420,12 @@ fn every_highlight_and_candidate_kind_has_a_name() {
         "op": "complete", "source": source, "offset": source.len() - 1, "schema": SCHEMA, "dialect": "postgres",
     }));
     assert_eq!(complete["items"][0]["kind"], "result");
+    let source = "q = \"--sql\\nSELECT id FROM users WHERE name IN ('\"";
+    let complete = ask(&json!({
+        "op": "complete", "source": source, "offset": source.len() - 1,
+        "schema": "CREATE TABLE users (id INT, name TEXT CHECK (name IN ('ann')));", "dialect": "postgres",
+    }));
+    assert_eq!(complete["items"][0]["kind"], "value");
 }
 
 #[test]

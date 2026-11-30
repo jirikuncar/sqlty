@@ -355,7 +355,7 @@ monaco.languages.registerCompletionItemProvider("python", {
         return {
           label: item.label,
           kind:
-            { column: kinds.Field, result: kinds.Field, cte: kinds.Module, function: kinds.Function, keyword: kinds.Keyword }[
+            { column: kinds.Field, result: kinds.Field, cte: kinds.Module, function: kinds.Function, keyword: kinds.Keyword, value: kinds.EnumMember }[
               item.kind
             ] ?? kinds.Struct,
           detail: snippet ? "clause" : [item.kind, item.sql_type, item.detail].filter(Boolean).join(" "),
