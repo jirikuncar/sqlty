@@ -34,7 +34,7 @@ SYSTEMS = {"darwin": "macOS", "linux": "Linux", "win32": "Windows"}
 
 FORMULA = """\
 class Sqlty < Formula
-  desc "Type checker and linter for raw SQL in Python and Go"
+  desc "Type checker and linter for raw SQL in Python"
   homepage "https://sqlty.kuncar.dev/"
   version "{version}"
   license "MIT"
