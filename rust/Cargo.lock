@@ -1777,6 +1777,7 @@ name = "sqlty-cli"
 version = "0.9.0"
 dependencies = [
  "clap",
+ "libmimalloc-sys",
  "mimalloc",
  "rayon",
  "regex",

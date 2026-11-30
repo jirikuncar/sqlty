@@ -29,9 +29,10 @@ sqlty-project.workspace = true
 sqlty-sql.workspace = true
 toml.workspace = true
 
-# musl's allocator makes `check` about five times slower on all cores.
-[target.'cfg(target_env = "musl")'.dependencies]
+# glibc's allocator makes `check` about 1.25 times slower on all cores, musl's five times.
+[target.'cfg(target_os = "linux")'.dependencies]
 mimalloc.workspace = true
+libmimalloc-sys = { workspace = true, features = ["extended"] }
 
 [dev-dependencies]
 trycmd = "1.2.1"
