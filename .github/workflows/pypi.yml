@@ -376,7 +376,8 @@ jobs:
   # pkg.go.dev and `go get` find the Go module of a release by its go/ tag.
   tag-go-module:
     name: Tag the Go module
-    if: github.event_name == 'release' && github.event.action == 'published'
+    # A reused build skips the build jobs, so it tests results rather than success().
+    if: ${{ !cancelled() && needs.publish-to-npm.result == 'success' && github.event_name == 'release' && github.event.action == 'published' }}
     needs: [publish-to-npm]
     runs-on: ubuntu-latest
     permissions:
@@ -423,6 +424,7 @@ jobs:
         run: |
           python3 scripts/package_binaries.py vet dist/bin dist/release
           draft=$(gh api "repos/$GH_REPO/releases" --jq "[.[] | select(.tag_name == \"$TAG\")][0].draft")
+          [ "$draft" != false ] || { echo "$TAG is released"; exit 0; }
           if [ "$draft" != true ]; then
             notes="The go vet tool of sqlty $VERSION: see https://sqlty.kuncar.dev/recipes/go/"
             gh release create "$TAG" --draft --verify-tag --latest=false --title "sqlty-vet $VERSION" --notes "$notes"
@@ -786,11 +788,12 @@ jobs:
           cat lint.txt
           [ "$status" = 1 ] && grep -q "5 problems" lint.txt
 
-  # The formula downloads the platform packages from npm. A run by hand prints it without
-  # pushing it.
+  # The sqlty formula downloads the platform packages from npm, the sqlty-vet one the archives
+  # of its release, and is left out when that failed. A run by hand prints them without
+  # pushing them.
   publish-to-homebrew:
     name: Update the Homebrew tap
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
+    if: ${{ !cancelled() && needs.publish-to-npm.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
     needs: [reuse, build-sqlty-vet, publish-to-npm, release-sqlty-vet]
     runs-on: ubuntu-latest
     environment:
@@ -827,6 +830,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VET: ${{ github.event_name == 'release' && needs.release-sqlty-vet.result || needs.build-sqlty-vet.result }}
         run: |
           version=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
           [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
@@ -835,12 +839,17 @@ jobs:
           for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
             (cd "$package" && npm pack --silent --pack-destination "$GITHUB_WORKSPACE/dist/tarballs")
           done
-          if [ -n "$TAG" ]; then
+          formulae=sqlty
+          if [ -n "$TAG" ] && [ "$VET" = success ]; then
             gh release download "go/$TAG" --pattern 'sqlty-vet-*.tar.gz' --dir dist/tarballs
-          else
+            formulae="sqlty sqlty-vet"
+          elif [ -z "$TAG" ] && [ "$VET" != failure ]; then
             python3 scripts/package_binaries.py vet dist/bin dist/tarballs
+            formulae="sqlty sqlty-vet"
+          else
+            echo "::warning::no sqlty-vet formula: its build or release did not succeed"
           fi
-          python3 scripts/package_binaries.py homebrew "$version" dist/tarballs dist/Formula
+          python3 scripts/package_binaries.py homebrew "$version" dist/tarballs dist/Formula $formulae
           cat dist/Formula/*.rb
 
       - name: Push the formula to the tap

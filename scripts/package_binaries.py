@@ -2,7 +2,7 @@
 
     python scripts/package_binaries.py npm 0.7.1 dist/bin dist/npm
     python scripts/package_binaries.py vet dist/bin dist/release
-    python scripts/package_binaries.py homebrew 0.7.1 dist/tarballs dist/Formula
+    python scripts/package_binaries.py homebrew 0.7.1 dist/tarballs dist/Formula [sqlty sqlty-vet]
 
 ``dist/bin/<target>/`` holds the executable built for each Rust target, with ``sqlty-vet``
 (the go vet tool) beside it on Linux and macOS. ``sqlty`` ships in the ``@sqlty/cli-*``
@@ -157,10 +157,11 @@ def vet(binaries: Path, out: Path) -> list[Path]:
     return written
 
 
-def homebrew(version: str, tarballs: Path) -> dict[str, str]:
-    """The Homebrew formulae of the release ``version``, by name."""
+def homebrew(version: str, tarballs: Path, names: list[str]) -> dict[str, str]:
+    """The Homebrew formulae ``names`` of the release ``version``, by name."""
     formulae = {}
-    for formula, (desc, file, url, installed, test) in FORMULAE.items():
+    for formula in names:
+        desc, file, url, installed, test = FORMULAE[formula]
         stanzas = {}
         for target, (platform, arch) in TARGETS.items():
             if platform == "win32":
@@ -193,6 +194,7 @@ def main() -> int:
     for_brew.add_argument("version")
     for_brew.add_argument("tarballs", type=Path)
     for_brew.add_argument("out", type=Path)
+    for_brew.add_argument("formulae", nargs="*", choices=list(FORMULAE), help="default: all")
     args = parser.parse_args()
     if args.command == "npm":
         written = npm(args.version.removeprefix("v"), args.binaries, args.out)
@@ -201,7 +203,9 @@ def main() -> int:
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         written = []
-        for name, formula in homebrew(args.version.removeprefix("v"), args.tarballs).items():
+        for name, formula in homebrew(
+            args.version.removeprefix("v"), args.tarballs, args.formulae or list(FORMULAE)
+        ).items():
             (args.out / f"{name}.rb").write_text(formula)
             written.append(args.out / f"{name}.rb")
     for path in written:

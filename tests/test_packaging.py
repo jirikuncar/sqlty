@@ -351,7 +351,7 @@ def test_homebrew_formulae_download_npm_and_the_release(tmp_path: Path) -> None:
     for platform, arch in package_binaries.TARGETS.values():
         (tmp_path / f"sqlty-cli-{platform}-{arch}-1.2.3.tgz").write_bytes(f"cli {arch}".encode())
         (tmp_path / f"sqlty-vet-{platform}-{arch}.tar.gz").write_bytes(f"vet {arch}".encode())
-    formulae = package_binaries.homebrew("1.2.3", tmp_path)
+    formulae = package_binaries.homebrew("1.2.3", tmp_path, ["sqlty", "sqlty-vet"])
     sqlty, vet = formulae["sqlty"], formulae["sqlty-vet"]
     cli_digest = hashlib.sha256(b"cli arm64").hexdigest()
     vet_digest = hashlib.sha256(b"vet arm64").hexdigest()
