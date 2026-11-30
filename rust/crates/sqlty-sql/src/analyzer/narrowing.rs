@@ -236,22 +236,36 @@ fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
 impl Facts {
     /// These facts and what a condition proved.
     pub(super) fn with(&self, learned: Learned) -> Facts {
-        let mut facts = self.clone();
-        add(&mut facts.non_null, learned.columns);
-        add(&mut facts.present, learned.present);
+        self.clone().and(learned)
+    }
+
+    /// [`Facts::with`], adding in place to the lists no other facts share.
+    pub(super) fn and(mut self, learned: Learned) -> Facts {
+        let columns: Vec<(String, String)> = learned
+            .columns
+            .into_iter()
+            .filter(|(r, c)| !self.is_non_null(r, c))
+            .collect();
+        if !columns.is_empty() {
+            let non_null = Rc::make_mut(&mut self.non_null);
+            for (reference, column) in columns {
+                non_null.entry(reference).or_default().insert(column);
+            }
+        }
+        add(&mut self.present, learned.present);
         let exprs: Vec<ExprKey> = learned
             .exprs
             .into_iter()
-            .filter(|expr| !facts.non_null_exprs.contains(expr))
+            .filter(|expr| !self.non_null_exprs.contains(expr))
             .collect();
         if !exprs.is_empty() {
-            Rc::make_mut(&mut facts.non_null_exprs).extend(exprs);
+            Rc::make_mut(&mut self.non_null_exprs).extend(exprs);
         }
         if !learned.values.is_empty() {
-            restrict(Rc::make_mut(&mut facts.values), learned.values);
+            restrict(Rc::make_mut(&mut self.values), learned.values);
         }
-        add(&mut facts.null, learned.null);
-        facts
+        add(&mut self.null, learned.null);
+        self
     }
 
     /// These facts and what the conditions of a SELECT prove, given as the `cases` they
