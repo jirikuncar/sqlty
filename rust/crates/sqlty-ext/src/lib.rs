@@ -2064,6 +2064,7 @@ fn complete_source(
                     analyzer::CandidateKind::Join => "join",
                     analyzer::CandidateKind::Function => "function",
                     analyzer::CandidateKind::Keyword => "keyword",
+                    analyzer::CandidateKind::Result => "result",
                 };
                 (c.label, kind, c.detail, c.sql_type, c.nullable)
             })

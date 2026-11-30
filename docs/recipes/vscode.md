@@ -142,8 +142,9 @@ typed letters appear in it in order from the start of a word, `uid` for `user_id
 for `used_at`, after those that start with them. Typing `.`
 opens the list. After `JOIN`, the tables a foreign
 key links to one in scope come first, with the `ON` clause that joins them:
-`orders ON orders.user_id = u.id`. A typed word in an expression also completes to the
-functions the schema defines and the dialect's built-ins, after the columns, and inserts
+`orders ON orders.user_id = u.id`. In `ORDER BY` and `GROUP BY`, the aliases and positions
+of the select list come first, and hover on one shows the result column it names. A typed
+word in an expression also completes to the functions the schema defines and the dialect's built-ins, after the columns, and inserts
 `name(`. Last come the keywords and clause skeletons that fit the cursor: the statements in
 an empty query, `DISTINCT` after `SELECT`, `ALL` and `SELECT … FROM …` after `UNION`, and
 after a finished clause the clauses the dialect allows next, such as `WHERE`, `ORDER BY`,

@@ -263,6 +263,7 @@ const KINDS: Record<string, vscode.CompletionItemKind> = {
   join: vscode.CompletionItemKind.Snippet,
   function: vscode.CompletionItemKind.Function,
   keyword: vscode.CompletionItemKind.Keyword,
+  result: vscode.CompletionItemKind.Field,
 };
 
 function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnostic {

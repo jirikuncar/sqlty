@@ -442,10 +442,11 @@ class Completion(NamedTuple):
     """A name that can be typed at the cursor.
 
     ``kind`` is ``table``, ``view``, ``cte``, ``column``, ``join`` for a table a
-    foreign key links to one in scope, its ``ON`` clause included, ``function`` or
-    ``keyword``; ``detail`` the schema of a relation or function, the alias (or table) of a
-    column, a built-in function's first overload, or the snippet a clause skeleton inserts
-    (``${1:name}`` is a tab stop, as in LSP).
+    foreign key links to one in scope, its ``ON`` clause included, ``function``,
+    ``keyword``, or ``result`` for a select item an ``ORDER BY`` or ``GROUP BY`` key names
+    by alias or position; ``detail`` the schema of a relation or function, the alias (or
+    table) of a column, a built-in function's first overload, a result's select item, or
+    the snippet a clause skeleton inserts (``${1:name}`` is a tab stop, as in LSP).
     """
 
     label: str

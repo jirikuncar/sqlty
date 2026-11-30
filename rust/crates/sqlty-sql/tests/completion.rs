@@ -349,3 +349,91 @@ fn keywords_fit_the_clause_and_the_dialect() {
         "a keyword names nothing"
     );
 }
+
+#[test]
+fn order_by_keys_carry_the_type_of_their_select_item() {
+    let catalog = load(
+        "CREATE TABLE orders (user_id INT NOT NULL, total INT)",
+        "postgres",
+    );
+    let sql = "SELECT user_id, SUM(total) AS spent FROM orders ORDER BY ";
+    let typed: Vec<_> = analyzer::complete(sql, sql.len(), "postgres", Some(&catalog), 3)
+        .candidates
+        .into_iter()
+        .map(|c| (c.label, c.sql_type, c.nullable))
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            ("spent".into(), Some("BIGINT".into()), Some(true)),
+            ("1".into(), Some("INT".into()), Some(false)),
+            ("2".into(), Some("BIGINT".into()), Some(true)),
+        ]
+    );
+}
+
+#[test]
+fn order_by_and_group_by_keys_name_results() {
+    let catalog = load(
+        "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL, email TEXT)",
+        "postgres",
+    );
+    let results = |sql: &str| -> Vec<String> {
+        complete(sql, &catalog, "postgres")
+            .into_iter()
+            .filter(|c| c.contains(":Result:"))
+            .collect()
+    };
+    let hovered = |sql: &str| {
+        let cursor = sql.find('|').unwrap_or_default();
+        let sql = sql.replacen('|', "", 1);
+        analyzer::hover(&sql, cursor, "postgres", Some(&catalog)).map(|found| found.contents)
+    };
+    assert_eq!(
+        results("SELECT id, name FROM users UNION SELECT id, email FROM users ORDER BY |"),
+        [
+            "id:Result:id",
+            "name:Result:name",
+            "1:Result:id",
+            "2:Result:name"
+        ]
+    );
+    assert_eq!(
+        results("SELECT *, name AS n FROM users ORDER BY |"),
+        [
+            "n:Result:n",
+            "1:Result:id",
+            "2:Result:name",
+            "3:Result:email",
+            "4:Result:n"
+        ]
+    );
+    assert_eq!(
+        results("SELECT nope(id) AS x, name who FROM users ORDER BY |"),
+        [
+            "x:Result:nope(id) AS x",
+            "who:Result:name who",
+            "1:Result:nope(id) AS x",
+            "2:Result:name who"
+        ]
+    );
+    assert!(results("SELECT id AS x FROM users ORDER BY id + |").is_empty());
+    assert_eq!(
+        hovered("SELECT id, name FROM users ORDER BY |2"),
+        Some("Result column `name`: `str` (`TEXT`)".to_string())
+    );
+    assert_eq!(
+        hovered("SELECT *, name AS n FROM users ORDER BY |n DESC"),
+        Some("Result column `n`: `str` (`TEXT`)".to_string())
+    );
+    assert_eq!(hovered("SELECT id FROM users ORDER BY |1 + 0"), None);
+    assert_eq!(hovered("SELECT id FROM users ORDER BY |3"), None);
+    assert_eq!(
+        hovered("SELECT nope(id) AS x FROM users ORDER BY |x"),
+        Some("Result column `x`".to_string())
+    );
+    assert_eq!(
+        hovered("SELECT name AS id FROM users GROUP BY |id"),
+        Some("Column `id` of `users`: `INT NOT NULL`".to_string())
+    );
+}
