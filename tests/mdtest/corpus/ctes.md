@@ -9,40 +9,46 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Qualified CTE column compared with a parameter
-
-The CTE name qualifies its own columns, and a parameter compared with one takes its type.
-
 `schema.sql`:
 
 ```sql
 CREATE TABLE users (id SERIAL PRIMARY KEY);
-```
-
-```sql
-WITH user_ids AS (SELECT id FROM users)
-SELECT * FROM user_ids WHERE user_ids.id = $1
--- inferred: tuple[int]
--- params: 1: int (INT)
-```
-
-## Recursive CTE with a LATERAL step and TABLE
-
-Both terms produce only NOT NULL columns, `CROSS JOIN LATERAL` never null-extends, and
-`TABLE cte` is `SELECT * FROM cte`.
-
-`schema.sql`:
-
-```sql
 CREATE TABLE tickers (
     symbol TEXT NOT NULL,
     ts BIGINT NOT NULL,
     price NUMERIC NOT NULL,
     PRIMARY KEY (symbol, ts)
 );
+CREATE TABLE clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT REFERENCES clients(id));
+CREATE TABLE a (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '');
+CREATE TABLE b (a_id INTEGER NOT NULL, b_id INTEGER NOT NULL, PRIMARY KEY (a_id, b_id));
 ```
 
+## Plain CTEs
+
 ```sql
+-- The CTE name qualifies its own columns, and a parameter compared with one takes its type.
+WITH user_ids AS (SELECT id FROM users)
+SELECT * FROM user_ids WHERE user_ids.id = $1
+-- inferred: tuple[int]
+-- params: 1: int (INT)
+
+-- Each group's array is non-null inside the CTE, but the LEFT JOIN null-extends it.
+WITH subquery AS (
+    SELECT a_id, array_agg(b_id) AS list FROM b GROUP BY a_id
+)
+SELECT subquery.list
+FROM a
+LEFT JOIN subquery ON subquery.a_id = a.id
+-- inferred: tuple[list[int] | None]
+```
+
+## Recursive CTEs
+
+Both terms of a recursive CTE produce only NOT NULL columns here, so the result does too.
+
+```sql
+-- `CROSS JOIN LATERAL` never null-extends, and `TABLE cte` is `SELECT * FROM cte`.
 WITH RECURSIVE cte AS (
     (SELECT * FROM tickers ORDER BY symbol, ts DESC LIMIT 1)
     UNION ALL
@@ -57,20 +63,8 @@ WITH RECURSIVE cte AS (
 )
 TABLE cte ORDER BY symbol
 -- inferred: tuple[str, int, decimal.Decimal]
-```
 
-## Recursive walk over a primary key
-
-The anchor and the recursive term both select the primary key, so the column is never NULL,
-with `UNION ALL` or `UNION` and through `SELECT *`.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT REFERENCES clients(id));
-```
-
-```sql
+-- A walk over a primary key keeps it non-null, with `UNION ALL` or `UNION` and through `SELECT *`.
 WITH RECURSIVE client_tree AS (
     SELECT id FROM clients WHERE id = $1
     UNION ALL
@@ -86,25 +80,4 @@ WITH RECURSIVE ancestors AS (
 )
 SELECT * FROM ancestors
 -- inferred: tuple[str]
-```
-
-## Grouped array_agg in a CTE on the optional side
-
-Each group's array is non-null inside the CTE, but the LEFT JOIN null-extends it.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE a (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '');
-CREATE TABLE b (a_id INTEGER NOT NULL, b_id INTEGER NOT NULL, PRIMARY KEY (a_id, b_id));
-```
-
-```sql
-WITH subquery AS (
-    SELECT a_id, array_agg(b_id) AS list FROM b GROUP BY a_id
-)
-SELECT subquery.list
-FROM a
-LEFT JOIN subquery ON subquery.a_id = a.id
--- inferred: tuple[list[int] | None]
 ```

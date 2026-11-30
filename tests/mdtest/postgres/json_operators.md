@@ -16,12 +16,11 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Accessors
-
-`->` and `#>` keep `json` or `jsonb`; `->>` and `#>>` give text. All of them are
-NULL for a missing member or path.
+## Accessors, deleting and testing
 
 ```sql
+-- `->` and `#>` keep `json` or `jsonb`; `->>` and `#>>` give text. All of them are
+-- NULL for a missing member or path.
 SELECT j -> 'a' AS ja, b -> 'a' AS ba, j #> '{a,b}' AS jp, b #> '{a,b}' AS bp, j ->> 'a' AS jt, b #>> '{a}' AS bt FROM docs
 -- columns: ja: typing.Any (JSON)
 -- columns: ba: typing.Any (JSONB)
@@ -34,14 +33,10 @@ SELECT j -> 'a' AS ja, b -> 'a' AS ba, j #> '{a,b}' AS jp, b #> '{a,b}' AS bp, j
 SELECT $1::TEXT::JSONB -> 'a' AS known, NULL -> 'a' AS unknown FROM docs
 -- columns: known: typing.Any (JSONB)
 -- columns: unknown: typing.Any (JSONB)
-```
 
-## Deleting and testing
-
-`#-` and `jsonb - key` give the `jsonb` that remains, NULL only when an operand is. The
-test operators give `bool`.
-
-```sql
+-- Deleting and testing
+-- `#-` and `jsonb - key` give the `jsonb` that remains, NULL only when an operand is. The
+-- test operators give `bool`.
 SELECT b #- '{a}' AS path, b - 'a' AS key, b - 1 AS element, b - ARRAY['a', 'b'] AS keys FROM docs
 -- columns: path: typing.Any (JSONB)
 -- columns: key: typing.Any (JSONB)

@@ -1,53 +1,30 @@
 # Function Result Types
 
-## SUM without a cast
+Functions give a type from their name and arguments. Unknown functions give none.
+
+## Aggregates, string and time functions
 
 ```sql
 SELECT SUM(amount) FROM orders
 -- inferred: tuple[decimal.Decimal | None]
-```
 
-## AVG without a cast has no type
-
-```sql
+-- AVG without a cast has no type
 SELECT AVG(score) FROM tests
 -- inferred: None
-```
 
-## TRIM function is recognized
-
-```sql
 SELECT TRIM(' ' FROM name) FROM users
 -- inferred: tuple[str]
-```
 
-## CONCAT function
-
-```sql
 SELECT CONCAT(first_name, ' ', last_name) FROM users
 -- inferred: tuple[str]
-```
 
-## Unknown functions return None
-
-```sql
 SELECT MY_CUSTOM_FUNCTION(data) FROM table_name
 -- inferred: None
 
-SELECT WEIRD_FUNC(x, y) FROM z
--- inferred: None
-```
-
-## EXTRACT is Decimal in PostgreSQL
-
-```sql
+-- EXTRACT is Decimal in PostgreSQL
 SELECT EXTRACT(YEAR FROM created_at) FROM events
 -- inferred: tuple[decimal.Decimal]
-```
 
-## Current time
-
-```sql
 SELECT NOW()
 -- inferred: tuple[datetime.datetime]
 

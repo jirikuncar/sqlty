@@ -1,15 +1,16 @@
 # PostgreSQL Common Table Expressions (CTEs)
 
+A CTE is read like a table, whether it is plain, recursive or writable.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
-## Plain CTEs
-
-A CTE is read like a table, and several can be chained.
+## CTEs
 
 ```sql
+-- A CTE is read like a table, and several can be chained.
 WITH active_users AS (
     SELECT id, name FROM users WHERE active = true
 )
@@ -32,13 +33,9 @@ SELECT
 FROM active_users u
 LEFT JOIN user_orders o ON u.id = o.user_id
 -- inferred: tuple[int, str, int]
-```
 
-## WITH RECURSIVE
-
-A tree traversal, and a counter that generates a series.
-
-```sql
+-- WITH RECURSIVE
+-- A tree traversal, and a counter that generates a series.
 WITH RECURSIVE category_tree AS (
     SELECT id, name, parent_id, 0 as depth
     FROM categories
@@ -62,13 +59,9 @@ WITH RECURSIVE counter AS (
 )
 SELECT n::INTEGER FROM counter
 -- inferred: tuple[int]
-```
 
-## Writable CTEs
-
-A CTE can be an `INSERT` or `DELETE ... RETURNING`.
-
-```sql
+-- Writable CTEs
+-- A CTE can be an `INSERT` or `DELETE ... RETURNING`.
 WITH new_user AS (
     INSERT INTO users (name, email)
     VALUES ('Alice', 'alice@example.com')

@@ -19,19 +19,15 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Columns
+## Columns, operators and functions
 
 ```sql
 SELECT embedding, draft FROM items
 -- columns: embedding: str (VECTOR(3))
 -- columns: draft: str | None (VECTOR(3))
-```
 
-## Operators
-
-`<->`, `<#>` and `<=>` give a distance; `+`, `-` and `*` work element by element.
-
-```sql
+-- Operators
+-- `<->`, `<#>` and `<=>` give a distance; `+`, `-` and `*` work element by element.
 SELECT embedding <-> draft AS l2, embedding <=> '[1,2,3]'::vector AS cosine, embedding <#> embedding AS negative_inner, avg(embedding) AS centroid, embedding + embedding AS sum, embedding - draft AS difference, embedding * embedding AS product FROM items
 -- columns: l2: float | None (DOUBLE)
 -- columns: cosine: float (DOUBLE)
@@ -51,11 +47,8 @@ SELECT embedding <-> draft AS l2, embedding <=> '[1,2,3]'::vector AS cosine, emb
 SELECT id, embedding <=> $1 AS distance, $2 <-> embedding AS l2 FROM items
 -- params: 1: str (VECTOR(3))
 -- params: 2: str (VECTOR)
-```
 
-## Functions
-
-```sql
+-- Functions
 SELECT l2_distance(embedding, draft) AS l2, cosine_distance(embedding, embedding) AS cosine, inner_product(embedding, embedding) AS inner, l1_distance(embedding, embedding) AS taxicab, vector_norm(embedding) AS norm, vector_dims(embedding) AS dims FROM items
 -- columns: l2: float | None (DOUBLE)
 -- columns: cosine: float (DOUBLE)

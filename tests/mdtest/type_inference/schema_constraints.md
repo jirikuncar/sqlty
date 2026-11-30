@@ -51,11 +51,8 @@ CREATE TABLE events (id INTEGER PRIMARY KEY, label TEXT DEFAULT 'x;y');
 ```sql
 SELECT id, name FROM trimmed
 -- inferred: tuple[int, str]
-```
 
-`ON DELETE SET NULL` with a column list:
-
-```sql
+-- `ON DELETE SET NULL` with a column list
 SELECT id, user_id FROM tickets
 -- inferred: tuple[int, int | None]
 

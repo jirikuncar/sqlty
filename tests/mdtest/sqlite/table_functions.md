@@ -35,11 +35,8 @@ SELECT * FROM json_tree('{"a": [1, 2]}')
 -- columns: parent: int | None (BIGINT)
 -- columns: fullkey: str (TEXT)
 -- columns: path: str (TEXT)
-```
 
-`jsonb_each` and `jsonb_tree` have the same columns.
-
-```sql
+-- `jsonb_each` and `jsonb_tree` have the same columns.
 SELECT j.key, j.type, j.fullkey, j.parent FROM events e, jsonb_each(e.note) AS j
 -- columns: key: None (None)
 -- columns: type: str (TEXT)

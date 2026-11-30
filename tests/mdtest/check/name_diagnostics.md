@@ -163,7 +163,7 @@ a = SQL[tuple[int]]("--sql\nSELECT users.id FROM users AS u")
 b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
 ```
 
-#### Aggregates of unknown columns
+#### Aggregates of unknown columns and an unaliased subquery
 
 An aggregate of a column the table lacks is untyped, `SUM` like the others.
 
@@ -176,17 +176,9 @@ a = SQL[tuple[int]]("--sql\nSELECT SUM(totl) FROM orders")
 b = SQL[tuple[int]]("--sql\nSELECT AVG(totl) FROM orders")
 # error: [unknown-column] "column `totl` does not exist in `o`; did you mean `total`?"
 c = SQL[tuple[int]]("--sql\nSELECT SUM(o.totl) FROM orders o")
-```
-
-#### An unaliased subquery
-
-It has no name to show.
-
-```python
-from sqlty import SQL
-
+# an unaliased subquery has no name to show
 # error: [unknown-column] "column `x` does not exist in the subquery"
-q = SQL[tuple[int]]("--sql\nSELECT x FROM (SELECT 1)")
+d = SQL[tuple[int]]("--sql\nSELECT x FROM (SELECT 1)")
 ```
 
 #### The closest column
@@ -454,14 +446,9 @@ h = SQL[tuple[int]]("--sql\nSELECT u.id FROM users u JOIN teams t ON t.idd = u.t
 # error: [nullable-write] "`users.name` is NOT NULL, but `t.title` can be NULL"
 i = "--sql\nUPDATE users u SET name = t.title FROM teams t WHERE t.id = u.team_id AND t.nope"
 j = "--sql\nDELETE FROM orders o USING users u WHERE u.id = o.user_id AND u.name = 'x'"
-```
 
-An `INSERT` target may have an alias, and PostgreSQL's `ON CONFLICT DO UPDATE` reads
-the target and `EXCLUDED`, the row that was not inserted.
-
-```python
-from sqlty import SQL
-
+# An `INSERT` target may have an alias, and PostgreSQL's `ON CONFLICT DO UPDATE` reads
+# the target and `EXCLUDED`, the row that was not inserted.
 k = SQL[tuple[str]]("--sql\nINSERT INTO users AS u (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name WHERE u.name <> EXCLUDED.name RETURNING u.name")
 # error: [unknown-column] "column `nope` does not exist in `excluded`"
 # error: [unknown-column] "column `nmae` does not exist in `users`"
@@ -469,15 +456,10 @@ k = SQL[tuple[str]]("--sql\nINSERT INTO users AS u (id, name) VALUES (1, 'a') ON
 l = "--sql\nINSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET titel = EXCLUDED.nope WHERE users.nmae IS NULL"
 # error: [ambiguous-column] "column reference `name` is ambiguous: `users`, `excluded` all have it"
 m = "--sql\nINSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = name || EXCLUDED.name"
-```
 
-A subquery over the same table as the outer query names the table once.
-
-```python
-from sqlty import SQL
-
+# A subquery over the same table as the outer query names the table once.
 # error: [unknown-column] "column `nope` does not exist in `users`"
-g = SQL[tuple[int]]("--sql\nSELECT (SELECT nope FROM users) FROM users")
+n = SQL[tuple[int]]("--sql\nSELECT (SELECT nope FROM users) FROM users")
 ```
 
 #### Ambiguous columns

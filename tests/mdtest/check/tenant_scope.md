@@ -33,25 +33,18 @@ CREATE POLICY tenant ON secrets USING (org_id = current_setting('app.org_id')::i
 CREATE TABLE tags (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
 ```
 
-### The tenant table is scoped by its primary key
-
 ```python
 from sqlty import SQL
 
+# The tenant table is scoped by its primary key
 # error: [tenant-scope] "`orgs` is read without `orgs.id = <parameter>`"
 all_orgs = SQL[tuple[str]]("--sql\nSELECT name FROM orgs")
 
 # error:
 one = SQL[tuple[str]]("--sql\nSELECT name FROM orgs WHERE id = $1")
-```
 
-### Parameters
-
-`IN` over parameters, `= ANY` of one, casts and named parameters pin the key.
-
-```python
-from sqlty import SQL
-
+# Parameters
+# `IN` over parameters, `= ANY` of one, casts and named parameters pin the key.
 # error:
 listed = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id IN (%s, %s)")
 
@@ -76,16 +69,10 @@ either = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id = %s OR 
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 mixed = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id IN (%s, 2)")
-```
 
-### Joins
-
-A pinned key passes through `=` and `USING`, and the tenant table pins the tables
-joined to its primary key.
-
-```python
-from sqlty import SQL
-
+# Joins
+# A pinned key passes through `=` and `USING`, and the tenant table pins the tables
+# joined to its primary key.
 # error:
 through_orgs = SQL[tuple[str]]("--sql\nSELECT p.name FROM orgs o JOIN projects p ON p.org_id = o.id WHERE o.id = %s")
 
@@ -104,39 +91,22 @@ kept = SQL[tuple[str, int | None]]("--sql\nSELECT p.name, i.id FROM projects p L
 
 # error: [tenant-scope] "`invoices` is read without `invoices.org_id = <parameter>`"
 right = SQL[tuple[str | None, int]]("--sql\nSELECT p.name, i.id FROM projects p RIGHT JOIN invoices i ON i.org_id = p.org_id AND p.org_id = %s")
-```
 
-### Each table is judged
-
-```python
-from sqlty import SQL
-
+# Each table is judged
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 # error: [tenant-scope] "`invoices` is read without `invoices.org_id = <parameter>`"
 neither = SQL[tuple[int]]("--sql\nSELECT i.id FROM invoices i JOIN projects p ON p.org_id = i.org_id AND p.id = i.project_id")
-```
 
-### Two tenant keys
-
-Either key pins the table.
-
-```python
-from sqlty import SQL
-
+# Two tenant keys
+# Either key pins the table.
 # error:
 outgoing = SQL[tuple[int]]("--sql\nSELECT id FROM transfers WHERE from_org = %s")
 
 # error: [tenant-scope] "`transfers` is read without `transfers.from_org = <parameter>` or `transfers.to_org = <parameter>`"
 every = SQL[tuple[int]]("--sql\nSELECT id FROM transfers")
-```
 
-### Tables that are not judged
-
-Tables without a tenant key, excluded keys and tables with row-level security.
-
-```python
-from sqlty import SQL
-
+# Tables that are not judged
+# Tables without a tenant key, excluded keys and tables with row-level security.
 # error:
 tags = SQL[tuple[str]]("--sql\nSELECT name FROM tags")
 
@@ -145,31 +115,19 @@ audit = SQL[tuple[str]]("--sql\nSELECT message FROM audit_log")
 
 # error:
 secret = SQL[tuple[str]]("--sql\nSELECT value FROM secrets")
-```
 
-### Subqueries
-
-A subquery is judged on its own; a correlated one is pinned by the enclosing row's
-tenant key.
-
-```python
-from sqlty import SQL
-
+# Subqueries
+# A subquery is judged on its own; a correlated one is pinned by the enclosing row's
+# tenant key.
 # error:
 correlated = SQL[tuple[str]]("--sql\nSELECT p.name FROM projects p WHERE p.org_id = %s AND EXISTS (SELECT 1 FROM invoices i WHERE i.org_id = p.org_id)")
 
 # error: [tenant-scope] "`invoices` is read without `invoices.org_id = <parameter>`"
 loose = SQL[tuple[str]]("--sql\nSELECT p.name FROM projects p WHERE p.org_id = %s AND (p.org_id, p.id) IN (SELECT org_id, project_id FROM invoices)")
-```
 
-### CTEs and derived tables
-
-A CTE or derived table that returns a tenant key leaves it to the query that reads it,
-which pins it as it pins a table's.
-
-```python
-from sqlty import SQL
-
+# CTEs and derived tables
+# A CTE or derived table that returns a tenant key leaves it to the query that reads it,
+# which pins it as it pins a table's.
 # error:
 outside = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects) SELECT name FROM p WHERE org_id = %s")
 
@@ -202,7 +160,7 @@ unpinned = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects)
 dropped = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, id FROM projects) SELECT p.name FROM p JOIN invoices i ON i.project_id = p.id WHERE i.org_id = %s")
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
-right = SQL[tuple[str]]("--sql\nSELECT d.name FROM invoices i RIGHT JOIN (SELECT name, org_id FROM projects) d ON d.org_id = %s AND i.org_id = %s")
+right_2 = SQL[tuple[str]]("--sql\nSELECT d.name FROM invoices i RIGHT JOIN (SELECT name, org_id FROM projects) d ON d.org_id = %s AND i.org_id = %s")
 
 # error: [tenant-scope] "`invoices` is read without `invoices.org_id = <parameter>`"
 one_branch = SQL[tuple[int]]("--sql\nWITH u AS (SELECT id, org_id FROM projects UNION ALL SELECT id, 1 FROM invoices) SELECT id FROM u WHERE org_id = %s")
@@ -245,13 +203,8 @@ update_unpinned = SQL("--sql\nUPDATE invoices SET project_id = d.id FROM (SELECT
 
 # error:
 delete = SQL("--sql\nWITH p AS (SELECT id, org_id FROM projects) DELETE FROM invoices WHERE org_id = %s AND project_id IN (SELECT id FROM p WHERE org_id = %s)")
-```
 
-### UPDATE and DELETE
-
-```python
-from sqlty import SQL
-
+# UPDATE and DELETE
 # error: [tenant-scope] "`projects` is updated without `projects.org_id = <parameter>`"
 rename = SQL("--sql\nUPDATE projects SET name = %s WHERE id = %s")
 
@@ -262,17 +215,12 @@ scoped = SQL("--sql\nUPDATE projects SET name = %s WHERE id = %s AND org_id = %s
 purge = SQL("--sql\nDELETE FROM invoices USING projects p WHERE invoices.project_id = p.id AND p.org_id = %s")
 
 # error:
-joined = SQL("--sql\nDELETE FROM invoices USING projects p WHERE invoices.org_id = p.org_id AND p.org_id = %s")
+joined_2 = SQL("--sql\nDELETE FROM invoices USING projects p WHERE invoices.org_id = p.org_id AND p.org_id = %s")
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 from_unscoped = SQL("--sql\nUPDATE invoices SET project_id = p.id FROM projects p WHERE invoices.org_id = %s AND p.name = %s")
-```
 
-### INSERT
-
-```python
-from sqlty import SQL
-
+# INSERT
 # error:
 created = SQL("--sql\nINSERT INTO projects (org_id, name) VALUES (%s, %s), ($1, %s)")
 
@@ -297,7 +245,7 @@ copied_all = SQL("--sql\nINSERT INTO invoices (org_id, project_id) SELECT org_id
 
 # A query source sets the tenant key from its own columns, which that query pins; a constant in its select list is reported.
 # error: [tenant-scope] "INSERT into `invoices` does not set `org_id` from a parameter"
-constant = SQL("--sql\nINSERT INTO invoices (org_id, project_id) SELECT 1, id FROM projects WHERE org_id = %s")
+constant_2 = SQL("--sql\nINSERT INTO invoices (org_id, project_id) SELECT 1, id FROM projects WHERE org_id = %s")
 
 # An upsert or an UPDATE that moves a row to another tenant is reported.
 # error: [tenant-scope] "UPDATE of `projects` does not set `org_id` from a parameter"

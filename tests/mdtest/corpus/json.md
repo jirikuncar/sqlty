@@ -23,25 +23,19 @@ CREATE TABLE rooms (
 CREATE TABLE team (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
 ```
 
-## ->> with a cast and with COALESCE
-
-A cast keeps the NULL of a missing key, and `COALESCE` with a literal removes it.
+## NULL in JSON expressions
 
 ```sql
+-- A cast keeps the NULL of a missing key, and `COALESCE` with a literal removes it.
 SELECT id,
        data ->> 'PhoneNumber' AS phone_number,
        (data ->> 'ContactName')::text AS contact_name,
        COALESCE(data ->> 'State', '') AS state
 FROM jobs
 -- inferred: tuple[int, str | None, str | None, str]
-```
 
-## json_build_object over a LEFT JOIN
-
-`json_build_object` builds an object with null members rather than returning NULL, while a
-`CASE` with a NULL branch is nullable.
-
-```sql
+-- `json_build_object` builds an object with null members rather than returning NULL, while a
+-- `CASE` with a NULL branch is nullable.
 SELECT r.id,
        json_build_object('id', o.id, 'username', o.username)::text AS owner,
        json_build_object('id', c.id, 'username', c.username)::text AS receiver,
@@ -52,15 +46,11 @@ FROM rooms r
 JOIN chatters o ON o.id = r.owner_id
 LEFT JOIN chatters c ON c.username = r.receiver_name
 -- inferred: tuple[int, str, str, str | None]
-```
 
-## jsonb_agg with and without COALESCE
-
-`jsonb_agg` over no rows is NULL; `COALESCE` with an empty array is not.
-
-```sql
+-- `jsonb_agg` over no rows is NULL; `COALESCE` with an empty array is not.
 SELECT jsonb_agg(team)::text AS teams,
        coalesce(jsonb_agg(team), '[]'::jsonb)::text AS teams_or_empty
 FROM team
 -- inferred: tuple[str | None, str]
 ```
+

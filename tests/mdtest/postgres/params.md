@@ -84,7 +84,7 @@ SELECT k FROM t WHERE k = %s AND k IN (SELECT a FROM (SELECT age AS a FROM users
 -- params: 3: int (INT)
 ```
 
-## BETWEEN, IN, LIKE
+## BETWEEN, IN, LIKE and ANY
 
 ```sql
 SELECT id FROM users
@@ -95,11 +95,8 @@ WHERE id BETWEEN %s AND %s AND name IN (%s, 'a') AND name LIKE %s
 -- params: 3: str (TEXT)
 -- params: 4: str (TEXT)
 -- params: 5: decimal.Decimal (DECIMAL(10, 2))
-```
 
-## ANY(%s) is an array
-
-```sql
+-- ANY(%s) is an array
 SELECT id FROM users WHERE id = ANY(%s) AND name = ANY($2)
 -- params: 1: list[int] (ARRAY<INT>)
 -- params: 2: list[str] (ARRAY<TEXT>)
@@ -112,11 +109,8 @@ SELECT id FROM users WHERE %s = ANY(tags)
 SELECT id FROM users WHERE id = ALL(ARRAY[%s, %s])
 -- params: 1: int (INT)
 -- params: 2: int (INT)
-```
 
-`LIKE ANY ($1)` and `LIKE ALL ($1)` match against an array of patterns.
-
-```sql
+-- `LIKE ANY ($1)` and `LIKE ALL ($1)` match against an array of patterns.
 SELECT id FROM users WHERE name LIKE ANY (%s) AND name ILIKE ALL ($2) AND name NOT LIKE ANY (ARRAY[$3, 'x'])
 -- params: 1: list[str] (ARRAY<TEXT>)
 -- params: 2: list[str] (ARRAY<TEXT>)
@@ -125,11 +119,8 @@ SELECT id FROM users WHERE name LIKE ANY (%s) AND name ILIKE ALL ($2) AND name N
 -- A pattern array built by a function is not a parameter.
 SELECT id FROM users WHERE name LIKE ANY (string_to_array(%s, ','))
 -- params: 1: None (None)
-```
 
-## SIMILAR TO
-
-```sql
+-- SIMILAR TO
 SELECT id FROM users WHERE name SIMILAR TO %s
 -- params: 1: str (TEXT)
 ```
@@ -180,22 +171,16 @@ INSERT INTO users (name, age) SELECT %s, %s EXCEPT SELECT %s, %s
 -- params: 2: int (INT) NULL
 -- params: 3: None (None)
 -- params: 4: None (None)
-```
 
-`UNION BY NAME` matches the sides by name, not position:
-
-```sql
+-- `UNION BY NAME` matches the sides by name, not position:
 INSERT INTO users (name, age) SELECT %s AS name, %s AS age UNION BY NAME SELECT %s AS age, %s AS name
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
 -- params: 3: None (None)
 -- params: 4: None (None)
-```
 
-In a row, the values are typed one after another, each by its column and then by its
-expression:
-
-```sql
+-- In a row, the values are typed one after another, each by its column and then by its
+-- expression:
 INSERT INTO users (id, name) VALUES ($1 + 1, $1)
 -- params: 1: int (None) NOT NULL
 
@@ -211,16 +196,13 @@ INSERT INTO users (name, age) WITH n AS (SELECT 1) VALUES (%s, %s)
 INSERT INTO users (name, age) (VALUES (%s, %s))
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
-```
 
-`TABLE` stores rows without placeholders:
-
-```sql
+-- `TABLE` stores rows without placeholders:
 INSERT INTO users (name) SELECT %s UNION TABLE users
 -- params: 1: str (TEXT) NOT NULL
 ```
 
-## UPDATE and DELETE
+## UPDATE, DELETE, casts and LIMIT
 
 ```sql
 UPDATE users SET name = %s, age = %s WHERE id = %s
@@ -231,12 +213,9 @@ UPDATE users SET name = %s, age = %s WHERE id = %s
 DELETE FROM orders WHERE user_id = %s AND total > %s
 -- params: 1: int (INT)
 -- params: 2: decimal.Decimal (DECIMAL(10, 2))
-```
 
-`SET (a, b) = (...)` stores each value in its column, by position, from a row or a
-subquery.
-
-```sql
+-- `SET (a, b) = (...)` stores each value in its column, by position, from a row or a
+-- subquery.
 UPDATE users SET (name, age) = (%s, %s) WHERE id = %s
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
@@ -256,31 +235,22 @@ UPDATE users SET (age) = ROW(%s), (name, born) = ROW(%s, %s)
 UPDATE users SET (nope, age) = (SELECT %s, %s)
 -- params: 1: None (None)
 -- params: 2: int (INT) NULL
-```
 
-A parameter before the last argument of `COALESCE` may be NULL: a later argument stands
-in for it. The last one is not.
-
-```sql
+-- A parameter before the last argument of `COALESCE` may be NULL: a later argument stands
+-- in for it. The last one is not.
 UPDATE users SET name = COALESCE(%s, name), age = COALESCE(age, %s) WHERE id = %s
 -- params: 1: str (TEXT) NULL
 -- params: 2: int (INT)
 -- params: 3: int (INT)
-```
 
-## Explicit casts
-
-```sql
+-- Explicit casts
 SELECT %s::int, CAST(%s AS date), %s::text[], %s::uuid
 -- params: 1: int (INT)
 -- params: 2: datetime.date (DATE)
 -- params: 3: list[str] (ARRAY<TEXT>)
 -- params: 4: uuid.UUID (UUID)
-```
 
-## LIMIT and OFFSET
-
-```sql
+-- LIMIT and OFFSET
 SELECT id FROM users LIMIT %s OFFSET %s
 -- params: 1: int (BIGINT)
 -- params: 2: int (BIGINT)
@@ -296,11 +266,8 @@ SELECT lpad(name, %s, %s), coalesce(age, %s) FROM users WHERE lower(name) = lowe
 -- params: 2: str (TEXT)
 -- params: 3: int (INT)
 -- params: 4: str (TEXT)
-```
 
-`SUBSTRING` bounds and server functions:
-
-```sql
+-- `SUBSTRING` bounds and server functions:
 SELECT substr(name, %s), substring(name FROM %s FOR %s), pg_notify(%s, %s), pg_advisory_lock(%s) FROM users
 -- params: 1: int (INT)
 -- params: 2: int (INT)
@@ -382,12 +349,9 @@ SELECT id FROM events WHERE at < %s - INTERVAL '3 months' AND (INTERVAL '1 day' 
 -- params: 1: datetime.datetime (TIMESTAMP)
 -- params: 2: datetime.datetime (TIMESTAMP)
 -- params: 3: datetime.timedelta (INTERVAL)
-```
 
-Alone, it has no type sqlty can hold the value to: psycopg may pass a date, a time or a
-`timedelta`. Stored in a column, it is what the column is.
-
-```sql
+-- Alone, it has no type sqlty can hold the value to: psycopg may pass a date, a time or a
+-- `timedelta`. Stored in a column, it is what the column is.
 INSERT INTO events (id, n, at, span, note, ids, doc, ip) SELECT n, n, %s + n * INTERVAL '1 second', %s - INTERVAL '1 day', '', '{}', '{}', '::1' FROM generate_series(1, 3) n RETURNING %s + INTERVAL '1 day'
 -- params: 1: datetime.datetime (TIMESTAMP)
 -- params: 2: datetime.timedelta (INTERVAL)
@@ -400,11 +364,8 @@ SELECT CASE WHEN n > %s THEN %s ELSE note END, at AT TIME ZONE %s FROM events WH
 -- params: 3: str (TEXT)
 -- params: 4: int (INT)
 -- params: 5: str (TEXT)
-```
 
-`INSERT ... SELECT` and functions in `FROM`:
-
-```sql
+-- `INSERT ... SELECT` and functions in `FROM`:
 INSERT INTO events (id, n, note) SELECT %s, %s, %s
 -- params: 1: int (INT) NOT NULL
 -- params: 2: int (INT) NOT NULL
@@ -414,38 +375,26 @@ SELECT g FROM generate_series(1, %s) AS g
 -- params: 1: int (None)
 ```
 
-## Unknown context stays untyped
+## Edge cases
 
 ```sql
 SELECT %s, id FROM nosuch WHERE x = %s
 -- params: 1: None (None)
 -- params: 2: None (None)
-```
 
-## No parameters
-
-```sql
+-- No parameters
 SELECT id FROM users
 -- params:
-```
 
-## Unparseable queries have no parameters
-
-```sql
+-- Unparseable queries have no parameters
 SELEC id FROM users WHERE id = %s
 -- params: None
-```
 
-## E strings take backslash escapes
-
-```sql
+-- E strings take backslash escapes
 SELECT E'it\'s ?', id FROM users WHERE name = %s
 -- params: 1: str (TEXT)
-```
 
-## An explicit cast marks the parameter
-
-```sql
+-- An explicit cast marks the parameter
 SELECT %s::text
 -- params: 1: str (TEXT)
 ```

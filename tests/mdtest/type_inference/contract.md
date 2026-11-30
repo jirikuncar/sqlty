@@ -2,32 +2,21 @@
 
 `infer_type` returns the row type of a query as `tuple[...]`, or `None` when the type is unknown.
 
-## Empty and invalid input
+## What the inference returns
 
 Input that does not parse, or is empty, has no type.
 
 ```sql
 not valid sql at all {{{}}
 -- inferred: None
-```
-
-```sql
 
 -- inferred: None
-```
 
-## A literal cast
-
-```sql
+-- A literal cast
 SELECT 1::INTEGER
 -- inferred: tuple[int]
-```
 
-## Statements with RETURNING
-
-`RETURNING` gives the row type of a DML statement, also behind a CTE or inside one.
-
-```sql
+-- `RETURNING` gives the row type of a DML statement, also behind a CTE or inside one.
 DELETE FROM t RETURNING id::INTEGER
 -- inferred: tuple[int]
 
@@ -42,13 +31,8 @@ WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x RETURNING id::INTEGER
 
 WITH n AS (INSERT INTO t VALUES (1) RETURNING id) SELECT id::INTEGER FROM n
 -- inferred: tuple[int]
-```
 
-## Statements that return no row
-
-A query that stores its rows or only contains a `SELECT` has no row type.
-
-```sql
+-- A query that stores its rows or only contains a `SELECT` has no row type.
 INSERT INTO t SELECT a::INTEGER FROM u
 -- inferred: None
 
@@ -66,11 +50,8 @@ SELECT a::INTEGER INTO TEMP x FROM t UNION SELECT 2
 
 WITH c AS (SELECT 1 AS a) SELECT a::INTEGER INTO x FROM c
 -- inferred: None
-```
 
-## Expression shapes
-
-```sql
+-- Expression shapes
 SELECT a::INTEGER FROM t UNION SELECT b FROM u UNION SELECT c FROM v
 -- inferred: tuple[int]
 

@@ -1,5 +1,7 @@
 # ALTER TYPE and DROP in the schema
 
+`ALTER TYPE` and `DROP` change the schema that later queries read.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
@@ -140,12 +142,9 @@ SELECT name FROM users
 -- The table defined last wins, whichever order the statements come in:
 SELECT * FROM reborn
 -- inferred: tuple[str | None, str | None]
-```
 
-A dropped type or domain leaves its columns unknown, and a dropped schema takes its
-tables:
-
-```sql
+-- A dropped type or domain leaves its columns unknown, and a dropped schema takes its
+-- tables:
 SELECT p FROM t
 -- inferred: None
 

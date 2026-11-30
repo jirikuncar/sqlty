@@ -2,7 +2,7 @@
 
 `-- columns:` asserts each output column's name, Python type and SQL type.
 
-## Columns without a type
+## Columns and their Python types
 
 A column with no cast and no schema has no type. Invalid SQL and statements that return no rows have no columns.
 
@@ -17,8 +17,6 @@ INVALID SQL QUERY
 INSERT INTO users VALUES (1, 'test')
 -- columns: None
 ```
-
-## SQL to Python type mapping
 
 Every cast maps to a Python type and keeps its SQL type.
 
@@ -128,16 +126,15 @@ INSERT INTO users (id, name) VALUES (1, 'a') RETURNING id * 2, upper(name), id
 -- columns: id: int (INT)
 ```
 
-## String and position functions
+## Function columns
 
 ```sql
+-- String and position functions
 SELECT TRIM(name), SUBSTRING(name FROM 1 FOR 2), POSITION('a' IN name) FROM users
 -- columns: btrim: str (TEXT)
 -- columns: substring: str (TEXT)
 -- columns: position: int (INT)
 ```
-
-## Unaliased function names
 
 Unaliased columns are named as PostgreSQL does: after the column (also under a
 cast) or the function, else `?column?`. Alias columns that a row type matches

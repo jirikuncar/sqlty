@@ -165,6 +165,7 @@ A column the table declares wins over a system column of the same name.
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[str, int]]("--sql\nSELECT t.ctid, t.id FROM t")
 ```
 

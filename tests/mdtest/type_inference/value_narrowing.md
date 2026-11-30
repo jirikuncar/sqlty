@@ -21,29 +21,24 @@ CREATE TABLE orders (
 schema = "schema.sql"
 ```
 
-## WHERE equality and IN
+## Conditions narrow value sets
 
 ```sql
+-- WHERE equality and IN
 SELECT status FROM orders WHERE status = 'paid'
 -- inferred: tuple[typing.Literal['paid']]
 
 SELECT status FROM orders WHERE status IN ('paid', 'shipped')
 -- inferred: tuple[typing.Literal['paid', 'shipped']]
-```
 
-`<>` and `NOT IN` keep the other values.
-
-```sql
+-- `<>` and `NOT IN` keep the other values.
 SELECT status FROM orders WHERE status <> 'paid'
 -- inferred: tuple[typing.Literal['new', 'shipped']]
 
 SELECT status FROM orders WHERE status NOT IN ('new', 'paid')
 -- inferred: tuple[typing.Literal['shipped']]
-```
 
-## AND and OR
-
-```sql
+-- AND and OR
 SELECT status FROM orders WHERE status IN ('paid', 'shipped') AND status IN ('new', 'paid')
 -- inferred: tuple[typing.Literal['paid']]
 
@@ -54,8 +49,6 @@ SELECT status FROM orders WHERE status = 'new' OR status = 'paid'
 SELECT status FROM orders WHERE status = 'new' OR id = 1
 -- inferred: tuple[typing.Literal['new', 'paid', 'shipped']]
 ```
-
-## Joins and CASE
 
 Each relation keeps its own condition.
 
@@ -85,8 +78,6 @@ SELECT CASE status WHEN 'shipped' THEN 'paid' WHEN 'new' THEN status ELSE status
 SELECT CASE WHEN status = 'shipped' AND id > 1 THEN 'paid' ELSE status END AS s FROM orders
 -- inferred: tuple[typing.Literal['paid', 'new', 'shipped']]
 ```
-
-## What does not narrow
 
 A negated condition keeps every value, and so does a condition no row can meet.
 

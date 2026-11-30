@@ -27,18 +27,12 @@ CREATE TABLE users (
 ```sql
 SELECT CAST(ifnull(nick, name) AS CHAR), CAST(ifnull(nick, nick) AS CHAR), coalesce(age, 0) FROM users
 -- inferred: tuple[str, str | None, int]
-```
 
-`CONCAT`, `GREATEST` and `LEAST` are NULL when any argument is, unlike in PostgreSQL.
-
-```sql
+-- `CONCAT`, `GREATEST` and `LEAST` are NULL when any argument is, unlike in PostgreSQL.
 SELECT CAST(concat(name, nick) AS CHAR), CAST(concat(name, name) AS CHAR), CAST(greatest(age, 1) AS SIGNED) FROM users
 -- inferred: tuple[str | None, str, int | None]
-```
 
-`IF` is NULL when a branch can be.
-
-```sql
+-- `IF` is NULL when a branch can be.
 SELECT CAST(if(age > 18, name, nick) AS CHAR), CAST(if(age > 18, name, 'minor') AS CHAR) FROM users
 -- inferred: tuple[str | None, str]
 
@@ -182,11 +176,8 @@ SELECT id FROM rowid_key
 
 SELECT code FROM text_key
 -- inferred: tuple[str | None]
-```
 
-`INT` is not the rowid alias.
-
-```sql
+-- `INT` is not the rowid alias.
 SELECT n FROM int_key
 -- inferred: tuple[int | None]
 

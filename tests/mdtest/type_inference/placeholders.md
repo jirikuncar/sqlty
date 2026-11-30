@@ -7,7 +7,7 @@ in every dialect.
 A placeholder in a string literal is text, as the database reads it. Like
 psycopg, sqlty still reads `%%` there as `%`: write `'a%%'` for a literal `%`.
 
-## Placeholder formats
+## Placeholder formats and text
 
 Positional:
 
@@ -22,23 +22,15 @@ SELECT id::INTEGER FROM users WHERE id = %(id)s AND name LIKE 'a%%'
 -- psycopg 3 also accepts `%b` and `%t`, and any name without `)`.
 SELECT id::INTEGER FROM users WHERE data = %b AND name = %(user-name)t
 -- inferred: tuple[int]
-```
 
-## Escaped percent
-
-```sql
+-- Escaped percent and cast placeholders
 SELECT 5 %% 2, 'a%%'::TEXT
 -- inferred: tuple[int, str]
-```
 
-## Cast placeholder
-
-```sql
+-- Cast placeholder
 SELECT %s::INTEGER, %s
 -- inferred: None
 ```
-
-## Placeholder text in strings
 
 `%s` in a literal is text, and the literal keeps it.
 
@@ -54,8 +46,6 @@ SELECT id::INTEGER FROM users /* %(name)s */ WHERE id = %(id)s -- or %s
 -- inferred: tuple[int]
 ```
 
-## Mixed with `$1`
-
 psycopg rejects a query that mixes `$1` with `%s`; this only shows that the
 parser accepts both.
 
@@ -63,8 +53,6 @@ parser accepts both.
 SELECT id::INTEGER FROM users WHERE id = %s OR id = $1
 -- inferred: tuple[int]
 ```
-
-## Unknown format
 
 `%d` is not a placeholder, so the query does not parse.
 

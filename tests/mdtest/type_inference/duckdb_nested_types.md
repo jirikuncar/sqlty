@@ -9,7 +9,7 @@ are `dict`, `LIST` (`T[]`) is `list`, a fixed-size `ARRAY` (`T[3]`) is a
 dialect = "duckdb"
 ```
 
-## STRUCT
+## STRUCT, MAP, LIST and UNION
 
 Field names survive in `sql_type`; the Python type unites the field types.
 
@@ -17,11 +17,8 @@ Field names survive in `sql_type`; the Python type unites the field types.
 SELECT CAST(x AS STRUCT(a INT, b VARCHAR)) AS s, CAST(x AS STRUCT(a INT, b STRUCT(c TEXT))) AS nested
 -- columns: s: dict[str, int | str] (STRUCT(a INT, b VARCHAR))
 -- columns: nested: dict[str, int | dict[str, str]] (STRUCT(a INT, b STRUCT(c TEXT)))
-```
 
-## MAP and LIST
-
-```sql
+-- MAP and LIST
 SELECT CAST(x AS MAP(VARCHAR, INT)) AS m, CAST(x AS INTEGER[]) AS l, CAST(x AS INTEGER[3]) AS fixed
 -- columns: m: dict[str, int] (MAP(VARCHAR, INT))
 -- columns: l: list[int] (ARRAY<INT>)
@@ -31,11 +28,8 @@ SELECT CAST(x AS MAP(VARCHAR, INT)) AS m, CAST(x AS INTEGER[]) AS l, CAST(x AS I
 SELECT (CAST(x AS INTEGER[]))[1] AS e, (CAST(x AS INTEGER[]))[1:2] AS s
 -- columns: e: int | None (INT)
 -- columns: s: list[int] (ARRAY<INT>)
-```
 
-## UNION
-
-```sql
+-- UNION
 SELECT CAST(x AS UNION(n INT, s VARCHAR)) AS u
 -- columns: u: int | str (UNION(n INT, s VARCHAR))
 ```

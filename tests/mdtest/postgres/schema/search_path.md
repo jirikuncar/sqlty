@@ -1,5 +1,7 @@
 # search_path and schema-qualified names
 
+The `search_path` and the schema of a name decide which table a query reads.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
@@ -23,12 +25,9 @@ SELECT id, balance FROM billing.accounts
 
 SELECT id, name FROM crm.accounts
 -- inferred: tuple[int | None, str | None]
-```
 
-Without a `search_path` entry that decides, a bare name with two candidates is
-unknown: sqlty does not guess.
-
-```sql
+-- Without a `search_path` entry that decides, a bare name with two candidates is
+-- unknown: sqlty does not guess.
 SELECT id FROM accounts
 -- inferred: None
 ```

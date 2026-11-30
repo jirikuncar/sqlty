@@ -6,9 +6,10 @@ A string constant column is a `typing.Literal` of its value (a bare integer such
 new value (arithmetic, a function) is the plain type again, so a set is always a superset
 of what the expression can return. A set of more than 32 values widens to `str` or `int`.
 
-## Constants
+## Literal values
 
 ```sql
+-- Constants
 SELECT 'paid' AS status, 3 AS n, -1 AS offset
 -- columns: status: typing.Literal['paid'] (None)
 -- columns: n: int (None)
@@ -24,11 +25,8 @@ SELECT 1.5 AS ratio, TRUE AS flag, NULL AS nothing
 SELECT 'it''s' AS quoted, 'a\b' AS slash
 -- columns: quoted: typing.Literal['it\'s'] (None)
 -- columns: slash: typing.Literal['a\\b'] (None)
-```
 
-## CASE and COALESCE over constants
-
-```sql
+-- CASE and COALESCE over constants
 SELECT CASE WHEN n > 0 THEN 'positive' WHEN n < 0 THEN 'negative' ELSE 'zero' END AS sign
 FROM (SELECT 1 AS n) t
 -- columns: sign: typing.Literal['positive', 'negative', 'zero'] (None)
@@ -41,20 +39,14 @@ SELECT CASE WHEN n > 0 THEN 1 END AS flag FROM (SELECT 1 AS n) t
 SELECT CASE WHEN n > 0 THEN 'big' ELSE name::TEXT END AS size
 FROM (SELECT 1 AS n, 'x' AS name) t
 -- columns: size: str (TEXT)
-```
 
-`COALESCE` over constants:
-
-```sql
+-- `COALESCE` over constants
 SELECT COALESCE(NULL, 'none') AS label, COALESCE(x::TEXT, 'none') AS other
 FROM (SELECT 'a' AS x) t
 -- columns: label: typing.Literal['none'] (None)
 -- columns: other: str (TEXT)
-```
 
-## UNION is the union of the values
-
-```sql
+-- UNION, VALUES and subqueries unite the values
 SELECT 'a' AS kind UNION ALL SELECT 'b' UNION ALL SELECT 'a'
 -- columns: kind: typing.Literal['a', 'b'] (None)
 
@@ -65,19 +57,13 @@ SELECT 'a' AS kind UNION ALL SELECT kind::TEXT FROM (SELECT 'x' AS kind) t
 -- An integer constant still widens a `smallint`, and unknown types still yield.
 SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT n::BIGINT FROM (SELECT 3 AS n) t
 -- columns: n: int (BIGINT)
-```
 
-## VALUES
-
-```sql
+-- VALUES
 SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t (id, tag)
 -- columns: id: typing.Literal[1, 2] (None)
 -- columns: tag: typing.Literal['a', 'b'] (None)
-```
 
-## Subqueries and CTEs keep the values
-
-```sql
+-- Subqueries and CTEs keep the values
 WITH kinds AS (SELECT 'a' AS kind UNION ALL SELECT 'b')
 SELECT kind FROM kinds
 -- columns: kind: typing.Literal['a', 'b'] (None)
@@ -85,11 +71,8 @@ SELECT kind FROM kinds
 SELECT (SELECT 'x') AS one, k FROM (SELECT 7 AS k) t
 -- columns: one: typing.Literal['x'] (None)
 -- columns: k: int (None)
-```
 
-## Computing a value gives the plain type
-
-```sql
+-- Computing a value gives the plain type
 SELECT n + 1 AS next, -n AS neg, abs(n) AS size, upper(s) AS up, s || 'x' AS joined
 FROM (SELECT 1 AS n, 'a' AS s) t
 -- columns: next: int (INT)
@@ -97,19 +80,13 @@ FROM (SELECT 1 AS n, 'a' AS s) t
 -- columns: size: int (None)
 -- columns: up: str (TEXT)
 -- columns: joined: str (TEXT)
-```
 
-`SUM` of constants is a number, not a value from the set.
-
-```sql
+-- `SUM` of constants is a number, not a value from the set.
 SELECT SUM(n) AS total, MAX(n) AS biggest FROM (SELECT 1 AS n) t
 -- columns: total: int | None (BIGINT)
 -- columns: biggest: int | None (None)
-```
 
-## More than 32 values widen
-
-```sql
+-- More than 32 values widen
 SELECT 'v1' AS n UNION SELECT 'v2' UNION SELECT 'v3' UNION SELECT 'v4' UNION SELECT 'v5' UNION SELECT 'v6'
 UNION SELECT 'v7' UNION SELECT 'v8' UNION SELECT 'v9' UNION SELECT 'v10' UNION SELECT 'v11' UNION SELECT 'v12'
 UNION SELECT 'v13' UNION SELECT 'v14' UNION SELECT 'v15' UNION SELECT 'v16' UNION SELECT 'v17'

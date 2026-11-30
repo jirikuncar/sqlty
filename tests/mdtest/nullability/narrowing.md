@@ -27,16 +27,14 @@ CREATE TABLE orders (
 );
 ```
 
-## IS NOT NULL
+## Conditions narrow a column
 
 ```sql
+-- IS NOT NULL
 SELECT nick, age FROM users WHERE nick IS NOT NULL
 -- inferred: tuple[str, int | None]
-```
 
-`SELECT *` is narrowed too.
-
-```sql
+-- `SELECT *` is narrowed too.
 SELECT * FROM users WHERE age IS NOT NULL
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
@@ -44,8 +42,6 @@ SELECT * FROM users WHERE age IS NOT NULL
 -- columns: age: int (INT)
 -- columns: prefs: typing.Any (JSONB)
 ```
-
-## Comparisons, IN, BETWEEN and LIKE
 
 NULL is never equal, less or greater than anything, nor `IN` a list, `BETWEEN` bounds or
 `LIKE` a pattern, so a row that passes has the column.
@@ -82,8 +78,6 @@ SELECT age FROM users WHERE upper(int4range(age, 100)) IS NOT NULL
 -- inferred: tuple[int | None]
 ```
 
-## Conditions that prove nothing
-
 `OR` proves only what both sides prove.
 
 ```sql
@@ -92,26 +86,18 @@ SELECT age, nick FROM users WHERE age > 18 OR nick = 'x'
 
 SELECT age FROM users WHERE age > 18 OR age < 10
 -- inferred: tuple[int]
-```
 
-`IS NULL`, `IS DISTINCT FROM` a value and `COALESCE(...)` tell nothing about the column.
-
-```sql
+-- `IS NULL`, `IS DISTINCT FROM` a value and `COALESCE(...)` tell nothing about the column.
 SELECT age, nick FROM users WHERE age IS NULL AND coalesce(nick, 'x') = 'x'
 -- inferred: tuple[int | None, str | None]
 
 SELECT nick FROM users WHERE nick IS DISTINCT FROM 'x'
 -- inferred: tuple[str | None]
-```
 
-`NOT` flips what is proven: a false comparison is not NULL either.
-
-```sql
+-- `NOT` flips what is proven: a false comparison is not NULL either.
 SELECT age, nick FROM users WHERE NOT (age > 18) AND nick IS NOT NULL
 -- inferred: tuple[int, str]
 ```
-
-## Each side of an OR
 
 A column is narrowed only by what every side of an `OR` proves, but an expression is
 not NULL when it is not NULL under each side apart.
@@ -147,8 +133,6 @@ SELECT CASE WHEN age IS NULL THEN NULL ELSE age END FROM users WHERE age IS NOT 
 -- inferred: tuple[int]
 ```
 
-## IS DISTINCT FROM NULL
-
 `x IS DISTINCT FROM NULL` is `x IS NOT NULL`, and `x IS NOT DISTINCT FROM NULL` is
 `x IS NULL`.
 
@@ -156,8 +140,6 @@ SELECT CASE WHEN age IS NULL THEN NULL ELSE age END FROM users WHERE age IS NOT 
 SELECT nick, age FROM users WHERE nick IS DISTINCT FROM NULL AND NOT (age IS NOT DISTINCT FROM NULL)
 -- inferred: tuple[str, int]
 ```
-
-## EXISTS
 
 A correlated `EXISTS` holds when some row passes its `WHERE`, so what that `WHERE`
 proves about the outer query holds too. `NOT EXISTS`, and an aggregate that returns a
@@ -172,16 +154,11 @@ SELECT u.nick FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.note
 
 SELECT u.nick FROM users u WHERE EXISTS (SELECT count(*) FROM orders o WHERE o.note = u.nick)
 -- inferred: tuple[str | None]
-```
 
-## HAVING
-
-```sql
+-- HAVING
 SELECT age, max(total) FROM users JOIN orders ON orders.user_id = users.id GROUP BY age HAVING age IS NOT NULL AND max(total) IS NOT NULL
 -- inferred: tuple[int, decimal.Decimal]
 ```
-
-## A JSON key test does not narrow the accessor
 
 `doc ? 'key'` is also true for an array that holds the string `'key'`, and `doc -> 'key'` is
 NULL there, so the accessor stays optional. The column itself is narrowed.
@@ -211,11 +188,8 @@ SELECT users.id, orders.id, orders.total FROM users LEFT JOIN orders ON orders.u
 
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.total > 100
 -- inferred: tuple[int, int]
-```
 
-`IS NULL` is the anti-join: the relation stays optional.
-
-```sql
+-- `IS NULL` is the anti-join: the relation stays optional.
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.id IS NULL
 -- inferred: tuple[int, int | None]
 
@@ -238,16 +212,14 @@ SELECT users.id, orders.id FROM users FULL JOIN orders ON orders.user_id = users
 -- inferred: tuple[int, int | None]
 ```
 
-### The ON of an outer join filters nothing
+### The ON of a join and the rows it keeps
 
 ```sql
+-- The ON of an outer join filters nothing
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id AND orders.total IS NOT NULL
 -- inferred: tuple[int, int | None]
-```
 
-### The ON of an inner join narrows earlier outer joins
-
-```sql
+-- The ON of an inner join narrows earlier outer joins
 SELECT users.id, orders.id, o2.id FROM users LEFT JOIN orders ON orders.user_id = users.id JOIN orders o2 ON o2.id = orders.id
 -- inferred: tuple[int, int, int]
 
@@ -349,7 +321,7 @@ SELECT t.name FROM fans f LEFT JOIN teams t ON t.region = f.region AND t.code = 
 -- inferred: tuple[str]
 ```
 
-### When the join can miss
+### Joins that can miss and scalar subqueries
 
 A nullable key column, a condition that is not exactly the key, a referenced relation
 that is not the table itself, and a referencing row that is itself null-extended can
@@ -375,8 +347,6 @@ SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.team_id
 SELECT t.name FROM fans f LEFT JOIN players p ON p.id = f.id LEFT JOIN teams t ON t.id = p.team_id
 -- inferred: tuple[str | None]
 ```
-
-### Scalar subqueries
 
 A scalar subquery that reads one table by exactly the columns a `NOT NULL` foreign
 key of the outer row references finds that row, so it is NULL only when the column

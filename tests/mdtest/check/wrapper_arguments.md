@@ -123,6 +123,7 @@ from typing import Annotated, Any
 from typing import Any as A
 from sqlty import SQL
 
+# error:
 q = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 r = SQL[typing.Any](r"--sql\nSELECT 1::INTEGER")
 s = SQL[A]("--sql\nSELECT 1::INTEGER" + suffix)

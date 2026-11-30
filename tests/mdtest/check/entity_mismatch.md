@@ -43,13 +43,8 @@ d = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o JOIN products p ON p.id IN (o
 e = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id IN (SELECT id FROM products)")
 # error: [entity-mismatch] "order_items.order_id holds orders keys, vip.customer_id holds customers keys"
 f = SQL[tuple[int]]("--sql\nSELECT 1 FROM vip v JOIN order_items i ON i.order_id = v.customer_id")
-```
 
-Two columns of one composite key are told apart by their column:
-
-```python
-from sqlty import SQL
-
+# Two columns of one composite key are told apart by their column:
 # error: [entity-mismatch] "order_items.order_id holds orders keys, order_items.product_id holds products keys"
 q = SQL[tuple[int]]("--sql\nSELECT 1 FROM order_items a JOIN order_items b ON a.order_id = b.product_id")
 ```

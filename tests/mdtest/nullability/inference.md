@@ -26,11 +26,8 @@ CREATE TABLE users (
 ```sql
 SELECT id, email, name, age FROM users
 -- inferred: tuple[int, str, str | None, int | None]
-```
 
-`SELECT *` expands to the same columns:
-
-```sql
+-- `SELECT *` expands to the same columns
 SELECT * FROM users
 -- columns: id: int (INT)
 -- columns: email: str (TEXT)
@@ -168,11 +165,8 @@ A `LEFT JOIN` makes every column of the right relation optional, even `NOT NULL`
 ```sql
 SELECT u.id, u.name, p.id, p.title FROM users u LEFT JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int, str, int | None, str | None]
-```
 
-`RIGHT JOIN` null-extends the left side, `FULL JOIN` both.
-
-```sql
+-- `RIGHT JOIN` null-extends the left side, `FULL JOIN` both.
 SELECT u.id, p.id FROM users u RIGHT JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int | None, int]
 

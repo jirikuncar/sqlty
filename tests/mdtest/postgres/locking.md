@@ -35,11 +35,8 @@ SELECT id, name FROM users WHERE id = %(id)s FOR NO KEY UPDATE
 
 SELECT id FROM users WHERE id = %(id)s FOR KEY SHARE
 -- inferred: tuple[int]
-```
 
-`OF` names the tables to lock.
-
-```sql
+-- `OF` names the tables to lock.
 SELECT u.id, o.status FROM users u JOIN orders o ON o.user_id = u.id FOR UPDATE OF u, o
 -- inferred: tuple[int, str | None]
 

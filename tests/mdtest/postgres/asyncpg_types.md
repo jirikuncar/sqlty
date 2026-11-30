@@ -42,12 +42,9 @@ SELECT doc, meta, flags, mask, at, edge, area, ring, during, spans FROM shapes
 -- columns: ring: asyncpg.Circle | None (CIRCLE)
 -- columns: during: asyncpg.Range[datetime.datetime] | None (TSTZRANGE)
 -- columns: spans: list[asyncpg.Range[int]] | None (INT4MULTIRANGE)
-```
 
-The value of a JSON operator or function is `json` or `jsonb`, which asyncpg loads as
-text whatever its shape.
-
-```sql
+-- The value of a JSON operator or function is `json` or `jsonb`, which asyncpg loads as
+-- text whatever its shape.
 SELECT doc -> 'a' AS a, jsonb_build_object('id', id) AS obj, json_agg(id) AS ids, doc ->> 'b' AS b FROM shapes GROUP BY doc
 -- columns: a: str | None (JSONB)
 -- columns: obj: str (JSONB)

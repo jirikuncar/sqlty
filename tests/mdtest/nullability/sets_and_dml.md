@@ -22,9 +22,11 @@ CREATE TABLE admins (
 );
 ```
 
-## UNION is nullable if either side is
+## Set operations and RETURNING
 
 ```sql
+-- Set operations and RETURNING
+-- UNION is nullable if either side is
 SELECT id, name, nick, age FROM users UNION SELECT id, name, nick, age FROM admins
 -- inferred: tuple[int, str, str | None, int | None]
 
@@ -37,38 +39,26 @@ SELECT age FROM admins UNION ALL SELECT age FROM users UNION ALL SELECT age FROM
 -- A literal `NULL` branch makes the column optional.
 SELECT age FROM admins UNION ALL SELECT NULL::INTEGER
 -- inferred: tuple[int | None]
-```
 
-## INTERSECT is nullable only if both sides are
-
-```sql
+-- INTERSECT is nullable only if both sides are
 SELECT age FROM users INTERSECT SELECT age FROM admins
 -- inferred: tuple[int]
 
 SELECT age FROM users INTERSECT SELECT age FROM users
 -- inferred: tuple[int | None]
-```
 
-## EXCEPT follows its left side
-
-```sql
+-- EXCEPT follows its left side
 SELECT age FROM admins EXCEPT SELECT age FROM users
 -- inferred: tuple[int]
 
 SELECT age FROM users EXCEPT SELECT age FROM admins
 -- inferred: tuple[int | None]
-```
 
-## A set operation in a derived table
-
-```sql
+-- A set operation in a derived table
 SELECT d.age FROM (SELECT age FROM admins UNION SELECT age FROM users) d
 -- inferred: tuple[int | None]
-```
 
-## RETURNING reads the schema
-
-```sql
+-- RETURNING reads the schema
 INSERT INTO users (name) VALUES ('a') RETURNING id, name, nick, age
 -- inferred: tuple[int, str, str | None, int | None]
 
@@ -84,8 +74,6 @@ INSERT INTO users (name) VALUES ('a') RETURNING *
 -- columns: nick: str | None (TEXT)
 -- columns: age: int | None (INT)
 ```
-
-## RETURNING a written value
 
 A column the statement writes with a value that is never NULL is not NULL in the
 rows it returns. A placeholder can be bound to `None`, so a column written from one
@@ -161,7 +149,7 @@ INSERT INTO posts DEFAULT VALUES RETURNING created_at
 -- inferred: tuple[datetime.datetime]
 ```
 
-## RETURNING after WHERE
+## RETURNING after WHERE and ON CONFLICT
 
 `DELETE` returns the rows its `WHERE` let through. `UPDATE` returns them as `SET`
 leaves them: a column it sets is what it is set to, whatever `WHERE` proved.
@@ -176,8 +164,6 @@ UPDATE users SET name = nick WHERE nick IS NOT NULL RETURNING name, nick
 UPDATE users SET nick = NULL WHERE nick IS NOT NULL RETURNING nick
 -- inferred: tuple[str | None]
 ```
-
-## ON CONFLICT
 
 `EXCLUDED` and the target table are the same row type.
 

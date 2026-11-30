@@ -148,6 +148,7 @@ class Base(BaseModel):
 class Child(Base):
     id: int
 
+# error:
 allowing = SQL[Allowing]("--sql\nSELECT id, name FROM users")
 shared = SQL[Shared]("--sql\nSELECT id, name FROM users")
 spread = SQL[Spread]("--sql\nSELECT id, name FROM users")

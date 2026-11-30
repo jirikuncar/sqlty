@@ -26,7 +26,7 @@ CREATE FUNCTION f() RETURNS integer LANGUAGE sql AS 'SELECT 1';
 CREATE OR REPLACE FUNCTION f() RETURNS text LANGUAGE sql AS 'SELECT ''a''';
 ```
 
-## CREATE TABLE IF NOT EXISTS
+## IF NOT EXISTS and OR REPLACE
 
 ```sql
 SELECT * FROM users
@@ -34,21 +34,15 @@ SELECT * FROM users
 
 SELECT * FROM orders
 -- inferred: tuple[int | None]
-```
 
-## CREATE VIEW IF NOT EXISTS and OR REPLACE
-
-```sql
+-- CREATE VIEW IF NOT EXISTS and OR REPLACE
 SELECT * FROM ids
 -- inferred: tuple[int | None]
 
 SELECT * FROM names
 -- inferred: tuple[int | None, str | None]
-```
 
-## CREATE OR REPLACE FUNCTION
-
-```sql
+-- CREATE OR REPLACE FUNCTION
 SELECT f()
 -- inferred: tuple[str | None]
 ```

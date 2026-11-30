@@ -17,25 +17,19 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Placeholder and NULL arguments are skipped
+## COALESCE skips placeholders and NULL
 
 A placeholder first:
 
 ```sql
 SELECT coalesce(%(since)s, created_at) AS since FROM users
 -- inferred: tuple[datetime.datetime | None]
-```
 
-`NULL` first:
-
-```sql
+-- `NULL` first
 SELECT coalesce(NULL, created_at) AS created_at FROM users
 -- inferred: tuple[datetime.datetime | None]
-```
 
-`GREATEST` and `LEAST` skip them too:
-
-```sql
+-- `GREATEST` and `LEAST` skip them too
 SELECT greatest(%(a)s, NULL, id) AS g, least(NULL, name) AS l FROM users
 -- columns: g: int (INT)
 -- columns: l: str (TEXT)
@@ -44,8 +38,6 @@ SELECT greatest(%(a)s, NULL, id) AS g, least(NULL, name) AS l FROM users
 SELECT coalesce(NULL, %(x)s) AS x
 -- columns: x: None (None)
 ```
-
-## A constant next to a value of unknown type
 
 A parameter or an argument of unknown type can hold any value of the common
 type, so the constants' `Literal` widens to it. `NULL` adds no value.

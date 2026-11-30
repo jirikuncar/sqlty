@@ -25,57 +25,38 @@ FROM t
 -- inferred: tuple[int, int, int, int, int, float, float, float, decimal.Decimal, decimal.Decimal, str, str, str, str, bool, bool, datetime.date, datetime.datetime, datetime.datetime, datetime.datetime, datetime.time, datetime.time, datetime.timedelta, list[int], typing.Any, typing.Any, uuid.UUID]
 ```
 
-## Parameterized string types
-
-VARCHAR(N) and CHAR(N) strip the parameter:
+## Edge types
 
 ```sql
+-- VARCHAR(N) and CHAR(N) strip the parameter:
 SELECT name::VARCHAR(255), code::CHAR(10) FROM t
 -- inferred: tuple[str, str]
-```
 
-## Binary types
-
-```sql
+-- Binary types
 SELECT
     id::INTEGER,
     document::BYTEA,
     image::BLOB
 FROM files
 -- inferred: tuple[int, bytes, bytes]
-```
 
-## Fixed-size array casts
-
-PostgreSQL reads `x::INT[3]` as a cast (the size is ignored), not as a subscript.
-
-```sql
+-- Fixed-size array casts
+-- PostgreSQL reads `x::INT[3]` as a cast (the size is ignored), not as a subscript.
 SELECT a::INT[3], b::TEXT[2][2], c::INT ARRAY[3] FROM t
 -- inferred: tuple[list[int], list[list[str]], list[int]]
-```
 
-## Bare ARRAY cast is invalid
-
-PostgreSQL needs an element type: `INT[]` or `INT ARRAY`, never plain `ARRAY`.
-
-```sql
+-- Bare ARRAY cast is invalid
+-- PostgreSQL needs an element type: `INT[]` or `INT ARRAY`, never plain `ARRAY`.
 SELECT tags::ARRAY FROM t
 -- inferred: None
-```
 
-## MySQL-only types are invalid
-
-This file uses the default PostgreSQL dialect. Outside MySQL, `SET(...)` and
-`UNSIGNED INTEGER` are parse errors, so nothing is inferred.
-
-```sql
+-- MySQL-only types are invalid
+-- This file uses the default PostgreSQL dialect. Outside MySQL, `SET(...)` and
+-- `UNSIGNED INTEGER` are parse errors, so nothing is inferred.
 SELECT CAST(flags AS SET('x', 'y')), CAST(n AS UNSIGNED INTEGER) FROM t
 -- inferred: None
-```
 
-## Unknown type leaves the row type unknown
-
-```sql
+-- Unknown type leaves the row type unknown
 SELECT value::CUSTOM_TYPE FROM t
 -- inferred: None
 ```

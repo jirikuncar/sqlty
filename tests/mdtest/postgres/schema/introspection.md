@@ -9,7 +9,7 @@ declares `NOT NULL` is not optional.
 dialect = "postgres"
 ```
 
-## Indexes, enums and constraints
+## Catalog queries
 
 ```sql
 SELECT c.relname, i.indisunique, i.indisprimary, i.indkey, i.indexprs, i.indpred
@@ -36,11 +36,8 @@ SELECT tc.constraint_name, ccu.table_name, ccu.column_name
 FROM information_schema.table_constraints tc
 JOIN information_schema.constraint_column_usage ccu USING (constraint_name)
 -- inferred: tuple[str | None, str | None, str | None]
-```
 
-## Columns, functions and dependencies
-
-```sql
+-- Columns, functions and dependencies
 SELECT a.attname, a.atttypid, a.attnotnull, a.attidentity, d.adbin
 FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 -- inferred: tuple[str, int, bool, str, str | None]
@@ -61,11 +58,8 @@ SELECT classid, objid, objsubid, refobjid, deptype FROM pg_depend
 
 SELECT objoid, objsubid, description FROM pg_description
 -- inferred: tuple[int, int, str]
-```
 
-## Roles, settings, databases and statistics
-
-```sql
+-- Roles, settings, databases and statistics
 SELECT rolname, rolsuper, rolconnlimit, rolvaliduntil, rolconfig FROM pg_roles
 -- inferred: tuple[str | None, bool | None, int | None, datetime.datetime | None, list[str] | None]
 
@@ -80,11 +74,8 @@ SELECT datname, datcollate, datctype, datlocale, datconnlimit FROM pg_database W
 
 SELECT n_distinct, null_frac, most_common_freqs FROM pg_stats WHERE tablename = 'users' AND attname = 'id'
 -- inferred: tuple[float | None, float | None, list[float] | None]
-```
 
-## Tables, views, types and namespaces
-
-```sql
+-- Tables, views, types and namespaces
 SELECT schemaname, tablename, tableowner, hasindexes FROM pg_tables
 -- inferred: tuple[str | None, str | None, str | None, bool | None]
 

@@ -18,20 +18,16 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Columns and casts
+## Columns, operators, functions and parameters
 
 ```sql
 SELECT tags, extra, 'a=>1'::hstore AS cast FROM items
 -- columns: tags: dict[str, str | None] (HSTORE)
 -- columns: extra: dict[str, str | None] | None (HSTORE)
 -- columns: cast: dict[str, str | None] (HSTORE)
-```
 
-## Operators
-
-`->` is NULL for a missing key; the other operators are NULL only for a NULL operand.
-
-```sql
+-- Operators
+-- `->` is NULL for a missing key; the other operators are NULL only for a NULL operand.
 SELECT tags -> 'a' AS value, tags -> ARRAY['a', 'b'] AS values, tags || extra AS merged, tags - 'a'::text AS without, tags ? 'a' AS has, tags ?& ARRAY['a'] AS has_all, tags ?| ARRAY['a'] AS has_any, tags @> 'a=>1' AS contains, tags <@ extra AS within FROM items
 -- columns: value: str | None (TEXT)
 -- columns: values: list[str] (ARRAY<TEXT>)
@@ -51,19 +47,13 @@ SELECT tags -> 'a' AS value, tags -> ARRAY['a', 'b'] AS values, tags || extra AS
 -- rules: has_any: postgres.hstore.has-keys / postgres.hstore.has-keys
 -- rules: contains: postgres.hstore.contains / postgres.hstore.contains
 -- rules: within: postgres.hstore.contains / postgres.hstore.contains
-```
 
-`||` joins two hstores; with text it is string concatenation:
-
-```sql
+-- `||` joins two hstores; with text it is string concatenation:
 SELECT tags || 'b=>2'::hstore AS merged, tags || name AS text FROM items
 -- columns: merged: dict[str, str | None] (HSTORE)
 -- columns: text: str (TEXT)
-```
 
-## Functions
-
-```sql
+-- Functions
 SELECT akeys(tags) AS keys, hstore_to_matrix(tags) AS pairs, skeys(tags) AS key, svals(tags) AS value, exist(tags, 'a') AS has, delete(tags, 'a') AS without, hstore_to_json(tags) AS json, hstore_to_jsonb(tags) AS jsonb FROM items
 -- columns: keys: list[str] (ARRAY<TEXT>)
 -- columns: pairs: list[list[str]] (ARRAY<ARRAY<TEXT>>)
@@ -94,11 +84,8 @@ SELECT akeys(extra) AS keys, hstore('a', NULL) AS pair, hstore(NULL, name) AS no
 -- A set-returning function reads as a row source:
 SELECT k FROM items, skeys(tags) AS k
 -- columns: k: str (TEXT)
-```
 
-## Parameters
-
-```sql
+-- Parameters
 SELECT id FROM items WHERE tags -> $1 = $2 AND tags ? $3 AND tags ?| $4 AND tags @> $5
 -- params: 1: str (TEXT)
 -- params: 2: str (TEXT)

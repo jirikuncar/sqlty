@@ -16,7 +16,7 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Functions
+## Functions and operators
 
 ```sql
 SELECT similarity(name, 'jo') AS s, word_similarity('jo', name) AS w, strict_word_similarity('jo', email) AS sw, show_trgm(name) AS trigrams, show_limit() AS threshold, similarity_op(name, 'jo') AS similar FROM users
@@ -32,13 +32,9 @@ SELECT similarity(name, 'jo') AS s, word_similarity('jo', name) AS w, strict_wor
 -- rules: trigrams: postgres.pg_trgm.trigrams / postgres.pg_trgm.trigrams
 -- rules: threshold: postgres.pg_trgm.similarity / postgres.pg_trgm.similarity
 -- rules: similar: postgres.pg_trgm.tests / postgres.pg_trgm.tests
-```
 
-## Operators
-
-`%` tests similarity and `<->` gives the distance of two strings.
-
-```sql
+-- Operators
+-- `%` tests similarity and `<->` gives the distance of two strings.
 SELECT name % 'jo' AS similar, name <-> 'jo' AS distance, email <-> name AS maybe FROM users ORDER BY name <-> 'jo'
 -- columns: similar: bool (BOOLEAN)
 -- columns: distance: float (FLOAT)

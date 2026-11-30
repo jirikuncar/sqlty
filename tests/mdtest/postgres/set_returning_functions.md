@@ -18,11 +18,10 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## generate_series
-
-The result follows the type of the bounds.
+## generate_series and unnest
 
 ```sql
+-- The result follows the type of the bounds.
 SELECT * FROM generate_series(1, 3)
 -- columns: generate_series: int (INT)
 
@@ -41,21 +40,14 @@ SELECT * FROM generate_series('2024-01-01'::TIMESTAMP, '2024-01-02'::TIMESTAMP, 
 
 SELECT * FROM generate_series('2024-01-01'::DATE, '2024-01-07'::DATE, INTERVAL '1 day') AS day
 -- columns: day: datetime.datetime (TIMESTAMPTZ)
-```
 
-In the select list, the values have the same types: PostgreSQL has no
-`generate_series` over dates, so it casts them to `timestamptz`.
-
-```sql
+-- In the select list, the values have the same types: PostgreSQL has no
+-- `generate_series` over dates, so it casts them to `timestamptz`.
 SELECT generate_series('2024-01-01'::DATE, '2024-01-07'::DATE, '1 day') AS day
 -- columns: day: datetime.datetime (TIMESTAMPTZ)
-```
 
-## unnest
-
-Each array gives a column of its element type, which can be NULL.
-
-```sql
+-- unnest
+-- Each array gives a column of its element type, which can be NULL.
 SELECT * FROM unnest(ARRAY['a', 'b'])
 -- columns: unnest: str | None (TEXT)
 
@@ -143,27 +135,20 @@ SELECT * FROM json_to_record('{"a": 1}') AS t(a numeric, b date)
 -- columns: b: datetime.date | None (DATE)
 ```
 
-## Text
+## Other set-returning functions
 
 ```sql
 SELECT * FROM regexp_split_to_table('a b c', ' ') AS word
 -- columns: word: str (TEXT)
-```
 
-`string_to_table` gives NULL for the pieces equal to its third argument:
-
-```sql
+-- `string_to_table` gives NULL for the pieces equal to its third argument:
 SELECT * FROM regexp_matches('abc', '(b)(c)', 'g') AS m, string_to_table('a,,b', ',', '') AS piece
 -- columns: m: list[str] (ARRAY<TEXT>)
 -- columns: piece: str | None (TEXT)
-```
 
-## Functions with OUT parameters
-
-A built-in function that returns `record` through OUT parameters, such as
-`ts_stat` or `pg_stat_file`, has those as its columns. Each can be NULL:
-
-```sql
+-- Functions with OUT parameters
+-- A built-in function that returns `record` through OUT parameters, such as
+-- `ts_stat` or `pg_stat_file`, has those as its columns. Each can be NULL:
 SELECT s.word, s.ndoc FROM ts_stat('SELECT to_tsvector(''a b'')') AS s
 -- columns: word: str | None (TEXT)
 -- columns: ndoc: int | None (INT)
@@ -175,14 +160,10 @@ SELECT * FROM pg_stat_file('postmaster.pid')
 -- columns: change: datetime.datetime | None (TIMESTAMPTZ)
 -- columns: creation: datetime.datetime | None (TIMESTAMPTZ)
 -- columns: isdir: bool | None (BOOLEAN)
-```
 
-## Other functions
-
-Any other function in `FROM` is one row source with one column of its result, as
-the rules type it in a select list:
-
-```sql
+-- Other functions
+-- Any other function in `FROM` is one row source with one column of its result, as
+-- the rules type it in a select list:
 SELECT * FROM generate_subscripts(ARRAY[1, 2], 1) AS i, lower('A'), posts, upper(posts.tags[1]) AS tag
 -- columns: i: int (INT)
 -- columns: lower: str (TEXT)
@@ -195,14 +176,10 @@ SELECT * FROM generate_subscripts(ARRAY[1, 2], 1) AS i, lower('A'), posts, upper
 -- An aggregate is not allowed in `FROM`, so its star stays unknown:
 SELECT * FROM count(1)
 -- columns: *: None (None)
-```
 
-## Several in a select list
-
-PostgreSQL runs the set-returning functions of one select list in lockstep and
-pads the shorter ones with NULL, so each of them can be NULL. One alone cannot.
-
-```sql
+-- Several in a select list
+-- PostgreSQL runs the set-returning functions of one select list in lockstep and
+-- pads the shorter ones with NULL, so each of them can be NULL. One alone cannot.
 SELECT generate_series(1, 2) AS a, unnest(tags) AS tag, unnest(tags) || '!' AS loud, COALESCE(generate_series(1, 3), 0) AS c, id FROM posts
 -- columns: a: int | None (INT)
 -- columns: tag: str | None (TEXT)
@@ -213,24 +190,16 @@ SELECT generate_series(1, 2) AS a, unnest(tags) AS tag, unnest(tags) || '!' AS l
 SELECT generate_series(1, id) AS n, id FROM posts
 -- columns: n: int (INT)
 -- columns: id: int (INT)
-```
 
-## JSON_TABLE
-
-PostgreSQL 17's `JSON_TABLE` takes its columns from its `COLUMNS` clause.
-
-```sql
+-- JSON_TABLE
+-- PostgreSQL 17's `JSON_TABLE` takes its columns from its `COLUMNS` clause.
 SELECT jt.x, jt.n FROM JSON_TABLE('[1, {}]'::jsonb, '$[*]' COLUMNS (n FOR ORDINALITY, x int PATH '$')) AS jt
 -- columns: x: int | None (INT)
 -- columns: n: int (INT)
-```
 
-## XMLTABLE
-
-`XMLTABLE` takes its columns from its `COLUMNS` clause too. A column is NULL where
-its path matches nothing, unless it is `NOT NULL` or has a constant `DEFAULT`:
-
-```sql
+-- XMLTABLE
+-- `XMLTABLE` takes its columns from its `COLUMNS` clause too. A column is NULL where
+-- its path matches nothing, unless it is `NOT NULL` or has a constant `DEFAULT`:
 SELECT * FROM XMLTABLE('/r/i' PASSING ('<r><i a="1">x</i></r>'::xml) COLUMNS n FOR ORDINALITY, a int PATH '@a', v text PATH '.' NOT NULL, d text PATH 'd' DEFAULT '-') AS x
 -- columns: n: int (INT)
 -- columns: a: int | None (INT)
@@ -251,14 +220,10 @@ SELECT xmltable.a FROM XMLTABLE('/r' PASSING (XMLPARSE(DOCUMENT '<r a="1"/>')) C
 SELECT * FROM XMLTABLE('/r' PASSING ('<r/>'::xml) COLUMNS a int, b numeric(5, 2)) AS x(p, q)
 -- columns: p: int | None (INT)
 -- columns: q: decimal.Decimal | None (DECIMAL(5, 2))
-```
 
-## Stars
-
-`*` and `t.*` expand to the columns of a function in `FROM`, with or without
-`WITH ORDINALITY`, and to the columns of a `JSON_TABLE`.
-
-```sql
+-- Stars
+-- `*` and `t.*` expand to the columns of a function in `FROM`, with or without
+-- `WITH ORDINALITY`, and to the columns of a `JSON_TABLE`.
 SELECT * FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS u(x, o)
 -- columns: x: int | None (INT)
 -- columns: o: int (BIGINT)
@@ -275,11 +240,8 @@ SELECT p.id, jt.* FROM posts p, JSON_TABLE(p.doc, '$.items[*]' COLUMNS (n FOR OR
 -- columns: id: int (INT)
 -- columns: n: int (INT)
 -- columns: name: str | None (TEXT)
-```
 
-## Input validation
-
-```sql
+-- Input validation
 SELECT * FROM pg_input_error_info('42000000000', 'integer')
 -- columns: message: str | None (TEXT)
 -- columns: detail: str | None (TEXT)

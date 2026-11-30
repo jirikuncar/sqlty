@@ -1,5 +1,7 @@
 # PARTITION OF, INHERITS and LIKE
 
+A table that comes from a parent, an `INHERITS` list or a `LIKE` copies its columns.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"

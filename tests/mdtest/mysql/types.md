@@ -1,5 +1,7 @@
 # MySQL Types
 
+Casts and the column types of a schema decide the Python type of a MySQL query's columns.
+
 ```toml
 [tool.sqlty]
 dialect = "mysql"
@@ -16,12 +18,9 @@ SELECT CAST(a AS SIGNED), CAST(b AS UNSIGNED INTEGER), CAST(c AS YEAR) FROM t
 -- MySQL's only array type is the `... ARRAY` cast used by multi-valued indexes.
 SELECT CAST(doc->'$.zips' AS UNSIGNED ARRAY) FROM t
 -- inferred: tuple[list[int] | None]
-```
 
-`UNSIGNED` applies to `DECIMAL` (or `DEC`), not to its synonyms `NUMERIC` and
-`FIXED`, so nothing is inferred.
-
-```sql
+-- `UNSIGNED` applies to `DECIMAL` (or `DEC`), not to its synonyms `NUMERIC` and
+-- `FIXED`, so nothing is inferred.
 SELECT CAST(a AS NUMERIC(8,3) UNSIGNED), CAST(b AS FIXED UNSIGNED) FROM t
 -- inferred: None
 
@@ -78,25 +77,19 @@ SELECT * FROM int_items
 -- columns: e: int | None (BIGINT)
 -- columns: f: int | None (INT(11))
 -- columns: g: int | None (YEAR)
-```
 
-`UNSIGNED` columns are spelled with a `U` prefix (`INT UNSIGNED` is `UINT`), and
-`FLOAT UNSIGNED` becomes `UDOUBLE`. They map to the same Python types as their
-signed forms.
-
-```sql
+-- `UNSIGNED` columns are spelled with a `U` prefix (`INT UNSIGNED` is `UINT`), and
+-- `FLOAT UNSIGNED` becomes `UDOUBLE`. They map to the same Python types as their
+-- signed forms.
 SELECT * FROM unsigned_items
 -- inferred: tuple[int | None, int | None, float | None, decimal.Decimal | None]
 -- columns: a: int | None (UINT)
 -- columns: b: int | None (UBIGINT(20))
 -- columns: c: float | None (UDOUBLE)
 -- columns: d: decimal.Decimal | None (UDECIMAL(10, 2))
-```
 
-`INT3 UNSIGNED` and `MIDDLEINT UNSIGNED` are `UMEDIUMINT`. `ZEROFILL` implies
-`UNSIGNED`.
-
-```sql
+-- `INT3 UNSIGNED` and `MIDDLEINT UNSIGNED` are `UMEDIUMINT`. `ZEROFILL` implies
+-- `UNSIGNED`.
 SELECT * FROM zerofill_items
 -- inferred: tuple[int | None, int | None, int | None, int | None]
 -- columns: a: int | None (UMEDIUMINT)
@@ -176,12 +169,9 @@ SELECT * FROM temporal_items
 
 SELECT a, c, d, e, g, h, i FROM temporal_items
 -- inferred: tuple[float | None, datetime.datetime | None, datetime.datetime | None, typing.Literal['x', 'y'] | None, typing.Any, bytes | None, str | None]
-```
 
-A MySQL `TIME` spans `-838:59:59` to `838:59:59`, and PyMySQL, mysqlclient and
-mysql-connector load it as `datetime.timedelta`, not `datetime.time`.
-
-```sql
+-- A MySQL `TIME` spans `-838:59:59` to `838:59:59`, and PyMySQL, mysqlclient and
+-- mysql-connector load it as `datetime.timedelta`, not `datetime.time`.
 SELECT length, TIMEDIFF(NOW(), NOW()) AS d, CAST('10:00' AS TIME) AS c FROM shifts
 -- columns: length: datetime.timedelta (TIME)
 -- columns: d: datetime.timedelta (TIME)

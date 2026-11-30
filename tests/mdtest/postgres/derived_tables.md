@@ -25,11 +25,10 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## CTEs
-
-A CTE exposes its columns, with their nullability, to the query that reads it.
+## CTEs and derived tables
 
 ```sql
+-- A CTE exposes its columns, with their nullability, to the query that reads it.
 WITH recent AS (SELECT id, name FROM users)
 SELECT id, name FROM recent
 -- inferred: tuple[int, str]
@@ -69,13 +68,9 @@ SELECT id, name, email FROM new_user
 WITH users AS (SELECT 1 AS other)
 SELECT other FROM users
 -- inferred: tuple[int]
-```
 
-## Derived tables
-
-A derived table exposes its columns like a CTE, with an alias list or a star.
-
-```sql
+-- Derived tables
+-- A derived table exposes its columns like a CTE, with an alias list or a star.
 SELECT t.id, t.name FROM (SELECT id, name FROM users) AS t
 -- inferred: tuple[int, str]
 

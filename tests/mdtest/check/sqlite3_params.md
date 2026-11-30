@@ -12,16 +12,16 @@ dialect = "sqlite"
 schema = "schema.sql"
 ```
 
-## Positional parameters
-
-A `str` or `bytes` is a sequence to sqlite3, one parameter per item, so only its length is
-wrong; a number or a date as the parameters is rejected. SQLite columns hold any type, so a
-`bytes` or `date` for an `INTEGER` column is not reported, but NULL for `NOT NULL` and the counts are.
+## Positional and named parameters
 
 ```python
 import sqlite3
 from datetime import date
 
+# Positional parameters
+# A `str` or `bytes` is a sequence to sqlite3, one parameter per item, so only its length is
+# wrong; a number or a date as the parameters is rejected. SQLite columns hold any type, so a
+# `bytes` or `date` for an `INTEGER` column is not reported, but NULL for `NOT NULL` and the counts are.
 conn = sqlite3.connect("app.db")
 cur = conn.cursor()
 cur.execute("SELECT id FROM users WHERE id = ?", (1,))
@@ -39,15 +39,9 @@ def find(conn: sqlite3.Connection, user_id: int, name: str) -> None:
     conn.execute("SELECT id FROM users WHERE name = ?", name)
     # error: [param-type-mismatch] "parameters are a single int, which sqlite3 rejects"
     conn.execute("SELECT id FROM users WHERE id = ?", user_id)
-```
 
-## Named placeholders
-
-`:name`, `@name` and `$name` placeholders take a dict.
-
-```python
-import sqlite3
-
+# Named placeholders
+# `:name`, `@name` and `$name` placeholders take a dict.
 with sqlite3.connect("app.db") as conn:
     conn.execute("SELECT id FROM users WHERE id = :id", {"id": 1})
     conn.execute("SELECT id FROM users WHERE id = :id", {"id": b"1"})
@@ -60,3 +54,4 @@ with sqlite3.connect("app.db") as conn:
     # error: [param-count-mismatch] "call is missing parameter 'other'"
     conn.execute("SELECT id FROM users WHERE id = @id OR id = $other", {"id": 1})
 ```
+

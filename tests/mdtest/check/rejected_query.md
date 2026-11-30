@@ -58,22 +58,17 @@ CREATE TABLE d (j JSONB, js JSON, u UUID, tx TEXT, i INT, b BOOLEAN NOT NULL);
 from sqlty import SQL
 
 # error: [rejected-query] "argument types JSONB and TEXT cannot be matched"
-a = SQL("--sql\nSELECT coalesce(j, tx) FROM d")
+v1 = SQL("--sql\nSELECT coalesce(j, tx) FROM d")
 # error: [rejected-query] "argument types UUID and TEXT cannot be matched"
-b = SQL("--sql\nSELECT coalesce(u, tx) FROM d")
+v2 = SQL("--sql\nSELECT coalesce(u, tx) FROM d")
 # error: [rejected-query] "CASE types JSONB and TEXT cannot be matched"
-c = SQL("--sql\nSELECT CASE WHEN b THEN j ELSE tx END FROM d")
+v3 = SQL("--sql\nSELECT CASE WHEN b THEN j ELSE tx END FROM d")
 # error: [rejected-query] "argument types UUID and JSONB cannot be matched"
-e = SQL("--sql\nSELECT coalesce(u, j) FROM d")
+v4 = SQL("--sql\nSELECT coalesce(u, j) FROM d")
 # error: [rejected-query] "argument types JSON and INT cannot be matched"
-f = SQL("--sql\nSELECT coalesce(js, i) FROM d")
-```
+v5 = SQL("--sql\nSELECT coalesce(js, i) FROM d")
 
-```python
-from sqlty import SQL
-
-# error:
-a = SQL("--sql\nSELECT coalesce(j, js), coalesce(u, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'), coalesce(j, '{}'), coalesce(u, $1) FROM d")
+v6 = SQL("--sql\nSELECT coalesce(j, js), coalesce(u, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'), coalesce(j, '{}'), coalesce(u, $1) FROM d")
 ```
 
 A rejected expression has no type:

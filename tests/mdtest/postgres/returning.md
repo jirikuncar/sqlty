@@ -7,7 +7,7 @@ INSERT, UPDATE, DELETE and MERGE return the rows `RETURNING` names, so the query
 dialect = "postgres"
 ```
 
-## INSERT RETURNING
+## INSERT
 
 ```sql
 INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com')
@@ -24,11 +24,8 @@ INSERT INTO users (name, email)
 VALUES ('Alice', 'alice@example.com'), ('Bob', 'bob@example.com')
 RETURNING id::INTEGER, name::TEXT
 -- inferred: tuple[int, str]
-```
 
-## INSERT ON CONFLICT RETURNING
-
-```sql
+-- INSERT ON CONFLICT RETURNING
 INSERT INTO users (email, name)
 VALUES ('alice@example.com', 'Alice')
 ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
@@ -84,7 +81,7 @@ INSERT INTO tickets (id, title) OVERRIDING SYSTEM VALUE VALUES (%s, %s)
 -- params: 2: str (TEXT) NOT NULL
 ```
 
-## UPDATE RETURNING
+## UPDATE, DELETE, WITH and MERGE
 
 ```sql
 UPDATE users SET name = 'Bob' WHERE id = 1
@@ -102,11 +99,8 @@ FROM shipments s
 WHERE o.id = s.order_id
 RETURNING o.id::INTEGER, o.status::TEXT, s.tracking_number::TEXT
 -- inferred: tuple[int, str, str]
-```
 
-## DELETE RETURNING
-
-```sql
+-- DELETE RETURNING
 DELETE FROM users WHERE active = false
 RETURNING id::INTEGER
 -- inferred: tuple[int]
@@ -114,18 +108,12 @@ RETURNING id::INTEGER
 DELETE FROM users WHERE last_login < NOW() - INTERVAL '1 year'
 RETURNING id::INTEGER, name::TEXT, email::TEXT, last_login::TIMESTAMP
 -- inferred: tuple[int, str, str, datetime.datetime]
-```
 
-`RETURNING` directly after the table name is a clause, not a table alias.
-
-```sql
+-- `RETURNING` directly after the table name is a clause, not a table alias.
 DELETE FROM users RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-## WITH before a DELETE, UPDATE or INSERT
-
-```sql
+-- WITH before a DELETE, UPDATE or INSERT
 WITH stale AS (SELECT id FROM sessions WHERE expired)
 DELETE FROM users USING stale WHERE users.id = stale.id
 RETURNING users.id::INTEGER, users.name::TEXT
@@ -140,23 +128,16 @@ WITH incoming AS (SELECT 'Alice' AS name)
 INSERT INTO users (name) SELECT name FROM incoming
 RETURNING id::INTEGER, name::TEXT
 -- inferred: tuple[int, str]
-```
 
-## MERGE RETURNING
-
-`MERGE ... RETURNING` needs PostgreSQL 17 or later.
-
-```sql
+-- MERGE RETURNING
+-- `MERGE ... RETURNING` needs PostgreSQL 17 or later.
 MERGE INTO users u USING staged s ON u.id = s.id
 WHEN MATCHED THEN UPDATE SET name = s.name
 WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.id, s.name)
 RETURNING merge_action(), u.id::INTEGER, u.name::TEXT
 -- inferred: tuple[str, int, str]
-```
 
-`merge_action()` is the command run for the row: `INSERT`, `UPDATE` or `DELETE`.
-
-```sql
+-- `merge_action()` is the command run for the row: `INSERT`, `UPDATE` or `DELETE`.
 MERGE INTO users
 USING updates ON users.id = updates.id
 WHEN MATCHED THEN DELETE
@@ -169,6 +150,7 @@ RETURNING merge_action() AS action, id::INTEGER
 ## MERGE RETURNING * returns the source's columns, then the target's
 
 `schema.sql`:
+
 ```sql
 CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
 CREATE TABLE staged (id INTEGER NOT NULL, note TEXT NOT NULL);
@@ -210,11 +192,8 @@ RETURNING merge_action() AS action, s.id AS staged_id, s.note, u.id
 -- columns: staged_id: int | None (INT)
 -- columns: note: str | None (TEXT)
 -- columns: id: int (INT)
-```
 
-`DO NOTHING` returns no row, so it leaves the source's columns as they are.
-
-```sql
+-- `DO NOTHING` returns no row, so it leaves the source's columns as they are.
 MERGE INTO users u USING staged s ON u.id = s.id
 WHEN MATCHED THEN DELETE
 WHEN NOT MATCHED BY SOURCE THEN DO NOTHING
@@ -226,6 +205,7 @@ RETURNING s.id AS staged_id, u.id
 ## RETURNING * expands the target table from the schema
 
 `schema.sql`:
+
 ```sql
 CREATE TABLE users (id INTEGER, name TEXT);
 ```
@@ -281,23 +261,18 @@ UPDATE child c SET note = 'x' FROM parent p WHERE p.id = c.parent_id RETURNING *
 -- columns: grand_id: int (INT)
 ```
 
-## RETURNING * without a schema
-
-The columns are unknown, so there is no column list.
+## Without a schema, types and expressions
 
 ```sql
+-- The columns are unknown, so there is no column list.
 UPDATE users SET name = 'John' RETURNING *
 -- columns: *: None (None)
 
 DELETE FROM users WHERE active = false RETURNING *
 -- columns: *: None (None)
-```
 
-## Statements without RETURNING have no row type
-
-The inner `SELECT` of an `INSERT ... SELECT` feeds the insert; the statement itself returns no rows.
-
-```sql
+-- Statements without RETURNING have no row type
+-- The inner `SELECT` of an `INSERT ... SELECT` feeds the insert; the statement itself returns no rows.
 INSERT INTO users (name) VALUES ('test')
 -- inferred: None
 
@@ -323,13 +298,9 @@ DELETE FROM users WHERE id = 1
 
 INSERT INTO users (name) VALUES ('John')
 -- columns: None
-```
 
-## RETURNING column types
-
-Each returned column has a Python type and the SQL type it comes from.
-
-```sql
+-- RETURNING column types
+-- Each returned column has a Python type and the SQL type it comes from.
 UPDATE users
 SET name = 'John', age = 30, active = true
 WHERE id = 1
@@ -371,13 +342,9 @@ SET config = '{"key": "value"}'::jsonb
 RETURNING id::INTEGER, config::JSONB
 -- columns: id: int (INT)
 -- columns: config: typing.Any (JSONB)
-```
 
-## RETURNING expressions
-
-An expression without an alias is named after its function.
-
-```sql
+-- RETURNING expressions
+-- An expression without an alias is named after its function.
 UPDATE products
 SET price = price * 1.1
 RETURNING id::INTEGER, (price * 1.1)::FLOAT
@@ -390,13 +357,9 @@ RETURNING id::INTEGER, (price * 1.1)::FLOAT AS new_price, UPPER(name)::TEXT AS u
 -- columns: id: int (INT)
 -- columns: new_price: float (DOUBLE)
 -- columns: upper_name: str (TEXT)
-```
 
-## Complex statements with RETURNING
-
-The row type does not depend on how complicated the rest of the statement is: subqueries, joins, CTEs, `CASE`, `LATERAL` and window functions around it change nothing.
-
-```sql
+-- Complex statements with RETURNING
+-- The row type does not depend on how complicated the rest of the statement is: subqueries, joins, CTEs, `CASE`, `LATERAL` and window functions around it change nothing.
 DELETE FROM orders
 USING users, products
 WHERE orders.user_id = users.id

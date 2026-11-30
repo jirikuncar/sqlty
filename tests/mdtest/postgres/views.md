@@ -49,62 +49,41 @@ ALTER TABLE altered ADD COLUMN note TEXT;
 ```sql
 SELECT id, name FROM user_names
 -- inferred: tuple[int, str]
-```
 
-`SELECT *` and qualified columns work too:
-
-```sql
+-- `SELECT *` and qualified columns work too:
 SELECT * FROM user_names
 -- inferred: tuple[int, str]
 
 SELECT v.name FROM user_names v
 -- inferred: tuple[str]
-```
 
-## Column list, aliases and expressions
-
-```sql
+-- Column list, aliases and expressions
 SELECT uid, orders, spent FROM order_stats
 -- inferred: tuple[int | None, int, decimal.Decimal | None]
 
 SELECT order_id, label FROM labelled
 -- inferred: tuple[int, str | None]
-```
 
-## Views over views
-
-```sql
+-- Views over views
 SELECT name FROM adult_names
 -- inferred: tuple[str]
-```
 
-## CREATE OR REPLACE, materialized views and qualified names
-
-The last definition wins, and `public.v` matches `v`.
-
-```sql
+-- CREATE OR REPLACE, materialized views and qualified names
+-- The last definition wins, and `public.v` matches `v`.
 SELECT id, name FROM public.v
 -- inferred: tuple[int, str]
 
 SELECT age, n FROM counts
 -- inferred: tuple[int | None, int]
-```
 
-## pg_dump style views
-
-Parenthesised joins and qualified names, as `pg_dump` writes them.
-
-```sql
+-- pg_dump style views
+-- Parenthesised joins and qualified names, as `pg_dump` writes them.
 SELECT name, total FROM user_orders
 -- inferred: tuple[str, decimal.Decimal]
-```
 
-## Unresolvable columns stay unknown
-
-A column the schema cannot type is unknown, as it is in a CTE; the rest of the
-view still resolves.
-
-```sql
+-- Unresolvable columns stay unknown
+-- A column the schema cannot type is unknown, as it is in a CTE; the rest of the
+-- view still resolves.
 SELECT id, name, next_id, missing_column FROM mixed
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
@@ -113,15 +92,11 @@ SELECT id, name, next_id, missing_column FROM mixed
 
 SELECT * FROM opaque
 -- columns: *: None (None)
-```
 
-## CREATE TABLE ... AS
-
-A table created from a query has the query's column names and types. It has no
-constraints, so every column can be NULL and a value a `CHECK` limited may now be
-any text. An `ALTER TABLE` that changes its columns makes them unknown.
-
-```sql
+-- CREATE TABLE ... AS
+-- A table created from a query has the query's column names and types. It has no
+-- constraints, so every column can be NULL and a value a `CHECK` limited may now be
+-- any text. An `ALTER TABLE` that changes its columns makes them unknown.
 SELECT * FROM users_backup
 -- columns: id: int | None (INT)
 -- columns: name: str | None (TEXT)

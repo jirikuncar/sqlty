@@ -58,11 +58,8 @@ ALTER TABLE base ADD COLUMN age INTEGER;
 ```sql
 SELECT * FROM add_col
 -- inferred: tuple[int, str | None, int, datetime.datetime | None]
-```
 
-`DROP COLUMN`, with `IF EXISTS`:
-
-```sql
+-- `DROP COLUMN`, with `IF EXISTS`:
 SELECT * FROM drop_col
 -- inferred: tuple[int, str | None]
 ```
@@ -79,12 +76,9 @@ SELECT id, name FROM rename_col
 ```sql
 SELECT * FROM events
 -- inferred: tuple[int | None, typing.Any, datetime.datetime | None]
-```
 
-`SET` and `DROP NOT NULL` are kept in the catalog, but do not change an inferred type yet, and
-`SET DEFAULT` changes nothing:
-
-```sql
+-- `SET` and `DROP NOT NULL` are kept in the catalog, but do not change an inferred type yet, and
+-- `SET DEFAULT` changes nothing:
 SELECT * FROM nullability
 -- inferred: tuple[int, str | None, int | None]
 ```
@@ -96,12 +90,9 @@ SELECT * FROM nullability
 ```sql
 SELECT id, balance FROM wallets
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-`ONLY` is read through, and `ALTER TABLE IF EXISTS` on a table the schema does not define is
-skipped:
-
-```sql
+-- `ONLY` is read through, and `ALTER TABLE IF EXISTS` on a table the schema does not define is
+-- skipped:
 SELECT * FROM only_t
 -- inferred: tuple[int | None, str | None]
 

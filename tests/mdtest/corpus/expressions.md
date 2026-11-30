@@ -24,45 +24,27 @@ CREATE TABLE counters (id SERIAL PRIMARY KEY, step INTEGER NOT NULL);
 CREATE TABLE ticks (id INTEGER PRIMARY KEY, step INTEGER);
 ```
 
-## CASE with a NULL branch, with and without a cast
-
-The `CASE` takes the type of its other branch, and casting it keeps the NULL; `float` is
-double precision.
+## NULL through operators, functions and casts
 
 ```sql
+-- `CASE` takes the type of its other branch, and casting it keeps the NULL; `float` is double precision.
 SELECT t.id,
        CASE WHEN t.amount = 0 THEN NULL ELSE t.price - t.amount END AS delta,
        CASE WHEN t.amount = 0 THEN NULL ELSE (t.price - t.amount)::float END AS delta_f,
        (CASE WHEN t.amount = 0 THEN NULL ELSE t.price - t.amount END)::float AS delta_cast
 FROM trades t
 -- inferred: tuple[int, decimal.Decimal | None, float | None, float | None]
-```
 
-## Square root of a nullable column
-
-`|/` is strict: NULL in, NULL out.
-
-```sql
+-- `|/` is strict: NULL in, NULL out.
 SELECT |/ n AS root_n, |/ m AS root_m FROM test_sqrt
 -- inferred: tuple[float | None, float]
-```
 
-## User-defined function
-
-A PL/pgSQL function can `RETURN NULL` for any declared return type, so its result is
-nullable.
-
-```sql
+-- A PL/pgSQL function can `RETURN NULL` for any declared return type.
 SELECT mark_email_verified($1) AS result
 -- inferred: tuple[str | None]
 -- params: 1: uuid.UUID (UUID)
-```
 
-## SERIAL in arithmetic
-
-`SERIAL` is `integer` with a default, so it adds like one.
-
-```sql
+-- `SERIAL` is `integer` with a default, so it adds like one.
 SELECT id + step AS next_id FROM counters
 -- inferred: tuple[int]
 ```

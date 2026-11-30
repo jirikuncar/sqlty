@@ -1,5 +1,7 @@
 # Unknown column type is written as str
 
+A column or function sqlty does not know has no type, and it leaves the whole row unknown.
+
 `schema.sql`:
 
 ```sql
@@ -30,27 +32,23 @@ query = "--sql\nSELECT some_extension_function(id) AS x FROM users"
 # rewritten: query = "--sql\nSELECT some_extension_function(id) AS x FROM users"
 ```
 
-## One unknown column leaves the whole row unknown
+## Unknown columns and functions
 
 ```sql
+-- One unknown column leaves the whole row unknown
 SELECT id, some_extension_function(id) AS x, name FROM users
 -- inferred: None
 -- columns: id: int (INT)
 -- columns: x: None (None)
 -- columns: name: str (TEXT)
-```
 
-## Unknown schema and cast types
-
-```sql
+-- Unknown schema and cast types
 SELECT id, location FROM users
 -- inferred: None
 
 SELECT id, name::CUSTOM_TYPE FROM users
 -- inferred: None
 ```
-
-## lower and upper only type strings
 
 A range (or any other non-string) argument has no `str` result.
 

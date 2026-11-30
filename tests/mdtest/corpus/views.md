@@ -34,31 +34,21 @@ CREATE VIEW v_join AS
     LEFT JOIN member_team mt ON mt.member_id = m.id;
 ```
 
-## View over a LEFT JOIN
-
-The view keeps the preserved side non-null and the optional side nullable.
+## View columns
 
 ```sql
+-- The view keeps the preserved side non-null and the optional side nullable.
 SELECT mid, tid FROM v_join
 -- inferred: tuple[int, int | None]
-```
 
-## Scalar subquery in a view
-
-A scalar subquery that finds no row yields NULL, so the view column is nullable although
-`tax_codes.name` is NOT NULL.
-
-```sql
+-- A scalar subquery that finds no row yields NULL, so the view column is nullable although
+-- `tax_codes.name` is NOT NULL.
 SELECT product_id, description FROM product_view
 -- inferred: tuple[int, str | None]
-```
 
-## UNION view with one nullable branch
-
-`first_name` is NOT NULL in one branch and nullable in the other, so the view column is
-nullable.
-
-```sql
+-- `first_name` is NOT NULL in one branch and nullable in the other, so the view column is
+-- nullable.
 SELECT id, first_name FROM v_union_mixed
 -- inferred: tuple[int, str | None]
 ```
+

@@ -25,7 +25,7 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## NUMERIC is Decimal
+## Column types
 
 ```sql
 SELECT total FROM orders
@@ -34,68 +34,46 @@ SELECT total FROM orders
 -- Fractional literals and `AVG` are `Decimal` too.
 SELECT 1.5, AVG(total), AVG(total::DOUBLE PRECISION) FROM orders
 -- inferred: tuple[decimal.Decimal, decimal.Decimal | None, float | None]
-```
 
-## JSON holds any value
-
-```sql
+-- JSON holds any value
 SELECT '[]'::jsonb AS tags
 -- inferred: tuple[typing.Any]
 
 -- So do the JSON functions.
 SELECT to_jsonb(id), jsonb_agg(id), jsonb_build_object('a', id) FROM users
 -- inferred: tuple[typing.Any, typing.Any, typing.Any]
-```
 
-## Arrays keep their element type
-
-```sql
+-- Arrays keep their element type
 SELECT ARRAY[name]::text[] AS names FROM users
 -- inferred: tuple[list[str]]
 
 SELECT '{}'::numeric[], '{}'::int[][], '{}'::jsonb[]
 -- inferred: tuple[list[decimal.Decimal], list[list[int]], list[typing.Any]]
-```
 
-## inet and cidr
-
-```sql
+-- inet and cidr
 SELECT '1.2.3.4'::inet, '1.2.3.0/24'::cidr
 -- inferred: tuple[ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface, ipaddress.IPv4Network | ipaddress.IPv6Network]
-```
 
-A literal prefixed with its type name, like `INET '1.2.3.4'`, types like the
-cast and is named after the type.
-
-```sql
+-- A literal prefixed with its type name, like `INET '1.2.3.4'`, types like the
+-- cast and is named after the type.
 SELECT INET '10.0.0.1', CIDR '10.0.0.0/8', MACADDR '08:00:2b:01:02:03'
 -- columns: inet: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface (INET)
 -- columns: cidr: ipaddress.IPv4Network | ipaddress.IPv6Network (CIDR)
 -- columns: macaddr: str (MACADDR)
-```
 
-`macaddr8` is `str` too.
-
-```sql
+-- `macaddr8` is `str` too.
 SELECT '08:00:2b:01:02:03:04:05'::macaddr8 AS m
 -- columns: m: str (MACADDR8)
-```
 
-## Records are tuples
-
-A row constructor, `ROW(...)` or `(a, b)`, is an anonymous `record`. psycopg
-loads it as a tuple, of strings in the default text format, so its fields
-are `Any`.
-
-```sql
+-- Records are tuples
+-- A row constructor, `ROW(...)` or `(a, b)`, is an anonymous `record`. psycopg
+-- loads it as a tuple, of strings in the default text format, so its fields
+-- are `Any`.
 SELECT ROW(1, 'a'), (1, 'a') AS pair
 -- columns: row: tuple[typing.Any, ...] (RECORD)
 -- columns: pair: tuple[typing.Any, ...] (RECORD)
-```
 
-## Text-like types are str
-
-```sql
+-- Text-like types are str
 SELECT 'a'::citext, 'a'::name, 'a'::xml, 'a'::tsvector, 'a'::money, 'a'::macaddr
 -- inferred: tuple[str, str, str, str, str, str]
 
@@ -105,19 +83,13 @@ SELECT citext 'a', name 'a', money '1', bpchar 'a'
 -- columns: name: str (NAME)
 -- columns: money: str (MONEY)
 -- columns: bpchar: str (BPCHAR)
-```
 
-`X'41'` and `B'101'` are bit strings.
-
-```sql
+-- `X'41'` and `B'101'` are bit strings.
 SELECT X'41' AS a, B'101' AS b
 -- columns: a: str (BIT)
 -- columns: b: str (BIT)
-```
 
-`0x1F` is an integer, as are digits grouped with `_`.
-
-```sql
+-- `0x1F` is an integer, as are digits grouped with `_`.
 SELECT 0x1F AS a, 0x1F + 1 AS b, 1_000 AS c, 0xFFFFFFFFFFFFFFFF AS d
 -- columns: a: int (None)
 -- columns: b: int (INT)

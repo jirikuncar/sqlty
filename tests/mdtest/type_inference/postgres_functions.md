@@ -23,9 +23,10 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Fixed types
+## Return types
 
 ```sql
+-- Fixed types
 SELECT
     current_setting('timezone') AS tz,
     left(name, 1) AS initial,
@@ -61,8 +62,6 @@ SELECT trim_array(tags, 1) AS a, array_sample(tags, 1) AS b, array_shuffle(tags)
 -- columns: j: datetime.datetime | None (TIMESTAMPTZ)
 ```
 
-## Types that follow the arguments
-
 PostgreSQL 17's `random(min, max)` returns the type of its bounds.
 
 ```sql
@@ -76,11 +75,8 @@ SELECT sum(small) AS a, sum(id) AS b, sum(big) AS c, sum(ratio) AS d FROM users
 -- columns: b: int | None (BIGINT)
 -- columns: c: decimal.Decimal | None (DECIMAL)
 -- columns: d: float | None (DOUBLE)
-```
 
-`lower` and `upper` stay `TEXT` for anything that is not a range.
-
-```sql
+-- `lower` and `upper` stay `TEXT` for anything that is not a range.
 SELECT lower(valid) AS a, upper(valid) AS b, upper(day) AS c, lower(name) AS d FROM users
 -- columns: a: datetime.datetime | None (TIMESTAMPTZ)
 -- columns: b: datetime.datetime | None (TIMESTAMPTZ)

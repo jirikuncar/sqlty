@@ -31,14 +31,7 @@ CREATE TABLE owners (id INTEGER PRIMARY KEY, item_id INTEGER);
 schema = "schema.sql"
 ```
 
-## COALESCE over a checked group
-
-```sql
-SELECT COALESCE(a_id, b_id) AS ref, COALESCE(b_id, a_id, 0) AS ref2, COALESCE(x, y) AS xy, z FROM items
--- inferred: tuple[int, int, int, int]
-```
-
-## The other column of a group where one is NULL
+## A group where one column is NULL
 
 Where a condition proves the other columns of a group NULL, the one left is
 set: in a `CASE` branch, or after `WHERE ... IS NULL`.
@@ -52,18 +45,16 @@ SELECT b_id FROM items WHERE a_id IS NULL
 
 SELECT CASE WHEN a_id IS NOT NULL THEN a_id ELSE x END AS r, b_id FROM items WHERE x IS NULL
 -- inferred: tuple[int | None, int | None]
-```
 
-## Columns outside a group stay nullable
+-- COALESCE over a checked group is set
+SELECT COALESCE(a_id, b_id) AS ref, COALESCE(b_id, a_id, 0) AS ref2, COALESCE(x, y) AS xy, z FROM items
+-- inferred: tuple[int, int, int, int]
 
-```sql
+-- Columns outside a group stay nullable
 SELECT COALESCE(a_id, x) AS r, a_id, COALESCE(note, 'none') AS n FROM items
 -- inferred: tuple[int | None, int | None, str]
-```
 
-## A null-extended row has every column NULL
-
-```sql
+-- A null-extended row has every column NULL
 SELECT COALESCE(i.a_id, i.b_id) AS ref FROM owners o LEFT JOIN items i ON i.id = o.item_id
 -- inferred: tuple[int | None]
 ```
@@ -113,9 +104,10 @@ CREATE TABLE other (
 );
 ```
 
-### WHERE
+### WHERE and CASE pick a variant
 
 ```sql
+-- WHERE and CASE pick a variant
 SELECT card_last4, iban FROM payments WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
 
@@ -128,19 +120,14 @@ SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 -- The columns of an alias list are matched to the `CHECK` by position:
 SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-### CASE
-
-```sql
+-- CASE
 SELECT CASE kind WHEN 'card' THEN card_last4 ELSE iban END AS account FROM payments
 -- inferred: tuple[str]
 
 SELECT CASE WHEN kind = 'card' THEN card_last4 ELSE 'none' END AS last4 FROM payments
 -- inferred: tuple[str]
 ```
-
-### Where WHERE makes the row present
 
 A `WHERE` that a null-extended row fails, such as `p.kind = 'card'`, keeps only the rows
 the join matched, so the `CHECK` holds for them. So does one that proves a nullable
@@ -153,8 +140,6 @@ SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id W
 SELECT card_last4 FROM loose WHERE kind = 'card'
 -- inferred: tuple[str]
 ```
-
-### What is not narrowed
 
 Without a condition on `kind`, under `OR` that keeps both arms, on the side an outer join
 null-extends, or where the `CHECK` can be NULL (`loose.kind` is nullable, and `OR` keeps

@@ -36,23 +36,12 @@ A listed rule that suppresses nothing is reported.
 from sqlty import SQL
 
 # error: [unused-ignore] "'# sqlty: ignore[select-star]' suppresses no diagnostic"
-q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[select-star]
-```
+v1 = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[select-star]
 
-A comment that suppresses a diagnostic is not reported.
+# A comment that suppresses a diagnostic is not reported.
+v2 = SQL[tuple[int]]("--sql\nSELECT * FROM users")  # sqlty: ignore[select-star-no-schema]
 
-```python
-from sqlty import SQL
-
-# error:
-q = SQL[tuple[int]]("--sql\nSELECT * FROM users")  # sqlty: ignore[select-star-no-schema]
-```
-
-Each listed rule is checked separately.
-
-```python
-from sqlty import SQL
-
+# Each listed rule is checked separately.
 # error: [unused-ignore] "'# sqlty: ignore[select-star]' suppresses no diagnostic"
-q = SQL[tuple[int]]("--sql\nSELECT * FROM users")  # sqlty: ignore[select-star, select-star-no-schema]
+v3 = SQL[tuple[int]]("--sql\nSELECT * FROM users")  # sqlty: ignore[select-star, select-star-no-schema]
 ```

@@ -37,17 +37,7 @@ from sqlty import SQL
 def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
 ```
 
-## Literal sql.SQL
-
-```python
-from psycopg import sql
-from db import fetch_all
-
-# error: [column-type-mismatch]
-names = fetch_all(sql.SQL("SELECT id FROM users"), str)
-```
-
-## A field that nothing fills
+## Literal sql.SQL, unfilled fields and format()
 
 `{}` and `{name}` are fields of `.format()`. Without it, psycopg sends them as they are,
 and the query does not parse.
@@ -56,19 +46,15 @@ and the query does not parse.
 from psycopg import sql
 from db import fetch_all
 
+# error: [column-type-mismatch]
+names = fetch_all(sql.SQL("SELECT id FROM users"), str)
 # error: [unparsed-query] "query does not parse: Expected: identifier, found: { at Line: 1, Column: 18; `{}` is a `.format()` field: fill it with `sql.SQL(...).format(...)`, or pass a value as `%s`"
 fetch_all(sql.SQL("UPDATE users SET {} WHERE id = 1 RETURNING id"), int)
 # error: [unparsed-query] "query does not parse: Expected: an expression, found: { at Line: 1, Column: 35; `{name}` is a `.format()` field: fill it with `sql.SQL(...).format(...)`, or pass a value as `%s`"
 fetch_all(sql.SQL("SELECT id FROM users WHERE name = {name}"), int)
 fetch_all(sql.SQL("UPDATE users SET {} WHERE id = 1 RETURNING id").format(sql.SQL("name = 'x'")), int)
-```
 
-## format() with identifiers, joins and placeholders
-
-```python
-from psycopg import sql
-from db import fetch_all
-
+# identifiers, joins and placeholders
 query = sql.SQL("SELECT {cols} FROM {table} WHERE id = {id}").format(
     cols=sql.SQL(", ").join([sql.Identifier("id"), sql.Identifier("name")]),
     table=sql.Identifier("users"),

@@ -16,14 +16,14 @@ dialect = "sqlite"
 schema = "schema.sql"
 ```
 
-## Connections and cursors
-
-A connection or cursor is checked awaited, in `async with`, or by its annotation.
+## Connections, cursors and unrecognised receivers
 
 ```python
 import aiosqlite
 from aiosqlite import Connection
 
+# Connections and cursors
+# A connection or cursor is checked awaited, in `async with`, or by its annotation.
 async def awaited() -> None:
     db = await aiosqlite.connect("app.db")
     await db.execute("SELECT id FROM users WHERE id = ?", (1,))
@@ -65,13 +65,8 @@ async def remove(db: Connection) -> None:
 async def update(cur: aiosqlite.Cursor) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     await cur.execute("UPDATE users SET age = ? WHERE id = ?", (1,))
-```
 
-## Unrecognised receivers are skipped
-
-```python
-import aiosqlite
-
+# Unrecognised receivers are skipped
 async def remove(db, other: "aiosqlite.Connection") -> None:
     await db.execute("DELETE FROM users WHERE id = ?")
     await other.execute("DELETE FROM users WHERE id = ?")
@@ -84,3 +79,4 @@ class Repository:
         await self.db.execute("DELETE FROM users WHERE id = ?")
 # error:
 ```
+

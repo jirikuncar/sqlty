@@ -9,13 +9,6 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## array_agg over a LEFT JOIN
-
-Every group has a row, so the array is not NULL. A book without authors aggregates a NULL
-name into `{NULL}`, but sqlty does not track the nullability of array elements: an array
-is `list[T]` wherever it comes from, as a `text[]` column can hold NULLs too. Typing
-elements `T | None` everywhere would make every array column noisy to read.
-
 `schema.sql`:
 
 ```sql
@@ -25,48 +18,36 @@ CREATE TABLE book_authors (
     book_id BIGINT NOT NULL REFERENCES books(id),
     author_id BIGINT NOT NULL REFERENCES authors(id)
 );
+CREATE TABLE segments (length FLOAT NOT NULL);
+CREATE TABLE ticket (id INTEGER PRIMARY KEY, price NUMERIC(10, 2) NOT NULL, status TEXT NOT NULL);
+CREATE TABLE my_table (col INTEGER NOT NULL);
 ```
 
+## Aggregates over no rows and arrays
+
 ```sql
+-- Every group has a row, so the array is not NULL. A book without authors aggregates a NULL
+-- name into `{NULL}`, but sqlty does not track the nullability of array elements: an array
+-- is `list[T]` wherever it comes from, as a `text[]` column can hold NULLs too. Typing
+-- elements `T | None` everywhere would make every array column noisy to read.
 SELECT b.id, b.title, array_agg(a.name)::TEXT[] AS author_names
 FROM books b
 LEFT JOIN book_authors ba ON ba.book_id = b.id
 LEFT JOIN authors a ON a.id = ba.author_id
 GROUP BY b.id, b.title
 -- inferred: tuple[int, str, list[str]]
-```
 
-## Other aggregates over no rows
-
-Each aggregate other than `count` is NULL over no rows.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE authors (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE segments (length FLOAT NOT NULL);
-CREATE TABLE ticket (id INTEGER PRIMARY KEY, price NUMERIC(10, 2) NOT NULL, status TEXT NOT NULL);
-CREATE TABLE my_table (col INTEGER NOT NULL);
-```
-
-`string_agg(text, text)` returns text.
-
-```sql
+-- Each aggregate other than `count` is NULL over no rows.
+-- `string_agg(text, text)` returns text.
 SELECT string_agg(name, ', ' ORDER BY name) AS names FROM authors
 -- inferred: tuple[str | None]
-```
 
-`sum(double precision)` is double precision; `FLOAT` without a precision is double precision.
-
-```sql
+-- `sum(double precision)` is double precision; `FLOAT` without a precision is double precision.
 SELECT SUM(length) AS total FROM segments
 -- inferred: tuple[float | None]
-```
 
-`sum(numeric)` is numeric, NULL when no row passes the filter; `<> ALL ($1)` takes a text
-array.
-
-```sql
+-- `sum(numeric)` is numeric, NULL when no row passes the filter; `<> ALL ($1)` takes a text
+-- array.
 SELECT SUM(price) AS presale_orders_platform_fee FROM ticket t WHERE t.status <> ALL ($1)
 -- inferred: tuple[decimal.Decimal | None]
 -- params: 1: list[str] (ARRAY<TEXT>)
@@ -80,3 +61,4 @@ WITH x AS (
 SELECT x.col1, x.col2 FROM x
 -- inferred: tuple[list[int] | None, list[int] | None]
 ```
+

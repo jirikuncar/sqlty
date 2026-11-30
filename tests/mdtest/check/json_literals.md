@@ -18,7 +18,7 @@ CREATE TABLE orders (
 );
 ```
 
-## Literal-valued members and constants fit their base type
+## Literal-valued members and constants fit their base type, a wrong scalar does not
 
 ```python
 from typing import TypedDict
@@ -50,14 +50,6 @@ SELECT id, jsonb_build_object('status', status, 'priority', priority) AS doc FRO
 
 constants = SQL[MetaRow]("""--sql
 SELECT jsonb_build_object('kind', 'order', 'version', 1) AS doc FROM orders""")
-```
-
-## A wrong scalar is still reported
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
 
 
 class Doc(TypedDict):

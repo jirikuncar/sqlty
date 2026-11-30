@@ -16,17 +16,23 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-## Cursors
-
-A cursor of a connection, or a function that takes one. A single value binds to the
-one `%s`, so `%s` takes a sequence and `%(name)s` a mapping. `executemany` checks
-each row, and a row may be a single value too. A cursor class and a prepared cursor
-are cursors, and so is one from a blocking pool.
+## rustmy cursors, pools and helpers
 
 ```python
 import rustmy
 from rustmy.cursors import DictCursor, PreparedCursor
+from rustmy import aio
+from rustmy.aio.connections import connect
+from rustmy.aio.pool import create_pool
+from sqlty import SQL
+from sqlty.drivers import rustmy as typed
+from sqlty.drivers.rustmy import execute, execute_async, scalar, scalar_async
 
+# Cursors
+# A cursor of a connection, or a function that takes one. A single value binds to the
+# one `%s`, so `%s` takes a sequence and `%(name)s` a mapping. `executemany` checks
+# each row, and a row may be a single value too. A cursor class and a prepared cursor
+# are cursors, and so is one from a blocking pool.
 with rustmy.connect(host="localhost", database="app") as conn:
     with conn.cursor() as cur:
         cur.execute("SELECT id FROM users WHERE id = %s", (1,))
@@ -85,18 +91,10 @@ pool = rustmy.Pool(host="localhost", database="app")
 with pool.acquire() as pooled, pooled.cursor() as pooled_cur:
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
     pooled_cur.execute("SELECT id FROM users WHERE id = %s")
-```
 
-## asyncio and pools
-
-`rustmy.aio` connections, cursors and pools, and the connections a pool lends, also
-when imported from the defining modules.
-
-```python
-from rustmy import aio
-from rustmy.aio.connections import connect
-from rustmy.aio.pool import create_pool
-
+# asyncio and pools
+# `rustmy.aio` connections, cursors and pools, and the connections a pool lends, also
+# when imported from the defining modules.
 async def main() -> None:
     conn = await aio.connect(host="localhost", database="app")
     async with conn.cursor() as cur:
@@ -120,20 +118,10 @@ async def imported() -> None:
         async with leased.cursor() as other:
             # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
             await other.execute("SELECT id FROM users WHERE id = %s")
-```
 
-## The `sqlty.drivers.rustmy` helpers
-
-`execute`, `scalar` and their `_async` versions are checked like the cursor methods. A
-single value is the parameters of `execute`, and of `scalar` unless it is a row type.
-
-```python
-import rustmy
-from rustmy import aio
-from sqlty import SQL
-from sqlty.drivers import rustmy as typed
-from sqlty.drivers.rustmy import execute, execute_async, scalar, scalar_async
-
+# The `sqlty.drivers.rustmy` helpers
+# `execute`, `scalar` and their `_async` versions are checked like the cursor methods. A
+# single value is the parameters of `execute`, and of `scalar` unless it is a row type.
 BY_ID = SQL[tuple[str]]("-- sql\nSELECT name FROM users WHERE id = %s AND age = %s")
 
 def run(conn: rustmy.Connection, ids: tuple[int, int], user_id: int) -> None:
@@ -168,3 +156,4 @@ async def run_async(conn: aio.Connection) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 0"
     await scalar_async(conn, BY_ID)
 ```
+

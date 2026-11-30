@@ -1,46 +1,36 @@
 # PostgreSQL Aggregate Functions
 
+Aggregates have their own result types, and a cast picks the Python type when sqlty cannot.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
-## COUNT star returns int
+## Single aggregates
 
 ```sql
 SELECT COUNT(*) FROM users
 -- inferred: tuple[int]
-```
 
-## COUNT DISTINCT returns int
-
-```sql
+-- COUNT DISTINCT returns int
 SELECT COUNT(DISTINCT email)::INTEGER FROM users
 -- inferred: tuple[int]
-```
 
-## SUM without cast or schema defaults to Decimal
-
-```sql
+-- SUM without cast or schema defaults to Decimal
 SELECT SUM(amount) FROM orders
 -- inferred: tuple[decimal.Decimal | None]
-```
 
-## AVG of an unknown column is Decimal
-
-```sql
+-- AVG of an unknown column is Decimal
 SELECT AVG(score) FROM tests
 -- inferred: None
-```
 
-## SUM with explicit cast
-
-```sql
+-- SUM with explicit cast
 SELECT SUM(quantity)::INTEGER FROM order_items
 -- inferred: tuple[int | None]
 ```
 
-## Mixed aggregates
+## Several aggregates in one query
 
 ```sql
 SELECT
@@ -51,11 +41,8 @@ SELECT
     MAX(created_at)::TIMESTAMP
 FROM orders
 -- inferred: tuple[int, float | None, float | None, datetime.datetime | None, datetime.datetime | None]
-```
 
-## GROUP BY with multiple aggregates
-
-```sql
+-- GROUP BY with multiple aggregates
 SELECT
     department::TEXT,
     COUNT(*)::INTEGER,
@@ -66,11 +53,8 @@ FROM employees
 GROUP BY department
 HAVING COUNT(*) > 5
 -- inferred: tuple[str, int, float, datetime.date, float]
-```
 
-## Aggregates over CASE and STRING_AGG
-
-```sql
+-- Aggregates over CASE and STRING_AGG
 SELECT
     category::TEXT,
     SUM(CASE WHEN active THEN 1 ELSE 0 END)::INTEGER

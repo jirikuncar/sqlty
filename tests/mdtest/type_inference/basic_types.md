@@ -1,6 +1,8 @@
 # Type Inference: Basic Types
 
-## Integer types
+A cast gives a column its Python type. Without casts the row type is unknown.
+
+## Casts decide the row type
 
 ```sql
 SELECT id::INTEGER FROM users
@@ -9,24 +11,13 @@ SELECT id::INTEGER FROM users
 -- All integer-like SQL types map to Python `int`:
 SELECT a::INTEGER, b::BIGINT, c::SMALLINT, d::TINYINT FROM t
 -- inferred: tuple[int, int, int, int]
-```
 
-## Text, float and boolean types
-
-```sql
 SELECT name::TEXT, email::VARCHAR, code::CHAR FROM users
 -- inferred: tuple[str, str, str]
 
 SELECT price::FLOAT, score::DOUBLE, rating::DECIMAL FROM products
 -- inferred: tuple[float, float, decimal.Decimal]
 
-SELECT active::BOOLEAN FROM users
--- inferred: tuple[bool]
-```
-
-## Mixed types in one query
-
-```sql
 SELECT
     id::INTEGER,
     name::TEXT,
@@ -35,42 +26,26 @@ SELECT
     COUNT(*)::INTEGER
 FROM products
 -- inferred: tuple[int, str, float, bool, int]
-```
 
-## No explicit casts leaves the row type unknown
-
-```sql
+-- No explicit casts leaves the row type unknown
 SELECT id, name FROM users
 -- inferred: None
-```
 
-## Single column returns single-element tuple
-
-```sql
+-- Single column returns single-element tuple
 SELECT COUNT(*) FROM users
 -- inferred: tuple[int]
-```
 
-## Invalid SQL and plain INSERT return None
-
-```sql
+-- Invalid SQL and plain INSERT return None
 INVALID SQL QUERY
 -- inferred: None
 
 INSERT INTO users VALUES (1, 'test')
 -- inferred: None
-```
 
-## RETURNING clause
-
-```sql
+-- RETURNING clause
 UPDATE users SET name = 'test' RETURNING id::INTEGER, name::TEXT
 -- inferred: tuple[int, str]
-```
 
-## Datetime types
-
-```sql
 SELECT
     birth_date::DATE,
     created_at::TIMESTAMP,
@@ -81,21 +56,10 @@ SELECT
     duration::INTERVAL
 FROM events
 -- inferred: tuple[datetime.date, datetime.datetime, datetime.datetime, datetime.datetime, datetime.time, datetime.time, datetime.timedelta]
-```
-
-## UUID type
-
-```sql
-SELECT user_id::UUID FROM users
--- inferred: tuple[uuid.UUID]
 
 SELECT user_id::UUID, name::TEXT FROM users
 -- inferred: tuple[uuid.UUID, str]
-```
 
-## Collection types
-
-```sql
 SELECT tags::INT[], metadata::JSON, extra::JSONB FROM t
 -- inferred: tuple[list[int], typing.Any, typing.Any]
 ```

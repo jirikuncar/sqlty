@@ -165,12 +165,9 @@ SELECT u.id FROM first_user() AS u
 
 SELECT lo, hi FROM bounds(3)
 -- inferred: tuple[int | None, int | None]
-```
 
-The same function under `LATERAL` reads the relations before it, and a `LEFT JOIN`
-makes its columns nullable.
-
-```sql
+-- The same function under `LATERAL` reads the relations before it, and a `LEFT JOIN`
+-- makes its columns nullable.
 SELECT a.seen, b.id FROM users u
 CROSS JOIN LATERAL active_users('2024-01-01') AS a
 LEFT JOIN LATERAL all_users() AS b ON b.id = u.id
@@ -178,11 +175,8 @@ LEFT JOIN LATERAL all_users() AS b ON b.id = u.id
 
 SELECT b.id FROM users u, LATERAL all_users() AS b
 -- inferred: tuple[int]
-```
 
-`SETOF` a view gives the view's columns:
-
-```sql
+-- `SETOF` a view gives the view's columns:
 SELECT * FROM named_users()
 -- inferred: tuple[int, str]
 ```
@@ -242,12 +236,9 @@ SELECT * FROM accepted('{1}')
 
 SELECT a.admitted FROM admission('{1}') AS a
 -- inferred: tuple[bool | None]
-```
 
-A type named `support` is the return type, not a `SUPPORT` hint, and `pg_dump`
-writes a large estimate in exponent form.
-
-```sql
+-- A type named `support` is the return type, not a `SUPPORT` hint, and `pg_dump`
+-- writes a large estimate in exponent form.
 SELECT id FROM tickets()
 -- inferred: tuple[int]
 ```

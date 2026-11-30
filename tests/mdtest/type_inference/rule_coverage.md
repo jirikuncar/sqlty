@@ -26,9 +26,10 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-### Aggregates
+### Rules by kind
 
 ```sql
+-- Aggregates
 SELECT AVG(d) AS avg_real, AVG(iv) AS avg_interval, AVG(i4) AS avg, AVG(NULL) AS avg_untyped,
     MIN(i4) AS min, SUM(iv) AS sum, SUM(i8) AS sum_exact, SUM(r) AS sum_real,
     SUM(d) AS sum_double, MIN(vc) AS min_varchar
@@ -43,11 +44,8 @@ FROM t
 -- rules: sum_real: postgres.aggregate.sum-real / postgres.aggregate.sum-real
 -- rules: sum_double: postgres.aggregate.sum-double / postgres.aggregate.sum-double
 -- rules: min_varchar: postgres.aggregate.min-max-varchar / postgres.aggregate.min-max-varchar
-```
 
-### Arithmetic
-
-```sql
+-- Arithmetic
 SELECT n ^ 2 AS power_numeric, i4 ^ n AS power_integer_numeric, d ^ 2 AS power,
     r + r AS reals, r + i4 AS real_and_other, i4 + r AS other_and_real,
     i4 / i8 AS division, tx / tx AS division_other
@@ -60,11 +58,8 @@ FROM t
 -- rules: other_and_real: postgres.arithmetic.other-and-real / postgres.arithmetic.other-and-real
 -- rules: division: postgres.arithmetic.division / postgres.arithmetic.division
 -- rules: division_other: postgres.arithmetic.division-other / postgres.arithmetic.division-other
-```
 
-### Dates and times
-
-```sql
+-- Dates and times
 SELECT dt + iv AS date_interval, ts + iv AS timestamp_interval, iv + dt AS interval_date,
     iv + ts AS interval_timestamp, i4 + dt AS days_date, dt + tm AS date_time,
     tm + dt AS time_date, dt + ttz AS date_timetz, ttz + dt AS timetz_date,
@@ -91,11 +86,8 @@ FROM t
 -- rules: intervals: postgres.datetime.intervals / postgres.datetime.intervals
 -- rules: interval_scaled: postgres.datetime.interval-scaled / postgres.datetime.interval-scaled
 -- rules: scaled_interval: postgres.datetime.scaled-interval / postgres.datetime.scaled-interval
-```
 
-### Network addresses, bits and ranges
-
-```sql
+-- Network addresses, bits and ranges
 SELECT ip - ip AS difference, ip + 1 AS "offset", 1 + ip AS offset_left,
     ip << cn AS address_shift, '10.0.0.0/8' >> ip AS address_shift_right,
     ip & ip AS address_mask, '255.0.0.0' & ip AS address_mask_right, i4 & i8 AS integers,
@@ -116,22 +108,16 @@ FROM t
 -- rules: set_operations: postgres.range.set-operations / postgres.range.set-operations
 -- rules: not: postgres.bitwise.not / postgres.bitwise.not
 -- rules: absolute: postgres.math.absolute / postgres.math.absolute
-```
 
-### Comparison, logic and patterns
-
-```sql
+-- Comparison, logic and patterns
 SELECT i4 = i8 AS comparison, b AND b AS and_or, tx ~ 'a' AS pattern, ia @> ia AS containment
 FROM t
 -- rules: comparison: common.comparison / common.comparison
 -- rules: and_or: common.logical.and-or / common.logical.and-or
 -- rules: pattern: common.pattern / common.pattern
 -- rules: containment: common.containment / common.containment
-```
 
-### Concatenation
-
-```sql
+-- Concatenation
 SELECT jb || jb AS jsonb, '{}' || jb AS jsonb_right, ia || ia AS arrays, ia || 1 AS array,
     1 || ia AS array_right, bt || bt AS bytea, tx || i4 AS text, i4 || tx AS text_right
 FROM t
@@ -143,11 +129,8 @@ FROM t
 -- rules: bytea: postgres.concat.bytea / postgres.concat.bytea
 -- rules: text: common.concat.text / common.concat.text
 -- rules: text_right: common.concat.text-right / common.concat.text-right
-```
 
-### JSON
-
-```sql
+-- JSON
 SELECT j -> 'a' AS arrow_json, tx -> 'a' AS arrow, j #> '{a}' AS hash_arrow_json,
     jb #> '{a}' AS hash_arrow_jsonb, tx #> '{a}' AS hash_arrow, j ->> 'a' AS long_arrow_json,
     j #>> '{a}' AS hash_long_arrow_json, tx ->> 'a' AS long_arrow,
@@ -170,11 +153,8 @@ FROM t
 -- rules: key_exists: postgres.json.key-exists / postgres.json.key-exists
 -- rules: keys_exist: postgres.json.keys-exist / postgres.json.keys-exist
 -- rules: contains: postgres.json.contains / postgres.json.contains
-```
 
-### Text search and geometry
-
-```sql
+-- Text search and geometry
 SELECT tq && tq AS tq_and, tq || tq AS tq_or, tv || tv AS tv_concat, tq <-> tq AS tq_phrase,
     length(pt) AS path_length, ts_headline(jb, tq) AS headline
 FROM t
@@ -184,11 +164,8 @@ FROM t
 -- rules: tq_phrase: postgres.textsearch.followed-by / postgres.textsearch.followed-by
 -- rules: path_length: postgres.geometry.length / postgres.geometry.length
 -- rules: headline: postgres.textsearch.headline-json / postgres.textsearch.headline-json
-```
 
-### Money, log locations, bit strings and shapes
-
-```sql
+-- Money, log locations, bit strings and shapes
 SELECT 1::money + 2::money AS amount, 1::money / 2::money AS ratio, 1::money * 2 AS scaled, 2 * 1::money AS scaled_right, '1/0'::pg_lsn - '0/1'::pg_lsn AS lsn_difference, '1/0'::pg_lsn + 1 AS lsn_offset, 1 + '1/0'::pg_lsn AS lsn_offset_left, B'10' & B'01' AS bits, B'10' << 1 AS bits_shift, B'10' || B'01' AS bits_concat, '08:00:2b:01:02:03'::macaddr & '08:00:2b:01:02:03'::macaddr AS mac, rg << rg AS strictly_left, '{[1,2)}'::int4multirange + '{[3,4)}'::int4multirange AS multirange_set, |/ d AS roots, !! tq AS tq_negate, 'a' ~<~ tx AS pattern FROM t
 -- rules: amount: postgres.money.amount / postgres.money.amount
 -- rules: ratio: postgres.money.ratio / postgres.money.ratio
@@ -220,19 +197,14 @@ SELECT pt + pt AS path_concat, '(1,1)'::point + '(1,1)'::point AS translate, '(1
 -- rules: path_length_operator: postgres.geometry.length-operator / postgres.geometry.length-operator
 -- rules: point_count: postgres.geometry.point-count / postgres.geometry.point-count
 -- rules: orientation: postgres.geometry.orientation / postgres.geometry.orientation
-```
 
-### Argument types
-
-```sql
+-- Argument types
 SELECT ts_headline('english', jb, tq) AS headline, string_agg(bt, bt) AS bytes, age(x) AS xid_age
 FROM t
 -- rules: headline: postgres.textsearch.headline-json-config / postgres.textsearch.headline-json-config
 -- rules: bytes: postgres.aggregate.string-agg-bytea / postgres.aggregate.string-agg-bytea
 -- rules: xid_age: postgres.system.age-xid / postgres.system.age-xid
 ```
-
-### Built-in functions
 
 Each built-in function a rule types, one call per rule.
 
@@ -778,19 +750,17 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-### Aggregates
+### Rules by kind
 
 ```sql
+-- Aggregates
 SELECT SUM(i) AS sum_exact, SUM(d) AS sum_approximate, BIT_AND(vb) AS bit_binary, AVG(tx) AS avg_approximate FROM t
 -- rules: sum_exact: mysql.aggregate.sum-exact / mysql.aggregate.sum-exact
 -- rules: sum_approximate: mysql.aggregate.sum-approximate / mysql.aggregate.sum-approximate
 -- rules: bit_binary: mysql.aggregate.bit-binary / mysql.aggregate.bit-binary
 -- rules: avg_approximate: mysql.aggregate.avg-approximate / mysql.aggregate.avg-approximate
-```
 
-### Operators and functions
-
-```sql
+-- Operators and functions
 SELECT i / n AS division, vb / 1 AS division_other, i % vb AS modulo_other,
     ui + n AS converted, n + ui AS converted_right, ui % 2 AS modulo_converted,
     i % ui AS modulo_converted_right, -ui AS negate_integer, -tx AS negate_double,
@@ -829,8 +799,6 @@ FROM t
 -- rules: round_other: mysql.numeric.round-other / mysql.numeric.round-other
 -- rules: not: mysql.bitwise.not / mysql.bitwise.not
 ```
-
-### Built-in functions
 
 Each built-in function a rule types, one call per rule.
 
@@ -1035,16 +1003,14 @@ dialect = "sqlite"
 schema = "schema.sql"
 ```
 
-### Aggregates
+### Rules by kind
 
 ```sql
+-- Aggregates
 SELECT SUM(i) AS sum FROM t
 -- rules: sum: common.aggregate.sum / common.aggregate.sum
-```
 
-### Operators and functions
-
-```sql
+-- Operators and functions
 SELECT i & i AS bitwise, i / i AS division, tx -> '$.a' AS arrow, tx ->> '$.a' AS long_arrow,
     json_extract(tx, '$.a') AS extract, tx GLOB 'a*' AS glob, ~i AS "not"
 FROM t
@@ -1068,8 +1034,6 @@ FROM t
 -- rules: abs_converted: sqlite.math.abs-converted / sqlite.math.abs-converted
 -- rules: sum_converted: sqlite.aggregate.sum-converted / sqlite.aggregate.sum-converted
 ```
-
-### Built-in functions
 
 Each built-in function a rule types, one call per rule.
 

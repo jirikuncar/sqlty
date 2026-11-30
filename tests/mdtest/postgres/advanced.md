@@ -1,11 +1,13 @@
 # PostgreSQL Advanced Queries
 
+Window functions, set operations and a real-world query keep the row type of their casts.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
-## Window function — ROW_NUMBER
+## Window functions and LATERAL
 
 ```sql
 SELECT
@@ -14,11 +16,8 @@ SELECT
     ROW_NUMBER() OVER (ORDER BY created_at)::INTEGER
 FROM users
 -- inferred: tuple[int, str, int]
-```
 
-## Window functions — RANK and PARTITION BY
-
-```sql
+-- Window functions — RANK and PARTITION BY
 SELECT
     id::INTEGER,
     score::FLOAT,
@@ -33,22 +32,16 @@ SELECT
     ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at)::INTEGER
 FROM posts
 -- inferred: tuple[int, int, int]
-```
 
-## Window function — running total
-
-```sql
+-- Window function — running total
 SELECT
     id::INTEGER,
     amount::FLOAT,
     SUM(amount) OVER (ORDER BY created_at)::FLOAT
 FROM transactions
 -- inferred: tuple[int, float, float]
-```
 
-## LATERAL join
-
-```sql
+-- LATERAL join
 SELECT
     u.id::INTEGER,
     u.name::TEXT,
@@ -65,36 +58,27 @@ CROSS JOIN LATERAL (
 -- inferred: tuple[int, str, float, datetime.datetime]
 ```
 
-## UNION
+## Set operations
 
 ```sql
 SELECT id::INTEGER, name::TEXT, 'user'::TEXT as type FROM users
 UNION
 SELECT id::INTEGER, name::TEXT, 'admin'::TEXT as type FROM admins
 -- inferred: tuple[int, str, str]
-```
 
-## UNION ALL
-
-```sql
+-- UNION ALL
 SELECT id::INTEGER, email::TEXT FROM users
 UNION ALL
 SELECT id::INTEGER, email::TEXT FROM archived_users
 -- inferred: tuple[int, str]
-```
 
-## INTERSECT
-
-```sql
+-- INTERSECT
 SELECT user_id::INTEGER FROM orders WHERE total > 100
 INTERSECT
 SELECT user_id::INTEGER FROM premium_users
 -- inferred: tuple[int]
-```
 
-## EXCEPT
-
-```sql
+-- EXCEPT
 SELECT id::INTEGER FROM users
 EXCEPT
 SELECT user_id::INTEGER FROM banned_users

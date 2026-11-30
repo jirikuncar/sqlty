@@ -1,8 +1,11 @@
 # Datetime Type Inference
 
-## Each datetime type infers its Python type
+Each datetime SQL type, cast or typed literal, infers its Python `datetime` type.
+
+## Datetime types and typed literals
 
 ```sql
+-- Each datetime type infers its Python type
 SELECT created_at::TIMESTAMP FROM events
 -- inferred: tuple[datetime.datetime]
 
@@ -14,16 +17,11 @@ SELECT start_time::TIME FROM schedule
 
 SELECT duration::INTERVAL FROM tasks
 -- inferred: tuple[datetime.timedelta]
-```
 
-## Multiple datetime types
-
-```sql
+-- Multiple datetime types
 SELECT created_at::TIMESTAMP, birth_date::DATE, start_time::TIME FROM users
 -- inferred: tuple[datetime.datetime, datetime.date, datetime.time]
 ```
-
-## Typed string literals
 
 A literal prefixed with its type, like `DATE '2024-01-01'`, has that type.
 
