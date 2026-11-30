@@ -2,7 +2,7 @@
 //! it does and typed the same: a window frame's `EXCLUDE` and postfix `ISNULL` in PostgreSQL
 //! and SQLite, MySQL's `!x`, infix `MOD`, `SOUNDS LIKE`, `INTERVAL(n, n1, ...)`, `LOCK IN
 //! SHARE MODE`, its `CHAR(n USING charset)` and the comma-separated tables of its `UPDATE`, and
-//! `BETWEEN SYMMETRIC`, `AT LOCAL`, `COLLATION FOR`, `substring(x similar p escape e)`, the
+//! `BETWEEN SYMMETRIC`, PostgreSQL operators such as `^<@` or `?~`, `AT LOCAL`, `COLLATION FOR`, `substring(x similar p escape e)`, the
 //! SQL/JSON clauses after a path, `json_array(SELECT ...)`, the XML functions' keywords and the
 //! order of XMLTABLE's column options, PostgreSQL's `(composite).*`, as the field `"*"` the
 //! analyzer expands, and its `SET CONSTRAINTS` and `DO` statements, as statements that return
@@ -76,6 +76,11 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
                 )),
                 _ => edits.push((tokens[i].start, tokens[last].end, String::new())),
             }
+        } else if let Some(edit) = (dialect == SqlDialect::Postgres)
+            .then(|| split_operator(sql, tokens, i))
+            .flatten()
+        {
+            edits.push(edit);
         } else if dialect == SqlDialect::Postgres
             && is(i, Kind::Close)
             && symbol(i + 1, ".")
@@ -245,7 +250,7 @@ const STARTS: &[&str] = &[
 ];
 
 /// Whether `token` can start a construct [`respell`] edits: one of [`STARTS`], the `)`
-/// of PostgreSQL's `(composite).*`, or MySQL's `!`.
+/// of PostgreSQL's `(composite).*`, the `^` or `?` of its operators, or MySQL's `!`.
 fn may_respell(sql: &str, token: &Token, dialect: SqlDialect) -> bool {
     let text = &sql[token.start..token.end];
     match token.kind {
@@ -253,9 +258,44 @@ fn may_respell(sql: &str, token: &Token, dialect: SqlDialect) -> bool {
             .iter()
             .any(|start| start.len() == text.len() && start.eq_ignore_ascii_case(text)),
         Kind::Close => dialect == SqlDialect::Postgres,
-        Kind::Other => dialect == SqlDialect::MySql && text == "!",
+        Kind::Other => match dialect {
+            SqlDialect::MySql => text == "!",
+            SqlDialect::Postgres => text == "^" || text == "?",
+            _ => false,
+        },
         Kind::Open | Kind::Comma => false,
     }
+}
+
+/// The operators starting with `^` or `?` that sqlparser reads as one token.
+const WHOLE: [&str; 7] = ["^@", "?|", "?||", "?&", "?-", "?-|", "?#"];
+
+/// A PostgreSQL operator starting with `^` or `?` that sqlparser splits, such as ltree's `^<@`
+/// or `?~`, as `OPERATOR("?~")`, which it reads as one.
+fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
+    let operator_char = |j: usize| {
+        tokens.get(j).is_some_and(|t| {
+            t.kind == Kind::Other
+                && t.end == t.start + 1
+                && b"+-*/<>=~!@#%^&|`?".contains(&sql.as_bytes()[t.start])
+        })
+    };
+    let joined = |j: usize| tokens[j].start == tokens[j - 1].end;
+    if i > 0 && joined(i) && operator_char(i - 1) {
+        return None;
+    }
+    let mut end = i;
+    while operator_char(end + 1) && joined(end + 1) {
+        end += 1;
+    }
+    let operator = &sql[tokens[i].start..tokens[end].end];
+    (end > i && !WHOLE.contains(&operator)).then(|| {
+        (
+            tokens[i].start,
+            tokens[end].end,
+            format!("OPERATOR(\"{operator}\")"),
+        )
+    })
 }
 
 /// SQLite's `0X1F` or `0x_1F`, which sqlparser reads as `0 AS X1F` or `0 AS x_1F`, as the
