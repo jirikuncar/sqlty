@@ -1,0 +1,80 @@
+package engine
+
+import (
+	"errors"
+	"unicode/utf8"
+)
+
+// Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
+type Column struct {
+	Name       string  `json:"name"`
+	SQLType    *string `json:"sql_type"`
+	PythonType *string `json:"python_type"`
+	Nullable   *bool   `json:"nullable"`
+}
+
+// Param is a placeholder of a query, $1 being Index 1.
+type Param struct {
+	Index    int     `json:"index"`
+	Name     *string `json:"name"`
+	SQLType  *string `json:"sql_type"`
+	Nullable *bool   `json:"nullable"`
+}
+
+// Diagnostic is what sqlty check reports on a query; Start and End are byte offsets.
+type Diagnostic struct {
+	Rule     string `json:"rule"`
+	Message  string `json:"message"`
+	Severity string `json:"severity"`
+	Start    int    `json:"start"`
+	End      int    `json:"end"`
+}
+
+// Query is what one parse of a query tells: Columns is nil when they are unknown.
+// Warnings are what the configuration and schemas could not read, each once per project.
+type Query struct {
+	ReturnsRows bool         `json:"returns_rows"`
+	Columns     []Column     `json:"columns"`
+	Params      []Param      `json:"params"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
+	Warnings    []string     `json:"warnings"`
+	failure
+}
+
+type failure struct {
+	Error string `json:"error"`
+}
+
+func (f failure) err() error {
+	if f.Error == "" {
+		return nil
+	}
+	return errors.New(f.Error)
+}
+
+// inBytes turns the offsets of q's diagnostics, UTF-16 code units of sql, into bytes.
+func (q *Query) inBytes(sql string) {
+	for i := range q.Diagnostics {
+		d := &q.Diagnostics[i]
+		d.Start, d.End = byteOffset(sql, d.Start), byteOffset(sql, d.End)
+	}
+}
+
+// byteOffset is the byte of s at units UTF-16 code units, as the engine counts offsets.
+func byteOffset(s string, units int) int {
+	counted := 0
+	for i, r := range s {
+		if counted >= units {
+			return i
+		}
+		counted += utf16Len(r)
+	}
+	return len(s)
+}
+
+func utf16Len(r rune) int {
+	if r >= 0x10000 && utf8.ValidRune(r) {
+		return 2
+	}
+	return 1
+}

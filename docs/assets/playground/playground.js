@@ -2,6 +2,7 @@ import { load } from "./engine.js";
 import { released, versions } from "./release.js";
 import { decode, encode, MAX_LINK } from "./share.js";
 import { fold, unfold } from "./steps.js";
+import { SOURCE as GO, load as loadGo, queries as goQueries } from "./go.js";
 import { drivers, lint, queries, tsType } from "./typescript.js";
 
 const MONACO = new URL("../vendor/monaco/vs", import.meta.url).href;
@@ -184,6 +185,7 @@ const present = root.querySelector("[data-present]");
 const opener = root.querySelector("[data-open]");
 examples.unshift({ name: "Tour", source: SOURCE, schema: SCHEMA, dialect: "postgres", config: CONFIG });
 examples.push({ name: "TypeScript (ESLint plugin)", language: "typescript", source: TYPESCRIPT, schema: SCHEMA, dialect: "postgres", config: "" });
+examples.push({ name: "Go (go vet)", language: "go", source: GO, schema: SCHEMA, dialect: "postgres", config: "" });
 examples.push({ name: "Tour in steps", deck: new URL("steps.json", import.meta.url) }, { name: "Open a file...", file: true });
 const option = (value, textContent) => Object.assign(document.createElement("option"), { value, textContent });
 const custom = Object.assign(option(-1, "Steps"), { hidden: true });
@@ -339,12 +341,13 @@ monaco.languages.registerDocumentSemanticTokensProvider("python", {
   releaseDocumentSemanticTokens() {},
 });
 
-// What `op` answers at `position`. The engine finds the query of Python itself; of TypeScript,
-// it gets the query holding the cursor, and its offsets map back to the source.
+// What `op` answers at `position`. The engine finds the query of Python itself; of TypeScript
+// and Go, it gets the query holding the cursor, and its offsets map back to the source.
 function located(op, model, position) {
   const offset = model.getOffsetAt(position);
-  if (language !== "typescript") return ask(request(op, offset));
-  const query = queries(model.getValue(), dialect.value).find((query) => query.at(offset) !== undefined);
+  if (language === "python") return ask(request(op, offset));
+  const held = language === "go" ? goQueries(goChecked()) : queries(model.getValue(), dialect.value);
+  const query = held.find((query) => query.at(offset) !== undefined);
   if (!query) return null;
   const found = ask({ ...request(op, query.at(offset)), source: "", sql: query.sql });
   if (found?.start === undefined) return found;
@@ -381,7 +384,7 @@ const completions = {
     };
   },
 };
-for (const id of ["python", "typescript"]) monaco.languages.registerCompletionItemProvider(id, completions);
+for (const id of ["python", "typescript", "go"]) monaco.languages.registerCompletionItemProvider(id, completions);
 
 const quickFixes = {
   provideCodeActions(model, range, context) {
@@ -434,7 +437,7 @@ const hovers = {
     };
   },
 };
-for (const id of ["python", "typescript"]) monaco.languages.registerHoverProvider(id, hovers);
+for (const id of ["python", "typescript", "go"]) monaco.languages.registerHoverProvider(id, hovers);
 
 const signatureHelp = {
   signatureHelpTriggerCharacters: ["(", ","],
@@ -457,7 +460,7 @@ const signatureHelp = {
     };
   },
 };
-for (const id of ["python", "typescript"]) monaco.languages.registerSignatureHelpProvider(id, signatureHelp);
+for (const id of ["python", "typescript", "go"]) monaco.languages.registerSignatureHelpProvider(id, signatureHelp);
 
 // What @sqlty/eslint-plugin reports on queries.ts, in the shape `analyze` answers.
 function linted() {
@@ -480,6 +483,31 @@ function linted() {
   return { ...found, queries, highlights: [], fixed: fixed(models.python.getValue(), found.diagnostics) };
 }
 
+// queries.go as go vet -vettool=sqlty-vet checks it, once the Go checker has loaded.
+function vetted() {
+  const found = goChecked();
+  if (found.error) return found;
+  const queries = found.queries.map((query) => ({
+    ...query,
+    row_type: `sqlty.SQL[${query.row_type}, ${query.param_type}]`,
+    columns: query.columns.map((column, index) => ({ ...column, type: query.types[index] || undefined })),
+    params: [],
+  }));
+  return { ...found, queries, highlights: [], fixed: models.python.getValue() };
+}
+
+let vet;
+function goChecked() {
+  if (!vet) {
+    vet = () => ({ error: "Loading the Go checker..." });
+    loadGo()
+      .then((loaded) => (vet = loaded), (error) => (vet = () => ({ error: `The Go checker did not load: ${error}` })))
+      .then(() => language === "go" && refresh());
+  }
+  const base = request("query");
+  return vet(models.python.getValue(), (asked) => ask({ ...base, source: "", ...asked }));
+}
+
 // `source` with the fixes of `diagnostics`, which do not overlap, as eslint --fix applies them.
 function fixed(source, diagnostics) {
   for (const edit of diagnostics.flatMap((found) => found.fix).sort((a, b) => b.start - a.start)) {
@@ -488,7 +516,7 @@ function fixed(source, diagnostics) {
   return source;
 }
 
-// queries.py, or queries.ts that @sqlty/eslint-plugin checks.
+// queries.py, queries.ts that @sqlty/eslint-plugin checks, or queries.go that sqlty-vet checks.
 function speak(name) {
   if (name === "typescript" && !typed) {
     typed = true;
@@ -512,13 +540,13 @@ function speak(name) {
   }
   language = name;
   monaco.editor.setModelLanguage(models.python, name);
-  root.querySelector('[data-file="python"]').textContent = name === "typescript" ? "queries.ts" : "queries.py";
-  for (const python of root.querySelectorAll("[data-python]")) python.hidden = name === "typescript";
+  root.querySelector('[data-file="python"]').textContent = { typescript: "queries.ts", go: "queries.go" }[name] ?? "queries.py";
+  for (const python of root.querySelectorAll("[data-python]")) python.hidden = name !== "python";
   root.querySelector("[data-driver-label]").hidden = name !== "typescript";
 }
 
 function refresh() {
-  const answer = language === "typescript" ? linted() : ask(request("analyze"));
+  const answer = { typescript: linted, go: vetted }[language]?.() ?? ask(request("analyze"));
   const problems = root.querySelector("[data-problems]");
   if (answer.error) {
     problems.textContent = answer.error;
@@ -642,12 +670,13 @@ function session() {
     dialect: dialect.value,
     config: models.config.getValue(),
     ...(language === "typescript" && { language, driver: driver.value }),
+    ...(language === "go" && { language }),
   };
   return steps.length ? { ...edited, steps: fold(steps).steps, step } : edited;
 }
 
 function restore(saved) {
-  speak(saved.language === "typescript" ? "typescript" : "python");
+  speak(["typescript", "go"].includes(saved.language) ? saved.language : "python");
   driver.value = saved.driver === "pg" ? "pg" : "postgres";
   const pairs = [[models.python, saved.source], [models.schema, saved.schema], [models.before, saved.before ?? ""], [models.config, saved.config]];
   for (const [model, value] of pairs) {

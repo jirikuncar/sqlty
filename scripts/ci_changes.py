@@ -138,6 +138,8 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "npm/package*.json",
             "tests/*.test.mjs",
             "examples/**",
+            # The Go checker of queries.go.
+            "go/**",
             "scripts/generate_playground_examples.py",
             "scripts/vendor_assets.py",
             "Makefile",
@@ -153,6 +155,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "docs/**",
             "examples/**",
             "npm/wasm/**",
+            "go/**",
             "overrides/**",
             "zensical.toml",
             "wrangler.jsonc",

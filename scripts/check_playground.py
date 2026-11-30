@@ -267,6 +267,8 @@ def exercise(browser: Browser, url: str, watch: Callable[[Page], None]) -> None:
     opening(page)
     sharing(page)
     typescript(page)
+    golang(page)
+    unloaded(context, url, watch)
     resizing(page)
     zoomed(page, url)
     unsupported(context, url, watch)
@@ -705,6 +707,47 @@ def typescript(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.py"
     assert page.is_visible('[data-tab="breaking"]')
+
+
+def golang(page: Page) -> None:
+    """The Go example: what go vet with sqlty-vet reports, and completion and hover in its queries."""
+    page.select_option("[data-example]", label="Go (go vet)")
+    page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
+    assert page.inner_text('[data-file="python"]') == "queries.go"
+    assert not page.is_visible('[data-tab="breaking"]')
+    problems = page.inner_text("[data-problems]")
+    assert "unknown-column" in problems, problems
+    assert "Contact.Email is string: use *string" in problems, problems
+    page.click('[data-tab="types"]')
+    types = page.inner_text("[data-types]")
+    assert "sqlty.SQL[User, func(name string)]" in types, types
+    assert "*string" in types, types
+    page.click('[data-tab="problems"]')
+    at(page, "SELECT nme", len("SELECT nme"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")
+    page.wait_for_selector(".suggest-widget .monaco-list-row")
+    assert "name" in page.inner_text(".suggest-widget")
+    page.keyboard.press("Escape")
+    at(page, "nme FROM users`", len("nme FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
+    page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
+    page.keyboard.press("Escape")
+    page.select_option("[data-example]", label="Tour")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    assert page.inner_text('[data-file="python"]') == "queries.py"
+
+
+def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
+    """A Go checker that cannot load says so in place of problems."""
+    # The service worker of the other pages would answer from its cache.
+    other = context.browser.new_context(service_workers="block").new_page()
+    watch(other)
+    other.route("https://api.github.com/**", github)
+    other.route("**/sqlty_go.wasm", lambda route: route.fulfill(status=404))
+    other.goto(url)
+    other.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
+    other.select_option("[data-example]", label="Go (go vet)")
+    other.wait_for_selector("[data-problems]:has-text('The Go checker did not load')")
 
 
 def resizing(page: Page) -> None:

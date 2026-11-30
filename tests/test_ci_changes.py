@@ -35,6 +35,7 @@ def hit(*changed: str) -> set[str]:
     (["docs/guide/x.md"], {"docs", "site", *FIDELITY, *MDTEST}),
     (["docs/assets/playground/app.js"], {"python", "playground", "site"}),
     (["docs/robots.txt"], {"python", "site"}),
+    (["go/analyzer/analyzer.go"], {"go", "playground", "site"}),
     (["overrides/main.html", "zensical.toml", ".github/workflows/docs.yml"], {"site"}),
     ([".github/workflows/docs-preview-cleanup.yml"], {"site"}),
     (["src/sqlty/lexer.py"], {"python", "docs", *ENGINE, "vscode", "site"}),

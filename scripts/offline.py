@@ -4,8 +4,9 @@
 
 It caches every page and asset when it installs, and the playground (its engine and Monaco,
 most of the bytes) once a page asks for it: the playground does on its first visit, and so
-does every page of the installed app. wllama, which only the playground's ask loads, and
-Monaco's TypeScript service, which only queries.ts starts, are cached when they are fetched. A new build changes ``sw.js``, which replaces the cache and keeps what
+does every page of the installed app. wllama, which only the playground's ask loads,
+Monaco's TypeScript service, which only queries.ts starts, and the Go checker, which only
+queries.go loads, are cached when they are fetched. A new build changes ``sw.js``, which replaces the cache and keeps what
 was cached of these.
 """
 
@@ -21,6 +22,8 @@ ON_USE = (
     "assets/vendor/wllama/",
     "assets/vendor/wllama-compat/",
     "assets/vendor/monaco/vs/assets/ts.worker-",
+    "assets/playground/sqlty_go.wasm",
+    "assets/vendor/go/",
 )
 SKIP = ("sw.js", ".integrity", ".md", ".txt")
 

@@ -66,6 +66,7 @@ enum SourceOp {
     Format,
     Breaking,
     Query,
+    Severities,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +147,8 @@ fn postgres() -> String {
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
 ///   language; offsets into `sql`. With `schema_key`, `schema` is sent once, not per query.
+/// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
+///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
 ///   as `sqlty breaking` reports what a schema change breaks.
 /// - `config`: the sqlty table of `source`, the text of the file at `path`, validated as
@@ -360,6 +363,10 @@ pub fn run(request: &str) -> String {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
         SourceOp::Query => query(sql, dialect, options.schema, &rules),
+        SourceOp::Severities => json!({ "severities": Rule::ALL
+            .iter()
+            .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
+            .collect::<HashMap<_, _>>() }),
         SourceOp::Breaking => {
             let against = check(&options, &schema);
             options.schema = before.as_deref();

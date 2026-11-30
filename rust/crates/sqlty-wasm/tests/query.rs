@@ -138,3 +138,13 @@ fn complete_offers_statements_in_an_empty_query() {
     let complete = ask(&json!({"op": "complete", "sql": "", "offset": 0}));
     assert_eq!(complete["items"][0]["label"], "SELECT … FROM …");
 }
+
+#[test]
+fn severities_are_those_the_config_sets() {
+    let config = "[rules]\ncolumn-name-mismatch = \"ignore\"\nnullable-mismatch = \"warn\"\n";
+    let answer = ask(&json!({"op": "severities", "config": config}));
+    let severities = &answer["severities"];
+    assert_eq!(severities["column-name-mismatch"], "ignore");
+    assert_eq!(severities["nullable-mismatch"], "warn");
+    assert_eq!(severities["column-count-mismatch"], "error");
+}
