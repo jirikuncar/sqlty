@@ -387,6 +387,8 @@ jobs:
           name: binary-vet-${{ matrix.package }}
           path: dist/
 
+  # Release jobs below run only once this one succeeded: a reused build skips the build jobs,
+  # so they test results, not success().
   # An immutable release takes assets only as a draft: draft it with the sqlty-vet archives,
   # then publish it, before any registry gets the version. GITHUB_TOKEN publishes it, which
   # starts no `release` workflow, so this run publishes everything itself.
@@ -432,7 +434,7 @@ jobs:
   # no `release` workflow, a dispatch does.
   publish-vscode:
     name: Start the VS Code release
-    if: inputs.version
+    if: ${{ !cancelled() && needs.github-release.result == 'success' }}
     needs: github-release
     runs-on: ubuntu-latest
     permissions:
@@ -447,7 +449,7 @@ jobs:
   # pkg.go.dev and `go get` find the Go module of a release by its go/ tag.
   tag-go-module:
     name: Tag the Go module
-    if: inputs.version
+    if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.publish-to-npm.result == 'success' }}
     needs: [github-release, publish-to-npm]
     runs-on: ubuntu-latest
     permissions:
@@ -464,7 +466,7 @@ jobs:
   # The released sqlty-vet, as users get it: downloaded by the Go action from the release.
   test-go-action:
     name: Run the Go action with the release (${{ matrix.os }})
-    if: inputs.version
+    if: ${{ !cancelled() && needs.github-release.result == 'success' }}
     needs: github-release
     strategy:
       matrix:
@@ -502,7 +504,7 @@ jobs:
 
   publish-to-pypi:
     name: Publish to PyPI
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && inputs.version }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.github-release.result == 'success' }}
     needs: [reuse, build-wheels, build-sdist, github-release]
     runs-on: ubuntu-latest
     environment:
@@ -551,7 +553,7 @@ jobs:
   # A run by hand packs and checks every package without publishing it.
   publish-to-npm:
     name: Publish to npm
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' && (needs.github-release.result == 'success' || !inputs.version) }}
     needs: [reuse, build-binaries, github-release]
     runs-on: ubuntu-latest
     environment:
@@ -645,7 +647,7 @@ jobs:
 
   publish-wasm-to-npm:
     name: Publish @sqlty/wasm to npm
-    if: inputs.version
+    if: ${{ !cancelled() && needs.build-wasm.result == 'success' && needs.github-release.result == 'success' }}
     needs: [build-wasm, github-release]
     runs-on: ubuntu-latest
     environment:
@@ -729,7 +731,7 @@ jobs:
   # on it, so it would not install before.
   publish-eslint-plugin-to-npm:
     name: Publish @sqlty/eslint-plugin to npm
-    if: inputs.version
+    if: ${{ !cancelled() && needs.build-eslint-plugin.result == 'success' && needs.publish-wasm-to-npm.result == 'success' }}
     needs: [build-eslint-plugin, publish-wasm-to-npm]
     runs-on: ubuntu-latest
     environment:
@@ -781,7 +783,7 @@ jobs:
   # Installs the release from the registry, retrying until it is served, and lints the demo.
   verify-eslint-plugin:
     name: Verify @sqlty/eslint-plugin from npm
-    if: inputs.version
+    if: ${{ !cancelled() && needs.publish-eslint-plugin-to-npm.result == 'success' }}
     needs: publish-eslint-plugin-to-npm
     runs-on: ubuntu-latest
 
@@ -821,7 +823,7 @@ jobs:
   # pushing it.
   publish-to-homebrew:
     name: Update the Homebrew tap
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name == 'workflow_dispatch' && (needs.github-release.result == 'success' || !inputs.version) }}
     needs: [reuse, build-sqlty-vet, github-release, publish-to-npm]
     runs-on: ubuntu-latest
     environment:
@@ -892,7 +894,7 @@ jobs:
   # Installs the published release from each source on every supported platform and runs it.
   verify-release:
     name: Verify ${{ matrix.source }} on ${{ matrix.image || matrix.os }}
-    if: inputs.version
+    if: ${{ !cancelled() && inputs.version && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') }}
     needs: [publish-to-pypi, publish-to-npm, publish-wasm-to-npm, publish-to-homebrew]
     runs-on: ${{ matrix.os }}
     strategy:
