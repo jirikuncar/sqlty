@@ -291,7 +291,7 @@ H = Optional[int, str]
 I = Union[int]
 J = Union[int, int | None, None]
 K = Annotated[int | None, 1]
-L = t.Tuple[str, ...] | None
+L = t.Tuple[str, ...] | tuple[str, ...] | None
 class Row(TypedDict):
     a: A
     b: B
