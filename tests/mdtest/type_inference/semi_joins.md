@@ -35,7 +35,6 @@ SELECT * FROM a ANTI JOIN b ON a.id = b.id
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "databricks"
 ```
 
@@ -55,7 +54,6 @@ SELECT * FROM a RIGHT ANTI JOIN b USING (id)
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "clickhouse"
 ```
 
@@ -95,7 +93,6 @@ SELECT * FROM a JOIN b USING (id) ARRAY JOIN tags
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "snowflake"
 ```
 

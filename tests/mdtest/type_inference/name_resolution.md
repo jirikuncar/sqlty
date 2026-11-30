@@ -4,11 +4,8 @@
 
 A table the schema defines always resolves, whatever its name starts with.
 
-### postgres
-
 ```toml
 [tool.sqlty]
-dialect = "postgres"
 schema = "schema.sql"
 ```
 
@@ -16,6 +13,13 @@ schema = "schema.sql"
 
 ```sql
 CREATE TABLE pg_orders (id INT, total INT);
+```
+
+### postgres
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
 ```
 
 ```sql
@@ -28,13 +32,6 @@ SELECT id, total FROM pg_orders
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE pg_orders (id INT, total INT);
 ```
 
 ```sql
@@ -47,13 +44,6 @@ SELECT id, total FROM pg_orders
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE pg_orders (id INT, total INT);
 ```
 
 ```sql
@@ -78,35 +68,35 @@ CREATE TABLE a (id INTEGER, n INTEGER, label TEXT);
 CREATE TABLE b (id INTEGER, a_id INTEGER, total NUMERIC(10, 2));
 ```
 
-### Unqualified
+Unqualified:
 
 ```sql
 SELECT (SELECT n) FROM a
 -- inferred: tuple[int | None]
 ```
 
-### Aliased
+Aliased:
 
 ```sql
 SELECT (SELECT x.n + 1) FROM a x
 -- inferred: tuple[int | None]
 ```
 
-### Correlated
+Correlated:
 
 ```sql
 SELECT (SELECT max(b.total) FROM b WHERE b.a_id = a.id) FROM a
 -- inferred: tuple[decimal.Decimal | None]
 ```
 
-### The inner table shadows the outer one
+The inner table shadows the outer one:
 
 ```sql
 SELECT (SELECT b.id FROM b WHERE b.a_id = a.id) FROM a
 -- inferred: tuple[int | None]
 ```
 
-### LATERAL
+`LATERAL`:
 
 ```sql
 SELECT l.m FROM a, LATERAL (SELECT a.n * 2 AS m) l

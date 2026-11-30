@@ -7,8 +7,6 @@ SELECT id::INTEGER FROM users
 -- inferred: tuple[int]
 ```
 
-## Multiple integer subtypes
-
 All integer-like SQL types map to Python `int`:
 
 ```sql
@@ -16,21 +14,17 @@ SELECT a::INTEGER, b::BIGINT, c::SMALLINT, d::TINYINT FROM t
 -- inferred: tuple[int, int, int, int]
 ```
 
-## Text types
+## Text, float and boolean types
 
 ```sql
 SELECT name::TEXT, email::VARCHAR, code::CHAR FROM users
 -- inferred: tuple[str, str, str]
 ```
 
-## Float types
-
 ```sql
 SELECT price::FLOAT, score::DOUBLE, rating::DECIMAL FROM products
 -- inferred: tuple[float, float, decimal.Decimal]
 ```
-
-## Boolean type
 
 ```sql
 SELECT active::BOOLEAN FROM users
@@ -64,14 +58,12 @@ SELECT COUNT(*) FROM users
 -- inferred: tuple[int]
 ```
 
-## Invalid SQL returns None
+## Invalid SQL and plain INSERT return None
 
 ```sql
 INVALID SQL QUERY
 -- inferred: None
 ```
-
-## Non-SELECT query returns None
 
 ```sql
 INSERT INTO users VALUES (1, 'test')
@@ -105,6 +97,11 @@ FROM events
 ```sql
 SELECT user_id::UUID FROM users
 -- inferred: tuple[uuid.UUID]
+```
+
+```sql
+SELECT user_id::UUID, name::TEXT FROM users
+-- inferred: tuple[uuid.UUID, str]
 ```
 
 ## Collection types

@@ -1,13 +1,13 @@
 # Function Result Types
 
-## SUM function without explicit cast
+## SUM without a cast
 
 ```sql
 SELECT SUM(amount) FROM orders
 -- inferred: tuple[decimal.Decimal | None]
 ```
 
-## AVG function without explicit cast
+## AVG without a cast has no type
 
 ```sql
 SELECT AVG(score) FROM tests
@@ -28,35 +28,31 @@ SELECT CONCAT(first_name, ' ', last_name) FROM users
 -- inferred: tuple[str]
 ```
 
-## Unknown function inference returns None (1)
+## Unknown functions return None
 
 ```sql
 SELECT MY_CUSTOM_FUNCTION(data) FROM table_name
 -- inferred: None
 ```
 
-## Unknown function inference returns None (2)
-
 ```sql
 SELECT WEIRD_FUNC(x, y) FROM z
 -- inferred: None
 ```
 
-## Unknown function inference returns None (3)
+## EXTRACT is Decimal in PostgreSQL
 
 ```sql
 SELECT EXTRACT(YEAR FROM created_at) FROM events
 -- inferred: tuple[decimal.Decimal]
 ```
 
-## NOW() function to hit line 115
+## Current time
 
 ```sql
 SELECT NOW()
 -- inferred: tuple[datetime.datetime]
 ```
-
-## CURRENT_TIMESTAMP to hit line 115
 
 ```sql
 SELECT CURRENT_TIMESTAMP

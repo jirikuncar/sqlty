@@ -7,21 +7,21 @@ in every dialect.
 A placeholder in a string literal is text, as the database reads it. Like
 psycopg, sqlty still reads `%%` there as `%`: write `'a%%'` for a literal `%`.
 
-## Positional
+## Placeholder formats
+
+Positional:
 
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users WHERE id = %s
 -- inferred: tuple[int, str]
 ```
 
-## Named
+Named:
 
 ```sql
 SELECT id::INTEGER FROM users WHERE id = %(id)s AND name LIKE 'a%%'
 -- inferred: tuple[int]
 ```
-
-## Binary and text formats
 
 psycopg 3 also accepts `%b` and `%t`, and any name without `)`.
 
@@ -84,7 +84,7 @@ SELECT id::INTEGER FROM users WHERE id = %d
 -- inferred: None
 ```
 
-## DML with RETURNING
+## With the users table
 
 `schema.sql`:
 ```sql
@@ -95,23 +95,15 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 [tool.sqlty]
 schema = "schema.sql"
 ```
+
+A DML statement with `RETURNING` is typed from the table:
 
 ```sql
 INSERT INTO users (id, name) VALUES (%s, %(name)s) RETURNING id, name
 -- inferred: tuple[int, str]
 ```
 
-## Stale type
-
-`schema.sql`:
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
+A declared type that does not match is reported:
 
 ```python
 # error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"

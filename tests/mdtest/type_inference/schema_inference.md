@@ -10,7 +10,9 @@ CREATE TABLE definitions instead of requiring explicit casts.
 CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    email VARCHAR(255)
+    email VARCHAR(255),
+    active BOOLEAN DEFAULT true,
+    birth_date DATE
 );
 ```
 
@@ -25,30 +27,21 @@ SELECT id, name, email FROM users
 -- inferred: tuple[int, str, str | None]
 ```
 
-## Schema with explicit cast override
+Boolean and date columns are looked up the same way:
+
+```sql
+SELECT id, name, active, birth_date FROM users
+-- inferred: tuple[int, str, bool | None, datetime.date | None]
+```
 
 Explicit casts override schema-inferred types:
-
-`schema.sql`:
-```sql
-CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL
-);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 ```sql
 SELECT id::FLOAT, name FROM users
 -- inferred: tuple[float, str]
 ```
 
-## SUM infers type from schema
+## SUM with the products table
 
 `schema.sql`:
 ```sql
@@ -64,27 +57,12 @@ CREATE TABLE products (
 dialect = "postgres"
 schema = "schema.sql"
 ```
+
+`SUM` takes the type of its column:
 
 ```sql
 SELECT SUM(quantity) FROM products
 -- inferred: tuple[int | None]
-```
-
-## SUM of float column from schema
-
-`schema.sql`:
-```sql
-CREATE TABLE products (
-    id INTEGER PRIMARY KEY,
-    quantity INTEGER NOT NULL,
-    price FLOAT NOT NULL
-);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -92,55 +70,40 @@ SELECT SUM(price) FROM products
 -- inferred: tuple[float | None]
 ```
 
-## SUM of a column missing from the schema
-
-The column is untyped, as for any other aggregate; `unknown-column` says why.
-
-`schema.sql`:
-```sql
-CREATE TABLE products (
-    id INTEGER PRIMARY KEY,
-    quantity INTEGER NOT NULL
-);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
-```sql
-SELECT SUM(quantty) FROM products
--- inferred: None
-```
-
-## SUM with explicit cast overrides schema
-
-`schema.sql`:
-```sql
-CREATE TABLE products (
-    id INTEGER PRIMARY KEY,
-    quantity INTEGER NOT NULL,
-    price FLOAT NOT NULL
-);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
+An explicit cast overrides the schema, also for a column the schema does not have:
 
 ```sql
 SELECT SUM(quantity::FLOAT) FROM products
 -- inferred: tuple[float | None]
 ```
 
-## Multiple tables in schema — full table names
+```sql
+SELECT SUM(price::INTEGER) FROM products
+-- inferred: tuple[int | None]
+```
 
-Schema lookup uses full table names. Table aliases (`u.`, `o.`) don't resolve
-against schema (known limitation — alias resolution is not implemented yet).
+```sql
+SELECT SUM(unknown_col::INTEGER) FROM products
+-- inferred: tuple[int | None]
+```
+
+A column missing from the schema is untyped, as for any other aggregate; `unknown-column` says why.
+
+```sql
+SELECT SUM(quantty) FROM products
+-- inferred: None
+```
+
+A table missing from the schema falls back to `Decimal`:
+
+```sql
+SELECT SUM(amount) FROM orders
+-- inferred: tuple[decimal.Decimal | None]
+```
+
+## Multiple tables in schema, full table names
+
+Columns resolve through the full table name or through its alias.
 
 `schema.sql`:
 ```sql
@@ -170,41 +133,6 @@ JOIN orders ON users.id = orders.user_id
 -- inferred: tuple[int, str, float, datetime.datetime | None]
 ```
 
-## Schema with boolean and date types
-
-`schema.sql`:
-```sql
-CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    active BOOLEAN DEFAULT true,
-    birth_date DATE
-);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
-```sql
-SELECT id, name, active, birth_date FROM users
--- inferred: tuple[int, str, bool | None, datetime.date | None]
-```
-
-## No schema — columns without casts are unknown
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```sql
-SELECT id, name FROM users
--- inferred: None
-```
-
 ## SELECT * follows the schema's column order
 
 `schema.sql`:
@@ -222,7 +150,7 @@ SELECT * FROM users
 -- inferred: tuple[int | None, str | None, decimal.Decimal | None]
 ```
 
-## Qualified star and aliased columns resolve through table aliases
+## Joined tables resolve through aliases
 
 `schema.sql`:
 ```sql
@@ -234,24 +162,15 @@ CREATE TABLE orders (id INTEGER, user_id INTEGER, placed TIMESTAMP);
 [tool.sqlty]
 schema = "schema.sql"
 ```
+
+A qualified star and aliased columns resolve through table aliases:
 
 ```sql
 SELECT u.*, o.placed FROM users u JOIN orders o ON o.user_id = u.id
 -- inferred: tuple[int, str | None, datetime.datetime | None]
 ```
 
-## Unqualified columns search the joined tables in order
-
-`schema.sql`:
-```sql
-CREATE TABLE users (id INTEGER, name TEXT);
-CREATE TABLE orders (id INTEGER, user_id INTEGER, placed TIMESTAMP);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
+Unqualified columns search the joined tables in order:
 
 ```sql
 SELECT name, placed FROM users JOIN orders ON user_id = users.id
@@ -302,15 +221,8 @@ SELECT * FROM users FULL JOIN orders USING (id)
 MySQL lists the merged columns first, in the order of the first table, and reads a
 `RIGHT JOIN` as a `LEFT JOIN` with the tables swapped.
 
-`schema.sql`:
-```sql
-CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
-CREATE TABLE orders (total INTEGER, id INTEGER, name TEXT NOT NULL);
-```
-
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "mysql"
 ```
 
@@ -333,15 +245,8 @@ SELECT * FROM users RIGHT JOIN orders USING (id)
 
 SQLite keeps the left table's columns in place and drops the right table's copies.
 
-`schema.sql`:
-```sql
-CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
-CREATE TABLE orders (total INTEGER, id INTEGER, name TEXT NOT NULL);
-```
-
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "sqlite"
 ```
 
