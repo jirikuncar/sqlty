@@ -137,9 +137,9 @@ broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id 
 ```
 
 In GitHub Actions, the action in the repository's `go` directory downloads the `sqlty-vet`
-of its GitHub Release, checks it against the digest GitHub records for the asset, and runs
-it under `go vet`. Each finding fails the job and stays in the log; GitHub annotates the
-first ones on their lines:
+of its release (the GitHub Release `go/vX.Y.Z`), checks it against the digest GitHub
+records for the asset, and runs it under `go vet`. Each finding fails the job and stays in
+the log; GitHub annotates the first ones on their lines:
 
 ```yaml
 - uses: actions/setup-go@v7

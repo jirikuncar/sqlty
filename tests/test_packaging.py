@@ -368,7 +368,7 @@ def test_homebrew_formulae_download_npm_and_the_release(tmp_path: Path) -> None:
         f'\n      sha256 "{cli_digest}"'
     ) in sqlty
     assert (
-        f'url "{releases}/v1.2.3/sqlty-vet-darwin-arm64.tar.gz"\n      sha256 "{vet_digest}"'
+        f'url "{releases}/go/v1.2.3/sqlty-vet-darwin-arm64.tar.gz"\n      sha256 "{vet_digest}"'
     ) in vet
     assert "win32" not in sqlty + vet
     assert 'bin.install "bin/sqlty"\n' in sqlty

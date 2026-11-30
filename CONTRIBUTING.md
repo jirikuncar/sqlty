@@ -71,9 +71,9 @@ change it, and the release notes list each change.
 
 ## Releases
 
-One run of the [Release workflow](.github/workflows/pypi.yml) by hand publishes a release
-everywhere: the GitHub Release, PyPI (trusted publishing), npm, Homebrew and the VS Code
-extension. The version comes from `rust/Cargo.toml` (`[workspace.package]`).
+Maintainers publish releases from GitHub Releases; the
+[Release workflow](.github/workflows/pypi.yml) builds wheels and uploads them to
+PyPI with trusted publishing. The version comes from `rust/Cargo.toml` (`[workspace.package]`).
 
 To release:
 
@@ -90,22 +90,12 @@ To release:
    manifests keep `version`: Claude Code then offers an update on a release, not on every
    commit, which matches the skills to the `sqlty` users install, and
    `claude plugin validate --strict` passes. The VS Code extension takes its version from
-   the release.
+   the release tag.
 2. Run the Release workflow on `main` by hand (`workflow_dispatch`). Pull requests
    build the Linux x86_64 wheel only when packaging changes, and a nightly run every wheel; this run builds every wheel and the sdist, installs each wheel on every supported Python, and publishes
    to TestPyPI. Install from there and run `sqlty version`.
-3. Release, from the Actions tab or as an agent would:
-
-   ```bash
-   gh workflow run pypi.yml --ref main -f version=X.Y.Z
-   ```
-
-   It checks that `main` is at that version, reuses or builds everything, drafts the
-   GitHub Release `vX.Y.Z` with the `sqlty-vet` archives (an immutable release takes
-   assets only as a draft; a draft of that tag you wrote keeps its notes) and publishes it, then publishes PyPI, npm,
-   Homebrew and the Go tag, starts the VS Code workflow and installs each to check it. The
-   notes stay editable after publishing. A failed job re-runs on its own; a re-run of the
-   release step finishes its draft.
+3. Publish a GitHub Release tagged `vX.Y.Z`. The workflow builds again and uploads to
+   PyPI.
 
 Supporting a new CPython means adding it to `requires-python` and the classifiers in
 `pyproject.toml`, the test matrix in `.github/workflows/tests.yml`, and the wheel

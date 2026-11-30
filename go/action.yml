@@ -40,10 +40,10 @@ runs:
           platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
           asset=sqlty-vet-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH").tar.gz
           tarball=$RUNNER_TEMP/$asset
-          want=$(curl -fsSL -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/jirikuncar/sqlty/releases/tags/v$VERSION" \
+          want=$(curl -fsSL -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/jirikuncar/sqlty/releases/tags/go/v$VERSION" \
             | jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest')
           if [[ -z $want ]]; then echo "::error::sqlty $VERSION does not ship $asset"; exit 1; fi
-          curl -fsSL -o "$tarball" "https://github.com/jirikuncar/sqlty/releases/download/v$VERSION/$asset"
+          curl -fsSL -o "$tarball" "https://github.com/jirikuncar/sqlty/releases/download/go/v$VERSION/$asset"
           got=sha256:$(shasum -a 256 "$tarball" | cut -d' ' -f1)
           if [[ $got != "$want" ]]; then echo "::error::$asset $VERSION: $got is not $want"; exit 1; fi
           mkdir -p "$bin"

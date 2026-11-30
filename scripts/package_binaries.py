@@ -6,8 +6,8 @@
 
 ``dist/bin/<target>/`` holds the executable built for each Rust target, with ``sqlty-vet``
 (the go vet tool) beside it on Linux and macOS. ``sqlty`` ships in the ``@sqlty/cli-*``
-npm packages and ``sqlty-vet`` in archives attached to the GitHub Release while it is a
-draft, since an immutable release takes no assets once it is published. ``dist/tarballs/`` holds the
+npm packages and ``sqlty-vet`` in archives on a GitHub Release of its own, on the Go
+module's tag ``go/vX.Y.Z``. ``dist/tarballs/`` holds the
 ``npm pack`` tarballs of the platform packages and the ``sqlty-vet`` archives: the
 formulae ``sqlty`` and ``sqlty-vet`` download them from the npm registry and the release.
 """
@@ -82,7 +82,7 @@ FORMULAE = {
     "sqlty-vet": (
         "Check raw SQL in Go code against a database schema under go vet",
         "sqlty-vet-{system}.tar.gz",
-        RELEASES + "/v{version}/sqlty-vet-{system}.tar.gz",
+        RELEASES + "/go/v{version}/sqlty-vet-{system}.tar.gz",
         "sqlty-vet",
         'assert_match "sqlty-vet version", shell_output("#{bin}/sqlty-vet -V=full")',
     ),
