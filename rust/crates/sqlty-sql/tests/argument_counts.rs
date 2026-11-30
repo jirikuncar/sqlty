@@ -55,6 +55,27 @@ fn a_call_no_overload_takes_is_reported_at_its_name() {
 }
 
 #[test]
+fn substring_of_one_argument_is_counted_as_a_call() {
+    // At the argument: the parser keeps no span of the name.
+    assert_eq!(
+        reported("SELECT SUBSTRING(name) FROM users", "postgres")
+            .into_iter()
+            .map(|(_, span)| span)
+            .collect::<Vec<_>>(),
+        [Some("name".to_string())]
+    );
+    assert!(message("SELECT substr(name) FROM users", "postgres")
+        .starts_with("`substr` takes 2 or 3 arguments, got 1"));
+    assert!(message("SELECT substring(name) FROM users", "mysql")
+        .starts_with("`substring` takes 2 or 3 arguments, got 1"));
+    assert!(reported(
+        "SELECT substr(name, 2), substring(name FROM 2), substring(name FOR 1) FROM users",
+        "postgres"
+    )
+    .is_empty());
+}
+
+#[test]
 fn a_star_is_an_argument_of_count_only() {
     assert!(message("SELECT upper(*) FROM users", "postgres")
         .starts_with("`upper` takes no `*`, only `count` does: upper(text) -> text"));
@@ -76,4 +97,19 @@ fn calls_whose_arguments_are_not_counted_are_not_reported() {
         assert!(reported(sql, "postgres").is_empty(), "{sql}");
     }
     assert!(reported("SELECT lower(name, 1) FROM users", "sqlite").is_empty());
+    assert!(reported("SELECT substr(name), substring(name) FROM users", "sqlite").is_empty());
+}
+
+#[test]
+fn a_substr_the_schema_defines_is_not_counted() {
+    let schema = load_schema_with_skipped(
+        "CREATE TABLE users (name TEXT);
+        CREATE FUNCTION substr(t TEXT) RETURNS TEXT LANGUAGE sql AS $$ SELECT t $$;",
+        "postgres",
+    )
+    .0;
+    let found = parse("SELECT substr(name) FROM users", "postgres")
+        .analyze_with_diagnostics(Some(&schema))
+        .1;
+    assert!(!found.iter().any(|d| d.rule == Rule::ArgumentCountMismatch));
 }

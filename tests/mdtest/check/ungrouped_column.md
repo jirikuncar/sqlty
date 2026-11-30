@@ -48,6 +48,15 @@ f = SQL[tuple[str | None, int | None]]("--sql\nSELECT status, sum(total) FROM or
 g = SQL[tuple[int, int]]("--sql\nSELECT user_id, status, count(*) FROM orders GROUP BY (user_id, status)")
 ```
 
+A position in parentheses is a position, as PostgreSQL reads it.
+
+```python
+from sqlty import SQL
+
+# error:
+h = SQL[tuple[int, str]]("--sql\nSELECT user_id, status FROM orders GROUP BY (1), (2)")
+```
+
 ## Primary keys
 
 Grouping by a table's primary key covers its other columns. `orders` has no
