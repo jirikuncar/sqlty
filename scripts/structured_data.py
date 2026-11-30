@@ -2,10 +2,12 @@
 
     python3 scripts/structured_data.py site
 
-- JSON-LD: ``BreadcrumbList`` on every inner page, ``TechArticle`` on guide and recipe pages,
+- JSON-LD: ``BreadcrumbList`` on every inner page, ``TechArticle`` on guide, recipe and
+  comparison pages,
   ``FAQPage`` on the FAQ, whose ``h2``s are the questions and the text up to the next
   heading their answers, so the markup always says what the page shows. A page in
-  ``PROBLEMS`` gets one from the ``h3``s of the named section: each problem it solves.
+  ``PROBLEMS`` gets one from the ``h3``s of the named section: each problem it solves, and a
+  comparison page from its "Common questions".
 - ``sitemap.xml``: ``lastmod`` of each URL.
 - ``llms.txt``: a note on each link, from the page's description, and the rule pages in a
   section per rule group.
@@ -33,7 +35,7 @@ GROUPS = {
     "params": "Parameter rules",
     "migration": "Zero-downtime PostgreSQL migration rules",
 }
-ARTICLES = ("guide/", "recipes/")
+ARTICLES = ("guide/", "recipes/", "vs-", "alternatives/")
 PROBLEMS = {"recipes/eslint/": "what-it-solves"}
 AUTHOR = {"@type": "Person", "name": "Jiri Kuncar", "url": "https://github.com/jirikuncar"}
 
@@ -42,6 +44,7 @@ AUTHOR = {"@type": "Person", "name": "Jiri Kuncar", "url": "https://github.com/j
 class Page:
     canonical: str = ""
     description: str = ""
+    keywords: str = ""
     name: str = ""
     source: str = ""
     title: str = ""
@@ -67,6 +70,8 @@ class Parser(HTMLParser):
             self.page.canonical = href
         elif tag == "meta" and attr.get("name") == "description":
             self.page.description = attr.get("content") or ""
+        elif tag == "meta" and attr.get("name") == "keywords":
+            self.page.keywords = attr.get("content") or ""
         elif tag == "meta" and attr.get("property") == "og:site_name":
             self.page.name = attr.get("content") or ""
         elif tag == "a" and "/edit/main/docs/" in href:
@@ -199,6 +204,8 @@ def article(page: Page, date: str | None, home: Page) -> dict[str, object]:
         "author": AUTHOR,
         "isPartOf": {"@type": "WebSite", "name": home.name, "url": home.canonical},
     }
+    if page.keywords:
+        data["keywords"] = page.keywords
     if date:
         data["dateModified"] = date
     return data
@@ -232,6 +239,8 @@ def json_ld(site: Path, dates: dict[str, str]) -> dict[str, Page]:
             blocks.append(faq(page, [s for s in page.sections if s["tag"] == "h2"]))
         if url in PROBLEMS:
             blocks.append(faq(page, subsections(page, PROBLEMS[url])))
+        if url.startswith("vs-") and (questions := subsections(page, "common-questions")):
+            blocks.append(faq(page, questions))
         path.write_text(embed(html, *blocks))
     return pages
 

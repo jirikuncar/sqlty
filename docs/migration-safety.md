@@ -140,32 +140,13 @@ migrations, or at the SQL your migration tool writes for them:
 [Schema changes in CI](recipes/migration.md#schema-changes-in-ci) shows how to
 run `sqlty breaking` on every pull request.
 
-## SQLTy vs Squawk
+## Other migration linters
 
-[Squawk](https://github.com/sbdchd/squawk) is the established PostgreSQL
-migration linter: a Rust CLI, language server and formatter that lints the SQL
-files you pass it. The two overlap on lock safety and differ on what they know:
-
-| | Squawk 2.74 | SQLTy |
-|-|-------------|-------|
-| Reads | the SQL files or stdin you pass | the new statements of the `schema` files, against a baseline revision or snapshot |
-| Knows the existing schema | no: only tables created in the same transaction | yes: every table and column of the baseline |
-| Type changes | every `ALTER COLUMN ... TYPE` ([`changing-column-type`](https://squawkhq.com/docs/changing-column-type)) | only those that rewrite the table, from the column's current type |
-| Dropped columns | every drop ([`ban-drop-column`](https://squawkhq.com/docs/ban-drop-column)) | a drop a query of the other revision still reads |
-| Rules | over 70, including schema style (`prefer-text-field`, `prefer-bigint-over-int`, `prefer-timestamptz`) | 17 migration rules, plus the query and row type rules of `sqlty check` |
-| Transactions | follows `BEGIN` and `COMMIT`; `assume_in_transaction` for files a tool wraps in one | follows `BEGIN` and `COMMIT` |
-| Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
-| PostgreSQL version | `--pg-version` | not configurable |
-| Python code | not read | queries in Python checked against both schemas |
-
-Use Squawk for its wider set of style and `ban-*` rules on any SQL file. Use
-SQLTy when the migrations live next to Python code that queries the same tables:
-one tool judges the migration and the code that has to keep working through it.
-They can run side by side.
+[SQLTy vs Squawk](vs-squawk.md), [SQLTy vs MigrationPilot](vs-migrationpilot.md)
+and [SQLTy vs pgdeadbolt](vs-pgdeadbolt.md) compare these rules with dedicated
+PostgreSQL migration linters.
 
 ## Sources
 
-- [Squawk rules](https://squawkhq.com/docs/rules), [CLI and `.squawk.toml`](https://squawkhq.com/docs/cli)
-  and [Alembic usage](https://squawkhq.com/docs/web-frameworks), read at Squawk 2.74.0
 - PostgreSQL: [`ALTER TABLE` notes](https://www.postgresql.org/docs/current/sql-altertable.html#SQL-ALTERTABLE-NOTES)
   and [explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html)
