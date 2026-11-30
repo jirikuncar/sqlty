@@ -1,18 +1,3 @@
-"""Compare sqlty's inferred Python types with another source's, row by row.
-
-A row is one column type (as DDL) or one expression over a typed table, with the
-Python type the source expects. Each row runs through `sqlty.core.analyze_select`:
-
-- a column: `CREATE TABLE t (c <ddl> NOT NULL)` and `SELECT c FROM t`;
-- an expression: `SELECT <expr> AS x FROM t`, with `t` the row's `schema`.
-
-The Python types are compared without `| None`; nullability is reported apart. Each
-row is a match, a mismatch, a sqlty gap (sqlty leaves it untyped) or not comparable (the
-source has no Python type for it).
-
-    uv run --with sqlalchemy==2.0.43 python scripts/compat/run.py sqlalchemy
-"""
-
 from __future__ import annotations
 
 import json
@@ -55,7 +40,6 @@ class Report:
         return Counter(result.outcome for result in self.results)
 
     def write(self, stem: Path) -> None:
-        """`<stem>.json` with every row, and `<stem>.md` with the counts and mismatches."""
         stem.parent.mkdir(parents=True, exist_ok=True)
         stem.with_suffix(".json").write_text(
             json.dumps([asdict(result) for result in self.results], indent=1) + "\n"
@@ -133,13 +117,10 @@ def run(rows: list[Row]) -> Report:
 
 
 def _same(sqlty: str, expected: str) -> bool:
-    """Whether two Python types agree: a `Literal` of strings is a `str`, `Any` matches all,
-    and a bare container (`list`) matches any of its parametrizations (`list[int]`)."""
     if "typing.Any" in (sqlty, expected) or sqlty == expected:
         return True
     if "[" not in expected and sqlty.split("[", 1)[0] == expected:
         return True
-    # An observed value's type is one member of a union; an `int` is a valid `float`.
     if expected in sqlty.split(" | ") or (expected, sqlty) == ("int", "float"):
         return True
     if sqlty.startswith("typing.Literal["):

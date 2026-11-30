@@ -21,7 +21,6 @@ use parser::{Section, Unit};
 struct Sql;
 
 impl harness::Runner for Sql {
-    /// A driver's types come from sqlty-python's configuration: its sections run there.
     fn owns(&self, section: &Section, unit: &Unit, kind: &str) -> bool {
         unit.lang == "sql" && sql::KINDS.contains(&kind) && section.setting("driver").is_none()
     }

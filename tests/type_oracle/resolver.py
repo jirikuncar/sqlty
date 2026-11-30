@@ -1,5 +1,3 @@
-"""Types a module imports from the other checked modules, read from their source."""
-
 from __future__ import annotations
 
 import ast
@@ -15,15 +13,12 @@ from tests.type_oracle.symbols import ModuleTypes
 
 
 class Resolver:
-    """The checked modules by name, for the types one imports from another."""
-
     def __init__(self, sources: dict[str, ParsedSource]) -> None:
         self._sources = sources
         self._exports: dict[str, dict[str, tuple[str, str]]] = {}
         self._row_types: dict[str, dict[str, TypeInfo]] = {}
         self._types: dict[tuple[str, str], tuple[Any, int]] = {}
         self._names_of: dict[str, ModuleTypes] = {}
-        # Held while a cycle sentinel is cached, so only the thread that set it can read it.
         self._lock = threading.RLock()
 
     def _reexports(self, module: str, parsed: ParsedSource) -> dict[str, tuple[str, str]]:
@@ -34,21 +29,11 @@ class Resolver:
     def row_type(
         self, parsed: ParsedSource, dotted: str
     ) -> tuple[TypeInfo, dict[str, TypeInfo]] | None:
-        """The row type ``NAME`` or ``module.NAME`` that ``parsed`` imports from a checked module.
-
-        Returns it with the row types of its module, which its nested types refer to.
-        Re-exports are followed; the module is read from its source, never imported.
-        """
         if (target := _target(parsed, dotted)) is None:
             return None
         return self._row_type(*target)
 
     def type_of(self, parsed: ParsedSource, dotted: str) -> Any:
-        """The type ``NAME`` or ``module.NAME`` that ``parsed`` imports from a checked module.
-
-        An alias or ``NewType`` is resolved from the source of its module, never imported;
-        re-exports are followed. ``None`` when it is unknown.
-        """
         target = _target(parsed, dotted)
         return None if target is None else self._type(*target)
 
@@ -57,11 +42,6 @@ class Resolver:
         return None if found is None else found[0]
 
     def _typed(self, module: str, name: str, hops: int) -> tuple[Any, int] | None:
-        """The type ``name`` of ``module`` and the re-exports to it, or ``None`` past ``hops``.
-
-        A result past ``hops`` is not cached, and a cached one is ``None`` past them, so it
-        does not depend on which module asked first.
-        """
         if hops < 0:
             return None
         if (parsed := self._sources.get(module)) is None:
@@ -69,7 +49,6 @@ class Resolver:
         with self._lock:
             if (known := self._types.get((module, name))) is not None:
                 return known if known[1] <= hops else None
-            # An import cycle sees the name as unknown while it is resolved.
             self._types[module, name] = None, 0
             if (names := self._names_of.get(module)) is None:
                 names = self._names_of[module] = ModuleTypes(parsed, self, module)
@@ -95,7 +74,6 @@ class Resolver:
             return None
         with self._lock:
             if (defs := self._row_types.get(module)) is None:
-                # Modules that import each other's row types see none while either is read.
                 self._row_types[module] = {}
                 defs = extract_type_definitions(parsed, self, module)
                 self._row_types[module] = defs

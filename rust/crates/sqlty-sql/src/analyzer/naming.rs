@@ -1,9 +1,3 @@
-//! What the relation names of a statement stand for, for highlighting: a schema table or
-//! view, a CTE, an alias where it is defined, the schema that qualifies a table, and the
-//! columns an `INSERT` lists or an `UPDATE` sets. Column references in expressions are named by the analyzer
-//! as it resolves them ([`Analyzer::resolve_reference`](super::query::Analyzer)), and the
-//! strings it compares or writes them with that their known values hold.
-
 use std::ops::ControlFlow;
 
 use rustc_hash::FxHashSet;
@@ -24,8 +18,6 @@ use crate::highlight::Highlight;
 use crate::values::Value;
 
 impl Analyzer<'_> {
-    /// Names the strings that `expr` compares a column with and the column's known values
-    /// hold: `'paid'` in `status = 'paid'`, `'paid' <> status` or `status IN ('paid')`.
     pub(super) fn name_compared_members(&self, expr: &Expr, scope: &Scope) {
         if !self.diag.members_wanted() {
             return;
@@ -61,7 +53,6 @@ impl Analyzer<'_> {
         self.name_members(values.as_deref().unwrap_or_default(), constants);
     }
 
-    /// Names `value`, written to `column` of `table`, an enum member when the column holds it.
     pub(super) fn name_written_members(
         &self,
         table: &ObjectName,
@@ -78,8 +69,6 @@ impl Analyzer<'_> {
         self.name_members(values.unwrap_or_default(), [value]);
     }
 
-    /// Names each string of `constants` that `values` hold as an enum member; the completion
-    /// placeholder among them completes to the strings of `values`.
     fn name_members<'e>(&self, values: &[Value], constants: impl IntoIterator<Item = &'e Expr>) {
         constants
             .into_iter()
@@ -119,7 +108,6 @@ fn value_candidate(value: &Value) -> Option<Candidate> {
     })
 }
 
-/// The names `stmt` defines or reads relations by, one pass over its tree.
 pub(super) fn relation_names(
     stmt: &Statement,
     schema: &Lookup<'_>,
@@ -138,13 +126,11 @@ pub(super) fn relation_names(
 struct Names<'s, 'c> {
     schema: &'s Lookup<'c>,
     dialect: SqlDialect,
-    /// The CTEs defined so far, folded: a CTE is defined before the queries that read it.
     ctes: FxHashSet<String>,
     found: Vec<(Span, Highlight)>,
 }
 
 impl Names<'_, '_> {
-    /// What the relation `name` is, when the query or the schema defines it.
     fn relation(&self, name: &ObjectName) -> Option<Highlight> {
         if let [part] = name.0.as_slice() {
             let ident = part.as_ident()?;

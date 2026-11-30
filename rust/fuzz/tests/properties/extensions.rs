@@ -1,7 +1,3 @@
-//! Every function and operator of the PostgreSQL extensions sqlty types, with `SQLTY_PG_DSN`
-//! against the server: called on typed NULLs it must agree on the type, and called on drawn
-//! values it returns NULL only where sqlty allows it.
-
 use std::sync::LazyLock;
 
 use postgres::SimpleQueryMessage;
@@ -23,7 +19,6 @@ const EXTENSIONS: [&str; 7] = [
     "vector",
 ];
 
-/// Argument types no call can spell as a typed NULL.
 const PSEUDO: [&str; 6] = [
     "internal",
     "trigger",
@@ -33,7 +28,6 @@ const PSEUDO: [&str; 6] = [
     "\"any\"",
 ];
 
-/// Values of each argument type, for the calls that take only these.
 #[rustfmt::skip]
 const VALUES: [(&str, &[&str]); 14] = [
     ("text", &["''", "'a.b'", "'Ab c'", "'ü'"]),
@@ -52,8 +46,6 @@ const VALUES: [(&str, &[&str]); 14] = [
     ("vector", &["'[1,2]'", "'[0,0]'"]),
 ];
 
-/// Each call of `extension`: the function or operator, whether it is an operator, and its
-/// argument types.
 type Call = (String, bool, Vec<String>);
 
 fn calls(client: &mut postgres::Client, extension: &str) -> Vec<Call> {
@@ -81,7 +73,6 @@ fn calls(client: &mut postgres::Client, extension: &str) -> Vec<Call> {
         .collect()
 }
 
-/// The query calling `call` on `args`, with an operator `spaced` from them or not.
 fn query((name, operator, _): &Call, args: &[String], spaced: bool) -> String {
     let space = if spaced { " " } else { "" };
     let call = if *operator {
@@ -92,7 +83,6 @@ fn query((name, operator, _): &Call, args: &[String], spaced: bool) -> String {
     format!("SELECT {call} AS r")
 }
 
-/// The extensions the server has, created, with the calls of each.
 static CALLS: LazyLock<Vec<(&str, Call)>> = LazyLock::new(|| {
     let Some(server) = SERVER.as_ref() else {
         return Vec::new();

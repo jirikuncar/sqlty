@@ -1,5 +1,3 @@
-"""The module tree type extraction reads: ``ast.parse`` with function bodies cut to the classes they hold."""
-
 from __future__ import annotations
 
 import ast
@@ -30,7 +28,6 @@ def outline(parsed: ParsedSource) -> Outline | None:
 
 
 def classes(parsed: ParsedSource) -> list[ast.ClassDef]:
-    """The classes of ``outline(parsed)``, none when there is no outline."""
     return [] if (found := outline(parsed)) is None else found[1]
 
 

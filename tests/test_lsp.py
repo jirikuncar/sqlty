@@ -30,7 +30,6 @@ def git(repo: Path, *args: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """A repository with `bio`, whose working tree replaces it with `handle`."""
     (tmp_path / "app").mkdir()
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\nrules = { stale-rewrite = "ignore" }\n'
@@ -47,8 +46,6 @@ def repo(tmp_path: Path) -> Path:
 
 
 class Server:
-    """``sqlty server`` in a subprocess, spoken to as an editor does."""
-
     def __init__(self, root: Path, *args: str, stderr: int | None = None) -> None:
         self.process = subprocess.Popen(
             [sys.executable, *(args or ("-m", "sqlty", "server"))],
@@ -99,7 +96,6 @@ class Server:
         self.send({"method": "initialized", "params": {}})
 
     def check(self, path: Path, text: str) -> list[dict[str, Any]]:
-        """The diagnostics published for the buffer ``text`` of ``path``."""
         uri = path.as_uri()
         version = self.versions[uri] = self.versions.get(uri, 0) + 1
         if version == 1:
@@ -124,7 +120,6 @@ class Server:
             self.notifications.append(self.receive())
 
     def published(self) -> dict[str, list[dict[str, Any]]]:
-        """The diagnostics published so far for files that are not open, by URI."""
         return {
             n["params"]["uri"]: n["params"]["diagnostics"]
             for n in self.notifications
@@ -137,7 +132,6 @@ class Server:
         return self.process.wait(timeout=10)
 
 
-# A baseline sends a workspace through Python; one equal to the schema reports nothing more.
 BASELINES = pytest.mark.parametrize("baseline", [None, "baseline.sql"])
 
 
@@ -251,7 +245,6 @@ def test_the_baseline_is_checked_backward_once(repo: Path) -> None:
 
 
 def test_a_workspace_through_a_symlink(repo: Path, tmp_path: Path) -> None:
-    """Backward findings are keyed by the paths the editor names, not their targets."""
     link = tmp_path / "link"
     link.symlink_to(repo / "app")
     server = Server(repo)
@@ -264,7 +257,6 @@ def test_a_workspace_through_a_symlink(repo: Path, tmp_path: Path) -> None:
 
 
 def test_a_baseline_file_deleted_from_the_workspace(repo: Path) -> None:
-    """Its backward findings stand at the top of its buffer, as for an edited one."""
     (repo / "app" / "old.py").unlink()
     server = Server(repo)
     try:
@@ -509,7 +501,6 @@ def test_server_completes_and_highlights_helper_and_marked_queries(
         tokens = server.request("textDocument/semanticTokens/full", {"textDocument": {"uri": uri}})
         data = tokens["data"]
         kinds = [legend[kind] for kind in data[3::5]]
-        # `u. FROM` is `u.FROM` to the tokenizer until the column is typed.
         assert kinds == ["keyword", "comment", "keyword", "operator", "keyword"]
         assert data[:5] == [2, 5, 6, 0, 0], "SELECT of the helper string"
     finally:

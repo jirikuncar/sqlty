@@ -50,6 +50,7 @@ bench-result.json
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/compare/
+!.claude/skills/delete-comment/
 !.claude/skills/fan-out/
 !.claude/skills/fix-ci/
 !.claude/skills/learn/

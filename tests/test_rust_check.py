@@ -1,11 +1,3 @@
-"""The whole check of a module in Rust (``sqlty_python::check``).
-
-Generated modules define helpers and call them, run queries on driver connections, write
-``--sql`` t-strings and declare ``SQL[R, P]``. Raise the number of generated examples with
-``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -186,7 +178,6 @@ def sources(draw: st.DrawFn) -> str:
         + SETUP
         + "".join(draw(st.lists(calls(), min_size=1, max_size=6)))
     )
-    # Without psycopg, a helper call whose query is not a literal is read in Rust too.
     return source.replace("DRIVER", draw(st.sampled_from(["psycopg", "aiosqlite"])))
 
 
@@ -207,7 +198,6 @@ def diagnosed(
     untyped: bool = False,
     schema: bool = True,
 ) -> int:
-    """How many diagnostics Rust reports for ``source``, -1 where it declines it."""
     found = module_diagnostics(
         source,
         version=sys.version_info[:2],
@@ -242,7 +232,7 @@ CASES = {
 def test_cases(call: str) -> None:
     driver = "aiosqlite" if "f'" in call else "psycopg"
     found = diagnosed((HEAD + HELPERS[0] + SETUP + call).replace("DRIVER", driver))
-    assert found >= (driver == "psycopg")  # dynamic-query is off by default
+    assert found >= (driver == "psycopg")
 
 
 CALLS = {

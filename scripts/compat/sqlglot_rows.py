@@ -1,14 +1,3 @@
-"""Rows from sqlglot's expression typing tests, for the dialects sqlty specifies.
-
-`tests/fixtures/optimizer/annotate_functions.sql` and `annotate_types.sql` pair an
-expression over a table `tbl` with the type sqlglot infers. The expected types are
-sqlglot's, not the database's, so with `SQLTY_PG_DSN` or `SQLTY_MYSQL_DSN` set each
-PostgreSQL or MySQL row runs on the server instead, and the type of the value the
-reference driver returns is the expected one; sqlglot's type stays in the provenance. A
-row the server rejects is not comparable. Without a server, the expected SQL type is
-mapped to Python the way sqlty maps it.
-"""
-
 from __future__ import annotations
 
 import re
@@ -21,9 +10,7 @@ from harness import Row
 
 URL = "https://raw.githubusercontent.com/tobymao/sqlglot/v{version}/tests/fixtures/optimizer/{name}"
 CACHE = Path(__file__).parent / ".cache"
-# sqlglot dialect -> sqlty dialect; "" is sqlglot's generic dialect.
 DIALECTS = {"postgres": "postgres", "mysql": "mysql", "": "generic"}
-# The columns of sqlglot's `tbl`, spelled per sqlty dialect.
 COLUMNS = {
     "bin_col": {"postgres": "BYTEA", "mysql": "BLOB", "generic": "BINARY"},
     "str_col": {"postgres": "TEXT", "mysql": "TEXT", "generic": "TEXT"},
@@ -42,7 +29,6 @@ COLUMNS = {
 }
 
 
-# A value of each column, for the row the server reads.
 VALUES = {
     "postgres": "('\\x616263', 'abc', '2024-01-02', 1.5, '2024-01-02 03:04:05', 2.5, 3, 4, 5, TRUE, "
     "'1 day', '{\"a\": 1}', '{a,b}', B'101')",
@@ -65,7 +51,6 @@ def rows() -> Iterator[Row]:
             if (run := servers.get(dialect)) is not None:
                 observed = run(sql)
                 provenance += f", server {observed}"
-                # A NULL or an error tells nothing of the type.
                 expected_python = (
                     None if observed.startswith("error") or observed == "None" else observed
                 )
@@ -148,7 +133,6 @@ def _fixture(name: str, version: str) -> str:
 
 
 def _pairs(text: str) -> Iterator[tuple[str, str, str]]:
-    """`(sqlty dialect, expression, expected type)` of each pair for a dialect sqlty specifies."""
     for block in re.split(r"\n\s*\n", text):
         lines = [line for line in block.strip().splitlines() if not line.startswith("--")]
         meta = [line for line in lines if line.startswith("#")]

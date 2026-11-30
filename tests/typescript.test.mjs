@@ -1,5 +1,3 @@
-// The TypeScript mode of the docs playground: @sqlty/eslint-plugin's checks (core.js and
-// types.js, copied by `make playground`) on the tagged templates typescript.js reads.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

@@ -1,5 +1,3 @@
-// The engine of the docs playground and @sqlty/wasm (npm/wasm/engine.js) on the WebAssembly
-// build: `make playground`, then `node --test tests/playground.test.mjs`.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

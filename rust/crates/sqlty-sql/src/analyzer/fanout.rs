@@ -1,13 +1,3 @@
-//! `fanout-aggregate`, `chasm-join` and `unproven-join`: aggregates over rows a join repeats.
-//!
-//! A join is to-one toward a relation when its conditions equate, or fix to a constant or
-//! a scalar subquery that reads none of its columns, every column of one of that
-//! relation's keys: a primary key, `UNIQUE` constraint or unique index, or the `GROUP BY`
-//! and `DISTINCT` columns of a CTE or derived table.
-//! A relation's rows repeat when a relation it reaches through to-one joins is joined to
-//! another one to-many: the other side's key is matched, its own is not. A join whose
-//! cardinality no key proves either way repeats nothing here, and is `unproven-join`.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::InTarget;
@@ -27,7 +17,6 @@ use super::scope::{join_constraint, Scope};
 use crate::catalog::fold;
 use crate::diagnostics::Rule;
 
-/// Aggregates whose result changes when an input row is repeated.
 const DUPLICATE_SENSITIVE: [&str; 10] = [
     "SUM",
     "AVG",
@@ -42,7 +31,6 @@ const DUPLICATE_SENSITIVE: [&str; 10] = [
 ];
 
 impl Analyzer<'_> {
-    /// Records the three rules for an aggregating `select` whose joins repeat rows.
     pub(super) fn check_fanout(&self, select: &Select, scope: &Scope) {
         if !self.diag.enabled() || !self.judges_names() || scope.len() < 2 {
             return;
@@ -73,7 +61,6 @@ impl Analyzer<'_> {
                 .iter()
                 .map(|source| self.keys_of(source.table.named()))
                 .collect(),
-            // A table joined twice is called by its aliases.
             names: scope
                 .iter()
                 .zip(&tables)
@@ -113,7 +100,6 @@ impl Analyzer<'_> {
                     }
                 }
             }
-            // An aggregate reading any table at its own grain is not repeated.
             let repeated: Option<Vec<(usize, usize)>> = nodes
                 .iter()
                 .map(|&node| graph.multiplier(node).map(|by| (node, by)))
@@ -157,7 +143,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The keys of a source: `None` when they are not known (a view, a function).
     fn keys_of(&self, table: Option<&str>) -> Option<Vec<Vec<String>>> {
         let table = table?;
         if self.virtual_columns(table).is_some() {
@@ -171,7 +156,6 @@ impl Analyzer<'_> {
         )
     }
 
-    /// The source in `scope` a column reference reads, and the column.
     fn column_of(&self, expr: &Expr, scope: &Scope) -> Option<(usize, String)> {
         let expr = strip(expr);
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
@@ -182,7 +166,6 @@ impl Analyzer<'_> {
         Some((node, column))
     }
 
-    /// Records `a = b` between two sources, or `a = constant`.
     fn add_equality(&self, conjunct: &Expr, scope: &Scope, graph: &mut Graph) {
         let Expr::BinaryOp {
             left,
@@ -204,8 +187,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Records the equalities `JOIN right USING (columns)` makes, each with the source
-    /// before `right` that has the column.
     fn using_pairs(&self, using: &[Ident], right: &TableFactor, scope: &Scope, graph: &mut Graph) {
         let Some(right) = super::scope::relation_name(right).and_then(|name| scope.position(&name))
         else {
@@ -226,11 +207,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The names of the output columns of `query` no two rows share, when known: its
-    /// `GROUP BY` or `DISTINCT` columns, none for an aggregate without `GROUP BY` (one
-    /// row), or the key of the one table it reads when it selects that key.
     pub(super) fn output_key(&self, query: &Query, columns: &[Column]) -> Option<Vec<String>> {
-        // A CTE of the subquery could shadow the table its key would be read from.
         if !self.diag.enabled() || query.with.is_some() {
             return None;
         }
@@ -316,7 +293,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// The select item a grouping or `DISTINCT ON` key is: by position, alias or expression.
 fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
     if let Expr::Value(value) = key {
         if let Value::Number(n, _) = &value.value {
@@ -341,21 +317,14 @@ fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
     })
 }
 
-/// The sources of a SELECT, what joins them, and the multiplicity that follows.
 struct Graph {
-    /// Each source's keys, `None` when unknown.
     keys: Vec<Option<Vec<Vec<String>>>>,
-    /// What messages call each source.
     names: Vec<String>,
-    /// Columns of two sources an equality joins.
     pairs: Vec<((usize, String), (usize, String))>,
-    /// Columns an equality fixes to one value.
     fixed: Vec<(usize, String)>,
 }
 
 impl Graph {
-    /// Whether the `grouped` columns cover a key of `a`, directly or through an equality,
-    /// so each group holds copies of one row of `a`.
     fn grouped(&self, a: usize, grouped: &[(usize, String)]) -> bool {
         self.keys[a].as_ref().is_some_and(|keys| {
             keys.iter().any(|key| {
@@ -371,7 +340,6 @@ impl Graph {
         })
     }
 
-    /// Whether each row of `a` joins at most one row of `b`.
     fn one(&self, a: usize, b: usize) -> bool {
         let Some(keys) = &self.keys[b] else {
             return false;
@@ -386,7 +354,6 @@ impl Graph {
         })
     }
 
-    /// Whether a row of `a` may join several rows of `b`, each of which joins one of `a`.
     fn many(&self, a: usize, b: usize) -> bool {
         self.keys[b].is_some() && !self.one(a, b) && self.one(b, a)
     }
@@ -397,7 +364,6 @@ impl Graph {
             .any(|((x, _), (y, _))| (*x == a && *y == b) || (*x == b && *y == a))
     }
 
-    /// The sources `a` reaches without being repeated: to-one, or of unknown multiplicity.
     fn closure(&self, a: usize) -> Vec<usize> {
         let mut reached = vec![a];
         let mut at = 0;
@@ -415,7 +381,6 @@ impl Graph {
         reached
     }
 
-    /// The source a one-to-many join repeats the rows of `a` by, if any.
     fn multiplier(&self, a: usize) -> Option<usize> {
         let reached = self.closure(a);
         reached
@@ -423,7 +388,6 @@ impl Graph {
             .find_map(|&x| (0..self.keys.len()).find(|&y| !reached.contains(&y) && self.many(x, y)))
     }
 
-    /// A source joined one-to-many to two others that don't reach each other one-to-one.
     fn chasm(&self) -> Option<(usize, usize, usize)> {
         let n = self.keys.len();
         (0..n).find_map(|x| {
@@ -438,15 +402,11 @@ impl Graph {
     }
 }
 
-/// A call of an aggregate function, outside subqueries and window functions.
 struct Aggregate {
     text: String,
     span: Span,
-    /// Whether repeating an input row changes the result.
     sensitive: bool,
-    /// Whether the result is the same over any number of copies of one value (`AVG`).
     idempotent: bool,
-    /// The column references among its arguments.
     columns: Vec<Expr>,
 }
 
@@ -501,7 +461,6 @@ fn collect_aggregates(expr: &Expr, into: &mut Vec<Aggregate>) {
     });
 }
 
-/// The column references in `node`, outside subqueries.
 fn columns_in<V: Visit>(node: &V, into: &mut Vec<Expr>) {
     struct Find<'a> {
         into: &'a mut Vec<Expr>,
@@ -529,8 +488,6 @@ fn columns_in<V: Visit>(node: &V, into: &mut Vec<Expr>) {
     let _ = node.visit(&mut Find { into, queries: 0 });
 }
 
-/// The `ON` conditions of the joins in `from`, nested ones included; `using` gets each
-/// `USING` list with the relation it joins.
 pub(super) fn join_conditions<'a>(
     from: &'a [TableWithJoins],
     into: &mut Vec<&'a Expr>,
@@ -567,7 +524,6 @@ pub(super) fn join_conditions<'a>(
     }
 }
 
-/// The terms of a condition joined by `AND`.
 pub(crate) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     match expr {
         Expr::BinaryOp {
@@ -591,9 +547,6 @@ pub(crate) fn strip(expr: &Expr) -> &Expr {
     }
 }
 
-/// Whether `expr` has one value for the whole query: no column, subquery or function.
-/// Whether `expr` has one value for every row of the source `reference`: a constant, or
-/// scalar subqueries whose columns are all qualified, none by `reference`.
 fn pins(expr: &Expr, reference: &str) -> bool {
     struct Find<'a> {
         reference: &'a str,

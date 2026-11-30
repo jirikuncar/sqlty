@@ -1,6 +1,3 @@
-//! The settings a file is checked with: those of its configuration, of the database of
-//! `[tool.sqlty.databases]` it belongs to and of the overrides that match it.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,7 +18,6 @@ pub const MAX_QUERY_VARIANTS: usize = 64;
 
 type LoadKey = (String, &'static str, Vec<(String, String)>);
 
-/// A database: its name, settings, schema text and `types`.
 type Named = (
     String,
     FileSettings,
@@ -29,12 +25,10 @@ type Named = (
     Vec<(String, String)>,
 );
 
-/// The schema files a configuration names, read: their paths and their text, joined.
 #[derive(Clone)]
 struct SchemaText {
     text: String,
     files: Vec<PathBuf>,
-    /// Where each of `files` starts in `text`.
     starts: Vec<usize>,
 }
 
@@ -64,7 +58,8 @@ pub struct FileSettings {
     pub schema_files: Vec<PathBuf>,
     /// Where each of `schema_files` starts in `schema_sql`.
     pub schema_starts: Vec<usize>,
-    /// `types`, with those of `driver`, sorted.
+    /// The column type overrides the schema is loaded with: `types` over those of
+    /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
     /// `import-style`.
     pub import_style: Option<String>,
@@ -78,7 +73,7 @@ pub struct FileSettings {
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
     pub rules: HashMap<String, String>,
-    /// `max-query-variants`, with `preview`.
+    /// `max-query-variants`, or [`MAX_QUERY_VARIANTS`]; `None` unless `preview` is on.
     pub variants: Option<usize>,
     /// `coerce-row-types`.
     pub coerce: HashSet<String>,
@@ -100,7 +95,6 @@ pub struct FileSettings {
 #[derive(Default)]
 pub struct Schemas {
     loaded: Mutex<HashMap<LoadKey, Schema>>,
-    /// Every warning, and how many [`Schemas::warnings`] has returned.
     warnings: Mutex<(Vec<String>, usize)>,
 }
 
@@ -167,7 +161,6 @@ fn loaded_schema(
 ) -> Result<(Schema, Vec<analyzer::SkippedObject>), String> {
     let overrides = TypeOverrides::new(types, dialect)
         .map_err(|error| format!("[tool.sqlty.types]: {error}"))?;
-    // No lock is held here: see `Workspace::load_directory`.
     Ok(analyzer::load_schema_on_pool(text, dialect, overrides))
 }
 
@@ -181,7 +174,6 @@ pub struct Directory {
 }
 
 impl Directory {
-    /// The settings of the configuration `loaded`, with the command line's `flags`.
     pub(crate) fn new(
         config: Loaded,
         flags: &Flags,
@@ -308,7 +300,6 @@ impl Directory {
         })
     }
 
-    /// The settings of the project under [`analyzer::DEFAULT`], then of each database.
     pub(crate) fn named(&self) -> impl Iterator<Item = (&str, &Arc<FileSettings>)> {
         std::iter::once((analyzer::DEFAULT, &self.own)).chain(
             self.databases
@@ -339,8 +330,6 @@ impl Directory {
         settings
     }
 
-    /// `settings` with the rules of the overrides that match the schema file at `path`,
-    /// in the database it is given: a database's `include` does not route a migration.
     pub(crate) fn schema_file(
         &self,
         settings: &Arc<FileSettings>,
@@ -356,7 +345,6 @@ impl Directory {
         }
     }
 
-    /// `settings` with the rules of the overrides `route` matched, the command line's on top.
     fn overridden(
         &self,
         router: &Router,
@@ -393,7 +381,8 @@ fn sorted(mut types: Vec<(String, String)>) -> Vec<(String, String)> {
     types
 }
 
-/// The schema `text` defines in `dialect`, with the column types `types` overrides.
+/// The schema `text` defines in `dialect`, with the column types `types` overrides; fails
+/// on an invalid entry of `types`.
 pub fn load_schema(
     text: &str,
     dialect: &'static str,
@@ -402,7 +391,6 @@ pub fn load_schema(
     loaded_schema(text, dialect, types).map(|(schema, _)| schema)
 }
 
-/// `table` with the keys of `database` on top, `rules` and `types` merged.
 fn merged(table: &Table, database: &Table) -> Table {
     let mut merged = table.clone();
     merged.remove("databases");
@@ -435,7 +423,6 @@ fn dialect(table: &Table) -> Option<&'static str> {
         .map(sqlty_sql::Dialect::name)
 }
 
-/// `types`, with the defaults of `driver` under them.
 fn own_types(table: &Table, dialect: &str) -> Vec<(String, String)> {
     let mut types = match table.get("driver").and_then(Value::as_str) {
         Some(driver) if dialect == "postgres" => config::driver_types(driver, dialect),
@@ -487,7 +474,6 @@ fn strings(table: &Table, key: &str) -> Vec<String> {
     }
 }
 
-/// The settings of `table`, whose errors name `label`; no schema yet.
 fn settings(
     table: &Table,
     label: &str,
@@ -575,7 +561,6 @@ fn settings(
     })
 }
 
-/// The schema files `entries` names relative to `base`, read; `None` when none can be.
 fn schema_text(
     entries: &[String],
     base: &Path,
@@ -606,7 +591,6 @@ fn schema_text(
     })
 }
 
-/// A path or list of paths, as `schema` and `queries` hold them.
 pub(crate) fn entries_of(entries: &Value) -> Vec<String> {
     match entries {
         Value::Array(items) => items
@@ -617,8 +601,6 @@ pub(crate) fn entries_of(entries: &Value) -> Vec<String> {
     }
 }
 
-/// Whether the `requires-python` of the nearest `pyproject.toml` holding one, from
-/// `directory` up, rules out every Python before 3.15.
 fn closed_params(directory: &Path, files: &Shared) -> bool {
     let mut current = Some(files.canonical(directory));
     while let Some(folder) = current {
@@ -637,7 +619,6 @@ fn closed_params(directory: &Path, files: &Shared) -> bool {
     false
 }
 
-/// Whether a lower bound of `requires_python` is 3.15 or later.
 fn requires_closed(requires_python: &str) -> bool {
     let bounds = sqlty_sql::regex(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
     let closed = bounds.captures_iter(requires_python).any(|found| {

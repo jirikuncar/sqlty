@@ -11,7 +11,9 @@ paths:
 
 ## Docstrings
 
-Write docstrings that explain **how to use** the function, not just what it does.
+Docstrings belong to the public API only (`sqlty`, `sqlty.core`, `sqlty.drivers.*`,
+`sqlty.magic`, `sqlty.lexer`); private `_*` modules have none (`scripts/check_comments.py`).
+Write docstrings that say **what problem** the function solves and how to use it.
 Include examples that an AI agent or a developer new to the codebase can copy-paste.
 Use the `Example:` doctest convention:
 

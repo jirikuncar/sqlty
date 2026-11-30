@@ -1,5 +1,3 @@
-"""The mdtest format itself: parsing rules and ``--update-mdtest``."""
-
 from __future__ import annotations
 
 from pathlib import Path

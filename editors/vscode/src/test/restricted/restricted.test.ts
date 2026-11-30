@@ -32,7 +32,6 @@ suite("sqlty in Restricted Mode", () => {
   });
 });
 
-/** Run `command` until the text of `document` matches `done`: a cancelled run changes nothing. */
 async function untilText(
   command: string,
   document: vscode.TextDocument,

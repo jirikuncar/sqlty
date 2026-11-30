@@ -87,12 +87,10 @@ const CONFIG = `# The [tool.sqlty] keys that need no files: dialect, import-styl
 stale-rewrite = "error"
 `;
 
-// A release of @sqlty/wasm from npm in place of the build of main, as `?version=0.8.0` asks.
 const RELEASE = new URLSearchParams(location.search).get("version");
 let fellBack = "";
 
 const root = document.getElementById("sqlty-playground");
-// A module runs once per document: coming back with instant navigation needs a full load.
 window.document$?.subscribe(() => {
   const page = document.getElementById("sqlty-playground");
   if (page && page !== root) location.reload();
@@ -104,7 +102,6 @@ const [monaco, ask, shared, examples, linkedDeck] = await Promise.all([
   fetch(new URL("examples.json", import.meta.url)).then((response) => response.json()),
   fetchDeck(new URLSearchParams(location.search).get("steps")).catch((error) => ({ error })),
 ]);
-// Monaco's TypeScript service starts once queries.ts is shown (speak), not for Python.
 monaco.typescript.typescriptDefaults.setModeConfiguration({});
 let typed = false;
 const SIZES = [11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32];
@@ -216,7 +213,6 @@ function request(op, offset = 0) {
   };
 }
 
-// Show a file of `models` in the editor, keeping the cursor and scroll of the one it hides.
 function open(name) {
   views.set(editor.getModel(), editor.saveViewState());
   editor.setModel(models[name]);
@@ -229,7 +225,6 @@ function show(name) {
   for (const panel of root.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== name;
 }
 
-// Walk through `deck`, a list of steps (steps.js), from its step `at`; null leaves the steps.
 function begin(deck, at = 0) {
   steps = deck ? unfold(deck) : [];
   custom.textContent = deck?.title || "Steps";
@@ -254,7 +249,6 @@ function go(at) {
   );
   root.querySelector('[data-tab="notes"]').hidden = !here.notes;
   restore(here);
-  // The tabs stay as they are, unless the step names one.
   if (here.file) open(here.file);
   if (here.panel) show(here.panel);
   else if (selected(tabs) === "notes" && !here.notes) show("problems");
@@ -262,7 +256,6 @@ function go(at) {
 
 const selected = (all) => [...all].find((tab) => tab.getAttribute("aria-selected") === "true")?.dataset.tab;
 
-// Replace a model's text as one edit, so Ctrl+Z brings the old text back.
 function replace(model, text) {
   if (model.getValue() === text) return;
   model.pushStackElement();
@@ -283,12 +276,10 @@ async function presenting(on) {
   present.textContent = on ? "Exit" : "Present";
   try {
     if (on && !document.fullscreenElement) await root.requestFullscreen?.();
-    // Chrome then lets Escape reach the page, where it closes suggestions; holding it still exits.
     if (on) await navigator.keyboard?.lock?.(["Escape"]);
     else navigator.keyboard?.unlock?.();
     if (!on && document.fullscreenElement) await document.exitFullscreen();
   } catch {
-    // Without the Fullscreen API (iPhone), the playground still covers the page.
   }
 }
 
@@ -303,7 +294,6 @@ async function openFile() {
   example.value = chosen();
 }
 
-// A JSON file: a deck with `steps`, or one session.
 function take(found) {
   if (Array.isArray(found?.steps)) begin(found);
   else {
@@ -339,8 +329,6 @@ monaco.languages.registerDocumentSemanticTokensProvider("python", {
   releaseDocumentSemanticTokens() {},
 });
 
-// What `op` answers at `position`. The engine finds the query of Python itself; of TypeScript,
-// it gets the query holding the cursor, and its offsets map back to the source.
 function located(op, model, position) {
   const offset = model.getOffsetAt(position);
   if (language !== "typescript") return ask(request(op, offset));
@@ -459,7 +447,6 @@ const signatureHelp = {
 };
 for (const id of ["python", "typescript"]) monaco.languages.registerSignatureHelpProvider(id, signatureHelp);
 
-// What @sqlty/eslint-plugin reports on queries.ts, in the shape `analyze` answers.
 function linted() {
   const schema = models.schema.getValue();
   const found = lint(models.python.getValue(), {
@@ -480,7 +467,6 @@ function linted() {
   return { ...found, queries, highlights: [], fixed: fixed(models.python.getValue(), found.diagnostics) };
 }
 
-// `source` with the fixes of `diagnostics`, which do not overlap, as eslint --fix applies them.
 function fixed(source, diagnostics) {
   for (const edit of diagnostics.flatMap((found) => found.fix).sort((a, b) => b.start - a.start)) {
     source = source.slice(0, edit.start) + edit.replacement + source.slice(edit.end);
@@ -488,11 +474,9 @@ function fixed(source, diagnostics) {
   return source;
 }
 
-// queries.py, or queries.ts that @sqlty/eslint-plugin checks.
 function speak(name) {
   if (name === "typescript" && !typed) {
     typed = true;
-    // queries.ts is one module alone: what it imports is unknown, so only syntax is checked.
     monaco.typescript.typescriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true });
     monaco.typescript.typescriptDefaults.setModeConfiguration({
       completionItems: true,
@@ -540,7 +524,6 @@ function refresh() {
   if (language === "python") refreshBreaking(answer.diagnostics.some((found) => found.rule === "internal-error"));
 }
 
-// Show `diagnostics` as markers of `model`.
 function marked(model, diagnostics) {
   monaco.editor.setModelMarkers(
     model,
@@ -563,8 +546,6 @@ function marked(model, diagnostics) {
   );
 }
 
-// What schema.sql breaks in code that before.sql checks clean, as `sqlty breaking` reports it.
-// A crashed check would crash again on the spare engine, so it is not compared.
 function refreshBreaking(crashed) {
   const list = root.querySelector("[data-breaking]");
   const tab = root.querySelector('[data-tab="breaking"]');
@@ -586,8 +567,6 @@ function refreshBreaking(crashed) {
   tab.textContent = `Breaking (${answer.diagnostics.length})`;
 }
 
-// `diagnostics` as items of `list` that go to their line, in queries.py or the `file` of
-// `models` they name, or `empty` when there are none.
 function listed(list, diagnostics, empty) {
   list.replaceChildren(
     ...diagnostics.map((found) => {
@@ -616,7 +595,6 @@ function listed(list, diagnostics, empty) {
   if (!diagnostics.length) list.replaceChildren(tag("li", empty));
 }
 
-// A diagnostic as `sqlty check --output-format json` prints it.
 function checked(found, model, file) {
   const at = (offset) => {
     const { lineNumber, column } = model.getPositionAt(offset);
@@ -657,7 +635,6 @@ function restore(saved) {
   later();
 }
 
-// A deck, or null, from a URL that `?steps=` names, relative to the page.
 async function fetchDeck(url) {
   if (!url) return null;
   const response = await fetch(new URL(url, location.href));
@@ -677,7 +654,6 @@ function remember(change) {
   try {
     localStorage.setItem("sqlty-playground", JSON.stringify({ ...remembered(), ...change }));
   } catch {
-    // Private windows may refuse storage: the page works without it.
   }
 }
 
@@ -692,7 +668,6 @@ async function share() {
   return fits ? url.href : null;
 }
 
-// The page an embedded playground opens: this session with all controls.
 function unembedded() {
   const url = new URL(location.href);
   url.searchParams.delete("embed");
@@ -721,10 +696,8 @@ function describe(query) {
 
 const tag = (name, text, className = "") => Object.assign(document.createElement(name), { textContent: text, className });
 
-// A message with its `backticked` names as code.
 const coded = (message) => message.split(/`([^`]+)`/).map((part, index) => (index % 2 ? tag("code", part) : part));
 
-// What `sqlty check --explain` prints under a column: the inference rules that typed it.
 function explain(column) {
   const rules = [column.type_rule, column.nullability_rule].filter(
     (rule, index, all) => rule && all.findIndex((other) => other?.id === rule.id) === index,
@@ -762,17 +735,13 @@ for (const button of root.querySelectorAll("[data-step]")) {
 picker.addEventListener("change", () => go(Number(picker.value)));
 root.querySelector("[data-step-reset]").addEventListener("click", () => go(step));
 present.addEventListener("click", () => presenting(!root.classList.contains("sqlty-present")));
-// Without keyboard lock (Safari, Firefox) any Escape exits full screen: one meant for the editor keeps presenting.
 document.addEventListener("fullscreenchange", () => {
   const editing = document.activeElement?.closest?.(".monaco-editor");
   if (!document.fullscreenElement && root.classList.contains("sqlty-present") && !editing) presenting(false);
 });
-// The theme's shortcuts (`.` next page, `s` search) take keys from anything but form fields,
-// and Monaco types into a plain element.
 root.addEventListener("keydown", (event) => {
   if (event.target.closest?.(".monaco-editor")) event.stopPropagation();
 });
-// Keys in the editor are the editor's: these act everywhere else in the playground.
 document.addEventListener("keydown", (event) => {
   if (!root.contains(event.target) && !root.classList.contains("sqlty-present")) return;
   if (event.target.closest?.(".monaco-editor")) return;
@@ -811,7 +780,6 @@ menu.addEventListener("keydown", (event) => {
   items.at((items.indexOf(document.activeElement) + step) % items.length).focus();
 });
 const format = () => ask(request("format")).formatted;
-// The Command Palette (F1) and context menu name these as the VS Code extension does.
 const commands = [
   ["fix", "fixed", "Fix All in File"],
   ["rewrite", "rewritten", "Wrap Queries in SQL[T]"],
@@ -844,7 +812,6 @@ const running = fellBack ? "" : (RELEASE ?? "");
 version.replaceChildren(new Option("main", "", false, !running));
 if (running) version.append(new Option(running, running, true, true));
 linked.textContent = fellBack;
-// The releases are listed when the select is first opened: most sessions never ask for one.
 let releases;
 const listReleases = () =>
   (releases ??= versions()
@@ -887,7 +854,6 @@ window.addEventListener("hashchange", async () => {
   unembedded();
 });
 
-// A shared session: its steps, then the edits made on its step.
 function resume(saved) {
   try {
     begin(Array.isArray(saved.steps) ? saved : null, saved.step ?? 0);
@@ -898,7 +864,6 @@ function resume(saved) {
   example.value = chosen();
 }
 
-// Drag `handle` to resize `panel`, or focus it and press the arrow keys.
 function resizable(handle, panel) {
   let wanted = saved.console;
   const fit = () => {
@@ -928,7 +893,6 @@ function resizable(handle, panel) {
   });
 }
 
-// WebMCP, where the browser has it: `sqlty check` for an agent, without touching the editor.
 document.modelContext
   ?.registerTool({
     name: "sqlty_check",
@@ -954,8 +918,6 @@ document.modelContext
 
 if (!new URLSearchParams(location.search).has("embed")) asking(root.querySelector("[data-ask]"), root.querySelector("[data-ask-open]"));
 
-// Natural language to SQL with a model that runs in the page (ask.js). Nothing downloads until
-// the first question: then the chosen model, whose size the picker shows, cached for later.
 async function asking(form, opener) {
   const llm = await import("./ask.js");
   if (!llm.supported()) return;
@@ -988,8 +950,6 @@ async function asking(form, opener) {
         });
         loaded = { model, instance, complete };
       }
-      // The query goes after the line of the cursor last placed in queries.py, or at its end; a
-      // `# comment` there is the question when the box is empty.
       const source = models.python.getValue();
       const cursor = placed && editor.getModel() === models.python ? editor.getPosition().lineNumber : models.python.getLineCount();
       const comment = models.python.getLineContent(cursor).match(/^\s*#\s*(\S.*)$/)?.[1];
@@ -1006,14 +966,12 @@ async function asking(form, opener) {
         schema,
         dialect: chosenDialect,
         config,
-        // Sending queries.py too (llm.around) made the eval worse: 14 to 11 of 20 for Coder 1.5B, 12 to 5 for 0.5B.
         question: asked,
         ...model.prompt,
       });
       const taken = new Set(source.match(/^\w+(?= =)/gm));
       let name = "answer";
       for (let n = 2; taken.has(name); n++) name = `answer_${n}`;
-      // sqlty's rewrite of the answer, `answer = SQL[RowType]("""--sql ...""")`, when it has one.
       const { rewritten } = attempts.at(-1);
       const typed = /^from sqlty import SQL$/m.test(source) && rewritten?.match(/^answer = SQL\[[\s\S]*/m)?.[0];
       const code = (typed ? typed.replace(/^answer/, name) : llm.python(sql, name)).trimEnd();
@@ -1045,8 +1003,6 @@ else if (linkedDeck) resume(linkedDeck);
 unembedded();
 refresh();
 
-// A popover sits in the top layer, so the scrolling toolbar does not clip it; it follows its
-// button and stays within the playground.
 function anchored(popover, button, opened) {
   const place = () => {
     const box = button.getBoundingClientRect();

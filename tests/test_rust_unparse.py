@@ -1,10 +1,3 @@
-"""``ast.unparse`` written in Rust (``sqlty_python::unparse``) against the one of Python.
-
-Expressions of the package, fixed spellings and generated ones must unparse alike. Raise
-the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -22,8 +15,6 @@ EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FUZZ = settings(max_examples=EXAMPLES, deadline=None, suppress_health_check=list(HealthCheck))
 
-# Assigned in every Unicode version the two sides may carry; newer characters may print
-# escaped on one side only.
 TEXT = st.text(
     st.sampled_from(
         "ab'\"\\\n\t\r {}%é\x00\x7f\x85\xa0\xad\u0378\u2028\u3000\ud7ff\ue000\U0001f600\U000e0001"
@@ -122,7 +113,6 @@ def test_generated_expressions(source: str) -> None:
 
 
 def test_expressions_of_the_package() -> None:
-    """Every expression of sqlty's own source and scripts, as written and as unparsed."""
     checked = 0
     for path in sorted(
         path
@@ -138,8 +128,8 @@ def test_expressions_of_the_package() -> None:
                 expected = ast.unparse(node)
                 written = segment(lines, node)
                 for source in (f"({written}\n)", expected):
-                    try:  # the text of an f-string is not an expression
-                        with warnings.catch_warnings():  # a regex unparsed out of its raw string
+                    try:
+                        with warnings.catch_warnings():
                             warnings.simplefilter("ignore", SyntaxWarning)
                             tree = ast.parse(source, mode="eval")
                         if ast.unparse(tree.body) != expected:
@@ -153,7 +143,6 @@ def test_expressions_of_the_package() -> None:
 
 
 def segment(lines: list[bytes], node: ast.expr) -> str:
-    """``ast.get_source_segment`` without splitting the whole file again for every node."""
     assert node.end_lineno is not None and node.end_col_offset is not None
     first, last = node.lineno - 1, node.end_lineno - 1
     if first == last:

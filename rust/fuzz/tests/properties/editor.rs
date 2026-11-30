@@ -1,9 +1,3 @@
-//! Random schemas and queries through the editor requests: semantic highlighting,
-//! completion, hover, go to definition and signature help. The generator records where it
-//! wrote each name and what defines it, so the properties check answers against that, at
-//! every offset of the query, of a typed prefix of it, and of the query written in a
-//! Python string with escapes, line continuations and implicit concatenation.
-
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -19,7 +13,6 @@ use crate::engine;
 
 const MARKER: &str = "--sql\n";
 
-/// Names as a schema may spell them: plain, reserved, mixed case, spaced or not ASCII.
 const TABLES: [&str; 8] = [
     "users",
     "orders",
@@ -53,13 +46,11 @@ const TYPES: [&str; 9] = [
     "DATE",
     "TEXT[]",
 ];
-/// Built-in functions and how many arguments a call passes.
 #[rustfmt::skip]
 const FUNCTIONS: [(&str, usize); 10] = [
     ("lower", 1), ("upper", 1), ("length", 1), ("coalesce", 2), ("concat", 3), ("left", 2),
     ("round", 2), ("greatest", 3), ("abs", 1), ("md5", 1),
 ];
-/// String literals: quotes, escapes, and comment and placeholder lookalikes.
 const STRINGS: [&str; 7] = [
     "'a'",
     "'it''s'",
@@ -71,29 +62,18 @@ const STRINGS: [&str; 7] = [
 ];
 const GAPS: [&str; 6] = [" ", " ", " ", "\n  ", " /* x, (y */ ", " -- z,\n"];
 
-/// What a name of the query is, and what defines it.
 #[derive(Clone, Debug)]
 enum Role {
-    /// A schema table; the bytes of its name in the schema.
     Table(Range<usize>),
-    /// An alias where the query declares it.
     Declared,
-    /// An alias read by name; the bytes of its declaration.
     Alias(Range<usize>),
-    /// A schema column; the bytes of its name in the schema.
     Column(Range<usize>),
-    /// A column of a derived table, CTE or table function: the bytes of the select item,
-    /// its alias, the alias list entry or the schema column that gives it, any of which
-    /// definition may go to.
     Derived(Vec<Range<usize>>),
-    /// The schema qualifying a table.
     Schema,
-    /// A table function.
     Function,
 }
 
 impl Role {
-    /// Moves the query bytes at or after `from` by `by`.
     fn shift(&mut self, from: usize, by: usize) {
         match self {
             Role::Alias(at) => *at = shifted(at, from, by),
@@ -114,7 +94,6 @@ fn shifted(range: &Range<usize>, from: usize, by: usize) -> Range<usize> {
 struct Name {
     range: Range<usize>,
     role: Role,
-    /// Whether completion offers it while it is typed: after `FROM`, `JOIN` or `alias.`.
     completes: bool,
 }
 
@@ -127,19 +106,14 @@ struct Call {
 #[derive(Clone, Debug, Default)]
 struct Case {
     schema: String,
-    /// `MARKER` and the query.
     text: String,
     names: Vec<Name>,
     calls: Vec<Call>,
-    /// Strings and comments: a cursor inside one is in no name or call.
     opaque: Vec<Range<usize>>,
-    /// Enum values compared with a column of the enum.
     members: Vec<Range<usize>>,
-    /// `ORDER BY` aliases and positions, and the bytes definition may go to for each.
     orders: Vec<(Range<usize>, Vec<Definition>)>,
 }
 
-/// A schema table: its name, its schema's, and its columns with the bytes of each name.
 struct Table {
     name: &'static str,
     at: Range<usize>,
@@ -147,7 +121,6 @@ struct Table {
     columns: Vec<(&'static str, Range<usize>, &'static str)>,
 }
 
-/// The values of the enum type `mood` the schema creates.
 const MOODS: [&str; 3] = ["'sad'", "'ok'", "'very happy'"];
 
 fn push(out: &mut String, text: &str) -> Range<usize> {
@@ -198,14 +171,11 @@ fn schema(d: &mut Draw<'_>, out: &mut String) -> Vec<Table> {
         .collect()
 }
 
-/// A relation of `FROM` as the rest of the query reads it.
 #[derive(Clone)]
 struct Source {
     name: String,
     qualifier: Range<usize>,
-    /// What the qualifier is when read: its alias, or the table it names.
     role: Role,
-    /// Each column's name, what gives it, and its schema type.
     columns: Vec<(String, Role, Option<&'static str>)>,
 }
 
@@ -219,7 +189,6 @@ impl Source {
     }
 }
 
-/// A select item: its bytes, its alias, and the schema column it is when it is one.
 #[derive(Clone)]
 struct Item {
     range: Range<usize>,
@@ -267,8 +236,6 @@ impl Query<'_, '_> {
         }
     }
 
-    /// `SELECT ... FROM ...`. The `FROM` is written first, so the select list knows the
-    /// relations, then moved after it.
     fn select(&mut self, from: &From<'_>, depth: usize, count: usize) -> Vec<Item> {
         self.push("SELECT ");
         let (from_at, names_at, calls_at, opaque_at, members_at) = (
@@ -419,7 +386,6 @@ impl Query<'_, '_> {
         items
     }
 
-    /// `WITH c0 [(y0, ...)] AS (SELECT ...), ...`: the CTEs `FROM` may read.
     fn ctes(&mut self, tables: &[Table]) -> Vec<Cte> {
         if self.d.int(0, 2) != 0 {
             return Vec::new();
@@ -567,7 +533,6 @@ impl Query<'_, '_> {
         }
     }
 
-    /// The columns of a derived table: an alias list (` (y0, y1)`) or its items' aliases.
     fn alias_list(&mut self, items: Vec<Item>) -> Vec<(String, Role, Option<&'static str>)> {
         let listed = self.d.bool();
         if listed {
@@ -596,8 +561,6 @@ impl Query<'_, '_> {
         columns
     }
 
-    /// A column of one of `sources`: qualified, or bare when only one has its name.
-    /// Returns what definition may go to for it.
     fn column(&mut self, sources: &[Source]) -> Vec<Definition> {
         let Source {
             name,
@@ -624,7 +587,6 @@ impl Query<'_, '_> {
         }
     }
 
-    /// Returns what definition may go to for the column the item is, when it is one.
     fn item(&mut self, sources: &[Source], depth: usize) -> Vec<Definition> {
         match self.d.int(0, if depth == 0 { 3 } else { 5 }) {
             0 | 1 => return self.column(sources),
@@ -658,7 +620,6 @@ impl Query<'_, '_> {
     }
 }
 
-/// What `FROM` may read.
 struct From<'a> {
     tables: &'a [Table],
     ctes: &'a [Cte],
@@ -702,7 +663,6 @@ fn cases(d: &mut Draw<'_>) -> Case {
     }
 }
 
-/// Without quotes and in lower case: how a name matches a typed prefix.
 fn fold(name: &str) -> String {
     name.trim_matches('"').to_lowercase()
 }
@@ -717,8 +677,6 @@ fn inside(ranges: &[Range<usize>], at: usize) -> bool {
     ranges.iter().any(|r| r.start < at && at < r.end)
 }
 
-/// Ranges in order, apart, within the text, on character boundaries, and shaped as their
-/// kind of token is.
 fn well_formed(text: &str, ranges: &[(Range<usize>, Highlight)]) -> Result<(), TestCaseError> {
     let mut last = 0;
     for (range, kind) in ranges {
@@ -807,7 +765,6 @@ fn highlights_are_ordered_and_color_what_the_query_names() {
 
 const LIMIT: usize = 500;
 
-/// Whether `label` has the letters of `typed` in order, the first at the start of a word.
 fn spells(label: &str, typed: &str) -> bool {
     let mut letters = typed.chars();
     let Some(first) = letters.next() else {
@@ -858,8 +815,6 @@ fn completion_offers_the_name_being_typed() {
             {
                 let found = analyzer::complete(&case.text, at, "postgres", Some(&schema), LIMIT);
                 let labels: Vec<&str> = found.candidates.iter().map(|c| c.label.as_str()).collect();
-                // Quoting a name that need not be is the same name: `"čísla"` for `čísla`.
-                // With nothing typed and several relations in scope, the label is `alias.name`.
                 let quoted = format!("\"{written}\"");
                 let offered = labels.iter().any(|label| {
                     let bare = match at == name.range.start {
@@ -1024,17 +979,13 @@ fn signature_help_names_the_innermost_call_and_its_argument() {
     });
 }
 
-/// The query written in a Python string, and the source bytes that write each character.
 #[derive(Debug)]
 struct Written {
     source: String,
-    /// Text byte offset of each character, and the source bytes that write it.
     chars: BTreeMap<usize, Range<usize>>,
-    /// Where the value of the last string ends.
     end: usize,
 }
 
-/// `\N{...}` names of characters the generator writes.
 #[rustfmt::skip]
 const NAMED: [(char, &str); 9] = [
     (' ', "SPACE"), ('(', "LEFT PARENTHESIS"), (')', "RIGHT PARENTHESIS"), (',', "COMMA"),
@@ -1075,8 +1026,6 @@ fn written(d: &mut Draw<'_>, text: &str) -> Written {
 }
 
 impl Written {
-    /// The text's characters whose source bytes `range` holds, as text; an error when it
-    /// cuts through the bytes of one.
     fn held(&self, text: &str, range: &Range<usize>) -> Result<String, TestCaseError> {
         let mut found = String::new();
         for (&i, bytes) in &self.chars {
@@ -1110,7 +1059,6 @@ fn a_query_in_python_answers_as_its_text_does() {
             let schema = Some(&*schema);
             let text = case.text.as_str();
             let queries = Queries::new(&written.source, &ImportStyle::default(), &[]);
-            // Each character takes the color of its token, wherever its bytes are written.
             let mut ours = BTreeMap::new();
             for (range, kind) in highlight(text, "postgres", schema) {
                 for (at, _) in text[range.clone()].char_indices() {

@@ -1,5 +1,3 @@
-"""rust/fuzz is a workspace of its own, so nothing makes it follow rust/Cargo.toml."""
-
 from __future__ import annotations
 
 import tomllib

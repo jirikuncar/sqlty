@@ -1,11 +1,5 @@
-// `vscode-languageclient/node` for unit tests: a client that serves `server`, and that, as
-// the real one, cannot be stopped until it has started.
 import { calls } from "./vscode";
 
-/**
- * What the next client's server answers `initialize` with, once `starting` resolves; a
- * server that `fails` does not start.
- */
 export const server = {
   capabilities: {} as Record<string, unknown>,
   starting: Promise.resolve(),

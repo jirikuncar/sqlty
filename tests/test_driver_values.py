@@ -1,19 +1,3 @@
-"""Values the drivers return against the Python types sqlty infers.
-
-``tests/fixtures/driver_values.toml`` holds a value of each column type per dialect.
-Each is stored in a one-column table, read back through the dialect's usual driver, and
-checked against the Python type sqlty infers for ``SELECT c FROM t``; a NULL read back
-must come from a column sqlty says can be NULL. SQLite runs in every test run; PostgreSQL
-with ``SQLTY_PG_DSN`` (the pg-fidelity job), read through psycopg and through asyncpg with
-``driver = "asyncpg"``'s types, MySQL with ``SQLTY_MYSQL_DSN``
-(``mysql://user:password@host:port/database`` or ``unix_socket=...``), read by PyMySQL and rustmy.
-
-A column sqlty leaves untyped is not checked; ``KNOWN_GAPS`` lists understood mismatches.
-
-``PARAM_TEXTS`` are passed as ``str`` arguments for parameters of each type: the server
-must reject every text ``param-type-mismatch`` reports (``pg_input_is_valid``).
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +21,6 @@ CASES: dict[str, dict[str, str]] = tomllib.loads(
     (Path(__file__).parent / "fixtures" / "driver_values.toml").read_text()
 )
 
-# Understood mismatches, by "dialect: type", with the reason.
 KNOWN_GAPS: dict[str, str] = {
     "sqlite: FLOATING POINT": "SQLite gives it INTEGER affinity, which keeps a non-integral value REAL",
 }
@@ -100,7 +83,6 @@ def test_psycopg(pg: Any, sql_type: str, value_sql: str) -> None:
         pg.execute("DROP TABLE IF EXISTS pg_temp.t")
         pg.execute(schema.replace("CREATE TABLE", "CREATE TEMP TABLE"))
         pg.execute(f"INSERT INTO t VALUES ({value}), (NULL)")
-        # Each case recreates `t` with another type, so the query is not prepared.
         return [row[0] for row in pg.execute("SELECT c FROM t", prepare=False).fetchall()]
 
     _check("postgres", sql_type, value_sql, fetch)

@@ -36,7 +36,8 @@ pub struct Options<'a> {
 }
 
 impl<'a> Options<'a> {
-    /// Parse the settings Python passes: `dialect` and `import_style` are validated here, once.
+    /// Parse the settings a host passes as strings: `dialect` and `import_style` are validated
+    /// here, once.
     pub fn new(
         dialect: &str,
         schema: Option<&'a SchemaData>,

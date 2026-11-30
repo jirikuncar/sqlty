@@ -28,7 +28,6 @@ use super::complete::{
 use super::hover::AFTER_SELECT;
 use super::SchemaData;
 
-/// Candidates the column lookup reads, as hover does.
 const SHOWN: usize = 50;
 
 /// Where a name is defined.
@@ -81,18 +80,14 @@ struct Names<'a> {
     query: &'a str,
     tokens: &'a [Tok],
     dialect: &'a str,
-    /// The schema names are looked up in.
     schema: &'a SchemaData,
-    /// The schema whose text is `schema_sql`, when the query is not routed elsewhere.
     own: Option<&'a SchemaData>,
     schema_sql: Option<&'a str>,
     items: Vec<Item>,
     ctes: Vec<Cte>,
-    /// The `(` around each token, `None` at the top.
     opens: Vec<Option<usize>>,
 }
 
-/// The `(` around each token: of `)`, its own.
 fn opens(tokens: &[Tok]) -> Vec<Option<usize>> {
     let mut stack = Vec::new();
     tokens
@@ -110,7 +105,6 @@ fn opens(tokens: &[Tok]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// The `)` that closes each `(` of `tokens`.
 fn closes(tokens: &[Tok]) -> Vec<Option<usize>> {
     let mut found = vec![None; tokens.len()];
     for (at, open) in opens(tokens).into_iter().enumerate() {
@@ -121,31 +115,23 @@ fn closes(tokens: &[Tok]) -> Vec<Option<usize>> {
     found
 }
 
-/// The tokens that name the `FROM`, `JOIN`, `UPDATE` and `INTO` items: an alias, else the
-/// last part of the name.
 pub(super) fn relation_names(tokens: &[Tok]) -> impl Iterator<Item = usize> {
     items(tokens)
         .into_iter()
         .filter_map(|item| item.alias.or(item.name.last().copied()))
 }
 
-/// A `FROM`, `JOIN`, `UPDATE` or `INTO` item: token positions.
 struct Item {
-    /// The parts of its name, none for a subquery.
     name: Vec<usize>,
     alias: Option<usize>,
-    /// The column aliases after its alias: they rename its first columns.
     columns: Vec<usize>,
-    /// The `(` of a subquery.
     subquery: Option<usize>,
     depth: usize,
 }
 
-/// `name [(columns)] AS (` of a `WITH`.
 struct Cte {
     name: usize,
     columns: Vec<usize>,
-    /// The `(` of its query.
     body: usize,
 }
 
@@ -176,7 +162,6 @@ impl Names<'_> {
                 return self.query_at(at);
             }
             if let Some(part) = item.name.iter().position(|&tok| tok == at) {
-                // A schema name, or a function's: nothing a query names is defined there.
                 if part + 1 != item.name.len() {
                     return None;
                 }
@@ -196,8 +181,6 @@ impl Names<'_> {
         self.bare(at)
     }
 
-    /// The item whose columns the parentheses around `at` list: `INSERT INTO t (a, b)`, or
-    /// the item before `USING (a)`.
     fn listing(&self, at: usize) -> Option<&Item> {
         let tokens = self.tokens;
         let depth = tokens[at].depth.checked_sub(1)?;
@@ -217,7 +200,6 @@ impl Names<'_> {
             .find(|item| item.name.last() == Some(&before))
     }
 
-    /// The relation an item names: a CTE, or a table or view of the schema.
     fn relation(&self, item: &Item) -> Option<Definition> {
         if let [only] = item.name.as_slice() {
             if let Some(cte) = self.cte(&self.fold(*only)) {
@@ -232,8 +214,6 @@ impl Names<'_> {
         self.ctes.iter().find(|cte| self.fold(cte.name) == name)
     }
 
-    /// What a word before `.` names: an alias, an item named without one, a CTE, or a
-    /// relation of the schema.
     fn qualifier(&self, at: usize) -> Option<Definition> {
         let name = self.fold(at);
         match self.source(&name, at) {
@@ -248,14 +228,10 @@ impl Names<'_> {
         }
     }
 
-    /// The item an alias, or the last part of the name of an item without one, stands
-    /// for: of those, the one nearest the query level of `at`.
     fn source(&self, name: &str, at: usize) -> Option<&Item> {
         self.nearest(at, |tok| self.fold(tok) == name)
     }
 
-    /// The item a column candidate comes from: its `detail` is lower-cased, also for a
-    /// quoted name.
     fn source_of(&self, detail: &str, at: usize) -> Option<&Item> {
         let lowered = |tok: usize| {
             self.tokens[tok]
@@ -266,8 +242,6 @@ impl Names<'_> {
         self.nearest(at, |tok| lowered(tok) == detail)
     }
 
-    /// Of the items `is` holds for by their alias or last name part, the one nearest the
-    /// query level of `at`.
     fn nearest(&self, at: usize, is: impl Fn(usize) -> bool) -> Option<&Item> {
         let depth = self.tokens[at].depth;
         let names = |item: &Item| match (item.alias, item.name.last()) {
@@ -275,7 +249,6 @@ impl Names<'_> {
             (None, Some(&last)) => is(last),
             (None, None) => false,
         };
-        // An item in the parentheses around `at`, or around them, before one of a sibling.
         let encloses = |item: &Item| {
             let tok = item.alias.or(item.name.last().copied());
             tok.is_some_and(|tok| self.group(tok, item.depth) == self.group(at, item.depth))
@@ -292,7 +265,6 @@ impl Names<'_> {
             })
     }
 
-    /// The `(` that opens the parentheses at `depth` around token `at`, `None` at the top.
     fn group(&self, at: usize, depth: usize) -> Option<usize> {
         let outer = depth.checked_sub(1)?;
         let mut open = self.opens[at]?;
@@ -302,10 +274,6 @@ impl Names<'_> {
         (self.tokens[open].depth == outer).then_some(open)
     }
 
-    /// The column `name` of the relation `item` reads: a select item of a subquery or a
-    /// CTE, or a column of the schema.
-    /// The column `name` of the relation `item` reads: a column alias, a select item of a
-    /// subquery or a CTE, or a column of the schema.
     fn column_of(&self, item: &Item, name: &str) -> Option<Definition> {
         let renamed = |columns: &[usize]| {
             let found = columns.iter().find(|&&tok| self.fold(tok) == name);
@@ -331,8 +299,6 @@ impl Names<'_> {
         self.in_schema(&relation.join("."), Some((name, skip)))
     }
 
-    /// The bytes of the select item named `name` of the query at `level`, past the first
-    /// `skip` that column aliases rename.
     fn output(&self, level: (usize, usize), name: &str, skip: usize) -> Option<Definition> {
         let found = self.named(level, name, skip)?;
         Some(Definition::Query(found.span))
@@ -345,8 +311,6 @@ impl Names<'_> {
             .find(|item| item.name.is_some_and(|tok| self.fold(tok) == name))
     }
 
-    /// Where the column an `ORDER BY` or `GROUP BY` names is defined: its select item, or,
-    /// for one that only reads a column, where that column is.
     fn item(&self, item: SelectItem) -> Definition {
         let read = match (item.plain, item.name) {
             (true, Some(name)) => self.at(name),
@@ -355,8 +319,6 @@ impl Names<'_> {
         read.unwrap_or(Definition::Query(item.span))
     }
 
-    /// A word that is no qualifier: a column completion offers for it, then an output
-    /// column an `ORDER BY` or `GROUP BY` names by alias or position.
     fn bare(&self, at: usize) -> Option<Definition> {
         let tokens = self.tokens;
         let word = &tokens[at];
@@ -366,7 +328,6 @@ impl Names<'_> {
             let position: usize = word.text.parse().ok()?;
             let items = select_list(self.query, tokens, level());
             let before = items.get(..position.checked_sub(1)?)?;
-            // The columns a `*` gives, and so the item a later position names, are unknown.
             let found = items.get(position - 1).filter(|item| !item.star);
             if before.iter().any(|item| item.star) {
                 return None;
@@ -384,8 +345,6 @@ impl Names<'_> {
             .or_else(|| by.is_some().then(output).flatten())
     }
 
-    /// The column completion offers for exactly the word at `at`, where its relation
-    /// defines it.
     fn column(&self, at: usize, name: &str) -> Option<Definition> {
         let word = &self.tokens[at];
         let found = complete(
@@ -395,7 +354,6 @@ impl Names<'_> {
             Some(self.schema),
             SHOWN,
         );
-        // The innermost relation that has the column, as the database resolves it.
         let source = found
             .candidates
             .iter()
@@ -406,8 +364,6 @@ impl Names<'_> {
         self.column_of(source, name)
     }
 
-    /// Where the schema defines the relation `relation` or its column `column`, both
-    /// folded; a column of the first `skip` is one column aliases rename.
     fn in_schema(&self, relation: &str, column: Option<(&str, usize)>) -> Option<Definition> {
         let schema = self.own?;
         let (key, source) = schema.source(relation)?;
@@ -434,8 +390,6 @@ impl Names<'_> {
     }
 }
 
-/// The bytes of `name`, folded, in the statement `text` that defines it: the first
-/// spelling after a word that introduces a name of its kind, else the first spelling.
 fn name_in(text: &str, name: &str, column: bool, schema: &SchemaData) -> Option<Range<usize>> {
     const RELATION: [&str; 5] = ["TABLE", "VIEW", "EXISTS", ".", "TO"];
     const COLUMN: [&str; 9] = [
@@ -451,8 +405,6 @@ fn name_in(text: &str, name: &str, column: bool, schema: &SchemaData) -> Option<
             .get(at)
             .is_some_and(|tok| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w)))
     };
-    // A column after `.` ends a dotted name that does not follow `TABLE`: not `app.status`
-    // in `CREATE TABLE app.status (status INT)`.
     let names_relation = |at: usize| {
         let mut first = at;
         while first >= 2 && is(first - 1, &["."]) && tokens[first - 2].word {
@@ -475,10 +427,7 @@ fn is_clause(word: &str) -> bool {
         .any(|w| word.eq_ignore_ascii_case(w))
 }
 
-/// The `FROM`, `JOIN`, `UPDATE` and `INTO` items of every level of `tokens`.
 fn items(tokens: &[Tok]) -> Vec<Item> {
-    // A subquery's items are read after it is skipped: finding its `)` again at each level
-    // would be quadratic in the nesting.
     let closes = closes(tokens);
     let mut found = Vec::new();
     let mut listing: Vec<bool> = Vec::new();
@@ -489,7 +438,6 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
         if listing.len() <= depth {
             listing.resize(depth + 1, false);
         }
-        // Parentheses start and end the levels inside them, a `FROM` list of a level with them.
         if tok.text == "(" || tok.text == ")" {
             listing.truncate(depth + 1);
         }
@@ -533,7 +481,6 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
                 continue;
             }
             item.subquery = Some(i);
-            // Its own items follow, read once its alias is.
             resume = Some(i + 1);
             i = close + 1;
         } else {
@@ -551,8 +498,6 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
             if item.name.is_empty() {
                 continue;
             }
-            // A function's rows: its name defines nothing a query reads. After `INTO`, a
-            // column list follows.
             if !tok.text.eq_ignore_ascii_case("INTO")
                 && tokens.get(i).is_some_and(|tok| tok.text == "(")
             {
@@ -590,14 +535,12 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
     found
 }
 
-/// The clause a word at the top of an `ORDER BY` or `GROUP BY` item is in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Grouping {
     Order,
     Group,
 }
 
-/// Whether the word at `at` is a whole `ORDER BY` or `GROUP BY` item at its level.
 fn grouping(tokens: &[Tok], at: usize) -> Option<Grouping> {
     let depth = tokens[at].depth;
     let prev = tokens[..at].iter().rposition(|tok| tok.depth == depth)?;
@@ -627,8 +570,6 @@ fn grouping(tokens: &[Tok], at: usize) -> Option<Grouping> {
     }
 }
 
-/// The query level of the token at `at`, as `(depth, first token)`: inside the parentheses
-/// around it, or the statement it is in.
 fn level(tokens: &[Tok], at: usize) -> (usize, usize) {
     let depth = tokens[at].depth;
     let Some(outer) = depth.checked_sub(1) else {
@@ -641,24 +582,18 @@ fn level(tokens: &[Tok], at: usize) -> (usize, usize) {
     open.map_or((depth, 0), |open| inside(tokens, open))
 }
 
-/// The query level that opens after the `(` at `open`.
 fn inside(tokens: &[Tok], open: usize) -> (usize, usize) {
     (tokens[open].depth + 1, open + 1)
 }
 
-/// A select item: its bytes, and the token of the name it gives its column.
 #[derive(Clone)]
 struct SelectItem {
     span: Range<usize>,
     name: Option<usize>,
-    /// It only reads a column: `name` or `alias.name`.
     plain: bool,
-    /// `*` or `alias.*`.
     star: bool,
 }
 
-/// The select items of the first `SELECT` of the query at `level` (the first branch of a set
-/// operation), each from the `SELECT` or `,` before it, as the lexer drops string literals.
 fn select_list(query: &str, tokens: &[Tok], (depth, from): (usize, usize)) -> Vec<SelectItem> {
     let is = |tok: &Tok, word: &str| tok.word && tok.text.eq_ignore_ascii_case(word);
     let first = tokens.get(from).filter(|tok| tok.depth == depth);
@@ -717,8 +652,6 @@ fn select_list(query: &str, tokens: &[Tok], (depth, from): (usize, usize)) -> Ve
         .collect()
 }
 
-/// `range` of `query` without the whitespace and comments around it; `None` when that
-/// leaves nothing.
 fn trimmed(query: &str, range: Range<usize>) -> Option<Range<usize>> {
     let text = &query[range.clone()];
     let mut start = 0;
@@ -736,13 +669,11 @@ fn trimmed(query: &str, range: Range<usize>) -> Option<Range<usize>> {
     (start < end).then(|| range.start + start..range.start + end)
 }
 
-/// Words that join or end an expression: no alias follows them, nor are they one.
 const OPERATORS: [&str; 18] = [
     "AND", "OR", "NOT", "IS", "IN", "LIKE", "ILIKE", "BETWEEN", "SIMILAR", "ESCAPE", "CASE",
     "WHEN", "THEN", "ELSE", "END", "NULL", "TRUE", "FALSE",
 ];
 
-/// The token that names a select item's column: its alias, or the column it reads.
 fn item_name(item: &[Tok]) -> Option<usize> {
     let last = item.len().checked_sub(1)?;
     let tok = &item[last];
@@ -768,8 +699,6 @@ fn item_name(item: &[Tok]) -> Option<usize> {
     named.then_some(last)
 }
 
-/// The CTEs of every `WITH` of `tokens`: `name [(columns)] AS [NOT] [MATERIALIZED] (...)`,
-/// separated by commas.
 fn ctes(tokens: &[Tok]) -> Vec<Cte> {
     let word = |at: usize, text: &str| {
         tokens
@@ -812,7 +741,6 @@ fn ctes(tokens: &[Tok]) -> Vec<Cte> {
     found
 }
 
-/// The `)` that closes the `(` at `open`, or the end of `tokens`.
 fn closing(tokens: &[Tok], open: usize) -> usize {
     let depth = tokens[open].depth;
     (open + 1..tokens.len())

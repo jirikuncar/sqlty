@@ -1,8 +1,3 @@
-"""Tests for sqlty.row_form and the psycopg row factory helpers.
-
-Database tests run when ``SQLTY_PG_DSN`` points to a PostgreSQL server.
-"""
-
 from __future__ import annotations
 
 import os

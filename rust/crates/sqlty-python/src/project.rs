@@ -79,7 +79,8 @@ pub trait Files {
     /// The file at `path`.
     fn read(&self, path: &Path) -> Read;
 
-    /// The entries of the directory at `path`.
+    /// The entries of the directory at `path`; a host that cannot list answers
+    /// [`Listing::Missing`], so nothing is discovered there.
     fn list(&self, _path: &Path) -> Listing {
         Listing::Missing
     }
@@ -108,7 +109,7 @@ pub struct Found {
     /// The table, `extend` applied: the `schema` and `queries` an extended file names are
     /// relative to the directory of `file`, like its own.
     pub config: Config,
-    /// The file.
+    /// The file it came from, whose directory the paths of `config` are relative to.
     pub file: PathBuf,
 }
 
@@ -200,10 +201,6 @@ fn read_required(
     }
 }
 
-/// `config` of `path` on top of the file its `extend` names, recursively. `rules`, `types`
-/// and `databases` merge key by key; any other key replaces the extended one. The
-/// `schema` and `queries` of an extended file are rebased onto `base`, the directory the
-/// relative paths of `config` start from.
 fn extended(
     mut config: Config,
     path: &Path,
@@ -264,7 +261,6 @@ fn extended(
     })
 }
 
-/// `schema` and `queries` of `table`, relative to `from`, made relative to `to`.
 fn rebase(table: &mut Table, from: &Path, to: &Path) {
     for key in ["schema", "queries"] {
         let entries = match table.get(key) {
@@ -301,8 +297,6 @@ pub fn normalized(path: &Path) -> PathBuf {
     found
 }
 
-/// `path` relative to the directory `base`, both absolute and normalized, as
-/// `os.path.relpath` spells it with `/`.
 fn relative(path: &Path, base: &Path) -> String {
     let path: Vec<_> = path.components().collect();
     let base: Vec<_> = base.components().collect();

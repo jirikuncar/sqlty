@@ -1,5 +1,3 @@
-"""Subtype and consistency checks between resolved types."""
-
 from __future__ import annotations
 
 import collections
@@ -19,7 +17,6 @@ _NEVER = (typing.Never, typing.NoReturn)
 _PROMOTED_FROM: dict[type, tuple[type, ...]] = {float: (int,), complex: (int, float)}
 
 
-# Pydantic lax mode; https://docs.pydantic.dev/latest/concepts/conversion_table/
 _LAX_FROM: dict[type, tuple[type, ...]] = _PROMOTED_FROM | {
     int: (decimal.Decimal, float),
     decimal.Decimal: (int, float),
@@ -93,7 +90,6 @@ def _erase(tp: typing.Any) -> typing.Any:
 def _member_fits(
     src: typing.Any, targets: list[typing.Any], promotions: dict[type, tuple[type, ...]]
 ) -> bool | None:
-    # ``typing.Any`` is a class on 3.11+, so it must be caught before ``issubclass``.
     if src is typing.Any or src in _NEVER:
         return True
     if any(src == d or d in (typing.Any, object) for d in targets):

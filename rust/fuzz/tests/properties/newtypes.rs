@@ -1,14 +1,8 @@
-//! `NewType` arguments: a call passing one binds its query as one of the supertype does,
-//! wherever the `NewType` and the types it is made of are defined. Python resolves each
-//! annotation to check the model the cases are drawn from.
-
 use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
 use crate::{engine, python};
 
-/// How a module spells `NewType`: its import or definition, the call, and whether it is
-/// `typing.NewType`.
 const SPELLINGS: [(&str, &str, bool); 8] = [
     ("from typing import NewType", "NewType", true),
     ("import typing", "typing.NewType", true),
@@ -27,8 +21,6 @@ const SPELLINGS: [(&str, &str, bool); 8] = [
         false,
     ),
 ];
-/// Bindings of `{head}` in a block that never runs, through `global` in a function that is
-/// never called, or by a star import that may bind it.
 const NESTED: [&str; 11] = [
     "if False:\n    {head} = {other}\n",
     "if False:\n    def {head}(value):\n        return None\n",
@@ -53,7 +45,6 @@ const BASES: [&str; 8] = [
     "datetime.date",
     "list[int]",
 ];
-/// Columns, with the class of a value of each.
 const COLUMNS: [(&str, &str); 5] = [
     ("n", "int"),
     ("s", "str"),
@@ -80,20 +71,14 @@ struct Case {
     app: usize,
     ids: usize,
     base: &'static str,
-    /// How many links of the chain `ids` defines; `app` defines the rest.
     in_ids: usize,
     links: usize,
-    /// The link bound a second time, to the same supertype.
     rebound: Option<usize>,
-    /// The module binds what it imports from `ids` again, to another supertype.
     shadowed: bool,
-    /// How the module binds the head of the annotation again in a block that never runs.
     nested: Option<usize>,
-    /// `ids` and `app` are modules of a package, which imports relatively.
     package: bool,
     dotted: bool,
     call: bool,
-    /// A psycopg call rather than the configured helper.
     driver: bool,
     query: &'static str,
     column: (&'static str, &'static str),
@@ -121,7 +106,6 @@ fn case(d: &mut Draw<'_>) -> Case {
 }
 
 impl Case {
-    /// The supertype of link `i` as its module spells it.
     fn supertype(&self, i: usize) -> String {
         match i {
             0 => self.base.to_string(),
@@ -151,7 +135,6 @@ impl Case {
         )
     }
 
-    /// The annotation of the argument.
     fn annotation(&self) -> String {
         let last = self.links - 1;
         if self.in_ids == self.links && self.dotted {
@@ -161,7 +144,6 @@ impl Case {
         }
     }
 
-    /// The module calling the helper, with the argument annotated `annotation`, or not.
     fn app(&self, annotation: Option<&str>) -> String {
         let import = match (self.in_ids, self.dotted, self.package) {
             (0, _, _) => String::new(),
@@ -216,12 +198,10 @@ impl Case {
         )
     }
 
-    /// Whether the module binds an imported name again.
     fn shadows(&self) -> bool {
         self.shadowed && self.in_ids > 0
     }
 
-    /// The path of module `name`.
     fn path(&self, name: &str) -> String {
         if self.package {
             format!("pkg/{name}.py")
@@ -230,13 +210,11 @@ impl Case {
         }
     }
 
-    /// Whether every link is made with `typing.NewType`.
     fn real(&self) -> bool {
         (self.in_ids == 0 || SPELLINGS[self.ids].2)
             && (self.in_ids == self.links || SPELLINGS[self.app].2)
     }
 
-    /// A program that fails unless Python resolves the annotation as [`Case::real`] says.
     fn oracle(&self) -> String {
         let package = if self.package { "pkg" } else { "" };
         let module = |name: &str, text: &str| {
@@ -266,9 +244,6 @@ impl Case {
     }
 }
 
-/// A `NewType` argument binds the query as its supertype does; one sqlty does not resolve is
-/// read as an argument of unknown type, never as one of another type, and so is one the
-/// module imports, or binds anywhere, again.
 #[test]
 fn newtype_arguments_bind_as_their_supertype() {
     check(case, |case| {

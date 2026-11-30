@@ -1,5 +1,3 @@
-//! Operator typing: numeric promotion, arithmetic and common types.
-
 use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 
 use super::dialect::SqlDialect;
@@ -12,8 +10,6 @@ use super::typed::Typed;
 use super::{Inferred, DECIMAL};
 
 impl Analyzer<'_> {
-    /// Result type of `left op right`: an inference rule's (`rules/`), except for MySQL's
-    /// `date ± INTERVAL n unit`, whose unit decides the type.
     pub(super) fn binary_op(
         &self,
         left: &Expr,
@@ -66,7 +62,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Result type of the prefix operator `op operand`: its inference rule's.
     pub(super) fn prefix_op(
         &self,
         op: &UnaryOperator,
@@ -79,8 +74,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Result type of a prefix operator's `rule` on an operand of type `typed`: a SQL type or,
-    /// for `@right`, the operand's, all that rules/compile.rs lets a prefix rule give.
     pub(super) fn prefixed(&self, rule: &BinaryRule, typed: Typed) -> Typed {
         let RuleType::Sql(name) = rule.result else {
             return strip(typed, self.dialect);
@@ -88,7 +81,6 @@ impl Analyzer<'_> {
         from_sql_type(name, self.dialect)
     }
 
-    /// The inference rule for `op operand`, with the operand's type.
     pub(super) fn prefix_rule(
         &self,
         op: &UnaryOperator,
@@ -103,7 +95,6 @@ impl Analyzer<'_> {
         Ok(self.prefix_rule_of(op, &typed).map(|rule| (rule, typed)))
     }
 
-    /// The inference rule for the prefix operator `op` on an operand of type `typed`.
     pub(super) fn prefix_rule_of(
         &self,
         op: &UnaryOperator,
@@ -119,8 +110,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The operand types an inference rule reads. In arithmetic a placeholder or `NULL`
-    /// takes the other operand's type.
     fn rule_operands(
         &self,
         left: &Expr,
@@ -140,7 +129,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The inference rule for `left op right`, with the operand types when it read them.
     pub(super) fn binary_rule(
         &self,
         left: &Expr,
@@ -154,7 +142,6 @@ impl Analyzer<'_> {
         }
         let reads_left = rules.iter().any(BinaryRule::reads_left);
         let reads_right = rules.iter().any(BinaryRule::reads_right);
-        // Arithmetic reads both sides: a placeholder takes the other operand's type.
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
             let typed = self.rule_operands(left, op, right, scope)?;
             let (l, r) = (rule_operand(&typed.0), rule_operand(&typed.1));
@@ -178,16 +165,12 @@ impl Analyzer<'_> {
     }
 }
 
-/// The rule that applies to an operator, with the operand types when it read them.
 type RuleMatch = (&'static BinaryRule, Option<(Typed, Typed)>);
 
-/// The SQL type an inference rule sees for an operand: its type's base name (`ARRAY` for
-/// any array), or that of a literal (`TEXT` for a string).
 fn rule_type(typed: &Typed) -> Option<&str> {
     operand_type(typed).or_else(|| (python_kind(typed) == Some("str")).then_some("TEXT"))
 }
 
-/// The [`Operand`] an inference rule sees: [`rule_type`], with an array's element type.
 fn rule_operand(typed: &Typed) -> Option<Operand> {
     operand(typed.sql().or_else(|| rule_type(typed)))
 }
@@ -196,7 +179,6 @@ pub(super) fn type_base(sql_type: &str) -> &str {
     sql_type.split(['(', '<']).next().unwrap_or_default().trim()
 }
 
-/// The SQL type of an operand; literals know only their Python type.
 pub(super) fn operand_type(typed: &Typed) -> Option<&str> {
     match (typed.sql(), python_kind(typed)) {
         (Some(sql_type), _) => Some(type_base(sql_type)),
@@ -214,7 +196,6 @@ pub(super) fn is_text(typed: &Typed) -> bool {
     }
 }
 
-/// Numeric types in promotion order, with the canonical name of each rank.
 pub(super) const NUMERIC_RANKS: [&[&str]; 6] = [
     &["SMALLINT", "TINYINT"],
     &["INT", "MEDIUMINT"],
@@ -230,8 +211,6 @@ pub(super) fn numeric_rank(sql_type: &str) -> Option<usize> {
         .position(|names| names.contains(&sql_type))
 }
 
-/// The rank of the number MySQL converts an operand to in arithmetic: unsigned integers,
-/// `YEAR`, `BIT` and `BOOLEAN` values become integers, strings become doubles.
 fn mysql_numeric_rank(typed: &Typed) -> Option<usize> {
     const CONVERTED: [(&[&str], usize); 3] = [
         (
@@ -258,8 +237,6 @@ fn mysql_numeric_rank(typed: &Typed) -> Option<usize> {
     })
 }
 
-/// The rank of the number SQLite converts an operand to in arithmetic: a `BOOLEAN` is the
-/// integer it is stored as, and a string or blob an integer or a real, ranked as a real.
 fn sqlite_numeric_rank(typed: &Typed) -> Option<usize> {
     let ty = rule_type(typed)?;
     numeric_rank(ty).or(match ty {
@@ -269,9 +246,6 @@ fn sqlite_numeric_rank(typed: &Typed) -> Option<usize> {
     })
 }
 
-/// MySQL `date ± INTERVAL n unit` (or `INTERVAL n unit + date`): a `DATE` stays a date for
-/// day units and coarser, a `TIME` a time for time units, anything else is a `DATETIME`; a
-/// string gives a string.
 pub(super) fn mysql_date_add(
     op: &BinaryOperator,
     (left, left_typed): (&Expr, &Typed),
@@ -298,8 +272,6 @@ pub(super) fn mysql_date_add(
     mysql_date_shift(date, whole_days, time_only)
 }
 
-/// What MySQL's date arithmetic gives for `date` shifted by whole days (or coarser) or by
-/// time units only.
 pub(super) fn mysql_date_shift(
     date: &Typed,
     whole_days: bool,
@@ -321,10 +293,6 @@ fn is_arithmetic(op: &BinaryOperator) -> bool {
     matches!(op, Plus | Minus | Multiply | Divide | Modulo)
 }
 
-/// The type of a set operation's column whose branches have types `left` and `right`,
-/// following PostgreSQL: an unknown type yields to the other, numbers promote to the
-/// wider type, text and timestamps to the preferred one, arrays by their elements;
-/// other mixes conflict (`None`).
 pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Option<Typed> {
     if right == Typed::UNKNOWN || left == right {
         return Some(left);
@@ -337,15 +305,12 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     }
     let postgres = dialect == SqlDialect::Postgres;
     if postgres {
-        // A string literal has the type `unknown`, which takes the other input's type.
         match (is_unknown_literal(&left), is_unknown_literal(&right)) {
             (true, false) => return Some(right),
             (false, true) => return Some(left),
             _ => {}
         }
     }
-    // An integer literal is a PostgreSQL `integer`, so it widens a `smallint`, and signed in
-    // MySQL, so it widens a `BIGINT UNSIGNED` to `DECIMAL`.
     let widens = |literal: &Typed, other: &Typed| {
         literal.sql.is_none()
             && python_kind(literal) == Some("int")
@@ -377,7 +342,6 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         return Some(from_sql_type(&format!("ARRAY<{elem}>"), dialect));
     }
     if dialect == SqlDialect::MySql {
-        // `TRUE` and `FALSE` are the integers 1 and 0.
         fn mysql_category(typed: &Typed) -> Option<&str> {
             match python_kind(typed) {
                 Some("bool") if typed.sql.is_none() => Some("BOOLEAN"),
@@ -392,8 +356,6 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     let common = if let (Some(x), Some(y)) = (numeric_rank(a), numeric_rank(b)) {
         NUMERIC_RANKS[x.max(y)][0]
     } else if is_text(&left) && is_text(&right) {
-        // `text`, `varchar` and `bpchar` coerce to each other implicitly, so the first wins
-        // (`select_common_type` only switches to a type the current one casts to one-way).
         a
     } else if let (Some(x), Some(y)) = (
         TEMPORAL.iter().position(|ty| *ty == a),
@@ -406,8 +368,6 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     Some(from_sql_type(common, dialect))
 }
 
-/// SQLite has no type for an expression: a `CASE` or `UNION` of an integer and a text
-/// gives either value, so its Python type is their union. Numbers still widen.
 fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
     const NUMBERS: [&str; 4] = ["int", "float", "decimal.Decimal", "bool"];
     let (x, y) = (left.python()?, right.python()?);
@@ -424,11 +384,7 @@ fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
     Some(Typed::python_only(&union.join(" | ")))
 }
 
-/// MySQL's aggregation of the types of `CASE`, `IF`, `COALESCE` or `UNION` inputs: numbers
-/// widen, temporal types meet at `DATETIME`, a binary string or `BIT` wins over non-numbers
-/// and other mixes are text.
 fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
-    // MySQL's `TIMESTAMP` is a `TIMESTAMPTZ`.
     const TEMPORAL: [&str; 5] = ["DATE", "TIME", "DATETIME", "TIMESTAMP", "TIMESTAMPTZ"];
     const BINARY: [&str; 6] = [
         "VARBINARY",
@@ -454,7 +410,6 @@ fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
     };
     if a != b && (a == "BIT" || b == "BIT") {
         let other = if a == "BIT" { b } else { a };
-        // As MySQL 8 merges them: a number, unsigned when the other is, else a binary string.
         return Some(match (other, mysql_integer(other)) {
             ("FLOAT" | "REAL" | "DOUBLE", _) => "DOUBLE",
             (_, Some((4, true))) => "UBIGINT",
@@ -473,7 +428,6 @@ fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
             (true, false) => (x, y),
             (false, true) => (y, x),
         };
-        // A signed type that holds every value of both, or DECIMAL past BIGINT UNSIGNED.
         return Some(match MYSQL_SIGNED.get(signed.max(unsigned + 1)) {
             Some(wider) => wider,
             None => "DECIMAL",
@@ -491,7 +445,6 @@ fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
 const MYSQL_SIGNED: [&str; 5] = ["TINYINT", "SMALLINT", "MEDIUMINT", "INT", "BIGINT"];
 const MYSQL_UNSIGNED: [&str; 5] = ["UTINYINT", "USMALLINT", "UMEDIUMINT", "UINT", "UBIGINT"];
 
-/// The width of a MySQL integer type, in [`MYSQL_SIGNED`] order, and whether it is unsigned.
 fn mysql_integer(ty: &str) -> Option<(usize, bool)> {
     let ty = if ty == "BOOLEAN" { "TINYINT" } else { ty };
     MYSQL_SIGNED
@@ -506,15 +459,10 @@ fn mysql_integer(ty: &str) -> Option<(usize, bool)> {
         })
 }
 
-/// A string literal: PostgreSQL types it `unknown` until the other inputs decide.
 pub(super) fn is_unknown_literal(typed: &Typed) -> bool {
     typed.sql.is_none() && python_kind(typed) == Some("str")
 }
 
-/// The common type of the branches of a `CASE`, the arguments of `COALESCE`, `GREATEST`
-/// or `LEAST`, or the elements of a `VALUES` column, following PostgreSQL: untyped inputs
-/// yield to the others, numbers promote and `COALESCE(int_col, 1.5)` is a `NUMERIC`.
-/// Inputs that cannot be unified (PostgreSQL rejects them) give `None`.
 pub(super) fn common_of(
     types: impl IntoIterator<Item = Typed>,
     dialect: SqlDialect,
@@ -524,8 +472,6 @@ pub(super) fn common_of(
     })
 }
 
-/// Two of `types` in different PostgreSQL type categories, which have no common type
-/// (`select_common_type`), by their SQL types. Only categories sqlty is sure of count.
 pub(super) fn unmatched(types: &[Typed]) -> Option<(&str, &str)> {
     let known: Vec<(char, &str)> = types.iter().filter_map(pg_category).collect();
     let &(first, name) = known.first()?;
@@ -545,7 +491,6 @@ fn pg_category(typed: &Typed) -> Option<(char, &str)> {
         "BOOLEAN" => 'B',
         "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" | "TIME" | "TIMETZ" => 'D',
         "INTERVAL" => 'T',
-        // Category `U`, whose types match only those they cast to implicitly.
         "JSON" | "JSONB" => 'J',
         "UUID" => 'U',
         _ => return None,
@@ -553,7 +498,6 @@ fn pg_category(typed: &Typed) -> Option<(char, &str)> {
     Some((category, name))
 }
 
-/// The type category of a set operation's input; literals know only their Python type.
 pub(super) fn category(typed: &Typed) -> Option<&str> {
     match (typed.sql(), python_kind(typed)) {
         (None, Some("str")) => Some("TEXT"),
@@ -564,7 +508,6 @@ pub(super) fn category(typed: &Typed) -> Option<&str> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-
     use super::super::test_support::reports;
     use super::*;
 
@@ -626,7 +569,6 @@ mod tests {
         assert_eq!(numeric_rank("TINYINT"), numeric_rank("SMALLINT"));
     }
 
-    /// The type of `left op right` over columns of the two types, as a query infers it.
     fn arithmetic_type(left: &str, symbol: &str, right: &str, dialect: &str) -> Option<String> {
         thread_local! {
             static SCHEMAS: std::cell::RefCell<std::collections::HashMap<String, crate::analyzer::Schema>> =

@@ -1,5 +1,3 @@
-"""The engine releases the GIL, so threads may call it at once and must agree with one thread."""
-
 import sys
 import threading
 import uuid
@@ -13,12 +11,9 @@ SOURCE = 'q = "--sql\\nSELECT id::INTEGER FROM users"\nr = SQL[tuple[str]]("--sq
 SCHEMA = "CREATE TABLE users (id INTEGER NOT NULL);"
 COLUMN_TYPES = ["INTEGER", "TEXT", "BIGINT", "BOOLEAN", "DATE", "UUID"]
 
-# `sys._is_gil_enabled` exists from 3.13; on a free-threaded build it returns False and
-# threads really run the engine in parallel.
 FREE_THREADED = not getattr(sys, "_is_gil_enabled", lambda: True)()
 
 
-# The result type of this query follows the schema's column type.
 UNCAST = 'q = "--sql\\nSELECT id FROM users"\n'
 
 
@@ -39,13 +34,6 @@ def test_concurrent_calls_match_a_single_call() -> None:
 
 
 def test_cold_schema_cache_misses_race_to_the_same_answers() -> None:
-    """Every thread starts on schemas the cache has never seen, all at the same moment.
-
-    Several threads miss together on one schema, parse it unlocked and race to insert it;
-    the answers must still equal a sequential run of the same schemas. The race is only
-    real when threads run in parallel, i.e. on a free-threaded build; on a GIL build this
-    still checks correctness but cannot expose the race.
-    """
     unique = uuid.uuid4().hex
     schemas = [
         f"CREATE TABLE users (id {ctype} NOT NULL); CREATE TABLE cold_{unique}_{n} (x INT);"
@@ -61,7 +49,6 @@ def test_cold_schema_cache_misses_race_to_the_same_answers() -> None:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         concurrent = list(pool.map(cold, range(workers)))
 
-    # Computed afterwards, single-threaded, so it does not warm the cache beforehand.
     expected = [_work(schema) for schema in schemas]
     assert len({repr(result) for result in expected}) > 1, "schemas must give different answers"
     for index, result in concurrent:

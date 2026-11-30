@@ -1,14 +1,9 @@
-//! MySQL and SQLite name an unaliased result column by the text of its expression.
-
 use sqlparser::ast::{Expr, Value};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::dialect::SqlDialect;
 use super::names::ident_name;
 
-/// The name MySQL or SQLite gives an unaliased `expr` whose source text is `text`: a
-/// column keeps its name (as written in MySQL), a MySQL string literal is its value, and
-/// anything else is the text.
 pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> String {
     let mut column = expr;
     while let Expr::Nested(inner) = column {
@@ -40,8 +35,6 @@ pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> 
     text.to_string()
 }
 
-/// The source text of each item of the select list or `RETURNING` clause whose keyword
-/// is the first token of `source[start..]`; `None` when the items cannot be told apart.
 pub(super) fn item_texts(source: &str, start: usize, dialect: SqlDialect) -> Option<Vec<&str>> {
     let rest = source.get(start..)?;
     let parser_dialect = dialect.parser_dialect();
@@ -94,7 +87,6 @@ pub(super) fn item_texts(source: &str, start: usize, dialect: SqlDialect) -> Opt
     Some(items)
 }
 
-/// The byte offset of the `RETURNING` keyword outside parentheses, the last one if several.
 pub(super) fn returning_start(source: &str, dialect: SqlDialect) -> Option<usize> {
     let parser_dialect = dialect.parser_dialect();
     let tokens = Tokenizer::new(parser_dialect.as_ref(), source)
@@ -116,7 +108,6 @@ pub(super) fn returning_start(source: &str, dialect: SqlDialect) -> Option<usize
     found
 }
 
-/// The byte offset of `location` in `source`, whose lines start at `lines`.
 pub(super) fn offset(source: &str, lines: &[usize], location: Location) -> Option<usize> {
     let line_start = *lines.get(usize::try_from(location.line).ok()?.checked_sub(1)?)?;
     let column = usize::try_from(location.column).ok()?.checked_sub(1)?;
@@ -141,7 +132,6 @@ fn is_word(token: &Token, words: &[&str]) -> bool {
         && words.iter().any(|w| word.value.eq_ignore_ascii_case(w)))
 }
 
-/// Words between `SELECT` and its first item.
 const MODIFIERS: &[&str] = &[
     "ALL",
     "DISTINCT",
@@ -155,7 +145,6 @@ const MODIFIERS: &[&str] = &[
     "SQL_CALC_FOUND_ROWS",
 ];
 
-/// Words that end a select list or `RETURNING` clause outside parentheses.
 const CLAUSES: &[&str] = &[
     "FROM",
     "INTO",
