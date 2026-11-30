@@ -2,7 +2,7 @@
 
 [[function]]
 id = "mysql.string.binary"
-functions = ["LPAD", "RPAD", "LEFT", "RIGHT", "MID", "REVERSE", "REPEAT", "UPPER", "LOWER", "UCASE", "LCASE", "INSERT", "LTRIM", "RTRIM", "REPLACE", "REGEXP_REPLACE"]
+functions = ["LPAD", "RPAD", "LEFT", "RIGHT", "MID", "REVERSE", "REPEAT", "UPPER", "LOWER", "UCASE", "LCASE", "INSERT", "LTRIM", "RTRIM", "REPLACE", "REGEXP_REPLACE", "SUBSTRING_INDEX"]
 dialects = ["mysql"]
 argument = ["@binary"]
 type = "VARBINARY"

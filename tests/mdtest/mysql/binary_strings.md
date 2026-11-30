@@ -33,3 +33,15 @@ SELECT ELT(data, name) AS a, EXPORT_SET(data, 'y', 'n') AS b, MAKE_SET(data, nam
 -- rules: e: mysql.string.binary-later-argument / mysql.string.binary-later-argument
 -- rules: f: mysql.string.binary-later-argument / mysql.string.binary-later-argument
 ```
+
+## `SUBSTRING_INDEX`
+
+The result is a binary string when the string it cuts is one.
+
+```sql
+SELECT SUBSTRING_INDEX(data, 'a', 1) AS a, SUBSTRING_INDEX(name, 'a', 1) AS b FROM files
+-- columns: a: bytes (VARBINARY)
+-- columns: b: str (TEXT)
+-- rules: a: mysql.string.binary / mysql.string.binary
+-- rules: b: mysql.string.text / mysql.string.text
+```
