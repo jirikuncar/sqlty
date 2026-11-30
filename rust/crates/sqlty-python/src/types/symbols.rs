@@ -73,7 +73,7 @@ impl Source {
         Some(Source {
             lines: Lines::new(&text),
             text,
-            aliases: Arc::new(imports.typing.into_iter().collect()),
+            aliases: Arc::new(typing_aliases(imports.typing)),
             imports: imports.imported,
             entries: imports.entries,
             module: None,
@@ -306,6 +306,42 @@ pub trait Index: Send + Sync {
     /// The type the alias `NAME` or `module.NAME` that `source` imports from a checked
     /// module declares, with the source it is an expression of.
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)>;
+}
+
+/// `typing.__all__` of Python 3.14 and 3.15, the names `from typing import *` binds.
+const TYPING_ALL: &str =
+    "AbstractSet Annotated Any AnyStr AsyncContextManager AsyncGenerator AsyncIterable \
+     AsyncIterator Awaitable BinaryIO ByteString Callable ChainMap ClassVar Collection \
+     Concatenate Container ContextManager Coroutine Counter DefaultDict Deque Dict Final \
+     ForwardRef FrozenSet Generator Generic Hashable IO ItemsView Iterable Iterator \
+     KeysView List Literal LiteralString Mapping MappingView Match MutableMapping \
+     MutableSequence MutableSet NamedTuple Never NewType NoDefault NoExtraItems NoReturn \
+     NotRequired Optional OrderedDict ParamSpec ParamSpecArgs ParamSpecKwargs Pattern \
+     Protocol ReadOnly Required Reversible Self Sequence Set Sized SupportsAbs \
+     SupportsBytes SupportsComplex SupportsFloat SupportsIndex SupportsInt SupportsRound \
+     TYPE_CHECKING Text TextIO Tuple Type TypeAlias TypeAliasType TypeForm TypeGuard \
+     TypeIs TypeVar TypeVarTuple TypedDict Union Unpack ValuesView assert_never \
+     assert_type cast clear_overloads dataclass_transform disjoint_base \
+     evaluate_forward_ref final get_args get_origin get_overloads get_protocol_members \
+     get_type_hints is_protocol is_typeddict no_type_check no_type_check_decorator \
+     overload override reveal_type runtime_checkable";
+
+/// The typing aliases of a module: `from typing import *` as importing each name of
+/// `typing.__all__`.
+fn typing_aliases(pairs: Vec<(String, String)>) -> Table {
+    pairs
+        .into_iter()
+        .flat_map(|(local, original)| {
+            if local == "*" {
+                TYPING_ALL
+                    .split_whitespace()
+                    .map(|name| (name.to_string(), name.to_string()))
+                    .collect()
+            } else {
+                vec![(local, original)]
+            }
+        })
+        .collect()
 }
 
 /// A row type of another module, with the row types of that module, which its nested types

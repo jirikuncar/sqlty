@@ -441,14 +441,33 @@ class Model(BaseModel):
 # rows:   a: A -> typing.Never
 # rows:   b: B -> typing.Never
 # rows:   c: C -> typing.Any
-# rows:   d: D -> ?
+# rows:   d: D -> tuple[int]
 # rows:   e: E -> list[typing.Never]
 # rows:   f: F -> int | typing.Never
 # rows: Model BaseModel
 # rows:   a: A -> typing.Never lax
 # rows:   b: B -> typing.Never lax
 # rows:   c: C -> typing.Any lax
-# rows:   d: D -> ? lax
+# rows:   d: D -> tuple[int] lax
 # rows:   e: E -> list[typing.Never] lax
 # rows:   f: F -> int | typing.Never lax
+```
+
+## Star imports
+
+`from typing import *` binds the names of `typing.__all__`, as importing each would.
+
+```python
+from typing import *
+from typing_extensions import *
+class Row(TypedDict):
+    a: Tuple[int, str]
+    b: Optional[List[int]]
+    c: Annotated[Union[int, None], 1]
+    d: NotRequired[Dict[str, Any]]
+# rows: Row TypedDict
+# rows:   a: Tuple[int, str] -> tuple[int, str]
+# rows:   b: Optional[List[int]] -> list[int] | None
+# rows:   c: Annotated[Union[int, None], 1] -> int | None
+# rows:   d?: Dict[str, Any] -> dict[str, typing.Any]
 ```
