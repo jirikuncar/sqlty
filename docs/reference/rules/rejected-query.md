@@ -15,8 +15,8 @@ Default severity: **error**
 
 Reports a query the database rejects for a reason no other rule names: a
 `CASE`, `COALESCE`, `GREATEST` or `LEAST` whose results have no common type, a
-`SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, and
-`EXTRACT` in SQLite.
+parameter used where its types have none, a `SELECT *` with no `FROM`, a SQLite
+hex literal that does not fit 64 bits, and `EXTRACT` in SQLite.
 
 ```toml
 [tool.sqlty]
@@ -40,6 +40,8 @@ from sqlty import SQL
 q = SQL("--sql\nSELECT CASE WHEN id > 1 THEN 1 ELSE day END FROM events")
 # error: [rejected-query] "argument types TEXT and INT cannot be matched"
 r = SQL("--sql\nSELECT coalesce(note, id) FROM events")
+# error: [rejected-query] "parameter `x` types INT and DATE cannot be matched"
+t = SQL("--sql\nSELECT note FROM events WHERE id = %(x)s OR day = %(x)s")
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 s = SQL("--sql\nSELECT *")
 ```
@@ -59,7 +61,7 @@ r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s EN
 
 ## Why is this bad?
 
-PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
+PostgreSQL rejects the query: `CASE types integer and date cannot be matched`, `operator does not exist: date = integer`,
 `SELECT * with no tables specified is not valid`. SQLite says `no tables
 specified`, `hex literal too big` and, for `EXTRACT`, `near "FROM": syntax
 error`. MySQL `No tables used`, DuckDB
@@ -67,7 +69,8 @@ error`. MySQL `No tables used`, DuckDB
 
 ## How to fix
 
-Cast the results to one type (`day::text`), select the columns by name, or
+Cast the results to one type (`day::text`), pass a parameter for each type, select the
+columns by name, or
 spell the number in decimal. In SQLite, read a date part with `strftime`:
 `strftime('%Y', day)`.
 

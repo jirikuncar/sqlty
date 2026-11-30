@@ -439,6 +439,9 @@ const SCHEMAS: &[Case] = &[
 /// `(dialect, query, parameters as "index name: python (SQL) nullability")`, against `SCHEMA`.
 #[rustfmt::skip]
 const PARAMS: &[Case] = &[
+    ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
+    ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast"]),
     ("postgres", "UPDATE states SET level = %s WHERE status = %s", &["1: int (INT) Nullable of typing.Literal[1]", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),
     ("postgres", "SELECT id FROM states WHERE status IN (%s, 'open') AND (%s = 'all' OR status = %s) AND status > %s AND status NOT IN (%s)", &["1: str (TEXT) Unknown of typing.Literal['open', 'shut']", "2: str (None) Unknown", "3: str (TEXT) Unknown of typing.Literal['open', 'shut']", "4: str (TEXT) Unknown", "5: str (TEXT) Unknown"]),
     ("postgres", "SELECT id FROM states s JOIN states t ON t.id = s.id WHERE s.status = %(v)s OR t.status = %(v)s OR s.id::text = %(v)s", &["1 v: str (TEXT) Unknown"]),
@@ -573,8 +576,12 @@ fn params(dialect: &str, sql: &str) -> Vec<String> {
                 .map(|t| format!(" untyped {t}"))
                 .unwrap_or_default();
             let literal = p.literal.map(|t| format!(" of {t}")).unwrap_or_default();
+            let conflict = p
+                .conflict
+                .map(|(a, b)| format!(" conflicts {a} and {b}"))
+                .unwrap_or_default();
             format!(
-                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}",
+                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}{conflict}",
                 p.index, p.nullability
             )
         })

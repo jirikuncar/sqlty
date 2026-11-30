@@ -128,7 +128,7 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
 fn param_type(param: &Param) -> String {
     let text = match (&param.literal, &param.python_type) {
         (Some(literal), _) => literal,
-        (None, Some(text)) if !param.cast => text,
+        (None, Some(text)) => text,
         _ => return "typing.Any".to_string(),
     };
     match param.nullability {

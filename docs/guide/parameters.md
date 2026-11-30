@@ -56,7 +56,10 @@ only when the query does not parse otherwise.
 
 A `NOT NULL` target column also makes the parameter non-null, and a nullable
 one nullable. Where the context says nothing (a bare `SELECT %s`, an unknown
-table) the parameter stays untyped.
+table) the parameter stays untyped. A named parameter, or `$1`, used more than once
+takes the type of its first typed use; in PostgreSQL a later use of another type,
+such as `id = %(x)s OR name = %(x)s`, is reported as
+[`rejected-query`](../reference/rules/rejected-query.md).
 
 `sqlty.core.analyze_params` returns them:
 
@@ -226,7 +229,8 @@ count = "--sql\nSELECT count(*) FROM users"
 - A query without parameters keeps `SQL[R]`. Write `NoParams` yourself to
   accept only `()`, `{}` or nothing.
 - A parameter is `T | None` unless a `NOT NULL` column stores it, and
-  `typing.Any` when its type is unknown or cast (`%s::int` takes anything).
+  `typing.Any` when its type is unknown. A cast parameter (`%s::int`) is the cast type,
+  though `check` accepts any argument for it, which the server converts.
 - A parameter stored in, or compared by `=` or `IN` with, a column of known
   values (an enum or a `CHECK` list) is a `typing.Literal` of those values.
 

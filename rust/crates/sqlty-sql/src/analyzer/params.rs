@@ -34,7 +34,7 @@ use super::input::parser_input;
 use super::literals::strip;
 use super::names::{object_name, table_key};
 use super::nullability::Nullability;
-use super::operators::{is_text, numeric_rank, operand_type};
+use super::operators::{is_text, numeric_rank, operand_type, unmatched};
 use super::preprocess::parse;
 use super::query::{rename_columns, Analyzer, Column};
 use super::registry::lookup;
@@ -68,10 +68,14 @@ pub struct Param {
     /// The `typing.Literal[...]` of the values the column it is compared with or stored in
     /// holds (an enum, a `CHECK` list), which `python_type` widens to `str` or `int`.
     pub literal: Option<String>,
+    /// The SQL types of two uses PostgreSQL cannot match, which it rejects:
+    /// `id = $1 OR name = $1` is `("INT", "TEXT")`.
+    pub conflict: Option<(String, String)>,
 }
 
 /// What a parameter's uses say about it. The first use that types it wins, and so does the
-/// first that says anything about nullability.
+/// first that says anything about nullability. A later use of another type category
+/// conflicts with it, unless the first was a cast, which converts what it is given.
 #[derive(Default)]
 struct Hint {
     typed: Typed,
@@ -81,6 +85,7 @@ struct Hint {
     nullability: Nullability,
     cast: bool,
     untyped: Option<&'static str>,
+    conflict: Option<(String, String)>,
 }
 
 #[derive(Default)]
@@ -184,6 +189,9 @@ impl Hint {
             // A parameter is compared with a value set, not limited to it: `str`, not `Literal`.
             typed.python = typed.python.map(|python| Rc::from(widen(&python)));
             hint.typed = typed;
+        } else if hint.conflict.is_none() && !hint.cast {
+            let types = [hint.typed.clone(), typed];
+            hint.conflict = unmatched(&types).map(|(a, b)| (a.to_string(), b.to_string()));
         }
         if hint.nullability == Nullability::Unknown {
             hint.nullability = nullability;
@@ -297,6 +305,7 @@ pub(super) fn params_of(
                         .values
                         .flatten()
                         .and_then(|set| crate::values::render(&set)),
+                    conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
                 }
             })
             .collect(),

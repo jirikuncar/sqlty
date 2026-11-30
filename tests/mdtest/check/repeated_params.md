@@ -1,0 +1,87 @@
+# Parameters used more than once
+
+A named parameter, or a numbered one such as `$1`, is one value wherever the query uses
+it: it takes the type of the first use that gives one.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE person (id INTEGER PRIMARY KEY, first_name TEXT, age INTEGER, score NUMERIC, born DATE);
+```
+
+## Uses that agree
+
+```sql
+SELECT id FROM person WHERE (%(first_name)s::text IS NULL OR first_name = %(first_name)s) AND (age > %(age)s OR score > %(age)s)
+-- params: first_name: str (TEXT)
+-- params: age: int (INT)
+```
+
+```sql
+SELECT id FROM person WHERE $1::text IS NULL OR first_name = $1
+-- params: 1: str (TEXT)
+```
+
+### SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+```sql
+SELECT id FROM person WHERE :name IS NULL OR first_name = :name
+-- params: name: str (TEXT)
+```
+
+## Uses PostgreSQL cannot match
+
+PostgreSQL gives a parameter the type of its first use and rejects a later use of
+another type category: `operator does not exist: text = integer`.
+
+```python
+# error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
+a = "--sql\nDELETE FROM person WHERE id = %(x)s OR first_name = %(x)s"
+# error: [rejected-query] "parameter 1 types TEXT and DATE cannot be matched"
+b = "--sql\nDELETE FROM person WHERE first_name = $1 OR born = $1"
+```
+
+Numbers match each other, and a cast converts its parameter, so these are accepted:
+
+```python
+# error:
+a = "--sql\nDELETE FROM person WHERE id = %(x)s OR score = %(x)s"
+b = "--sql\nDELETE FROM person WHERE %(x)s::int = 1 OR %(x)s::text = 'a'"
+c = "--sql\nDELETE FROM person WHERE first_name = %(x)s OR %(x)s::int = 1"
+```
+
+So is a query passed to a helper that takes `Annotated[LiteralString, SQL]`:
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def execute(query: Annotated[LiteralString, SQL], /, **params: object) -> None: ...
+
+# error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
+execute("DELETE FROM person WHERE id = %(x)s OR first_name = %(x)s", x=1)
+```
+
+### SQLite compares any values
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+```python
+# error:
+a = "--sql\nDELETE FROM person WHERE id = :x OR first_name = :x"
+```
