@@ -52,7 +52,7 @@ jobs:
 
       # Rewritten code runs against this checkout's `sqlty` package, without the extension.
       - name: Install the dependencies
-        run: uv sync --no-install-project --no-dev --extra psycopg --extra rustmy
+        run: uv sync --no-install-project --no-dev --extra psycopg --extra rustmy --group asyncpg
 
       - name: Build the property tests
         run: cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties --no-run
