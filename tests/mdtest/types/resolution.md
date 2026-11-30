@@ -233,6 +233,7 @@ D = Literal['a' 'b', None]
 E = Literal[1] | Literal[True] | Literal[1]
 F = Literal[1_0, 10]
 G = Literal[99999999999999999999999999, 'typing.x']
+H = Literal[-0x10, -0]
 class Row(TypedDict):
     a: A
     b: B
@@ -241,6 +242,7 @@ class Row(TypedDict):
     e: E
     f: F
     g: G
+    h: H
 class Model(BaseModel):
     a: A
     b: B
@@ -249,22 +251,25 @@ class Model(BaseModel):
     e: E
     f: F
     g: G
+    h: H
 # rows: Row TypedDict
 # rows:   a: A -> ?
 # rows:   b: B -> typing.Literal[()]
-# rows:   c: C -> ?
+# rows:   c: C -> typing.Literal[-1]
 # rows:   d: D -> ?
 # rows:   e: E -> typing.Literal[1] | typing.Literal[True]
 # rows:   f: F -> typing.Literal[10]
 # rows:   g: G -> typing.Literal[99999999999999999999999999, 'typing.x']
+# rows:   h: H -> typing.Literal[-16, 0]
 # rows: Model BaseModel
 # rows:   a: A -> ? lax
 # rows:   b: B -> typing.Literal[()] lax
-# rows:   c: C -> ? lax
+# rows:   c: C -> typing.Literal[-1] lax
 # rows:   d: D -> ? lax
 # rows:   e: E -> typing.Literal[1] | typing.Literal[True] lax
 # rows:   f: F -> typing.Literal[10] lax
 # rows:   g: G -> typing.Literal[99999999999999999999999999, 'typing.x'] lax
+# rows:   h: H -> typing.Literal[-16, 0] lax
 ```
 
 ## Generics

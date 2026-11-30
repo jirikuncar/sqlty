@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
-    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef,
+    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextRange};
 
@@ -332,6 +332,8 @@ fn is_type_expr(expr: &Expr) -> bool {
         Expr::BinOp(op) => {
             op.op == Operator::BitOr && is_type_expr(&op.left) && is_type_expr(&op.right)
         }
+        // A negative integer of a `Literal` (PEP 586).
+        Expr::UnaryOp(unary) => unary.op == UnaryOp::USub && unary.operand.is_number_literal_expr(),
         _ => false,
     }
 }
