@@ -420,7 +420,8 @@ fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
 /// widen, temporal types meet at `DATETIME`, a binary string or `BIT` wins over non-numbers
 /// and other mixes are text.
 fn mysql_common_type<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
-    const TEMPORAL: [&str; 4] = ["DATE", "TIME", "DATETIME", "TIMESTAMP"];
+    // MySQL's `TIMESTAMP` is a `TIMESTAMPTZ`.
+    const TEMPORAL: [&str; 5] = ["DATE", "TIME", "DATETIME", "TIMESTAMP", "TIMESTAMPTZ"];
     const BINARY: [&str; 6] = [
         "VARBINARY",
         "BINARY",

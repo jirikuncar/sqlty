@@ -63,14 +63,14 @@ SELECT ISNULL(note) AS a FROM events
 -- columns: a: int (BIGINT)
 ```
 
-### `BIT` and unsigned operands
+### `BIT`, unsigned and `TIMESTAMP` operands
 
 A `BIT` value meets a number as a number and anything else as a binary string.
 
 `schema.sql`:
 
 ```sql
-CREATE TABLE flags (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, ratio DOUBLE NOT NULL, born YEAR NOT NULL, big BIGINT UNSIGNED NOT NULL, name VARCHAR(5) NOT NULL);
+CREATE TABLE flags (id INT NOT NULL PRIMARY KEY, bits BIT(8) NOT NULL, ratio DOUBLE NOT NULL, born YEAR NOT NULL, big BIGINT UNSIGNED NOT NULL, name VARCHAR(5) NOT NULL, stamp TIMESTAMP NOT NULL);
 ```
 
 ```sql
@@ -92,6 +92,15 @@ SELECT COALESCE(big, 4) AS a, IF(id > 1, big, -1) AS b, COALESCE(big, big) AS c 
 -- columns: a: decimal.Decimal (DECIMAL)
 -- columns: b: decimal.Decimal (DECIMAL)
 -- columns: c: int (UBIGINT)
+```
+
+A `TIMESTAMP` meets other dates and times as a `DATETIME`, and a string as a string.
+
+```sql
+SELECT COALESCE(stamp, '2024-01-02') AS a, COALESCE(stamp, stamp) AS b, IF(id > 1, stamp, CAST('2024-01-02' AS DATE)) AS c FROM flags
+-- columns: a: str (TEXT)
+-- columns: b: datetime.datetime (TIMESTAMPTZ)
+-- columns: c: datetime.datetime | None (DATETIME)
 ```
 
 ## Grouping
