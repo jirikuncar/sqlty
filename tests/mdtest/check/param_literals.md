@@ -151,6 +151,33 @@ from sqlty import SQL
 a = SQL[tuple[int], tuple[Literal["happy"]]]("--sql\nSELECT id FROM people WHERE current = %s")
 ```
 
+### Negative and hexadecimal integers
+
+`Literal[-1]` and `Literal[0x10]` are the integers -1 and 16, in the annotation and in the
+column's values alike.
+
+```toml
+[tool.sqlty]
+schema = "signed.sql"
+```
+
+`signed.sql`:
+
+```sql
+CREATE TABLE moves (id INTEGER PRIMARY KEY, step INTEGER NOT NULL CHECK (step IN (-1, 16)));
+```
+
+```python
+from typing import Literal
+from sqlty import SQL
+
+a = SQL[tuple[int], tuple[Literal[-1, 0x10]]]("--sql\nSELECT id FROM moves WHERE step = %s")
+# error: [params-type-mismatch] "tuple[Literal[-2, 1]] item 1 is Literal[-2, 1] but query parameter 1 is never -2, 1"
+b = SQL[tuple[int], tuple[Literal[-2, 1]]]("--sql\nSELECT id FROM moves WHERE step = %s")
+# Not an integer literal, so not checked.
+c = SQL[tuple[int], tuple[Literal[--1]]]("--sql\nSELECT id FROM moves WHERE step = %s")
+```
+
 ### SQLite
 
 ```toml

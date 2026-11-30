@@ -34,7 +34,10 @@ driver class annotation, and the `execute` and
 as a driver call's parameters, `execute(query, user_id)`, is reported too: the
 driver raises `TypeError` and wants a sequence, `(user_id,)`. sqlite3 (and so
 aiosqlite) reads a `str` or `bytes` as a sequence, so those are left alone there,
-and rustmy binds a single value to the query's one placeholder.
+and rustmy binds a single value to the query's one placeholder. psycopg and rustmy
+bind `%s` from a sequence and `%(name)s` from a mapping only, and reject a query
+with both: a mapping for `%s`, a sequence for `%(name)s` or a mixed query is
+reported.
 
 The fields of a `--sql` t-string are checked as well: psycopg sends each
 `{value}` as a parameter. A t-string with a field that changes the SQL, such as

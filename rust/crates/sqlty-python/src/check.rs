@@ -629,9 +629,27 @@ impl<'a> Module<'a, '_> {
                 .map(|(_, p)| *p)
         };
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
+        // psycopg and rustmy bind `%s` from a sequence and `%(name)s` from a mapping only.
+        let percent = call
+            .driver
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+        if let (Some(driver), false, false) = (percent, named, positional) {
+            let message =
+                format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
+            return vec![(Rule::ParamTypeMismatch, message)];
+        }
         if (named && !args.is_empty() && !by_name) || (positional && by_name && !params.is_empty())
         {
-            return Vec::new();
+            return percent
+                .map(|driver| {
+                    let message = if named {
+                        format!("parameters are a sequence, which {driver} binds only to `%s`: pass a mapping")
+                    } else {
+                        format!("parameters are a mapping, which {driver} binds only to `%(name)s`: pass a sequence")
+                    };
+                    vec![(Rule::ParamTypeMismatch, message)]
+                })
+                .unwrap_or_default();
         }
         let mut found = Vec::new();
         if by_name {
