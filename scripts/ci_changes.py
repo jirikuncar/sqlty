@@ -168,6 +168,7 @@ EVERYTHING = [
 ]
 
 IGNORED = [
+    "adr/**",
     "plans/**",
     ".claude/**",
     ".github/**",
