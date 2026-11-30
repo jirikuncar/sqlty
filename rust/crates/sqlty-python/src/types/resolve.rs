@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ruff_python_ast::{Expr, Number, Operator};
+use ruff_python_ast::{Expr, Number, Operator, UnaryOp};
 
 use super::pydantic::Known;
 use super::stdlib::{stdlib_class, Version};
@@ -169,13 +169,25 @@ pub fn unwrap_qualifiers<'e>(
     (annotation, required)
 }
 
-/// The value of a `Literal[...]` item: a `str` or an `int` constant.
-fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
+/// The value of a `Literal[...]` item: a `str`, a `bool` or an `int` constant, a negative one
+/// too, the `int` in decimal (`0x10` is `16`).
+pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
     match expr {
         Expr::StringLiteral(text) => Some(Lit::Str(crate::parse::text(text, source))),
         Expr::BooleanLiteral(value) => Some(Lit::Bool(value.value)),
-        Expr::NumberLiteral(number) if matches!(number.value, Number::Int(_)) => {
-            Some(Lit::Int(crate::unparse::unparse(expr, source)))
+        Expr::NumberLiteral(number) => match &number.value {
+            Number::Int(int) => Some(Lit::Int(
+                int.as_u64()
+                    .map_or_else(|| crate::unparse::unparse(expr, source), |n| n.to_string()),
+            )),
+            _ => None,
+        },
+        Expr::UnaryOp(unary) if unary.op == UnaryOp::USub => {
+            match literal_value(&unary.operand, source)? {
+                Lit::Int(digits) if digits != "0" => Some(Lit::Int(format!("-{digits}"))),
+                Lit::Int(zero) => Some(Lit::Int(zero)),
+                _ => None,
+            }
         }
         _ => None,
     }
