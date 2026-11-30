@@ -1393,21 +1393,15 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_rewrite_and_strip_per_import_style() {
         let original = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        // (style, wrapper, import line)
-        // fmt: off
         for (style, wrapper, import) in [
             (None, "SQL", "from sqlty import SQL"),
-            (
-                Some("from sqlty import SQL as Q"),
-                "Q",
-                "from sqlty import SQL as Q",
-            ),
+            (Some("from sqlty import SQL as Q"), "Q", "from sqlty import SQL as Q"),
             (Some("import sqlty"), "sqlty.SQL", "import sqlty"),
             (Some("import sqlty as sy"), "sy.SQL", "import sqlty as sy"),
         ] {
-            // fmt: on
             let rewritten = rewrite_source(original, "postgres", None, style, false);
             assert_eq!(
                 rewritten,

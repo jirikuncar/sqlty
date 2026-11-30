@@ -69,6 +69,22 @@ fn checks_against_a_schema_file_without_git() {
 }
 
 #[test]
+fn keeps_json_output_apart_from_what_fix_reports() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let stale = (
+        "app/a.py",
+        "from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT id FROM users\")\n",
+    );
+    let root = project("json", &[config, SCHEMA, stale]);
+    let args = ["check", "--fix", "-v", "--output-format", "json"];
+    assert_eq!(
+        sqlty(&root, &args, &[]),
+        (0, "[]\n".to_string(), "Fixed app/a.py\n".to_string())
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn writes_ascii_json_and_sarif_uris_for_any_file_name() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let query = "q = \"--sql\\nSELECT é😀 FROM users\"\n";

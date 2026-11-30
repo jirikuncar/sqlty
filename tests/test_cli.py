@@ -171,6 +171,7 @@ def test_threads_do_not_change_the_output(tmp_path, monkeypatch, capsys, command
         ({"pyproject.toml": '[tool.sqlty]\njson-types = "pydantic"\n'}, ["rewrite", "."], ["json-types must be 'typing.Any' or 'typing.TypedDict'"]),
         ({"pyproject.toml": '[tool.sqlty]\nquery-format = "aiosq"\n'}, ["check", "."], ["unknown query-format 'aiosq' (did you mean 'aiosql'?)"]),
     ],
+    ids=["untyped", "import-style", "unknown-key", "unknown-rule", "severity", "snake-case-key", "sqlty-toml", "cargo-toml", "gitignore", "format-command", "json-types", "query-format"],
 )
 # fmt: on
 def test_a_bad_config_is_a_clean_error(tmp_path, monkeypatch, capsys, files, argv, messages) -> None:

@@ -919,20 +919,20 @@ mod tests {
     #[rustfmt::skip]
     fn test_where_narrows_columns() {
         check(&[
-        ("SELECT a, b FROM t", "NN"),
-        ("SELECT a, b FROM t WHERE a IS NOT NULL", "-N"),
-        ("SELECT a, b FROM t WHERE a = 1", "-N"),
-        ("SELECT a, b FROM t WHERE 1 < a", "-N"),
-        ("SELECT a, b FROM t WHERE a = b", "--"),
-        ("SELECT a, b FROM t WHERE a IN (1, 2)", "-N"),
-        ("SELECT a, b FROM t WHERE a BETWEEN 1 AND 2", "-N"),
-        ("SELECT a, c FROM t WHERE c LIKE 'x%'", "N-"),
-        ("SELECT a, b FROM t WHERE a > 1 AND b IS NOT NULL", "--"),
-        ("SELECT a, b FROM t WHERE NOT (a IS NULL)", "-N"),
-        ("SELECT a FROM t WHERE (a IS NOT NULL)", "-"),
-        ("SELECT a, b FROM t WHERE a IS TRUE", "-N"),
-        ("SELECT a, b FROM t WHERE a > 1 IS TRUE", "-N"),
-        ("SELECT * FROM t WHERE a IS NOT NULL", "--NN-"),
+            ("SELECT a, b FROM t", "NN"),
+            ("SELECT a, b FROM t WHERE a IS NOT NULL", "-N"),
+            ("SELECT a, b FROM t WHERE a = 1", "-N"),
+            ("SELECT a, b FROM t WHERE 1 < a", "-N"),
+            ("SELECT a, b FROM t WHERE a = b", "--"),
+            ("SELECT a, b FROM t WHERE a IN (1, 2)", "-N"),
+            ("SELECT a, b FROM t WHERE a BETWEEN 1 AND 2", "-N"),
+            ("SELECT a, c FROM t WHERE c LIKE 'x%'", "N-"),
+            ("SELECT a, b FROM t WHERE a > 1 AND b IS NOT NULL", "--"),
+            ("SELECT a, b FROM t WHERE NOT (a IS NULL)", "-N"),
+            ("SELECT a FROM t WHERE (a IS NOT NULL)", "-"),
+            ("SELECT a, b FROM t WHERE a IS TRUE", "-N"),
+            ("SELECT a, b FROM t WHERE a > 1 IS TRUE", "-N"),
+            ("SELECT * FROM t WHERE a IS NOT NULL", "--NN-"),
         ]);
     }
 
@@ -940,15 +940,15 @@ mod tests {
     #[rustfmt::skip]
     fn test_conditions_that_prove_nothing() {
         check(&[
-        ("SELECT a FROM t WHERE a IS NULL", "N"),
-        ("SELECT a FROM t WHERE a IS NOT DISTINCT FROM 1", "N"),
-        ("SELECT a FROM t WHERE a IS NOT TRUE", "N"),
-        ("SELECT a FROM t WHERE NOT (a > 1)", "-"),
-        ("SELECT a FROM t WHERE a = ALL (ARRAY[1])", "N"),
-        ("SELECT a FROM t WHERE a > 1 OR b > 1", "N"),
-        ("SELECT a FROM t WHERE a > 1 OR a IS NOT NULL", "-"),
-        ("SELECT a, b FROM t WHERE COALESCE(a, b) > 1", "NN"),
-        ("SELECT a FROM t WHERE a IS NULL OR a > 1 AND false", "N"),
+            ("SELECT a FROM t WHERE a IS NULL", "N"),
+            ("SELECT a FROM t WHERE a IS NOT DISTINCT FROM 1", "N"),
+            ("SELECT a FROM t WHERE a IS NOT TRUE", "N"),
+            ("SELECT a FROM t WHERE NOT (a > 1)", "-"),
+            ("SELECT a FROM t WHERE a = ALL (ARRAY[1])", "N"),
+            ("SELECT a FROM t WHERE a > 1 OR b > 1", "N"),
+            ("SELECT a FROM t WHERE a > 1 OR a IS NOT NULL", "-"),
+            ("SELECT a, b FROM t WHERE COALESCE(a, b) > 1", "NN"),
+            ("SELECT a FROM t WHERE a IS NULL OR a > 1 AND false", "N"),
         ]);
     }
 
@@ -956,12 +956,12 @@ mod tests {
     #[rustfmt::skip]
     fn test_narrowing_through_expressions() {
         check(&[
-        ("SELECT a, b FROM t WHERE a + 1 > 1", "-N"),
-        ("SELECT a, c FROM t WHERE lower(c) = 'x'", "N-"),
-        ("SELECT a FROM t WHERE a::BIGINT = 1", "-"),
-        ("SELECT lower(c) FROM t WHERE lower(c) IS NOT NULL", "-"),
+            ("SELECT a, b FROM t WHERE a + 1 > 1", "-N"),
+            ("SELECT a, c FROM t WHERE lower(c) = 'x'", "N-"),
+            ("SELECT a FROM t WHERE a::BIGINT = 1", "-"),
+            ("SELECT lower(c) FROM t WHERE lower(c) IS NOT NULL", "-"),
         // lower(c) is only NULL for a NULL c, so upper(c) is not NULL either.
-        ("SELECT lower(c), upper(c), c FROM t WHERE lower(c) IS NOT NULL", "---"),
+            ("SELECT lower(c), upper(c), c FROM t WHERE lower(c) IS NOT NULL", "---"),
         ]);
     }
 
@@ -971,11 +971,11 @@ mod tests {
         check(&[
         // `doc ? 'k'` is also true for an array holding the string 'k', where `doc -> 'k'`
         // is NULL.
-        ("SELECT doc -> 'k', doc ->> 'k', doc -> 'j' FROM t WHERE doc ? 'k'", "NNN"),
+            ("SELECT doc -> 'k', doc ->> 'k', doc -> 'j' FROM t WHERE doc ? 'k'", "NNN"),
         // A JSON `null` passes `IS NOT NULL`, and psycopg loads it as `None`; its text does
         // not.
-        ("SELECT doc -> 'k', doc ->> 'k' FROM t WHERE doc -> 'k' IS NOT NULL AND doc ->> 'k' IS NOT NULL", "N-"),
-        ("SELECT doc -> 'k' FROM t WHERE NOT doc ? 'k'", "N"),
+            ("SELECT doc -> 'k', doc ->> 'k' FROM t WHERE doc -> 'k' IS NOT NULL AND doc ->> 'k' IS NOT NULL", "N-"),
+            ("SELECT doc -> 'k' FROM t WHERE NOT doc ? 'k'", "N"),
         ]);
     }
 
@@ -983,8 +983,8 @@ mod tests {
     #[rustfmt::skip]
     fn test_right_side_of_and_and_or() {
         check(&[
-        ("SELECT a IS NOT NULL AND a > 1, a > 1 AND a IS NOT NULL, a IS NULL OR a > 1 FROM t", "-N-"),
-        ("SELECT a > 1 AND b > 1, a IS NULL AND b > 1 FROM t", "NN"),
+            ("SELECT a IS NOT NULL AND a > 1, a > 1 AND a IS NOT NULL, a IS NULL OR a > 1 FROM t", "-N-"),
+            ("SELECT a > 1 AND b > 1, a IS NULL AND b > 1 FROM t", "NN"),
         ]);
     }
 
@@ -992,10 +992,10 @@ mod tests {
     #[rustfmt::skip]
     fn test_case_branches_see_their_condition() {
         check(&[
-        ("SELECT CASE WHEN a IS NOT NULL THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 0 ELSE a END FROM t", "--"),
-        ("SELECT CASE WHEN a IS NULL THEN a ELSE 0 END, CASE WHEN a > 1 THEN a ELSE 0 END FROM t", "N-"),
-        ("SELECT CASE a WHEN 1 THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 1 WHEN b IS NULL THEN 2 ELSE a + b END FROM t", "--"),
-        ("SELECT CASE WHEN a IS NULL THEN 1 END FROM t", "N"),
+            ("SELECT CASE WHEN a IS NOT NULL THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 0 ELSE a END FROM t", "--"),
+            ("SELECT CASE WHEN a IS NULL THEN a ELSE 0 END, CASE WHEN a > 1 THEN a ELSE 0 END FROM t", "N-"),
+            ("SELECT CASE a WHEN 1 THEN a ELSE 0 END, CASE WHEN a IS NULL THEN 1 WHEN b IS NULL THEN 2 ELSE a + b END FROM t", "--"),
+            ("SELECT CASE WHEN a IS NULL THEN 1 END FROM t", "N"),
         ]);
     }
 
@@ -1004,22 +1004,22 @@ mod tests {
     fn test_inner_join_conditions_narrow() {
         check(&[
         // A condition on a column of an outer-joined relation drops the extended rows.
-        ("SELECT t.id, u.id, u.n FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL", "--N"),
-        ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.n > 1", "--"),
-        ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NULL", "-N"),
-        ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE t.id = 1 OR u.id = 1", "-N"),
-        ("SELECT t.id, u.id FROM t RIGHT JOIN u ON u.t_id = t.id WHERE t.id = 1", "--"),
-        ("SELECT t.id, u.id FROM t FULL JOIN u ON u.t_id = t.id WHERE t.id = 1", "-N"),
+            ("SELECT t.id, u.id, u.n FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL", "--N"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.n > 1", "--"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NULL", "-N"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE t.id = 1 OR u.id = 1", "-N"),
+            ("SELECT t.id, u.id FROM t RIGHT JOIN u ON u.t_id = t.id WHERE t.id = 1", "--"),
+            ("SELECT t.id, u.id FROM t FULL JOIN u ON u.t_id = t.id WHERE t.id = 1", "-N"),
         // The ON of an outer join filters nothing on the preserved side.
-        ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id AND u.n IS NOT NULL", "-N"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id AND u.n IS NOT NULL", "-N"),
         // The ON of an inner join joined later narrows an earlier outer join.
-        ("SELECT t.id, u.id, v.id FROM t LEFT JOIN u ON u.t_id = t.id JOIN t v ON v.id = u.n", "---"),
-        ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL AND u.n IS NULL", "--"),
+            ("SELECT t.id, u.id, v.id FROM t LEFT JOIN u ON u.t_id = t.id JOIN t v ON v.id = u.n", "---"),
+            ("SELECT t.id, u.id FROM t LEFT JOIN u ON u.t_id = t.id WHERE u.id IS NOT NULL AND u.n IS NULL", "--"),
         // An inner join's ON holds for the rows of its own side only: a RIGHT JOIN after
         // it null-extends them, and a LEFT JOIN before it null-extends the group.
-        ("SELECT t.id, u.id, v.id FROM t JOIN u ON u.t_id = t.id RIGHT JOIN t v ON v.id = u.n", "NN-"),
-        ("SELECT t.id, u.id, v.id FROM t LEFT JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "-NN"),
-        ("SELECT t.id, u.id, v.id FROM t JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "---"),
+            ("SELECT t.id, u.id, v.id FROM t JOIN u ON u.t_id = t.id RIGHT JOIN t v ON v.id = u.n", "NN-"),
+            ("SELECT t.id, u.id, v.id FROM t LEFT JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "-NN"),
+            ("SELECT t.id, u.id, v.id FROM t JOIN (u JOIN t v ON v.id = u.n) ON u.t_id = t.id", "---"),
         ]);
     }
 
@@ -1028,12 +1028,12 @@ mod tests {
     fn test_narrowing_stays_inside_the_select() {
         check(&[
         // The outer WHERE does not reach into a derived table or a CTE.
-        ("SELECT d.a FROM (SELECT a FROM t) d WHERE d.a IS NOT NULL", "-"),
-        ("SELECT a, (SELECT a FROM t t2 WHERE t2.id = t.id) FROM t WHERE a IS NOT NULL", "-N"),
-        ("SELECT a, (SELECT max(a) FROM t t2) FROM t WHERE a IS NOT NULL", "-N"),
+            ("SELECT d.a FROM (SELECT a FROM t) d WHERE d.a IS NOT NULL", "-"),
+            ("SELECT a, (SELECT a FROM t t2 WHERE t2.id = t.id) FROM t WHERE a IS NOT NULL", "-N"),
+            ("SELECT a, (SELECT max(a) FROM t t2) FROM t WHERE a IS NOT NULL", "-N"),
         // A correlated subquery reads the outer row's facts.
-        ("SELECT (SELECT t.a) FROM t WHERE t.a IS NOT NULL", "-"),
-        ("SELECT (SELECT t.a) FROM t", "N"),
+            ("SELECT (SELECT t.a) FROM t WHERE t.a IS NOT NULL", "-"),
+            ("SELECT (SELECT t.a) FROM t", "N"),
         ]);
     }
 

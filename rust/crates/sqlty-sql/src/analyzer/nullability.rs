@@ -1471,6 +1471,7 @@ mod tests {
     fn test_columns_follow_the_schema() {
         check(&[
             ("SELECT * FROM t", "-N-N"),
+            ("SELECT id, a, b, c FROM t", "-N-N"),
             ("SELECT t.id, x.c FROM t, t AS x", "-N"),
             ("SELECT nope FROM t", "?"),
             ("SELECT id FROM missing", "?"),
