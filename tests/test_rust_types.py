@@ -24,3 +24,10 @@ def test_python_version() -> None:
 def test_surrogate_in_a_string_annotation_is_declined() -> None:
     source = "from typing import Literal, TypedDict\nclass Row(TypedDict):\n    a: \"Literal['\\\\ud800']\"\n"
     assert type_definitions(source, None, VERSION) is None
+
+
+def test_a_closed_typeddict_reads_closed() -> None:
+    source = "from typing import TypedDict\nclass Row(TypedDict, closed=True):\n    a: int\n"
+    found = type_definitions(source, None, (3, 15))
+    assert found is not None
+    assert "openness: True None False None Row" in found[0]
