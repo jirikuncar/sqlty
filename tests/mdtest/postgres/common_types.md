@@ -112,15 +112,11 @@ Columns are `column1`, `column2`, ... typed by their common type.
 VALUES (1, 'a'), (2.5, 'b')
 -- columns: column1: decimal.Decimal (DECIMAL)
 -- columns: column2: typing.Literal['a', 'b'] (None)
-```
 
-```sql
 VALUES (1, NULL), (2, 'b')
 -- columns: column1: typing.Literal[1, 2] (None)
 -- columns: column2: typing.Literal['b'] | None (None)
-```
 
-```sql
 SELECT x, y FROM (VALUES (1, 2), (3, 4)) AS v (x, y)
 -- columns: x: typing.Literal[1, 3] (None)
 -- columns: y: typing.Literal[2, 4] (None)
@@ -133,9 +129,7 @@ An untyped literal takes the type of the other branch.
 ```sql
 SELECT i FROM t UNION SELECT 1.5
 -- columns: i: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT n FROM t UNION SELECT '1'
 -- columns: n: decimal.Decimal (DECIMAL(10, 2))
 ```

@@ -19,14 +19,10 @@ SELECT a::INTEGER, b::BIGINT, c::SMALLINT, d::TINYINT FROM t
 ```sql
 SELECT name::TEXT, email::VARCHAR, code::CHAR FROM users
 -- inferred: tuple[str, str, str]
-```
 
-```sql
 SELECT price::FLOAT, score::DOUBLE, rating::DECIMAL FROM products
 -- inferred: tuple[float, float, decimal.Decimal]
-```
 
-```sql
 SELECT active::BOOLEAN FROM users
 -- inferred: tuple[bool]
 ```
@@ -63,9 +59,7 @@ SELECT COUNT(*) FROM users
 ```sql
 INVALID SQL QUERY
 -- inferred: None
-```
 
-```sql
 INSERT INTO users VALUES (1, 'test')
 -- inferred: None
 ```
@@ -97,9 +91,7 @@ FROM events
 ```sql
 SELECT user_id::UUID FROM users
 -- inferred: tuple[uuid.UUID]
-```
 
-```sql
 SELECT user_id::UUID, name::TEXT FROM users
 -- inferred: tuple[uuid.UUID, str]
 ```

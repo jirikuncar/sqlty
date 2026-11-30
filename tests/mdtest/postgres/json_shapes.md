@@ -284,9 +284,7 @@ SELECT CASE WHEN active THEN jsonb_build_object('id', id, 'a', 1) ELSE jsonb_bui
 WITH docs AS (SELECT id, jsonb_build_object('id', id, 'name', name) AS doc FROM users)
 SELECT doc FROM docs
 -- json: doc: {id: integer, name: string}
-```
 
-```sql
 SELECT doc FROM (SELECT jsonb_agg(id) AS doc FROM users) AS t
 -- json: doc: [integer]
 ```
@@ -298,9 +296,7 @@ SELECT jsonb_build_object('id', id) AS doc FROM users
 UNION ALL
 SELECT jsonb_build_object('id', id, 'note', note) FROM orders
 -- json: doc: {id: integer, note?: string | null}
-```
 
-```sql
 SELECT jsonb_build_object('id', id) AS doc FROM users
 UNION ALL
 SELECT prefs FROM users

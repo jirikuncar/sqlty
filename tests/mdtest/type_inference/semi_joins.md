@@ -23,9 +23,7 @@ CREATE TABLE b (id INT NOT NULL, y INT);
 SELECT * FROM a SEMI JOIN b USING (id)
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)
-```
 
-```sql
 SELECT * FROM a ANTI JOIN b ON a.id = b.id
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)
@@ -42,9 +40,7 @@ dialect = "databricks"
 SELECT * FROM a LEFT SEMI JOIN b ON a.id = b.id
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)
-```
 
-```sql
 SELECT * FROM a RIGHT ANTI JOIN b USING (id)
 -- columns: id: int (INT)
 -- columns: y: int | None (INT)
@@ -62,9 +58,7 @@ SELECT * FROM a LEFT SEMI JOIN b USING (id)
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)
 -- columns: y: int | None (INT)
-```
 
-```sql
 SELECT * FROM a LEFT ANTI JOIN b ON a.id = b.id
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)

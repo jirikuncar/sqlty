@@ -332,9 +332,7 @@ SELECT CASE WHEN id > 1 THEN id ELSE name END AS a, coalesce(note, ratio) AS b, 
 -- columns: c: float (FLOAT)
 -- columns: d: str | int (None)
 -- columns: e: int (INT)
-```
 
-```sql
 SELECT id AS a FROM events UNION ALL SELECT name FROM events
 -- columns: a: int | str (None)
 ```

@@ -77,9 +77,7 @@ SELECT
 FROM products
 GROUP BY category
 -- inferred: tuple[str, int]
-```
 
-```sql
 SELECT
     user_id::INTEGER,
     STRING_AGG(tag, ', ')::TEXT

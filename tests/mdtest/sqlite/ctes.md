@@ -20,9 +20,7 @@ CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
 ```sql
 WITH a AS (SELECT x FROM b), b AS (SELECT id AS x FROM users) SELECT x FROM a
 -- inferred: tuple[int]
-```
 
-```sql
 WITH a AS (SELECT n FROM b), b AS (SELECT name AS n FROM c), c AS (SELECT name FROM users) SELECT n FROM a
 -- inferred: tuple[str | None]
 ```
@@ -39,9 +37,7 @@ A name a nested `WITH` binds, or a qualified table name, reads no CTE of the out
 ```sql
 WITH a AS (WITH b AS (SELECT 1 AS x) SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM b
 -- inferred: tuple[int]
-```
 
-```sql
 WITH a AS (SELECT id AS x FROM main.users), users AS (SELECT x FROM a) SELECT x FROM users
 -- inferred: tuple[int]
 ```

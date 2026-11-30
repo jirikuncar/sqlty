@@ -95,9 +95,7 @@ WHERE EXISTS (
     SELECT 1 FROM posts WHERE user_id = u.id
 )
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT
     id::INTEGER,
     name::TEXT
@@ -183,9 +181,7 @@ SELECT
     COALESCE(balance, 0.0)::FLOAT
 FROM users
 -- inferred: tuple[int, str, float]
-```
 
-```sql
 SELECT
     id::INTEGER,
     NULLIF(status, 'deleted')::TEXT
@@ -235,19 +231,13 @@ CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT);
 ```sql
 TABLE tags ORDER BY id LIMIT 1
 -- inferred: tuple[int, str | None]
-```
 
-```sql
 WITH named AS (SELECT * FROM tags WHERE label IS NOT NULL) TABLE named
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT t.label FROM (TABLE tags) t
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT id, label FROM tags UNION TABLE tags
 -- inferred: tuple[int, str | None]
 ```

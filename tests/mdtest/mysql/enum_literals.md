@@ -38,9 +38,7 @@ Values carry through views, `CASE` and `UNION`.
 ```sql
 SELECT kind FROM orders UNION SELECT 'c'
 -- columns: kind: typing.Literal['a', 'b', 'c'] | None (ENUM('a', 'b'))
-```
 
-```sql
 SELECT CASE WHEN id > 1 THEN 'x' ELSE 'y' END AS k, COALESCE(kind, 'z') AS z FROM orders
 -- columns: k: typing.Literal['x', 'y'] (None)
 -- columns: z: typing.Literal['a', 'b', 'z'] (ENUM('a', 'b'))
@@ -71,9 +69,7 @@ ALTER TABLE u ADD COLUMN b INT;
 ```sql
 SELECT a FROM t
 -- columns: a: typing.Literal['x', 'y', 'z'] (ENUM('x', 'y', 'z'))
-```
 
-```sql
 SELECT a FROM u
 -- columns: a: typing.Literal['x', 'y'] (ENUM('x', 'y'))
 ```

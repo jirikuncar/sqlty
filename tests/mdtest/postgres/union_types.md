@@ -51,9 +51,7 @@ SELECT sum(amount) AS total FROM all_events
 ```sql
 SELECT NULL AS amount UNION ALL SELECT amount FROM events
 -- columns: amount: int | None (INT)
-```
 
-```sql
 SELECT $1 AS amount UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
 ```
@@ -63,9 +61,7 @@ A literal takes the column's type:
 ```sql
 SELECT 0 AS amount UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
-```
 
-```sql
 SELECT 1.5 AS amount UNION ALL SELECT amount FROM events
 -- columns: amount: decimal.Decimal (DECIMAL)
 ```
@@ -75,9 +71,7 @@ SELECT 1.5 AS amount UNION ALL SELECT amount FROM events
 ```sql
 SELECT id FROM events INTERSECT SELECT id FROM archived_events
 -- columns: id: int (BIGINT)
-```
 
-```sql
 SELECT amount FROM events EXCEPT SELECT amount::NUMERIC FROM archived_events
 -- columns: amount: decimal.Decimal (DECIMAL)
 ```
@@ -104,9 +98,7 @@ SELECT id AS key, amount AS value FROM events UNION SELECT amount, id FROM archi
 ```sql
 SELECT amount FROM events UNION SELECT 'none'::text
 -- columns: amount: None (None)
-```
 
-```sql
 SELECT now() AS at UNION SELECT TRUE
 -- columns: at: None (None)
 ```
@@ -116,9 +108,7 @@ SELECT now() AS at UNION SELECT TRUE
 ```sql
 SELECT 'a'::VARCHAR(10) AS t UNION SELECT 'b'::VARCHAR(20)
 -- columns: t: str (VARCHAR)
-```
 
-```sql
 SELECT 'a'::CHAR(1) AS t UNION SELECT 'b'::TEXT
 -- columns: t: str (CHAR)
 ```
@@ -128,9 +118,7 @@ SELECT 'a'::CHAR(1) AS t UNION SELECT 'b'::TEXT
 ```sql
 SELECT 'a'::TEXT AS t UNION SELECT 'b'::CHAR(1)
 -- columns: t: str (TEXT)
-```
 
-```sql
 SELECT CURRENT_DATE AS at UNION SELECT now()
 -- columns: at: datetime.datetime (TIMESTAMPTZ)
 ```
@@ -161,9 +149,7 @@ Arrays resolve by their elements.
 ```sql
 SELECT ids FROM a UNION SELECT ids FROM b
 -- columns: ids: list[int] | None (ARRAY<BIGINT>)
-```
 
-```sql
 SELECT tags FROM a UNION SELECT ids FROM b
 -- columns: tags: None (None)
 ```

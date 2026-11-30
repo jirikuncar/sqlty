@@ -58,9 +58,7 @@ SELECT to_jsonb(id), jsonb_agg(id), jsonb_build_object('a', id) FROM users
 ```sql
 SELECT ARRAY[name]::text[] AS names FROM users
 -- inferred: tuple[list[str]]
-```
 
-```sql
 SELECT '{}'::numeric[], '{}'::int[][], '{}'::jsonb[]
 -- inferred: tuple[list[decimal.Decimal], list[list[int]], list[typing.Any]]
 ```

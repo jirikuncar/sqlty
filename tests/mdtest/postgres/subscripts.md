@@ -90,9 +90,7 @@ SELECT id, (home).* FROM users
 -- columns: id: int (INT)
 -- columns: street: str | None (TEXT)
 -- columns: zip: int | None (INT)
-```
 
-```sql
 SELECT (u).* FROM users AS u
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)

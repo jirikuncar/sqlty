@@ -75,9 +75,7 @@ PostgreSQL names it, and `case` otherwise.
 ```sql
 SELECT CASE WHEN id > 0 THEN id ELSE step END FROM ticks
 -- columns: step: int | None (INT)
-```
 
-```sql
 SELECT CASE WHEN id > 0 THEN step ELSE 0 END FROM ticks
 -- columns: case: int | None (INT)
 ```

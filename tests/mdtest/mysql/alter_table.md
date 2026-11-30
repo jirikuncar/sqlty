@@ -51,9 +51,7 @@ ALTER TABLE invoices CHANGE COLUMN note note VARCHAR(20) NOT NULL FIRST;
 SELECT total, status FROM orders
 -- columns: total: decimal.Decimal (DECIMAL(10, 2))
 -- columns: status: typing.Literal['new', 'paid', 'shipped'] | None (ENUM('new', 'paid', 'shipped'))
-```
 
-```sql
 SELECT * FROM invoices
 -- columns: note: str (VARCHAR(20))
 -- columns: id: int (INT)
@@ -149,9 +147,7 @@ SELECT * FROM accounts
 -- columns: email: str | None (VARCHAR(100))
 -- columns: verified: bool (BOOLEAN)
 -- columns: note: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM accounts_old
 -- columns: id: int (INT)
 ```
@@ -162,9 +158,7 @@ A table renamed into another database keeps its columns.
 SELECT * FROM archive.events
 -- columns: id: int (INT)
 -- columns: kind: str | None (VARCHAR(20))
-```
 
-```sql
 SELECT * FROM archive.logs
 -- columns: id: int (INT)
 ```

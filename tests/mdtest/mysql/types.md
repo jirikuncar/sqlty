@@ -179,9 +179,7 @@ SELECT * FROM temporal_items
 -- columns: h: bytes | None (BLOB)
 -- columns: i: str | None (TEXT)
 -- columns: j: bytes | None (POINT)
-```
 
-```sql
 SELECT a, c, d, e, g, h, i FROM temporal_items
 -- inferred: tuple[float | None, datetime.datetime | None, datetime.datetime | None, typing.Literal['x', 'y'] | None, typing.Any, bytes | None, str | None]
 ```
@@ -265,9 +263,7 @@ SELECT ui + 1.5 AS a, ui / 2 AS b, yr + 1 AS c, bt % 3 AS d, bo * 2 AS e, tx * 2
 -- columns: e: int (BIGINT)
 -- columns: f: float (DOUBLE)
 -- columns: g: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT -bt AS a, -dt AS b, ABS(bo) AS c, ABS(tx) AS d, ROUND(ui) AS e, TRUNCATE(yr, 0) AS f, bt & 1 AS g, ~yr AS h FROM t
 -- columns: a: int (BIGINT)
 -- columns: b: float (DOUBLE)
@@ -277,9 +273,7 @@ SELECT -bt AS a, -dt AS b, ABS(bo) AS c, ABS(tx) AS d, ROUND(ui) AS e, TRUNCATE(
 -- columns: f: int (BIGINT)
 -- columns: g: int (UBIGINT)
 -- columns: h: int (UBIGINT)
-```
 
-```sql
 SELECT SUM(bt) AS a, SUM(bo) AS b, SUM(dt) AS c, SUM(tx) AS d, AVG(tx) AS e FROM t
 -- columns: a: decimal.Decimal | None (DECIMAL)
 -- columns: b: decimal.Decimal | None (DECIMAL)
@@ -304,9 +298,7 @@ SELECT * FROM (VALUES ROW(1, 'a', 1.5), ROW(2, NULL, 2)) AS v
 -- columns: column_0: typing.Literal[1, 2] (None)
 -- columns: column_1: typing.Literal['a'] | None (None)
 -- columns: column_2: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT v.a, v.b FROM (VALUES ROW((SELECT max(id) FROM t), (SELECT name FROM t LIMIT 1))) AS v(a, b)
 -- columns: a: int | None (INT)
 -- columns: b: str | None (VARCHAR(10))
@@ -361,9 +353,7 @@ SELECT * FROM users_archive
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
 -- columns: note: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM users_copy
 -- expanded: SELECT id, name, note FROM users_copy
 ```
@@ -387,9 +377,7 @@ SELECT * FROM users_backup
 -- columns: name: str (TEXT)
 -- columns: note: str | None (TEXT)
 -- columns: version: str (TEXT)
-```
 
-```sql
 SELECT * FROM user_ids
 -- columns: id: int (INT)
 ```
@@ -471,15 +459,11 @@ An `INVISIBLE` column is read by name only: `SELECT *` and a view over it leave 
 ```sql
 SELECT * FROM accounts
 -- expanded: SELECT id, name FROM accounts
-```
 
-```sql
 SELECT * FROM everything
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
-```
 
-```sql
 SELECT a.*, a.secret FROM accounts a
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)

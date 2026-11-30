@@ -78,9 +78,7 @@ WITH RECURSIVE client_tree AS (
 )
 SELECT id FROM client_tree
 -- inferred: tuple[str]
-```
 
-```sql
 WITH RECURSIVE ancestors AS (
     SELECT id FROM clients WHERE id = $1
     UNION

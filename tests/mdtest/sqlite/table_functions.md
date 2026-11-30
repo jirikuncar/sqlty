@@ -25,9 +25,7 @@ SELECT j.key, j.value, j.type, j.fullkey, j.id, j.parent FROM events e, json_eac
 -- columns: fullkey: str (TEXT)
 -- columns: id: int (BIGINT)
 -- columns: parent: int | None (BIGINT)
-```
 
-```sql
 SELECT * FROM json_tree('{"a": [1, 2]}')
 -- columns: key: None (None)
 -- columns: value: None (None)
@@ -47,9 +45,7 @@ SELECT j.key, j.type, j.fullkey, j.parent FROM events e, jsonb_each(e.note) AS j
 -- columns: type: str (TEXT)
 -- columns: fullkey: str (TEXT)
 -- columns: parent: int | None (BIGINT)
-```
 
-```sql
 SELECT type, path FROM jsonb_tree('{"a": [1, 2]}')
 -- columns: type: str (TEXT)
 -- columns: path: str (TEXT)

@@ -178,9 +178,7 @@ SELECT u.id, u.name, p.id, p.title FROM users u LEFT JOIN posts p ON p.user_id =
 ```sql
 SELECT u.id, p.id FROM users u RIGHT JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int | None, int]
-```
 
-```sql
 SELECT u.id, p.id FROM users u FULL JOIN posts p ON p.user_id = u.id
 -- inferred: tuple[int | None, int | None]
 ```
@@ -254,14 +252,10 @@ CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL);
 ```sql
 SELECT id, nick FROM nicknames
 -- inferred: tuple[int, str | None]
-```
 
-```sql
 WITH u AS (SELECT id, nick FROM users) SELECT id, nick FROM u
 -- inferred: tuple[int, str | None]
-```
 
-```sql
 SELECT d.id, d.nick FROM (SELECT id, nick FROM users) d
 -- inferred: tuple[int, str | None]
 ```

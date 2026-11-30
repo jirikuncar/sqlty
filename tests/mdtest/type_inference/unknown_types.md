@@ -45,9 +45,7 @@ SELECT id, some_extension_function(id) AS x, name FROM users
 ```sql
 SELECT id, location FROM users
 -- inferred: None
-```
 
-```sql
 SELECT id, name::CUSTOM_TYPE FROM users
 -- inferred: None
 ```
@@ -59,9 +57,7 @@ A range (or any other non-string) argument has no `str` result.
 ```sql
 SELECT lower(name), upper(email) FROM users
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT lower(location) FROM users
 -- inferred: None
 ```

@@ -33,9 +33,7 @@ SELECT CONCAT(first_name, ' ', last_name) FROM users
 ```sql
 SELECT MY_CUSTOM_FUNCTION(data) FROM table_name
 -- inferred: None
-```
 
-```sql
 SELECT WEIRD_FUNC(x, y) FROM z
 -- inferred: None
 ```
@@ -52,9 +50,7 @@ SELECT EXTRACT(YEAR FROM created_at) FROM events
 ```sql
 SELECT NOW()
 -- inferred: tuple[datetime.datetime]
-```
 
-```sql
 SELECT CURRENT_TIMESTAMP
 -- inferred: tuple[datetime.datetime]
 ```

@@ -206,9 +206,7 @@ SELECT 1::money + 2::money AS amount, 1::money / 2::money AS ratio, 1::money * 2
 -- rules: roots: postgres.math.roots / postgres.math.roots
 -- rules: tq_negate: postgres.textsearch.negate / postgres.textsearch.negate
 -- rules: pattern: postgres.comparison.pattern / postgres.comparison.pattern
-```
 
-```sql
 SELECT pt + pt AS path_concat, '(1,1)'::point + '(1,1)'::point AS translate, '(1,1),(0,0)'::box << '(3,3),(2,2)'::box AS side, '(1,1)'::point <-> '(2,2)'::point AS distance, '(1,1)'::point ~= '(1,1)'::point AS predicates, '(1,1),(0,0)'::box # '(2,2),(0,0)'::box AS box_intersection, '[(0,0),(1,1)]'::lseg # '[(0,1),(1,0)]'::lseg AS intersection_point, '(1,1)'::point ## '[(0,0),(1,0)]'::lseg AS closest_point, @@ '(1,1),(0,0)'::box AS center, @-@ pt AS path_length_operator, # pt AS point_count, ?- '[(0,0),(1,0)]'::lseg AS orientation FROM t
 -- rules: path_concat: postgres.geometry.path-concatenation / postgres.geometry.path-concatenation
 -- rules: translate: postgres.geometry.translate / postgres.geometry.translate
@@ -250,9 +248,7 @@ SELECT
 -- rules: admin_int: postgres.admin.int / postgres.admin.int
 -- rules: admin_text: postgres.admin.text / postgres.admin.text
 -- rules: admin_void: postgres.admin.void / postgres.admin.void
-```
 
-```sql
 SELECT
     bit_and(NULL::bit) AS aggregate_argument_type,
     array_agg(NULL::int4) AS aggregate_array,
@@ -270,19 +266,13 @@ SELECT
 -- rules: aggregate_boolean: postgres.aggregate.boolean / postgres.aggregate.boolean
 -- rules: aggregate_double: common.window.distribution / common.window.distribution
 -- rules: aggregate_aggregate_double: postgres.aggregate.aggregate-double / postgres.aggregate.aggregate-double
-```
 
-```sql
 SELECT json_arrayagg(v) AS aggregate_json FROM (VALUES(2),(1)) t(v)
 -- rules: aggregate_json: postgres.aggregate.json / postgres.aggregate.json
-```
 
-```sql
 SELECT grouping(i4) AS aggregate_int FROM t GROUP BY i4
 -- rules: aggregate_int: postgres.aggregate.int / postgres.aggregate.int
-```
 
-```sql
 SELECT
     array_append(ARRAY[1,2], 3) AS array_argument_type,
     array_prepend(1, ARRAY[2,3]) AS array_argument_type_1,
@@ -298,9 +288,7 @@ SELECT
 -- rules: array_int_array: postgres.array.int-array / postgres.array.int-array
 -- rules: array_int: postgres.array.int-nullable / postgres.array.int-nullable
 -- rules: array_text: postgres.array.text / postgres.array.text
-```
 
-```sql
 SELECT
     set_byte('\x1234567890'::bytea, 4, 64) AS binary_argument_type,
     bit_count(B'10111') AS binary_bigint,
@@ -312,9 +300,7 @@ SELECT
 -- rules: binary_int: postgres.binary.int / postgres.binary.int
 -- rules: binary_text: postgres.binary.text / postgres.binary.text
 -- rules: binary_varbinary: postgres.binary.varbinary / postgres.binary.varbinary
-```
 
-```sql
 SELECT
     rank() OVER () AS aggregate_bigint,
     json_agg(NULL::int4) AS aggregate_json,
@@ -344,20 +330,14 @@ SELECT
 -- rules: string_text: common.string.text-non-null / common.string.text-non-null
 -- rules: window_bigint: common.window.bigint / common.window.bigint
 -- rules: window_int: common.window.int / common.window.int
-```
 
-```sql
 SELECT num_nonnulls(1, NULL, 2) AS comparison_int
 -- rules: comparison_int: postgres.comparison.int / postgres.comparison.int
-```
 
-```sql
 SELECT greatest(1) AS conditional_common, nullif('a', 'b') AS conditional_argument
 -- rules: conditional_common: postgres.conditional.common / postgres.conditional.common
 -- rules: conditional_argument: common.conditional.nullif / common.conditional.nullif
-```
 
-```sql
 SELECT
     date_bin('15 minutes', timestamp '2001-02-16 20:38:40', timestamp '2001-02-16 20:05:00') AS datetime_argument_type_1,
     timezone(NULL::time with time zone) AS datetime_at_zone,
@@ -383,19 +363,13 @@ SELECT
 -- rules: datetime_timestamptz: postgres.datetime.timestamptz / postgres.datetime.timestamptz
 -- rules: datetime_truncated: postgres.datetime.truncated / postgres.datetime.truncated
 -- rules: datetime_void: postgres.datetime.void / postgres.datetime.void
-```
 
-```sql
 SELECT uuid_generate_v4() AS extension_uuid
 -- rules: extension_uuid: postgres.extension.uuid-non-null / postgres.extension.uuid-non-null
-```
 
-```sql
 SELECT digest('abc', 'sha256') AS extension_varbinary
 -- rules: extension_varbinary: postgres.extension.varbinary / postgres.extension.varbinary
-```
 
-```sql
 SELECT
     to_date('05 Dec 2000', 'DD Mon YYYY') AS formatting_date,
     to_number('12,454.8-', '99G999D9S') AS formatting_decimal,
@@ -403,9 +377,7 @@ SELECT
 -- rules: formatting_date: postgres.formatting.date / postgres.formatting.date
 -- rules: formatting_decimal: postgres.formatting.decimal / postgres.formatting.decimal
 -- rules: formatting_text: postgres.formatting.text / postgres.formatting.text
-```
 
-```sql
 SELECT
     jsonb_path_exists('{"a":[1,2,3,4,5]}', '$.a[*] ? (@ >= $min && @ <= $max)', '{"min":2, "max":4}') AS json_boolean,
     jsonb_array_length('[]') AS json_int,
@@ -419,9 +391,7 @@ SELECT
 -- rules: json_jsonb: postgres.json.jsonb-nullable / postgres.json.jsonb-nullable
 -- rules: json_record: postgres.json.record / postgres.json.record
 -- rules: json_text: postgres.json.text / postgres.json.text
-```
 
-```sql
 SELECT
     abs(-17.4) AS math_argument_type,
     random() AS math_random,
@@ -439,9 +409,7 @@ SELECT
 -- rules: math_double: postgres.math.double / postgres.math.double
 -- rules: math_int: postgres.math.int / postgres.math.int
 -- rules: math_void: postgres.math.void / postgres.math.void
-```
 
-```sql
 SELECT
     set_masklen(cidr '192.168.1.0/24', 16) AS network_argument_type,
     network(inet '192.168.1.5/24') AS network_cidr,
@@ -453,9 +421,7 @@ SELECT
 -- rules: network_inet: postgres.network.inet / postgres.network.inet
 -- rules: network_int: postgres.network.int / postgres.network.int
 -- rules: network_text: postgres.network.text / postgres.network.text
-```
 
-```sql
 SELECT
     range_merge('{[1,2), [3,4)}'::int4multirange) AS range_range,
     multirange(int4range(1, 2)) AS range_multirange,
@@ -479,9 +445,7 @@ SELECT
 -- rules: range_daterange: postgres.range.daterange / postgres.range.daterange
 -- rules: range_tsrange: postgres.range.tsrange / postgres.range.tsrange
 -- rules: range_tstzrange: postgres.range.tstzrange / postgres.range.tstzrange
-```
 
-```sql
 SELECT int4multirange(int4range(1, 2)) AS range_int4multirange, int8multirange() AS range_int8multirange, nummultirange() AS range_nummultirange, datemultirange() AS range_datemultirange, tsmultirange() AS range_tsmultirange, tstzmultirange() AS range_tstzmultirange
 -- columns: range_int4multirange: None (INT4MULTIRANGE)
 -- columns: range_int8multirange: None (INT8MULTIRANGE)
@@ -495,24 +459,16 @@ SELECT int4multirange(int4range(1, 2)) AS range_int4multirange, int8multirange()
 -- rules: range_datemultirange: postgres.range.datemultirange / postgres.range.datemultirange
 -- rules: range_tsmultirange: postgres.range.tsmultirange / postgres.range.tsmultirange
 -- rules: range_tstzmultirange: postgres.range.tstzmultirange / postgres.range.tstzmultirange
-```
 
-```sql
 SELECT row() AS row_record
 -- rules: row_record: postgres.row.record / postgres.row.record
-```
 
-```sql
 SELECT nextval(NULL::regclass) AS sequence_bigint
 -- rules: sequence_bigint: postgres.sequence.bigint / postgres.sequence.bigint
-```
 
-```sql
 SELECT generate_series(NULL::bigint, NULL::bigint) AS series_series
 -- rules: series_series: postgres.series.series / postgres.series.series
-```
 
-```sql
 SELECT
     lower('TOM') AS string_bound,
     string_to_array('xx~~yy~~zz', '~~', 'yy') AS string_text_array,
@@ -528,9 +484,7 @@ SELECT
 -- rules: string_name: postgres.string.name / postgres.string.name
 -- rules: string_text: postgres.string.text / postgres.string.text
 -- rules: string_string: postgres.string.string / postgres.string.string
-```
 
-```sql
 SELECT
     age(timestamp '1957-06-13') AS system_interval,
     txid_current() AS system_bigint,
@@ -552,9 +506,7 @@ SELECT
 -- rules: system_text: postgres.system.text / postgres.system.text
 -- rules: system_timestamptz: postgres.system.timestamptz / postgres.system.timestamptz
 -- rules: system_void: postgres.system.void / postgres.system.void
-```
 
-```sql
 SELECT
     ts_rank(to_tsvector('raining cats and dogs'), 'cat') AS textsearch_float,
     ts_headline('The fat cat ate the rat.', 'cat') AS textsearch_text,
@@ -564,9 +516,7 @@ SELECT
 -- rules: textsearch_text: postgres.textsearch.text / postgres.textsearch.text
 -- rules: textsearch_tsquery: postgres.textsearch.tsquery / postgres.textsearch.tsquery
 -- rules: textsearch_tsvector: postgres.textsearch.tsvector / postgres.textsearch.tsvector
-```
 
-```sql
 SELECT
     uuid_extract_version(NULL::uuid) AS uuid_smallint,
     uuid_extract_timestamp(NULL::uuid) AS uuid_timestamptz,
@@ -574,20 +524,14 @@ SELECT
 -- rules: uuid_smallint: postgres.uuid.smallint / postgres.uuid.smallint
 -- rules: uuid_timestamptz: postgres.uuid.timestamptz / postgres.uuid.timestamptz
 -- rules: uuid_uuid: postgres.uuid.uuid / postgres.uuid.uuid
-```
 
-```sql
 SELECT first_value(NULL::int4) OVER () AS window_argument
 -- rules: window_argument: common.window.value / common.window.value
-```
 
-```sql
 SELECT mod(7, 3) AS math_argument_type, sin(1.0) AS math_double
 -- rules: math_argument_type: postgres.math.argument-type / postgres.math.argument-type
 -- rules: math_double: common.math.double / common.math.double
-```
 
-```sql
 SELECT
     array_remove(ARRAY[1,2,3,2], 2) AS array_argument_type,
     array_cat(ARRAY[1,2,3], ARRAY[4,5]) AS array_argument_type_all_arguments,
@@ -597,9 +541,7 @@ SELECT
 -- rules: array_argument_type_all_arguments: postgres.array.argument-type-all-arguments / postgres.array.argument-type-all-arguments
 -- rules: array_int: postgres.array.int / postgres.array.int
 -- rules: array_text_nullable: postgres.array.text-nullable / postgres.array.text-nullable
-```
 
-```sql
 SELECT
     to_json('Fred said "Hi."'::text) AS json_json,
     to_jsonb(row(42, 'Fred said "Hi."'::text)) AS json_jsonb,
@@ -609,22 +551,16 @@ SELECT
 -- rules: json_jsonb: common.json.jsonb / common.json.jsonb
 -- rules: string_text: common.string.text / common.string.text
 -- rules: window_value_nullable: common.window.value-nullable / common.window.value-nullable
-```
 
-```sql
 SELECT
     make_time(8, 15, 23.5) AS datetime_time,
     make_timestamp(2013, 7, 15, 8, 15, 23.5) AS datetime_timestamp
 -- rules: datetime_time: postgres.datetime.time / postgres.datetime.time
 -- rules: datetime_timestamp: postgres.datetime.timestamp / postgres.datetime.timestamp
-```
 
-```sql
 SELECT uuid_generate_v1() AS extension_uuid
 -- rules: extension_uuid: postgres.extension.uuid / postgres.extension.uuid
-```
 
-```sql
 SELECT
     jsonb_path_match('{"a":[1,2,3,4,5]}', 'exists($.a[*] ? (@ >= $min && @ <= $max))', '{"min":2, "max":4}') AS json_boolean_nullable,
     json_build_array(1, 2, 'foo', 4, 5) AS json_json_non_null,
@@ -638,9 +574,7 @@ SELECT
 -- rules: json_jsonb: postgres.json.jsonb / postgres.json.jsonb
 -- rules: json_jsonb_non_null: postgres.json.jsonb-non-null / postgres.json.jsonb-non-null
 -- rules: json_text_nullable: postgres.json.text-nullable / postgres.json.text-nullable
-```
 
-```sql
 SELECT
     regexp_match('foobarbequebaz', '(bar)(beque)') AS string_text_array_nullable,
     quote_nullable(NULL) AS string_text_non_null,
@@ -648,14 +582,10 @@ SELECT
 -- rules: string_text_array_nullable: postgres.string.text-array-nullable / postgres.string.text-array-nullable
 -- rules: string_text_non_null: postgres.string.text-non-null / postgres.string.text-non-null
 -- rules: string_text_nullable: postgres.string.text-nullable / postgres.string.text-nullable
-```
 
-```sql
 SELECT inet_client_port() AS system_int_nullable
 -- rules: system_int_nullable: postgres.system.int-nullable / postgres.system.int-nullable
-```
 
-```sql
 SELECT
     gin_clean_pending_list(NULL::regclass) AS admin_bigint_nullable,
     pg_is_wal_replay_paused() AS admin_boolean_nullable,
@@ -679,9 +609,7 @@ SELECT
 -- rules: admin_text_nullable: postgres.admin.text-nullable / postgres.admin.text-nullable
 -- rules: admin_timestamptz_nullable: postgres.admin.timestamptz-nullable / postgres.admin.timestamptz-nullable
 -- rules: admin_varbinary_nullable: postgres.admin.varbinary-nullable / postgres.admin.varbinary-nullable
-```
 
-```sql
 SELECT
     json_agg_strict(NULL::int4) AS aggregate_json_strict,
     jsonb_agg_strict(NULL::int4) AS aggregate_jsonb_strict,
@@ -689,17 +617,13 @@ SELECT
 -- rules: aggregate_json_strict: postgres.aggregate.json-strict / postgres.aggregate.json-strict
 -- rules: aggregate_jsonb_strict: postgres.aggregate.jsonb-strict / postgres.aggregate.jsonb-strict
 -- rules: aggregate_xml: postgres.aggregate.xml / postgres.aggregate.xml
-```
 
-```sql
 SELECT
     pg_event_trigger_table_rewrite_reason() AS event_int,
     pg_event_trigger_table_rewrite_oid() AS event_oid
 -- rules: event_int: postgres.event.int / postgres.event.int
 -- rules: event_oid: postgres.event.oid / postgres.event.oid
-```
 
-```sql
 SELECT
     isclosed(path '((0,0),(1,1),(2,0))') AS geometry_boolean,
     bound_box(box '(1,1),(0,0)', box '(4,4),(3,3)') AS geometry_box,
@@ -721,9 +645,7 @@ SELECT
 -- rules: geometry_path: postgres.geometry.path / postgres.geometry.path
 -- rules: geometry_point: postgres.geometry.point / postgres.geometry.point
 -- rules: geometry_polygon: postgres.geometry.polygon / postgres.geometry.polygon
-```
 
-```sql
 SELECT
     jsonb_populate_record_valid(NULL::int4, NULL::jsonb) AS json_populate_record_valid,
     jsonb_set_lax('[{"f1":1,"f2":null},2,null,3]', '{0,f1}', null) AS json_set_lax,
@@ -731,9 +653,7 @@ SELECT
 -- rules: json_populate_record_valid: postgres.json.populate-record-valid / postgres.json.populate-record-valid
 -- rules: json_set_lax: postgres.json.set-lax / postgres.json.set-lax
 -- rules: json_populated: postgres.json.populated / postgres.json.populated
-```
 
-```sql
 SELECT
     trunc(macaddr '12:34:56:78:90:ab') AS math_truncated_address,
     gcd(1071, 462) AS math_common_integer,
@@ -743,22 +663,16 @@ SELECT
 -- rules: math_common_integer: postgres.math.common-integer / postgres.math.common-integer
 -- rules: string_range_bound: postgres.string.range-bound / postgres.string.range-bound
 -- rules: array_unnested_tsvector: postgres.array.unnested-tsvector / postgres.array.unnested-tsvector
-```
 
-```sql
 SELECT
     inet_same_family(inet '192.168.1.5/24', inet '::1') AS network_boolean,
     macaddr8_set7bit(macaddr8 '00:34:56:ab:cd:ef') AS network_macaddr8
 -- rules: network_boolean: postgres.network.boolean / postgres.network.boolean
 -- rules: network_macaddr8: postgres.network.macaddr8 / postgres.network.macaddr8
-```
 
-```sql
 SELECT generate_subscripts(NULL::int4[], NULL::integer) AS series_int
 -- rules: series_int: postgres.series.int / postgres.series.int
-```
 
-```sql
 SELECT
     makeaclitem(NULL::oid, NULL::oid, NULL::text, NULL::boolean) AS system_aclitem,
     acldefault(NULL::"char", NULL::oid) AS system_aclitem_array,
@@ -812,9 +726,7 @@ SELECT
 -- rules: system_txid_snapshot: postgres.system.txid-snapshot / postgres.system.txid-snapshot
 -- rules: system_xid8_nullable: postgres.system.xid8-nullable / postgres.system.xid8-nullable
 -- rules: system_xid8: postgres.system.xid8 / postgres.system.xid8
-```
 
-```sql
 SELECT
     ts_lexize('english_stem', 'stars') AS textsearch_text_array_nullable,
     tsvector_to_array('fat:2,4 cat:3 rat:5A'::tsvector) AS textsearch_text_array,
@@ -826,9 +738,7 @@ SELECT
 -- rules: textsearch_int: postgres.textsearch.int / postgres.textsearch.int
 -- rules: textsearch_record: postgres.textsearch.record / postgres.textsearch.record
 -- rules: textsearch_regconfig: postgres.textsearch.regconfig / postgres.textsearch.regconfig
-```
 
-```sql
 SELECT
     xpath(NULL::text, NULL::xml) AS xml_xml_array,
     xml_is_well_formed(NULL::text) AS xml_boolean,
@@ -836,9 +746,7 @@ SELECT
 -- rules: xml_xml_array: postgres.xml.xml-array / postgres.xml.xml-array
 -- rules: xml_boolean: postgres.xml.boolean / postgres.xml.boolean
 -- rules: xml_xml: postgres.xml.xml / postgres.xml.xml
-```
 
-```sql
 SELECT
     xmlelement(name e, vc) AS xml_element,
     xmlforest(vc, i4) AS xml_any_argument,
@@ -847,9 +755,7 @@ FROM t
 -- rules: xml_element: postgres.xml.element / postgres.xml.element
 -- rules: xml_any_argument: postgres.xml.any-argument / postgres.xml.any-argument
 -- rules: xml_root: postgres.xml.root / postgres.xml.root
-```
 
-```sql
 MERGE INTO t USING t AS s ON t.i4 = s.i4 WHEN MATCHED THEN DELETE RETURNING merge_action() AS merge_action
 -- rules: merge_action: postgres.merge.action / postgres.merge.action
 ```
@@ -932,25 +838,17 @@ Each built-in function a rule types, one call per rule.
 SELECT std(1) AS aggregate_double, json_arrayagg(1) AS aggregate_json
 -- rules: aggregate_double: mysql.aggregate.double / mysql.aggregate.double
 -- rules: aggregate_json: mysql.aggregate.json / mysql.aggregate.json
-```
 
-```sql
 SELECT BIT_COUNT(127) AS bits_bigint
 -- rules: bits_bigint: mysql.bits.bigint / mysql.bits.bigint
-```
 
-```sql
 SELECT stddev(1) AS aggregate_double
 -- rules: aggregate_double: common.aggregate.double / common.aggregate.double
-```
 
-```sql
 SELECT GREATEST(2,0) AS comparison_common, ISNULL(1+1) AS comparison_bigint
 -- rules: comparison_common: mysql.comparison.common / mysql.comparison.common
 -- rules: comparison_bigint: mysql.comparison.bigint / mysql.comparison.bigint
-```
 
-```sql
 SELECT
     IF(1>2,2,3) AS conditional_branches,
     IFNULL(1,0) AS conditional_common,
@@ -958,9 +856,7 @@ SELECT
 -- rules: conditional_branches: mysql.conditional.branches / mysql.conditional.branches
 -- rules: conditional_common: mysql.conditional.common / mysql.conditional.common
 -- rules: conditional_argument: common.conditional.nullif / common.conditional.nullif
-```
 
-```sql
 SELECT
     ADDTIME('01:00:00.999999', '02:00:00.999998') AS datetime_argument_type,
     DATE_ADD('2006-05-00',INTERVAL 1 DAY) AS datetime_date_add,
@@ -980,15 +876,11 @@ SELECT
 -- rules: datetime_time: mysql.datetime.time / mysql.datetime.time
 -- rules: datetime_format: mysql.datetime.format / mysql.datetime.format
 -- rules: datetime_timestamp_add: mysql.datetime.timestamp-add / mysql.datetime.timestamp-add
-```
 
-```sql
 SELECT MD5('testing') AS encryption_text, compress(1) AS encryption_varbinary
 -- rules: encryption_text: mysql.encryption.text / mysql.encryption.text
 -- rules: encryption_varbinary: mysql.encryption.varbinary / mysql.encryption.varbinary
-```
 
-```sql
 SELECT
     JSON_LENGTH('[1, 2, {"a": 3}]') AS json_bigint,
     JSON_SCHEMA_VALID('{"type":"string","pattern":"("}', '"abc"') AS json_int,
@@ -998,9 +890,7 @@ SELECT
 -- rules: json_int: mysql.json.int / mysql.json.int
 -- rules: json_json: mysql.json.json-non-null / mysql.json.json-non-null
 -- rules: json_text: mysql.json.text / mysql.json.text
-```
 
-```sql
 SELECT
     ABS(2) AS math_argument_type,
     CEILING(1.23) AS math_integral,
@@ -1012,9 +902,7 @@ SELECT
 -- rules: math_bigint: mysql.math.bigint / mysql.math.bigint
 -- rules: math_double: mysql.math.double-nullable / mysql.math.double-nullable
 -- rules: math_text: mysql.math.text / mysql.math.text
-```
 
-```sql
 SELECT
     any_value(1) AS misc_argument,
     SLEEP(0) AS misc_bigint,
@@ -1028,19 +916,13 @@ SELECT
 -- rules: misc_text: mysql.misc.text-nullable / mysql.misc.text-nullable
 -- rules: misc_ubigint: mysql.misc.ubigint / mysql.misc.ubigint
 -- rules: misc_varbinary: mysql.misc.varbinary / mysql.misc.varbinary
-```
 
-```sql
 SELECT ST_Area(ST_GeomFromText('POLYGON((0 0,0 2,2 2,2 0,0 0))')) AS spatial_double
 -- rules: spatial_double: mysql.spatial.double / mysql.spatial.double
-```
 
-```sql
 SELECT FROM_UNIXTIME(1447430881, '%Y') AS datetime_formatted
 -- rules: datetime_formatted: mysql.datetime.from-unixtime-format / mysql.datetime.from-unixtime-format
-```
 
-```sql
 SELECT
     bit_and(1) AS string_bigint,
     round(NULL) AS string_argument_type,
@@ -1054,9 +936,7 @@ SELECT
 -- rules: string_text: mysql.string.text / mysql.string.text
 -- rules: string_varbinary: mysql.string.varbinary / mysql.string.varbinary
 -- rules: string_string: mysql.string.string / mysql.string.string
-```
 
-```sql
 SELECT
     LAST_INSERT_ID() AS system_bigint,
     COERCIBILITY(1000) AS system_int,
@@ -1064,20 +944,14 @@ SELECT
 -- rules: system_bigint: mysql.system.bigint / mysql.system.bigint
 -- rules: system_int: mysql.system.int / mysql.system.int
 -- rules: system_text: mysql.system.text-nullable / mysql.system.text-nullable
-```
 
-```sql
 SELECT first_value(1) OVER () AS window_argument, percent_rank() OVER () AS window_double
 -- rules: window_argument: common.window.value / common.window.value
 -- rules: window_double: common.window.distribution / common.window.distribution
-```
 
-```sql
 SELECT MOD(7, 3) AS math_argument_type
 -- rules: math_argument_type: mysql.math.argument-type / mysql.math.argument-type
-```
 
-```sql
 SELECT
     DATE('2003-12-31 01:02:03') AS datetime_date_nullable,
     sysdate() AS datetime_datetime,
@@ -1091,60 +965,38 @@ SELECT
 -- rules: datetime_time_non_null: mysql.datetime.time-non-null / mysql.datetime.time-non-null
 -- rules: datetime_time_nullable: mysql.datetime.time-nullable / mysql.datetime.time-nullable
 -- rules: datetime_text_nullable: mysql.datetime.text-nullable / mysql.datetime.text-nullable
-```
 
-```sql
 SELECT aes_decrypt('a', 'b') AS encryption_varbinary_nullable
 -- rules: encryption_varbinary_nullable: mysql.encryption.varbinary-nullable / mysql.encryption.varbinary-nullable
-```
 
-```sql
 SELECT JSON_SET('{"a": 1}', '$.a', 2) AS json_json
 -- rules: json_json: mysql.json.json / mysql.json.json
-```
 
-```sql
 SELECT JSON_EXTRACT('[10, 20, [30, 40]]', '$[1]') AS json_json_nullable
 -- rules: json_json_nullable: mysql.json.json-nullable / mysql.json.json-nullable
-```
 
-```sql
 SELECT JSON_VALUE('{"fname": "Joe", "lname": "Palmer"}', '$.fname') AS json_text_nullable
 -- rules: json_text_nullable: mysql.json.text-nullable / mysql.json.text-nullable
-```
 
-```sql
 SELECT EXP(0) AS math_double, rand() AS math_double_non_null
 -- rules: math_double: mysql.math.double / mysql.math.double
 -- rules: math_double_non_null: mysql.math.double-non-null / mysql.math.double-non-null
-```
 
-```sql
 SELECT INET_ATON('10.0.5.9') AS misc_bigint_nullable
 -- rules: misc_bigint_nullable: mysql.misc.bigint-nullable / mysql.misc.bigint-nullable
-```
 
-```sql
 SELECT bin_to_uuid(1) AS misc_text
 -- rules: misc_text: mysql.misc.text / mysql.misc.text
-```
 
-```sql
 SELECT UUID() AS misc_text_non_null
 -- rules: misc_text_non_null: mysql.misc.text-non-null / mysql.misc.text-non-null
-```
 
-```sql
 SELECT inet6_aton(1) AS misc_varbinary_nullable
 -- rules: misc_varbinary_nullable: mysql.misc.varbinary-nullable / mysql.misc.varbinary-nullable
-```
 
-```sql
 SELECT GROUPING(i) AS misc_int_non_null FROM t GROUP BY i WITH ROLLUP
 -- rules: misc_int_non_null: mysql.misc.int-non-null / mysql.misc.int-non-null
-```
 
-```sql
 SELECT
     FIELD('Gg', 'Aa', 'Bb', 'Cc', 'Dd', 'Ff') AS string_bigint_2_non_null,
     QUOTE(NULL) AS string_text_non_null,
@@ -1158,19 +1010,13 @@ SELECT
 -- rules: string_varbinary_nullable: mysql.string.varbinary-nullable / mysql.string.varbinary-nullable
 -- rules: string_binary_any_argument_leading: mysql.string.binary-any-argument-leading / mysql.string.binary-any-argument-leading
 -- rules: string_binary_any_argument_nullable: mysql.string.binary-any-argument-nullable / mysql.string.binary-any-argument-nullable
-```
 
-```sql
 SELECT REGEXP_SUBSTR(vb, tx) AS string_binary_nullable FROM t
 -- rules: string_binary_nullable: mysql.string.binary-nullable / mysql.string.binary-nullable
-```
 
-```sql
 SELECT REGEXP_REPLACE(tx, vb, tx) AS string_binary_pattern FROM t
 -- rules: string_binary_pattern: mysql.string.binary-pattern / mysql.string.binary-pattern
-```
 
-```sql
 SELECT USER() AS system_text
 -- rules: system_text: mysql.system.text / mysql.system.text
 ```
@@ -1209,9 +1055,7 @@ FROM t
 -- rules: extract: sqlite.json.extract / sqlite.json.extract
 -- rules: glob: common.pattern / common.pattern
 -- rules: not: sqlite.bitwise.not / sqlite.bitwise.not
-```
 
-```sql
 SELECT tx + 1 AS converted, i * tx AS converted_right, tx / 2 AS division_converted,
     i % tx AS division_converted_right, -tx AS negate_converted, abs(tx) AS abs_converted,
     sum(tx) AS sum_converted
@@ -1232,17 +1076,13 @@ Each built-in function a rule types, one call per rule.
 ```sql
 SELECT total(1) AS aggregate_double
 -- rules: aggregate_double: sqlite.aggregate.double / sqlite.aggregate.double
-```
 
-```sql
 SELECT unixepoch() AS datetime_bigint, julianday() AS datetime_double, date() AS datetime_text, strftime('%Y') AS datetime_formatted
 -- rules: datetime_bigint: sqlite.datetime.bigint / sqlite.datetime.bigint
 -- rules: datetime_double: sqlite.datetime.double / sqlite.datetime.double
 -- rules: datetime_text: sqlite.datetime.text / sqlite.datetime.text
 -- rules: datetime_formatted: sqlite.datetime.formatted / sqlite.datetime.formatted
-```
 
-```sql
 SELECT
     json_array_length(1) AS json_bigint,
     jsonb(1) AS json_blob,
@@ -1252,15 +1092,11 @@ SELECT
 -- rules: json_blob: sqlite.json.blob / sqlite.json.blob
 -- rules: json_text: sqlite.json.text / sqlite.json.text
 -- rules: json_aggregate_text: sqlite.json.aggregate-text / sqlite.json.aggregate-text
-```
 
-```sql
 SELECT ceiling(1) AS math_argument_type, sqrt(1) AS math_double
 -- rules: math_argument_type: sqlite.math.argument-type / sqlite.math.argument-type
 -- rules: math_double: sqlite.math.double-nullable / sqlite.math.double-nullable
-```
 
-```sql
 SELECT
     abs(1) AS scalar_argument_type,
     iif('a', 'b') AS scalar_branches,
@@ -1278,32 +1114,22 @@ SELECT
 -- rules: scalar_blob: sqlite.scalar.blob / sqlite.scalar.blob
 -- rules: scalar_double: sqlite.scalar.double / sqlite.scalar.double
 -- rules: scalar_text: sqlite.scalar.text / sqlite.scalar.text
-```
 
-```sql
 SELECT first_value(1) OVER () AS window_argument, percent_rank() OVER () AS window_double
 -- rules: window_argument: common.window.value / common.window.value
 -- rules: window_double: common.window.distribution / common.window.distribution
-```
 
-```sql
 SELECT likely(1) AS scalar_argument, concat_ws(',', 'a', 'b') AS string_formatted
 -- rules: scalar_argument: sqlite.scalar.argument / sqlite.scalar.argument
 -- rules: string_formatted: common.string.formatted / common.string.formatted
-```
 
-```sql
 SELECT json_object() AS json_text_non_null
 -- rules: json_text_non_null: sqlite.json.text-non-null / sqlite.json.text-non-null
-```
 
-```sql
 SELECT exp(1) AS math_double, subtype(1) AS scalar_subtype
 -- rules: math_double: sqlite.math.double / sqlite.math.double
 -- rules: scalar_subtype: sqlite.scalar.subtype / sqlite.scalar.subtype
-```
 
-```sql
 SELECT
     unhex(1) AS scalar_blob_nullable,
     printf() AS scalar_text_nullable,
@@ -1311,9 +1137,7 @@ SELECT
 -- rules: scalar_blob_nullable: sqlite.scalar.blob-nullable / sqlite.scalar.blob-nullable
 -- rules: scalar_text_nullable: sqlite.scalar.text-nullable / sqlite.scalar.text-nullable
 -- rules: scalar_text_non_null: sqlite.scalar.text-non-null / sqlite.scalar.text-non-null
-```
 
-```sql
 SELECT format() AS string_format
 -- rules: string_format: sqlite.string.format / sqlite.string.format
 ```
@@ -1347,9 +1171,7 @@ SELECT avg(i) AS avg_numbers, avg(tm) AS avg_temporal, avg(d) AS avg_date, sum(b
 -- columns: avg_date: datetime.datetime | None (TIMESTAMP)
 -- columns: sum_integers: int | None (INT128)
 -- columns: concat: list[int] (ARRAY<INT>)
-```
 
-```sql
 SELECT date_part('year', ts) AS year, date_part('epoch', ts) AS epoch FROM t
 -- rules: year: duckdb.datetime.date-part / duckdb.datetime.date-part
 -- rules: epoch: duckdb.datetime.date-part / duckdb.datetime.date-part

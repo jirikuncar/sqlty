@@ -23,9 +23,7 @@ ALTER TABLE measurements ADD COLUMN sensor TEXT;
 ```sql
 SELECT * FROM measurements_2024
 -- inferred: tuple[datetime.datetime, float | None, str | None]
-```
 
-```sql
 SELECT sensor FROM measurements_rest
 -- inferred: tuple[str | None]
 ```
@@ -49,9 +47,7 @@ ALTER TABLE ONLY towns ADD COLUMN elevation INTEGER;
 ```sql
 SELECT * FROM capitals
 -- inferred: tuple[str | None, int | None, str | None, int | None]
-```
 
-```sql
 SELECT * FROM ports
 -- inferred: tuple[str | None, str | None]
 ```
@@ -79,16 +75,12 @@ CREATE TABLE c (LIKE a, sqlty_like_0 TEXT);
 ```sql
 SELECT * FROM users_archive
 -- inferred: tuple[int, str | None, datetime.datetime | None]
-```
 
-```sql
 SELECT * FROM copy
 -- columns: k: int (INT)
 -- columns: x: int | None (INT)
 -- columns: y: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM c
 -- columns: k: int (INT)
 -- columns: sqlty_like_0: str | None (TEXT)
@@ -112,19 +104,13 @@ CREATE TABLE orphan_copy (LIKE nowhere);
 ```sql
 SELECT * FROM capitals
 -- inferred: tuple[str | None, int | None, str | None]
-```
 
-```sql
 SELECT * FROM copy
 -- inferred: tuple[str | None, int | None]
-```
 
-```sql
 SELECT state FROM orphans
 -- inferred: None
-```
 
-```sql
 SELECT * FROM orphan_copy
 -- inferred: None
 ```

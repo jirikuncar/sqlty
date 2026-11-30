@@ -64,14 +64,10 @@ CREATE FUNCTION g(a text) RETURNS text LANGUAGE sql AS 'SELECT 1';
 ```sql
 SELECT f(1), f(1, 2)
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT f()
 -- inferred: None
-```
 
-```sql
 SELECT g(1)
 -- inferred: None
 ```
@@ -105,9 +101,7 @@ DROP FUNCTION gone;
 ```sql
 SELECT f(1)
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT gone()
 -- inferred: None
 ```
@@ -153,34 +147,22 @@ CREATE FUNCTION named_users() RETURNS SETOF named LANGUAGE sql AS 'SELECT * FROM
 ```sql
 SELECT * FROM active_users('2024-01-01')
 -- inferred: tuple[int | None, str | None, datetime.datetime | None]
-```
 
-```sql
 SELECT u.id, u.seen FROM active_users('2024-01-01') AS u
 -- inferred: tuple[int | None, datetime.datetime | None]
-```
 
-```sql
 SELECT * FROM all_users()
 -- inferred: tuple[int, str | None]
-```
 
-```sql
 SELECT * FROM ids()
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT * FROM first_user()
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT u.id FROM first_user() AS u
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT lo, hi FROM bounds(3)
 -- inferred: tuple[int | None, int | None]
 ```
@@ -193,9 +175,7 @@ SELECT a.seen, b.id FROM users u
 CROSS JOIN LATERAL active_users('2024-01-01') AS a
 LEFT JOIN LATERAL all_users() AS b ON b.id = u.id
 -- inferred: tuple[datetime.datetime | None, int | None]
-```
 
-```sql
 SELECT b.id FROM users u, LATERAL all_users() AS b
 -- inferred: tuple[int]
 ```
@@ -259,9 +239,7 @@ CREATE FUNCTION tickets() RETURNS SETOF support
 ```sql
 SELECT * FROM accepted('{1}')
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT a.admitted FROM admission('{1}') AS a
 -- inferred: tuple[bool | None]
 ```

@@ -128,9 +128,7 @@ A star names the columns as the list renames them:
 SELECT * FROM users AS u(n)
 -- columns: n: int (INT)
 -- columns: name: str (TEXT)
-```
 
-```sql
 SELECT * FROM users AS u(n)
 -- expanded: SELECT n::INT, name::TEXT FROM users AS u(n)
 ```

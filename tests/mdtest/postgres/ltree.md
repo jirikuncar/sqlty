@@ -54,9 +54,7 @@ SELECT path @> parent AS above, path <@ 'a'::ltree AS below, path ~ '*.b.*'::lqu
 -- rules: child: postgres.ltree.concat / postgres.ltree.concat
 -- rules: named: postgres.ltree.concat / postgres.ltree.concat
 -- rules: rooted: postgres.ltree.concat-text / postgres.ltree.concat-text
-```
 
-```sql
 SELECT id FROM nodes WHERE path <@ $1 AND $2 @> path AND path ~ $3
 -- params: 1: str (LTREE)
 -- params: 2: str (LTREE)

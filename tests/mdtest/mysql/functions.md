@@ -48,9 +48,7 @@ SELECT IF(id > 1, id, price) AS a, IF(id > 1, day, happened) AS b, CASE WHEN id 
 -- columns: d: str (TEXT)
 -- columns: e: float (DOUBLE)
 -- columns: f: str (TEXT)
-```
 
-```sql
 SELECT id AS a, day AS b FROM events UNION ALL SELECT price, happened FROM events
 -- columns: a: decimal.Decimal (DECIMAL)
 -- columns: b: datetime.datetime (DATETIME)
@@ -91,9 +89,7 @@ With a format, `FROM_UNIXTIME` formats the timestamp as a string.
 ```sql
 SELECT FROM_UNIXTIME(id, '%Y') AS a FROM events
 -- columns: a: str | None (TEXT)
-```
 
-```sql
 SELECT DATE_FORMAT(happened, '%Y') AS a, DAYNAME(day) AS b, YEAR(day) AS c, DATEDIFF(day, day) AS d, TIMESTAMPDIFF(DAY, day, happened) AS e FROM events
 -- columns: a: str (TEXT)
 -- columns: b: str (TEXT)
@@ -233,9 +229,7 @@ SELECT JSON_OBJECT('id', id) AS a, JSON_ARRAY(id, name) AS b, JSON_EXTRACT(doc, 
 -- columns: d: str | None (TEXT)
 -- columns: e: int | None (BIGINT)
 -- columns: f: int | None (BIGINT)
-```
 
-```sql
 SELECT JSON_ARRAYAGG(id) AS a, JSON_OBJECTAGG(name, id) AS b FROM events
 -- columns: a: typing.Any (JSON)
 -- columns: b: typing.Any (JSON)
@@ -340,9 +334,7 @@ SELECT CONVERT(id USING utf8mb4) AS a, CONVERT(name USING binary) AS b, CONVERT(
 -- columns: c: str | None (TEXT)
 -- columns: d: str | None (TEXT)
 -- columns: e: bytes (VARBINARY)
-```
 
-```sql
 SELECT CONVERT(name, CHAR) AS a, CONVERT(id, SIGNED) AS b, CONVERT(name USING utf8mb4) AS c, ANY_VALUE(name) AS d, JSON_SEARCH(doc, 'one', 'a') AS e, JSON_PRETTY(doc) AS f FROM events
 -- columns: a: str (CHAR)
 -- columns: b: int (BIGINT)
@@ -363,15 +355,11 @@ aggregate and no `GROUP BY`, the one group can be empty, and the value is `NULL`
 SELECT ANY_VALUE(name) AS a, ANY_VALUE(note) AS b FROM events
 -- columns: a: str (VARCHAR(50))
 -- columns: b: str | None (VARCHAR(50))
-```
 
-```sql
 SELECT ANY_VALUE(name) AS a, COUNT(*) AS c FROM events
 -- columns: a: str | None (VARCHAR(50))
 -- columns: c: int (BIGINT)
-```
 
-```sql
 SELECT day, ANY_VALUE(name) AS a FROM events GROUP BY day
 -- columns: day: datetime.date (DATE)
 -- columns: a: str (VARCHAR(50))
@@ -473,19 +461,13 @@ CREATE TABLE t (a INT, n INT NOT NULL, x DOUBLE);
 ```sql
 SELECT a XOR n IS NULL AS c FROM t
 -- columns: c: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT a XOR n <=> NULL AS c FROM t
 -- columns: c: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT 2 ^ 3 * 1.5 AS c FROM t
 -- columns: c: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT n ^ 1 * x AS c FROM t
 -- columns: c: float | None (DOUBLE)
 ```
@@ -540,9 +522,7 @@ SELECT GET_LOCK(name, 0) AS a, IS_USED_LOCK(name) AS b, RELEASE_ALL_LOCKS() AS c
 -- rules: e: mysql.system.format / mysql.system.format
 -- rules: f: mysql.system.gtid-subset / mysql.system.gtid-subset
 -- rules: g: mysql.system.gtid-subtract / mysql.system.gtid-subtract
-```
 
-```sql
 SELECT SOURCE_POS_WAIT(name, id) AS a, ROLES_GRAPHML() AS b, STATEMENT_DIGEST(name) AS c, UNCOMPRESSED_LENGTH(name) AS d, VALIDATE_PASSWORD_STRENGTH(name) AS e FROM events
 -- columns: a: int | None (BIGINT)
 -- columns: b: str | None (TEXT)
@@ -590,9 +570,7 @@ SELECT ST_Contains(area, spot) AS a, MBRWithin(spot, area) AS b, ST_Distance(spo
 -- rules: e: mysql.spatial.set-coordinate / mysql.spatial.set-coordinate
 -- rules: f: mysql.spatial.int-nullable / mysql.spatial.int-nullable
 -- rules: g: mysql.spatial.int / mysql.spatial.int
-```
 
-```sql
 SELECT Point(1, 2) AS a, ST_GeomFromText('POINT(1 1)') AS b, ST_Centroid(area) AS c, ST_AsText(spot) AS d, ST_AsBinary(spot) AS e, ST_AsGeoJSON(spot) AS f, ST_LatFromGeoHash('s0') AS g FROM places
 -- columns: a: bytes (POINT)
 -- columns: b: bytes (GEOMETRY)
@@ -608,9 +586,7 @@ SELECT Point(1, 2) AS a, ST_GeomFromText('POINT(1 1)') AS b, ST_Centroid(area) A
 -- rules: e: mysql.spatial.varbinary / mysql.spatial.varbinary
 -- rules: f: mysql.spatial.geojson / mysql.spatial.geojson
 -- rules: g: mysql.spatial.double / mysql.spatial.double
-```
 
-```sql
 SELECT ST_Collect(spot) AS a FROM places
 -- columns: a: bytes | None (GEOMETRY)
 -- rules: a: mysql.spatial.collect / mysql.spatial.collect

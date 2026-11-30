@@ -20,9 +20,7 @@ schema = "schema.sql"
 ```sql
 SELECT * FROM users
 -- expanded: SELECT id, name FROM users
-```
 
-```sql
 SELECT u.* FROM users u
 -- expanded: SELECT u.id, u.name FROM users u
 ```

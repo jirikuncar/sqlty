@@ -25,30 +25,20 @@ The result follows the type of the bounds.
 ```sql
 SELECT * FROM generate_series(1, 3)
 -- columns: generate_series: int (INT)
-```
 
-```sql
 SELECT * FROM generate_series(1, 3) AS n
 -- columns: n: int (INT)
-```
 
-```sql
 SELECT * FROM generate_series(1::BIGINT, 3) WITH ORDINALITY AS g(n, i)
 -- columns: n: int (BIGINT)
 -- columns: i: int (BIGINT)
-```
 
-```sql
 SELECT * FROM generate_series(1.5, 3)
 -- columns: generate_series: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT * FROM generate_series('2024-01-01'::TIMESTAMP, '2024-01-02'::TIMESTAMP, INTERVAL '1 hour')
 -- columns: generate_series: datetime.datetime (TIMESTAMP)
-```
 
-```sql
 SELECT * FROM generate_series('2024-01-01'::DATE, '2024-01-07'::DATE, INTERVAL '1 day') AS day
 -- columns: day: datetime.datetime (TIMESTAMPTZ)
 ```
@@ -68,21 +58,15 @@ Each array gives a column of its element type, which can be NULL.
 ```sql
 SELECT * FROM unnest(ARRAY['a', 'b'])
 -- columns: unnest: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM unnest(ARRAY[1, 2], ARRAY['a', 'b']) AS u(n, s)
 -- columns: n: int | None (INT)
 -- columns: s: str | None (TEXT)
-```
 
-```sql
 SELECT p.id, t.tag FROM posts p, unnest(p.tags) AS t(tag)
 -- columns: id: int (INT)
 -- columns: tag: str | None (TEXT)
-```
 
-```sql
 SELECT p.id, t FROM posts p CROSS JOIN LATERAL unnest(p.tags) WITH ORDINALITY AS t
 -- columns: id: int (INT)
 -- columns: t: str | None (TEXT)
@@ -102,32 +86,22 @@ SELECT * FROM unnest('cat:3 fat:2,4 rat:5A'::tsvector)
 ```sql
 SELECT * FROM jsonb_path_query('{"a": [1, 2]}', '$.a[*]')
 -- columns: jsonb_path_query: typing.Any (JSONB)
-```
 
-```sql
 SELECT * FROM jsonb_array_elements('[1, 2]')
 -- columns: value: typing.Any (JSONB)
-```
 
-```sql
 SELECT * FROM jsonb_array_elements_text('[1, 2]') AS e
 -- columns: value: str | None (TEXT)
-```
 
-```sql
 SELECT p.id, j.key, j.value FROM posts p, jsonb_each(p.doc) AS j
 -- columns: id: int (INT)
 -- columns: key: str (TEXT)
 -- columns: value: typing.Any (JSONB)
-```
 
-```sql
 SELECT * FROM json_each_text('{"a": 1}') AS j(k, v)
 -- columns: k: str (TEXT)
 -- columns: v: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM jsonb_object_keys('{"a": 1}')
 -- columns: jsonb_object_keys: str (TEXT)
 ```
@@ -149,9 +123,7 @@ CREATE TYPE point2 AS (x INTEGER, label TEXT);
 SELECT p.id, p.tags FROM jsonb_populate_recordset(NULL::posts, '[{"id": 1}]') AS p
 -- columns: id: int | None (INT)
 -- columns: tags: list[str] | None (ARRAY<TEXT>)
-```
 
-```sql
 SELECT * FROM json_populate_record(NULL::point2, '{"x": 1}') AS r(a, b)
 -- columns: a: int | None (INT)
 -- columns: b: str | None (TEXT)
@@ -168,9 +140,7 @@ SELECT p.id, r.name, r.qty FROM posts p, jsonb_to_recordset(p.doc) AS r(name tex
 -- columns: id: int (INT)
 -- columns: name: str | None (TEXT)
 -- columns: qty: int | None (INT)
-```
 
-```sql
 SELECT * FROM json_to_record('{"a": 1}') AS t(a numeric, b date)
 -- columns: a: decimal.Decimal | None (DECIMAL)
 -- columns: b: datetime.date | None (DATE)
@@ -200,9 +170,7 @@ A built-in function that returns `record` through OUT parameters, such as
 SELECT s.word, s.ndoc FROM ts_stat('SELECT to_tsvector(''a b'')') AS s
 -- columns: word: str | None (TEXT)
 -- columns: ndoc: int | None (INT)
-```
 
-```sql
 SELECT * FROM pg_stat_file('postmaster.pid')
 -- columns: size: int | None (BIGINT)
 -- columns: access: datetime.datetime | None (TIMESTAMPTZ)
@@ -247,9 +215,7 @@ SELECT generate_series(1, 2) AS a, unnest(tags) AS tag, unnest(tags) || '!' AS l
 -- columns: loud: str | None (TEXT)
 -- columns: c: int (INT)
 -- columns: id: int (INT)
-```
 
-```sql
 SELECT generate_series(1, id) AS n, id FROM posts
 -- columns: n: int (INT)
 -- columns: id: int (INT)
@@ -293,9 +259,7 @@ Without an alias, its name is `xmltable`, and a column list renames it:
 ```sql
 SELECT xmltable.a FROM XMLTABLE('/r' PASSING (XMLPARSE(DOCUMENT '<r a="1"/>')) COLUMNS a int PATH '@a')
 -- columns: a: int | None (INT)
-```
 
-```sql
 SELECT * FROM XMLTABLE('/r' PASSING ('<r/>'::xml) COLUMNS a int, b numeric(5, 2)) AS x(p, q)
 -- columns: p: int | None (INT)
 -- columns: q: decimal.Decimal | None (DECIMAL(5, 2))
@@ -310,21 +274,15 @@ SELECT * FROM XMLTABLE('/r' PASSING ('<r/>'::xml) COLUMNS a int, b numeric(5, 2)
 SELECT * FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS u(x, o)
 -- columns: x: int | None (INT)
 -- columns: o: int (BIGINT)
-```
 
-```sql
 SELECT p.id, u.* FROM posts p, unnest(p.tags) WITH ORDINALITY u
 -- columns: id: int (INT)
 -- columns: u: str | None (TEXT)
 -- columns: ordinality: int (BIGINT)
-```
 
-```sql
 SELECT unnest.* FROM unnest(ARRAY['a'])
 -- columns: unnest: str | None (TEXT)
-```
 
-```sql
 SELECT p.id, jt.* FROM posts p, JSON_TABLE(p.doc, '$.items[*]' COLUMNS (n FOR ORDINALITY, name text PATH '$.name')) AS jt
 -- columns: id: int (INT)
 -- columns: n: int (INT)

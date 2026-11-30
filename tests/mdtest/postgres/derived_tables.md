@@ -49,9 +49,7 @@ A column alias list renames the columns, and a star expands over them:
 WITH r(uid, label) AS (SELECT id, name FROM users)
 SELECT label, uid FROM r
 -- inferred: tuple[str, int]
-```
 
-```sql
 WITH r AS (SELECT id, created_at FROM users)
 SELECT * FROM r
 -- inferred: tuple[int, datetime.datetime | None]
@@ -95,14 +93,10 @@ A derived table exposes its columns like a CTE, with an alias list or a star.
 ```sql
 SELECT t.id, t.name FROM (SELECT id, name FROM users) AS t
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT x, y FROM (SELECT id, name FROM users) AS t(x, y)
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT t.* FROM (SELECT name, created_at FROM users) AS t
 -- inferred: tuple[str, datetime.datetime | None]
 ```

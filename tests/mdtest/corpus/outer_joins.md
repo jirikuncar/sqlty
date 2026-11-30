@@ -152,9 +152,7 @@ FROM posts p
 INNER JOIN users u ON p.user_id = u.id
 LEFT JOIN profiles pr ON pr.user_id = u.id
 -- inferred: tuple[str, str, str | None]
-```
 
-```sql
 SELECT u.name, p.title, pr.bio
 FROM posts p
 LEFT JOIN profiles pr ON pr.user_id = p.user_id

@@ -46,9 +46,7 @@ SELECT name % 'jo' AS similar, name <-> 'jo' AS distance, email <-> name AS mayb
 -- rules: similar: postgres.pg_trgm.similar / postgres.pg_trgm.similar
 -- rules: distance: postgres.pg_trgm.distance / postgres.pg_trgm.distance
 -- rules: maybe: postgres.pg_trgm.distance / postgres.pg_trgm.distance
-```
 
-```sql
 SELECT id FROM users WHERE name % $1 AND $2 <-> name < 0.5
 -- params: 1: str (TEXT)
 -- params: 2: str (TEXT)

@@ -56,9 +56,7 @@ SELECT id, name FROM user_names
 ```sql
 SELECT * FROM user_names
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT v.name FROM user_names v
 -- inferred: tuple[str]
 ```
@@ -68,9 +66,7 @@ SELECT v.name FROM user_names v
 ```sql
 SELECT uid, orders, spent FROM order_stats
 -- inferred: tuple[int | None, int, decimal.Decimal | None]
-```
 
-```sql
 SELECT order_id, label FROM labelled
 -- inferred: tuple[int, str | None]
 ```
@@ -89,9 +85,7 @@ The last definition wins, and `public.v` matches `v`.
 ```sql
 SELECT id, name FROM public.v
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT age, n FROM counts
 -- inferred: tuple[int | None, int]
 ```
@@ -116,9 +110,7 @@ SELECT id, name, next_id, missing_column FROM mixed
 -- columns: name: str (TEXT)
 -- columns: next_id: int (INT)
 -- columns: missing_column: None (None)
-```
 
-```sql
 SELECT * FROM opaque
 -- columns: *: None (None)
 ```
@@ -135,14 +127,10 @@ SELECT * FROM users_backup
 -- columns: name: str | None (TEXT)
 -- columns: role: str | None (TEXT)
 -- columns: version: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM user_ids
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT id, note FROM altered
 -- inferred: None
 ```

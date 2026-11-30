@@ -31,9 +31,7 @@ CREATE OR REPLACE FUNCTION f() RETURNS text LANGUAGE sql AS 'SELECT ''a''';
 ```sql
 SELECT * FROM users
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT * FROM orders
 -- inferred: tuple[int | None]
 ```
@@ -43,9 +41,7 @@ SELECT * FROM orders
 ```sql
 SELECT * FROM ids
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT * FROM names
 -- inferred: tuple[int | None, str | None]
 ```

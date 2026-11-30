@@ -51,9 +51,7 @@ SELECT %s::INTEGER, %s
 ```sql
 SELECT $$it's %s$$::TEXT, E'it\'s %s'::TEXT, '%s'::TEXT WHERE x = %s
 -- inferred: tuple[str, str, str]
-```
 
-```sql
 SELECT '%s' AS a, '100%%' AS b
 -- inferred: tuple[typing.Literal['%s'], typing.Literal['100%']]
 ```
@@ -142,14 +140,10 @@ written: in PostgreSQL `?` is also a JSONB operator, which keeps its meaning.
 ```sql
 SELECT id::INTEGER FROM users WHERE id = ? AND name = ?
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT id::INTEGER FROM users WHERE tags ? 'admin'
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT id::INTEGER FROM users WHERE tags ?| array['a'] AND id = ?
 -- inferred: tuple[int]
 ```

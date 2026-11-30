@@ -305,9 +305,7 @@ CREATE TABLE accounts (userId INT PRIMARY KEY, createdAt TEXT NOT NULL);
 SELECT * FROM accounts
 -- columns: userId: int (INT)
 -- columns: createdAt: str (TEXT)
-```
 
-```sql
 SELECT userid, accounts.CREATEDAT FROM accounts
 -- columns: userid: int (INT)
 -- columns: CREATEDAT: str (TEXT)
@@ -343,16 +341,12 @@ CREATE TABLE accounts (userId INTEGER PRIMARY KEY, createdAt TEXT NOT NULL);
 SELECT * FROM accounts
 -- columns: userId: int (INT)
 -- columns: createdAt: str (TEXT)
-```
 
-```sql
 SELECT userid, accounts.CREATEDAT, (createdat) FROM accounts
 -- columns: userId: int (INT)
 -- columns: createdAt: str (TEXT)
 -- columns: createdAt: str (TEXT)
-```
 
-```sql
 SELECT userid FROM (SELECT userId AS UserID FROM accounts)
 -- columns: UserID: int (INT)
 ```

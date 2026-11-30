@@ -7,9 +7,7 @@ Rows are typed as `tuple[T, ...]`, one element per column.
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT
     id::INTEGER,
     name::TEXT,

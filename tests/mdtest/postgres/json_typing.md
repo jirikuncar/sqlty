@@ -51,16 +51,12 @@ SELECT
 FROM products
 GROUP BY category
 -- inferred: tuple[str, str]
-```
 
-```sql
 SELECT
     json_build_object('id', id, 'name', name)::TEXT
 FROM users
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT
     u.id::INTEGER,
     u.name::TEXT,
@@ -148,18 +144,14 @@ SELECT JSON_VALUE(body, '$.name') AS name, JSON_VALUE(body, '$.age' RETURNING IN
 -- columns: tags: typing.Any (JSONB)
 -- columns: tags_text: str | None (TEXT)
 -- columns: has_name: bool (BOOLEAN)
-```
 
-```sql
 SELECT raw IS JSON AS valid, id::TEXT IS NOT JSON OBJECT AS not_object, JSON_SCALAR(id) AS scalar, JSON(raw) AS parsed, JSON_SERIALIZE(body::JSON RETURNING BYTEA) AS bytes FROM docs
 -- columns: valid: bool | None (BOOLEAN)
 -- columns: not_object: bool (BOOLEAN)
 -- columns: scalar: typing.Any (JSON)
 -- columns: parsed: typing.Any (JSON)
 -- columns: bytes: bytes (VARBINARY)
-```
 
-```sql
 SELECT JSON_ARRAY(id, raw) AS arr, JSON_ARRAY(id RETURNING JSONB) AS arr_b, JSON_ARRAYAGG(id) AS ids, JSON_OBJECTAGG(raw: id) AS by_raw FROM docs GROUP BY id, raw
 -- columns: arr: typing.Any (JSON)
 -- columns: arr_b: typing.Any (JSONB)

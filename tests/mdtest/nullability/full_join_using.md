@@ -23,9 +23,7 @@ SELECT * FROM a FULL JOIN b USING (id)
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)
 -- columns: y: int | None (INT)
-```
 
-```sql
 SELECT * FROM a NATURAL FULL JOIN b
 -- columns: id: int (INT)
 -- columns: x: int | None (INT)

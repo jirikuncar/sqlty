@@ -48,9 +48,7 @@ Aggregates follow the same rules as in PostgreSQL.
 ```sql
 SELECT count(*), max(id), max(age) FROM users
 -- inferred: tuple[int, int | None, int | None]
-```
 
-```sql
 SELECT name, max(id), max(age) FROM users GROUP BY name
 -- inferred: tuple[str, int, int | None]
 ```
@@ -138,9 +136,7 @@ argument they aggregate.
 ```sql
 SELECT max(age, 18), max(id, 1), max(id) FROM users
 -- inferred: tuple[int | None, int, int | None]
-```
 
-```sql
 SELECT name, max(age), max(id) FROM users GROUP BY name
 -- inferred: tuple[str, int | None, int]
 ```
@@ -189,9 +185,7 @@ CREATE TABLE both_options (code TEXT PRIMARY KEY, note TEXT) STRICT, WITHOUT ROW
 ```sql
 SELECT id FROM rowid_key
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT code FROM text_key
 -- inferred: tuple[str | None]
 ```
@@ -201,24 +195,16 @@ SELECT code FROM text_key
 ```sql
 SELECT n FROM int_key
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT code FROM declared_key
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT a, b, c FROM table_key
 -- inferred: tuple[int | None, int | None, int | None]
-```
 
-```sql
 SELECT a FROM single_key
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT code FROM no_rowid
 -- inferred: tuple[str]
 ```
@@ -228,9 +214,7 @@ Both options may be given, separated by a comma.
 ```sql
 SELECT * FROM both_options
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT code FROM strict_key
 -- inferred: tuple[str]
 ```

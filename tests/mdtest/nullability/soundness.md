@@ -44,19 +44,13 @@ A parameter in `WHERE` proves the column it is compared with, not the `NULL` of 
 ```sql
 SELECT CASE WHEN a > 0 THEN 5::float / a ELSE NULL END AS ratio FROM t
 -- inferred: tuple[float | None]
-```
 
-```sql
 SELECT CASE WHEN a > 0 THEN 5::float / a ELSE NULL END AS ratio FROM t WHERE id = %(id)s
 -- inferred: tuple[float | None]
-```
 
-```sql
 SELECT CASE WHEN a > 0 THEN 5::float / a ELSE NULL END AS ratio FROM t WHERE id = %s
 -- inferred: tuple[float | None]
-```
 
-```sql
 SELECT CASE WHEN a > 0 THEN a END, a FROM t WHERE a = %(a)s
 -- inferred: tuple[int | None, int]
 ```
@@ -75,14 +69,10 @@ A subtotal row has NULL where its grouping column was rolled up, even for a NOT 
 ```sql
 SELECT g, count(*) FROM t GROUP BY ROLLUP (g)
 -- inferred: tuple[int | None, int]
-```
 
-```sql
 SELECT g, a FROM t GROUP BY CUBE (g, a)
 -- inferred: tuple[int | None, int | None]
-```
 
-```sql
 SELECT g, id FROM t GROUP BY GROUPING SETS ((g), (id))
 -- inferred: tuple[int | None, int | None]
 ```
@@ -109,14 +99,10 @@ Over an empty subquery or array, `NOT IN` is true and `= ANY` is false for a NUL
 ```sql
 SELECT a FROM t WHERE a NOT IN (SELECT g FROM t WHERE g > 100)
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT a FROM t WHERE NOT (a = ANY (ARRAY[1, 2]))
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT a FROM t WHERE NOT (a IN (SELECT g FROM t))
 -- inferred: tuple[int | None]
 ```
@@ -126,14 +112,10 @@ The positive forms still narrow, and so does a list.
 ```sql
 SELECT a, id FROM t WHERE a IN (SELECT g FROM t)
 -- inferred: tuple[int, int]
-```
 
-```sql
 SELECT a FROM t WHERE a = ANY (ARRAY[1, 2])
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT a FROM t WHERE a NOT IN (1, 2)
 -- inferred: tuple[int]
 ```
@@ -186,9 +168,7 @@ SELECT (a, g) = (g, g) AS eq, (g, g) IN ((1, a)) AS listed, (g, g) IN (SELECT id
 -- columns: listed: bool | None (BOOLEAN)
 -- columns: found: bool | None (BOOLEAN)
 -- columns: fields: bool (BOOLEAN)
-```
 
-```sql
 SELECT (DATE '2001-02-16', NULL::date) OVERLAPS (DATE '2001-10-30', DATE '2002-10-30') AS overlaps
 -- columns: overlaps: bool | None (BOOLEAN)
 ```
@@ -217,9 +197,7 @@ A NOT NULL array still holds NULL elements, so a comparison against them can be 
 ```sql
 SELECT g = ANY (nums), g = ALL (nums), unnest(nums) FROM t
 -- inferred: tuple[bool | None, bool | None, int | None]
-```
 
-```sql
 SELECT g IN (SELECT unnest(nums)) FROM t
 -- inferred: tuple[bool | None]
 ```
@@ -249,14 +227,10 @@ says nothing about them.
 ```sql
 SELECT a FROM t WHERE num_nonnulls(a, g) IS NOT NULL
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT a FROM t WHERE jsonb_build_array(a) IS NOT NULL
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT a FROM t WHERE jsonb_build_object('k', a) IS NOT NULL
 -- inferred: tuple[int | None]
 ```
@@ -321,9 +295,7 @@ SELECT n, m FROM r
 ```sql
 SELECT t.id IN (SELECT t.a + 1 FROM u t) FROM t WHERE t.a + 1 > 0
 -- inferred: tuple[bool | None]
-```
 
-```sql
 SELECT t.id IN (SELECT t.a + 1 FROM u t) FROM t
 -- inferred: tuple[bool | None]
 ```
@@ -350,9 +322,7 @@ CREATE TABLE accounts (
 ```sql
 SELECT "userId", "Email" FROM accounts WHERE "userId" IS NOT NULL
 -- inferred: tuple[int, str | None]
-```
 
-```sql
 SELECT a."userId" FROM accounts AS a WHERE a."userId" = 1
 -- inferred: tuple[int]
 ```

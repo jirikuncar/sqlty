@@ -83,18 +83,14 @@ SELECT bit_and(i) AS a, bit_or(b) AS o, corr(d, d) AS c, covar_pop(i, i) AS cp, 
 -- columns: cp: float | None (DOUBLE)
 -- columns: rs: float | None (DOUBLE)
 -- columns: rc: int (BIGINT)
-```
 
-```sql
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS p, percentile_cont(0.5) WITHIN GROUP (ORDER BY iv) AS pi, percentile_disc(0.5) WITHIN GROUP (ORDER BY tx) AS pd, mode() WITHIN GROUP (ORDER BY dt) AS mo, percentile_cont(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY n) AS ps FROM t
 -- columns: p: float | None (DOUBLE)
 -- columns: pi: datetime.timedelta | None (INTERVAL)
 -- columns: pd: str | None (TEXT)
 -- columns: mo: datetime.date | None (DATE)
 -- columns: ps: list[float] | None (ARRAY<DOUBLE>)
-```
 
-```sql
 SELECT percent_rank() OVER (ORDER BY i) AS pr, cume_dist() OVER (ORDER BY i) AS cd FROM t
 -- columns: pr: float (DOUBLE)
 -- columns: cd: float (DOUBLE)
@@ -168,9 +164,7 @@ SELECT host(ip) AS h, abbrev(cd) AS ab, masklen(cd) AS ml, family(ip) AS fam, ne
 -- columns: bc: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface (INET)
 -- columns: sm: ipaddress.IPv4Network | ipaddress.IPv6Network (CIDR)
 -- columns: client: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface | None (INET)
-```
 
-```sql
 SELECT ip << cd AS a, ip <<= cd AS b, cd >> ip AS c, cd >>= ip AS d, ip & ip AS e, ip + 1 AS f, ip - 1 AS g, ip - ip AS h FROM t
 -- columns: a: bool (BOOLEAN)
 -- columns: b: bool (BOOLEAN)
@@ -209,9 +203,7 @@ SELECT timeofday() AS a, pg_column_size(tx) AS b, regexp_count(tx, 'a') AS c, sc
 -- columns: j: str | None (TEXT)
 -- columns: k: str (NAME)
 -- columns: l: str (TEXT)
-```
 
-```sql
 SELECT jsonb_object_keys(jb) AS k, regexp_split_to_table(tx, ',') AS part, jsonb_each(jb) AS kv FROM t
 -- columns: k: str | None (TEXT)
 -- columns: part: str | None (TEXT)
@@ -235,9 +227,7 @@ SELECT min_scale(n) AS a, trim_scale(n) AS b, erf(d) AS c, regexp_instr(tx, 'a')
 -- columns: k: int (BIGINT)
 -- columns: l: bool (BOOLEAN)
 -- columns: m: None (INT4RANGE)
-```
 
-```sql
 SELECT range_intersect_agg(int4range(i, i + 1)) AS r FROM t
 -- columns: r: None (INT4RANGE)
 ```
@@ -276,9 +266,7 @@ SELECT pg_typeof(33) AS typ, cbrt(64.0) AS root, length(path '((-1,0),(1,0))') A
 -- columns: len: float (DOUBLE)
 -- columns: q: str (TSQUERY)
 -- columns: headline: typing.Any (JSONB)
-```
 
-```sql
 SELECT substr('alphabet', 3), U&'\0061\0308bc' IS NFD NORMALIZED, 'a' IS NOT NORMALIZED
 -- columns: substr: str (TEXT)
 -- columns: is_normalized: bool (BOOLEAN)
@@ -394,9 +382,7 @@ SELECT 2 BETWEEN SYMMETRIC 3 AND 1 AS swapped, timestamp '2001-02-16 20:38:40' a
 -- columns: matched: str | None (TEXT)
 -- columns: value: int | None (INT)
 -- columns: arr: typing.Any (JSON)
-```
 
-```sql
 SELECT 2 NOT BETWEEN ASYMMETRIC 1 AND 3 AS outside, trim(leading from 'xxa', 'x') AS lead, trim(trailing from 'axx', 'x') AS trail, JSON_QUERY(jsonb '[1,[2,3],null]', 'lax $[*][$off]' PASSING 1 AS off WITH CONDITIONAL WRAPPER) AS wrapped, JSON_QUERY(jsonb '{"a": "[1, 2]"}', 'lax $.a' RETURNING int[] OMIT QUOTES ERROR ON ERROR) AS unquoted, JSON_EXISTS(jsonb '{"a": [1,2,3]}', 'lax $.a[5]' ERROR ON ERROR) AS found, 'at local' AS text -- at local
 -- columns: outside: bool (BOOLEAN)
 -- columns: lead: str (TEXT)

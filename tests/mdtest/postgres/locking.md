@@ -32,9 +32,7 @@ The strength does not change the row type.
 ```sql
 SELECT id, name FROM users WHERE id = %(id)s FOR NO KEY UPDATE
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT id FROM users WHERE id = %(id)s FOR KEY SHARE
 -- inferred: tuple[int]
 ```

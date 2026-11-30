@@ -26,9 +26,7 @@ schema = "schema.sql"
 ```sql
 SELECT status FROM orders WHERE status = 'paid'
 -- inferred: tuple[typing.Literal['paid']]
-```
 
-```sql
 SELECT status FROM orders WHERE status IN ('paid', 'shipped')
 -- inferred: tuple[typing.Literal['paid', 'shipped']]
 ```
@@ -38,9 +36,7 @@ SELECT status FROM orders WHERE status IN ('paid', 'shipped')
 ```sql
 SELECT status FROM orders WHERE status <> 'paid'
 -- inferred: tuple[typing.Literal['new', 'shipped']]
-```
 
-```sql
 SELECT status FROM orders WHERE status NOT IN ('new', 'paid')
 -- inferred: tuple[typing.Literal['shipped']]
 ```
@@ -50,9 +46,7 @@ SELECT status FROM orders WHERE status NOT IN ('new', 'paid')
 ```sql
 SELECT status FROM orders WHERE status IN ('paid', 'shipped') AND status IN ('new', 'paid')
 -- inferred: tuple[typing.Literal['paid']]
-```
 
-```sql
 SELECT status FROM orders WHERE status = 'new' OR status = 'paid'
 -- inferred: tuple[typing.Literal['new', 'paid']]
 ```
@@ -71,9 +65,7 @@ Each relation keeps its own condition.
 ```sql
 SELECT a.status, b.status FROM orders a JOIN orders b ON b.status = 'new' WHERE a.status = 'paid'
 -- inferred: tuple[typing.Literal['paid'], typing.Literal['new']]
-```
 
-```sql
 SELECT CASE WHEN status = 'paid' THEN status ELSE 'other' END AS s FROM orders
 -- inferred: tuple[typing.Literal['paid', 'other']]
 ```
@@ -84,9 +76,7 @@ matched, whether they failed or were NULL.
 ```sql
 SELECT CASE WHEN status = 'shipped' THEN 'paid' ELSE status END AS s FROM orders
 -- inferred: tuple[typing.Literal['paid', 'new']]
-```
 
-```sql
 SELECT CASE WHEN status IN ('new') THEN 'early' WHEN status = 'paid' THEN status ELSE status END AS s FROM orders
 -- inferred: tuple[typing.Literal['early', 'paid', 'shipped']]
 ```
@@ -112,9 +102,7 @@ A negated condition keeps every value, and so does a condition no row can meet.
 ```sql
 SELECT status FROM orders WHERE NOT status = 'paid'
 -- inferred: tuple[typing.Literal['new', 'paid', 'shipped']]
-```
 
-```sql
 SELECT status FROM orders WHERE status = 'lost'
 -- inferred: tuple[typing.Literal['new', 'paid', 'shipped']]
 ```

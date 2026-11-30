@@ -10,14 +10,10 @@ A column with no cast and no schema has no type. Invalid SQL and statements that
 SELECT id, name FROM users
 -- columns: id: None (None)
 -- columns: name: None (None)
-```
 
-```sql
 INVALID SQL QUERY
 -- columns: None
-```
 
-```sql
 INSERT INTO users VALUES (1, 'test')
 -- columns: None
 ```
@@ -54,9 +50,7 @@ An aggregate keeps its own type, and a cast on it wins:
 ```sql
 SELECT COUNT(*) FROM users
 -- columns: count: int (BIGINT)
-```
 
-```sql
 SELECT id::INTEGER, name::TEXT, price::FLOAT, active::BOOLEAN, COUNT(*)::INTEGER FROM products
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
@@ -109,9 +103,7 @@ SELECT max(id), COUNT( * ), id  +  1, 'it''s', "dq", (ID), u.name FROM users u G
 -- columns: dq: str (None)
 -- columns: ID: int (INT)
 -- columns: name: str (TEXT)
-```
 
-```sql
 SELECT ID, u.Name FROM users u
 -- columns: ID: int (INT)
 -- columns: Name: str (TEXT)
@@ -132,9 +124,7 @@ SELECT max(id), COUNT( * ), id  +  1, 'it''s', (id), u.name FROM users u GROUP B
 -- columns: 'it''s': typing.Literal['it\'s'] (None)
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
-```
 
-```sql
 INSERT INTO users (id, name) VALUES (1, 'a') RETURNING id * 2, upper(name), id
 -- columns: id * 2: int (INT)
 -- columns: upper(name): str (TEXT)

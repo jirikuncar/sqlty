@@ -31,19 +31,13 @@ CREATE TABLE broken (a INTEGER, b ??? );
 ```sql
 SELECT id FROM moved
 -- inferred: None
-```
 
-```sql
 SELECT id FROM kept
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT a FROM t
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT a FROM broken
 -- inferred: None
 ```
@@ -71,9 +65,7 @@ DROP TABLE orders;
 ```sql
 SELECT * FROM users
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT total FROM shop.orders
 -- inferred: tuple[decimal.Decimal | None]
 ```

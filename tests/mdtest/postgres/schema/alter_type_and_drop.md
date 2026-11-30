@@ -62,9 +62,7 @@ CREATE TABLE notes (id INTEGER PRIMARY KEY, feel feel);
 SELECT mood FROM checkins
 -- inferred: tuple[typing.Literal['happy', 'sad', 'ok']]
 -- columns: mood: typing.Literal['happy', 'sad', 'ok'] (FEEL)
-```
 
-```sql
 SELECT feel FROM notes
 -- inferred: tuple[typing.Literal['happy', 'sad', 'ok'] | None]
 ```
@@ -90,19 +88,13 @@ ALTER TYPE kind OWNER TO app;
 ```sql
 SELECT (p).a FROM t
 -- inferred: None
-```
 
-```sql
 SELECT (o).a FROM t
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT s FROM t
 -- inferred: None
-```
 
-```sql
 SELECT k FROM t
 -- inferred: tuple[typing.Literal['x', 'y'] | None]
 ```
@@ -138,14 +130,10 @@ A dropped table or view is no longer in the schema, so its columns are unknown:
 ```sql
 SELECT id FROM old_users
 -- inferred: None
-```
 
-```sql
 SELECT name FROM names
 -- inferred: None
-```
 
-```sql
 SELECT name FROM users
 -- inferred: tuple[str | None]
 ```
@@ -163,9 +151,7 @@ tables:
 ```sql
 SELECT p FROM t
 -- inferred: None
-```
 
-```sql
 SELECT id FROM scratch.tmp
 -- inferred: None
 ```

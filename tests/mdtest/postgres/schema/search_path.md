@@ -20,9 +20,7 @@ CREATE TABLE crm.accounts (id INTEGER, name TEXT);
 ```sql
 SELECT id, balance FROM billing.accounts
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT id, name FROM crm.accounts
 -- inferred: tuple[int | None, str | None]
 ```
@@ -52,9 +50,7 @@ CREATE TABLE crm.accounts (id INTEGER, name TEXT);
 ```sql
 SELECT * FROM accounts
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT * FROM public.accounts
 -- inferred: tuple[int | None]
 ```
@@ -73,9 +69,7 @@ CREATE TABLE accounts (id INTEGER, balance NUMERIC(10, 2));
 ```sql
 SELECT * FROM accounts
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT * FROM crm.accounts
 -- inferred: tuple[int | None, str | None]
 ```
@@ -110,14 +104,10 @@ CREATE TABLE app.checkins (id INTEGER, mood app.mood);
 ```sql
 SELECT * FROM users
 -- inferred: None
-```
 
-```sql
 SELECT * FROM app.users
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT mood FROM app.checkins
 -- inferred: tuple[typing.Literal['ok', 'bad'] | None]
 ```
@@ -136,9 +126,7 @@ CREATE VIEW a.v AS SELECT ka FROM t;
 ```sql
 SELECT ka, kb FROM t
 -- inferred: tuple[typing.Literal['x', 'y'] | None, typing.Literal['p', 'q'] | None]
-```
 
-```sql
 SELECT ka FROM a.v
 -- inferred: tuple[typing.Literal['x', 'y'] | None]
 ```
@@ -197,9 +185,7 @@ CREATE VIEW after AS SELECT * FROM accounts;
 ```sql
 SELECT * FROM public.before
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT * FROM crm.after
 -- inferred: tuple[str | None]
 ```

@@ -22,9 +22,7 @@ INSERT INTO users (name, email)
 VALUES ('Alice', 'alice@example.com')
 RETURNING id::INTEGER, name::TEXT, created_at::TIMESTAMP
 -- inferred: tuple[int, str, datetime.datetime]
-```
 
-```sql
 INSERT INTO users (name, email)
 VALUES ('Alice', 'alice@example.com'), ('Bob', 'bob@example.com')
 RETURNING id::INTEGER, name::TEXT
@@ -39,9 +37,7 @@ VALUES ('alice@example.com', 'Alice')
 ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
 RETURNING id::INTEGER, name::TEXT, email::TEXT
 -- inferred: tuple[int, str, str]
-```
 
-```sql
 INSERT INTO users (email, name)
 VALUES ('alice@example.com', 'Alice')
 ON CONFLICT (email) DO NOTHING
@@ -84,15 +80,11 @@ schema = "schema.sql"
 INSERT INTO tickets (id, title) OVERRIDING SYSTEM VALUE VALUES (1, 'a')
 RETURNING id, serial, title
 -- inferred: tuple[int, int, str]
-```
 
-```sql
 INSERT INTO tickets OVERRIDING USER VALUE SELECT 1, 2, 'a'
 RETURNING id, serial, title
 -- inferred: tuple[int, int, str]
-```
 
-```sql
 INSERT INTO tickets (id, title) OVERRIDING SYSTEM VALUE VALUES (%s, %s)
 -- params: 1: int (INT) NOT NULL
 -- params: 2: str (TEXT) NOT NULL
@@ -104,9 +96,7 @@ INSERT INTO tickets (id, title) OVERRIDING SYSTEM VALUE VALUES (%s, %s)
 UPDATE users SET name = 'Bob' WHERE id = 1
 RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 UPDATE users SET name = 'Bob', email = 'bob@new.com' WHERE id = 1
 RETURNING id::INTEGER, name::TEXT, email::TEXT, updated_at::TIMESTAMP
 -- inferred: tuple[int, str, str, datetime.datetime]
@@ -129,9 +119,7 @@ RETURNING o.id::INTEGER, o.status::TEXT, s.tracking_number::TEXT
 DELETE FROM users WHERE active = false
 RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 DELETE FROM users WHERE last_login < NOW() - INTERVAL '1 year'
 RETURNING id::INTEGER, name::TEXT, email::TEXT, last_login::TIMESTAMP
 -- inferred: tuple[int, str, str, datetime.datetime]
@@ -151,16 +139,12 @@ WITH stale AS (SELECT id FROM sessions WHERE expired)
 DELETE FROM users USING stale WHERE users.id = stale.id
 RETURNING users.id::INTEGER, users.name::TEXT
 -- inferred: tuple[int, str]
-```
 
-```sql
 WITH banned AS (SELECT user_id FROM reports)
 UPDATE users SET active = false FROM banned WHERE users.id = banned.user_id
 RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 WITH incoming AS (SELECT 'Alice' AS name)
 INSERT INTO users (name) SELECT name FROM incoming
 RETURNING id::INTEGER, name::TEXT
@@ -287,24 +271,16 @@ schema = "schema.sql"
 ```sql
 UPDATE child c SET note = 'x' FROM parent p WHERE p.id = c.parent_id RETURNING c.id, p.name, name
 -- inferred: tuple[int, str, str]
-```
 
-```sql
 UPDATE child c SET note = 'x' FROM parent p JOIN grand g ON g.id = p.grand_id WHERE p.id = c.parent_id RETURNING c.id, g.label
 -- inferred: tuple[int, str]
-```
 
-```sql
 UPDATE child c SET note = 'x' FROM parent p LEFT JOIN grand g ON g.label = p.name WHERE p.id = c.parent_id RETURNING g.label
 -- inferred: tuple[str | None]
-```
 
-```sql
 DELETE FROM child c USING parent p JOIN grand g ON g.id = p.grand_id WHERE p.id = c.parent_id RETURNING g.label
 -- inferred: tuple[str]
-```
 
-```sql
 UPDATE child c SET note = 'x' FROM parent p WHERE p.id = c.parent_id RETURNING *
 -- columns: id: int (INT)
 -- columns: parent_id: int (INT)
@@ -321,9 +297,7 @@ The columns are unknown, so there is no column list.
 ```sql
 UPDATE users SET name = 'John' RETURNING *
 -- columns: *: None (None)
-```
 
-```sql
 DELETE FROM users WHERE active = false RETURNING *
 -- columns: *: None (None)
 ```
@@ -335,25 +309,17 @@ The inner `SELECT` of an `INSERT ... SELECT` feeds the insert; the statement its
 ```sql
 INSERT INTO users (name) VALUES ('test')
 -- inferred: None
-```
 
-```sql
 UPDATE users SET name = 'test' WHERE id = 1
 -- inferred: None
-```
 
-```sql
 DELETE FROM users WHERE id = 1
 -- inferred: None
-```
 
-```sql
 MERGE INTO users u USING staged s ON u.id = s.id
 WHEN MATCHED THEN DELETE
 -- inferred: None
-```
 
-```sql
 INSERT INTO archive SELECT id::INTEGER FROM users
 -- inferred: None
 ```
@@ -363,14 +329,10 @@ The columns of such a statement are `None` too.
 ```sql
 UPDATE users SET name = 'John' WHERE id = 1
 -- columns: None
-```
 
-```sql
 DELETE FROM users WHERE id = 1
 -- columns: None
-```
 
-```sql
 INSERT INTO users (name) VALUES ('John')
 -- columns: None
 ```
@@ -389,9 +351,7 @@ RETURNING id::INTEGER, name::TEXT, age::INTEGER, active::BOOLEAN, updated_at::TI
 -- columns: age: int (INT)
 -- columns: active: bool (BOOLEAN)
 -- columns: updated_at: datetime.datetime (TIMESTAMP)
-```
 
-```sql
 DELETE FROM orders
 WHERE status = 'cancelled'
 RETURNING order_id::INTEGER, total::FLOAT, created_at::TIMESTAMP, cancelled::BOOLEAN
@@ -399,9 +359,7 @@ RETURNING order_id::INTEGER, total::FLOAT, created_at::TIMESTAMP, cancelled::BOO
 -- columns: total: float (DOUBLE)
 -- columns: created_at: datetime.datetime (TIMESTAMP)
 -- columns: cancelled: bool (BOOLEAN)
-```
 
-```sql
 UPDATE events
 SET status = 'completed'
 RETURNING
@@ -415,15 +373,11 @@ RETURNING
 -- columns: completed_at: datetime.datetime (TIMESTAMPTZ)
 -- columns: scheduled_date: datetime.date (DATE)
 -- columns: scheduled_time: datetime.time (TIME)
-```
 
-```sql
 INSERT INTO users (name) VALUES ('John') RETURNING user_id::UUID, name::TEXT
 -- columns: user_id: uuid.UUID (UUID)
 -- columns: name: str (TEXT)
-```
 
-```sql
 UPDATE settings
 SET config = '{"key": "value"}'::jsonb
 RETURNING id::INTEGER, config::JSONB
@@ -441,9 +395,7 @@ SET price = price * 1.1
 RETURNING id::INTEGER, (price * 1.1)::FLOAT
 -- columns: id: int (INT)
 -- columns: float8: float (DOUBLE)
-```
 
-```sql
 UPDATE products
 SET price = price * 1.1, updated_at = NOW()
 RETURNING id::INTEGER, (price * 1.1)::FLOAT AS new_price, UPPER(name)::TEXT AS upper_name
@@ -466,18 +418,14 @@ RETURNING orders.id::INTEGER, users.email::TEXT, products.name::TEXT
 -- columns: id: int (INT)
 -- columns: email: str (TEXT)
 -- columns: name: str (TEXT)
-```
 
-```sql
 UPDATE users
 SET total_orders = (SELECT COUNT(*) FROM orders WHERE orders.user_id = users.id)
 WHERE active = true
 RETURNING id::INTEGER, total_orders::INTEGER
 -- columns: id: int (INT)
 -- columns: total_orders: int (INT)
-```
 
-```sql
 UPDATE users
 SET tier = 'premium'
 FROM (
@@ -491,9 +439,7 @@ RETURNING users.id::INTEGER, users.tier::TEXT, high_spenders.total_spent::FLOAT
 -- columns: id: int (INT)
 -- columns: tier: str (TEXT)
 -- columns: total_spent: float (DOUBLE)
-```
 
-```sql
 WITH inactive_users AS (
     SELECT id FROM users WHERE last_login < NOW() - INTERVAL '1 year'
 )
@@ -503,9 +449,7 @@ RETURNING id::INTEGER, user_id::INTEGER, created_at::TIMESTAMP
 -- columns: id: int (INT)
 -- columns: user_id: int (INT)
 -- columns: created_at: datetime.datetime (TIMESTAMP)
-```
 
-```sql
 INSERT INTO audit_log (user_id, action, timestamp)
 SELECT id, 'login', NOW()
 FROM users
@@ -515,9 +459,7 @@ RETURNING id::INTEGER, user_id::INTEGER, action::TEXT, timestamp::TIMESTAMP
 -- columns: user_id: int (INT)
 -- columns: action: str (TEXT)
 -- columns: timestamp: datetime.datetime (TIMESTAMP)
-```
 
-```sql
 UPDATE order_items
 SET discount = discounts.percentage
 FROM orders
@@ -528,9 +470,7 @@ RETURNING order_items.id::INTEGER, order_items.discount::FLOAT, users.tier::TEXT
 -- columns: id: int (INT)
 -- columns: discount: float (DOUBLE)
 -- columns: tier: str (TEXT)
-```
 
-```sql
 DELETE FROM users
 WHERE id IN (
     SELECT user_id FROM orders
@@ -543,9 +483,7 @@ RETURNING id::INTEGER, email::TEXT, created_at::TIMESTAMP
 -- columns: id: int (INT)
 -- columns: email: str (TEXT)
 -- columns: created_at: datetime.datetime (TIMESTAMP)
-```
 
-```sql
 UPDATE users
 SET tier = CASE
     WHEN total_spent > 10000 THEN 'platinum'
@@ -557,9 +495,7 @@ RETURNING id::INTEGER, tier::TEXT, total_spent::FLOAT
 -- columns: id: int (INT)
 -- columns: tier: str (TEXT)
 -- columns: total_spent: float (DOUBLE)
-```
 
-```sql
 MERGE INTO inventory
 USING (
     SELECT product_id, SUM(quantity) as qty
@@ -575,9 +511,7 @@ RETURNING inventory.product_id::INTEGER, inventory.quantity::INTEGER, orders.qty
 -- columns: product_id: int (INT)
 -- columns: quantity: int (INT)
 -- columns: qty: int (INT)
-```
 
-```sql
 UPDATE users
 SET last_order_date = latest.order_date
 FROM LATERAL (
@@ -589,9 +523,7 @@ WHERE users.active = true
 RETURNING users.id::INTEGER, users.last_order_date::DATE
 -- columns: id: int (INT)
 -- columns: last_order_date: datetime.date (DATE)
-```
 
-```sql
 DELETE FROM duplicates
 WHERE id NOT IN (
     SELECT id FROM (

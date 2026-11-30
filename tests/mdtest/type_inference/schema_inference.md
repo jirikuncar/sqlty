@@ -63,9 +63,7 @@ schema = "schema.sql"
 ```sql
 SELECT SUM(quantity) FROM products
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT SUM(price) FROM products
 -- inferred: tuple[float | None]
 ```
@@ -75,14 +73,10 @@ An explicit cast overrides the schema, also for a column the schema does not hav
 ```sql
 SELECT SUM(quantity::FLOAT) FROM products
 -- inferred: tuple[float | None]
-```
 
-```sql
 SELECT SUM(price::INTEGER) FROM products
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT SUM(unknown_col::INTEGER) FROM products
 -- inferred: tuple[int | None]
 ```
@@ -199,16 +193,12 @@ SELECT * FROM users JOIN orders USING (name, id)
 -- columns: name: str (TEXT)
 -- columns: id: int (INT)
 -- columns: total: int | None (INT)
-```
 
-```sql
 SELECT * FROM users NATURAL RIGHT JOIN orders
 -- columns: id: int | None (INT)
 -- columns: name: str (TEXT)
 -- columns: total: int | None (INT)
-```
 
-```sql
 SELECT * FROM users FULL JOIN orders USING (id)
 -- columns: id: int | None (INT)
 -- columns: name: str | None (TEXT)
@@ -231,9 +221,7 @@ SELECT * FROM users JOIN orders USING (name, id)
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
 -- columns: total: int | None (INT)
-```
 
-```sql
 SELECT * FROM users RIGHT JOIN orders USING (id)
 -- columns: id: int | None (INT)
 -- columns: total: int | None (INT)
@@ -255,9 +243,7 @@ SELECT * FROM users JOIN orders USING (name, id)
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
 -- columns: total: int | None (INT)
-```
 
-```sql
 SELECT * FROM users LEFT JOIN orders USING (id)
 -- columns: id: int (INT)
 -- columns: name: str | None (TEXT)

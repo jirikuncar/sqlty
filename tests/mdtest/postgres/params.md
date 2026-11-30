@@ -70,9 +70,7 @@ SELECT id FROM users WHERE id = %(id)s OR age > %(id)s OR name = %(name)s
 SELECT tags[1:2], age::text, :id::int AS id FROM users WHERE id = :id AND name = :name AND born > '2024-01-01 10:30'
 -- params: id: int (INT)
 -- params: name: str (TEXT)
-```
 
-```sql
 INSERT INTO users (id, name, uid) VALUES (:id, :name, :uid)
 -- params: id: int (INT) NOT NULL
 -- params: name: str (TEXT) NOT NULL
@@ -203,9 +201,7 @@ INSERT INTO users (name, age) SELECT %s, %s UNION ALL SELECT %s, %s
 -- params: 2: int (INT) NULL
 -- params: 3: str (TEXT) NOT NULL
 -- params: 4: int (INT) NULL
-```
 
-```sql
 INSERT INTO users (name, age) SELECT %s, %s EXCEPT SELECT %s, %s
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
@@ -237,15 +233,11 @@ A parenthesized query or one with a `WITH` clause is stored as well:
 INSERT INTO users (name, age) (SELECT %s, %s)
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
-```
 
-```sql
 INSERT INTO users (name, age) WITH n AS (SELECT 1) VALUES (%s, %s)
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
-```
 
-```sql
 INSERT INTO users (name, age) (VALUES (%s, %s))
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
@@ -265,9 +257,7 @@ UPDATE users SET name = %s, age = %s WHERE id = %s
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
 -- params: 3: int (INT)
-```
 
-```sql
 DELETE FROM orders WHERE user_id = %s AND total > %s
 -- params: 1: int (INT)
 -- params: 2: decimal.Decimal (DECIMAL(10, 2))
@@ -281,16 +271,12 @@ UPDATE users SET (name, age) = (%s, %s) WHERE id = %s
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
 -- params: 3: int (INT)
-```
 
-```sql
 UPDATE users SET (name, age) = (SELECT %s, %s) WHERE id = %s
 -- params: 1: str (TEXT) NOT NULL
 -- params: 2: int (INT) NULL
 -- params: 3: int (INT)
-```
 
-```sql
 UPDATE users SET (age) = ROW(%s), (name, born) = ROW(%s, %s)
 -- params: 1: int (INT) NULL
 -- params: 2: str (TEXT) NOT NULL
@@ -408,9 +394,7 @@ SELECT id FROM events WHERE n + %s > 10 AND total * %s > 1 AND at + %s < now() A
 -- params: 2: decimal.Decimal (DECIMAL(10, 2))
 -- params: 3: datetime.timedelta (INTERVAL)
 -- params: 4: float (DOUBLE)
-```
 
-```sql
 SELECT id FROM events WHERE ids @> %s AND doc @> %s AND doc ? %s AND doc ->> %s = %s AND ip << %s AND note = %s || 'x'
 -- params: 1: list[int] (ARRAY<INT>)
 -- params: 2: typing.Any (JSONB)
@@ -461,9 +445,7 @@ INSERT INTO events (id, n, note) SELECT %s, %s, %s
 -- params: 1: int (INT) NOT NULL
 -- params: 2: int (INT) NOT NULL
 -- params: 3: str (TEXT) NOT NULL
-```
 
-```sql
 SELECT g FROM generate_series(1, %s) AS g
 -- params: 1: int (None)
 ```

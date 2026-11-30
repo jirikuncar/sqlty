@@ -30,24 +30,16 @@ SELECT 1::INTEGER
 ```sql
 DELETE FROM t RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 WITH x AS (SELECT 1) DELETE FROM t RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 WITH x AS (SELECT 1) UPDATE t SET a = 1 RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x RETURNING id::INTEGER
 -- inferred: tuple[int]
-```
 
-```sql
 WITH n AS (INSERT INTO t VALUES (1) RETURNING id) SELECT id::INTEGER FROM n
 -- inferred: tuple[int]
 ```
@@ -59,29 +51,19 @@ A query that stores its rows or only contains a `SELECT` has no row type.
 ```sql
 INSERT INTO t SELECT a::INTEGER FROM u
 -- inferred: None
-```
 
-```sql
 UPDATE t SET a = (SELECT b::INTEGER FROM u)
 -- inferred: None
-```
 
-```sql
 CREATE TABLE x AS SELECT a::INTEGER FROM t
 -- inferred: None
-```
 
-```sql
 SELECT a::INTEGER INTO x FROM t
 -- inferred: None
-```
 
-```sql
 SELECT a::INTEGER INTO TEMP x FROM t UNION SELECT 2
 -- inferred: None
-```
 
-```sql
 WITH c AS (SELECT 1 AS a) SELECT a::INTEGER INTO x FROM c
 -- inferred: None
 ```
@@ -91,14 +73,10 @@ WITH c AS (SELECT 1 AS a) SELECT a::INTEGER INTO x FROM c
 ```sql
 SELECT a::INTEGER FROM t UNION SELECT b FROM u UNION SELECT c FROM v
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT EXISTS (SELECT 1), x NOT IN (SELECT 1) FROM t
 -- inferred: tuple[bool, bool]
-```
 
-```sql
 SELECT ts::DOUBLE PRECISION, tags::INT[] FROM t
 -- inferred: tuple[float, list[int]]
 ```
@@ -119,29 +97,19 @@ schema = "schema.sql"
 ```sql
 SELECT id, name FROM users
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT o.*, u.name FROM users u JOIN orders o ON TRUE
 -- inferred: tuple[int | None, int | None, datetime.datetime | None, str | None]
-```
 
-```sql
 SELECT u.id, placed FROM users u JOIN orders o ON TRUE
 -- inferred: tuple[int | None, datetime.datetime | None]
-```
 
-```sql
 SELECT MAX(placed), AVG(oid) FROM orders
 -- inferred: tuple[datetime.datetime | None, decimal.Decimal | None]
-```
 
-```sql
 DELETE FROM users RETURNING *
 -- inferred: tuple[int | None, str | None, decimal.Decimal | None]
-```
 
-```sql
 DELETE FROM users RETURNING id, name
 -- inferred: tuple[int | None, str | None]
 ```

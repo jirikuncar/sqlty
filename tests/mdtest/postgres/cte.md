@@ -15,9 +15,7 @@ WITH active_users AS (
 )
 SELECT id::INTEGER, name::TEXT FROM active_users
 -- inferred: tuple[int, str]
-```
 
-```sql
 WITH
     active_users AS (
         SELECT id, name FROM users WHERE active = true
@@ -56,9 +54,7 @@ SELECT id::INTEGER, name::TEXT, depth::INTEGER
 FROM category_tree
 ORDER BY depth, name
 -- inferred: tuple[int, str, int]
-```
 
-```sql
 WITH RECURSIVE counter AS (
     SELECT 1::INTEGER as n
     UNION ALL
@@ -80,9 +76,7 @@ WITH new_user AS (
 )
 SELECT id::INTEGER, name::TEXT, email::TEXT FROM new_user
 -- inferred: tuple[int, str, str]
-```
 
-```sql
 WITH deleted_users AS (
     DELETE FROM users
     WHERE last_login < NOW() - INTERVAL '2 years'

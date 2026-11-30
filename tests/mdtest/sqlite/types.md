@@ -133,14 +133,10 @@ CREATE TABLE t (id INTEGER NOT NULL, name TEXT);
 SELECT * FROM (VALUES (1, 'a'), (2, NULL))
 -- columns: column1: typing.Literal[1, 2] (None)
 -- columns: column2: typing.Literal['a'] | None (None)
-```
 
-```sql
 SELECT column1 FROM (VALUES (1), (2.5)) AS v
 -- columns: column1: float (DOUBLE)
-```
 
-```sql
 SELECT column1 AS a FROM (VALUES ((SELECT name FROM t LIMIT 1)))
 -- columns: a: str | None (TEXT)
 ```
@@ -187,29 +183,21 @@ CREATE VIRTUAL TABLE cells USING rtree_i32(id, x0, x1);
 SELECT * FROM docs
 -- columns: title: None ()
 -- columns: body: None ()
-```
 
-```sql
 SELECT rowid, rank FROM docs WHERE docs MATCH 'sqlite' ORDER BY rank
 -- columns: rowid: int (INT)
 -- columns: rank: float | None (FLOAT)
-```
 
-```sql
 SELECT docid, * FROM notes
 -- columns: docid: int (INT)
 -- columns: text: None ()
-```
 
-```sql
 SELECT * FROM boxes
 -- columns: id: int (INT)
 -- columns: min_x: float (FLOAT)
 -- columns: max_x: float (FLOAT)
 -- columns: label: None ()
-```
 
-```sql
 SELECT * FROM cells
 -- columns: id: int (INT)
 -- columns: x0: int (INT)
@@ -228,9 +216,7 @@ SELECT bm25(docs) AS score, highlight(docs, 0, '[', ']') AS marked, snippet(docs
 -- rules: score: sqlite.fts.rank / sqlite.fts.rank
 -- rules: marked: sqlite.fts.markup / sqlite.fts.markup
 -- rules: excerpt: sqlite.fts.markup / sqlite.fts.markup
-```
 
-```sql
 SELECT offsets(notes) AS positions, matchinfo(notes) AS info FROM notes WHERE notes MATCH 'sqlite'
 -- columns: positions: str (TEXT)
 -- columns: info: bytes (BLOB)

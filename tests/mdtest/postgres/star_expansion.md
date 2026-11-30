@@ -83,9 +83,7 @@ SELECT *, id::INTEGER + 1 AS next_id FROM users
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users
 -- expanded: None
-```
 
-```sql
 SELECT * FROM unknown_table
 -- expanded: None
 ```
@@ -100,21 +98,15 @@ qualifier. The expanded query has the same row type.
 SELECT * FROM users, orders
 -- expanded: SELECT users.id::INT, users.name::TEXT, orders.order_id::INT, orders.user_id::INT, orders.amount::DECIMAL FROM users, orders
 -- inferred: tuple[int, str, int, int, decimal.Decimal]
-```
 
-```sql
 SELECT * FROM users u JOIN orders o ON o.user_id = u.id
 -- expanded: SELECT u.id::INT, u.name::TEXT, o.order_id::INT, o.user_id::INT, o.amount::DECIMAL FROM users u JOIN orders o ON o.user_id = u.id
 -- inferred: tuple[int, str, int, int, decimal.Decimal]
-```
 
-```sql
 SELECT * FROM users u LEFT JOIN orders o ON o.user_id = u.id
 -- expanded: SELECT u.id::INT, u.name::TEXT, o.order_id::INT, o.user_id::INT, o.amount::DECIMAL FROM users u LEFT JOIN orders o ON o.user_id = u.id
 -- inferred: tuple[int, str, int | None, int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT u.*, o.amount FROM users u JOIN orders o ON o.user_id = u.id
 -- expanded: SELECT u.id::INT, u.name::TEXT, o.amount FROM users u JOIN orders o ON o.user_id = u.id
 ```
@@ -127,14 +119,10 @@ not in the schema, and a quoted alias would need quoting: those are left alone.
 ```sql
 SELECT * FROM users JOIN orders USING (id)
 -- expanded: None
-```
 
-```sql
 SELECT * FROM users u JOIN (SELECT 1 AS n) s ON true
 -- expanded: None
-```
 
-```sql
 SELECT * FROM users "U" JOIN orders o ON true
 -- expanded: None
 ```
@@ -157,9 +145,7 @@ A numeric keeps its precision.
 ```sql
 SELECT * FROM users
 -- expanded: SELECT id::INT, name::TEXT, score::DECIMAL(10, 2) FROM users
-```
 
-```sql
 SELECT o.*, 1 AS one FROM orders o
 -- expanded: SELECT o.oid::INT, o.user_id::INT, o.placed::TIMESTAMPTZ, 1 AS one FROM orders o
 ```

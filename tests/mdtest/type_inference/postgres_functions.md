@@ -33,14 +33,10 @@ SELECT
     greatest(id, 0) AS g
 FROM users
 -- inferred: tuple[str, str, datetime.datetime | None, int]
-```
 
-```sql
 SELECT pg_advisory_xact_lock(%(key)s)
 -- inferred: tuple[None]
-```
 
-```sql
 SELECT pg_try_advisory_lock(1) AS a, gen_random_uuid() AS b, strpos(name, 'a') AS c, random() AS d FROM users
 -- columns: a: bool (BOOLEAN)
 -- columns: b: uuid.UUID (UUID)
@@ -74,9 +70,7 @@ SELECT random(1, 6) AS a, random(1, big) AS b, random(0.0, 1.5) AS c FROM users
 -- columns: a: int (INT)
 -- columns: b: int | None (BIGINT)
 -- columns: c: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT sum(small) AS a, sum(id) AS b, sum(big) AS c, sum(ratio) AS d FROM users
 -- columns: a: int | None (BIGINT)
 -- columns: b: int | None (BIGINT)
@@ -92,16 +86,12 @@ SELECT lower(valid) AS a, upper(valid) AS b, upper(day) AS c, lower(name) AS d F
 -- columns: b: datetime.datetime | None (TIMESTAMPTZ)
 -- columns: c: datetime.date | None (DATE)
 -- columns: d: str (TEXT)
-```
 
-```sql
 SELECT unnest(tags) AS a, array_agg(id) AS b, array_length(tags, 1) AS c FROM users
 -- columns: a: str | None (TEXT)
 -- columns: b: list[int] | None (ARRAY<INT>)
 -- columns: c: int | None (INT)
-```
 
-```sql
 SELECT round(ratio) AS a, date_trunc('month', created_at::DATE) AS b, avg(ratio) AS c FROM users
 -- columns: a: float | None (DOUBLE)
 -- columns: b: datetime.datetime | None (TIMESTAMPTZ)

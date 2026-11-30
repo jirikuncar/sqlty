@@ -282,9 +282,7 @@ CREATE VIEW order_status AS SELECT id, status, 'order' AS kind FROM orders;
 SELECT status, kind FROM order_status
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 -- columns: kind: typing.Literal['order'] (None)
-```
 
-```sql
 WITH o AS (SELECT status FROM orders) SELECT status FROM (SELECT status FROM o) t
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 ```
@@ -308,14 +306,10 @@ A constant joins the values; a column of unknown values widens them.
 ```sql
 SELECT status FROM orders UNION ALL SELECT 'cancelled'
 -- columns: status: typing.Literal['pending', 'paid', 'cancelled'] (TEXT)
-```
 
-```sql
 SELECT status FROM orders UNION ALL SELECT name::TEXT FROM (SELECT 'x' AS name) t
 -- columns: status: str (TEXT)
-```
 
-```sql
 SELECT COALESCE(status, 'none') AS a, CASE WHEN id > 1 THEN status ELSE 'first' END AS b,
        CASE WHEN id > 1 THEN status ELSE name END AS c
 FROM (SELECT o.id, o.status, 'n'::TEXT AS name FROM orders o) t
@@ -332,9 +326,7 @@ FROM orders
 -- columns: up: str (TEXT)
 -- columns: bang: str (TEXT)
 -- columns: low: str (TEXT)
-```
 
-```sql
 SELECT MAX(status) AS biggest FROM orders
 -- columns: biggest: typing.Literal['pending', 'paid'] | None (TEXT)
 ```
@@ -354,9 +346,7 @@ CREATE TABLE people (id INTEGER PRIMARY KEY, mood mood NOT NULL, other mood);
 ```sql
 SELECT mood FROM people UNION SELECT other FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] | None (MOOD)
-```
 
-```sql
 SELECT mood, CASE WHEN id > 1 THEN mood ELSE 'sad' END AS m FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] (MOOD)
 -- columns: m: typing.Literal['sad', 'ok', 'happy'] (MOOD)
@@ -431,9 +421,7 @@ SELECT s, m, kind FROM v
 -- columns: s: str | None (TEXT)
 -- columns: m: typing.Literal['sad', 'ok'] | None (MOOD)
 -- columns: kind: typing.Literal['k'] (None)
-```
 
-```sql
 SELECT s FROM w
 -- columns: s: str | None (TEXT)
 ```

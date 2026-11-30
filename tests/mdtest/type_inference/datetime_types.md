@@ -5,19 +5,13 @@
 ```sql
 SELECT created_at::TIMESTAMP FROM events
 -- inferred: tuple[datetime.datetime]
-```
 
-```sql
 SELECT birth_date::DATE FROM users
 -- inferred: tuple[datetime.date]
-```
 
-```sql
 SELECT start_time::TIME FROM schedule
 -- inferred: tuple[datetime.time]
-```
 
-```sql
 SELECT duration::INTERVAL FROM tasks
 -- inferred: tuple[datetime.timedelta]
 ```

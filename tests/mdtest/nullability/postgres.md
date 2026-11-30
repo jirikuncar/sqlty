@@ -168,14 +168,10 @@ returns one row.
 ```sql
 SELECT (SELECT max(total) FROM orders), (SELECT count(*) FROM orders), (SELECT 1) FROM users
 -- inferred: tuple[decimal.Decimal | None, int, int]
-```
 
-```sql
 SELECT (SELECT note FROM orders o WHERE o.user_id = u.id LIMIT 1) FROM users u
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT (SELECT total FROM orders o WHERE o.user_id = u.id ORDER BY id LIMIT 1) FROM users u
 -- inferred: tuple[decimal.Decimal | None]
 ```
@@ -185,9 +181,7 @@ SELECT (SELECT total FROM orders o WHERE o.user_id = u.id ORDER BY id LIMIT 1) F
 ```sql
 SELECT id IN (SELECT user_id FROM orders), id IN (SELECT id FROM orders WHERE note IS NULL) FROM users
 -- inferred: tuple[bool, bool]
-```
 
-```sql
 SELECT age IN (SELECT user_id FROM orders), id IN (SELECT length(note) FROM orders) FROM users
 -- inferred: tuple[bool | None, bool | None]
 ```

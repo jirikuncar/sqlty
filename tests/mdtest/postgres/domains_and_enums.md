@@ -121,9 +121,7 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, status order_status NOT NULL, histo
 ```sql
 SELECT history, labels FROM orders
 -- inferred: tuple[list[typing.Literal['pending', 'paid']], list[str] | None]
-```
 
-```sql
 SELECT history[1], labels[1] FROM orders
 -- inferred: tuple[typing.Literal['pending', 'paid'] | None, str | None]
 ```

@@ -47,9 +47,7 @@ SELECT embedding <-> draft AS l2, embedding <=> '[1,2,3]'::vector AS cosine, emb
 -- rules: sum: postgres.vector.arithmetic / postgres.vector.arithmetic
 -- rules: difference: postgres.vector.arithmetic / postgres.vector.arithmetic
 -- rules: product: postgres.vector.arithmetic / postgres.vector.arithmetic
-```
 
-```sql
 SELECT id, embedding <=> $1 AS distance, $2 <-> embedding AS l2 FROM items
 -- params: 1: str (VECTOR(3))
 -- params: 2: str (VECTOR)

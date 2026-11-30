@@ -26,9 +26,7 @@ SELECT
     DENSE_RANK() OVER (ORDER BY score DESC)::INTEGER
 FROM scores
 -- inferred: tuple[int, float, int, int]
-```
 
-```sql
 SELECT
     user_id::INTEGER,
     post_id::INTEGER,
@@ -152,22 +150,16 @@ schema = "schema.sql"
 SELECT ARRAY(SELECT id FROM users) AS ids, ARRAY(SELECT 'x') AS xs
 -- columns: ids: list[int] (ARRAY<INT>)
 -- columns: xs: list[str] (ARRAY<TEXT>)
-```
 
-```sql
 SELECT nick, GROUPING(nick) AS g, count(*) AS n FROM users GROUP BY ROLLUP(nick)
 -- columns: nick: str | None (TEXT)
 -- columns: g: int (INT)
 -- columns: n: int (BIGINT)
-```
 
-```sql
 SELECT name COLLATE "C", nick COLLATE "C" AS n FROM users
 -- columns: name: str (TEXT)
 -- columns: n: str | None (TEXT)
-```
 
-```sql
 SELECT OVERLAY(name PLACING 'x' FROM 1 FOR 2) AS a, OVERLAY(name PLACING nick FROM 1) AS b FROM users
 -- columns: a: str (TEXT)
 -- columns: b: str | None (TEXT)

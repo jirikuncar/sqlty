@@ -53,19 +53,13 @@ NULL is never equal, less or greater than anything, nor `IN` a list, `BETWEEN` b
 ```sql
 SELECT age FROM users WHERE age = 18
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT age, nick FROM users WHERE age > 18 AND nick LIKE 'a%'
 -- inferred: tuple[int, str]
-```
 
-```sql
 SELECT age FROM users WHERE age IN (18, 21)
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT age FROM users WHERE age BETWEEN 18 AND 65
 -- inferred: tuple[int]
 ```
@@ -75,14 +69,10 @@ Through a strict function or arithmetic: `lower(nick)` is NULL only for a NULL `
 ```sql
 SELECT nick FROM users WHERE lower(nick) = 'x'
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT age FROM users WHERE age + 1 > 19
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT lower(nick) FROM users WHERE lower(nick) IS NOT NULL
 -- inferred: tuple[str]
 ```
@@ -102,9 +92,7 @@ SELECT age FROM users WHERE upper(int4range(age, 100)) IS NOT NULL
 ```sql
 SELECT age, nick FROM users WHERE age > 18 OR nick = 'x'
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT age FROM users WHERE age > 18 OR age < 10
 -- inferred: tuple[int]
 ```
@@ -114,9 +102,7 @@ SELECT age FROM users WHERE age > 18 OR age < 10
 ```sql
 SELECT age, nick FROM users WHERE age IS NULL AND coalesce(nick, 'x') = 'x'
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT nick FROM users WHERE nick IS DISTINCT FROM 'x'
 -- inferred: tuple[str | None]
 ```
@@ -136,9 +122,7 @@ not NULL when it is not NULL under each side apart.
 ```sql
 SELECT COALESCE(age, length(nick)), age + length(nick) FROM users WHERE age IS NOT NULL OR nick IS NOT NULL
 -- inferred: tuple[int, int | None]
-```
 
-```sql
 SELECT COALESCE(age, length(nick)) FROM users WHERE NOT (age IS NULL AND nick IS NULL)
 -- inferred: tuple[int]
 ```
@@ -197,14 +181,10 @@ row when none matches, prove nothing.
 ```sql
 SELECT u.nick FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.note = u.nick)
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT u.nick FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.note = u.nick)
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT u.nick FROM users u WHERE EXISTS (SELECT count(*) FROM orders o WHERE o.note = u.nick)
 -- inferred: tuple[str | None]
 ```
@@ -243,14 +223,10 @@ of its columns drops the null-extended rows, so the whole relation is back to it
 ```sql
 SELECT users.id, orders.id, orders.total FROM users LEFT JOIN orders ON orders.user_id = users.id
 -- inferred: tuple[int, int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT users.id, orders.id, orders.total FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.id IS NOT NULL
 -- inferred: tuple[int, int, decimal.Decimal | None]
-```
 
-```sql
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.total > 100
 -- inferred: tuple[int, int]
 ```
@@ -267,9 +243,7 @@ An `OR` keeps the join optional unless both sides prove the relation.
 ```sql
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE users.id = 1 OR orders.id = 1
 -- inferred: tuple[int, int | None]
-```
 
-```sql
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.id = 1 OR orders.total > 1
 -- inferred: tuple[int, int]
 ```
@@ -280,9 +254,7 @@ side proves nothing about it.
 ```sql
 SELECT users.id, orders.id FROM users RIGHT JOIN orders ON orders.user_id = users.id WHERE users.id = 1
 -- inferred: tuple[int, int]
-```
 
-```sql
 SELECT users.id, orders.id FROM users FULL JOIN orders ON orders.user_id = users.id WHERE users.id = 1
 -- inferred: tuple[int, int | None]
 ```
@@ -317,14 +289,10 @@ always matches.
 SELECT c.n, c.total FROM users
 LEFT JOIN LATERAL (SELECT count(*) AS n, sum(orders.total) AS total FROM orders WHERE orders.user_id = users.id) c ON TRUE
 -- inferred: tuple[int, decimal.Decimal | None]
-```
 
-```sql
 SELECT c.n FROM users LEFT JOIN (SELECT count(*) AS n FROM orders) c ON TRUE
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT jsonb_build_object('n', c.n) AS doc FROM users
 LEFT JOIN LATERAL (SELECT count(*) AS n FROM orders WHERE orders.user_id = users.id) c ON TRUE
 -- json: doc: {n: integer}
@@ -335,15 +303,11 @@ A condition other than `TRUE` can fail, and a grouped query can return no row.
 ```sql
 SELECT c.n FROM users LEFT JOIN (SELECT count(*) AS n FROM orders) c ON c.n > 0
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT c.n FROM users
 LEFT JOIN LATERAL (SELECT count(*) AS n FROM orders WHERE orders.user_id = users.id GROUP BY orders.user_id) c ON TRUE
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT c.n FROM users
 LEFT JOIN LATERAL (SELECT count(*) AS n FROM orders HAVING count(*) > 1) c ON TRUE
 -- inferred: tuple[int | None]
@@ -374,14 +338,10 @@ ALTER TABLE fans ADD CONSTRAINT fans_team FOREIGN KEY (team_id) REFERENCES teams
 ```sql
 SELECT t.name, t.motto FROM players p LEFT JOIN teams t ON t.id = p.team_id
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON p.region = t.region AND p.code = t.code
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT t.name FROM teams t RIGHT JOIN fans f ON f.team_id = t.id
 -- inferred: tuple[str]
 ```
@@ -411,9 +371,7 @@ ALTER TABLE fans
 ```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON t.region = p.region AND t.code = p.code
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT t.name FROM fans f LEFT JOIN teams t ON t.region = f.region AND t.code = f.code
 -- inferred: tuple[str]
 ```
@@ -427,30 +385,20 @@ all leave the joined row NULL.
 ```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.coach_id
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.team_id AND t.motto IS NOT NULL
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON p.region = t.region
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT t.name FROM players p LEFT JOIN (SELECT * FROM teams WHERE motto IS NOT NULL) t ON t.id = p.team_id
 -- inferred: tuple[str | None]
-```
 
-```sql
 WITH teams AS (SELECT * FROM teams WHERE motto IS NOT NULL)
 SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.team_id
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT t.name FROM fans f LEFT JOIN players p ON p.id = f.id LEFT JOIN teams t ON t.id = p.team_id
 -- inferred: tuple[str | None]
 ```
@@ -479,9 +427,7 @@ SELECT
     (SELECT t.name FROM teams t WHERE t.region = p.region)
 FROM players p
 -- inferred: tuple[str | None, str | None, str | None]
-```
 
-```sql
 SELECT (SELECT t.name FROM teams t WHERE t.id = p.team_id) FROM fans f LEFT JOIN players p ON p.id = f.id
 -- inferred: tuple[str | None]
 ```
@@ -496,9 +442,7 @@ SELECT
     (SELECT t2.name FROM teams t2 WHERE t2.region = t.region AND t2.code = t.code)
 FROM teams t
 -- inferred: tuple[str, str | None, str | None]
-```
 
-```sql
 SELECT
     (SELECT t2.name FROM teams t2 WHERE t2.region = t.region AND t2.code = t.code),
     (SELECT t2.name FROM teams t2 WHERE t2.region = t.region),
@@ -540,9 +484,7 @@ LEFT JOIN secrets s ON s.id = p.secret_id
 LEFT JOIN teams f ON f.id = p.former_id
 LEFT JOIN teams n ON n.id = p.next_id
 -- inferred: tuple[str | None, str | None, str | None, str]
-```
 
-```sql
 SELECT (SELECT t.name FROM teams t WHERE t.id = p.team_id) FROM players p
 -- inferred: tuple[str | None]
 ```
@@ -566,9 +508,7 @@ CREATE TABLE players (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCE
 ```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.team_id
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT (SELECT t.name FROM teams t WHERE t.id = p.team_id) FROM players p
 -- inferred: tuple[str | None]
 ```
@@ -594,9 +534,7 @@ CREATE TABLE fans (id INT PRIMARY KEY, team_id INT NOT NULL, FOREIGN KEY (team_i
 ```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.team_id
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT t.name FROM fans f LEFT JOIN teams t ON t.id = f.team_id
 -- inferred: tuple[str | None]
 ```
@@ -606,9 +544,7 @@ SELECT t.name FROM fans f LEFT JOIN teams t ON t.id = f.team_id
 ```sql
 SELECT age IS NOT NULL AND age > 18, age > 18 AND age IS NOT NULL, age IS NULL OR age > 18 FROM users
 -- inferred: tuple[bool, bool | None, bool]
-```
 
-```sql
 SELECT
     CASE WHEN age IS NOT NULL THEN age ELSE 0 END,
     CASE WHEN age IS NULL THEN 0 ELSE age END,
@@ -711,9 +647,7 @@ SELECT
 FROM orders o LEFT JOIN owners w ON w.id = o.owner_id
 -- json: a: {id: integer, name: string}
 -- json: b: {id: integer, name: string}
-```
 
-```sql
 SELECT w.name FROM orders o LEFT JOIN owners w ON w.region = o.region AND w.code = o.code
 WHERE o.region IS NOT NULL AND o.code IS NOT NULL
 -- inferred: tuple[str]
@@ -725,9 +659,7 @@ Part of the key, or a join on columns that are no foreign key, can find no row.
 SELECT w.name FROM orders o LEFT JOIN owners w ON w.region = o.region AND w.code = o.code
 WHERE o.region IS NOT NULL
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT w.name FROM orders o LEFT JOIN owners w ON w.id = o.id WHERE o.owner_id IS NOT NULL
 -- inferred: tuple[str | None]
 ```
@@ -739,9 +671,7 @@ A derived table or CTE is narrowed by its own conditions, not by the outer query
 ```sql
 SELECT age FROM (SELECT age FROM users WHERE age IS NOT NULL) d
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT d.age FROM (SELECT age FROM users) d WHERE d.age IS NOT NULL
 -- inferred: tuple[int]
 ```
@@ -751,9 +681,7 @@ A subquery reads the facts of the query around it:
 ```sql
 SELECT (SELECT users.age) FROM users WHERE users.age IS NOT NULL
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT (SELECT users.age) FROM users
 -- inferred: tuple[int | None]
 ```

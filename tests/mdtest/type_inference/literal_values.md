@@ -99,9 +99,7 @@ SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t (id, tag)
 WITH kinds AS (SELECT 'a' AS kind UNION ALL SELECT 'b')
 SELECT kind FROM kinds
 -- columns: kind: typing.Literal['a', 'b'] (None)
-```
 
-```sql
 SELECT (SELECT 'x') AS one, k FROM (SELECT 7 AS k) t
 -- columns: one: typing.Literal['x'] (None)
 -- columns: k: int (None)
@@ -138,9 +136,7 @@ UNION SELECT 'v23' UNION SELECT 'v24' UNION SELECT 'v25' UNION SELECT 'v26' UNIO
 UNION SELECT 'v28' UNION SELECT 'v29' UNION SELECT 'v30' UNION SELECT 'v31' UNION SELECT 'v32'
 UNION SELECT 'v33'
 -- columns: n: str (None)
-```
 
-```sql
 SELECT 'v1' AS n UNION SELECT 'v2' UNION SELECT 'v3' UNION SELECT 'v4' UNION SELECT 'v5' UNION SELECT 'v6'
 UNION SELECT 'v7' UNION SELECT 'v8' UNION SELECT 'v9' UNION SELECT 'v10' UNION SELECT 'v11' UNION SELECT 'v12'
 UNION SELECT 'v13' UNION SELECT 'v14' UNION SELECT 'v15' UNION SELECT 'v16' UNION SELECT 'v17'

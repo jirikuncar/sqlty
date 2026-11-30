@@ -46,14 +46,10 @@ set: in a `CASE` branch, or after `WHERE ... IS NULL`.
 ```sql
 SELECT CASE WHEN a_id IS NOT NULL THEN a_id ELSE b_id END AS ref, CASE WHEN x IS NULL THEN y ELSE x END AS xy FROM items
 -- inferred: tuple[int, int]
-```
 
-```sql
 SELECT b_id FROM items WHERE a_id IS NULL
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT CASE WHEN a_id IS NOT NULL THEN a_id ELSE x END AS r, b_id FROM items WHERE x IS NULL
 -- inferred: tuple[int | None, int | None]
 ```
@@ -122,14 +118,10 @@ CREATE TABLE other (
 ```sql
 SELECT card_last4, iban FROM payments WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT p.iban FROM payments p WHERE p.kind IN ('cash', 'iban') AND p.id > 1
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 -- inferred: tuple[str]
 ```
@@ -146,9 +138,7 @@ SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
 ```sql
 SELECT CASE kind WHEN 'card' THEN card_last4 ELSE iban END AS account FROM payments
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT CASE WHEN kind = 'card' THEN card_last4 ELSE 'none' END AS last4 FROM payments
 -- inferred: tuple[str]
 ```
@@ -162,9 +152,7 @@ discriminator set.
 ```sql
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id WHERE p.kind = 'card'
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT card_last4 FROM loose WHERE kind = 'card'
 -- inferred: tuple[str]
 ```
@@ -178,29 +166,19 @@ its NULL rows), the columns keep their declared nullability.
 ```sql
 SELECT card_last4 FROM payments
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT iban FROM payments WHERE kind = 'card' OR kind = 'iban'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id AND p.kind = 'card'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT CASE WHEN kind = 'card' THEN iban ELSE '-' END AS iban FROM payments
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT card_last4 FROM loose WHERE kind = 'card' OR id > 1
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id WHERE p.kind = 'card' OR r.id > 1
 -- inferred: tuple[str | None]
 ```
@@ -307,19 +285,13 @@ schema = "forms.sql"
 ```sql
 SELECT card_last4, iban FROM simple WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT CASE kind WHEN 'iban' THEN iban ELSE 'none' END AS iban FROM simple
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT card_last4, iban FROM searched WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT iban FROM searched WHERE kind = 'iban'
 -- inferred: tuple[str]
 ```
@@ -337,9 +309,7 @@ it is the one.
 ```sql
 SELECT iban FROM counted WHERE kind = 'iban' AND card_last4 IS NULL
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT iban FROM counted WHERE kind = 'iban'
 -- inferred: tuple[str | None]
 ```
@@ -351,29 +321,19 @@ shape, another function, or a count over more than five columns or over somethin
 ```sql
 SELECT a FROM mixed WHERE kind = 'a'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT b, c, d FROM mixed WHERE kind = 'b' OR kind = 'c' OR kind = 'd'
 -- inferred: tuple[str | None, str | None, str | None]
-```
 
-```sql
 SELECT c FROM mixed WHERE kind = 'c'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT d FROM mixed WHERE kind = 'd'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT a, b, c, d FROM odd WHERE kind = 'a'
 -- inferred: tuple[str | None, str | None, str | None, str | None]
-```
 
-```sql
 SELECT e FROM odd WHERE kind = '1'
 -- inferred: tuple[str | None]
 ```
@@ -383,9 +343,7 @@ A `THEN TRUE` arm requires nothing, and the `ELSE` covers the other values.
 ```sql
 SELECT a FROM tagged WHERE kind = 'b'
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT x FROM repeated WHERE kind = 'card'
 -- inferred: tuple[str | None]
 ```
@@ -488,9 +446,7 @@ A `CHECK` holds for the column it names, whatever the alias list calls it.
 ```sql
 SELECT z, c FROM items AS r(i, a, b, z, x, y, c)
 -- inferred: tuple[str | None, int]
-```
 
-```sql
 SELECT COALESCE(p, q) FROM items AS r(i, a, b, n, p, q)
 -- inferred: tuple[int]
 ```
