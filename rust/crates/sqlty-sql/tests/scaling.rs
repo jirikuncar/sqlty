@@ -80,3 +80,12 @@ fn work_grows_linearly_with_whens() {
         format!("SELECT CASE {} END, u.id FROM users u", whens.join(" "))
     });
 }
+
+#[test]
+fn work_grows_linearly_with_nested_subqueries() {
+    grows_linearly(|n| {
+        let open = "(SELECT id, name FROM ".repeat(n);
+        let close: String = (0..n).map(|i| format!(") AS s{i}")).collect();
+        format!("SELECT u.id FROM {open}users{close} u")
+    });
+}

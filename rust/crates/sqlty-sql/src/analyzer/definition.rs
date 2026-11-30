@@ -110,6 +110,24 @@ fn opens(tokens: &[Tok]) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// The `)` that closes each `(` of `tokens`.
+fn closes(tokens: &[Tok]) -> Vec<Option<usize>> {
+    let mut found = vec![None; tokens.len()];
+    let mut open = Vec::new();
+    for (at, tok) in tokens.iter().enumerate() {
+        match tok.text.as_str() {
+            "(" => open.push(at),
+            ")" => {
+                if let Some(start) = open.pop() {
+                    found[start] = Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// The tokens that name the `FROM`, `JOIN`, `UPDATE` and `INTO` items: an alias, else the
 /// last part of the name.
 pub(super) fn relation_names(tokens: &[Tok]) -> impl Iterator<Item = usize> {
@@ -466,6 +484,9 @@ fn is_clause(word: &str) -> bool {
 
 /// The `FROM`, `JOIN`, `UPDATE` and `INTO` items of every level of `tokens`.
 fn items(tokens: &[Tok]) -> Vec<Item> {
+    // A subquery's items are read after it is skipped: finding its `)` again at each level
+    // would be quadratic in the nesting.
+    let closes = closes(tokens);
     let mut found = Vec::new();
     let mut listing: Vec<bool> = Vec::new();
     let mut i = 0;
@@ -507,9 +528,7 @@ fn items(tokens: &[Tok]) -> Vec<Item> {
         };
         let mut resume = None;
         if tokens.get(i).is_some_and(|tok| tok.text == "(") {
-            let Some(close) = (i + 1..tokens.len())
-                .find(|&at| tokens[at].depth == depth && tokens[at].text == ")")
-            else {
+            let Some(close) = closes[i] else {
                 break;
             };
             let reads = tokens.get(i + 1).is_some_and(|tok| {
