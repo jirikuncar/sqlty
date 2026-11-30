@@ -7,7 +7,7 @@ return as `bytes`. `ELT`, `EXPORT_SET` and `MAKE_SET` read their first argument,
 `schema.sql`:
 
 ```sql
-CREATE TABLE files (id INT NOT NULL PRIMARY KEY, data VARBINARY(16) NOT NULL, name VARCHAR(5) NOT NULL);
+CREATE TABLE files (id INT NOT NULL PRIMARY KEY, data VARBINARY(16) NOT NULL, name VARCHAR(5) NOT NULL, bits BIT(8) NOT NULL);
 ```
 
 ```toml
@@ -46,4 +46,16 @@ SELECT SUBSTRING_INDEX(data, 'a', 1) AS a, SUBSTRING_INDEX(name, 'a', 1) AS b FR
 -- columns: b: str (TEXT)
 -- rules: a: mysql.string.binary / mysql.string.binary
 -- rules: b: mysql.string.text / mysql.string.text
+```
+
+## `BIT` values
+
+A `BIT` value is a binary string among the string arguments, and a number as the first.
+
+```sql
+SELECT MAKE_SET(1, name, bits) AS a, EXPORT_SET(5, 'y', bits) AS b, ELT(1, name, bits) AS c, MAKE_SET(bits, name) AS d FROM files
+-- columns: a: bytes (VARBINARY)
+-- columns: b: bytes (VARBINARY)
+-- columns: c: bytes | None (VARBINARY)
+-- columns: d: str (TEXT)
 ```
