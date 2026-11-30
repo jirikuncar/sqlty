@@ -1021,18 +1021,20 @@ impl<'a> Analyzer<'a> {
     fn mysql_cast_can_fail(&self, inner: &Expr, data_type: &DataType, scope: &Scope) -> bool {
         let target = data_type.to_string().to_uppercase();
         let temporal = target.starts_with("DATE") || target.starts_with("TIME") || target == "YEAR";
-        let text = target.starts_with("CHAR") && !target.contains("BINARY");
+        let text = (target.starts_with("CHAR") || target.starts_with("NCHAR"))
+            && !target.contains("BINARY");
         self.dialect == SqlDialect::MySql
             && (temporal || text)
-            && self.expr(inner, scope).is_ok_and(|typed| match temporal {
-                true => {
+            && self.expr(inner, scope).is_ok_and(|typed| {
+                if temporal {
                     typed.is_known()
                         && !matches!(
                             operand_type(&typed),
                             Some("DATE" | "DATETIME" | "TIMESTAMP" | "TIME")
                         )
+                } else {
+                    python_kind(&typed) == Some("bytes")
                 }
-                false => python_kind(&typed) == Some("bytes"),
             })
     }
 

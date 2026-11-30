@@ -244,11 +244,12 @@ SELECT GROUP_CONCAT(data) AS a, GROUP_CONCAT('a', data) AS b, GROUP_CONCAT(id) A
 Bytes that are not valid in the character set make a cast to `CHAR` `NULL`.
 
 ```sql
-SELECT CAST(data AS CHAR) AS a, CAST(data AS CHAR(4)) AS b, CAST(data AS BINARY) AS c, CAST(id AS CHAR) AS d FROM files
+SELECT CAST(data AS CHAR) AS a, CAST(data AS CHAR(4)) AS b, CAST(data AS BINARY) AS c, CAST(id AS CHAR) AS d, CAST(data AS NCHAR) AS e FROM files
 -- columns: a: str | None (CHAR)
 -- columns: b: str | None (CHAR(4))
 -- columns: c: bytes (BINARY)
 -- columns: d: str (CHAR)
+-- columns: e: str | None (CHAR)
 ```
 
 Hexadecimal and bit-value literals are binary strings.
