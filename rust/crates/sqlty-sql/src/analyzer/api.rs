@@ -400,7 +400,7 @@ impl Parsed {
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(columns) = analyzer.statement_columns(stmt);
         analyzer.check_argument_counts(stmt);
-        if contains_with(self.input.text()) {
+        if contains_ignore_case(self.input.text(), b"with") {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -415,16 +415,41 @@ impl Parsed {
                 });
             }
         }
-        let found = analyzer.diag.located().into_iter().map(|(mut found, at)| {
-            if self.as_written {
-                found.span = self.bytes(at);
+        if [b"update".as_slice(), b"delete"]
+            .iter()
+            .any(|word| contains_ignore_case(self.input.text(), word))
+        {
+            for (message, span) in super::writes::missing_where(stmt) {
+                let _at = analyzer.diag.at(span);
+                analyzer.diag.warn(NameDiagnostic {
+                    rule: Rule::MissingWhere,
+                    message,
+                    span: None,
+                    replacement: None,
+                    table: None,
+                    column: None,
+                    shadowed_by: None,
+                    related: Vec::new(),
+                });
+            }
+        }
+        let mut found = analyzer.diag.located();
+        if self.as_written {
+            let spans: Vec<Span> = found
+                .iter()
+                .flat_map(|(found, at)| {
+                    std::iter::once(*at).chain(found.related.iter().map(|r| r.at))
+                })
+                .collect();
+            let mut bytes = self.bytes(&spans).into_iter();
+            for (found, _) in &mut found {
+                found.span = bytes.next().flatten();
                 for related in &mut found.related {
-                    related.span = self.bytes(related.at);
+                    related.span = bytes.next().flatten();
                 }
             }
-            found
-        });
-        (columns, found.collect())
+        }
+        (columns, found.into_iter().map(|(found, _)| found).collect())
     }
 
     /// What the names of the query's statements stand for, as byte ranges of the
@@ -482,26 +507,27 @@ impl Parsed {
         analyzer.diag.probed()
     }
 
-    /// The bytes of the query sqlparser read at `span`.
-    fn bytes(&self, span: Span) -> Option<std::ops::Range<usize>> {
-        let text = self.input.text();
-        let offset = |at: Location| {
-            let line = usize::try_from(at.line).ok()?.checked_sub(1)?;
-            let column = usize::try_from(at.column).ok()?.checked_sub(1)?;
-            let start = match line {
-                0 => 0,
-                _ => text.match_indices('\n').nth(line - 1)?.0 + 1,
-            };
-            let rest = &text[start..];
-            let within = rest
-                .char_indices()
-                .map(|(i, _)| i)
-                .chain([rest.len()])
-                .nth(column)?;
-            Some(start + within)
-        };
-        let (start, end) = (offset(span.start)?, offset(span.end)?);
-        (start < end).then(|| self.input.original(start, false)..self.input.original(end, true))
+    /// The bytes of the query sqlparser read at each of `spans`, in one pass over the text.
+    fn bytes(&self, spans: &[Span]) -> Vec<Option<std::ops::Range<usize>>> {
+        let mut ends: Vec<(Location, usize)> = spans
+            .iter()
+            .enumerate()
+            .flat_map(|(i, span)| [(span.start, 2 * i), (span.end, 2 * i + 1)])
+            .collect();
+        ends.sort_by_key(|(at, _)| (at.line, at.column));
+        let mut offsets = Offsets::new(self.input.text());
+        let mut at = vec![None; ends.len()];
+        for (location, i) in ends {
+            at[i] = offsets.offset(location);
+        }
+        at.chunks(2)
+            .map(|pair| match *pair {
+                [Some(start), Some(end)] if start < end => {
+                    Some(self.input.original(start, false)..self.input.original(end, true))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The stars that shape a statement's result, each named by its clause: `SELECT *`,
@@ -546,11 +572,11 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::R
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| std::rc::Rc::from(input))
 }
 
-/// Whether `text` has `WITH` in any case: a statement without it has no CTE.
-fn contains_with(text: &str) -> bool {
+/// Whether `text` has `word` in any case: a statement without `with` has no CTE.
+fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
-        .windows(4)
-        .any(|word| word.eq_ignore_ascii_case(b"with"))
+        .windows(word.len())
+        .any(|found| found.eq_ignore_ascii_case(word))
 }
 
 #[cfg(test)]

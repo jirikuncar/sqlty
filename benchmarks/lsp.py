@@ -7,8 +7,9 @@ in seconds:
   an editor starts;
 - ``edit``: a full-text change to diagnostics of that version, median and p95 of
   ``EDITS`` edits;
-- ``hover`` and ``completion``: request to response on a table name in a query,
-  summed over ``REQUESTS`` of each, so the total is large enough to budget.
+- ``hover``, ``completion`` and ``definition``: request to response on a table name in a
+  query, summed over ``REQUESTS`` of each, so the total is large enough to budget;
+- ``highlight``: the semantic tokens of the whole module, summed over ``REQUESTS``.
 """
 
 from __future__ import annotations
@@ -27,7 +28,12 @@ from typing import Any
 
 EDITS = 20
 # Hover answers in about 0.5 ms: enough requests to stay above the 5 ms budget floor.
-REQUESTS = {"textDocument/hover": 100, "textDocument/completion": 20}
+REQUESTS = {
+    "textDocument/hover": 100,
+    "textDocument/completion": 20,
+    "textDocument/definition": 100,
+    "textDocument/semanticTokens/full": 20,
+}
 # A server that stalls is killed, so a hung benchmark fails instead of the CI job timing out.
 DEADLINE_S = 300
 
@@ -137,12 +143,17 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
     # Inside the table name, as when the cursor rests on it or a name is typed there.
     position = _position(text, f"FROM {table}")
     position["character"] += len("FROM t")
-    hover, completion = [], []
-    for times, method in ((hover, "textDocument/hover"), (completion, "textDocument/completion")):
-        for _ in range(REQUESTS[method]):
+    times: dict[str, list[float]] = {method: [] for method in REQUESTS}
+    for method, count in REQUESTS.items():
+        params = (
+            doc
+            if method.startswith("textDocument/semanticTokens")
+            else {**doc, "position": position}
+        )
+        for _ in range(count):
             t = time.perf_counter()
-            result = server.request(method, {**doc, "position": position})
-            times.append(time.perf_counter() - t)
+            result = server.request(method, params)
+            times[method].append(time.perf_counter() - t)
             if not result:
                 raise RuntimeError(f"{method} found nothing at {position} of {module}")
     rss = server.stop()
@@ -151,6 +162,8 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
         "lsp_open": {"wall_s": round(opening, 4), "rss_mb": round(rss, 1)},
         "lsp_edit": {"wall_s": round(statistics.median(edits), 4)},
         "lsp_edit_p95": {"wall_s": round(edits[math.ceil(len(edits) * 0.95) - 1], 4)},
-        "lsp_hover": {"wall_s": round(sum(hover), 4)},
-        "lsp_completion": {"wall_s": round(sum(completion), 4)},
+        "lsp_hover": {"wall_s": round(sum(times["textDocument/hover"]), 4)},
+        "lsp_completion": {"wall_s": round(sum(times["textDocument/completion"]), 4)},
+        "lsp_definition": {"wall_s": round(sum(times["textDocument/definition"]), 4)},
+        "lsp_highlight": {"wall_s": round(sum(times["textDocument/semanticTokens/full"]), 4)},
     }

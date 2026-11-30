@@ -161,6 +161,7 @@ from sqlty import SQL
 
 # error: [select-star] "WITH u AS (SELECT *) used — expand to explicit column list"
 a = SQL[tuple[int]]("--sql\nWITH u AS (SELECT * FROM users) SELECT id FROM u")
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [select-star] "WITH d AS (RETURNING *) used — expand to explicit column list"
 b = SQL[tuple[int]]("--sql\nWITH d AS (DELETE FROM users RETURNING *) SELECT id FROM d")
 # error: [select-star] "WITH u AS (SELECT u.*) and SELECT * used — expand to explicit column list"

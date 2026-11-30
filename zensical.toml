@@ -16,11 +16,40 @@ nav = [
     { "Installation" = "installation.md" },
     { "Quickstart" = "quickstart.md" },
     { "Why SQLTy?" = "motivation.md" },
-    { "SQLTy vs SQLx" = "sqlx.md" },
-    { "SQLTy vs sqlc" = "sqlc.md" },
     { "Migration safety" = "migration-safety.md" },
     { "Use cases" = "use-cases.md" },
     { "FAQ" = "faq.md" },
+  ] },
+  { "Compare" = [
+    { "Overview" = "alternatives.md" },
+    { "Typed SQL" = [
+      { "sqlc" = "vs-sqlc.md" },
+      { "SQLx" = "vs-sqlx.md" },
+      { "asyncpg_typed" = "vs-asyncpg-typed.md" },
+      { "aiosql and PugSQL" = "vs-aiosql.md" },
+      { "ioj/sqlty" = "vs-ioj-sqlty.md" },
+      { "pggen" = "vs-pggen.md" },
+      { "scany and sqlx" = "vs-scany-sqlx.md" },
+      { "Other languages" = "vs-other-languages.md" },
+    ] },
+    { "ORMs and query builders" = [
+      { "SQLAlchemy" = "vs-sqlalchemy.md" },
+      { "Django ORM" = "vs-django.md" },
+      { "bob" = "vs-bob.md" },
+      { "go-jet" = "vs-go-jet.md" },
+    ] },
+    { "SQL linters and libraries" = [
+      { "sqruff" = "vs-sqruff.md" },
+      { "SQLFluff" = "vs-sqlfluff.md" },
+      { "sqlglot" = "vs-sqlglot.md" },
+      { "Inline SQL" = "vs-inline-sql.md" },
+      { "sqlvet" = "vs-sqlvet.md" },
+    ] },
+    { "Migration linters" = [
+      { "Squawk" = "vs-squawk.md" },
+      { "MigrationPilot" = "vs-migrationpilot.md" },
+      { "pgdeadbolt" = "vs-pgdeadbolt.md" },
+    ] },
   ] },
   { "Guide" = [
     { "Writing queries" = "guide/writing-queries.md" },
@@ -200,13 +229,12 @@ the Codex, Cursor and Copilot steps are in \
   "installation.md",
   "quickstart.md",
   "motivation.md",
-  "sqlx.md",
-  "sqlc.md",
   "migration-safety.md",
   "use-cases.md",
   "faq.md",
 ]
 "Guide" = ["guide/*.md"]
+"Comparisons" = ["alternatives.md", "vs-*.md"]
 "Optional" = [
   "recipes/*.md",
   "reference/python-api.md",

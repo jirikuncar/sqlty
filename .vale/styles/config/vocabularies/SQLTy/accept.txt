@@ -154,3 +154,16 @@ Pygments
 attrs
 msgspec
 asyncmy
+pgx
+pgdeadbolt
+pgcrypto
+(?i)querysets?
+Trino
+Teradata
+SQLMesh
+unbatched
+Hackage
+gorm
+scany
+sqlvet
+testcontainers

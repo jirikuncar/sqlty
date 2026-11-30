@@ -200,6 +200,10 @@ database rejects is skipped, with the reason.
 - `newtypes`: chains of `NewType` arguments across modules and packages, spelled every
   way `typing` allows, bind a query as their supertype does, and stay unknown when the
   module binds a name again; Python resolves each.
+- `editor`: random schemas (quoted, schema-qualified, enum columns) and queries (CTEs with
+  column lists, subqueries, set-returning functions, `ORDER BY` aliases) that record what
+  each name is; highlighting, completion, hover, go-to-definition and signature help must
+  find it at every offset, and the same query in a Python string must answer the same.
 - `rules`: queries with one defect each (an `ORDER BY` or `GROUP BY` position out of range,
   set operation branches of different widths, an alias list wider than its relation, a
   built-in called with the wrong number of arguments, an unused CTE) report exactly its
@@ -395,8 +399,9 @@ make lint-docs      # rumdl and Vale on the docs
   conflict with the house style. Add a project word to
   `.vale/styles/config/vocabularies/SQLTy/accept.txt`.
 
-Add new pages to `nav` in `zensical.toml`. CI builds the site on pull requests
-touching the docs and deploys it to GitHub Pages on push to `main`. One-time
+Add new pages to `nav` in `zensical.toml`. The comparison pages (`docs/vs-*.md`) carry
+the release they were last verified for (`verified`); the release checklist re-verifies
+them. CI builds the site on pull requests touching the docs and deploys it to GitHub Pages on push to `main`. One-time
 setup: in the repository Settings > Pages, set Source to "GitHub Actions";
 otherwise the first deploy fails.
 

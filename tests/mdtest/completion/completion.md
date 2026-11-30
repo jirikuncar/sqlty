@@ -311,6 +311,61 @@ SELECT r.<CURSOR> FROM recent r
 # completions: id column r
 ```
 
+A CTE with column aliases, a recursive one or a materialized one completes after `FROM` too.
+
+```python
+q = """--sql
+WITH RECURSIVE totals (amount) AS (SELECT total FROM orders),
+kept AS MATERIALIZED (SELECT 1)
+SELECT * FROM <CURSOR>
+"""
+# completions: kept cte -
+# completions: orders table public
+# completions: totals cte -
+# completions: user_names view public
+# completions: users table public
+# completions: pg_attrdef table pg_catalog
+# completions: pg_attribute table pg_catalog
+# completions: pg_available_extension_versions table pg_catalog
+# completions: pg_available_extensions table pg_catalog
+# completions: pg_backend_memory_contexts table pg_catalog
+# completions: ...
+```
+
+A cursor before a quoted name completes in the scope of its own query, as before an
+unquoted one.
+
+```python
+q = """--sql
+WITH named AS (SELECT <CURSOR>"name" AS n FROM users)
+SELECT total FROM orders o
+"""
+# completions: email column users
+# completions: id column users
+# completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
+```
+
+### Before a backtick-quoted name
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+```python
+q = """-- sql
+WITH named AS (SELECT <CURSOR>`name` AS n FROM users)
+SELECT total FROM orders o
+"""
+# completions: email column users
+# completions: id column users
+# completions: name column users
+# completions: DISTINCT keyword -
+```
+
 ## Functions
 
 A typed word in an expression also completes to functions, after the columns: those the
@@ -580,4 +635,41 @@ q = "--sql\nSELECT * FROM \"Other\".<CURSOR>"
 ```python
 q = "--sql\nSELECT * FROM OTHER.<CURSOR>"
 # completions: lower_table table other
+```
+
+## Quoted table names
+
+A column of a table named in quotes is written with the table's name as the query quotes it.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "quoted_tables.sql"
+```
+
+`quoted_tables.sql`:
+
+```sql
+CREATE TABLE "Order" (id INTEGER, total INTEGER);
+CREATE TABLE "Line" (id INTEGER, qty INTEGER);
+```
+
+```python
+q = "--sql\nSELECT <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
+# completions: "Line".id column line
+# completions: "Line".qty column line
+# completions: "Order".id column order
+# completions: "Order".total column order
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
+```
+
+A quoted name the query gives something else is not the table's.
+
+```python
+q = "--sql\nSELECT 1 AS \"LINE\", <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
+# completions: "Line".id column line
+# completions: "Line".qty column line
+# completions: "Order".id column order
+# completions: "Order".total column order
 ```
