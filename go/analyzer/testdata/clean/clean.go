@@ -127,7 +127,7 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetByID, -(someID + 1))
 	_, _ = pgxq.One(ctx, conn, GetByID, int64(5))
 	_, _ = pgxq.One[Base, func(id int64)](ctx, conn, GetByID, 1)
-	_, _ = pgxq.Exec[sqlty.NoParams](ctx, conn, sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("DELETE FROM posts"))
+	_, _ = pgxq.Exec[sqlty.NoParams](ctx, conn, sqlty.SQL[sqlty.NoRows, sqlty.NoParams]("DELETE FROM posts WHERE true"))
 	_, _ = pgxq.Exec(ctx, conn, Flagged, true, 1.5, "x", 2i)
 	func() {}()
 	var id int
