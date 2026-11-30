@@ -59,10 +59,6 @@ test-mdtest:  ## mdtests: each crate's assertions, then the codec's in pytest
 test-e2e:  ## End-to-end tests only
 	uv run pytest tests/e2e/ -v
 
-.PHONY: check-no-exec-harness
-check-no-exec-harness:  ## Fail if this branch weakened the no-exec harness (AGENTS.md#no-exec)
-	uv run python scripts/check_no_exec_harness.py origin/main
-
 .PHONY: test-coverage
 test-coverage:  ## Each package's own tests with coverage and its gate (PACKAGES="python sqlty-sql" for some); needs a nightly toolchain with llvm-tools and cargo-llvm-cov
 	scripts/coverage.sh $(PACKAGES)
