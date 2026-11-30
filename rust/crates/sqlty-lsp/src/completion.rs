@@ -1,9 +1,3 @@
-//! `textDocument/completion` and `completionItem/resolve`, answered on the protocol thread.
-//!
-//! The check worker leaves with each buffer the [`CompletionContext`] its last check read
-//! (schema, dialect, helper strings), the [`CompletionContext`](crate::CompletionContext); a request reads it and the current text, so it never
-//! waits behind a check. A schema reload swaps the context; a request holds its own `Arc`.
-
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionList,
     CompletionParams, CompletionTextEdit, Documentation, InsertTextFormat, MarkupContent,
@@ -17,13 +11,8 @@ use sqlty_sql::analyzer::{Candidate, CandidateKind};
 use crate::text::LineIndex;
 use crate::Document;
 
-/// Items a response holds at most; with more, the list is incomplete and the client asks
-/// again as the word grows.
 const LIMIT: usize = 200;
 
-/// The completions at the cursor of `params` in `document`; `None` outside a checked query,
-/// or before the buffer's first check. With `edit_range`, the client takes the range they
-/// replace once for the list, instead of an edit on each item.
 pub(crate) fn complete(
     document: &Document,
     params: &CompletionParams,
@@ -75,7 +64,6 @@ pub(crate) fn complete(
     }))
 }
 
-/// `item` with the detail and documentation `complete` left in its data.
 pub(crate) fn resolve(mut item: CompletionItem) -> CompletionItem {
     if let Some(data) = item.data.take() {
         item.detail = data[0].as_str().map(str::to_string);
@@ -89,7 +77,6 @@ pub(crate) fn resolve(mut item: CompletionItem) -> CompletionItem {
     item
 }
 
-/// The item of `candidate`, and the text it puts in place of the word at the cursor.
 fn item(mut candidate: Candidate, rank: usize) -> (CompletionItem, String) {
     let (kind, documentation) = match candidate.kind {
         CandidateKind::Table => (CompletionItemKind::STRUCT, "table"),
@@ -153,8 +140,6 @@ fn item(mut candidate: Candidate, rank: usize) -> (CompletionItem, String) {
     (item, new_text)
 }
 
-/// `starts`, offsets into `old`, as offsets into `new`: those before the first changed
-/// byte stay, those after the last move with it, and those in between are dropped.
 pub(crate) fn moved(starts: &[usize], old: &str, new: &str) -> Vec<usize> {
     let (old, new) = (old.as_bytes(), new.as_bytes());
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();

@@ -1,5 +1,3 @@
-"""Query shapes the analyzer reads rarely: the columns and the name rules it reports."""
-
 import pytest
 
 from sqlty import _core
@@ -11,7 +9,6 @@ ALL_NAME_RULES = dict.fromkeys(NAME_RULES, "warn")
 
 
 def _name_rules(sql: str, dialect: str, schema: str) -> list[str]:
-    """The name rules ``check`` reports on ``sql``, every one of them turned on."""
     source = f"q = {'--sql\n' + sql!r}\n"
     found = check_source(source, Settings(dialect=dialect, schema_sql=schema, rules=ALL_NAME_RULES))
     return [d["rule"] for d in found if d["rule"] in NAME_RULES]

@@ -6,7 +6,6 @@ use sqlty_sql::diagnostics::Rule;
 const SCHEMA: &str = "CREATE TABLE users (id INTEGER, name TEXT);
     CREATE FUNCTION active_users() RETURNS TABLE (id INTEGER) LANGUAGE sql AS $$ SELECT 1 $$;";
 
-/// `(rule, message, the text it is about, its fix)` of each diagnostic.
 fn reported(sql: &str, dialect: &str) -> Vec<(Rule, String, Option<String>, Option<String>)> {
     let schema = load_schema_with_skipped(SCHEMA, dialect).0;
     parse(sql, dialect)

@@ -33,8 +33,6 @@ from tests._core_views import RULES
 ROOT = Path(__file__).resolve().parent.parent
 RULE_DOCS = ROOT / "docs" / "reference" / "rules"
 EXAMPLES = sorted(p for p in (ROOT / "examples").glob("0*") if p.is_dir())
-# __main__ runs the CLI on import; _core is compiled and has no docstrings.
-# drivers/ is a namespace package, which walk_packages skips.
 MODULES = sorted(
     m.name
     for m in pkgutil.walk_packages(sqlty.__path__, "sqlty.")
@@ -48,7 +46,6 @@ WITH_EXAMPLES = {"sqlty", "sqlty.core"}
 
 
 def test_rules_table() -> None:
-    """The table in ``docs/reference/rules.md`` lists every rule with its defaults."""
     text = (ROOT / "docs" / "reference" / "rules.md").read_text()
     rows = re.findall(
         r"^\| \[`([\w-]+)`\]\(rules/\1\.md\) \| ([\w ]+) \| (\w+) \| (\w+) \|", text, re.M
@@ -64,12 +61,10 @@ def test_rules_table() -> None:
     ids=lambda p: p.name,
 )
 def test_agent_instructions_fit_the_recommended_size(path: Path) -> None:
-    """Agent instructions stay under the 200 lines Claude Code recommends."""
     assert len(path.read_text().splitlines()) < 200
 
 
 def test_generated_reference_is_current() -> None:
-    """The generated tables of ``docs/reference`` match the code (``make generate-docs``)."""
     stale = [p.name for p in _script("generate_docs").generate(check=True)]
     assert not stale, f"run `make generate-docs`: {stale} out of date"
 
@@ -130,7 +125,6 @@ def test_structured_data_lists_the_problems_a_page_solves() -> None:
 
 
 def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
-    """A comparison page gets a TechArticle with its keywords and its common questions as FAQ."""
     script = _script("structured_data")
     root = "https://example.com/"
     (tmp_path / "vs-x").mkdir()
@@ -154,7 +148,6 @@ def test_structured_data_of_a_comparison_page(tmp_path: Path) -> None:
 
 
 def test_structured_data_of_an_installation_page(tmp_path: Path) -> None:
-    """Any page's common questions are FAQ, not only a comparison page's."""
     script = _script("structured_data")
     root = "https://example.com/"
     (tmp_path / "installation" / "go").mkdir(parents=True)
@@ -199,8 +192,6 @@ def test_structured_data_groups_rules_in_llms_txt() -> None:
 
 @pytest.mark.parametrize("page", sorted((ROOT / "docs").rglob("*.md")), ids=lambda p: p.stem)
 def test_playground_links_hold_their_example(page: Path) -> None:
-    """Each example a docs page links to the playground is whole Python that the playground
-    checks as its mdtest does: with the config and schema of its headings."""
     links = _script("playground_links")
     for session in filter(None, links.examples(page.read_text())):
         ast.parse(session["source"])
@@ -249,7 +240,6 @@ def test_config_key_docs_cover_every_key() -> None:
 
 def test_python_api_doctest() -> None:
     path = ROOT / "docs" / "reference" / "python-api.md"
-    # Blank out code fences so a closing ``` is not read as expected output.
     text = "\n".join(
         "" if line.lstrip().startswith("```") else line for line in path.read_text().splitlines()
     )
@@ -343,7 +333,6 @@ def test_rule_docs() -> None:
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=[p.name for p in EXAMPLES])
 def test_examples_are_rewritten(example: Path) -> None:
-    """Each example is current under its own ``[tool.sqlty]``."""
     config, _, config_file = _core.find_config(example.resolve()) or ({}, [], None)
     config_dir = config_file.parent if config_file else None
     schema = config.get("schema")
@@ -370,8 +359,6 @@ SITE_PAGES = sorted(ROOT.glob("docs/**/*.md"))
 
 @pytest.mark.parametrize("page", SITE_PAGES, ids=[str(p.relative_to(ROOT)) for p in SITE_PAGES])
 def test_page_fits_search_results(page: Path) -> None:
-    """The <title> and meta description of overrides/main.html fit what search results show:
-    60 and 160 characters."""
     import yaml
 
     text = page.read_text()
@@ -408,8 +395,6 @@ def test_links(page: Path) -> None:
     "skill", sorted(ROOT.glob("skills/*/SKILL.md")), ids=lambda p: p.parent.name
 )
 def test_agent_skill_frontmatter(skill: Path) -> None:
-    """An Agent Skill follows https://agentskills.io/specification: YAML front matter with its
-    folder's name and a description, and a body of at most 500 lines."""
     import yaml
 
     text = skill.read_text()
@@ -435,7 +420,6 @@ def test_agent_skill_frontmatter(skill: Path) -> None:
 
 
 def test_skills_table_lists_every_skill() -> None:
-    """The skills table of the agents recipe lists the skills of `skills/`, in order."""
     page = (ROOT / "docs" / "recipes" / "agents.md").read_text()
     table = page.split("<!-- skills-table -->")[1].split("<!-- /skills-table -->")[0]
     listed = re.findall(r"^\| `([a-z0-9-]+)` \|", table, re.M)
@@ -443,7 +427,6 @@ def test_skills_table_lists_every_skill() -> None:
 
 
 def test_agent_skills_are_compiled_in() -> None:
-    """`sqlty skill` prints the skills of `skills/` as the extension was built with them."""
     from sqlty._core import skills
 
     files = {
@@ -464,7 +447,6 @@ def test_agent_skills_are_compiled_in() -> None:
     ],
 )
 def test_plugin_manifests(manifest: str) -> None:
-    """Each client's plugin manifest is valid JSON, finds `skills/`, and has the release version."""
     import json
     import tomllib
 
@@ -483,7 +465,6 @@ def test_plugin_manifests(manifest: str) -> None:
 
 
 def test_every_place_has_the_release_version() -> None:
-    """The manifests, `Cargo.lock` and the quoted `rev:` agree with `rust/Cargo.toml`."""
     found = subprocess.run(
         [sys.executable, ROOT / "scripts" / "bump_version.py", "--check"],
         capture_output=True,
@@ -497,7 +478,6 @@ COMPARISONS = [ROOT / "docs" / "alternatives.md", *sorted((ROOT / "docs").glob("
 
 @pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
 def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
-    """A release re-verifies each comparison page, then sets its `verified` to the new version."""
     import yaml
 
     cargo = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())
@@ -509,7 +489,6 @@ def test_comparison_page_is_verified_for_this_release(page: Path) -> None:
 
 @pytest.mark.parametrize("page", COMPARISONS, ids=lambda p: p.stem)
 def test_comparison_page_has_search_metadata(page: Path) -> None:
-    """Keywords for <meta name="keywords"> and TechArticle; questions for FAQPage JSON-LD."""
     import yaml
 
     text = page.read_text()
@@ -518,7 +497,6 @@ def test_comparison_page_has_search_metadata(page: Path) -> None:
 
 
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:
-    """`bump_version.py X` changes the version lines of every place and no other line."""
     places = {
         "rust/Cargo.toml": 1,
         "rust/Cargo.lock": 11,
@@ -566,7 +544,6 @@ def test_bump_version_writes_every_place(tmp_path: Path) -> None:
 
 
 def test_rule_docs_link_to_the_site(capsys: pytest.CaptureFixture[str]) -> None:
-    """`sqlty rule` prints the rule pages with links a terminal user can open."""
     from sqlty._core import cli
 
     docs_url = tomllib.loads((ROOT / "zensical.toml").read_text())["project"]["site_url"]

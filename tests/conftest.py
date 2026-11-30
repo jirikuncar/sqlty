@@ -1,6 +1,3 @@
-"""Each pytest-xdist worker gets its own PostgreSQL database, so tests that reset it
-(``test_pg_describe`` drops every schema) run in parallel."""
-
 from __future__ import annotations
 
 import contextlib
@@ -12,8 +9,6 @@ import pytest
 
 WORKER = os.environ.get("PYTEST_XDIST_WORKER")
 
-# Tests run their explicit examples only, so neither coverage nor the suite's time depends on
-# what Hypothesis generates; the Fuzz workflow generates with `--hypothesis-profile=fuzz`.
 with contextlib.suppress(ImportError):
     from hypothesis import Phase, settings
 
@@ -50,8 +45,6 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 
 @pytest.fixture(scope="session")
 def mysql_connect_args() -> dict[str, Any]:
-    """PyMySQL's and rustmy's ``connect`` arguments for ``SQLTY_MYSQL_DSN``
-    (``mysql://user:password@host:port/database`` or ``unix_socket=...``)."""
     dsn = os.environ.get("SQLTY_MYSQL_DSN")
     if not dsn:
         pytest.skip("SQLTY_MYSQL_DSN not set")

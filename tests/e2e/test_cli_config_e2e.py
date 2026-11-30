@@ -1,9 +1,3 @@
-"""End-to-end tests for per-file ``pyproject.toml`` resolution in the CLI.
-
-``tests/test_cli.py`` covers multi-path rewrite, ``--dialect`` and ``untyped``;
-these cover nested projects, ``strip``, ``--schema``, rules per project and
-the monorepo case (a ``pyproject.toml`` without ``[tool.sqlty]`` is skipped)."""
-
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -29,7 +23,6 @@ def _project(root: Path, name: str, config: str | None) -> Path:
 
 @pytest.fixture
 def projects(tmp_path: Path) -> dict[str, Path]:
-    """Three sibling projects: no config, a schema, and a schema plus import style."""
     return {
         "plain": _project(tmp_path, "plain", None),
         "schema": _project(tmp_path, "schema", 'schema = "schema.sql"\n'),

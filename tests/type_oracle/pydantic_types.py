@@ -1,13 +1,3 @@
-"""Pydantic's types, read without importing pydantic.
-
-Each type has two readings. A type checker sees pydantic's ``TYPE_CHECKING`` declarations
-(``EmailStr`` is ``str``, ``PastDatetime`` is ``datetime``, ``AnyUrl`` a class of its own);
-a ``TypedDict`` or plain dataclass row holds what the driver returns, so it is checked
-against those. A Pydantic model or dataclass validates its input instead: ``AnyUrl``
-takes a ``str``, ``ByteSize`` an ``int`` or a ``str``. Its lax conversions from there are
-`subtype._LAX_FROM`'s, as for any other field.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -31,7 +21,6 @@ _URLS = (
     "CockroachDsn KafkaDsn MariaDBDsn MongoDsn MySQLDsn NatsDsn PostgresDsn RedisDsn SnowflakeDsn"
 )
 
-# name -> (type for a type checker, input of a model)
 TYPES: dict[str, tuple[typing.Any, typing.Any]] = {
     **dict.fromkeys(("PositiveInt", "NegativeInt", "NonNegativeInt", "NonPositiveInt"), (int, int)),
     **dict.fromkeys(
@@ -65,7 +54,6 @@ NETWORKS: dict[str, tuple[typing.Any, typing.Any]] = {
     "IPvAnyInterface": (_IP_INTERFACE, _IP_INTERFACE | _IP_NETWORK | _IP_ADDRESS | str),
 }
 
-# ``conint(...)`` and the like, by the type of their result; inputs as for that type.
 CONSTRAINED: dict[str, type] = {
     "conint": int,
     "confloat": float,
@@ -76,11 +64,8 @@ CONSTRAINED: dict[str, type] = {
     "conlist": list,
 }
 
-# A model's input of ``Json[T]`` is the JSON text, whatever ``T``.
 GENERIC: dict[str, typing.Any] = {"Json": str | bytes}
 
-# Public names of `pydantic.types` and `pydantic.networks` left unknown on purpose:
-# metadata, generic wrappers, paths checked against the file system, and functions.
 UNKNOWN_TYPES = frozenset(
     {
         "AllowInfNan",

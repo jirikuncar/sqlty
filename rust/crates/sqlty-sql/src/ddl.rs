@@ -1,9 +1,3 @@
-//! Schema DDL splitting and the constraint-free retry of a `CREATE TABLE`.
-//!
-//! Statements are split on `;` outside quotes, comments and dollar-quoted bodies.
-//! A table sqlparser cannot read is retried without its constraints and `CHECK` /
-//! `REFERENCES` clauses, which never change column types.
-
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -22,8 +16,6 @@ fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
 }
 
-/// The end of the quoted run starting at `start`, which closes with `quote`
-/// (doubled for an escape, or backslash-escaped when `backslash`).
 fn quoted_end(bytes: &[u8], start: usize, quote: u8, backslash: bool) -> usize {
     let mut i = start + 1;
     while i < bytes.len() {
@@ -37,8 +29,6 @@ fn quoted_end(bytes: &[u8], start: usize, quote: u8, backslash: bool) -> usize {
     bytes.len()
 }
 
-/// The end of a `$tag$ ... $tag$` body starting at `start`, if one starts there. A `$`
-/// after a word is part of it.
 fn dollar_end(sql: &str, start: usize) -> Option<usize> {
     let bytes = sql.as_bytes();
     let mut i = start + 1;
@@ -83,7 +73,6 @@ fn scan(sql: &str, mysql: bool) -> impl Iterator<Item = Piece<'_>> {
     let bytes = sql.as_bytes();
     let mut last: Option<Piece> = None;
     let mut i = 0;
-    // Inside a MySQL executable comment (`/*!50001 CREATE VIEW ... */`), which MySQL runs.
     let mut executable = false;
     std::iter::from_fn(move || {
         let b = *bytes.get(i)?;
@@ -157,10 +146,8 @@ fn significant(piece: &Piece) -> bool {
     !matches!(piece.0, Kind::Space | Kind::Comment)
 }
 
-/// One statement of the schema: the pieces between two `;`.
 pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
 
-/// A `BEFORE ... FOR EACH ROW` trigger, which may change each row it fires for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct RowTrigger {
     pub name: Vec<String>,
@@ -175,11 +162,8 @@ pub struct RowEvents {
     pub update: bool,
 }
 
-/// Name prefix of the placeholder column that stands for a `LIKE` item, see
-/// [`Statement::without_like`].
 const LIKE_COLUMN: &str = "sqlty_like_";
 
-/// A `LIKE` source's name parts, by the name of the placeholder column that stands for it.
 pub(crate) type Like = (String, Vec<String>);
 
 impl Statement<'_> {
@@ -187,12 +171,10 @@ impl Statement<'_> {
         render(&self.0).trim().to_string()
     }
 
-    /// Bytes of the source the statement spans.
     pub(crate) fn size(&self) -> usize {
         self.0.iter().map(|piece| piece.1.len()).sum()
     }
 
-    /// Whether this is `CREATE [OR REPLACE] [TEMP | MATERIALIZED | ...] <object>`, e.g. `view`.
     pub(crate) fn creates(&self, object: &str) -> bool {
         const MODIFIERS: [&str; 8] = [
             "or",
@@ -214,12 +196,10 @@ impl Statement<'_> {
             let eq = words.get(at + 1).is_some_and(|p| is_punct(p, "="));
             at += if MODIFIERS.iter().any(|m| is_word(word, m)) {
                 1
-            // MySQL's `ALGORITHM = UNDEFINED`, `SQL SECURITY DEFINER`.
             } else if (is_word(word, "algorithm") && eq)
                 || (is_word(word, "sql") && next(1, "security"))
             {
                 3
-            // MySQL's `DEFINER = user@host` or `DEFINER = CURRENT_USER`.
             } else if is_word(word, "definer") && eq {
                 if words.get(at + 3).is_some_and(|p| is_punct(p, "@")) {
                     5
@@ -233,8 +213,6 @@ impl Statement<'_> {
         false
     }
 
-    /// A `CREATE VIEW` without the `WITH [CASCADED | LOCAL] CHECK OPTION` that ends it,
-    /// which sqlparser does not read; `None` when it has none.
     pub(crate) fn without_check_option(&self) -> Option<String> {
         let sig: Vec<usize> = (0..self.0.len())
             .filter(|&at| significant(&self.0[at]))
@@ -257,8 +235,6 @@ impl Statement<'_> {
         Some(render(&self.0[..start]).trim_end().to_string())
     }
 
-    /// The name and base type of a `CREATE DOMAIN name [AS] type ...` as written, without
-    /// the `COLLATE`, `DEFAULT` and constraint clauses that follow the type.
     pub(crate) fn domain(&self) -> Option<(String, String)> {
         const CLAUSES: [&str; 6] = ["collate", "default", "constraint", "check", "not", "null"];
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
@@ -297,8 +273,6 @@ impl Statement<'_> {
         })
     }
 
-    /// The conditions of the `CHECK (...)` clauses of a `CREATE DOMAIN`, without the
-    /// `CHECK` and the parentheses around them.
     pub(crate) fn domain_checks(&self) -> Vec<String> {
         let spots: Vec<usize> = (0..self.0.len())
             .filter(|&at| significant(&self.0[at]))
@@ -331,7 +305,6 @@ impl Statement<'_> {
         checks
     }
 
-    /// The lowercase words that open the statement, up to `n` (`create`, `or`, `replace`, ...).
     #[cfg(test)]
     #[cfg_attr(coverage_nightly, coverage(off))]
     pub(crate) fn lead_words(&self, n: usize) -> Vec<String> {
@@ -343,9 +316,6 @@ impl Statement<'_> {
             .collect()
     }
 
-    /// The statement without comments, its tokens joined by one space and its words in
-    /// lowercase: two spellings of a statement that differ only in layout or in the case of
-    /// keywords and unquoted names have the same text.
     pub(crate) fn normalized(&self) -> String {
         let word = |t: &str| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
         let tokens: Vec<String> = self
@@ -362,7 +332,6 @@ impl Statement<'_> {
         tokens.join(" ")
     }
 
-    /// The tokens of the statement as written, without space and comments.
     pub(crate) fn tokens(&self) -> Vec<&str> {
         self.0
             .iter()
@@ -371,8 +340,6 @@ impl Statement<'_> {
             .collect()
     }
 
-    /// The byte range of the statement in `sql`, which it was split from, without the space
-    /// and comments around it.
     pub(crate) fn range_in(&self, sql: &str) -> Option<std::ops::Range<usize>> {
         let at = |piece: &Piece| piece.1.as_ptr() as usize - sql.as_ptr() as usize;
         let first = self.0.iter().find(|p| significant(p))?;
@@ -380,15 +347,10 @@ impl Statement<'_> {
         Some(at(first)..at(last) + last.1.len())
     }
 
-    /// Whether the lowercase `word` appears outside quotes and comments.
     pub(crate) fn has_word(&self, word: &str) -> bool {
         self.0.iter().any(|p| is_word(p, word))
     }
 
-    /// Whether this is a `CREATE ... TABLE` with or without a column list, such as
-    /// `CREATE TABLE p PARTITION OF parent DEFAULT`.
-    /// The name, module and arguments of SQLite's `CREATE VIRTUAL TABLE name USING module(...)`,
-    /// each argument as its significant tokens: `("docs", "fts5", [["title"], ["tokenize", "=", "'porter'"]])`.
     pub(crate) fn virtual_table(&self) -> Option<(String, String, Vec<Vec<String>>)> {
         let pieces = &self.0;
         let sig: Vec<usize> = (0..pieces.len())
@@ -435,16 +397,11 @@ impl Statement<'_> {
                 .any(|p| is_word(p, "table"))
     }
 
-    /// The `(kind, name parts)` an `ALTER` or `DROP` statement targets, e.g.
-    /// `("table", ["app", "users"])` for `ALTER TABLE IF EXISTS ONLY app.users ...`.
-    /// Parts are unquoted; an unquoted part is lowercased, a quoted one keeps its case. `DROP` lists give the first name.
     pub(crate) fn target(&self, verb: &str) -> Option<(String, Vec<String>)> {
         self.target_and_action(verb)
             .map(|(kind, name, _)| (kind, name))
     }
 
-    /// [`Statement::target`], and the (up to two) lowercase words after the name,
-    /// e.g. `["owner", "to"]` for `ALTER TABLE t OWNER TO me`.
     pub(crate) fn target_and_action(
         &self,
         verb: &str,
@@ -478,12 +435,9 @@ impl Statement<'_> {
         (!name.is_empty()).then_some((kind, name, action))
     }
 
-    /// A `CREATE TRIGGER name BEFORE INSERT OR UPDATE ... ON table ... FOR EACH ROW`: a
-    /// trigger that may set the columns of each row it inserts or updates.
     pub(crate) fn before_row_trigger(&self) -> Option<RowTrigger> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let mut at = pieces.iter().position(|p| is_word(p, "trigger"))? + 1;
-        // Not the first word: MySQL's `DEFINER = ...`, or a `DELIMITER //` line before it.
         if !pieces[..at].iter().any(|p| is_word(p, "create")) {
             return None;
         }
@@ -517,7 +471,6 @@ impl Statement<'_> {
         )
     }
 
-    /// The name parts after the first `keyword` (`function` in `CREATE FUNCTION a.f(...)`).
     pub(crate) fn name_parts_after(&self, keyword: &str) -> Vec<String> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let Some(at) = pieces.iter().position(|p| is_word(p, keyword)) else {
@@ -533,8 +486,6 @@ impl Statement<'_> {
         name_parts(&pieces[at..]).0
     }
 
-    /// The schemas a `SET search_path TO a, b` (or `set_config('search_path', 'a, b', ...)`)
-    /// statement sets; `DEFAULT` gives `["public"]`.
     pub(crate) fn search_path(&self) -> Option<Vec<String>> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let first = pieces.first()?;
@@ -574,12 +525,10 @@ impl Statement<'_> {
         Some(items)
     }
 
-    /// The table name as written, e.g. `public.users`.
     pub(crate) fn table_name(&self) -> String {
         self.name_after("table", |p| is_punct(p, "("))
     }
 
-    /// The view name as written, e.g. `public.recent`.
     pub(crate) fn view_name(&self) -> String {
         self.name_after("view", |p| {
             is_punct(p, "(") || is_word(p, "as") || is_word(p, "comment")
@@ -608,10 +557,6 @@ impl Statement<'_> {
         .to_string()
     }
 
-    /// The statement without its `LIKE source [INCLUDING ...]` items, and the sources' name
-    /// parts, each with the name of the column that stands for it; `None` when it has none.
-    /// sqlparser cannot read the `INCLUDING` options. With `placeholders`, those columns
-    /// (`sqlty_like_N int`, a name the statement does not use) keep where the copied columns go.
     pub(crate) fn without_like(&self, placeholders: bool) -> Option<(String, Vec<Like>)> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
@@ -657,8 +602,6 @@ impl Statement<'_> {
         })
     }
 
-    /// The statement without the `PARTITION BY ...` that follows its column list, which
-    /// sqlparser does not read for MySQL; `None` when it has none.
     pub(crate) fn without_partitioning(&self) -> Option<String> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
@@ -673,9 +616,6 @@ impl Statement<'_> {
         Some(render(&pieces[..at]).trim_end().to_string())
     }
 
-    /// The MySQL `ALTER TABLE` clauses sqlparser does not read respelled: `ADD [COLUMN]
-    /// (a INT, b INT)` as `ADD COLUMN a INT, ADD COLUMN b INT`, and a `RENAME INDEX | KEY`
-    /// next to other clauses dropped. `None` when it has neither.
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {
         let pieces = &self.0;
         let sig: Vec<usize> = (0..pieces.len())
@@ -732,8 +672,6 @@ impl Statement<'_> {
         Some(out + &render(&pieces[from..]))
     }
 
-    /// The statement without table constraints and column `CHECK` / `REFERENCES`
-    /// clauses, or `None` when it has none to drop.
     pub(crate) fn without_constraints(&self) -> Option<String> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
@@ -777,7 +715,6 @@ impl Statement<'_> {
 static SET_CONFIG: LazyLock<Regex> =
     LazyLock::new(|| crate::regex(r"(?is)\bset_config\s*\(\s*'search_path'\s*,\s*'([^']*)'"));
 
-/// A comma-separated `search_path` value such as `app, "$user", public`.
 fn path_list(text: &str) -> Vec<String> {
     text.split(',')
         .map(unquote)
@@ -785,7 +722,6 @@ fn path_list(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// An identifier or string literal without its quotes, lowercased unless quoted.
 fn unquote(text: &str) -> String {
     let text = text.trim();
     for quote in ['"', '`', '\''] {
@@ -799,7 +735,6 @@ fn unquote(text: &str) -> String {
     text.to_lowercase()
 }
 
-/// The dotted name at the start of `pieces`: words or quoted names joined by `.`.
 fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
     let mut parts = Vec::new();
     let mut expect_name = true;
@@ -818,13 +753,10 @@ fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
     (parts, used)
 }
 
-/// The statements of `sql`, split on `;` outside quotes, comments and dollar-quoted
-/// bodies; `mysql` also reads backslash escapes and `#` comments.
 pub(crate) fn split_statements(sql: &str, mysql: bool) -> Vec<Statement<'_>> {
     statements(sql, mysql).collect()
 }
 
-/// [`split_statements`], scanning only as far as the statement it yields.
 pub(crate) fn statements(sql: &str, mysql: bool) -> impl Iterator<Item = Statement<'_>> {
     let mut pieces = scan(sql, mysql).peekable();
     std::iter::from_fn(move || loop {
@@ -839,8 +771,6 @@ pub(crate) fn statements(sql: &str, mysql: bool) -> impl Iterator<Item = Stateme
     })
 }
 
-/// The byte range of each statement of `sql`, split on `;` outside quotes, comments and
-/// dollar-quoted bodies; leading and trailing space and comments are left out.
 pub(crate) fn statement_ranges(sql: &str, mysql: bool) -> Vec<std::ops::Range<usize>> {
     split_statements(sql, mysql)
         .iter()
@@ -848,9 +778,6 @@ pub(crate) fn statement_ranges(sql: &str, mysql: bool) -> Vec<std::ops::Range<us
         .collect()
 }
 
-/// Split on `sep` outside parentheses.
-/// [`LIKE_COLUMN`] with more underscores than follow it anywhere in `text`, so no name in
-/// `text` starts with it. One pass over `text`.
 fn unused_prefix(text: &str) -> String {
     let longest = text
         .match_indices(LIKE_COLUMN)
@@ -881,7 +808,6 @@ fn split_top_level<'a, 'b>(pieces: &'b [Piece<'a>], sep: &str) -> Vec<&'b [Piece
     parts
 }
 
-/// The index of the `)` closing the `(` at `open`.
 fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (at, piece) in pieces.iter().enumerate().skip(open) {
@@ -897,8 +823,6 @@ fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
     None
 }
 
-/// A column definition without its `CHECK (...)`, `REFERENCES ...` and the
-/// `CONSTRAINT name` before them, and whether anything was dropped.
 fn without_column_clauses(item: &[Piece]) -> (String, bool) {
     let sig: Vec<usize> = (0..item.len())
         .filter(|&at| significant(&item[at]))
@@ -940,7 +864,6 @@ fn without_column_clauses(item: &[Piece]) -> (String, bool) {
     (kept, drop.contains(&true))
 }
 
-/// The significant tokens of one column definition.
 struct Cols<'a, 'b> {
     item: &'b [Piece<'a>],
     sig: &'b [usize],
@@ -959,13 +882,11 @@ impl Cols<'_, '_> {
             .is_some_and(|&at| is_punct(&self.item[at], ch))
     }
 
-    /// The index after the parenthesised group at `n`, if one starts there.
     fn group(&self, n: usize) -> Option<usize> {
         let close = matching_paren(self.item, *self.sig.get(n).filter(|_| self.punct(n, "("))?)?;
         self.sig.iter().position(|&at| at == close).map(|p| p + 1)
     }
 
-    /// The index after the `REFERENCES` clause starting at `n`.
     fn references_end(&self, mut n: usize) -> usize {
         n += 1;
         loop {
@@ -1273,7 +1194,6 @@ mod tests {
         let alter = |sql| one(sql, true).respelled_mysql_alter();
         assert_eq!(alter("ALTER TABLE t ADD c INT, RENAME INDEX a TO"), None);
         assert_eq!(alter("ALTER TABLE t ADD (a INT"), None);
-        // The second rename, left alone, reads as it is.
         assert_eq!(
             alter("ALTER TABLE t RENAME INDEX a TO b, RENAME INDEX c TO d").unwrap(),
             "ALTER TABLE t RENAME INDEX c TO d"

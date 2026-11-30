@@ -39,6 +39,7 @@ runs only it). Each runs when the files it depends on change:
 | `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
+| `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
@@ -86,7 +87,6 @@ make test-mdtest     # mdtest only
 make test-e2e        # e2e only
 make update-mdtest   # fill in mdtest assertions with actual values
 make test-coverage   # each package's own tests with coverage, and its gate
-make check-no-exec-harness  # the CI check that guards the no-exec harness
 ```
 
 ### Rust tests

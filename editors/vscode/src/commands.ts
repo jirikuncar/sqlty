@@ -5,7 +5,6 @@ import { type Engine, project } from "./web/config";
 
 export const RULES = "https://sqlty.kuncar.dev/reference/rules/";
 
-/** The whole-file code actions of the server and the bundled engine, by command. */
 export const SOURCE_ACTIONS = {
   "sqlty.fixAll": "source.fixAll.sqlty",
   "sqlty.format": "source.format.sqlty",
@@ -15,15 +14,11 @@ export const SOURCE_ACTIONS = {
 
 export type Rule = { name: string; severity: string; description: string };
 
-/** What the commands read of the extension where they run: desktop, Restricted Mode or web. */
 export type Host = {
   output: vscode.LogOutputChannel;
   engine: () => Promise<Engine>;
-  /** Why `kind` cannot run, when the running server does not offer it. */
   unsupported: (kind: string) => string | undefined;
-  /** Lines for Show Debug Information. */
   describe: () => string[];
-  /** The rules `sqlty rule` lists, when there is a `sqlty` to ask. */
   rules: () => Promise<Rule[] | undefined>;
 };
 

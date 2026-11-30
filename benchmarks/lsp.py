@@ -1,21 +1,3 @@
-"""Latency of ``sqlty server`` as an editor sees it, on a generated project.
-
-The server runs in a subprocess and is spoken to over stdio, as VS Code does. Times are
-in seconds:
-
-- ``open``: ``initialize`` to the first diagnostics of an opened module, the wait after
-  an editor starts;
-- ``edit``: a full-text change to diagnostics of that version, median and p95 of
-  ``EDITS`` edits;
-- ``hover``, ``completion`` and ``definition``: request to response on a table name in a
-  query, summed over ``REQUESTS`` of each, so the total is large enough to budget;
-- ``highlight``: the semantic tokens of the whole module, summed over ``REQUESTS``.
-
-The requests also report ``cpu_s``, the server's CPU time over them (all its threads, on
-Linux): unlike the round trip, it leaves out the client's JSON parsing and the wait for
-a thread to wake, which differ from one runner to another.
-"""
-
 from __future__ import annotations
 
 import glob
@@ -32,14 +14,12 @@ from pathlib import Path
 from typing import Any
 
 EDITS = 20
-# Hover answers in about 0.5 ms: enough requests to stay above the 5 ms budget floor.
 REQUESTS = {
     "textDocument/hover": 100,
     "textDocument/completion": 20,
     "textDocument/definition": 100,
     "textDocument/semanticTokens/full": 20,
 }
-# A server that stalls is killed, so a hung benchmark fails instead of the CI job timing out.
 DEADLINE_S = 300
 
 
@@ -96,7 +76,6 @@ class Server:
                 return params["diagnostics"]
 
     def stop(self) -> float:
-        """Shut down; return the peak RSS of the server in MB."""
         self.request("shutdown", None)
         self.send({"method": "exit"})
         _, _, usage = os.wait4(self.process.pid, 0)
@@ -106,8 +85,6 @@ class Server:
 
 
 def cpu_s(pid: int) -> float | None:
-    """CPU seconds the threads of process ``pid`` have run; ``None`` without Linux
-    ``schedstat``."""
     files = glob.glob(f"/proc/{pid}/task/*/schedstat")
     if not files:
         return None
@@ -120,12 +97,12 @@ def _position(text: str, needle: str) -> dict[str, int]:
     return {"line": line, "character": offset - (text.rfind("\n", 0, offset) + 1)}
 
 
-# What VS Code's client declares that changes a response: one edit range per completion list.
-CAPABILITIES = {"textDocument": {"completion": {"completionList": {"itemDefaults": ["editRange"]}}}}
+VSCODE_CAPABILITIES = {
+    "textDocument": {"completion": {"completionList": {"itemDefaults": ["editRange"]}}}
+}
 
 
 def measure(exe: str, root: Path, module: Path, table: str) -> dict[str, dict[str, float]]:
-    """Open ``module`` in a server for ``root``, edit it and query a ``FROM table`` in it."""
     server = Server(exe, root)
     try:
         return _measure(server, root, module, table)
@@ -139,7 +116,7 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
     uri = module.as_uri()
     doc = {"textDocument": {"uri": uri}}
     start = time.perf_counter()
-    server.request("initialize", {"capabilities": CAPABILITIES, "rootUri": root.as_uri()})
+    server.request("initialize", {"capabilities": VSCODE_CAPABILITIES, "rootUri": root.as_uri()})
     server.send({"method": "initialized", "params": {}})
     opened = {"uri": uri, "languageId": "python", "version": 1, "text": text}
     server.send({"method": "textDocument/didOpen", "params": {"textDocument": opened}})
@@ -158,7 +135,6 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
         server.diagnostics(uri, version)
         edits.append(time.perf_counter() - t)
 
-    # Inside the table name, as when the cursor rests on it or a name is typed there.
     position = _position(text, f"FROM {table}")
     position["character"] += len("FROM t")
     times: dict[str, list[float]] = {method: [] for method in REQUESTS}

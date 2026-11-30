@@ -1,6 +1,3 @@
-"""The Python types sqlty gives SQL types: well-formed however deeply nested, and keeping
-the values of numbers, dates and durations."""
-
 from __future__ import annotations
 
 import os
@@ -132,13 +129,10 @@ def _python(spelling: str, dialect: str) -> str | None:
     query = f"SELECT CAST(c AS {spelling}) AS c FROM t"
     columns = core.analyze_select(query, dialect=dialect, schema_sql=_schema(dialect))
     python_type = columns[0].python_type if columns else None
-    # A MySQL cast of text to a date can be NULL.
     return python_type and python_type.removesuffix(" | None")
 
 
 def _well_formed(python_type: str) -> bool:
-    """Standard library classes, no empty ``tuple[]``, and unions of two or more
-    distinct members, none a union itself."""
     members = _split(python_type, "|")
     if len(members) > 1:
         return len(set(members)) == len(members) and all(map(_well_formed, members))

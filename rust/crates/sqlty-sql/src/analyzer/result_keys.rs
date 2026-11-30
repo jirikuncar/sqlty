@@ -1,10 +1,3 @@
-//! What an `ORDER BY` or `GROUP BY` key may name besides a column of the relations in
-//! scope: a select item, by its alias or its position (`1`, `2` ...).
-//!
-//! In a set operation, `ORDER BY` names the result columns of its first branch, and the
-//! columns of the branches' tables are not in scope. A name or position is a key only as a
-//! whole key, never inside an expression.
-
 use std::ops::Range;
 
 use super::complete::{ends_item, is_keyword, Candidate, CandidateKind, Tok};
@@ -13,14 +6,12 @@ use super::keywords::clause;
 use super::nullability::Nullability;
 use super::{analyze_select, Column, SchemaData};
 
-/// The select list of a `SELECT`: the tokens of each item, and the first `*` or `alias.*`.
 pub(super) struct SelectList {
     pub(super) depth: usize,
     pub(super) items: Vec<Range<usize>>,
     pub(super) star: Option<usize>,
 }
 
-/// The select list of the `SELECT` at token `select`, up to the clause that ends it.
 pub(super) fn select_list(tokens: &[Tok], select: usize) -> SelectList {
     let depth = tokens[select].depth;
     let is = |at: usize, words: &[&str]| {
@@ -63,21 +54,13 @@ pub(super) fn select_list(tokens: &[Tok], select: usize) -> SelectList {
     SelectList { depth, items, star }
 }
 
-/// The result columns an `ORDER BY` or `GROUP BY` key that starts at the end of `tokens`
-/// may name, in order: under a `*`, the columns it expands to.
 pub(super) struct Keys<'q> {
     pub(super) results: Vec<Output>,
-    /// The statement before the clause, which types the results.
     pub(super) analyzed: &'q str,
-    /// Whether the key is in `ORDER BY`, where an alias wins over a column in scope.
     pub(super) order: bool,
-    /// Whether the columns of the relations in scope are out of it: `ORDER BY` of a set
-    /// operation.
     pub(super) only_results: bool,
 }
 
-/// A result column: its select item (or name, under a `*`), its type when known, and the
-/// name a key may say.
 pub(super) struct Output {
     pub(super) shown: Option<String>,
     pub(super) column: Option<Column>,
@@ -85,7 +68,6 @@ pub(super) struct Output {
 }
 
 impl Keys<'_> {
-    /// The position of the result `key` names: a position, or a name.
     pub(super) fn named(&self, key: &str) -> Option<usize> {
         match key.parse::<usize>() {
             Ok(position) => position.checked_sub(1).filter(|&i| i < self.results.len()),
@@ -98,7 +80,6 @@ impl Keys<'_> {
         }
     }
 
-    /// The names and positions that match `typed`.
     pub(super) fn candidates(&self, typed: impl Fn(&str) -> bool) -> Vec<Candidate> {
         let candidate = |label: String, output: &Output| Candidate {
             label,
@@ -128,8 +109,6 @@ impl Keys<'_> {
     }
 }
 
-/// What a whole key that starts at the end of `tokens` may name; `None` outside the start
-/// of an `ORDER BY` or `GROUP BY` key.
 pub(super) fn result_keys<'q>(
     query: &'q str,
     tokens: &[Tok],
@@ -209,7 +188,6 @@ pub(super) fn result_keys<'q>(
     })
 }
 
-/// The alias an item names itself with: after `AS`, or a name right after the expression.
 fn alias<'t>(tokens: &'t [Tok], item: &Range<usize>) -> Option<&'t str> {
     let [.., before, name] = tokens.get(item.clone())? else {
         return None;
@@ -225,16 +203,10 @@ fn alias<'t>(tokens: &'t [Tok], item: &Range<usize>) -> Option<&'t str> {
     (named && (one_of(before, &["AS"]) || implicit)).then_some(name.text.as_str())
 }
 
-/// The `ORDER BY` or `GROUP BY` clause the end of some tokens is in.
 struct Keyed {
-    /// Whether it is `ORDER BY`.
     order: bool,
-    /// The token of its `ORDER` or `GROUP`.
     keyword: usize,
-    /// The token that starts its statement or subquery.
     start: usize,
-    /// The `SELECT` whose list it names: the first of a set operation for `ORDER BY`, the
-    /// last before it for `GROUP BY`.
     select: usize,
     set_operation: bool,
 }
@@ -266,7 +238,6 @@ impl Keyed {
         } else {
             selects.next_back().unwrap_or(first)
         };
-        // `* EXCEPT (col)` in BigQuery and Databricks leaves out columns.
         let set_operation =
             at_depth(&["UNION", "INTERSECT", "EXCEPT"]).any(|i| tokens[i - 1].text != "*");
         Some(Keyed {
@@ -278,7 +249,6 @@ impl Keyed {
         })
     }
 
-    /// Whether the list it names is its statement's first, which types its results.
     fn names_first_list(&self, tokens: &[Tok]) -> bool {
         let depth = tokens[self.select].depth;
         tokens[self.start..self.keyword]

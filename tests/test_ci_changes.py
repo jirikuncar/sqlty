@@ -1,5 +1,3 @@
-"""scripts/ci_changes.py: the packages CI runs for a change."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -17,11 +15,8 @@ spec.loader.exec_module(ci_changes)
 
 CRATES = sorted(p.name for p in (ROOT / "rust" / "crates").iterdir() if p.is_dir())
 EVERYTHING = {*CRATES, *ci_changes.PACKAGES}
-# The crates whose tests run the mdtest suite.
 MDTEST = {"sqlty-sql", "sqlty-python", "sqlty-format"}
-# The database tests, which run the queries of the mdtests and docs.
 FIDELITY = {"pg-fidelity", "mysql-fidelity"}
-# The jobs that build the extension and run it.
 ENGINE = {"free-threaded", *FIDELITY, "bench", "package"}
 
 
@@ -82,8 +77,6 @@ def test_a_change_runs_its_packages_and_their_dependents(
 
 
 def test_every_tracked_file_has_a_rule() -> None:
-    """A file no package owns runs everything; each must be owned, ignored or listed in
-    EVERYTHING, so a new file is placed on purpose."""
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
     ).stdout.split()
@@ -203,14 +196,11 @@ def test_a_lock_change_is_read_against_the_base(
     lines = ran("HEAD~1")
     assert lines["crates"].split() == ["sqlty-cli", "sqlty-lsp"]
     assert (lines["vscode"], lines["compat"]) == ("true", "false")
-    # Without the lock at the base, every crate runs.
     lines = ran("HEAD~2")
     assert lines["crates"].split() == [name for name in CRATES if name != "sqlty-ext"]
 
 
 def test_lint_builds_what_the_hooks_of_the_changed_files_need() -> None:
-    """The patterns of the Lint job's `needs` step are the `files` of the hooks of prek.toml
-    that need the extension or Node."""
     import tomllib
 
     import yaml

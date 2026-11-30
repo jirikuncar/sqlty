@@ -26,7 +26,6 @@ PACKAGED_SKILL = f"sqlty/.agents/{SKILL}"
 
 
 def check(path: str) -> None:
-    """Raise ``AssertionError`` if the wheel or sdist at ``path`` lacks the .pth."""
     if path.endswith(".whl"):
         with zipfile.ZipFile(path) as wheel:
             names = wheel.namelist()

@@ -33,7 +33,6 @@ const KEYWORDS: [&str; 35] = [
     "with", "yield",
 ];
 
-/// The generated classes of a module, as `strip` removes them: one group between blank lines.
 static GROUP: LazyLock<Regex> = LazyLock::new(|| {
     let block = format!(
         r"{MARKER}\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)"
@@ -43,7 +42,6 @@ static GROUP: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// `source` without the classes generated below `# sqlty: generated` lines.
 pub(crate) fn strip_generated(source: &str) -> Cow<'_, str> {
     match source.contains(MARKER) {
         true => GROUP.replace_all(source, ""),
@@ -137,7 +135,6 @@ fn param_type(param: &Param) -> String {
     }
 }
 
-/// The name a call is assigned to, `x` of `x = SQL[R](...)` or `x: T = SQL[R](...)`.
 fn target<'s>(scan: &'s Scan, call: &Range<usize>) -> Option<&'s str> {
     let (source, tokens) = (scan.source(), &scan.tokens);
     let text = |i: usize| &source[tokens[i].span.clone()];
@@ -173,7 +170,6 @@ fn target<'s>(scan: &'s Scan, call: &Range<usize>) -> Option<&'s str> {
     (plain(start) && start + 1 < first && text(start + 1) == ":").then(|| text(start))
 }
 
-/// The top-level names of a module, its generated classes and the ones added so far.
 struct Module {
     closed: bool,
     taken: Vec<String>,
@@ -205,7 +201,6 @@ impl Module {
         module
     }
 
-    /// The name of a `TypedDict` class with `fields`, written once per module.
     fn named_class(&mut self, fields: &[(String, String)], name: &str) -> String {
         for n in 1..100 {
             let candidate = match n {
@@ -231,7 +226,6 @@ impl Module {
         "typing.Any".to_string()
     }
 
-    /// `source` with the new classes after the imports, or after the generated ones.
     fn with_classes(&self, source: &str) -> String {
         if self.new.is_empty() {
             return source.to_string();
@@ -275,7 +269,6 @@ impl Module {
     }
 }
 
-/// The statements before the first line of code: the docstring, comments and imports.
 fn head<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     let source = scan.source();
     statements(scan).take_while(move |statement| {
@@ -286,8 +279,6 @@ fn head<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     })
 }
 
-/// `source` with `import M` for each module of [`MODULES`] it lacks and that the new types
-/// name: one it names more often than `before`.
 fn with_imports(before: &str, source: &str) -> String {
     static NAMED: LazyLock<Regex> =
         LazyLock::new(|| sqlty_sql::regex(&format!(r"\b(?:{})\.", MODULES.join("|"))));
@@ -339,7 +330,6 @@ fn with_imports(before: &str, source: &str) -> String {
     lines.concat()
 }
 
-/// Token ranges of the top-level statements, split at line breaks and `;`.
 fn statements<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     let (source, tokens) = (scan.source(), &scan.tokens);
     let at_line_start = |token: &Token| {
@@ -370,13 +360,11 @@ fn statements<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     })
 }
 
-/// The last line of a statement, 1-based.
 fn end_line(scan: &Scan, statement: Range<usize>) -> usize {
     let span = &scan.tokens[statement.end - 1].span;
     scan.lines.line_at(span.end - 1)
 }
 
-/// Whether a statement is an import; `future` counts `from __future__ import ...`.
 fn is_import(source: &str, tokens: &[Token], future: bool) -> bool {
     match &source[tokens[0].span.clone()] {
         "import" => true,
@@ -390,7 +378,6 @@ fn is_import(source: &str, tokens: &[Token], future: bool) -> bool {
     }
 }
 
-/// The names a top-level statement binds, as the generated classes must not take them.
 fn names(source: &str, tokens: &[Token]) -> Vec<String> {
     let text = |i: usize| {
         tokens
@@ -418,7 +405,6 @@ fn names(source: &str, tokens: &[Token]) -> Vec<String> {
     }
 }
 
-/// The names `a, b.c as d` binds: the alias, else the name, the first part with `first`.
 fn imported_names(source: &str, tokens: &[Token], first: bool) -> Vec<String> {
     let mut found = Vec::new();
     let words: Vec<&str> = tokens
@@ -438,8 +424,6 @@ fn imported_names(source: &str, tokens: &[Token], first: bool) -> Vec<String> {
     found
 }
 
-/// The statement at the start of `text` with the indented lines of its body, without the
-/// line break that ends it.
 fn block(text: &str) -> String {
     let mut lines = text.split_inclusive('\n');
     let mut found = lines.next().unwrap_or_default().trim_end().to_string();
@@ -480,7 +464,6 @@ fn is_identifier(text: &str) -> bool {
         && chars.all(|c| c.is_alphanumeric() || c == '_')
 }
 
-/// A Python `repr` of a string without control characters.
 fn repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
@@ -495,12 +478,10 @@ fn repr(text: &str) -> String {
     format!("{quote}{escaped}{quote}")
 }
 
-/// Whether `text` has a cased character and only upper-case ones, as `str.isupper`.
 fn is_upper(text: &str) -> bool {
     text.chars().any(char::is_uppercase) && !text.chars().any(char::is_lowercase)
 }
 
-/// `order_lines` as `OrderLines`; a name with no letters is `Json`.
 fn pascal(name: &str) -> String {
     let text: String = name
         .split(|c: char| !c.is_ascii_alphanumeric())

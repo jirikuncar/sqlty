@@ -1,4 +1,3 @@
-// Command app creates the schema in DATABASE_URL and runs the queries of package users.
 package main
 
 import (

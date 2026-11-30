@@ -56,7 +56,6 @@ fn a_call_no_overload_takes_is_reported_at_its_name() {
 
 #[test]
 fn substring_of_one_argument_is_counted_as_a_call() {
-    // At the argument: the parser keeps no span of the name.
     assert_eq!(
         reported("SELECT SUBSTRING(name) FROM users", "postgres")
             .into_iter()

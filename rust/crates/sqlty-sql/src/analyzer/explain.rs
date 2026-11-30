@@ -1,8 +1,3 @@
-//! Which inference rule typed each result column: `sqlty check --explain`.
-//!
-//! The analyzer records the rules of a projection's columns only when asked to, through
-//! [`Analyzer::explain`]; otherwise it pays one branch per column.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -32,7 +27,6 @@ pub struct ColumnRules {
     pub nullability_rule: Option<RuleRef>,
 }
 
-/// The rules of each projection's columns, by the address of its select items.
 pub(super) type Explained = Rc<RefCell<HashMap<usize, Vec<(Option<RuleRef>, Option<RuleRef>)>>>>;
 
 /// The inference rules behind each result column of `sql`, in the order of
@@ -84,8 +78,6 @@ pub fn explain_select(
     )
 }
 
-/// The select items of a query's single `SELECT`; `None` for a set operation, whose
-/// columns unify several.
 fn top_projection(query: &Query) -> Option<&[SelectItem]> {
     match query.body.as_ref() {
         SetExpr::Select(select) => Some(&select.projection),
@@ -95,8 +87,6 @@ fn top_projection(query: &Query) -> Option<&[SelectItem]> {
 }
 
 impl Analyzer<'_> {
-    /// The rules that typed `expr` and decided its nullability: those of its outermost
-    /// operator or function call.
     pub(super) fn column_rules(
         &self,
         expr: &Expr,

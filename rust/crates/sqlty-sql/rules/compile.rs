@@ -1,12 +1,8 @@
-//! The inference rule compiler: `rules/**/*.inference.toml` to Rust source. `build.rs`
-//! runs it; `tests/inference_compiler.rs` tests it.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 
-/// The dialects a rule may name, as `SqlDialect` spells them in Rust.
 const DIALECTS: [(&str, &str); 5] = [
     ("postgres", "SqlDialect::Postgres"),
     ("mysql", "SqlDialect::MySql"),
@@ -15,7 +11,6 @@ const DIALECTS: [(&str, &str); 5] = [
     ("duckdb", "SqlDialect::Other(\"duckdb\")"),
 ];
 
-/// The PostgreSQL extensions a rule may require, which `CREATE EXTENSION` adds to a schema.
 const PG_EXTENSIONS: [&str; 7] = [
     "hstore",
     "pg_trgm",
@@ -26,14 +21,10 @@ const PG_EXTENSIONS: [&str; 7] = [
     "vector",
 ];
 
-/// The directory of the extensions' rules, tried before the other PostgreSQL rules.
 const EXTENSIONS_DIR: &str = "rules/postgres/extensions/";
 
-/// The dialects a `reference` may cite the documentation of, in the order they are shown.
 const DOCUMENTED: [&str; 5] = ["postgres", "mysql", "sqlite", "duckdb", "clickhouse"];
 
-/// Canonical SQL types the analyzer gives operands, which `left` and `right` may name.
-/// `ARRAY` is any array, `ARRAY<INT>` an integer array (which also matches `ARRAY`).
 const SQL_TYPES: [&str; 97] = [
     "UDECIMAL",
     "UTINYINT",
@@ -134,7 +125,6 @@ const SQL_TYPES: [&str; 97] = [
     "ARRAY<INT>",
 ];
 
-/// Named sets of SQL types, `@name` in `left` and `right`.
 const CLASSES: [(&str, &[&str]); 11] = [
     (
         "@integer",
@@ -192,7 +182,6 @@ const CLASSES: [(&str, &[&str]); 11] = [
     ),
 ];
 
-/// Result types other than a SQL type name.
 const RESULTS: [(&str, &str); 8] = [
     ("@any", "RuleType::Any"),
     ("@unknown", "RuleType::Unknown"),
@@ -204,7 +193,6 @@ const RESULTS: [(&str, &str); 8] = [
     ("@promote-left", "RuleType::PromoteLeft"),
 ];
 
-/// How a rule's result can be NULL.
 const NULLABILITIES: [(&str, &str); 5] = [
     ("operands", "RuleNullability::Operands"),
     ("nullable", "RuleNullability::Nullable"),
@@ -213,9 +201,6 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-/// Result types of a function rule other than a SQL type name, as `FunctionType` spells
-/// them; `(k)` takes an argument position, `{}` in the path. `@argument-as <TYPE>` keeps the
-/// first argument's Python type and values under another SQL type.
 const FUNCTION_RESULTS: [(&str, &str); 28] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
@@ -265,8 +250,6 @@ const FUNCTION_RESULTS: [(&str, &str); 28] = [
     ),
 ];
 
-/// The Rust path of a function rule's result, when `result` names one: a SQL type, a type of
-/// [`FUNCTION_RESULTS`] or `@argument-as <TYPE>`.
 fn function_result(result: &str) -> Option<String> {
     if let Some(sql) = result.strip_prefix("@argument-as ") {
         return is_sql_type(sql).then(|| format!("FunctionType::ArgumentAs({sql:?})"));
@@ -277,7 +260,6 @@ fn function_result(result: &str) -> Option<String> {
     positional(&FUNCTION_RESULTS, result)
 }
 
-/// The Rust path `table` gives `value`, with a `(k)` position filled in.
 fn positional(table: &[(&str, &str)], value: &str) -> Option<String> {
     let (name, position) = match value.strip_suffix(')').and_then(|r| r.split_once('(')) {
         Some((name, k)) if !k.is_empty() && k.chars().all(|c| c.is_ascii_digit()) => {
@@ -292,7 +274,6 @@ fn positional(table: &[(&str, &str)], value: &str) -> Option<String> {
     })
 }
 
-/// How a function rule's result can be NULL.
 const FUNCTION_NULLABILITIES: [(&str, &str); 7] = [
     ("non-null", "FunctionNullability::NonNull"),
     ("nullable", "FunctionNullability::Nullable"),
@@ -326,13 +307,10 @@ struct FunctionDef {
     dialects: Vec<String>,
     #[serde(default)]
     argument: Vec<String>,
-    /// The types of the first two arguments; an empty list admits any.
     #[serde(default)]
     arguments: Vec<Vec<String>>,
-    /// Types one argument at least, at any position, must have.
     #[serde(default, rename = "any-argument")]
     any_argument: Vec<String>,
-    /// The first and last position `any-argument` reads, counting from 0; all by default.
     #[serde(default, rename = "any-positions")]
     any_positions: Vec<usize>,
     #[serde(rename = "type")]
@@ -345,7 +323,6 @@ struct FunctionDef {
 }
 
 impl FunctionDef {
-    /// The rule, with the first argument's types as `left` and the second's as `right`.
     fn into_rule(self, file: &str) -> Result<RuleDef, String> {
         if !self.argument.is_empty() && !self.arguments.is_empty() {
             return Err(format!(
@@ -411,10 +388,8 @@ struct RuleDef {
     left: Vec<String>,
     #[serde(default)]
     right: Vec<String>,
-    /// A function rule's `any-argument`.
     #[serde(skip)]
     any: Vec<String>,
-    /// The positions `any` reads, from `any_from` up to before `any_to`.
     #[serde(skip)]
     any_from: usize,
     #[serde(skip)]
@@ -423,16 +398,12 @@ struct RuleDef {
     result: String,
     #[serde(default = "operands")]
     nullability: String,
-    /// Ids of later rules of the same tier this one takes precedence over where both match.
     #[serde(default)]
     shadows: Vec<String>,
-    /// The PostgreSQL extension that defines the function or operator.
     #[serde(default)]
     extension: Option<String>,
-    /// The SQL type a placeholder on the left gets when the right operand matches `right`.
     #[serde(default, rename = "left-parameter")]
     left_parameter: Option<String>,
-    /// The SQL type a placeholder on the right gets when the left operand matches `left`.
     #[serde(default, rename = "right-parameter")]
     right_parameter: Option<String>,
 }
@@ -441,8 +412,6 @@ fn operands() -> String {
     "operands".to_string()
 }
 
-/// An operand predicate: SQL types, and whether any typed operand is admitted (`@known`);
-/// `None` admits any operand, typed or not.
 #[derive(Clone, PartialEq, Eq)]
 struct Pred {
     types: BTreeSet<&'static str>,
@@ -451,20 +420,16 @@ struct Pred {
 
 type Types = Option<Pred>;
 
-/// A rule as read, with where it came from and its order.
 struct Rule {
     def: RuleDef,
-    /// A function rule (`[[function]]`), whose operators are function names.
     function: bool,
     file: String,
-    /// 0 for a dialect directory, 1 for `common/`: dialect rules are tried first.
     tier: u8,
     operators: Vec<String>,
     dialects: Vec<&'static str>,
     left: Types,
     right: Types,
     any: Types,
-    /// The bit of the extension the rule requires; 0 for none.
     extension: u32,
 }
 
@@ -532,7 +497,6 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
             ));
         }
     }
-    // An extension's rules come before the dialect's own, which they refine.
     rules.sort_by_key(|rule| (rule.tier, !rule.file.contains(EXTENSIONS_DIR)));
     check_overlaps(&rules)?;
     check_inherited(&rules)?;
@@ -541,8 +505,6 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
 
 const DIALECTS_FILE: &str = "rules/dialects.toml";
 
-/// A dialect of `rules/dialects.toml`, with no rules of its own, that reads the rules of the
-/// dialects it `extends`: a function or operator takes the rules of the first that has any.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExtensionDef {
@@ -550,7 +512,6 @@ struct ExtensionDef {
     reasoning: String,
 }
 
-/// A dialect's `SqlDialect` path and the paths of the dialects it extends, in order.
 type Extension = (String, Vec<&'static str>);
 
 fn extensions(text: &str) -> Result<Vec<Extension>, String> {
@@ -581,7 +542,6 @@ fn extensions(text: &str) -> Result<Vec<Extension>, String> {
         .collect()
 }
 
-/// A rule's `reference` as Rust: every citation joined, and each one by its dialect.
 fn references(cited: &BTreeMap<String, String>) -> String {
     let by_dialect: Vec<(&str, &str)> = DOCUMENTED
         .iter()
@@ -602,8 +562,6 @@ fn references(cited: &BTreeMap<String, String>) -> String {
     )
 }
 
-/// The dialects `rule` applies to for the function or operator `name`: its own, and each
-/// dialect whose first extended dialect with a rule for `name` is one of them.
 fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]) -> String {
     let mut dialects: Vec<&str> = rule.dialects.clone();
     for (dialect, extends) in extensions {
@@ -619,7 +577,6 @@ fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]
     dialects.join(", ")
 }
 
-/// Validate one rule: everything it names must exist.
 fn check(def: RuleDef, function: bool, file: &str, tier: u8) -> Result<Rule, String> {
     let fail = |message: String| Err(format!("rule {} ({file}): {message}", def.id));
     if def.id.trim().is_empty() {
@@ -740,7 +697,6 @@ fn check(def: RuleDef, function: bool, file: &str, tier: u8) -> Result<Rule, Str
     })
 }
 
-/// A sqlparser variant name (rustc checks it exists), `Custom:<<=` or `Prefix:DoubleAt`.
 fn is_operator(name: &str) -> bool {
     let name = name.strip_prefix("Prefix:").unwrap_or(name);
     match name.strip_prefix("Custom:") {
@@ -752,7 +708,6 @@ fn is_operator(name: &str) -> bool {
     }
 }
 
-/// A SQL type, or an array of one (`ARRAY<TEXT>`), as a parameter may have.
 fn is_parameter_type(name: &str) -> bool {
     match name
         .strip_prefix("ARRAY<")
@@ -767,7 +722,6 @@ fn is_sql_type(name: &str) -> bool {
     SQL_TYPES.contains(&name) && name != "ARRAY"
 }
 
-/// The SQL types an operand predicate admits; `None` for any operand.
 fn operand_types(names: &[String]) -> Result<Types, String> {
     if names.is_empty() {
         return Ok(None);
@@ -790,7 +744,6 @@ fn operand_types(names: &[String]) -> Result<Types, String> {
     Ok(Some(pred))
 }
 
-/// The operands two rules both match, with their dialects; `None` when they share none.
 struct Region<'r> {
     dialects: Vec<&'r str>,
     left: Types,
@@ -833,7 +786,6 @@ fn intersect<'r>(a: &'r Rule, b: &'r Rule) -> Option<Region<'r>> {
     })
 }
 
-/// Whether `rule` matches every operand of `region`.
 fn covers(rule: &Rule, region: &Region<'_>) -> bool {
     within(&region.left, &rule.left)
         && within(&region.right, &rule.right)
@@ -843,9 +795,6 @@ fn covers(rule: &Rule, region: &Region<'_>) -> bool {
                 && region.dialects.iter().all(|d| rule.dialects.contains(d))))
 }
 
-/// Within one tier, rules for one operator that match the same operands must agree, unless
-/// an earlier rule decides those operands first: the earlier rule wins, so a later one it
-/// covers would never apply, and a partial overlap would let file order decide silently.
 fn check_overlaps(rules: &[Rule]) -> Result<(), String> {
     for (i, later) in rules.iter().enumerate() {
         let whole = Region {
@@ -925,15 +874,10 @@ fn check_overlaps(rules: &[Rule]) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `earlier` requires an extension `later` does not: it applies only where the
-/// extension is created, so it neither hides `later` nor conflicts with it.
 fn gates(earlier: &Rule, later: &Rule) -> bool {
     earlier.extension != 0 && earlier.extension != later.extension
 }
 
-/// A dialect rule that repeats a `common/` rule, with the same operands and outcome, is an
-/// error: the dialect inherits it already, unless another of its rules would catch the
-/// operands first.
 fn check_inherited(rules: &[Rule]) -> Result<(), String> {
     let same = |a: &Rule, b: &Rule| {
         a.function == b.function
@@ -975,7 +919,6 @@ fn check_inherited(rules: &[Rule]) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether every operand `a` admits, `b` admits too.
 fn within(a: &Types, b: &Types) -> bool {
     match (a, b) {
         (_, None) => true,
@@ -1137,7 +1080,6 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
     }
     out.push_str("];\n\n");
     out.push_str("/// The rules of `op`, in the order they are tried.\n");
-    // `Variant { .. }` matches unit and tuple variants alike.
     out.push_str("#[allow(clippy::unneeded_struct_pattern)]\n");
     out.push_str("pub(crate) fn binary_rules(op: &BinaryOperator) -> &'static [BinaryRule] {\n");
     out.push_str("    match op {\n");
@@ -1160,7 +1102,6 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
         }
     }
     out.push_str("        BinaryOperator::Custom(name) => custom_rules(name),\n");
-    // `OPERATOR(schema.op)`, and the operators sqlparser splits, respelled `OPERATOR("op")`.
     out.push_str(
         "        BinaryOperator::PGCustomBinaryOperator(parts) => parts\n            .last()\n            .map_or(&[], |name| custom_rules(name.trim_matches('\"'))),\n",
     );
@@ -1204,11 +1145,9 @@ fn operand(types: &Types) -> String {
     }
 }
 
-/// The bit `@known` sets in an operand predicate; [`SQL_TYPES`] take the bits below it.
 const KNOWN: u128 = 1 << 127;
 const _: () = assert!(SQL_TYPES.len() < 127);
 
-/// The bit of the SQL type `name` in an operand predicate.
 fn type_bit(name: &str) -> u128 {
     let at = SQL_TYPES.iter().position(|known| *known == name).unwrap();
     1 << at

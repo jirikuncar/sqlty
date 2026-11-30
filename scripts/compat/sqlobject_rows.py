@@ -1,6 +1,3 @@
-"""Rows from SQLObject: each column class's SQL per database (`_postgresType`,
-`_mysqlType`, `_sqliteType`), with the column's Python value type."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -63,7 +60,7 @@ def rows() -> Iterator[Row]:
         ):
             try:
                 ddl = getattr(column, method)()
-            except Exception:  # a column a database lacks
+            except Exception:
                 continue
             if isinstance(ddl, str) and ddl:
                 yield Row("sqlobject", str(version), dialect, "column", ddl, python, f"col.{name}")

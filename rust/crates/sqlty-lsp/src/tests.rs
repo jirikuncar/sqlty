@@ -11,7 +11,6 @@ use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
 use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 
-/// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
         "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT, state TEXT CHECK (state IN ('open')));\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
@@ -22,21 +21,12 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     load_schema_with_skipped(&sql, "postgres").0
 });
 
-/// Lets a check of a buffer holding `slow` finish.
 static RELEASE: AtomicBool = AtomicBool::new(false);
-/// Lets a check of a buffer holding `hold` finish.
 static HOLD: AtomicBool = AtomicBool::new(false);
-/// Whether a check of a buffer holding `hold` started.
 static HELD: AtomicBool = AtomicBool::new(false);
-/// Lets a check of a buffer holding `pause` finish.
 static RESUME: AtomicBool = AtomicBool::new(false);
-/// Whether a check of a buffer holding `pause` started.
 static PAUSED: AtomicBool = AtomicBool::new(false);
 
-/// Reports each `bad`; its fix writes `good` and imports it, but fails on `nofix`. With a
-/// baseline, `old.py` of its root has a breaking change, and `gone.py`, which does not
-/// exist; the baseline `broken` fails and `once` has none after the first load. Completes with [`SCHEMA`] and the table `gen{N}`
-/// of its `N`th load; the strings `run(` is called with are helper queries.
 struct Fake {
     root: PathBuf,
     settings: Settings,
@@ -186,7 +176,6 @@ struct Client {
     connection: Connection,
     server: Option<JoinHandle<Result<(), String>>>,
     pending: Vec<Notification>,
-    /// What the server asked of the client, by method.
     asked: Vec<String>,
     next: i32,
     opened: Arc<AtomicUsize>,
@@ -288,7 +277,6 @@ impl Client {
             .expect("the server answers")
     }
 
-    /// The notifications not read yet, once the server has stopped.
     fn shutdown(mut self) -> Vec<String> {
         assert_eq!(self.request("shutdown", Value::Null), Value::Null);
         self.notify("exit", Value::Null);
@@ -638,7 +626,6 @@ fn without_a_baseline_nothing_is_published_in_the_background() {
     );
 }
 
-/// The labels of a completion response, or `null`.
 fn labels(found: &Value) -> Value {
     if found.is_null() {
         return Value::Null;
@@ -991,7 +978,6 @@ impl Client {
     }
 }
 
-/// Signature help of `left` and `upper`, checked from `hover_says_what_a_word_of_a_query_is`.
 fn signature_help_shows_the_overloads_of_a_call() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT left(name, 3), upper(name) FROM users\"\n";
@@ -1027,7 +1013,6 @@ fn signature_help_shows_the_overloads_of_a_call() {
     client.shutdown();
 }
 
-/// Past the last parameter, the count of parameters: VS Code highlights none.
 fn past_the_last_parameter_none_is_active() {
     let mut client = Client::start(&json!({}));
     client.open(
@@ -1073,7 +1058,6 @@ fn hover_can_be_turned_off() {
 }
 
 impl Client {
-    /// Wait for the server to ask the client `method`.
     fn asked(&mut self, method: &str) {
         while !self.asked.iter().any(|asked| asked == method) {
             match self.receive() {
@@ -1092,7 +1076,6 @@ impl Client {
     }
 }
 
-/// `data` of semantic tokens as `(line, character, length, type)`, positions made absolute.
 fn decoded(tokens: &Value) -> Vec<(u64, u64, u64, u64)> {
     let data: Vec<u64> = serde_json::from_value(tokens["data"].clone()).unwrap();
     let (mut line, mut character) = (0, 0);
@@ -1216,7 +1199,6 @@ fn malformed_and_unknown_messages_change_nothing() {
     client.shutdown();
 }
 
-/// Reports nothing and changes nothing.
 struct Plain;
 
 impl Workspace for Plain {
@@ -1372,7 +1354,6 @@ fn a_check_of_an_older_version_is_dropped() {
         std::thread::sleep(Duration::from_millis(5));
     }
     client.change("file:///work/q.py", 2, "bad warned\n");
-    // Answered after the change is applied: the held check then sees version 2.
     client.hover("file:///work/q.py", 0, 0);
     HOLD.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
@@ -1393,7 +1374,6 @@ fn a_check_of_a_closed_buffer_is_dropped() {
         "textDocument/didClose",
         json!({"textDocument": {"uri": "file:///work/r.py"}}),
     );
-    // Answered after the close is applied: the queued check then finds no buffer.
     client.hover("file:///work/q.py", 0, 0);
     RESUME.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
@@ -1424,7 +1404,6 @@ fn an_open_file_keeps_its_own_breaking_changes() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// The test runs itself as the server, on its own standard input and output.
 #[test]
 fn stdio_serves_standard_input_and_output() {
     const NAME: &str = "tests::stdio_serves_standard_input_and_output";

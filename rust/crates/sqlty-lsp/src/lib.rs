@@ -1,13 +1,12 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover, signature help and SQL highlighting for Python files, and the diagnostics and
-//! highlighting of `.sql` query files.
+//! hover, signature help, go to definition and SQL highlighting for Python files, and the
+//! diagnostics, go to definition and highlighting of `.sql` query files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
-//! owns a [`Workspace`] per project root: a breaking baseline is checked in Python, which
-//! holds the GIL, so two checks could not overlap anyway. The worker checks the newest text of each buffer and publishes the
-//! result only while that text is current. Completion is answered on the protocol thread
-//! from what the buffer's last check left (see [`CompletionContext`]), never behind a check;
-//! so are hover, signature help and semantic tokens.
+//! owns a [`Workspace`] per project root. The worker checks the newest text of each buffer
+//! and publishes the result only while that text is current. Completion is answered on the
+//! protocol thread from what the buffer's last check left (see [`CompletionContext`]), never
+//! behind a check; so are hover, signature help and semantic tokens.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
@@ -121,8 +120,9 @@ pub struct Edit {
     pub replacement: String,
 }
 
-/// What completion, hover, go to definition and highlighting read of a project for a buffer, as its last check left
-/// it: the schema, how the file is read, and where its helper calls pass a query.
+/// What completion, hover, go to definition and highlighting read of a project for a
+/// buffer, as its last check left it: the schema, how the file is read, and where its
+/// helper calls pass a query.
 #[derive(Clone)]
 pub struct CompletionContext {
     /// The schema the buffer is checked against, shared: a reload swaps it.
@@ -159,8 +159,8 @@ pub trait Workspace {
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
-    /// What completion, hover and go to definition in the buffer of `path` read, after
-    /// [`Workspace::check`] read it; `None` offers none of them.
+    /// What completion, hover, go to definition and highlighting in the buffer of `path`
+    /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
         None
     }
@@ -254,7 +254,6 @@ where
     Ok(())
 }
 
-/// How long a check may hold up `exit`: VS Code kills a server that is alive 2s after it.
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
 /// Serve `connection` until the client shuts it down. `open` loads the workspace of a
@@ -269,7 +268,6 @@ where
     let params: InitializeParams = serde_json::from_value(params)?;
     let encoding = encoding(&params);
     let settings = Settings::new(params.initialization_options.as_ref());
-    // Not `initialize_finish`: lsp-mode may send a request before `initialized`.
     let result = lsp_types::InitializeResult {
         capabilities: capabilities(encoding.clone(), &settings),
         server_info: Some(ServerInfo {
@@ -318,17 +316,14 @@ where
     }
     shared.close();
     drop(jobs);
-    // A check still running is left behind: the process exits without it.
     if done.recv_timeout(EXIT_GRACE) != Err(RecvTimeoutError::Timeout) {
         worker.join().map_err(|_| "the check worker panicked")?;
     }
     Ok(())
 }
 
-/// What the worker does next.
 enum Job {
     Check(Uri),
-    /// The whole-file actions asked for: [`FIX_ALL`], [`FORMAT`], [`REWRITE`] or [`STRIP`].
     Source(lsp_server::RequestId, Uri, Vec<&'static str>),
     Reload,
 }
@@ -336,33 +331,24 @@ enum Job {
 struct Document {
     text: String,
     version: i32,
-    /// A Python buffer; a `sql` one is a query file, which only gets diagnostics.
     python: bool,
-    /// The diagnostics of `version`, the base of its quick fixes.
     diagnostics: Option<(i32, Vec<Diagnostic>)>,
-    /// The text last checked, and what completion reads of it.
     completion: Option<(String, CompletionContext)>,
 }
 
 #[derive(Clone)]
 struct Shared {
     documents: Arc<Mutex<HashMap<Uri, Document>>>,
-    /// What [`Workspace::breaking`] found, by file: published while the file is not open.
     background: Arc<Mutex<HashMap<Uri, Vec<lsp_types::Diagnostic>>>>,
-    /// `None` once the client shut the server down: what a late check finds is dropped.
     sender: Arc<RwLock<Option<Sender<Message>>>>,
     encoding: PositionEncodingKind,
-    /// Whether the client takes `workspace/semanticTokens/refresh`.
     refresh: bool,
-    /// The id of the last request to the client.
     requests: Arc<AtomicI32>,
     completion: bool,
-    /// Whether the client takes one edit range for a whole completion list.
     edit_range: bool,
     hover: bool,
     signature_help: bool,
     definition: bool,
-    /// [`Settings::highlights`] of a `.sql` buffer, then of a Python one.
     highlighting: [bool; 2],
 }
 
@@ -393,7 +379,6 @@ impl Shared {
         *self.sender.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// A message the user sees.
     fn message(&self, typ: MessageType, message: String) {
         self.send(Notification::new(
             ShowMessage::METHOD.to_string(),
@@ -401,7 +386,6 @@ impl Shared {
         ));
     }
 
-    /// A line in the output channel of the client.
     fn log(&self, message: String) {
         self.send(Notification::new(
             LogMessage::METHOD.to_string(),
@@ -412,7 +396,6 @@ impl Shared {
         ));
     }
 
-    /// Ask the client to request the semantic tokens of its buffers again.
     fn refresh(&self) {
         if self.refresh {
             let id = self.requests.fetch_add(1, Ordering::Relaxed);
@@ -508,7 +491,6 @@ impl Shared {
         }
     }
 
-    /// Read the projects again, then check every open buffer.
     fn reload(&self, jobs: &mpsc::Sender<Job>) {
         let _ = jobs.send(Job::Reload);
         for uri in self.documents().keys() {
@@ -530,7 +512,6 @@ impl Shared {
                     .and_then(|document| {
                         completion::complete(document, &params, &self.encoding, self.edit_range)
                     });
-                // Not `new_ok`, which would copy the list into a new value.
                 self.send(Response {
                     id: request.id,
                     response_result: Ok(found.unwrap_or_default()),
@@ -655,7 +636,6 @@ impl Shared {
     }
 }
 
-/// UTF-8 when the client offers it, as offsets need no conversion then; else UTF-16.
 fn encoding(params: &InitializeParams) -> PositionEncodingKind {
     let offered = params
         .capabilities
@@ -669,8 +649,6 @@ fn encoding(params: &InitializeParams) -> PositionEncodingKind {
     }
 }
 
-/// What the server does; completion, hover, signature help and highlighting only when the
-/// client did not turn them off.
 fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCapabilities {
     ServerCapabilities {
         position_encoding: Some(encoding),
@@ -756,8 +734,6 @@ fn edit_range_support(params: &InitializeParams) -> bool {
         .is_some_and(|defaults| defaults.iter().any(|name| name == "editRange"))
 }
 
-/// The workspace folders, else the root of the client; a file outside them all is its
-/// directory's project.
 #[allow(deprecated)]
 fn roots(params: &InitializeParams) -> Vec<PathBuf> {
     let folders = params
@@ -771,7 +747,6 @@ fn roots(params: &InitializeParams) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether a change to `uri` changes the settings or the schema of its project.
 fn is_config(uri: &Uri) -> bool {
     let path = uri.path().as_str();
     ["/pyproject.toml", "/sqlty.toml", "/Cargo.toml", ".sql"]

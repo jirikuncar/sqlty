@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Run comparison sources with the versions pinned in scripts/compat/pyproject.toml.
-#
-#   scripts/compat/run.sh                 # every source
-#   scripts/compat/run.sh sqlalchemy django
-#
-# The drivers, sqlglot and pony sources read SQLTY_PG_DSN and SQLTY_MYSQL_DSN.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 sources=("$@")

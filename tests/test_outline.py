@@ -1,11 +1,3 @@
-"""The outline the type oracle reads (``tests.type_oracle.outline``), against Rust's row types.
-
-Each case and generated module must give the same row types in Rust as in the oracle, and
-the outline must keep every class ``ast.parse`` finds, in ``ast.walk`` order. Raise the
-number of generated examples with ``SQLTY_FUZZ_EXAMPLES``
-under ``--hypothesis-profile=fuzz``.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -159,7 +151,6 @@ DECLINED = {
 
 @pytest.mark.parametrize("text", DECLINED.values(), ids=DECLINED.keys())
 def test_declined_files_have_no_types(text: str) -> None:
-    """Where Rust declines a file ``ast`` reads, there is no fallback: it has no types."""
     assert outline(ParsedSource(text)) is None
     assert types(text) == {}
     assert type_definitions(text, "m", VERSION) is None
@@ -299,7 +290,6 @@ def test_generated_modules(blocks: list[list[str]], newline: str) -> None:
 
 
 def test_function_bodies_hold_no_names() -> None:
-    """A name bound only in a function body, cut from the outline, is not a module binding."""
     text = "if c:\n    def f():\n        Id = str\nId = int\nclass R(TypedDict):\n    a: Id\n"
     text = "from typing import TypedDict\n" + text
     found = types(text)

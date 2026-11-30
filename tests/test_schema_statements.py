@@ -1,5 +1,3 @@
-"""Schema statements the catalog reads around: what a query on the schema then sees."""
-
 import pytest
 
 from sqlty import core

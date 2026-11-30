@@ -10,7 +10,6 @@ use sqlty_ffi::{
     sqlty_severities, Answer, Project,
 };
 
-/// A project directory with `files`, named after the test.
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("sqlty-ffi-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("creates the project");
