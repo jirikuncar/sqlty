@@ -96,14 +96,12 @@ SELECT (SELECT b.id FROM b WHERE b.a_id = a.id) FROM a
 -- inferred: tuple[int | None]
 ```
 
-`LATERAL`:
+With `LATERAL`:
 
 ```sql
 SELECT l.m FROM a, LATERAL (SELECT a.n * 2 AS m) l
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT l.label FROM a x CROSS JOIN LATERAL (SELECT x.label) l
 -- inferred: tuple[str | None]
 ```

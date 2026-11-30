@@ -71,7 +71,7 @@ _MISPLACED = re.compile(rf"^\s*#\s+({'|'.join(SQL_KINDS)}):")
 _TRAILING_ERROR = re.compile(r"^(.*?\S)\s+#\s+error(\[[^\]]*\])?:(?: (.*))?$")
 _FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_LABEL = re.compile(r"^`([^`]+)`:\s*$")
+_LABEL = re.compile(r"^`([\w./-]+\.\w+)`:\s*$")
 _DIRECTIVE = re.compile(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$")
 
 

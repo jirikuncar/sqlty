@@ -28,7 +28,7 @@ static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$").unwrap());
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([^`]+)`:\s*$").unwrap());
+static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([\w./-]+\.\w+)`:\s*$").unwrap());
 static DIRECTIVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$").unwrap());
 

@@ -172,6 +172,17 @@ def test_a_sql_block_holds_a_query_per_assertion_run(tmp_path: Path) -> None:
     ]
 
 
+def test_only_a_file_name_labels_a_block(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "## A\n\n`pkg/db.py`:\n\n```py\nx = 1\n```\n\n`SELECT *`:\n\n"
+        "```sql\nSELECT 1\n-- inferred: x\n```\n",
+    )
+    (section,) = parse(path)
+    assert list(section.files) == ["pkg/db.py"]
+    assert [u.code.text for u in section.units] == ["SELECT 1"]
+
+
 def test_config_and_files_are_inherited(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
