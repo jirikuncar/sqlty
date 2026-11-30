@@ -314,6 +314,7 @@ SET lock_timeout = '1s';
 ALTER TABLE events ATTACH PARTITION events_rest DEFAULT;
 -- error: [constraint-scan] "a new partition of `events` scans its default partition `events_rest`"
 CREATE TABLE events_10 PARTITION OF events FOR VALUES FROM ('2026-10-01') TO ('2026-11-01');
+```
 
 ## TRUNCATE CASCADE of a table no foreign key references
 
