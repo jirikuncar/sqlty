@@ -6,8 +6,8 @@ use std::sync::Arc;
 use sqlparser::ast::{
     AlterTable, AlterType, ArgMode, ColumnOption, CommentDef, CreateFunction, CreateTable,
     CreateTableLikeKind, CreateTableOptions, CreateView, DataType, Expr, ForeignKeyConstraint,
-    FunctionCalledOnNull, FunctionReturnType, Ident, ObjectName, ObjectType, Query, SqlOption,
-    Statement, TableConstraint, Visit, Visitor,
+    FunctionCalledOnNull, FunctionReturnType, Ident, ObjectName, ObjectType, Query, Spanned,
+    SqlOption, Statement, TableConstraint, Visit, Visitor,
 };
 
 use crate::analyzer::{
@@ -33,6 +33,7 @@ pub(super) struct RawTable {
     pub(super) unknown: bool,
     pub(super) nonnull_groups: Vec<Vec<String>>,
     pub(super) checks: Vec<Expr>,
+    pub(super) named_checks: Option<Box<NamedChecks>>,
     pub(super) row_triggers: Vec<(String, RowEvents)>,
     pub(super) foreign_keys: Vec<RawForeignKey>,
     pub(super) unique: Vec<RawUnique>,
@@ -41,6 +42,9 @@ pub(super) struct RawTable {
     pub(super) row_security_at: Range<usize>,
     pub(super) policies: Vec<Policy>,
 }
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct NamedChecks(pub(super) Vec<(String, Expr)>);
 
 #[derive(Clone, PartialEq)]
 pub(super) struct RawUnique {
@@ -607,6 +611,23 @@ impl Loader {
                 }
             }
         }
+        let last_column = create.columns.last().map(|c| c.name.span.start);
+        let declared_first = create.constraints.iter().any(|c| match (c, last_column) {
+            (TableConstraint::Check(check), Some(column)) => {
+                let at = check.expr.span().start;
+                (at.line, at.column) < (column.line, column.column)
+            }
+            _ => false,
+        });
+        if self.postgres
+            && table.parents.is_empty()
+            && likes.is_empty()
+            && create.like.is_none()
+            && !declared_first
+        {
+            table.named_checks = Some(Box::default());
+        }
+        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
         for def in &create.columns {
             for option in &def.options {
                 if let ColumnOption::Check(check) = &option.option {
@@ -614,6 +635,8 @@ impl Loader {
                         .nonnull_groups
                         .extend(nonnull_groups(&check.expr, self.dialect));
                     table.checks.extend(discriminating(&check.expr));
+                    let name = check.name.as_ref().or(option.name.as_ref());
+                    name_check(&mut table, bare, name, &check.expr, self.dialect);
                 }
             }
         }
@@ -624,6 +647,8 @@ impl Loader {
                     .nonnull_groups
                     .extend(nonnull_groups(&check.expr, self.dialect));
                 table.checks.extend(discriminating(&check.expr));
+                let name = check.name.as_ref();
+                name_check(&mut table, bare, name, &check.expr, self.dialect);
             }
             if let TableConstraint::PrimaryKey(pk) = constraint {
                 if let ([key], SqlDialect::Sqlite) = (pk.columns.as_slice(), self.dialect) {
@@ -1332,4 +1357,61 @@ fn table_comment(create: &CreateTable) -> Option<Box<str>> {
         })
         .filter(|text| !text.is_empty())
         .map(|text| text.as_str().into())
+}
+
+pub(super) fn name_check(
+    table: &mut RawTable,
+    bare: &str,
+    name: Option<&Ident>,
+    expr: &Expr,
+    dialect: SqlDialect,
+) {
+    let Some(named) = table.named_checks.as_deref_mut() else {
+        return;
+    };
+    let name = match name {
+        Some(name) => fold(name, dialect),
+        None => {
+            let mut read = FxHashSet::default();
+            let _ = expr.visit(&mut ColumnsRead(&mut read, dialect));
+            let mut read = table.columns.iter().filter(|c| read.contains(&c.name));
+            let base = match (read.next(), read.next()) {
+                (Some(only), None) => format!("{bare}_{}_check", only.name),
+                _ => format!("{bare}_check"),
+            };
+            let taken = |name: &str| named.0.iter().any(|(own, _)| own == name);
+            let mut name = base.clone();
+            for n in 1.. {
+                if !taken(&name) {
+                    break;
+                }
+                name = format!("{base}{n}");
+            }
+            name
+        }
+    };
+    if name.len() > 63 {
+        table.named_checks = None;
+        return;
+    }
+    named.0.push((name, expr.clone()));
+}
+
+struct ColumnsRead<'a>(&'a mut FxHashSet<String>, SqlDialect);
+
+impl Visitor for ColumnsRead<'_> {
+    type Break = ();
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        match expr {
+            Expr::Identifier(ident) => {
+                self.0.insert(fold(ident, self.1));
+            }
+            Expr::CompoundIdentifier(parts) => {
+                self.0.extend(parts.last().map(|part| fold(part, self.1)));
+            }
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    }
 }
