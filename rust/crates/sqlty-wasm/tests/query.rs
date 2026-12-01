@@ -20,8 +20,8 @@ fn query_types_bare_sql_and_its_parameters() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "INT", "python_type": "int", "nullable": false},
-                {"name": "email", "sql_type": "TEXT", "python_type": "str", "nullable": true},
+                {"name": "id", "sql_type": "INT", "python_type": "int", "nullable": false, "json": null},
+                {"name": "email", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null},
             ],
             "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null}],
             "diagnostics": [],
@@ -159,4 +159,29 @@ fn severities_are_those_the_config_sets() {
     assert_eq!(severities["column-name-mismatch"], "ignore");
     assert_eq!(severities["nullable-mismatch"], "warn");
     assert_eq!(severities["column-count-mismatch"], "error");
+}
+
+#[test]
+fn query_answers_the_shape_of_json_the_query_builds() {
+    let sql = "SELECT json_build_object('id', id, 'email', email) AS j, json_agg(name) AS names, \
+               jsonb_object_agg(name, id) AS ids, '{}'::json AS doc FROM users GROUP BY id";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let shapes: Vec<&Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| &column["json"])
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            &json!({"object": [
+                {"name": "id", "value": {"shape": "number", "nullable": false}, "optional": false},
+                {"name": "email", "value": {"shape": "string", "nullable": true}, "optional": false},
+            ]}),
+            &json!({"array": {"shape": "string", "nullable": false}}),
+            &json!({"map": {"shape": "number", "nullable": false}}),
+            &json!({"object": []}),
+        ]
+    );
 }

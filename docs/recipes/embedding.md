@@ -58,7 +58,7 @@ alone gets `{ need: "schema" }` once the engine no longer holds it.
 ```js
 const schema = "CREATE TABLE users (id integer PRIMARY KEY, name text NOT NULL);";
 const answer = sqlty({ op: "query", sql: "SELECT name FROM users WHERE id = $1", schema, schema_key: "v1" });
-answer.columns; // [{ name: "name", sql_type: "TEXT", python_type: "str", nullable: false }]
+answer.columns; // [{ name: "name", sql_type: "TEXT", python_type: "str", nullable: false, json: null }]
 answer.params; // [{ index: 1, name: null, sql_type: "INT", nullable: null }]
 ```
 

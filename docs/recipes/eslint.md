@@ -125,6 +125,7 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 | an enum, a `text` column with a `CHECK (col IN (...))` | `'a' \| 'b'` | `'a' \| 'b'` |
 | an array of an enum | `('a' \| 'b')[]` | `string`, the array's literal text |
 | `json`, `jsonb` | `unknown` | `unknown` |
+| JSON the query builds (`json_build_object`, `json_agg`, `to_json(row)`) | its shape, such as `{ id: number; at: string }` | the same |
 | `bytea` | `Buffer` | `Buffer` |
 
 `overrides.types` changes one, such as `bigint` for a postgres.js client created with
