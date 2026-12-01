@@ -274,6 +274,23 @@ def test_a_schema_file_baseline_outside_a_repository(tmp_path: Path) -> None:
     assert server.published() == {}
 
 
+def test_a_changed_schema_file_baseline_is_read_again(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text(NEW_SCHEMA)
+    (tmp_path / "old.sql").write_text(NEW_SCHEMA)
+    with Server(tmp_path) as server:
+        server.start(tmp_path, {"breaking": {"against": "old.sql"}})
+        q = tmp_path / "q.py"
+        assert sourced(server.check(q, NEW_CODE), "forward") == []
+        (tmp_path / "old.sql").write_text(OLD_SCHEMA)
+        changes = [{"uri": (tmp_path / "old.sql").as_uri(), "type": 2}]
+        server.send({"method": "workspace/didChangeWatchedFiles", "params": {"changes": changes}})
+        found = server.check(q, NEW_CODE + "\n")
+    assert [d["message"] for d in sourced(found, "forward")] == [
+        "column `handle` does not exist in `users` (with the schema of old.sql)"
+    ]
+
+
 @pytest.mark.parametrize("direction", ["forward", "backward"])
 def test_one_direction(repo: Path, direction: str) -> None:
     with Server(repo) as server:

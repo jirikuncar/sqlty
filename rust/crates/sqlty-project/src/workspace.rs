@@ -254,24 +254,12 @@ impl Workspace {
         let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
         let kept = plain(&module)
             && (self.modules.get(path)).is_some_and(|old| plain(old) && old.names == module.names);
+        self.configured.clear();
         if kept {
             let (names, source) = (&module.names, &module.source);
             self.index = self.index.take().map(|index| index.replaced(names, source));
-            let reads = |function: &Function| {
-                let module = function
-                    .import_path
-                    .rsplit_once('.')
-                    .map_or("", |(module, _)| module);
-                names.iter().any(|name| module.starts_with(name.as_str()))
-            };
-            self.configured
-                .retain(|(functions, _), _| !functions.iter().any(reads));
-            for index in self.configured.values_mut() {
-                *index = index.replaced(names, source);
-            }
         } else {
             self.index = None;
-            self.configured.clear();
         }
         if self.modules.insert(path.to_path_buf(), module).is_none() {
             self.order.push(path.to_path_buf());
@@ -279,28 +267,16 @@ impl Workspace {
     }
 
     /// Read again what changed on the disk at `paths`, as an editor's file watcher reports
-    /// it: a module alone; a `.sql` file the settings and schemas; any other file, as a
-    /// configuration, also the set of modules, keeping those whose text did not change.
+    /// it: a `.sql` file the settings and schemas; any other file, as a configuration, also
+    /// the set of modules, keeping those still collected (open buffers are their own).
     pub fn changed(&mut self, paths: &[PathBuf]) -> Result<(), String> {
-        let (modules, others): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
-            .iter()
-            .partition(|path| self.modules.contains_key(*path));
-        for path in modules {
-            match self.decoded(path) {
-                Ok(text) => self.update(path, &text),
-                Err(_) => self.forget(std::slice::from_ref(path)),
-            }
-        }
-        if others.is_empty() {
-            return Ok(());
-        }
         self.directories.clear();
         self.configs
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
         self.schemas.age();
-        if others
+        if paths
             .iter()
             .all(|path| path.extension().is_some_and(|ext| ext == "sql"))
         {
@@ -309,31 +285,28 @@ impl Workspace {
         self.discovery.forget();
         let collected = self.collect(self.force_exclude)?;
         let kept: HashSet<&PathBuf> = collected.iter().collect();
-        let gone: Vec<PathBuf> = (self.order.iter())
-            .filter(|path| !kept.contains(path))
-            .cloned()
+        self.order.retain(|path| kept.contains(path));
+        self.unreadable.retain(|(path, _)| kept.contains(path));
+        if self.order.len() < self.modules.len() {
+            self.modules.retain(|path, _| kept.contains(path));
+            self.index = None;
+            self.configured.clear();
+        }
+        let unread: HashSet<PathBuf> = self
+            .unreadable
+            .iter()
+            .map(|(path, _)| path.clone())
             .collect();
-        self.forget(&gone);
         for path in collected {
-            if !self.modules.contains_key(&path) {
-                if let Ok(text) = self.decoded(&path) {
-                    self.update(&path, &text);
-                }
+            if self.modules.contains_key(&path) || unread.contains(&path) {
+                continue;
+            }
+            match self.decoded(&path) {
+                Ok(text) => self.update(&path, &text),
+                Err(why) => self.unreadable.push((path, why)),
             }
         }
         Ok(())
-    }
-
-    fn forget(&mut self, paths: &[PathBuf]) {
-        if paths.is_empty() {
-            return;
-        }
-        for path in paths {
-            self.modules.remove(path);
-        }
-        self.order.retain(|path| self.modules.contains_key(path));
-        self.index = None;
-        self.configured.clear();
     }
 
     fn module(&self, path: &Path, text: Arc<str>, parse: bool) -> Module {

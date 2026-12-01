@@ -1237,15 +1237,24 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
                 .collect()
         };
         let mut opened = open_disk(&root);
-        let read = (workspace.files().to_vec(), found(workspace));
-        assert_eq!(read, (opened.files().to_vec(), found(&mut opened)));
-        steps.push(read.1);
+        let read = (
+            workspace.files().to_vec(),
+            workspace.unreadable().to_vec(),
+            found(workspace),
+        );
+        let fresh = (
+            opened.files().to_vec(),
+            opened.unreadable().to_vec(),
+            found(&mut opened),
+        );
+        assert_eq!(read, fresh);
+        steps.push((read.1.len(), read.2));
     };
     let unknown = "q = \"--sql\\nSELECT nope FROM users\"\n";
     let names = "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL);";
     let excluded = "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"app/a.py\"]\n";
     change(&mut workspace, "schema.sql", Some(names));
-    change(&mut workspace, "app/a.py", Some(unknown));
+    fs::write(root.join("app/c.py"), b"\xff").expect("writes");
     change(&mut workspace, "app/b.py", Some(unknown));
     change(&mut workspace, "pyproject.toml", Some(excluded));
     change(&mut workspace, "app/b.py", None);
@@ -1254,11 +1263,33 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
     assert_eq!(
         steps,
         [
-            vec![vec!["stale-rewrite"]],
-            vec![unknown.clone()],
-            vec![unknown.clone(), unknown.clone()],
-            vec![unknown],
-            vec![],
+            (0, vec![vec!["stale-rewrite"]]),
+            (1, vec![vec!["stale-rewrite"], unknown.clone()]),
+            (1, vec![unknown]),
+            (1, vec![]),
         ]
     );
+}
+
+#[test]
+fn an_edit_reads_again_a_configured_function_reexported_from_the_edited_module() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n\n[[tool.sqlty.functions]]\nimport-path = \"app.api.fetch\"\nquery-param = \"query\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/app/__init__.py", ""),
+        ("/repo/app/api.py", "from app.db import fetch\n"),
+        ("/repo/app/db.py", "def fetch(query: str, other: str = \"\") -> list: ...\n"),
+    ]);
+    let usage = Path::new("/repo/app/use.py");
+    let call = "from app.api import fetch\n\nfetch(\"SELECT nope FROM users\")\n";
+    let found = workspace.check(usage, call).expect("checks");
+    assert_eq!(rules(&found), ["unknown-column"]);
+    let moved = "def fetch(other: str, query: str = \"\") -> list: ...\n";
+    workspace
+        .check(Path::new("/repo/app/db.py"), moved)
+        .expect("checks");
+    assert!(workspace.check(usage, call).expect("checks").is_empty());
 }

@@ -113,7 +113,7 @@ impl Workspace for RustWorkspace {
     }
 
     fn changed(&mut self, paths: &[PathBuf]) -> bool {
-        self.workspace.changed(paths).is_ok()
+        self.baseline.is_none() && self.workspace.changed(paths).is_ok()
     }
 
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
