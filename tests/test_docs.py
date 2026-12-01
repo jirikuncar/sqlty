@@ -365,13 +365,18 @@ def test_page_fits_search_results(page: Path) -> None:
         )
     else:
         title = (
-            "SQLTy: type-safe raw SQL for Python"
+            "SQLTy: type checker and linter for raw SQL"
             if page.name == "index.md" and page.parent.name == "docs"
             else f"{heading} - SQLTy"
         )
         description = meta["description"]
     assert len(title) <= 60
     assert 25 <= len(description) <= 160
+
+
+def test_home_heading_is_text() -> None:
+    heading = re.search(r"^# (.+?)(?: \{.*\})?$", (ROOT / "docs/index.md").read_text(), re.M)[1]
+    assert heading == "SQLTy: type checker and linter for raw SQL"
 
 
 @pytest.mark.parametrize("page", MARKDOWN, ids=[str(p.relative_to(ROOT)) for p in MARKDOWN])
