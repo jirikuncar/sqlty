@@ -225,9 +225,12 @@ more than 32 values is not tracked: the column is the plain type. Not tracked ei
 `CHECK` in MySQL (before 8.0.16 it is parsed and ignored), `CHAR(n)` columns with a value
 shorter than `n` (PostgreSQL pads it), columns with a collation that may equate strings
 (`COLLATE NOCASE`, any `COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a
-`CHECK ... NOT VALID`. After
-`ALTER TABLE ... DROP CONSTRAINT` the table's columns, and the text and integer columns of
-the views declared so far, lose their values, as constraints are not followed by name; a MySQL
+`CHECK ... NOT VALID`. In PostgreSQL, `ALTER TABLE ... DROP CONSTRAINT` forgets the values
+of the `CHECK` it names, found by the name PostgreSQL gives it, and keeps the others. When
+sqlty cannot tell the name (another dialect, a table that inherits or copies its columns, a
+column changed by an `ALTER TABLE`, a `CHECK ... NOT VALID` added), the table's columns lose
+their values. The text and integer columns of the views declared so far lose theirs on any
+`DROP CONSTRAINT`; a MySQL
 `ALTER TABLE ... MODIFY` or `CHANGE` makes the table unknown, and an `ALTER DOMAIN` that changes a constraint leaves the domain's
 type unknown.
 
