@@ -25,8 +25,10 @@ other columns, and `orders` has none, so its `id` covers nothing. `*` and `t.*` 
 column of their tables, and a whole-row reference such as `row_to_json(o)` reads them all, so
 each must be grouped. Columns of derived tables and CTEs have no primary key to group by.
 
-A position in parentheses is a position, as PostgreSQL reads it. `*` over a `JOIN ... USING` is
-not judged. Aggregates, window functions and subqueries hold their own columns, a column of an
+A position in parentheses is a position, as PostgreSQL reads it. `*` over a `JOIN ... USING` or
+`NATURAL JOIN` selects the merged column from the left table, so grouping by it or by the left
+table's column covers it; the right table's own columns must still be grouped. A `RIGHT` or `FULL`
+merge takes the column from the right or from both, and is not judged. Aggregates, window functions and subqueries hold their own columns, a column of an
 unknown table is not judged, and a column of the outer query is grouped, or not, by the outer
 query.
 
@@ -62,6 +64,14 @@ e = SQL[tuple[int, int]]("--sql\nWITH t AS (SELECT total FROM orders) SELECT tot
 # error: [ungrouped-column] "column `unnamed_subquery.n` must appear in GROUP BY"
 f = SQL[tuple[int, int, int]]("--sql\nSELECT orders.id, n, count(*) FROM orders, (SELECT 1 AS n) GROUP BY orders.id")
 
+# error: [ungrouped-column] "column `orders.total` must appear in GROUP BY"
+a = SQL[tuple[int, str, str | None, int, str, int]]("--sql\nSELECT * FROM users JOIN orders USING (id) GROUP BY id, user_id, status")
+# error: [ungrouped-column] "column `users.name` must appear in GROUP BY"
+# error: [ungrouped-column] "column `users.team` must appear in GROUP BY"
+b = SQL[tuple[int, int, str, int, str, str | None]]("--sql\nSELECT * FROM orders JOIN users USING (id) GROUP BY orders.id, user_id, status, total")
+# error: [ungrouped-column] "column `orders.id` must appear in GROUP BY"
+c = SQL[tuple[int, int, str, int, str, str | None]]("--sql\nSELECT * FROM orders JOIN users USING (id) GROUP BY users.id, user_id, status, total")
+
 # Grouped, not reported:
 a = SQL[tuple[str, int]]("--sql\nSELECT status, sum(total) FROM orders GROUP BY status")
 b = SQL[tuple[str, int]]("--sql\nSELECT o.status, sum(total) FROM orders AS o GROUP BY status")
@@ -78,6 +88,9 @@ b = SQL[tuple[str, int]]("--sql\nSELECT row_to_json(u)::text, count(*) FROM user
 c = SQL[tuple[int, int, str, int]]("--sql\nSELECT * FROM orders GROUP BY id, user_id, status, total")
 d = SQL[tuple[str, int]]("--sql\nSELECT row_to_json(o)::text, count(*) FROM orders o GROUP BY o")
 e = SQL[tuple[int, str, str | None, int, str, int]]("--sql\nSELECT * FROM users JOIN orders USING (id) GROUP BY users.id, user_id, status, total")
+f = SQL[tuple[int, str, str | None, int, str, int]]("--sql\nSELECT * FROM users NATURAL JOIN orders GROUP BY users.id, user_id, status, total")
+g = SQL[tuple[int, str, str | None, int | None, str | None, int | None]]("--sql\nSELECT * FROM users LEFT JOIN orders USING (id) GROUP BY id, user_id, status, total")
+h = SQL[tuple[int, str | None, str | None, int, str, int]]("--sql\nSELECT * FROM users RIGHT JOIN orders USING (id) GROUP BY id")
 
 a = SQL[tuple[int, int]]("--sql\nSELECT count(*), max(total) FROM orders")
 b = SQL[tuple[int, int]]("--sql\nSELECT user_id, rank() OVER (ORDER BY user_id) FROM orders")

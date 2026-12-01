@@ -26,7 +26,8 @@ call passes:
   holds (an enum or a `CHECK` list) is reported: the database rejects the
   write, or the comparison matches no row. The parameter must be stored in the
   column, or compared with it by `=` or `IN` only. PostgreSQL and SQLite only,
-  as MySQL compares without case.
+  as MySQL compares without case. For a PostgreSQL `CHAR(n)` column, trailing
+  spaces don't count, as the server drops them.
 
 A type alias (`X = T`, `X: TypeAlias = T` or `type X = T`, in the module or
 imported) is checked as the type `T` it names. Each member of a union
