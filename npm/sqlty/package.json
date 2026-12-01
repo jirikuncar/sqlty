@@ -4,13 +4,22 @@
   "description": "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, no ORM or database needed",
   "keywords": [
     "sql",
+    "raw-sql",
     "python",
     "type-checking",
+    "type-safety",
+    "static-analysis",
     "linter",
+    "sql-linter",
+    "cli",
     "language-server",
+    "lsp",
+    "mypy",
+    "pyright",
     "postgresql",
     "sqlite",
-    "mysql"
+    "mysql",
+    "migrations"
   ],
   "homepage": "https://sqlty.kuncar.dev/",
   "bugs": "https://github.com/jirikuncar/sqlty/issues",
