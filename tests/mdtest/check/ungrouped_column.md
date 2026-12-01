@@ -92,7 +92,10 @@ d = SQL[tuple[str, int]]("--sql\nSELECT row_to_json(o)::text, count(*) FROM orde
 e = SQL[tuple[int, str, str | None, int, str, int]]("--sql\nSELECT * FROM users JOIN orders USING (id) GROUP BY users.id, user_id, status, total")
 f = SQL[tuple[int, str, str | None, int, str, int]]("--sql\nSELECT * FROM users NATURAL JOIN orders GROUP BY users.id, user_id, status, total")
 g = SQL[tuple[int, str, str | None, int | None, str | None, int | None]]("--sql\nSELECT * FROM users LEFT JOIN orders USING (id) GROUP BY id, user_id, status, total")
-h = SQL[tuple[int, str | None, str | None, int, str, int]]("--sql\nSELECT * FROM users RIGHT JOIN orders USING (id) GROUP BY id")
+h = SQL[tuple[int, str, str | None, int, str, int]]("--sql\nSELECT * FROM users JOIN orders o(id, uid) USING (id) GROUP BY id, uid, status, total")
+
+# Not judged, though PostgreSQL reports `users.name`:
+a = SQL[tuple[int, str | None, str | None, int, str, int]]("--sql\nSELECT * FROM users RIGHT JOIN orders USING (id) GROUP BY id")
 
 a = SQL[tuple[int, int]]("--sql\nSELECT count(*), max(total) FROM orders")
 b = SQL[tuple[int, int]]("--sql\nSELECT user_id, rank() OVER (ORDER BY user_id) FROM orders")

@@ -6,6 +6,7 @@ use sqlparser::ast::{
     Visit, Visitor,
 };
 
+use super::aliases::Named;
 use super::dialect::SqlDialect;
 use super::functions::{function_name, positional_args};
 use super::names::object_name;
@@ -149,17 +150,25 @@ impl Analyzer<'_> {
 
     fn check_merged_star(&self, grouped: &Grouped, from: &[TableWithJoins], scope: &Scope) {
         for (reference, column) in self.merged_star_references(from, scope).unwrap_or_default() {
-            let Some(table) = scope
-                .find(&reference)
-                .and_then(|source| source.table.named())
-            else {
+            let Some(source) = scope.find(&reference) else {
                 continue;
+            };
+            let Some(table) = source.table.named() else {
+                continue;
+            };
+            let original = match source
+                .renames
+                .as_ref()
+                .map(|renames| renames.named(&column))
+            {
+                Some(Named::From(original)) => original,
+                _ => &column,
             };
             let columns = match self.virtual_columns(table) {
                 Some(_) => &[][..],
                 None => self.schema.table(table).unwrap_or_default(),
             };
-            if !grouped.covers(&reference, &column)
+            if !grouped.covers(&reference, original)
                 && !Self::groups_primary_key(grouped, &reference, columns)
             {
                 self.record_ungrouped(&reference, &column);
