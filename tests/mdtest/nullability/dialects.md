@@ -1,4 +1,4 @@
-# Nullability: MySQL and SQLite expressions
+# Nullability: MySQL, SQLite and DuckDB expressions
 
 The rules that do not depend on PostgreSQL syntax hold in every dialect; the ones
 that differ follow each database.
@@ -237,4 +237,25 @@ schema = "schema.sql"
 ```sql
 SELECT sqrt(x), ln(x), log(x), log(2, x), log2(x), log10(x), acos(x), asin(x), atan(x), pow(x, 2) FROM m
 -- inferred: tuple[float | None, float | None, float | None, float | None, float | None, float | None, float | None, float | None, float, float | None]
+```
+
+## DuckDB functions of TIMESTAMPTZ are NULL only for a NULL argument
+
+`to_timestamp` and `generate_series` over `TIMESTAMPTZ` return NULL only when an argument is.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (epoch DOUBLE NOT NULL, maybe DOUBLE, at TIMESTAMPTZ NOT NULL);
+```
+
+```sql
+SELECT to_timestamp(epoch) AS a, to_timestamp(maybe) AS b, generate_series(at, at, INTERVAL 1 DAY) AS c FROM t
+-- inferred: tuple[datetime.datetime, datetime.datetime | None, list[datetime.datetime]]
 ```
