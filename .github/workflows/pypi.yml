@@ -522,7 +522,7 @@ jobs:
   # A run by hand packs and checks every package without publishing it.
   publish-to-npm:
     name: Publish to npm
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
     needs: [reuse, build-binaries]
     runs-on: ubuntu-latest
     environment:
@@ -560,7 +560,8 @@ jobs:
           DRY_RUN: ${{ github.event_name != 'release' && '--dry-run' || '' }}
         run: |
           version=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
-          for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
+          packages=$(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm)
+          for package in $packages; do
             name=$(node -p "require('./$package/package.json').name")
             # npm refuses the unscoped name as too close to sqlite until it grants an exception.
             [ "$name" = sqlty ] && continue
@@ -836,7 +837,8 @@ jobs:
           [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist/tarballs
-          for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
+          packages=$(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm)
+          for package in $packages; do
             (cd "$package" && npm pack --silent --pack-destination "$GITHUB_WORKSPACE/dist/tarballs")
           done
           formulae=sqlty
