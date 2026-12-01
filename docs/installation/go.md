@@ -19,7 +19,7 @@ database is needed.
 go get github.com/jirikuncar/sqlty/go
 ```
 
-It needs Go 1.25 or newer, and gives `sqlty.SQL` and `pgxq`, which runs the queries with
+It needs Go 1.26 or newer, and gives `sqlty.SQL` and `pgxq`, which runs the queries with
 pgx v5. Neither links the engine.
 
 ## 2. Point it at your schema
@@ -43,7 +43,7 @@ From the next release, on macOS and Linux with glibc 2.35 or newer:
 brew install jirikuncar/sqlty/sqlty-vet
 ```
 
-A release runs on Go 1.25 up to the newest Go of its day. `go vet` rejects every package
+A release runs on Go 1.26 up to the newest Go of its day. `go vet` rejects every package
 of a newer Go than built the tool, so after a Go release, take the next sqlty release or
 build it from a checkout.
 
