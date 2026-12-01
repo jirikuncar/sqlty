@@ -19,8 +19,8 @@ const DRIVERS: [Driver; 2] = [
     Driver {
         name: "psycopg",
         dialect: "postgres",
-        convert: "import os, re, psycopg\n\
-            def convert(query, args):\n    if not args and re.search('%[s(]', query.replace('%%', '')):\n        raise ValueError(query)\n    with psycopg.connect(os.environ['SQLTY_PG_DSN']) as conn:\n        psycopg.ClientCursor(conn).mogrify(query, args)\n",
+        convert: "import os, psycopg\n\
+            def convert(query, args):\n    with psycopg.connect(os.environ['SQLTY_PG_DSN']) as conn:\n        psycopg.ClientCursor(conn).mogrify(query, args)\n",
     },
     Driver {
         name: "rustmy",
@@ -75,8 +75,14 @@ fn calls_fail_where_the_driver_fails() {
         );
     }
     let server = std::env::var_os("SQLTY_PG_DSN").is_some();
-    if !server {
-        eprintln!("calls_fail_where_the_driver_fails: set SQLTY_PG_DSN to check psycopg calls");
+    match server {
+        true => {
+            python::run("import os, psycopg\npsycopg.connect(os.environ['SQLTY_PG_DSN']).close()")
+                .expect("connects to SQLTY_PG_DSN")
+        }
+        false => {
+            eprintln!("calls_fail_where_the_driver_fails: set SQLTY_PG_DSN to check psycopg calls")
+        }
     }
     check(case, |(at, sql, args)| {
         let driver = &DRIVERS[at];
