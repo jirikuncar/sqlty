@@ -373,6 +373,22 @@ jobs:
           name: binary-vet-${{ matrix.package }}
           path: dist/
 
+  built:
+    name: Check every artifact was built
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    needs: [reuse, build-wheels, build-sdist, build-binaries, build-sqlty-vet, build-wasm, build-eslint-plugin]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          REUSED: ${{ needs.reuse.outputs.run-id != '' }}
+        run: |
+          echo "$NEEDS" | jq -re --argjson reused "$REUSED" '
+            del(.reuse) | to_entries
+            | map(select(.value.result != "success"
+                and (.value.result != "skipped" or ($reused | not) or (.key | IN("build-wasm", "build-eslint-plugin")))))
+            | if length == 0 then "all built" else (map("::error::\(.key): \(.value.result)\n") | add | halt_error) end'
+
   # pkg.go.dev and `go get` find the Go module of a release by its go/ tag.
   tag-go-module:
     name: Tag the Go module
@@ -398,7 +414,7 @@ jobs:
   release-sqlty-vet:
     name: Release sqlty-vet
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.tag-go-module.result == 'success' }}
-    needs: [reuse, build-sqlty-vet, tag-go-module]
+    needs: [reuse, built, build-sqlty-vet, tag-go-module]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -475,7 +491,7 @@ jobs:
   publish-to-pypi:
     name: Publish to PyPI
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'release' && github.event.action == 'published') }}
-    needs: [reuse, build-wheels, build-sdist]
+    needs: [reuse, built, build-wheels, build-sdist]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -498,7 +514,7 @@ jobs:
   publish-to-testpypi:
     name: Publish to TestPyPI
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch') }}
-    needs: [reuse, build-wheels, build-sdist]
+    needs: [reuse, built, build-wheels, build-sdist]
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -524,7 +540,7 @@ jobs:
   publish-to-npm:
     name: Publish to npm
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-binaries]
+    needs: [reuse, built, build-binaries]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -619,7 +635,7 @@ jobs:
   publish-wasm-to-npm:
     name: Publish @sqlty/wasm to npm
     if: github.event_name == 'release' && github.event.action == 'published'
-    needs: build-wasm
+    needs: [built, build-wasm]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -703,7 +719,7 @@ jobs:
   publish-eslint-plugin-to-npm:
     name: Publish @sqlty/eslint-plugin to npm
     if: github.event_name == 'release' && github.event.action == 'published'
-    needs: [build-eslint-plugin, publish-wasm-to-npm]
+    needs: [built, build-eslint-plugin, publish-wasm-to-npm]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -795,8 +811,8 @@ jobs:
   # pushing them.
   publish-to-homebrew:
     name: Update the Homebrew tap
-    if: ${{ !cancelled() && needs.publish-to-npm.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-sqlty-vet, publish-to-npm, release-sqlty-vet]
+    if: ${{ !cancelled() && needs.built.result == 'success' && needs.publish-to-npm.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
+    needs: [reuse, built, build-sqlty-vet, publish-to-npm, release-sqlty-vet]
     runs-on: ubuntu-latest
     environment:
       name: homebrew
