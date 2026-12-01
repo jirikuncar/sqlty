@@ -72,8 +72,9 @@ mod writes;
 pub(crate) use api::load_schema;
 pub use api::{
     analyze_query, analyze_select, analyze_with_diagnostics, composite_columns, infer_type,
-    load_schema_on_pool, load_schema_with_overrides, load_schema_with_skipped, param_conflicts,
-    parse, parse_error, returns_rows, row_type, statement_ranges, Parsed,
+    load_schema_on_pool, load_schema_with_overrides, load_schema_with_skipped,
+    load_schemas_on_pool, param_conflicts, parse, parse_error, returns_rows, row_type,
+    statement_ranges, Parsed,
 };
 pub(crate) use api::{typed, view_columns};
 pub use complete::{complete, Candidate, CandidateKind, Completions};
@@ -121,6 +122,14 @@ impl SchemaColumn {
             },
             None => from_sql_type(&self.sql_type, dialect),
         }
+    }
+
+    fn param_typed(&self, dialect: SqlDialect) -> Typed {
+        let mut typed = self.typed(dialect);
+        if typed.values.is_none() {
+            typed.values = self.checked.clone();
+        }
+        typed
     }
 
     fn output_name(&self) -> String {

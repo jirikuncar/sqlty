@@ -347,10 +347,6 @@ def flatten(result: dict) -> dict[str, tuple[str, float]]:
             flat[f"{name}.{kind}"] = ("time", m[time_key] / cal)
         if "rss_mb" in m:
             flat[f"{name}.rss"] = ("rss", m["rss_mb"])
-    for fn in ("analyze_select", "analyze_params", "analyze_query"):
-        timings = [us for name, us in result["micro_us"].items() if name.startswith(fn + ".")]
-        if timings:
-            flat[f"micro.{fn}.total"] = ("time", sum(timings) * 1e-6 / cal)
     return flat
 
 

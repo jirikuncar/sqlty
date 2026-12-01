@@ -20,6 +20,7 @@ pub(super) struct Policy {
     at: Range<usize>,
 }
 
+#[derive(Clone)]
 pub(super) enum Change {
     Create(CreatePolicy),
     Alter(AlterPolicy),

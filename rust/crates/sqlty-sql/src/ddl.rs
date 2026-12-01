@@ -148,7 +148,7 @@ fn significant(piece: &Piece) -> bool {
 
 pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RowTrigger {
     pub name: Vec<String>,
     pub table: Vec<String>,

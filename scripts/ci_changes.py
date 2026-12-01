@@ -115,7 +115,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ],
         ["sqlty-wasm", "sqlty-lsp"],
     ),
-    "go": (["go/**", "Makefile"], ["sqlty-ffi"]),
+    "go": (["go/**", "Makefile", "scripts/check_go_fixes.sh"], ["sqlty-ffi"]),
     "site": (
         [
             "docs/**",
