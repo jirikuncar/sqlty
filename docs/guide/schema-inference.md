@@ -222,8 +222,8 @@ orders = "--sql\nSELECT status, note, CASE WHEN id > 1 THEN 'late' ELSE 'early' 
 A computed value (arithmetic, `upper(col)`, `col || 'x'`, `SUM`) is the plain `str` or
 `int` again, so the values are always a superset of what the query can return. A set of
 more than 32 values is not tracked: the column is the plain type. Not tracked either: a
-`CHECK` in MySQL (before 8.0.16 it is parsed and ignored), `CHAR(n)` columns with a value
-shorter than `n` (PostgreSQL pads it), columns with a collation that may equate strings
+`CHECK` in MySQL (before 8.0.16 it is parsed and ignored), the rows of `CHAR(n)` columns
+with a value shorter than `n` (PostgreSQL pads it, but their parameters are checked), columns with a collation that may equate strings
 (`COLLATE NOCASE`, any `COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a
 `CHECK ... NOT VALID`. In PostgreSQL, `ALTER TABLE ... DROP CONSTRAINT` forgets the values
 of the `CHECK` it names, found by the name PostgreSQL gives it, and keeps the others. When

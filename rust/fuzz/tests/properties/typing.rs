@@ -203,9 +203,8 @@ fn literal_parameters_are_reported_where_the_column_rejects_them() {
             .filter(|(rule, _)| *rule == "params-type-mismatch")
             .flat_map(|(_, message)| never(message))
             .collect();
-        let judged = !column.schema.contains("CHAR(");
         prop_assert!(
-            reported.is_subset(&rejected) && (!judged || reported == rejected),
+            reported == rejected,
             "reported {:?}, the server rejects {:?}\n{}\n{}\n{:?}",
             reported,
             rejected,
