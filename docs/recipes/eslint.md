@@ -14,6 +14,10 @@ CI, not in a pre-commit hook, not in the editor. Try it in the
 npm install --save-dev eslint @typescript-eslint/parser @sqlty/eslint-plugin
 ```
 
+!!! note "Not on npm yet"
+    `@sqlty/eslint-plugin` is published from the next release on. Until then, try it in the
+    [playground](../playground.md).
+
 ## What it solves
 
 TypeScript sees a query as a string, so it checks nothing inside it. Each problem below
@@ -82,6 +86,15 @@ export const user = (id: number) =>
 Each interpolation is a parameter (`$1`, `$2`, ...). JavaScript has no type
 arguments, so a `.js` file gets the SQL problems only.
 
+A type alias or interface of the same file is read as the type it names, so queries that
+return the same row can share one. Its keys follow the query's columns, in their order:
+
+```ts
+type User = { id: number; name: string; email: string | null };
+
+export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM users WHERE id = ${id}`;
+```
+
 ## Options
 
 | Option | |
@@ -121,3 +134,6 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 - PostgreSQL only for now.
 - A template that interpolates another `sql` fragment or call is skipped.
 - The types of interpolated values are not checked against their parameters.
+- A row type imported from another file, a class, an enum, a generic type or an interface
+  that extends another or is declared twice is not checked.
+- The playground reads type arguments as written, not the aliases they name.

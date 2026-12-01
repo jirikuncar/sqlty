@@ -1,5 +1,5 @@
 ---
-description: "SQLTy is a static type checker for raw SQL in Python 3.14+: it infers row and parameter types from your schema for mypy, Pyright or ty, with no database."
+description: "SQLTy is a static type checker for raw SQL in Python: it infers row and parameter types from your schema for mypy, Pyright or ty, with no database."
 ---
 
 # SQLTy: type checker and linter for raw SQL { #sqlty .md-visually-hidden }
@@ -83,7 +83,7 @@ built for.
 ## Next steps
 
 1. Try it in the [playground](playground.md).
-2. [Install sqlty](installation.md).
+2. [Install sqlty](installation/index.md).
 3. Follow the [Quickstart](quickstart.md).
 4. Adding sqlty to an existing project? Read [Migration](recipes/migration.md)
    and [CI and pre-commit](recipes/ci.md).

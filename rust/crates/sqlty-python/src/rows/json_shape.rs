@@ -13,9 +13,8 @@ use std::sync::Arc;
 use ruff_python_ast::{Expr, Operator};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
 
-use crate::frozen::Table;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
-use crate::types::resolve::slice_items;
+use crate::types::resolve::{slice_items, TypingAliases};
 
 const LISTS: [&str; 6] = [
     "list",
@@ -25,8 +24,7 @@ const LISTS: [&str; 6] = [
     "Collection",
     "Iterable",
 ];
-const MAPPINGS: [&str; 4] = ["dict", "Dict", "Mapping", "MutableMapping"];
-/// Classes that can never hold a JSON value of another kind.
+pub(super) const MAPPINGS: [&str; 4] = ["dict", "Dict", "Mapping", "MutableMapping"];
 const BUILTINS: [&str; 9] = [
     "bool",
     "int",
@@ -44,10 +42,9 @@ const MAX_DEPTH: usize = 32;
 
 struct Context<'a> {
     defs: &'a Dict<Arc<TypeInfo>>,
-    aliases: &'a Table,
+    aliases: &'a TypingAliases,
 }
 
-/// An alternative of an annotation: `None`, or an expression.
 enum Member {
     None,
     Node(Annotation),
@@ -61,7 +58,7 @@ pub fn json_problems(
     shape: &JsonShape,
     annotation: &Annotation,
     defs: &Dict<Arc<TypeInfo>>,
-    aliases: &Table,
+    aliases: &TypingAliases,
     name: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -87,7 +84,6 @@ pub fn summarize(problems: &[String]) -> String {
     }
 }
 
-/// The name a (possibly subscripted) annotation is, `typing` aliases resolved.
 fn head<'e>(node: &'e Expr, ctx: &'e Context<'_>) -> Option<&'e str> {
     let node = match node {
         Expr::Subscript(sub) => sub.value.as_ref(),
@@ -103,7 +99,6 @@ fn head<'e>(node: &'e Expr, ctx: &'e Context<'_>) -> Option<&'e str> {
     }
 }
 
-/// The alternatives of a union, `Optional` and `Annotated` looked through.
 fn members(node: &Annotation, ctx: &Context<'_>, depth: usize) -> Vec<Member> {
     let part = |expr: &Expr| Annotation {
         expr: expr.clone(),
@@ -168,7 +163,6 @@ fn admits_none(members: &[Member], ctx: &Context<'_>) -> bool {
     })
 }
 
-/// What the query builds, or `None` when any annotation holds it.
 fn describe(shape: &JsonShape) -> Option<&'static str> {
     match shape {
         JsonShape::Any | JsonShape::Never | JsonShape::Null => None,
@@ -250,8 +244,6 @@ fn mismatch(built: &str, member: &Annotation, path: &str, out: &mut Vec<String>)
     ));
 }
 
-/// The annotation heads the JSON scalar `shape` decodes into (bool is an int, an int a float;
-/// a number is an int when integral, else a float, and `Decimal` loads it exactly).
 fn scalar_heads(shape: &JsonShape) -> &'static [&'static str] {
     match shape {
         JsonShape::Boolean => &["bool", "int", "float"],
@@ -333,7 +325,6 @@ fn check_member(
     }
 }
 
-/// The value annotation of `dict[K, V]`, reporting a key type that is not `str`.
 fn mapping_parts(
     member: &Annotation,
     path: &str,
@@ -377,7 +368,6 @@ fn check_row_type(
         .iter()
         .map(|field| (field.name.as_str(), field))
         .collect();
-    // A Pydantic model reads keys by alias; its field types are not checked here.
     let model = info.kind == Kind::BaseModel;
     let admits_extra = info
         .extra_items
@@ -435,7 +425,13 @@ mod tests {
             expr: *parsed.into_syntax().body,
             source: Arc::from(annotation),
         };
-        json_problems(shape, &annotation, &Dict::new(), &Table::default(), "")
+        json_problems(
+            shape,
+            &annotation,
+            &Dict::new(),
+            &TypingAliases::default(),
+            "",
+        )
     }
 
     #[test]

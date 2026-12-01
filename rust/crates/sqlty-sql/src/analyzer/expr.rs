@@ -1,5 +1,3 @@
-//! Expression typing.
-
 use sqlparser::ast::{
     AccessExpr, BinaryOperator, CaseWhen, DataType, Expr, Function, FunctionArgumentClause,
     FunctionArguments, Ident, ObjectName, Subscript, UnaryOperator, Value,
@@ -23,13 +21,11 @@ use super::sql_type::is_unmapped_builtin;
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
 
-/// `INT` from `ARRAY<INT>` or `ARRAY<INT>[3]`.
 pub(super) fn array_element(sql_type: &str) -> Option<&str> {
     let inner = sql_type.strip_prefix("ARRAY<")?;
     Some(&inner[..inner.rfind('>')?])
 }
 
-/// The element type of a range or multirange type such as `TSTZRANGE`.
 pub(super) fn range_element(sql_type: &str) -> Option<&'static str> {
     Some(match range_kind(sql_type)? {
         "INT4" => "INT",
@@ -42,8 +38,6 @@ pub(super) fn range_element(sql_type: &str) -> Option<&'static str> {
     })
 }
 
-/// The prefix that names a range or multirange type: `INT4` for `INT4RANGE` and
-/// `INT4MULTIRANGE`.
 pub(super) fn range_kind(sql_type: &str) -> Option<&str> {
     let base = type_base(sql_type);
     base.strip_suffix("MULTIRANGE")
@@ -59,7 +53,6 @@ pub(super) fn from_sql_type(sql_type: &str, dialect: SqlDialect) -> Typed {
 }
 
 impl<'a> Analyzer<'a> {
-    /// The array of SQL type `elem`; an array of enums lists their `Literal`.
     pub(super) fn array_of(&self, elem: &str) -> Typed {
         let sql = format!("ARRAY<{elem}>");
         let typed = from_sql_type(&sql, self.dialect);
@@ -71,7 +64,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The element type of an array type; an enum element keeps its `Literal`.
     pub(super) fn element_typed(&self, array: Option<&str>) -> Typed {
         let Some(elem) = array.and_then(array_element) else {
             return Typed::UNKNOWN;
@@ -86,8 +78,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The type of the values PostgreSQL's `unnest` returns from an array of this SQL type:
-    /// it flattens every dimension.
     pub(super) fn unnested_typed(&self, mut array: Option<&str>) -> Typed {
         while let Some(inner) = array
             .and_then(array_element)
@@ -98,9 +88,6 @@ impl<'a> Analyzer<'a> {
         self.element_typed(array)
     }
 
-    /// The type of `field` in the composite type `composite`, when the schema declares it;
-    /// the composite's name when it declares no such field. In PostgreSQL each table is
-    /// also the composite type of its rows.
     fn field_typed(&self, composite: Option<&str>, field: &Ident) -> Result<Typed, String> {
         let Some((name, fields)) = composite.and_then(|name| self.composite_fields(name)) else {
             return Ok(Typed::UNKNOWN);
@@ -115,8 +102,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The lower-case name and the fields of the composite type `composite`, when the schema
-    /// declares it. In PostgreSQL each table is also the composite type of its rows.
     pub(super) fn composite_fields(&self, composite: &str) -> Option<(String, &[SchemaColumn])> {
         let name = composite.to_lowercase();
         let fields = self.schema.composite(&name).or_else(|| {
@@ -127,16 +112,10 @@ impl<'a> Analyzer<'a> {
         Some((name, fields))
     }
 
-    /// Whether `data_type` is a domain, enum or composite type the schema defines; an array
-    /// of any type is a `list`.
     fn defines_type(&self, data_type: &DataType) -> bool {
         matches!(data_type, DataType::Custom(name, _) if self.schema.defines_type(&table_key(name, self.dialect)))
     }
 
-    /// The upper-case name the built-in function `name` is looked up by. In PostgreSQL a
-    /// `pg_catalog.` qualifier names the same built-in, the schema of a created extension
-    /// that extension's function, and a quoted name that is not lower case (`"LOWER"`) is no
-    /// built-in at all. Elsewhere a quoted name is the built-in's.
     pub(super) fn builtin_name(&self, name: &ObjectName) -> String {
         let idents: Vec<&Ident> = name.0.iter().filter_map(|part| part.as_ident()).collect();
         if self.dialect != SqlDialect::Postgres {
@@ -155,7 +134,6 @@ impl<'a> Analyzer<'a> {
             _ => return name.to_string().to_uppercase(),
         };
         let folded = fold(bare, self.dialect);
-        // A function qualified with an extension's schema is the extension's.
         if extension
             && !function_rules(&folded.to_uppercase())
                 .iter()
@@ -170,8 +148,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A function name for messages: lower case, except that a PostgreSQL name keeping its
-    /// case is quoted.
     pub(super) fn display_name(&self, name: &ObjectName) -> String {
         if self.dialect != SqlDialect::Postgres {
             return name.to_string().to_lowercase();
@@ -192,7 +168,6 @@ impl<'a> Analyzer<'a> {
         parts.join(".")
     }
 
-    /// The type of a call to a function the schema defines.
     fn user_function(&self, name: &ObjectName, args: &FunctionArguments) -> Typed {
         match self
             .schema
@@ -210,7 +185,6 @@ impl<'a> Analyzer<'a> {
     #[recursive::recursive]
     pub(super) fn expr(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
         let typed = self.expr_typed(expr, scope)?;
-        // ClickHouse gives a comparison, and a logical operator over one, as a `UInt8`.
         Ok(
             if self.dialect == SqlDialect::ClickHouse
                 && typed.sql() == Some("BOOLEAN")
@@ -227,8 +201,6 @@ impl<'a> Analyzer<'a> {
         let _at = self.diag.enabled().then(|| self.diag.at(name_span(expr)));
         match expr {
             Expr::Cast { data_type, .. } => Ok(self.cast_typed(data_type)),
-            // MySQL's `CONVERT(x, type)`; `CONVERT(x USING charset)` is a binary string for
-            // `binary`, else text.
             Expr::Convert {
                 data_type: Some(data_type),
                 is_try: false,
@@ -272,9 +244,6 @@ impl<'a> Analyzer<'a> {
                 }
             },
             Expr::AtTimeZone { timestamp, .. } if self.dialect == SqlDialect::Postgres => {
-                // `timestamp AT TIME ZONE zone` is a `timestamptz` and vice versa; a time
-                // of day becomes a `timetz` either way. A date, a string literal and NULL
-                // are read as a `timestamptz`, the preferred type of their category.
                 let typed = self.expr(timestamp, scope)?;
                 let untyped = matches!(
                     timestamp.as_ref(),
@@ -293,7 +262,6 @@ impl<'a> Analyzer<'a> {
                 let typed = self.expr(inner, scope)?;
                 let returns = match self.dialect {
                     SqlDialect::MySql => Returns::Integral,
-                    // SQLite returns an integer argument as it is.
                     SqlDialect::Sqlite if python_kind(&typed) == Some("int") => Returns::Arg(0),
                     _ => Returns::Real,
                 };
@@ -306,7 +274,6 @@ impl<'a> Analyzer<'a> {
             }
             Expr::Extract { field, .. } => Ok(extract_type(self.dialect, field)
                 .map_or(Typed::UNKNOWN, |sql| from_sql_type(sql, self.dialect))),
-            // A character set introducer: `_binary 'a'` is a binary string, `_utf8mb4 'a'` text.
             Expr::Prefixed { prefix, .. } if self.dialect == SqlDialect::MySql => {
                 Ok(from_sql_type(
                     if prefix.value.eq_ignore_ascii_case("_binary") {
@@ -317,7 +284,6 @@ impl<'a> Analyzer<'a> {
                     self.dialect,
                 ))
             }
-            // MySQL reads a bare `CURRENT_USER`, a reserved word, as a function.
             Expr::Identifier(ident)
                 if self.dialect == SqlDialect::MySql
                     && ident.quote_style.is_none()
@@ -325,7 +291,6 @@ impl<'a> Analyzer<'a> {
             {
                 Ok(from_sql_type("TEXT", self.dialect))
             }
-            // MySQL full-text relevance is a floating-point number.
             Expr::MatchAgainst { .. } => Ok(from_sql_type("DOUBLE", self.dialect)),
             Expr::Identifier(ident) => {
                 Ok(self.column_expr(expr, std::slice::from_ref(ident), scope))
@@ -364,7 +329,6 @@ impl<'a> Analyzer<'a> {
             }
             Expr::BinaryOp { left, op, right } => self.binary_op(left, op, right, scope),
             Expr::UnaryOp { op, expr: inner } => self.prefix_op(op, inner, scope),
-            // SQLite's trim always returns text.
             Expr::Trim { .. } if self.dialect == SqlDialect::Sqlite => {
                 Ok(from_sql_type("TEXT", self.dialect))
             }
@@ -387,7 +351,6 @@ impl<'a> Analyzer<'a> {
                 else_result,
                 ..
             } => self.case_typed(conditions, else_result.as_deref(), scope),
-            // `CASE x WHEN v` is `CASE WHEN x = v`.
             Expr::Case {
                 operand: Some(operand),
                 conditions,
@@ -412,13 +375,9 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `CAST(x AS type)`: the type as the schema resolves it, with the reason when it has no
-    /// Python type.
     pub(super) fn cast_typed(&self, data_type: &DataType) -> Typed {
         let (sql_type, python_type, values) = self.schema.resolve_type(data_type, self.dialect);
         let typed = match python_type {
-            // `SELECT *` writes a MySQL enum back as `x::ENUM('X', 'Y')` with its
-            // labels upper-cased, which are not the column's values.
             Some(_) if matches!(data_type, DataType::Enum(..)) => {
                 from_sql_type(&sql_type, self.dialect)
             }
@@ -439,7 +398,6 @@ impl<'a> Analyzer<'a> {
         typed
     }
 
-    /// `ARRAY[a, b, ...]`: an array of the common type of its elements.
     fn array_typed(&self, elems: &[Expr], scope: &Scope) -> Inferred<Typed> {
         let mut common: Option<Typed> = None;
         for elem in elems {
@@ -461,7 +419,6 @@ impl<'a> Analyzer<'a> {
         Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)))
     }
 
-    /// `col[1].field`: element and field types of the root's type, as the schema declares them.
     fn access_typed(
         &self,
         root: &Expr,
@@ -471,9 +428,6 @@ impl<'a> Analyzer<'a> {
         let (root, chain) = split_access(root, access_chain);
         let mark = self.diag.mark();
         let mut typed = self.expr(&root, scope)?;
-        // PostgreSQL applies consecutive subscripts as one: `c[1][2]` of `text[][]` is `text`,
-        // and a slice in any of them makes them all slices, an array
-        // (https://www.postgresql.org/docs/17/arrays.html#ARRAYS-ACCESSING).
         let postgres = self.dialect == SqlDialect::Postgres;
         let mut in_run = false;
         for (at, access) in chain.iter().enumerate() {
@@ -519,7 +473,6 @@ impl<'a> Analyzer<'a> {
         while let Expr::Nested(inner) = column {
             column = inner;
         }
-        // A composite column with no Python type of its own, read through a typed field.
         if typed.python.is_some()
             && matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
         {
@@ -528,10 +481,8 @@ impl<'a> Analyzer<'a> {
         Ok(typed)
     }
 
-    /// A literal: numbers by their spelling, strings as constants.
     fn value_typed(&self, value: &Value) -> Inferred<Typed> {
         match value {
-            // PostgreSQL reads `1e3` as a `numeric`.
             Value::Number(number, _) if number.contains(['e', 'E']) => {
                 known(if self.dialect == SqlDialect::Postgres {
                     decimal_type(self.dialect)
@@ -539,15 +490,16 @@ impl<'a> Analyzer<'a> {
                     "float"
                 })
             }
-            // ClickHouse reads a decimal literal as a `Float64`.
             Value::Number(number, _) if number.contains('.') => known(match self.dialect {
                 SqlDialect::ClickHouse => "float",
                 dialect => decimal_type(dialect),
             }),
-            // PostgreSQL reads an integer too big for a `bigint` as a `numeric`.
             Value::Number(number, _) => Ok(number.parse().map_or_else(
                 |_| match self.dialect {
                     SqlDialect::Postgres => Typed::python_only(decimal_type(self.dialect)),
+                    SqlDialect::MySql if number.parse::<u64>().is_err() => {
+                        Typed::python_only(decimal_type(self.dialect))
+                    }
                     _ => Typed::python_only("int"),
                 },
                 |n| constant(crate::values::Value::Int(n)),
@@ -562,7 +514,6 @@ impl<'a> Analyzer<'a> {
                 self.diag.record(Rule::RejectedQuery, message);
                 Ok(Typed::UNKNOWN)
             }
-            // `X'41'` and `B'101'` are bit strings in PostgreSQL, binary strings elsewhere.
             Value::HexStringLiteral(_) | Value::SingleQuotedByteStringLiteral(_) => {
                 Ok(from_sql_type(
                     match self.dialect {
@@ -576,7 +527,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `CASE`: the common type of its results.
     fn case_typed(
         &self,
         conditions: &[CaseWhen],
@@ -584,10 +534,8 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Inferred<Typed> {
         let mut results = Vec::new();
-        // Later branches read a column without the values earlier `WHEN`s took.
         let mut skipped = self.clone();
         for when in conditions {
-            // A branch reads its column where its `WHEN` holds: `WHEN s = 'a' THEN s` is 'a'.
             let learned = skipped.learn(&when.condition, true, scope);
             if learned.limits_values() {
                 let mut inner = skipped.clone();
@@ -605,8 +553,6 @@ impl<'a> Analyzer<'a> {
             results.push(skipped.expr(expr, scope)?);
         }
         if self.dialect == SqlDialect::Postgres {
-            // PostgreSQL resolves the `ELSE` result first: of `varchar` and `text`, which
-            // convert either way, the first one wins. Value sets keep the source order.
             let mut ordered = results.clone();
             if else_result.is_some() {
                 ordered.rotate_right(1);
@@ -636,7 +582,6 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// PostgreSQL rejects `what` over `types` of different categories: whether it does.
     pub(super) fn reject_unmatched(&self, what: &str, types: &[Typed]) -> bool {
         let Some((a, b)) = unmatched(types).filter(|_| self.dialect == SqlDialect::Postgres) else {
             return false;
@@ -646,8 +591,10 @@ impl<'a> Analyzer<'a> {
         true
     }
 
-    /// A function call: a built-in by its [`Returns`] rule, else one the schema defines.
     fn call_typed(&self, func: &Function, scope: &Scope) -> Inferred<Typed> {
+        if self.diag.enabled() {
+            self.check_arguments(func);
+        }
         let name = self.builtin_name(&func.name);
         if let (FunctionArguments::Subquery(query), "ARRAY", SqlDialect::Postgres) =
             (&func.args, name.as_str(), self.dialect)
@@ -670,7 +617,6 @@ impl<'a> Analyzer<'a> {
             }
         }
         let args = positional_args(&func.args);
-        // SQLite's scalar `min(a, b)` returns one of its arguments.
         if self.dialect == SqlDialect::Sqlite
             && matches!(name.as_str(), "MIN" | "MAX")
             && args.len() >= 2
@@ -706,7 +652,6 @@ impl<'a> Analyzer<'a> {
             });
         }
         match name.as_str() {
-            // Ordered-set aggregates: the type of the `WITHIN GROUP (ORDER BY x)` value.
             "PERCENTILE_CONT" | "PERCENTILE_DISC" | "MODE" if !func.within_group.is_empty() => {
                 let ordered = self.expr(&func.within_group[0].expr, scope)?;
                 let typed = match name.as_str() {
@@ -714,7 +659,6 @@ impl<'a> Analyzer<'a> {
                     "PERCENTILE_CONT" => from_sql_type("DOUBLE", self.dialect),
                     _ => strip(ordered, self.dialect),
                 };
-                // An array of fractions gives an array of percentiles.
                 Ok(match (arg, typed.sql()) {
                     (Some(Expr::Array(_)), Some(sql)) if name != "MODE" => {
                         from_sql_type(&format!("ARRAY<{sql}>"), self.dialect)
@@ -727,8 +671,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A call to a function sqlty has no rule for: the schema's, with the reason when the
-    /// result stays untyped.
     fn user_call_typed(&self, func: &Function) -> Typed {
         let typed = self.user_function(&func.name, &func.args);
         if typed.python.is_none() && self.diag.enabled() {
@@ -759,8 +701,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// Whether ClickHouse types `expr` as a `UInt8` truth value: a comparison or predicate, or
-/// `AND`, `OR` or `NOT` over one or over a number; over `Bool` values only, they stay `Bool`.
 fn clickhouse_uint8(expr: &Expr) -> bool {
     use BinaryOperator::{
         And, Eq, Gt, GtEq, Lt, LtEq, NotEq, Or, PGRegexIMatch, PGRegexMatch, PGRegexNotIMatch,
@@ -797,18 +737,14 @@ fn clickhouse_uint8(expr: &Expr) -> bool {
     }
 }
 
-/// Whether `CONVERT(x USING charset)` gives a binary string.
 pub(super) fn is_binary_charset(charset: &ObjectName) -> bool {
     charset.to_string().eq_ignore_ascii_case("binary")
 }
 
-/// Whether `field` is the `"*"` that respell writes for PostgreSQL's `(composite).*`.
 pub(super) fn is_field_star(field: &Ident) -> bool {
     field.value == "*" && field.quote_style == Some('"')
 }
 
-/// Where the name a diagnostic of `expr` is about is written: the column of an identifier,
-/// the name of a function; empty for other nodes, whose diagnostics are about their parts.
 fn name_span(expr: &Expr) -> Span {
     match expr {
         Expr::Identifier(ident) => ident.span,

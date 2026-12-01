@@ -6,11 +6,6 @@ import { type Engine, type Project, project } from "./web/config";
 
 const SELECTOR: vscode.DocumentSelector = { language: "python" };
 
-/**
- * The engine compiled to WebAssembly, run in the extension host instead of `sqlty server`:
- * diagnostics, completion, hover and signature help, as the docs playground has them. It runs no process and
- * no code of the workspace, so VS Code for the Web and Restricted Mode get it.
- */
 export async function startEngine(
   extension: vscode.Uri,
   output: vscode.LogOutputChannel,
@@ -98,7 +93,11 @@ export async function startEngine(
             if (item.kind === "function") {
               completion.insertText = `${item.label}(`;
             }
-            completion.detail = item.detail;
+            if (item.kind === "keyword" && item.detail) {
+              completion.insertText = new vscode.SnippetString(item.detail);
+            } else {
+              completion.detail = item.detail;
+            }
             completion.range = range;
             completion.sortText = String(index).padStart(4, "0");
             return completion;
@@ -230,7 +229,6 @@ export async function startEngine(
 
 const FORMAT = "source.format.sqlty";
 
-/** The whole-file actions of `sqlty server`, as the title and the answer key of the engine. */
 const WHOLE_FILE: Record<string, [string, string]> = {
   "source.fixAll.sqlty": ["sqlty: fix all", "fixed"],
   [FORMAT]: ["sqlty: format", "formatted"],
@@ -258,6 +256,9 @@ const KINDS: Record<string, vscode.CompletionItemKind> = {
   column: vscode.CompletionItemKind.Field,
   join: vscode.CompletionItemKind.Snippet,
   function: vscode.CompletionItemKind.Function,
+  keyword: vscode.CompletionItemKind.Keyword,
+  result: vscode.CompletionItemKind.Field,
+  value: vscode.CompletionItemKind.EnumMember,
 };
 
 function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnostic {
@@ -288,7 +289,6 @@ function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnos
   return diagnostic;
 }
 
-/** The engine of `@sqlty/wasm`, from the module the extension bundles. */
 export async function loadEngine(extension: vscode.Uri): Promise<Engine> {
   const wasm = vscode.Uri.joinPath(extension, "dist", "sqlty_wasm.wasm");
   const ask = await load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);

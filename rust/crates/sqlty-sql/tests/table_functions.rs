@@ -6,7 +6,6 @@ use sqlty_sql::diagnostics::Rule;
 const SCHEMA: &str = "CREATE TABLE users (id INTEGER, name TEXT);
     CREATE FUNCTION active_users() RETURNS TABLE (id INTEGER) LANGUAGE sql AS $$ SELECT 1 $$;";
 
-/// `(rule, message, the text it is about, its fix)` of each diagnostic.
 fn reported(sql: &str, dialect: &str) -> Vec<(Rule, String, Option<String>, Option<String>)> {
     let schema = load_schema_with_skipped(SCHEMA, dialect).0;
     parse(sql, dialect)
@@ -97,7 +96,7 @@ fn known_and_unjudged_functions_are_not_reported() {
         ),
         ("SELECT id FROM active_users()", "postgres"),
         ("SELECT x FROM other.rows_of(1) AS r(x)", "postgres"),
-        ("SELECT x FROM generate_seriez(1, 3) AS r(x)", "sqlite"),
+        ("SELECT x FROM generate_seriez(1, 3) AS r(x)", "clickhouse"),
         ("SELECT x FROM read_csvv('a.csv') AS r(x)", "duckdb"),
     ] {
         assert!(

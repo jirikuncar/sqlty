@@ -23,13 +23,18 @@ q = "--sql\nSELECT date_trunc('day', created, <CURSOR>) FROM orders"
 # signature: date_trunc(text, interval) -> interval
 ```
 
-Before its first argument, a call shows the first overload.
+Before its first argument, a call shows the first overload, and an aggregate shows its own.
 
 ```python
 q = "--sql\nSELECT date_trunc(<CURSOR>) FROM orders"
 # signature: > date_trunc(**text**, timestamp) -> timestamp
 # signature: date_trunc(text, timestamp with time zone, text) -> timestamp with time zone
 # signature: date_trunc(text, interval) -> interval
+```
+
+```python
+q = "--sql\nSELECT max(<CURSOR>) FROM orders"
+# signature: > max(**anyelement**) -> anyelement
 ```
 
 ## Optional and repeated parameters
@@ -78,13 +83,6 @@ q = "--sql\nSELECT make_interval(days => <CURSOR>)"
 ```python
 q = "--sql\nSELECT make_interval(days => 1, <CURSOR>)"
 # signature: > make_interval([years: int[, months: int[, weeks: int[, days: int[, hours: int[, mins: int[, secs: double precision]]]]]]]) -> interval
-```
-
-## Aggregates
-
-```python
-q = "--sql\nSELECT max(<CURSOR>) FROM orders"
-# signature: > max(**anyelement**) -> anyelement
 ```
 
 ## Too many arguments
@@ -137,7 +135,8 @@ q = '--sql\nSELECT "UPPER"(<CURSOR>) FROM users'
 
 ## No call
 
-Grouping parentheses, a subquery, a column list and a string answer nothing.
+Grouping parentheses, a subquery, a column list, a string and a function the catalog does not
+list answer nothing.
 
 ```python
 q = "--sql\nSELECT (price + <CURSOR>) FROM orders"
@@ -173,8 +172,6 @@ q = "--sql\nSELECT upper('a, <CURSOR>') FROM users"
 q = "--sql\nSELECT name<CURSOR> FROM users"
 # signature: None
 ```
-
-## A function the catalog does not list
 
 ```python
 q = "--sql\nSELECT my_function(<CURSOR>) FROM users"
@@ -255,6 +252,30 @@ Numbered example parameters, `str1, str2, ...`, take one or more.
 ```python
 q = "--sql\nSELECT CONCAT(<CURSOR>) FROM orders"
 # signature: > concat(**str1**[, ...])
+```
+
+## SQLite
+
+SQLite's catalog is the forms its documentation gives, which name parameters but no types.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+q = "--sql\nSELECT printf('%d %s', id, <CURSOR>) FROM orders"
+# signature: > printf([**FORMAT**, ...])
+```
+
+```python
+q = "--sql\nSELECT json_object('id', id, <CURSOR>) FROM orders"
+# signature: > json_object([label, **value**, ...])
+```
+
+```python
+q = "--sql\nSELECT date(<CURSOR>) FROM orders"
+# signature: > date([**time_value**, modifier, ...])
 ```
 
 ## Dialects without a catalog

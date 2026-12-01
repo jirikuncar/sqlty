@@ -30,8 +30,6 @@ pub struct SignatureHelp {
     pub name: Range<usize>,
 }
 
-/// Words a name before `(` follows when it names a relation or its columns, not a call:
-/// `INSERT INTO t (a)`, `WITH t (a) AS`, `AS t (a)`, `CREATE TABLE IF NOT EXISTS t (a)`.
 const NOT_A_CALL: [&str; 8] = [
     "INTO",
     "TABLE",
@@ -43,20 +41,19 @@ const NOT_A_CALL: [&str; 8] = [
     "VIEW",
 ];
 
-/// An open call: its name's token, the commas read and where the current argument starts.
 struct Call {
     name: usize,
     commas: usize,
     argument: usize,
-    /// Whether an earlier argument was passed by name (`days => 1`).
     named: bool,
 }
 
 /// The built-in function whose argument list holds byte `cursor` of `query`, in the
 /// dialect `schema` routes it to; the innermost call; `None` outside one, in grouping
-/// parentheses, in a `[...]` or `{...}` literal, or in a `'...'` string or a comment. An argument
-/// passed by name (`days => 1`) makes that parameter active, and no parameter is active after one. O(length
-/// of the query) to read the context, then O(log n) in the size of the catalog.
+/// parentheses, in a `[...]` or `{...}` literal, or in a `'...'` string or a comment. An
+/// argument passed by name (`days => 1`) makes that parameter active, and no parameter is
+/// active after one. O(length of the query) to read the context, then O(log n) in the size
+/// of the catalog.
 pub fn signature_help(
     query: &str,
     cursor: usize,
@@ -116,11 +113,8 @@ pub fn signature_help(
     })
 }
 
-/// The call a `(` at `at` opens; `None` for grouping parentheses. A name after one of
-/// [`NOT_A_CALL`], qualified or not, is a relation's.
 fn called(tokens: &[Tok], at: usize) -> Option<Call> {
     let name = at.checked_sub(1)?;
-    // `VALUES (1, 2)` is a row, also in MySQL, whose `VALUES(column)` 8.4 deprecates.
     if !tokens[name].word || tokens[name].text.eq_ignore_ascii_case("VALUES") {
         return None;
     }
@@ -140,7 +134,6 @@ fn called(tokens: &[Tok], at: usize) -> Option<Call> {
     })
 }
 
-/// The parameter name an argument's tokens pass it by: `name => value` or `name := value`.
 fn named(argument: &[Tok]) -> Option<&str> {
     match argument {
         [name, a, b, ..]
@@ -153,7 +146,6 @@ fn named(argument: &[Tok]) -> Option<&str> {
     }
 }
 
-/// The name a word spells: a quoted one only in lower case, as the catalog lists it.
 pub(super) fn unquoted(word: &str) -> Option<&str> {
     match word.strip_prefix(['"', '`']) {
         Some(rest) => {

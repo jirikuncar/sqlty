@@ -28,7 +28,6 @@ const fixture = (name: string) => {
   return document(path, readFileSync(path, "utf8"), name.endsWith(".py") ? "python" : "sql");
 };
 
-/** The engine started on `documents`, once their first check is done. */
 async function started(...documents: ReturnType<typeof document>[]) {
   workspace.textDocuments = documents;
   const disposable = await startEngine(Uri.file(resolve(".")) as never, output() as never);

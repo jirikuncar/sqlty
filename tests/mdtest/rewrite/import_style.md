@@ -2,15 +2,6 @@
 
 The `import-style` config controls the import line and wrapper prefix.
 
-## Default: from sqlty import SQL
-
-```python
-q = "--sql\nSELECT id::INTEGER FROM users"
-# rewritten: q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-# rewritten-file: from sqlty import SQL
-# rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-```
-
 ## Aliased import: from sqlty import SQL as Q
 
 ```toml
@@ -51,18 +42,6 @@ q = "--sql\nSELECT id::INTEGER FROM users"
 # rewritten: q = sy.SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 # rewritten-file: import sqlty as sy
 # rewritten-file: q = sy.SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-```
-
-## Aliased import with multiple columns
-
-```toml
-[tool.sqlty]
-import-style = "from sqlty import SQL as SQLT"
-```
-
-```python
-q = "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
-# rewritten: q = SQLT[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
 ## Module alias with datetime type

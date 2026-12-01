@@ -6,7 +6,6 @@ fn load(sql: &str, dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(sql, dialect).0
 }
 
-/// `column:relation` for each column whose name starts with `prefix`, at most `limit`.
 fn columns(catalog: &SchemaData, prefix: &str, limit: usize) -> Vec<String> {
     catalog
         .columns_with_prefix(prefix, limit)
@@ -24,7 +23,6 @@ fn columns(catalog: &SchemaData, prefix: &str, limit: usize) -> Vec<String> {
         .collect()
 }
 
-/// `label kind detail` of each candidate at the `|` of `sql`.
 fn complete(sql: &str, catalog: &SchemaData, dialect: &str) -> Vec<String> {
     let cursor = sql.find('|').unwrap_or_default();
     let sql = sql.replacen('|', "", 1);
@@ -228,8 +226,12 @@ fn columns_and_ctes_match_by_subsequence() {
         pg("SELECT u_i| FROM orders, (SELECT 1 AS ua_xi) s"),
         ["user_id:Column:orders", "ua_xi:Column:s"]
     );
-    assert!(
-        pg("SELECT d| FROM orders").is_empty(),
+    assert_eq!(
+        pg("SELECT d| FROM orders"),
+        [
+            "DISTINCT:Keyword:",
+            "DISTINCT ON (…):Keyword:DISTINCT ON (${1})"
+        ],
         "the first letter starts a word"
     );
     assert_eq!(
@@ -252,4 +254,221 @@ fn a_cut_list_is_incomplete() {
     let found = analyzer::complete("SELECT ax FROM t", 9, "postgres", Some(&catalog), 2);
     let labels: Vec<_> = found.candidates.iter().map(|c| c.label.as_str()).collect();
     assert_eq!((labels, found.incomplete), (vec!["ax", "a_xy"], true));
+}
+
+#[test]
+fn keywords_fit_the_clause_and_the_dialect() {
+    const STATEMENTS: [&str; 5] = [
+        "SELECT … FROM …",
+        "WITH … AS (…)",
+        "INSERT INTO … VALUES (…)",
+        "UPDATE … SET …",
+        "DELETE FROM … WHERE …",
+    ];
+    const TAIL: [&str; 6] = [
+        "HAVING",
+        "ORDER BY",
+        "LIMIT",
+        "UNION",
+        "EXCEPT",
+        "INTERSECT",
+    ];
+    let after_from = [
+        &[
+            "WHERE",
+            "JOIN",
+            "LEFT JOIN",
+            "INNER JOIN",
+            "CROSS JOIN",
+            "GROUP BY",
+        ][..],
+        &TAIL,
+    ]
+    .concat();
+    let catalog = load("CREATE TABLE users (id INT, name TEXT)", "postgres");
+    let keywords = |sql: &str, dialect: &str| -> Vec<String> {
+        complete(sql, &catalog, dialect)
+            .into_iter()
+            .filter(|c| c.contains(":Keyword:"))
+            .map(|c| c.split(':').next().unwrap_or_default().to_string())
+            .collect()
+    };
+    #[rustfmt::skip]
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("|", "postgres", &STATEMENTS),
+        ("SELECT 1; |", "postgres", &STATEMENTS),
+        ("up|", "postgres", &["UPDATE … SET …"]),
+        ("SELECT id FROM users WHERE id IN (|", "postgres", &["SELECT … FROM …"]),
+        ("SELECT |", "postgres", &["DISTINCT", "DISTINCT ON (…)"]),
+        ("SELECT |", "mysql", &["DISTINCT"]),
+        ("SELECT id FROM users UNION |", "postgres", &["ALL", "DISTINCT", "SELECT … FROM …"]),
+        ("SELECT id FROM users UNION ALL |", "postgres", &["SELECT … FROM …"]),
+        ("SELECT id FROM users GROUP |", "postgres", &["BY"]),
+        ("SELECT id FROM users LEFT |", "postgres", &["JOIN"]),
+        ("SELECT id |", "postgres", &["FROM"]),
+        ("SELECT * FROM users |", "postgres", &after_from),
+        ("SELECT * FROM users u JOIN users v |", "postgres", &[&["ON", "USING"][..], &after_from].concat()),
+        ("DELETE FROM users |", "postgres", &["WHERE", "RETURNING"]),
+        ("DELETE FROM users |", "mysql", &["WHERE"]),
+        ("UPDATE users SET name = 'a' FROM users u |", "postgres", &["JOIN", "WHERE", "RETURNING"]),
+        ("DELETE FROM users WHERE id = 1 |", "postgres", &["RETURNING"]),
+        ("DELETE FROM users WHERE id = ? |", "mysql", &[]),
+        ("SELECT id FROM users WHERE name = 'a' |", "postgres", &[&["GROUP BY"][..], &TAIL].concat()),
+        ("SELECT id FROM users WHERE id = 1 |", "duckdb", &["GROUP BY", "HAVING", "QUALIFY", "ORDER BY", "LIMIT", "UNION", "EXCEPT", "INTERSECT"]),
+        ("SELECT id FROM users GROUP BY id |", "postgres", &TAIL),
+        ("SELECT id FROM users GROUP BY id HAVING count(*) > 1 |", "postgres", &TAIL[1..]),
+        ("SELECT id FROM users QUALIFY id > 1 |", "duckdb", &TAIL[1..]),
+        ("SELECT id FROM users ORDER BY id |", "postgres", &["ASC", "DESC", "LIMIT"]),
+        ("SELECT id FROM users ORDER BY id DESC |", "postgres", &["LIMIT"]),
+        ("SELECT id FROM users LIMIT 1 |", "postgres", &["OFFSET"]),
+        ("UPDATE users |", "postgres", &["SET"]),
+        ("UPDATE users SET id = 1 |", "postgres", &["WHERE", "RETURNING", "FROM"]),
+        ("UPDATE users SET id = 1 |", "mysql", &["WHERE"]),
+        ("INSERT INTO users |", "postgres", &["VALUES (…)", "SELECT … FROM …"]),
+        ("INSERT INTO users VALUES (1) |", "postgres", &["RETURNING", "ON CONFLICT"]),
+        ("INSERT INTO users VALUES (1) |", "mysql", &["ON DUPLICATE KEY UPDATE"]),
+        ("WITH t AS (SELECT 1) |", "postgres", &["SELECT … FROM …", "INSERT INTO … VALUES (…)", "UPDATE … SET …", "DELETE FROM … WHERE …"]),
+        ("SELECT EXTRACT(YEAR FROM id |", "postgres", &[]),
+        ("SELECT CASE WHEN id = 1 THEN |", "postgres", &[]),
+        ("SELECT id FROM users -- |", "postgres", &[]),
+        ("SELECT id FROM users LIMIT 1 OFFSET 2 |", "postgres", &[]),
+        ("SELECT id FROM users PARTITION BY id |", "postgres", &[]),
+        ("id |", "postgres", &[]),
+        ("DELETE FROM users USING users u |", "postgres", &["WHERE", "RETURNING"]),
+        ("UPDATE users SET id = 1 FROM users u JOIN users v ON u.id = v.id |", "postgres", &["JOIN", "WHERE", "RETURNING"]),
+    ];
+    for (sql, dialect, expected) in cases {
+        assert_eq!(keywords(sql, dialect), *expected, "{dialect}: {sql}");
+    }
+    let sql = "SELECT DISTINCT id FROM users";
+    assert_eq!(
+        analyzer::hover(sql, 10, "postgres", Some(&catalog)),
+        None,
+        "a keyword names nothing"
+    );
+}
+
+#[test]
+fn order_by_keys_carry_the_type_of_their_select_item() {
+    let catalog = load(
+        "CREATE TABLE orders (user_id INT NOT NULL, total INT)",
+        "postgres",
+    );
+    let sql = "SELECT user_id, SUM(total) AS spent FROM orders ORDER BY ";
+    let typed: Vec<_> = analyzer::complete(sql, sql.len(), "postgres", Some(&catalog), 3)
+        .candidates
+        .into_iter()
+        .map(|c| (c.label, c.sql_type, c.nullable))
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            ("spent".into(), Some("BIGINT".into()), Some(true)),
+            ("1".into(), Some("INT".into()), Some(false)),
+            ("2".into(), Some("BIGINT".into()), Some(true)),
+        ]
+    );
+}
+
+#[test]
+fn order_by_and_group_by_keys_name_results() {
+    let catalog = load(
+        "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL, email TEXT)",
+        "postgres",
+    );
+    let results = |sql: &str| -> Vec<String> {
+        complete(sql, &catalog, "postgres")
+            .into_iter()
+            .filter(|c| c.contains(":Result:"))
+            .collect()
+    };
+    let hovered = |sql: &str| {
+        let cursor = sql.find('|').unwrap_or_default();
+        let sql = sql.replacen('|', "", 1);
+        analyzer::hover(&sql, cursor, "postgres", Some(&catalog)).map(|found| found.contents)
+    };
+    assert_eq!(
+        results("SELECT id, name FROM users UNION SELECT id, email FROM users ORDER BY |"),
+        [
+            "id:Result:id",
+            "name:Result:name",
+            "1:Result:id",
+            "2:Result:name"
+        ]
+    );
+    assert_eq!(
+        results("SELECT *, name AS n FROM users ORDER BY |"),
+        [
+            "n:Result:n",
+            "1:Result:id",
+            "2:Result:name",
+            "3:Result:email",
+            "4:Result:n"
+        ]
+    );
+    assert_eq!(
+        results("SELECT nope(id) AS x, name who FROM users ORDER BY |"),
+        [
+            "x:Result:nope(id) AS x",
+            "who:Result:name who",
+            "1:Result:nope(id) AS x",
+            "2:Result:name who"
+        ]
+    );
+    assert!(results("SELECT id AS x FROM users ORDER BY id + |").is_empty());
+    assert_eq!(
+        hovered("SELECT id, name FROM users ORDER BY |2"),
+        Some("Result column `name`: `str` (`TEXT`)".to_string())
+    );
+    assert_eq!(
+        hovered("SELECT *, name AS n FROM users ORDER BY |n DESC"),
+        Some("Result column `n`: `str` (`TEXT`)".to_string())
+    );
+    assert_eq!(hovered("SELECT id FROM users ORDER BY |1 + 0"), None);
+    assert_eq!(hovered("SELECT id FROM users ORDER BY |3"), None);
+    assert_eq!(
+        hovered("SELECT nope(id) AS x FROM users ORDER BY |x"),
+        Some("Result column `x`".to_string())
+    );
+    assert_eq!(
+        hovered("SELECT name AS id FROM users GROUP BY |id"),
+        Some("Column `id` of `users`: `INT NOT NULL`".to_string())
+    );
+}
+
+#[test]
+fn strings_complete_to_the_values_of_their_column() {
+    let catalog = load(
+        "CREATE TYPE mood AS ENUM ('fine', 'it''s ok');\
+         CREATE TABLE days (id INT, mood mood, n INT CHECK (n IN (1, 2)), note TEXT)",
+        "postgres",
+    );
+    let values = |sql: &str| complete(sql, &catalog, "postgres");
+    assert_eq!(
+        values("SELECT id FROM days WHERE mood = '|"),
+        ["fine:Value:", "it''s ok:Value:"]
+    );
+    assert_eq!(
+        values("SELECT id FROM days WHERE mood IN ('fine', 'it''|"),
+        ["it''s ok:Value:"]
+    );
+    assert_eq!(
+        values("SELECT id FROM days WHERE (mood = '|') AND id = 1"),
+        ["fine:Value:", "it''s ok:Value:"]
+    );
+    for sql in [
+        "SELECT id FROM days WHERE mood IN ('|'",
+        "SELECT id FROM days WHERE mood = '|' AND",
+        "INSERT INTO days (id, mood) VALUES (1, '|'",
+    ] {
+        assert_eq!(values(sql), ["fine:Value:", "it''s ok:Value:"], "{sql}");
+    }
+    assert!(values("SELECT id FROM days WHERE n = '|").is_empty());
+    assert!(values("SELECT id FROM days WHERE note = '|").is_empty());
+    assert!(values("SELECT '|").is_empty());
+    assert!(values("SELECT id FROM days /* '|").is_empty());
+    let sql = "SELECT id FROM days WHERE mood = '";
+    let found = analyzer::complete(sql, sql.len(), "postgres", Some(&catalog), 1);
+    assert_eq!((found.candidates.len(), found.incomplete), (1, true));
+    assert_eq!(found.replace, sql.len()..sql.len());
 }

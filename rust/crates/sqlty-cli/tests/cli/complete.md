@@ -48,6 +48,27 @@ $ sqlty complete --json q.py:5:32
 
 ```
 
+## Keywords
+
+A clause skeleton's detail is its snippet, with a line break written `\n`, so each item
+stays on one line.
+
+```console
+$ sqlty complete keywords.py:1:14
+WITH … AS (…)	keyword	WITH ${1:name} AS (/n    ${2}/n)	
+
+```
+
+## Inside a string
+
+Inside a string compared with a column, the strings the column holds complete.
+
+```console
+$ sqlty complete values.py:1:50
+open	value		
+
+```
+
 ## A cursor past the text
 
 A column past the end of its line stops at the line break, and a line past the last is the

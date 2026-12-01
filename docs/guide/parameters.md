@@ -56,7 +56,10 @@ only when the query does not parse otherwise.
 
 A `NOT NULL` target column also makes the parameter non-null, and a nullable
 one nullable. Where the context says nothing (a bare `SELECT %s`, an unknown
-table) the parameter stays untyped.
+table) the parameter stays untyped. A named parameter, or `$1`, used more than once
+takes the type of its first typed use; in PostgreSQL a later comparison with another type,
+such as `id = %(x)s OR name = %(x)s`, is reported as
+[`rejected-query`](../reference/rules/rejected-query.md).
 
 `sqlty.core.analyze_params` returns them:
 
@@ -145,9 +148,9 @@ row) on asyncpg ones. The receiver must be evident in the file: bound to
 `asyncpg.connect(...)`, `rustmy.connect(...)`, `rustmy.aio.connect(...)`,
 `rustmy.Pool(...)`, `rustmy.aio.create_pool(...)`, `<connection>.cursor()` or
 `<pool>.acquire()` (also as `with ... as name` and
-awaited), or annotated with a driver class, directly or through an alias or a
-`NewType` the file binds once. The `execute` and `scalar` helpers
-of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
+awaited), or annotated with a driver class, directly or through an alias, a `type`
+statement or a `NewType` the file binds once, with or without a row type
+(`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
 The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
 A call with no parameters is a `param-count-mismatch` when the query has
 placeholders, and a single value passed as the parameters,
@@ -226,7 +229,8 @@ count = "--sql\nSELECT count(*) FROM users"
 - A query without parameters keeps `SQL[R]`. Write `NoParams` yourself to
   accept only `()`, `{}` or nothing.
 - A parameter is `T | None` unless a `NOT NULL` column stores it, and
-  `typing.Any` when its type is unknown or cast (`%s::int` takes anything).
+  `typing.Any` when its type is unknown. A cast parameter (`%s::int`) is the cast type,
+  though `check` accepts any argument for it, which the server converts.
 - A parameter stored in, or compared by `=` or `IN` with, a column of known
   values (an enum or a `CHECK` list) is a `typing.Literal` of those values.
 

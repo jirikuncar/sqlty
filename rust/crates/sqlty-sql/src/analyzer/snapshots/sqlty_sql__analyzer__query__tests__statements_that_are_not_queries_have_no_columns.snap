@@ -13,6 +13,7 @@ no rows
 
 UPDATE a SET label = 'x'
 no rows
+[missing-where] `UPDATE` without `WHERE` changes every row of `a`: add a `WHERE`, or `WHERE true` to mean it
 
 SELECT FROM
 no rows

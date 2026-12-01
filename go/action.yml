@@ -1,0 +1,73 @@
+name: sqlty go vet
+description: Check the sqlty.SQL[R, P] queries of a Go module against its schema with go vet.
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  args:
+    description: The arguments of go vet, flags and packages.
+    default: ./...
+  working-directory:
+    description: The directory of the Go module.
+    default: .
+  version:
+    description: The sqlty release whose sqlty-vet is installed.
+    default: 0.9.0 # scripts/bump_version.py
+  install-only:
+    description: Install sqlty-vet and put it on PATH, without running go vet.
+    default: "false"
+
+outputs:
+  path:
+    description: The installed sqlty-vet.
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install sqlty-vet
+      id: install
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        if [[ ! $VERSION =~ ^[0-9A-Za-z.+-]+$ ]]; then echo "::error::version $VERSION is not a release"; exit 1; fi
+        bin=$RUNNER_TOOL_CACHE/sqlty-vet/$VERSION/$RUNNER_ARCH
+        if [[ ! -x $bin/sqlty-vet ]]; then
+          if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
+          platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
+          package=cli-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
+          tarball=$RUNNER_TEMP/$package-$VERSION.tgz
+          curl -fsSL -o "$tarball" "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz"
+          want=$(curl -fsSL "https://registry.npmjs.org/@sqlty/$package/$VERSION" | jq -r .dist.integrity)
+          got=sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 | tr -d '\n')
+          if [[ $got != "$want" ]]; then echo "::error::$package $VERSION: $got is not $want"; exit 1; fi
+          if ! tar -tzf "$tarball" package/bin/sqlty-vet >/dev/null 2>&1; then echo "::error::sqlty $VERSION does not ship sqlty-vet"; exit 1; fi
+          mkdir -p "$bin"
+          tar -xzf "$tarball" -C "$bin" --strip-components=2 package/bin/sqlty-vet
+        fi
+        echo "$bin" >>"$GITHUB_PATH"
+        echo "path=$bin/sqlty-vet" >>"$GITHUB_OUTPUT"
+
+    # go vet prints paths relative to the module, annotations need them from the repository:
+    # each finding becomes an annotation whose message keeps the line go vet printed.
+    - name: go vet
+      if: inputs.install-only != 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ARGS: ${{ inputs.args }}
+        DIR: ${{ inputs.working-directory }}
+        VETTOOL: ${{ steps.install.outputs.path }}
+      run: |
+        read -ra args <<<"$ARGS"
+        go vet -vettool="$VETTOOL" "${args[@]}" 2>&1 | DIR=${DIR#./} DIR=${DIR%/} awk '
+          !/^[^ \/][^ ]*\.go:[0-9]+:[0-9]+: / { print; next }
+          {
+            split(substr($0, 1, index($0, ": ") - 1), at, ":")
+            file = at[1]; sub(/^\.\//, "", file)
+            if (ENVIRON["DIR"] !~ /^\.?$/) file = ENVIRON["DIR"] "/" file
+            line = $0; gsub(/%/, "%25", line)
+            printf "::error file=%s,line=%s,col=%s,title=sqlty::%s\n", file, at[2], at[3], line
+          }'

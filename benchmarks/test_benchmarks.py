@@ -1,13 +1,3 @@
-"""Benchmarks of the engine through ``sqlty.core``, measured by CodSpeed on every commit.
-
-Each query kind of ``synth.KINDS`` is analyzed against the 400-table schema of the CI
-budget, loaded once. The schema load, ``rewrite_source``, ``strip_source`` and ``check_source`` on a
-module of every kind are measured too.
-
-Build the extension in release mode first, then run them as plain pytest:
-``uv run pytest benchmarks/ --codspeed -p no:randomly --no-cov``.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -74,8 +64,6 @@ def test_check_source_query_variants(benchmark: BenchmarkFixture) -> None:
     )
 
 
-# Completion per keystroke must not grow with the schema: each operation is measured at
-# 50, 540 and 5000 tables, so CodSpeed shows a regression and the sizes side by side.
 COMPLETION_SCHEMAS = {
     tables: core.load_schema(synth.schema_sql(tables)) for tables in (50, 540, 5000)
 }

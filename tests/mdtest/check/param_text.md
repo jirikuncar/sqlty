@@ -35,7 +35,12 @@ CREATE TABLE users (
 );
 ```
 
-## Each type
+## Text a type rejects
+
+Each column type reads text its own way. A name bound once to text is checked as its value,
+an enum or `CHECK` list judges the text, an explicit cast converts the text in SQL, and a
+domain reads it as its base type: its `CHECK` applies to stored values only. Text the server
+accepts, such as `"0x1F"`, `"NaN"`, `"yes"` or `"allballs"`, passes.
 
 ```python
 import psycopg
@@ -53,6 +58,12 @@ conn.execute("SELECT id FROM users WHERE price = %s", ("1,50",))
 conn.execute("SELECT id FROM users WHERE score = %s", ("high",))
 # error: [param-type-mismatch] "parameter 1 is '1_0.5', which is not valid input for double precision"
 conn.execute("SELECT id FROM users WHERE ratio = %s", ("1_0.5",))
+# error: [param-type-mismatch] "parameter 1 is '1e39', which is not valid input for real"
+conn.execute("SELECT id FROM users WHERE score = %s", ("1e39",))
+# error: [param-type-mismatch] "parameter 1 is '1e-400', which is not valid input for double precision"
+conn.execute("SELECT id FROM users WHERE ratio = %s", ("1e-400",))
+# error: [param-type-mismatch] "parameter 1 is '1e-20000', which is not valid input for numeric"
+conn.execute("SELECT id FROM users WHERE price = %s", ("1e-20000",))
 # error: [param-type-mismatch] "parameter 1 is 'o', which is not valid input for boolean"
 conn.execute("SELECT id FROM users WHERE admin = %s", ("o",))
 # error: [param-type-mismatch] "parameter 1 is 'a0eebc99', which is not valid input for uuid"
@@ -67,28 +78,21 @@ conn.execute("SELECT id FROM users WHERE seen = %s", ("2026-11-26 25:00",))
 conn.execute("SELECT id FROM users WHERE created_at > %s", ("not a date",))
 # error: [param-type-mismatch] "parameter 1 is 'forever', which is not valid input for interval"
 conn.execute("SELECT id FROM users WHERE timeout = %s", ("forever",))
-```
-
-## Text the server accepts
-
-```python
-import psycopg
-
-conn = psycopg.connect("")
 conn.execute("SELECT id FROM users WHERE id = %s AND small = %s AND big = %s", ("1", " 42 ", "0x1F"))
 conn.execute("SELECT id FROM users WHERE price = %s AND score = %s AND ratio = %s", ("1_000.50", "NaN", "-Infinity"))
 conn.execute("SELECT id FROM users WHERE admin = %s AND ref = %s", ("yes", "{A0EEBC99-9C0B4EF8-BB6D6BB9-BD380A11}"))
 conn.execute("SELECT id FROM users WHERE born = %s AND alarm = %s AND seen = %s", ("2026-11-26", "allballs", "yesterday"))
 conn.execute("SELECT id FROM users WHERE created_at > %s AND born < %s", ("infinity", "January 8, 99 BC"))
 conn.execute("SELECT id FROM users WHERE timeout = %s AND seen = %s", ("1 day 2 hours ago", "2026-11-26T07:00:00.5"))
-# error:
-```
-
-## A name bound once to text
-
-```python
-import psycopg
-
+# error: [param-type-mismatch] "parameter 1 is 'deleted', not one of 'active', 'pending'"
+conn.execute("SELECT id FROM users WHERE status = %s", ("deleted",))
+# error: [param-type-mismatch] "parameter 'tier' is 'Pro', not one of 'free', 'pro'"
+conn.execute("SELECT id FROM users WHERE tier = %(tier)s", {"tier": "Pro"})
+conn.execute("SELECT id FROM users WHERE status = %s AND tier = %s", ("active", "pro"))
+conn.execute("SELECT id FROM users WHERE id::text = %s::text", ("abc",))
+conn.execute("SELECT id FROM users WHERE rank = %s", ("-1",))
+# error: [param-type-mismatch] "parameter 1 is 'one', which is not valid input for integer"
+conn.execute("SELECT id FROM users WHERE rank = %s", ("one",))
 ID = "abc"
 OTHER = "1"
 OTHER = "x"
@@ -111,34 +115,6 @@ def twice(conn: psycopg.Connection, flag: bool) -> None:
     if flag:
         value += "1"
     conn.execute("SELECT id FROM users WHERE id = %s", (value,))
-```
-
-## Enum and `CHECK` values
-
-```python
-import psycopg
-
-conn = psycopg.connect("")
-# error: [param-type-mismatch] "parameter 1 is 'deleted', not one of 'active', 'pending'"
-conn.execute("SELECT id FROM users WHERE status = %s", ("deleted",))
-# error: [param-type-mismatch] "parameter 'tier' is 'Pro', not one of 'free', 'pro'"
-conn.execute("SELECT id FROM users WHERE tier = %(tier)s", {"tier": "Pro"})
-conn.execute("SELECT id FROM users WHERE status = %s AND tier = %s", ("active", "pro"))
-```
-
-## Casts and domains
-
-An explicit cast converts the text in SQL, and a domain reads it as its base type: its
-`CHECK` applies to stored values only.
-
-```python
-import psycopg
-
-conn = psycopg.connect("")
-conn.execute("SELECT id FROM users WHERE id::text = %s::text", ("abc",))
-conn.execute("SELECT id FROM users WHERE rank = %s", ("-1",))
-# error: [param-type-mismatch] "parameter 1 is 'one', which is not valid input for integer"
-conn.execute("SELECT id FROM users WHERE rank = %s", ("one",))
 ```
 
 ## MySQL and SQLite are not judged

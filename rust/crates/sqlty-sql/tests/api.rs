@@ -109,6 +109,68 @@ fn result_stars_list_the_stars_that_shape_rows() {
 }
 
 #[test]
+fn duplicate_columns_name_their_projection_items() {
+    let schema = analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (id INT, a INT); CREATE TABLE u (id INT)",
+        "postgres",
+    )
+    .0;
+    let duplicates = |names: &[&str], sql: &str| {
+        analyzer::duplicate_columns(names, sql, "postgres", Some(&schema))
+    };
+    assert!(duplicates(&["id", "a"], "SELECT id, a FROM t").is_empty());
+    assert_eq!(
+        duplicates(&["id", "a", "id"], "SELECT * FROM t JOIN u ON u.id = t.id"),
+        [
+            "columns `t.id` and `u.id` are both named `id`, and a row mapped by name keeps only \
+          the last: alias one, as in `u.id AS u_id`"
+        ],
+    );
+    let suggested = |names: &[&str], sql: &str| {
+        duplicates(names, sql)[0]
+            .rsplit_once(" as in ")
+            .map(|(_, tail)| tail.to_string())
+    };
+    assert_eq!(
+        suggested(&["id", "id"], r#"SELECT t.id, "U".id FROM t, u AS "U""#).as_deref(),
+        Some(r#"`"U".id AS "U_id"`"#)
+    );
+    assert_eq!(
+        suggested(
+            &["id", "id", "u_id"],
+            "SELECT t.id, u.id, t.a AS u_id FROM t, u"
+        )
+        .as_deref(),
+        Some("`u.id AS u_id_2`")
+    );
+    assert_eq!(
+        duplicates(&["id", "id", "id"], "SELECT id, t.id, a AS id FROM t"),
+        ["columns `id`, `t.id` and `a AS id` are all named `id`, and a row mapped by name keeps \
+          only the last: alias one, as in `a AS id_3`"],
+    );
+    assert_eq!(
+        duplicates(
+            &["id", "id"],
+            "INSERT INTO t (id) VALUES (1) RETURNING id, id"
+        ),
+        [
+            "columns 1 and 2 are both named `id`, and a row mapped by name keeps only the last: \
+          alias one, as in `id AS id_2`"
+        ],
+    );
+    assert_eq!(
+        duplicates(
+            &["id", "id"],
+            "WITH s AS (SELECT 1 AS id) SELECT *, id FROM s"
+        ),
+        [
+            "columns 1 and 2 are both named `id`, and a row mapped by name keeps only the last: \
+          alias one, as in `id AS id_2`"
+        ],
+    );
+}
+
+#[test]
 fn expand_star_spells_out_the_columns() {
     let schema = analyzer::load_schema_with_skipped(
         "CREATE TABLE t (a INT NOT NULL, b TEXT); CREATE TABLE u (a INT)",
@@ -120,17 +182,18 @@ fn expand_star_spells_out_the_columns() {
         expand("SELECT coalesce(t.b, 'x') AS c, t.* FROM t"),
         Some("SELECT coalesce(t.b, 'x') AS c, t.a::INT, t.b::TEXT FROM t".to_string())
     );
-    assert_eq!(expand("WITH t AS (SELECT 1 AS z) SELECT * FROM t"), None);
-    assert_eq!(
-        expand("WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c"),
-        None
-    );
-    assert_eq!(expand("WITH c AS (SELECT 1 AS z) SELECT * FROM t, c"), None);
+    for sql in [
+        "WITH t AS (SELECT 1 AS z) SELECT * FROM t",
+        "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
+        "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
+        "DELETE FROM t",
+    ] {
+        assert_eq!(expand(sql), None, "{sql}");
+    }
     assert_eq!(
         expand("SELECT u.* FROM generate_series(1, 2) g, u"),
         Some("SELECT u.a::INT FROM generate_series(1, 2) g, u".to_string())
     );
-    assert_eq!(expand("DELETE FROM t"), None);
     assert_eq!(
         analyzer::expand_star("SELECT * FROM t", "postgres", None),
         None
@@ -167,7 +230,7 @@ fn completions_qualify_columns_of_several_relations() {
         analyzer::complete(&query, cursor, "postgres", Some(&schema), 10)
             .candidates
             .into_iter()
-            .filter(|c| c.detail.is_some())
+            .filter(|c| c.kind == analyzer::CandidateKind::Column)
             .map(|c| c.label)
             .collect()
     };
@@ -176,8 +239,6 @@ fn completions_qualify_columns_of_several_relations() {
     assert_eq!(labels("SELECT | FROM t AS x(c), v AS w(d)"), ["w.d", "x.c"]);
 }
 
-/// On a pool, schema statements are parsed in batches while the batch before them is
-/// applied: the schema reads as it does on one thread.
 #[test]
 fn a_schema_loads_on_a_pool_as_on_one_thread() {
     let mut sql = String::from("CREATE VIEW early AS SELECT * FROM t1;\n");

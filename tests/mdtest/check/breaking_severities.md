@@ -21,34 +21,25 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
 CREATE FUNCTION slug(id INTEGER) RETURNS TEXT AS 'SELECT id::text' LANGUAGE sql STRICT;
 ```
 
-## An unset name rule is turned on
-
-Nothing is configured, so the dropped function is reported.
-
 `against.sql`:
 
 ```sql
 CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
 ```
+
+## An unset name rule is turned on
+
+Nothing is configured, so the dropped function is reported, in the select list and
+outside it, unless an inline comment suppresses it.
 
 ```python
 # error: [unknown-function] "slug"
 slugs = "--sql\nSELECT slug(id) FROM users"
-```
 
-## A dropped function called in `WHERE`
-
-A call outside the select list is checked against the other schema too.
-
-`against.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
-```
-
-```python
 # error: [unknown-function] "slug"
 filtered = "--sql\nSELECT id FROM users WHERE slug(id) = 'a'"
+
+suppressed = "--sql\nSELECT slug(id) FROM users"  # sqlty: ignore[unknown-function]
 ```
 
 ## A rule the project ignores stays ignored
@@ -56,17 +47,8 @@ filtered = "--sql\nSELECT id FROM users WHERE slug(id) = 'a'"
 The project ignores `unknown-function`; `breaking` reports nothing for it.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-function = "ignore"
-```
-
-`against.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
 ```
 
 ```python
@@ -74,17 +56,9 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
 slugs = "--sql\nSELECT slug(id) FROM users"
 ```
 
-## An ignored rule does not hide other rules
+### An ignored rule does not hide other rules
 
 Ignoring `unknown-function` leaves `unknown-column` on.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-unknown-function = "ignore"
-```
 
 `against.sql`:
 
@@ -112,22 +86,4 @@ CREATE FUNCTION slug(id INTEGER) RETURNS TEXT AS 'SELECT id::text' LANGUAGE sql 
 ```python
 # error:
 shapes = "--sql\nSELECT st_asgeojson(bio) FROM users"
-```
-
-## An inline suppression holds
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`against.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, bio TEXT);
-```
-
-```python
-# error:
-slugs = "--sql\nSELECT slug(id) FROM users"  # sqlty: ignore[unknown-function]
 ```

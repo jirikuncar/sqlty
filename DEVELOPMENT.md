@@ -39,6 +39,7 @@ runs only it). Each runs when the files it depends on change:
 | `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
+| `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
@@ -86,7 +87,6 @@ make test-mdtest     # mdtest only
 make test-e2e        # e2e only
 make update-mdtest   # fill in mdtest assertions with actual values
 make test-coverage   # each package's own tests with coverage, and its gate
-make check-no-exec-harness  # the CI check that guards the no-exec harness
 ```
 
 ### Rust tests
@@ -154,7 +154,7 @@ A package's coverage counts its own tests only: a crate's Rust tests, or for the
 package pytest and the extension crate's Rust tests. Each must run every line of its
 package, except the crates in `scripts/coverage-floors.txt`, whose tests may not miss
 more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
-of one package.
+of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
 
 A release publishes the wheels and binaries `main` built from the same inputs (the
 `Release` workflow finds them by a hash of those inputs), and builds them only when
@@ -200,6 +200,33 @@ database rejects is skipped, with the reason.
 - `newtypes`: chains of `NewType` arguments across modules and packages, spelled every
   way `typing` allows, bind a query as their supertype does, and stay unknown when the
   module binds a name again; Python resolves each.
+- `editor`: random schemas (quoted, schema-qualified, enum columns) and queries (CTEs with
+  column lists, subqueries, set-returning functions, `ORDER BY` aliases) that record what
+  each name is; highlighting, completion, hover, go-to-definition and signature help must
+  find it at every offset, and the same query in a Python string must answer the same.
+- `rules`: queries with one defect each (an `ORDER BY` or `GROUP BY` position out of range,
+  set operation branches of different widths, an alias list wider than its relation, a
+  built-in called with the wrong number of arguments, an unused CTE) report exactly its
+  rule; with `SQLTY_PG_DSN`, PostgreSQL rejects exactly those with a defect it rejects.
+- `input`: with `SQLTY_PG_DSN`, text `param-type-mismatch` rejects for a parameter type,
+  `pg_input_is_valid` rejects too, and for decimal numbers, `boolean` and `uuid` it rejects
+  all the server does.
+- `checks`: generated modules (row types of every kind over a small schema, helper and
+  driver calls, t-strings, `SQL[R, P]`), packages re-exporting helpers and types in
+  cycles, registered helpers and functions binding query parts in every block kind are
+  checked without a panic.
+- `unparse`, `comments`, `facts`, `templates`: Rust's `ast.unparse`, `# sqlty: ignore`
+  comments, module facts (calls, imports, `typing` aliases, `X[Any](...)`) and t-string
+  queries against what Python's `ast`, `tokenize` and `compile` read.
+- `bases`: a class of one to three real bases has a known row type exactly where
+  CPython's `type()` builds it.
+- `compose`: `psycopg.sql` compositions against psycopg rendering them.
+- `fragments`: `rewrite`, `strip` and `check --fix` of tricky fragments keep every
+  string and comment, and the fix is idempotent.
+- `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
+  of nested SQL types are well formed.
+- `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
+  rustmy fetches has the Python type sqlty infers for its column.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \
@@ -227,14 +254,6 @@ cargo +nightly fuzz run -O -a run -- -dict=sql.dict -max_total_time=600
 A crash leaves its input in `artifacts/run/`; `cargo +nightly fuzz fmt -O -a run
 <file>` prints it. The `Fuzz the engine` workflow runs it every night and
 uploads the input when it fails.
-
-The Hypothesis tests of `tests/` (the Rust engine against the Python oracle in
-`tests/type_oracle`, round trips over tricky fragments) run only their `@example`s in the
-suite. The `Fuzz` workflow generates `SQLTY_FUZZ_EXAMPLES` cases for each of them as well:
-
-```bash
-SQLTY_FUZZ_EXAMPLES=2000 uv run pytest --hypothesis-profile=fuzz --no-cov
-```
 
 ## Type checking
 
@@ -318,13 +337,14 @@ rust/
     ├── sqlty-lsp/       # The language server of sqlty server
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
+    ├── sqlty-ffi/       # C ABI the Go module links: settings as check reads them, the query op
     └── sqlty-bench/     # Criterion benchmarks (make bench-rust)
 editors/vscode/          # VS Code client of sqlty server; see its README
+go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go vet analyzer
 tests/
 ├── _mdtest/             # mdtest plugin: parser, the codec's `# decoded:`, --update-mdtest
 ├── mdtest/              # The specification, as Markdown tests
-├── e2e/                 # CLI end-to-end tests and their fixtures
-└── type_oracle/         # Python row-type reader, the oracle for the Rust one
+└── e2e/                 # CLI end-to-end tests and their fixtures
 ```
 
 ### Magic codec internals
@@ -386,8 +406,9 @@ make lint-docs      # rumdl and Vale on the docs
   conflict with the house style. Add a project word to
   `.vale/styles/config/vocabularies/SQLTy/accept.txt`.
 
-Add new pages to `nav` in `zensical.toml`. CI builds the site on pull requests
-touching the docs and deploys it to GitHub Pages on push to `main`. One-time
+Add new pages to `nav` in `zensical.toml`. The comparison pages (`docs/vs-*.md`) carry
+the release they were last verified for (`verified`); the release checklist re-verifies
+them. CI builds the site on pull requests touching the docs and deploys it to GitHub Pages on push to `main`. One-time
 setup: in the repository Settings > Pages, set Source to "GitHub Actions";
 otherwise the first deploy fails.
 

@@ -17,7 +17,8 @@ use crate::scopes::Lines;
 use crate::types::generic::is_word;
 use crate::types::symbols::Source;
 
-/// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment.
+/// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment, or `-- sqlty: ignore` in a
+/// `.sql` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ignore {
     /// The 1-based line it is on.
@@ -38,14 +39,12 @@ fn blank(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
-/// The ignore a comment spells, as `#\s*sqlty:\s*ignore\b(?:\[([^\]]*)\])?` matches it.
 fn rules_of(comment: &str) -> Option<Option<Vec<String>>> {
     static IGNORE: LazyLock<Regex> = LazyLock::new(|| {
         sqlty_sql::regex(r"^#[\s\x1c-\x1f]*sqlty:[\s\x1c-\x1f]*ignore(?:\[([^\]]*)\])?")
     });
     let found = IGNORE.captures(comment)?;
     let Some(names) = found.get(1) else {
-        // `ignore\b`: `ignored` is another word, `ignore[` with no `]` still ignores.
         let rest = &comment[found.get(0)?.end()..];
         return (!rest.chars().next().is_some_and(is_word)).then_some(None);
     };
@@ -177,7 +176,6 @@ pub fn sql_ignores(text: &str, statements: &[Range<usize>]) -> Vec<Ignore> {
     found
 }
 
-/// Whether a trimmed line is wholly a comment: `-- ...` or one `/* ... */`.
 fn is_comment(row: &[u8]) -> bool {
     row.starts_with(b"--")
         || row.strip_prefix(b"/*").is_some_and(|rest| {
@@ -185,8 +183,6 @@ fn is_comment(row: &[u8]) -> bool {
         })
 }
 
-/// The last line of the statements that start on each line, by their first line; built
-/// once per file, on the first comment that covers a line below it.
 fn statement_ends(text: &str, statements: &[Range<usize>]) -> HashMap<usize, usize> {
     let lines = LineIndex::new(text);
     let mut last: HashMap<usize, usize> = HashMap::new();
@@ -223,8 +219,9 @@ pub fn suppressed(
     found
 }
 
-/// `apply_suppressions`: `diagnostics` without those a comment covering their line suppresses,
-/// then an `unused-ignore` for each comment, or rule of one, that suppresses nothing.
+/// `diagnostics` without those a comment covering their line suppresses, then an
+/// `unused-ignore` for each comment, or rule of one, that suppresses nothing; unchanged when
+/// one of them is an `internal-error`.
 pub fn apply(ignores: &[Ignore], diagnostics: Vec<Reported>, rules: &RuleConfig) -> Vec<Reported> {
     apply_marked(ignores, diagnostics, rules, "#")
 }
@@ -258,8 +255,6 @@ fn apply_marked(
     if ignores.is_empty() || diagnostics.iter().any(crashed) {
         return diagnostics;
     }
-    // The comments of each range of lines, and the ranges on each line: comments above one
-    // statement share a range, so each line is listed once per range that holds it.
     let mut ranges: HashMap<(usize, usize), Vec<&Ignore>> = HashMap::new();
     for ignore in ignores {
         let range = (ignore.covers, ignore.through);
@@ -284,7 +279,6 @@ fn apply_marked(
                     .then_some((ignore.line, Some(rule))),
             })
         };
-        // The first comment of the file that covers the line and names the rule.
         let found = covering
             .get(&reported.diagnostic.line)
             .into_iter()
@@ -340,21 +334,29 @@ fn apply_marked(
 mod tests {
     use super::*;
 
+    fn diag(rule: Rule, line: usize, span: Range<usize>) -> Diagnostic {
+        Diagnostic {
+            rule,
+            message: String::new(),
+            severity: crate::rules::Severity::Error,
+            line,
+            span,
+            fix: Vec::new(),
+            related: Vec::new(),
+        }
+    }
+
+    fn reported(rule: Rule, line: usize, span: Range<usize>) -> Reported {
+        Reported {
+            diagnostic: diag(rule, line, span),
+            redundant: None,
+        }
+    }
+
     #[test]
     fn a_named_ignore_suppresses_its_rule_without_unused_ignore() {
         let source = Source::new("q = 1  # sqlty: ignore[select-star]\n", (3, 14)).unwrap();
-        let reported = Reported {
-            diagnostic: Diagnostic {
-                rule: Rule::SelectStar,
-                message: String::new(),
-                severity: crate::rules::Severity::Error,
-                line: 1,
-                span: 0..1,
-                fix: Vec::new(),
-                related: Vec::new(),
-            },
-            redundant: None,
-        };
+        let reported = reported(Rule::SelectStar, 1, 0..1);
         let rules = RuleConfig::default().only(&[Rule::SelectStar]);
         assert!(apply(&ignores(&source), vec![reported], &rules).is_empty());
     }
@@ -362,18 +364,7 @@ mod tests {
     #[test]
     fn a_crashed_module_reports_no_unused_ignore() {
         let source = Source::new("q = 1  # sqlty: ignore[select-star]\n", (3, 14)).unwrap();
-        let reported = Reported {
-            diagnostic: Diagnostic {
-                rule: Rule::InternalError,
-                message: String::new(),
-                severity: crate::rules::Severity::Error,
-                line: 1,
-                span: 0..0,
-                fix: Vec::new(),
-                related: Vec::new(),
-            },
-            redundant: None,
-        };
+        let reported = reported(Rule::InternalError, 1, 0..0);
         let rules = RuleConfig::default().only(&[Rule::InternalError, Rule::UnusedIgnore]);
         let kept = apply(&ignores(&source), vec![reported], &rules);
         assert_eq!(kept.len(), 1);
@@ -416,17 +407,8 @@ mod tests {
         assert_eq!(&text[found[1].span.0..found[1].span.1], "--sqlty:ignore");
         assert!(sql_ignores("SELECT 1", &[]).is_empty());
 
-        let diagnostic = |rule, line| Diagnostic {
-            rule,
-            message: String::new(),
-            severity: crate::rules::Severity::Error,
-            line,
-            span: 0..1,
-            fix: Vec::new(),
-            related: Vec::new(),
-        };
         let rules = RuleConfig::default().only(&[Rule::SelectStar, Rule::UnusedIgnore]);
-        let kept = apply_sql(&found, vec![diagnostic(Rule::SelectStar, 4)], &rules);
+        let kept = apply_sql(&found, vec![diag(Rule::SelectStar, 4, 0..1)], &rules);
         let messages: Vec<_> = kept.iter().map(|found| found.message.as_str()).collect();
         assert_eq!(
             messages,
@@ -475,7 +457,6 @@ mod tests {
             covers("-- sqlty: ignore\nSELECT 1;\n-- sqlty: ignore\n\nSELECT 2;"),
             [(1, 2), (3, 3)]
         );
-        // Diagnostics, the CLI and the language server end lines at `\n` only.
         assert_eq!(covers("-- sqlty: ignore\rSELECT 1;\nSELECT 2;"), [(1, 2)]);
         assert_eq!(covers("SELECT 1;\r-- sqlty: ignore\nSELECT 2;"), [(1, 1)]);
         assert_eq!(
@@ -504,34 +485,23 @@ mod tests {
             ranges("-- sqlty: ignore\n/* why */\n  /**/\nSELECT id\nFROM nope;"),
             [(1, 4, 5)]
         );
-        // Not wholly a comment: the statement starts on that line.
         assert_eq!(ranges("-- sqlty: ignore\n/* a */ SELECT\n1;"), [(1, 2, 3)]);
         assert_eq!(
             ranges("-- sqlty: ignore\n/* a */ */\nSELECT 1;"),
             [(1, 2, 3)]
         );
         assert_eq!(ranges("-- sqlty: ignore\n/*/\nSELECT 1;"), [(1, 2, 2)]);
-        // Two statements start on the line: the cover runs to the end of the longer.
         assert_eq!(
             ranges("-- sqlty: ignore\nSELECT 1; SELECT\n2;\nSELECT 3;"),
             [(1, 2, 3)]
         );
-        // Inside a statement, or on a statement's line, a comment covers one line.
         assert_eq!(
             ranges("SELECT a,\n-- sqlty: ignore\nb\nFROM t;"),
             [(2, 3, 3)]
         );
         assert_eq!(ranges("SELECT a -- sqlty: ignore\nFROM t;"), [(1, 1, 1)]);
         let text = "-- sqlty: ignore[unknown-table]\nSELECT id\nFROM nope;\n";
-        let diagnostic = Diagnostic {
-            rule: Rule::UnknownTable,
-            message: String::new(),
-            severity: crate::rules::Severity::Error,
-            line: 3,
-            span: 22..26,
-            fix: Vec::new(),
-            related: Vec::new(),
-        };
+        let diagnostic = diag(Rule::UnknownTable, 3, 22..26);
         let statements = sqlty_sql::analyzer::statement_ranges(text, "postgres");
         let rules = RuleConfig::default().only(&[Rule::UnknownTable, Rule::UnusedIgnore]);
         let kept = apply_sql(&sql_ignores(text, &statements), vec![diagnostic], &rules);
@@ -542,15 +512,7 @@ mod tests {
     fn a_second_comment_for_one_statement_is_unused() {
         let text =
             "-- sqlty: ignore[select-star]\nSELECT * FROM t; -- sqlty: ignore[select-star]\n";
-        let diagnostic = Diagnostic {
-            rule: Rule::SelectStar,
-            message: String::new(),
-            severity: crate::rules::Severity::Error,
-            line: 2,
-            span: 0..1,
-            fix: Vec::new(),
-            related: Vec::new(),
-        };
+        let diagnostic = diag(Rule::SelectStar, 2, 0..1);
         let rules = RuleConfig::default().only(&[Rule::SelectStar, Rule::UnusedIgnore]);
         let kept = apply_sql(&sql_ignores(text, &[]), vec![diagnostic], &rules);
         let [unused] = kept.as_slice() else {

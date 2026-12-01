@@ -1,6 +1,3 @@
-// The playground's released engines (docs/assets/playground/release.js), with the registry
-// answering from an `npm pack` of npm/wasm: `make playground`, then
-// `node --test tests/release.test.mjs`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

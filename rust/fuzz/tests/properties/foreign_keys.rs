@@ -1,8 +1,3 @@
-//! `foreign-key-mismatch` and `entity-mismatch`: key comparisons in random query shapes.
-//! An independent oracle judges each comparison from the schema; the rules must report
-//! exactly what it does, wherever the comparison sits: `ON`, `WHERE`, `HAVING`, joins of
-//! every kind, `LATERAL`, subqueries, CTEs, derived tables, `UNION` branches.
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -36,7 +31,6 @@ CREATE TABLE stock (
 type Column = (&'static str, &'static str);
 type Reports = BTreeSet<String>;
 
-/// Tables and their columns, in name order.
 #[rustfmt::skip]
 const COLUMNS: [(&str, &[&str]); 7] = [
     ("customers", &["id", "name"]), ("employees", &["id", "manager_id"]),
@@ -55,7 +49,6 @@ const NOISE: [&str; 4] = [
     "1 = 1",
     "{x}.id IN (1, 2)",
 ];
-/// Each form, and whether its left operand is `b`.
 #[rustfmt::skip]
 const FORMS: [(&str, bool); 10] = [
     ("{a} = {b}", false), ("{b} = {a}", true), ("{a} <> {b}", false), ("({a} = {b})", false),
@@ -80,7 +73,6 @@ const JOINS: [&str; 7] = [
     ",",
 ];
 const DIALECTS: [&str; 4] = ["postgres", "duckdb", "sqlite", "mysql"];
-/// Names are judged where the dialect's name rules are modelled: not in DuckDB.
 const JUDGED: [&str; 3] = ["postgres", "sqlite", "mysql"];
 
 static SCHEMAS: LazyLock<HashMap<&str, Schema>> = LazyLock::new(|| {
@@ -103,7 +95,6 @@ fn key(column: Column) -> Option<Column> {
         .map(|(_, to)| *to)
 }
 
-/// The key column a column's values are keys of, following foreign keys to the end.
 fn entity(mut column: Column) -> Option<Column> {
     while let Some(target) = key(column) {
         column = target;
@@ -119,7 +110,6 @@ fn dotted((table, column): Column) -> String {
     format!("{table}.{column}")
 }
 
-/// What `foreign-key-mismatch` reports for `left` compared with `right`, by its rule page.
 fn expected(left: Column, right: Column) -> Option<String> {
     let namesake = left.1 == right.1
         && [left, right]
@@ -148,8 +138,6 @@ fn expected(left: Column, right: Column) -> Option<String> {
     ))
 }
 
-/// What both rules report for `left` compared with `right`: `entity-mismatch` only where
-/// `foreign-key-mismatch` is silent.
 fn reports_for(left: Column, right: Column) -> Reports {
     if let Some(message) = expected(left, right) {
         return Reports::from([message]);
@@ -174,7 +162,6 @@ fn reports_for(left: Column, right: Column) -> Reports {
     (a != b).then_some(message).into_iter().collect()
 }
 
-/// `form` comparing `x.a` with `y.b`, and the reports for it.
 fn comparison(
     d: &mut Draw<'_>,
     (x, tx): (&str, &'static str),
@@ -206,7 +193,6 @@ fn joined(d: &mut Draw<'_>, terms: Vec<String>, ops: &[&str]) -> String {
     terms.fold(first, |cond, term| format!("{cond} {} {term}", d.pick(ops)))
 }
 
-/// A query `SELECT 1 ...` comparing source `x` of `tx` with `y` of `ty`.
 fn shape(d: &mut Draw<'_>, x: &str, y: &str, tx: &str, ty: &str, cond: &str) -> String {
     let mut shapes: Vec<String> = ["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN"]
         .iter()
@@ -260,7 +246,6 @@ fn found(sql: &str, dialect: &'static str) -> Result<Reports, TestCaseError> {
     Ok(keys.map(|(_, message)| message).collect())
 }
 
-/// The reports for `sql` in `dialect`: those of the oracle where names are judged.
 fn judged(sql: &str, dialect: &'static str, reports: Reports) -> Result<(), TestCaseError> {
     let unsupported: &[&str] = match dialect {
         "sqlite" => &["LATERAL", "RIGHT JOIN", "FULL JOIN"],
@@ -278,7 +263,6 @@ fn judged(sql: &str, dialect: &'static str, reports: Reports) -> Result<(), Test
     Ok(())
 }
 
-/// The tables are drawn first, so the columns compared belong to them.
 fn comparison_of_tables(d: &mut Draw<'_>) -> (String, Reports) {
     let (tx, ty) = (d.pick(&COLUMNS).0, d.pick(&COLUMNS).0);
     let (mut terms, mut reports): (Vec<String>, Vec<Reports>) = d
@@ -287,7 +271,6 @@ fn comparison_of_tables(d: &mut Draw<'_>) -> (String, Reports) {
         .unzip();
     terms.extend(noise(d, &NOISE, 2, "x", "y"));
     let cond = joined(d, terms, &["AND", "OR"]);
-    // A derived table hides the keys of its table: nothing is judged.
     let source = d.pick(&[
         "{t}",
         "{t}",
@@ -312,7 +295,6 @@ fn single_column_keys_in_any_shape() {
     );
 }
 
-/// `stock` compared with one `warehouses` row on some of its key, in any shape.
 fn composite(d: &mut Draw<'_>) -> (String, Reports) {
     let mut columns = d.subset(&["code", "region"], 1, 2);
     columns.sort_unstable();
@@ -351,8 +333,6 @@ fn composite_keys_in_any_shape() {
     });
 }
 
-/// Three to five sources joined in a chain, each condition comparing sources before it,
-/// with `USING` where one source before has the column.
 fn join_chain(d: &mut Draw<'_>) -> (String, Reports) {
     let sources: Vec<(String, &str)> = (0..d.int(3, 5))
         .map(|i| (format!("s{i}"), d.pick(&COLUMNS).0))
@@ -418,8 +398,6 @@ fn join_chains() {
 
 const KEY: [&str; 2] = ["region", "code"];
 
-/// Each `stock` key column compared with a column of `w` or `v`, pinned, NULL or left out,
-/// and the reports the rule page gives for that.
 fn composite_rows(d: &mut Draw<'_>) -> (String, Reports) {
     let (mut pairs, mut pins, mut nulls, mut terms) =
         (Vec::new(), BTreeSet::new(), false, Vec::new());

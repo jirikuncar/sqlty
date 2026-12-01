@@ -3,12 +3,15 @@
 A row type named through a module-level alias is checked as what it names, and
 a generic class with its type arguments applied.
 
-## Aliases of tuples
+## Aliases and generics
 
-`type Row = ...`, `Row: TypeAlias = ...` and `Row = tuple[...]` all count.
+`type Row = ...`, `Row: TypeAlias = ...` and `Row = tuple[...]` all count, and so
+does an alias of a row class. The parameters of `class Row[V]` or of a
+`Generic[T]` base take the arguments.
 
 ```python
-from typing import TypeAlias
+from dataclasses import dataclass
+from typing import Generic, TypeAlias, TypedDict, TypeVar
 
 from sqlty import SQL
 
@@ -24,36 +27,18 @@ b = SQL[Pair]("--sql\nSELECT 1::INTEGER, 'x'::TEXT")
 c = SQL[Single]("--sql\nSELECT 1::INTEGER, 2::INTEGER")
 # error: [column-type-mismatch] "Plain item 0 is int but query column 'text' infers str"
 d = SQL[Plain]("--sql\nSELECT 'x'::TEXT, 'y'::TEXT")
+# error: [missing-where] "`DELETE` without `WHERE` removes every row of `nope`: add a `WHERE`, or `WHERE true` to mean it"
 e = SQL[Pair]("--sql\nDELETE FROM nope")
 f = SQL[Many]("--sql\nSELECT 'x'::TEXT")
-```
-
-## Aliases of row classes
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
 
 class User(TypedDict):
     id: int
 
-Row = User
-type Other = Row
+Alias = User
+type Other = Alias
 
 # error: [column-type-mismatch] "User.id is int but query column 'id' infers str"
 q = SQL[Other]("--sql\nSELECT 'x'::TEXT AS id")
-```
-
-## Generic classes
-
-The parameters of `class Row[T]` or of a `Generic[T]` base take the arguments.
-
-```python
-from dataclasses import dataclass
-from typing import Generic, TypedDict, TypeVar
-
-from sqlty import SQL
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -77,16 +62,16 @@ class Box[V]:
     value: V | None
 
 # error: [column-type-mismatch] "Row[int].id is int but query column 'id' infers str"
-a = SQL[Row[int]]("--sql\nSELECT 'x'::TEXT AS id, ARRAY[1]::INTEGER[] AS tags")
-b = SQL[Row[str]]("--sql\nSELECT 'x'::TEXT AS id, ARRAY['a']::TEXT[] AS tags")
+g = SQL[Row[int]]("--sql\nSELECT 'x'::TEXT AS id, ARRAY[1]::INTEGER[] AS tags")
+h = SQL[Row[str]]("--sql\nSELECT 'x'::TEXT AS id, ARRAY['a']::TEXT[] AS tags")
 # error: [column-type-mismatch] "Old[int].id is int but query column 'id' infers str"
-c = SQL[Old[int]]("--sql\nSELECT 'x'::TEXT AS id")
+i = SQL[Old[int]]("--sql\nSELECT 'x'::TEXT AS id")
 # error: [column-type-mismatch] "Box[int].value is int but query column 'value' infers str"
-d = SQL[Box[int]]("--sql\nSELECT 'x'::TEXT AS value")
+j = SQL[Box[int]]("--sql\nSELECT 'x'::TEXT AS value")
 # error: [column-type-mismatch] "Two[int, str].id is int but query column 'id' infers str"
-e = SQL[Two[int, str]]("--sql\nSELECT 'x'::TEXT AS id, 'y'::TEXT AS name")
-f = SQL[Row[int, str]]("--sql\nSELECT 'x'::TEXT AS id")
-g = SQL[Flat[int]]("--sql\nSELECT 'x'::TEXT AS id")
+k = SQL[Two[int, str]]("--sql\nSELECT 'x'::TEXT AS id, 'y'::TEXT AS name")
+l = SQL[Row[int, str]]("--sql\nSELECT 'x'::TEXT AS id")
+m = SQL[Flat[int]]("--sql\nSELECT 'x'::TEXT AS id")
 ```
 
 ## Aliases passed to a helper

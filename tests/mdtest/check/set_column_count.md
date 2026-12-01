@@ -20,6 +20,9 @@ CREATE TABLE orgs (id INTEGER NOT NULL);
 
 ## PostgreSQL
 
+The first branch of known width sets the count. Branches of the same width, and a branch whose
+width is unknown, are not reported.
+
 ```python
 from sqlty import SQL
 
@@ -39,27 +42,12 @@ f = SQL("--sql\nSELECT * FROM users UNION SELECT id FROM orgs")
 g = SQL("--sql\nSELECT id FROM users WHERE id IN (SELECT id FROM orgs UNION SELECT id, name FROM users)")
 # error: [set-column-count] "each UNION branch must return 1 column, this one returns 2"
 h = SQL("--sql\nSELECT id FROM orgs UNION (SELECT id, name FROM users EXCEPT SELECT id, name FROM users)")
-```
-
-The first branch of known width sets the count:
-
-```python
-from sqlty import SQL
-
 # error: [unknown-table]
 # error: [set-column-count] "each UNION branch must return 1 column, this one returns 2"
-a = SQL("--sql\nSELECT * FROM missing UNION SELECT id FROM orgs UNION SELECT id, name FROM users")
-```
-
-Branches of the same width, and a branch whose width is unknown, are not
-reported.
-
-```python
-from sqlty import SQL
-
+i = SQL("--sql\nSELECT * FROM missing UNION SELECT id FROM orgs UNION SELECT id, name FROM users")
 # error: [unknown-table] "table `missing` is not defined in the schema"
-a = SQL("--sql\nSELECT id, name FROM users UNION SELECT * FROM missing")
-b = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users UNION SELECT id, 'x' FROM orgs")
+j = SQL("--sql\nSELECT id, name FROM users UNION SELECT * FROM missing")
+k = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users UNION SELECT id, 'x' FROM orgs")
 ```
 
 ## MySQL

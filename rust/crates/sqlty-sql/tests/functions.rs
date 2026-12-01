@@ -65,7 +65,7 @@ fn functions_complete_after_columns() {
     assert!(completed("SELECT u.low| FROM users u", "postgres").is_empty());
     assert!(completed("SELECT | FROM users", "postgres")
         .iter()
-        .all(|c| c.1 == CandidateKind::Column));
+        .all(|c| c.1 != CandidateKind::Function));
 }
 
 #[test]

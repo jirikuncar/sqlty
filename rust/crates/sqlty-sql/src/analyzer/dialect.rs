@@ -1,5 +1,3 @@
-//! The SQL dialects the analyzer reads, and the sqlparser dialect each maps to.
-
 use sqlparser::ast::{Expr, Statement};
 use sqlparser::dialect::{
     dialect_from_str, BindPlaceholderStyle, ClickHouseDialect, Dialect, GenericDialect,
@@ -27,7 +25,6 @@ pub enum SqlDialect {
     Other(&'static str),
 }
 
-/// sqlparser dialects beyond the special-cased ones; `tsql` is read as `mssql`.
 pub(super) const OTHER_DIALECTS: [&str; 12] = [
     "ansi",
     "bigquery",
@@ -54,7 +51,6 @@ pub struct UnknownDialect {
 impl std::str::FromStr for SqlDialect {
     type Err = UnknownDialect;
 
-    /// A dialect from its name, case-insensitively (`postgresql` and `tsql` are aliases).
     fn from_str(name: &str) -> Result<Self, UnknownDialect> {
         let lower = name.to_ascii_lowercase();
         if Self::NAMES.contains(&lower.as_str()) || matches!(lower.as_str(), "postgresql" | "tsql")
@@ -90,7 +86,7 @@ impl SqlDialect {
         "teradata",
     ];
 
-    /// The canonical name.
+    /// The canonical name, the one [`str::parse`] reads back to this dialect.
     pub fn name(self) -> &'static str {
         match self {
             Self::Postgres => "postgres",
@@ -123,7 +119,6 @@ impl SqlDialect {
         matches!(self, Self::Postgres | Self::MySql | Self::Sqlite)
     }
 
-    /// Whether the dialect reads PostgreSQL's `x::type` cast.
     pub(crate) fn has_cast_operator(self) -> bool {
         match self {
             Self::Postgres | Self::ClickHouse => true,
@@ -152,15 +147,9 @@ impl SqlDialect {
     }
 }
 
-/// sqlparser's MySQL dialect, with the operator precedence of MySQL 8.4
-/// (<https://dev.mysql.com/doc/refman/8.4/en/operator-precedence.html>): `^` binds tighter
-/// than `*`, `<<` and `>>` looser than `+`, and `XOR` sits between `AND` and `OR`.
-/// sqlparser ranks all three as for PostgreSQL.
 #[derive(Debug)]
 struct MySql(MySqlDialect);
 
-/// Forwards each method that [`MySqlDialect`] overrides, and names them in `FORWARDED`;
-/// `get_next_precedence` falls back to it by hand.
 macro_rules! forward {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
         #[cfg(test)]
@@ -187,7 +176,6 @@ macro_rules! forward {
 
             fn prec_value(&self, prec: Precedence) -> u8 {
                 match prec {
-                    // The operand of a unary `-`: MySQL reads `-2 ^ 3` as `(-2) ^ 3`.
                     Precedence::MulDivModOp => MY_UNARY_MINUS,
                     _ => self.0.prec_value(prec),
                 }
@@ -200,7 +188,6 @@ macro_rules! forward {
     };
 }
 
-/// sqlparser's default ranks: `*` is 40, `+` 30, `&` 23, `AND` 10, `OR` 5.
 const MY_UNARY_MINUS: u8 = 46;
 const MY_CARET: u8 = 45;
 const MY_MUL: u8 = 40;
@@ -257,7 +244,6 @@ forward! {
 mod tests {
     use super::SqlDialect;
 
-    /// `expr` with every operation parenthesized, to show how it groups.
     fn grouped(expr: &sqlparser::ast::Expr) -> String {
         use sqlparser::ast::Expr;
         match expr {
@@ -302,8 +288,6 @@ mod tests {
         }
     }
 
-    /// A sqlparser upgrade that overrides another [`MySqlDialect`] method fails here until
-    /// `forward!` lists it.
     #[test]
     #[expect(
         clippy::disallowed_methods,

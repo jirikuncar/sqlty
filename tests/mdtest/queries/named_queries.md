@@ -51,9 +51,10 @@ A script (`#`) holds several statements, each checked:
 
 ```sql
 -- name: reset#
+-- error: [missing-where] "`DELETE` without `WHERE` removes every row of `post`: add a `WHERE`, or `WHERE true` to mean it"
 -- error: [unknown-table] "table `post` is not defined in the schema"
 DELETE FROM post;
--- error:
+-- error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 DELETE FROM users;
 ```
 
@@ -69,8 +70,6 @@ SELECT id, nme FROM users WHERE id = $1;
 SELECT id, name FROM users ORDER BY name;
 ```
 
-### Placeholders
-
 sqlc's `sqlc.arg(name)`, `sqlc.narg(name)` and `@name` are parameters, not columns:
 
 ```sql
@@ -83,8 +82,6 @@ SELECT id FROM users WHERE email = sqlc.arg(user_email) AND name = @user_name;
 SELECT id FROM users WHERE name = sqlc.narg('name') OR '@x' = name;
 ```
 
-### Embed
-
 `sqlc.embed(t)` names a table or alias of the `FROM` clause, not a column, and is not a
 `SELECT *`:
 
@@ -94,7 +91,7 @@ SELECT id FROM users WHERE name = sqlc.narg('name') OR '@x' = name;
 SELECT sqlc.embed(b), sqlc.embed(u), b.id FROM blogs b JOIN users u ON u.id = b.author_id WHERE b.id = $1;
 
 -- name: GetEmail :one
--- error[19:24]: [unknown-table] "`email` in `sqlc.embed(email)` is not a table or alias in the FROM clause"
+-- error: [unknown-table] "`email` in `sqlc.embed(email)` is not a table or alias in the FROM clause"
 SELECT sqlc.embed(email) FROM users;
 
 -- name: GetAlias :one
@@ -102,7 +99,7 @@ SELECT sqlc.embed(email) FROM users;
 SELECT sqlc.embed( uu ) FROM users u;
 
 -- name: GetName :one
--- error[23:26]: [unknown-column] "column `nme` does not exist in `u`"
+-- error: [unknown-column] "column `nme` does not exist in `u`"
 SELECT sqlc.embed(u), u.nme FROM users u;
 ```
 

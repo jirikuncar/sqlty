@@ -32,6 +32,41 @@ tester.run("check-sql", rule, {
     },
     { options: [{ schema: empty }], code: "sql<{ n: number }>`SELECT 1 AS n`" },
     {
+      name: "columns that share a key get no row type",
+      options: options({ rules: { "duplicate-column": "ignore" } }),
+      code: "sql`SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id`",
+    },
+    {
+      name: "a type alias or an interface of the file with the row's shape",
+      options: options({ targets: [{ tag: "sql", transform: "{type}[]" }] }),
+      code: `type Id = string;
+        type User = { id: Id; name: string; email: string | null };
+        interface Named {
+          /** a person's name */
+          name: string // never empty
+        }
+        sql<User[]>\`SELECT id, name, email FROM users\`;
+        sql<Named[]>\`SELECT name FROM users\`;`,
+    },
+    {
+      name: "an imported row type is not judged",
+      options: options(),
+      code: 'import type { User } from "./types"; sql<User>`SELECT id, name, email FROM users`',
+    },
+    {
+      name: "a qualified, merged or class row type is not judged",
+      options: options(),
+      code: `import type * as T from "./types";
+        interface Merged { id: number } interface Merged { name: string }
+        class Row { id = 0 }
+        sql<T.User>\`SELECT id FROM users\`; sql<Merged>\`SELECT id FROM users\`; sql<Row>\`SELECT id FROM users\`;`,
+    },
+    {
+      name: "an interface that extends another is not judged",
+      options: options(),
+      code: "interface Base { id: number } interface User extends Base {} sql<User>`SELECT id FROM users`",
+    },
+    {
       options: options({ targets: [{ tag: "/db\\.(one|many)/" }] }),
       code: "db.one<{ id: string }>`SELECT id FROM users WHERE name = ${name}`",
     },
@@ -57,6 +92,27 @@ tester.run("check-sql", rule, {
       code: "sql<{ id: number }>`SELECT id FROM users`",
       output: "sql<{ id: string }>`SELECT id FROM users`",
       errors: [{ messageId: "incorrectTypeAnnotation", line: 1, column: 4 }],
+    },
+    {
+      name: "a type alias with another shape is reported",
+      options: options({ targets: [{ tag: "sql", transform: "{type}[]" }] }),
+      code: "type User = { id: number }; sql<User[]>`SELECT id FROM users`",
+      output: "type User = { id: number }; sql<{ id: string }[]>`SELECT id FROM users`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
+    },
+    {
+      name: "a parameter does not hide the type of its name, nor an alias itself",
+      options: options(),
+      code: "type User = { id: number }; type Loop = Loop[]; (User) => sql<User>`SELECT id FROM users`; sql<Loop>`SELECT id FROM users`",
+      output: "type User = { id: number }; type Loop = Loop[]; (User) => sql<{ id: string }>`SELECT id FROM users`; sql<{ id: string }>`SELECT id FROM users`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }, { messageId: "incorrectTypeAnnotation" }],
+    },
+    {
+      name: "a union alias in an array keeps its grouping",
+      options: options({ targets: [{ tag: "sql", transform: "{type}[]" }] }),
+      code: "type Row = { id: string } | { id: null }; sql<Row[]>`SELECT id FROM users`",
+      output: "type Row = { id: string } | { id: null }; sql<{ id: string }[]>`SELECT id FROM users`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
     },
     {
       name: "an unknown column is reported where it is written, with a suggestion",
@@ -134,6 +190,23 @@ tester.run("check-sql", rule, {
       options: options({ enforceType: "suggest" }),
       code: "sql`SELECT id FROM users`",
       errors: [{ messageId: "missingTypeAnnotation", suggestions: [{ messageId: "annotate", output: "sql<{ id: string }>`SELECT id FROM users`" }] }],
+    },
+    {
+      name: "columns that share a name",
+      options: options(),
+      code: "sql`SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id`",
+      errors: [
+        {
+          message:
+            "columns `u.id` and `v.id` are both named `id`, and a row mapped by name keeps only the last: alias one, as in `v.id AS v_id` [duplicate-column]",
+        },
+      ],
+    },
+    {
+      name: "columns that fieldTransform gives one key",
+      options: options({ targets: [{ tag: "sql", fieldTransform: "camel" }] }),
+      code: 'sql<{ wrong: string }>`SELECT created_at, "createdAt" FROM (SELECT created_at, created_at AS "createdAt" FROM users) t`',
+      errors: [{ message: "Columns `created_at` and `createdAt` both become the key `createdAt`: alias one [row-type]" }],
     },
     {
       name: "a rule set to warn",

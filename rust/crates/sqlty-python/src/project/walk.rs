@@ -1,6 +1,3 @@
-//! The files `sqlty check` reads: the `.py` files under a directory, without what the
-//! excludes and `.gitignore` leave out, and the files a `schema` or `queries` entry names.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -8,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use toml::{Table, Value};
 
-use super::glob::{self, Excludes, Segment};
+use super::glob::{self, Excludes, Globs, Segment};
 use super::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
 
 /// The globs `exclude` has when the configuration does not set it.
@@ -58,14 +55,11 @@ pub struct Discovery {
 
 #[derive(Default)]
 struct State {
-    configs: HashMap<PathBuf, Option<(Table, PathBuf)>>,
+    configs: HashMap<PathBuf, Option<Arc<(Table, PathBuf)>>>,
     found: HashMap<PathBuf, Result<Option<Arc<Found>>, FindError>>,
     chains: HashMap<PathBuf, Option<Chain>>,
 }
 
-type Rules = Vec<(Option<String>, Vec<String>)>;
-
-/// The `.gitignore` specs of a directory, from the work tree's root down.
 type Chain = Arc<Vec<(PathBuf, Gitignore)>>;
 
 impl Discovery {
@@ -114,7 +108,6 @@ impl Discovery {
         self
     }
 
-    /// Command-line globs relative to `cwd`: `./gen` and `$PWD/gen` are `gen`.
     fn relative_globs(&self, globs: &[String]) -> Vec<String> {
         globs
             .iter()
@@ -138,27 +131,26 @@ impl Discovery {
             .collect()
     }
 
-    /// The configuration governing `directory` and the directory its paths start from.
-    fn config(&self, directory: &Path) -> Result<Option<(Table, PathBuf)>, FindError> {
-        let directory = self.resolved(directory);
-        if let Some(found) = self.state().configs.get(&directory) {
+    fn config(&self, resolved: &Path) -> Result<Option<Arc<(Table, PathBuf)>>, FindError> {
+        if let Some(found) = self.state().configs.get(resolved) {
             return Ok(found.clone());
         }
-        // A file that is not TOML excludes nothing; checking reports it.
-        let found = match self.find(&directory) {
+        let found = match self.find(resolved) {
             Err(FindError::Syntax(_)) => None,
             found => found?,
         };
         let found = found.map(|found| {
             let base = found.file.parent().unwrap_or(Path::new("/")).to_path_buf();
-            (found.config.table.clone(), base)
+            Arc::new((found.config.table.clone(), base))
         });
-        self.state().configs.insert(directory, found.clone());
+        self.state()
+            .configs
+            .insert(resolved.to_path_buf(), found.clone());
         Ok(found)
     }
 
-    /// [`find`] of the absolute normalized `directory`, each directory read once; a file
-    /// the host has not read yet is asked for again.
+    /// [`find`](super::find) of the absolute normalized `directory`, each directory read
+    /// once; a file the host has not read yet is asked for again.
     pub fn find(&self, directory: &Path) -> Result<Option<Arc<Found>>, FindError> {
         if let Some(found) = self.state().found.get(directory) {
             return found.clone();
@@ -180,21 +172,27 @@ impl Discovery {
     /// `(base directory, globs)` pairs excluding entries of `directory`; empty sets left
     /// out.
     pub fn exclusions(&self, directory: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, FindError> {
+        self.exclusions_in(&self.resolved(directory))
+    }
+
+    fn exclusions_in(&self, resolved: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, FindError> {
+        let (found, empty);
         let (config, base) = match &self.fixed {
-            Some(table) => (table.clone(), self.cwd.clone()),
+            Some(table) => (table, self.cwd.clone()),
             None => {
-                let found = match self.isolated {
+                found = match self.isolated {
                     true => None,
-                    false => self.config(directory)?,
+                    false => self.config(resolved)?,
                 };
-                let resolved = self.resolved(directory);
-                let fallback = match resolved.starts_with(&self.cwd) {
-                    true => self.cwd.clone(),
-                    false => resolved,
-                };
-                match found {
-                    Some((table, base)) => (table, base),
-                    None => (Table::new(), fallback),
+                match &found {
+                    Some(found) => (&found.0, found.1.clone()),
+                    None => {
+                        empty = Table::new();
+                        match resolved.starts_with(&self.cwd) {
+                            true => (&empty, self.cwd.clone()),
+                            false => (&empty, resolved.to_path_buf()),
+                        }
+                    }
                 }
             }
         };
@@ -223,17 +221,20 @@ impl Discovery {
 
     /// Whether walking `directory` skips what `.gitignore` ignores.
     pub fn respects_gitignore(&self, directory: &Path) -> Result<bool, FindError> {
+        self.respects_gitignore_in(&self.resolved(directory))
+    }
+
+    fn respects_gitignore_in(&self, resolved: &Path) -> Result<bool, FindError> {
         if let Some(respect) = self.respect_gitignore {
             return Ok(respect);
         }
-        let config = match (&self.fixed, self.isolated) {
-            (Some(table), _) => Some(table.clone()),
+        let respects = |table: &Table| table.get("respect-gitignore").and_then(Value::as_bool);
+        let respects = match (&self.fixed, self.isolated) {
+            (Some(table), _) => respects(table),
             (None, true) => None,
-            (None, false) => self.config(directory)?.map(|(table, _)| table),
+            (None, false) => self.config(resolved)?.and_then(|found| respects(&found.0)),
         };
-        Ok(config
-            .and_then(|table| table.get("respect-gitignore").and_then(Value::as_bool))
-            .unwrap_or(true))
+        Ok(respects.unwrap_or(true))
     }
 
     /// Whether `path`, or a directory holding it up to a glob's base, is excluded.
@@ -241,7 +242,7 @@ impl Discovery {
         let resolved = self.resolved(path);
         let parent = resolved.parent().unwrap_or(Path::new("/"));
         let name = file_name(&resolved);
-        for (base, globs) in self.exclusions(parent)? {
+        for (base, globs) in self.exclusions_in(parent)? {
             let Ok(relative) = resolved.strip_prefix(&base) else {
                 if self.excluded_entry(&name, None, &globs) {
                     return Ok(true);
@@ -271,9 +272,6 @@ impl Discovery {
         self.excludes.path(&self.resolved(path), base, globs)
     }
 
-    /// Whether the entry `name` of `directory` (relative to the globs' base, `None` outside
-    /// it, where only globs without a slash match) matches an exclude glob. A glob without
-    /// a slash matches a name at any depth; every glob matches the relative path.
     fn excluded_entry(&self, name: &str, directory: Option<&str>, globs: &[String]) -> bool {
         self.excludes.entry(name, directory, globs)
     }
@@ -300,8 +298,8 @@ impl Discovery {
             Listing::Missing => return Ok((Vec::new(), Vec::new())),
             Listing::Unread => return Err(FindError::Need(self.absolute(current))),
         };
-        let rules: Rules = self
-            .exclusions(current)?
+        let rules: Vec<(Option<String>, Globs)> = self
+            .exclusions_in(&resolved)?
             .into_iter()
             .map(|(base, globs)| {
                 let relative = resolved.strip_prefix(&base).ok().map(|relative| {
@@ -310,10 +308,12 @@ impl Discovery {
                         relative => relative,
                     }
                 });
-                (relative, globs)
+                (relative, self.excludes.compiled(&globs))
             })
             .collect();
-        let respects = self.respects_gitignore(current)?;
+        let respects = self.respects_gitignore_in(&resolved)?;
+        let in_repository = entries.iter().any(|(name, _)| name == ".git");
+        let mut chain = None;
         let (mut files, mut directories) = (Vec::new(), Vec::new());
         for (name, kind) in entries {
             let is_dir = matches!(kind, Kind::Dir | Kind::LinkedDir);
@@ -322,9 +322,18 @@ impl Discovery {
             }
             let excluded = rules
                 .iter()
-                .any(|(directory, globs)| self.excluded_entry(&name, directory.as_deref(), globs));
-            if excluded || (respects && self.ignored(&resolved, &name, is_dir)?) {
+                .any(|(directory, globs)| globs.entry(&name, directory.as_deref()));
+            if excluded {
                 continue;
+            }
+            if respects {
+                let chain = match &chain {
+                    Some(chain) => chain,
+                    None => chain.insert(self.chain_in(&resolved, in_repository)?),
+                };
+                if ignored(chain.as_ref(), &resolved.join(&name), is_dir) {
+                    continue;
+                }
             }
             match kind {
                 Kind::Dir => directories.push(current.join(&name)),
@@ -351,24 +360,6 @@ impl Discovery {
         normalized(&self.cwd.join(path))
     }
 
-    /// Whether the `.gitignore` files of its repository ignore the entry `name` of the
-    /// resolved `directory`: those from the root of the work tree down, a deeper file and a
-    /// later line overriding, `.git/info/exclude` first.
-    fn ignored(&self, directory: &Path, name: &str, is_dir: bool) -> Result<bool, FindError> {
-        let chain = self.chain(directory)?;
-        let path = directory.join(name);
-        let mut verdict = false;
-        for (_, spec) in chain.iter().flat_map(|chain| chain.iter()) {
-            let matched = spec.matched(&path, is_dir);
-            if matched.is_ignore() {
-                verdict = true;
-            } else if matched.is_whitelist() {
-                verdict = false;
-            }
-        }
-        Ok(verdict)
-    }
-
     fn chain(&self, directory: &Path) -> Result<Option<Chain>, FindError> {
         if let Some(chain) = self.state().chains.get(directory) {
             return Ok(chain.clone());
@@ -378,6 +369,13 @@ impl Discovery {
             Listing::Missing => false,
             Listing::Unread => return Err(FindError::Need(directory.to_path_buf())),
         };
+        self.chain_in(directory, in_repository)
+    }
+
+    fn chain_in(&self, directory: &Path, in_repository: bool) -> Result<Option<Chain>, FindError> {
+        if let Some(chain) = self.state().chains.get(directory) {
+            return Ok(chain.clone());
+        }
         let chain = match (in_repository, directory.parent()) {
             (true, _) => Some(Arc::new(
                 self.spec(directory, &directory.join(".git/info/exclude"))?,
@@ -412,7 +410,6 @@ impl Discovery {
         };
         let mut builder = GitignoreBuilder::new(base);
         for line in text.lines() {
-            // A line git does not read is left out, as git leaves it out.
             let _ = builder.add_line(None, line);
         }
         Ok(builder
@@ -464,8 +461,6 @@ pub fn schema_files(
     Ok((found, empty))
 }
 
-/// Every `*.sql` file under `directory`, sorted by path, not walking into linked
-/// directories.
 fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindError> {
     let mut found = Vec::new();
     let mut todo = vec![directory.to_path_buf()];
@@ -487,15 +482,12 @@ fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindEr
     Ok(found)
 }
 
-/// The files `pattern` matches under `base`, as `glob.glob(pattern, root_dir=base,
-/// recursive=True)` lists them, sorted as their relative paths sort.
 fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathBuf>, FindError> {
     let (root, pattern) = match pattern.strip_prefix('/') {
         Some(rest) => (PathBuf::from("/"), rest),
         None => (base.to_path_buf(), pattern),
     };
     let parts: Vec<&str> = pattern.split('/').filter(|part| !part.is_empty()).collect();
-    // `(relative path, kind)` of what the parts so far match; the root first.
     let mut matched: Vec<(String, Kind)> = vec![(String::new(), Kind::Dir)];
     for (index, part) in parts.iter().enumerate() {
         let last = index + 1 == parts.len();
@@ -550,6 +542,19 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .collect())
 }
 
+fn ignored(chain: Option<&Chain>, path: &Path, is_dir: bool) -> bool {
+    let mut verdict = false;
+    for (_, spec) in chain.into_iter().flat_map(|chain| chain.iter()) {
+        let matched = spec.matched(path, is_dir);
+        if matched.is_ignore() {
+            verdict = true;
+        } else if matched.is_whitelist() {
+            verdict = false;
+        }
+    }
+    verdict
+}
+
 fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
     match files.list(directory) {
         Listing::Entries(entries) => Ok(entries),
@@ -558,8 +563,6 @@ fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, F
     }
 }
 
-/// The entries under `directory` that `**` reaches, by path relative to it: every one whose
-/// name does not start with `.`, walking into directories and the links to them.
 fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
     let mut found = Vec::new();
     let mut todo = vec![String::new()];
@@ -572,7 +575,6 @@ fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)
                 true => name,
                 false => format!("{relative}/{name}"),
             };
-            // A link that loops is walked at most this deep.
             if matches!(kind, Kind::Dir | Kind::LinkedDir) && path.matches('/').count() < 64 {
                 todo.push(path.clone());
             }
@@ -588,9 +590,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    /// Files by absolute path; a directory is every prefix of one, a `None` file a link to
-    /// a directory, `/unread`, a directory `unread` and a file `<unread>` are not read yet,
-    /// a directory `gone` is missing and a file `<binary>` is not UTF-8.
     struct Tree(BTreeMap<PathBuf, Option<&'static str>>);
 
     impl Tree {
@@ -789,6 +788,14 @@ mod tests {
         let all =
             Discovery::new(Box::new(project()), Path::new("/repo")).exclude(&["/repo".to_string()]);
         assert_eq!(walked(&all, "app"), ["app/b.py", "app/keep_pb2.py"]);
+        let nothing_to_walk = Tree::new(&[
+            ("/y/.git/HEAD", Some("")),
+            ("/y/a.py", Some("")),
+            ("/y/data/.gitignore", Some("<unread>")),
+            ("/y/data/x.txt", Some("")),
+        ]);
+        let discovery = Discovery::new(Box::new(nothing_to_walk), Path::new("/y"));
+        assert_eq!(walked(&discovery, "."), ["./a.py"]);
     }
 
     #[test]

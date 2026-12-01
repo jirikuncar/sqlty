@@ -1,6 +1,6 @@
 //! Row-type description ([`TypeInfo`]).
 
-use crate::frozen::Table;
+use crate::types::resolve::TypingAliases;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -148,7 +148,7 @@ pub struct TypeInfo {
     pub allows_extra: bool,
     pub lax: BTreeSet<String>,
     pub annotations: Dict<Annotation>,
-    pub aliases: Arc<Table>,
+    pub aliases: Arc<TypingAliases>,
     pub module: Option<String>,
     pub coerced: Option<Dict<Option<Ty>>>,
     /// `T` of `class Row[T]`, or of a `Generic[T]` base.

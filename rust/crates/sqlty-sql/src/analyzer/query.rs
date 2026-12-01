@@ -1,5 +1,3 @@
-//! Queries, set operations and projections: the output columns of a statement.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -38,7 +36,6 @@ use super::text_names::{item_texts, line_starts, offset, returning_start, text_c
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
 
-/// The SELECT whose columns a query returns: the left arm of a UNION, unparenthesized.
 pub(super) fn leftmost_select(body: &SetExpr) -> Option<&Select> {
     match body {
         SetExpr::Select(select) => Some(select),
@@ -64,7 +61,6 @@ pub struct Column {
     pub nullability: Nullability,
     /// The shape of the JSON value the column holds, when the query spells it out.
     pub json: Option<JsonShape>,
-    /// The values of a `Literal` `python_type`, as data.
     pub(crate) values: Option<Arc<[values::Value]>>,
 }
 
@@ -80,12 +76,10 @@ impl Column {
         }
     }
 
-    /// Whether the column can be NULL; unknown nullability counts as no.
     pub(crate) fn nullable(&self) -> bool {
         self.nullability == Nullability::Nullable
     }
 
-    /// A column of the given type, with no JSON shape.
     pub(super) fn from_typed(name: String, typed: Typed, nullability: Nullability) -> Self {
         let values = typed.values.clone();
         let (python_type, sql_type) = typed.into_strings();
@@ -99,7 +93,6 @@ impl Column {
         }
     }
 
-    /// The column's type as the analyzer passes it around.
     pub(super) fn typed(&self) -> Typed {
         Typed::with_values(
             self.python_type.clone(),
@@ -118,24 +111,14 @@ pub(super) struct Analyzer<'a> {
     pub(super) schema: Rc<Lookup<'a>>,
     pub(super) dialect: SqlDialect,
     pub(super) virtuals: Virtuals,
-    /// Why results are untyped, shared with the analyzers of subqueries and CTEs.
     pub(super) diag: Diagnostics,
-    /// FROM sources of the enclosing queries, for correlated subqueries and `LATERAL`.
     pub(super) outer: Rc<Scope>,
-    /// Columns the joins of this SELECT merge (`USING`, `NATURAL`), so they are not ambiguous.
     pub(super) merged: Rc<[String]>,
-    /// What is known about NULLs in the SELECT being analyzed: null-extended relations
-    /// and columns its conditions rule out as NULL.
     pub(super) facts: Facts,
-    /// Where the rules of projected columns go, when `--explain` asked for them.
     pub(super) explain: Option<Explained>,
-    /// The SQL as parsed, for MySQL and SQLite, which name a column by its expression's text.
     pub(super) source: Option<Rc<str>>,
-    /// The names of the wide schema views read so far.
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
-    /// Where the SELECTs a CTE or derived table returns leave their tenant tables.
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
-    /// The order the CTEs of each SQLite `WITH` are typed in.
     pub(super) cte_orders: CteOrders,
 }
 
@@ -166,8 +149,6 @@ impl<'a> Analyzer<'a> {
                 match returning(stmt) {
                     Some(items) => {
                         let scope = dml_scope(stmt, self.dialect);
-                        // PostgreSQL's RETURNING also reads the tables of FROM and USING, which
-                        // are inner joined to the target; SQLite's reads the target only.
                         let merged = merge_source(stmt);
                         let joined = joined_tables(stmt)
                             .or(merged.as_deref())
@@ -213,7 +194,6 @@ impl<'a> Analyzer<'a> {
                     (with.recursive, cte.query.body.as_ref())
                 {
                     if let Some(mut seed) = inner.anchor_columns(left)? {
-                        // The leftmost branch alone misses the values of the other branches.
                         if !matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_)) {
                             for column in &mut seed {
                                 let plain = strip(column.typed(), self.dialect);
@@ -226,12 +206,6 @@ impl<'a> Analyzer<'a> {
                         recursive = true;
                     }
                 }
-                let mut body = inner.clone();
-                // MERGE is not judged, so its CTEs are judged by their bodies.
-                let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
-                body.tenant_sink = (!recursive && !merge)
-                    .then(|| inner.tenant_sink(&cte.query))
-                    .flatten();
                 let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
                     let mut columns = inner
                         .query_columns(&cte.query)?
@@ -239,10 +213,16 @@ impl<'a> Analyzer<'a> {
                     rename_columns(&mut columns, &cte.alias, self.dialect);
                     Ok(columns)
                 };
-                let mut columns = columns_of(&body)?;
-                let carried = body.carried(&columns);
-                // A column of a recursive CTE is non-null only if it is in the anchor and in
-                // the recursive term reading the rows so far: repeat until nothing changes.
+                let (mut columns, carried) = {
+                    let mut body = inner.clone();
+                    let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
+                    body.tenant_sink = (!recursive && !merge)
+                        .then(|| inner.tenant_sink(&cte.query))
+                        .flatten();
+                    let columns = columns_of(&body)?;
+                    let carried = body.carried(&columns);
+                    (columns, carried)
+                };
                 for _ in 0..=columns.len() + 1 {
                     if !recursive {
                         break;
@@ -274,8 +254,6 @@ impl<'a> Analyzer<'a> {
         self.query_body(query)
     }
 
-    /// The columns of a recursive CTE's anchor, the leftmost branch: a `VALUES` list of
-    /// another dialect has columns of unknown type.
     fn anchor_columns(&self, body: &SetExpr) -> Inferred<Option<Vec<Column>>> {
         Ok(match body {
             SetExpr::Select(select) => Some(self.select_columns(select)?),
@@ -322,8 +300,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Checks the names that `ORDER BY` keys of `select` read, as the `WHERE` clause's
-    /// are; a result column's name or position is not a table column.
     fn check_clause_names(&self, select: &Select, keys: &[&Expr]) -> Inferred<()> {
         if !self.diag.enabled() {
             return Ok(());
@@ -333,7 +309,6 @@ impl<'a> Analyzer<'a> {
         let (mut analyzer, scope) = quiet.scope_of(&select.from)?;
         analyzer.diag = self.diag.clone();
         let aliases = aliases(select);
-        // A bare name in ORDER BY reads a result column first, aliased or not.
         let names_output = |key: &Expr| match key {
             Expr::Identifier(ident) => select.projection.iter().any(|item| match item {
                 SelectItem::UnnamedExpr(Expr::Identifier(column)) => {
@@ -355,8 +330,6 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 
-    /// The result column aliases a name in `GROUP BY` or `ORDER BY` may refer to, inside
-    /// an expression too: MySQL and SQLite read them there (SQLite in `WHERE` as well).
     fn aliases_in_keys<'s>(&self, aliases: &'s [&'s str]) -> &'s [&'s str] {
         match self.dialect {
             SqlDialect::Sqlite | SqlDialect::MySql => aliases,
@@ -411,7 +384,6 @@ impl<'a> Analyzer<'a> {
             for key in keys {
                 analyzer.check_references_besides(key, &scope, in_keys);
             }
-            // MySQL and SQLite also read result column names in HAVING.
             if let (Some(having), SqlDialect::Postgres) = (&select.having, self.dialect) {
                 analyzer.check_references(having, &scope);
             }
@@ -437,8 +409,6 @@ impl<'a> Analyzer<'a> {
         Ok(columns)
     }
 
-    /// `position-out-of-range`: an integer `clause` key naming no result column, of the
-    /// `columns` of known width.
     fn check_positions<'k>(
         &self,
         clause: &str,
@@ -468,9 +438,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Columns of a SELECT or set operation. Names come from the leftmost branch; each
-    /// type is resolved across all branches as PostgreSQL resolves `UNION` (skipping
-    /// branches of unknown type), and branches of conflicting types leave it unknown.
     pub(super) fn set_columns(&self, body: &SetExpr) -> Inferred<Option<Vec<Column>>> {
         let mut branches = Vec::new();
         for branch in set_branches(body) {
@@ -540,8 +507,6 @@ impl<'a> Analyzer<'a> {
         Ok(Some(columns))
     }
 
-    /// `set-column-count`: a branch of a set operation returning another number of columns
-    /// than the first. A branch of unknown width (an unexpanded `*`) is not judged.
     fn check_set_widths(&self, body: &SetExpr, branches: &[Option<Vec<Column>>]) {
         let width = |columns: &Option<Vec<Column>>| {
             columns
@@ -573,7 +538,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Whether the dialect's `VALUES` lists are typed: those whose column names are known.
     fn types_values(&self) -> bool {
         matches!(
             self.dialect,
@@ -581,9 +545,6 @@ impl<'a> Analyzer<'a> {
         )
     }
 
-    /// Columns of a `VALUES` list: `column1`, `column2`, ... (MySQL's `column_0`,
-    /// `column_1`, ...), each typed by the common type of its rows (`VALUES (1), (2.5)` is
-    /// `NUMERIC`) and nullable when a row's is.
     fn values_columns(&self, values: &sqlparser::ast::Values) -> Inferred<Vec<Column>> {
         let (analyzer, scope) = self.scope_of(&[])?;
         let width = values.rows.first().map_or(0, |row| row.content.len());
@@ -620,13 +581,6 @@ impl<'a> Analyzer<'a> {
         Ok(columns)
     }
 
-    /// One column per result column; a star may yield several, or one unknown `*`
-    /// column when the schema cannot resolve it. `from` is the SELECT's FROM clause, and
-    /// `keyword` where its `SELECT` is (`None` for `RETURNING`).
-    /// The Python type the project sets for an expression's SQL type, as a converter reads
-    /// it (`payload->'a'` of a `JSONB` the driver loads as `str`). A column reference keeps the
-    /// type its table gives it, a `table.column` type included. An array takes the `ARRAY` type,
-    /// or is a list of its elements' set type.
     fn converted(&self, expr: &Expr, sql_type: Option<&str>) -> Option<String> {
         let mut column = expr;
         while let Expr::Nested(inner) = column {
@@ -663,7 +617,6 @@ impl<'a> Analyzer<'a> {
     ) -> Inferred<Vec<Column>> {
         let source = self.source.clone().filter(|_| {
             items.iter().any(|item| {
-                // MySQL keeps a column's name as written; SQLite, as declared.
                 matches!(item, SelectItem::UnnamedExpr(expr)
                     if self.dialect == SqlDialect::MySql
                         || !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)))
@@ -706,7 +659,6 @@ impl<'a> Analyzer<'a> {
                     while let Expr::Nested(inner) = column {
                         column = inner;
                     }
-                    // SQLite names a column reference as the source it reads names the column.
                     let declared = match column {
                         Expr::Identifier(ident) if self.dialect == SqlDialect::Sqlite => Some(
                             self.source_column_name(column, scope)
@@ -736,7 +688,6 @@ impl<'a> Analyzer<'a> {
                         .map_or_else(|| column_name(expr), |a| alias_name(a, self.dialect)),
                 ),
                 SelectItem::Wildcard(_) => {
-                    // ClickHouse reads `system.one` without a FROM.
                     if from.is_some_and(<[_]>::is_empty)
                         && matches!(
                             self.dialect,
@@ -779,8 +730,6 @@ impl<'a> Analyzer<'a> {
             };
             let explained = self.diag.explained();
             let mut typed = self.expr(expr, scope)?;
-            // A bare integer column (`SELECT 1`) stays `int`; only strings are spelled as
-            // a `Literal` there. Integer sets still come from `CASE`, `CHECK` and the like.
             if matches!(values::constant(expr), Some(values::Value::Int(_))) {
                 typed = strip(typed, self.dialect);
             }
@@ -800,13 +749,10 @@ impl<'a> Analyzer<'a> {
                     format!("expression `{}` is not typed", shorten(&expr.to_string())),
                 );
             }
-            // A bare column was checked by typing it.
             if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
                 self.check_references(expr, scope);
             }
             let mut nullability = self.nullability(expr, scope, facts);
-            // Not NULL whichever way the conditions hold: `COALESCE(a, c)` under
-            // `a IS NOT NULL OR c IS NOT NULL`.
             if nullability != Nullability::NonNull
                 && !facts.cases.is_empty()
                 && facts
@@ -815,7 +761,6 @@ impl<'a> Analyzer<'a> {
             {
                 nullability = Nullability::NonNull;
             }
-            // psycopg loads a JSON `null` as `None`, and it passes `IS NOT NULL`.
             if self
                 .json_extract(expr, scope)
                 .is_some_and(|value| value.null)
@@ -853,9 +798,6 @@ impl<'a> Analyzer<'a> {
         Ok(columns)
     }
 
-    /// Columns of a star from the schema, or a single unknown `*` column.
-    /// The columns of PostgreSQL's `(value).*`: a whole row's are its table's, as `t.*`; a
-    /// composite value's are its fields, each NULL when the value is.
     fn field_star(
         &self,
         root: &Expr,
@@ -877,7 +819,6 @@ impl<'a> Analyzer<'a> {
             .and_then(|name| self.composite_fields(name));
         Ok(match fields {
             Some((_, fields)) => {
-                // The composite itself needs no Python type, only its fields.
                 self.diag.rewind(mark);
                 self.check_references(root, scope);
                 fields
@@ -926,10 +867,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// Nullability of a set operation's columns, folding the branches' (taken from `shapes`
-/// in `set_branches` order): UNION is nullable if either side is, INTERSECT only if both
-/// are, EXCEPT follows its left side. A branch of another width or one not analyzed
-/// leaves its columns unknown.
 fn set_nullability(
     body: &SetExpr,
     shapes: &mut std::vec::IntoIter<Option<Vec<Nullability>>>,
@@ -971,7 +908,6 @@ fn set_nullability(
     }
 }
 
-/// The SELECTs and `WITH` queries a set operation combines, left to right.
 pub(super) fn set_branches(body: &SetExpr) -> Vec<&SetExpr> {
     match body {
         SetExpr::SetOperation { left, right, .. } => {
@@ -984,9 +920,6 @@ pub(super) fn set_branches(body: &SetExpr) -> Vec<&SetExpr> {
     }
 }
 
-/// The branches of [`set_branches`], each with the operator that joins it to the first
-/// branch: that of the operation whose left side holds the first branch. `joined` is that
-/// operator once the walk is right of the first branch.
 fn set_operators<'b>(
     body: &'b SetExpr,
     joined: Option<&SetOperator>,
@@ -1004,9 +937,6 @@ fn set_operators<'b>(
     }
 }
 
-/// The column an `ORDER BY` or `GROUP BY` key names by position: an integer, negated or
-/// parenthesized; `+` only in SQLite. Outside DuckDB an integer wider than 32 bits is a
-/// constant, not a position.
 pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
     match key {
         Expr::Value(value) => match &value.value {
@@ -1027,7 +957,6 @@ pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
     }
 }
 
-/// `count` `noun`s, the noun plural unless the count is one.
 fn plural(count: usize, noun: &str) -> String {
     match count {
         1 => format!("1 {noun}"),
@@ -1035,7 +964,6 @@ fn plural(count: usize, noun: &str) -> String {
     }
 }
 
-/// Apply a column alias list (`t(a, b)`) to a derived table's columns, by position.
 pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect: SqlDialect) {
     for (column, name) in columns.iter_mut().zip(&alias.columns) {
         column.name = alias_name(&name.name, dialect);
@@ -1046,7 +974,6 @@ pub(super) fn non_empty(columns: Vec<Column>) -> Option<Vec<Column>> {
     (!columns.is_empty()).then_some(columns)
 }
 
-/// A NULL or placeholder: untyped by nature, not for want of analysis.
 fn is_wild(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => is_wild(inner),
@@ -1055,8 +982,6 @@ fn is_wild(expr: &Expr) -> bool {
     }
 }
 
-/// What a branch no dialect here types is: `VALUES` or `TABLE`, the only others a set
-/// operation holds.
 fn set_expr_kind(body: &SetExpr) -> &'static str {
     if matches!(body, SetExpr::Values(_)) {
         "a VALUES list"
@@ -1065,7 +990,6 @@ fn set_expr_kind(body: &SetExpr) -> &'static str {
     }
 }
 
-/// `text`, cut to a length that reads well in a message.
 pub(super) fn shorten(text: &str) -> String {
     const MAX: usize = 60;
     match text.char_indices().nth(MAX) {
@@ -1074,7 +998,6 @@ pub(super) fn shorten(text: &str) -> String {
     }
 }
 
-/// The aliases `select` gives its result columns.
 fn aliases(select: &Select) -> Vec<&str> {
     select
         .projection
@@ -1086,8 +1009,6 @@ fn aliases(select: &Select) -> Vec<&str> {
         .collect()
 }
 
-/// Whether `key` is a result column of `select` by position (`ORDER BY 1`) or by name
-/// (`ORDER BY total` for `sum(x) AS total`), which `GROUP BY` and `ORDER BY` accept.
 fn names_result_column(key: &Expr, select: &Select) -> bool {
     match key {
         Expr::Value(value) => matches!(value.value, Value::Number(..)),

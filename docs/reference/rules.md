@@ -23,6 +23,7 @@ stale-type = "error"
 | [`column-count-mismatch`](rules/column-count-mismatch.md) | Row type | error | no | Row type has a different number of fields than the query has columns |
 | [`column-type-mismatch`](rules/column-type-mismatch.md) | Row type | error | no | Row type field can't hold its column's values |
 | [`column-name-mismatch`](rules/column-name-mismatch.md) | Row type | warn | no | NamedTuple field name differs from its column name |
+| [`duplicate-column`](rules/duplicate-column.md) | Row type | error | no | Two query columns share a name that a row mapped by name keeps once |
 | [`typeddict-key-mismatch`](rules/typeddict-key-mismatch.md) | Row type | error | no | Columns don't fit the fields of a TypedDict, dataclass or Pydantic model |
 | [`typeddict-inheritance`](rules/typeddict-inheritance.md) | Row type | error | no | TypedDict subclass breaks a closed or extra_items base (PEP 728) |
 | [`nullable-mismatch`](rules/nullable-mismatch.md) | Row type | error | no | Row type field is not optional but its column can be NULL |
@@ -37,12 +38,14 @@ stale-type = "error"
 | [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
 | [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's core lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
+| [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
 | [`unknown-table`](rules/unknown-table.md) | Names | error | yes | Table the schema does not define |
 | [`unknown-column`](rules/unknown-column.md) | Names | error | yes | Column the table does not have |
 | [`deprecated-column`](rules/deprecated-column.md) | Names | warn | no | Query reads a column scheduled for removal |
 | [`ambiguous-column`](rules/ambiguous-column.md) | Names | error | no | Unqualified column that more than one table of the query has |
 | [`duplicate-alias`](rules/duplicate-alias.md) | Names | error | no | Two tables of a FROM clause read by the same name |
 | [`unknown-function`](rules/unknown-function.md) | Names | warn | yes | Function whose result sqlty cannot type |
+| [`argument-count-mismatch`](rules/argument-count-mismatch.md) | Names | error | no | Call of a built-in function with arguments none of its overloads takes |
 | [`unknown-type`](rules/unknown-type.md) | Names | warn | no | Cast or column type without a Python type |
 | [`unsupported-syntax`](rules/unsupported-syntax.md) | Names | warn | no | Construct that parses but is not typed |
 | [`insert-missing-column`](rules/insert-missing-column.md) | Names | error | no | INSERT that leaves out a NOT NULL column without a default |
@@ -53,6 +56,8 @@ stale-type = "error"
 | [`column-alias-count`](rules/column-alias-count.md) | Names | error | no | Column alias list that does not fit the relation it renames |
 | [`literal-write`](rules/literal-write.md) | Names | error | no | INSERT or UPDATE writes a constant an enum or CHECK list does not allow |
 | [`unmatched-literal`](rules/unmatched-literal.md) | Names | warn | no | WHERE compares a column with a constant its enum or CHECK list never holds |
+| [`null-write`](rules/null-write.md) | Names | error | no | INSERT, UPDATE or MERGE writes NULL to a NOT NULL column |
+| [`nullable-write`](rules/nullable-write.md) | Names | warn | no | INSERT, UPDATE or MERGE writes a value that can be NULL to a NOT NULL column |
 | [`ungrouped-column`](rules/ungrouped-column.md) | Names | error | no | Grouped query selects a column it neither groups by nor aggregates |
 | [`fanout-aggregate`](rules/fanout-aggregate.md) | Names | warn | no | Aggregate over rows a one-to-many join repeats |
 | [`chasm-join`](rules/chasm-join.md) | Names | warn | no | Aggregating query joins one table one-to-many to two others |

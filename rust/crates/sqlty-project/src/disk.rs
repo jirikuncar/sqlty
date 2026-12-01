@@ -1,5 +1,3 @@
-//! The files of the file system.
-
 use std::path::{Path, PathBuf};
 
 use sqlty_python::project::{normalized, Files, Kind, Listing, Read};
@@ -39,7 +37,6 @@ impl Files for Disk {
         std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
     }
 
-    /// `Path.resolve()`: the longest existing prefix resolved, the rest appended.
     fn canonical(&self, path: &Path) -> PathBuf {
         let path = normalized(path);
         let mut rest = Vec::new();

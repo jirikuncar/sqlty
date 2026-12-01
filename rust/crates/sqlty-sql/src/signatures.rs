@@ -52,7 +52,6 @@ pub struct Parameter {
 }
 
 pub(crate) struct Catalog {
-    /// Sorted by name.
     signatures: &'static [Signature],
 }
 
@@ -86,15 +85,16 @@ impl Signature {
     }
 }
 
-/// The catalogs `dialect` reads, in order: its own, or for `generic` those it extends.
 fn catalogs(dialect: SqlDialect) -> &'static [&'static Catalog] {
     static PG: [&Catalog; 1] = [&POSTGRES];
     static DUCK: [&Catalog; 1] = [&DUCKDB];
     static MY: [&Catalog; 1] = [&MYSQL];
+    static SQ: [&Catalog; 1] = [&SQLITE];
     match dialect {
         SqlDialect::Postgres | SqlDialect::Other("generic") => &PG,
         SqlDialect::Other("duckdb") => &DUCK,
         SqlDialect::MySql => &MY,
+        SqlDialect::Sqlite => &SQ,
         _ => &[],
     }
 }
@@ -113,21 +113,15 @@ pub fn signatures(dialect: SqlDialect, name: &str) -> &'static [Signature] {
     &[]
 }
 
-/// The built-in functions of `dialect` that return rows, each once; `None` for a dialect
-/// without a catalog. O(n) in the size of the catalog.
-pub(crate) fn set_returning(dialect: SqlDialect) -> Option<Vec<&'static str>> {
-    let catalogs = catalogs(dialect);
-    if catalogs.is_empty() {
-        return None;
-    }
-    let mut names: Vec<&str> = catalogs
+pub(crate) fn set_returning(dialect: SqlDialect) -> Vec<&'static str> {
+    let mut names: Vec<&str> = catalogs(dialect)
         .iter()
         .flat_map(|catalog| catalog.signatures)
         .filter(|s| s.returns.starts_with("setof ") || s.returns.starts_with("TABLE"))
         .map(|s| s.name)
         .collect();
     names.dedup();
-    Some(names)
+    names
 }
 
 /// The built-in functions of `dialect` whose name starts with `prefix`, case-insensitively,
@@ -152,7 +146,6 @@ pub fn with_prefix(
     })
 }
 
-/// `lower` against `name` folded to lower case, without allocating.
 fn cmp_folded(lower: &str, name: &str) -> std::cmp::Ordering {
     lower
         .bytes()

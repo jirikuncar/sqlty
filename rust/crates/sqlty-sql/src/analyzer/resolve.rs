@@ -1,10 +1,3 @@
-//! Column lookup, and the reasons a name stays unresolved.
-//!
-//! Every lookup that fails or yields an untyped column records why into the analyzer's
-//! [`Diagnostics`](crate::diagnostics::Diagnostics): an unknown table, an unknown or
-//! ambiguous column, a source the analyzer does not read. Names are only judged when a
-//! schema is configured; without one every table and column is unknown.
-
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -30,18 +23,12 @@ use super::typed::Typed;
 use super::Candidate;
 use super::SchemaColumn;
 
-/// Where a name of a FROM clause is taken: by an alias or a derived table, its first use,
-/// and each table read by it.
 type Taken<'a> = (Option<Span>, Span, FxHashMap<Cow<'a, str>, Span>);
 
-/// The first characters a misspelled table shares with the names [`Analyzer::meant_table`]
-/// considers.
 const SHARED_PREFIX: usize = 2;
 
-/// The most names [`Analyzer::meant_table`] compares.
 const MEANT_CANDIDATES: usize = 64;
 
-/// Whether `name` can replace an unquoted table name as it is: plain, and no keyword.
 fn unquoted(analyzer: &Analyzer<'_>, name: &str) -> bool {
     analyzer.plain(name)
         && sqlparser::keywords::ALL_KEYWORDS
@@ -49,7 +36,6 @@ fn unquoted(analyzer: &Analyzer<'_>, name: &str) -> bool {
             .is_err()
 }
 
-/// The character that closes an identifier `quote` opens.
 fn closing_quote(quote: char) -> char {
     match quote {
         '[' => ']',
@@ -57,28 +43,19 @@ fn closing_quote(quote: char) -> char {
     }
 }
 
-/// Where a resolved column comes from, for explaining why it is untyped.
 pub(super) enum Origin {
-    /// A schema table's column, as `table.column`.
     Schema(String),
-    /// A schema view's column, as `view.column`.
     View(String),
-    /// A CTE or derived table of the query, whose own query explains it.
     Local,
 }
 
-/// Sources a name can resolve to: the FROM clause, then enclosing queries (correlation).
 fn sources<'s>(scope: &'s Scope, outer: &'s Scope) -> impl Iterator<Item = &'s Source> {
     scope.iter().chain(outer.iter())
 }
 
-/// A column found in one source, borrowed from where it is declared.
 enum ColumnRef<'s, 'c> {
-    /// A column of a CTE, derived table or table function (`local`), or of a schema view.
     Virtual { column: &'s Column, local: bool },
-    /// A column of a schema table, borrowed from the catalog.
     Schema(&'c SchemaColumn),
-    /// A column every table has without declaring it.
     System(Typed),
 }
 
@@ -91,8 +68,6 @@ impl ColumnRef<'_, '_> {
         }
     }
 
-    /// Whether the source says the column can be NULL: a schema column lacking `NOT NULL` /
-    /// `PRIMARY KEY`, or a column its CTE, view or derived table marks nullable.
     fn nullability(&self) -> Nullability {
         match self {
             ColumnRef::Virtual { column, .. } => column.nullability,
@@ -102,30 +77,20 @@ impl ColumnRef<'_, '_> {
     }
 }
 
-/// A column reference resolved to the source it reads.
 pub(super) struct Resolved<'r, 'c> {
-    /// The alias or table name the source is read by.
     pub(super) reference: Cow<'r, str>,
-    /// The key of the source's table.
     pub(super) table: Cow<'r, str>,
-    /// The column, as the resolver names it (case folded).
     pub(super) column: Cow<'r, str>,
     found: ColumnRef<'r, 'c>,
-    /// The identifiers of the reference, qualifiers first.
     parts: &'r [Ident],
-    /// Whether the source's alias list gives more than one column this name.
     ambiguous: bool,
 }
 
 impl<'a> Analyzer<'a> {
-    /// Whether table, column and ambiguity rules apply: a schema is configured and the
-    /// dialect [checks names](SqlDialect::checks_names).
     pub(super) fn judges_names(&self) -> bool {
         !self.schema.is_empty() && self.dialect.checks_names()
     }
 
-    /// Whether a CTE, view or subquery column called `name` is the one `column` (folded)
-    /// names: PostgreSQL compares exactly, the other dialects ignore case.
     pub(super) fn same_column(&self, name: &str, column: &str) -> bool {
         if self.dialect == SqlDialect::Postgres {
             name == column
@@ -134,13 +99,10 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Whether `table` is a schema table of known columns, a view, CTE or derived table.
     fn knows_table(&self, table: &str) -> bool {
         self.virtual_columns(table).is_some() || self.schema.table(table).is_some()
     }
 
-    /// Records `unknown-table` when a FROM item names no schema table, view or CTE, with the
-    /// closest one as a fix of its `written` name.
     pub(super) fn check_table(&self, table: &Table, written: Option<&Ident>) {
         if !self.diag.enabled() {
             return;
@@ -158,7 +120,6 @@ impl<'a> Analyzer<'a> {
                 message.push_str(&format!("; did you mean `{meant}`?"));
             }
             let fix = meant.zip(written).filter(|(meant, ident)| {
-                // A name inside another is a hint, not a fix: the table may be missing.
                 suggest::is_typo(table.rsplit('.').next().unwrap_or(table), meant)
                     && (ident.quote_style.is_some() || unquoted(self, meant))
             });
@@ -176,9 +137,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `unknown-function`: a function in `FROM` that is neither the dialect's nor one the
-    /// schema defines, with the table function it most likely misspells. `true` when it
-    /// names one: then the call is a typo, not a function sqlty does not read the rows of.
     pub(super) fn check_table_function(&self, factor: &TableFactor) -> bool {
         let (TableFactor::Table {
             name,
@@ -198,9 +156,7 @@ impl<'a> Analyzer<'a> {
         {
             return false;
         }
-        let Some(known) = set_returning(self.dialect) else {
-            return false;
-        };
+        let known = set_returning(self.dialect);
         let written = self.display_name(name);
         let mut message = format!("table function `{written}` is not known to sqlty");
         let replacement = suggest::misspelled(&builtin, &known).map(|closest| {
@@ -225,15 +181,11 @@ impl<'a> Analyzer<'a> {
         misspelled
     }
 
-    /// `duplicate-alias`: two FROM items read by the same name, which PostgreSQL and MySQL
-    /// reject. Two tables without an alias may share a name when they are in different
-    /// schemas.
     pub(super) fn check_duplicate_names(&self, from: &[TableWithJoins]) {
         if !self.diag.enabled() || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::MySql)
         {
             return;
         }
-        // Per name: whether an alias or a derived table took it, and the tables read by it.
         let mut seen: FxHashMap<String, Taken<'_>> = FxHashMap::default();
         let names = relations(from).filter_map(|factor| match factor {
             TableFactor::Table {
@@ -284,7 +236,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A column of one source, when it has it.
     fn find_column(&self, table: &str, column: &str) -> Option<ColumnRef<'_, 'a>> {
         if let Some(found) = self.virtual_column(table, column) {
             return found.map(|column| ColumnRef::Virtual {
@@ -298,7 +249,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Where a column found in `table` comes from, for explaining why it is untyped.
     fn origin(found: &ColumnRef<'_, '_>, table: &str, column: &str) -> Origin {
         let label = || format!("{table}.{column}");
         match found {
@@ -308,9 +258,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A column every table has without declaring it: SQLite's `rowid`, PostgreSQL's
-    /// `ctid`, `xmin`, `xmax`, `cmin`, `cmax` and `tableoid`. PostgreSQL 12 dropped `oid`.
-    /// PostgreSQL drivers load `tid`, `xid` and `cid` as text.
     fn system_column(&self, column: &str) -> Option<Typed> {
         let typed = |python: &str, sql: &str| Typed {
             python: Some(Rc::from(python)),
@@ -327,8 +274,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The source a column reference reads and the column in it: its qualifier's source, else
-    /// the first source having it, the FROM clause before enclosing queries.
     pub(super) fn resolve_reference<'r>(
         &'r self,
         expr: &'r Expr,
@@ -341,8 +286,6 @@ impl<'a> Analyzer<'a> {
         Some(resolved)
     }
 
-    /// Records what the parts of a column reference name: the column, its qualifier (an
-    /// alias, CTE, table or view) and the qualifier's schema.
     fn name_reference(&self, resolved: &Resolved<'_, '_>) {
         let (table, column) = (&*resolved.table, &*resolved.column);
         let deprecated = matches!(resolved.found, ColumnRef::Schema(_))
@@ -357,7 +300,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// What the qualifier of `resolved` names.
     fn qualifier(&self, resolved: &Resolved<'_, '_>) -> Highlight {
         let table = &*resolved.table;
         let named = table.rsplit('.').next().unwrap_or(table);
@@ -402,8 +344,6 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// The column of `source` that `column` names: its table, the name an alias list
-    /// renamed it from, and the column.
     fn source_column<'r>(
         &'r self,
         source: &'r Source,
@@ -419,8 +359,6 @@ impl<'a> Analyzer<'a> {
         Some((table, original, found))
     }
 
-    /// The name the source a column reference reads gives that column; `None` for a
-    /// system column or an unresolved reference.
     pub(super) fn source_column_name(&self, expr: &Expr, scope: &Scope) -> Option<String> {
         match self.resolve_reference(expr, scope)?.found {
             ColumnRef::Virtual { column, .. } => Some(column.name.clone()),
@@ -429,8 +367,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `(reference, table, column)` of the source a column reference reads, found as
-    /// [`Self::resolve_column`] finds it.
     pub(super) fn locate_column(
         &self,
         expr: &Expr,
@@ -444,13 +380,10 @@ impl<'a> Analyzer<'a> {
         ))
     }
 
-    /// Whether `expr` reads a column of a source in `scope`, a schema table's or not.
     pub(super) fn resolves(&self, expr: &Expr, scope: &Scope) -> bool {
         self.resolve_reference(expr, scope).is_some()
     }
 
-    /// [`Self::resolve_reference`] of a schema table column, and whether the column is part
-    /// of a foreign key.
     pub(super) fn locate_table_column<'r>(
         &'r self,
         expr: &'r Expr,
@@ -463,11 +396,9 @@ impl<'a> Analyzer<'a> {
         Some((found, column))
     }
 
-    /// Whether the source of `resolved` says its column can be NULL (see [`ColumnRef`]).
     pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nullability {
         let (table, column) = (&*resolved.table, &*resolved.column);
         match &resolved.found {
-            // `CHECK (column IS NOT NULL)` or `CHECK (num_nulls(column, ...) = 0)`.
             ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => Nullability::NonNull,
             ColumnRef::Schema(SchemaColumn {
                 not_null: false,
@@ -481,8 +412,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Whether `columns` of the schema table `table` include a group a `CHECK` keeps at
-    /// least one of non-null.
     pub(super) fn checked_non_null(&self, table: &str, columns: &[&str]) -> bool {
         self.virtual_columns(table).is_none()
             && self
@@ -492,14 +421,11 @@ impl<'a> Analyzer<'a> {
                 .any(|group| group.iter().all(|name| columns.contains(&name.as_str())))
     }
 
-    /// Type of a column: its qualifier's source, else the first source having it, the
-    /// FROM clause before enclosing queries.
     pub(super) fn resolve_column(&self, expr: &Expr, scope: &Scope) -> Option<Typed> {
         let resolved = self.resolve_reference(expr, scope)?;
         Some(resolved.found.typed(self.dialect))
     }
 
-    /// Typed column reference, recording why when it is untyped.
     pub(super) fn column_expr(&self, expr: &Expr, parts: &[Ident], scope: &Scope) -> Typed {
         if let Expr::Identifier(ident) = expr {
             self.check_ambiguous(ident, scope);
@@ -509,7 +435,6 @@ impl<'a> Analyzer<'a> {
                 if resolved.ambiguous {
                     self.report_repeated_alias(&resolved);
                 }
-                // `EXCLUDED` of an upsert is the row being written, not a read.
                 if matches!(resolved.found, ColumnRef::Schema(_))
                     && resolved.reference != "excluded"
                 {
@@ -528,7 +453,6 @@ impl<'a> Analyzer<'a> {
                             Rule::UnsupportedSyntax,
                             format!("view column `{column}` is not typed by the view's query"),
                         ),
-                        // Typed in the CTE or subquery that defines it; reported there.
                         (Origin::Local, _) => self.diag.explain_silently(),
                     }
                 }
@@ -550,7 +474,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Report a read of `column` of the schema table `table` when the project deprecates it.
     fn check_deprecated(&self, table: &str, column: &str) {
         let Some(deprecation) = self.schema.deprecation(table, column) else {
             return;
@@ -575,8 +498,6 @@ impl<'a> Analyzer<'a> {
         });
     }
 
-    /// The schema table of a PostgreSQL whole-row reference (`SELECT u FROM users u`),
-    /// whose type is the table's row type.
     pub(super) fn whole_row_table<'s>(&self, expr: &Expr, scope: &'s Scope) -> Option<&'s str> {
         let Expr::Identifier(ident) = expr else {
             return None;
@@ -589,8 +510,6 @@ impl<'a> Analyzer<'a> {
         self.schema.table(key).map(|_| key)
     }
 
-    /// `typed` limited to the values the conditions in force leave `column` of `reference`
-    /// (`WHERE status = 'paid'`), when it has a value set.
     fn narrowed_values(&self, reference: &str, column: &str, typed: Typed) -> Typed {
         if self.facts.values.is_empty() {
             return typed;
@@ -606,13 +525,10 @@ impl<'a> Analyzer<'a> {
         else {
             return typed;
         };
-        // No value left means no row: keep the declared set rather than an empty one.
         let sql = typed.sql.clone();
         Typed::of_values(crate::values::intersect(known, allowed), sql).unwrap_or(typed)
     }
 
-    /// `ambiguous-column`: an unqualified column in more than one FROM source. Columns
-    /// merged by `USING` (and every column of a `NATURAL` join) are single.
     fn check_ambiguous(&self, ident: &Ident, scope: &Scope) {
         if scope.len() < 2 || !self.diag.enabled() || !self.judges_names() {
             return;
@@ -649,7 +565,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `ambiguous-column`: a name an alias list gives more than one column of its source.
     fn report_repeated_alias(&self, resolved: &Resolved<'_, '_>) {
         let column = resolved.parts.last().map_or("", |part| part.value.as_str());
         self.diag.record(
@@ -661,7 +576,6 @@ impl<'a> Analyzer<'a> {
         );
     }
 
-    /// Records the reason a column reference found no column.
     fn explain_unresolved(&self, parts: &[Ident], scope: &Scope) {
         let Some((column, qualifiers)) = parts.split_last().filter(|_| self.diag.enabled()) else {
             return;
@@ -670,19 +584,15 @@ impl<'a> Analyzer<'a> {
         let name = fold(column, self.dialect);
         let unqualified = qualifier.is_none();
         let all: Vec<&Source> = sources(scope, &self.outer).collect();
-        // SQLite and MySQL read an unresolved "double-quoted" name as a string literal.
         if unqualified && column.quote_style == Some('"') && self.dialect != SqlDialect::Postgres {
             return self.diag.explain_silently();
         }
-        // A whole-row reference: `SELECT t FROM users t`.
         if unqualified && all.iter().any(|source| source.reference == name) {
             return self.diag.explain_silently();
         }
-        // MySQL's `@name` is a user variable, `@@name` a system one.
         if unqualified && column.quote_style.is_none() && column.value.starts_with('@') {
             return self.diag.explain_silently();
         }
-        // `VALUES (DEFAULT)` and `SET c = DEFAULT`: the keyword, not a column.
         if unqualified
             && column.quote_style.is_none()
             && column.value.eq_ignore_ascii_case("DEFAULT")
@@ -699,7 +609,6 @@ impl<'a> Analyzer<'a> {
         if name == super::complete::PLACEHOLDER {
             return self.diag.probe(|| self.candidate_columns(&candidates));
         }
-        // A qualifier no FROM item names may still be an alias inside an opaque source.
         let pool: &[&Source] = if candidates.is_empty() { &all } else { &[] };
         let opaque = candidates
             .iter()
@@ -719,7 +628,6 @@ impl<'a> Analyzer<'a> {
             return self.diag.explain_silently();
         }
         if let Some(qualifier) = &qualifier {
-            // A qualifier of two FROM items is reported by `duplicate-alias`.
             if scope
                 .iter()
                 .filter(|source| source.reference == *qualifier)
@@ -729,7 +637,6 @@ impl<'a> Analyzer<'a> {
                 return self.diag.explain_silently();
             }
             if candidates.is_empty() {
-                // `old`/`new` in RETURNING and `excluded` in ON CONFLICT are not FROM items.
                 if matches!(qualifier.as_str(), "old" | "new" | "excluded") {
                     return self.diag.explain_silently();
                 }
@@ -746,7 +653,6 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        // Columns of a source that is itself unknown are explained where it is declared.
         let unreadable = candidates.iter().any(|source| {
             source
                 .table
@@ -802,8 +708,6 @@ impl<'a> Analyzer<'a> {
         });
     }
 
-    /// The FROM item a qualifier no FROM item names most likely means: the alias of the table
-    /// it names (PostgreSQL rejects `SELECT users.id FROM users AS u`), else the closest name.
     fn meant_source<'s>(qualifier: &str, all: &[&'s Source]) -> Option<&'s str> {
         let named = |source: &&Source| {
             source.table.named().is_some_and(|table| {
@@ -823,7 +727,6 @@ impl<'a> Analyzer<'a> {
             .or_else(|| suggest::closest(qualifier, &references))
     }
 
-    /// Whether `name` reads as itself unquoted.
     fn plain(&self, name: &str) -> bool {
         name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && name.chars().all(|c| {
@@ -834,9 +737,6 @@ impl<'a> Analyzer<'a> {
             })
     }
 
-    /// The table, view or CTE an unknown `table` most likely means. Only names sharing its
-    /// first [`SHARED_PREFIX`] characters are candidates, at most [`MEANT_CANDIDATES`], so
-    /// the catalog's name index finds them in O(log N + k).
     fn meant_table(&self, table: &str) -> Option<String> {
         let (schema, name) = match table.rsplit_once('.') {
             Some((schema, name)) => (Some(schema), name),
@@ -846,13 +746,11 @@ impl<'a> Analyzer<'a> {
         if prefix.chars().count() < SHARED_PREFIX {
             return None;
         }
-        // Quoted, the folded key keeps its case.
         let relations = self.schema.catalog().relations_with_prefix(
             &format!("\"{prefix}"),
             schema.map(|schema| format!("\"{schema}\"")).as_deref(),
             MEANT_CANDIDATES,
         );
-        // A tie may lie past the cap: no guess then.
         if relations.len() == MEANT_CANDIDATES {
             return None;
         }
@@ -865,8 +763,6 @@ impl<'a> Analyzer<'a> {
         suggest::closest(name, &names).map(str::to_string)
     }
 
-    /// The column of `candidates` that `column` most likely misspells, and how SQL spells
-    /// it when that is known.
     fn suggestion(
         &self,
         column: &Ident,
@@ -904,7 +800,6 @@ impl<'a> Analyzer<'a> {
         Some((name.to_string(), spelling.map(str::to_string)))
     }
 
-    /// The columns of `sources`, for completion: what a name in their scope can be.
     fn candidate_columns(&self, sources: &[&&Source]) -> Vec<Candidate> {
         let mut found = Vec::new();
         let named = sources
@@ -947,8 +842,6 @@ impl<'a> Analyzer<'a> {
         found
     }
 
-    /// The columns a star lists that have no Python type: a schema column of an unmapped
-    /// type, or a view column its own query left untyped.
     pub(super) fn explain_untyped_star_columns(&self, reference: Option<&str>, scope: &Scope) {
         if !self.diag.enabled() {
             return;
@@ -973,7 +866,6 @@ impl<'a> Analyzer<'a> {
                     );
                 }
             } else {
-                // `star_columns` read every table, so the schema has it.
                 for col in self.schema.table(table).unwrap_or_default() {
                     if col.typed(self.dialect).python.is_none() {
                         self.diag.record(
@@ -986,8 +878,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A star that expanded to an unknown `*`: a view whose own query could not be typed
-    /// says so; for a CTE or derived table that query explains it.
     pub(super) fn explain_view_star(&self, reference: Option<&str>, scope: &Scope) {
         let reference = reference.map(str::to_lowercase);
         let views: Vec<String> = Self::star_tables(reference.as_deref(), scope)
@@ -1010,7 +900,6 @@ impl<'a> Analyzer<'a> {
         );
     }
 
-    /// Records why a `*` or `t.*` stayed unresolved.
     pub(super) fn explain_star(&self, reference: Option<&str>, scope: &Scope) {
         if !self.diag.enabled() {
             return;
@@ -1057,7 +946,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// Names quoted and joined; an unaliased subquery, whose reference is empty, by what it is.
 fn list(names: &[&str]) -> String {
     let names: Vec<String> = names
         .iter()
@@ -1069,7 +957,6 @@ fn list(names: &[&str]) -> String {
     names.join(", ")
 }
 
-/// Why the schema column `column` of type `sql_type` has no Python type.
 fn untyped_column_message(column: &str, sql_type: &str) -> String {
     if sql_type.is_empty() {
         format!("column `{column}` has no declared type, so it has no Python type")
@@ -1078,7 +965,6 @@ fn untyped_column_message(column: &str, sql_type: &str) -> String {
     }
 }
 
-/// `label` of the column `name` of `source`, or the name its alias list gives it.
 fn renamed_label<'s>(source: &'s Source, name: &str, label: &'s str) -> &'s str {
     match &source.renames {
         Some(renames) => renames.of(name).map_or(label, |r| r.spelling.as_str()),

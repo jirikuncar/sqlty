@@ -26,25 +26,76 @@ ALTER TABLE users ADD COLUMN email TEXT;
 schema = ["schema.sql", "renames.sql"]
 ```
 
-## Table
+## Relations and columns
+
+A table.
 
 ```python
 q = "--sql\nSELECT 1 FROM ord<CURSOR>ers"
 # definition: schema.sql:2 orders
 ```
 
-## View
+A view.
 
 ```python
 q = "--sql\nSELECT 1 FROM user_na<CURSOR>mes"
 # definition: schema.sql:3 user_names
 ```
 
-## Column
+A column.
 
 ```python
 q = "--sql\nSELECT o.tot<CURSOR>al FROM orders o"
 # definition: schema.sql:2 total
+```
+
+### Named like its table
+
+A column named like its table goes to the column, also in a table of another schema.
+
+```toml
+[tool.sqlty]
+schema = "status.sql"
+```
+
+`status.sql`:
+
+```sql
+CREATE SCHEMA app;
+CREATE TABLE app.status (
+    id INTEGER,
+    status TEXT
+);
+```
+
+```python
+q = "--sql\nSELECT s.<CURSOR>status FROM app.status s"
+# definition: status.sql:4 status
+```
+
+### Of a quoted table
+
+```toml
+[tool.sqlty]
+schema = "quoted.sql"
+```
+
+`quoted.sql`:
+
+```sql
+CREATE TABLE "Kunde" (id INTEGER, total INTEGER);
+```
+
+```python
+q = "--sql\nSELECT <CURSOR>total FROM \"Kunde\""
+# definition: quoted.sql:1 total
+```
+
+An unquoted qualifier folds to lower case, so it does not name the quoted table.
+
+```python
+q = "--sql\nSELECT kunde.<CURSOR>total FROM \"Kunde\""
+# definition: None
 ```
 
 ## Renamed column
@@ -68,6 +119,34 @@ q = "--sql\nSELECT ema<CURSOR>il FROM users"
 ```python
 q = "--sql\nSELECT u<CURSOR>.id FROM users u"
 # definition: query u
+```
+
+An alias is the one of its own query, not one a sibling subquery also declares.
+
+```python
+q = "--sql\nSELECT 1 FROM (SELECT o.id FROM users o) AS a, (SELECT o.<CURSOR>user_id FROM orders o) AS b"
+# definition: schema.sql:2 user_id
+```
+
+A comma in a call after a subquery's `FROM` separates arguments, not `FROM` items.
+
+```python
+q = "--sql\nWITH t AS (SELECT id FROM users) SELECT coalesce(total, <CURSOR>total) FROM orders"
+# definition: schema.sql:2 total
+```
+
+A bare column is the one of the innermost query that has it, as the database reads it.
+
+```python
+q = "--sql\nSELECT o.total FROM orders o JOIN (SELECT <CURSOR>id FROM users) AS u ON true"
+# definition: schema.sql:1 id
+```
+
+Of two relations at one level that have it, the first.
+
+```python
+q = "--sql\nSELECT <CURSOR>total FROM orders o JOIN (SELECT total FROM orders) t ON true"
+# definition: schema.sql:2 total
 ```
 
 ## CTE
@@ -153,7 +232,7 @@ q = "--sql\nSELECT s.<CURSOR>n FROM (SELECT user_id, total FROM orders) s (n)"
 # definition: query n
 ```
 
-### Renamed column
+### Hidden by a column alias list
 
 ```python
 q = "--sql\nSELECT s.<CURSOR>user_id FROM (SELECT user_id, total FROM orders) s (n)"

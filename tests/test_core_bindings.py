@@ -1,5 +1,3 @@
-"""Edges of the ``sqlty._core`` bindings no other test reaches."""
-
 import sys
 
 import pytest
@@ -84,7 +82,12 @@ def test_modules_with_an_unknown_import_style() -> None:
 
 
 def test_cursor_defaults() -> None:
-    assert _core.complete_source(QUERY, 15) == (15, 15, False, [])
+    assert _core.complete_source(QUERY, 15) == (
+        12,
+        15,
+        False,
+        [("SELECT … FROM …", "keyword", "SELECT ${1} FROM ${2}", None, None)],
+    )
     assert _core.hover_source(QUERY, 18) is None
     assert _core.highlight_source(QUERY) == [
         (5, 10, "comment", []),
@@ -95,6 +98,11 @@ def test_cursor_defaults() -> None:
     found = _core.complete_source(source, 26, schema_sql="CREATE VIEW v AS SELECT 1 AS a;")
     assert found is not None
     assert found[3][0] == ("v", "view", "public", None, None)
+    source = 'q = "--sql\\nSELECT a FROM t WHERE a = \'"\n'
+    schema = "CREATE TABLE t (a TEXT CHECK (a IN ('x')));"
+    found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
+    assert found is not None
+    assert found[3] == [("x", "value", None, None, None)]
 
 
 def test_a_function_call_is_highlighted() -> None:

@@ -23,7 +23,7 @@ reasoning = "`->` on a json value gives json; a missing member gives NULL."
 | Key | Required | Meaning |
 |-----|----------|---------|
 | `id` | yes | Unique name, `<directory>.<topic>.<name>` |
-| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text, or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
+| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text (or reads in `OPERATOR(...)`), or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
 | `dialects` | in a dialect directory | `postgres`, `mysql`, `sqlite`, `clickhouse`, `duckdb`; a rule in `common/` has none and applies to every dialect |
 | `left`, `right` | no | SQL types the operand may have; absent means any operand |
 | `type` | yes | The result: a canonical SQL type (`TEXT`, `JSONB`, ...) or one of the results below |
@@ -102,7 +102,9 @@ argument. `arguments` gives one for each of the first two instead, an empty list
 admitting any: `arguments = [[], ["JSON", "JSONB"]]` matches a JSON second
 argument. `any-argument` matches when at least one argument, at any position, has one of
 its types: `any-argument = ["@binary"]` types MySQL `CONCAT('a', bytes_col)` as a
-binary string. `nullability` is required:
+binary string. `any-positions` limits it to the arguments from a first position to an
+optional last one, counting from 0: `[1, 3]` reads the strings of
+`EXPORT_SET(bits, on, off, separator, number_of_bits)`. `nullability` is required:
 
 | `nullability` | NULL when |
 |---------------|-----------|

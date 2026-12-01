@@ -1,15 +1,9 @@
-//! `textDocument/completion` and `completionItem/resolve`, answered on the protocol thread.
-//!
-//! The check worker leaves with each buffer the [`CompletionContext`] its last check read
-//! (schema, dialect, helper strings), the [`CompletionContext`](crate::CompletionContext); a request reads it and the current text, so it never
-//! waits behind a check. A schema reload swaps the context; a request holds its own `Arc`.
-
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionList,
-    CompletionParams, CompletionResponse, CompletionTextEdit, Documentation, MarkupContent,
+    CompletionParams, CompletionTextEdit, Documentation, InsertTextFormat, MarkupContent,
     MarkupKind, PositionEncodingKind, TextEdit,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlty_python::locate::{self, Queries};
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_sql::analyzer::{Candidate, CandidateKind};
@@ -17,17 +11,14 @@ use sqlty_sql::analyzer::{Candidate, CandidateKind};
 use crate::text::LineIndex;
 use crate::Document;
 
-/// Items a response holds at most; with more, the list is incomplete and the client asks
-/// again as the word grows.
 const LIMIT: usize = 200;
 
-/// The completions at the cursor of `params` in `document`; `None` outside a checked query,
-/// or before the buffer's first check.
 pub(crate) fn complete(
     document: &Document,
     params: &CompletionParams,
     encoding: &PositionEncodingKind,
-) -> Option<CompletionResponse> {
+    edit_range: bool,
+) -> Option<Value> {
     let (checked, context) = document.completion.as_ref()?;
     let text = &document.text;
     let index = LineIndex::new(text, encoding);
@@ -42,19 +33,41 @@ pub(crate) fn complete(
         .candidates
         .into_iter()
         .enumerate()
-        .map(|(rank, candidate)| item(candidate, rank, range))
+        .map(|(rank, candidate)| item(candidate, rank));
+    if !edit_range {
+        let items = items
+            .map(|(mut item, new_text)| {
+                item.text_edit = Some(CompletionTextEdit::Edit(TextEdit::new(range, new_text)));
+                item
+            })
+            .collect();
+        let list = CompletionList {
+            is_incomplete: found.incomplete,
+            items,
+        };
+        return serde_json::to_value(list).ok();
+    }
+    let items: Vec<Value> = items
+        .map(|(item, new_text)| {
+            let inserts_label = new_text == item.label;
+            let mut item = serde_json::to_value(item).unwrap_or_default();
+            if !inserts_label {
+                item["textEditText"] = new_text.into();
+            }
+            item
+        })
         .collect();
-    Some(CompletionResponse::List(CompletionList {
-        is_incomplete: found.incomplete,
-        items,
+    Some(json!({
+        "isIncomplete": found.incomplete,
+        "itemDefaults": {"editRange": range},
+        "items": items,
     }))
 }
 
-/// `item` with the detail and documentation `complete` left in its data.
 pub(crate) fn resolve(mut item: CompletionItem) -> CompletionItem {
     if let Some(data) = item.data.take() {
-        item.detail = data["detail"].as_str().map(str::to_string);
-        item.documentation = data["documentation"].as_str().map(|value| {
+        item.detail = data[0].as_str().map(str::to_string);
+        item.documentation = data[1].as_str().map(|value| {
             Documentation::MarkupContent(MarkupContent {
                 kind: MarkupKind::Markdown,
                 value: value.to_string(),
@@ -64,7 +77,7 @@ pub(crate) fn resolve(mut item: CompletionItem) -> CompletionItem {
     item
 }
 
-fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> CompletionItem {
+fn item(mut candidate: Candidate, rank: usize) -> (CompletionItem, String) {
     let (kind, documentation) = match candidate.kind {
         CandidateKind::Table => (CompletionItemKind::STRUCT, "table"),
         CandidateKind::View => (CompletionItemKind::STRUCT, "view"),
@@ -72,7 +85,16 @@ fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> Completio
         CandidateKind::Column => (CompletionItemKind::FIELD, "column"),
         CandidateKind::Join => (CompletionItemKind::STRUCT, "join on a foreign key"),
         CandidateKind::Function => (CompletionItemKind::FUNCTION, "function"),
+        CandidateKind::Keyword if candidate.detail.is_some() => {
+            (CompletionItemKind::SNIPPET, "clause")
+        }
+        CandidateKind::Keyword => (CompletionItemKind::KEYWORD, "keyword"),
+        CandidateKind::Result => (CompletionItemKind::FIELD, "result column"),
+        CandidateKind::Value => (CompletionItemKind::ENUM_MEMBER, "value of the column"),
     };
+    let snippet = (candidate.kind == CandidateKind::Keyword)
+        .then(|| candidate.detail.take())
+        .flatten();
     let function = candidate.kind == CandidateKind::Function;
     let nullability = match candidate.nullable {
         Some(true) => " NULL",
@@ -95,7 +117,12 @@ fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> Completio
         Some(description) => format!("{documentation}\n\n{description}"),
         None => documentation,
     };
-    CompletionItem {
+    let new_text = match snippet {
+        Some(ref snippet) => snippet.clone(),
+        None if function => format!("{}(", candidate.label),
+        None => candidate.label.clone(),
+    };
+    let item = CompletionItem {
         kind: Some(kind),
         label_details: candidate
             .detail
@@ -105,23 +132,14 @@ fn item(candidate: Candidate, rank: usize, range: lsp_types::Range) -> Completio
                 description: Some(source),
             }),
         sort_text: Some(format!("{rank:04}")),
-        text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
-            range,
-            if function {
-                format!("{}(", candidate.label)
-            } else {
-                candidate.label.clone()
-            },
-        ))),
-
-        data: Some(json!({"detail": detail, "documentation": documentation})),
+        insert_text_format: snippet.is_some().then_some(InsertTextFormat::SNIPPET),
+        data: Some(json!([detail, documentation])),
         label: candidate.label,
         ..CompletionItem::default()
-    }
+    };
+    (item, new_text)
 }
 
-/// `starts`, offsets into `old`, as offsets into `new`: those before the first changed
-/// byte stay, those after the last move with it, and those in between are dropped.
 pub(crate) fn moved(starts: &[usize], old: &str, new: &str) -> Vec<usize> {
     let (old, new) = (old.as_bytes(), new.as_bytes());
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
@@ -150,7 +168,7 @@ pub(crate) fn moved(starts: &[usize], old: &str, new: &str) -> Vec<usize> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, Range};
+    use lsp_types::{CompletionItem, CompletionItemKind};
     use sqlty_sql::analyzer::{Candidate, CandidateKind};
 
     use super::{item, moved, resolve};
@@ -174,12 +192,8 @@ mod tests {
                 nullable: None,
                 description: None,
             };
-            let item = item(candidate, 0, Range::default());
-            let text = match &item.text_edit {
-                Some(CompletionTextEdit::Edit(edit)) => edit.new_text.clone(),
-                _ => String::new(),
-            };
-            (item.kind, item.data.unwrap()["detail"].clone(), text)
+            let (item, text) = item(candidate, 0);
+            (item.kind, item.data.unwrap()[0].clone(), text)
         })
         .collect();
         assert_eq!(

@@ -68,6 +68,34 @@ by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s OR email = %(email)s"
 # rewritten-file: by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s OR email = %(email)s")
 ```
 
+## A named parameter used more than once
+
+It is one key, of the type its first typed use gives, a cast included.
+
+```python
+search = """--sql
+SELECT id FROM users
+WHERE (%(name)s::text IS NULL OR name = %(name)s)
+  AND (NOT (%(young)s::boolean OR %(old)s::boolean) OR (%(young)s AND born > '2008-01-01') OR (%(old)s AND born < '1966-01-01'))
+"""
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class SearchParams(typing.TypedDict):
+# rewritten-file:     name: str | None
+# rewritten-file:     young: bool | None
+# rewritten-file:     old: bool | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: search = SQL[tuple[int], SearchParams]("""--sql
+# rewritten-file: SELECT id FROM users
+# rewritten-file: WHERE (%(name)s::text IS NULL OR name = %(name)s)
+# rewritten-file:   AND (NOT (%(young)s::boolean OR %(old)s::boolean) OR (%(young)s AND born > '2008-01-01') OR (%(old)s AND born < '1966-01-01'))
+# rewritten-file: """)
+```
+
 ## A constant's class is named in Pascal case
 
 ```python
@@ -262,13 +290,13 @@ by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s"
 # rewritten-file: by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
 ```
 
-## Unknown and cast parameters are `typing.Any`
+## Unknown parameters are `typing.Any`, cast ones the cast type
 
 ```python
 q = "--sql\nSELECT name, %s::INTEGER AS n FROM users WHERE %s IS NULL"
 # rewritten-file: import typing
 # rewritten-file: from sqlty import SQL
-# rewritten-file: q = SQL[tuple[str, int | None], tuple[typing.Any, typing.Any]]("--sql\nSELECT name, %s::INTEGER AS n FROM users WHERE %s IS NULL")
+# rewritten-file: q = SQL[tuple[str, int | None], tuple[int | None, typing.Any]]("--sql\nSELECT name, %s::INTEGER AS n FROM users WHERE %s IS NULL")
 ```
 
 ## An existing wrapper gets its parameters
@@ -414,7 +442,6 @@ q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
 [tool.sqlty]
 dialect = "sqlite"
 param-types = true
-schema = "schema.sql"
 ```
 
 ```python
@@ -436,7 +463,7 @@ r = "--sql\nSELECT name FROM users WHERE id = :id"
 ## Enum and `CHECK` columns take their values
 
 A parameter stored in, or compared by `=` or `IN` with, a column of known values (an enum,
-a `CHECK` list) is a `Literal` of them. A cast parameter takes anything.
+a `CHECK` list) is a `Literal` of them, cast or not.
 
 `schema.sql`:
 
@@ -459,7 +486,7 @@ d = "--sql\nSELECT id FROM payments WHERE kind = %s::pay_kind"
 # rewritten-file: a = SQL[tuple[int], tuple[typing.Literal['card', 'iban'] | None]]("--sql\nSELECT id FROM payments WHERE kind = %s")
 # rewritten-file: b = SQL[tuple[int], tuple[typing.Literal['new', 'done'] | None, typing.Literal['new', 'done'] | None]]("--sql\nSELECT id FROM payments WHERE status IN (%s, %s)")
 # rewritten-file: c = SQL[tuple[int], tuple[int, typing.Literal['card', 'iban'], typing.Literal['new', 'done']]]("--sql\nINSERT INTO payments (id, kind, status) VALUES (%s, %s, %s) RETURNING id")
-# rewritten-file: d = SQL[tuple[int], tuple[typing.Any]]("--sql\nSELECT id FROM payments WHERE kind = %s::pay_kind")
+# rewritten-file: d = SQL[tuple[int], tuple[typing.Literal['card', 'iban'] | None]]("--sql\nSELECT id FROM payments WHERE kind = %s::pay_kind")
 ```
 
 ## Turned off
@@ -469,7 +496,6 @@ d = "--sql\nSELECT id FROM payments WHERE kind = %s::pay_kind"
 ```toml
 [tool.sqlty]
 param-types = false
-schema = "schema.sql"
 ```
 
 ```python

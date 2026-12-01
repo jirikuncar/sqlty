@@ -59,33 +59,22 @@ class Db:
     def fetch_all[T](self, query: LiteralString, form: type[T], /) -> list[T]: ...
 ```
 
-### First overload without the row parameter
+A function without the row parameter in its first overload, one with a connection
+parameter and `await`, and a method with only overloads:
 
 ```python
-from pkg.db import fetch_all
+from pkg.db import Db, fetch_all, fetch_conn
 
 # error: [column-type-mismatch]
 ids = fetch_all("SELECT name FROM users", int)
-```
-
-### Connection parameter and `await`
-
-```python
-from pkg.db import fetch_conn
 
 async def names(conn):
     # error: [column-type-mismatch]
     return await fetch_conn(conn, "SELECT name FROM users", int)
-```
-
-### Method with only overloads
-
-```python
-from pkg.db import Db
 
 db = Db()
 # error: [column-type-mismatch]
-ids = db.fetch_all("SELECT name FROM users", int)
+method_ids = db.fetch_all("SELECT name FROM users", int)
 ```
 
 ## Annotated, row overload first

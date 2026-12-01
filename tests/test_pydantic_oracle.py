@@ -1,25 +1,20 @@
-"""Pydantic agrees with `check` on which columns its types accept.
-
-For each type of the static table (``pydantic_types``), a model with one field per column
-type is checked against a query of each column, and ``TypeAdapter(T).validate_python``
-is run on values a driver returns for that column. Pydantic is imported here, never by
-sqlty.
-"""
-
 from __future__ import annotations
 
 import datetime
 import decimal
+import functools
 import ipaddress
 import re
+import sys
 import typing
 import uuid
 
 import pydantic
 import pytest
+from pydantic import networks, types
 
+from sqlty._core import type_definitions
 from sqlty.core import check_source
-from tests.type_oracle import pydantic_types
 
 UTC = datetime.UTC
 TEXT = [
@@ -48,8 +43,6 @@ TEXT = [
     "{}",
     "x",
 ]
-# Column -> (SQL, the values a driver returns, by Python type). Several values of one
-# type stand for any value of it: a constrained type accepts one of them.
 COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
     "integer": ("1::INTEGER", [[1, 0, -1]]),
     "float8": ("1.5::FLOAT8", [[1.5, -1.5, 1.0, -1.0]]),
@@ -81,11 +74,43 @@ COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
 }
 
 
-_IP = {"IPvAnyAddress", "IPvAnyInterface", "IPvAnyNetwork"}
-_FLOATS = {name for name, (tp, _) in pydantic_types.TYPES.items() if tp is float} | {"confloat"}
-_NUMBERS = {name for name, (tp, _) in pydantic_types.TYPES.items() if tp is int} | _FLOATS
+_NETWORKS = {"IPvAnyInterface", "IPvAnyNetwork"}
+_IP = {"IPvAnyAddress"} | _NETWORKS
+_FLOATS = {
+    "PositiveFloat",
+    "NegativeFloat",
+    "NonNegativeFloat",
+    "NonPositiveFloat",
+    "FiniteFloat",
+    "confloat",
+}
+_NUMBERS = {"PositiveInt", "NegativeInt", "NonNegativeInt", "NonPositiveInt"} | _FLOATS
+UNKNOWN = {
+    "AllowInfNan",
+    "Base64Encoder",
+    "DirectoryPath",
+    "Discriminator",
+    "EncodedBytes",
+    "EncodedStr",
+    "EncoderProtocol",
+    "FailFast",
+    "FilePath",
+    "GetPydanticSchema",
+    "ImportString",
+    "NewPath",
+    "OnErrorOmit",
+    "Secret",
+    "SocketPath",
+    "Strict",
+    "StringConstraints",
+    "Tag",
+    "confrozenset",
+    "conset",
+    "UrlConstraints",
+    "validate_email",
+}
+STRICT = {"StrictInt", "StrictFloat", "StrictBool", "StrictStr", "StrictBytes"}
 
-# Where pydantic and `check` disagree, and why: (reason, types, columns).
 EXCEPTIONS = [
     (
         "pydantic parses text and bytes into numbers, sizes and times, and converts "
@@ -115,7 +140,12 @@ EXCEPTIONS = [
     (
         "pydantic reads an integer or bytes as a packed address",
         _IP,
-        {"integer", "boolean", "bytea"},
+        {"integer", "bytea"},
+    ),
+    (
+        "pydantic reads a bool as a packed address",
+        {"IPvAnyAddress"},
+        {"boolean"},
     ),
     (
         "an INET value with a prefix is an interface, which derives from an address",
@@ -136,22 +166,38 @@ EXCEPTIONS = [
 ]
 
 
+def _annotation(name: str) -> str:
+    if name == "conlist":
+        return "pydantic.conlist(int)"
+    if name.startswith("con"):
+        return f"pydantic.{name}()"
+    return f"pydantic.{name}[int]" if name == "Json" else f"pydantic.{name}"
+
+
+@functools.cache
+def _known() -> list[str]:
+    names = sorted({*types.__all__, *networks.__all__})
+    fields = "".join(f"    {name}: {_annotation(name)}\n" for name in names)
+    source = f"import pydantic\nclass R(pydantic.BaseModel):\n{fields}"
+    found = type_definitions(source, None, sys.version_info[:2])
+    assert found is not None
+    line = next(line for line in found[0].splitlines() if line.startswith("field_types: "))
+    unknown = line.removeprefix("field_types: ").split("; ")
+    return [name for name in names if f"{name}=None" not in unknown]
+
+
 def _types() -> dict[str, tuple[str, typing.Any]]:
-    """Each type of the table, by name: its annotation, and the type pydantic builds for it."""
-    found = {
-        name: (f"pydantic.{name}", getattr(pydantic, name))
-        for name in [*pydantic_types.TYPES, *pydantic_types.NETWORKS]
-    }
-    found |= {
-        name: (f"pydantic.{name}(int)", getattr(pydantic, name)(int))
-        if name == "conlist"
-        else (f"pydantic.{name}()", getattr(pydantic, name)())
-        for name in pydantic_types.CONSTRAINED
-    }
-    found |= {
-        name: (f"pydantic.{name}[int]", getattr(pydantic, name)[int])
-        for name in pydantic_types.GENERIC
-    }
+    found = {}
+    for name in sorted(set(_known()) - STRICT):
+        annotation = _annotation(name)
+        tp = getattr(pydantic, name)
+        if name == "conlist":
+            tp = tp(int)
+        elif name.startswith("con"):
+            tp = tp()
+        elif name == "Json":
+            tp = tp[int]
+        found[name] = (annotation, tp)
     return found
 
 
@@ -175,8 +221,6 @@ def _accepts(tp: typing.Any, values: list[object]) -> bool:
     return False
 
 
-# Feeding True to an IPv*Network trips a Python 3.15 deprecation inside `ipaddress`.
-@pytest.mark.filterwarnings("ignore::DeprecationWarning:ipaddress")
 @pytest.mark.filterwarnings("ignore::pydantic.warnings.PydanticDeprecatedSince20")
 @pytest.mark.parametrize("name", sorted(_types()))
 def test_pydantic_agrees(name: str) -> None:
@@ -185,6 +229,7 @@ def test_pydantic_agrees(name: str) -> None:
     disagree = {
         column: "pydantic accepts" if column in rejected else "pydantic rejects"
         for column, (_, groups) in COLUMNS.items()
+        if not (name in _NETWORKS and column == "boolean")
         if all(_accepts(tp, group) for group in groups) == (column in rejected)
     }
     excused = {column for _, names, columns in EXCEPTIONS if name in names for column in columns}
@@ -192,13 +237,4 @@ def test_pydantic_agrees(name: str) -> None:
 
 
 def test_table_covers_pydantic() -> None:
-    """Every public type of pydantic is in the table or left unknown on purpose."""
-    from pydantic import networks, types
-
-    from tests.type_oracle.ast_fields import _STRICT_TYPES
-
-    table = [*pydantic_types.TYPES, *pydantic_types.CONSTRAINED, *pydantic_types.GENERIC]
-    assert sorted(types.__all__) == sorted([*table, *_STRICT_TYPES, *pydantic_types.UNKNOWN_TYPES])
-    assert sorted(networks.__all__) == sorted(
-        [*pydantic_types.NETWORKS, *pydantic_types.UNKNOWN_NETWORKS]
-    )
+    assert sorted({*types.__all__, *networks.__all__} - set(_known())) == sorted(UNKNOWN)

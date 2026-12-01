@@ -10,12 +10,14 @@ use std::sync::Arc;
 
 mod aliases;
 mod api;
+mod arguments;
 mod complete;
 mod ctes;
 mod databases;
 mod definition;
 mod dialect;
 mod dml;
+mod duplicates;
 mod entities;
 mod explain;
 mod expr;
@@ -28,12 +30,14 @@ mod hover;
 mod inference;
 mod input;
 mod json;
+mod keywords;
 mod literals;
 mod memo;
 mod merged_star;
 mod names;
 mod naming;
 mod narrowing;
+mod null_writes;
 mod nullability;
 mod operators;
 mod params;
@@ -44,6 +48,7 @@ mod references;
 mod registry;
 mod resolve;
 mod respell;
+mod result_keys;
 mod scope;
 mod signature_help;
 mod sql_type;
@@ -61,13 +66,14 @@ mod tests;
 mod text_names;
 mod tokens;
 mod typed;
+mod writes;
 
 #[cfg(test)]
 pub(crate) use api::load_schema;
 pub use api::{
     analyze_query, analyze_select, analyze_with_diagnostics, composite_columns, infer_type,
-    load_schema_on_pool, load_schema_with_overrides, load_schema_with_skipped, parse, parse_error,
-    returns_rows, row_type, statement_ranges, Parsed,
+    load_schema_on_pool, load_schema_with_overrides, load_schema_with_skipped, param_conflicts,
+    parse, parse_error, returns_rows, row_type, statement_ranges, Parsed,
 };
 pub(crate) use api::{typed, view_columns};
 pub use complete::{complete, Candidate, CandidateKind, Completions};
@@ -76,6 +82,7 @@ pub use databases::{
 };
 pub use definition::{definition, Definition};
 pub use dialect::{SqlDialect, UnknownDialect};
+pub use duplicates::duplicate_columns;
 pub use explain::{explain_select, ColumnRules};
 use expr::from_sql_type;
 pub use hover::{hover, Hover};
@@ -116,8 +123,6 @@ impl SchemaColumn {
         }
     }
 
-    /// The column's name as a result column: its spelling in the schema, without quotes.
-    /// MySQL and SQLite keep the declared case; PostgreSQL folds an unquoted name.
     fn output_name(&self) -> String {
         let ident = self.ident.as_str();
         let unquoted =
@@ -136,5 +141,4 @@ impl SchemaColumn {
 /// `("limit", name)` of what the schema's size limits leave unknown.
 pub type SkippedObject = (&'static str, String);
 
-/// The analyzer's internal results; nothing fails inference, a type is unknown instead.
 type Inferred<T> = Result<T, std::convert::Infallible>;

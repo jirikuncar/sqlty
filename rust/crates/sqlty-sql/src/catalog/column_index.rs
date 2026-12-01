@@ -1,12 +1,3 @@
-//! Columns by name across every relation, for completing a column before any `FROM`.
-//!
-//! [`ColumnNames`] lists each column of each table and view once, as two `u32` positions
-//! (the relation in the name index's sorted keys, the column in the relation), sorted by
-//! column name then relation: a prefix is a binary search and a walk over the matches,
-//! O(log C + k) for C columns, built at load in O(C log C). The schema's own relations and
-//! PostgreSQL's system catalogs are kept apart, so the schema's columns come first without
-//! walking the others.
-
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -14,8 +5,6 @@ use super::index::{shape, split, Columns, NameRef, RelationRef};
 use super::{Catalog, SchemaColumn};
 use crate::analyzer::Column;
 
-/// `(relation, column)` positions sorted by column name, then relation: the schema's own
-/// relations, then the system catalogs.
 #[derive(Clone, Default)]
 pub(super) struct ColumnNames {
     schema: Vec<(u32, u32)>,
@@ -23,7 +12,6 @@ pub(super) struct ColumnNames {
 }
 
 impl ColumnNames {
-    /// The columns of the relations of `keys`, sorted. O(C log C).
     pub(super) fn new(catalog: &Catalog, keys: &[Arc<str>]) -> Self {
         let mut schema = Vec::new();
         let mut system = Vec::new();
@@ -61,7 +49,6 @@ impl ColumnNames {
     }
 }
 
-/// Whether a PostgreSQL schema holds system catalogs.
 fn is_system(schema: &str) -> bool {
     matches!(schema, "pg_catalog" | "information_schema")
 }
@@ -94,12 +81,13 @@ impl Catalog {
     /// name no relation has counts for none; a relation with none is left out.
     ///
     /// The candidates are the first `limit` relations of each column's list, the rarest
-    /// column's included, and the first `limit` the prefix finds; each is counted by binary
-    /// search in every list. O(n² × limit × log C) for n columns: never a function of how
-    /// many tables there are.
+    /// column's included, and `prefixed`, what [`Catalog::visible_relations_with_prefix`]
+    /// found for `prefix`; each is counted by binary search in every list.
+    /// O(n² × limit × log C) for n columns: never a function of how many tables there are.
     pub fn relations_with_columns(
         &self,
         columns: &[&str],
+        prefixed: &[RelationRef<'_>],
         prefix: &str,
         limit: usize,
     ) -> Vec<(RelationRef<'_>, usize)> {
@@ -123,7 +111,7 @@ impl Catalog {
             .collect();
         if !prefix.is_empty() {
             candidates.extend(
-                self.visible_relations_with_prefix(prefix, limit)
+                prefixed
                     .iter()
                     .filter_map(|relation| {
                         let key = split(relation.name.key);
@@ -175,7 +163,6 @@ impl Catalog {
             .collect()
     }
 
-    /// The entries of `list` whose column is `name`, sorted by relation.
     fn having<'a>(&self, list: &'a [(u32, u32)], name: &str) -> &'a [(u32, u32)] {
         let start = list.partition_point(|&at| self.column_at(at).is_none_or(|c| *c.0 < *name));
         let end = start
@@ -227,8 +214,6 @@ impl Catalog {
         found
     }
 
-    /// The name and the column at `(relation, column)` of the column index, which holds
-    /// no relation of unknown shape.
     fn column_at(&self, (r, c): (u32, u32)) -> Option<(Cow<'_, str>, ColumnOf<'_>)> {
         let key = &self.index.relations.by_key[r as usize];
         Some(match shape(&self.relations[key])? {
@@ -243,8 +228,6 @@ impl Catalog {
         })
     }
 
-    /// A view column's name as the index sorts it: lower case outside PostgreSQL, where
-    /// typed names compare without case and a view keeps the case of its aliases.
     fn folded<'a>(&self, name: &'a str) -> Cow<'a, str> {
         if self.postgres || !name.contains(|c: char| c.is_uppercase()) {
             Cow::Borrowed(name)

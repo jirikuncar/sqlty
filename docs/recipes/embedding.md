@@ -58,7 +58,7 @@ alone gets `{ need: "schema" }` once the engine no longer holds it.
 ```js
 const schema = "CREATE TABLE users (id integer PRIMARY KEY, name text NOT NULL);";
 const answer = sqlty({ op: "query", sql: "SELECT name FROM users WHERE id = $1", schema, schema_key: "v1" });
-answer.columns; // [{ name: "name", sql_type: "TEXT", nullable: false }]
+answer.columns; // [{ name: "name", sql_type: "TEXT", python_type: "str", nullable: false }]
 answer.params; // [{ index: 1, name: null, sql_type: "INT", nullable: null }]
 ```
 
@@ -92,4 +92,4 @@ The engine checks one module at a time and runs no Python: a helper or a type
 imported from another module is not followed, and keys of `sqlty.toml` that name files,
 such as `schema`, are errors in `config`. The `project` request reads a project's
 configuration through the files the host passes it. For a whole project, run the
-[`sqlty` CLI](../installation.md).
+[`sqlty` CLI](../installation/index.md).

@@ -1,5 +1,3 @@
-//! The analyzer's public entry points: type inference, column analysis, parse checks.
-
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -18,16 +16,14 @@ use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::names::alias_name;
 use super::naming;
-use super::params::{params_of, Param};
+use super::params::{conflicts, params_of, repeats_param, Param};
 use super::preprocess::{parse_input_as_written, parse_query, too_deep, MAX_DEPTH};
 use super::query::{Analyzer, Column};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
 
-/// Load schema from CREATE TABLE, VIEW, DOMAIN and TYPE ... AS ENUM statements; in
-/// PostgreSQL also ALTER, DROP, search_path and functions (see `crate::catalog`).
-/// Returns the `(kind, name)` of the tables that could not be parsed even without
-/// their constraints and of the views that could not be parsed.
+/// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
+/// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
 pub fn load_schema_with_skipped(schema_sql: &str, dialect: &str) -> (Schema, Vec<SkippedObject>) {
     let (catalog, skipped) = crate::catalog::load(schema_sql, dialect);
     (Arc::new(catalog), skipped)
@@ -65,7 +61,6 @@ pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(schema_sql, dialect).0
 }
 
-/// Output columns of `view`'s query, named by its column list, as read against `catalog`.
 pub(crate) fn view_columns(
     catalog: &SchemaData,
     dialect: SqlDialect,
@@ -82,8 +77,6 @@ pub(crate) fn view_columns(
     columns
 }
 
-/// `(python_type, sql_type)` of a column of SQL type `sql_type`, whose Python type is
-/// `python_type` when that is not the one the SQL type maps to.
 pub(crate) fn typed(
     sql_type: String,
     python_type: Option<String>,
@@ -129,7 +122,8 @@ pub fn composite_columns(name: &str, dialect: &str, schema: &SchemaData) -> Opti
     )
 }
 
-/// Infer the Python return type for a SQL query, e.g. `tuple[int, str]`.
+/// The row type `check` writes for `sql`, e.g. `tuple[int, str]`; `None` when a column is
+/// untyped or `sql` returns no rows.
 pub fn infer_type(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<String> {
     analyze_select(sql, dialect, schema).and_then(|columns| row_type(&columns))
 }
@@ -155,6 +149,22 @@ pub fn analyze_select(
     analyze_with_diagnostics(sql, dialect, schema).0
 }
 
+/// `rejected-query` for each of `params` that PostgreSQL types twice without a common type,
+/// what [`Parsed::param_conflicts`] reports from [`Parsed::params`].
+pub fn param_conflicts(params: &[Param]) -> Vec<NameDiagnostic> {
+    let found = conflicts(params).map(|message| NameDiagnostic {
+        rule: Rule::RejectedQuery,
+        message,
+        span: None,
+        replacement: None,
+        table: None,
+        column: None,
+        shadowed_by: None,
+        related: Vec::new(),
+    });
+    found.collect()
+}
+
 /// [`analyze_select`], and why columns are untyped: unknown or ambiguous names, unknown
 /// functions and types, constructs the analyzer does not type. Name resolution (tables,
 /// columns, ambiguity) is only judged when `schema` has tables or views.
@@ -164,7 +174,10 @@ pub fn analyze_with_diagnostics(
     schema: Option<&SchemaData>,
 ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>) {
     let (dialect, schema) = super::route(sql, dialect, schema);
-    parse(sql, dialect).analyze_with_diagnostics(schema)
+    let parsed = parse(sql, dialect);
+    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
+    found.extend(parsed.param_conflicts(sql, schema));
+    (columns, found)
 }
 
 /// [`analyze_select`] and [`analyze_params`](super::analyze_params) of one parse of `sql`,
@@ -231,11 +244,9 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
 
 /// A query as [`parse`] read it.
 pub struct Parsed {
-    /// The query sqlparser read, from [`parser_input`].
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     dialect: SqlDialect,
-    /// Whether sqlparser read the input as written, so its spans point into it.
     as_written: bool,
 }
 
@@ -310,9 +321,6 @@ impl Parsed {
         )
     }
 
-    /// The first statement with the placeholder at each range of `sql` in `numbered`
-    /// spelled as `spell` numbers it; `None` when one of them is not a placeholder of the
-    /// tree, or one of the tree's runs past it (`%sabc`).
     pub(super) fn numbered(
         &self,
         sql: &str,
@@ -361,8 +369,6 @@ impl Parsed {
         Some(stmt)
     }
 
-    /// The byte of the query at each of `sorted`, distinct locations of the text sqlparser
-    /// read, in one pass; `None` when one is not in it.
     fn offsets(&self, sorted: &[Location]) -> Option<Vec<usize>> {
         let text = self.input.text();
         let mut wanted = sorted.iter().peekable();
@@ -399,7 +405,8 @@ impl Parsed {
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(columns) = analyzer.statement_columns(stmt);
-        if contains_with(self.input.text()) {
+        analyzer.check_argument_counts(stmt);
+        if contains_ignore_case(self.input.text(), b"with") {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -414,16 +421,64 @@ impl Parsed {
                 });
             }
         }
-        let found = analyzer.diag.located().into_iter().map(|(mut found, at)| {
-            if self.as_written {
-                found.span = self.bytes(at);
+        if [b"update".as_slice(), b"delete"]
+            .iter()
+            .any(|word| contains_ignore_case(self.input.text(), word))
+        {
+            for (message, span) in super::writes::missing_where(stmt) {
+                let _at = analyzer.diag.at(span);
+                analyzer.diag.warn(NameDiagnostic {
+                    rule: Rule::MissingWhere,
+                    message,
+                    span: None,
+                    replacement: None,
+                    table: None,
+                    column: None,
+                    shadowed_by: None,
+                    related: Vec::new(),
+                });
+            }
+        }
+        let mut found = analyzer.diag.located();
+        if self.as_written {
+            let spans: Vec<Span> = found
+                .iter()
+                .flat_map(|(found, at)| {
+                    std::iter::once(*at).chain(found.related.iter().map(|r| r.at))
+                })
+                .collect();
+            let mut bytes = self.bytes(&spans).into_iter();
+            for (found, _) in &mut found {
+                found.span = bytes.next().flatten();
                 for related in &mut found.related {
-                    related.span = self.bytes(related.at);
+                    related.span = bytes.next().flatten();
                 }
             }
-            found
-        });
-        (columns, found.collect())
+        }
+        (columns, found.into_iter().map(|(found, _)| found).collect())
+    }
+
+    /// `rejected-query` for each parameter of `sql`, the text given to [`parse`], that
+    /// PostgreSQL types twice without a common type: `id = $1 OR name = $1`.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::parse;
+    ///
+    /// let sql = "SELECT 1 WHERE 1 = $1 OR now() = $1";
+    /// let found = parse(sql, "postgres").param_conflicts(sql, None);
+    /// assert_eq!(found[0].message, "parameter 1 types INT and TIMESTAMPTZ cannot be matched");
+    /// ```
+    pub fn param_conflicts(&self, sql: &str, schema: Option<&SchemaData>) -> Vec<NameDiagnostic> {
+        if !self.repeats_param(sql) {
+            return Vec::new();
+        }
+        param_conflicts(&self.params(sql, schema).unwrap_or_default())
+    }
+
+    /// Whether a PostgreSQL query `sql`, the text given to [`parse`], uses a placeholder
+    /// twice: [`Parsed::param_conflicts`] is empty otherwise.
+    pub fn repeats_param(&self, sql: &str) -> bool {
+        self.dialect == SqlDialect::Postgres && repeats_param(self, sql)
     }
 
     /// What the names of the query's statements stand for, as byte ranges of the
@@ -471,36 +526,34 @@ impl Parsed {
             .collect()
     }
 
-    /// The columns the analyzer finds in scope of the completion placeholder; `None` when
-    /// the query does not parse or the analyzer never reaches it.
     pub(super) fn probe(&self, schema: &SchemaData) -> Option<Vec<super::Candidate>> {
         let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.diag = Diagnostics::collecting();
+        analyzer.diag = Diagnostics::probing();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let _ = analyzer.statement_columns(self.first()?);
         analyzer.diag.probed()
     }
 
-    /// The bytes of the query sqlparser read at `span`.
-    fn bytes(&self, span: Span) -> Option<std::ops::Range<usize>> {
-        let text = self.input.text();
-        let offset = |at: Location| {
-            let line = usize::try_from(at.line).ok()?.checked_sub(1)?;
-            let column = usize::try_from(at.column).ok()?.checked_sub(1)?;
-            let start = match line {
-                0 => 0,
-                _ => text.match_indices('\n').nth(line - 1)?.0 + 1,
-            };
-            let rest = &text[start..];
-            let within = rest
-                .char_indices()
-                .map(|(i, _)| i)
-                .chain([rest.len()])
-                .nth(column)?;
-            Some(start + within)
-        };
-        let (start, end) = (offset(span.start)?, offset(span.end)?);
-        (start < end).then(|| self.input.original(start, false)..self.input.original(end, true))
+    fn bytes(&self, spans: &[Span]) -> Vec<Option<std::ops::Range<usize>>> {
+        let mut ends: Vec<(Location, usize)> = spans
+            .iter()
+            .enumerate()
+            .flat_map(|(i, span)| [(span.start, 2 * i), (span.end, 2 * i + 1)])
+            .collect();
+        ends.sort_by_key(|(at, _)| (at.line, at.column));
+        let mut offsets = Offsets::new(self.input.text());
+        let mut at = vec![None; ends.len()];
+        for (location, i) in ends {
+            at[i] = offsets.offset(location);
+        }
+        at.chunks(2)
+            .map(|pair| match *pair {
+                [Some(start), Some(end)] if start < end => {
+                    Some(self.input.original(start, false)..self.input.original(end, true))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The stars that shape a statement's result, each named by its clause: `SELECT *`,
@@ -539,17 +592,14 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
     }
 }
 
-/// The SQL as parsed, `input` from [`parser_input`], in the dialects that name a column by
-/// its expression's text.
 pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| std::rc::Rc::from(input))
 }
 
-/// Whether `text` has `WITH` in any case: a statement without it has no CTE.
-fn contains_with(text: &str) -> bool {
+fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
-        .windows(4)
-        .any(|word| word.eq_ignore_ascii_case(b"with"))
+        .windows(word.len())
+        .any(|found| found.eq_ignore_ascii_case(word))
 }
 
 #[cfg(test)]

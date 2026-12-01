@@ -12,6 +12,7 @@ CREATE TABLE tags (order_id INTEGER, label TEXT);
 CREATE TABLE docs (id INTEGER PRIMARY KEY, body JSONB NOT NULL CHECK (jsonb_typeof(body) = 'object'), meta JSON);
 CREATE TABLE shapes (id INTEGER PRIMARY KEY, area CIRCLE);
 CREATE TABLE states (id INTEGER PRIMARY KEY, status TEXT CHECK (status IN ('open', 'shut')), level INT CHECK (level IN (1)));
+CREATE TABLE flags (id INTEGER PRIMARY KEY, code CHAR(2) CHECK (code IN ('a ', 'bc')));
 CREATE TABLE tagged (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, a TEXT, CHECK (kind = 'a' AND a IS NOT NULL OR kind = 'b'), CHECK (kind IN ('a', 'b') AND tagged.a IS NULL OR kind = 'c'));
 CREATE VIEW tagged_view AS SELECT * FROM tagged;
 CREATE FUNCTION order_count() RETURNS INT LANGUAGE sql AS 'SELECT 1';
@@ -21,9 +22,11 @@ CREATE FUNCTION tag_count(x INT, y nope) RETURNS INT LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION all_orders() RETURNS SETOF orders LANGUAGE sql AS 'SELECT * FROM orders';
 CREATE VIEW lost AS SELECT * FROM nowhere;
 CREATE VIEW order_totals AS SELECT order_id, SUM(amount) AS total, unknown_fn(order_id) AS doc FROM order_items GROUP BY order_id;
+CREATE TABLE audited (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE FUNCTION fill() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+CREATE TRIGGER fill BEFORE INSERT OR UPDATE ON audited FOR EACH ROW EXECUTE FUNCTION fill();
 ";
 
-/// `(dialect, query, diagnostics as "[rule] message")`, against `SCHEMA`.
 type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
@@ -35,6 +38,13 @@ const CASES: &[Case] = &[
     ("sqlite", "INSERT INTO states (id, status) SELECT 1, 'gone' UNION ALL SELECT 2, 'open' EXCEPT SELECT 3, 'lost'", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "SELECT s.id FROM states s WHERE s.status IN ('gone', 'lost') AND level = 1", &["[unmatched-literal] `s.status` is never 'gone' or 'lost', so this WHERE matches no row"]),
     ("postgres", "DELETE FROM states WHERE 2 = level", &["[unmatched-literal] `states.level` is never 2, so this WHERE matches no row"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] parameter 1 types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] parameter `x` types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
+    ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
+    ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
+    ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
+    ("sqlite", "UPDATE flags SET code = 'a' WHERE true", &["[literal-write] `flags.code` is 'a ' or 'bc', not 'a'"]),
     ("postgres", "UPDATE states SET id = 2 WHERE status = 'gone' OR status IN ('open', 'lost') OR level = '2'", &[]),
     ("mysql", "SELECT id FROM states WHERE status = 'gone'", &[]),
     ("postgres", "UPDATE states SET (status, level) = (SELECT 'gone', 2) WHERE id = 1", &[]),
@@ -42,6 +52,25 @@ const CASES: &[Case] = &[
     ("postgres", "INSERT INTO states (id, status) (SELECT 1, 'gone')", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "WITH RECURSIVE t(id, s) AS (SELECT 1, 'open' UNION ALL SELECT 2, 'shut' UNION ALL SELECT id + 1, s FROM t WHERE s = 'shut' AND id < 9) SELECT id FROM t", &[]),
     ("sqlite", "SELECT id FROM states WHERE status = 'gone' AND level IN ()", &["[unmatched-literal] `states.status` is never 'gone', so this WHERE matches no row"]),
+    ("postgres", "UPDATE customers SET name = NULL WHERE id = 1", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "UPDATE customers SET (name, email) = (email, NULL), (name) = (SELECT 'a', 'b') WHERE id = 1", &["[nullable-write] `customers.name` is NOT NULL, but `email` can be NULL"]),
+    ("postgres", "UPDATE customers SET name = email WHERE email IS NOT NULL", &[]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, (NULL)), (2, $1), (3, 'a')", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "INSERT INTO order_items VALUES (1, 2, NULL::NUMERIC)", &["[null-write] `order_items.amount` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "INSERT INTO customers (id, name) SELECT o.id, o.note FROM orders o", &["[nullable-write] `customers.name` is NOT NULL, but `o.note` can be NULL"]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name", &[]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = customers.email", &["[nullable-write] `customers.name` is NOT NULL, but `customers.email` can be NULL"]),
+    ("postgres", "MERGE INTO customers c USING orders o ON c.id = o.id WHEN MATCHED AND o.note IS NULL THEN DELETE WHEN MATCHED THEN UPDATE SET name = o.note WHEN NOT MATCHED THEN INSERT (id, name) VALUES (o.id, NULL)", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "MERGE INTO customers c USING orders o ON c.id = o.id WHEN MATCHED AND o.note IS NOT NULL THEN UPDATE SET name = o.note WHEN NOT MATCHED AND o.note IS NOT NULL THEN INSERT (id, name) VALUES (o.id, o.note) WHEN NOT MATCHED THEN INSERT (id, name) VALUES (o.id, o.note)", &["[nullable-write] `customers.name` is NOT NULL, but `o.note` can be NULL"]),
+    ("postgres", "INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = customers.email WHERE customers.email IS NOT NULL", &[]),
+    ("postgres", "INSERT INTO customers (id, name) SELECT id, name FROM customers UNION ALL SELECT 2, 'a' UNION ALL SELECT 3, NULL", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
+    ("postgres", "UPDATE customers SET name = s.n FROM (VALUES ($1, $2)) AS s(id, n) WHERE s.id = customers.id", &[]),
+    ("postgres", "MERGE INTO customers c USING (VALUES ($1, $2)) AS s(id, n) ON c.id = s.id WHEN MATCHED THEN UPDATE SET name = s.n", &[]),
+    ("postgres", "INSERT INTO customers (id, name) SELECT id, n FROM unnest($1::int[], $2::text[]) AS s(id, n)", &[]),
+    ("postgres", "UPDATE audited SET name = NULL WHERE id = 1", &[]),
+    ("postgres", "INSERT INTO audited VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET name = NULL", &[]),
+    ("postgres", "MERGE INTO audited a USING orders o ON a.id = o.id WHEN MATCHED THEN UPDATE SET name = NULL WHEN NOT MATCHED THEN INSERT VALUES (o.id, NULL)", &[]),
+    ("sqlite", "UPDATE customers SET name = NULL WHERE id = 1", &[]),
     ("sqlite", "WITH a AS (SELECT label FROM c), b AS (SELECT label FROM c), c AS (SELECT label FROM tags) SELECT a.label FROM a, b", &[]),
     ("sqlite", "WITH a AS (SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM a", &["[unknown-table] table `a` is not defined in the schema"]),
     ("postgres", "UPDATE states SET status = 'shut', level = level, id = 2 WHERE id = 1", &[]),
@@ -92,7 +121,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.note FROM orders o ORDER BY note, nope", &["[unknown-column] column `nope` does not exist in `o`; did you mean `note`?"]),
     ("postgres", "SELECT note AS n FROM orders ORDER BY n, 1", &[]),
     ("postgres", "SELECT unknown_fn(1).* FROM orders", &["[unknown-function] function `unknown_fn` is not known to sqlty, so its result is untyped"]),
-    ("mysql", "UPDATE orders o JOIN customers c ON c.id = o.customer_id SET o.note = c.name, nope = 1", &["[unknown-column] column `nope` does not exist in `o`, `c`; did you mean `note`?"]),
+    ("mysql", "UPDATE orders o JOIN customers c ON c.id = o.customer_id SET o.note = c.name, nope = 1", &["[unknown-column] column `nope` does not exist in `o`, `c`; did you mean `note`?", "[missing-where] `UPDATE` without `WHERE` changes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("mysql", "DELETE o, c FROM orders o JOIN customers c ON c.id = o.customer_id WHERE c.nope = 1", &["[unknown-column] column `nope` does not exist in `c`"]),
     ("mysql", "INSERT INTO tags (order_id, label) VALUES (1, 'a') ON DUPLICATE KEY UPDATE label = VALUES(label)", &[]),
     ("mysql", "INSERT INTO tags SET order_id = 1, nope = 2", &["[unknown-column] column `nope` does not exist in `tags`"]),
@@ -109,7 +138,7 @@ const CASES: &[Case] = &[
     ("postgres", "WITH a AS (SELECT 1 AS x) SELECT 1 UNION TABLE a", &[]),
     ("postgres", "WITH a AS (SELECT 1 AS x) SELECT x FROM a UNION TABLE public.a", &["[unknown-table] table `public.a` is not defined in the schema"]),
     ("postgres", "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT 1", &["[unused-cte] CTE `r` is never read"]),
-    ("postgres", "WITH gone AS (DELETE FROM tags RETURNING order_id) SELECT 1", &[]),
+    ("postgres", "WITH gone AS (DELETE FROM tags RETURNING order_id) SELECT 1", &["[missing-where] `DELETE` without `WHERE` removes every row of `tags`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("postgres", "WITH c AS (SELECT 1 AS x) SELECT (WITH c AS (SELECT 2 AS x) SELECT x FROM c)", &["[unused-cte] CTE `c` is never read"]),
     ("postgres", "WITH generate_series AS (SELECT 1 AS n) SELECT * FROM generate_series(1, 3)", &["[unused-cte] CTE `generate_series` is never read"]),
     ("postgres", "WITH a AS (SELECT 1 AS x) SELECT x FROM public.a", &["[unknown-table] table `public.a` is not defined in the schema", "[unused-cte] CTE `a` is never read"]),
@@ -201,7 +230,15 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT 1 FROM orders o WHERE o IS NOT NULL", &[]),
     ("postgres", "INSERT INTO orders VALUES (DEFAULT, 1, 'x')", &[]),
     ("postgres", "SELECT o.id FROM orders o, customers o", &["[duplicate-alias] table name `o` is specified more than once"]),
-    ("postgres", "UPDATE orders SET note = 'x' RETURNING old.note, new.note", &[]),
+    ("postgres", "UPDATE orders SET note = 'x' RETURNING old.note, new.note", &["[missing-where] `UPDATE` without `WHERE` changes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("postgres", "DELETE FROM orders USING customers", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("mysql", "DELETE o FROM orders AS o JOIN customers AS c ON c.id = o.customer_id", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("mysql", "DELETE orders FROM orders JOIN customers AS c ON c.id = orders.customer_id", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("mysql", "DELETE FROM orders ORDER BY id LIMIT 10", &[]),
+    ("mysql", "DELETE `o` FROM orders AS `o`", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("postgres", "EXPLAIN DELETE FROM orders", &[]),
+    ("postgres", "EXPLAIN ANALYZE DELETE FROM orders", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("postgres", "UPDATE orders SET note = 'x' WHERE true", &[]),
     ("postgres", "SELECT * FROM (SELECT * FROM nowhere) x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("postgres", "INSERT INTO orders (id, customer_id) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET (note, customer_id) = ('a', 3) RETURNING *", &[]),
     ("postgres", "INSERT INTO orders (id, customer_id) VALUES (1, 2) ON CONFLICT DO NOTHING RETURNING *", &[]),
@@ -213,7 +250,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &["[unsupported-syntax] `*` reads aliased join, which sqlty does not read the columns of"]),
     ("postgres", "SELECT * FROM generate_series(1, 2), unnest(ARRAY[1]), xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
     ("postgres", "SELECT * FROM LATERAL (SELECT * FROM nowhere) AS x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
-    ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &["[unsupported-syntax] `*` reads table expression `JSON_TABLE('[]', '$[*]' COLUMNS(n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j`, which sqlty does not read the columns of"]),
+    ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &[]),
     ("postgres", "SELECT * FROM json_array_elements('[1]'), json_each('{}'), jsonb_populate_record(NULL, '{}')", &["[unsupported-syntax] `*` reads table function jsonb_populate_record, which sqlty does not read the columns of"]),
     ("postgres", "SELECT * FROM order_count(), order_count() AS c", &[]),
     ("postgres", "SELECT 1 FROM orders o WHERE o.customer_id IN (SELECT id FROM payments UNION SELECT 1)", &[]),
@@ -259,7 +296,6 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT all_orders()", &[]),
 ];
 
-/// `(dialect, query, columns as "name: python (SQL)")`, against `SCHEMA`.
 #[rustfmt::skip]
 const COLUMNS: &[Case] = &[
     ("postgres", "SELECT g FROM orders t0, orders t1, orders t2, orders t3, orders t4, orders t5, orders t6, orders t7, orders t8, generate_series(t0.id, 3) g, orders z", &["g: int (INT)"]),
@@ -287,7 +323,7 @@ const COLUMNS: &[Case] = &[
     ("postgres", "SELECT range_merge(1) AS a, lower(NULL) AS b, lower(?) AS c, AVG(INTERVAL '1 day') AS d, AVG(NULL) AS e, sqrt(note) AS f, timezone('UTC', 1) AS g, date_trunc('day', note) AS h, substr(B'1010', 1, 2) AS i, random(note, note) AS j FROM orders", &["a: None (None)", "b: None (None)", "c: None (None)", "d: datetime.timedelta | None (INTERVAL)", "e: None (None)", "f: None (None)", "g: None (None)", "h: None (None)", "i: str (BIT)", "j: None (None)"]),
     ("postgres", "SELECT SUM(t.doc) AS a FROM order_totals t", &["a: decimal.Decimal | None (NUMERIC)"]),
     ("postgres", "SELECT (note).x AS a, public.lower('a') AS b, \"Lower\"('a') AS c, 1e3 AS d, 99999999999999999999 AS e, CASE WHEN true THEN 'a' ELSE ? END AS f, percentile_disc(ARRAY[0.5]) WITHIN GROUP (ORDER BY NULL) AS g, note::ENUM('X', 'Y') AS h FROM orders ORDER BY id", &["a: None (None)", "b: None (None)", "c: None (None)", "d: decimal.Decimal (None)", "e: decimal.Decimal (None)", "f: typing.Literal['a'] (None)", "g: None (None)", "h: str | None (ENUM('X', 'Y'))"]),
-    ("mysql", "SELECT db.f(1) AS a, 1e3 AS b, 99999999999999999999 AS c, 0xFFFFFFFFFFFFFFFFFFFF AS d, CAST(note AS ENUM('X', 'Y')) AS e FROM orders", &["a: None (None)", "b: float (None)", "c: int (None)", "d: bytes (VARBINARY)", "e: str | None (ENUM('X', 'Y'))"]),
+    ("mysql", "SELECT db.f(1) AS a, 1e3 AS b, 99999999999999999999 AS c, 0xFFFFFFFFFFFFFFFFFFFF AS d, CAST(note AS ENUM('X', 'Y')) AS e FROM orders", &["a: None (None)", "b: float (None)", "c: decimal.Decimal (None)", "d: bytes (VARBINARY)", "e: str | None (ENUM('X', 'Y'))"]),
     ("clickhouse", "SELECT 1.5 AS a", &["a: float (None)"]),
     ("duckdb", "SELECT NVL(note, 'x') AS a, NVL(note, note) AS b FROM orders", &["a: None (None)", "b: None (None)"]),
     ("duckdb", "SELECT {'a': 1}.*", &[]),
@@ -312,7 +348,7 @@ const COLUMNS: &[Case] = &[
     ("postgres", "SELECT '{1}'::INT[] AS d", &["d: list[int] (ARRAY<INT>)"]),
     ("mysql", "SELECT CAST(1 AS INT ZEROFILL) AS a, CAST(1 AS INTEGER(11)) AS b", &["a: int (INT)", "b: int (INT(11))"]),
     ("clickhouse", "SELECT CAST(1 AS Nested(a Int32)) AS a", &["a: None (NESTED(A INT32))"]),
-    ("mysql", "SELECT id + INTERVAL 1 DAY AS a, ADDDATE(1, 2) AS b, TIMESTAMPADD(DAY, 1, 5) AS c, id <=> 1 AS d, CASE WHEN true THEN TRUE ELSE 1 END AS e, IF(true, POINT(1, 2), 1) AS f, IF(true, CAST(1 AS UNSIGNED), CAST(2 AS UNSIGNED)) AS g, IF(true, 1, CAST(1 AS UNSIGNED)) AS h, IF(true, CAST(1 AS UNSIGNED), 1) AS i, IF(true, 1, 2) AS j FROM orders", &["a: None (None)", "b: None (None)", "c: None (None)", "d: bool (BOOLEAN)", "e: bool (None)", "f: bytes (POINT)", "g: int (UBIGINT)", "h: int (UBIGINT)", "i: int (UBIGINT)", "j: typing.Literal[1, 2] (None)"]),
+    ("mysql", "SELECT id + INTERVAL 1 DAY AS a, ADDDATE(1, 2) AS b, TIMESTAMPADD(DAY, 1, 5) AS c, id <=> 1 AS d, CASE WHEN true THEN TRUE ELSE 1 END AS e, IF(true, POINT(1, 2), 1) AS f, IF(true, CAST(1 AS UNSIGNED), CAST(2 AS UNSIGNED)) AS g, IF(true, 1, CAST(1 AS UNSIGNED)) AS h, IF(true, CAST(1 AS UNSIGNED), 1) AS i, IF(true, 1, 2) AS j FROM orders", &["a: None (None)", "b: None (None)", "c: None (None)", "d: bool (BOOLEAN)", "e: int (INT)", "f: bytes (POINT)", "g: int (UBIGINT)", "h: decimal.Decimal (DECIMAL)", "i: decimal.Decimal (DECIMAL)", "j: typing.Literal[1, 2] (None)"]),
     ("postgres", "SELECT -note AS a, note ~ 'a' AS b, @ id AS c FROM orders", &["a: str | None (TEXT)", "b: bool | None (BOOLEAN)", "c: int (INT)"]),
     ("sqlite", "SELECT CASE WHEN id THEN 1 ELSE 'a' END AS a, CASE WHEN id THEN 1 ELSE 1.5 END AS b FROM orders", &["a: int | str (None)", "b: float (DOUBLE)"]),
     ("snowflake", "SELECT CAST(NULL AS ARRAY) AS a", &["a: list | None (ARRAY)"]),
@@ -337,7 +373,6 @@ const COLUMNS: &[Case] = &[
     ("mysql", "SELECT 1.5, N'x', \"dq\", 'sq'", &["1.5: decimal.Decimal (None)", "x: str (None)", "dq: str (None)", "sq: typing.Literal['sq'] (None)"]),
 ];
 
-/// `(dialect, schema, columns of SELECT * FROM t, then each skipped object)`.
 #[rustfmt::skip]
 const SCHEMAS: &[Case] = &[
     ("sqlite", "CREATE VIRTUAL TABLE t USING fts5(title, body)", &["title: None ()", "body: None ()"]),
@@ -414,9 +449,15 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TABLE u (id INT); CREATE VIEW t AS SELECT id FROM u; DROP TABLE u", &["id: int | None (INT)"]),
 ];
 
-/// `(dialect, query, parameters as "index name: python (SQL) nullability")`, against `SCHEMA`.
 #[rustfmt::skip]
 const PARAMS: &[Case] = &[
+    ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
+    ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status || $1 = 'x'", &["1: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
+    ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
+    ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
     ("postgres", "UPDATE states SET level = %s WHERE status = %s", &["1: int (INT) Nullable of typing.Literal[1]", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),
     ("postgres", "SELECT id FROM states WHERE status IN (%s, 'open') AND (%s = 'all' OR status = %s) AND status > %s AND status NOT IN (%s)", &["1: str (TEXT) Unknown of typing.Literal['open', 'shut']", "2: str (None) Unknown", "3: str (TEXT) Unknown of typing.Literal['open', 'shut']", "4: str (TEXT) Unknown", "5: str (TEXT) Unknown"]),
     ("postgres", "SELECT id FROM states s JOIN states t ON t.id = s.id WHERE s.status = %(v)s OR t.status = %(v)s OR s.id::text = %(v)s", &["1 v: str (TEXT) Unknown"]),
@@ -447,7 +488,6 @@ const PARAMS: &[Case] = &[
     ("postgres", "SELECT COALESCE(note, %s, 'x'), tag_count(%s, %s), tag_count(1, 2) FROM orders", &["1: str (TEXT) Nullable", "2: int (INT) Unknown", "3: None (None) Unknown"]),
 ];
 
-/// `(dialect, query, columns as "name: type rule, nullability rule")`, against `SCHEMA`.
 #[rustfmt::skip]
 const EXPLAINED: &[Case] = &[
     ("postgres", "SELECT (id + 1), -id, SUM(id), id, (o).*, 1 FROM orders o", &["?column?: common.arithmetic.numbers, common.arithmetic.numbers", "?column?: -, -", "sum: postgres.aggregate.sum-integers, postgres.aggregate.sum-integers", "id: -, -", "id: -, -", "customer_id: -, -", "note: -, -", "?column?: -, -"]),
@@ -467,7 +507,6 @@ fn schema(dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(SCHEMA, dialect).0
 }
 
-/// Panics listing each case `read` disagrees with, as the row that would pass.
 fn check(cases: &[Case], read: fn(&str, &str) -> Vec<String>) {
     let failures: Vec<String> = cases
         .iter()
@@ -498,7 +537,6 @@ fn each_query_reports_what_it_breaks() {
     check(CASES, found);
 }
 
-/// A column as `name: python (SQL)`, then the shape of a JSON column of known shape.
 fn column(c: analyzer::Column) -> String {
     let python = c.display_type().unwrap_or_else(|| "None".into());
     let json = c
@@ -523,8 +561,6 @@ fn each_column_has_its_type() {
     check(COLUMNS, columns);
 }
 
-/// A parameter as `index name: python (SQL) nullability`, then `cast` and the type an
-/// untyped driver gets, read with the columns from one parse.
 fn params(dialect: &str, sql: &str) -> Vec<String> {
     let schema = schema(dialect);
     let (columns, params) = analyzer::analyze_query(sql, dialect, Some(&schema));
@@ -551,8 +587,12 @@ fn params(dialect: &str, sql: &str) -> Vec<String> {
                 .map(|t| format!(" untyped {t}"))
                 .unwrap_or_default();
             let literal = p.literal.map(|t| format!(" of {t}")).unwrap_or_default();
+            let conflict = p
+                .conflict
+                .map(|(a, b)| format!(" conflicts {a} and {b}"))
+                .unwrap_or_default();
             format!(
-                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}",
+                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}{conflict}",
                 p.index, p.nullability
             )
         })

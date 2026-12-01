@@ -23,7 +23,6 @@ import {
   window,
 } from "./vscode";
 
-/** The engine answering `config` with `settings` and nothing else. */
 const engine =
   (settings: Record<string, unknown> | null): Engine =>
   () =>

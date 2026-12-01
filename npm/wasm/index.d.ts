@@ -8,7 +8,7 @@ type Source = {
   schema?: string;
   /** `postgres` (default), `mysql`, `sqlite`, or another sqlparser-rs dialect. */
   dialect?: string;
-  /** The text of a `sqlty.toml`: `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules` and `types` apply. */
+  /** The text of a `sqlty.toml`: `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` apply. */
   config?: string;
   /** A table `config` or `project` answered, in place of `config`. */
   settings?: Settings;
@@ -19,10 +19,14 @@ type Source = {
 
 export type AnalyzeRequest = Source & { op: "analyze" };
 export type FormatRequest = Source & { op: "format" };
-/** `offset` counts UTF-16 code units, as JavaScript strings do. */
-export type CompleteRequest = Source & { op: "complete"; offset: number };
-export type HoverRequest = Source & { op: "hover"; offset: number };
-export type SignatureRequest = Source & { op: "signature"; offset: number };
+/**
+ * `offset` counts UTF-16 code units, as JavaScript strings do. With `sql`, a host that finds
+ * the query itself sends it bare: `offset` and the answer's offsets are into `sql`.
+ */
+type Cursor = (Source | (Omit<Source, "source"> & { sql: string })) & { offset: number };
+export type CompleteRequest = Cursor & { op: "complete" };
+export type HoverRequest = Cursor & { op: "hover" };
+export type SignatureRequest = Cursor & { op: "signature" };
 /** The diagnostics `source` gets against `schema` but not against `before`, as `sqlty breaking` reports. */
 export type BreakingRequest = Source & { op: "breaking"; before: string };
 /**
@@ -105,10 +109,10 @@ export type Analysis = {
   fixed: string;
 };
 
-/** What `query` answers: `columns` is `null` for a statement that returns no rows; offsets count UTF-16 code units of `sql`. */
+/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
 export type QueryAnswer = {
   returns_rows: boolean;
-  columns: { name: string; sql_type: string | null; nullable: boolean | null }[] | null;
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null }[];
   diagnostics: Omit<Diagnostic, "line">[];
 };
@@ -118,7 +122,7 @@ export type Completions = {
   end: number;
   items: {
     label: string;
-    kind: "table" | "view" | "cte" | "column" | "join" | "function";
+    kind: "table" | "view" | "cte" | "column" | "join" | "function" | "keyword" | "result" | "value";
     detail: string;
     sql_type: string | null;
     nullable: boolean | null;

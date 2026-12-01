@@ -1,6 +1,3 @@
-//! The Python files `sqlty check PATH...` reads, each with its settings, schema and the
-//! helpers of the others; an editor's buffers replace their files.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,23 +23,18 @@ use crate::module::{self, check_module, Checker};
 use crate::settings::{Directory, FileSettings, Function, Schemas};
 use crate::Shared;
 
-/// The stack the analyzer's recursion keeps free, and the stack it grows by.
 const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
-/// The settings each configuration (label, base, table) gives its directories.
 type Configured = Vec<(
     (String, Option<PathBuf>, toml::Table),
     Result<Arc<Directory>, String>,
 )>;
 
-/// A schema file, its diagnostics and its text.
 type CheckedSchema = (PathBuf, Vec<Diagnostic>, Arc<str>);
 
-/// A module with its settings and helpers.
 type Prepared = (PathBuf, Arc<FileSettings>, Arc<HelperIndex>);
 
-/// A checked module: its text, its names and what is read of it.
 struct Module {
     text: Arc<str>,
     names: Vec<String>,
@@ -52,8 +44,6 @@ struct Module {
 }
 
 impl Module {
-    /// The module parsed, `None` where Rust does not read it: kept only when the index
-    /// has read it, so a checked module's tree goes with its check.
     fn parsed(&self) -> Option<Arc<Source>> {
         self.source.load()
     }
@@ -191,8 +181,6 @@ impl Workspace {
             .packages
             .roots(&workspace.paths, &workspace.flags.cwd);
         let collected = workspace.collect(force_exclude)?;
-        // The settings and schemas of each directory load on one thread while the others
-        // read and parse the modules.
         let (directories, read) = pool().install(|| {
             rayon::join(
                 || workspace.directories_of(&collected),
@@ -229,7 +217,8 @@ impl Workspace {
         &self.order
     }
 
-    /// The files that are not UTF-8, with why: `invalid start byte at byte 3`.
+    /// The files that could not be read or are not UTF-8, with why: `unreadable`, or
+    /// `invalid start byte at byte 3`.
     pub fn unreadable(&self) -> &[(PathBuf, String)] {
         &self.unreadable
     }
@@ -259,7 +248,6 @@ impl Workspace {
             return;
         }
         let module = self.module(path, Arc::from(text), true);
-        // Loaded now, as `open` loads it; a failure is reported with the module's settings.
         let _ = self.directory_at(parent(&module.resolved));
         if self.modules.insert(path.to_path_buf(), module).is_none() {
             self.order.push(path.to_path_buf());
@@ -274,8 +262,6 @@ impl Workspace {
         let init = path.file_name().is_some_and(|name| name == "__init__.py");
         let name = format!("{}{}", names[0], if init { ".__init__" } else { "" });
         let source = Arc::new(Indexed::new(Arc::clone(&text), &name, self.version));
-        // A module that may define helpers is read now; any other when it is checked or a
-        // lookup reaches it.
         let helpers = (parse && defines_helpers(&text))
             .then(|| source.source().map(|parsed| helpers_of(parsed)))
             .flatten()
@@ -293,8 +279,6 @@ impl Workspace {
         self.flags.cwd.join(path)
     }
 
-    /// `path` with its links resolved: those of its directory, or its own when it is one.
-    /// A directory is resolved once.
     fn resolved(&self, path: &Path) -> PathBuf {
         let absolute = normalized(&self.absolute(path));
         let Some(name) = absolute.parent().and(absolute.file_name()) else {
@@ -306,7 +290,6 @@ impl Workspace {
         self.resolved_directory(&absolute).join(name)
     }
 
-    /// The directory of the absolute `path`, its links resolved once.
     fn resolved_directory(&self, path: &Path) -> PathBuf {
         let directory = parent(path);
         let mut known = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);
@@ -414,11 +397,7 @@ impl Workspace {
                     let walked = pool()
                         .install(|| walk(&self.discovery, path))
                         .map_err(|error| error.to_string())?;
-                    found.extend(walked.into_iter().map(|path| {
-                        path.components()
-                            .filter(|part| *part != std::path::Component::CurDir)
-                            .collect()
-                    }));
+                    found.extend(walked);
                 }
                 None => return Err(format!("path does not exist: {}", path.display())),
             }
@@ -428,7 +407,6 @@ impl Workspace {
         Ok(found)
     }
 
-    /// The directories of the paths, then of the files read, once each.
     fn directories(&self) -> Vec<PathBuf> {
         let mut directories: Vec<PathBuf> = self
             .paths
@@ -479,10 +457,6 @@ impl Workspace {
         Ok(sources)
     }
 
-    /// The schema checks (`tenant-policy`) of the schema files of the configurations under
-    /// the paths, or of those that load `only`: each file once, as `(path, diagnostics,
-    /// text)`, the path resolved. A file changed on disk since its schema was loaded is left
-    /// out.
     fn schema_checks(&mut self, only: Option<&Path>) -> Result<Vec<CheckedSchema>, String> {
         let mut seen = HashSet::new();
         let mut found = Vec::new();
@@ -519,8 +493,8 @@ impl Workspace {
         Ok(found)
     }
 
-    /// The schema checks of the schema files under the paths, relative to the current
-    /// directory when under it, sorted: `(path, diagnostics, text)`.
+    /// The schema checks of the PostgreSQL schema files under the paths, relative to the
+    /// current directory when under it, sorted: `(path, diagnostics, text)`.
     pub fn schema_diagnostics(&mut self) -> Result<Vec<CheckedSchema>, String> {
         let roots: Vec<PathBuf> = self.paths.iter().map(|path| self.resolved(path)).collect();
         let cwd = self.files.canonical(&self.flags.cwd);
@@ -617,7 +591,8 @@ impl Workspace {
         builder.build()
     }
 
-    /// The index with the `functions` of `settings` registered.
+    /// The helpers of the read modules, with the `functions` of `settings` registered;
+    /// built once per set of `functions` until a module changes.
     pub fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = self.index();
         if settings.functions.is_empty() {
@@ -657,7 +632,7 @@ impl Workspace {
                 function.database.as_deref(),
             );
         }
-        let forked = forked.build();
+        let forked = pool().install(|| forked.build());
         self.configured.insert(key, Arc::clone(&forked));
         forked
     }
@@ -667,7 +642,6 @@ impl Workspace {
         self.directory_at(parent(&resolved))
     }
 
-    /// The settings of the resolved directory `directory`, loaded once.
     fn directory_at(&mut self, directory: &Path) -> Result<Arc<Directory>, String> {
         if !self.directories.contains_key(directory) {
             let made = self.load_directory(directory);
@@ -676,7 +650,6 @@ impl Workspace {
         self.directories[directory].clone()
     }
 
-    /// The settings of `directory`, built once per configuration the directories share.
     fn load_directory(&self, directory: &Path) -> Result<Arc<Directory>, String> {
         let mut warn = |warning| self.schemas.warn(warning);
         let loaded = self.flags.load(directory, &self.discovery, &mut warn)?;
@@ -689,7 +662,6 @@ impl Workspace {
         if let Some((_, made)) = configs().iter().find(|(known, _)| *known == key) {
             return made.clone();
         }
-        // Not under the lock: a schema load waits on the pool, which may run another load.
         let made = Directory::new(
             loaded,
             &self.flags,
@@ -702,8 +674,6 @@ impl Workspace {
         made
     }
 
-    /// The settings of the directories of `paths`, in their order; a linked file's own
-    /// directory is loaded when its settings are asked.
     fn directories_of(&self, paths: &[PathBuf]) -> Vec<(PathBuf, Result<Arc<Directory>, String>)> {
         let mut seen = HashSet::new();
         paths
@@ -723,7 +693,6 @@ impl Workspace {
         self.settings_at(&resolved)
     }
 
-    /// The settings of the file at the resolved path `resolved`.
     fn settings_at(&mut self, resolved: &Path) -> Result<Arc<FileSettings>, String> {
         let directory = self.directory_at(parent(resolved))?;
         Ok(directory.file(resolved))
@@ -735,6 +704,7 @@ impl Workspace {
         let work = self.prepared()?;
         let found: Vec<_> = pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -778,6 +748,7 @@ impl Workspace {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -802,6 +773,7 @@ impl Workspace {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -864,8 +836,6 @@ impl Workspace {
         Ok(lines)
     }
 
-    /// Every module with its settings and helpers: the index is built while the settings
-    /// of the modules are found, on all cores.
     fn prepared(&mut self) -> Result<Vec<Prepared>, String> {
         let this = &*self;
         let (index, found) = pool().install(|| {
@@ -875,7 +845,6 @@ impl Workspace {
                     this.order
                         .par_iter()
                         .map(|path| {
-                            // `open` and `update` load the directory of every module.
                             let resolved = &this.modules[path].resolved;
                             let directory = this.directories[parent(resolved)].clone();
                             let settings = directory.map(|directory| directory.file(resolved));
@@ -1071,7 +1040,6 @@ impl Workspace {
         })
     }
 
-    /// Whether the project's `queries` name the `.sql` file `path`.
     fn names_query_file(&self, path: &Path, settings: &FileSettings) -> bool {
         let resolved = self.resolved(path);
         settings.base.as_ref().is_some_and(|base| {
@@ -1085,7 +1053,6 @@ impl Workspace {
     }
 }
 
-/// [`Discovery::walk`], each directory on the pool.
 fn walk(discovery: &Discovery, root: &Path) -> Result<Vec<PathBuf>, FindError> {
     fn visit(discovery: &Discovery, directory: &Path) -> Result<Vec<PathBuf>, FindError> {
         let (mut files, directories) = discovery.entries(directory)?;
@@ -1098,17 +1065,24 @@ fn walk(discovery: &Discovery, root: &Path) -> Result<Vec<PathBuf>, FindError> {
         }
         Ok(files)
     }
-    let mut found = visit(discovery, root)?;
+    let mut found: Vec<PathBuf> = visit(discovery, root)?
+        .into_par_iter()
+        .map(|path| {
+            path.components()
+                .filter(|part| *part != std::path::Component::CurDir)
+                .collect()
+        })
+        .collect();
     found.par_sort();
     Ok(found)
 }
 
-/// The directory of `path`, empty for a root.
 fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
 }
 
-/// `work` of every item, in order, on all cores.
+/// `work` of every item, in order, on all cores, each on a stack that grows for deeply
+/// nested sources.
 pub fn par_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     pool().install(|| {
         items
@@ -1118,12 +1092,11 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> 
     })
 }
 
-/// The threads that parse and check modules, with stacks above the analyzer's red zone.
 #[expect(
     clippy::expect_used,
     reason = "a check cannot go on without its threads"
 )]
-fn pool() -> &'static rayon::ThreadPool {
+pub(crate) fn pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()

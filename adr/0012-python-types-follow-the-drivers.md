@@ -1,0 +1,24 @@
+# 0012. Python types follow the drivers
+
+Status: Accepted (recorded 2026-11-30 from code comments)
+
+## Context
+
+A SQL type has no single Python type: psycopg, asyncpg, PyMySQL, node-postgres and postgres.js load and send values differently, and extensions change it when registered. sqlty types for the default driver with no registration and the server's default modes, because that is what an unconfigured project gets.
+
+## Decisions
+
+- pgvector's `vector`, `halfvec` and `sparsevec` map to `str`, because psycopg returns them as text unless `pgvector.psycopg.register_vector` is called. sqlty types for the unregistered default. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:548](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L548)
+- MySQL `REAL` is typed as `DOUBLE`, assuming the default SQL mode. It would be `FLOAT` only with `REAL_AS_FLOAT` on. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:682](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L682)
+- MySQL `SET` maps to `str` (PyMySQL returns its comma-separated text) and spatial types to `bytes` (MySQL's internal binary format). JSON stays `typing.Any` because drivers differ: PyMySQL returns text while psycopg parses it. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:793](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L793)
+- The node-postgres type map follows pg-types 2.2 (`lib/textParsers.js`) as used by node-postgres 8: `int8` and `numeric` stay strings, `interval` becomes an object, and only the arrays pg-types registers are parsed; any other array arrives as literal text. [npm/eslint-plugin/types.js:7](https://github.com/jirikuncar/sqlty/blob/92f4106/npm/eslint-plugin/types.js#L7)
+- The postgres.js type map follows postgres.js 3.4 (`src/types.js`): `int2`, `int4`, `oid`, `float4` and `float8` become numbers; json, jsonb, bool, date and timestamps are parsed, and every array of those too because it fetches array types on connect; `int8`, `numeric` and `interval` stay strings. [npm/eslint-plugin/types.js:68](https://github.com/jirikuncar/sqlty/blob/92f4106/npm/eslint-plugin/types.js#L68)
+- A parameter shifted by an interval is an interval to PostgreSQL unless the driver sends the type. In `%s + INTERVAL '1 day'` PostgreSQL makes an untyped parameter an interval, but psycopg may pass any date or time. In `%s - INTERVAL '1 day'` compared with a date or time, psycopg makes it the type of the other side. [rust/crates/sqlty-sql/src/analyzer/params.rs:113](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/params.rs#L113), [rust/crates/sqlty-sql/src/analyzer/params.rs:138](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/params.rs#L138), [rust/crates/sqlty-sql/src/analyzer/params.rs:742](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/params.rs#L742)
+- A bare placeholder stored in a column PostgreSQL cannot assign text to is text to a driver that sends it untyped (asyncpg). [rust/crates/sqlty-sql/src/analyzer/params.rs:650](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/params.rs#L650)
+- Parameters compared with a known value set are typed with the base type (`str`), not a `Literal`, because a comparison does not limit what the caller may pass. [rust/crates/sqlty-sql/src/analyzer/params.rs:184](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/params.rs#L184)
+- A bare integer constant in a result (`SELECT 1`) is typed `int` rather than `Literal[1]`. Only strings are spelled as `Literal` there; integer value sets still come from `CASE`, `CHECK` and similar sources. [rust/crates/sqlty-sql/src/analyzer/query.rs:787](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/query.rs#L787)
+- Pydantic types have two readings. Type-checker declarations under `TYPE_CHECKING` (`EmailStr` is `str`, `AnyUrl` its own class) are used for `TypedDict` and plain dataclass rows, which hold what the driver returns. Pydantic models and dataclasses validate input, so they are checked against the wider input types (`AnyUrl` takes a `str`, `ByteSize` an `int` or `str`). [rust/crates/sqlty-python/src/types/pydantic.rs:1](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/types/pydantic.rs#L1), [tests/type_oracle/pydantic_types.py:1](https://github.com/jirikuncar/sqlty/blob/92f4106/tests/type_oracle/pydantic_types.py#L1)
+
+## Consequences
+
+A type map change names the driver version it follows. A registered extension or non-default mode is a configuration option, not a new default. The compat harness in `scripts/compat` confirms a mapping against the driver.

@@ -3,6 +3,8 @@
 //! accepts at least what the server does: date, time and interval text is rejected only
 //! when it cannot hold a value at all, or is an ISO date or time out of range.
 
+use std::str::FromStr;
+
 /// The name PostgreSQL gives `sql_type` in its error, when it rejects `text` as one.
 pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
     if text.contains('\0') {
@@ -14,8 +16,8 @@ pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
         "INT" => ("integer", integer(text, i32::MIN.into(), i32::MAX.into())),
         "BIGINT" => ("bigint", integer(text, i64::MIN.into(), i64::MAX.into())),
         "DECIMAL" | "NUMERIC" => ("numeric", numeric(text)),
-        "FLOAT" => ("real", float(text)),
-        "DOUBLE" => ("double precision", float(text)),
+        "FLOAT" => ("real", float::<f32>(text)),
+        "DOUBLE" => ("double precision", float::<f64>(text)),
         "BOOLEAN" => ("boolean", boolean(text)),
         "UUID" => ("uuid", uuid(text)),
         "DATE" => ("date", datetime(text, date)),
@@ -29,12 +31,10 @@ pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
     (!valid).then_some(name)
 }
 
-/// What `isspace` skips around a value.
 fn trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
 }
 
-/// `[+-]` then the digits of `rest`, stripped.
 fn signed(text: &str) -> (bool, &str) {
     match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
@@ -43,8 +43,6 @@ fn signed(text: &str) -> (bool, &str) {
     }
 }
 
-/// The value of digits in `radix` with single `_` between them, as `pg_strtoint64` reads
-/// them; `None` when they are not, saturated past `u128`.
 fn digits(text: &str, radix: u32, underscore_first: bool) -> Option<u128> {
     let mut value: u128 = 0;
     let mut any = false;
@@ -66,7 +64,6 @@ fn digits(text: &str, radix: u32, underscore_first: bool) -> Option<u128> {
     any.then_some(value)
 }
 
-/// The radix and digits of `0x`, `0o` and `0b` integers.
 fn prefixed(text: &str) -> Option<(u32, &str)> {
     let radix = match text.get(..2)? {
         "0x" | "0X" => 16,
@@ -93,7 +90,6 @@ fn special(text: &str, words: &[&str]) -> bool {
     words.iter().any(|word| text.eq_ignore_ascii_case(word))
 }
 
-/// Decimal digits with an optional fraction and exponent: `1_000.5e-3`, `.5`, `5.`.
 fn decimal(text: &str, underscores: bool) -> bool {
     let ok = |part: &str| {
         if underscores {
@@ -124,12 +120,32 @@ fn numeric(text: &str) -> bool {
         || special(rest, &["infinity", "inf"])
         || match prefixed(rest) {
             Some((radix, rest)) => digits(rest, radix, true).is_some(),
-            None => decimal(rest, true),
+            None => decimal(rest, true) && numeric_fits(rest),
         }
 }
 
-/// What `strtod` reads, whole: decimal and hexadecimal floats, `inf`, `infinity` and `nan`.
-fn float(text: &str) -> bool {
+fn numeric_fits(text: &str) -> bool {
+    let text = text.replace('_', "");
+    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((&text, "0"));
+    let (negative, digits) = signed(exponent);
+    let Some(exponent) = digits
+        .parse::<i64>()
+        .ok()
+        .filter(|e| *e <= i64::from(i32::MAX / 2))
+        .map(|e| if negative { -e } else { e })
+    else {
+        return false;
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let scale = (fraction.len() as i64 - exponent).max(0);
+    let first = match whole.find(|c: char| c != '0') {
+        Some(at) => Some((whole.len() - at - 1) as i64),
+        None => fraction.find(|c: char| c != '0').map(|at| -(at as i64) - 1),
+    };
+    scale <= 16383 && first.is_none_or(|first| first + exponent <= 131_071)
+}
+
+fn float<F: FromStr + Into<f64>>(text: &str) -> bool {
     let (_, rest) = signed(trim(text));
     if special(rest, &["infinity", "inf", "nan"])
         || rest
@@ -156,12 +172,19 @@ fn float(text: &str) -> bool {
                 && !(whole.is_empty() && fraction.is_empty())
                 && exponent.is_none_or(|e| !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit()))
         }
-        _ => decimal(rest, false),
+        _ => decimal(rest, false) && in_range::<F>(rest),
     }
 }
 
-/// `parse_bool_with_len`: a prefix of `true`, `false`, `yes` or `no`, `on`, `off` (two
-/// letters at least), `1` or `0`, in any case.
+fn in_range<F: FromStr + Into<f64>>(text: &str) -> bool {
+    let mantissa = text.split(['e', 'E']).next().unwrap_or(text);
+    let zero = !mantissa.bytes().any(|b| (b'1'..=b'9').contains(&b));
+    text.parse::<F>().is_ok_and(|value| {
+        let value: f64 = value.into();
+        value.is_finite() && (value != 0.0 || zero)
+    })
+}
+
 fn boolean(text: &str) -> bool {
     let text = trim(text).to_ascii_lowercase();
     let prefix = |word: &str, least: usize| text.len() >= least && word.starts_with(&text);
@@ -175,8 +198,6 @@ fn boolean(text: &str) -> bool {
         || text == "0"
 }
 
-/// `string_to_uuid`: 32 hex digits, a `-` allowed after each group of four but the last,
-/// in optional braces; no spaces.
 fn uuid(text: &str) -> bool {
     let (braced, mut rest) = match text.strip_prefix('{') {
         Some(rest) => (true, rest.as_bytes()),
@@ -202,7 +223,6 @@ fn uuid(text: &str) -> bool {
     rest.is_empty()
 }
 
-/// The words that stand for a date or time on their own.
 const SPECIAL: [&str; 7] = [
     "epoch",
     "infinity",
@@ -213,8 +233,6 @@ const SPECIAL: [&str; 7] = [
     "allballs",
 ];
 
-/// Date and time text: rejected when it is blank, has no digit and no word of
-/// [`SPECIAL`], or reads as `iso` but is out of range.
 fn datetime(text: &str, iso: fn(&str) -> Option<bool>) -> bool {
     let text = trim(text);
     if text.is_empty() {
@@ -228,7 +246,6 @@ fn datetime(text: &str, iso: fn(&str) -> Option<bool>) -> bool {
     iso(text).unwrap_or(true)
 }
 
-/// `n` ASCII digits as a number.
 fn number(text: &str) -> Option<u32> {
     text.bytes()
         .all(|b| b.is_ascii_digit())
@@ -236,7 +253,6 @@ fn number(text: &str) -> Option<u32> {
         .flatten()
 }
 
-/// Whether `YYYY-MM-DD` is a day of the calendar; `None` when `text` is not of that form.
 fn date(text: &str) -> Option<bool> {
     let bytes = text.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
@@ -261,8 +277,6 @@ fn date(text: &str) -> Option<bool> {
     Some((1..=days).contains(&day))
 }
 
-/// Whether `HH:MM[:SS.ffffff]` is a time of day, `24:00:00` included; `None` when
-/// `text` is not of that form.
 fn time(text: &str) -> Option<bool> {
     let (clock, fraction) = text.split_once('.').unwrap_or((text, "0"));
     if fraction.is_empty() || !fraction.bytes().all(|b| b.is_ascii_digit()) {
@@ -272,7 +286,6 @@ fn time(text: &str) -> Option<bool> {
         .split(':')
         .map(|part| number(part).filter(|_| part.len() == 2))
         .collect::<Option<_>>()?;
-    // `MM:SS.f` reads as minutes and seconds.
     if !(2..=3).contains(&parts.len()) || parts.len() == 2 && text.contains('.') {
         return None;
     }
@@ -281,7 +294,6 @@ fn time(text: &str) -> Option<bool> {
     Some(midnight || (hour < 24 && minute < 60 && second <= 60))
 }
 
-/// `YYYY-MM-DD`, or that and a [`time`] after a space or `T`.
 fn timestamp(text: &str) -> Option<bool> {
     match text.get(10..11) {
         None => date(text),
@@ -290,8 +302,6 @@ fn timestamp(text: &str) -> Option<bool> {
     }
 }
 
-/// Interval text: rejected when blank, or without a digit, a `.`, a leading ISO `P` and
-/// the word `infinity`.
 fn interval(text: &str) -> bool {
     let text = trim(text);
     !text.is_empty()

@@ -142,9 +142,15 @@ typed letters appear in it in order from the start of a word, `uid` for `user_id
 for `used_at`, after those that start with them. Typing `.`
 opens the list. After `JOIN`, the tables a foreign
 key links to one in scope come first, with the `ON` clause that joins them:
-`orders ON orders.user_id = u.id`. A typed word in an expression also completes to the
-functions the schema defines and the dialect's built-ins, after the columns, and inserts
-`name(`.
+`orders ON orders.user_id = u.id`. In `ORDER BY` and `GROUP BY`, the aliases and positions
+of the select list come first, and hover on one shows the result column it names. Inside a
+string compared with a column or written to it, such as `status = '`, the enum labels or
+`CHECK` constants the column holds complete, and nothing else. A typed
+word in an expression also completes to the functions the schema defines and the dialect's built-ins, after the columns, and inserts
+`name(`. Last come the keywords and clause skeletons that fit the cursor: the statements in
+an empty query, `DISTINCT` after `SELECT`, `ALL` and `SELECT … FROM …` after `UNION`, and
+after a finished clause the clauses the dialect allows next, such as `WHERE`, `ORDER BY`,
+`RETURNING` or `ON CONFLICT`. A skeleton is a snippet: Tab moves to its next blank.
 
 A string completes exactly when `sqlty check` checks it, by the same rules:
 
@@ -255,7 +261,7 @@ q = "--sql\nSELECT left(name, <CURSOR>) FROM users"
 # signature: > left(string: text, **n: integer**) -> text
 ```
 
-PostgreSQL's and MySQL's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's names parameters without types. SQLite shows none yet.
+PostgreSQL's, MySQL's and SQLite's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's and SQLite's name parameters without types.
 
 ## Go to definition
 

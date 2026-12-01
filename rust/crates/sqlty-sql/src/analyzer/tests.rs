@@ -1,5 +1,3 @@
-//! Analyzer unit tests that cross module boundaries.
-
 use super::input::parser_input;
 use super::preprocess::{
     numbered_placeholders, parse_first, parse_query, sqlite_type_names, PARSES,
@@ -143,7 +141,6 @@ fn test_parser_input() {
         infer_type("--sql\nSELECT 1 AS x", "mysql", None).as_deref(),
         Some("tuple[int]")
     );
-    // Schema DDL is not a query: a `%s` there is not a placeholder.
     assert!(load_schema("CREATE TABLE t (a INT DEFAULT %s)", "postgres").is_empty());
 }
 
@@ -392,7 +389,6 @@ fn test_set_operation_types() {
         types(&["ARRAY<BIGINT>", "DECIMAL"])
     );
 }
-/// `(rule, message)` pairs for a query against a two-table schema.
 fn diagnose(sql: &str) -> Vec<(&'static str, String)> {
     let schema = Some(load_schema(
         "CREATE TABLE a (id INT, n INT, g GEOMETRY); CREATE TABLE b (id INT, t TEXT);",
@@ -409,7 +405,6 @@ fn rules(sql: &str) -> Vec<&'static str> {
     diagnose(sql).into_iter().map(|(rule, _)| rule).collect()
 }
 
-/// `(rule, table, column)` of each diagnostic of a query against a users/orders schema.
 fn subjects(sql: &str) -> Vec<(&'static str, Option<String>, Option<String>)> {
     let schema = Some(load_schema(
         "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL);\
@@ -488,15 +483,12 @@ fn test_name_diagnostics_stay_quiet() {
     ] {
         assert!(rules(sql).is_empty(), "{sql}: {:?}", diagnose(sql));
     }
-    // An extension's table function is not known, and its columns are not read: both are
-    // reported, not guessed.
     assert_eq!(
         rules("SELECT path FROM ST_Dump(NULL) AS d"),
         ["unknown-function", "unsupported-syntax"]
     );
 }
 
-/// What each diagnostic's span covers in `sql`.
 fn underlined(sql: &str) -> Vec<(&'static str, Option<&str>)> {
     let schema = Some(load_schema(
         "CREATE TABLE a (id INT, n INT, g GEOMETRY); CREATE TABLE b (id INT, t TEXT);",
@@ -535,12 +527,10 @@ fn test_name_diagnostics_underline_the_name() {
         underlined("SELECT upper(frob(n)) FROM a"),
         [("unknown-function", Some("frob"))]
     );
-    // Inside a cast, about the cast, not the column it reads.
     assert_eq!(
         underlined("SELECT n::mood FROM a"),
         [("unknown-type", None)]
     );
-    // Through the edits of the query before parsing: `%(who)s` and `%s` become `$00`.
     assert_eq!(
         underlined("SELECT %(who)s, nope FROM a"),
         [("unknown-column", Some("nope"))]
@@ -549,7 +539,6 @@ fn test_name_diagnostics_underline_the_name() {
         underlined("SELECT %s, %s, nope FROM a"),
         [("unknown-column", Some("nope"))]
     );
-    // PostgreSQL reads `?` placeholders only after renumbering them, which moves the names.
     assert_eq!(
         underlined("SELECT ?, nope FROM a"),
         [("unknown-column", None)]
@@ -810,7 +799,6 @@ fn mysql_full_text_relevance_is_a_double() {
 
 #[test]
 fn a_result_wider_than_max_columns_is_untyped() {
-    // Each CTE joins the one before to itself: 2^i + 1 columns, past the cap at c12.
     let ctes: Vec<String> = (1..=20)
         .map(|i| {
             format!(
@@ -931,7 +919,7 @@ fn reads_of_a_deprecated_column_are_reported_writes_are_not() {
             ),
         ]
     );
-    assert_eq!(found("UPDATE a SET n = 1 RETURNING id"), []);
+    assert_eq!(found("UPDATE a SET n = 1 WHERE id = 1 RETURNING id"), []);
     assert_eq!(found("INSERT INTO b (id, t) VALUES (1, 'x')"), []);
     assert!(!TypeOverrides::new(&types, "postgres").unwrap().is_empty());
 }

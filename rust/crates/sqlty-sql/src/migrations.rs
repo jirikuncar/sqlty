@@ -48,9 +48,6 @@ pub struct Finding {
     pub span: Range<usize>,
 }
 
-/// Functions PostgreSQL marks `VOLATILE` (`provolatile = 'v'` in `pg_proc`) that column
-/// defaults call, with those of `pgcrypto` and `uuid-ossp`: a default calling one is
-/// evaluated for every existing row.
 const VOLATILE: [&str; 12] = [
     "clock_timestamp",
     "gen_random_bytes",
@@ -120,76 +117,42 @@ pub fn check_with(
 
 #[derive(Default)]
 struct Model {
-    /// The statements of the baseline, by their normalized text.
     applied: FxHashMap<String, usize>,
-    /// Tables, materialized views and indexes created by new statements: empty and unused.
     created: FxHashSet<String>,
-    /// The table of each index the baseline or a new statement created, by its name in the
-    /// schema of the table.
     index_tables: FxHashMap<String, String>,
-    /// The tables the baseline and earlier statements create.
     tables: FxHashSet<String>,
-    /// The declared type of each column, by table.
     types: FxHashMap<String, FxHashMap<String, DataType>>,
-    /// The tables on either side of a foreign key.
     referencing: FxHashSet<String>,
-    /// The tables a foreign key references.
     referenced: FxHashSet<String>,
-    /// The tables with a foreign key to each table.
     referrers: FxHashMap<String, FxHashSet<String>>,
-    /// The foreign keys of each table.
     foreign_keys: FxHashMap<String, Vec<ForeignKey>>,
-    /// The `CHECK` constraints of each table.
     checks: FxHashMap<String, Vec<Check>>,
-    /// The columns declared `NOT NULL`, by table.
     required: FxHashSet<(String, String)>,
-    /// The columns of each partitioned table's partition key.
     partition_keys: FxHashMap<String, Vec<String>>,
-    /// The default partition of each partitioned table.
     defaults: FxHashMap<String, String>,
-    /// The temporary tables new statements create: they stay exempt when rows are copied in.
     temporary: FxHashSet<String>,
-    /// The columns that alone are a primary key or unique, by table.
     keys: FxHashSet<(String, String)>,
-    /// The partitioned tables whose partitions no `CHECK` can prove: hash partitioning or an
-    /// expression in the key.
     unprovable: FxHashSet<String>,
-    /// The primary key of each table.
     primary_keys: FxHashMap<String, PrimaryKey>,
-    /// The table of each primary key, by its schema-qualified name.
     key_tables: FxHashMap<String, String>,
-    /// The replica identity of each table that set one other than its primary key.
     identities: FxHashMap<String, Identity>,
-    /// The table whose replica identity each index is, by its schema-qualified name.
     identity_tables: FxHashMap<String, String>,
-    /// The columns of each unique index, by schema-qualified name.
     unique_indexes: FxHashMap<String, Vec<String>>,
-    /// The columns given a value when a row leaves them out: a default, generated, identity
-    /// or serial column.
     defaulted: FxHashSet<(String, String)>,
-    /// The statements a `BEFORE ... FOR EACH ROW` trigger of each table fires for.
     row_triggers: FxHashMap<String, RowEvents>,
-    /// The `INSERT` and `UPDATE` queries of the code that writes each table: their label and
-    /// the columns they write, `None` for all of them.
     writers: FxHashMap<String, Vec<Writer>>,
 }
 
-/// An `INSERT` or `UPDATE` of the code deployed with the migrations.
 struct Writer {
     label: String,
-    /// Whether it inserts rows: an upsert does both.
     inserts: bool,
-    /// The columns it writes, `None` for all of them.
     columns: Option<Vec<String>>,
 }
 
-/// What an `INSERT`, `UPDATE` or `MERGE` writes.
 struct Written<'a> {
     table: String,
     inserts: bool,
-    /// The columns it writes, `None` for all of them.
     columns: Option<Vec<String>>,
-    /// The value of each column it writes, an expression or the query it copies from.
     values: Vec<Value<'a>>,
 }
 
@@ -202,8 +165,6 @@ struct ForeignKey {
     name: String,
     columns: Vec<String>,
     referenced: String,
-    /// What deleting or updating a referenced row does besides failing, as
-    /// `ON DELETE CASCADE`; empty for `NO ACTION` and `RESTRICT`.
     actions: String,
 }
 
@@ -214,41 +175,30 @@ struct PrimaryKey {
 
 enum Identity {
     Full,
-    /// The schema-qualified name of the index.
     Index(String),
     Nothing,
 }
 
 struct Check {
     name: Option<String>,
-    /// The column of a `CHECK (column IS NOT NULL)`.
     not_null: Option<String>,
-    /// The lowercased words of its expression.
     words: Vec<String>,
     valid: bool,
 }
 
-/// What the statements of one file so far have set.
 #[derive(Default)]
 struct Session<'a> {
-    /// The longest `lock_timeout` that counts as set, as configured.
     max_timeout: Option<&'a str>,
     transaction: bool,
-    /// The `lock_timeout` value set, `0` and `DEFAULT` excluded.
     lock_timeout: Option<String>,
-    /// Set by `SET LOCAL`, until the transaction ends.
     local_timeout: Option<String>,
     reported_timeout: bool,
-    /// The enum values `ALTER TYPE ... ADD VALUE` added in the open transaction, by string
-    /// literal, with the order they were added in and their type.
     added_values: FxHashMap<String, Vec<(usize, ObjectName)>>,
     added: usize,
-    /// The tables with rows that the open transaction locks against writes, in order.
     locked: Vec<String>,
     locking: FxHashSet<String>,
     reported_tables: bool,
     reported_backfill: bool,
-    /// Primary keys the open transaction dropped and has not replaced yet, by table.
     dropped_keys: Vec<(String, Finding)>,
 }
 
@@ -518,7 +468,6 @@ impl Model {
         found
     }
 
-    /// The statement parsed, when it can change a column type or a `NOT NULL` check.
     fn parse_if_shaping(&self, stmt: &Raw) -> Option<(Statement, Vec<String>)> {
         let tokens = stmt.tokens();
         let shaping = match tokens.as_slice() {
@@ -540,8 +489,6 @@ impl Model {
         parse(stmt)
     }
 
-    /// Record the columns and checks `stmt` defines, with those of the tables it copies with
-    /// `LIKE`.
     fn apply(&mut self, stmt: &Statement, likes: &[String]) {
         match stmt {
             Statement::CreateTable(create) => {
@@ -684,7 +631,6 @@ impl Model {
         }
     }
 
-    /// Record the events of a `BEFORE ... FOR EACH ROW` trigger `stmt` creates.
     fn record_trigger(&mut self, stmt: &Raw) {
         let Some(trigger) = stmt.before_row_trigger() else {
             return;
@@ -697,9 +643,6 @@ impl Model {
         events.update |= trigger.events.update;
     }
 
-    /// Why a backfill `stmt` leaves rows behind: it fills a column of a table that has rows,
-    /// or of rows copied into a new table, and a query of the code inserts into the table
-    /// without the column, or updates a column its value reads without it.
     fn unwritten(&self, stmt: &Statement) -> Option<String> {
         let write = written(stmt)?;
         let table = &write.table;
@@ -750,8 +693,6 @@ impl Model {
             })
     }
 
-    /// The foreign keys that act on a delete or update of the rows they reference: owner,
-    /// columns, referenced table and actions, in that order.
     fn delete_actions(&self) -> FxHashSet<(String, String, String, String)> {
         self.foreign_keys
             .iter()
@@ -769,8 +710,6 @@ impl Model {
             .collect()
     }
 
-    /// Keeps the foreign keys of `table` that `keep` accepts, and the tables they reference
-    /// in step.
     fn retain_foreign_keys(&mut self, table: &str, keep: impl Fn(&ForeignKey) -> bool) {
         let Some(fks) = self.foreign_keys.get_mut(table) else {
             return;
@@ -784,7 +723,6 @@ impl Model {
         }
     }
 
-    /// Moves the foreign keys from and to table `old` to its new name.
     fn rename_foreign_keys(&mut self, old: &str, new: &str) {
         if let Some(referrers) = self.referrers.remove(old) {
             for referrer in &referrers {
@@ -947,8 +885,6 @@ impl Model {
         }
     }
 
-    /// Whether `stmt` puts the new enum `value` of `ty` to use: it casts to `ty`, names a
-    /// column of type `ty` of a table it names, or names no table whose columns are known.
     fn uses_value(&self, stmt: &Raw, value: &str, ty: &ObjectName) -> bool {
         let tokens = stmt.tokens();
         if !tokens.contains(&value)
@@ -1034,7 +970,6 @@ impl Model {
         self.set_primary_key(table, key);
     }
 
-    /// Record the primary key `column` declares.
     fn record_column_key(&mut self, table: &str, column: &ColumnDef) {
         let named = column
             .options
@@ -1095,7 +1030,6 @@ impl Model {
         Some(identity)
     }
 
-    /// The columns of the unique index `index` of `table`, its primary key's included.
     fn index_columns(&self, table: &str, index: &str) -> Option<Vec<String>> {
         self.unique_indexes.get(index).cloned().or_else(|| {
             self.primary_keys
@@ -1105,8 +1039,6 @@ impl Model {
         })
     }
 
-    /// Forget the primary key, unique index or replica identity index named `index`, schema
-    /// qualified: a replica identity index that is dropped leaves the table with none.
     fn drop_index(&mut self, index: &str) {
         self.index_tables.remove(index);
         if let Some(table) = self.key_tables.get(index).cloned() {
@@ -1118,8 +1050,6 @@ impl Model {
         }
     }
 
-    /// Follow a renamed constraint or index, schema qualified: a primary key and its index
-    /// share their name.
     fn rename_index(&mut self, old: &str, new: &str) {
         let renamed = new.rsplit('.').next().unwrap_or(new);
         let owner = self.key_tables.get(old).cloned();
@@ -1140,8 +1070,6 @@ impl Model {
         }
     }
 
-    /// Whether `table` has a replica identity: a table the migrations don't define is assumed
-    /// to have its primary key.
     fn has_identity(&self, table: &str) -> bool {
         match self.identities.get(table) {
             Some(Identity::Full | Identity::Index(_)) => true,
@@ -1150,7 +1078,6 @@ impl Model {
         }
     }
 
-    /// Whether `op` on `table` drops its replica identity.
     fn removes_identity(&self, table: &str, op: &AlterTableOperation) -> bool {
         let identity = self.identities.get(table);
         match op {
@@ -1190,7 +1117,6 @@ impl Model {
         }
     }
 
-    /// The table `stmt` leaves without a replica identity.
     fn loses_identity(&self, stmt: &Statement) -> Option<String> {
         let Statement::AlterTable(alter) = stmt else {
             return None;
@@ -1207,7 +1133,6 @@ impl Model {
         lost.then_some(table)
     }
 
-    /// The table whose replica identity is the index `index`, schema qualified.
     fn identity_of(&self, index: &str) -> Option<String> {
         self.identity_tables.get(index).cloned()
     }
@@ -1257,8 +1182,6 @@ impl Model {
         }
     }
 
-    /// Whether `selection` changes rows a few at a time: it pins a key column to listed values,
-    /// takes a range with `BETWEEN`, or picks the rows with a `LIMIT` subquery.
     fn batched(&self, target: &Backfill, selection: &Expr) -> bool {
         let table = target.table.as_str();
         let short = table.rsplit('.').next().unwrap_or(table);
@@ -1296,7 +1219,6 @@ impl Model {
         })
     }
 
-    /// The tables with rows that `stmt` locks against writes: `SHARE` or a stronger lock.
     fn write_locked(&self, stmt: &Statement) -> Vec<String> {
         let mut tables = match stmt {
             Statement::AlterTable(alter) => {
@@ -1370,6 +1292,14 @@ impl Model {
                 tables
             }
             Statement::CreateIndex(index) if !index.concurrently => vec![key(&index.table_name)],
+            Statement::Drop {
+                object_type: ObjectType::Index,
+                names,
+                ..
+            } => names
+                .iter()
+                .filter_map(|name| self.index_tables.get(&key(name)).cloned())
+                .collect(),
             Statement::RefreshMaterializedView(refresh) if !refresh.concurrently => {
                 vec![key(&refresh.name)]
             }
@@ -1380,8 +1310,6 @@ impl Model {
         tables
     }
 
-    /// The tables the foreign keys that `op` drops from `table` reference: dropping one locks
-    /// them too.
     fn dropped_references(&self, table: &str, op: &AlterTableOperation) -> Vec<String> {
         let fks = self.foreign_keys.get(table).into_iter().flatten();
         let dropped = |fk: &&ForeignKey| match op {
@@ -1396,8 +1324,6 @@ impl Model {
             .collect()
     }
 
-    /// The tables with rows that a statement sqlparser does not read locks against writes, as
-    /// `judge_tokens` judges it. `REINDEX INDEX` of an index of unknown table locks none.
     fn write_locked_tokens(&self, stmt: &Raw, tokens: &[String]) -> Vec<String> {
         let original = stmt.tokens();
         let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
@@ -1447,7 +1373,6 @@ impl Model {
         }
     }
 
-    /// Whether `column` of `table` can hold no NULL.
     fn is_required(&self, table: &str, column: &str) -> bool {
         self.required
             .contains(&(table.to_string(), column.to_string()))
@@ -1458,9 +1383,6 @@ impl Model {
             })
     }
 
-    /// Whether a validated `CHECK` of `partition` may prove that its rows fit a partition of
-    /// `parent`: it names a partition key column, and every key column is `NOT NULL`. Without
-    /// a known key, a `NOT NULL` column it names.
     fn proves_bounds(&self, partition: &str, parent: &str) -> bool {
         let keys = self
             .partition_keys
@@ -1476,8 +1398,6 @@ impl Model {
             })
     }
 
-    /// The validated checks of `table` that may bound the partition key of `parent`: they
-    /// name a key column and are more than `IS NOT NULL`.
     fn bounds_checks<'a>(&'a self, table: &str, parent: &str) -> impl Iterator<Item = &'a Check> {
         let keys = self
             .partition_keys
@@ -1497,7 +1417,6 @@ impl Model {
             })
     }
 
-    /// Report the scan of `parent`'s default partition that a new partition of it makes.
     fn default_scan(&self, parent: &str, report: &mut impl FnMut(Rule, String)) {
         let Some(default) = self.defaults.get(parent) else {
             return;
@@ -1512,7 +1431,6 @@ impl Model {
         }
     }
 
-    /// Record the table of each index `stmt` creates, explicitly or for a key of a new table.
     fn record_indexes(&mut self, stmt: &Raw, parsed: Option<&Statement>) {
         let indexes = match parsed {
             Some(Statement::CreateIndex(index)) => index
@@ -1552,7 +1470,6 @@ impl Model {
         }
     }
 
-    /// Whether the `TABLE t` or `INDEX i` a `REINDEX` names was created by a new statement.
     fn is_new_target(&self, tokens: &[&str]) -> bool {
         let name = token_name(tokens.get(1..).unwrap_or_default(), &["concurrently"], &[]);
         match tokens.first().map(|kind| kind.to_lowercase()).as_deref() {
@@ -1565,7 +1482,6 @@ impl Model {
         }
     }
 
-    /// `CREATE INDEX` on `index.table`, written `written`.
     fn judge_index(
         &self,
         index: &NewIndex,
@@ -1582,8 +1498,6 @@ impl Model {
             );
         }
         let waits = !index.concurrently && !new;
-        // PostgreSQL builds no index on a partitioned table `CONCURRENTLY`: build one on each
-        // partition, then on the parent, which `ON ONLY` leaves invalid and empty.
         if waits && !self.partition_keys.contains_key(&index.table) {
             report(
                 Rule::MissingConcurrently,
@@ -1842,7 +1756,6 @@ impl Model {
         }
     }
 
-    /// The statements sqlparser does not read, by their tokens.
     fn judge_tokens(
         &self,
         stmt: &Raw,
@@ -1891,7 +1804,6 @@ impl Model {
                 }
                 Judged {
                     refused: Some("VACUUM"),
-                    // SKIP_LOCKED skips a table it cannot lock at once instead of waiting.
                     ..Judged::strong_unless(!rewrites || is_option_on(options, "skip_locked"))
                 }
             }
@@ -1917,7 +1829,6 @@ impl Model {
 }
 
 impl Session<'_> {
-    /// Why the `lock_timeout` in effect does not bound the wait for a lock, if it does not.
     fn missing_timeout(&self) -> Option<String> {
         let Some(set) = self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) else {
             return Some("takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it".to_string());
@@ -1928,7 +1839,6 @@ impl Session<'_> {
         ))
     }
 
-    /// Follow a transaction or `lock_timeout` statement; whether `tokens` was one.
     fn track(&mut self, tokens: &[String]) -> bool {
         let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
         match words.as_slice() {
@@ -1954,9 +1864,6 @@ impl Session<'_> {
     }
 }
 
-/// What a statement does to the session: the command PostgreSQL refuses inside a
-/// transaction block, and whether it waits for a lock that blocks writes, SHARE or stronger,
-/// on a table that has rows.
 #[derive(Default)]
 struct Judged {
     refused: Option<&'static str>,
@@ -1998,7 +1905,6 @@ fn add_column(table: &ObjectName, column: &ColumnDef, report: &mut impl FnMut(Ru
                 generation_expr, ..
             } => {
                 generated = true;
-                // sqlparser reads PostgreSQL's `VIRTUAL` as an error, so an expression is `STORED`.
                 why = why.or_else(|| {
                     Some(
                         match generation_expr {
@@ -2039,7 +1945,6 @@ fn add_column(table: &ObjectName, column: &ColumnDef, report: &mut impl FnMut(Ru
     }
 }
 
-/// The first volatile function `expr` calls.
 fn volatile_call(expr: &Expr) -> Option<&'static str> {
     let found = visit_expressions(expr, |e| {
         if let Expr::Function(f) = e {
@@ -2056,8 +1961,6 @@ fn volatile_call(expr: &Expr) -> Option<&'static str> {
     }
 }
 
-/// Whether PostgreSQL changes the type from `old` to `new` without a rewrite: binary
-/// coercible types with no narrower constraint, per the notes of `ALTER TABLE`.
 fn keeps_storage(old: &DataType, new: &DataType) -> bool {
     if old == new {
         return true;
@@ -2075,13 +1978,10 @@ fn keeps_storage(old: &DataType, new: &DataType) -> bool {
     }
 }
 
-/// Whether the type modifier `new` admits every value `old` does, by `admits`; no modifier
-/// admits all.
 fn widens<T>(old: Option<T>, new: Option<T>, admits: impl FnOnce(T, T) -> bool) -> bool {
     new.is_none_or(|new| old.is_some_and(|old| admits(old, new)))
 }
 
-/// The types `keeps_storage` compares; `text` is a `varchar` without a length.
 enum Storage {
     Varchar(Option<u64>),
     Varbit(Option<u64>),
@@ -2107,7 +2007,6 @@ impl Storage {
                 ExactNumberInfo::Precision(p) => Some((p, 0)),
                 ExactNumberInfo::PrecisionAndScale(p, s) => Some((p, u64::try_from(s).ok()?)),
             }),
-            // `cidr`, `inet` and `text()`.
             DataType::Custom(name, modifiers) if modifiers.is_empty() => {
                 match name.to_string().to_lowercase().as_str() {
                     "text" => Storage::Varchar(None),
@@ -2121,7 +2020,6 @@ impl Storage {
     }
 }
 
-/// The column of a `column IS NOT NULL` check.
 fn is_not_null(expr: &Expr) -> Option<String> {
     match expr {
         Expr::IsNotNull(inner) => match inner.as_ref() {
@@ -2133,16 +2031,12 @@ fn is_not_null(expr: &Expr) -> Option<String> {
     }
 }
 
-/// Whether `sql` is the output of `pg_dump`, a schema rather than migrations: it never writes
-/// `CONCURRENTLY` or `NOT VALID`.
 fn is_dump(sql: &str) -> bool {
     sql.lines()
         .take(3)
         .any(|line| line == "-- PostgreSQL database dump")
 }
 
-/// `stmt` parsed, with the tables a `CREATE TABLE` copies with `LIKE`, whose `INCLUDING`
-/// options sqlparser does not read.
 fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
     let (sql, likes) = stmt
         .is_create_table()
@@ -2154,7 +2048,6 @@ fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
     Some((parsed, likes))
 }
 
-/// The empty table, materialized view or index `stmt` creates.
 fn created(stmt: &Statement) -> Option<String> {
     match stmt {
         Statement::CreateTable(create)
@@ -2168,8 +2061,6 @@ fn created(stmt: &Statement) -> Option<String> {
     }
 }
 
-/// The table `stmt` copies rows into from a query or a file: `INSERT ... VALUES` adds only the
-/// rows it lists.
 fn filled(stmt: &Statement) -> Option<String> {
     match stmt {
         Statement::Query(query) => match &*query.body {
@@ -2194,8 +2085,6 @@ fn filled(stmt: &Statement) -> Option<String> {
     }
 }
 
-/// The table an `INSERT`, `UPDATE` or `MERGE` writes, and the columns it writes: all of them
-/// for an `INSERT` without a column list or a `MERGE`.
 fn written(stmt: &Statement) -> Option<Written<'_>> {
     match stmt {
         Statement::Query(query) => match &*query.body {
@@ -2262,7 +2151,6 @@ fn written(stmt: &Statement) -> Option<Written<'_>> {
     }
 }
 
-/// The columns `assignments` set, each with its value.
 fn assigned(assignments: &[Assignment]) -> (Vec<String>, Vec<Value<'_>>) {
     let mut columns = Vec::new();
     let mut values = Vec::new();
@@ -2279,7 +2167,6 @@ fn assigned(assignments: &[Assignment]) -> (Vec<String>, Vec<Value<'_>>) {
     (columns, values)
 }
 
-/// The names of the columns `value` reads, folded.
 fn read_columns(value: &Value<'_>) -> FxHashSet<String> {
     let mut found = FxHashSet::default();
     let mut read = |expr: &Expr| {
@@ -2301,8 +2188,6 @@ fn read_columns(value: &Value<'_>) -> FxHashSet<String> {
     found
 }
 
-/// The table an `INSERT ... SELECT` without `ON CONFLICT` copies into, unless its query
-/// reads that table, as `NOT EXISTS` or an anti-join on the key does to skip copied rows.
 fn rerun_insert(stmt: &Statement) -> Option<String> {
     let insert = match stmt {
         Statement::Query(query) => match &*query.body {
@@ -2352,7 +2237,6 @@ fn rewrite_command_message(command: &str) -> String {
     )
 }
 
-/// The table and constraint of `ALTER TABLE ... VALIDATE CONSTRAINT`.
 fn validated(stmt: &Statement) -> Option<(String, String)> {
     let Statement::AlterTable(alter) = stmt else {
         return None;
@@ -2365,7 +2249,6 @@ fn validated(stmt: &Statement) -> Option<(String, String)> {
     })
 }
 
-/// Whether `op` takes a lock weaker than `SHARE`, which lets writes go on.
 fn keeps_writes(op: &AlterTableOperation) -> bool {
     match op {
         AlterTableOperation::SetOptionsParens { options } => options.iter().all(|option| {
@@ -2387,7 +2270,6 @@ fn keeps_writes(op: &AlterTableOperation) -> bool {
     }
 }
 
-/// The column `expr` names, folded; any other expression as its lowercased text.
 fn column_name(expr: &Expr) -> String {
     match expr {
         Expr::Identifier(ident) => name(ident),
@@ -2395,7 +2277,6 @@ fn column_name(expr: &Expr) -> String {
     }
 }
 
-/// Whether a `LOCK TABLE` in `mode` blocks writes; without a mode it takes `ACCESS EXCLUSIVE`.
 fn blocks_writes(mode: Option<&LockTableMode>) -> bool {
     !matches!(
         mode,
@@ -2408,7 +2289,6 @@ fn blocks_writes(mode: Option<&LockTableMode>) -> bool {
     )
 }
 
-/// The terms `expr` joins with `AND`.
 fn conjuncts(expr: &Expr) -> Box<dyn Iterator<Item = &Expr> + '_> {
     match expr {
         Expr::BinaryOp {
@@ -2421,13 +2301,11 @@ fn conjuncts(expr: &Expr) -> Box<dyn Iterator<Item = &Expr> + '_> {
     }
 }
 
-/// The table an `UPDATE` or `DELETE` changes rows of, and its alias.
 struct Backfill {
     table: String,
     alias: Option<String>,
 }
 
-/// The table an `UPDATE` or `DELETE` changes rows of, with its `WHERE` clause.
 fn backfilled(stmt: &Statement) -> Option<(Backfill, Option<&Expr>)> {
     let (relation, selection) = match stmt {
         Statement::Query(query) => {
@@ -2458,7 +2336,6 @@ fn backfilled(stmt: &Statement) -> Option<(Backfill, Option<&Expr>)> {
     }
 }
 
-/// The tables on either side of the foreign keys `stmt` adds.
 fn foreign_keys(stmt: &Statement) -> Vec<String> {
     let mut tables = referenced_tables(stmt);
     match stmt {
@@ -2469,7 +2346,6 @@ fn foreign_keys(stmt: &Statement) -> Vec<String> {
     tables
 }
 
-/// The tables the foreign keys `stmt` adds reference.
 fn referenced_tables(stmt: &Statement) -> Vec<String> {
     added_foreign_keys(stmt)
         .into_iter()
@@ -2477,7 +2353,6 @@ fn referenced_tables(stmt: &Statement) -> Vec<String> {
         .collect()
 }
 
-/// The foreign keys `stmt` adds, named as PostgreSQL names them when it names none.
 fn added_foreign_keys(stmt: &Statement) -> Vec<ForeignKey> {
     let owner = match stmt {
         Statement::CreateTable(create) => key(&create.name),
@@ -2558,7 +2433,6 @@ fn is_key_column(column: &ColumnDef) -> bool {
         .any(|option| matches!(option.option, ColumnOption::PrimaryKey(_)))
 }
 
-/// `name` in the schema of `table`: indexes and constraints live in their table's schema.
 fn qualify(table: &str, name: &str) -> String {
     match table.rsplit_once('.') {
         Some((schema, _)) => format!("{schema}.{name}"),
@@ -2566,7 +2440,6 @@ fn qualify(table: &str, name: &str) -> String {
     }
 }
 
-/// The new name of `table` after `RENAME TO`, which keeps its schema.
 fn renamed_table(table: &str, renamed: &RenameTableNameKind) -> String {
     let (RenameTableNameKind::As(renamed) | RenameTableNameKind::To(renamed)) = renamed;
     match renamed.0.as_slice() {
@@ -2575,8 +2448,6 @@ fn renamed_table(table: &str, renamed: &RenameTableNameKind) -> String {
     }
 }
 
-/// The schema-qualified indexes a `DROP INDEX` drops; sqlparser does not read it with
-/// `CONCURRENTLY`.
 fn dropped_indexes(parsed: Option<&Statement>, tokens: &[String]) -> Vec<String> {
     match parsed {
         Some(Statement::Drop {
@@ -2604,8 +2475,6 @@ fn dropped_indexes(parsed: Option<&Statement>, tokens: &[String]) -> Vec<String>
     }
 }
 
-/// The name PostgreSQL gives the primary key of `table` when it names none, cut to fit the
-/// 63 bytes of an identifier.
 fn default_key_name(table: &str) -> String {
     let table = table.rsplit('.').next().unwrap_or(table);
     let mut end = table.len().min(58);
@@ -2615,7 +2484,6 @@ fn default_key_name(table: &str) -> String {
     format!("{}_pkey", &table[..end])
 }
 
-/// Whether `alter` gives its table a replica identity again.
 fn restores_identity(alter: &AlterTable) -> bool {
     alter.operations.iter().any(restores_identity_op)
 }
@@ -2634,7 +2502,6 @@ fn restores_identity_op(op: &AlterTableOperation) -> bool {
     }
 }
 
-/// The lowercased words of `text`.
 fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|word| !word.is_empty())
@@ -2642,8 +2509,6 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The table name in `tokens` after the leading `skip` words and before `end`, folded and
-/// without the `public` schema.
 fn token_name(tokens: &[&str], skip: &[&str], ends: &[&str]) -> String {
     let table: String = tokens
         .iter()
@@ -2657,7 +2522,6 @@ fn token_name(tokens: &[&str], skip: &[&str], ends: &[&str]) -> String {
     }
 }
 
-/// A `CREATE [UNIQUE] INDEX` read from its tokens: names folded, the table without `public`.
 struct NewIndex {
     name: Option<String>,
     table: String,
@@ -2665,8 +2529,6 @@ struct NewIndex {
     if_not_exists: bool,
 }
 
-/// `CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON [ONLY] table ...`, for the
-/// forms sqlparser does not read, such as `TABLESPACE` or `ON ONLY`.
 fn create_index(tokens: &[&str]) -> Option<NewIndex> {
     let mut rest = tokens;
     let mut take = |word: &str| match rest.split_first() {
@@ -2691,8 +2553,6 @@ fn create_index(tokens: &[&str]) -> Option<NewIndex> {
     })
 }
 
-/// The index or materialized view a statement sqlparser does not read creates, such as
-/// `CREATE MATERIALIZED VIEW m AS ... WITH NO DATA`.
 fn created_by_tokens(tokens: &[&str]) -> Option<String> {
     let lower: Vec<String> = tokens.iter().take(3).map(|t| t.to_lowercase()).collect();
     match lower
@@ -2711,9 +2571,6 @@ fn created_by_tokens(tokens: &[&str]) -> Option<String> {
     }
 }
 
-/// The indexes `CREATE TABLE` makes for its primary key and unique constraints, by the names
-/// PostgreSQL gives them: the constraint name, else `t_pkey` and `t_a_b_key`. A unique key's
-/// default name over 63 bytes, which PostgreSQL shortens, or of an expression, is left out.
 fn implicit_indexes(create: &CreateTable) -> Vec<String> {
     let table = last_name(&create.name);
     let mut found: Vec<String> = create
@@ -2730,14 +2587,12 @@ fn implicit_indexes(create: &CreateTable) -> Vec<String> {
     found
 }
 
-/// `constraint`, or `default` when it fits PostgreSQL's 63 bytes.
 fn index_name(constraint: Option<&Ident>, default: String) -> Option<String> {
     constraint
         .map(name)
         .or((default.len() <= 63).then_some(default))
 }
 
-/// The indexes of the `PRIMARY KEY` and `UNIQUE` options of `column` of `table`.
 fn column_indexes(table: &str, column: &ColumnDef) -> Vec<String> {
     column
         .options
@@ -2756,7 +2611,6 @@ fn column_indexes(table: &str, column: &ColumnDef) -> Vec<String> {
         .collect()
 }
 
-/// The index of a `PRIMARY KEY` or `UNIQUE` table constraint of `table`.
 fn constraint_index(table: &str, constraint: &TableConstraint) -> Option<String> {
     match constraint {
         TableConstraint::PrimaryKey(pk) => index_name(pk.name.as_ref(), default_key_name(table)),
@@ -2778,13 +2632,11 @@ fn constraint_index(table: &str, constraint: &TableConstraint) -> Option<String>
     }
 }
 
-/// Whether a `REINDEX` with `options` and the `rest` of its tokens runs `CONCURRENTLY`.
 fn reindexes_concurrently(options: &[&str], rest: &[&str]) -> bool {
     rest.iter().any(|t| t.eq_ignore_ascii_case("concurrently"))
         || is_option_on(options, "concurrently")
 }
 
-/// Whether a `VACUUM` with `options` and the `rest` of its tokens is `FULL`, and its tables.
 fn vacuum_full(options: &[&str], rest: &[&str]) -> (bool, Vec<String>) {
     let legacy = rest.iter().take_while(|t| is_vacuum_word(t)).count();
     let full = rest[..legacy]
@@ -2794,14 +2646,12 @@ fn vacuum_full(options: &[&str], rest: &[&str]) -> (bool, Vec<String>) {
     (full, vacuum_tables(&rest[legacy..]))
 }
 
-/// The table of `ALTER TABLE [IF EXISTS] [ONLY] t ... SET TABLESPACE`.
 fn set_tablespace_table(tokens: &[&str]) -> String {
     let skip = ["if", "exists", "only"];
     let ends = ["set", "add", "alter", "drop", "rename", "owner", ","];
     token_name(tokens.get(2..).unwrap_or_default(), &skip, &ends)
 }
 
-/// `tokens` after a leading parenthesised option list, and the options inside it.
 fn split_options<'a>(tokens: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
     match (tokens.first(), tokens.iter().position(|t| *t == ")")) {
         (Some(&"("), Some(close)) => (&tokens[1..close], &tokens[close + 1..]),
@@ -2809,8 +2659,6 @@ fn split_options<'a>(tokens: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
     }
 }
 
-/// Whether a parenthesised option list turns `name` on: `name`, or `name` and a value other
-/// than `false`, `off` or `0`, quoted or not, in any case.
 fn is_option_on(options: &[&str], name: &str) -> bool {
     options.iter().enumerate().any(|(at, option)| {
         option.eq_ignore_ascii_case(name)
@@ -2829,7 +2677,6 @@ fn is_vacuum_word(token: &str) -> bool {
         .any(|word| token.eq_ignore_ascii_case(word))
 }
 
-/// The folded tables of a `VACUUM` list, without their column lists.
 fn vacuum_tables(tokens: &[&str]) -> Vec<String> {
     let (mut names, mut current, mut depth) = (Vec::new(), Vec::new(), 0_usize);
     for token in tokens {
@@ -2847,7 +2694,6 @@ fn vacuum_tables(tokens: &[&str]) -> Vec<String> {
     names
 }
 
-/// The table a `CLUSTER` names: `CLUSTER [(options)] t [USING i]`, or `CLUSTER i ON t`.
 fn cluster_table(tokens: &[&str]) -> String {
     let (_, rest) = split_options(tokens);
     match rest.iter().position(|t| t.eq_ignore_ascii_case("on")) {
@@ -2856,7 +2702,6 @@ fn cluster_table(tokens: &[&str]) -> String {
     }
 }
 
-/// `token` as PostgreSQL folds an identifier: quoted keeps its case.
 fn fold_token(token: &str) -> String {
     match token.strip_prefix('"') {
         Some(quoted) => quoted.trim_end_matches('"').to_string(),
@@ -2864,7 +2709,6 @@ fn fold_token(token: &str) -> String {
     }
 }
 
-/// `name` as PostgreSQL folds it, without the `public` schema.
 fn key(name: &ObjectName) -> String {
     let parts: Vec<String> = name
         .0
@@ -2875,7 +2719,6 @@ fn key(name: &ObjectName) -> String {
     unqualified(&parts)
 }
 
-/// The folded name `parts` joined, without the `public` schema.
 fn unqualified(parts: &[String]) -> String {
     match parts {
         [schema, rest @ ..] if schema == "public" && !rest.is_empty() => rest.join("."),
@@ -2883,7 +2726,6 @@ fn unqualified(parts: &[String]) -> String {
     }
 }
 
-/// The name of `object` without its schema: indexes and constraints are named per schema.
 fn last_name(object: &ObjectName) -> String {
     let key = key(object);
     key.rsplit('.').next().unwrap_or(&key).to_string()
@@ -2893,8 +2735,6 @@ fn name(ident: &Ident) -> String {
     fold(ident, SqlDialect::Postgres)
 }
 
-/// The `lock_timeout` a `SET` value turns on, unquoted: `None` for `0`, `'0s'` or `DEFAULT`,
-/// which turn it off.
 fn timeout(value: &str) -> Option<String> {
     let value = value.trim_matches('\'');
     let off = value == "default" || lock_timeout_ms(value) == Some(0.0);
@@ -3035,6 +2875,8 @@ mod tests {
             ("ALTER TABLE users SET UNLOGGED", &[TableRewrite]),
             ("ALTER TABLE users SET TABLESPACE fast", &[TableRewrite]),
             ("ALTER TABLE IF EXISTS ONLY public.users SET TABLESPACE fast", &[TableRewrite]),
+            ("ALTER TABLE users SET TABLESPACE fast NOWAIT", &[TableRewrite]),
+            ("ALTER TABLE ALL IN TABLESPACE pg_default SET TABLESPACE fast", &[]),
             ("ALTER TABLE users ADD CONSTRAINT no_overlap EXCLUDE USING gist (team_id WITH =)", &[ConstraintScan]),
             ("ALTER TABLE users DISABLE TRIGGER ALL", &[]),
             ("ALTER TABLE orders DISABLE TRIGGER ALL", &[DisableTriggerAll]),
@@ -3427,22 +3269,6 @@ mod tests {
     }
 
     #[test]
-    fn set_tablespace_names_one_table() {
-        for (migration, expected) in [
-            (
-                "ALTER TABLE users SET TABLESPACE fast NOWAIT",
-                &[Rule::TableRewrite][..],
-            ),
-            (
-                "ALTER TABLE ALL IN TABLESPACE pg_default SET TABLESPACE fast",
-                &[],
-            ),
-        ] {
-            assert_eq!(one(migration), expected, "{migration}");
-        }
-    }
-
-    #[test]
     fn attaching_a_partition_scans_it_without_a_validated_check() {
         let baseline = "CREATE TABLE events (at date, price int) PARTITION BY RANGE (at);
             CREATE TABLE open (at date, price int CHECK (price > 0));
@@ -3569,6 +3395,10 @@ mod tests {
             (
                 "BEGIN; TRUNCATE users; DROP TABLE teams; COMMIT;",
                 &[MultiTableLock],
+            ),
+            (
+                "BEGIN; ALTER TABLE teams ADD COLUMN b int; DROP INDEX users_email; COMMIT;",
+                &[MissingConcurrently, MultiTableLock],
             ),
             (
                 "BEGIN; CREATE TABLE t (id int); ALTER TABLE t ADD COLUMN a int; ALTER TABLE users ADD COLUMN a int; COMMIT;",

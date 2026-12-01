@@ -142,7 +142,6 @@ ALTER TABLE users ADD COLUMN bio TEXT;
 ```toml
 [tool.sqlty.rules.missing-lock-timeout]
 severity = "ignore"
-max = "2s"
 ```
 
 ```sql migration
@@ -314,6 +313,7 @@ SET lock_timeout = '1s';
 ALTER TABLE events ATTACH PARTITION events_rest DEFAULT;
 -- error: [constraint-scan] "a new partition of `events` scans its default partition `events_rest`"
 CREATE TABLE events_10 PARTITION OF events FOR VALUES FROM ('2026-10-01') TO ('2026-11-01');
+```
 
 ## TRUNCATE CASCADE of a table no foreign key references
 
@@ -630,6 +630,26 @@ TRUNCATE teams CASCADE;
 COMMIT;
 ```
 
+## Dropping an index locks its table
+
+`against.sql`:
+
+```sql
+CREATE TABLE teams (id BIGINT PRIMARY KEY);
+CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);
+CREATE INDEX users_email ON users (email);
+```
+
+```sql migration
+SET lock_timeout = '1s';
+BEGIN;
+ALTER TABLE teams ADD COLUMN name TEXT;
+-- error: [missing-concurrently]
+-- error: [multi-table-lock] "locks `users` while this transaction still holds `teams`"
+DROP INDEX users_email;
+COMMIT;
+```
+
 ## A backfill of a column the code writes the table without
 
 `app/q.py`:
@@ -712,14 +732,6 @@ ALTER TABLE users ADD COLUMN handle TEXT;
 ALTER TABLE users ALTER COLUMN handle SET DEFAULT '';
 -- error:
 UPDATE users SET plan = 'pro', handle = email WHERE id BETWEEN 1 AND 5000;
-```
-
-`app/q.py`:
-
-```python
-from sqlty import SQL
-
-signup = SQL("--sql\nINSERT INTO users (id, email) VALUES (%s, %s)")
 ```
 
 ```sql migration

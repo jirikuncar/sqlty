@@ -1,5 +1,3 @@
-//! Diagnostics and code actions in the terms of the protocol.
-
 use std::str::FromStr;
 
 use lsp_types::{
@@ -14,7 +12,6 @@ use sqlty_sql::diagnostics::Rule;
 use crate::text::LineIndex;
 use crate::{Diagnostic, Document, Severity};
 
-/// The rules reference; each rule is a heading of it.
 const RULES: &str = "https://sqlty.kuncar.dev/reference/rules/";
 
 pub(crate) fn diagnostic(
@@ -49,14 +46,12 @@ pub(crate) fn diagnostic(
                 })
                 .collect()
         }),
-        // Code that can go, which editors fade.
         tags: (Rule::parse(&diagnostic.rule) == Some(Rule::UnusedCte))
             .then(|| vec![DiagnosticTag::UNNECESSARY]),
         ..lsp_types::Diagnostic::default()
     }
 }
 
-/// The fix of each diagnostic in the requested range, while the buffer is the one checked.
 pub(crate) fn quick_fixes(
     document: Option<&Document>,
     params: &CodeActionParams,
@@ -103,7 +98,6 @@ pub(crate) fn quick_fixes(
         .collect()
 }
 
-/// Edits of `uri` that the client drops when the buffer is no longer at `version`.
 pub(crate) fn versioned(
     uri: &Uri,
     version: i32,

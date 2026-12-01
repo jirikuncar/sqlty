@@ -1,4 +1,5 @@
-//! `highlight`: what names resolve to against a schema, which words are functions, and what stays uncolored.
+//! `highlight`: what names resolve to against a schema, which words are functions, and what
+//! stays uncolored.
 
 use sqlty_sql::analyzer::load_schema_with_skipped;
 use sqlty_sql::highlight::{highlight, Highlight};

@@ -1,5 +1,3 @@
-//! A client that drives `sqlty_lsp::run` over an in-memory connection.
-
 #![expect(clippy::unwrap_used, reason = "a broken connection fails the test")]
 
 use std::path::{Path, PathBuf};

@@ -1,6 +1,6 @@
 # Completion
 
-`core.complete_source` lists the table, column and function names that can be typed at a cursor in
+`core.complete_source` lists the table, column and function names and the keywords that can be typed at a cursor in
 a query string. A string gets completion exactly when `sqlty check` checks it. The
 `<CURSOR>` marks where the cursor is; `# completions:` lists `label kind detail`.
 
@@ -32,6 +32,8 @@ fetch_all("SELECT <CURSOR> FROM users", tuple[int, str])
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ## Configured function
@@ -225,6 +227,8 @@ q = "--sql\nSELECT <CURSOR> FROM users u JOIN users v ON u.id = v.id"
 # completions: v.email column v
 # completions: v.id column v
 # completions: v.name column v
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ```python
@@ -232,6 +236,8 @@ q = "--sql\nSELECT <CURSOR> FROM users, users"
 # completions: email column users
 # completions: id column users
 # completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
 ```
 
 ## Columns before FROM
@@ -303,6 +309,60 @@ SELECT r.<CURSOR> FROM recent r
 """
 # completions: amount column r
 # completions: id column r
+```
+
+A CTE with column aliases, a recursive one or a materialized one completes after `FROM` too.
+
+```python
+q = """--sql
+WITH RECURSIVE totals (amount) AS (SELECT total FROM orders),
+kept AS MATERIALIZED (SELECT 1)
+SELECT * FROM <CURSOR>
+"""
+# completions: kept cte -
+# completions: orders table public
+# completions: totals cte -
+# completions: user_names view public
+# completions: users table public
+# completions: pg_attrdef table pg_catalog
+# completions: pg_attribute table pg_catalog
+# completions: pg_available_extension_versions table pg_catalog
+# completions: pg_available_extensions table pg_catalog
+# completions: pg_backend_memory_contexts table pg_catalog
+# completions: ...
+```
+
+A cursor before a quoted name completes in the scope of its own query, as before an
+unquoted one.
+
+```python
+q = """--sql
+WITH named AS (SELECT <CURSOR>"name" AS n FROM users)
+SELECT total FROM orders o
+"""
+# completions: email column users
+# completions: id column users
+# completions: name column users
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
+```
+
+### Before a backtick-quoted name
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+```python
+q = """-- sql
+WITH named AS (SELECT <CURSOR>`name` AS n FROM users)
+SELECT total FROM orders o
+"""
+# completions: email column users
+# completions: id column users
+# completions: name column users
+# completions: DISTINCT keyword -
 ```
 
 ## Functions
@@ -381,7 +441,7 @@ q = "--sql\nSELECT u.low<CURSOR> FROM users u"
 
 ## Does not complete
 
-### Unregistered callee
+An unregistered callee, an f-string and a variable are not queries.
 
 ```python
 def run(query: str) -> None: ...
@@ -390,15 +450,11 @@ run("SELECT <CURSOR> FROM users")
 # completions: None
 ```
 
-### f-string
-
 ```python
 table = "users"
 q = f"--sql\nSELECT <CURSOR> FROM {table}"
 # completions: None
 ```
-
-### Variable
 
 ```python
 query = "SELECT id FROM users"
@@ -406,11 +462,21 @@ run(query<CURSOR>)
 # completions: None
 ```
 
-### Alias position
+## Alias position
 
 ```python
 q = "--sql\nSELECT * FROM users <CURSOR>"
-# completions: None
+# completions: WHERE keyword -
+# completions: JOIN keyword -
+# completions: LEFT JOIN keyword -
+# completions: INNER JOIN keyword -
+# completions: CROSS JOIN keyword -
+# completions: GROUP BY keyword -
+# completions: HAVING keyword -
+# completions: ORDER BY keyword -
+# completions: LIMIT keyword -
+# completions: UNION keyword -
+# completions: ...
 ```
 
 ## Tables by the selected columns
@@ -450,6 +516,10 @@ q = "--sql\nSELECT o.user_id, total, FROM <CURSOR> WHERE"
 # completions: ...
 ```
 
+## Dialects
+
+Names compare without case in MySQL and SQLite, and a table name qualifies its columns.
+
 ### MySQL
 
 ```toml
@@ -462,45 +532,6 @@ q = "-- sql\nSELECT Total FROM <CURSOR>"
 # completions: orders table -
 # completions: user_names view -
 # completions: users table -
-```
-
-### SQLite
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-```
-
-```python
-q = "--sql\nSELECT email FROM <CURSOR>"
-# completions: users table -
-# completions: orders table -
-# completions: user_names view -
-```
-
-### DuckDB
-
-```toml
-[tool.sqlty]
-dialect = "duckdb"
-```
-
-```python
-q = "--sql\nSELECT id, name FROM u<CURSOR>"
-# completions: user_names view -
-# completions: users table -
-# completions: unnest function unnest(list: ANY) -> TABLE
-```
-
-## MySQL and SQLite
-
-Names compare without case, and a table name qualifies its columns.
-
-### MySQL
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
 ```
 
 ```python
@@ -518,17 +549,33 @@ dialect = "sqlite"
 ```
 
 ```python
+q = "--sql\nSELECT email FROM <CURSOR>"
+# completions: users table -
+# completions: orders table -
+# completions: user_names view -
+```
+
+```python
 q = "--sql\nSELECT * FROM US<CURSOR>"
 # completions: user_names view -
 # completions: users table -
 ```
 
-## DuckDB table functions
+### DuckDB
 
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
 ```
+
+```python
+q = "--sql\nSELECT id, name FROM u<CURSOR>"
+# completions: user_names view -
+# completions: users table -
+# completions: unnest function unnest(list: ANY) -> TABLE
+```
+
+Table functions such as `read_csv` complete after `FROM`.
 
 ```python
 q = "--sql\nSELECT * FROM read_cs<CURSOR>"
@@ -564,4 +611,41 @@ q = "--sql\nSELECT * FROM \"Other\".<CURSOR>"
 ```python
 q = "--sql\nSELECT * FROM OTHER.<CURSOR>"
 # completions: lower_table table other
+```
+
+## Quoted table names
+
+A column of a table named in quotes is written with the table's name as the query quotes it.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "quoted_tables.sql"
+```
+
+`quoted_tables.sql`:
+
+```sql
+CREATE TABLE "Order" (id INTEGER, total INTEGER);
+CREATE TABLE "Line" (id INTEGER, qty INTEGER);
+```
+
+```python
+q = "--sql\nSELECT <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
+# completions: "Line".id column line
+# completions: "Line".qty column line
+# completions: "Order".id column order
+# completions: "Order".total column order
+# completions: DISTINCT keyword -
+# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
+```
+
+A quoted name the query gives something else is not the table's.
+
+```python
+q = "--sql\nSELECT 1 AS \"LINE\", <CURSOR> FROM \"Order\" JOIN \"Line\" ON true"
+# completions: "Line".id column line
+# completions: "Line".qty column line
+# completions: "Order".id column order
+# completions: "Order".total column order
 ```

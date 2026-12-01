@@ -867,7 +867,7 @@ function = "GENERATE_SERIES"
 dialects = ["duckdb"]
 argument = ["TIMESTAMPTZ"]
 type = "ARRAY<TIMESTAMPTZ>"
-nullability = "nullable"
+nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): generate_series"
 reasoning = "DuckDB describes generate_series(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('1 day' AS INTERVAL)) as ARRAY<TIMESTAMPTZ>."
 
@@ -2882,7 +2882,7 @@ id = "duckdb.catalog.to-timestamp"
 function = "TO_TIMESTAMP"
 dialects = ["duckdb"]
 type = "TIMESTAMPTZ"
-nullability = "nullable"
+nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_timestamp"
 reasoning = "DuckDB describes to_timestamp(CAST(1 AS DOUBLE)) as TIMESTAMPTZ."
 
