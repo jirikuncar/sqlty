@@ -145,8 +145,9 @@ A field changes type only where nothing else reads it: its struct is declared in
 query's file, the package names the struct only as the row type of `sqlty.SQL` and never
 reads the field, every query scans it from columns of one nullability, and no exported
 name reaches the struct, such as an exported query variable (unless the package is
-`main`). golangci-lint with `run.tests: false` does not see tests, which may read the
-field too. A name in the SQL is fixed when the query is one string literal without
+`main`). The analyzer sees only the files of the current build, so a file behind other
+build tags, or a test when golangci-lint runs with `run.tests: false`, may still read the
+field; so may a conversion of the row to an unnamed struct. `go build` reports each. A name in the SQL is fixed when the query is one string literal without
 escapes. A fix can uncover another, such as a misspelled column of a misspelled table,
 which the next run fixes. `-diff` prints the patch instead of applying it (paths shortened):
 
