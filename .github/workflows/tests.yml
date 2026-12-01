@@ -316,6 +316,12 @@ jobs:
       - name: Build for wasm32-wasip1
         run: cargo build --manifest-path rust/Cargo.toml --target wasm32-wasip1 -p sqlty-sql -p sqlty-python -p sqlty-lsp
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.changes.outputs.lane != 'main'
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/**/go.sum
+
       - name: Run the engine of the docs playground and @sqlty/wasm
         if: needs.changes.outputs.lane != 'main'
         run: |
@@ -323,7 +329,7 @@ jobs:
           node --test --experimental-test-coverage \
             --test-coverage-include='docs/assets/playground/*.js' --test-coverage-include='npm/wasm/*.js' \
             --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=92 \
-            tests/playground.test.mjs tests/ask.test.mjs tests/wasm.test.mjs tests/release.test.mjs tests/typescript.test.mjs
+            tests/playground.test.mjs tests/ask.test.mjs tests/wasm.test.mjs tests/release.test.mjs tests/typescript.test.mjs tests/go.test.mjs
 
       # The workspace links @sqlty/wasm as built above: the plugin runs the engine of its commit.
       - name: Run @sqlty/eslint-plugin

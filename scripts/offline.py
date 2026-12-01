@@ -10,6 +10,8 @@ ON_USE = (
     "assets/vendor/wllama/",
     "assets/vendor/wllama-compat/",
     "assets/vendor/monaco/vs/assets/ts.worker-",
+    "assets/playground/sqlty_go.wasm",
+    "assets/vendor/go/",
 )
 SKIP = ("sw.js", ".integrity", ".md", ".txt")
 

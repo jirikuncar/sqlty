@@ -27,7 +27,8 @@ _, err := pgx.CollectRows(rows, pgx.RowToStructByName[UserPosts])
 ```
 
 `sqlty.SQL[R, P]` keeps your own structs and your own SQL, generates no code, and moves
-the check to `go vet`, before the code runs.
+the check to `go vet`, before the code runs. Try it in the [playground](../playground.md):
+its "Go (go vet)" example runs the analyzer in your browser.
 
 ## The pattern
 
