@@ -1766,8 +1766,8 @@ fn module_ignores(py: Python<'_>, source: &str, version: (u8, u8)) -> Vec<Ignore
 }
 
 /// `query_variants` of the first argument of every call of a plain name in `source`;
-/// `read` is False where the Rust model does not cover what Python computes. None where
-/// Rust does not read the source.
+/// `read` is False where the argument is not built from values `query_variants` follows,
+/// so `check` treats it as dynamic. None where `source` does not parse.
 #[pyfunction]
 fn call_variants(
     py: Python<'_>,
