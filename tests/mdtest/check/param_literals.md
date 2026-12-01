@@ -155,6 +155,39 @@ b = SQL[tuple[int], tuple[Literal[-2, 1]]]("--sql\nSELECT id FROM moves WHERE st
 c = SQL[tuple[int], tuple[Literal[--1]]]("--sql\nSELECT id FROM moves WHERE step = %s")
 ```
 
+### A CHAR(n) column
+
+PostgreSQL drops the trailing spaces of a `CHAR(n)` value before it compares or stores it,
+so `'paid '` is `'paid'`. A column whose values are all `n` characters long has a value
+set; one with values of other lengths keeps `str`, as its values come back padded, and is
+not judged.
+
+```toml
+[tool.sqlty]
+schema = "flags.sql"
+```
+
+`flags.sql`:
+
+```sql
+CREATE TABLE flags (id INTEGER PRIMARY KEY, flag CHAR(4) NOT NULL CHECK (flag IN ('paid', 'open')));
+```
+
+```python
+from typing import Any, Annotated, Literal, LiteralString
+from sqlty import SQL
+
+def fetch_any[T](query: Annotated[LiteralString, SQL], params: Any, form: type[T], /) -> list[T]: ...
+
+a = SQL[tuple[int], tuple[Literal["paid", "open  "]]]("--sql\nSELECT id FROM flags WHERE flag = %s")
+# error: [params-type-mismatch] "tuple[Literal['Paid', ' paid']] item 1 is Literal['Paid', ' paid'] but query parameter 1 is never ' paid', 'Paid'"
+b = SQL[tuple[()], tuple[Literal["Paid", " paid"]]]("--sql\nUPDATE flags SET flag = %s WHERE id = 1")
+
+c = fetch_any("SELECT id FROM flags WHERE flag = %s", ("paid  ",), int)
+# error: [param-type-mismatch] "parameter 1 is ' paid', not one of 'open', 'paid'"
+d = fetch_any("SELECT id FROM flags WHERE flag = %s", (" paid",), int)
+```
+
 ### SQLite
 
 ```toml
