@@ -267,8 +267,8 @@ impl Workspace {
     }
 
     /// Read again what changed on the disk at `paths`, as an editor's file watcher reports
-    /// it: a `.sql` file the settings and schemas; any other file, as a configuration, also
-    /// the set of modules, keeping those still collected (open buffers are their own).
+    /// it, and the modules, which change on the disk unreported: a `.sql` file the settings
+    /// and schemas; any other file, as a configuration, also the set of modules.
     pub fn changed(&mut self, paths: &[PathBuf]) -> Result<(), String> {
         self.directories.clear();
         self.configs
@@ -276,36 +276,41 @@ impl Workspace {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
         self.schemas.age();
-        if paths
+        let collected = if paths
             .iter()
             .all(|path| path.extension().is_some_and(|ext| ext == "sql"))
         {
-            return Ok(());
+            let unread = self.unreadable.iter().map(|(path, _)| path.clone());
+            self.order.iter().cloned().chain(unread).collect()
+        } else {
+            self.discovery.forget();
+            self.collect(self.force_exclude)?
+        };
+        let this = &*self;
+        let read: Vec<_> = pool().install(|| {
+            collected
+                .par_iter()
+                .map(|path| this.decoded(path))
+                .collect()
+        });
+        self.unreadable.clear();
+        let mut order = Vec::new();
+        for (path, read) in collected.into_iter().zip(read) {
+            match read {
+                Ok(text) => {
+                    self.update(&path, &text);
+                    order.push(path);
+                }
+                Err(why) => self.unreadable.push((path, why)),
+            }
         }
-        self.discovery.forget();
-        let collected = self.collect(self.force_exclude)?;
-        let kept: HashSet<&PathBuf> = collected.iter().collect();
-        self.order.retain(|path| kept.contains(path));
-        self.unreadable.retain(|(path, _)| kept.contains(path));
-        if self.order.len() < self.modules.len() {
+        if order.len() < self.modules.len() {
+            let kept: HashSet<&PathBuf> = order.iter().collect();
             self.modules.retain(|path, _| kept.contains(path));
             self.index = None;
             self.configured.clear();
         }
-        let unread: HashSet<PathBuf> = self
-            .unreadable
-            .iter()
-            .map(|(path, _)| path.clone())
-            .collect();
-        for path in collected {
-            if self.modules.contains_key(&path) || unread.contains(&path) {
-                continue;
-            }
-            match self.decoded(&path) {
-                Ok(text) => self.update(&path, &text),
-                Err(why) => self.unreadable.push((path, why)),
-            }
-        }
+        self.order = order;
         Ok(())
     }
 

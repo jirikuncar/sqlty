@@ -1254,6 +1254,8 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
     let names = "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL);";
     let excluded = "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"app/a.py\"]\n";
     change(&mut workspace, "schema.sql", Some(names));
+    fs::write(root.join("app/a.py"), unknown).expect("writes");
+    change(&mut workspace, "schema.sql", Some(names));
     fs::write(root.join("app/c.py"), b"\xff").expect("writes");
     change(&mut workspace, "app/b.py", Some(unknown));
     change(&mut workspace, "pyproject.toml", Some(excluded));
@@ -1264,7 +1266,8 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
         steps,
         [
             (0, vec![vec!["stale-rewrite"]]),
-            (1, vec![vec!["stale-rewrite"], unknown.clone()]),
+            (0, vec![unknown.clone()]),
+            (1, vec![unknown.clone(), unknown.clone()]),
             (1, vec![unknown]),
             (1, vec![]),
         ]
