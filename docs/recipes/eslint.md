@@ -87,7 +87,7 @@ Each interpolation is a parameter (`$1`, `$2`, ...). JavaScript has no type
 arguments, so a `.js` file gets the SQL problems only.
 
 A type alias or interface of the same file is read as the type it names, so queries that
-return the same row can share one:
+return the same row can share one. Its keys follow the query's columns, in their order:
 
 ```ts
 type User = { id: number; name: string; email: string | null };
@@ -134,5 +134,6 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 - PostgreSQL only for now.
 - A template that interpolates another `sql` fragment or call is skipped.
 - The types of interpolated values are not checked against their parameters.
-- A row type imported from another file, or an interface that extends another, is not
-  checked.
+- A row type imported from another file, a class, an enum, a generic type or an interface
+  that extends another or is declared twice is not checked.
+- The playground reads type arguments as written, not the aliases they name.

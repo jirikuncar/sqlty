@@ -42,7 +42,8 @@ tester.run("check-sql", rule, {
       code: `type Id = string;
         type User = { id: Id; name: string; email: string | null };
         interface Named {
-          name: string
+          /** a person's name */
+          name: string // never empty
         }
         sql<User[]>\`SELECT id, name, email FROM users\`;
         sql<Named[]>\`SELECT name FROM users\`;`,
@@ -51,6 +52,14 @@ tester.run("check-sql", rule, {
       name: "an imported row type is not judged",
       options: options(),
       code: 'import type { User } from "./types"; sql<User>`SELECT id, name, email FROM users`',
+    },
+    {
+      name: "a qualified, merged or class row type is not judged",
+      options: options(),
+      code: `import type * as T from "./types";
+        interface Merged { id: number } interface Merged { name: string }
+        class Row { id = 0 }
+        sql<T.User>\`SELECT id FROM users\`; sql<Merged>\`SELECT id FROM users\`; sql<Row>\`SELECT id FROM users\`;`,
     },
     {
       name: "an interface that extends another is not judged",
@@ -90,6 +99,13 @@ tester.run("check-sql", rule, {
       code: "type User = { id: number }; sql<User[]>`SELECT id FROM users`",
       output: "type User = { id: number }; sql<{ id: string }[]>`SELECT id FROM users`",
       errors: [{ messageId: "incorrectTypeAnnotation" }],
+    },
+    {
+      name: "a parameter does not hide the type of its name, nor an alias itself",
+      options: options(),
+      code: "type User = { id: number }; type Loop = Loop[]; (User) => sql<User>`SELECT id FROM users`; sql<Loop>`SELECT id FROM users`",
+      output: "type User = { id: number }; type Loop = Loop[]; (User) => sql<{ id: string }>`SELECT id FROM users`; sql<{ id: string }>`SELECT id FROM users`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }, { messageId: "incorrectTypeAnnotation" }],
     },
     {
       name: "a union alias in an array keeps its grouping",

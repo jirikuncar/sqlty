@@ -44,6 +44,9 @@ export default [
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
 | `enforceType` | `fix` (default) or `suggest` |
 
+A row type can be a type alias or interface of the same file, such as `sql<User[]>`; one
+imported from another file is not checked.
+
 Interpolations are parameters (`$1`, `$2`, ...). A template that interpolates another
 `sql` fragment or call is skipped.
 
