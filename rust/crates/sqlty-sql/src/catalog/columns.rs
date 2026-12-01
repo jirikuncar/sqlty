@@ -1,8 +1,3 @@
-//! Columns as the loader holds them before resolution: declared types, `CHECK`-derived
-//! allowed values and nullability.
-//!
-//! Nothing here looks types up in the catalog; [`super::resolve`] does that.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
@@ -26,35 +21,20 @@ pub(super) struct RawColumn {
     pub(super) ident: String,
     pub(super) ty: DataType,
     pub(super) not_null: bool,
-    /// An INSERT that leaves it out still gives it a value: a `DEFAULT`, `serial`,
-    /// identity, generated or auto-increment column, or SQLite's rowid.
     pub(super) has_default: bool,
-    /// The `DEFAULT` an INSERT that leaves the column out writes.
     pub(super) default: Option<Box<Expr>>,
-    /// What few columns have, behind one pointer: the loader holds several copies of each.
     pub(super) rare: Option<Box<Rare>>,
-    /// Part of the primary key, which keeps it `NOT NULL` whatever a MySQL `MODIFY` says.
     pub(super) primary_key: bool,
-    /// Where it stands in the primary key, which a `REFERENCES` without columns follows.
     pub(super) key_position: usize,
-    /// The values a `CHECK` constraint limits the column to, when it lists them.
     pub(super) values: Option<Vec<Value>>,
-    /// Compared with a collation that may equate different strings (`NOCASE`, `_ci`):
-    /// the stored values are not the ones a `CHECK` or a domain lists.
     pub(super) collated: bool,
-    /// MySQL's `INVISIBLE`: left out of `SELECT *`.
     pub(super) invisible: bool,
-    /// The statement that last defined it; empty until [`Loader::set_relation`] stamps it.
-    ///
-    /// [`Loader::set_relation`]: super::loader::Loader::set_relation
     pub(super) at: std::ops::Range<u32>,
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Rare {
-    /// The expression a generated column is computed from.
     pub(super) generated: Option<Expr>,
-    /// What `COMMENT ON COLUMN` or MySQL's `COMMENT '...'` says of it.
     pub(super) comment: Option<Box<str>>,
 }
 
@@ -67,7 +47,6 @@ impl RawColumn {
         self.rare.as_ref()?.comment.as_deref()
     }
 
-    /// Set what [`Rare`] holds, dropping the box once it holds nothing.
     pub(super) fn set_rare(&mut self, change: impl FnOnce(&mut Rare)) {
         let mut rare = self.rare.take().map(|rare| *rare).unwrap_or_default();
         change(&mut rare);
@@ -82,7 +61,6 @@ impl RawColumn {
     }
 }
 
-/// What constraints say about a column's values.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Checks<'a> {
     pub(super) values: Option<&'a [Value]>,
@@ -90,8 +68,6 @@ pub(super) struct Checks<'a> {
 }
 
 impl Checks<'_> {
-    /// The Python type of a column: its `CHECK` values narrow a `Literal`, a collation
-    /// removes the ones a domain gave (an enum's labels are exact either way).
     pub(super) fn apply(
         self,
         python: Option<String>,
@@ -105,7 +81,6 @@ impl Checks<'_> {
     }
 }
 
-/// Whether a collation name may equate different strings; `BINARY`, `C` and `POSIX` do not.
 pub(super) fn loose_collation(name: &ObjectName) -> bool {
     let last = name.0.last().map(|part| {
         part.to_string()
@@ -119,7 +94,6 @@ pub(super) fn loose_collation(name: &ObjectName) -> bool {
 }
 
 pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
-    // `serial` is an integer with a sequence default, which SQLite only names.
     let serial = match &column.data_type {
         DataType::Custom(name, _) => match parts(name, dialect).last().map(String::as_str) {
             Some("serial" | "serial4") => Some(DataType::Integer(None)),
@@ -169,7 +143,6 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
             _ => false,
         });
     let name = fold(&column.name, dialect);
-    // MySQL before 8.0.16 parses `CHECK` and ignores it.
     let collated = column.options.iter().any(
         |option| matches!(&option.option, ColumnOption::Collation(name) if loose_collation(name)),
     );
@@ -229,7 +202,6 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
     raw
 }
 
-/// Narrow `existing` by the values of another `CHECK`.
 pub(super) fn add_values(existing: &mut Option<Vec<Value>>, found: Option<Vec<Value>>) {
     *existing = match (existing.take(), found) {
         (Some(a), Some(b)) => Some(values::intersect(a, &b)),
@@ -237,14 +209,12 @@ pub(super) fn add_values(existing: &mut Option<Vec<Value>>, found: Option<Vec<Va
     };
 }
 
-/// Apply a table-level `CHECK` to the column it limits.
 pub(super) fn apply_check(columns: &mut [RawColumn], expr: &Expr, dialect: SqlDialect) {
     for (at, found) in checked(columns, expr, dialect) {
         add_values(&mut columns[at].values, Some(found));
     }
 }
 
-/// Whether [`apply_check`] would change a column.
 pub(super) fn check_narrows(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> bool {
     checked(columns, expr, dialect)
         .into_iter()
@@ -255,8 +225,6 @@ pub(super) fn check_narrows(columns: &[RawColumn], expr: &Expr, dialect: SqlDial
         })
 }
 
-/// The columns a `CHECK` limits, by position, and the values it limits each to. Only the
-/// columns `expr` names are read, so a check per column of a wide table stays cheap.
 fn checked(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> Vec<(usize, Vec<Value>)> {
     if dialect == SqlDialect::MySql {
         return Vec::new();
@@ -282,9 +250,6 @@ fn checked(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> Vec<(usiz
     columns.iter().enumerate().filter_map(limits).collect()
 }
 
-/// Whether `check` ties columns to a discriminator, the only `CHECK` narrowing reads: an
-/// `OR` of `AND`s of `col = constant`, `col IN (constants)` and `col IS [NOT] NULL`, with
-/// both a value and a NULL test. `NOT IN` is read too: it is the `ELSE` of a `CASE`.
 fn discriminates(check: &Expr) -> bool {
     fn leaves<'e>(expr: &'e Expr, into: &mut Vec<&'e Expr>) {
         match expr {
@@ -325,15 +290,11 @@ fn discriminates(check: &Expr) -> bool {
     values && nulls
 }
 
-/// `check` in the form [`discriminates`] reads, when it ties columns to a discriminator:
-/// a `CASE` over the values of one column is an `OR` of its arms, and `num_nonnulls(a, b)
-/// = 1` (or `num_nulls`) an `OR` of the ways that many columns are set.
 pub(super) fn discriminating(check: &Expr) -> Option<Expr> {
     let check = expanded(check)?;
     discriminates(&check).then_some(check)
 }
 
-/// [`discriminating`] before it is judged; `None` for a `CASE` or count it cannot expand.
 #[recursive::recursive]
 fn expanded(expr: &Expr) -> Option<Expr> {
     Some(match expr {
@@ -366,10 +327,6 @@ fn expanded(expr: &Expr) -> Option<Expr> {
 
 const MAX_WHENS: usize = 32;
 
-/// A `CASE` that picks its arm by the value of one column, as the `OR` of each arm's values
-/// `AND` its result, when no value is listed twice: a row takes the first arm it matches,
-/// and a row no `WHEN` matches passes (`ELSE NULL`) or takes `ELSE`. At most
-/// [`MAX_WHENS`] arms, which keeps the `OR` it becomes shallow.
 fn cased(
     operand: Option<&Expr>,
     conditions: &[CaseWhen],
@@ -433,9 +390,6 @@ fn cased(
     })
 }
 
-/// `num_nonnulls(a, b) = n` or `num_nulls(a, b) = n` as the `OR` of the ways `n` of the
-/// columns are set (or NULL), each an `AND` of `IS [NOT] NULL`. At most five columns, so
-/// at most ten arms.
 fn counted(call: &Expr, count: &Expr) -> Option<Expr> {
     let Expr::Function(func) = call else {
         return None;
@@ -489,7 +443,6 @@ fn counted(call: &Expr, count: &Expr) -> Option<Expr> {
         })
 }
 
-/// `guard AND result`, or `guard` alone when `result` is `TRUE`.
 fn guarded(guard: Expr, result: Expr) -> Expr {
     if let Expr::Value(ValueWithSpan {
         value: SqlValue::Boolean(true),
@@ -514,9 +467,6 @@ fn in_list(column: &Expr, list: Vec<Expr>, negated: bool) -> Expr {
     }
 }
 
-/// The groups of columns a `CHECK` keeps at least one of non-null, conjunct by conjunct:
-/// `num_nonnulls(a, b) = 1` (or `>= 1`, `> 0`), `num_nulls(a, b) = 0` (each of them on its
-/// own), `a IS NOT NULL OR b IS NOT NULL`. MySQL before 8.0.16 ignores `CHECK`.
 pub(super) fn nonnull_groups(expr: &Expr, dialect: SqlDialect) -> Vec<Vec<String>> {
     use sqlparser::ast::BinaryOperator::{And, Eq, Gt, GtEq, Lt, LtEq, Or};
 
@@ -560,7 +510,6 @@ pub(super) fn nonnull_groups(expr: &Expr, dialect: SqlDialect) -> Vec<Vec<String
                 right,
             } => stack.extend([&**left, &**right]),
             Expr::BinaryOp { left, op, right } if matches!(op, Eq | Gt | GtEq | Lt | LtEq) => {
-                // `n < num_nonnulls(...)` reads as `num_nonnulls(...) > n`.
                 let (call, op, n) = match (count(left), count(right)) {
                     (Some(call), None) => (call, op.clone(), number(right)),
                     (None, Some(call)) => (
@@ -619,10 +568,6 @@ pub(super) fn nonnull_groups(expr: &Expr, dialect: SqlDialect) -> Vec<Vec<String
     groups
 }
 
-/// The Python type of a column of `sql_type` that a `CHECK` limits to `checked`: a
-/// `Literal` of at most [`values::MAX_VALUES`] strings for a text column, or a `CHAR(n)`
-/// one whose values are all `n` characters long, or integers for an integer column.
-/// `python` (an enum's `Literal`) is kept, and narrowed by `checked`.
 pub(super) fn narrowed(
     python: Option<String>,
     sql_type: &str,
@@ -641,7 +586,6 @@ pub(super) fn narrowed(
     let name = sql_type.split(['(', '<']).next().unwrap_or_default().trim();
     let fits = match checked.first()? {
         Value::Str(_) if name == "CHAR" => {
-            // A `CHAR(n)` value shorter than `n` comes back padded with spaces.
             let width = match sql_type.split_once('(') {
                 Some((_, n)) => n.trim_end_matches(')').parse().ok(),
                 None => Some(1),
@@ -663,7 +607,6 @@ pub(super) fn narrowed(
     }
 }
 
-/// Add each of `added`, or replace the same-named one in place (inherited columns merge).
 pub(super) fn merge_columns(
     columns: &mut Vec<RawColumn>,
     added: impl IntoIterator<Item = RawColumn>,
@@ -690,8 +633,6 @@ pub(super) fn merge_columns(
     }
 }
 
-/// Whether a column of this type is SQLite's rowid when it is the primary key: only the
-/// type name `INTEGER`, not `INT`.
 pub(super) fn is_rowid_type(ty: &DataType) -> bool {
     matches!(ty, DataType::Integer(None))
 }
@@ -721,7 +662,6 @@ pub(super) fn mark_primary_key(
     }
 }
 
-/// A key column of a SQLite table that may hold NULL.
 pub(super) fn mark_loose_primary_key(
     columns: &mut [RawColumn],
     expr: &Expr,
@@ -738,7 +678,6 @@ fn is_named(column: &RawColumn, expr: &Expr, dialect: SqlDialect) -> bool {
     matches!(expr, Expr::Identifier(i) if column.name == fold(i, dialect))
 }
 
-/// The key a `UNIQUE` constraint or index declares, when every part of it is a column.
 pub(super) fn unique_key(
     name: Option<&Ident>,
     columns: &[IndexColumn],

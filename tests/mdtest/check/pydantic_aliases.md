@@ -17,82 +17,55 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Field alias matches the column name
+## Field aliases
 
-```python
-from pydantic import BaseModel, Field
-from sqlty import SQL
-
-class User(BaseModel):
-    user_id: int = Field(alias="id")
-    name: str
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## A column named after the field is not accepted
-
-```python
-from pydantic import BaseModel, Field
-from sqlty import SQL
-
-class User(BaseModel):
-    user_id: int = Field(alias="id")
-    name: str
-
-# error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
-query = SQL[User]("--sql\nSELECT name FROM users")
-```
-
-## The alias is required when the query omits it
-
-```python
-from pydantic import BaseModel, Field
-from sqlty import SQL
-
-class User(BaseModel):
-    user_id: int = Field(alias="id")
-    name: str
-
-# error: [typeddict-key-mismatch] "User has no field for query column 'user_id'"
-# error: [typeddict-key-mismatch] "User.id is required but missing from query"
-query = SQL[User]("--sql\nSELECT id::INTEGER AS user_id, name FROM users")
-```
-
-## validation_alias and Annotated metadata
+The query column is the field's alias, not the field's name. A column named after the
+field is not accepted, and the alias is required when the query omits it.
+`validation_alias` and `Annotated` metadata count the same, `populate_by_name`
+accepts either name, and `AliasChoices` and `alias_generator` leave the names unknown.
 
 ```python
 from typing import Annotated
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 from sqlty import SQL
 
 class User(BaseModel):
+    user_id: int = Field(alias="id")
+    name: str
+
+class Validated(BaseModel):
     user_id: Annotated[int, Field(validation_alias="id")]
     full_name: str = Field(validation_alias="name")
 
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## populate_by_name accepts either name
-
-```python
-from pydantic import BaseModel, ConfigDict, Field
-from sqlty import SQL
-
-class User(BaseModel):
+class Both(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     user_id: int = Field(alias="id")
     name: str
 
-# error:
+class Choice(BaseModel):
+    user_id: int = Field(validation_alias=AliasChoices("id", "uid"))
+    name: str
+
+class Camel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
+    created_at: str
+
 by_alias = SQL[User]("--sql\nSELECT id, name FROM users")
-# error:
-by_name = SQL[User]("--sql\nSELECT id AS user_id, name FROM users")
+# error: [column-count-mismatch] "User has 2 required fields but query returns 1 columns"
+by_field = SQL[User]("--sql\nSELECT name FROM users")
+# error: [typeddict-key-mismatch] "User has no field for query column 'user_id'"
+# error: [typeddict-key-mismatch] "User.id is required but missing from query"
+omitted = SQL[User]("--sql\nSELECT id::INTEGER AS user_id, name FROM users")
+validated = SQL[Validated]("--sql\nSELECT id, name FROM users")
+populated_alias = SQL[Both]("--sql\nSELECT id, name FROM users")
+populated_name = SQL[Both]("--sql\nSELECT id AS user_id, name FROM users")
+choice = SQL[Choice]("--sql\nSELECT id, name FROM users")
+choice_other = SQL[Choice]("--sql\nSELECT name, email FROM users")
+camel = SQL[Camel]("--sql\nSELECT created_at, name FROM users")
 ```
 
-## Aliased field type is still checked
+The type of an aliased field is still checked:
 
 ```python
 from pydantic import BaseModel, Field
@@ -105,33 +78,17 @@ class User(BaseModel):
 query = SQL[User]("--sql\nSELECT id FROM users")
 ```
 
-## AliasChoices and alias_generator leave the names unknown
+## Undeclared columns
+
+`extra="forbid"` rejects them, also as a class `Config`. `ignore` is the default: the
+column is fetched and dropped, and still reported. `extra="allow"` keeps them. So may a
+config not read from source: a shared constant, a spread and an inherited config. A model
+nested in a JSON column reads its keys as a row reads columns: by alias, with undeclared
+keys reported unless the model allows them.
 
 ```python
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
-from pydantic.alias_generators import to_camel
-from sqlty import SQL
-
-class Choice(BaseModel):
-    user_id: int = Field(validation_alias=AliasChoices("id", "uid"))
-    name: str
-
-class Camel(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
-    created_at: str
-
-# error:
-a = SQL[Choice]("--sql\nSELECT id, name FROM users")
-# error:
-b = SQL[Choice]("--sql\nSELECT name, email FROM users")
-# error:
-c = SQL[Camel]("--sql\nSELECT created_at, name FROM users")
-```
-
-## extra="forbid" rejects undeclared columns
-
-```python
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated, LiteralString
+from pydantic import BaseModel, ConfigDict, Field
 from sqlty import SQL
 
 class User(BaseModel):
@@ -140,61 +97,13 @@ class User(BaseModel):
 
 # error: [typeddict-key-mismatch] "User has no field for query column 'name'"
 query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
 
-## Class Config with extra = "forbid"
+# `extra="allow"` keeps the columns, also from a shared constant, a spread and an inherited config.
+CONFIG = ConfigDict(extra="allow")
 
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class User(BaseModel):
-    id: int
-
-    class Config:
-        extra = "forbid"
-
-# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## extra="ignore" reports undeclared columns
-
-`ignore` is the default: the column is fetched and dropped.
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-class User(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: int
-
-# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## extra="allow" keeps undeclared columns
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-class User(BaseModel):
+class Allowing(BaseModel):
     model_config = ConfigDict(extra="allow")
     id: int
-
-# error:
-query = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-## A config not read from source may allow undeclared columns
-
-```python
-from pydantic import BaseModel, ConfigDict
-from sqlty import SQL
-
-CONFIG = ConfigDict(extra="allow")
 
 class Shared(BaseModel):
     model_config = CONFIG
@@ -210,22 +119,12 @@ class Base(BaseModel):
 class Child(Base):
     id: int
 
-# error:
-a = SQL[Shared]("--sql\nSELECT id, name FROM users")
-b = SQL[Spread]("--sql\nSELECT id, name FROM users")
-c = SQL[Child]("--sql\nSELECT id, name FROM users")
-```
+allowing = SQL[Allowing]("--sql\nSELECT id, name FROM users")
+shared = SQL[Shared]("--sql\nSELECT id, name FROM users")
+spread = SQL[Spread]("--sql\nSELECT id, name FROM users")
+child = SQL[Child]("--sql\nSELECT id, name FROM users")
 
-## Extra keys of a JSON object built into a model
-
-A model nested in a JSON column reads its keys as a row reads columns: by alias, with
-undeclared keys reported unless the model allows them.
-
-```python
-from typing import Annotated, LiteralString
-from pydantic import BaseModel, ConfigDict, Field
-from sqlty import SQL
-
+# A model nested in a JSON column reads its keys by alias.
 def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> T: ...
 
 class Info(BaseModel):
@@ -256,4 +155,30 @@ aliased = fetch_one("SELECT jsonb_build_object('name', 'a'::TEXT) AS info", Alia
 # error: [typeddict-key-mismatch] "Info has no field for query column 'id'"
 # error: [typeddict-key-mismatch] "Info has no field for query column 'password_hash'"
 user = fetch_one("SELECT 1::INTEGER AS id, 'a'::TEXT AS name, 'x'::TEXT AS password_hash", Info)
+```
+
+```python
+from pydantic import BaseModel
+from sqlty import SQL
+
+class User(BaseModel):
+    id: int
+
+    class Config:
+        extra = "forbid"
+
+# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
+query = SQL[User]("--sql\nSELECT id, name FROM users")
+```
+
+```python
+from pydantic import BaseModel, ConfigDict
+from sqlty import SQL
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: int
+
+# error: [typeddict-key-mismatch] "User has no field for query column 'name'"
+query = SQL[User]("--sql\nSELECT id, name FROM users")
 ```

@@ -1,9 +1,5 @@
-"""The name rules the engine reports are registered, on by default."""
-
 from tests._core_views import NAME_RULES, RULES
 
-# SQL the database rejects is an error; SQL sqlty can't type is a warning. unproven-join
-# is off, as a schema without keys would report every join, and entity-mismatch is opt-in.
 DEFAULTS = {
     "missing-where": "warn",
     "unknown-table": "error",

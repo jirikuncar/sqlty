@@ -1,5 +1,3 @@
-// What the ESLint rule and the docs playground share: a tagged template as offsets into its
-// source, checked by the engine's `query` op. No ESLint, no Node.js.
 import { drivers, tsType } from "./types.js";
 
 export { drivers, tsType };

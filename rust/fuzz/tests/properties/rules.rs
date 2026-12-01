@@ -1,6 +1,3 @@
-//! The query shape rules added since 0.8.0 against a model of the one defect each case holds,
-//! and with `SQLTY_PG_DSN` against PostgreSQL rejecting exactly the queries with a defect.
-
 use std::collections::BTreeSet;
 use std::sync::{LazyLock, Mutex};
 
@@ -9,8 +6,6 @@ use proptest::prelude::*;
 use crate::draw::{check, Draw};
 use crate::engine;
 
-/// The rules this property models, each with the SQLSTATEs and message parts PostgreSQL
-/// rejects its defect with; `unused-cte` it accepts.
 const RULES: [(&str, &[(&str, &str)]); 5] = [
     (
         "position-out-of-range",
@@ -28,8 +23,6 @@ const RULES: [(&str, &[(&str, &str)]); 5] = [
     ("unused-cte", &[]),
 ];
 
-/// Built-ins with one overload count each: their argument literals and the counts they take,
-/// `None` for no most.
 const FUNCTIONS: [(&str, [&str; 3], usize, Option<usize>); 7] = [
     ("lower", ["'a'", "'b'", "'c'"], 1, Some(1)),
     ("md5", ["'a'", "'b'", "'c'"], 1, Some(1)),
@@ -69,7 +62,6 @@ struct Case {
     defect: Option<Defect>,
 }
 
-/// A relation the select reads: how the query names it and its column names.
 struct Source {
     text: String,
     name: String,
@@ -80,7 +72,6 @@ struct Query<'d, 'b> {
     d: &'d mut Draw<'b>,
     tables: Vec<(String, usize)>,
     defect: Option<Defect>,
-    /// The defect is written once, at the first place that can hold it.
     placed: bool,
 }
 
@@ -91,7 +82,6 @@ impl Query<'_, '_> {
         here
     }
 
-    /// Whether the defect still has to go here, at its last chance.
     fn force(&mut self, defect: Defect) -> bool {
         let here = self.defect == Some(defect) && !self.placed;
         self.placed |= here;
@@ -102,8 +92,6 @@ impl Query<'_, '_> {
         (0..width).map(|i| format!("c{i}")).collect()
     }
 
-    /// A table, a subquery, `VALUES`, a table function or a CTE, as
-    /// `name AS a{at} [(y0, ...)]`.
     fn source(&mut self, at: usize, cte: Option<&(String, Vec<String>)>, last: bool) -> Source {
         let (text, mut columns) = match self.d.int(0, 5) {
             _ if cte.is_some() => cte
@@ -151,8 +139,6 @@ impl Query<'_, '_> {
         }
     }
 
-    /// `SELECT ... FROM ...` with `width` items `c0, ...`, or a number of its own when `width`
-    /// is 0, reading each of `ctes`.
     fn select(
         &mut self,
         ctes: &[(String, Vec<String>)],
@@ -191,7 +177,6 @@ impl Query<'_, '_> {
         let mut text = format!("SELECT {} FROM {}", items.join(", "), from.join(", "));
         let wrong = self.place(Defect::GroupBy) || (top && self.force(Defect::GroupBy));
         if wrong || self.d.int(0, 3) == 0 {
-            // An input column of the same name would win over an output name.
             let mut positions: Vec<String> = self
                 .d
                 .shuffle((1..=width).collect())
@@ -207,7 +192,6 @@ impl Query<'_, '_> {
         (text, width)
     }
 
-    /// `length(f(...))` of a built-in, with an argument count it takes unless `wrong`.
     fn call(&mut self, wrong: bool) -> String {
         let (name, arguments, low, high) = self.d.pick(&FUNCTIONS);
         let count = match (wrong, high) {
@@ -219,8 +203,6 @@ impl Query<'_, '_> {
         format!("length({name}({}))", passed.join(", "))
     }
 
-    /// Position `at` of the select list, as itself or in parentheses, or, where an expression
-    /// may stand, as one of it or the name of its column.
     fn position(&mut self, at: usize, expression: bool) -> String {
         match self.d.int(0, 5) {
             0 => format!("({at})"),
@@ -230,7 +212,6 @@ impl Query<'_, '_> {
         }
     }
 
-    /// A position that names no column, in the forms PostgreSQL reads as one.
     fn out_of_range(&mut self, width: usize) -> String {
         match self.d.int(0, 3) {
             0 => "0".to_string(),
@@ -247,8 +228,6 @@ impl Query<'_, '_> {
             Some(Defect::UnusedCte) => self.d.int(1, 2),
             _ => self.d.int(0, 2),
         };
-        // The unused CTE is read by no later one and not by the statement; the others by the
-        // statement and some later ones.
         let unused = (self.defect == Some(Defect::UnusedCte)).then(|| self.d.int(0, count - 1));
         for i in 0..count {
             text.push_str(if i == 0 { "WITH " } else { ", " });
@@ -305,7 +284,6 @@ impl Query<'_, '_> {
         text.push_str(&bodies.join(" "));
         let wrong = self.defect == Some(Defect::OrderBy);
         if wrong || self.d.int(0, 3) == 0 {
-            // A set operation orders by output columns only.
             let expression = bodies.len() == 1;
             let mut positions: Vec<String> = self
                 .d
@@ -358,7 +336,6 @@ fn cases(d: &mut Draw<'_>) -> Case {
     }
 }
 
-/// The modeled rules `sqlty check` reports for the query.
 fn found(case: &Case) -> (BTreeSet<&'static str>, Vec<(&'static str, String)>) {
     let schema = engine::schema(&case.schema, "postgres");
     let source = format!("q = \"\"\"--sql\n{}\"\"\"\n", case.query);
@@ -388,8 +365,6 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
     Some(Mutex::new(client))
 });
 
-/// With `SQLTY_PG_DSN`, PostgreSQL prepares each query: it accepts the queries without a
-/// defect and those with an unused CTE, and rejects the others as the rule page says.
 #[test]
 fn server_rejects_the_query_shapes_the_rules_report() {
     let Some(server) = SERVER.as_ref() else {

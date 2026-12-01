@@ -142,7 +142,6 @@ fn checks_the_calls_of_a_helper_annotated_in_the_project() {
     assert_eq!(rules(&found), ["unknown-column"]);
 }
 
-/// `Tree`, where each path in `targets` is a link to the file it names.
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,

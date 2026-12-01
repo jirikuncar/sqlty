@@ -1,5 +1,3 @@
-//! Shell globs as Python's `fnmatch` and `glob` read them, translated to `regex`.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -125,7 +123,6 @@ impl Excludes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 
-    /// `globs` compiled, once per set.
     pub(crate) fn compiled(&self, globs: &[String]) -> Globs {
         let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = cache.get(globs) {
@@ -155,8 +152,6 @@ fn matchers(globs: &[String]) -> (Regex, Regex) {
     (compile(names), compile(paths))
 }
 
-/// A translated glob, however long: `translate` escapes all but the classes it writes, and
-/// `fnmatch` has no size limit either.
 #[expect(clippy::expect_used, reason = "a translated glob is a valid pattern")]
 fn compile(pattern: &str) -> Regex {
     RegexBuilder::new(pattern)
@@ -165,7 +160,6 @@ fn compile(pattern: &str) -> Regex {
         .expect("a translated glob")
 }
 
-/// [`path`] of `pattern` anchored at the start, compiled once per pattern.
 pub(crate) fn path_prefix(pattern: &str) -> Arc<Regex> {
     static CACHE: LazyLock<Mutex<HashMap<String, Arc<Regex>>>> = LazyLock::new(Mutex::default);
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -177,7 +171,6 @@ pub(crate) fn path_prefix(pattern: &str) -> Arc<Regex> {
     compiled
 }
 
-/// A class that matches nothing; `regex` has no `(?!)`.
 const NEVER: &str = "[^\\s\\S]";
 
 fn translate(pattern: &str, star: &str, any: &str) -> String {
@@ -219,8 +212,6 @@ fn translate(pattern: &str, star: &str, any: &str) -> String {
     found
 }
 
-/// The class of the set `stuff`, the characters between `[` and `]`, as `fnmatch` reads
-/// it: `a-z` a range, a range that runs backwards dropped, an empty set matching nothing.
 fn set(stuff: &[char]) -> String {
     let negated = stuff.first() == Some(&'!');
     let body = &stuff[usize::from(negated)..];

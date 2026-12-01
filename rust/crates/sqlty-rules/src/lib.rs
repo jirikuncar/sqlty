@@ -81,7 +81,8 @@ impl Rule {
     }
 }
 
-/// A set of rules, one bit each.
+/// The rules a config enables or a comment suppresses, one bit each: `Copy` and buildable
+/// in a `const`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RuleSet(u128);
 
@@ -89,7 +90,7 @@ impl RuleSet {
     /// The set with no rule.
     pub const EMPTY: RuleSet = RuleSet(0);
 
-    /// The set and `rule`.
+    /// The set with `rule` added, usable where [`RuleSet::insert`] is not: in a `const`.
     pub const fn with(self, rule: Rule) -> Self {
         RuleSet(self.0 | (1 << rule as u8))
     }

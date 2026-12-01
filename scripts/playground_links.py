@@ -1,14 +1,3 @@
-"""Link each Python example of a ``make docs`` build to the playground, with its session.
-
-    python3 scripts/playground_links.py site
-
-An example is read as its mdtest is (``tests/_mdtest``): the ``toml`` config and the schema
-files of its heading and the headings above, and the Python blocks before it in its
-section back to the last one with assertions. Assertion comments are dropped, since the
-playground shows the diagnostics itself. An example that needs what the playground can't
-hold, a helper module or a config key that reads files, gets no link.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -60,7 +49,6 @@ def main() -> None:
 
 
 def link(html: str, sessions: list[dict[str, str] | None], root: str) -> str:
-    """``html`` with a playground link after the ``i``-th Python block that has a session."""
     found = iter(sessions)
 
     def linked(block: re.Match[str]) -> str:
@@ -75,7 +63,6 @@ def link(html: str, sessions: list[dict[str, str] | None], root: str) -> str:
 
 
 def examples(text: str) -> list[dict[str, str] | None]:
-    """The session of each Python block of a page, in order; ``None`` when it has none."""
     lines = text.splitlines()
     scopes: list[tuple[int, dict[str, Any], dict[str, str]]] = [(0, {}, {})]
     setup: list[str] = []
@@ -147,13 +134,11 @@ def session(
 
 
 def strip(line: str) -> str:
-    """``line`` without a trailing ``# error:`` assertion."""
     match = _TRAILING_ERROR.match(line)
     return match.group(1) if match else line
 
 
 def encode(session: dict[str, str]) -> str:
-    """The hash ``share.js`` decodes: the session's JSON, deflated, as base64url."""
     deflated = zlib.compress(json.dumps(session).encode())
     return base64.urlsafe_b64encode(deflated).decode().rstrip("=")
 

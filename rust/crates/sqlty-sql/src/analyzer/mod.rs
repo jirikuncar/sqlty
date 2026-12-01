@@ -123,8 +123,6 @@ impl SchemaColumn {
         }
     }
 
-    /// The column's name as a result column: its spelling in the schema, without quotes.
-    /// MySQL and SQLite keep the declared case; PostgreSQL folds an unquoted name.
     fn output_name(&self) -> String {
         let ident = self.ident.as_str();
         let unquoted =
@@ -143,5 +141,4 @@ impl SchemaColumn {
 /// `("limit", name)` of what the schema's size limits leave unknown.
 pub type SkippedObject = (&'static str, String);
 
-/// The analyzer's internal results; nothing fails inference, a type is unknown instead.
 type Inferred<T> = Result<T, std::convert::Infallible>;

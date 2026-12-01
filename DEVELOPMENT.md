@@ -39,6 +39,7 @@ runs only it). Each runs when the files it depends on change:
 | `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
+| `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
@@ -210,6 +211,20 @@ database rejects is skipped, with the reason.
 - `input`: with `SQLTY_PG_DSN`, text `param-type-mismatch` rejects for a parameter type,
   `pg_input_is_valid` rejects too, and for decimal numbers, `boolean` and `uuid` it rejects
   all the server does.
+- `checks`: generated modules (row types of every kind over a small schema, helper and
+  driver calls, t-strings, `SQL[R, P]`), packages re-exporting helpers and types in
+  cycles, registered helpers and functions binding query parts in every block kind are
+  checked without a panic.
+- `unparse`, `comments`, `facts`, `templates`: Rust's `ast.unparse`, `# sqlty: ignore`
+  comments, module facts (calls, imports, `typing` aliases, `X[Any](...)`) and t-string
+  queries against what Python's `ast`, `tokenize` and `compile` read.
+- `bases`: a class of one to three real bases has a known row type exactly where
+  CPython's `type()` builds it.
+- `compose`: `psycopg.sql` compositions against psycopg rendering them.
+- `fragments`: `rewrite`, `strip` and `check --fix` of tricky fragments keep every
+  string and comment, and the fix is idempotent.
+- `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
+  of nested SQL types are well formed.
 - `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
   rustmy fetches has the Python type sqlty infers for its column.
 
@@ -239,14 +254,6 @@ cargo +nightly fuzz run -O -a run -- -dict=sql.dict -max_total_time=600
 A crash leaves its input in `artifacts/run/`; `cargo +nightly fuzz fmt -O -a run
 <file>` prints it. The `Fuzz the engine` workflow runs it every night and
 uploads the input when it fails.
-
-The Hypothesis tests of `tests/` (the Rust engine against the Python oracle in
-`tests/type_oracle`, round trips over tricky fragments) run only their `@example`s in the
-suite. The `Fuzz` workflow generates `SQLTY_FUZZ_EXAMPLES` cases for each of them as well:
-
-```bash
-SQLTY_FUZZ_EXAMPLES=2000 uv run pytest --hypothesis-profile=fuzz --no-cov
-```
 
 ## Type checking
 
@@ -337,8 +344,7 @@ go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go ve
 tests/
 ├── _mdtest/             # mdtest plugin: parser, the codec's `# decoded:`, --update-mdtest
 ├── mdtest/              # The specification, as Markdown tests
-├── e2e/                 # CLI end-to-end tests and their fixtures
-└── type_oracle/         # Python row-type reader, the oracle for the Rust one
+└── e2e/                 # CLI end-to-end tests and their fixtures
 ```
 
 ### Magic codec internals

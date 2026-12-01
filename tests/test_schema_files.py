@@ -1,5 +1,3 @@
-"""``schema`` entries: files, directories and globs."""
-
 from pathlib import Path
 
 from tests._core_views import main

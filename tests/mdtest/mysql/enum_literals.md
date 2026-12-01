@@ -10,8 +10,6 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-## ENUM columns
-
 `schema.sql`:
 
 ```sql
@@ -25,22 +23,19 @@ CREATE TABLE orders (
 );
 ```
 
+## ENUM columns
+
 ```sql
 SELECT status, kind, plan, level FROM orders
 -- columns: status: typing.Literal['Pending', 'paid', 'it\'s'] (ENUM('Pending', 'paid', 'it''s'))
 -- columns: kind: typing.Literal['a', 'b'] | None (ENUM('a', 'b'))
 -- columns: plan: str | None (VARCHAR(10))
 -- columns: level: int | None (INT)
-```
 
-Values carry through views, `CASE` and `UNION`.
-
-```sql
+-- Values carry through views, `CASE` and `UNION`.
 SELECT kind FROM orders UNION SELECT 'c'
 -- columns: kind: typing.Literal['a', 'b', 'c'] | None (ENUM('a', 'b'))
-```
 
-```sql
 SELECT CASE WHEN id > 1 THEN 'x' ELSE 'y' END AS k, COALESCE(kind, 'z') AS z FROM orders
 -- columns: k: typing.Literal['x', 'y'] (None)
 -- columns: z: typing.Literal['a', 'b', 'z'] (ENUM('a', 'b'))
@@ -48,19 +43,11 @@ SELECT CASE WHEN id > 1 THEN 'x' ELSE 'y' END AS k, COALESCE(kind, 'z') AS z FRO
 
 ## Rewrite
 
+The rewrite types the `ENUM` columns the same way.
+
 ```python
 q = "-- sql\nSELECT status, kind FROM orders"
 # rewritten: q = SQL[tuple[typing.Literal['Pending', 'paid', 'it\'s'], typing.Literal['a', 'b'] | None]]("-- sql\nSELECT status, kind FROM orders")
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INT PRIMARY KEY,
-    status ENUM('Pending', 'paid', 'it''s') NOT NULL,
-    kind ENUM('a', 'b')
-);
 ```
 
 ## ALTER TABLE MODIFY and CHANGE
@@ -79,9 +66,7 @@ ALTER TABLE u ADD COLUMN b INT;
 ```sql
 SELECT a FROM t
 -- columns: a: typing.Literal['x', 'y', 'z'] (ENUM('x', 'y', 'z'))
-```
 
-```sql
 SELECT a FROM u
 -- columns: a: typing.Literal['x', 'y'] (ENUM('x', 'y'))
 ```

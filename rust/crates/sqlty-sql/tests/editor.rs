@@ -14,12 +14,10 @@ CREATE TABLE app.status (
   status INT
 );";
 
-/// The `|` of `sql` taken out, and its offset.
 fn cursor(sql: &str) -> (String, usize) {
     (sql.replacen('|', "", 1), sql.find('|').unwrap_or_default())
 }
 
-/// The names completed at `|`, keywords left out.
 fn labels(sql: &str) -> Vec<String> {
     let (sql, at) = cursor(sql);
     let (schema, _) = load_schema_with_skipped(SCHEMA, "postgres");
@@ -72,7 +70,6 @@ fn completion_keeps_to_the_query_and_spelling_of_its_names() {
         [
             labels("WITH named AS (SELECT |\"name\" AS n FROM users) SELECT total FROM orders o"),
             labels("SELECT 1 AS \"LINE\", | FROM \"Order\" JOIN \"Line\" ON true"),
-            // A stray `)` closes nothing.
             labels(") WITH RECURSIVE totals (amount) AS (SELECT total FROM orders), kept AS NOT MATERIALIZED (SELECT 1) SELECT * FROM |")
                 .into_iter()
                 .filter(|label| ["kept", "totals"].contains(&label.as_str()))

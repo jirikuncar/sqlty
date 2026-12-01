@@ -1,13 +1,3 @@
-"""Write ``pg_catalog_views.sql``: the views and hash functions of ``pg_catalog``.
-
-The columns and signatures are read from the server ``SQLTY_PG_DSN`` points to::
-
-    SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres \\
-        uv run --group psycopg python scripts/refresh_pg_catalog.py
-
-A view column has no ``NOT NULL`` in the catalog, so every column is nullable.
-"""
-
 from __future__ import annotations
 
 import os
@@ -32,7 +22,6 @@ WHERE n.nspname = 'pg_catalog' AND c.relkind = 'v'
 GROUP BY c.relname
 ORDER BY c.relname
 """
-# The hash support functions: undocumented, but called directly to bucket or shard rows.
 FUNCTIONS = """
 SELECT quote_ident(p.proname), pg_get_function_identity_arguments(p.oid),
        format_type(p.prorettype, NULL), p.proisstrict

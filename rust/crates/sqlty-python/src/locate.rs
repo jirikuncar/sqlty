@@ -26,7 +26,6 @@ use sqlty_sql::highlight::{highlight, Highlight};
 use crate::rewriter::{after_marker, escapes, extract_string_content, ImportStyle};
 use crate::scan::Scan;
 
-/// How `text` spells the marker, however the string writes it.
 const MARKER: &str = "--sql";
 
 /// How `check` recognised a query.
@@ -155,7 +154,6 @@ impl<'s> Queries<'s> {
         schema: Option<&SchemaData>,
         within: Range<usize>,
     ) -> Vec<(Range<usize>, Highlight)> {
-        // Queries do not overlap, so their ends are in order too.
         let first = self
             .sites
             .partition_point(|(strings, _)| strings[strings.len() - 1].end <= within.start);
@@ -191,7 +189,6 @@ impl<'s> Queries<'s> {
         found
     }
 
-    /// The value of `strings`, one query's literals; `None` with an f-, t- or bytes string.
     fn decode(&self, strings: &[Range<usize>]) -> Option<Decoded> {
         let mut decoded = Decoded::default();
         for span in strings {
@@ -232,8 +229,6 @@ impl<'s> Queries<'s> {
     }
 }
 
-/// The query `check` reads in `value` and how many bytes of `value` precede it, less the
-/// `--sql` it starts with; `None` for a marker route without a marker.
 fn text(value: String, route: Route) -> Option<(usize, String)> {
     match route {
         Route::Helper => Some((0, value)),
@@ -245,8 +240,6 @@ fn text(value: String, route: Route) -> Option<(usize, String)> {
     }
 }
 
-/// The source bytes `value` of a decoded string is written in: a range per piece it covers,
-/// a whole escape sequence for any of its bytes.
 fn source_ranges(pieces: &[Piece], value: Range<usize>) -> Vec<Range<usize>> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
@@ -275,13 +268,9 @@ struct Decoded {
     literals: Vec<Literal>,
 }
 
-/// One string literal of a query.
 struct Literal {
-    /// Its content in the source, between the quotes.
     content: Range<usize>,
-    /// Its pieces in [`Decoded::pieces`].
     pieces: Range<usize>,
-    /// The length of the value up to its end.
     value_end: usize,
 }
 
@@ -366,7 +355,6 @@ pub struct QueryAt {
     pub route: Route,
     /// The source span of its string literals, prefixes and quotes included.
     pub span: Range<usize>,
-    /// Bytes of the string's value before `text`, less the `--sql` it starts with.
     shift: usize,
     pieces: Vec<Piece>,
 }
@@ -390,13 +378,10 @@ impl QueryAt {
     }
 }
 
-/// A run of a string's value and the source bytes it is decoded from.
 #[derive(Clone, Debug)]
 struct Piece {
-    /// Its offset in the value.
     value: usize,
     source: Range<usize>,
-    /// Written as is: no escape sequence.
     verbatim: bool,
 }
 
@@ -405,8 +390,6 @@ struct Piece {
 mod tests {
     use super::*;
 
-    /// The query at the first `|` of `source` (removed), with `helpers` the starts of
-    /// strings helper calls pass, as `needle` positions in the source without the `|`.
     fn at(source: &str, helpers: &[&str]) -> Option<(String, String, Route)> {
         let cursor = source.find('|').expect("a cursor");
         let source = source.replacen('|', "", 1);
@@ -524,7 +507,6 @@ mod tests {
         assert_eq!(marked(r#"run(f"SELECT {x} |", int)"#, &["f\""]), None);
     }
 
-    /// The source text and kind of each colored range of `source`.
     fn colored(source: &str, helpers: &[&str]) -> Vec<(String, Highlight)> {
         let starts: Vec<usize> = helpers.iter().map(|h| source.find(h).unwrap()).collect();
         Queries::new(source, &ImportStyle::parse(None).unwrap(), &starts)

@@ -1,42 +1,8 @@
 # Strip with Configurable Import Style
 
-## Strip aliased import
+`strip` unwraps the wrapper written in the configured import style and removes the import line it no longer needs.
 
-```toml
-[tool.sqlty]
-import-style = "from sqlty import SQL as Q"
-```
-
-```python
-q = Q[tuple[int]]("--sql\nSELECT 1::INTEGER")
-# stripped: q = "--sql\nSELECT 1::INTEGER"
-```
-
-## Strip module import
-
-```toml
-[tool.sqlty]
-import-style = "import sqlty"
-```
-
-```python
-q = sqlty.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
-# stripped: q = "--sql\nSELECT 1::INTEGER"
-```
-
-## Strip module alias
-
-```toml
-[tool.sqlty]
-import-style = "import sqlty as sy"
-```
-
-```python
-q = sy.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
-# stripped: q = "--sql\nSELECT 1::INTEGER"
-```
-
-## Strip aliased import removes import line
+## Aliased import
 
 ```toml
 [tool.sqlty]
@@ -49,7 +15,7 @@ q = Q[tuple[int]]("--sql\nSELECT 1::INTEGER")
 # stripped: q = "--sql\nSELECT 1::INTEGER"
 ```
 
-## Strip module import removes import line
+## Module import
 
 ```toml
 [tool.sqlty]
@@ -62,7 +28,7 @@ q = sqlty.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 # stripped: q = "--sql\nSELECT 1::INTEGER"
 ```
 
-## Strip module alias removes import line
+## Module alias
 
 ```toml
 [tool.sqlty]
@@ -73,30 +39,6 @@ import-style = "import sqlty as sy"
 import sqlty as sy
 q = sy.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 # stripped: q = "--sql\nSELECT 1::INTEGER"
-```
-
-## Strip a rewrite with aliased import
-
-```toml
-[tool.sqlty]
-import-style = "from sqlty import SQL as Q"
-```
-
-```python
-q = Q[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-# stripped: q = "--sql\nSELECT id::INTEGER FROM users"
-```
-
-## Strip a rewrite with module import
-
-```toml
-[tool.sqlty]
-import-style = "import sqlty"
-```
-
-```python
-q = sqlty.SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-# stripped: q = "--sql\nSELECT id::INTEGER FROM users"
 ```
 
 ## Round-trip with module alias

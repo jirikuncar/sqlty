@@ -26,9 +26,7 @@ let output: vscode.LogOutputChannel | undefined;
 let running: Server | undefined;
 let problem: string | undefined;
 let wasm: Promise<Engine> | undefined;
-/** The last start or stop: the next one waits for it, as a starting client cannot be stopped. */
 let queue: Promise<void> = Promise.resolve();
-/** A restart queued but not begun: the events of one change restart the server once. */
 let pending: Promise<void> | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -109,7 +107,6 @@ async function start(): Promise<void> {
   output?.info(`Starting ${command} (sqlty ${server.version}, from ${server.origin})`);
   const serverOptions: ServerOptions = { command: server.command, args: server.args };
   const clientOptions: LanguageClientOptions = {
-    // A `.sql` file gets diagnostics when the `queries` key names it.
     documentSelector: [
       { scheme: "file", language: "python" },
       { scheme: "file", language: "sql" },
@@ -165,7 +162,6 @@ function readSettings(): Settings {
   };
 }
 
-/** The interpreter selected in the Python extension, if it is installed. */
 async function selected(): Promise<string[] | undefined> {
   const python = await pythonExtension();
   if (python === undefined) {
@@ -184,12 +180,10 @@ async function pythonExtension(): Promise<PythonExtension | undefined> {
   return PythonExtension.api();
 }
 
-/** Settings and the interpreter are those of the first folder: one server serves them all. */
 function folder(): vscode.Uri | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri;
 }
 
-/** `sqlty` without the `server` subcommand. */
 function cli(server: Server): Cli {
   return { command: server.command, args: server.args.slice(0, -1) };
 }

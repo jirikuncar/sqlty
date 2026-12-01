@@ -1,11 +1,7 @@
-// Steps: a list of playground sessions to walk through, each one built on the one before.
-// No DOM, so tests/playground.test.mjs runs it too.
-
 const FIELDS = ["source", "schema", "before", "dialect", "config"];
 const PANELS = ["problems", "types", "breaking", "json", "notes"];
 const FILES = ["python", "schema", "before", "config"];
 
-// The steps of a deck as full sessions: a step that leaves a file out keeps the one before.
 export function unfold(deck) {
   if (!deck || !Array.isArray(deck.steps) || !deck.steps.length) {
     throw new Error("A deck needs a non-empty `steps` list.");
@@ -31,7 +27,6 @@ export function unfold(deck) {
   });
 }
 
-// A deck that unfolds to `sessions`, keeping only what changes from one step to the next.
 export function fold(sessions, title = "") {
   let previous = {};
   const steps = sessions.map((session) => {

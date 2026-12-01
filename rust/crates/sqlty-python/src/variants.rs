@@ -52,9 +52,7 @@ pub enum Found<'a> {
 enum Halt<'a> {
     Dynamic,
     TooMany,
-    /// Python computes something the model of `compose` does not.
     Unread,
-    /// The walk reached the call, along these paths.
     Reached(Vec<Path<'a>>),
 }
 
@@ -72,14 +70,12 @@ type Lines = BTreeSet<usize>;
 
 #[derive(Clone)]
 struct Bound<'a> {
-    /// `None` for a name bound to something that is not static.
     value: Option<Value<'a>>,
     lines: Lines,
 }
 
 type Conds = Dict<(bool, Rc<HashSet<String>>)>;
 
-/// The static names bound so far on one path, and the conditions it took.
 #[derive(Clone, Default)]
 struct Path<'a> {
     env: BTreeMap<String, Bound<'a>>,
@@ -139,11 +135,9 @@ impl<'a> Path<'a> {
     }
 }
 
-/// A statement of a body: an `elif` stands for the `if` Python nests in the `else`.
 #[derive(Clone, Copy)]
 enum Node<'a> {
     Stmt(&'a Stmt),
-    /// An `elif` clause of an `if`, by index, with its test.
     Elif(&'a StmtIf, usize, &'a Expr),
 }
 
@@ -162,7 +156,6 @@ impl<'a> Body<'a> {
     }
 }
 
-/// What follows clause `index` of `node`: the next `elif` as an `if`, or the `else` body.
 fn tail(node: &StmtIf, index: usize) -> Body<'_> {
     match node.elif_else_clauses.get(index) {
         None => Body::Stmts(&[]),
@@ -194,7 +187,6 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// `(test, body, orelse)` of an `if`, or the statement that is none.
     fn branches(self) -> Result<(&'a Expr, Body<'a>, Body<'a>), &'a Stmt> {
         match self {
             Node::Stmt(Stmt::If(node)) => Ok((&node.test, Body::Stmts(&node.body), tail(node, 0))),
@@ -207,7 +199,6 @@ impl<'a> Node<'a> {
     }
 }
 
-/// The names a plain assignment binds, with the value each takes.
 fn assignments(stmt: &Stmt) -> Vec<(&ExprName, &Expr)> {
     let mut found = Vec::new();
     match stmt {
@@ -238,7 +229,6 @@ fn assignments(stmt: &Stmt) -> Vec<(&ExprName, &Expr)> {
                 found.push((name, value));
             }
         }
-        // An `ast.AugAssign`: `_Own` collects no other statement.
         other => found.extend(
             other
                 .as_aug_assign_stmt()
@@ -249,25 +239,17 @@ fn assignments(stmt: &Stmt) -> Vec<(&ExprName, &Expr)> {
     found
 }
 
-/// What the statements hold, without the bodies of nested functions, classes or
-/// comprehensions.
 #[derive(Default)]
 struct Own<'a> {
-    /// Assignments, and whether a loop, `try` or `with` holds them.
     assigned: Vec<(&'a Stmt, bool)>,
-    /// Every name bound, with the `Name` that binds it, if any.
     stores: Vec<(&'a str, Option<*const ExprName>)>,
-    /// Names bound with `def`, `class` or `import`.
     defined: Vec<&'a str>,
-    /// Names whose object changes: an attribute or item assigned or deleted, a method
-    /// called as a statement, a `:=` inside a comprehension.
     mutated: Vec<&'a str>,
     returns: Vec<(&'a StmtReturn, bool)>,
     exits: bool,
     guarded: usize,
 }
 
-/// The name an attribute, item or call chain starts from.
 fn base(mut expr: &Expr) -> Option<&str> {
     loop {
         expr = match expr {
@@ -281,8 +263,6 @@ fn base(mut expr: &Expr) -> Option<&str> {
     }
 }
 
-/// What makes a test differ each time it runs: the names `:=` binds in it, and whether
-/// it awaits or yields.
 #[derive(Default)]
 struct Unstable<'a> {
     bound: Vec<&'a str>,
@@ -337,7 +317,6 @@ impl<'a> Own<'a> {
             .collect()
     }
 
-    /// The names a condition must not have read to hold after these statements.
     fn changed_names(&self) -> HashSet<String> {
         let mut names = self.bound_names();
         names.extend(self.mutated.iter().map(|name| (*name).to_string()));
@@ -469,7 +448,6 @@ impl<'a> Visitor<'a> for Own<'a> {
     }
 }
 
-/// Every name `node` reads or binds, at any depth.
 struct Names(HashSet<String>);
 
 impl<'a> Visitor<'a> for Names {
@@ -487,7 +465,6 @@ fn names(expr: &Expr) -> HashSet<String> {
     found.0
 }
 
-/// The names of the parameters, and of those of the lambdas in their defaults.
 fn argument_names(parameters: &Parameters, out: &mut HashSet<String>) {
     struct Lambdas<'o>(&'o mut HashSet<String>);
     impl<'a> Visitor<'a> for Lambdas<'_> {
@@ -512,31 +489,20 @@ fn argument_names(parameters: &Parameters, out: &mut HashSet<String>) {
     }
 }
 
-/// A test of a branch.
 #[derive(Clone)]
 struct Condition {
-    /// `ast.dump(test)`.
     key: Rc<str>,
-    /// The names it reads.
     reads: Rc<HashSet<String>>,
-    /// The names it binds with `:=`, when it binds, awaits or yields: such a test may take
-    /// either branch each time it runs.
     rebinds: Option<Rc<HashSet<String>>>,
 }
 
-/// What a walk needs of a module.
 struct Module<'a> {
     scan: compose::Scan<'a>,
-    /// The names that spell `sqlty.SQL`.
     marker: HashSet<String>,
-    /// The frame reading the module-level constants.
     frame: Rc<Frame<'a>>,
-    /// The branch tests whose text appears more than once: only a path that meets one
-    /// again has to remember which way it went.
     retested: HashSet<Rc<str>>,
 }
 
-/// The text of every `if`, `elif` and conditional expression test, by count.
 #[derive(Default)]
 struct Tests<'a> {
     text: &'a str,
@@ -573,7 +539,6 @@ impl Tests<'_> {
     }
 }
 
-/// A function (or the module) whose bindings a walk follows.
 struct Frame<'a> {
     source: &'a Source,
     body: &'a [Stmt],
@@ -585,12 +550,10 @@ struct Frame<'a> {
     returns_guarded: bool,
 }
 
-/// The scope a frame follows.
 #[derive(Clone, Copy)]
 enum Follow<'a> {
     Function(&'a StmtFunctionDef),
     Module,
-    /// No statements: module-level constants only.
     Constants,
 }
 
@@ -668,7 +631,6 @@ impl<'a> Frame<'a> {
                 .iter()
                 .map(|(name, _)| (*name).to_string())
                 .collect(),
-            // A function of the module is called by name; one defined in a function is not.
             shadowed: match scope {
                 Follow::Function(_) => own.defined.iter().map(|name| (*name).to_string()).collect(),
                 _ => HashSet::new(),
@@ -679,7 +641,6 @@ impl<'a> Frame<'a> {
     }
 }
 
-/// The strings of a `Literal[...]` annotation.
 fn literal_members(annotation: Option<&Expr>, source: &str) -> Option<Vec<String>> {
     fn members(annotation: &Expr, source: &str) -> Option<Vec<String>> {
         let Expr::Subscript(subscript) = annotation else {
@@ -710,17 +671,14 @@ fn literal_members(annotation: Option<&Expr>, source: &str) -> Option<Vec<String
     }
 }
 
-/// A value an expression takes on a path, with its lines and the path it leaves.
 type Taken<'a> = (Value<'a>, Lines, Path<'a>);
 
-/// What a name or an expression is, where both are read the same way.
 #[derive(Clone, Copy)]
 enum Operand<'a, 'n> {
     Expr(&'a Expr),
     Name(&'n str),
 }
 
-/// Paths through function bodies, and the values of expressions along them.
 struct Walk<'a, 'r> {
     resolve: Option<Resolver<'a, 'r>>,
     composed: bool,
@@ -791,7 +749,6 @@ impl<'a, 'r> Walk<'a, 'r> {
             .clone()
     }
 
-    /// The paths that can take `outcome` of `test`.
     fn assume(
         &mut self,
         paths: &[Path<'a>],
@@ -826,7 +783,6 @@ impl<'a, 'r> Walk<'a, 'r> {
             .clone()
     }
 
-    /// `_Walk.touches`: whether `node` binds a name the query reads, or may leave its block.
     fn touched(&mut self, frame: &Frame<'a>, node: Node<'a>) -> bool {
         *self.touches.entry(node.id()).or_insert_with(|| {
             let own = Own::of(&[node]);
@@ -839,7 +795,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         })
     }
 
-    /// `_Walk.block`: the paths that run through `body` to its end.
     fn block(
         &mut self,
         frame: &Frame<'a>,
@@ -861,7 +816,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         Ok(paths)
     }
 
-    /// `_Walk.enter`: walk into the block of `node` holding `target`.
     #[expect(clippy::expect_used, reason = "a block holding the target stops at it")]
     fn enter(
         &mut self,
@@ -988,7 +942,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
     }
 
-    /// `_Walk.cases`: the paths entering each case, then those that match none.
     fn cases(
         &mut self,
         frame: &Frame<'a>,
@@ -1055,7 +1008,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         let augmented = stmt.is_aug_assign_stmt();
         let mut found = Vec::new();
         for path in paths {
-            // Every value is read before any name is bound.
             let mut options: Vec<(Dict<Bound<'a>>, Path<'a>)> = vec![(Dict::new(), path)];
             for (target, value) in &tracked {
                 let name = target.id.as_str();
@@ -1115,7 +1067,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         Ok(dedupe(found))
     }
 
-    /// `_Walk.values`: the values `node` takes on `path`; none when the path cannot get there.
     fn values(
         &mut self,
         node: Operand<'a, '_>,
@@ -1128,7 +1079,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         })
     }
 
-    /// The values of `left + right`, an `ast.BinOp` of the two.
     fn added(
         &mut self,
         left: Operand<'a, '_>,
@@ -1139,7 +1089,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         self.nested(|walk| walk.sum(left, right, path, frame))
     }
 
-    /// `find` one level deeper; dynamic past `DEPTH`.
     fn nested<T>(&mut self, find: impl FnOnce(&mut Self) -> Walked<'a, T>) -> Walked<'a, T> {
         self.depth += 1;
         let found = if self.depth > DEPTH {
@@ -1226,7 +1175,6 @@ impl<'a, 'r> Walk<'a, 'r> {
                     for (index, k_lines, end) in
                         self.values(Operand::Expr(&node.slice), &middle, frame)?
                     {
-                        // Python hashes the key: only a string is one.
                         let key = index.as_str().ok_or(Halt::Unread)?;
                         if let Some((_, value)) = items.iter().find(|(known, _)| known == key) {
                             let mut lines = w_lines.clone();
@@ -1266,7 +1214,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
     }
 
-    /// The query of a `SQL[R]("...")` or `SQL[R, P]("...")` call.
     fn declared(&mut self, call: &'a ExprCall, frame: &Frame<'a>) -> Option<Declared<'a>> {
         let [Expr::StringLiteral(query)] = &*call.arguments.args else {
             return None;
@@ -1329,7 +1276,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         self.resolved(name, path, frame)
     }
 
-    /// `_Walk.imported`: the value of a module-level name, of this module or one it imports.
     fn imported(
         &mut self,
         node: &'a Expr,
@@ -1460,7 +1406,6 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
     }
 
-    /// `_Walk.returns`: what `function` returns when `node` calls it.
     fn returns(
         &mut self,
         function: &'a StmtFunctionDef,
@@ -1506,7 +1451,6 @@ impl<'a, 'r> Walk<'a, 'r> {
             .filter(|name| callee.relevant.contains(*name))
             .collect();
         read.sort_unstable();
-        // Each entry binds the arguments of one call, with their lines and the caller's path.
         let mut entries: Vec<(Path<'a>, Lines, Path<'a>)> =
             vec![(Path::default(), Lines::new(), path.clone())];
         let constants = self.module(frame.source).frame.clone();
@@ -1595,7 +1539,6 @@ impl<'a, 'r> Walk<'a, 'r> {
     }
 }
 
-/// The paths, merged where one set of conditions takes exactly those of both.
 fn dedupe(paths: Vec<Path<'_>>) -> Vec<Path<'_>> {
     let mut order: Vec<String> = Vec::new();
     let mut found: HashMap<String, Vec<Path<'_>>> = HashMap::new();
@@ -1625,7 +1568,6 @@ fn dedupe(paths: Vec<Path<'_>>) -> Vec<Path<'_>> {
         .collect()
 }
 
-/// Conditions that take exactly the paths of `left` and of `right`, when some do.
 fn union(left: &Conds, right: &Conds) -> Option<Conds> {
     let within = |inner: &Conds, outer: &Conds| {
         inner
@@ -1656,7 +1598,6 @@ fn union(left: &Conds, right: &Conds) -> Option<Conds> {
     })
 }
 
-/// The strings a pattern of string literals matches.
 fn strings(pattern: &Pattern, source: &str) -> Option<HashSet<String>> {
     match pattern {
         Pattern::MatchValue(node) => match node.value.as_ref() {

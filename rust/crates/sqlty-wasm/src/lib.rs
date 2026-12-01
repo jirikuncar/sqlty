@@ -2,8 +2,8 @@
 //!
 //! [`run`] reads a JSON request and answers in JSON. Built for `wasm32-unknown-unknown`, the
 //! module exports `buffer(len)` (where to write a request of `len` bytes), `run()` (answers
-//! it, returning the answer's length) and `output()` (where the answer is). Offsets are UTF-16 code units, as
-//! JavaScript strings count them.
+//! it, returning the answer's length) and `output()` (where the answer is). Offsets are
+//! UTF-16 code units, as JavaScript strings count them.
 //!
 //! The target aborts on a panic: `run()` traps, leaving the instance unusable, and `output()`
 //! and `output_len()` give the panic's message. The host asks a new instance again, with the
@@ -74,50 +74,34 @@ struct Request {
     op: Op,
     #[serde(default)]
     source: String,
-    /// The bare SQL of `query`, or the query `complete`, `hover` and `signature` read.
     #[serde(default)]
     sql: Option<String>,
     #[serde(default)]
     schema: String,
-    /// A name for `schema` that a later request may send in place of its text: one without
-    /// the text gets `{"need": "schema"}` once the engine no longer holds it.
     #[serde(default)]
     schema_key: Option<String>,
-    /// The schema before a change to `schema`, for `breaking`.
     #[serde(default)]
     before: String,
     #[serde(default = "postgres")]
     dialect: String,
     #[serde(default)]
     offset: usize,
-    /// A `sqlty.toml`: its `dialect` wins over the request's.
     #[serde(default)]
     config: String,
-    /// A sqlty table the host already resolved (`extend` applied), as `config` answers it.
     #[serde(default)]
     settings: Option<serde_json::Map<String, Value>>,
-    /// The path of the file `config` reads `source` from, for its messages; its name picks the
-    /// table (`[tool.sqlty]` of a `pyproject.toml`).
     #[serde(default)]
     path: String,
-    /// Whether `config` reports a `pyproject.toml` or `Cargo.toml` without a sqlty table.
     #[serde(default)]
     required: bool,
-    /// The files `project` reads, by absolute path: the text, or `null` for no such file.
     #[serde(default)]
     files: HashMap<String, Option<String>>,
-    /// The directory `settings` came from, as `project` answers its `file`: with `file`, the
-    /// settings are those of `file`, its database and overrides applied.
     #[serde(default)]
     base: Option<String>,
     #[serde(default)]
     file: Option<String>,
-    /// What the instance that ran this request before panicked with: `analyze` reports it as
-    /// `internal-error`, another op as an `error`.
     #[serde(default)]
     crashed: Option<String>,
-    /// A message to panic with in place of answering, for a host to test its recovery: a request
-    /// that `crashed` does not.
     #[serde(default)]
     panic: Option<String>,
 }
@@ -141,8 +125,8 @@ fn postgres() -> String {
 /// - `hover`: what the word at `offset` is, in Markdown; `null` when nothing.
 /// - `signature`: the overloads of the built-in function whose arguments hold `offset`, each
 ///   with its documentation `url` and the `[start, end]` of each parameter in its `label`,
-///   and the active overload and parameter (the count of parameters past the last, which VS Code
-///   and Monaco highlight none for); `null` outside a call.
+///   and the active overload and parameter (the count of parameters past the last, which
+///   VS Code and Monaco highlight none for); `null` outside a call.
 /// - `format`: `formatted`, what `sqlty format` makes of the source. Not part of `analyze`,
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
@@ -162,8 +146,9 @@ fn postgres() -> String {
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
 /// `config` is a `sqlty.toml` whose `dialect`, `driver`, `import-style`, `param-types`,
-/// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` apply; another key, or an invalid one, is an `error`, as `sqlty check` reports
-/// it. `settings` replaces it with a table `config` answered, `extend` applied.
+/// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy`
+/// apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
+/// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
     let request: Request = match serde_json::from_str(request) {
@@ -377,13 +362,11 @@ struct Settings {
     dialect: Option<String>,
     import_style: Option<String>,
     param_types: bool,
-    /// `max-query-variants`, with `preview`.
     variants: Option<usize>,
     rules: HashMap<String, String>,
     types: Vec<(String, String)>,
 }
 
-/// The settings of a table `config` answered; a `driver` adds its `types` under the table's.
 fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
     let text = |key: &str| table.get(key).and_then(Value::as_str).map(String::from);
     let pairs = |key: &str| {
@@ -432,7 +415,6 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
     }
 }
 
-/// The keys the engine reads: the others name files, which the page has none of.
 const READ: [&str; 10] = [
     "deprecated-columns",
     "dialect",
@@ -446,10 +428,8 @@ const READ: [&str; 10] = [
     "types",
 ];
 
-/// `sqlty_project::settings::MAX_QUERY_VARIANTS`.
 const MAX_QUERY_VARIANTS: usize = 64;
 
-/// The settings of the `sqlty.toml` text `config`, validated as `sqlty check` validates it.
 fn settings(config: &str) -> Result<Settings, String> {
     let table = config::load(config.as_bytes(), "sqlty.toml", "sqlty.toml", true)
         .map_err(|error| error.to_string())?
@@ -468,13 +448,8 @@ fn settings(config: &str) -> Result<Settings, String> {
     Ok(resolved(&table))
 }
 
-/// The Python the page is read as.
 const VERSION: (u8, u8) = (3, 14);
 
-/// What `sqlty check` reports for the module `source`: its queries, the row types it
-/// names for them, the calls of its helpers and of its drivers, less what a
-/// `# sqlty: ignore` comment suppresses. A source that does not parse gets what its
-/// strings alone tell.
 fn checked(
     source: &str,
     dialect: &str,
@@ -517,7 +492,6 @@ fn checked(
     let needed = found.needed;
     suppress::apply(&ignores, found.diagnostics, rules)
         .into_iter()
-        // A field one query needs `| None` for is not redundant for another.
         .filter(|reported| {
             !reported
                 .redundant
@@ -528,7 +502,6 @@ fn checked(
         .collect()
 }
 
-/// `diagnostics` as `analyze` answers them, `utf16` the offset of a byte.
 fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<Value> {
     diagnostics
         .iter()
@@ -564,7 +537,6 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
         .collect()
 }
 
-/// The row type, columns and parameters of the query `sql` on `line`.
 fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Value {
     let (routed, schema) = route(sql, dialect, options.schema);
     let parsed = parse(sql, routed);
@@ -604,13 +576,9 @@ fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Va
 type SchemaKey = (String, String, Vec<(String, String)>);
 
 thread_local! {
-    /// The schemas loaded last, so a host asking about query after query with one schema,
-    /// as a linter does, loads it once.
     static SCHEMAS: std::cell::RefCell<Vec<(SchemaKey, Schema)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The schema `key` (its text, or the host's name for it) names in `dialect` with the `types`
-/// overrides: one of the last two loaded, else what `load` makes of it.
 fn cached(
     key: &str,
     dialect: &str,
@@ -680,7 +648,6 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
             diagnostic(found.rule, found.message, span, found.replacement)
         })
         .collect();
-    // JavaScript drivers return each row as an object, keyed by column name.
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(
@@ -709,7 +676,6 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
     })
 }
 
-/// The SQL type of a constant, which the analyzer types in Python only: `1`, `'a'`, `1.5`.
 fn constant_sql_type(python_type: &str) -> Option<&'static str> {
     let base = match python_type.strip_prefix("typing.Literal[") {
         Some(values) if values.starts_with(['\'', '"']) => "str",
@@ -729,7 +695,6 @@ fn constant_sql_type(python_type: &str) -> Option<&'static str> {
         .map(|(_, sql)| *sql)
 }
 
-/// The byte of `source` at `units` UTF-16 code units, clamped to its end.
 fn byte_offset(source: &str, units: usize) -> usize {
     let mut counted = 0;
     for (byte, char) in source.char_indices() {
@@ -810,7 +775,6 @@ mod abi {
     }
 }
 
-/// `table` as `file` reads it, `base` the directory of its configuration.
 fn routed(
     table: &serde_json::Map<String, Value>,
     base: Option<&String>,
@@ -830,7 +794,6 @@ fn routed(
         .unwrap_or_default()
 }
 
-/// The `project` answer for `directory`, reading `files`.
 fn project(directory: &str, files: &HashMap<String, Option<String>>) -> Value {
     let read = |path: &Path| match path.to_str().and_then(|path| files.get(path)) {
         Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),

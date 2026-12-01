@@ -1,11 +1,13 @@
 # PostgreSQL Advanced Queries
 
+Window functions, set operations and a real-world query keep the row type of their casts.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
-## Window function — ROW_NUMBER
+## Window functions and LATERAL
 
 ```sql
 SELECT
@@ -14,22 +16,32 @@ SELECT
     ROW_NUMBER() OVER (ORDER BY created_at)::INTEGER
 FROM users
 -- inferred: tuple[int, str, int]
-```
 
-## Window function — running total
+-- Window functions — RANK and PARTITION BY
+SELECT
+    id::INTEGER,
+    score::FLOAT,
+    RANK() OVER (ORDER BY score DESC)::INTEGER,
+    DENSE_RANK() OVER (ORDER BY score DESC)::INTEGER
+FROM scores
+-- inferred: tuple[int, float, int, int]
 
-```sql
+SELECT
+    user_id::INTEGER,
+    post_id::INTEGER,
+    ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at)::INTEGER
+FROM posts
+-- inferred: tuple[int, int, int]
+
+-- Window function — running total
 SELECT
     id::INTEGER,
     amount::FLOAT,
     SUM(amount) OVER (ORDER BY created_at)::FLOAT
 FROM transactions
 -- inferred: tuple[int, float, float]
-```
 
-## LATERAL join
-
-```sql
+-- LATERAL join
 SELECT
     u.id::INTEGER,
     u.name::TEXT,
@@ -46,36 +58,27 @@ CROSS JOIN LATERAL (
 -- inferred: tuple[int, str, float, datetime.datetime]
 ```
 
-## UNION
+## Set operations
 
 ```sql
 SELECT id::INTEGER, name::TEXT, 'user'::TEXT as type FROM users
 UNION
 SELECT id::INTEGER, name::TEXT, 'admin'::TEXT as type FROM admins
 -- inferred: tuple[int, str, str]
-```
 
-## UNION ALL
-
-```sql
+-- UNION ALL
 SELECT id::INTEGER, email::TEXT FROM users
 UNION ALL
 SELECT id::INTEGER, email::TEXT FROM archived_users
 -- inferred: tuple[int, str]
-```
 
-## INTERSECT
-
-```sql
+-- INTERSECT
 SELECT user_id::INTEGER FROM orders WHERE total > 100
 INTERSECT
 SELECT user_id::INTEGER FROM premium_users
 -- inferred: tuple[int]
-```
 
-## EXCEPT
-
-```sql
+-- EXCEPT
 SELECT id::INTEGER FROM users
 EXCEPT
 SELECT user_id::INTEGER FROM banned_users
@@ -131,22 +134,16 @@ schema = "schema.sql"
 SELECT ARRAY(SELECT id FROM users) AS ids, ARRAY(SELECT 'x') AS xs
 -- columns: ids: list[int] (ARRAY<INT>)
 -- columns: xs: list[str] (ARRAY<TEXT>)
-```
 
-```sql
 SELECT nick, GROUPING(nick) AS g, count(*) AS n FROM users GROUP BY ROLLUP(nick)
 -- columns: nick: str | None (TEXT)
 -- columns: g: int (INT)
 -- columns: n: int (BIGINT)
-```
 
-```sql
 SELECT name COLLATE "C", nick COLLATE "C" AS n FROM users
 -- columns: name: str (TEXT)
 -- columns: n: str | None (TEXT)
-```
 
-```sql
 SELECT OVERLAY(name PLACING 'x' FROM 1 FOR 2) AS a, OVERLAY(name PLACING nick FROM 1) AS b FROM users
 -- columns: a: str (TEXT)
 -- columns: b: str | None (TEXT)

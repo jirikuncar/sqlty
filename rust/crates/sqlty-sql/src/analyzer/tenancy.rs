@@ -1,11 +1,3 @@
-//! `tenant-scope`: a statement that reads, updates or deletes rows of a tenant table without
-//! pinning its tenant key to a parameter, or inserts one whose tenant key is no parameter.
-//!
-//! `[tool.sqlty.tenancy]` names the tenant table; its primary key and every column of a
-//! foreign key to it are tenant keys (see [`crate::catalog::Catalog::tenant_keys`]). A
-//! source is pinned when one of its tenant keys equals a parameter, or a pinned tenant key of
-//! another source, through `=` or `IN` in `WHERE` or a join condition that holds for its rows.
-
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
@@ -27,28 +19,20 @@ use super::query::{Analyzer, Column};
 use super::scope::{any_merging_join, relation_name, Scope};
 use crate::diagnostics::{Diagnostics, Rule};
 
-/// A column of a source: its reference and name.
 type Node = (String, String);
 
-/// What the conditions of a statement hold: the columns equal to a parameter, and the
-/// columns each column's value passes to.
 #[derive(Default)]
 struct Pins {
     pinned: Vec<Node>,
     arcs: HashMap<Node, Vec<Node>>,
 }
 
-/// What a CTE or derived table tells the query reading it: its outputs pinned to a
-/// parameter, and the tenant tables it reads unpinned, by the outputs that carry each key
-/// column.
 #[derive(Debug)]
 pub(super) struct Carried {
     pub(super) pinned: Vec<String>,
     pub(super) unpinned: Vec<Unpinned<(String, String)>>,
 }
 
-/// A tenant table read without a whole tenant key pinned: its message, where, and per
-/// tenant key, the columns that would pin each of its columns.
 #[derive(Clone, Debug)]
 pub(super) struct Unpinned<N> {
     message: String,
@@ -76,24 +60,17 @@ impl<N> Unpinned<N> {
     }
 }
 
-/// The SELECTs a CTE or derived table returns, and what each leaves to the query reading
-/// it, by address: their analysis meets them again under every clone of the analyzer.
 pub(super) struct TenantSink {
     at: HashMap<*const Select, usize>,
-    /// By query order, which keeps the first span of a repeated message stable.
     found: RefCell<Vec<Option<Branch>>>,
 }
 
-/// What one SELECT of a [`TenantSink`] leaves: its width, its outputs its pins reach and
-/// its tenant tables by the positions of the outputs that carry their keys.
 struct Branch {
     width: usize,
     pinned: Vec<usize>,
     unpinned: Vec<Unpinned<usize>>,
 }
 
-/// The sources a condition holds for: all of them, those of a join's right side, or all
-/// but those (a `RIGHT JOIN` keeps every row of its right side).
 #[derive(Clone, Copy)]
 enum Holds<'a> {
     All,
@@ -112,9 +89,6 @@ impl Holds<'_> {
 }
 
 impl Analyzer<'_> {
-    /// Records `tenant-scope` for each tenant table `select` reads without pinning its tenant
-    /// key. A SELECT that a CTE or derived table returns leaves those whose key it passes to
-    /// an output column to the query reading it instead.
     pub(super) fn check_tenant_select(&self, select: &Select, scope: &Scope) {
         if !self.judges_tenancy() {
             return;
@@ -138,7 +112,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// A sink for the SELECTs `query`, the body of a CTE or derived table, returns.
     pub(super) fn tenant_sink(&self, query: &Query) -> Option<Rc<TenantSink>> {
         let mut selects = Vec::new();
         (self.judges_tenancy() && body_selects(query, &mut selects)).then(|| {
@@ -153,9 +126,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// What the SELECTs of [`Self::tenant_sink`] leave to the query reading `columns`: the
-    /// outputs every one pins, and their unpinned tenant tables. Reported here instead
-    /// when a SELECT was not judged or returns another width.
     pub(super) fn carried(&self, columns: &[Column]) -> Option<Carried> {
         let sink = self.tenant_sink.as_ref()?;
         let found = std::mem::take(&mut *sink.found.borrow_mut());
@@ -193,8 +163,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The branch `select` leaves to the query reading it: the outputs its pins reach, and
-    /// each tenant table whose key some output carries; the others are reported.
     fn carry(
         &self,
         select: &Select,
@@ -251,8 +219,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The column each output of `select` passes on unchanged, `None` for one it computes.
-    /// `None` when a window or `DISTINCT ON` reads rows of every tenant, or a `*` is unknown.
     fn passed(&self, select: &Select, scope: &Scope) -> Option<Vec<Option<Node>>> {
         if matches!(select.distinct, Some(Distinct::On(_))) || select.qualify.is_some() {
             return None;
@@ -317,13 +283,11 @@ impl Analyzer<'_> {
         Some(passed)
     }
 
-    /// The column of a source of `scope` (not of an enclosing query) that `expr` reads.
     fn local_node(&self, expr: &Expr, scope: &Scope) -> Option<Node> {
         let (node, _) = self.tenant_node(expr, scope)?;
         scope.reads(&node.0).then_some(node)
     }
 
-    /// Pins the outputs a CTE or derived table of `scope` pins itself.
     fn pin_carried(&self, scope: &Scope, pins: &mut Pins) {
         for source in scope {
             let carried = source
@@ -343,8 +307,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Records `tenant-scope` for an UPDATE or DELETE that does not pin the tenant key of
-    /// its target or a table it joins, and an INSERT that sets one from no parameter.
     pub(super) fn check_tenant_dml(&self, stmt: &Statement) {
         if !self.judges_tenancy() {
             return;
@@ -382,8 +344,6 @@ impl Analyzer<'_> {
                 )
             }
             Statement::Merge(merge) => {
-                // MERGE is not judged, but a CTE or derived table it reads leaves its tenant
-                // tables to it: report them as read.
                 let source = vec![TableWithJoins {
                     relation: merge.source.clone(),
                     joins: Vec::new(),
@@ -398,7 +358,6 @@ impl Analyzer<'_> {
             _ => return,
         };
         let tables: Vec<TableWithJoins> = joined.into_iter().cloned().collect();
-        // Collects, so that derived tables leave their tenant tables, into a list dropped.
         let mut quiet = self.clone();
         quiet.diag = Diagnostics::collecting();
         let Ok((analyzer, scope)) = quiet.scope_of(&tables);
@@ -425,10 +384,6 @@ impl Analyzer<'_> {
         self.diag.enabled() && self.judges_names() && self.schema.catalog().has_tenancy()
     }
 
-    /// An INSERT into a tenant table other than the tenant table itself must set each
-    /// tenant key column from a parameter: in every row of its `VALUES` or `SET`, or in the
-    /// select list of its query, where a column also counts, as that query is judged itself.
-    /// Its `ON CONFLICT DO UPDATE` must set one from a parameter or `EXCLUDED`.
     fn check_tenant_insert(&self, insert: &Insert, name: &ObjectName) {
         let key = table_key(name, self.dialect);
         let catalog = self.schema.catalog();
@@ -506,8 +461,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// An UPDATE of a tenant table that sets a tenant key column must set it from a
-    /// parameter, or the row moves to a tenant the caller did not name.
     fn check_tenant_update(&self, update: &sqlparser::ast::Update) {
         let TableFactor::Table { name, .. } = &update.table.relation else {
             return;
@@ -553,7 +506,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Reads the join conditions of `table` into `pins`, each for the sources it holds for.
     fn read_joins(&self, table: &TableWithJoins, scope: &Scope, pins: &mut Pins) {
         if let TableFactor::NestedJoin {
             table_with_joins, ..
@@ -609,8 +561,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Reads one conjunct: `column = parameter`, `column IN (parameters)`, `column = ANY
-    /// (parameter)` and `column = column`.
     fn read_term(&self, term: &Expr, scope: &Scope, holds: Holds, pins: &mut Pins) {
         let (left, right): (&Expr, &Expr) = match strip(term) {
             Expr::BinaryOp {
@@ -647,9 +597,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The column `expr` reads, as a node. A tenant key of an enclosing query's row counts
-    /// as pinned, and so does an output of a CTE or derived table that pins or carries one:
-    /// that query is judged on its own.
     fn tenant_node(&self, expr: &Expr, scope: &Scope) -> Option<(Node, bool)> {
         let expr = match strip(expr) {
             Expr::Cast { expr, .. } => strip(expr),
@@ -677,8 +624,6 @@ impl Analyzer<'_> {
         Some(((reference, column), outer && keyed))
     }
 
-    /// The tenant tables of `factors`, and those CTEs and derived tables of `scope` leave
-    /// to it, that `pins` does not reach a whole tenant key of.
     fn unpinned<'f>(
         &self,
         factors: impl Iterator<Item = &'f TableFactor>,
@@ -761,8 +706,6 @@ impl Pins {
         }
     }
 
-    /// `a = b`: a pinned `a` pins `b` and the reverse, where the condition holds for `b`'s
-    /// (or `a`'s) source. An enclosing query's tenant key is pinned already.
     fn link(&mut self, a: &(Node, bool), b: &(Node, bool), holds: Holds) {
         for (from, to) in [(a, b), (b, a)] {
             if holds.covers(&to.0 .0) {
@@ -775,7 +718,6 @@ impl Pins {
         }
     }
 
-    /// The arcs reversed: the columns each column takes its value from.
     fn feeders(&self) -> Feeders {
         let mut feeders: HashMap<Node, Vec<Node>> = HashMap::new();
         for (from, to) in &self.arcs {
@@ -786,7 +728,6 @@ impl Pins {
         Feeders(feeders)
     }
 
-    /// Every column a pinned column passes its value to, itself included.
     fn reached(&self) -> HashSet<Node> {
         let mut reached: HashSet<Node> = HashSet::new();
         let mut queue = self.pinned.clone();
@@ -803,7 +744,6 @@ impl Pins {
 struct Feeders(HashMap<Node, Vec<Node>>);
 
 impl Feeders {
-    /// The columns whose value reaches one of `nodes`, those included.
     fn reaching(&self, nodes: &[Node]) -> HashSet<Node> {
         let mut found: HashSet<Node> = HashSet::new();
         let mut queue = nodes.to_vec();
@@ -817,8 +757,6 @@ impl Feeders {
     }
 }
 
-/// Collects the SELECTs whose rows `query` returns as they are; `false` when a `LIMIT` or
-/// a statement picks them.
 fn body_selects(query: &Query, into: &mut Vec<*const Select>) -> bool {
     fn set(body: &SetExpr, into: &mut Vec<*const Select>) -> bool {
         match body {
@@ -834,7 +772,6 @@ fn body_selects(query: &Query, into: &mut Vec<*const Select>) -> bool {
     query.limit_clause.is_none() && query.fetch.is_none() && set(&query.body, into)
 }
 
-/// Whether `expr` calls a window function outside a subquery.
 fn has_window(expr: &Expr) -> bool {
     let mut found = false;
     let _ = visit_expressions(expr, |expr| {
@@ -844,7 +781,6 @@ fn has_window(expr: &Expr) -> bool {
     found
 }
 
-/// A parameter, cast or not: `%s`, `$1`, `:name`, `?`.
 fn is_parameter(expr: &Expr) -> bool {
     match strip(expr) {
         Expr::Cast { expr, .. } => is_parameter(expr),
@@ -853,7 +789,6 @@ fn is_parameter(expr: &Expr) -> bool {
     }
 }
 
-/// The references of the sources `factor` names, those of a nested join included.
 fn references(factor: &TableFactor) -> Vec<String> {
     match factor {
         TableFactor::NestedJoin {
@@ -866,7 +801,6 @@ fn references(factor: &TableFactor) -> Vec<String> {
     }
 }
 
-/// The table factors of `table`, nested joins flattened.
 fn factors(table: &TableWithJoins) -> Box<dyn Iterator<Item = &TableFactor> + '_> {
     let all = std::iter::once(&table.relation).chain(table.joins.iter().map(|j| &j.relation));
     Box::new(all.flat_map(|factor| match factor {

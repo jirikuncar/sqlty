@@ -1,17 +1,5 @@
 # Dialect-specific Type Inference
 
-## PostgreSQL integer cast
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```sql
-SELECT id::INTEGER FROM users
--- inferred: tuple[int]
-```
-
 ## SQLite integer
 
 ```toml

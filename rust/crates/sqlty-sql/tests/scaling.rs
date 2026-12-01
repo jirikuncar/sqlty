@@ -18,9 +18,6 @@ fn schema() -> String {
     )
 }
 
-/// The CPU time of this thread. In wall time, a neighbour holding the core stretches a
-/// long run more than a short one, which often ends within its time slice. Work a timed
-/// call hands to other threads is not counted: the calls run on the caller's thread.
 #[cfg(unix)]
 fn thread_time() -> Duration {
     let mut now = libc::timespec {
@@ -35,7 +32,6 @@ fn thread_time() -> Duration {
     Duration::new(now.tv_sec.unsigned_abs(), now.tv_nsec.unsigned_abs() as u32)
 }
 
-/// Wall time since the first call, where POSIX thread clocks are missing.
 #[cfg(not(unix))]
 fn thread_time() -> Duration {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -78,7 +74,6 @@ fn work(sql: &str, schema: &SchemaData) -> [(&'static str, Duration); 6] {
     ]
 }
 
-/// `query` of 2048 parts costs at most twice the 16 times of a linear pass over 128.
 fn grows_linearly(query: impl Fn(usize) -> String) {
     let (schema, _) = load_schema_with_skipped(&schema(), "postgres");
     let small = work(&query(128), &schema);

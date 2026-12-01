@@ -12,11 +12,20 @@ dialect = "postgres"
 
 ## `list[...]` and `NewType` fields
 
+Parametrised tuple items are not stale. Only an item that is exactly `list[...]` refines an
+inferred `list`; `list[str] | str` and `list[str] | None` are reported.
+
+Array columns infer a bare `list`, so the element type of a `list[...]` field is not
+compared: a `list[int]` field on a `TEXT[]` column is accepted.
+
 ```python
-from typing import Any, NewType, TypedDict
+from typing import Any, NewType, Optional, TypedDict
 from sqlty import SQL
 
 UserId = NewType("UserId", int)
+AdminId = NewType("AdminId", UserId)
+Tags = NewType("Tags", list[str])
+Name = NewType("Name", str)
 
 class RowAny(TypedDict):
     id: int
@@ -26,36 +35,58 @@ class RowStr(TypedDict):
     id: UserId
     tags: list[str]
 
+class Row(TypedDict):
+    id: Name
+    tags: dict[str, str]
+
+class Nested(TypedDict):
+    tags: Optional[list[str]]
+    labels: list[str] | None
+    grid: list[list[int]]
+
+class Ids(TypedDict):
+    id: AdminId
+    tags: Tags
+
+class Bad(TypedDict):
+    id: AdminId
+
+class Elements(TypedDict):
+    tags: list[int]
+
 a = SQL[RowAny]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
 b = SQL[RowStr]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-# error:
-```
-
-## `list[...]` and `NewType` fields without runtime resolution
-
-```python
-import not_installed
-from typing import NewType, TypedDict
-from sqlty import SQL
-
-UserId = NewType("UserId", int)
-
-class Row(TypedDict):
-    id: UserId
-    tags: list[str]
-
-q = SQL[Row]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-# error:
+# error: [column-type-mismatch] "Row.id is Name but query column 'id' infers int"
+# error: [column-type-mismatch] "Row.tags is dict[str, str] but query column 'tags' infers list"
+c = SQL[Row]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
+d = SQL[tuple[int, list[str]]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
+# error: [stale-type] "SQL[tuple[int, list[str] | str]] should be SQL[tuple[int, list[str]]]"
+e = SQL[tuple[int, list[str] | str]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
+# error: [stale-type] "SQL[tuple[int, list[str] | None]] should be SQL[tuple[int, list[str]]]"
+f = SQL[tuple[int, list[str] | None]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
+g = SQL[Nested]("--sql\nSELECT tags::TEXT[], labels::TEXT[], grid::INTEGER[][] FROM users")
+h = SQL[Ids]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
+# error: [column-type-mismatch] "Bad.id is AdminId but query column 'id' infers str"
+i = SQL[Bad]("--sql\nSELECT id::TEXT FROM users")
+j = SQL[Elements]("--sql\nSELECT tags::TEXT[] FROM users")
 ```
 
 ## `typing` generic aliases without runtime resolution
+
+Field types are read from source, when an import is unavailable.
 
 ```python
 import not_installed
 import typing
 import typing as t
-from typing import Dict, List as L, Optional, TypedDict
+from typing import Dict, List as L, NewType, Optional, TypedDict
 from sqlty import SQL
+
+UserId = NewType("UserId", int)
+
+class Plain(TypedDict):
+    id: UserId
+    tags: list[str]
 
 class Row(TypedDict):
     a: t.List[str]
@@ -65,35 +96,33 @@ class Row(TypedDict):
 class Bad(TypedDict):
     tags: Dict[str, str]
 
+p = SQL[Plain]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
 q = SQL[Row]("--sql\nSELECT a::TEXT[], b::TEXT[], c::INTEGER[] FROM users")
 # error: [column-type-mismatch] "Bad.tags is Dict[str, str] but query column 'tags' infers list"
 r = SQL[Bad]("--sql\nSELECT tags::TEXT[] FROM users")
 ```
 
-## Mismatched `list[...]` and `NewType` fields
+## `NewType` of a `NewType` and of `list[str]`, without runtime resolution
 
 ```python
+import not_installed
 from typing import NewType, TypedDict
 from sqlty import SQL
 
-Name = NewType("Name", str)
+UserId = NewType("UserId", int)
+AdminId = NewType("AdminId", UserId)
+Tags = NewType("Tags", list[str])
 
 class Row(TypedDict):
-    id: Name
-    tags: dict[str, str]
+    id: AdminId
+    tags: Tags
 
-# error: [column-type-mismatch] "Row.id is Name but query column 'id' infers int"
-# error: [column-type-mismatch] "Row.tags is dict[str, str] but query column 'tags' infers list"
+class Bad(TypedDict):
+    id: AdminId
+
 q = SQL[Row]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-```
-
-## Parametrised tuple items are not stale
-
-```python
-from sqlty import SQL
-
-q = SQL[tuple[int, list[str]]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-# error:
+# error: [column-type-mismatch] "Bad.id is AdminId but query column 'id' infers str"
+r = SQL[Bad]("--sql\nSELECT id::TEXT FROM users")
 ```
 
 ## Parametrised tuple items are kept by `--fix`
@@ -117,96 +146,6 @@ q = SQL[tuple[str, list[str]]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM use
 # fixed: from sqlty import SQL
 # fixed:
 # fixed: q = SQL[tuple[int, list[str]]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-```
-
-## Unions with a parametrised item are still stale
-
-Only an item that is exactly `list[...]` refines an inferred `list`;
-`list[str] | str` and `list[str] | None` are reported.
-
-```python
-from sqlty import SQL
-
-# error: [stale-type] "SQL[tuple[int, list[str] | str]] should be SQL[tuple[int, list[str]]]"
-a = SQL[tuple[int, list[str] | str]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-# error: [stale-type] "SQL[tuple[int, list[str] | None]] should be SQL[tuple[int, list[str]]]"
-b = SQL[tuple[int, list[str] | None]]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-```
-
-## Optional and nested `list[...]` fields
-
-```python
-from typing import Optional, TypedDict
-from sqlty import SQL
-
-class Row(TypedDict):
-    tags: Optional[list[str]]
-    labels: list[str] | None
-    grid: list[list[int]]
-
-q = SQL[Row]("--sql\nSELECT tags::TEXT[], labels::TEXT[], grid::INTEGER[][] FROM users")
-# error:
-```
-
-## `NewType` of a `NewType` and of `list[str]`
-
-```python
-from typing import NewType, TypedDict
-from sqlty import SQL
-
-UserId = NewType("UserId", int)
-AdminId = NewType("AdminId", UserId)
-Tags = NewType("Tags", list[str])
-
-class Row(TypedDict):
-    id: AdminId
-    tags: Tags
-
-class Bad(TypedDict):
-    id: AdminId
-
-q = SQL[Row]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-# error: [column-type-mismatch] "Bad.id is AdminId but query column 'id' infers str"
-r = SQL[Bad]("--sql\nSELECT id::TEXT FROM users")
-```
-
-## `NewType` of a `NewType` and of `list[str]` without runtime resolution
-
-```python
-import not_installed
-from typing import NewType, TypedDict
-from sqlty import SQL
-
-UserId = NewType("UserId", int)
-AdminId = NewType("AdminId", UserId)
-Tags = NewType("Tags", list[str])
-
-class Row(TypedDict):
-    id: AdminId
-    tags: Tags
-
-class Bad(TypedDict):
-    id: AdminId
-
-q = SQL[Row]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
-# error: [column-type-mismatch] "Bad.id is AdminId but query column 'id' infers str"
-r = SQL[Bad]("--sql\nSELECT id::TEXT FROM users")
-```
-
-## Element types are not checked
-
-Array columns infer a bare `list`, so the element type of a `list[...]` field
-is not compared: a `list[int]` field on a `TEXT[]` column is accepted.
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Row(TypedDict):
-    tags: list[int]
-
-q = SQL[Row]("--sql\nSELECT tags::TEXT[] FROM users")
-# error:
 ```
 
 ## `NewType` fields imported from another module

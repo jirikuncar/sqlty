@@ -41,7 +41,6 @@ COMPILER = RULES / "compile.rs"
 
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 SKIPPED_NAME = re.compile(r"^(collate_|icu_collate_|__|pg_|st_|variant_)")
-# Parsed as expressions of their own, which the analyzer types.
 PARSED = {
     "substring",
     "substr",
@@ -85,8 +84,6 @@ NUMBERS = {
     "DOUBLE",
     "DECIMAL",
 }
-# Families a parameter type admits, as the analyzer types arguments: DuckDB casts an
-# argument up within its family.
 FAMILIES = {
     "INTEGER_FAMILY": ("@integer", "@unsigned", "INT128", "UINT128"),
     "FLOAT_FAMILY": ("FLOAT", "DOUBLE", "REAL"),
@@ -107,7 +104,6 @@ def sql_types() -> set[str]:
 
 
 def ruled_names() -> set[str]:
-    """Functions a hand-written rule names, which apply to DuckDB."""
     names: set[str] = set()
     for path in RULES.rglob("*.inference.toml"):
         if path == OUTPUT or path.parent.name not in ("common", "duckdb"):
@@ -120,7 +116,6 @@ def ruled_names() -> set[str]:
 
 
 def canonical(duckdb_type: str, known: set[str]) -> str | None:
-    """The SQL type sqlty gives a column of `duckdb_type`, when a rule can name it."""
     columns = core.analyze_select(
         "SELECT c FROM z", dialect="duckdb", schema_sql=f"CREATE TABLE z (c {duckdb_type} NOT NULL)"
     )
@@ -134,7 +129,6 @@ def canonical(duckdb_type: str, known: set[str]) -> str | None:
 
 
 def family(duckdb_type: str, known: set[str]) -> str | None:
-    """The predicate key of a parameter: its family, else its SQL type."""
     base = re.sub(r"\(.*\)$", "", duckdb_type)
     if base in NUMBERS - {"FLOAT", "DOUBLE", "DECIMAL"}:
         return "INTEGER_FAMILY"
@@ -198,8 +192,6 @@ class Rule:
 
 
 def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
-    """The rules of every function whose overloads sqlty can tell apart by the types of
-    their first two arguments, and the names of those it cannot."""
     known = sql_types()
     by_name: dict[str, list[tuple[Overload, str | None]]] = defaultdict(list)
     for overload in overloads(conn, ruled_names()):
@@ -343,7 +335,6 @@ def mdtest(rules: list[Rule]) -> str:
 
 
 def generate() -> tuple[dict[Path, str], list[str]]:
-    """The text of each file, and the functions left out."""
     found, dropped = rules(duckdb.connect())
     return {OUTPUT: toml(found, duckdb.__version__), MDTEST: mdtest(found)}, dropped
 

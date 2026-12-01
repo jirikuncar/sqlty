@@ -27,7 +27,6 @@ CREATE FUNCTION fill() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; EN
 CREATE TRIGGER fill BEFORE INSERT OR UPDATE ON audited FOR EACH ROW EXECUTE FUNCTION fill();
 ";
 
-/// `(dialect, query, diagnostics as "[rule] message")`, against `SCHEMA`.
 type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
@@ -297,7 +296,6 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT all_orders()", &[]),
 ];
 
-/// `(dialect, query, columns as "name: python (SQL)")`, against `SCHEMA`.
 #[rustfmt::skip]
 const COLUMNS: &[Case] = &[
     ("postgres", "SELECT g FROM orders t0, orders t1, orders t2, orders t3, orders t4, orders t5, orders t6, orders t7, orders t8, generate_series(t0.id, 3) g, orders z", &["g: int (INT)"]),
@@ -375,7 +373,6 @@ const COLUMNS: &[Case] = &[
     ("mysql", "SELECT 1.5, N'x', \"dq\", 'sq'", &["1.5: decimal.Decimal (None)", "x: str (None)", "dq: str (None)", "sq: typing.Literal['sq'] (None)"]),
 ];
 
-/// `(dialect, schema, columns of SELECT * FROM t, then each skipped object)`.
 #[rustfmt::skip]
 const SCHEMAS: &[Case] = &[
     ("sqlite", "CREATE VIRTUAL TABLE t USING fts5(title, body)", &["title: None ()", "body: None ()"]),
@@ -452,7 +449,6 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TABLE u (id INT); CREATE VIEW t AS SELECT id FROM u; DROP TABLE u", &["id: int | None (INT)"]),
 ];
 
-/// `(dialect, query, parameters as "index name: python (SQL) nullability")`, against `SCHEMA`.
 #[rustfmt::skip]
 const PARAMS: &[Case] = &[
     ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
@@ -492,7 +488,6 @@ const PARAMS: &[Case] = &[
     ("postgres", "SELECT COALESCE(note, %s, 'x'), tag_count(%s, %s), tag_count(1, 2) FROM orders", &["1: str (TEXT) Nullable", "2: int (INT) Unknown", "3: None (None) Unknown"]),
 ];
 
-/// `(dialect, query, columns as "name: type rule, nullability rule")`, against `SCHEMA`.
 #[rustfmt::skip]
 const EXPLAINED: &[Case] = &[
     ("postgres", "SELECT (id + 1), -id, SUM(id), id, (o).*, 1 FROM orders o", &["?column?: common.arithmetic.numbers, common.arithmetic.numbers", "?column?: -, -", "sum: postgres.aggregate.sum-integers, postgres.aggregate.sum-integers", "id: -, -", "id: -, -", "customer_id: -, -", "note: -, -", "?column?: -, -"]),
@@ -512,7 +507,6 @@ fn schema(dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(SCHEMA, dialect).0
 }
 
-/// Panics listing each case `read` disagrees with, as the row that would pass.
 fn check(cases: &[Case], read: fn(&str, &str) -> Vec<String>) {
     let failures: Vec<String> = cases
         .iter()
@@ -543,7 +537,6 @@ fn each_query_reports_what_it_breaks() {
     check(CASES, found);
 }
 
-/// A column as `name: python (SQL)`, then the shape of a JSON column of known shape.
 fn column(c: analyzer::Column) -> String {
     let python = c.display_type().unwrap_or_else(|| "None".into());
     let json = c
@@ -568,8 +561,6 @@ fn each_column_has_its_type() {
     check(COLUMNS, columns);
 }
 
-/// A parameter as `index name: python (SQL) nullability`, then `cast` and the type an
-/// untyped driver gets, read with the columns from one parse.
 fn params(dialect: &str, sql: &str) -> Vec<String> {
     let schema = schema(dialect);
     let (columns, params) = analyzer::analyze_query(sql, dialect, Some(&schema));

@@ -83,6 +83,7 @@ pgx
 prek
 preprocessor
 Prisma
+proptest
 psycopg
 Pydantic
 pyformat

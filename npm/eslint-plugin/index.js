@@ -103,7 +103,6 @@ const checkSql = {
       .map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`)
       .join("\n");
     const { sourceCode } = context;
-    // JavaScript has no type arguments to write.
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
     const targeted = (node) => {
       const name = tagName(node);

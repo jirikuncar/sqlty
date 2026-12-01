@@ -66,34 +66,24 @@ fn a_result_is_optional() {
 }
 
 #[test]
+#[rustfmt::skip]
 fn errors_name_the_line() {
     assert_eq!(
         compile("t.txt", "T", "a() -> int\tp\n").expect_err("no docs"),
         "t.txt: no `# docs:` line"
     );
-    assert_eq!(error("a() -> int"), "t.txt:2: no tab before the page");
-    assert_eq!(
-        error("a(é) -> int\tp"),
-        "t.txt:2: a signature must be ASCII"
-    );
-    assert_eq!(error("a -> int\tp"), "t.txt:2: no `(`");
-    assert_eq!(
-        error("A() -> int\tp"),
-        "t.txt:2: `A` is not a lower-case function name"
-    );
-    assert_eq!(
-        error("(x) -> int\tp"),
-        "t.txt:2: `` is not a lower-case function name"
-    );
-    assert_eq!(
-        error("a(x\tp"),
-        "t.txt:2: no `)` at the end or before ` -> `"
-    );
-    assert_eq!(error("a(x]) -> int\tp"), "t.txt:2: unbalanced `]`");
-    assert_eq!(error("a([x) -> int\tp"), "t.txt:2: unbalanced `[` or `(`");
-    assert_eq!(error("a(x), b) -> int\tp"), "t.txt:2: unbalanced `)`");
-    assert_eq!(
-        error("a(...) -> int\tp"),
-        "t.txt:2: `...` repeats no parameter"
-    );
+    for (line, message) in [
+        ("a() -> int", "no tab before the page"),
+        ("a(é) -> int\tp", "a signature must be ASCII"),
+        ("a -> int\tp", "no `(`"),
+        ("A() -> int\tp", "`A` is not a lower-case function name"),
+        ("(x) -> int\tp", "`` is not a lower-case function name"),
+        ("a(x\tp", "no `)` at the end or before ` -> `"),
+        ("a(x]) -> int\tp", "unbalanced `]`"),
+        ("a([x) -> int\tp", "unbalanced `[` or `(`"),
+        ("a(x), b) -> int\tp", "unbalanced `)`"),
+        ("a(...) -> int\tp", "`...` repeats no parameter"),
+    ] {
+        assert_eq!(error(line), format!("t.txt:2: {message}"), "{line}");
+    }
 }

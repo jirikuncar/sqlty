@@ -1,10 +1,3 @@
-//! The loader: schema statements as ordered operations over raw tables, views, types and
-//! functions.
-//!
-//! [`Loader::run`] applies operations until nothing changes, so statements may appear in
-//! any order. It keeps the resolved [`super::Catalog`] that views read, updating only the
-//! relations that changed.
-
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::{ControlFlow, Range};
 use std::rc::Rc;
@@ -36,47 +29,31 @@ use crate::MAX_COLUMNS;
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct RawTable {
     pub(super) columns: Vec<RawColumn>,
-    /// Tables it inherits from or is a partition of.
     pub(super) parents: Vec<String>,
-    /// The shape is not known: nothing may be inferred from it.
     pub(super) unknown: bool,
-    /// Groups of columns a `CHECK` keeps at least one of non-null.
     pub(super) nonnull_groups: Vec<Vec<String>>,
-    /// The conditions of its `CHECK` constraints.
     pub(super) checks: Vec<Expr>,
-    /// `BEFORE` row triggers by name, and the statements they fire for.
     pub(super) row_triggers: Vec<(String, RowEvents)>,
     pub(super) foreign_keys: Vec<RawForeignKey>,
-    /// `UNIQUE` constraints and unique indexes over plain columns.
     pub(super) unique: Vec<RawUnique>,
-    /// `ENABLE ROW LEVEL SECURITY`: a query may not see every row.
     pub(super) row_security: bool,
-    /// `FORCE ROW LEVEL SECURITY`: the policies hold for the table's owner too.
     pub(super) force_row_security: bool,
-    /// The bytes of the latest statement that enabled, disabled or forced row-level security.
     pub(super) row_security_at: Range<usize>,
     pub(super) policies: Vec<Policy>,
 }
 
-/// Columns no two rows share a value of (NULLs aside), and the name of the constraint or
-/// index that says so.
 #[derive(Clone, PartialEq)]
 pub(super) struct RawUnique {
     pub(super) name: Option<String>,
     pub(super) columns: Vec<String>,
 }
 
-/// A foreign key as declared, which holds for every row only when `enforced`.
 #[derive(Clone, PartialEq)]
 pub(super) struct RawForeignKey {
     pub(super) name: Option<String>,
     pub(super) key: ForeignKey,
-    /// Neither `DEFERRABLE` nor `NOT ENFORCED`.
     pub(super) immediate: bool,
-    /// Not added `NOT VALID`, or validated since.
     pub(super) validated: bool,
-    /// The name and search path of a referenced table not defined yet, which
-    /// [`Loader::resolve_foreign_keys`] looks up once every table is.
     pub(super) waiting: Option<Box<(Vec<String>, Vec<String>)>>,
 }
 
@@ -104,11 +81,9 @@ impl Rel {
 
 #[derive(Clone)]
 pub(super) enum TypeDef {
-    /// The base type, and the values a `CHECK (VALUE IN (...))` limits it to.
     Domain(DataType, Option<Vec<Value>>),
     Enum(Vec<String>),
     Composite(Vec<(String, DataType)>),
-    /// Altered in a way this module cannot follow.
     Unknown,
 }
 
@@ -129,9 +104,7 @@ pub(super) enum RawReturn {
 }
 
 pub(super) enum OpKind {
-    /// With the `LIKE` sources, each by the placeholder column that stands for it.
     Table(Box<CreateTable>, Vec<Like>),
-    /// A view, or (`true`) a `CREATE TABLE ... AS` table, whose columns are a query's.
     View(Box<CreateView>, bool),
     Domain(ObjectName, DataType, Option<Vec<Value>>),
     Type(ObjectName, TypeDef),
@@ -139,20 +112,12 @@ pub(super) enum OpKind {
     AlterType(AlterType),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
-    /// A `BEFORE` row trigger, which may change any column of the rows it fires for.
     RowTrigger(RowTrigger),
-    /// `CREATE UNIQUE INDEX` over plain columns, without a `WHERE`.
     UniqueIndex(Vec<String>, RawUnique),
-    /// `DROP TRIGGER name [ON table]`.
     DropTrigger(Vec<String>, Option<Vec<String>>),
-    /// `CREATE EXTENSION name [SCHEMA schema]`.
     Extension(String, Option<String>),
-    /// `CREATE`, `ALTER` or `DROP POLICY` on the table it names.
     Policy(Vec<String>, Box<policies::Change>),
-    /// A statement that changes the named relation, type or function in a way this
-    /// module cannot follow.
     Taint(Taint, Vec<String>),
-    /// `COMMENT ON TABLE | VIEW | COLUMN ... IS text | NULL`.
     Comment(Commented, Option<Box<str>>),
 }
 
@@ -163,44 +128,32 @@ pub(super) enum Taint {
     Function,
 }
 
-/// What `COMMENT ON` names, read from its object name.
 pub(super) enum Commented {
     Relation(Vec<String>),
-    /// The table or view, then the column.
     Column(Vec<String>, String),
 }
 
-/// Where the schema last defined a relation, and what `COMMENT` says of it.
 #[derive(Clone, Default)]
 pub(super) struct Defined {
     pub(super) at: Range<usize>,
-    /// Behind a pointer: most relations have none.
     pub(super) comments: Option<Box<Described>>,
 }
 
-/// What `COMMENT` says of a relation, and of a view's columns; a table's are on its
-/// columns.
 #[derive(Clone, Default)]
 pub(super) struct Described {
     pub(super) relation: Option<Box<str>>,
     pub(super) view_columns: Vec<(String, Box<str>)>,
 }
 
-/// A statement and the `search_path` it ran under.
 pub(super) struct Op {
     pub(super) path: Rc<Vec<String>>,
     pub(super) kind: OpKind,
-    /// Bytes of the statement, which applying it takes time in proportion to.
     pub(super) size: usize,
-    /// Where the statement is in the schema.
     pub(super) at: Range<usize>,
 }
 
-/// Why an `ALTER TABLE` operation did not apply.
 pub(super) enum AlterFail {
-    /// A column it names does not exist (yet).
     Missing,
-    /// The operation may change columns in a way this module does not follow.
     Unsupported,
 }
 
@@ -209,62 +162,32 @@ pub(super) struct Loader {
     pub(super) postgres: bool,
     pub(super) relations: FxHashMap<String, Rel>,
     pub(super) types: FxHashMap<String, TypeDef>,
-    /// The labels of enums past [`LARGE_ENUM`] labels, so `ADD VALUE` finds a duplicate
-    /// without a scan. Every writer of a type forgets its entry.
     pub(super) enum_labels: FxHashMap<String, FxHashSet<String>>,
     pub(super) functions: FxHashMap<String, Vec<RawFunction>>,
-    /// Functions whose latest definition could not be read.
     pub(super) unknown_functions: FxHashSet<String>,
-    /// The extensions rules know that the schema creates, with the schema each is in.
     pub(super) extensions: FxHashMap<String, String>,
     pub(super) search_path: Vec<String>,
-    /// The resolved catalog; a change to one relation marks it stale, any other change
-    /// drops it to be built again.
     pub(super) cache: Option<Catalog>,
-    /// Functions of the cached catalog that are stale; `snapshot` resolves them again.
     pub(super) stale_functions: FxHashSet<String>,
-    /// Relations of the cached catalog that are stale; `snapshot` resolves them again, so a
-    /// run of statements on one table resolves it once.
     pub(super) stale_relations: FxHashSet<String>,
-    /// Old name -> current name of a renamed type: columns declared with the old name
-    /// have the type under its new one.
     pub(super) type_aliases: FxHashMap<String, String>,
-    /// Objects whose columns or types the loader could not follow.
     pub(super) skipped: Vec<SkippedObject>,
-    /// The Python types the project sets for SQL types and columns.
     pub(super) overrides: Arc<TypeOverrides>,
-    /// Type name -> the functions that return it: a function returning a table has its rows
-    /// follow the table, so a change to a relation of that name refreshes them.
     pub(super) returned_by: FxHashMap<String, FxHashSet<String>>,
-    /// Tables some table inherits from or is a partition of; no other has descendants.
     pub(super) inherited: FxHashSet<String>,
-    /// Columns of all relations, at most [`MAX_SCHEMA_COLUMNS`] plus `allowance`.
     held: usize,
-    /// The columns the schema could spell out, which no limit counts.
     allowance: usize,
-    /// Columns of the relations set so far, each time one is set.
     written: usize,
-    /// Where the statement being applied is in the schema.
     pub(super) at: Range<usize>,
-    /// Where each relation the schema itself defines was last defined; not the built-ins.
     pub(super) defined: FxHashMap<String, Defined>,
 }
 
-/// The most columns all relations hold besides the ones a schema could spell out (see
-/// [`Loader::allow`]): about 1 GB. A table built `LIKE` a wide one copies its columns, so
-/// a short schema could otherwise fill memory.
 pub(super) const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
 
-/// Enums with more labels than this are indexed for `ADD VALUE` (see [`Loader::enum_labels`]).
 pub(super) const LARGE_ENUM: usize = 64;
 
-/// The most bytes of statements [`Loader::run`] tries again, in all passes, besides the
-/// schema's own length.
 pub(super) const MAX_RETRIED: usize = 1 << 24;
 
-/// The most columns the loader writes, counting a table's width for each `ALTER` or index
-/// on it: the statements that copy the table could otherwise take a short schema minutes.
-/// Real ones write a few hundred thousand.
 pub(super) const MAX_WRITTEN: usize = 1 << 22;
 
 impl Loader {
@@ -295,7 +218,6 @@ impl Loader {
         }
     }
 
-    /// A copy to read more statements into, without the resolved catalog.
     pub(super) fn fork(&self) -> Self {
         Loader {
             dialect: self.dialect,
@@ -323,7 +245,6 @@ impl Loader {
         }
     }
 
-    /// The key under which a statement under `path` creates `name`.
     pub(super) fn new_key(&self, name: &ObjectName, path: &[String]) -> String {
         let parts = parts(name, self.dialect);
         match parts.as_slice() {
@@ -358,7 +279,6 @@ impl Loader {
         self.table_of(parts, path).map(|(key, _)| key)
     }
 
-    /// The table `parts` names, and its key.
     pub(super) fn table_of(
         &self,
         parts: &[String],
@@ -369,8 +289,6 @@ impl Loader {
         Some((key, table))
     }
 
-    /// Change the table at `key` where it is, as `set_relation` with a changed copy would:
-    /// a statement per index, trigger or column would otherwise copy the table each time.
     pub(super) fn change_table(&mut self, key: String, change: impl FnOnce(&mut RawTable)) {
         if let Some(Rel::Table(table)) = self.relations.get_mut(&key) {
             let mut table = std::mem::take(table);
@@ -380,8 +298,6 @@ impl Loader {
         }
     }
 
-    /// Apply every op, retrying the ones whose dependencies are missing until a pass
-    /// changes nothing; then give up on them, views last.
     pub(super) fn run(&mut self, pending: Vec<Op>) {
         let last = self.search_path.clone();
         self.run_pending(pending);
@@ -414,15 +330,9 @@ impl Loader {
             if pending.is_empty() {
                 return;
             }
-            // A pass may take one statement of a chain written backwards: past
-            // `MAX_RETRIED`, the rest count as stuck rather than take quadratic time.
             if progress && retried <= MAX_RETRIED + 2 * self.allowance {
                 continue;
             }
-            // Stuck: nothing waits on anything that will appear. Give up on tables first
-            // (an unknown table lets the statements on it through), then on the rest, and
-            // only then read the views against what is there. Each step takes every
-            // statement of its kind at once, so a pass is never repeated per statement.
             let is_table = |op: &Op| matches!(op.kind, OpKind::Table(..));
             if pending.iter().any(is_table) {
                 pending.retain(|op| match &op.kind {
@@ -454,11 +364,7 @@ impl Loader {
         }
     }
 
-    /// Apply `op`; `false` when what it needs is not defined yet. `force` applies a view
-    /// whatever it reads.
     pub(super) fn apply(&mut self, op: &Op, force: bool) -> bool {
-        // A statement waiting on a later one reads names under its own `search_path`;
-        // [`Loader::run`] restores the last one.
         if *op.path != self.search_path {
             self.set_search_path(op.path.to_vec());
         }
@@ -551,7 +457,6 @@ impl Loader {
                         .map(|(key, _)| key)
                         .into_iter()
                         .collect(),
-                    // MySQL names a trigger without its table.
                     None => self
                         .relations
                         .iter()
@@ -570,8 +475,6 @@ impl Loader {
         !blocked
     }
 
-    /// Stop waiting for what `create` needs: a table built from one that never appears
-    /// exists, its shape unknown.
     pub(super) fn give_up(&mut self, create: &CreateTable, path: &[String]) {
         self.give_up_as("table", create, path);
     }
@@ -589,10 +492,6 @@ impl Loader {
         );
     }
 
-    // ---- CREATE TABLE ---------------------------------------------------------------
-
-    /// Copies the columns of the `LIKE` table `source` into `table`. `Some(created)` ends
-    /// [`Self::create_table`]: `false` waits for a table it builds on, `true` gave up.
     fn copy_like(
         &mut self,
         table: &mut RawTable,
@@ -608,7 +507,6 @@ impl Loader {
             return Some(true);
         }
         table.unknown |= from_table.unknown;
-        // Copied columns are defined here.
         let copied = from_table.columns.iter().map(|column| RawColumn {
             at: 0..0,
             ..column.clone()
@@ -617,7 +515,6 @@ impl Loader {
         None
     }
 
-    /// Returns whether the table was created; `false` waits for a table it builds on.
     pub(super) fn create_table(
         &mut self,
         create: &CreateTable,
@@ -668,9 +565,6 @@ impl Loader {
                 return done;
             }
         }
-        // A PostgreSQL `PARTITION OF` column without a type only adds constraints; a SQLite
-        // column may have no type at all. A `LIKE` item is a placeholder column (see
-        // `Statement::without_like`): the columns it copies go where it stands.
         let mut declared = Vec::with_capacity(create.columns.len());
         for column in &create.columns {
             let like = (!likes.is_empty())
@@ -689,8 +583,6 @@ impl Loader {
             }
         }
         merge_columns(&mut table.columns, declared);
-        // SQLite lets a PRIMARY KEY hold NULL, except in a WITHOUT ROWID or STRICT table or
-        // as the sole `INTEGER` column, which is the rowid.
         let loose_keys =
             self.dialect == SqlDialect::Sqlite && create.sqlite_table_options.options.is_empty();
         if loose_keys {
@@ -734,7 +626,6 @@ impl Loader {
                 table.checks.extend(discriminating(&check.expr));
             }
             if let TableConstraint::PrimaryKey(pk) = constraint {
-                // SQLite fills a sole `INTEGER PRIMARY KEY`, the rowid, on INSERT.
                 if let ([key], SqlDialect::Sqlite) = (pk.columns.as_slice(), self.dialect) {
                     if let Expr::Identifier(ident) = &key.column.expr {
                         let name = fold(ident, self.dialect);
@@ -748,7 +639,6 @@ impl Loader {
                         && column_named(&table.columns, &pk.columns[0].column.expr, self.dialect)
                             .is_some_and(|c| is_rowid_type(&c.ty)))
                 {
-                    // Still the key, as a sole column's: SQLite's NULLs are distinct.
                     for (position, index_column) in pk.columns.iter().enumerate() {
                         mark_loose_primary_key(
                             &mut table.columns,
@@ -798,8 +688,6 @@ impl Loader {
                 TableConstraint::ForeignKey(fk) => Some((fk, fk.columns.clone())),
                 _ => None,
             });
-        // MySQL parses the foreign keys of a table of an engine other than InnoDB, and
-        // ignores them.
         let other_engine = matches!(&create.table_options, CreateTableOptions::Plain(options)
             if options.iter().any(|option| matches!(option,
                 SqlOption::NamedParenthesizedList(list)
@@ -819,9 +707,6 @@ impl Loader {
         true
     }
 
-    /// Record that the statement being applied defines the relation `key`, with `comment`.
-    /// With `keep`, as a view that replaces another, it keeps the comments of the one it
-    /// replaces.
     pub(super) fn define(&mut self, key: &str, comment: Option<Box<str>>, keep: bool) {
         let at = self.at.clone();
         let defined = self.defined.entry(key.to_string()).or_default();
@@ -834,7 +719,6 @@ impl Loader {
         }
     }
 
-    /// Set what `COMMENT ON` says of `target`; `false` while it is not defined.
     pub(super) fn comment(
         &mut self,
         target: &Commented,
@@ -864,7 +748,6 @@ impl Loader {
                         .for_each(|found| found.set_rare(|rare| rare.comment = text.clone()));
                 });
             }
-            // A view's; a system catalog's are left out.
             (Some(column), _) => self.defined.get_mut(&key).into_iter().for_each(|defined| {
                 let columns = &mut defined.comments.get_or_insert_default().view_columns;
                 columns.retain(|(name, _)| name != column);
@@ -874,8 +757,6 @@ impl Loader {
         true
     }
 
-    /// A foreign key of the table `key`, which `table` is, over `columns`. One to a table
-    /// not defined yet waits for [`Loader::resolve_foreign_keys`].
     pub(super) fn foreign_key(
         &self,
         fk: &ForeignKeyConstraint,
@@ -925,8 +806,6 @@ impl Loader {
         }
     }
 
-    /// Point the foreign keys that name a table defined after them (`mysqldump` orders
-    /// tables by name) at it, and drop those whose table never is.
     pub(super) fn resolve_foreign_keys(&mut self) {
         let mut found = FxHashMap::default();
         for (key, rel) in &self.relations {
@@ -971,10 +850,6 @@ impl Loader {
         }
     }
 
-    // ---- CREATE VIEW ----------------------------------------------------------------
-
-    /// A `table` made by `CREATE TABLE ... AS` has no constraints: its columns may hold
-    /// any value of their type, and NULL outside MySQL, which keeps `NOT NULL`.
     pub(super) fn create_view(
         &mut self,
         view: &CreateView,
@@ -1011,7 +886,6 @@ impl Loader {
                 }
             }
         }
-        // A call to a function defined further down may be why a column is untyped.
         if !force && undefined_calls && columns.iter().any(|c| c.python_type.is_none()) {
             return false;
         }
@@ -1020,8 +894,6 @@ impl Loader {
         true
     }
 
-    /// Whether every table and view `query` reads is defined, and whether it calls a
-    /// function that is not (it may be built in).
     pub(super) fn view_sources(&self, query: &Query, path: &[String]) -> (bool, bool) {
         struct Sources {
             relations: Vec<ObjectName>,
@@ -1070,9 +942,6 @@ impl Loader {
         (relations_defined, undefined_calls)
     }
 
-    /// Widen the `Literal` columns that views took from text and integer columns to
-    /// `str` / `int`: a dropped `CHECK` may have bounded them. Enum labels and constants
-    /// stay.
     pub(super) fn forget_view_values(&mut self) {
         self.cache = None;
         let dialect = self.dialect;
@@ -1084,8 +953,6 @@ impl Loader {
         }
     }
 
-    /// Set (or, with `None`, remove) one relation; the next `snapshot` resolves it into the
-    /// cached catalog without building it again.
     pub(super) fn set_relation(&mut self, key: String, rel: Option<Rel>) {
         match rel {
             Some(mut rel) => {
@@ -1122,8 +989,6 @@ impl Loader {
         self.stale_relations.insert(key);
     }
 
-    /// Move the relation at `from`, if any, to `to`, replacing what is there: the statement
-    /// being applied defines it under its new name.
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
@@ -1140,8 +1005,6 @@ impl Loader {
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
     }
 
-    /// `rel`, or one of unknown shape when it is wider than [`MAX_COLUMNS`] or would take
-    /// the schema past [`MAX_SCHEMA_COLUMNS`] and its allowance.
     fn within_limits(&mut self, key: &str, rel: Rel) -> Rel {
         self.held = self
             .held
@@ -1163,19 +1026,15 @@ impl Loader {
         rel
     }
 
-    /// Raise the limits by the columns `schema` could spell out, two bytes each as in
-    /// SQLite's `a,`: those take time and memory in proportion to the schema.
     pub(super) fn allow(&mut self, schema: &str) {
         self.allowance += schema.len() / 2;
     }
 
-    /// Read the statements that follow under `path`.
     pub(super) fn set_search_path(&mut self, path: Vec<String>) {
         self.search_path = path;
         self.cache = None;
     }
 
-    /// Whether the loader wrote [`MAX_WRITTEN`] columns: it reads no more statements.
     pub(super) fn exhausted(&self) -> bool {
         self.written > MAX_WRITTEN + self.allowance
     }
@@ -1184,7 +1043,6 @@ impl Loader {
         width > MAX_COLUMNS || self.held + width > MAX_SCHEMA_COLUMNS + self.allowance
     }
 
-    /// Tables that inherit from or are partitions of `key`, nested ones included.
     pub(super) fn descendants(&self, key: &str) -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
         let mut queue = vec![key.to_string()];
@@ -1253,11 +1111,7 @@ impl Loader {
         }
     }
 
-    // ---- DROP -----------------------------------------------------------------------
-
     pub(super) fn drop_objects(&mut self, stmt: &Statement, path: &[String]) {
-        // Dropping a relation or a function updates the cached catalog in place; anything
-        // else (types, schemas) may change what columns resolve to.
         if !matches!(
             stmt,
             Statement::Drop {
@@ -1294,7 +1148,6 @@ impl Loader {
                         }
                     }
                     ObjectType::Schema => {
-                        // A name of no parts, `IDENTIFIER(...)`, is the prefix `.` of no key.
                         let schema = name_parts.last().map_or("", String::as_str);
                         let prefix = format!("{schema}.");
                         self.relations.retain(|key, _| !key.starts_with(&prefix));
@@ -1353,8 +1206,6 @@ impl Loader {
             }
         }
     }
-
-    // ---- CREATE FUNCTION ------------------------------------------------------------
 
     pub(super) fn create_function(&mut self, create: &CreateFunction, path: &[String]) {
         let key = self.new_key(&create.name, path);
@@ -1440,14 +1291,12 @@ impl Loader {
     }
 }
 
-/// The primary key columns of `table`, in key order.
 fn primary_key(table: &RawTable) -> Vec<String> {
     let mut key: Vec<_> = table.columns.iter().filter(|c| c.primary_key).collect();
     key.sort_by_key(|column| column.key_position);
     key.into_iter().map(|column| column.name.clone()).collect()
 }
 
-/// Widen a `Literal` `column` taken from a text or integer column to `str` / `int`.
 fn forget_values(column: &mut Column, dialect: SqlDialect) {
     let (Some(python), Some(sql)) = (&column.python_type, &column.sql_type) else {
         return;
@@ -1462,13 +1311,11 @@ fn forget_values(column: &mut Column, dialect: SqlDialect) {
     }
 }
 
-/// `at` in the `u32` offsets the catalog keeps; a schema past 4 GiB is cut by the limits first.
 pub(super) fn u32_range(at: &Range<usize>) -> Range<u32> {
     let cut = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     cut(at.start)..cut(at.end)
 }
 
-/// What `CREATE TABLE ... COMMENT '...'` (MySQL) says of the table.
 fn table_comment(create: &CreateTable) -> Option<Box<str>> {
     let (CreateTableOptions::Plain(options) | CreateTableOptions::With(options)) =
         &create.table_options

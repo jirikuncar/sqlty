@@ -20,7 +20,6 @@ import {
   workspace,
 } from "./vscode";
 
-/** A `sqlty` of `version` that finds no problems and lists one rule. */
 function sqlty(version: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "sqlty-extension-")), "sqlty");
   writeFileSync(
@@ -36,7 +35,6 @@ const context = {
   extensionUri: Uri.file(resolve(".")),
 };
 
-/** The messages shown and the debug information of the commands run, in order. */
 async function run(...names: string[]): Promise<unknown[]> {
   calls.length = 0;
   for (const name of names) {
@@ -49,7 +47,6 @@ async function run(...names: string[]): Promise<unknown[]> {
     .map(([, text]) => text);
 }
 
-/** Waits for the restart a listener started without waiting, until a call named `name`. */
 async function restarted(name: string): Promise<void> {
   while (!calls.some(([called]) => called === name)) {
     await setTimeout(5);
@@ -176,7 +173,6 @@ test("settings, folders and the interpreter restart the server", async () => {
   extensions.getExtension = getExtension;
 });
 
-/** The calls to the client and its output, by name. */
 function lifecycle(): string[] {
   return calls
     .map(([name]) => name)

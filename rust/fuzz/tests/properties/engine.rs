@@ -1,5 +1,3 @@
-//! What `sqlty.core` answers, called without Python.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -91,7 +89,6 @@ pub fn strip(source: &str, style: Option<&str>) -> String {
     )
 }
 
-/// Files held in memory, by absolute path.
 struct Tree(BTreeMap<PathBuf, String>);
 
 impl Files for Tree {

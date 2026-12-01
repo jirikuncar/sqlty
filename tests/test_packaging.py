@@ -1,10 +1,3 @@
-"""Packaging: published pre-commit hooks and the wheel's ``sqlty_magic.pth`` startup hook.
-
-The built wheel and sdist are inspected in CI (``package`` job in
-``.github/workflows/tests.yml`` and the release workflow); these tests cover
-the hook entries and what the ``.pth`` line does at interpreter startup.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -29,12 +22,8 @@ ROOT = Path(__file__).parent.parent
 PTH = ROOT / "src" / "sqlty_magic.pth"
 HOOKS: list[dict[str, Any]] = yaml.safe_load((ROOT / ".pre-commit-hooks.yaml").read_text())
 
-# Expected outcome per hook for an unwrapped, castable query.
 HOOK_RESULTS = {
-    # rewrite edits the file in place and exits 0; pre-commit fails the commit
-    # because the file changed
     "sqlty-rewrite": (0, True),
-    # check reports the unwrapped string as stale-rewrite, a warning: exit 0
     "sqlty-check": (0, False),
 }
 
@@ -46,10 +35,6 @@ def test_every_hook_has_expected_result() -> None:
 @pytest.mark.parametrize("staged", ["queries.py", "schema.sql"])
 @pytest.mark.parametrize("hook", HOOKS, ids=[h["id"] for h in HOOKS])
 def test_pre_commit_hook_runs(hook: dict[str, Any], staged: str, tmp_path: Path) -> None:
-    """Each published hook runs the CLI the way pre-commit does: entry + args + filenames.
-
-    A staged schema file alone runs the hook on its whole project.
-    """
     entry = shlex.split(hook["entry"])
     assert entry[0] == "sqlty"
     assert hook["language"] == "python"
@@ -75,17 +60,11 @@ def test_pre_commit_hook_runs(hook: dict[str, Any], staged: str, tmp_path: Path)
 
 
 def test_hook_ids_name_their_command() -> None:
-    """pre-commit prints `name` on every run, so it matches the id and the command run."""
     for hook in HOOKS:
         assert hook["id"] == hook["name"].replace(" ", "-") == hook["entry"].replace(" ", "-")
 
 
 def test_maturin_ships_magic_pth() -> None:
-    """The include path is project-root relative, which needs maturin >= 1.12.1.
-
-    Older maturin globbed wheel includes relative to ``python-source``, so this
-    path would silently be missing from the wheel. The abi3t wheel needs 1.15.
-    """
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert "src/sqlty_magic.pth" in pyproject["tool"]["maturin"]["include"]
     assert "src/sqlty/.agents/skills/**/*" in pyproject["tool"]["maturin"]["include"]
@@ -94,7 +73,6 @@ def test_maturin_ships_magic_pth() -> None:
 
 
 def _startup(site_dir: Path, code: str, **env: str) -> subprocess.CompletedProcess[str]:
-    """Run ``code`` after processing ``site_dir`` the way ``site`` handles site-packages."""
     environ = {k: v for k, v in os.environ.items() if k != "SQLTY_NO_MAGIC"} | env
     script = f"import site, sys\nsite.addsitedir({str(site_dir)!r})\n{code}"
     return subprocess.run(
@@ -115,38 +93,20 @@ def site_dir(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_magic_pth_does_not_import_sqlty_at_startup(site_dir: Path) -> None:
-    """The .pth line runs in every interpreter, so it must not import sqlty (#108)."""
-    result = _startup(
-        site_dir,
-        "import codecs\n"
-        "codecs.lookup('utf-8')\n"
-        "print(sorted(m for m in sys.modules if m.split('.')[0] == 'sqlty'))\n"
-        "print('importlib.metadata' in sys.modules)",
-    )
+# fmt: off
+@pytest.mark.parametrize(("code", "env", "expected"), [
+    ("import codecs\ncodecs.lookup('utf-8')\n"
+     "print(sorted(m for m in sys.modules if m.split('.')[0] == 'sqlty'))\n"
+     "print('importlib.metadata' in sys.modules)", {}, ["[]", "False"]),
+    ("import coded\nprint('sqlty.magic' in sys.modules)", {}, ["SQL", "True"]),
+    ("import codecs\ntry:\n    codecs.lookup('sqlty')\nexcept LookupError:\n    print('unknown')\n"
+     "print('sqlty' in sys.modules)", {"SQLTY_NO_MAGIC": "1"}, ["unknown", "False"]),
+], ids=["does-not-import-sqlty-at-startup", "registers-codec-lazily", "respects-sqlty-no-magic"])
+# fmt: on
+def test_magic_pth_startup(site_dir: Path, code: str, env: dict[str, str], expected: list[str]) -> None:
+    result = _startup(site_dir, code, **env)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["[]", "False"]
-
-
-def test_magic_pth_registers_codec_lazily(site_dir: Path) -> None:
-    result = _startup(site_dir, "import coded\nprint('sqlty.magic' in sys.modules)")
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["SQL", "True"]
-
-
-def test_magic_pth_respects_sqlty_no_magic(site_dir: Path) -> None:
-    result = _startup(
-        site_dir,
-        "import codecs\n"
-        "try:\n"
-        "    codecs.lookup('sqlty')\n"
-        "except LookupError:\n"
-        "    print('unknown')\n"
-        "print('sqlty' in sys.modules)",
-        SQLTY_NO_MAGIC="1",
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["unknown", "False"]
+    assert result.stdout.split() == expected
 
 
 Q = 'q = "--sql\\nSELECT 1::INTEGER AS x"\n'
@@ -169,7 +129,6 @@ DT = "q = \"--sql\\nSELECT NOW()::TIMESTAMP AS t, 'a'::UUID AS u\"\n"
     ],
 )
 def test_magic_pth_runs_coded_script(site_dir: Path, source: str, shift: int) -> None:
-    """``python script.py`` decodes from the end of the cookie line and drops the first line (#111)."""
     (site_dir / "sitecustomize.py").write_text(f"import site\nsite.addsitedir({str(site_dir)!r})\n")
     newline = "\r\n" if "\r\n" in source else "\n"
     source += f"import sys{newline}print(type(q).__name__, sys._getframe().f_lineno){newline}"
@@ -220,7 +179,6 @@ def test_supported_pythons_agree() -> None:
     assert len(supported) == 2, "sqlty supports the two latest CPython releases"
     assert project["requires-python"] == f">={supported[0]}"
     assert tests["test"]["strategy"]["matrix"]["python-version"] == supported
-    # The newest one also runs free-threaded, on the same abi3t wheel.
     importable = [*supported, f"{supported[-1]}t"]
     assert interpreters.split() == importable
     assert f"for v in {' '.join(importable)};" in imported
@@ -248,7 +206,6 @@ def test_binary_targets_agree() -> None:
 
     assert sorted(built) == sorted(targets)
     assert sorted(main["optionalDependencies"]) == sorted(names)
-    # The form npm normalizes to; trusted publishing compares it with the repository.
     assert main["repository"]["url"] == "git+https://github.com/jirikuncar/sqlty.git"
 
 

@@ -58,7 +58,6 @@ impl Environment {
                 .map(|directory| directory.join(".venv"))
                 .find(|venv| venv.join("pyvenv.cfg").is_file())
         };
-        // A `.venv` comes with the checkout, so its interpreter is never run to ask a version.
         let active = env("VIRTUAL_ENV")
             .map(PathBuf::from)
             .or_else(|| conda.clone().filter(|_| !base));
@@ -77,7 +76,6 @@ impl Environment {
         Self::read(scripts, true)
     }
 
-    /// The environment of `scripts`; its interpreter is asked its version only when `ask`.
     fn read(scripts: &Path, ask: bool) -> Self {
         let prefix = scripts.parent().unwrap_or(scripts);
         let interpreter = ["python", "python3", "python.exe"]
@@ -103,13 +101,11 @@ impl Environment {
     }
 }
 
-/// Whether `prefix` is a virtual environment, or holds this sqlty's Python package.
 fn installed_in(prefix: &Path) -> bool {
     prefix.join("pyvenv.cfg").is_file()
         || site_packages(prefix).is_some_and(|site| site.join(DIST_INFO).is_dir())
 }
 
-/// Where the environment at `prefix` keeps its executables.
 fn scripts_of(prefix: &Path) -> PathBuf {
     let windows = prefix.join("Scripts");
     if windows.is_dir() {
@@ -119,16 +115,11 @@ fn scripts_of(prefix: &Path) -> PathBuf {
     }
 }
 
-/// The metadata directory of this sqlty's Python package.
 const DIST_INFO: &str = concat!("sqlty-", env!("CARGO_PKG_VERSION"), ".dist-info");
 
-/// The oldest Python sqlty supports.
 const DEFAULT_VERSION: Version = (3, 14);
 
-/// The `site-packages` of `prefix` that holds this sqlty, else the first there is.
 fn site_packages(prefix: &Path) -> Option<PathBuf> {
-    // `Lib` (Windows) or `lib`, as the disk spells it: probing both names would list one
-    // directory twice where case is ignored (Windows, macOS).
     let libs: Vec<PathBuf> = std::fs::read_dir(prefix)
         .into_iter()
         .flatten()
@@ -155,7 +146,6 @@ fn site_packages(prefix: &Path) -> Option<PathBuf> {
         .cloned()
 }
 
-/// `version_info` (uv) or `version` (venv) of the environment's `pyvenv.cfg`.
 fn configured_version(prefix: &Path) -> Option<Version> {
     let text = std::fs::read_to_string(prefix.join("pyvenv.cfg")).ok()?;
     let value = |wanted: &str| {
@@ -169,7 +159,6 @@ fn configured_version(prefix: &Path) -> Option<Version> {
         .and_then(|version| parse_version(&version))
 }
 
-/// The version of `lib/python3.14/site-packages`, read from its parent's name.
 fn version_of_site(site: &Path) -> Option<Version> {
     let name = site.parent()?.file_name()?.to_str()?;
     parse_version(name.strip_prefix("python")?.trim_end_matches('t'))
@@ -190,8 +179,6 @@ fn parse_version(text: &str) -> Option<Version> {
     Some((major, minor))
 }
 
-/// The directories the `.pth` files of `site` add to `sys.path`, as `site.addpackage` reads
-/// them: in file name order, skipping comments and `import` lines, only those that exist.
 fn pth_paths(site: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(site)
         .into_iter()

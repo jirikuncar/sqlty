@@ -73,46 +73,6 @@ def find(flag: bool) -> list[tuple[int]]:
     return fetch_all("SELECT " + column + " FROM foos", tuple[int])
 ```
 
-## More paths than the walk follows
-
-The walk stops at 4096 paths, whatever `max-query-variants` is.
-
-```python
-from db import fetch_all
-
-
-def find(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, f7: bool, f8: bool, f9: bool, f10: bool, f11: bool, f12: bool) -> list[tuple[int]]:
-    query = "SELECT id FROM foos WHERE TRUE"
-    if f0:
-        query += " AND n = 0"
-    if f1:
-        query += " AND n = 1"
-    if f2:
-        query += " AND n = 2"
-    if f3:
-        query += " AND n = 3"
-    if f4:
-        query += " AND n = 4"
-    if f5:
-        query += " AND n = 5"
-    if f6:
-        query += " AND n = 6"
-    if f7:
-        query += " AND n = 7"
-    if f8:
-        query += " AND n = 8"
-    if f9:
-        query += " AND n = 9"
-    if f10:
-        query += " AND n = 10"
-    if f11:
-        query += " AND n = 11"
-    if f12:
-        query += " AND n = 12"
-    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64)"
-    return fetch_all(query, tuple[int])
-```
-
 ## Too many variants of a composition is unchecked-query
 
 ```toml
@@ -136,19 +96,10 @@ def find(flag: bool) -> list[tuple[int]]:
     return fetch_all(sql.SQL("SELECT {} FROM foos").format(sql.Identifier(column)), tuple[int])
 ```
 
-## An expression nested deeper than 64 is dynamic
+## Paths the walk does not follow
 
-```python
-from db import fetch_all
-
-
-def find() -> list[tuple[int]]:
-    query = "SELECT id FROM foos" + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " "
-    # error: [dynamic-query]
-    return fetch_all(query, tuple[int])
-```
-
-## Functions are followed 8 calls deep
+Functions are followed 8 calls deep. A name or call the walk cannot read statically leaves
+the query dynamic, and a call inside a loop, a `try` or a `with` block reads the paths before it.
 
 ```python
 from typing import LiteralString
@@ -203,25 +154,56 @@ def find(flag: bool) -> list[tuple[int]]:
     other = "foo" if flag else part7()
     # error: [column-type-mismatch] "(variant: line 49)"
     return fetch_all("SELECT " + other + " FROM foos", tuple[int])
-```
-
-## A name read before any binding drops the path
-
-```python
-from db import fetch_all
 
 
-def find(flag: bool) -> list[tuple[str]]:
+import contextlib
+from typing import Literal
+
+
+# The walk stops at 4096 paths, whatever `max-query-variants` is.
+def many_paths(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, f7: bool, f8: bool, f9: bool, f10: bool, f11: bool, f12: bool) -> list[tuple[int]]:
+    query = "SELECT id FROM foos WHERE TRUE"
+    if f0:
+        query += " AND n = 0"
+    if f1:
+        query += " AND n = 1"
+    if f2:
+        query += " AND n = 2"
+    if f3:
+        query += " AND n = 3"
+    if f4:
+        query += " AND n = 4"
+    if f5:
+        query += " AND n = 5"
+    if f6:
+        query += " AND n = 6"
+    if f7:
+        query += " AND n = 7"
+    if f8:
+        query += " AND n = 8"
+    if f9:
+        query += " AND n = 9"
+    if f10:
+        query += " AND n = 10"
+    if f11:
+        query += " AND n = 11"
+    if f12:
+        query += " AND n = 12"
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64)"
+    return fetch_all(query, tuple[int])
+
+
+def deep_expression() -> list[tuple[int]]:
+    query = "SELECT id FROM foos" + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " " + " "
+    # error: [dynamic-query]
+    return fetch_all(query, tuple[int])
+
+
+def unbound(flag: bool) -> list[tuple[str]]:
     if flag:
         column = "foo"
     # error: [nullable-mismatch]
     return fetch_all("SELECT " + column + " FROM foos", tuple[str])
-```
-
-## A name bound outside the function is dynamic
-
-```python
-from db import fetch_all
 
 
 def outer(flag: bool) -> None:
@@ -230,32 +212,16 @@ def outer(flag: bool) -> None:
     def find() -> list[tuple[int]]:
         # error: [dynamic-query]
         return fetch_all("SELECT " + column + " FROM foos", tuple[int])
-```
-
-## A name bound in a with block is dynamic
-
-A context manager can swallow an exception halfway through its block.
-
-```python
-import contextlib
-
-from db import fetch_all
 
 
-def find(flag: bool) -> list[tuple[int]]:
+# A context manager can swallow an exception halfway through its block.
+def suppressed(flag: bool) -> list[tuple[int]]:
     column = "id"
     with contextlib.suppress(KeyError):
         column = {"a": "n"}["b"]
     # error: [dynamic-query]
     return fetch_all("SELECT " + column + " FROM foos", tuple[int])
-```
 
-## A name bound other than by a plain assignment is dynamic
-
-```python
-from typing import Literal
-
-from db import fetch_all
 
 ORDER = {"asc": "ASC", "desc": "DESC"}
 
@@ -322,6 +288,66 @@ def mixed() -> list[tuple[int]]:
     count = 1
     # error: [dynamic-query]
     return fetch_all("SELECT id FROM foos LIMIT " + count, tuple[int])
+
+
+def unreachable(flag: bool) -> list[tuple[int]]:
+    column = "id" if flag else "n"
+    raise NotImplementedError
+    # error: [dynamic-query]
+    return fetch_all("SELECT " + column + " FROM foos", tuple[int])
+
+
+COLUMN = "id"
+
+
+class Repository:
+    # error: [dynamic-query]
+    rows = fetch_all("SELECT " + COLUMN + " FROM foos", tuple[int])
+
+
+def nothing(flag: bool) -> LiteralString:
+    if flag:
+        return "id"
+    return
+
+
+def imported() -> list[tuple[int]]:
+    from os import sep
+
+    # error: [dynamic-query]
+    return fetch_all("SELECT id FROM foos" + sep, tuple[int])
+
+
+def bare(flag: bool) -> list[tuple[int]]:
+    # error: [dynamic-query]
+    return fetch_all("SELECT " + nothing(flag) + " FROM foos", tuple[int])
+
+
+def added() -> list[tuple[int]]:
+    # error: [dynamic-query]
+    return fetch_all("SELECT id FROM foos" + ORDER + "x", tuple[int])
+
+
+def indexed() -> list[tuple[int]]:
+    # error: [dynamic-query]
+    return fetch_all("SELECT id FROM foos" + "abc"[0], tuple[int])
+
+
+def keyed(flag: bool) -> list[tuple[int]]:
+    # error: [dynamic-query]
+    return fetch_all("SELECT id FROM foos" + {"a" if flag else "b": "c"}["a"], tuple[int])
+
+
+def bad_key() -> list[tuple[int]]:
+    query = {"a": "SELECT id FROM foos"}[{}]
+    # error: [dynamic-query] "query is not a string literal, so it is not checked"
+    return fetch_all(query, tuple[int])
+
+
+def bad_dict_key() -> list[tuple[int]]:
+    query = {{}: "SELECT id FROM foos"}["a"]
+    # error: [dynamic-query] "query is not a string literal, so it is not checked"
+    return fetch_all(query, tuple[int])
 ```
 
 ## Unpacked literals are followed
@@ -337,32 +363,6 @@ def find(flag: bool) -> list[tuple[int]]:
         [column, table] = ["foo", "foos"]
     # error: [column-type-mismatch] "(variant: line 8)"
     return fetch_all("SELECT " + column + " FROM " + table, tuple[int])
-```
-
-## A call no path reaches is dynamic
-
-```python
-from db import fetch_all
-
-
-def find(flag: bool) -> list[tuple[int]]:
-    column = "id" if flag else "n"
-    raise NotImplementedError
-    # error: [dynamic-query]
-    return fetch_all("SELECT " + column + " FROM foos", tuple[int])
-```
-
-## A call in a class body is dynamic
-
-```python
-from db import fetch_all
-
-COLUMN = "id"
-
-
-class Repository:
-    # error: [dynamic-query]
-    rows = fetch_all("SELECT " + COLUMN + " FROM foos", tuple[int])
 ```
 
 ## A call inside a loop, try or with block reads the paths before it
@@ -491,65 +491,4 @@ from db import fetch_all
 def find(column: Literal["id", "foo"]) -> list[tuple[int]]:
     # error: [column-type-mismatch] "'foo' infers str (variant: line 8)"
     return fetch_all(sql.SQL("SELECT {} FROM foos").format(sql.Identifier(column)), tuple[int])
-```
-
-## More dynamic values
-
-```python
-from typing import LiteralString
-
-from db import fetch_all
-
-ORDER = {"asc": "ASC", "desc": "DESC"}
-
-
-def nothing(flag: bool) -> LiteralString:
-    if flag:
-        return "id"
-    return
-
-
-def imported() -> list[tuple[int]]:
-    from os import sep
-
-    # error: [dynamic-query]
-    return fetch_all("SELECT id FROM foos" + sep, tuple[int])
-
-
-def bare(flag: bool) -> list[tuple[int]]:
-    # error: [dynamic-query]
-    return fetch_all("SELECT " + nothing(flag) + " FROM foos", tuple[int])
-
-
-def added() -> list[tuple[int]]:
-    # error: [dynamic-query]
-    return fetch_all("SELECT id FROM foos" + ORDER + "x", tuple[int])
-
-
-def indexed() -> list[tuple[int]]:
-    # error: [dynamic-query]
-    return fetch_all("SELECT id FROM foos" + "abc"[0], tuple[int])
-
-
-def keyed(flag: bool) -> list[tuple[int]]:
-    # error: [dynamic-query]
-    return fetch_all("SELECT id FROM foos" + {"a" if flag else "b": "c"}["a"], tuple[int])
-```
-
-## A key that is not text is not read
-
-```python
-from db import fetch_all
-
-
-def find() -> list[tuple[int]]:
-    query = {"a": "SELECT id FROM foos"}[{}]
-    # error: [dynamic-query] "query is not a string literal, so it is not checked"
-    return fetch_all(query, tuple[int])
-
-
-def find_keyed() -> list[tuple[int]]:
-    query = {{}: "SELECT id FROM foos"}["a"]
-    # error: [dynamic-query] "query is not a string literal, so it is not checked"
-    return fetch_all(query, tuple[int])
 ```
