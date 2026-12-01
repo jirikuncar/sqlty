@@ -12,7 +12,7 @@ use super::columns::{
     apply_check, check_narrows, discriminating, mark_primary_key, nonnull_groups, raw_column,
     unique_key,
 };
-use super::loader::{AlterFail, Loader, RawTable, Rel, Taint, TypeDef, LARGE_ENUM};
+use super::loader::{name_check, AlterFail, Loader, RawTable, Rel, Taint, TypeDef, LARGE_ENUM};
 use super::names::{fold, parts};
 use super::policies;
 
@@ -65,7 +65,7 @@ impl Loader {
                 }
                 _ => None,
             };
-            if let Err(fail) = alter_op(&mut root, op, true, &mut rename, self.dialect) {
+            if let Err(fail) = alter_op(&mut root, &key, op, true, &mut rename, self.dialect) {
                 failed = Some(fail);
                 break;
             }
@@ -106,7 +106,7 @@ impl Loader {
             });
             for (child, mut table) in children {
                 for op in alter.operations.iter().filter(|op| !row_security(op)) {
-                    let _ = alter_op(&mut table, op, false, &mut None, self.dialect);
+                    let _ = alter_op(&mut table, &child, op, false, &mut None, self.dialect);
                 }
                 changed.push((child, table));
             }
@@ -199,7 +199,8 @@ impl Loader {
                 constraint: TableConstraint::Check(check),
                 not_valid: false,
             } => {
-                check_narrows(&table.columns, &check.expr, self.dialect)
+                table.named_checks.is_some()
+                    || check_narrows(&table.columns, &check.expr, self.dialect)
                     || !nonnull_groups(&check.expr, self.dialect).is_empty()
                     || discriminating(&check.expr).is_some()
             }
@@ -221,8 +222,9 @@ impl Loader {
         };
         if changes {
             let dialect = self.dialect;
+            let at = key.clone();
             self.change_table(key, |table| {
-                let _ = alter_op(table, op, true, &mut None, dialect);
+                let _ = alter_op(table, &at, op, true, &mut None, dialect);
                 table.foreign_keys.extend(fk);
             });
         }
@@ -296,6 +298,7 @@ impl Loader {
 
 pub(super) fn alter_op(
     table: &mut RawTable,
+    key: &str,
     op: &AlterTableOperation,
     strict: bool,
     rename: &mut Option<ObjectName>,
@@ -324,6 +327,21 @@ pub(super) fn alter_op(
         table.columns.insert(index, column);
         Ok(())
     };
+    let keeps_checks = matches!(
+        op,
+        AlterTableOperation::AddConstraint { .. }
+            | AlterTableOperation::DropConstraint { .. }
+            | AlterTableOperation::DropIndex { .. }
+            | AlterTableOperation::DropForeignKey { .. }
+            | AlterTableOperation::ValidateConstraint { .. }
+            | AlterTableOperation::EnableRowLevelSecurity
+            | AlterTableOperation::DisableRowLevelSecurity
+            | AlterTableOperation::ForceRowLevelSecurity
+            | AlterTableOperation::NoForceRowLevelSecurity
+    );
+    if !keeps_checks {
+        table.named_checks = None;
+    }
     match op {
         AlterTableOperation::AddColumn {
             column_def,
@@ -491,14 +509,16 @@ pub(super) fn alter_op(
                 .nonnull_groups
                 .extend(nonnull_groups(&check.expr, dialect));
             table.checks.extend(discriminating(&check.expr));
+            let bare = key.split_once('.').map_or(key, |(_, name)| name);
+            name_check(table, bare, check.name.as_ref(), &check.expr, dialect);
         }
+        AlterTableOperation::AddConstraint {
+            constraint: TableConstraint::Check(_),
+            not_valid: true,
+        } => table.named_checks = None,
         AlterTableOperation::DropConstraint { name, .. } => {
-            for column in &mut table.columns {
-                column.values = None;
-            }
-            table.nonnull_groups.clear();
-            table.checks.clear();
             let name = fold(name, dialect);
+            drop_check(table, &name, dialect);
             drop_foreign_key(table, &name);
             drop_unique(table, &name);
         }
@@ -520,6 +540,25 @@ pub(super) fn alter_op(
         _ => {}
     }
     Ok(())
+}
+
+fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {
+    if let Some(named) = table.named_checks.as_deref_mut() {
+        let Some(at) = named.0.iter().position(|(own, _)| own == name) else {
+            return;
+        };
+        named.0.remove(at);
+    }
+    for column in &mut table.columns {
+        column.values = None;
+    }
+    table.nonnull_groups.clear();
+    table.checks.clear();
+    for (_, expr) in table.named_checks.iter().flat_map(|named| &named.0) {
+        apply_check(&mut table.columns, expr, dialect);
+        table.nonnull_groups.extend(nonnull_groups(expr, dialect));
+        table.checks.extend(discriminating(expr));
+    }
 }
 
 fn rename_in_foreign_keys(table: &mut RawTable, old: &str, new: &str) {
@@ -569,7 +608,7 @@ pub(super) fn changes_columns(action: &[String], mentions_type: bool) -> bool {
     }
 }
 
-fn reads(check: &Expr, name: &str, dialect: SqlDialect) -> bool {
+pub(super) fn reads(check: &Expr, name: &str, dialect: SqlDialect) -> bool {
     visit_expressions(check, |expr| match expr {
         Expr::Identifier(ident) if fold(ident, dialect) == name => ControlFlow::Break(()),
         _ => ControlFlow::Continue(()),
