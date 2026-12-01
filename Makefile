@@ -1,6 +1,6 @@
 # Discover all example directories automatically (excluding hidden and magic_codec directories)
 # magic_codec uses "# coding: sqlty" which type checkers cannot decode
-EXAMPLE_DIRS := $(shell find examples -mindepth 1 -maxdepth 1 -type d ! -name ".*" ! -name "magic_codec")
+EXAMPLE_DIRS := $(shell find examples -mindepth 1 -maxdepth 1 -type d ! -name ".*" ! -name "magic_codec" ! -name "crud")
 
 # Zensical is pinned only here (CI runs `make docs`), outside the project dependency groups
 ZENSICAL := uv run --no-sync --with zensical==0.1.0 zensical
@@ -28,7 +28,7 @@ typecheck:  ## mypy and ty on src and examples (the prek hooks)
 	uv run prek run --all-files mypy ty typecheck-examples
 
 .PHONY: typecheck-examples
-typecheck-examples:  ## mypy and ty on each example (except magic_codec)
+typecheck-examples:  ## mypy and ty on each example (except magic_codec and crud)
 	@for dir in $(EXAMPLE_DIRS); do \
 		echo "  -> $$dir"; \
 		uv run mypy $$dir || exit 1; \

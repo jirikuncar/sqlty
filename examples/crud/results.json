@@ -1,0 +1,65 @@
+{
+  "python: sqlty + psycopg": {
+    "app_cpu_us": 289.0,
+    "db_cpu_us": 116.0,
+    "rss_mib": 38.6,
+    "p50_us": 678.7,
+    "rps": 1317.7
+  },
+  "python: SQLAlchemy": {
+    "app_cpu_us": 887.0,
+    "db_cpu_us": 281.0,
+    "rss_mib": 64.5,
+    "p50_us": 1563.4,
+    "rps": 602.7
+  },
+  "python: SQLModel": {
+    "app_cpu_us": 972.0,
+    "db_cpu_us": 298.0,
+    "rss_mib": 74.3,
+    "p50_us": 1681.2,
+    "rps": 562.5
+  },
+  "node: sqlty + postgres.js": {
+    "app_cpu_us": 224.0,
+    "db_cpu_us": 108.0,
+    "rss_mib": 115.8,
+    "p50_us": 549.6,
+    "rps": 1587.3
+  },
+  "node: Kysely + pg": {
+    "app_cpu_us": 285.0,
+    "db_cpu_us": 180.0,
+    "rss_mib": 119.5,
+    "p50_us": 680.6,
+    "rps": 1313.1
+  },
+  "node: Prisma + pg": {
+    "app_cpu_us": 474.0,
+    "db_cpu_us": 216.0,
+    "rss_mib": 180.2,
+    "p50_us": 948.5,
+    "rps": 961.7
+  },
+  "go: sqlty + pgx": {
+    "app_cpu_us": 210.0,
+    "db_cpu_us": 99.0,
+    "rss_mib": 17.1,
+    "p50_us": 398.5,
+    "rps": 2257.7
+  },
+  "go: sqlc + pgx": {
+    "app_cpu_us": 210.0,
+    "db_cpu_us": 101.0,
+    "rss_mib": 16.9,
+    "p50_us": 398.3,
+    "rps": 2212.3
+  },
+  "go: GORM + pgx": {
+    "app_cpu_us": 328.0,
+    "db_cpu_us": 135.0,
+    "rss_mib": 20.2,
+    "p50_us": 545.9,
+    "rps": 1688.1
+  }
+}

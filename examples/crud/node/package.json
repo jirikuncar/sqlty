@@ -1,0 +1,20 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "kysely": "^0.29.0",
+    "pg": "^8.16.0",
+    "postgres": "^3.4.7",
+    "prisma": "^7.10.1"
+  },
+  "devDependencies": {
+    "@sqlty/eslint-plugin": "file:../../../npm/eslint-plugin",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^10.15.0",
+    "typescript": "^5.9.0"
+  }
+}
