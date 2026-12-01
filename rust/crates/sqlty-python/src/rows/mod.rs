@@ -7,13 +7,12 @@
 pub mod json_shape;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock};
-
-use regex::Regex;
+use std::sync::Arc;
 
 use ruff_python_ast::{Expr, Operator};
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::JsonShape;
+use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::analyses::Analyses;
 use crate::checker::{
@@ -341,8 +340,6 @@ impl<'a> Check<'a> {
 }
 
 pub(crate) fn bind(query: Option<&str>, params: Option<&[Param]>, dialect: &str) -> Option<String> {
-    static PLACEHOLDER: LazyLock<Regex> =
-        LazyLock::new(|| sqlty_sql::regex(r"%%|%\((?P<name>[^)]+)\)s|%s"));
     let query = query?;
     let non_null: HashSet<&Key> = params
         .unwrap_or_default()
@@ -359,25 +356,23 @@ pub(crate) fn bind(query: Option<&str>, params: Option<&[Param]>, dialect: &str)
     } else {
         "?0"
     };
-    let mut position = 0;
-    let bound = PLACEHOLDER.replace_all(query, |found: &regex::Captures<'_>| {
-        if &found[0] == "%%" {
-            return found[0].to_string();
-        }
-        let key = match found.name("name") {
-            Some(name) => Key::Name(name.as_str().to_string()),
+    let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
+    for range in percent_placeholders(query) {
+        let key = match query[range.clone()].strip_prefix("%(") {
+            Some(named) => Key::Name(named[..named.len() - 2].to_string()),
             None => {
                 position += 1;
                 Key::Index(position)
             }
         };
         if non_null.contains(&key) {
-            marker.to_string()
-        } else {
-            found[0].to_string()
+            bound.push_str(&query[last..range.start]);
+            bound.push_str(marker);
+            last = range.end;
         }
-    });
-    Some(bound.into_owned())
+    }
+    bound.push_str(&query[last..]);
+    Some(bound)
 }
 
 pub(crate) fn alias_target<'a>(

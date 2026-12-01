@@ -949,3 +949,32 @@ def run(conn: psycopg.Connection, owner_id: OwnerId, maybe: OwnerId | None) -> N
     conn.execute(SQL[Row](t"--sql\nSELECT owner_id FROM items WHERE ref = {ADMIN}"))
     conn.execute(SQL[Row](t"--sql\nSELECT owner_id FROM items WHERE ref = {maybe}"))
 ```
+
+## Placeholders inside literals
+
+A `%s` inside a string literal is text, not an argument: binding the arguments leaves it.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+```
+
+```python
+from typing import Annotated, Literal, LiteralString, TypedDict
+from sqlty import SQL
+
+def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /, *params: object) -> T: ...
+
+class Tagged(TypedDict):
+    tag: Literal["%s"]
+    name: str
+
+# error:
+tagged = fetch_one("SELECT '%s' AS tag, name FROM users WHERE id = %s", Tagged, 1)
+```
