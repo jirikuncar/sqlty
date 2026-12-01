@@ -185,3 +185,23 @@ fn query_answers_the_shape_of_json_the_query_builds() {
         ]
     );
 }
+
+#[test]
+fn query_answers_json_literals_as_their_shape() {
+    let sql = "SELECT 'null'::json AS n, 'true'::json AS b, '[]'::json AS e";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let shapes: Vec<&Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| &column["json"])
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            &json!("null"),
+            &json!("boolean"),
+            &json!({"array": {"shape": "any", "nullable": false}}),
+        ]
+    );
+}
