@@ -34,7 +34,7 @@ impl Analyzer<'_> {
         });
     }
 
-    fn check_arguments(&self, func: &Function) {
+    pub(super) fn check_arguments(&self, func: &Function) {
         let FunctionArguments::List(list) = &func.args else {
             return;
         };
