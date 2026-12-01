@@ -48,13 +48,8 @@ fn case(d: &mut Draw<'_>) -> Case {
     let mut lines: Vec<(usize, &'static str)> = Vec::new();
     for at in 0..count {
         let line = d.int(0, LINES.len() - 1);
-        let mut ending = d.pick(&ENDINGS);
-        if at + 1 == count && d.bool() {
-            ending = "";
-        } else if ending == "\r" && LINES[line].0.ends_with("select-star") {
-            ending = "\n";
-        }
-        lines.push((line, ending));
+        let ending = d.pick(&ENDINGS);
+        lines.push((line, if at + 1 == count && d.bool() { "" } else { ending }));
     }
     let diagnostics = d.list(0, 6, |d| (d.int(1, count + 1), d.pick(&RULES)));
     Case { lines, diagnostics }
