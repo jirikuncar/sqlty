@@ -122,7 +122,8 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 | `date`, `timestamp`, `timestamptz` | `Date` | `Date` |
 | `interval` | `string` | `IPostgresInterval` |
 | `numeric[]` | `string[]` | `number[]` |
-| an array of an enum | `string[]` | `string`, the array's literal text |
+| an enum, a `text` column with a `CHECK (col IN (...))` | `'a' \| 'b'` | `'a' \| 'b'` |
+| an array of an enum | `('a' \| 'b')[]` | `string`, the array's literal text |
 | `json`, `jsonb` | `unknown` | `unknown` |
 | `bytea` | `Buffer` | `Buffer` |
 

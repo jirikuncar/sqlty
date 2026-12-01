@@ -74,8 +74,8 @@ export function rowType(columns, target, driver, overrides = {}) {
   const rename = fields[target.fieldTransform] ?? same;
   const keys = columns.map(({ name }) => key(rename(name)));
   if (new Set(keys).size < keys.length) return undefined;
-  const members = columns.map(({ sql_type, nullable }, i) => {
-    const type = tsType(sql_type, driver, overrides);
+  const members = columns.map(({ sql_type, python_type, nullable }, i) => {
+    const type = tsType(sql_type, driver, overrides, python_type);
     return `${keys[i]}: ${nullable ? `${type} | null` : type}`;
   });
   const type = members.length ? `{ ${members.join("; ")} }` : "Record<string, never>";
@@ -157,7 +157,7 @@ export function compose(quasis, expressions, dialect = "postgres") {
   return { sql, range, at };
 }
 
-const normalized = (text) => text.replace(/[\s;,]+/g, "");
+const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/g, '"$1"');
 
 /**
  * Check one template: `quasis` and `expressions` as `compose` takes them, `typeArguments` the

@@ -67,6 +67,11 @@ tester.run("check-sql", rule, {
       code: "interface Base { id: number } interface User extends Base {} sql<User>`SELECT id FROM users`",
     },
     {
+      name: "an enum union written with double quotes",
+      options: options(),
+      code: 'sql<{ kind: "dog" | "cat" | "hamster" }>`SELECT kind FROM pets`',
+    },
+    {
       options: options({ targets: [{ tag: "/db\\.(one|many)/" }] }),
       code: "db.one<{ id: string }>`SELECT id FROM users WHERE name = ${name}`",
     },
@@ -167,6 +172,20 @@ tester.run("check-sql", rule, {
       code: "sql`SELECT balance, scores, tags, created_at FROM users`",
       output: "sql<{ balance: string; scores: number[] | null; tags: string[]; created_at: Date }>`SELECT balance, scores, tags, created_at FROM users`",
       errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "enum and CHECK columns are unions of their values, an enum array too in postgres.js",
+      options: options(),
+      code: "sql`SELECT kind, likes, size FROM pets`",
+      output: "sql<{ kind: 'dog' | 'cat' | 'hamster'; likes: ('dog' | 'cat' | 'hamster')[] | null; size: 'small' | 'large' | null }>`SELECT kind, likes, size FROM pets`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "node-postgres leaves an enum array as its text, and overrides replace a union",
+      options: options({ driver: "pg", overrides: { types: { PET: "Pet" } } }),
+      code: "sql<{ kind: string; likes: string | null }>`SELECT kind, likes FROM pets`",
+      output: "sql<{ kind: Pet; likes: Pet[] | null }>`SELECT kind, likes FROM pets`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
     },
     {
       name: "postgres.js keeps numeric[] as strings",
