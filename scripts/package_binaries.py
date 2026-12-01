@@ -1,26 +1,31 @@
-"""Package the native ``sqlty`` executables of a release for npm and Homebrew.
+"""Package the native executables of a release for npm, Homebrew and the GitHub Release.
 
     python scripts/package_binaries.py npm 0.7.1 dist/bin dist/npm
-    python scripts/package_binaries.py homebrew 0.7.1 dist/tarballs > sqlty.rb
+    python scripts/package_binaries.py vet dist/bin dist/release
+    python scripts/package_binaries.py homebrew 0.7.1 dist/tarballs dist/Formula [sqlty sqlty-vet]
 
 ``dist/bin/<target>/`` holds the executable built for each Rust target, with ``sqlty-vet``
-(the go vet tool) beside it on Linux and macOS, and
-``dist/tarballs/`` the ``npm pack`` tarballs of the platform packages: the formula
-downloads them from the npm registry, since an immutable GitHub Release takes no assets
-once it is published.
+(the go vet tool) beside it on Linux and macOS. ``sqlty`` ships in the ``@sqlty/cli-*``
+npm packages and ``sqlty-vet`` in archives on a GitHub Release of its own, on the Go
+module's tag ``go/vX.Y.Z``. ``dist/tarballs/`` holds the
+``npm pack`` tarballs of the platform packages and the ``sqlty-vet`` archives: the
+formulae ``sqlty`` and ``sqlty-vet`` download them from the npm registry and the release.
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import shutil
 import sys
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = "https://registry.npmjs.org"
+RELEASES = "https://github.com/jirikuncar/sqlty/releases/download"
 TARGETS: dict[str, tuple[str, str]] = {
     "aarch64-apple-darwin": ("darwin", "arm64"),
     "x86_64-apple-darwin": ("darwin", "x64"),
@@ -33,8 +38,8 @@ TARGETS: dict[str, tuple[str, str]] = {
 SYSTEMS = {"darwin": "macOS", "linux": "Linux", "win32": "Windows"}
 
 FORMULA = """\
-class Sqlty < Formula
-  desc "Type-safe raw SQL for Python: row and parameter types from your SQL and schema"
+class {cls} < Formula
+  desc "{desc}"
   homepage "https://sqlty.kuncar.dev/"
   version "{version}"
   license "MIT"
@@ -58,15 +63,30 @@ class Sqlty < Formula
   end
 
   def install
-    bin.install "bin/sqlty", "bin/sqlty-vet"
+    bin.install "{installed}"
   end
 
   test do
-    assert_equal "sqlty #{{version}}\\n", shell_output("#{{bin}}/sqlty version")
-    assert_match "sqlty-vet version", shell_output("#{{bin}}/sqlty-vet -V=full")
+    {test}
   end
 end
 """
+FORMULAE = {
+    "sqlty": (
+        "Type-safe raw SQL for Python: row and parameter types from your SQL and schema",
+        "sqlty-cli-{system}-{version}.tgz",
+        REGISTRY + "/@sqlty/cli-{system}/-/cli-{system}-{version}.tgz",
+        "bin/sqlty",
+        'assert_equal "sqlty #{version}\\n", shell_output("#{bin}/sqlty version")',
+    ),
+    "sqlty-vet": (
+        "Check raw SQL in Go code against a database schema under go vet",
+        "sqlty-vet-{system}.tar.gz",
+        RELEASES + "/go/v{version}/sqlty-vet-{system}.tar.gz",
+        "sqlty-vet",
+        'assert_match "sqlty-vet version", shell_output("#{bin}/sqlty-vet -V=full")',
+    ),
+}
 
 
 def npm(version: str, binaries: Path, out: Path) -> list[Path]:
@@ -77,10 +97,8 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
         executable = "sqlty.exe" if platform == "win32" else "sqlty"
         package = out / name
         (package / "bin").mkdir(parents=True)
-        executables = [executable] if platform == "win32" else [executable, "sqlty-vet"]
-        for file in executables:
-            shutil.copy2(binaries / target / file, package / "bin" / file)
-            (package / "bin" / file).chmod(0o755)
+        shutil.copy2(binaries / target / executable, package / "bin" / executable)
+        (package / "bin" / executable).chmod(0o755)
         manifest = {
             "name": name,
             "version": version,
@@ -90,7 +108,7 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
             "license": main["license"],
             "os": [platform],
             "cpu": [arch],
-            "files": [f"bin/{file}" for file in executables],
+            "files": [f"bin/{executable}"],
         }
         (package / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
         readme = (ROOT / "npm/cli/README.md").read_text()
@@ -109,17 +127,48 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
     return written
 
 
-def homebrew(version: str, tarballs: Path) -> str:
-    stanzas = {}
+def vet(binaries: Path, out: Path) -> list[Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
     for target, (platform, arch) in TARGETS.items():
         if platform == "win32":
             continue
-        name = f"cli-{platform}-{arch}"
-        tarball = tarballs / f"sqlty-{name}-{version}.tgz"
-        sha256 = hashlib.sha256(tarball.read_bytes()).hexdigest()
-        url = f"{REGISTRY}/@sqlty/{name}/-/{name}-{version}.tgz"
-        stanzas[target] = f'      url "{url}"\n      sha256 "{sha256}"'
-    return FORMULA.format(version=version, **stanzas)
+        name = f"sqlty-vet-{platform}-{arch}"
+        executable = binaries / target / "sqlty-vet"
+        info = tarfile.TarInfo(f"{name}/sqlty-vet")
+        info.size, info.mode = executable.stat().st_size, 0o755
+        archive = out / f"{name}.tar.gz"
+        with (
+            archive.open("wb") as file,
+            gzip.GzipFile(archive.name, "wb", mtime=0, fileobj=file) as zipped,
+            tarfile.open(fileobj=zipped, mode="w", format=tarfile.PAX_FORMAT) as tar,
+            executable.open("rb") as content,
+        ):
+            tar.addfile(info, content)
+        written.append(archive)
+    return written
+
+
+def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
+    formulae = {}
+    for formula in wanted:
+        desc, file, url, installed, test = FORMULAE[formula]
+        stanzas = {}
+        for target, (platform, arch) in TARGETS.items():
+            if platform == "win32":
+                continue
+            names = {"system": f"{platform}-{arch}", "version": version}
+            sha256 = hashlib.sha256((tarballs / file.format(**names)).read_bytes()).hexdigest()
+            stanzas[target] = f'      url "{url.format(**names)}"\n      sha256 "{sha256}"'
+        formulae[formula] = FORMULA.format(
+            cls=formula.title().replace("-", ""),
+            desc=desc,
+            version=version,
+            installed=installed,
+            test=test,
+            **stanzas,
+        )
+    return formulae
 
 
 def main() -> int:
@@ -129,16 +178,29 @@ def main() -> int:
     for_npm.add_argument("version")
     for_npm.add_argument("binaries", type=Path)
     for_npm.add_argument("out", type=Path)
-    for_brew = commands.add_parser("homebrew", help="print the Homebrew formula")
+    for_vet = commands.add_parser("vet", help="write the sqlty-vet archives of the release")
+    for_vet.add_argument("binaries", type=Path)
+    for_vet.add_argument("out", type=Path)
+    for_brew = commands.add_parser("homebrew", help="write the Homebrew formulae")
     for_brew.add_argument("version")
     for_brew.add_argument("tarballs", type=Path)
+    for_brew.add_argument("out", type=Path)
+    for_brew.add_argument("formulae", nargs="*", choices=list(FORMULAE), help="default: all")
     args = parser.parse_args()
-    version = args.version.removeprefix("v")
     if args.command == "npm":
-        for package in npm(version, args.binaries, args.out):
-            print(package)
+        written = npm(args.version.removeprefix("v"), args.binaries, args.out)
+    elif args.command == "vet":
+        written = vet(args.binaries, args.out)
     else:
-        sys.stdout.write(homebrew(version, args.tarballs))
+        args.out.mkdir(parents=True, exist_ok=True)
+        written = []
+        for name, formula in homebrew(
+            args.version.removeprefix("v"), args.tarballs, args.formulae or list(FORMULAE)
+        ).items():
+            (args.out / f"{name}.rb").write_text(formula)
+            written.append(args.out / f"{name}.rb")
+    for path in written:
+        print(path)
     return 0
 
 

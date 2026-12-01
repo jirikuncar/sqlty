@@ -7,8 +7,9 @@
 The release workflow runs it on every supported platform once the packages are out.
 ``pypi`` installs the wheel for each interpreter given (``--only-binary``: a platform
 without a wheel fails instead of building the sdist), ``npm`` ``@sqlty/cli`` (with the
-``@sqlty/cli-*`` package of this platform) and ``@sqlty/wasm``, and ``homebrew`` the formula of the tap. Each
-installed ``sqlty`` runs ``version``, ``rewrite`` and ``check`` on a small module.
+``@sqlty/cli-*`` package of this platform) and ``@sqlty/wasm``, and ``homebrew`` the
+``sqlty`` and ``sqlty-vet`` formulae of the tap. Each installed ``sqlty`` runs ``version``,
+``rewrite`` and ``check`` on a small module.
 """
 
 from __future__ import annotations
@@ -139,8 +140,9 @@ def homebrew(version: str, work: Path) -> None:
     run(brew, "tap", TAP)
     if subprocess.run([brew, "trust", "--help"], capture_output=True).returncode == 0:
         run(brew, "trust", TAP)
-    install(brew, "install", f"{TAP}/sqlty")
-    run(brew, "test", f"{TAP}/sqlty")
+    for formula in ("sqlty", "sqlty-vet"):
+        install(brew, "install", f"{TAP}/{formula}")
+        run(brew, "test", f"{TAP}/{formula}")
     smoke(Path(run(brew, "--prefix").strip()) / "bin" / "sqlty", version, work)
 
 
