@@ -651,8 +651,7 @@ fn json_diagnostics(
     label: &str,
     annotation: Option<&Annotation>,
     column: &RowColumn,
-    defs: &Dict<Arc<TypeInfo>>,
-    aliases: &TypingAliases,
+    ctx: &json_shape::Context<'_>,
     rules: &RuleConfig,
 ) -> Vec<Finding> {
     let (Some(shape), Some(annotation)) = (&column.json, annotation) else {
@@ -661,7 +660,7 @@ fn json_diagnostics(
     if !rules.is_enabled(Rule::JsonShapeMismatch) {
         return Vec::new();
     }
-    let problems = json_shape::json_problems(shape, annotation, defs, aliases, &column.name);
+    let problems = json_shape::json_problems(shape, annotation, ctx, &column.name);
     if problems.is_empty() {
         return Vec::new();
     }
@@ -899,8 +898,11 @@ impl Structural<'_> {
             &label,
             annotation,
             column,
-            self.defs,
-            &info.aliases,
+            &json_shape::Context {
+                defs: self.defs,
+                aliases: &info.aliases,
+                lax: info.kind == Kind::BaseModel && info.lax.contains(field),
+            },
             self.rules,
         ));
         let nested = column
@@ -1023,8 +1025,11 @@ pub(crate) fn value_diagnostics(
             &item,
             Some(node),
             column,
-            defs,
-            &shape.aliases,
+            &json_shape::Context {
+                defs,
+                aliases: &shape.aliases,
+                lax: false,
+            },
             rules,
         ));
         let (Some(resolved), Some(python_type)) = (

@@ -344,6 +344,85 @@ class Row:
 q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
 ```
 
+## Pydantic models
+
+A Pydantic model validates the JSON it gets, so its fields are checked against what
+Pydantic accepts. In lax mode, a string may hold a number, a date or a UUID, so a string
+fits every scalar field. A number never fits a `str`, and an
+array or an object never fits a scalar. A strict field keeps the rules of a `TypedDict`.
+
+```python
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
+
+from sqlty import SQL
+
+
+class Line(BaseModel):
+    sku: str
+    qty: int
+
+
+class Doc(BaseModel):
+    id: int
+    name: str
+    total: Decimal
+    lines: list[Line]
+
+
+class Strict(BaseModel):
+    id: int = Field(strict=True)
+
+
+class Row(BaseModel):
+    doc: Doc
+
+
+class StrictRow(BaseModel):
+    doc: Strict
+
+
+fits = SQL[Row]("""--sql
+SELECT jsonb_build_object(
+    'id', id::TEXT, 'name', 'n', 'total', total,
+    'lines', jsonb_build_array(jsonb_build_object('sku', 'a', 'qty', '1'))
+) AS doc FROM orders""")
+# error: [json-shape-mismatch] "Row.doc is Doc but query column 'doc' builds JSON that does not fit: doc.name is str but the query builds an integer; doc.lines[].qty is int but the query builds an array"
+wrong = SQL[Row]("""--sql
+SELECT jsonb_build_object(
+    'id', id, 'name', id, 'total', total,
+    'lines', jsonb_build_array(jsonb_build_object('sku', 'a', 'qty', jsonb_build_array(1)))
+) AS doc FROM orders""")
+# error: [json-shape-mismatch] "StrictRow.doc is Strict but query column 'doc' builds JSON that does not fit: doc.id is int but the query builds a string"
+strict = SQL[StrictRow]("--sql\nSELECT jsonb_build_object('id', id::TEXT) AS doc FROM orders")
+```
+
+The fields of the model a query returns, and a `TypedDict` inside a lax field, take the
+same conversions.
+
+```python
+from typing import TypedDict
+
+from pydantic import BaseModel
+
+from sqlty import SQL
+
+
+class Ids(TypedDict):
+    id: int
+
+
+class Row(BaseModel):
+    ids: list[int]
+    doc: Ids
+
+
+fits = SQL[Row]("--sql\nSELECT coalesce(jsonb_agg(id::TEXT), '[]') AS ids, jsonb_build_object('id', '1') AS doc FROM orders")
+# error: [json-shape-mismatch] "Row.ids is list[int] but query column 'ids' builds JSON that does not fit: ids[] is int but the query builds an array"
+wrong = SQL[Row]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_array(id)), '[]') AS ids, jsonb_build_object('id', 1) AS doc FROM orders")
+```
+
 ## Configuring the rule
 
 ```toml
