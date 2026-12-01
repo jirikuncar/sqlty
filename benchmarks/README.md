@@ -90,8 +90,9 @@ scaled by the calibration loop over its 20 ms), Python when the `python_us_per_f
   reviewable file. Its weakness is that a Python loop does not scale exactly
   like Rust code, hence the generous tolerance.
 - **Peak RSS** is compared as is, +25% (`--rss-tolerance`).
-- Times under 5 ms are reported, not budgeted; the per-kind micro timings are
-  budgeted as two sums (`analyze_select`, `analyze_params`).
+- Times under 5 ms are reported, not budgeted. The per-kind micro timings are
+  budgeted only by the round trip above: their calibrated sums read up to 1.5x apart
+  between runner types, the whole tolerance.
 - A run over budget is measured again, up to three runs in all: another job on
   a shared runner can slow one run, and only the last run fails the job.
 - A metric missing from the baseline is reported, not budgeted, and named on

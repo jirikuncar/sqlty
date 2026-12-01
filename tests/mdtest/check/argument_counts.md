@@ -34,6 +34,8 @@ q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users ORDER BY lower(*)")
 q = SQL("--sql\nSELECT lower(*) FROM users")
 # error: [argument-count-mismatch] "`ltrim` takes 1 or 2 arguments, got 3: ltrim(string: text[, characters: text]) -> text; ltrim(bytes: bytea, bytesremoved: bytea) -> bytea"
 q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users WHERE ltrim(name, 'x', 'y') = ''")
+# error: [argument-count-mismatch]
+q = SQL("--sql\nSELECT coalesce() FROM users")
 
 # error[43:49]: [argument-count-mismatch]
 q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
