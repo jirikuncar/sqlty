@@ -1,10 +1,3 @@
-"""Rows from Pony ORM: the column type its schema generator writes for each Python
-attribute type, per provider, with that Python type as the expected one.
-
-Pony's PostgreSQL and MySQL providers connect when they bind, so those run only with
-`SQLTY_PG_DSN` or `SQLTY_MYSQL_DSN`; SQLite always runs.
-"""
-
 from __future__ import annotations
 
 import datetime

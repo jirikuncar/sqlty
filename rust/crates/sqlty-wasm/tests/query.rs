@@ -30,6 +30,18 @@ fn query_types_bare_sql_and_its_parameters() {
 }
 
 #[test]
+fn query_reports_a_parameter_used_as_two_types() {
+    let sql = "SELECT id FROM users WHERE id = $1 OR name = $1";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let found = &answer["diagnostics"][0];
+    assert_eq!(found["rule"], "rejected-query");
+    assert_eq!(
+        found["message"],
+        "parameter 1 types INT and TEXT cannot be matched"
+    );
+}
+
+#[test]
 fn query_answers_the_labels_of_an_enum_column_as_its_python_type() {
     let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL);";
     let answer = ask(&json!({"op": "query", "sql": "SELECT m FROM t", "schema": schema}));
@@ -108,4 +120,33 @@ fn query_reuses_a_schema_by_its_key() {
     assert_eq!(answer["columns"][0]["sql_type"], "TEXT");
     let answer = ask(&json!({"op": "query", "sql": sql, "schema_key": "a"}));
     assert_eq!(answer["columns"][0]["nullable"], false);
+}
+
+#[test]
+fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
+    let sql = "SELECT '😀', na, left(name, 3) FROM users";
+    let at = |text: &str| {
+        sql[..sql.find(text).expect("in sql")]
+            .encode_utf16()
+            .count()
+    };
+    let complete =
+        ask(&json!({"op": "complete", "sql": sql, "schema": SCHEMA, "offset": at(", left")}));
+    assert_eq!(
+        (&complete["start"], &complete["end"]),
+        (&json!(at("na")), &json!(at(", left")))
+    );
+    assert_eq!(complete["items"][0]["label"], "name");
+    let hover =
+        ask(&json!({"op": "hover", "sql": sql, "schema": SCHEMA, "offset": at("users") + 1}));
+    assert_eq!(hover["start"], at("users"));
+    let signature =
+        ask(&json!({"op": "signature", "sql": sql, "schema": SCHEMA, "offset": at("3)")}));
+    assert_eq!(signature["active_parameter"], 1);
+}
+
+#[test]
+fn complete_offers_statements_in_an_empty_query() {
+    let complete = ask(&json!({"op": "complete", "sql": "", "offset": 0}));
+    assert_eq!(complete["items"][0]["label"], "SELECT … FROM …");
 }

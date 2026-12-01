@@ -1,10 +1,3 @@
-//! Query variants: functions of three booleans built from `if`/`elif`/`else`, `match`,
-//! conditional expressions, `+=`, `return` and `raise` over string literals, against what
-//! sqlty reads. A model runs each function for all eight inputs to collect the queries it
-//! passes to `run`; every one must be a variant sqlty reads (soundness), and when each
-//! condition is a plain parameter tested the same way everywhere, the variants are exactly
-//! those queries (precision).
-
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
@@ -19,18 +12,14 @@ use crate::engine::VERSION;
 const FLAGS: [&str; 3] = ["a", "b", "c"];
 const WORDS: [&str; 4] = ["x", "y", "z", "w"];
 
-/// A flag, and whether it is negated.
 type Cond = (usize, bool);
 
 #[derive(Debug)]
 enum Stmt {
-    /// `q += " w"`, `q = "w"` or `x = "w"`.
     Assign(&'static str, &'static str),
     AppendX,
     Either(Cond, &'static str, &'static str),
-    /// `return` or `raise`.
     Stop(&'static str),
-    /// `if`/`elif`/`else`, or `match` when `match`: the first arm whose condition holds runs.
     Branch {
         r#match: bool,
         arms: Vec<(Option<Cond>, Vec<Stmt>)>,
@@ -41,7 +30,6 @@ fn cond(d: &mut Draw<'_>, negations: bool) -> Cond {
     (d.int(0, 2), negations && d.bool())
 }
 
-/// A block of nested `if`s of up to `leaves` statements and blocks.
 fn block(d: &mut Draw<'_>, negations: bool, leaves: &mut usize) -> Vec<Stmt> {
     *leaves = leaves.saturating_sub(1);
     if *leaves == 0 || d.int(0, 2) == 0 {
@@ -153,7 +141,6 @@ fn function(body: &[Stmt]) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Runs `stmts` on `(q, x)` with `flags`; false once a `return` or `raise` ends the call.
 fn run(stmts: &[Stmt], flags: [bool; 3], state: &mut (String, String)) -> bool {
     let holds = |(flag, negated): Cond| flags[flag] != negated;
     stmts.iter().all(|stmt| match stmt {
@@ -185,7 +172,6 @@ fn run(stmts: &[Stmt], flags: [bool; 3], state: &mut (String, String)) -> bool {
     })
 }
 
-/// The queries `f` passes to `run` over all eight inputs.
 fn concrete(body: &[Stmt]) -> BTreeSet<String> {
     (0..8)
         .filter_map(|bits: usize| {
@@ -200,7 +186,6 @@ fn concrete(body: &[Stmt]) -> BTreeSet<String> {
         .collect()
 }
 
-/// The variants sqlty reads of the query passed to `run`, or None and why it is unchecked.
 fn read(source: &str) -> (Option<BTreeSet<String>>, Option<String>) {
     let Some(source) = Source::new(source, VERSION) else {
         return (None, None);
@@ -238,7 +223,6 @@ fn compare(body: &[Stmt], precise: bool) -> Result<(), TestCaseError> {
     let (source, concrete) = (function(body), concrete(body));
     let (read, reason) = read(&source);
     let Some(read) = read else {
-        // `run` is never reached.
         prop_assert!(
             concrete.is_empty() && reason.is_none(),
             "read as unchecked ({:?}):\n{}",

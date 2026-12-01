@@ -64,14 +64,10 @@ CREATE FUNCTION g(a text) RETURNS text LANGUAGE sql AS 'SELECT 1';
 ```sql
 SELECT f(1), f(1, 2)
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT f()
 -- inferred: None
-```
 
-```sql
 SELECT g(1)
 -- inferred: None
 ```
@@ -105,9 +101,7 @@ DROP FUNCTION gone;
 ```sql
 SELECT f(1)
 -- inferred: tuple[int | None]
-```
 
-```sql
 SELECT gone()
 -- inferred: None
 ```
@@ -146,69 +140,43 @@ CREATE FUNCTION first_user() RETURNS users LANGUAGE sql AS 'SELECT * FROM users 
 CREATE FUNCTION ids() RETURNS SETOF integer LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION bounds(IN a integer, OUT lo integer, OUT hi integer)
     LANGUAGE sql AS 'SELECT a, a';
-```
-
-```sql
-SELECT * FROM active_users('2024-01-01')
--- inferred: tuple[int | None, str | None, datetime.datetime | None]
-```
-
-```sql
-SELECT u.id, u.seen FROM active_users('2024-01-01') AS u
--- inferred: tuple[int | None, datetime.datetime | None]
-```
-
-```sql
-SELECT * FROM all_users()
--- inferred: tuple[int, str | None]
-```
-
-```sql
-SELECT * FROM ids()
--- inferred: tuple[int]
-```
-
-```sql
-SELECT * FROM first_user()
--- inferred: tuple[int | None, str | None]
-```
-
-```sql
-SELECT u.id FROM first_user() AS u
--- inferred: tuple[int | None]
-```
-
-```sql
-SELECT lo, hi FROM bounds(3)
--- inferred: tuple[int | None, int | None]
-```
-
-The same function under `LATERAL` reads the relations before it, and a `LEFT JOIN`
-makes its columns nullable.
-
-```sql
-SELECT a.seen, b.id FROM users u
-CROSS JOIN LATERAL active_users('2024-01-01') AS a
-LEFT JOIN LATERAL all_users() AS b ON b.id = u.id
--- inferred: tuple[datetime.datetime | None, int | None]
-```
-
-```sql
-SELECT b.id FROM users u, LATERAL all_users() AS b
--- inferred: tuple[int]
-```
-
-## SETOF a view
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 CREATE VIEW named AS SELECT id, upper(name) AS shout FROM users WHERE name IS NOT NULL;
 CREATE FUNCTION named_users() RETURNS SETOF named LANGUAGE sql AS 'SELECT * FROM named';
 ```
 
 ```sql
+SELECT * FROM active_users('2024-01-01')
+-- inferred: tuple[int | None, str | None, datetime.datetime | None]
+
+SELECT u.id, u.seen FROM active_users('2024-01-01') AS u
+-- inferred: tuple[int | None, datetime.datetime | None]
+
+SELECT * FROM all_users()
+-- inferred: tuple[int, str | None]
+
+SELECT * FROM ids()
+-- inferred: tuple[int]
+
+SELECT * FROM first_user()
+-- inferred: tuple[int | None, str | None]
+
+SELECT u.id FROM first_user() AS u
+-- inferred: tuple[int | None]
+
+SELECT lo, hi FROM bounds(3)
+-- inferred: tuple[int | None, int | None]
+
+-- The same function under `LATERAL` reads the relations before it, and a `LEFT JOIN`
+-- makes its columns nullable.
+SELECT a.seen, b.id FROM users u
+CROSS JOIN LATERAL active_users('2024-01-01') AS a
+LEFT JOIN LATERAL all_users() AS b ON b.id = u.id
+-- inferred: tuple[datetime.datetime | None, int | None]
+
+SELECT b.id FROM users u, LATERAL all_users() AS b
+-- inferred: tuple[int]
+
+-- `SETOF` a view gives the view's columns:
 SELECT * FROM named_users()
 -- inferred: tuple[int, str]
 ```
@@ -256,26 +224,6 @@ CREATE FUNCTION accepted(ids integer[]) RETURNS SETOF integer
 CREATE FUNCTION admission(ids integer[]) RETURNS TABLE(admitted boolean)
     LANGUAGE sql STABLE COST 10 LEAKPROOF ROWS 1
     AS $_$ SELECT EXISTS (SELECT FROM accepted($1)) $_$;
-```
-
-```sql
-SELECT * FROM accepted('{1}')
--- inferred: tuple[int]
-```
-
-```sql
-SELECT a.admitted FROM admission('{1}') AS a
--- inferred: tuple[bool | None]
-```
-
-## A return type named like a planner hint
-
-A type named `support` is the return type, not a `SUPPORT` hint. `pg_dump`
-writes a large estimate in exponent form.
-
-`schema.sql`:
-
-```sql
 CREATE TABLE support (id integer NOT NULL);
 CREATE FUNCTION tickets() RETURNS SETOF support
     LANGUAGE sql STABLE ROWS 1e+06
@@ -283,6 +231,14 @@ CREATE FUNCTION tickets() RETURNS SETOF support
 ```
 
 ```sql
+SELECT * FROM accepted('{1}')
+-- inferred: tuple[int]
+
+SELECT a.admitted FROM admission('{1}') AS a
+-- inferred: tuple[bool | None]
+
+-- A type named `support` is the return type, not a `SUPPORT` hint, and `pg_dump`
+-- writes a large estimate in exponent form.
 SELECT id FROM tickets()
 -- inferred: tuple[int]
 ```

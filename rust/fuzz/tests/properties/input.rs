@@ -1,6 +1,3 @@
-//! `param-type-mismatch` on `str` arguments: the text a parameter type's input function rejects,
-//! with `SQLTY_PG_DSN` against `pg_input_is_valid`.
-
 use std::sync::{LazyLock, Mutex};
 
 use proptest::prelude::*;
@@ -8,8 +5,6 @@ use sqlty_python::input::rejected;
 
 use crate::draw::{check, Draw};
 
-/// `(sqlty type, PostgreSQL type, exact)`: an exact check rejects all the server does, the
-/// others only text that cannot hold a value.
 const TYPES: [(&str, &str, bool); 14] = [
     ("SMALLINT", "smallint", true),
     ("INT", "integer", true),
@@ -29,7 +24,6 @@ const TYPES: [(&str, &str, bool); 14] = [
 
 const SPACES: [&str; 5] = ["", "", " ", "\t", "\n "];
 const SIGNS: [&str; 4] = ["", "", "-", "+"];
-/// Values at the ends of each number type, and of `numeric`'s digits and exponent.
 const LIMITS: [&str; 22] = [
     "32767",
     "32768",
@@ -157,8 +151,6 @@ fn datetime(d: &mut Draw<'_>) -> String {
     }
 }
 
-/// Text near what each type's input function reads: signs and spaces around a number, a
-/// word, a UUID or a date, with a mark put in somewhere.
 fn text(d: &mut Draw<'_>) -> String {
     let body = match d.int(0, 4) {
         0 | 1 => format!("{}{}", d.pick(&SIGNS), number(d)),
@@ -207,8 +199,6 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
     Some(Mutex::new(client))
 });
 
-/// With `SQLTY_PG_DSN`: text sqlty rejects as a type, `pg_input_is_valid` rejects too, and for
-/// an exact type it accepts the rest.
 #[test]
 fn rejected_text_is_what_postgres_rejects() {
     let Some(server) = SERVER.as_ref() else {

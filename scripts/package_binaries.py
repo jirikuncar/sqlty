@@ -87,11 +87,9 @@ FORMULAE = {
         'assert_match "sqlty-vet version", shell_output("#{bin}/sqlty-vet -V=full")',
     ),
 }
-"""Formula: ``desc``, its tarball in ``dist/tarballs/`` and URL, what it installs, ``test``."""
 
 
 def npm(version: str, binaries: Path, out: Path) -> list[Path]:
-    """Write the ``@sqlty/cli`` and ``sqlty`` packages and one package per platform to ``out``."""
     main = json.loads((ROOT / "npm/sqlty/package.json").read_text())
     written = []
     for target, (platform, arch) in TARGETS.items():
@@ -119,7 +117,6 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
         main["optionalDependencies"][name] = version
         written.append(package)
     main["version"] = version
-    # The unscoped name holds a place for when npm grants it.
     for name in ("@sqlty/cli", "sqlty"):
         package = out / name
         shutil.copytree(ROOT / "npm/sqlty", package)
@@ -131,11 +128,6 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
 
 
 def vet(binaries: Path, out: Path) -> list[Path]:
-    """Write ``sqlty-vet-<platform>-<arch>.tar.gz`` for each Unix target to ``out``.
-
-    Each holds ``sqlty-vet-<platform>-<arch>/sqlty-vet``. The same binaries give the same
-    bytes, so a rebuilt archive matches the one on the release.
-    """
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for target, (platform, arch) in TARGETS.items():
@@ -158,7 +150,6 @@ def vet(binaries: Path, out: Path) -> list[Path]:
 
 
 def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
-    """The Homebrew formulae ``wanted`` of the release ``version``, by name."""
     formulae = {}
     for formula in wanted:
         desc, file, url, installed, test = FORMULAE[formula]

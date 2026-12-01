@@ -21,34 +21,25 @@ dialect = "mysql"
 schema = "schema.sql"
 ```
 
-## National character types
-
-`NATIONAL CHAR` is `NCHAR`, `NATIONAL VARCHAR` is `NVARCHAR`.
+## MySQL spellings
 
 ```sql
+-- `NATIONAL CHAR` is `NCHAR`, `NATIONAL VARCHAR` is `NVARCHAR`.
 SELECT n, nv, ncv FROM t
 -- columns: n: str (CHAR(10))
 -- columns: nv: str | None (VARCHAR(20))
 -- columns: ncv: str | None (VARCHAR(5))
-```
 
-## REAL, BLOB and SET
-
-MySQL's `REAL` is a `DOUBLE` unless the `REAL_AS_FLOAT` SQL mode is on. A `BLOB`
-keeps its name, and `SET` labels keep their case.
-
-```sql
+-- REAL, BLOB and SET
+-- MySQL's `REAL` is a `DOUBLE` unless the `REAL_AS_FLOAT` SQL mode is on. A `BLOB`
+-- keeps its name, and `SET` labels keep their case.
 SELECT r, b, s FROM t
 -- columns: r: float (DOUBLE)
 -- columns: b: bytes (BLOB)
 -- columns: s: str (SET('Draft', 'Live'))
-```
 
-## CURRENT_USER
-
-MySQL reads `CURRENT_USER` without parentheses as `CURRENT_USER()`.
-
-```sql
+-- CURRENT_USER
+-- MySQL reads `CURRENT_USER` without parentheses as `CURRENT_USER()`.
 SELECT CURRENT_USER, CURRENT_USER() AS u
 -- columns: CURRENT_USER: str (TEXT)
 -- columns: u: str (TEXT)

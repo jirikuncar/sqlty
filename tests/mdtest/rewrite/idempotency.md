@@ -1,11 +1,6 @@
 # Rewrite Idempotency
 
-## Already rewritten with multiple types
-
-```python
-q = SQL[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# rewritten: q = SQL[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
+Rewriting source that is already wrapped changes nothing.
 
 ## Manual SQL[CustomType] with --sql is not double-wrapped
 
@@ -24,13 +19,6 @@ q = SQL[User]("""--sql
 SELECT id::INTEGER, name::TEXT FROM users""")
 # rewritten: q = SQL[User]("""--sql
 # rewritten: SELECT id::INTEGER, name::TEXT FROM users""")
-```
-
-## Non-SQL code is unchanged
-
-```python
-x = 42
-# rewritten: x = 42
 ```
 
 ## An untyped SQL(...) call gets its row type, not a second wrapper

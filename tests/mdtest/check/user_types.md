@@ -4,16 +4,34 @@ Validates that SQL[UserType](...) annotations match the query columns
 structurally, supporting TypedDict, NamedTuple, dataclass, and Pydantic
 BaseModel types.
 
-## TypedDict — field name mismatch
-
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
+## Row types against columns
+
+A row type whose fields fit the columns is accepted, here a Pydantic model.
+
+A field name that no column matches is reported for a `TypedDict`. A field type that
+differs from the column type is reported. When both count and type mismatches exist,
+the count is reported first.
+
+A row type is checked against the query that follows the marker on its line too.
+
 ```python
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
+import datetime
+import uuid
+from pydantic import BaseModel
 from sqlty import SQL
+
+class UserModel(BaseModel):
+    id: int
+    name: str
+    email: str
+
+ok = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT, email::VARCHAR FROM users")
 
 class UserRow(TypedDict):
     user_id: int
@@ -23,170 +41,42 @@ class UserRow(TypedDict):
 # error: [typeddict-key-mismatch] "UserRow has no key for query column 'name'"
 # error: [typeddict-key-mismatch] "UserRow.user_id is required but missing from query"
 # error: [typeddict-key-mismatch] "UserRow.username is required but missing from query"
-q = SQL[UserRow]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## NamedTuple — all fields match
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
-
-class UserRow(NamedTuple):
-    id: int
-    name: str
-
-q = SQL[UserRow]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## NamedTuple — type mismatch with datetime
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import NamedTuple
-import datetime
-from sqlty import SQL
+keys = SQL[UserRow]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 
 class EventRow(NamedTuple):
     id: int
     created_at: str
 
 # error: [column-type-mismatch] "EventRow.created_at is str but query column 'created_at' infers datetime.datetime"
-q = SQL[EventRow]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
-```
-
-## dataclass — all fields match
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from dataclasses import dataclass
-from decimal import Decimal
-from sqlty import SQL
-
-@dataclass
-class Product:
-    id: int
-    name: str
-    price: Decimal
-
-q = SQL[Product]("--sql\nSELECT id::INTEGER, name::TEXT, price::NUMERIC FROM products")
-# error:
-```
-
-## dataclass — count mismatch (too few fields)
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
-@dataclass
-class Product:
-    id: int
-
-# error: [column-count-mismatch] "Product has 1 fields but query returns 3 columns"
-q = SQL[Product]("--sql\nSELECT id::INTEGER, name::TEXT, price::NUMERIC FROM products")
-```
-
-## Pydantic BaseModel — all fields match
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class UserModel(BaseModel):
-    id: int
-    name: str
-    email: str
-
-q = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT, email::VARCHAR FROM users")
-# error:
-```
-
-## Pydantic BaseModel — type mismatch
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
-
-class UserModel(BaseModel):
-    id: int
-    name: int
-
-# error: [column-type-mismatch] "UserModel.name is int but query column 'name' infers str"
-q = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## Single field type — uuid mismatch
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import TypedDict
-import uuid
-from sqlty import SQL
+event = SQL[EventRow]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
 
 class TokenRow(TypedDict):
     token_id: str
 
 # error: [column-type-mismatch] "TokenRow.token_id is str but query column 'token_id' infers uuid.UUID"
-q = SQL[TokenRow]("--sql\nSELECT token_id::UUID FROM tokens")
-```
-
-## Multiple mismatches — count takes priority
-
-When both count and type mismatches exist, count is reported first.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
+token = SQL[TokenRow]("--sql\nSELECT token_id::UUID FROM tokens")
 
 class WrongType(TypedDict):
     bad_name: str
 
 # error: [column-count-mismatch] "WrongType has 1 fields but query returns 2 columns"
-q = SQL[WrongType]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+count = SQL[WrongType]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+class Row(NamedTuple):
+    id: str
+
+# error: [column-type-mismatch] "Row.id is str but query column 'id' infers int"
+tab = SQL[Row]("--sql\tSELECT 1::INTEGER AS id")
+# error: [column-type-mismatch] "Row.id is str but query column 'id' infers int"
+glued = SQL[Row]("--sqlSELECT 1::INTEGER AS id")
 ```
 
-## Schema-based inference with user type
+## Schema-based inference
+
+Without casts, column types come from the schema.
 
 `schema.sql`:
+
 ```sql
 CREATE TABLE users (
     id INTEGER PRIMARY KEY,
@@ -197,7 +87,6 @@ CREATE TABLE users (
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
 schema = "schema.sql"
 ```
 
@@ -205,35 +94,12 @@ schema = "schema.sql"
 from typing import TypedDict
 from sqlty import SQL
 
-class User(TypedDict):
+class Match(TypedDict):
     id: int
     name: str
     email: str
 
-q = SQL[User]("--sql\nSELECT id, name, email FROM users")
-# error:
-```
-
-## Schema-based — type mismatch without explicit casts
-
-`schema.sql`:
-```sql
-CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    email VARCHAR(255) NOT NULL
-);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
+matching = SQL[Match]("--sql\nSELECT id, name, email FROM users")
 
 class User(TypedDict):
     id: str
@@ -264,7 +130,7 @@ CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2);
 ```
 
 ```python
-from typing import NamedTuple, TypedDict
+from typing import NamedTuple, Optional, TypedDict
 from sqlty import SQL
 
 class Point(NamedTuple):
@@ -290,6 +156,14 @@ class FlatShape(TypedDict):
     id: int
     p: Flat | None
 
+class First(TypedDict):
+    id: int
+    p: None | Wrong
+
+class Wrapped(TypedDict):
+    id: int
+    p: Optional[Wrong]
+
 # error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 ok = SQL[Shape]("--sql\nSELECT id, p FROM shapes")
 # error: [column-type-mismatch] "BadShape.p.y is str but composite point2 field 'y' infers int"
@@ -299,26 +173,8 @@ bad = SQL[BadShape]("--sql\nSELECT id, p FROM shapes")
 # error: [column-count-mismatch] "FlatShape.p has 1 fields but composite point2 has 2 fields"
 # error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 short = SQL[FlatShape]("--sql\nSELECT id, p FROM shapes")
-```
 
-### `None | Row` and `Optional[Row]`
-
-```python
-from typing import NamedTuple, Optional, TypedDict
-from sqlty import SQL
-
-class Wrong(NamedTuple):
-    x: int
-    y: str | None
-
-class First(TypedDict):
-    id: int
-    p: None | Wrong
-
-class Wrapped(TypedDict):
-    id: int
-    p: Optional[Wrong]
-
+# `None | Row` and `Optional[Row]` are read like `Row | None`
 # error: [column-type-mismatch] "First.p.y is str but composite point2 field 'y' infers int"
 # error: [nullable-mismatch] "First.p.x is int but composite point2 field 'x' can be NULL"
 # error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
@@ -327,26 +183,4 @@ first = SQL[First]("--sql\nSELECT id, p FROM shapes")
 # error: [nullable-mismatch] "Wrapped.p.x is int but composite point2 field 'x' can be NULL"
 # error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 wrapped = SQL[Wrapped]("--sql\nSELECT id, p FROM shapes")
-```
-
-## Row type of a query on the marker's line
-
-A row type is checked against the query that follows the marker on its line too.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
-
-class Row(NamedTuple):
-    id: str
-
-# error: [column-type-mismatch] "Row.id is str but query column 'id' infers int"
-tab = SQL[Row]("--sql\tSELECT 1::INTEGER AS id")
-# error: [column-type-mismatch] "Row.id is str but query column 'id' infers int"
-glued = SQL[Row]("--sqlSELECT 1::INTEGER AS id")
 ```

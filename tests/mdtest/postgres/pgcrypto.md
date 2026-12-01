@@ -30,11 +30,8 @@ SELECT crypt('x', gen_salt('bf')) AS hash, hmac('x', 'key', 'sha256') AS mac, pg
 -- rules: sealed: postgres.pgcrypto.bytes / postgres.pgcrypto.bytes
 -- rules: armored: postgres.pgcrypto.text / postgres.pgcrypto.text
 -- rules: raw: postgres.pgcrypto.bytes / postgres.pgcrypto.bytes
-```
 
-`crypt` with a stored hash and `pgp_sym_decrypt` raise an error for a wrong salt or key:
-
-```sql
+-- `crypt` with a stored hash and `pgp_sym_decrypt` raise an error for a wrong salt or key:
 SELECT crypt($1, password) = password AS ok, pgp_sym_decrypt(secret, $2) AS opened FROM users
 -- columns: ok: bool (BOOLEAN)
 -- columns: opened: str | None (TEXT)

@@ -1,10 +1,3 @@
-"""Run a comparison source through the harness and write its report.
-
-    uv run --with sqlalchemy==2.0.43 python scripts/compat/run.py sqlalchemy
-
-writes `scripts/compat/reports/sqlalchemy.json` and `.md`.
-"""
-
 from __future__ import annotations
 
 import importlib

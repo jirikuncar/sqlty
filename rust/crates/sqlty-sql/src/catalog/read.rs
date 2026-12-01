@@ -1,5 +1,3 @@
-//! Reading schema statements into loader operations, and the [`load`] entry point.
-
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -26,12 +24,9 @@ use super::TypeOverrides;
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
 
-/// The sequence options of `ADD GENERATED ... AS IDENTITY (...)`, which pg_dump writes.
 static IDENTITY_OPTIONS: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bAS\s+IDENTITY\s*\([^()]*\)"));
 
-/// Words of an `ALTER TABLE` that sets what inference reads besides the columns: keys,
-/// checks, `NOT NULL` and defaults.
 const KEYS_AND_NULLS: [&str; 7] = [
     "constraint",
     "primary",
@@ -42,7 +37,6 @@ const KEYS_AND_NULLS: [&str; 7] = [
     "default",
 ];
 
-/// A statement on one line, cut to fit a warning.
 fn statement_text(stmt: &ddl::Statement) -> String {
     const WIDTH: usize = 80;
     let text = stmt.sql().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -52,19 +46,14 @@ fn statement_text(stmt: &ddl::Statement) -> String {
     }
 }
 
-/// The column list of PostgreSQL 15's `ON DELETE SET NULL | DEFAULT (cols)`, which
-/// sqlparser does not read; it names the columns the action sets, not the key.
 static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)"));
 
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
 
-/// SQL bytes of the statements parsed together while the batch before them is applied.
 const BATCH_BYTES: usize = 1 << 14;
 
-/// What one statement reads as: the operations it adds and what it skips, or the
-/// `search_path` it sets.
 struct Read<'a> {
     stmt: ddl::Statement<'a>,
     ops: Vec<OpKind>,
@@ -85,12 +74,6 @@ impl<'a> Read<'a> {
     }
 }
 
-/// Apply each statement in order; the ones waiting on a later definition are returned
-/// for [`Loader::run`]. When `parallel` on a rayon thread, batches of statements are
-/// parsed on the pool while the batch before them is applied, so at most two batches of
-/// parsed statements are held; otherwise a statement lives only until it is applied.
-/// A thread waiting on the pool runs other jobs, so `parallel` is only for a caller
-/// that holds no lock and runs inside no lazy initializer another job may wait on.
 pub(super) fn read_statements<'a>(
     source: &'a str,
     statements: impl IntoIterator<Item = ddl::Statement<'a>, IntoIter: Send>,
@@ -151,7 +134,6 @@ pub(super) fn read_statements<'a>(
     pending
 }
 
-/// The next statements of about [`BATCH_BYTES`], read on the pool.
 fn read_batch<'a>(
     statements: &mut impl Iterator<Item = ddl::Statement<'a>>,
     dialect: SqlDialect,
@@ -169,8 +151,6 @@ fn read_batch<'a>(
         .collect()
 }
 
-/// Read `stmt` into operations, given to `push`, and what it skips; the `search_path`
-/// it sets instead, when it sets one.
 fn read_statement(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
@@ -186,7 +166,6 @@ fn read_statement(
     let parser_dialect = dialect.parser_dialect();
     let parse_part = |text: &str| Parser::new(parser_dialect.as_ref()).try_with_sql(text).ok();
     {
-        // PostgreSQL and MySQL copy a table's columns with `LIKE`.
         let reads_like = postgres || dialect == SqlDialect::MySql;
         if let Some((name, module, args)) = (dialect == SqlDialect::Sqlite)
             .then(|| stmt.virtual_table())
@@ -217,7 +196,6 @@ fn read_statement(
                     parse_ddl(&reduced.first()?.without_constraints()?, dialect)
                 }),
             };
-            // `CREATE TABLE ... AS query` without columns reads like a view of the query.
             let parsed = parsed
                 .and_then(|stmts| stmts.into_iter().next())
                 .and_then(|stmt| match stmt {
@@ -258,7 +236,6 @@ fn read_statement(
             });
             if let Some((name, base)) = parsed {
                 let mut checked = None;
-                // A collation may equate strings, so the listed values do not bound them.
                 let checks = if stmt.has_word("collate") {
                     Vec::new()
                 } else {
@@ -349,8 +326,6 @@ fn read_statement(
         } else if (postgres || dialect == SqlDialect::Other("duckdb"))
             && stmt.target("comment").is_some()
         {
-            // DuckDB writes `COMMENT ON` as PostgreSQL does; its sqlparser dialect does not
-            // read it.
             if let Some(Statement::Comment {
                 object_type,
                 object_name,
@@ -392,7 +367,6 @@ fn read_statement(
             .before_row_trigger()
             .filter(|_| matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql))
         {
-            // A SQLite trigger cannot change the row it fires for.
             push(OpKind::RowTrigger(trigger));
         } else if matches!(
             dialect,
@@ -416,16 +390,12 @@ pub(super) fn read_alter_or_drop(
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    // sqlparser rejects `COLLATE` after an ALTER COLUMN type; the collation does not
-    // change the type.
     let parsed = || {
         let sql = stmt.sql();
         parse_ddl(&sql, dialect)
             .or_else(|| parse_ddl(&COLLATE.replace_all(&sql, ""), dialect))
             .or_else(|| parse_ddl(&without_fk_action_columns(&sql), dialect))
-            // `DROP EXPRESSION` leaves a column with neither expression nor default.
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
-            // sqlparser rejects most of them; they do not change the column.
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
             .or_else(|| {
                 let listed = stmt
@@ -435,7 +405,6 @@ pub(super) fn read_alter_or_drop(
             })
             .and_then(|stmts| stmts.into_iter().next())
     };
-    // MySQL's `RENAME TABLE a TO b, c TO d` renames each table in turn.
     if let (SqlDialect::MySql, Some(_)) = (dialect, stmt.target("rename")) {
         if let Some(Statement::RenameTable(renames)) = parsed() {
             let sql: String = renames
@@ -457,7 +426,6 @@ pub(super) fn read_alter_or_drop(
                 if dialect == SqlDialect::MySql
                     && action.first().is_some_and(|w| w == "comment") =>
             {
-                // `ALTER TABLE t COMMENT [=] 'text'`, which sqlparser does not read.
                 if let Some(text) = stmt.tokens().last().and_then(|quoted| mysql_string(quoted)) {
                     let text = (!text.is_empty()).then(|| text.into_boxed_str());
                     push(OpKind::Comment(Commented::Relation(name), text));
@@ -480,7 +448,6 @@ pub(super) fn read_alter_or_drop(
                 let table = stmt.name_parts_after("on");
                 push(OpKind::Policy(table, Box::new(Change::Unknown)));
             }
-            // A constraint added to or dropped from a domain changes the values it allows.
             ("domain", _) if action.iter().any(|w| w == "constraint") => {
                 push(OpKind::Taint(Taint::Type, name));
             }
@@ -521,30 +488,21 @@ pub(super) fn read_alter_or_drop(
     }
 }
 
-/// Relations PostgreSQL provides, with their PostgreSQL column types; the views and hash
-/// functions of `pg_catalog` are generated by `scripts/refresh_pg_catalog.py`.
 pub(super) const BUILTIN_SQL: &str = concat!(
     include_str!("builtin_catalog.sql"),
     include_str!("pg_catalog_views.sql")
 );
 
-/// Read schema DDL into a [`Catalog`], and the `(kind, name)` of the tables and views
-/// that could not be parsed. In PostgreSQL the catalog also holds the built-in
-/// relations, `search_path` and functions; it, MySQL and SQLite follow `ALTER` and `DROP`.
-/// Other dialects read `CREATE TABLE`, `VIEW`, `DOMAIN` and `TYPE` only.
 pub(crate) fn load(schema_sql: &str, dialect: &str) -> (Catalog, Vec<SkippedObject>) {
     load_with(schema_sql, dialect, Arc::default(), false)
 }
 
-/// [`load`], with the Python types the project sets for SQL types and columns, its
-/// statements parsed on the current rayon pool when `parallel` (see [`read_statements`]).
 pub(crate) fn load_with(
     schema_sql: &str,
     dialect: &str,
     overrides: Arc<TypeOverrides>,
     parallel: bool,
 ) -> (Catalog, Vec<SkippedObject>) {
-    // The built-ins are read once per process: parsing them costs more than most schemas.
     static BUILTIN: LazyLock<Loader> = LazyLock::new(|| {
         let mut loader = Loader::new(SqlDialect::Postgres);
         let builtin = ddl::statements(BUILTIN_SQL, false);
@@ -592,9 +550,6 @@ pub(crate) fn load_with(
     (catalog, skipped)
 }
 
-/// The table an SQLite FTS3, FTS4, FTS5 or R*Tree module declares, `None` for another module.
-/// An FTS column takes any value; FTS5's hidden `rank` is a REAL and FTS3/4's `docid` the rowid.
-/// An R*Tree has an integer id, coordinates that are never NULL, and `+` auxiliary columns.
 fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<CreateTable> {
     let module = module.to_ascii_lowercase();
     let column = |arg: &[String]| arg.iter().find(|token| *token != "+").cloned();
@@ -653,7 +608,6 @@ fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<Creat
     Some(create)
 }
 
-/// The text of the MySQL string literal `quoted`, or `None` when it is not one.
 fn mysql_string(quoted: &str) -> Option<String> {
     let quote = quoted.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
     let inner = quoted.strip_prefix(quote)?.strip_suffix(quote)?;

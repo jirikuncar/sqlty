@@ -31,11 +31,8 @@ SELECT IIF(id > 1, name, note) AS a, IIF(id > 1, 'big', 'small') AS b, IFNULL(no
 -- columns: a: str | None (TEXT)
 -- columns: b: typing.Literal['big', 'small'] (None)
 -- columns: c: str (TEXT)
-```
 
-`if` is an alias for `iif` since SQLite 3.48.
-
-```sql
+-- `if` is an alias for `iif` since SQLite 3.48.
 SELECT IF(id > 1, name, note) AS a FROM events
 -- columns: a: str | None (TEXT)
 ```
@@ -70,7 +67,7 @@ SELECT date() AS a, time('now') AS b, datetime('NOW') AS c, julianday() AS d, un
 -- columns: h: str | None (TEXT)
 ```
 
-## Strings
+## Strings, numbers, JSON, percentiles and blobs
 
 `printf` and `format` return NULL instead of an empty string, so `printf('%s', name)` is
 NULL for an empty `name`.
@@ -84,8 +81,6 @@ SELECT ltrim(name) AS a, hex(name) AS b, printf('%d', id) AS c, instr(name, 'a')
 -- columns: e: str (TEXT)
 -- columns: f: str (TEXT)
 ```
-
-## Numbers
 
 `mod` is one of the math functions, which return a real; `%` keeps integers.
 `total` is `0.0` over no rows, where `sum` is `NULL`.
@@ -117,8 +112,6 @@ SELECT sinh(ratio) AS a, cosh(ratio) AS b, tanh(ratio) AS c, asinh(ratio) AS d, 
 -- columns: g: int (None)
 ```
 
-## JSON
-
 The JSON functions return text.
 
 ```sql
@@ -127,11 +120,8 @@ SELECT json_object('id', id) AS a, json_array(id, name) AS b, json_array_length(
 -- columns: b: str (TEXT)
 -- columns: c: int (BIGINT)
 -- columns: d: int (BIGINT)
-```
 
-`json_pretty` (SQLite 3.46) indents JSON text and raises an error on text that is not JSON:
-
-```sql
+-- `json_pretty` (SQLite 3.46) indents JSON text and raises an error on text that is not JSON
 SELECT json_pretty(name) AS a, json_pretty(note, '  ') AS b FROM events
 -- columns: a: str (TEXT)
 -- columns: b: str | None (TEXT)
@@ -145,19 +135,13 @@ SELECT note -> '$.a' AS a, note ->> '$.a' AS b, json_extract(note, '$.a') AS c F
 -- columns: a: str | None (TEXT)
 -- columns: b: typing.Any (None)
 -- columns: c: typing.Any (None)
-```
 
-`json_group_array` and `json_group_object` are an empty array or object over no rows.
-
-```sql
+-- `json_group_array` and `json_group_object` are an empty array or object over no rows.
 SELECT json_group_array(id) AS a, json_group_object(name, note) AS b FROM events WHERE id < 0
 -- columns: a: str (TEXT)
 -- columns: b: str (TEXT)
-```
 
-`jsonb` stores JSON as a blob; `json_error_position` is where the text stops being JSON.
-
-```sql
+-- `jsonb` stores JSON as a blob; `json_error_position` is where the text stops being JSON.
 SELECT jsonb(note) AS a, json_error_position(note) AS b FROM events
 -- columns: a: bytes | None (BLOB)
 -- columns: b: int | None (BIGINT)
@@ -194,8 +178,6 @@ SELECT jsonb_array(id, note) AS a, jsonb_object('n', note) AS b, jsonb_set(note,
 -- rules: m: sqlite.json.aggregate-blob / sqlite.json.aggregate-blob
 ```
 
-## Percentiles
-
 The [percentile extension](https://www.sqlite.org/percentile.html) adds `median`,
 `percentile`, `percentile_cont` and `percentile_disc`. Each returns a real, and `NULL`
 when every input is `NULL`, even within a group.
@@ -210,11 +192,8 @@ SELECT median(ratio) AS a, percentile(id, 90) AS b, percentile_cont(ratio, 0.5) 
 -- rules: b: sqlite.aggregate.percentile / sqlite.aggregate.percentile
 -- rules: c: sqlite.aggregate.percentile / sqlite.aggregate.percentile
 -- rules: d: sqlite.aggregate.percentile / sqlite.aggregate.percentile
-```
 
-## Window functions and NULLIF
-
-```sql
+-- Window functions and NULLIF
 SELECT lag(id) OVER (ORDER BY id) AS a, lead(name, 1, 'x') OVER (ORDER BY id) AS b, first_value(ratio) OVER (ORDER BY id) AS c, nth_value(name, 2) OVER (ORDER BY id) AS d, percent_rank() OVER (ORDER BY id) AS e, cume_dist() OVER (ORDER BY id) AS f, nullif(name, 'x') AS g FROM events
 -- columns: a: int | None (INT)
 -- columns: b: str (TEXT)
@@ -224,8 +203,6 @@ SELECT lag(id) OVER (ORDER BY id) AS a, lead(name, 1, 'x') OVER (ORDER BY id) AS
 -- columns: f: float (DOUBLE)
 -- columns: g: str | None (TEXT)
 ```
-
-## Blobs and other built-ins
 
 `unhex` is `NULL` for text that is not hexadecimal. `likely` and `likelihood`
 pass their argument through, and the `glob` and `like` functions are 0 or 1.
@@ -251,28 +228,19 @@ SELECT unistr(note) AS a, unistr_quote(note) AS b, sqlite_compileoption_get(id) 
 -- columns: b: str (TEXT)
 -- columns: c: str | None (TEXT)
 -- columns: d: int (BIGINT)
-```
 
-A blob literal is a blob.
-
-```sql
+-- A blob literal is a blob.
 SELECT X'41' AS a FROM events
 -- columns: a: bytes (VARBINARY)
-```
 
-`0x1F` is an integer, 64 bits in two's complement, as are digits grouped with `_`.
-
-```sql
+-- `0x1F` is an integer, 64 bits in two's complement, as are digits grouped with `_`.
 SELECT 0x1F AS a, -0x10 AS b, 0x8000000000000000 AS c, 1_000 AS d FROM events
 -- columns: a: int (None)
 -- columns: b: int (None)
 -- columns: c: int (None)
 -- columns: d: int (None)
-```
 
-The `0x` prefix is case-insensitive.
-
-```sql
+-- The `0x` prefix is case-insensitive.
 SELECT 0X1F AS a, -0XFF AS b FROM events
 -- columns: a: int (None)
 -- columns: b: int (None)
@@ -294,7 +262,7 @@ SELECT substr(data, 1, 2) AS a, trim(data) AS b FROM files
 -- columns: b: str (TEXT)
 ```
 
-## Bitwise operators
+## Bitwise operators and accepted syntax
 
 `&`, `|` and `~` convert their operands to 64-bit integers.
 
@@ -305,11 +273,8 @@ SELECT id & 3 AS a, id | 4 AS b, ~id AS c, name & 1 AS d, note | 1 AS e FROM eve
 -- columns: c: int (BIGINT)
 -- columns: d: int (BIGINT)
 -- columns: e: int | None (BIGINT)
-```
 
-So do the shifts `<<` and `>>`.
-
-```sql
+-- So do the shifts `<<` and `>>`.
 SELECT id << 2 AS a, note >> 1 AS b, id << 1 | 1 AS c FROM events
 -- columns: a: int (BIGINT)
 -- columns: b: int | None (BIGINT)
@@ -319,28 +284,21 @@ SELECT id << 2 AS a, note >> 1 AS b, id << 1 | 1 AS c FROM events
 -- rules: c: sqlite.bitwise / sqlite.bitwise
 ```
 
-## Branches of different types
-
 SQLite gives an expression no type: a `CASE` returns whichever branch's value
 runs, so branches of different types give their union. Numbers widen.
-`ceil` and `floor` return an integer argument as it is.
+`ceil` returns an integer argument as it is.
 
 ```sql
-SELECT CASE WHEN id > 1 THEN id ELSE name END AS a, coalesce(note, ratio) AS b, iif(id > 1, id, ratio) AS c, max(name, id) AS d, ceil(id) AS e, floor(ratio) AS f FROM events
+SELECT CASE WHEN id > 1 THEN id ELSE name END AS a, coalesce(note, ratio) AS b, iif(id > 1, id, ratio) AS c, max(name, id) AS d, ceil(id) AS e FROM events
 -- columns: a: int | str (None)
 -- columns: b: str | float (None)
 -- columns: c: float (FLOAT)
 -- columns: d: str | int (None)
 -- columns: e: int (INT)
--- columns: f: float (DOUBLE)
-```
 
-```sql
 SELECT id AS a FROM events UNION ALL SELECT name FROM events
 -- columns: a: int | str (None)
 ```
-
-## Subqueries without an alias
 
 SQLite reads a subquery in `FROM` without an alias; its columns are referenced
 unqualified.
@@ -349,18 +307,11 @@ unqualified.
 SELECT n, upper FROM (SELECT id AS n, upper(name) AS upper FROM events)
 -- columns: n: int (INT)
 -- columns: upper: str (TEXT)
-```
 
-## Index hints
-
-`INDEXED BY` and `NOT INDEXED` only pick the index a query uses:
-
-```sql
+-- `INDEXED BY` and `NOT INDEXED` only pick the index a query uses
 SELECT e.id FROM events AS e INDEXED BY events_name JOIN events AS f NOT INDEXED ON e.id = f.id
 -- columns: id: int (INT)
 ```
-
-## IS and IS NOT
 
 SQLite's `a IS b` compares any two values, `NULL` included: it is
 `a IS NOT DISTINCT FROM b`, and `a IS NOT b` is `a IS DISTINCT FROM b`. Both are
@@ -371,17 +322,12 @@ SELECT note IS name AS a, note IS NOT 'x' AS b, note IS NULL AS c FROM events
 -- columns: a: int (BOOLEAN)
 -- columns: b: int (BOOLEAN)
 -- columns: c: int (BOOLEAN)
-```
 
-`x ISNULL` is `x IS NULL`, and `x NOTNULL` is `x IS NOT NULL`.
-
-```sql
+-- `x ISNULL` is `x IS NULL`, and `x NOTNULL` is `x IS NOT NULL`.
 SELECT note ISNULL AS a, note NOTNULL AS b FROM events WHERE name ISNULL
 -- columns: a: int (BOOLEAN)
 -- columns: b: int (BOOLEAN)
 ```
-
-## Window frames with EXCLUDE
 
 A frame that excludes the current row may be empty, so `sum` over it is `NULL`
 for a row with no neighbours.

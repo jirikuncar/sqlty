@@ -20,7 +20,6 @@ const settings: Settings = {
   highlighting: { enable: true },
 };
 
-/** An executable in a new directory that prints `output` for `--version`. */
 function script(name: string, output: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "sqlty-server-")), name);
   writeFileSync(path, `#!/bin/sh\necho "${output} $*"\n`);

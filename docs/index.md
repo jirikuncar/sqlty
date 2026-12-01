@@ -81,7 +81,7 @@ built for.
 ## Next steps
 
 1. Try it in the [playground](playground.md).
-2. [Install sqlty](installation.md).
+2. [Install sqlty](installation/index.md).
 3. Follow the [Quickstart](quickstart.md).
 4. Adding sqlty to an existing project? Read [Migration](recipes/migration.md)
    and [CI and pre-commit](recipes/ci.md).

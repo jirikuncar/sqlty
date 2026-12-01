@@ -1,21 +1,9 @@
-"""Rows from Django: the DDL each model field gets per backend, and the Python type the
-field's value has once Django's converters ran.
-
-Column axis: `DatabaseWrapper.data_types` (`_data_types` on MySQL) per backend, formatted
-with `max_length=100`, `max_digits=10`, `decimal_places=2`. Expression axis: the
-aggregates and arithmetic of the issue, with the `output_field` Django gives them. The
-expected types are Django's, above the driver: a mismatch is a converter difference to
-document unless sqlty's type is not the driver's.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
 
 from harness import Row
 
-# The Python type of a field's value, after Django's converters (Django documentation,
-# "Model field reference").
 PYTHON = {
     "AutoField": "int",
     "BigAutoField": "int",
@@ -45,7 +33,6 @@ PYTHON = {
     "UUIDField": "uuid.UUID",
 }
 PARAMS = {"max_length": 100, "max_digits": 10, "decimal_places": 2}
-# (expression, Django output field) over `t (i integer, d numeric(10, 2), ts <datetime>)`.
 EXPRESSIONS = [
     ("count(i)", "IntegerField"),
     ("sum(i)", "IntegerField"),

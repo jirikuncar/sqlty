@@ -19,7 +19,6 @@ fn main() {
     .unwrap();
 }
 
-/// `pub static NAME: &[(&str, &str)]`: the files under `dir` of the repository, by path.
 fn embed(dir: &str, name: &str) -> String {
     let root = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap())
         .join("../../..")
@@ -50,7 +49,6 @@ fn embed(dir: &str, name: &str) -> String {
     out
 }
 
-/// Every file under `dir`, and every directory for Cargo to watch.
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
     println!("cargo:rerun-if-changed={}", dir.display());
     for entry in fs::read_dir(dir).unwrap() {

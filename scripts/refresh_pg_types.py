@@ -1,12 +1,3 @@
-"""Fill in the server types of ``tests/fixtures/pg_common_types.toml``.
-
-Each query is prepared, not run, on the server ``SQLTY_PG_DSN`` points to, and the
-type of its single column replaces the one in the file::
-
-    SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres \\
-        uv run --group psycopg python scripts/refresh_pg_types.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -44,7 +35,6 @@ def main() -> int:
 
 
 def type_names(conn: psycopg.Connection) -> dict[int, str]:
-    """``pg_type.typname`` by OID, ``int4[]`` for an array of ``int4``."""
     rows = conn.execute(
         "SELECT t.oid, CASE WHEN e.oid IS NULL THEN t.typname ELSE e.typname || '[]' END"
         " FROM pg_type t LEFT JOIN pg_type e ON e.oid = t.typelem AND t.typcategory = 'A'"
@@ -53,7 +43,6 @@ def type_names(conn: psycopg.Connection) -> dict[int, str]:
 
 
 def describe(conn: psycopg.Connection, query: str) -> int:
-    """The type OID of the single column of ``query``, which is prepared, not run."""
     pgconn = conn.pgconn
     result = pgconn.prepare(b"sqlty_refresh", query.encode())
     if result.status != pq.ExecStatus.COMMAND_OK:

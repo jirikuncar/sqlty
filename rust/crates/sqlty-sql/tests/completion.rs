@@ -6,7 +6,6 @@ fn load(sql: &str, dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(sql, dialect).0
 }
 
-/// `column:relation` for each column whose name starts with `prefix`, at most `limit`.
 fn columns(catalog: &SchemaData, prefix: &str, limit: usize) -> Vec<String> {
     catalog
         .columns_with_prefix(prefix, limit)
@@ -24,7 +23,6 @@ fn columns(catalog: &SchemaData, prefix: &str, limit: usize) -> Vec<String> {
         .collect()
 }
 
-/// `label kind detail` of each candidate at the `|` of `sql`.
 fn complete(sql: &str, catalog: &SchemaData, dialect: &str) -> Vec<String> {
     let cursor = sql.find('|').unwrap_or_default();
     let sql = sql.replacen('|', "", 1);

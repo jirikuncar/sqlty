@@ -1,9 +1,3 @@
-//! The column a misspelled name most likely meant, for `unknown-column`'s hint and fix.
-
-/// The candidate closest to `name`, ignoring case, when it is close: an edit distance of at
-/// most a third of the longer name, or one name inside the other (`username`, `name`) when
-/// the shorter has four characters. `None` on a tie, the same name of two tables included,
-/// so a guess is never offered as a fix.
 pub(super) fn closest<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c str> {
     let name = name.to_lowercase();
     let mut best: Option<(usize, &str)> = None;
@@ -29,16 +23,11 @@ pub(super) fn closest<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c str>
     best.filter(|_| !tied).map(|(_, candidate)| candidate)
 }
 
-/// Whether `candidate` is `name` with a few typos: within the edit distance [`closest`]
-/// allows, ignoring case.
 pub(super) fn is_typo(name: &str, candidate: &str) -> bool {
     let (name, candidate) = (name.to_lowercase(), candidate.to_lowercase());
     3 * distance(&name, &candidate) <= name.chars().count().max(candidate.chars().count())
 }
 
-/// The nearest candidate `name` misspells by at most two typos, ignoring case: a stricter
-/// [`closest`], for names that may be real ones sqlty does not know, such as an extension's
-/// function. `None` on a tie.
 pub(super) fn misspelled<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c str> {
     let name = name.to_lowercase();
     let mut best: Option<(usize, &str)> = None;
@@ -55,8 +44,6 @@ pub(super) fn misspelled<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c s
     best.filter(|_| !tied).map(|(_, candidate)| candidate)
 }
 
-/// The optimal string alignment distance: insertions, deletions, substitutions and swaps of
-/// adjacent characters, the usual typos.
 fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut rows = vec![(0..=b.len()).collect::<Vec<usize>>()];

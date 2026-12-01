@@ -13,24 +13,23 @@ q = "--sql\nSELECT x, y FROM pairs"
 # rewritten: q = "--sql\nSELECT x, y FROM pairs"
 ```
 
-## Sentinel: uninferable query is wrapped as SQL[UNTYPED]
+## Sentinel
 
 ```toml
 [tool.sqlty]
 untyped = "sentinel"
 ```
+
+### An uninferable query is wrapped as SQL[UNTYPED]
 
 ```python
 q = "--sql\nSELECT x, y FROM pairs"
 # rewritten: q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
 ```
 
-## Sentinel: DML without RETURNING returns no rows
+### Statements without rows stay unwrapped
 
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
+DML without `RETURNING` returns no rows.
 
 ```python
 q = "--sql\nDELETE FROM users WHERE id = 1"
@@ -41,12 +40,7 @@ u = "--sql\nUPDATE users SET name = 'x'"
 # rewritten: u = "--sql\nUPDATE users SET name = 'x'"
 ```
 
-## Sentinel: DDL and transaction control return no rows
-
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
+So do DDL and transaction control.
 
 ```python
 c = "--sql\nCREATE TABLE users (id INTEGER)"
@@ -57,23 +51,11 @@ b = "--sql\nBEGIN"
 # rewritten: b = "--sql\nBEGIN"
 ```
 
-## Sentinel: the space form is a SQL comment, not a query
-
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
+The space form is a SQL comment, and an empty query is no query.
 
 ```python
 q = "--sql SELECT x, y FROM pairs"
 # rewritten: q = "--sql SELECT x, y FROM pairs"
-```
-
-## Sentinel: empty query is left alone
-
-```toml
-[tool.sqlty]
-untyped = "sentinel"
 ```
 
 ```python
@@ -81,25 +63,13 @@ q = "--sql\n"
 # rewritten: q = "--sql\n"
 ```
 
-## Sentinel: imports UNTYPED next to SQL
+### Inferable queries keep their row type
 
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
+`RETURNING` makes the row type of DML inferable.
 
 ```python
-q = "--sql\nSELECT id FROM"
-# rewritten-file: from sqlty import SQL
-# rewritten-file: from sqlty import UNTYPED
-# rewritten-file: q = SQL[UNTYPED]("--sql\nSELECT id FROM")
-```
-
-## Sentinel: inferable queries keep their row type
-
-```toml
-[tool.sqlty]
-untyped = "sentinel"
+q = "--sql\nDELETE FROM users RETURNING id::INTEGER"
+# rewritten: q = SQL[tuple[int]]("--sql\nDELETE FROM users RETURNING id::INTEGER")
 ```
 
 ```python
@@ -111,24 +81,18 @@ d = "--sql\nSELEC id FROM users"
 # rewritten-file: d = SQL[UNTYPED]("--sql\nSELEC id FROM users")
 ```
 
-## Sentinel: RETURNING makes the row type inferable
+### Imports
 
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
+`UNTYPED` is imported next to `SQL`.
 
 ```python
-q = "--sql\nDELETE FROM users RETURNING id::INTEGER"
-# rewritten: q = SQL[tuple[int]]("--sql\nDELETE FROM users RETURNING id::INTEGER")
+q = "--sql\nSELECT id FROM"
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty import UNTYPED
+# rewritten-file: q = SQL[UNTYPED]("--sql\nSELECT id FROM")
 ```
 
-## Sentinel: existing SQL[UNTYPED] wrapper is left alone
-
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
+An existing `SQL[UNTYPED]` wrapper is left alone.
 
 ```python
 from sqlty import SQL
@@ -139,7 +103,7 @@ q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
 # rewritten-file: q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
 ```
 
-## Sentinel with aliased import
+### Aliased import
 
 ```toml
 [tool.sqlty]
@@ -154,7 +118,7 @@ q = "--sql\nSELECT x, y FROM pairs"
 # rewritten-file: q = Q[UNTYPED]("--sql\nSELECT x, y FROM pairs")
 ```
 
-## Sentinel with module import
+### Module import
 
 ```toml
 [tool.sqlty]
@@ -168,7 +132,7 @@ q = "--sql\nSELECT x, y FROM pairs"
 # rewritten-file: q = sqlty.SQL[sqlty.UNTYPED]("--sql\nSELECT x, y FROM pairs")
 ```
 
-## Sentinel with module alias
+### Module alias
 
 ```toml
 [tool.sqlty]

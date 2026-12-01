@@ -1,10 +1,5 @@
 # Application imports are not executed
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Unknown third-party name stays unknown without importing it
 
 ```python

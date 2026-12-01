@@ -16,12 +16,15 @@ dialect = "sqlite"
 schema = "schema.sql"
 ```
 
-## An awaited connection
+## Connections, cursors and unrecognised receivers
 
 ```python
 import aiosqlite
+from aiosqlite import Connection
 
-async def main() -> None:
+# Connections and cursors
+# A connection or cursor is checked awaited, in `async with`, or by its annotation.
+async def awaited() -> None:
     db = await aiosqlite.connect("app.db")
     await db.execute("SELECT id FROM users WHERE id = ?", (1,))
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
@@ -34,14 +37,13 @@ async def main() -> None:
     await db.execute_insert("INSERT INTO users (id, name) VALUES (?, ?)", parameters=(1,))
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     await db.executemany("INSERT INTO users (id, name) VALUES (?, ?)", [(1, "a"), (2,)])
-```
+    cursor = await db.cursor()
+    await cursor.execute("SELECT id FROM users WHERE id = ?", (1,))
+    # error: [extra-param] "call passes extra parameter 'ident'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await cursor.execute("SELECT id FROM users WHERE id = :id", {"ident": 1})
 
-## A connection and a cursor in `async with`
-
-```python
-import aiosqlite
-
-async def main() -> None:
+async def with_blocks() -> None:
     async with aiosqlite.connect("app.db") as db:
         # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
         async with db.execute("SELECT id FROM users WHERE id = ?") as cursor:
@@ -49,29 +51,6 @@ async def main() -> None:
         async with db.cursor() as cur:
             # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
             await cur.execute("SELECT id FROM users WHERE id = ?", (1, 2))
-```
-
-## An awaited cursor
-
-```python
-import aiosqlite
-
-async def main() -> None:
-    db = await aiosqlite.connect("app.db")
-    cursor = await db.cursor()
-    await cursor.execute("SELECT id FROM users WHERE id = ?", (1,))
-    # error: [extra-param] "call passes extra parameter 'ident'"
-    # error: [param-count-mismatch] "call is missing parameter 'id'"
-    await cursor.execute("SELECT id FROM users WHERE id = :id", {"ident": 1})
-```
-
-## Annotated receivers
-
-A connection passed to a function is recognised by its annotation.
-
-```python
-import aiosqlite
-from aiosqlite import Connection
 
 async def find(db: aiosqlite.Connection, user_id: int, name: str) -> None:
     await db.execute_fetchall("SELECT id FROM users WHERE id = ?", (user_id,))
@@ -86,14 +65,9 @@ async def remove(db: Connection) -> None:
 async def update(cur: aiosqlite.Cursor) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     await cur.execute("UPDATE users SET age = ? WHERE id = ?", (1,))
-```
 
-## Unrecognised receivers are skipped
-
-```python
-import aiosqlite
-
-async def remove(db, other: "aiosqlite.Connection") -> None:
+# Unrecognised receivers are skipped
+async def remove_unknown(db, other: "aiosqlite.Connection") -> None:
     await db.execute("DELETE FROM users WHERE id = ?")
     await other.execute("DELETE FROM users WHERE id = ?")
 

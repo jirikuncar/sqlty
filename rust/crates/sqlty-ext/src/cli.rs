@@ -1,6 +1,3 @@
-//! `sqlty` from Python: the commands of `sqlty-cli`, writing to `sys.stdout` and
-//! `sys.stderr` and warning through `logging`.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,7 +26,6 @@ pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
     }
 }
 
-/// `(name, usage, [(option, help)])` of a command.
 type Reference = (String, String, Vec<(String, String)>);
 
 /// The root and each command of `sqlty`.

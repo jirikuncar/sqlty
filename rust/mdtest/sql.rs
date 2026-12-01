@@ -1,6 +1,3 @@
-//! The SQL assertions (`-- columns:`, `-- inferred:`, ...) through the analyzer's public API,
-//! for sqlty-sql and for the `driver` sections sqlty-python runs.
-
 use super::parser::{Section, Unit};
 use sqlty_sql::analyzer::{self, Databases, Nullability, Schema, TypeOverrides};
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -177,7 +174,6 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
     )))
 }
 
-/// A JSON shape as `sqlty._json_shape.render` writes it.
 fn render(shape: &JsonShape) -> String {
     let value = |value: &JsonValue| {
         let text = render(&value.shape);

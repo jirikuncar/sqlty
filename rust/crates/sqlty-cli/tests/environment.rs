@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use sqlty_cli::native::Environment;
 
-/// The `site-packages` of the environment at `prefix`, as `sys.path` lists it.
 fn site_of(prefix: &Path) -> Option<PathBuf> {
     Environment::of_scripts(&prefix.join("bin"))
         .path

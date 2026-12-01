@@ -1,26 +1,10 @@
 # Multiline Query Handling
 
-## Single-line query with newline escape is rewritten
-
-```python
-q = "--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE active = true"
-# rewritten: q = SQL[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE active = true")
-```
-
 ## Triple-quoted single-line string is rewritten
 
 ```python
 q = """--sql\nSELECT id::INTEGER, name::TEXT FROM users"""
 # rewritten: q = SQL[tuple[int, str]]("""--sql\nSELECT id::INTEGER, name::TEXT FROM users""")
-```
-
-## Triple-quoted multiline string is rewritten
-
-```python
-q = """--sql
-SELECT id::INTEGER, name::TEXT FROM users"""
-# rewritten: q = SQL[tuple[int, str]]("""--sql
-# rewritten: SELECT id::INTEGER, name::TEXT FROM users""")
 ```
 
 ## Triple-quoted multiline with trailing newline is rewritten

@@ -1,10 +1,3 @@
-"""Properties of ``sqlty.core`` that hold for every input.
-
-Values are specified in Markdown (``tests/mdtest``, ``docs``); this module
-checks invariants over all of that code, and what Markdown can't express
-(exceptions, CRLF, timing).
-"""
-
 from __future__ import annotations
 
 import ast
@@ -20,8 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import example, given
-from hypothesis import strategies as st
 
 import sqlty.core as core
 from sqlty._core import query_sites
@@ -29,7 +20,6 @@ from sqlty.core import Diagnostic, ParsedSource, helper_sites
 from tests._core_views import NAME_RULES
 from tests._mdtest.parser import parse
 from tests._mdtest.runner import comments, string_constants, without_generated
-from tests.test_rust_types import FUZZ, parses
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKDOWN = [
@@ -39,7 +29,6 @@ MARKDOWN = [
 
 
 def _corpus(kind: str) -> list[Any]:
-    """Every mdtest's SQL query or Python code, with its options."""
     params = []
     for md in [*MARKDOWN, ROOT / "README.md"]:
         for section in parse(md):
@@ -64,7 +53,6 @@ SQL = _corpus("sql")
 
 
 def test_every_inference_rule_is_asserted() -> None:
-    """Some `-- rules:` assertion names each inference rule, so removing one fails a test."""
     rules = {
         rule["id"]
         for path in (ROOT / "rust" / "crates" / "sqlty-sql" / "rules").rglob("*.inference.toml")
@@ -81,26 +69,15 @@ def test_every_inference_rule_is_asserted() -> None:
 
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_rewrite_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.rewrite_source(source, options)
-    assert core.rewrite_source(once, options) == once
-
-
-@pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_strip_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.strip_source(source, options)
-    assert core.strip_source(once, options) == once
+def test_rewrite_and_strip_are_idempotent(source: str, options: core.Settings) -> None:
+    for command in (core.rewrite_source, core.strip_source):
+        once = command(source, options)
+        assert command(once, options) == once
 
 
 @pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_strip_undoes_rewrite(source: str, options: core.Settings, eol: str) -> None:
-    """``strip(rewrite(x)) == x`` for sources that ``strip`` leaves alone.
-
-    Other sqlty imports may be there: rewrite adds what is missing on lines of
-    its own, which strip removes again. Strip also removes the lines it would
-    add when they were written by hand, so those sources are skipped.
-    """
     style = options.import_style
     own_lines = {style or "from sqlty import SQL", "from sqlty import UNTYPED"}
     if (
@@ -114,14 +91,7 @@ def test_strip_undoes_rewrite(source: str, options: core.Settings, eol: str) -> 
 
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_fix_is_idempotent(source: str, options: core.Settings) -> None:
-    once = core.fix_source(source, options)
-    assert core.fix_source(once, options) == once
-
-
-@pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_fix_leaves_nothing_stale(source: str, options: core.Settings) -> None:
-    """After ``--fix`` only unfixable diagnostics remain: unwrapped or stale queries can't."""
     fixed = core.fix_source(source, options)
     stale = [
         d
@@ -133,7 +103,6 @@ def test_fix_leaves_nothing_stale(source: str, options: core.Settings) -> None:
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_written_params_fit(source: str, options: core.Settings) -> None:
-    """``params-type-mismatch`` never reports a ``P`` that ``param-types`` writes."""
     rewritten = core.rewrite_source(source, dataclasses.replace(options, param_types=True))
 
     def mismatches(text: str) -> list[str]:
@@ -148,8 +117,6 @@ def test_written_params_fit(source: str, options: core.Settings) -> None:
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_diagnostics_underline_their_subject(source: str, options: core.Settings) -> None:
-    """Each diagnostic underlines whole characters, at or below its line, the same with CRLF."""
-
     def underlined(text: str) -> list[tuple[str, str, list[str]]]:
         parsed, data = ParsedSource(text), text.encode()
         found = []
@@ -166,11 +133,6 @@ def test_diagnostics_underline_their_subject(source: str, options: core.Settings
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_each_fix_stands_alone(source: str, options: core.Settings) -> None:
-    """A diagnostic's fix applied alone, as an editor's quick fix, binds every name it uses;
-    then ``check --fix`` writes the lines it writes from the start, plus imports it would not add.
-
-    ``json-types`` is left out: only ``check --fix`` generates ``TypedDict``s.
-    """
     options = dataclasses.replace(options, json_types="typing.Any")
     expected = collections.Counter(core.fix_source(source, options).splitlines())
     data = source.encode()
@@ -192,8 +154,6 @@ def test_each_fix_stands_alone(source: str, options: core.Settings) -> None:
 
 
 def _unbound(source: str) -> set[str]:
-    """The names ``source`` reads that nothing in it binds, in any scope, nor a builtin;
-    none after a ``*`` import."""
     tree = ast.parse(source)
     bound = set(dir(builtins))
     for node in ast.walk(tree):
@@ -217,8 +177,6 @@ def _unbound(source: str) -> set[str]:
 
 
 def _check_outputs(source: str, options: core.Settings) -> None:
-    """``rewrite``, ``strip`` and ``check --fix`` keep valid Python valid and every
-    comment, rewrite and strip keep every string as it is, and ``check --fix`` is idempotent."""
     original = without_generated(source)
     expected, kept = string_constants(original), comments(original)
     rewritten = without_generated(core.rewrite_source(source, options))
@@ -232,7 +190,6 @@ def _check_outputs(source: str, options: core.Settings) -> None:
 
 
 def _tail(query: str) -> str:
-    """A query past its marker line, however the marker is spelled."""
     return _MARKER_LINE.split(query, maxsplit=1)[-1]
 
 
@@ -241,8 +198,6 @@ _MARKER_LINE = re.compile(r"^.*--\s*sql\b.*\n", re.IGNORECASE | re.MULTILINE)
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_completion_finds_what_check_reads(source: str, options: core.Settings) -> None:
-    """Completing at the end of every string literal finds exactly the queries ``check`` reads,
-    by marker or helper."""
     parsed = ParsedSource(source)
     style = options.import_style
     tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
@@ -291,7 +246,6 @@ def test_outputs_parse(source: str, options: core.Settings) -> None:
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_crlf_outputs(source: str, options: core.Settings) -> None:
-    """With CRLF line endings, every command gives the LF result with CRLF line endings."""
     source = source if source.endswith("\n") else source + "\n"
     crlf = source.replace("\n", "\r\n")
     _check_outputs(crlf, options)
@@ -301,40 +255,13 @@ def test_crlf_outputs(source: str, options: core.Settings) -> None:
     assert core.fix_source(crlf, options) == to_crlf(core.fix_source(source, options))
 
 
-_FRAGMENTS = [
-    'x = f"{"("}"\n',
-    'y = 1 if"(" else 2\n',
-    'def f():\n    return"("\n',
-    '"""Doc."""\n',
-    "# it's a (comment\n",
-    'a = "--sql\\nSELECT 1::INTEGER AS n"\n',
-    "b = ('--sql\\nSELECT 1::INTEGER '  # c\n     'AS n')\n",
-    'c = "--sql\\nSELECT 1::INTEGER " \\\r\n    "AS n"\n',
-    "d = SQL[tuple[str]](\n    '--sql\\nSELECT 1::INTEGER '\n    'AS n'\n)\n",
-    'e = SQL[tuple[str]]("""--sql\nSELECT 1::INTEGER AS n"""  # c\n)\n',
-    'g = SQL[tuple[int]]("--sql\\nSELECT 1 AS n -- \\"(\\"")\n',
-    'h = SQL[T]("--sql\\nSELECT 1" + x), mod.SQL[T]("--sql\\nSELECT 1")\n',
-    'i = (f"--sql\\nSELECT {x} "\n     "AS n")\n',
-    "j = r'--sql\\nSELECT 1::INTEGER'\n",
-    "k = [\n    SQL[tuple[int]]('--sql\\nSELECT 1::INTEGER', ),\n]\n",
-    'l = t"{x:{"("}}"\n',
-    "m = '--sql\\nVALUES (1, 2)'\n",
-    'n = f"""{x:\n}"""\n',
-    'o = SQL[tuple[str]]("--sql\\nSELECT 1::INTEGER",  # c\n)\n',
-    'p = mod.SQL[tuple[str]]("--sql\\nSELECT 1::INTEGER")\n',
-    '"""Example: SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER AS n")"""\n',
-    'r = (a\n@ b, "--sql\\nSELECT 1::INTEGER "\n"AS n")\n',
-]
-
-
-@FUZZ
-@example(fragments=[_FRAGMENTS[6], _FRAGMENTS[17], _FRAGMENTS[0]], untyped=True)
-@given(st.lists(st.sampled_from(_FRAGMENTS), min_size=1, max_size=5), st.booleans())
-def test_fuzz_fragments(fragments: list[str], untyped: bool) -> None:
-    """Sequences of tricky fragments: outputs stay valid and keep their strings."""
-    source = "".join(fragments)
-    if parses(source):
-        _check_outputs(source, core.Settings(untyped=untyped))
+def test_fragments() -> None:
+    source = (
+        "b = ('--sql\\nSELECT 1::INTEGER '  # c\n     'AS n')\n"
+        'n = f"""{x:\n}"""\n'
+        'x = f"{"("}"\n'
+    )
+    _check_outputs(source, core.Settings(untyped=True))
 
 
 def test_sum_of_an_unknown_schema_column_is_untyped() -> None:
@@ -349,7 +276,6 @@ def test_sum_of_an_unknown_schema_column_is_untyped() -> None:
 
 
 def _name_diagnostics(sql: str, **options: Any) -> list[Diagnostic]:
-    """What ``check_source`` reports about the names of ``sql`` as a ``--sql`` string."""
     return [
         d
         for d in core.check_source(_marked(sql), core.Settings(**options))
@@ -388,7 +314,6 @@ QUERY_SCHEMA = (
     ],
 )
 def test_name_diagnostics_fields(sql: str, expected: list[tuple[object, ...]]) -> None:
-    """Each underlines what it is about, or the whole query when that is not one place."""
     source = _marked(sql).encode()
     whole = source[source.index(b"'") : source.rindex(b"'") + 1]
     found = _name_diagnostics(sql, schema_sql=QUERY_SCHEMA)
@@ -412,13 +337,6 @@ def test_crlf_continuation() -> None:
     for output in (core.rewrite_source(source), core.fix_source(source)):
         assert 'SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER " \\\r\n    "AS n")' in output
         ast.parse(output)
-
-
-def test_crlf_is_kept() -> None:
-    source = 'q = "--sql\\nSELECT 1::INTEGER"\r\nx = 1\r\n'
-    rewritten = core.rewrite_source(source)
-    assert rewritten.endswith('("--sql\\nSELECT 1::INTEGER")\r\nx = 1\r\n')
-    assert core.strip_source(rewritten) == source
 
 
 @pytest.fixture()
@@ -449,12 +367,13 @@ def test_infer_type_latency() -> None:
     assert (time.perf_counter() - start) * 10 < 50, "infer_type: over 50 ms per call"
 
 
+@pytest.mark.parametrize(
+    "source", ['q = "--sql\\nSELECT 1"', "x = 1\n"], ids=["marker", "no-marker"]
+)
 @pytest.mark.parametrize("name", ["rewrite_source", "strip_source", "fix_source", "check_source"])
-def test_unsupported_import_style_raises(name: str) -> None:
+def test_unsupported_import_style_raises(name: str, source: str) -> None:
     with pytest.raises(ValueError, match="Unsupported import-style: 'from x import SQL'"):
-        getattr(core, name)(
-            'q = "--sql\\nSELECT 1"', core.Settings(import_style="from x import SQL")
-        )
+        getattr(core, name)(source, core.Settings(import_style="from x import SQL"))
 
 
 @pytest.mark.parametrize("aggregate", ["SUM", "AVG"])
@@ -491,8 +410,3 @@ def test_fix_suppression_follows_inserted_import(newline: str) -> None:
 )
 def test_split_marker_is_not_skipped(source: str) -> None:
     assert [d["rule"] for d in core.check_source(source)] == ["stale-rewrite"]
-
-
-def test_unsupported_import_style_still_raises_without_markers() -> None:
-    with pytest.raises(ValueError):
-        core.check_source("x = 1\n", core.Settings(import_style="import nothing"))

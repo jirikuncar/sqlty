@@ -41,12 +41,6 @@ BLOCK = re.compile(
 
 
 class KeyDoc(NamedTuple):
-    """Reference documentation of one configuration key.
-
-    ``docs/reference/configuration.md`` renders its tables from these entries
-    (``make generate-docs``); ``tests/test_docs.py`` fails when the page drifts.
-    """
-
     type: str
     default: str
     used_by: str
@@ -282,8 +276,6 @@ def _help(text: str) -> str:
 
 
 def cli_blocks() -> dict[str, str]:
-    """Every option of every command: the ones ``rewrite``, ``strip`` and ``check`` share
-    in one table, listed once for each command that takes them all."""
     from sqlty._core import cli_reference
 
     commands = {name: (usage, dict(options)) for name, usage, options in cli_reference()}
@@ -359,7 +351,6 @@ def render(text: str, blocks: dict[str, str], page: str) -> str:
 
 
 def generate(check: bool = False) -> list[Path]:
-    """Rewrite the pages (or only report the stale ones when ``check``)."""
     stale: list[Path] = []
     for page, blocks in PAGES.items():
         path = REFERENCE / page

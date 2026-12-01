@@ -1,6 +1,3 @@
-"""Rows from ormar: each field's SQLAlchemy column type compiled per dialect, with the
-field's Python type (`__type__`)."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator

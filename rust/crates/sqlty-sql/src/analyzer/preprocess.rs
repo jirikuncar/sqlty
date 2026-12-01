@@ -1,6 +1,3 @@
-//! Turning a query string into statements: the `--sql` marker, dialect fixes sqlparser
-//! needs, and the checks for syntax the analyzer does not read.
-
 use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
@@ -19,14 +16,10 @@ use super::dml::selects_into;
 use super::input::{iso_types, parser_input};
 use super::text_names::{line_starts, offset};
 
-/// A `?` placeholder in group 1, or a literal, quoted name, comment or `?|`/`?&` operator to skip.
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
     crate::regex(r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|(?s:/\*.*?\*/)|\?[|&]|(\?)"#)
 });
 
-/// MySQL column types sqlparser rejects: `ZEROFILL` (which implies `UNSIGNED`),
-/// `INT3`/`MIDDLEINT` before `UNSIGNED`, and the `NATIONAL` spellings of `NCHAR` and
-/// `NVARCHAR`.
 pub(super) static MYSQL_TYPE_FIXES: LazyLock<[(Regex, &str); 4]> = LazyLock::new(|| {
     [
         (
@@ -50,11 +43,9 @@ pub(super) static MYSQL_TYPE_FIXES: LazyLock<[(Regex, &str); 4]> = LazyLock::new
 
 #[cfg(test)]
 thread_local! {
-    /// How many times [`parse`] ran sqlparser on this thread.
     pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Parse `sql`; `None` when sqlparser fails or [`reject_unsupported`] rejects it.
 pub(super) fn parse(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
     #[cfg(test)]
     PARSES.with(|n| n.set(n.get() + 1));
@@ -62,7 +53,6 @@ pub(super) fn parse(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
     checked(stmts, sql, dialect)
 }
 
-/// `stmts` parsed from `sql`, unless [`reject_unsupported`] rejects them.
 fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
     if reject_unsupported(&stmts, dialect) || too_deep(&stmts) {
         return None;
@@ -89,8 +79,6 @@ fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<
     Some(stmts)
 }
 
-/// Whether `sql` may hold a prefixed integer or a digit separator, so that the walk of
-/// [`integer_literal`] is skipped for the queries that do not.
 fn spells_integers(sql: &str) -> bool {
     sql.as_bytes().windows(3).any(|w| {
         (w[0] == b'0' && matches!(w[1], b'x' | b'X' | b'o' | b'O' | b'b' | b'B'))
@@ -98,9 +86,6 @@ fn spells_integers(sql: &str) -> bool {
     })
 }
 
-/// An integer spelled `0x1F`, `0o17`, `0b101` or `1_000` as the decimal it is. Outside
-/// PostgreSQL sqlparser reads `0x1F` as `X'1F'`, a binary string as in MySQL; SQLite reads
-/// an integer, of 64 bits in two's complement.
 fn integer_literal(expr: &mut Expr, sql: &str, lines: &[usize], dialect: SqlDialect) {
     let Expr::Value(ValueWithSpan { value, span }) = expr else {
         return;
@@ -120,7 +105,6 @@ fn integer_literal(expr: &mut Expr, sql: &str, lines: &[usize], dialect: SqlDial
         {
             let hex = hex.replace('_', "");
             let Ok(n) = u64::from_str_radix(&hex, 16) else {
-                // Kept with its prefix, which no `X'..'` literal has, for the analyzer to report.
                 *value = Value::HexStringLiteral(format!("0x{hex}"));
                 return;
             };
@@ -130,8 +114,6 @@ fn integer_literal(expr: &mut Expr, sql: &str, lines: &[usize], dialect: SqlDial
     }
 }
 
-/// SQLite's `a IS b` as the `a IS NOT DISTINCT FROM b` it is, and `a IS NOT b` as
-/// `a IS DISTINCT FROM b`.
 fn sqlite_is(expr: &mut Expr) {
     let Expr::BinaryOp {
         left,
@@ -149,8 +131,6 @@ fn sqlite_is(expr: &mut Expr) {
     };
 }
 
-/// The radix of PostgreSQL's `0x1F`, `0o17` or `0b101`, which sqlparser reads as a number,
-/// and the digits after the prefix.
 fn radix(digits: &str) -> Option<(u32, &str)> {
     let radix = match digits.as_bytes() {
         [b'0', b'x' | b'X', ..] => 16,
@@ -161,16 +141,12 @@ fn radix(digits: &str) -> Option<(u32, &str)> {
     Some((radix, &digits[2..]))
 }
 
-/// Whether `sql` may name one of the functions [`bare_function`] reads, so that the walk
-/// is skipped for the queries that do not.
 fn names_bare_function(sql: &str) -> bool {
     sql.as_bytes()
         .windows(7)
         .any(|w| w.eq_ignore_ascii_case(b"current") || w.eq_ignore_ascii_case(b"system_"))
 }
 
-/// PostgreSQL's `CURRENT_ROLE`, `CURRENT_SCHEMA`, `CURRENT_CATALOG` and `SYSTEM_USER`, reserved
-/// words sqlparser reads as names, as the calls without parentheses they are.
 fn bare_function(expr: &mut Expr) {
     let Expr::Identifier(ident) = expr else {
         return;
@@ -197,8 +173,6 @@ fn bare_function(expr: &mut Expr) {
     }
 }
 
-/// Parse schema DDL, with the MySQL column types sqlparser rejects respelled, and in
-/// SQLite multi-word type names (`UNSIGNED BIG INT`) joined into one word.
 pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
     let sql = &iso_types(sql, dialect);
     if dialect == SqlDialect::Sqlite {
@@ -215,10 +189,6 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
     parse(&sql, dialect)
 }
 
-/// A PostgreSQL `CREATE FUNCTION` without the planner hints sqlparser does not read:
-/// `ROWS n`, `COST n`, `[NOT] LEAKPROOF` and `SUPPORT name`, which never change the result
-/// type. sqlparser stops at an option it does not know, so a hint is only dropped there,
-/// never from a type, a setting value or the body.
 pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> {
     let sql = iso_types(sql, SqlDialect::Postgres);
     let dialect = SqlDialect::Postgres.parser_dialect();
@@ -249,7 +219,6 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
     }
 }
 
-/// Words that end a column's type name in SQLite: the constraints that may follow it.
 const SQLITE_CONSTRAINTS: [&str; 12] = [
     "AS",
     "CHECK",
@@ -265,9 +234,6 @@ const SQLITE_CONSTRAINTS: [&str; 12] = [
     "AUTOINCREMENT",
 ];
 
-/// A `CREATE TABLE` whose multi-word column type names, which SQLite accepts and sqlparser
-/// does not, are joined with `_` (`UNSIGNED BIG INT` -> `UNSIGNED_BIG_INT`); `None` when
-/// nothing changes.
 pub(super) fn sqlite_type_names(sql: &str) -> Option<String> {
     static COLUMN: LazyLock<Regex> = LazyLock::new(|| {
         let name = r#"(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|\w+)"#;
@@ -307,20 +273,14 @@ pub(super) fn sqlite_type_names(sql: &str) -> Option<String> {
     changed.then(|| format!("{}{columns}", &sql[..open]))
 }
 
-/// Parse a query (not schema DDL) through [`parser_input`]. In PostgreSQL, where
-/// `?` is also a JSONB operator, `?` placeholders become `$1`, `$2`, ... only when
-/// the query doesn't parse as written.
 pub(crate) fn parse_query(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
     parse_input(parser_input(sql, dialect).text(), dialect)
 }
 
-/// [`parse_query`] of what [`parser_input`] made of a query.
 pub(super) fn parse_input(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
     parse_input_as_written(sql, dialect).0
 }
 
-/// [`parse_input`], and whether sqlparser read `sql` as written: its spans are then
-/// positions in `sql`.
 pub(super) fn parse_input_as_written(
     sql: &str,
     dialect: SqlDialect,
@@ -334,8 +294,6 @@ pub(super) fn parse_input_as_written(
     (numbered, false)
 }
 
-/// Index just past the quoted string or identifier that opens at `start`; a doubled quote
-/// stays inside it.
 pub(super) fn quoted_end(bytes: &[u8], start: usize) -> usize {
     let quote = bytes[start];
     let mut i = start + 1;
@@ -365,11 +323,8 @@ pub(super) fn numbered_placeholders(sql: &str) -> String {
         .into_owned()
 }
 
-/// How deep expressions may nest. sqlparser reads a chain such as `a OR b OR ...` without
-/// limit, and its depth bounds the stack and time the analysis takes.
 pub(super) const MAX_DEPTH: usize = 1000;
 
-/// Whether an expression of `stmts` nests deeper than [`MAX_DEPTH`].
 pub(super) fn too_deep(stmts: &[Statement]) -> bool {
     struct Depth(usize);
     impl Visitor for Depth {
@@ -393,10 +348,6 @@ pub(super) fn too_deep(stmts: &[Statement]) -> bool {
     stmts.iter().any(|stmt| stmt.visit(&mut depth).is_break())
 }
 
-/// Whether `stmts` use what sqlparser accepts but the dialect does not:
-/// `CAST(x AS <not a type>)`, which sqlparser re-reads as a call to a function
-/// named `CAST`, MySQL-only types such as `SET('a')` in other dialects, and a MySQL
-/// assignment to a tuple of columns (`SET (a, b) = ...`).
 pub(super) fn reject_unsupported(stmts: &[Statement], dialect: SqlDialect) -> bool {
     let foreign = |dt: &DataType| {
         dialect != SqlDialect::MySql
@@ -428,8 +379,6 @@ pub(super) fn reject_unsupported(stmts: &[Statement], dialect: SqlDialect) -> bo
     })
 }
 
-/// Whether `stmt` assigns to a tuple of columns, which MySQL's `UPDATE`, `INSERT ... SET`
-/// and `ON DUPLICATE KEY UPDATE` lack: each takes `col = value` only.
 fn assigns_tuple(stmt: &Statement) -> bool {
     let tuple = |assignments: &[Assignment]| {
         assignments

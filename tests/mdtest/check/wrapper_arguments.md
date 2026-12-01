@@ -19,7 +19,7 @@ q = SQL[tuple[str]]("--sql\nSELECT 1::INTEGER "
 # fixed:                     "AS n")
 ```
 
-### Unwrapped
+`rewrite` wraps the whole concatenation:
 
 ```python
 q = ("--sql\nSELECT 1::INTEGER "
@@ -28,7 +28,7 @@ q = ("--sql\nSELECT 1::INTEGER "
 # rewritten:      "AS n"))
 ```
 
-### Stripped
+`strip` removes the wrapper, keeping the parentheses the strings need:
 
 ```python
 from sqlty import SQL
@@ -40,8 +40,6 @@ r = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER " "AS n")
 # stripped:                      "AS n")
 # stripped: r = "--sql\nSELECT 1::INTEGER " "AS n"
 ```
-
-### Parentheses kept when the strings need them
 
 ```python
 from sqlty import SQL
@@ -116,7 +114,8 @@ q = SQL[tuple[str]]("--sql\nSELECT 1::INTEGER" + suffix)
 ```
 
 `SQL[Any]` opts out explicitly, so it is not reported. `Any` is resolved
-through the module's `typing` imports, aliases and `Annotated` included.
+through the module's `typing` imports, aliases and `Annotated` included. An f-string is reported
+once, and `SQL[Any]` skips only `unchecked-query`.
 
 ```python
 import typing
@@ -135,6 +134,12 @@ w = SQL[
     Any  # dynamic
 ]("--sql\nSELECT 1::INTEGER" + suffix)
 ž = "ř"; x = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
+# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
+y = SQL[Any](f"--sql\nSELECT {column} FROM users")
+# error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
+z = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
+# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
+aa = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## A name `Any` that is not `typing.Any` does not opt out
@@ -148,20 +153,6 @@ class Any: ...
 q = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 # error: [unchecked-query] "--sql query is not plain string literals, so it is not checked or rewritten"
 r = SQL[models.Any]("--sql\nSELECT 1::INTEGER" + suffix)
-```
-
-## `SQL[Any]` still reports interpolated strings
-
-Only `unchecked-query` is skipped.
-
-```python
-from typing import Any
-from sqlty import SQL
-
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-q = SQL[Any](f"--sql\nSELECT {column} FROM users")
-# error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
-r = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
 ```
 
 ## Interpolated or raw parts skip the whole concatenation
@@ -200,15 +191,6 @@ q = mod.SQL[tuple[str]]("--sql\nSELECT 1::INTEGER AS n")
 # stripped: import mod
 # stripped:
 # stripped: q = mod.SQL[tuple[str]]("--sql\nSELECT 1::INTEGER AS n")
-```
-
-## An f-string in a wrapper is reported once
-
-```python
-from sqlty import SQL
-
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-q = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## Comments after a trailing comma are kept

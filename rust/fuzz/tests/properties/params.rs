@@ -1,6 +1,3 @@
-//! Query parameters: placeholders, call diagnostics and `NoParams`. SQLite is the oracle: it
-//! binds a placeholder from a mapping by name and ignores extra keys.
-
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
@@ -15,7 +12,6 @@ const SCHEMA: &str =
     "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);";
 const NAMES: [&str; 6] = ["id", "name", "age", "a", "b_2", "_x"];
 const SIGILS: [&str; 3] = [":", "@", "$"];
-/// Text that looks like a placeholder but is not one: in a literal, a comment, a cast or a name.
 const NOISE: [&str; 5] = [
     "'@a :b $c ?'",
     "\"name\"",
@@ -29,7 +25,6 @@ static POSTGRES_SCHEMA: LazyLock<Schema> = LazyLock::new(|| engine::schema(SCHEM
 
 type Names = BTreeSet<String>;
 
-/// A SQLite query with named placeholders in any sigil, and the names it binds.
 fn named_query(d: &mut Draw<'_>) -> (String, Names) {
     let names = d.list(0, 4, |d| d.pick(&NAMES));
     let mut terms: Vec<String> = names
@@ -48,8 +43,6 @@ fn named_query(d: &mut Draw<'_>) -> (String, Names) {
     )
 }
 
-/// Whether SQLite runs `sql` with a value for each of `keys`, as Python's `sqlite3` binds a
-/// mapping: each placeholder by its name without the sigil.
 fn binds(sql: &str, keys: &Names) -> bool {
     let conn = rusqlite::Connection::open_in_memory().expect("an in-memory database");
     conn.execute_batch(SCHEMA).expect("the schema");
@@ -158,7 +151,6 @@ const STYLES: [Option<&str>; 3] = [
     Some("from sqlty import SQL as Q"),
 ];
 
-/// `rewrite` with parameter types writes code that runs, and `strip` undoes it.
 #[test]
 fn param_types_rewrite_runs_and_strips() {
     let case = |d: &mut Draw<'_>| {

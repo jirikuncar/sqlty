@@ -1,5 +1,7 @@
 # Import Injection
 
+`rewrite` adds the imports that the types it writes need, once, and leaves existing imports alone.
+
 ## SQL import is added
 
 ```python
@@ -9,7 +11,7 @@ q = "--sql\nSELECT 1::INTEGER"
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 ```
 
-## Datetime import is added
+## Datetime and UUID imports are added
 
 ```python
 q = "--sql\nSELECT created_at::TIMESTAMP FROM events"
@@ -18,8 +20,6 @@ q = "--sql\nSELECT created_at::TIMESTAMP FROM events"
 # rewritten-file: from sqlty import SQL
 # rewritten-file: q = SQL[tuple[datetime.datetime]]("--sql\nSELECT created_at::TIMESTAMP FROM events")
 ```
-
-## UUID import is added
 
 ```python
 q = "--sql\nSELECT user_id::UUID FROM users"
@@ -205,7 +205,7 @@ q = "--sql\nSELECT 1::INTEGER"
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 ```
 
-## Import mentioned in the docstring is not an import
+## Import mentioned in a docstring is not an import
 
 ```python
 """Usage:
@@ -219,6 +219,19 @@ q = "--sql\nSELECT 1::INTEGER"
 # rewritten-file: """
 # rewritten-file: from sqlty import SQL
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
+```
+
+```python
+"""Example:
+import datetime
+"""
+q = "--sql\nSELECT now() AS t"
+# rewritten-file: """Example:
+# rewritten-file: import datetime
+# rewritten-file: """
+# rewritten-file: import datetime
+# rewritten-file: from sqlty import SQL
+# rewritten-file: q = SQL[tuple[datetime.datetime]]("--sql\nSELECT now() AS t")
 ```
 
 ## Indented import is not a top-level import
@@ -330,19 +343,4 @@ q = SQL[tuple[datetime, datetime_time, date]]("--sql\nSELECT now() AS t, now()::
 # stripped: from datetime import datetime
 # stripped:
 # stripped: q = "--sql\nSELECT now() AS t, now()::time AS tm, current_date AS d"
-```
-
-## An import in a docstring is no import
-
-```python
-"""Example:
-import datetime
-"""
-q = "--sql\nSELECT now() AS t"
-# rewritten-file: """Example:
-# rewritten-file: import datetime
-# rewritten-file: """
-# rewritten-file: import datetime
-# rewritten-file: from sqlty import SQL
-# rewritten-file: q = SQL[tuple[datetime.datetime]]("--sql\nSELECT now() AS t")
 ```

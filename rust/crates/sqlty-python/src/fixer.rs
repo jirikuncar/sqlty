@@ -17,7 +17,6 @@ use crate::scan::Scan;
 use crate::suppress;
 use crate::types::symbols::Source;
 
-/// The rules whose diagnostics carry a fix.
 const FIXABLE: [Rule; 11] = [
     Rule::InlineSqlComment,
     Rule::MysqlSqlMarker,
@@ -32,8 +31,6 @@ const FIXABLE: [Rule; 11] = [
     Rule::UnknownFunction,
 ];
 
-/// Fixing one problem can reveal another (a `"--sql SELECT"` fixed into a query is then
-/// wrapped); a pass applies every fix that does not overlap another, up to this many.
 const MAX_PASSES: usize = 8;
 
 /// [`fix_source`] of a module, leaving alone what its `# sqlty: ignore` comments suppress
@@ -65,12 +62,12 @@ pub fn fix_module(
     )
 }
 
-/// `check_source` plus the edits of its diagnostics: fix `inline-sql-comment`,
-/// `mysql-sql-marker`, `stale-rewrite`, `select-star`, `stale-type`, `optional-row`, `untyped-query`,
-/// `unknown-column` and `unknown-function`,
-/// except where a `# sqlty: ignore` comment on the line the rule reports (`suppressed`, by
-/// line of `source`) suppresses that rule. The imports the fixes need are added last, so
-/// the lines of `suppressed` hold for every pass.
+/// `source` with the edits of its [`check_source`] diagnostics applied, for the fixable
+/// rules (`inline-sql-comment`, `mysql-sql-marker`, `stale-rewrite`, `select-star`,
+/// `stale-type`, `narrow-type`, `optional-row`, `untyped-query`, `unknown-column`,
+/// `unknown-table` and `unknown-function`), except where a `# sqlty: ignore` comment on the
+/// line the rule reports (`suppressed`, by line of `source`) suppresses that rule. The
+/// imports the fixes need are added last, so the lines of `suppressed` hold for every pass.
 ///
 /// User-defined row types (`SQL[User]`) are never changed, except to drop a `| None`.
 pub fn fix_source(
@@ -126,7 +123,6 @@ pub fn fix_source(
     fix_imports(fixed, &options.style, &type_modules(options), &introduced)
 }
 
-/// Add the `modules` imports new row types need; drop an `UNTYPED` import no longer used.
 fn fix_imports(
     mut source: String,
     style: &ImportStyle,
@@ -178,23 +174,25 @@ mod tests {
     }
 
     #[test]
-    fn test_stale_type_updated() {
-        assert_eq!(
-            fix("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER\")"),
-            "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")"
-        );
-    }
-
-    #[test]
-    fn test_wrapper_argument_spans_to_closing_paren() {
-        assert_eq!(
-            fix("q = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")"),
-            "q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")"
-        );
-        assert_eq!(
-            fix("q = SQL[tuple[str]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)"),
-            "q = SQL[tuple[int]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)"
-        );
+    fn test_types_updated_and_imports_added() {
+        let user = "from sqlty import SQL\nq = SQL[User](\"--sql\\nSELECT 1::INTEGER\")";
+        #[rustfmt::skip]
+        let cases = [
+            ("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER\")",
+             "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")"),
+            ("q = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")",
+             "q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER \"\n  \"AS n\")"),
+            ("q = SQL[tuple[str]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)",
+             "q = SQL[tuple[int]](\"\"\"--sql\nSELECT 1::INTEGER AS n\"\"\"  # c\n)"),
+            (user, user),
+            ("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")",
+             "import datetime\nfrom sqlty import SQL\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")"),
+            ("from sqlty import SQL\r\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")\r\n",
+             "import datetime\r\nfrom sqlty import SQL\r\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")\r\n"),
+        ];
+        for (source, fixed) in cases {
+            assert_eq!(fix(source), fixed, "{source}");
+        }
     }
 
     #[test]
@@ -205,28 +203,6 @@ b = f"--sql SELECT 1""#),
             r#"from sqlty import SQL
 a = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 b = f"--sql SELECT 1""#
-        );
-    }
-
-    #[test]
-    fn test_user_types_untouched() {
-        let source = "from sqlty import SQL\nq = SQL[User](\"--sql\\nSELECT 1::INTEGER\")";
-        assert_eq!(fix(source), source);
-    }
-
-    #[test]
-    fn test_datetime_import_added() {
-        assert_eq!(
-            fix("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")"),
-            "import datetime\nfrom sqlty import SQL\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")"
-        );
-    }
-
-    #[test]
-    fn test_datetime_import_uses_crlf() {
-        assert_eq!(
-            fix("from sqlty import SQL\r\nq = SQL[tuple[str]](\"--sql\\nSELECT now()\")\r\n"),
-            "import datetime\r\nfrom sqlty import SQL\r\nq = SQL[tuple[datetime.datetime]](\"--sql\\nSELECT now()\")\r\n"
         );
     }
 

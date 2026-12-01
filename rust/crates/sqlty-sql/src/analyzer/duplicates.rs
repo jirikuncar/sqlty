@@ -1,5 +1,3 @@
-//! `duplicate-column`: result columns that share a name.
-
 use std::collections::{HashMap, HashSet};
 
 use sqlparser::ast::{CastKind, Expr, Ident, SelectItem, Statement};
@@ -56,16 +54,12 @@ pub fn duplicate_columns(
         .collect()
 }
 
-/// A projection item: its text, and that of its expression.
 struct Source {
     text: String,
     expr: String,
-    /// `t` and `id` of a `t.id`.
     qualified: Option<(Ident, Ident)>,
 }
 
-/// A name for `last`, the `count`-th column named `name`, that no column has: `t_id` for a
-/// `t.id`, else `id_2`, ..., quoted as `last` is.
 fn alias(name: &str, last: Option<&Source>, count: usize, taken: &HashSet<&str>) -> Ident {
     let (base, quote) = match last.and_then(|last| last.qualified.as_ref()) {
         Some((table, column)) => (
@@ -90,8 +84,6 @@ fn alias(name: &str, last: Option<&Source>, count: usize, taken: &HashSet<&str>)
     }
 }
 
-/// Each result column's projection item, `*` expanded and without the `::TYPE` the expansion
-/// adds.
 fn sources(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<Source>> {
     let expanded = expand_star(sql, dialect, schema);
     let (routed, _) = super::route(sql, dialect, schema);

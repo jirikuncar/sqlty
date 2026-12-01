@@ -9,7 +9,7 @@ typed.
 dialect = "postgres"
 ```
 
-## Intervals with a qualifier
+## ISO types map to Python types
 
 Any `INTERVAL` is a `datetime.timedelta`, as psycopg loads it, and its
 qualifier or precision is dropped from `sql_type`. A year-month interval has no
@@ -23,8 +23,6 @@ SELECT CAST(x AS INTERVAL DAY TO SECOND) AS a, CAST(x AS INTERVAL YEAR TO MONTH)
 -- columns: c: datetime.timedelta (INTERVAL)
 ```
 
-## Large objects
-
 `CHARACTER LARGE OBJECT` is text and `BINARY LARGE OBJECT` binary, like `CLOB`
 and `BLOB`.
 
@@ -34,18 +32,11 @@ SELECT CAST(x AS CHARACTER LARGE OBJECT) AS a, CAST(x AS CLOB) AS b, CAST(x AS B
 -- columns: b: str (TEXT)
 -- columns: c: bytes (VARBINARY)
 -- columns: d: bytes (VARBINARY)
-```
 
-## DECFLOAT
-
-A decimal floating point number is a `decimal.Decimal`, a `float` in SQLite.
-
-```sql
+-- A decimal floating point number is a `decimal.Decimal`, a `float` in SQLite.
 SELECT CAST(x AS DECFLOAT) AS a
 -- columns: a: decimal.Decimal (DECFLOAT)
 ```
-
-## Bit strings
 
 psycopg loads `bit` and `bit varying` as text; MySQL drivers load `BIT(n)` as
 bytes (see `tests/mdtest/mysql/types.md`).
@@ -57,8 +48,6 @@ SELECT CAST(x AS BIT(3)) AS a, CAST(x AS BIT VARYING(5)) AS b, CAST(x AS VARBIT)
 -- columns: c: str (VARBIT)
 ```
 
-## Rows and multisets
-
 `ROW(...)` is a tuple of its field types, as psycopg loads a record, and keeps
 its field names in `sql_type`. A `MULTISET` is a list, like an array.
 
@@ -67,8 +56,6 @@ SELECT CAST(x AS ROW(a INT, b TEXT)) AS a, CAST(x AS INTEGER MULTISET) AS b
 -- columns: a: tuple[int, str] (ROW(a INT, b TEXT))
 -- columns: b: list[int] (ARRAY<INT>)
 ```
-
-## Unmapped types
 
 A range is loaded as psycopg's `Range`, which sqlty does not name, so its column
 is untyped; the other columns keep their types.

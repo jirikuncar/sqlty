@@ -1,7 +1,3 @@
-//! `textDocument/definition`, answered on the protocol thread from the buffer's text and
-//! what its last check left, as hover is: the schema statement that last defined a table,
-//! view or column, or the alias, CTE or select item of the query.
-
 use lsp_types::{GotoDefinitionParams, GotoDefinitionResponse, Location, PositionEncodingKind};
 use sqlty_python::locate::{self, Queries};
 use sqlty_python::queries;
@@ -12,8 +8,6 @@ use crate::completion::moved;
 use crate::text::LineIndex;
 use crate::{CompletionContext, Document};
 
-/// Where the name at the position of `params` in `document` is defined; `None` outside a
-/// checked query, on a name nothing defines, or before the buffer's first check.
 pub(crate) fn definition(
     document: &Document,
     params: &GotoDefinitionParams,
@@ -47,8 +41,6 @@ pub(crate) fn definition(
     Some(GotoDefinitionResponse::Scalar(location))
 }
 
-/// `range` of the schema text as a place in the file it was read from. Only the lines it
-/// spans are indexed: the file may be long.
 fn in_schema(
     context: &CompletionContext,
     range: std::ops::Range<usize>,

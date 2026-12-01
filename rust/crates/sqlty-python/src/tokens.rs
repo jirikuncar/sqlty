@@ -1,25 +1,14 @@
-//! Just enough of a Python tokenizer to find string literals, comments and
-//! `{wrapper}[T](...)` calls, so edits never cut a call or a string in two.
-//!
-//! f- and t-string replacement fields are lexed (PEP 701 nesting included),
-//! and bracket depth is reset at a line that can only start a statement, so a
-//! lexing gap can't shift the depth for the rest of the file.
-
 use std::ops::Range;
 
 use crate::template::template_content;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// A string literal, with its prefix.
     Str,
     Comment,
-    /// A dotted name, keyword or number.
     Name,
-    /// The end of a logical line.
     Newline,
     Op,
-    /// An unterminated string, up to the end of its line.
     Error,
 }
 
@@ -32,19 +21,15 @@ pub(crate) struct Token {
 }
 
 impl Token {
-    /// The prefix of a string literal (`""`, `u`, `rb`, `f`, ...), lowercased.
     pub(crate) fn prefix(&self, source: &str) -> String {
         let text = &source[self.span.clone()];
         text[..text.find(['"', '\'']).unwrap_or(0)].to_ascii_lowercase()
     }
 
-    /// A string literal with no prefix but `u`, whose source text is its content.
     pub(crate) fn is_plain(&self, source: &str) -> bool {
         self.kind == Kind::Str && matches!(self.prefix(source).as_str(), "" | "u")
     }
 
-    /// A t-string (no `r` or `f` with it) whose fields are all plain values, so it can be
-    /// read as a query with placeholders (see [`template_content`]).
     pub(crate) fn is_template(&self, source: &str) -> bool {
         self.kind == Kind::Str
             && self.prefix(source) == "t"
@@ -67,7 +52,6 @@ fn has_fields(prefix: &str) -> bool {
     prefix.contains(['f', 'F', 't', 'T'])
 }
 
-/// End of the string literal whose opening quote is at `at`, if it is closed.
 pub(crate) fn string_end(bytes: &[u8], at: usize, fields: bool) -> Option<usize> {
     let quote = bytes[at];
     let len = if bytes[at..].starts_with(&[quote; 3]) {
@@ -93,8 +77,6 @@ pub(crate) fn string_end(bytes: &[u8], at: usize, fields: bool) -> Option<usize>
     None
 }
 
-/// End of an f-string replacement field whose expression starts at `i`; `triple`
-/// when the f-string is triple-quoted.
 pub(crate) fn field_end(bytes: &[u8], mut i: usize, triple: bool) -> Option<usize> {
     let mut depth = 0usize;
     while i < bytes.len() {
@@ -132,7 +114,6 @@ pub(crate) fn field_end(bytes: &[u8], mut i: usize, triple: bool) -> Option<usiz
     None
 }
 
-/// End of a format spec starting at `i`, with nested replacement fields.
 fn spec_end(bytes: &[u8], mut i: usize, triple: bool) -> Option<usize> {
     while i < bytes.len() {
         match bytes[i] {
@@ -145,8 +126,6 @@ fn spec_end(bytes: &[u8], mut i: usize, triple: bool) -> Option<usize> {
     None
 }
 
-/// Whether the line at `at` can only start a statement, so it can't continue
-/// a bracketed expression.
 fn starts_statement(source: &str, at: usize) -> bool {
     let line = &source[at..source[at..].find('\n').map_or(source.len(), |n| at + n)];
     let word = line
@@ -156,7 +135,6 @@ fn starts_statement(source: &str, at: usize) -> bool {
     matches!(word, "def" | "class" | "import") || (word == "from" && line.contains(" import "))
 }
 
-/// The token starting at `i`, a byte that is no whitespace.
 fn lex(source: &str, i: usize) -> (Kind, usize) {
     let bytes = source.as_bytes();
     let line_end = || source[i..].find('\n').map_or(bytes.len(), |n| i + n);
@@ -187,7 +165,6 @@ fn lex(source: &str, i: usize) -> (Kind, usize) {
     }
 }
 
-/// End of the string literal starting at `pos`, prefix included.
 pub(crate) fn string_at(source: &str, pos: usize) -> Option<usize> {
     match source[pos..].starts_with(|c: char| !c.is_whitespace()) {
         true => Some(lex(source, pos))
@@ -197,8 +174,6 @@ pub(crate) fn string_at(source: &str, pos: usize) -> Option<usize> {
     }
 }
 
-/// Tokens of `source`; whitespace, line continuations and line breaks inside
-/// brackets are skipped.
 pub(crate) fn tokenize(source: &str) -> Vec<Token> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
@@ -252,7 +227,6 @@ fn is_op(source: &str, tokens: &[Token], i: usize, op: &str) -> bool {
         .is_some_and(|t| t.kind == Kind::Op && &source[t.span.clone()] == op)
 }
 
-/// Index of the bracket closing the one at `open`, a `(`, `[` or `{`.
 fn closing(source: &str, tokens: &[Token], open: usize) -> Option<usize> {
     let close = match &source[tokens[open].span.clone()] {
         "(" => ")",
@@ -268,7 +242,6 @@ fn closing(source: &str, tokens: &[Token], open: usize) -> Option<usize> {
         .filter(|&i| is_op(source, tokens, i, close))
 }
 
-/// The brackets around tokens `from..=to`, on their logical line.
 fn enclosing(source: &str, tokens: &[Token], from: usize, to: usize) -> Option<(usize, usize)> {
     let mut balance = 0usize;
     for i in (0..from).rev() {
@@ -288,7 +261,6 @@ fn enclosing(source: &str, tokens: &[Token], from: usize, to: usize) -> Option<(
     None
 }
 
-/// Whether tokens `a` and `b` (`a < b`) are on separate lines that only brackets join.
 fn needs_brackets(source: &str, tokens: &[Token], a: usize, b: usize) -> bool {
     let between = &source[tokens[a].span.end..tokens[b].span.start];
     between
@@ -297,8 +269,6 @@ fn needs_brackets(source: &str, tokens: &[Token], a: usize, b: usize) -> bool {
         .contains('\n')
 }
 
-/// Implicitly concatenated string literals, as token indices: runs of strings
-/// with only comments between, on one logical line.
 pub(crate) fn string_groups(source: &str, tokens: &[Token]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut open = false;
@@ -327,8 +297,6 @@ pub(crate) fn string_groups(source: &str, tokens: &[Token]) -> Vec<Vec<usize>> {
     groups
 }
 
-/// The concatenated content of string literals; a t-string's is read as a query (see
-/// [`template_content`]).
 pub(crate) fn content(source: &str, spans: &[Range<usize>]) -> String {
     spans
         .iter()
@@ -347,9 +315,6 @@ pub(crate) fn content(source: &str, spans: &[Range<usize>]) -> String {
         .collect()
 }
 
-/// Where the byte at `offset` of [`marked_query`](crate::rewriter::marked_query) of
-/// [`content`]`(source, spans)` is written in `source`, the end of an escape it is in with
-/// `end`; `None` in the marker, or in a t-string, whose fields the query does not show.
 pub(crate) fn query_offset(
     source: &str,
     spans: &[Range<usize>],
@@ -380,7 +345,6 @@ pub(crate) fn query_offset(
     Some(start + at - written)
 }
 
-/// A `{wrapper}[T](...)` call.
 pub(crate) struct Call {
     pub span: Range<usize>,
     /// `R`, the first type argument between the brackets: `P` in `SQL[R, P]` is not a row.
@@ -404,19 +368,14 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    /// The argument's string content, concatenated, when it is plain strings only.
     pub(crate) fn content(&self, source: &str) -> Option<String> {
         self.plain.then(|| content(source, &self.strings))
     }
 
-    /// Whether the call starts at one of `any_calls`, the byte offsets of the calls
-    /// whose `T` is `typing.Any`: an explicit opt-out of checks. `any_calls` is sorted.
     pub(crate) fn is_any(&self, any_calls: &[usize]) -> bool {
         any_calls.binary_search(&self.span.start).is_ok()
     }
 
-    /// `T` as a type: the content of a string literal (a forward reference, `SQL["User"]`),
-    /// else its source.
     pub(crate) fn row_type<'a>(&self, source: &'a str) -> &'a str {
         let written = source[self.annotation.clone()].trim();
         ['"', '\'']
@@ -428,16 +387,13 @@ impl Call {
             .unwrap_or(written)
     }
 
-    /// The source of the argument's literals, from the first to the last.
     pub(crate) fn argument<'a>(&self, source: &'a str) -> &'a str {
         &source[self.strings[0].start..self.strings[self.strings.len() - 1].end]
     }
 }
 
-/// The calls of a source, in source order, with an index for "which call holds this span".
 pub(crate) struct Calls {
     calls: Vec<Call>,
-    /// `reach[i]` is the furthest end of `calls[..=i]`; it never decreases.
     reach: Vec<usize>,
 }
 
@@ -453,15 +409,10 @@ impl Calls {
         Self { calls, reach }
     }
 
-    /// The first call (in source order) that holds `start..end`, in `O(log n)`.
-    ///
-    /// Calls start in ascending order, so the first call reaching `end` is the only
-    /// candidate: any later call starts after it, and so after `start` if it does.
     pub(crate) fn enclosing(&self, start: usize, end: usize) -> Option<&Call> {
         self.enclosing_index(start, end).map(|i| &self.calls[i])
     }
 
-    /// Index of [`Calls::enclosing`].
     pub(crate) fn enclosing_index(&self, start: usize, end: usize) -> Option<usize> {
         let first = self.reach.partition_point(|&reach| reach < end);
         (self.calls.get(first)?.span.start <= start).then_some(first)
@@ -485,8 +436,6 @@ impl std::ops::Deref for Calls {
     }
 }
 
-/// The name `SQLTemplate` goes by next to `wrapper`: `SQLTemplate`, or `mod.SQLTemplate`
-/// when the wrapper is `mod.SQL`.
 pub(crate) fn template_wrapper(wrapper: &str) -> String {
     match wrapper.rsplit_once('.') {
         Some((module, _)) => format!("{module}.SQLTemplate"),
@@ -494,9 +443,6 @@ pub(crate) fn template_wrapper(wrapper: &str) -> String {
     }
 }
 
-/// Every `{wrapper}[T](...)` and `mod.{wrapper}[T](...)` call in `source`, in source order,
-/// the calls of the other names sqlty's `SQL` is bound to (`aliases`), and the
-/// `SQLTemplate[T](...)` calls next to them.
 pub(crate) fn wrapper_calls(
     source: &str,
     tokens: &[Token],

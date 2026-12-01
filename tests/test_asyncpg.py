@@ -1,45 +1,19 @@
-"""The ``sqlty.drivers.asyncpg`` helpers, on an executor that returns mappings as asyncpg returns records."""
-
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from typing import Any, NamedTuple, Protocol, TypedDict
+from typing import Any
 
 import pytest
 
 from sqlty import SQL
 from sqlty.drivers.asyncpg import execute, fetch, fetchrow, fetchval, row_builder
-
-
-@dataclass
-class UserDC:
-    id: int
-    name: str
-
-
-class UserNT(NamedTuple):
-    id: int
-    name: str
-
-
-class UserTD(TypedDict):
-    id: int
-    name: str
-
-
-class Named(Protocol):
-    id: int
-    name: str
-
+from tests._rows import Named, UserDC, UserNT, UserTD
 
 QUERY = "--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id > $1"
 ROWS = [{"id": 1, "name": "ada"}, {"id": 2, "name": "bob"}]
 
 
 class Executor:
-    """Like asyncpg, takes only an exact ``str`` as a query."""
-
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
         self.calls: list[tuple[str, tuple[Any, ...], float | None]] = []

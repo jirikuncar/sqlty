@@ -182,17 +182,18 @@ fn expand_star_spells_out_the_columns() {
         expand("SELECT coalesce(t.b, 'x') AS c, t.* FROM t"),
         Some("SELECT coalesce(t.b, 'x') AS c, t.a::INT, t.b::TEXT FROM t".to_string())
     );
-    assert_eq!(expand("WITH t AS (SELECT 1 AS z) SELECT * FROM t"), None);
-    assert_eq!(
-        expand("WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c"),
-        None
-    );
-    assert_eq!(expand("WITH c AS (SELECT 1 AS z) SELECT * FROM t, c"), None);
+    for sql in [
+        "WITH t AS (SELECT 1 AS z) SELECT * FROM t",
+        "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
+        "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
+        "DELETE FROM t",
+    ] {
+        assert_eq!(expand(sql), None, "{sql}");
+    }
     assert_eq!(
         expand("SELECT u.* FROM generate_series(1, 2) g, u"),
         Some("SELECT u.a::INT FROM generate_series(1, 2) g, u".to_string())
     );
-    assert_eq!(expand("DELETE FROM t"), None);
     assert_eq!(
         analyzer::expand_star("SELECT * FROM t", "postgres", None),
         None
@@ -238,8 +239,6 @@ fn completions_qualify_columns_of_several_relations() {
     assert_eq!(labels("SELECT | FROM t AS x(c), v AS w(d)"), ["w.d", "x.c"]);
 }
 
-/// On a pool, schema statements are parsed in batches while the batch before them is
-/// applied: the schema reads as it does on one thread.
 #[test]
 fn a_schema_loads_on_a_pool_as_on_one_thread() {
     let mut sql = String::from("CREATE VIEW early AS SELECT * FROM t1;\n");

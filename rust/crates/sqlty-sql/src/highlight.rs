@@ -140,7 +140,6 @@ pub fn highlight(
     let (dialect, schema) = crate::analyzer::route(sql, dialect, schema);
     let names = crate::analyzer::parse(sql, dialect).names(schema);
     let schema = schema.unwrap_or_else(|| crate::catalog::empty(SqlDialect::from_name(dialect)));
-    // Without a schema, a function or type the database defines looks built in.
     let builtin = |name: String, defines: fn(&SchemaData, &str) -> bool| {
         !schema.is_empty() && !defines(schema, &name)
     };
@@ -178,7 +177,6 @@ pub fn highlight(
                 let cast_type = |first: usize| Highlight::Type {
                     builtin: builtin(qualified(&tokens, first, schema), SchemaData::defines_type),
                 };
-                // `with` of `timestamp with time zone` is a type; `FROM` of `x:: FROM` is not.
                 if let Some(first) = typed.filter(|&first| first != at) {
                     Some(cast_type(first))
                 } else if word.quote_style.is_none()
@@ -243,7 +241,6 @@ pub fn highlight(
     found
 }
 
-/// The name of the word `tokens[at]` with its qualifiers, folded as the schema keys it.
 fn qualified(tokens: &[TokenWithSpan], at: usize, schema: &SchemaData) -> String {
     let mut parts = Vec::new();
     let mut i = at;
@@ -260,9 +257,6 @@ fn qualified(tokens: &[TokenWithSpan], at: usize, schema: &SchemaData) -> String
     parts.join(".")
 }
 
-/// The indexes of the words that name a cast's type, in order, each with the index of the
-/// type's first word: the type after `::`, and after the `AS` of `CAST(`, `TRY_CAST(` or
-/// `SAFE_CAST(`. A qualified type colors its last part, a type of many words each.
 fn cast_types(tokens: &[TokenWithSpan]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut casts = Vec::new();
@@ -300,9 +294,6 @@ fn cast_types(tokens: &[TokenWithSpan]) -> Vec<(usize, usize)> {
     found
 }
 
-/// The type names of more than one word: PostgreSQL's
-/// (<https://www.postgresql.org/docs/17/datatype.html#DATATYPE-TABLE>) and the `SIGNED` and
-/// `UNSIGNED` of MySQL's `CAST` (<https://dev.mysql.com/doc/refman/8.4/en/cast-functions.html>).
 const TYPE_WORDS: &[&[&str]] = &[
     &["bit", "varying"],
     &["char", "varying"],
@@ -332,9 +323,6 @@ const TYPE_WORDS: &[&[&str]] = &[
     &["unsigned", "integer"],
 ];
 
-/// The indexes of the words after `tokens[first]`, `spelled`, that continue its type's name, as
-/// `precision` does `double`, past a precision after the first word: `timestamp(3) with
-/// time zone`.
 fn type_words<'t>(
     tokens: &'t [TokenWithSpan],
     first: usize,
@@ -372,8 +360,6 @@ fn type_words<'t>(
     words.into_iter().take(longest).map(|(at, _)| at)
 }
 
-/// The indexes of the words called as functions, in order: each directly followed by `(`, and
-/// not a table, CTE, alias or type. One pass, and one more to pair parentheses.
 fn calls(tokens: &[TokenWithSpan]) -> Vec<usize> {
     let significant: Vec<usize> = (0..tokens.len())
         .filter(|&at| !matches!(tokens[at].token, Token::Whitespace(_)))
@@ -427,7 +413,6 @@ fn calls(tokens: &[TokenWithSpan]) -> Vec<usize> {
     found
 }
 
-/// Words after which a name followed by `(` is a table, CTE, alias or type.
 const RELATION_WORDS: &[&str] = &[
     "AS",
     "COPY",
@@ -464,8 +449,6 @@ fn is_string(token: &Token) -> bool {
     )
 }
 
-/// Byte offsets of 1-based lines and columns (in characters), read forward from the last
-/// one asked for: tokens come in order, so a long line is walked once, not once per token.
 pub(crate) struct Offsets<'s> {
     sql: &'s str,
     lines: Vec<usize>,
@@ -504,11 +487,8 @@ impl<'s> Offsets<'s> {
     }
 }
 
-/// Keywords that also name a built-in function: `left` in `left(name, 3)` is a call,
-/// `LEFT` in `LEFT JOIN` a keyword.
 const CALLED_KEYWORDS: [&str; 3] = ["LEFT", "REPLACE", "RIGHT"];
 
-/// Sorted, for a binary search.
 const KEYWORDS: &[&str] = &[
     "ALL",
     "ALTER",
@@ -628,8 +608,6 @@ mod tests {
 
     #[test]
     fn a_long_line_with_many_placeholders() {
-        // Each token used to count characters from its line's start and look at every
-        // placeholder: quadratic in the line's length.
         let sql = format!(
             "SELECT x\nFROM t WHERE a IN ({})",
             vec!["%s"; 50_000].join(", ")

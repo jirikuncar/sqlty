@@ -1,5 +1,3 @@
-// What the ESLint rule and the docs playground share: a tagged template as offsets into its
-// source, checked by the engine's `query` op. No ESLint, no Node.js.
 import { drivers, tsType } from "./types.js";
 
 export { drivers, tsType };
@@ -71,7 +69,8 @@ export function cook(raw) {
  * The SQL of a template, its interpolations as `$1`, `$2`, ... (`?` in MySQL), and `range`,
  * the source range of a range of it. `quasis` are its texts as written, each with the source
  * offset of its start, and `expressions` the source ranges of its interpolations. A range in
- * an interpolation's placeholder is all of the interpolation.
+ * an interpolation's placeholder is all of the interpolation. `at` is the offset into the SQL
+ * of a source offset in a text, `undefined` elsewhere.
  */
 export function compose(quasis, expressions, dialect = "postgres") {
   let sql = "";
@@ -97,14 +96,19 @@ export function compose(quasis, expressions, dialect = "postgres") {
     const from = offset(start, false);
     return [from, Math.max(offset(end, true), from + 1)];
   };
-  return { sql, range };
+  const at = (source) => {
+    const found = segments.find((s) => s.units && s.start <= source && source <= s.start + s.units[s.length]);
+    return found && found.at + found.units.findIndex((unit) => found.start + unit >= source);
+  };
+  return { sql, range, at };
 }
 
 const normalized = (text) => text.replace(/[\s;,]+/g, "");
 
 /**
  * Check one template: `quasis` and `expressions` as `compose` takes them, `typeArguments` the
- * source range and `inner` text of its `<...>` if written, `tag` the source range of its tag.
+ * source range and `inner` text of its `<...>` if written (`inner` undefined when it cannot be
+ * read, which leaves it unjudged), `tag` the source range of its tag.
  * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config`, `driver`,
  * `overrides` and `target`.
  *
@@ -154,7 +158,8 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
       fix: [],
     });
   }
-  if (!type || target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
+  if (!type || target.skipTypeAnnotations || (typeArguments && (typeArguments.inner === undefined || normalized(typeArguments.inner) === normalized(type))))
+    return result;
   const [start, end] = typeArguments ? [typeArguments.start, typeArguments.end] : [tag.end, tag.end];
   problems.push({
     rule: "row-type",

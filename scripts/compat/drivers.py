@@ -1,16 +1,3 @@
-"""The oracle: what each driver returns for each column type, read from live servers.
-
-For every type of `tests/fixtures/driver_values.toml`, plus the types the drivers are
-known to disagree on, a value is stored in a one-column table and read back through each
-driver; `type(value)` is recorded. The reference driver of each dialect (see
-`docs/reference/types.md`) is the expected type of a harness row.
-
-    SQLTY_PG_DSN=postgresql://postgres@localhost/postgres \\
-    SQLTY_MYSQL_DSN='mysql://root@localhost/probe?unix_socket=/tmp/mysql.sock' \\
-    uv run --with psycopg2-binary --with asyncpg --with pymysql --with mysqlclient \\
-        --with aiosqlite --with psycopg python scripts/compat/run.py drivers
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +14,6 @@ from harness import Row
 FIXTURE = Path(__file__).parent.parent.parent / "tests" / "fixtures" / "driver_values.toml"
 REFERENCE = {"postgres": "psycopg", "mysql": "pymysql", "sqlite": "sqlite3"}
 
-# Types the drivers disagree on, beyond the fixture.
 EXTRA = {
     "postgres": {
         '"char"': "'a'",
@@ -63,7 +49,7 @@ def rows() -> Iterator[Row]:
 def _observe(fetch: Fetch, sql_type: str, value: str) -> str:
     try:
         result = fetch(sql_type, value)
-    except Exception as exc:  # any driver's error is a finding
+    except Exception as exc:
         return f"error: {type(exc).__name__}"
     return _name(type(result))
 

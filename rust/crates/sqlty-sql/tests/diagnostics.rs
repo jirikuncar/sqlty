@@ -27,7 +27,6 @@ CREATE FUNCTION fill() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; EN
 CREATE TRIGGER fill BEFORE INSERT OR UPDATE ON audited FOR EACH ROW EXECUTE FUNCTION fill();
 ";
 
-/// `(dialect, query, diagnostics as "[rule] message")`, against `SCHEMA`.
 type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
@@ -39,6 +38,9 @@ const CASES: &[Case] = &[
     ("sqlite", "INSERT INTO states (id, status) SELECT 1, 'gone' UNION ALL SELECT 2, 'open' EXCEPT SELECT 3, 'lost'", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "SELECT s.id FROM states s WHERE s.status IN ('gone', 'lost') AND level = 1", &["[unmatched-literal] `s.status` is never 'gone' or 'lost', so this WHERE matches no row"]),
     ("postgres", "DELETE FROM states WHERE 2 = level", &["[unmatched-literal] `states.level` is never 2, so this WHERE matches no row"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] parameter 1 types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] parameter `x` types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
     ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
     ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
     ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
@@ -248,7 +250,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &["[unsupported-syntax] `*` reads aliased join, which sqlty does not read the columns of"]),
     ("postgres", "SELECT * FROM generate_series(1, 2), unnest(ARRAY[1]), xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
     ("postgres", "SELECT * FROM LATERAL (SELECT * FROM nowhere) AS x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
-    ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &["[unsupported-syntax] `*` reads table expression `JSON_TABLE('[]', '$[*]' COLUMNS(n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j`, which sqlty does not read the columns of"]),
+    ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &[]),
     ("postgres", "SELECT * FROM json_array_elements('[1]'), json_each('{}'), jsonb_populate_record(NULL, '{}')", &["[unsupported-syntax] `*` reads table function jsonb_populate_record, which sqlty does not read the columns of"]),
     ("postgres", "SELECT * FROM order_count(), order_count() AS c", &[]),
     ("postgres", "SELECT 1 FROM orders o WHERE o.customer_id IN (SELECT id FROM payments UNION SELECT 1)", &[]),
@@ -294,7 +296,6 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT all_orders()", &[]),
 ];
 
-/// `(dialect, query, columns as "name: python (SQL)")`, against `SCHEMA`.
 #[rustfmt::skip]
 const COLUMNS: &[Case] = &[
     ("postgres", "SELECT g FROM orders t0, orders t1, orders t2, orders t3, orders t4, orders t5, orders t6, orders t7, orders t8, generate_series(t0.id, 3) g, orders z", &["g: int (INT)"]),
@@ -322,7 +323,7 @@ const COLUMNS: &[Case] = &[
     ("postgres", "SELECT range_merge(1) AS a, lower(NULL) AS b, lower(?) AS c, AVG(INTERVAL '1 day') AS d, AVG(NULL) AS e, sqrt(note) AS f, timezone('UTC', 1) AS g, date_trunc('day', note) AS h, substr(B'1010', 1, 2) AS i, random(note, note) AS j FROM orders", &["a: None (None)", "b: None (None)", "c: None (None)", "d: datetime.timedelta | None (INTERVAL)", "e: None (None)", "f: None (None)", "g: None (None)", "h: None (None)", "i: str (BIT)", "j: None (None)"]),
     ("postgres", "SELECT SUM(t.doc) AS a FROM order_totals t", &["a: decimal.Decimal | None (NUMERIC)"]),
     ("postgres", "SELECT (note).x AS a, public.lower('a') AS b, \"Lower\"('a') AS c, 1e3 AS d, 99999999999999999999 AS e, CASE WHEN true THEN 'a' ELSE ? END AS f, percentile_disc(ARRAY[0.5]) WITHIN GROUP (ORDER BY NULL) AS g, note::ENUM('X', 'Y') AS h FROM orders ORDER BY id", &["a: None (None)", "b: None (None)", "c: None (None)", "d: decimal.Decimal (None)", "e: decimal.Decimal (None)", "f: typing.Literal['a'] (None)", "g: None (None)", "h: str | None (ENUM('X', 'Y'))"]),
-    ("mysql", "SELECT db.f(1) AS a, 1e3 AS b, 99999999999999999999 AS c, 0xFFFFFFFFFFFFFFFFFFFF AS d, CAST(note AS ENUM('X', 'Y')) AS e FROM orders", &["a: None (None)", "b: float (None)", "c: int (None)", "d: bytes (VARBINARY)", "e: str | None (ENUM('X', 'Y'))"]),
+    ("mysql", "SELECT db.f(1) AS a, 1e3 AS b, 99999999999999999999 AS c, 0xFFFFFFFFFFFFFFFFFFFF AS d, CAST(note AS ENUM('X', 'Y')) AS e FROM orders", &["a: None (None)", "b: float (None)", "c: decimal.Decimal (None)", "d: bytes (VARBINARY)", "e: str | None (ENUM('X', 'Y'))"]),
     ("clickhouse", "SELECT 1.5 AS a", &["a: float (None)"]),
     ("duckdb", "SELECT NVL(note, 'x') AS a, NVL(note, note) AS b FROM orders", &["a: None (None)", "b: None (None)"]),
     ("duckdb", "SELECT {'a': 1}.*", &[]),
@@ -372,7 +373,6 @@ const COLUMNS: &[Case] = &[
     ("mysql", "SELECT 1.5, N'x', \"dq\", 'sq'", &["1.5: decimal.Decimal (None)", "x: str (None)", "dq: str (None)", "sq: typing.Literal['sq'] (None)"]),
 ];
 
-/// `(dialect, schema, columns of SELECT * FROM t, then each skipped object)`.
 #[rustfmt::skip]
 const SCHEMAS: &[Case] = &[
     ("sqlite", "CREATE VIRTUAL TABLE t USING fts5(title, body)", &["title: None ()", "body: None ()"]),
@@ -449,9 +449,15 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TABLE u (id INT); CREATE VIEW t AS SELECT id FROM u; DROP TABLE u", &["id: int | None (INT)"]),
 ];
 
-/// `(dialect, query, parameters as "index name: python (SQL) nullability")`, against `SCHEMA`.
 #[rustfmt::skip]
 const PARAMS: &[Case] = &[
+    ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
+    ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status || $1 = 'x'", &["1: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
+    ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
+    ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
     ("postgres", "UPDATE states SET level = %s WHERE status = %s", &["1: int (INT) Nullable of typing.Literal[1]", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),
     ("postgres", "SELECT id FROM states WHERE status IN (%s, 'open') AND (%s = 'all' OR status = %s) AND status > %s AND status NOT IN (%s)", &["1: str (TEXT) Unknown of typing.Literal['open', 'shut']", "2: str (None) Unknown", "3: str (TEXT) Unknown of typing.Literal['open', 'shut']", "4: str (TEXT) Unknown", "5: str (TEXT) Unknown"]),
     ("postgres", "SELECT id FROM states s JOIN states t ON t.id = s.id WHERE s.status = %(v)s OR t.status = %(v)s OR s.id::text = %(v)s", &["1 v: str (TEXT) Unknown"]),
@@ -482,7 +488,6 @@ const PARAMS: &[Case] = &[
     ("postgres", "SELECT COALESCE(note, %s, 'x'), tag_count(%s, %s), tag_count(1, 2) FROM orders", &["1: str (TEXT) Nullable", "2: int (INT) Unknown", "3: None (None) Unknown"]),
 ];
 
-/// `(dialect, query, columns as "name: type rule, nullability rule")`, against `SCHEMA`.
 #[rustfmt::skip]
 const EXPLAINED: &[Case] = &[
     ("postgres", "SELECT (id + 1), -id, SUM(id), id, (o).*, 1 FROM orders o", &["?column?: common.arithmetic.numbers, common.arithmetic.numbers", "?column?: -, -", "sum: postgres.aggregate.sum-integers, postgres.aggregate.sum-integers", "id: -, -", "id: -, -", "customer_id: -, -", "note: -, -", "?column?: -, -"]),
@@ -502,7 +507,6 @@ fn schema(dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(SCHEMA, dialect).0
 }
 
-/// Panics listing each case `read` disagrees with, as the row that would pass.
 fn check(cases: &[Case], read: fn(&str, &str) -> Vec<String>) {
     let failures: Vec<String> = cases
         .iter()
@@ -533,7 +537,6 @@ fn each_query_reports_what_it_breaks() {
     check(CASES, found);
 }
 
-/// A column as `name: python (SQL)`, then the shape of a JSON column of known shape.
 fn column(c: analyzer::Column) -> String {
     let python = c.display_type().unwrap_or_else(|| "None".into());
     let json = c
@@ -558,8 +561,6 @@ fn each_column_has_its_type() {
     check(COLUMNS, columns);
 }
 
-/// A parameter as `index name: python (SQL) nullability`, then `cast` and the type an
-/// untyped driver gets, read with the columns from one parse.
 fn params(dialect: &str, sql: &str) -> Vec<String> {
     let schema = schema(dialect);
     let (columns, params) = analyzer::analyze_query(sql, dialect, Some(&schema));
@@ -586,8 +587,12 @@ fn params(dialect: &str, sql: &str) -> Vec<String> {
                 .map(|t| format!(" untyped {t}"))
                 .unwrap_or_default();
             let literal = p.literal.map(|t| format!(" of {t}")).unwrap_or_default();
+            let conflict = p
+                .conflict
+                .map(|(a, b)| format!(" conflicts {a} and {b}"))
+                .unwrap_or_default();
             format!(
-                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}",
+                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}{conflict}",
                 p.index, p.nullability
             )
         })

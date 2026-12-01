@@ -1,15 +1,11 @@
-//! Lint checker for SQL type issues in Python source code.
+//! The lexing pass: what a module's strings and `SQL[T](...)` calls tell without its syntax
+//! tree, so it runs on a module that does not parse too.
 //!
-//! Checks for:
-//! - `stale-rewrite`: `--sql` strings not wrapped in `SQL[T](...)`
-//! - `stale-type`: `SQL[T]` annotation doesn't match current inference
-//! - `select-star`: `SELECT *` usage
-//! - `select-star-no-schema`: `SELECT *` with no schema available
-//! - `inline-sql-comment`: `"--sql SELECT ..."` (space) makes query a SQL comment
-//! - `untyped-query`: `SQL[UNTYPED]` query has no inferable row type
-//! - `fstring-skipped` / `tstring-skipped`: interpolated `--sql` strings are never rewritten
-//! - `unchecked-query`: a `--sql` string that is not plain literals (raw, bytes, `SQL[T](q + x)`),
-//!   unless the wrapper call is one of `any_calls`
+//! It reports `--sql` strings left unwrapped (`stale-rewrite`) or whose marker the database
+//! misreads (`inline-sql-comment`, `mysql-sql-marker`), `SQL[T]` annotations the inferred row
+//! type does not match (`stale-type`, `narrow-type`, `untyped-query`, ...), `SELECT *`, strings it
+//! cannot read (`fstring-skipped`, `tstring-skipped`, `unchecked-query`, unless the call is
+//! one of `any_calls`), and what the analyzer finds in each query.
 
 use regex::Regex;
 use std::collections::HashMap;
@@ -30,10 +26,6 @@ use crate::tokens::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
 use std::ops::Range;
 
-/// `--sql SELECT ...`: a space after the marker, then the start of a SQL statement,
-/// which makes the whole query a SQL comment. Each keyword needs what its statement
-/// needs (`DELETE FROM`, `UPDATE t SET`, ...), so prose such as `"--sql delete me
-/// later"` does not match.
 const INLINE_SQL_COMMENT: &str = concat!(
     r"--sql[ \t]+(?i:",
     r"SELECT\s+[^\s;]",
@@ -50,13 +42,9 @@ const INLINE_SQL_COMMENT: &str = concat!(
     r")"
 );
 
-/// String content starting with `INLINE_SQL_COMMENT`.
 pub(crate) static INLINE_SQL_COMMENT_CONTENT: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(&format!("^{INLINE_SQL_COMMENT}")));
 
-/// Plain strings opening with a `--sql` marker line, which MySQL and MariaDB reject:
-/// they read `--` as a comment only before whitespace. Each with the literal's span and
-/// the edit to `-- sql`.
 fn mysql_markers(scan: &Scan) -> Vec<(Range<usize>, Edit)> {
     let source = scan.source();
     scan.plain_literals()
@@ -75,8 +63,6 @@ fn mysql_markers(scan: &Scan) -> Vec<(Range<usize>, Edit)> {
         .collect()
 }
 
-/// `"--sql SELECT ..."` to `"--sql\nSELECT ..."`: the escape replaces the space after the
-/// marker of the string literal at `span`.
 fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
     let literal = &source[span.clone()];
     let quoted = literal.trim_start_matches(['u', 'U']);
@@ -90,7 +76,7 @@ fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
 
 pub(crate) const QUOTES: [&str; 4] = ["\"\"\"", "'''", "\"", "'"];
 
-/// A diagnostic result from checking source code.
+/// One finding of a check: where it points, how loudly it reports and the edits that fix it.
 #[derive(Debug)]
 pub struct Diagnostic {
     /// The rule that fired.
@@ -120,7 +106,8 @@ pub struct Related {
     pub span: Range<usize>,
 }
 
-/// Check Python source code for SQL type issues.
+/// The lexing-pass diagnostics of `source`, without the imports their fixes need; the
+/// `SQL[typing.Any](...)` calls at `any_calls` are not `unchecked-query`.
 pub fn check_source(
     source: &str,
     options: &Options,
@@ -131,7 +118,7 @@ pub fn check_source(
     check_source_with(&scan, options, rules, any_calls, &Analyses::new(options))
 }
 
-/// [`check_source`] with [`add_fix_imports`], scanning `source` once.
+/// [`check_source`] with the imports its fixes need added to them, scanning `source` once.
 pub fn check_source_with_imports(
     source: &str,
     options: &Options,
@@ -145,7 +132,6 @@ pub fn check_source_with_imports(
     diagnostics
 }
 
-/// [`check_source`] of a scanned source, reading each query's analysis from `analyses`.
 pub(crate) fn check_source_with(
     scan: &Scan<'_>,
     options: &Options,
@@ -174,9 +160,6 @@ pub(crate) fn check_source_with(
     checker.finish()
 }
 
-/// Adds to each fix the imports its new names need (the wrapper, `UNTYPED`, `datetime`, ...),
-/// which [`fix_source`](crate::fixer::fix_source) adds once for all fixes: one fix applied
-/// alone, as an editor's quick fix does, then leaves code that runs.
 pub(crate) fn add_fix_imports(
     scan: &Scan<'_>,
     source: &str,
@@ -217,7 +200,6 @@ pub(crate) fn add_fix_imports(
     }
 }
 
-/// Where a diagnostic points: the line it is reported on, and the bytes it underlines.
 struct At {
     line: usize,
     span: Range<usize>,
@@ -233,25 +215,18 @@ impl At {
     }
 }
 
-/// What the steps of [`check_source`] share: the scanned source, the settings and the
-/// diagnostics found so far.
 struct Checker<'a> {
     scan: &'a Scan<'a>,
     options: &'a Options<'a>,
     rules: &'a RuleConfig,
-    /// Offsets of the calls whose `T` is `typing.Any`, ascending.
     any_calls: Vec<usize>,
     diagnostics: Vec<Diagnostic>,
-    /// How the module can spell the row types it names.
     spelling: Spelling,
-    /// `(binding, qualified name)` of the names the module imports.
     imported: Vec<(String, String)>,
-    /// Each marked query's analysis, by its text, so no step parses a query twice.
     analyses: &'a Analyses<'a>,
 }
 
 impl Checker<'_> {
-    /// The analysis of `query`, a [`marked_query`], computed the first time a step asks.
     fn analysis(&self, query: &str) -> Rc<Analysis> {
         self.analyses.of(query)
     }
@@ -285,7 +260,6 @@ impl Checker<'_> {
         }
     }
 
-    /// Plain strings whose marker line MySQL reads as an expression.
     fn mysql_markers(&mut self) {
         for (span, edit) in mysql_markers(self.scan) {
             let at = At::new(self.scan, span);
@@ -298,7 +272,6 @@ impl Checker<'_> {
         }
     }
 
-    /// `--sql` strings that `rewrite` would wrap.
     fn stale_rewrites(&mut self) {
         let scan = self.scan;
         let edits = wraps(scan, self.options, &|_| false, &|content| {
@@ -355,7 +328,6 @@ impl Checker<'_> {
         }
     }
 
-    /// Strings outside any wrapper call: the ones `rewrite` skips, and `--sql SELECT`.
     fn unwrapped_strings(&mut self) {
         let scan = self.scan;
         for group in scan.groups() {
@@ -383,8 +355,6 @@ impl Checker<'_> {
             }
             let first = scan.tokens[group.tokens[0]].span.clone();
             let content = scan.content(group);
-            // psycopg's `sql.SQL("... {} ...")` is a template its `.format()` fills; the
-            // helper call that receives it checks the composed query.
             let template = content.contains('{') && composes(scan.source(), first.start);
             self.marker_and_syntax(&content, &at, &first, template);
             if let Some(query) = marked_query(&content).filter(|_| !template) {
@@ -421,8 +391,6 @@ impl Checker<'_> {
         self.annotation(call, &sql_content, &query, &At::at_line(line, start..end));
     }
 
-    /// `inline-sql-comment` and `unparsed-query` of marked string content, which starts in
-    /// the literal at `first`; a `template` is not parsed.
     fn marker_and_syntax(
         &mut self,
         sql_content: &str,
@@ -460,8 +428,6 @@ impl Checker<'_> {
         }
     }
 
-    /// `unchecked-query` for a call whose argument is not plain literals, unless it is
-    /// interpolated (reported as a skipped f- or t-string) or opts out with `Any`.
     fn unchecked_argument(&mut self, call: &Call, at: &At) {
         let source = self.scan.source();
         let interpolated = call.strings.iter().any(|span| {
@@ -482,8 +448,6 @@ impl Checker<'_> {
         }
     }
 
-    /// Why a query has untyped columns (the `name` rules), at the name when the query
-    /// knows where it is written in the `literals`, else at the query.
     fn name_diagnostics(&mut self, query: &str, at: &At, literals: &[Range<usize>]) {
         let enabled = self.rules.enabled().intersects(SQL_RULES);
         if !enabled {
@@ -543,8 +507,6 @@ impl Checker<'_> {
         }
     }
 
-    /// `select-star` and `select-star-no-schema`: a `*` or `t.*` that shapes the result.
-    /// With a schema, a query in one literal is fixed by expanding the star.
     fn select_star(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let stars = self.analysis(query).parsed.result_stars();
         let (dialect, schema) = route(query, self.options.dialect.name(), self.options.schema);
@@ -560,14 +522,10 @@ impl Checker<'_> {
         self.report_fix(rule, message, at, fix.into_iter().collect());
     }
 
-    /// The row type of marked string content, from the name diagnostics' analysis when
-    /// it ran.
     fn infer(&self, sql_content: &str) -> Option<String> {
         self.analysis(&marked_query(sql_content)?).row_type.clone()
     }
 
-    /// Why a query has no row type, and what to do about it: the first name or construct
-    /// the analyzer could not type, else the untyped columns.
     fn untyped_cause(&self, query: &str) -> String {
         let (_, schema) = route(query, self.options.dialect.name(), self.options.schema);
         let has_schema = schema.is_some_and(|schema| !schema.is_empty());
@@ -601,12 +559,10 @@ impl Checker<'_> {
         }
     }
 
-    /// An inferred row type as the module spells it.
     fn spell(&self, row_type: String) -> String {
         unqualify(&self.spelling.respell(row_type), &self.imported)
     }
 
-    /// `untyped-query`, `stale-type` and the literal rules, against the inferred row type.
     fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let written = call.row_type(self.scan.source());
         let annotated = without_none(written).unwrap_or(written);
@@ -633,7 +589,6 @@ impl Checker<'_> {
         let untyped_name = self.options.style.untyped_name();
         if annotated == untyped_name {
             let untyped = format!("{wrapper}[{untyped_name}]");
-            // A `*` the schema cannot resolve infers no type, so none is guessed.
             let current = self.infer(sql_content).map(|current| self.spell(current));
             let message = match &current {
                 Some(current) => {
@@ -710,7 +665,6 @@ impl Checker<'_> {
 
     fn finish(mut self) -> Vec<Diagnostic> {
         self.diagnostics.sort_by_key(|d| d.line);
-        // One report per line, rule and message, with the fixes of all of them.
         self.diagnostics.dedup_by(|later, kept| {
             let same =
                 later.line == kept.line && later.rule == kept.rule && later.message == kept.message;
@@ -723,7 +677,6 @@ impl Checker<'_> {
     }
 }
 
-/// Whether the literal at `at` is the first argument of a psycopg `sql.SQL(...)` call.
 fn composes(source: &str, at: usize) -> bool {
     source[..at]
         .trim_end()
@@ -731,8 +684,6 @@ fn composes(source: &str, at: usize) -> bool {
         .is_some_and(|callee| callee.trim_end().ends_with(".SQL"))
 }
 
-/// The string literal at `span`, holding all of `content`, with its `*` expanded; `None`
-/// when the expansion cannot be written back in the same quotes.
 fn expanded_literal(
     source: &str,
     span: &Range<usize>,
@@ -766,7 +717,6 @@ fn expanded_literal(
     ))
 }
 
-/// A `--sql` marker line at the start of string content.
 static SQL_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
     sqlty_sql::regex(
         r"(?s)^(\s*(?:--sql|-- sql)(?:[ \t]+sqlty:[ \t]*db=[\w-]+)?(?:\\r\\n|\\n|\r?\n))(.*)",
@@ -788,7 +738,6 @@ fn skipped_message(rule: Rule) -> String {
     .to_string()
 }
 
-/// Message of `unparsed-query`, given sqlparser's error (see `analyzer::parse_error`).
 pub(crate) fn unparsed_message(error: &str) -> String {
     format!("query does not parse: {error}")
 }
@@ -829,14 +778,12 @@ pub fn select_star_finding(query: &str, dialect: &str, has_schema: bool) -> Opti
     star_finding(parse(query, dialect).result_stars(), query, has_schema)
 }
 
-/// [`select_star_finding`] of the `stars` of `query`, `None` when it does not parse.
 pub(crate) fn star_finding(
     stars: Option<Vec<String>>,
     query: &str,
     has_schema: bool,
 ) -> Option<(Rule, String)> {
     let stars = stars.unwrap_or_else(|| {
-        // A query that doesn't parse falls back to the text.
         let upper = query.to_uppercase();
         if upper.contains("SELECT *") || upper.contains("SELECT\n*") {
             vec!["SELECT *".to_string()]
@@ -903,27 +850,21 @@ pub fn query_sites(
     sites
 }
 
-/// `offsets`, ascending, for [`Call::is_any`].
 fn sorted(offsets: &[usize]) -> Vec<usize> {
     let mut offsets = offsets.to_vec();
     offsets.sort_unstable();
     offsets
 }
 
-/// Whether one of `starts`, ascending, lies in `span`.
 fn holds_start(starts: &[usize], span: &Range<usize>) -> bool {
     let first = starts.partition_point(|&start| start < span.start);
     starts.get(first).is_some_and(|&start| start < span.end)
 }
 
-/// `(line, annotation, query, annotation_span)` of a `{wrapper}[T](...)` call: see
-/// [`wrapped_queries`].
+/// `(line, annotation, query, annotation_span)` of a `{wrapper}[T](...)` call: `T` as written
+/// without `| None`, the query when its strings are literals, and the byte range of `T`.
 pub type WrappedQuery = (usize, String, Option<String>, (usize, usize));
 
-/// `(line, annotation, query, annotation_span)` for each `{wrapper}[T](...)` call; `query`
-/// is the [`marked_query`] the module's other checks analyze when a line break follows the
-/// marker, else the query after it; `None` unless the call holds
-/// a marked string literal, and `annotation_span` holds the byte offsets of `T`.
 pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
     let source = scan.source();
     scan.calls
@@ -932,8 +873,6 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
             let query = call.content(source).and_then(|content| {
                 let decoded = decode_escapes(&content);
                 let rest = after_marker(&decoded)?;
-                // The text the module's other checks analyze, so the analysis is shared;
-                // a marker its query follows on the same line is read without it.
                 Some(match strip_line_break(rest) {
                     Some(_) => format!("--sql{rest}"),
                     None => rest.trim().to_string(),
@@ -952,8 +891,6 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
         .collect()
 }
 
-/// Whether `annotated` is a builtin scalar or collection, such as `int` or `list[str]`:
-/// a driver returns each row as a tuple, a dict or an instance of a row class.
 fn is_scalar(annotated: &str) -> bool {
     let members = split_top(annotated, '|');
     members.iter().any(|member| member.trim() != "None")
@@ -978,7 +915,6 @@ fn is_scalar(annotated: &str) -> bool {
         })
 }
 
-/// The items of a `tuple[...]` type, split at its top-level commas.
 fn tuple_items(ty: &str) -> Option<Vec<&str>> {
     let inner = ty.strip_prefix("tuple[")?.strip_suffix(']')?;
     let (mut items, mut depth, mut start) = (Vec::new(), 0i32, 0);
@@ -997,7 +933,6 @@ fn tuple_items(ty: &str) -> Option<Vec<&str>> {
     Some(items)
 }
 
-/// A member of a `Literal`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Lit {
     Str(String),
@@ -1013,9 +948,6 @@ impl Lit {
     }
 }
 
-/// `annotation` with the names bound by `imported` spelled as their qualified names,
-/// as inferred row types spell them: `Decimal` is `decimal.Decimal` after
-/// `from decimal import Decimal`.
 fn qualify(annotation: &str, imported: &[(String, String)]) -> String {
     rename(annotation, |name| {
         let (head, rest) = name.find('.').map_or((name, ""), |dot| name.split_at(dot));
@@ -1024,9 +956,6 @@ fn qualify(annotation: &str, imported: &[(String, String)]) -> String {
     })
 }
 
-/// `row_type` with the qualified names of `imported` spelled as the module binds them:
-/// `decimal.Decimal` is `Decimal` after `from decimal import Decimal`. `typing` names
-/// stay qualified, as `rewrite` writes them.
 fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
     rename(row_type, |name| {
         let (binding, _) = imported.iter().find(|(_, qualified)| {
@@ -1036,7 +965,6 @@ fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
     })
 }
 
-/// `text` with each dotted name outside quotes replaced by what `renamed` gives for it.
 fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.char_indices().peekable();
@@ -1070,7 +998,6 @@ fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
     out
 }
 
-/// What makes `row_type` a form sqlty cannot check against a query: `"a union"` or `"Annotated"`.
 pub(crate) fn unchecked_form(row_type: &str) -> Option<&'static str> {
     let bare = row_type.strip_prefix("typing.").unwrap_or(row_type);
     if split_top(row_type, '|').len() > 1 || bare.starts_with("Union[") {
@@ -1082,12 +1009,10 @@ pub(crate) fn unchecked_form(row_type: &str) -> Option<&'static str> {
     }
 }
 
-/// The `unchecked-row-type` message for the row type `written`, of the [`unchecked_form`] `form`.
 pub(crate) fn unchecked_message(written: &str, form: &str) -> String {
     format!("row type {written} is {form}, which sqlty cannot check against the query")
 }
 
-/// `X` of a row type `X | None`, `None | X`, `Optional[X]` or `Union[X, None]`.
 pub(crate) fn without_none(row_type: &str) -> Option<&str> {
     let top = split_top(row_type, '|');
     let bare = row_type.strip_prefix("typing.").unwrap_or(row_type);
@@ -1123,7 +1048,6 @@ pub(crate) fn without_none(row_type: &str) -> Option<&str> {
     Some(&row_type[offset(head)..offset(tail) + tail.len()])
 }
 
-/// `text` split at `sep` outside brackets and quotes.
 fn split_top(text: &str, sep: char) -> Vec<&str> {
     let (mut parts, mut depth, mut quote, mut start) = (Vec::new(), 0i32, None, 0);
     let mut escaped = false;
@@ -1153,8 +1077,6 @@ fn split_top(text: &str, sep: char) -> Vec<&str> {
     parts
 }
 
-/// The members of a tuple item, with `Optional[X]`, `Union[A, B]` and a quoted annotation
-/// spelled out: `Optional[str]` and `"str | None"` are `["str", "None"]`.
 fn union_members(item: &str) -> Vec<&str> {
     let parts = split_top(item, '|');
     if parts.len() > 1 {
@@ -1189,8 +1111,6 @@ fn union_members(item: &str) -> Vec<&str> {
     vec![item]
 }
 
-/// `annotated` with each `Optional[X]`, `Union[A, B]` or quoted item spelled `A | B | None`,
-/// as sqlty writes it.
 fn spell_unions(annotated: &str) -> String {
     let Some(items) = tuple_items(annotated) else {
         return annotated.to_string();
@@ -1209,7 +1129,6 @@ fn spell_unions(annotated: &str) -> String {
     format!("tuple[{}]", items.join(", "))
 }
 
-/// Whether two tuple items are the same union, in any order and spelling.
 fn same_union(annotated: &str, inferred: &str) -> bool {
     let (ours, theirs) = (union_members(annotated), union_members(inferred));
     ours.iter().all(|member| theirs.contains(member))
@@ -1270,16 +1189,12 @@ fn collect_literals(
     Some(())
 }
 
-/// The values of a `Literal` annotation or inferred type, and whether it is also `None`:
-/// `Literal['a', "b"]`, `typing.Literal[1] | None`, `Optional[Literal['a']]`. Quotes,
-/// order, repeats and the module spelling do not matter. `None` for any other type.
 fn literal_set(ty: &str) -> Option<(Vec<Lit>, bool)> {
     let (mut values, mut optional, mut found) = (Vec::new(), false, false);
     collect_literals(ty, &mut values, &mut optional, &mut found)?;
     found.then_some((values, optional))
 }
 
-/// An annotated item and an inferred item that are both `Literal`s.
 struct LiteralPair {
     annotated: Vec<Lit>,
     inferred: Vec<Lit>,
@@ -1296,9 +1211,6 @@ fn literal_pair(annotated: &str, inferred: &str) -> Option<LiteralPair> {
     })
 }
 
-/// `literal-mismatch` and `redundant-literal` for the `Literal` items of a `tuple[...]`
-/// annotation, against the inferred row type. Items whose nullability differs are
-/// `stale-type`'s.
 fn literal_findings(annotated: &str, inferred: &str) -> Vec<(Rule, String)> {
     let (Some(ours), Some(theirs)) = (tuple_items(annotated), tuple_items(inferred)) else {
         return Vec::new();
@@ -1349,8 +1261,6 @@ fn literal_findings(annotated: &str, inferred: &str) -> Vec<(Rule, String)> {
     found
 }
 
-/// Whether the annotation `a` is the `str` or `int` that an inferred `typing.Literal[...]`
-/// item `i` (optionally `| None`) is a subtype of: less precise, but not stale.
 fn covers_literal(a: &str, i: &str) -> bool {
     let (core, optional) = match i.strip_suffix(" | None") {
         Some(core) => (core, true),
@@ -1367,12 +1277,6 @@ fn covers_literal(a: &str, i: &str) -> bool {
     a == base || (optional && a.strip_suffix(" | None") == Some(base))
 }
 
-/// Whether `annotated` is `inferred`, narrows a `typing.Any` item to any type, or
-/// parametrises some of its generics (`tuple[int, list[str]]` for `tuple[int, list]`
-/// or `tuple[int, list[int]]`), or is the `str` / `int` of an inferred `Literal`, so it is
-/// not stale.
-///
-/// Element types are not checked.
 pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
     fn balanced(args: &str) -> bool {
         let mut depth = 0i32;
@@ -1405,8 +1309,6 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
     }
 }
 
-/// Whether every row of the inferred `tuple[...]` is a row of the annotated one: `str | None`
-/// admits `str`, `str` admits `Literal['a']`, and `object` or `typing.Any` admit anything.
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {
     fn literal_class(member: &str) -> Option<&'static str> {
         let values = member
@@ -1470,6 +1372,22 @@ mod tests {
         super::check_source(source, &options, rules, any_calls)
     }
 
+    fn check_pg(source: &str) -> Vec<Diagnostic> {
+        check_source(
+            source,
+            "postgres",
+            None,
+            &RuleConfig::default(),
+            None,
+            false,
+            &[],
+        )
+    }
+
+    fn of_rule(diags: &[Diagnostic], rule: Rule) -> Vec<&Diagnostic> {
+        diags.iter().filter(|d| d.rule == rule).collect()
+    }
+
     fn override_rule(rule: &str, severity: &str) -> RuleConfig {
         let overrides = HashMap::from([(rule.to_string(), severity.to_string())]);
         RuleConfig::from_overrides(Some(overrides)).unwrap()
@@ -1509,16 +1427,7 @@ mod tests {
 
     #[test]
     fn test_detects_stale_rewrite() {
-        let source = r#"q = "--sql\nSELECT 1::INTEGER""#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
+        let diags = check_pg(r#"q = "--sql\nSELECT 1::INTEGER""#);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].rule, Rule::StaleRewrite);
     }
@@ -1560,18 +1469,8 @@ mod tests {
             ),
             ("q = '  --sql\\nSELECT 1'", 1),
         ] {
-            let diags = check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &[],
-            );
-            let lines: Vec<usize> = diags
+            let lines: Vec<usize> = of_rule(&check_pg(source), Rule::StaleRewrite)
                 .iter()
-                .filter(|d| d.rule == Rule::StaleRewrite)
                 .map(|d| d.line)
                 .collect();
             assert_eq!(lines, vec![line], "{source}");
@@ -1584,17 +1483,8 @@ mod tests {
             r#"q = "--sql SELECT 1::INTEGER""#,
             r#"q = "--sql\nDROP TABLE t""#,
         ] {
-            let diags = check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &[],
-            );
             assert!(
-                diags.iter().all(|d| d.rule != Rule::StaleRewrite),
+                of_rule(&check_pg(source), Rule::StaleRewrite).is_empty(),
                 "{source}"
             );
         }
@@ -1603,16 +1493,7 @@ mod tests {
     #[test]
     fn test_untyped_rows_are_stale_with_sentinel() {
         let source = r#"q = "--sql\nSELECT x, y FROM pairs""#;
-        assert!(check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[]
-        )
-        .is_empty());
+        assert!(check_pg(source).is_empty());
         let diags = check_source(
             source,
             "postgres",
@@ -1627,39 +1508,15 @@ mod tests {
 
     #[test]
     fn test_clean_no_stale() {
-        let source = r#"q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
+        let diags = check_pg(r#"q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#);
+        assert!(of_rule(&diags, Rule::StaleRewrite).is_empty());
+        assert!(of_rule(&diags, Rule::InlineSqlComment).is_empty());
     }
 
     #[test]
     fn test_detects_stale_type() {
-        let source = r#"q = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM t")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let narrow: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::NarrowType)
-            .collect();
+        let diags = check_pg(r#"q = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM t")"#);
+        let narrow = of_rule(&diags, Rule::NarrowType);
         assert_eq!(narrow.len(), 1);
         assert!(narrow[0].message.contains("tuple[int]"));
     }
@@ -1701,169 +1558,85 @@ mod tests {
 
     #[test]
     fn test_parametrised_tuple_item_is_not_stale() {
-        let source =
-            r#"q = SQL[tuple[int, list[str]]]("--sql\nSELECT 1::INTEGER, t::TEXT[] FROM t")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
+        let diags = check_pg(
+            r#"q = SQL[tuple[int, list[str]]]("--sql\nSELECT 1::INTEGER, t::TEXT[] FROM t")"#,
         );
-        assert!(diags.iter().all(|d| d.rule != Rule::StaleType));
-        assert!(refines_tuple("tuple[int, list[str]]", "tuple[int, list]"));
-        assert!(!refines_tuple("tuple[str, list[str]]", "tuple[int, list]"));
-        assert!(!refines_tuple("tuple[int, list[str]]", "tuple[int, li]"));
-        assert!(!refines_tuple("tuple[int[str]]", "tuple[int]"));
-        assert!(!refines_tuple("tuple[[int]]", "tuple[]"));
-        assert!(!refines_tuple(
-            "tuple[int, list[str] | str]",
-            "tuple[int, list]"
-        ));
-        assert!(!refines_tuple(
-            "tuple[list[str] | list[int]]",
-            "tuple[list]"
-        ));
-        assert!(!refines_tuple(
-            "tuple[int, list[str] | None]",
-            "tuple[int, list]"
-        ));
-        assert!(!refines_tuple("tuple[int, list[str]]", "tuple[int]"));
-        assert!(!refines_tuple("list[str]", "list"));
-        assert!(refines_tuple(
-            "tuple[dict[str, list[int]], int]",
-            "tuple[dict, int]"
-        ));
-        assert!(refines_tuple("tuple[list[list[int]]]", "tuple[list]"));
-        assert!(refines_tuple("tuple[list[str]]", "tuple[list[int]]"));
-        assert!(!refines_tuple("tuple[set[str]]", "tuple[list[int]]"));
-        assert!(refines_tuple(
-            "tuple[list[str], dict]",
-            "tuple[typing.Any, dict]"
-        ));
-        assert!(!refines_tuple("tuple[int]", "tuple[typing.Any, dict]"));
+        assert!(of_rule(&diags, Rule::StaleType).is_empty());
+        for (annotated, inferred, refines) in [
+            ("tuple[int, list[str]]", "tuple[int, list]", true),
+            ("tuple[str, list[str]]", "tuple[int, list]", false),
+            ("tuple[int, list[str]]", "tuple[int, li]", false),
+            ("tuple[int[str]]", "tuple[int]", false),
+            ("tuple[[int]]", "tuple[]", false),
+            ("tuple[int, list[str] | str]", "tuple[int, list]", false),
+            ("tuple[list[str] | list[int]]", "tuple[list]", false),
+            ("tuple[int, list[str] | None]", "tuple[int, list]", false),
+            ("tuple[int, list[str]]", "tuple[int]", false),
+            ("list[str]", "list", false),
+            ("tuple[dict[str, list[int]], int]", "tuple[dict, int]", true),
+            ("tuple[list[list[int]]]", "tuple[list]", true),
+            ("tuple[list[str]]", "tuple[list[int]]", true),
+            ("tuple[set[str]]", "tuple[list[int]]", false),
+            ("tuple[list[str], dict]", "tuple[typing.Any, dict]", true),
+            ("tuple[int]", "tuple[typing.Any, dict]", false),
+        ] {
+            assert_eq!(
+                refines_tuple(annotated, inferred),
+                refines,
+                "{annotated} {inferred}"
+            );
+        }
     }
 
     #[test]
     fn test_rule_override_ignore() {
         let source = r#"q = "--sql SELECT 1::INTEGER""#;
-        let rules = override_rule("stale-rewrite", "ignore");
-        let diags = check_source(source, "postgres", None, &rules, None, false, &[]);
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
+        for (name, rule) in [
+            ("stale-rewrite", Rule::StaleRewrite),
+            ("inline-sql-comment", Rule::InlineSqlComment),
+        ] {
+            let rules = override_rule(name, "ignore");
+            let diags = check_source(source, "postgres", None, &rules, None, false, &[]);
+            assert!(of_rule(&diags, rule).is_empty(), "{name}");
+        }
     }
 
     #[test]
-    fn test_detects_inline_sql_comment_unwrapped() {
-        let source = r#"q = "--sql SELECT 1::INTEGER""#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert_eq!(inline.len(), 1);
-        assert!(inline[0].message.contains("SQL comment"));
+    fn test_detects_inline_sql_comment() {
+        for source in [
+            r#"q = "--sql SELECT 1::INTEGER""#,
+            r#"q = SQL[tuple[int]]("--sql SELECT 1::INTEGER")"#,
+        ] {
+            let diags = check_pg(source);
+            let inline = of_rule(&diags, Rule::InlineSqlComment);
+            assert_eq!(inline.len(), 1, "{source}");
+            assert!(inline[0].message.contains("SQL comment"), "{source}");
+        }
     }
 
     #[test]
-    fn test_no_inline_sql_comment_with_newline() {
-        let source = r#"q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert!(inline.is_empty());
-    }
-
-    #[test]
-    fn test_detects_inline_sql_comment_wrapped() {
-        let source = r#"q = SQL[tuple[int]]("--sql SELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert_eq!(inline.len(), 1);
-    }
-
-    #[test]
-    fn test_inline_sql_comment_ignored_when_disabled() {
-        let source = r#"q = "--sql SELECT 1::INTEGER""#;
-        let rules = override_rule("inline-sql-comment", "ignore");
-        let diags = check_source(source, "postgres", None, &rules, None, false, &[]);
-        let inline: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::InlineSqlComment)
-            .collect();
-        assert!(inline.is_empty());
-    }
-
-    #[test]
-    fn test_check_with_alias_import_style() {
-        let source = r#"q = Q[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            Some("from sqlty import SQL as Q"),
-            false,
-            &[],
-        );
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
-    }
-
-    #[test]
-    fn test_check_with_module_import_style() {
-        let source = r#"q = sqlty.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            Some("import sqlty"),
-            false,
-            &[],
-        );
-        let stale_rewrites: Vec<_> = diags
-            .iter()
-            .filter(|d| d.rule == Rule::StaleRewrite)
-            .collect();
-        assert!(stale_rewrites.is_empty());
+    fn test_check_with_alias_and_module_import_style() {
+        for (source, style) in [
+            (
+                r#"q = Q[tuple[int]]("--sql\nSELECT 1::INTEGER")"#,
+                "from sqlty import SQL as Q",
+            ),
+            (
+                r#"q = sqlty.SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#,
+                "import sqlty",
+            ),
+        ] {
+            let diags = check_source(
+                source,
+                "postgres",
+                None,
+                &RuleConfig::default(),
+                Some(style),
+                false,
+                &[],
+            );
+            assert!(of_rule(&diags, Rule::StaleRewrite).is_empty(), "{style}");
+        }
     }
 
     #[test]
@@ -1900,23 +1673,6 @@ mod tests {
     }
 
     #[test]
-    fn test_untyped_query() {
-        let source = r#"q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")"#;
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].rule, Rule::UntypedQuery);
-        assert!(diags[0].message.contains("add casts"));
-    }
-
-    #[test]
     fn test_untyped_query_now_inferable() {
         let source = r#"q = sqlty.SQL[sqlty.UNTYPED]("--sql\nSELECT 1::INTEGER")"#;
         let diags = check_source(
@@ -1944,30 +1700,17 @@ mod tests {
             .take(2)
             .collect();
         let lines = |diags: Vec<Diagnostic>| diags.into_iter().map(|d| d.line).collect::<Vec<_>>();
-        assert_eq!(
-            lines(check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &any
-            )),
-            [3]
+        let with_any = check_source(
+            source,
+            "postgres",
+            None,
+            &RuleConfig::default(),
+            None,
+            false,
+            &any,
         );
-        assert_eq!(
-            lines(check_source(
-                source,
-                "postgres",
-                None,
-                &RuleConfig::default(),
-                None,
-                false,
-                &[]
-            )),
-            [1, 2, 3]
-        );
+        assert_eq!(lines(with_any), [3]);
+        assert_eq!(lines(check_pg(source)), [1, 2, 3]);
         let sites = query_sites(source, &ImportStyle::default(), &any);
         assert_eq!(sites.iter().map(|s| s.0).collect::<Vec<_>>(), [3]);
     }
@@ -1975,18 +1718,10 @@ mod tests {
     #[test]
     fn test_skipped_and_unchecked_queries() {
         let source = "a = (\"--sql\\nSELECT 1 \"\n     f\"AS n{x}\")\nb = SQL[T](\"--sql\\nSELECT 1\" + x)\nc = r\"--sql\\nSELECT 1\"\n";
-        let diags: Vec<(Rule, usize)> = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        )
-        .into_iter()
-        .map(|d| (d.rule, d.line))
-        .collect();
+        let diags: Vec<(Rule, usize)> = check_pg(source)
+            .into_iter()
+            .map(|d| (d.rule, d.line))
+            .collect();
         assert_eq!(
             diags,
             vec![
@@ -2000,15 +1735,7 @@ mod tests {
     #[test]
     fn test_every_wrapper_on_a_line() {
         let source = "a, b = SQL[tuple[int]](\"--sql\\nSELECT 1\"), SQL[tuple[int]](\"--sql\\nSELECT 'x'::TEXT\")";
-        let diags = check_source(
-            source,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
+        let diags = check_pg(source);
         assert_eq!(diags.len(), 1);
         assert_eq!(
             diags[0].message,
