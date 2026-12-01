@@ -9,7 +9,7 @@ keywords:
   - "Cornucopia"
   - "Squirrel"
   - "typed SQL"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # Typed SQL in other languages
@@ -55,6 +55,6 @@ No. SQLTy checks Python, and Go in preview. Rust support is tracked in
 
 ## Sources
 
-READMEs and docs, read 2026-11-29: jooq.org; sqldelight.github.io (2.4.0); typelevel.org/doobie
-(1.0.0-RC14, "Checking" chapter); Hackage postgresql-typed 0.6.2.5 (2023-11-09);
+READMEs and docs, read 2026-12-01: jooq.org; sqldelight.github.io (2.4.1); typelevel.org/doobie
+(1.0.0-RC14, "Checking" chapter); Hackage postgresql-typed 0.6.2.7 (2026-08-21);
 cornucopia-rs.github.io; squirrel.hexdocs.pm (4.7.0).

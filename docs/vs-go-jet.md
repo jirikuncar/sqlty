@@ -7,7 +7,7 @@ keywords:
   - "Go query builder"
   - "typed SQL Go"
   - "go vet SQL"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs go-jet
@@ -53,4 +53,4 @@ No. SQLTy checks SQL strings in `sqlty.SQL[R, P]` constants and pgx calls, not b
 
 ## Sources
 
-- [go-jet](https://github.com/go-jet/jet) 2.16.1 README; run on PostgreSQL 16 (2026-11-27)
+- [go-jet](https://github.com/go-jet/jet) 2.16.1 README; still the latest release (2026-12-01); run on PostgreSQL 16 (2026-11-27)

@@ -6,7 +6,7 @@ keywords:
   - "asyncpg types"
   - "typed asyncpg queries"
   - "static SQL checks"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs asyncpg_typed
@@ -19,7 +19,7 @@ and checks them statically, before the code runs and without a database.
 
 ## Quick comparison
 
-| | asyncpg_typed 0.1.7 | SQLTy 0.9 |
+| | asyncpg_typed 0.1.7 | SQLTy 0.10 |
 |---|---|---|
 | Types come from | Annotations you write | Casts or a schema; `sqlty rewrite` writes them |
 | Checked | At runtime, on every call, against the live server | Statically, with no database |
@@ -83,5 +83,5 @@ through those helpers.
 
 ## Sources
 
-- [asyncpg_typed](https://github.com/hunyadi/asyncpg_typed) 0.1.7 (PyPI, 2026-11-29)
-- Run hands-on with sqlty 0.4.0 (2026-11-07); facts rechecked against the SQLTy 0.9.0 docs (2026-11-29)
+- [asyncpg_typed](https://github.com/hunyadi/asyncpg_typed) 0.1.7 (PyPI, 2026-12-01)
+- Run hands-on with sqlty 0.4.0 (2026-11-07); facts rechecked against the SQLTy 0.10.0 docs (2026-12-01)

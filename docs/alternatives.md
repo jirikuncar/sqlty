@@ -6,7 +6,7 @@ keywords:
   - "typed SQL tools"
   - "SQL type checker comparison"
   - "Python SQL linter"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # Comparisons

@@ -6,7 +6,7 @@ keywords:
   - "Django cursor types"
   - "Django ORM alternative"
   - "typed raw SQL Python"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs Django ORM
@@ -19,7 +19,7 @@ SQLite, and the report is regenerated weekly.
 
 ## Quick comparison
 
-| | Django ORM 6.1 | SQLTy 0.9 |
+| | Django ORM 6.1 | SQLTy 0.10 |
 |---|---|---|
 | You write | Model querysets | SQL strings |
 | Types | Model fields; querysets are typed through django-stubs | Inferred from `CREATE TABLE` and casts |
@@ -58,5 +58,5 @@ Not directly. It needs SQL DDL, such as a `pg_dump --schema-only` or the output 
 
 ## Sources
 
-- Django 6.1.3; `scripts/compat/reports/django.md` in the SQLTy repository: 81 match, 19 differ, 2 SQLTy gaps
+- Django 6.1.3 (2026-12-01); `scripts/compat/reports/django.md` in the SQLTy repository: 81 match, 19 differ, 2 SQLTy gaps
 - [Execute raw SQL: Django](guide/execute-raw-sql.md)
