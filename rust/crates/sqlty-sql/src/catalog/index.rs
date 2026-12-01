@@ -122,15 +122,13 @@ impl Catalog {
             if schemas[..i].contains(schema) || keys.len() == limit {
                 continue;
             }
-            keys.extend(
-                sorted
-                    .matching(&prefix, Some(schema), &self.search_path, limit - keys.len())
-                    .into_iter()
-                    .filter(|key| {
-                        let (schema, name) = split(key);
-                        sorted.visible(schema, name, &self.search_path)
-                    }),
-            );
+            keys.extend(sorted.matching(
+                &prefix,
+                Some(schema),
+                &self.search_path,
+                Visible::Only,
+                limit - keys.len(),
+            ));
         }
         keys.into_iter().map(|key| self.relation_ref(key)).collect()
     }
@@ -177,7 +175,13 @@ impl Catalog {
             .filter(|_| self.postgres)
             .map(|schema| self.fold_typed(schema));
         sorted
-            .matching(&prefix, schema.as_deref(), &self.search_path, limit)
+            .matching(
+                &prefix,
+                schema.as_deref(),
+                &self.search_path,
+                Visible::Unqualified,
+                limit,
+            )
             .into_iter()
             .map(|key| self.name_ref(key))
     }
@@ -244,6 +248,7 @@ impl Sorted {
         prefix: &str,
         schema: Option<&str>,
         path: &[String],
+        visible: Visible,
         limit: usize,
     ) -> Vec<&str> {
         let (sorted, start) = match schema {
@@ -268,7 +273,8 @@ impl Sorted {
             if !name.starts_with(prefix) || schema.is_some_and(|schema| schema != key_schema) {
                 break;
             }
-            if schema.is_some() || self.visible(key_schema, name, path) {
+            let checked = visible == Visible::Only || schema.is_none();
+            if !checked || self.visible(key_schema, name, path) {
                 found.push(&**key);
             }
         }
@@ -287,6 +293,12 @@ impl Sorted {
             .binary_search_by(|key| split(key).cmp(&(schema, name)))
             .is_ok()
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Visible {
+    Only,
+    Unqualified,
 }
 
 pub(super) fn shape(relation: &Relation) -> Option<Columns<'_>> {
@@ -370,6 +382,15 @@ mod tests {
         assert_eq!(
             names(&found),
             ["app.users:Table", "public.user_roles:Table"]
+        );
+        let c = pg("CREATE SCHEMA app; SET search_path TO app, public;
+            CREATE TABLE a1 (id int); CREATE TABLE a2 (id int);
+            CREATE TABLE public.a1 (id int); CREATE TABLE public.a2 (id int);
+            CREATE TABLE public.a3 (id int); CREATE TABLE public.a4 (id int);");
+        let found = c.visible_relations_with_prefix("a", 3);
+        assert_eq!(
+            names(&found),
+            ["app.a1:Table", "app.a2:Table", "public.a3:Table"]
         );
     }
 
