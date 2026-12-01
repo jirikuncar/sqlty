@@ -23,13 +23,14 @@ APPS = {
     },
     "node": {
         "sqlty + postgres.js": ["node", "app_sqlty.ts"],
-        "Kysely + pg": ["node", "app_kysely.ts"],
         "Prisma + pg": ["node", "app_prisma.ts"],
+        "TypeORM + pg": ["node", "app_typeorm.ts"],
+        "Drizzle + pg": ["node", "app_drizzle.ts"],
     },
     "go": {
         "sqlty + pgx": ["bin/sqlty"],
-        "sqlc + pgx": ["bin/sqlc"],
         "GORM + pgx": ["bin/gorm"],
+        "ent + pgx": ["bin/ent"],
     },
 }
 
