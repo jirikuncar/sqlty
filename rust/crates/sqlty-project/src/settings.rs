@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rayon::prelude::*;
+
 use sqlty_python::config;
 use sqlty_python::project::{self, Discovery, Files, Matched, Route, Router};
 use sqlty_python::queries;
@@ -125,7 +127,35 @@ impl Schemas {
         if let Some(found) = self.lock().get(&key) {
             return Ok(Arc::clone(found));
         }
-        let (schema, skipped) = loaded_schema(text, dialect, types)?;
+        let loaded = loaded_schema(text, dialect, types)?;
+        Ok(self.store(key, loaded))
+    }
+
+    fn prefetch(&self, keys: Vec<LoadKey>) {
+        let mut seen = HashSet::new();
+        let missing: Vec<LoadKey> = keys
+            .into_iter()
+            .filter(|key| !self.lock().contains_key(key) && seen.insert(key.clone()))
+            .collect();
+        let loaded: Vec<_> = crate::workspace::pool().install(|| {
+            missing
+                .par_iter()
+                .map(|(text, dialect, types)| loaded_schema(text, dialect, types))
+                .collect()
+        });
+        for (key, loaded) in missing.into_iter().zip(loaded) {
+            if let Ok(loaded) = loaded {
+                self.store(key, loaded);
+            }
+        }
+    }
+
+    fn store(
+        &self,
+        key: LoadKey,
+        (schema, skipped): (Schema, Vec<analyzer::SkippedObject>),
+    ) -> Schema {
+        let dialect = key.1;
         if !dialect
             .parse::<sqlty_sql::Dialect>()
             .is_ok_and(sqlty_sql::Dialect::checks_names)
@@ -146,7 +176,7 @@ impl Schemas {
             });
         }
         self.lock().insert(key, Arc::clone(&schema));
-        Ok(schema)
+        schema
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<LoadKey, Schema>> {
@@ -249,6 +279,18 @@ impl Directory {
             let types = own_types(&merged, settings.dialect);
             named.push((name.clone(), settings, schema, types));
         }
+        schemas.prefetch(
+            named
+                .iter()
+                .filter_map(|(_, settings, schema, types)| {
+                    Some((
+                        schema.as_ref()?.text.clone(),
+                        settings.dialect,
+                        types.clone(),
+                    ))
+                })
+                .collect(),
+        );
         let plain: Vec<(String, &'static str, Option<Schema>)> = named
             .iter()
             .map(|(name, settings, schema, types)| {
