@@ -14,7 +14,7 @@ def main(argv: list[str] | None = None) -> None:
     hard_exit = argv is None
     args = sys.argv[1:] if argv is None else argv
     try:
-        code = cli(["sqlty", *args])
+        code = cli(["sqlty", *args], exits=hard_exit)
         sys.stdout.flush()
     except BrokenPipeError:
         _discard_stdout()

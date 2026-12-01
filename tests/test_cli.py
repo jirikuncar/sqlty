@@ -2117,6 +2117,19 @@ def test_rust_cli_raises_what_its_streams_raise(monkeypatch) -> None:
         cli(["sqlty", "rule"])
 
 
+def test_a_check_that_exits_next_reports_the_same(tmp_path, capsys) -> None:
+    from sqlty._core import cli
+
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);\n")
+    (tmp_path / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    argv = ["sqlty", "check", "--schema", str(tmp_path / "schema.sql"), str(tmp_path)]
+
+    found = [(cli(argv, exits=exits), capsys.readouterr()) for exits in (False, True)]
+
+    assert found[0] == found[1]
+    assert found[0][0] == 1
+
+
 @pytest.mark.parametrize(
     ("files", "argv", "message"),
     [
