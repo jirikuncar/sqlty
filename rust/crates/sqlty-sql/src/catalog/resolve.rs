@@ -419,16 +419,23 @@ impl<'a> Resolver<'a> {
         checked: Checks<'_>,
     ) -> SchemaColumn {
         let resolved = self.resolve(ty);
+        let overridden = resolved.python_type.is_some();
         let python_type = checked.apply(
             resolved.python_type,
             &resolved.sql_type,
             resolved.allowed_values.is_some(),
         );
+        let values = literal_values(python_type.as_deref());
+        let checked = checked
+            .padded(&resolved.sql_type)
+            .filter(|_| values.is_none() && !overridden)
+            .map(Arc::from);
         SchemaColumn {
             name: name.to_string(),
             ident: ident.to_string(),
             sql_type: resolved.sql_type,
-            values: literal_values(python_type.as_deref()),
+            values,
+            checked,
             python_type,
             not_null,
             has_default,
@@ -474,6 +481,7 @@ impl<'a> Resolver<'a> {
                             if let Some(python) = self.overrides.for_column(key, &c.name) {
                                 column.python_type = Some(python.to_string());
                                 column.values = None;
+                                column.checked = None;
                                 column.allowed_values = None;
                             }
                             column
@@ -656,6 +664,7 @@ fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
         foreign_key: false,
         allowed_values: None,
         values: column.values.clone(),
+        checked: None,
         invisible: false,
     }
 }

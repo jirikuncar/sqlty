@@ -67,7 +67,7 @@ pub(super) struct Checks<'a> {
     pub(super) collated: bool,
 }
 
-impl Checks<'_> {
+impl<'a> Checks<'a> {
     pub(super) fn apply(
         self,
         python: Option<String>,
@@ -78,6 +78,11 @@ impl Checks<'_> {
             return None;
         }
         narrowed(python, sql_type, self.values)
+    }
+
+    pub(super) fn padded(self, sql_type: &str) -> Option<&'a [Value]> {
+        let name = sql_type.split(['(', '<']).next().unwrap_or_default().trim();
+        self.values.filter(|_| name == "CHAR" && !self.collated)
     }
 }
 
