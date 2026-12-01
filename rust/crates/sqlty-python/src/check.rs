@@ -24,8 +24,8 @@ use crate::index::HelperIndex;
 use crate::rewriter::ImportStyle;
 use crate::rows::Reported;
 use crate::rows::{
-    alias_target, bind, row_queries, row_shape, value_diagnostics, Check, Found, RowQuery,
-    RowShape, Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, Found, RowQuery, RowShape,
+    Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
@@ -1169,11 +1169,10 @@ impl<'a> Module<'a, '_> {
             {
                 continue;
             }
-            let query = bind(
-                call.query.as_deref(),
-                call.params.as_deref(),
-                self.dialect(),
-            );
+            let query = self
+                .ctx
+                .analyses
+                .bind(call.query.as_deref(), call.params.as_deref());
             let Some(columns) = self.ctx.columns(query.as_deref()) else {
                 continue;
             };
@@ -1517,7 +1516,6 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         return out;
     }
 
-    let dialect = options.dialect.name();
     let rows: Vec<Option<String>> = found
         .iter()
         .filter(|call| call.query.is_some())
@@ -1532,7 +1530,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             Some((
                 call.line,
                 row.clone(),
-                bind(call.query.as_deref(), call.params.as_deref(), dialect),
+                analyses.bind(call.query.as_deref(), call.params.as_deref()),
                 (node.start().to_usize(), node.end().to_usize()),
             ))
         })
