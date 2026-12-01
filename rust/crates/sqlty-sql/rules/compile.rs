@@ -1080,7 +1080,6 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
     }
     out.push_str("];\n\n");
     out.push_str("/// The rules of `op`, in the order they are tried.\n");
-    out.push_str("#[allow(clippy::unneeded_struct_pattern)]\n");
     out.push_str("pub(crate) fn binary_rules(op: &BinaryOperator) -> &'static [BinaryRule] {\n");
     out.push_str("    match op {\n");
     let mut custom = Vec::new();
@@ -1095,7 +1094,7 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             None => {
                 let _ = writeln!(
                     out,
-                    "        BinaryOperator::{op} {{ .. }} => &BINARY_RULES[{start}..{end}], // {}",
+                    "        BinaryOperator::{op} => &BINARY_RULES[{start}..{end}], // {}",
                     entries[*start].1.def.id
                 );
             }
@@ -1113,13 +1112,12 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
     }
     out.push_str("        _ => &[],\n    }\n}\n\n");
     out.push_str("/// The rules of the prefix operator `op`, in the order they are tried.\n");
-    out.push_str("#[allow(clippy::unneeded_struct_pattern)]\n");
     out.push_str("pub(crate) fn prefix_rules(op: &UnaryOperator) -> &'static [BinaryRule] {\n");
     out.push_str("    match op {\n");
     for (variant, start, end) in prefix {
         let _ = writeln!(
             out,
-            "        UnaryOperator::{variant} {{ .. }} => &BINARY_RULES[{start}..{end}],"
+            "        UnaryOperator::{variant} => &BINARY_RULES[{start}..{end}],"
         );
     }
     out.push_str("        _ => &[],\n    }\n}\n");

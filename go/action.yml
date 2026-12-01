@@ -31,21 +31,23 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
+        TOKEN: ${{ github.token }}
       run: |
         if [[ ! $VERSION =~ ^[0-9A-Za-z.+-]+$ ]]; then echo "::error::version $VERSION is not a release"; exit 1; fi
         bin=$RUNNER_TOOL_CACHE/sqlty-vet/$VERSION/$RUNNER_ARCH
         if [[ ! -x $bin/sqlty-vet ]]; then
           if [[ $RUNNER_OS == Windows ]]; then echo "::error::sqlty-vet is built for Linux and macOS only"; exit 1; fi
           platform=$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_OS" | sed s/macos/darwin/)
-          package=cli-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH")
-          tarball=$RUNNER_TEMP/$package-$VERSION.tgz
-          curl -fsSL -o "$tarball" "https://registry.npmjs.org/@sqlty/$package/-/$package-$VERSION.tgz"
-          want=$(curl -fsSL "https://registry.npmjs.org/@sqlty/$package/$VERSION" | jq -r .dist.integrity)
-          got=sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 | tr -d '\n')
-          if [[ $got != "$want" ]]; then echo "::error::$package $VERSION: $got is not $want"; exit 1; fi
-          if ! tar -tzf "$tarball" package/bin/sqlty-vet >/dev/null 2>&1; then echo "::error::sqlty $VERSION does not ship sqlty-vet"; exit 1; fi
+          asset=sqlty-vet-$platform-$(tr '[:upper:]' '[:lower:]' <<<"$RUNNER_ARCH").tar.gz
+          tarball=$RUNNER_TEMP/$asset
+          want=$(curl -fsSL -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/jirikuncar/sqlty/releases/tags/go/v$VERSION" \
+            | jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest')
+          if [[ -z $want ]]; then echo "::error::sqlty $VERSION does not ship $asset"; exit 1; fi
+          curl -fsSL -o "$tarball" "https://github.com/jirikuncar/sqlty/releases/download/go/v$VERSION/$asset"
+          got=sha256:$(shasum -a 256 "$tarball" | cut -d' ' -f1)
+          if [[ $got != "$want" ]]; then echo "::error::$asset $VERSION: $got is not $want"; exit 1; fi
           mkdir -p "$bin"
-          tar -xzf "$tarball" -C "$bin" --strip-components=2 package/bin/sqlty-vet
+          tar -xzf "$tarball" -C "$bin" --strip-components=1
         fi
         echo "$bin" >>"$GITHUB_PATH"
         echo "path=$bin/sqlty-vet" >>"$GITHUB_OUTPUT"
