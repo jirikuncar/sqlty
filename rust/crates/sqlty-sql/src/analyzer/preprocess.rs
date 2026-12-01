@@ -278,20 +278,21 @@ pub(crate) fn parse_query(sql: &str, dialect: SqlDialect) -> Option<Vec<Statemen
 }
 
 pub(super) fn parse_input(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
-    parse_input_as_written(sql, dialect).0
+    parse_input_renumbered(sql, dialect).0
 }
 
-pub(super) fn parse_input_as_written(
+pub(super) fn parse_input_renumbered(
     sql: &str,
     dialect: SqlDialect,
-) -> (Option<Vec<Statement>>, bool) {
+) -> (Option<Vec<Statement>>, Option<Renumbered>) {
     if let Some(stmts) = parse(sql, dialect) {
-        return (Some(stmts), true);
+        return (Some(stmts), None);
     }
-    let numbered = (dialect == SqlDialect::Postgres && sql.contains('?'))
-        .then(|| parse(&numbered_placeholders(sql), dialect))
-        .flatten();
-    (numbered, false)
+    if dialect != SqlDialect::Postgres || !sql.contains('?') {
+        return (None, None);
+    }
+    let numbered = numbered_with_growth(sql);
+    (parse(&numbered.0, dialect), Some(numbered))
 }
 
 pub(super) fn quoted_end(bytes: &[u8], start: usize) -> usize {
@@ -310,17 +311,23 @@ pub(super) fn quoted_end(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-pub(super) fn numbered_placeholders(sql: &str) -> String {
+pub(super) type Renumbered = (String, Vec<(usize, usize)>);
+
+pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
     let mut n = 0;
-    QMARK
+    let mut grown = Vec::new();
+    let text = QMARK
         .replace_all(sql, |caps: &Captures| match caps.get(1) {
-            Some(_) => {
+            Some(mark) => {
                 n += 1;
-                format!("${n}")
+                let numbered = format!("${n}");
+                grown.push((mark.start(), numbered.len() - 1));
+                numbered
             }
             None => caps[0].to_string(),
         })
-        .into_owned()
+        .into_owned();
+    (text, grown)
 }
 
 pub(super) const MAX_DEPTH: usize = 1000;

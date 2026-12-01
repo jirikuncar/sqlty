@@ -1,6 +1,6 @@
 use super::input::parser_input;
 use super::preprocess::{
-    numbered_placeholders, parse_first, parse_query, sqlite_type_names, PARSES,
+    numbered_with_growth, parse_first, parse_query, sqlite_type_names, PARSES,
 };
 use super::query::Analyzer;
 use super::*;
@@ -212,10 +212,13 @@ fn test_a_query_is_parsed_once() {
 #[test]
 fn test_numbered_placeholders() {
     assert_eq!(
-        numbered_placeholders(
+        numbered_with_growth(
             "SELECT '?', \"a?\", b ?| c, d ?& e FROM t WHERE x = ? -- ?\nAND y = ?"
         ),
-        "SELECT '?', \"a?\", b ?| c, d ?& e FROM t WHERE x = $1 -- ?\nAND y = $2"
+        (
+            "SELECT '?', \"a?\", b ?| c, d ?& e FROM t WHERE x = $1 -- ?\nAND y = $2".to_string(),
+            vec![(50, 1), (65, 1)]
+        )
     );
 }
 
@@ -541,8 +544,10 @@ fn test_name_diagnostics_underline_the_name() {
     );
     assert_eq!(
         underlined("SELECT ?, nope FROM a"),
-        [("unknown-column", None)]
+        [("unknown-column", Some("nope"))]
     );
+    let many = format!("SELECT {}nope FROM a WHERE n IN (?)", "?, ".repeat(10));
+    assert_eq!(underlined(&many), [("unknown-column", Some("nope"))]);
 }
 
 #[test]
