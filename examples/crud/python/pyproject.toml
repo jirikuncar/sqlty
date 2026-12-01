@@ -1,8 +1,0 @@
-[project]
-name = "crud"
-version = "0"
-requires-python = ">=3.14"
-dependencies = ["psycopg[binary]>=3.3", "sqlalchemy>=2.0", "sqlmodel>=0.0.27", "sqlty>=0.9"]
-
-[tool.sqlty]
-schema = "../schema.sql"

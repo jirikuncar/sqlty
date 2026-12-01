@@ -17,20 +17,20 @@ TICK = os.sysconf("SC_CLK_TCK")
 
 APPS = {
     "python": {
-        "sqlty + psycopg": [".venv/bin/python", "app_sqlty.py"],
-        "SQLAlchemy": [".venv/bin/python", "app_sqlalchemy.py"],
-        "SQLModel": [".venv/bin/python", "app_sqlmodel.py"],
+        "sqlty + psycopg": ["uv", "run", "-q", "--python", "3.14", "app_sqlty.py"],
+        "SQLAlchemy": ["uv", "run", "-q", "--python", "3.14", "app_sqlalchemy.py"],
+        "SQLModel": ["uv", "run", "-q", "--python", "3.14", "app_sqlmodel.py"],
     },
-    "node": {
+    "typescript": {
         "sqlty + postgres.js": ["node", "app_sqlty.ts"],
-        "Prisma + pg": ["node", "app_prisma.ts"],
-        "TypeORM + pg": ["node", "app_typeorm.ts"],
-        "Drizzle + pg": ["node", "app_drizzle.ts"],
+        "Prisma": ["node", "app_prisma.ts"],
+        "TypeORM": ["node", "app_typeorm.ts"],
+        "Drizzle": ["node", "app_drizzle.ts"],
     },
     "go": {
         "sqlty + pgx": ["bin/sqlty"],
-        "GORM + pgx": ["bin/gorm"],
-        "ent + pgx": ["bin/ent"],
+        "GORM": ["bin/gorm"],
+        "ent": ["bin/ent"],
     },
 }
 
@@ -44,6 +44,16 @@ def cpu_seconds(pids: list[int]) -> float:
             continue
         ticks += int(fields[11]) + int(fields[12])
     return ticks / TICK
+
+
+def leaf(pid: int) -> int:
+    while children := [
+        child
+        for task in Path(f"/proc/{pid}/task").iterdir()
+        for child in (task / "children").read_text().split()
+    ]:
+        pid = int(children[0])
+    return pid
 
 
 def rss_mib(pid: int) -> float:
@@ -73,7 +83,7 @@ def reset() -> None:
 
 
 def wait_for_port() -> None:
-    for _ in range(300):
+    for _ in range(1200):
         try:
             socket.create_connection(("127.0.0.1", PORT), timeout=0.1).close()
             return
@@ -107,19 +117,20 @@ def run(language: str, command: list[str], warmup: int, requests: int) -> dict[s
     server = subprocess.Popen([*command, str(PORT)], cwd=HERE / language, env=env)
     try:
         wait_for_port()
+        pid = leaf(server.pid)
         rng = random.Random(0)
         load(warmup, rng, [])
         db = postgres_pids()
-        app_before, db_before = cpu_seconds([server.pid]), cpu_seconds(db)
+        app_before, db_before = cpu_seconds([pid]), cpu_seconds(db)
         latencies: list[float] = []
         start = time.perf_counter()
         load(requests, rng, latencies)
         wall = time.perf_counter() - start
-        app_cpu, db_cpu = cpu_seconds([server.pid]) - app_before, cpu_seconds(db) - db_before
+        app_cpu, db_cpu = cpu_seconds([pid]) - app_before, cpu_seconds(db) - db_before
         return {
             "app_cpu_us": app_cpu / requests * 1e6,
             "db_cpu_us": db_cpu / requests * 1e6,
-            "rss_mib": rss_mib(server.pid),
+            "rss_mib": rss_mib(pid),
             "p50_us": statistics.median(latencies) * 1e6,
             "rps": requests / wall,
         }

@@ -1,6 +1,13 @@
+# /// script
+# requires-python = ">=3.14"
+# dependencies = ["fastapi>=0.120", "psycopg[binary]>=3.3", "sqlmodel>=0.0.27", "uvicorn>=0.38"]
+# ///
 import datetime
+import os
+import sys
 
-from serve import DSN, serve
+import uvicorn
+from fastapi import FastAPI, HTTPException
 from sqlalchemy import BigInteger, Column, DateTime, func
 from sqlmodel import Field, Session, SQLModel, create_engine
 
@@ -16,21 +23,31 @@ class User(SQLModel, table=True):
     )
 
 
-engine = create_engine(DSN.replace("postgresql://", "postgresql+psycopg://"))
+class NewUser(SQLModel):
+    email: str
+    name: str | None = None
 
 
-def get_user(user_id: int) -> dict[str, object] | None:
+engine = create_engine(os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+psycopg://"))
+app = FastAPI()
+
+
+@app.get("/users/{user_id}")
+def get_user(user_id: int) -> User:
     with Session(engine) as session:
-        user = session.get(User, user_id)
-        return user.model_dump(mode="json") if user else None
+        if user := session.get(User, user_id):
+            return user
+    raise HTTPException(404)
 
 
-def add_user(email: str, name: str | None) -> dict[str, object]:
+@app.post("/users", status_code=201)
+def add_user(body: NewUser) -> User:
     with Session(engine, expire_on_commit=False) as session:
-        user = User(email=email, name=name)
+        user = User.model_validate(body)
         session.add(user)
         session.commit()
-        return user.model_dump(mode="json")
+        return user
 
 
-serve(get_user, add_user)
+if __name__ == "__main__":
+    uvicorn.run(app, port=int(sys.argv[1]), log_level="warning", access_log=False)

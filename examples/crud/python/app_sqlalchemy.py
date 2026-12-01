@@ -1,6 +1,14 @@
+# /// script
+# requires-python = ">=3.14"
+# dependencies = ["fastapi>=0.120", "psycopg[binary]>=3.3", "sqlalchemy>=2.0", "uvicorn>=0.38"]
+# ///
 import datetime
+import os
+import sys
 
-from serve import DSN, serve
+import uvicorn
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import BigInteger, DateTime, create_engine, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -19,30 +27,41 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    def as_dict(self) -> dict[str, object]:
-        return {
-            "id": self.id,
-            "email": self.email,
-            "name": self.name,
-            "created_at": self.created_at,
-        }
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    name: str | None
+    created_at: datetime.datetime
 
 
-engine = create_engine(DSN.replace("postgresql://", "postgresql+psycopg://"))
+class NewUser(BaseModel):
+    email: str
+    name: str | None = None
 
 
-def get_user(user_id: int) -> dict[str, object] | None:
+engine = create_engine(os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+psycopg://"))
+app = FastAPI()
+
+
+@app.get("/users/{user_id}", response_model=UserOut)
+def get_user(user_id: int) -> User:
     with Session(engine) as session:
-        user = session.get(User, user_id)
-        return user.as_dict() if user else None
+        if user := session.get(User, user_id):
+            return user
+    raise HTTPException(404)
 
 
-def add_user(email: str, name: str | None) -> dict[str, object]:
+@app.post("/users", status_code=201, response_model=UserOut)
+def add_user(body: NewUser) -> User:
     with Session(engine, expire_on_commit=False) as session:
-        user = User(email=email, name=name)
+        user = User(email=body.email, name=body.name)
         session.add(user)
         session.commit()
-        return user.as_dict()
+        return user
 
 
-serve(get_user, add_user)
+if __name__ == "__main__":
+    uvicorn.run(app, port=int(sys.argv[1]), log_level="warning", access_log=False)
