@@ -286,6 +286,7 @@ where
         refresh: settings.highlighting && refresh_support(&params),
         requests: Arc::default(),
         completion: settings.completion,
+        edit_range: edit_range_support(&params),
         hover: settings.hover,
         signature_help: settings.signature_help,
         definition: settings.definition,
@@ -344,6 +345,7 @@ struct Shared {
     refresh: bool,
     requests: Arc<AtomicI32>,
     completion: bool,
+    edit_range: bool,
     hover: bool,
     signature_help: bool,
     definition: bool,
@@ -507,8 +509,13 @@ impl Shared {
                     .documents()
                     .get(&params.text_document_position.text_document.uri)
                     .filter(|document| self.completion && document.python)
-                    .and_then(|document| completion::complete(document, &params, &self.encoding));
-                self.send(Response::new_ok(request.id, found));
+                    .and_then(|document| {
+                        completion::complete(document, &params, &self.encoding, self.edit_range)
+                    });
+                self.send(Response {
+                    id: request.id,
+                    response_result: Ok(found.unwrap_or_default()),
+                });
             }
             GotoDefinition::METHOD => {
                 let Ok(params) = serde_json::from_value::<GotoDefinitionParams>(request.params)
@@ -714,6 +721,17 @@ fn refresh_support(params: &InitializeParams) -> bool {
         .and_then(|workspace| workspace.semantic_tokens.as_ref())
         .and_then(|tokens| tokens.refresh_support)
         .unwrap_or(false)
+}
+
+fn edit_range_support(params: &InitializeParams) -> bool {
+    params
+        .capabilities
+        .text_document
+        .as_ref()
+        .and_then(|document| document.completion.as_ref())
+        .and_then(|completion| completion.completion_list.as_ref())
+        .and_then(|list| list.item_defaults.as_ref())
+        .is_some_and(|defaults| defaults.iter().any(|name| name == "editRange"))
 }
 
 #[allow(deprecated)]
