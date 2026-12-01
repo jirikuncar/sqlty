@@ -415,8 +415,7 @@ impl Parsed {
         (columns, found)
     }
 
-    /// [`Parsed::analyze_with_diagnostics`], and whether a `%s` parameter that may be NULL
-    /// decided the nullability of a column, so binding a value to it can change the columns.
+    /// [`Parsed::analyze_with_diagnostics`], and whether binding a `%s` can change the columns.
     pub fn analyze_with_param_nulls(
         &self,
         schema: Option<&SchemaData>,
