@@ -6,8 +6,7 @@ use pyo3::prelude::*;
 use sqlty_python::project::Files;
 use sqlty_python::types::stdlib::Version;
 
-/// Run `sqlty ARGS...` (`args[0]` is the program); the exit code. `exits` says the
-/// process exits next, so check leaves its memory to the operating system.
+/// Run `sqlty ARGS...` (`args[0]` is the program); the exit code.
 #[pyfunction]
 #[pyo3(signature = (args, exits=false))]
 pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>, exits: bool) -> PyResult<i32> {
