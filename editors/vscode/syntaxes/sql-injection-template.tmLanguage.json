@@ -1,0 +1,76 @@
+{
+  "scopeName": "sqlty.sql.injection.template",
+  "injectionSelector": "L:string.template",
+  "patterns": [
+    {
+      "include": "#template"
+    }
+  ],
+  "repository": {
+    "template": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=^`|[^\\\\]`)[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=`)",
+      "patterns": [
+        {
+          "include": "#field"
+        },
+        {
+          "include": "#escape"
+        },
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|`)|$",
+          "patterns": [
+            {
+              "include": "#field"
+            }
+          ]
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=`)",
+          "patterns": [
+            {
+              "include": "#field"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=`)",
+          "patterns": [
+            {
+              "include": "#field"
+            },
+            {
+              "include": "#escape"
+            }
+          ]
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "escape": {
+      "name": "constant.character.escape.sql",
+      "match": "\\\\(?:\\r?\\n|.)"
+    },
+    "field": {
+      "patterns": [
+        {
+          "include": "source.ts#template-substitution-element"
+        }
+      ]
+    }
+  }
+}

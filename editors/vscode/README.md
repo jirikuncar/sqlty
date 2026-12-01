@@ -29,6 +29,9 @@ q = "--sql\nSELECT name FROM users WHERE id = %(id)s"  # SQL
 query = t"--sql\nSELECT name FROM users WHERE id = {user_id}"  # SQL, {user_id} as Python
 ```
 
+Highlighting in TypeScript, JavaScript, Rust and Go; checks in Python. The same marker colors
+TypeScript and JavaScript template literals, and Rust and Go strings and raw strings.
+
 In a `.sql` file that [`queries`](https://sqlty.kuncar.dev/guide/sql-files/) names, the server
 (sqlty 0.9.1 or newer) colors tables, views, schemas, aliases, CTEs and columns by what they
 resolve to in the schema. `sqlty.highlighting.enable` turns it off.

@@ -125,6 +125,48 @@ suite("sqlty", () => {
     assert.deepEqual(outside, []);
   });
 
+  const hosts = {
+    ts: {
+      keywords: "SELECT FROM WHERE AND SELECT FROM",
+      escapes: "\\n\\`\\`",
+      expressions: "id id",
+    },
+    js: {
+      keywords: "SELECT FROM WHERE AND SELECT FROM",
+      escapes: "\\n\\`\\`",
+      expressions: "id id",
+    },
+    rs: {
+      keywords: "SELECT FROM WHERE SELECT FROM SELECT FROM",
+      escapes: '\\n\\"\\"',
+      expressions: "",
+    },
+    go: { keywords: "SELECT FROM WHERE SELECT FROM", escapes: '\\n\\"\\"', expressions: "" },
+  };
+  for (const [extension, expected] of Object.entries(hosts)) {
+    test(`highlights the SQL of marked strings in .${extension} files, and no other string`, async () => {
+      const [folder] = vscode.workspace.workspaceFolders ?? [];
+      const uri = vscode.Uri.joinPath(folder.uri, `highlight.${extension}`);
+      const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>(
+        "_workbench.captureSyntaxTokens",
+        uri,
+      );
+      const sql = tokens.filter((token) => token.t.includes("meta.embedded.sql"));
+      const text = (scope: string, separator: string) =>
+        sql
+          .filter((token) => token.t.split(" ").some((name) => name.startsWith(scope)))
+          .map((token) => token.c.trim())
+          .join(separator);
+      assert.equal(text("keyword.other.sql", " "), expected.keywords);
+      assert.equal(text("constant.character.escape.sql", ""), expected.escapes);
+      assert.equal(text("variable.other.readwrite", " "), expected.expressions);
+      assert.deepEqual(
+        sql.filter((token) => /plain|bytes/.test(token.c)),
+        [],
+      );
+    });
+  }
+
   test("wraps and strips the queries of a file from the Command Palette", async () => {
     const [folder] = vscode.workspace.workspaceFolders ?? [];
     const uri = vscode.Uri.joinPath(folder.uri, "wrap.py");
