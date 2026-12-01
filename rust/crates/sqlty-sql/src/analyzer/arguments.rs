@@ -15,6 +15,9 @@ use crate::signatures::{signatures, Signature};
 
 impl Analyzer<'_> {
     pub(super) fn check_argument_counts(&self, stmt: &Statement, text: &str) {
+        if !text.contains('(') {
+            return;
+        }
         let _ = visit_expressions(stmt, |expr| {
             match expr {
                 Expr::Function(func) => self.check_arguments(func),
@@ -31,7 +34,7 @@ impl Analyzer<'_> {
         });
     }
 
-    pub(super) fn check_arguments(&self, func: &Function) {
+    fn check_arguments(&self, func: &Function) {
         let FunctionArguments::List(list) = &func.args else {
             return;
         };
