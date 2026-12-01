@@ -15,6 +15,22 @@ impl Analyzer<'_> {
         from: &[TableWithJoins],
         scope: &Scope,
     ) -> Option<Vec<Column>> {
+        let entries = self.merged_entries(from, scope)?;
+        Some(entries.into_iter().map(|entry| entry.column).collect())
+    }
+
+    pub(super) fn merged_star_references(
+        &self,
+        from: &[TableWithJoins],
+        scope: &Scope,
+    ) -> Option<Vec<(String, String)>> {
+        self.merged_entries(from, scope)?
+            .into_iter()
+            .map(|entry| Some((entry.reference?, entry.column.name)))
+            .collect()
+    }
+
+    fn merged_entries(&self, from: &[TableWithJoins], scope: &Scope) -> Option<Vec<Entry>> {
         if joined(from) > MAX_JOINED {
             return None;
         }
@@ -25,7 +41,7 @@ impl Analyzer<'_> {
             }
             columns.extend(self.joined_columns(table, from, scope)?);
         }
-        Some(columns.into_iter().map(|entry| entry.column).collect())
+        Some(columns)
     }
 
     fn joined_columns(
@@ -95,6 +111,7 @@ impl Analyzer<'_> {
                 .map(|(column, declared)| Entry {
                     column,
                     origin: Some((name.clone(), declared.nullability)),
+                    reference: Some(name.clone()),
                 })
                 .collect(),
         )
@@ -138,6 +155,9 @@ impl Analyzer<'_> {
                     ..kept.column.clone()
                 },
                 origin: None,
+                reference: matches!(side, Side::Inner | Side::Left)
+                    .then(|| from_left.reference.clone())
+                    .flatten(),
             }
         };
         let rest = |columns: &[Entry], taken: &[usize]| -> Vec<Entry> {
@@ -237,6 +257,7 @@ fn shape(join: &Join, dialect: SqlDialect) -> Shape<'_> {
 struct Entry {
     column: Column,
     origin: Option<(String, Nullability)>,
+    reference: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

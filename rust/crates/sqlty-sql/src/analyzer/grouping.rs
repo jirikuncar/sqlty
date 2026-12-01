@@ -2,7 +2,8 @@ use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, Visit, Visitor,
+    Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, TableWithJoins,
+    Visit, Visitor,
 };
 
 use super::dialect::SqlDialect;
@@ -84,7 +85,10 @@ impl Analyzer<'_> {
         }
         for item in &select.projection {
             let star = match item {
-                SelectItem::Wildcard(_) if any_merging_join(&select.from) => None,
+                SelectItem::Wildcard(_) if any_merging_join(&select.from) => {
+                    self.check_merged_star(&grouped, &select.from, scope);
+                    continue;
+                }
                 SelectItem::Wildcard(_) => Some(None),
                 SelectItem::QualifiedWildcard(
                     SelectItemQualifiedWildcardKind::ObjectName(name),
@@ -140,6 +144,26 @@ impl Analyzer<'_> {
                 if !grouped.covers(&reference, column) {
                     self.record_ungrouped(&reference, column);
                 }
+            }
+        }
+    }
+
+    fn check_merged_star(&self, grouped: &Grouped, from: &[TableWithJoins], scope: &Scope) {
+        for (reference, column) in self.merged_star_references(from, scope).unwrap_or_default() {
+            let Some(table) = scope
+                .find(&reference)
+                .and_then(|source| source.table.named())
+            else {
+                continue;
+            };
+            let columns = match self.virtual_columns(table) {
+                Some(_) => &[][..],
+                None => self.schema.table(table).unwrap_or_default(),
+            };
+            if !grouped.covers(&reference, &column)
+                && !Self::groups_primary_key(grouped, &reference, columns)
+            {
+                self.record_ungrouped(&reference, &column);
             }
         }
     }
