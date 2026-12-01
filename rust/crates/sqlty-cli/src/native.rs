@@ -279,4 +279,8 @@ impl Host for Native<'_> {
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }
+
+    fn exits(&self) -> bool {
+        true
+    }
 }
