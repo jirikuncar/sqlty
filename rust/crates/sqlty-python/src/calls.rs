@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use unicode_normalization::{is_nfkc_quick, IsNormalized};
 
 use crate::index::{module_of, HelperIndex};
 use ruff_python_ast::visitor::{walk_expr, Visitor};
@@ -469,8 +470,10 @@ pub fn helper_calls_in<'a, 't>(
     let source = facts.source;
     let text = &*source.text;
     let local = text.contains("Annotated") && text.contains("sqlty") && text.contains("SQL");
-    let imported =
-        helpers.is_some_and(|helpers| !helpers.modules.is_empty() && helpers.mentions(text));
+    let names_as_written = text.is_ascii() || is_nfkc_quick(text.chars()) == IsNormalized::Yes;
+    let imported = helpers.is_some_and(|helpers| {
+        !helpers.modules.is_empty() && (!names_as_written || helpers.mentions(text))
+    });
     if !(local || imported) {
         return Vec::new();
     }
@@ -519,7 +522,8 @@ pub fn helper_calls_in<'a, 't>(
             names.sort();
             mentions(&names)
         }
-    };
+    }
+    .filter(|_| names_as_written);
     if pattern
         .as_ref()
         .is_some_and(|pattern| only_imported(text, pattern))

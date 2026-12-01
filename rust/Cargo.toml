@@ -15,6 +15,7 @@ rust-version = "1.99"
 pyo3 = "0.30"
 sqlparser = { version = "0.64", features = ["visitor"] }
 regex = "1"
+unicode-normalization = "0.1"
 recursive = "0.1"
 rustc-hash = "2"
 mimalloc = { version = "0.1.52", default-features = false }
