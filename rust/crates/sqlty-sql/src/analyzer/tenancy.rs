@@ -5,9 +5,11 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     visit_expressions, Assignment, AssignmentTarget, BinaryOperator, Distinct, Expr, GroupByExpr,
-    Ident, InTarget, Insert, JoinConstraint, JoinOperator, ObjectName, OnConflictAction, OnInsert,
-    Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Spanned, Statement,
-    TableFactor, TableObject, TableWithJoins, Value, WildcardAdditionalOptions,
+    Ident, InTarget, Insert, JoinConstraint, JoinOperator, Merge, MergeAction, MergeClauseKind,
+    MergeInsertExpr, MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName,
+    OnConflictAction, OnInsert, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
+    SetExpr, Spanned, Statement, TableFactor, TableObject, TableWithJoins, Value,
+    WildcardAdditionalOptions,
 };
 use sqlparser::tokenizer::Span;
 
@@ -343,18 +345,7 @@ impl Analyzer<'_> {
                     "deleted from",
                 )
             }
-            Statement::Merge(merge) => {
-                let source = vec![TableWithJoins {
-                    relation: merge.source.clone(),
-                    joins: Vec::new(),
-                }];
-                let mut quiet = self.clone();
-                quiet.diag = Diagnostics::collecting();
-                let Ok((analyzer, scope)) = quiet.scope_of(&source);
-                let none = Pins::default();
-                return self
-                    .report(analyzer.unpinned(std::iter::empty(), &scope, &none, |_| "read"));
-            }
+            Statement::Merge(merge) => return self.check_tenant_merge(merge),
             _ => return,
         };
         let tables: Vec<TableWithJoins> = joined.into_iter().cloned().collect();
@@ -380,6 +371,111 @@ impl Analyzer<'_> {
         self.report(unpinned);
     }
 
+    fn check_tenant_merge(&self, merge: &Merge) {
+        let relation = |relation: &TableFactor| TableWithJoins {
+            relation: relation.clone(),
+            joins: Vec::new(),
+        };
+        let tables = [relation(&merge.table), relation(&merge.source)];
+        let mut quiet = self.clone();
+        quiet.diag = Diagnostics::collecting();
+        let Ok((analyzer, scope)) = quiet.scope_of(&tables);
+        let acts = |kind: MergeClauseKind| {
+            (merge.clauses.iter()).any(|clause| {
+                clause.clause_kind == kind
+                    && !matches!(clause.action, MergeAction::DoNothing { .. })
+            })
+        };
+        let inserts =
+            acts(MergeClauseKind::NotMatched) || acts(MergeClauseKind::NotMatchedByTarget);
+        let target = relation_name(&merge.table).into_iter().collect::<Vec<_>>();
+        let holds = match (inserts, acts(MergeClauseKind::NotMatchedBySource)) {
+            (false, false) => Holds::All,
+            (true, false) => Holds::Only(&target),
+            (false, true) => Holds::Except(&target),
+            (true, true) => Holds::Only(&[]),
+        };
+        let mut pins = Pins::default();
+        analyzer.pin_carried(&scope, &mut pins);
+        for table in &tables {
+            analyzer.read_joins(table, &scope, &mut pins);
+        }
+        for term in conjuncts(&merge.on) {
+            analyzer.read_term(term, &scope, holds, &mut pins);
+        }
+        let factors = tables.iter().flat_map(factors);
+        let target = target.first();
+        self.report(analyzer.unpinned(factors, &scope, &pins, |reference| {
+            match Some(reference) == target.map(String::as_str) {
+                true => "merged into",
+                false => "read",
+            }
+        }));
+        let TableFactor::Table { name, .. } = &merge.table else {
+            return;
+        };
+        let Some(tenant_columns) = self.tenant_columns(name) else {
+            return;
+        };
+        let short = object_name(name);
+        let reached = pins.reached();
+        let source_scope: Scope = (scope.iter())
+            .filter(|source| Some(&source.reference) != target)
+            .cloned()
+            .collect();
+        let from_source = |scope: &Scope, value: &Expr| {
+            (analyzer.tenant_node(value, scope))
+                .is_some_and(|(node, _)| Some(&node.0) != target && reached.contains(&node))
+        };
+        let tenant_table = self
+            .schema
+            .catalog()
+            .is_tenant_table(&table_key(name, self.dialect));
+        for clause in &merge.clauses {
+            match &clause.action {
+                MergeAction::Update(MergeUpdateExpr {
+                    kind: MergeUpdateKind::Set(assignments),
+                    ..
+                }) => self.check_tenant_assignments(
+                    name,
+                    &short,
+                    &tenant_columns,
+                    assignments,
+                    &|value| from_source(&scope, value),
+                ),
+                MergeAction::Insert(MergeInsertExpr {
+                    columns,
+                    kind: MergeInsertKind::Values(values),
+                    ..
+                }) if !tenant_table => {
+                    let columns = (self.listed(name, columns).into_iter())
+                        .map(Option::unwrap_or_default)
+                        .collect::<Vec<_>>();
+                    let rows = values.rows.iter().map(|row| row.iter().collect()).collect();
+                    self.check_tenant_values(
+                        name,
+                        &short,
+                        &tenant_columns,
+                        (&columns, &rows),
+                        &|value| from_source(&source_scope, value),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn tenant_columns(&self, name: &ObjectName) -> Option<Vec<&str>> {
+        let keys = self
+            .schema
+            .catalog()
+            .tenant_keys(&table_key(name, self.dialect))?;
+        let mut columns: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
+        columns.sort_unstable();
+        columns.dedup();
+        Some(columns)
+    }
+
     fn judges_tenancy(&self) -> bool {
         self.diag.enabled() && self.judges_names() && self.schema.catalog().has_tenancy()
     }
@@ -387,13 +483,10 @@ impl Analyzer<'_> {
     fn check_tenant_insert(&self, insert: &Insert, name: &ObjectName) {
         let key = table_key(name, self.dialect);
         let catalog = self.schema.catalog();
-        let Some(keys) = catalog.tenant_keys(&key) else {
+        let Some(tenant_columns) = self.tenant_columns(name) else {
             return;
         };
         let short = object_name(name);
-        let mut tenant_columns: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
-        tenant_columns.sort_unstable();
-        tenant_columns.dedup();
         if let Some(OnInsert::OnConflict(on_conflict)) = &insert.on {
             if let OnConflictAction::DoUpdate(update) = &on_conflict.action {
                 let excluded = |value: &Expr| {
@@ -435,21 +528,33 @@ impl Analyzer<'_> {
             insert.source.as_deref().map(|q| q.body.as_ref()),
             None | Some(SetExpr::Values(_))
         );
-        let tenant_value = |value: &Expr| {
-            is_parameter(value)
-                || query
-                    && matches!(
-                        strip(value),
-                        Expr::Identifier(_) | Expr::CompoundIdentifier(_)
-                    )
+        let column = |value: &Expr| {
+            query
+                && matches!(
+                    strip(value),
+                    Expr::Identifier(_) | Expr::CompoundIdentifier(_)
+                )
         };
+        self.check_tenant_values(name, &short, &tenant_columns, (&columns, &rows), &column);
+    }
+
+    fn check_tenant_values(
+        &self,
+        name: &ObjectName,
+        short: &str,
+        tenant_columns: &[&str],
+        (columns, rows): (&[String], &Vec<Vec<&Expr>>),
+        also: &dyn Fn(&Expr) -> bool,
+    ) {
         for tenant in tenant_columns {
             let at = columns
                 .iter()
                 .position(|column| column.eq_ignore_ascii_case(tenant));
             let from_parameter = at.is_some_and(|at| {
-                rows.iter()
-                    .all(|row| row.get(at).is_some_and(|value| tenant_value(value)))
+                rows.iter().all(|row| {
+                    row.get(at)
+                        .is_some_and(|value| is_parameter(value) || also(value))
+                })
             });
             if !from_parameter {
                 let _at = self.diag.at(name.span());
@@ -465,13 +570,9 @@ impl Analyzer<'_> {
         let TableFactor::Table { name, .. } = &update.table.relation else {
             return;
         };
-        let key = table_key(name, self.dialect);
-        let Some(keys) = self.schema.catalog().tenant_keys(&key) else {
+        let Some(tenant_columns) = self.tenant_columns(name) else {
             return;
         };
-        let mut tenant_columns: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
-        tenant_columns.sort_unstable();
-        tenant_columns.dedup();
         let short = object_name(name);
         self.check_tenant_assignments(name, &short, &tenant_columns, &update.assignments, &|_| {
             false

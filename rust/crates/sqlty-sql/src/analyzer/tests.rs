@@ -970,6 +970,11 @@ fn tenant_scope_reports_statements_that_do_not_pin_the_tenant_key() {
             "`{table}` is read without `{table}.{column} = <parameter>`"
         )]
     };
+    let merged = |table: &str, column: &str| {
+        vec![format!(
+            "`{table}` is merged into without `{table}.{column} = <parameter>`"
+        )]
+    };
     for sql in [
         "SELECT name FROM projects WHERE org_id = %s",
         "SELECT name FROM projects WHERE org_id IN ($1, $2)",
@@ -1010,7 +1015,7 @@ fn tenant_scope_reports_statements_that_do_not_pin_the_tenant_key() {
         "SELECT a.id FROM projects a JOIN projects b ON b.org_id = a.org_id JOIN projects c ON c.org_id = b.org_id AND c.org_id = a.org_id WHERE a.org_id = $1",
         "INSERT INTO audit_log (org_id) VALUES (1)",
         "INSERT INTO names (name) VALUES ($1)",
-        "MERGE INTO projects p USING invoices i ON p.id = i.id WHEN MATCHED THEN DELETE",
+        "MERGE INTO projects p USING invoices i ON p.org_id = i.org_id AND i.org_id = $1 WHEN MATCHED THEN DELETE",
         "SELECT i.id FROM projects p JOIN (invoices i JOIN audit_log a ON a.id = i.id) ON i.org_id = p.org_id WHERE p.org_id = $1",
         "SELECT p.id FROM projects p JOIN invoices i ON true WHERE p.org_id = $1 AND i.org_id = p.org_id",
         "SELECT p.id FROM projects p NATURAL JOIN invoices i WHERE p.org_id = $1 AND i.org_id = $1",
@@ -1168,14 +1173,66 @@ fn tenant_scope_reports_statements_that_do_not_pin_the_tenant_key() {
         ),
         (
             "WITH p AS (SELECT id, org_id FROM projects) MERGE INTO invoices i USING p ON i.project_id = p.id WHEN MATCHED THEN DELETE",
-            read("projects", "org_id"),
+            [merged("invoices", "org_id"), read("projects", "org_id")].concat(),
         ),
         (
             "MERGE INTO invoices i USING (SELECT id, org_id FROM projects) p ON i.project_id = p.id WHEN MATCHED THEN DELETE",
-            read("projects", "org_id"),
+            [merged("invoices", "org_id"), read("projects", "org_id")].concat(),
         ),
     ] {
         assert_eq!(found(sql, &orgs), expected, "{sql}");
+    }
+    let pinned = "MERGE INTO invoices i USING (SELECT id, org_id FROM projects WHERE org_id = $1) p ON i.org_id = p.org_id AND i.project_id = p.id";
+    let projects = "MERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = $1";
+    let inserted = "INSERT into `invoices` does not set `org_id` from a parameter";
+    let moved = "UPDATE of `invoices` does not set `org_id` from a parameter";
+    for (sql, expected) in [
+        (
+            format!("{pinned} WHEN MATCHED THEN UPDATE SET name = $2 WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (p.org_id, p.id)"),
+            Vec::new(),
+        ),
+        (
+            format!("{pinned} WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES ($2, id)"),
+            Vec::new(),
+        ),
+        (
+            format!("{pinned} WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (1, p.id)"),
+            vec![inserted.to_string()],
+        ),
+        (
+            format!("{pinned} WHEN NOT MATCHED BY SOURCE THEN DELETE"),
+            merged("invoices", "org_id"),
+        ),
+        (
+            format!("{projects} WHEN NOT MATCHED THEN DO NOTHING"),
+            Vec::new(),
+        ),
+        (
+            format!("{projects} WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES ($2, $3) WHEN NOT MATCHED BY SOURCE THEN DELETE"),
+            [merged("invoices", "org_id"), read("projects", "org_id")].concat(),
+        ),
+        (
+            format!("{projects} WHEN MATCHED THEN UPDATE SET org_id = p.org_id"),
+            Vec::new(),
+        ),
+        (
+            format!("{projects} WHEN MATCHED THEN UPDATE SET org_id = p.id"),
+            vec![moved.to_string()],
+        ),
+        (
+            "MERGE INTO orgs o USING (SELECT $1::TEXT AS name) n ON o.name = n.name AND o.id = $2 WHEN NOT MATCHED THEN INSERT (name) VALUES (n.name)".to_string(),
+            Vec::new(),
+        ),
+        (
+            "MERGE INTO tags t USING (SELECT $1::TEXT AS name) n ON t.name = n.name WHEN NOT MATCHED THEN INSERT (name) VALUES (n.name)".to_string(),
+            Vec::new(),
+        ),
+        (
+            "MERGE INTO (SELECT 1 AS id) t USING tags n ON t.id = n.id WHEN MATCHED THEN DELETE".to_string(),
+            Vec::new(),
+        ),
+    ] {
+        assert_eq!(found(&sql, &orgs), expected, "{sql}");
     }
     let both =
         "`sites` is read without `sites.org_id = <parameter>` and `sites.region = <parameter>`";

@@ -118,6 +118,11 @@ key column from a parameter (or, in `INSERT ... SELECT`, from a column of the qu
 which is judged itself), and an `UPDATE` or `ON CONFLICT DO UPDATE` that sets one
 sets it from a parameter or `EXCLUDED`.
 
+A `MERGE` is judged as a join of its target and source on its `ON`, except that
+`WHEN NOT MATCHED` keeps every source row and `WHEN NOT MATCHED BY SOURCE` every target
+row, as a `LEFT JOIN` does. Its `INSERT` and `UPDATE` set a tenant key from a parameter
+or a pinned tenant key of the source.
+
 ## Why is this bad?
 
 A query that forgets the tenant filter returns, changes or deletes the rows of every
@@ -189,6 +194,6 @@ still skip the policy: connect as a role that has neither.
 
 An `INSERT ... SELECT` is judged as the query it runs, and the tenant table itself may be
 inserted into freely. A recursive CTE is judged by its own body: a pin in the query that
-reads it does not reach it, so pin the key inside the CTE. So is a CTE or derived table a
-`MERGE` reads. Views and `MERGE` itself are not judged.
+reads it does not reach it, so pin the key inside the CTE. The `AND` condition of a
+`MERGE` clause does not pin a key. Views are not judged.
 The rule runs for PostgreSQL, MySQL and SQLite, the dialects whose names sqlty checks.
