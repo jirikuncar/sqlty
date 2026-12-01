@@ -221,8 +221,7 @@ def test_wasm_package_ships_what_it_exports() -> None:
         assert (package / name).is_file(), name
 
 
-# Published package, and what its README must say to be written for that package's users.
-PACKAGES = {
+README_NAMES_ITS_INSTALL = {
     "npm/sqlty/package.json": "npx @sqlty/cli",
     "npm/eslint-plugin/package.json": "@sqlty/eslint-plugin",
     "npm/wasm/package.json": "npm install @sqlty/wasm",
@@ -230,15 +229,14 @@ PACKAGES = {
 }
 
 
-@pytest.mark.parametrize("manifest", PACKAGES)
+@pytest.mark.parametrize("manifest", README_NAMES_ITS_INSTALL)
 def test_every_package_has_its_own_readme_and_keywords(manifest: str) -> None:
     package = json.loads((ROOT / manifest).read_text())
     readme = (ROOT / manifest).with_name("README.md").read_text()
 
-    assert PACKAGES[manifest] in readme
+    assert README_NAMES_ITS_INSTALL[manifest] in readme
     assert readme != (ROOT / "README.md").read_text()
     assert len(set(package["keywords"])) == len(package["keywords"]) >= 10
-    # The Marketplace takes at most 30.
     assert len(package["keywords"]) <= 30
 
 
