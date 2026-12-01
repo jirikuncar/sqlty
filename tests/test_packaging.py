@@ -221,6 +221,31 @@ def test_wasm_package_ships_what_it_exports() -> None:
         assert (package / name).is_file(), name
 
 
+README_NAMES_ITS_INSTALL = {
+    "npm/sqlty/package.json": "npx @sqlty/cli",
+    "npm/eslint-plugin/package.json": "@sqlty/eslint-plugin",
+    "npm/wasm/package.json": "npm install @sqlty/wasm",
+    "editors/vscode/package.json": "for VS Code",
+}
+
+
+@pytest.mark.parametrize("manifest", README_NAMES_ITS_INSTALL)
+def test_every_package_has_its_own_readme_and_keywords(manifest: str) -> None:
+    package = json.loads((ROOT / manifest).read_text())
+    readme = (ROOT / manifest).with_name("README.md").read_text()
+
+    assert README_NAMES_ITS_INSTALL[manifest] in readme
+    assert readme != (ROOT / "README.md").read_text()
+    assert len(set(package["keywords"])) == len(package["keywords"]) >= 10
+    assert len(package["keywords"]) <= 30
+
+
+def test_eslint_plugin_has_the_keywords_eslint_asks_for() -> None:
+    package = json.loads((ROOT / "npm/eslint-plugin/package.json").read_text())
+
+    assert {"eslint", "eslintplugin", "eslint-plugin"} <= set(package["keywords"])
+
+
 def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
     package_binaries = _package_binaries()
     for target, (platform, _) in package_binaries.TARGETS.items():
