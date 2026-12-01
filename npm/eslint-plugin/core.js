@@ -1,6 +1,6 @@
-import { drivers, tsType } from "./types.js";
+import { drivers, jsonType, key, tsType } from "./types.js";
 
-export { drivers, tsType };
+export { drivers, jsonType, tsType };
 
 export const fields = {
   camel: (name) => name.replace(/_+([a-z0-9])/g, (_, c) => c.toUpperCase()),
@@ -64,7 +64,6 @@ function matcher(tag) {
 }
 
 const same = (name) => name;
-const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
 /**
  * The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it; `undefined`
@@ -74,8 +73,8 @@ export function rowType(columns, target, driver, overrides = {}) {
   const rename = fields[target.fieldTransform] ?? same;
   const keys = columns.map(({ name }) => key(rename(name)));
   if (new Set(keys).size < keys.length) return undefined;
-  const members = columns.map(({ sql_type, python_type, nullable }, i) => {
-    const type = tsType(sql_type, driver, overrides, python_type);
+  const members = columns.map(({ sql_type, python_type, nullable, json }, i) => {
+    const type = json && !(sql_type in overrides) ? jsonType(json) : tsType(sql_type, driver, overrides, python_type);
     return `${keys[i]}: ${nullable ? `${type} | null` : type}`;
   });
   const type = members.length ? `{ ${members.join("; ")} }` : "Record<string, never>";

@@ -97,6 +97,19 @@ export function tsType(sqlType, driver, overrides = {}, pythonType = null) {
   return driver.everyArray ? `${wrap(narrowed("string", item))}[]` : "string";
 }
 
+/** The TypeScript type of a JSON `shape` the engine answers for a column, such as `{ id: number }`. */
+export function jsonType(shape) {
+  if (typeof shape === "string") return { any: "unknown", null: "null" }[shape] ?? shape;
+  if (shape.array) return `${wrap(jsonValue(shape.array))}[]`;
+  if (shape.map) return `Record<string, ${jsonValue(shape.map)}>`;
+  const fields = shape.object.map(({ name, value, optional }) => `${key(name)}${optional ? "?" : ""}: ${jsonValue(value)}`);
+  return fields.length ? `{ ${fields.join("; ")} }` : "Record<string, never>";
+}
+
+const jsonValue = ({ shape, nullable }) => (nullable && shape !== "null" && shape !== "any" ? `${jsonType(shape)} | null` : jsonType(shape));
+
+export const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+
 const LITERAL = /^typing\.Literal\[(.*)\]$/;
 const VALUE = /^\s*'([^'\\]*)'\s*(?:,|$)/;
 

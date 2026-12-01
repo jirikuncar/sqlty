@@ -54,4 +54,5 @@ The drivers differ: `bigint` and `numeric` are strings in both, `interval` is an
 node-postgres and a string in postgres.js, `numeric[]` is `number[]` in node-postgres and
 `string[]` in postgres.js, and node-postgres leaves arrays of types it does not register (an
 enum's) as their literal text. An enum column is the union of its values, such as
-`'dog' | 'cat'`, as is a `text` column a `CHECK (col IN (...))` limits.
+`'dog' | 'cat'`, as is a `text` column a `CHECK (col IN (...))` limits. JSON the query builds, such as
+`json_build_object('id', id, 'at', created_at)`, is its shape: `{ id: number; at: string }`.

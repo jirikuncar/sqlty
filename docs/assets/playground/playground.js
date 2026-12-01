@@ -80,8 +80,12 @@ export const totals = (since: Date) => sql<{ name: string; spent: number }[]>\`
   GROUP BY u.name
 \`;
 
-// An enum is the union of its values.
-export const statuses = sql\`SELECT id, status FROM shipments\`;
+// An enum is the union of its values, and JSON built in the query has its shape.
+export const statuses = sql\`
+  SELECT s.id, s.status, json_build_object('total', o.total, 'placed_at', o.placed_at) AS order_info
+  FROM shipments AS s
+  JOIN orders AS o ON o.id = s.order_id
+\`;
 
 // A typo in a column name.
 export const typo = sql\`SELECT nme FROM users\`;

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
-import { compose, cook, rowType } from "../docs/assets/playground/core.js";
+import { compose, cook, jsonType, rowType } from "../docs/assets/playground/core.js";
 import { drivers, eslintOptions, lint, queries, settingsOf, templates, tsType } from "../docs/assets/playground/typescript.js";
 
 const engine = await load(await readFile(new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url)));
@@ -149,6 +149,27 @@ test("a string Literal of the engine is a union of its values", () => {
     assert.equal(tsType(sqlType, drivers.pg, {}, pythonType), pg, sqlType);
     assert.equal(tsType(sqlType, drivers.postgres, {}, pythonType), postgres, sqlType);
   }
+});
+
+test("a JSON shape of the engine is its TypeScript type", () => {
+  const value = (shape, nullable = false) => ({ shape, nullable });
+  const shape = {
+    object: [
+      { name: "id", value: value("number"), optional: false },
+      { name: "two words", value: value({ array: value("string", true) }, true), optional: true },
+      { name: "extra", value: value({ map: value("any", true) }), optional: false },
+      { name: "none", value: value("null", true), optional: false },
+      { name: "flag", value: value("boolean"), optional: false },
+    ],
+  };
+  assert.equal(
+    jsonType(shape),
+    '{ id: number; "two words"?: (string | null)[] | null; extra: Record<string, unknown>; none: null; flag: boolean }',
+  );
+  assert.equal(jsonType({ object: [] }), "Record<string, never>");
+  const columns = [{ name: "doc", sql_type: "JSONB", nullable: true, json: { array: value("number") } }];
+  assert.equal(rowType(columns, {}, drivers.pg), "{ doc: number[] | null }");
+  assert.equal(rowType(columns, {}, drivers.pg, { JSONB: "Doc" }), "{ doc: Doc | null }");
 });
 
 test("each target checks the templates of its tag, a /regex/ too", () => {

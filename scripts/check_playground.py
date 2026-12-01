@@ -695,7 +695,7 @@ def typescript(page: Page) -> None:
     assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
     assert (
-        "sql<{ id: number; status: 'packed' | 'shipped' | 'delivered' }[]>`SELECT id, status"
+        "sql<{ id: number; status: 'packed' | 'shipped' | 'delivered'; order_info: { total: number; placed_at: string } }[]>`"
         in fixed
     ), fixed
     encode = "(session) => import(new URL('../assets/playground/share.js', location.href)).then((m) => m.encode(session))"

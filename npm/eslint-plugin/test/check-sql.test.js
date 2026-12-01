@@ -188,6 +188,21 @@ tester.run("check-sql", rule, {
       errors: [{ messageId: "incorrectTypeAnnotation" }],
     },
     {
+      name: "JSON built in the query is its shape, dates as strings",
+      options: options(),
+      code: "sql`SELECT json_build_object('id', id, 'email', email, 'at', created_at) AS j, json_agg(name) AS names FROM users GROUP BY id`",
+      output:
+        "sql<{ j: { id: number; email: string | null; at: string }; names: string[] }>`SELECT json_build_object('id', id, 'email', email, 'at', created_at) AS j, json_agg(name) AS names FROM users GROUP BY id`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "overrides replace a JSON shape",
+      options: options({ overrides: { types: { JSON: "Payload" } } }),
+      code: "sql`SELECT to_json(pets) AS pet FROM pets`",
+      output: "sql<{ pet: Payload }>`SELECT to_json(pets) AS pet FROM pets`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
       name: "postgres.js keeps numeric[] as strings",
       options: options({ driver: "postgres" }),
       code: "sql`SELECT scores FROM users`",
