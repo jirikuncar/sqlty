@@ -61,18 +61,22 @@ SELECT COALESCE(i.a_id, i.b_id) AS ref FROM owners o LEFT JOIN items i ON i.id =
 
 ## Dropping a constraint forgets it
 
-Constraints are not tracked by name, so dropping any of them drops them all.
+Dropping a constraint forgets it and keeps the others.
 
 `schema.sql`:
 
 ```sql
-CREATE TABLE items (id INTEGER PRIMARY KEY, a_id INTEGER, b_id INTEGER, CHECK (num_nonnulls(a_id, b_id) >= 1));
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY, a_id INTEGER, b_id INTEGER, c_id INTEGER, d_id INTEGER,
+    CHECK (num_nonnulls(a_id, b_id) >= 1),
+    CONSTRAINT one_of_c_d CHECK (num_nonnulls(c_id, d_id) >= 1)
+);
 ALTER TABLE items DROP CONSTRAINT items_check;
 ```
 
 ```sql
-SELECT COALESCE(a_id, b_id) AS ref FROM items
--- inferred: tuple[int | None]
+SELECT COALESCE(a_id, b_id) AS ab, COALESCE(c_id, d_id) AS cd FROM items
+-- inferred: tuple[int | None, int]
 ```
 
 ## A CHECK that ties columns to a discriminator

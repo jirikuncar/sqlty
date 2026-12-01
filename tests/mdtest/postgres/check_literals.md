@@ -260,20 +260,123 @@ SELECT a, b, d, e FROM t
 
 ## DROP CONSTRAINT
 
-Constraints are not followed by name, so dropping one forgets the values of the table's
-columns.
+A constraint is followed by its name: the one written after `CONSTRAINT`, or the one
+PostgreSQL gives it, `<table>_<column>_check` for a `CHECK` that reads one column and
+`<table>_check` otherwise, with `1`, `2`, ... after a name already taken. Dropping it forgets
+its values and keeps the others'.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    id INTEGER PRIMARY KEY,
+    c TEXT CHECK (c IN ('x', 'y')) CHECK (c IN ('y', 'z')),
+    e TEXT CHECK (e IN ('z')),
+    f TEXT CONSTRAINT f_values CHECK (f IN ('a')),
+    g TEXT CHECK (g IN ('b')),
+    h TEXT UNIQUE,
+    CHECK (id > 0 OR c = 'y')
+);
+ALTER TABLE t ADD CHECK (g IN ('b', 'c'));
+ALTER TABLE t DROP CONSTRAINT t_c_check1;
+ALTER TABLE t DROP CONSTRAINT f_values;
+ALTER TABLE t DROP CONSTRAINT t_g_check;
+ALTER TABLE t DROP CONSTRAINT t_check;
+ALTER TABLE t DROP CONSTRAINT t_h_key;
+```
+
+```sql
+SELECT c, e, f, g FROM t
+-- columns: c: typing.Literal['x', 'y'] | None (TEXT)
+-- columns: e: typing.Literal['z'] | None (TEXT)
+-- columns: f: str | None (TEXT)
+-- columns: g: typing.Literal['b', 'c'] | None (TEXT)
+```
+
+### When the name is not known
+
+A constraint dropped where sqlty cannot tell the names, as after a column changed, still
+forgets the values of every column.
 
 `schema.sql`:
 
 ```sql
 CREATE TABLE t (id INTEGER PRIMARY KEY, c TEXT CHECK (c IN ('x')), e TEXT CHECK (e IN ('z')));
+ALTER TABLE t ADD COLUMN d TEXT;
 ALTER TABLE t DROP CONSTRAINT t_c_check;
 ```
 
 ```sql
 SELECT c, e FROM t
+-- columns: c: None (None)
+-- columns: e: None (None)
+```
+
+So does one on a table that inherits its columns, one after a `CHECK ... NOT VALID`, which
+also takes a name, one after a `CHECK` written before a column, which PostgreSQL names in
+the order written, and one on a table with a name longer than PostgreSQL's 63 bytes, which
+PostgreSQL shortens.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE parent (id INTEGER PRIMARY KEY);
+CREATE TABLE child (c TEXT CHECK (c IN ('x')), e TEXT CHECK (e IN ('z'))) INHERITS (parent);
+ALTER TABLE child DROP CONSTRAINT child_c_check;
+CREATE TABLE n (c TEXT CHECK (c IN ('x')), e TEXT CHECK (e IN ('z')));
+ALTER TABLE n ADD CHECK (c <> 'y') NOT VALID;
+ALTER TABLE n DROP CONSTRAINT n_c_check;
+CREATE TABLE o (CHECK (c IN ('x', 'y')), c TEXT CHECK (c IN ('y')), e TEXT CHECK (e IN ('z')));
+ALTER TABLE o DROP CONSTRAINT o_c_check;
+CREATE TABLE a_table_whose_name_is_long (
+    a_column_whose_name_is_long_too_and_more TEXT CHECK (a_column_whose_name_is_long_too_and_more IN ('x')),
+    e TEXT CHECK (e IN ('z'))
+);
+ALTER TABLE a_table_whose_name_is_long DROP CONSTRAINT a_table_whose_name_is_long_e_check;
+```
+
+```sql
+SELECT c, e FROM child
 -- columns: c: str | None (TEXT)
 -- columns: e: str | None (TEXT)
+
+SELECT c, e FROM n
+-- columns: c: str | None (TEXT)
+-- columns: e: str | None (TEXT)
+
+SELECT c, e FROM o
+-- columns: c: str | None (TEXT)
+-- columns: e: str | None (TEXT)
+
+SELECT a_column_whose_name_is_long_too_and_more AS c, e FROM a_table_whose_name_is_long
+-- columns: c: str | None (TEXT)
+-- columns: e: str | None (TEXT)
+```
+
+### MySQL
+
+MySQL names a `CHECK` `<table>_chk_<n>`; its values are not tracked, and a dropped one
+still forgets the table's non-null groups.
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    id INT PRIMARY KEY, kind VARCHAR(4) NOT NULL, a INT, b INT,
+    CHECK ((kind = 'a' AND a IS NOT NULL) OR (kind = 'b' AND b IS NOT NULL))
+);
+ALTER TABLE t DROP CONSTRAINT t_chk_1;
+```
+
+```sql
+SELECT a FROM t WHERE kind = 'a'
+-- columns: a: int | None (INT)
 ```
 
 ## ALTER DOMAIN
