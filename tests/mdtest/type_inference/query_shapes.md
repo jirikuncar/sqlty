@@ -516,12 +516,11 @@ q17 = '--sql\nSELECT CASE WHEN true THEN j ELSE dt END FROM m'
 q18 = '--sql\nSELECT !i, - tx FROM f'
 # error: [unknown-column] "column `Usernme` does not exist in `u`; did you mean `UserName`?"
 q19 = '--sql\nSELECT Usernme FROM u'
-q20 = '--sql\nSELECT 1e3, 99999999999999999999'
+q20 = '--sql\nSELECT 1e3, 18446744073709551615, 99999999999999999999'
 q21 = "--sql\nSELECT 'a'::ENUM('A', 'B')"
 # error: [unknown-type] "type `a.b` has no Python type"
 q22 = '--sql\nSELECT CAST(i AS a.b) FROM f'
-# error: [unsupported-syntax] "`*` reads table expression `JSON_TABLE('[]', '$[*]' COLUMNS(a INT PATH '$.a', NESTED PATH '$.b[*]' COLUMNS (b INT PATH '$'))) AS jt`, which sqlty does not read the columns of"
-q23 = "--sql\nSELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (a INT PATH '$.a', NESTED PATH '$.b[*]' COLUMNS (b INT PATH '$'))) AS jt"
+q23 = "--sql\nSELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (a INT PATH '$.a', NESTED PATH '$.b[*]' COLUMNS (b INT PATH '$', n FOR ORDINALITY))) AS jt"
 q24 = "--sql\nSELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (a INT PATH '$.a')) AS jt JOIN f ON true"
 # error: [unknown-function] "function `db.lower` is not known to sqlty, so its result is untyped"
 q25 = "--sql\nSELECT db.lower('a') AS x"
