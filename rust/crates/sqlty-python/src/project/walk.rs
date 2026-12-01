@@ -55,7 +55,7 @@ pub struct Discovery {
 
 #[derive(Default)]
 struct State {
-    configs: HashMap<PathBuf, Option<(Table, PathBuf)>>,
+    configs: HashMap<PathBuf, Option<Arc<(Table, PathBuf)>>>,
     found: HashMap<PathBuf, Result<Option<Arc<Found>>, FindError>>,
     chains: HashMap<PathBuf, Option<Chain>>,
 }
@@ -131,20 +131,21 @@ impl Discovery {
             .collect()
     }
 
-    fn config(&self, directory: &Path) -> Result<Option<(Table, PathBuf)>, FindError> {
-        let directory = self.resolved(directory);
-        if let Some(found) = self.state().configs.get(&directory) {
+    fn config(&self, resolved: &Path) -> Result<Option<Arc<(Table, PathBuf)>>, FindError> {
+        if let Some(found) = self.state().configs.get(resolved) {
             return Ok(found.clone());
         }
-        let found = match self.find(&directory) {
+        let found = match self.find(resolved) {
             Err(FindError::Syntax(_)) => None,
             found => found?,
         };
         let found = found.map(|found| {
             let base = found.file.parent().unwrap_or(Path::new("/")).to_path_buf();
-            (found.config.table.clone(), base)
+            Arc::new((found.config.table.clone(), base))
         });
-        self.state().configs.insert(directory, found.clone());
+        self.state()
+            .configs
+            .insert(resolved.to_path_buf(), found.clone());
         Ok(found)
     }
 
@@ -171,21 +172,27 @@ impl Discovery {
     /// `(base directory, globs)` pairs excluding entries of `directory`; empty sets left
     /// out.
     pub fn exclusions(&self, directory: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, FindError> {
+        self.exclusions_in(&self.resolved(directory))
+    }
+
+    fn exclusions_in(&self, resolved: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, FindError> {
+        let (found, empty);
         let (config, base) = match &self.fixed {
-            Some(table) => (table.clone(), self.cwd.clone()),
+            Some(table) => (table, self.cwd.clone()),
             None => {
-                let found = match self.isolated {
+                found = match self.isolated {
                     true => None,
-                    false => self.config(directory)?,
+                    false => self.config(resolved)?,
                 };
-                let resolved = self.resolved(directory);
-                let fallback = match resolved.starts_with(&self.cwd) {
-                    true => self.cwd.clone(),
-                    false => resolved,
-                };
-                match found {
-                    Some((table, base)) => (table, base),
-                    None => (Table::new(), fallback),
+                match &found {
+                    Some(found) => (&found.0, found.1.clone()),
+                    None => {
+                        empty = Table::new();
+                        match resolved.starts_with(&self.cwd) {
+                            true => (&empty, self.cwd.clone()),
+                            false => (&empty, resolved.to_path_buf()),
+                        }
+                    }
                 }
             }
         };
@@ -214,17 +221,20 @@ impl Discovery {
 
     /// Whether walking `directory` skips what `.gitignore` ignores.
     pub fn respects_gitignore(&self, directory: &Path) -> Result<bool, FindError> {
+        self.respects_gitignore_in(&self.resolved(directory))
+    }
+
+    fn respects_gitignore_in(&self, resolved: &Path) -> Result<bool, FindError> {
         if let Some(respect) = self.respect_gitignore {
             return Ok(respect);
         }
-        let config = match (&self.fixed, self.isolated) {
-            (Some(table), _) => Some(table.clone()),
+        let respects = |table: &Table| table.get("respect-gitignore").and_then(Value::as_bool);
+        let respects = match (&self.fixed, self.isolated) {
+            (Some(table), _) => respects(table),
             (None, true) => None,
-            (None, false) => self.config(directory)?.map(|(table, _)| table),
+            (None, false) => self.config(resolved)?.and_then(|found| respects(&found.0)),
         };
-        Ok(config
-            .and_then(|table| table.get("respect-gitignore").and_then(Value::as_bool))
-            .unwrap_or(true))
+        Ok(respects.unwrap_or(true))
     }
 
     /// Whether `path`, or a directory holding it up to a glob's base, is excluded.
@@ -232,7 +242,7 @@ impl Discovery {
         let resolved = self.resolved(path);
         let parent = resolved.parent().unwrap_or(Path::new("/"));
         let name = file_name(&resolved);
-        for (base, globs) in self.exclusions(parent)? {
+        for (base, globs) in self.exclusions_in(parent)? {
             let Ok(relative) = resolved.strip_prefix(&base) else {
                 if self.excluded_entry(&name, None, &globs) {
                     return Ok(true);
@@ -289,7 +299,7 @@ impl Discovery {
             Listing::Unread => return Err(FindError::Need(self.absolute(current))),
         };
         let rules: Vec<(Option<String>, Globs)> = self
-            .exclusions(current)?
+            .exclusions_in(&resolved)?
             .into_iter()
             .map(|(base, globs)| {
                 let relative = resolved.strip_prefix(&base).ok().map(|relative| {
@@ -301,7 +311,7 @@ impl Discovery {
                 (relative, self.excludes.compiled(&globs))
             })
             .collect();
-        let respects = self.respects_gitignore(current)?;
+        let respects = self.respects_gitignore_in(&resolved)?;
         let in_repository = entries.iter().any(|(name, _)| name == ".git");
         let mut chain = None;
         let (mut files, mut directories) = (Vec::new(), Vec::new());
