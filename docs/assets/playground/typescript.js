@@ -1,15 +1,9 @@
-// TypeScript in the playground: the checks of @sqlty/eslint-plugin (core.js, copied from
-// npm/eslint-plugin by `make playground`) on the tagged templates of the source, with the
-// options of eslint.config.js. ESLint reads templates from a TypeScript syntax tree; this
-// reads them with a scanner that skips comments and strings, enough for the examples a
-// playground holds.
 import { check, compose, drivers, settingsOf, tsType } from "./core.js";
 
 export { drivers, settingsOf, tsType };
 
 const IDENTIFIER = /[\w$.]/;
 
-/** The tagged templates of `source` whose tag name `matches`, as `check` takes them. */
 export function templates(source, matches = (name) => name === "sql") {
   const found = [];
   let i = 0;
@@ -37,7 +31,6 @@ function string(source, i) {
   return i + 1;
 }
 
-/** The template starting at the backtick at `i`: its texts, interpolations and end. */
 function read(source, i) {
   const quasis = [];
   const expressions = [];
@@ -57,7 +50,6 @@ function read(source, i) {
   return { quasis, expressions, end: i + 1 };
 }
 
-/** The offset of the `}` that closes the interpolation from `i`. */
 function closing(source, i) {
   for (let depth = 0; i < source.length; i++) {
     const c = source[i];
@@ -69,7 +61,6 @@ function closing(source, i) {
   return i;
 }
 
-/** The tag of the template at `i` and its `<...>`, when it has one. */
 function tagOf(source, i) {
   let end = i;
   let typeArguments;
@@ -90,10 +81,6 @@ function tagOf(source, i) {
   return { name: source.slice(start, end), tag: { start, end }, typeArguments };
 }
 
-/**
- * What the plugin reports on `source`, as the playground lists diagnostics, and each query
- * it checked: `settings` as `check` takes them, with the `targets` of `settingsOf`.
- */
 export function lint(source, settings) {
   const diagnostics = [];
   const queries = [];
@@ -119,17 +106,11 @@ export function lint(source, settings) {
   return { diagnostics, queries };
 }
 
-/** The query of each template of `targets` in `source`: its `sql`, and `at` and `range` mapping offsets, as `compose` gives them. */
 export function queries(source, dialect, targets) {
   const matches = (name) => targets.some((target) => target.matches(name));
   return templates(source, matches).map(({ quasis, expressions }) => compose(quasis, expressions, dialect));
 }
 
-/**
- * The options of the `sqlty/check-sql` rule in `config`, an eslint.config.js, read without
- * running it and checked as the rule's schema checks them: `{ options }`, `{ options: null }`
- * when the rule is off, or `{ error }`. A blank config gives the default options.
- */
 export function eslintOptions(config) {
   if (!config.trim()) return { options: {} };
   const rule = /(["'])sqlty\/check-sql\1\s*:\s*/g;
@@ -147,7 +128,6 @@ export function eslintOptions(config) {
   }
 }
 
-/** Throws what the rule's schema would say of `options`, the regex of a tag included. */
 function checked(options) {
   if (typeof options !== "object" || Array.isArray(options)) throw new Error("the options of sqlty/check-sql are an object");
   if (options.driver !== undefined && !Object.hasOwn(drivers, options.driver)) {
@@ -160,7 +140,6 @@ function checked(options) {
   settingsOf(options);
 }
 
-/** `text` with its comments blanked, offsets kept. */
 function uncommented(text) {
   return text.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, (found) =>
     found.startsWith("/") ? found.replace(/[^\n]/g, " ") : found,
@@ -170,7 +149,6 @@ function uncommented(text) {
 const NAME = /[A-Za-z_$][\w$]*/y;
 const NUMBER = /-?\d+(\.\d+)?/y;
 
-/** A reader of the JavaScript literal at `i` of `text`: strings, numbers, arrays and objects. */
 function literal(text, i) {
   const skip = () => {
     for (;;) {

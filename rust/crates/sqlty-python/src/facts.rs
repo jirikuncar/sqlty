@@ -40,8 +40,6 @@ impl<'a> ModuleFacts<'a> {
         )
     }
 
-    /// `ParsedSource.literals`: the string literals that are not an operand of `+`, and the
-    /// constant parts of f-strings and t-strings.
     pub(crate) fn literals(&self) -> HashSet<String> {
         let text = &*self.source.text;
         let mut found = HashSet::new();
@@ -59,7 +57,6 @@ impl<'a> ModuleFacts<'a> {
         found
     }
 
-    /// Every call of the module, in visit order.
     pub(crate) fn calls(&self) -> impl Iterator<Item = &'a ExprCall> + '_ {
         self.scan().calls.iter().map(|&(call, _)| call)
     }

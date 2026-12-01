@@ -8,8 +8,6 @@ import (
 	"github.com/jirikuncar/sqlty/go/engine"
 )
 
-// goTypes are the Go types pgx v5 scans a non-null value of sqlType into, preferred first.
-// sqlType is the engine's canonical name: INT for INTEGER, VARBINARY for BYTEA, ARRAY<T>.
 func goTypes(sqlType string) []string {
 	if elem, ok := strings.CutPrefix(sqlType, "ARRAY<"); ok {
 		var out []string
@@ -54,7 +52,6 @@ func goTypes(sqlType string) []string {
 	return nil
 }
 
-// canonical spells t as goTypes does: byte for uint8, at any depth of slices and arrays.
 func canonical(t types.Type) string {
 	switch t := t.(type) {
 	case *types.Basic:
@@ -73,7 +70,6 @@ func typeName(t types.Type) string {
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 
-// nullable unwraps the types that hold NULL: *T, sql.NullX (to its value field) and pgtype.X.
 func nullable(t types.Type) (types.Type, bool) {
 	if p, ok := t.(*types.Pointer); ok {
 		return p.Elem(), true
@@ -93,8 +89,6 @@ func nullable(t types.Type) (types.Type, bool) {
 	return t, false
 }
 
-// accepts tells whether a Go value of type t takes a non-null value pgx gives as one of
-// want, or converts with custom (as every pgtype type does); interfaces take any.
 func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
 	got := []string{canonical(t), canonical(t.Underlying())}
 	for _, w := range want {
@@ -107,12 +101,10 @@ func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
 	return types.IsInterface(t) || custom(t)
 }
 
-// scans tells whether *t is a sql.Scanner, which pgx scans a value into.
 func scans(t types.Type) bool {
 	return hasMethod(types.NewPointer(t), "Scan", 1, 1)
 }
 
-// encodes tells whether t is a driver.Valuer, which pgx encodes a parameter with.
 func encodes(t types.Type) bool {
 	return hasMethod(t, "Value", 0, 2)
 }
@@ -127,8 +119,6 @@ func hasMethod(t types.Type, name string, params, results int) bool {
 	return sig.Params().Len() == params && sig.Results().Len() == results
 }
 
-// columnTypes are the Go types column c scans into: those of its SQL type, else strings
-// for an enum, whose labels the engine answers as a Literal; nil when unknown.
 func columnTypes(c engine.Column) []string {
 	if c.SQLType == nil {
 		return nil

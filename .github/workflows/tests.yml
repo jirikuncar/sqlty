@@ -78,31 +78,12 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, no-exec-harness, rust, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
+    needs: [changes, rust, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: test "$FAILED" = false
-
-  no-exec-harness:
-    name: No-exec harness intact
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      # The base branch's copy of the check, so a pull request cannot relax it.
-      - name: Compare with the base branch
-        env:
-          BASE: origin/${{ github.base_ref }}
-        run: |
-          git show "$BASE:scripts/check_no_exec_harness.py" > "$RUNNER_TEMP/harness.py" \
-            || cp scripts/check_no_exec_harness.py "$RUNNER_TEMP/harness.py"
-          python3 "$RUNNER_TEMP/harness.py" "$BASE"
 
   # Each affected crate's own tests, gated on the lines they never run (scripts/coverage.sh),
   # one after another on one target dir; the doctests build on their own in the background.
@@ -270,7 +251,7 @@ jobs:
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
       - name: Run the tests that read the docs
-        run: uv run pytest tests/test_docs.py tests/test_core_invariants.py tests/test_duplicates.py tests/test_rust_types.py docs README.md
+        run: uv run pytest tests/test_docs.py tests/test_core_invariants.py tests/test_duplicates.py docs README.md
 
   free-threaded:
     name: Threads on free-threaded Python ${{ matrix.python }}

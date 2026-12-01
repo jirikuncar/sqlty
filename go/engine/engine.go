@@ -80,7 +80,6 @@ func (p *Project) Severities(path string) (severities map[string]string, warning
 	return s.Severities, s.Warnings, err
 }
 
-// decode reads answer into v and frees it.
 func decode(answer *C.Answer, v interface{ err() error }) error {
 	defer C.sqlty_answer_free(answer)
 	var size C.size_t

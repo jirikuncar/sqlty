@@ -1,5 +1,3 @@
-//! One parse and one analysis of each query of a module, shared by the checks that ask.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -10,24 +8,19 @@ use sqlty_sql::diagnostics::NameDiagnostic;
 
 use crate::options::Options;
 
-/// What the checks ask of one query.
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
-    /// The result columns; `None` when the query returns no rows or does not parse.
     pub(crate) columns: Option<Vec<Column>>,
-    /// Why columns are untyped.
     pub(crate) diagnostics: Vec<NameDiagnostic>,
     pub(crate) row_type: Option<String>,
 }
 
-/// What is known of one query: its analysis and its parameters, each found on first ask.
 #[derive(Default)]
 struct Slot {
     analysis: Option<Rc<Analysis>>,
     params: Option<Option<Vec<Param>>>,
 }
 
-/// The analyses of a module's queries, by their text.
 pub(crate) struct Analyses<'a> {
     options: &'a Options<'a>,
     known: RefCell<HashMap<String, Slot>>,
@@ -75,8 +68,6 @@ impl<'a> Analyses<'a> {
         analysis
     }
 
-    /// The parameters of `query`, found once: the tree of an analyzed query is reused, any
-    /// other is dropped after use.
     pub(crate) fn params(&self, query: &str) -> Option<Vec<Param>> {
         let analyzed = {
             let known = self.known.borrow();

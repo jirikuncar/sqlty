@@ -1,4 +1,5 @@
-//! The migration checks of `sqlty breaking`, with the user's severities and suppressions.
+//! The migration checks of `sqlty breaking` and the schema checks of `sqlty check`, with the
+//! user's severities and suppressions.
 
 use crate::checker::{query_sites, Diagnostic, SiteKind};
 use crate::queries::{split, Format};
@@ -78,8 +79,6 @@ pub fn check_schema(
         .collect()
 }
 
-/// The diagnostics of `found` in the SQL file `sql`, each spanning its statement, with the
-/// file's severities and suppressions.
 fn diagnosed(
     sql: &str,
     found: Vec<sqlty_sql::migrations::Finding>,
@@ -107,7 +106,8 @@ fn diagnosed(
 }
 
 /// The queries of a Python module (`format` `None`) or a `.sql` query file in `format`,
-/// shown as `path`, each as `(path:line, sql)`.
+/// each as `(path:line, sql)`: the deployed writers [`check_migrations_with`] checks a
+/// backfill against.
 pub fn queries_of(
     path: &str,
     text: &str,
@@ -240,7 +240,6 @@ mod tests {
         let apart = above.replace("]\nCREATE", "]\n\nCREATE");
         let found = check_migrations(BASELINE, &[&apart], &rules(&[]));
         assert_eq!(found[0].len(), 1, "{found:?}");
-        // A lone `\r` ends no line: the comment shares the first line, and covers it alone.
         let cr = "SET lock_timeout = '1s';\r-- sqlty: ignore[missing-concurrently]\nSELECT 1;\nCREATE INDEX i ON users (bio);";
         let found = check_migrations(BASELINE, &[cr], &rules(&[]));
         assert_eq!(found[0].len(), 1, "{found:?}");

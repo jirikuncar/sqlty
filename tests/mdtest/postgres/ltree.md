@@ -54,9 +54,7 @@ SELECT path @> parent AS above, path <@ 'a'::ltree AS below, path ~ '*.b.*'::lqu
 -- rules: child: postgres.ltree.concat / postgres.ltree.concat
 -- rules: named: postgres.ltree.concat / postgres.ltree.concat
 -- rules: rooted: postgres.ltree.concat-text / postgres.ltree.concat-text
-```
 
-```sql
 SELECT id FROM nodes WHERE path <@ $1 AND $2 @> path AND path ~ $3
 -- params: 1: str (LTREE)
 -- params: 2: str (LTREE)
@@ -79,11 +77,8 @@ SELECT path ^<@ parent AS below, path ^~ '*.b'::lquery AS matches, ARRAY[path] ?
 -- rules: matches: postgres.ltree.unindexed / postgres.ltree.unindexed
 -- rules: first: postgres.ltree.first-match / postgres.ltree.first-match
 -- rules: ancestor: postgres.ltree.first-match / postgres.ltree.first-match
-```
 
-Written without spaces, or before a placeholder, which the operator does not type:
-
-```sql
+-- Written without spaces, or before a placeholder, which the operator does not type:
 SELECT path^<@parent AS below FROM nodes WHERE path ^<@%s
 -- columns: below: bool | None (BOOLEAN)
 -- params: 1: None (None)

@@ -1,6 +1,3 @@
-//! The tables a query names, and whether it reads or writes each: CTEs, derived tables
-//! and table functions are not tables.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
@@ -45,9 +42,7 @@ pub fn query_tables(sql: &str, dialect: &str) -> Vec<TableRef> {
 
 #[derive(Default)]
 struct Tables {
-    /// The CTE names of each query being visited, outermost first.
     ctes: Vec<Vec<String>>,
-    /// The `FROM` items an UPDATE, DELETE or MERGE writes.
     targets: Vec<*const TableFactor>,
     found: Vec<TableRef>,
 }
@@ -80,7 +75,6 @@ impl Tables {
     }
 }
 
-/// The items of `tables` that MySQL's `DELETE t1, t2 FROM ...` names, by alias or name.
 fn deleted<'a>(names: &[ObjectName], tables: &'a [TableWithJoins]) -> Vec<&'a TableFactor> {
     let last = |name: &ObjectName| {
         name.0

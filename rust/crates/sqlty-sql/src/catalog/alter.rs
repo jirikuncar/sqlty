@@ -1,8 +1,3 @@
-//! `ALTER TABLE` and `ALTER TYPE`: how each operation changes a raw table or type.
-//!
-//! An operation this module cannot follow gives up the object (see `AlterFail`) rather
-//! than guessing.
-
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
@@ -22,7 +17,6 @@ use super::names::{fold, parts};
 use super::policies;
 
 impl Loader {
-    /// Returns `false` when the table (or a column it changes) is not defined yet.
     pub(super) fn alter_table(&mut self, alter: &AlterTable, path: &[String]) -> bool {
         let name = parts(&alter.name, self.dialect);
         if let [op] = alter.operations.as_slice() {
@@ -34,7 +28,6 @@ impl Loader {
             if self.lookup(&self.relations, &name, path).is_none() {
                 return alter.if_exists;
             }
-            // A `CREATE TABLE ... AS` table holds its query's columns, not a column list.
             let reshapes = alter.operations.iter().any(|op| {
                 matches!(
                     op,
@@ -112,7 +105,6 @@ impl Loader {
                 Some((child, table))
             });
             for (child, mut table) in children {
-                // Row-level security is set on each table, partitions included.
                 for op in alter.operations.iter().filter(|op| !row_security(op)) {
                     let _ = alter_op(&mut table, op, false, &mut None, self.dialect);
                 }
@@ -121,14 +113,11 @@ impl Loader {
         }
         for (name, mut table) in changed {
             table.unknown |= unsupported;
-            // An `ALTER` that changes nothing (owner, a foreign key, a default) leaves
-            // the resolved relation as it is.
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if *old == table) {
                 continue;
             }
             self.set_relation(name, Some(Rel::Table(table)));
         }
-        // Views were typed against the constraints the table had.
         if alter
             .operations
             .iter()
@@ -160,9 +149,6 @@ impl Loader {
         true
     }
 
-    /// Apply `op`, the only operation of an `ALTER TABLE`, to the table where it is, when it
-    /// can neither fail halfway nor change another table: a statement per column, key or
-    /// index would otherwise copy the table each time. `false` leaves it to `alter_table`.
     fn alter_in_place(
         &mut self,
         op: &AlterTableOperation,
@@ -191,7 +177,6 @@ impl Loader {
                     Some(MySQLColumnPosition::After(after)) => has(after),
                     _ => true,
                 };
-                // A key it declares may read the table as it was.
                 let refers = column_def
                     .options
                     .iter()
@@ -234,7 +219,6 @@ impl Loader {
             }
             _ => return false,
         };
-        // As in `alter_table`, a statement that changes nothing leaves the table as it is.
         if changes {
             let dialect = self.dialect;
             self.change_table(key, |table| {
@@ -310,8 +294,6 @@ impl Loader {
     }
 }
 
-/// Apply one `ALTER TABLE` operation to `table`. `strict` fails on a missing column
-/// (the table the statement names); the tables below it skip what does not apply.
 pub(super) fn alter_op(
     table: &mut RawTable,
     op: &AlterTableOperation,
@@ -330,7 +312,6 @@ pub(super) fn alter_op(
         let name = fold(name, dialect);
         table.columns.iter().position(|c| c.name == name)
     };
-    // MySQL's `FIRST` / `AFTER col`: where a column added or changed goes.
     let place = |table: &mut RawTable, column, at: Option<&MySQLColumnPosition>| {
         let index = match at {
             None => table.columns.len(),
@@ -414,7 +395,6 @@ pub(super) fn alter_op(
                         table
                             .foreign_keys
                             .retain(|fk| !fk.key.columns.contains(&name));
-                        // PostgreSQL drops the constraints that read the column.
                         table.checks.retain(|check| !reads(check, &name, dialect));
                         policies::drop_column(&mut table.policies, &name, dialect);
                     }
@@ -467,7 +447,6 @@ pub(super) fn alter_op(
                 AlterColumnOperation::AddGenerated { .. } => {
                     table.columns[at].has_default = true;
                 }
-                // Also `DROP EXPRESSION`, read as `DROP DEFAULT`.
                 AlterColumnOperation::DropDefault => {
                     table.columns[at].has_default = false;
                     table.columns[at].default = None;
@@ -503,7 +482,6 @@ pub(super) fn alter_op(
                 .unique
                 .extend(unique_key(name, &unique.columns, dialect));
         }
-        // A `CHECK` added `NOT VALID` does not hold for the rows already there.
         AlterTableOperation::AddConstraint {
             constraint: TableConstraint::Check(check),
             not_valid: false,
@@ -514,7 +492,6 @@ pub(super) fn alter_op(
                 .extend(nonnull_groups(&check.expr, dialect));
             table.checks.extend(discriminating(&check.expr));
         }
-        // The dropped constraint may be a `CHECK`, and constraints are not tracked by name.
         AlterTableOperation::DropConstraint { name, .. } => {
             for column in &mut table.columns {
                 column.values = None;
@@ -540,14 +517,11 @@ pub(super) fn alter_op(
         AlterTableOperation::ForceRowLevelSecurity => table.force_row_security = true,
         AlterTableOperation::NoForceRowLevelSecurity => table.force_row_security = false,
         AlterTableOperation::SwapWith { .. } => return Err(AlterFail::Unsupported),
-        // Storage, options, tablespace, triggers, RLS, partitions, comments and the like
-        // never change a column.
         _ => {}
     }
     Ok(())
 }
 
-/// A column of `table` renamed in the keys it declares.
 fn rename_in_foreign_keys(table: &mut RawTable, old: &str, new: &str) {
     for fk in &mut table.foreign_keys {
         for column in &mut fk.key.columns {
@@ -558,8 +532,6 @@ fn rename_in_foreign_keys(table: &mut RawTable, old: &str, new: &str) {
     }
 }
 
-/// Drop the foreign key `name`. A key declared without a name has one the database
-/// generates, so a name that matches none may be it: those are dropped too.
 fn drop_foreign_key(table: &mut RawTable, name: &str) {
     let named = table
         .foreign_keys
@@ -571,7 +543,6 @@ fn drop_foreign_key(table: &mut RawTable, name: &str) {
     });
 }
 
-/// Drop the unique key `name`; like [`drop_foreign_key`], an unnamed key may be it.
 pub(super) fn drop_unique(table: &mut RawTable, name: &str) {
     let named = table
         .unique
@@ -583,9 +554,6 @@ pub(super) fn drop_unique(table: &mut RawTable, name: &str) {
     });
 }
 
-/// Whether an `ALTER TABLE` that sqlparser cannot read may change the table's columns,
-/// by the words after the table name. Constraints, storage, ownership, triggers, RLS,
-/// partitions, tablespaces and comments cannot.
 pub(super) fn changes_columns(action: &[String], mentions_type: bool) -> bool {
     let word = |i: usize| action.get(i).map_or("", String::as_str);
     match word(0) {
@@ -601,7 +569,6 @@ pub(super) fn changes_columns(action: &[String], mentions_type: bool) -> bool {
     }
 }
 
-/// Whether `check` reads the column `name`.
 fn reads(check: &Expr, name: &str, dialect: SqlDialect) -> bool {
     visit_expressions(check, |expr| match expr {
         Expr::Identifier(ident) if fold(ident, dialect) == name => ControlFlow::Break(()),
@@ -618,8 +585,6 @@ mod tests {
     use super::*;
     use crate::analyzer::parse_ddl;
 
-    /// A PostgreSQL loader holding `t (a INT)`, and the one statement of `sql` as
-    /// `dialect` reads it.
     fn loader_and(sql: &str, dialect: SqlDialect) -> (Loader, Statement) {
         let mut loader = Loader::new(SqlDialect::Postgres);
         let Some(Statement::CreateTable(create)) =
@@ -633,8 +598,6 @@ mod tests {
         (loader, stmt)
     }
 
-    /// A large enum is indexed, so `ADD VALUE` does not scan its labels; the index
-    /// follows the labels through every kind of change.
     #[test]
     fn adding_values_to_a_large_enum_uses_its_index() {
         let path = ["public".to_string()];
@@ -670,7 +633,6 @@ mod tests {
         alter(&mut loader, "ALTER TYPE e ADD VALUE 'x'");
         assert_eq!(labels(&loader).len(), LARGE_ENUM + 5);
 
-        // Only a statement that writes the type forgets its index.
         let drop = |loader: &mut Loader, sql: &str| {
             let stmt = parse_ddl(sql, SqlDialect::Postgres).unwrap().remove(0);
             loader.drop_objects(&stmt, &path);
@@ -702,7 +664,6 @@ mod tests {
         assert!(loader.relations.is_empty());
     }
 
-    // Only dialects whose `ALTER` the loader does not read parse these.
     #[test]
     fn an_operation_it_cannot_follow_leaves_the_table_unknown() {
         let path = ["public".to_string()];

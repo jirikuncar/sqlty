@@ -12,10 +12,10 @@ schema = "schema.sql"
 
 ```sql
 CREATE TABLE person (id INT PRIMARY KEY, first_name TEXT NOT NULL, nickname TEXT);
-CREATE TABLE pet (id INT PRIMARY KEY, name TEXT NOT NULL, owner_id INT);
+CREATE TABLE pet (id INT PRIMARY KEY, name TEXT NOT NULL, owner_id INT, tag TEXT);
 ```
 
-## UPDATE
+## UPDATE, INSERT, ON CONFLICT and MERGE
 
 ```python
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
@@ -27,21 +27,13 @@ c = "--sql\nUPDATE person SET first_name = (SELECT name FROM pet LIMIT 1) WHERE 
 # error: [missing-where] "`UPDATE` without `WHERE` changes every row of `person`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `nickname` can be NULL"
 d = "--sql\nUPDATE person SET first_name = nickname"
-```
 
-## What is never NULL passes
-
-```python
 a = "--sql\nUPDATE person SET first_name = nickname WHERE nickname IS NOT NULL"
 # error: [missing-where] "`UPDATE` without `WHERE` changes every row of `person`: add a `WHERE`, or `WHERE true` to mean it"
 b = "--sql\nUPDATE person SET first_name = coalesce(nickname, 'x'), nickname = NULL"
 c = "--sql\nUPDATE person SET first_name = %s WHERE id = 1"
 d = "--sql\nUPDATE person SET first_name = pet.name FROM pet WHERE pet.owner_id = person.id"
-```
 
-## INSERT
-
-```python
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
 a = "--sql\nINSERT INTO person (id, first_name) VALUES (1, NULL)"
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
@@ -56,11 +48,7 @@ g = "--sql\nINSERT INTO person (id, first_name) SELECT p.id + 100, pet.name FROM
 e = "--sql\nINSERT INTO person (id, first_name) VALUES (4, (SELECT name FROM pet LIMIT 1))"
 # error:
 f = "--sql\nINSERT INTO person (id, first_name, nickname) VALUES (5, 'a', NULL)"
-```
 
-## ON CONFLICT DO UPDATE follows the inserted value
-
-```python
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `EXCLUDED.nickname` can be NULL"
 a = "--sql\nINSERT INTO person (id, first_name, nickname) VALUES (1, 'b', NULL) ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.nickname"
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
@@ -68,11 +56,7 @@ b = "--sql\nINSERT INTO person (id, first_name) VALUES (1, 'b') ON CONFLICT (id)
 # error:
 c = "--sql\nINSERT INTO person (id, first_name, nickname) VALUES (1, 'b', 'c') ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.nickname"
 d = "--sql\nINSERT INTO person (id, first_name) VALUES (1, 'b') ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.first_name"
-```
 
-## MERGE
-
-```python
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
 a = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = NULL"
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
@@ -81,45 +65,23 @@ b = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN NOT MATCHED THEN
 c = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = p.nickname"
 # error:
 d = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.name WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, s.name)"
-```
 
-## A condition on the write narrows its values
-
-A MERGE clause runs where its condition holds and those of the earlier clauses of its kind
-do not.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE person (id INT PRIMARY KEY, first_name TEXT NOT NULL, nickname TEXT);
-CREATE TABLE pet (id INT PRIMARY KEY, name TEXT NOT NULL, tag TEXT);
-```
-
-```python
-# error:
+# A condition on the write narrows its values
+# A MERGE clause runs where its condition holds and those of the earlier clauses of its kind do not.
 a = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED AND s.tag IS NOT NULL THEN UPDATE SET first_name = s.tag"
 b = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN NOT MATCHED AND s.tag IS NOT NULL THEN INSERT (id, first_name) VALUES (s.id, s.tag)"
 c = "--sql\nMERGE INTO person p USING pet s ON p.id = s.id WHEN MATCHED AND s.tag IS NULL THEN DELETE WHEN MATCHED THEN UPDATE SET first_name = s.tag"
 d = "--sql\nINSERT INTO person (id, first_name, nickname) VALUES (1, 'a', NULL) ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.nickname WHERE EXCLUDED.nickname IS NOT NULL"
 e = "--sql\nINSERT INTO person (id, first_name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET first_name = person.nickname WHERE person.nickname IS NOT NULL"
-```
 
-A parameter's nullability is for the caller's types to tell, also through a VALUES list
-or `unnest` it fills.
-
-```python
-# error:
+# A parameter's nullability is for the caller's types to tell, also through a VALUES list or `unnest` it fills.
 a = "--sql\nUPDATE person SET first_name = s.name FROM (VALUES (%s, %s)) AS s(id, name) WHERE s.id = person.id"
 b = "--sql\nMERGE INTO person p USING (VALUES (%s, %s)) AS s(id, name) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.name WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, s.name)"
 c = "--sql\nINSERT INTO person (id, first_name) SELECT id, name FROM unnest(%s::int[], %s::text[]) AS s(id, name)"
-```
 
-A set operation's rows are each checked on their own.
-
-```python
+# A set operation's rows are each checked on their own.
 # error: [null-write] "`person.first_name` is NOT NULL, but NULL is written to it"
 a = "--sql\nINSERT INTO person (id, first_name) SELECT 21, 'a' UNION ALL SELECT 22, NULL"
-# error:
 b = "--sql\nINSERT INTO person (id, first_name) SELECT id + 200, name FROM pet UNION SELECT id + 300, name FROM pet"
 ```
 

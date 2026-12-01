@@ -14,16 +14,10 @@ schema = "schema.sql"
 CREATE TABLE users (id INTEGER NOT NULL, name TEXT NOT NULL, born DATE);
 ```
 
-## Row type with positional parameters
+## A row type with parameters
 
-```python
-from sqlty import SQL
-
-q = SQL[tuple[str], tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
-# error:
-```
-
-## Row type with named parameters
+The row type is read as it is without parameters. A literal percent sign beside a bound
+parameter is not a parameter, and a subscript may span lines.
 
 ```python
 from typing import TypedDict
@@ -39,28 +33,22 @@ class User(TypedDict):
     id: str
 
 
-# error: [column-count-mismatch] "User has 1 fields but query returns 2 columns"
-q = SQL[User, ById]("--sql\nSELECT id, name FROM users WHERE id = %(id)s")
-```
-
-## A literal percent sign beside a bound parameter
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
 class Row(TypedDict):
     n: int
     pct: str
 
 
-q = SQL[Row, tuple[int]]("--sql\nSELECT %s::INTEGER AS n, '100%%'::TEXT AS pct")
-# error:
+a = SQL[tuple[str], tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [column-count-mismatch] "User has 1 fields but query returns 2 columns"
+b = SQL[User, ById]("--sql\nSELECT id, name FROM users WHERE id = %(id)s")
+c = SQL[Row, tuple[int]]("--sql\nSELECT %s::INTEGER AS n, '100%%'::TEXT AS pct")
+d = SQL[
+    tuple[str],
+    tuple[int],
+]("--sql\nSELECT name FROM users WHERE id = %s")
 ```
 
-## A stale row type is fixed, its parameters kept
+A stale row type is fixed, its parameters kept:
 
 ```python
 from sqlty import SQL
@@ -72,83 +60,22 @@ q = SQL[tuple[int], tuple[()]]("--sql\nSELECT name FROM users")
 # fixed: q = SQL[tuple[str], tuple[()]]("--sql\nSELECT name FROM users")
 ```
 
-## A multiline subscript
-
-```python
-from sqlty import SQL
-
-q = SQL[
-    tuple[str],
-    tuple[int],
-]("--sql\nSELECT name FROM users WHERE id = %s")
-# error:
-```
-
 ## `params-type-mismatch`
 
-### A tuple with the wrong number of items
+### The shape of `P`
 
-```python
-from sqlty import SQL
-
-# error: [params-type-mismatch] "tuple[int, int] has 2 items but the query has 1 parameter"
-q = SQL[tuple[str], tuple[int, int]]("--sql\nSELECT name FROM users WHERE id = %s")
-# error: [params-type-mismatch] "tuple[()] has 0 items but the query has 1 parameter"
-r = SQL[tuple[str], tuple[()]]("--sql\nSELECT name FROM users WHERE id = %s")
-# error: [params-type-mismatch] "tuple[int] has 1 item but the query has 0 parameters"
-s = SQL[tuple[str], tuple[int]]("--sql\nSELECT name FROM users")
-```
-
-### `NoParams` for a query with parameters
-
-```python
-from sqlty import SQL, NoParams
-
-# error: [params-type-mismatch] "NoParams takes none but the query has 1 parameter"
-q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users WHERE id = %s")
-r = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
-```
-
-### A `NoParams` of your own is a TypedDict
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class NoParams(TypedDict):
-    id: int
-
-
-q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-# error:
-```
-
-### A tuple for named parameters, a TypedDict for positional ones
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class ById(TypedDict):
-    id: int
-
-
-# error: [params-type-mismatch] "tuple[int] is a tuple but the query takes named parameters"
-q = SQL[tuple[str], tuple[int]]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-# error: [params-type-mismatch] "ById is a TypedDict but the query takes positional parameters"
-r = SQL[tuple[str], ById]("--sql\nSELECT name FROM users WHERE id = %s")
-```
-
-### Keys that don't match the names
+A tuple takes as many items as the query has parameters, `NoParams` none, and named parameters
+a `TypedDict` whose keys are the names. A `NoParams` of your own is a TypedDict. A name bound
+twice is not an alias, nor is one a function or class binds where `P` is spelled.
 
 ```python
 from typing import NotRequired, TypedDict
 
-from sqlty import SQL
+from sqlty import SQL, NoParams
+
+
+class ById(TypedDict):
+    id: int
 
 
 class Wrong(TypedDict):
@@ -159,24 +86,64 @@ class Optional(TypedDict):
     id: NotRequired[int]
 
 
+# error: [params-type-mismatch] "tuple[int, int] has 2 items but the query has 1 parameter"
+a = SQL[tuple[str], tuple[int, int]]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [params-type-mismatch] "tuple[()] has 0 items but the query has 1 parameter"
+b = SQL[tuple[str], tuple[()]]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [params-type-mismatch] "tuple[int] has 1 item but the query has 0 parameters"
+c = SQL[tuple[str], tuple[int]]("--sql\nSELECT name FROM users")
+# error: [params-type-mismatch] "NoParams takes none but the query has 1 parameter"
+d = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users WHERE id = %s")
+e = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
+# error: [params-type-mismatch] "tuple[int] is a tuple but the query takes named parameters"
+f = SQL[tuple[str], tuple[int]]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+# error: [params-type-mismatch] "ById is a TypedDict but the query takes positional parameters"
+g = SQL[tuple[str], ById]("--sql\nSELECT name FROM users WHERE id = %s")
 # error: [params-type-mismatch] "Wrong has no key for query parameter 'id'"
 # error: [params-type-mismatch] "Wrong.user_id is not a query parameter"
-q = SQL[tuple[str], Wrong]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+h = SQL[tuple[str], Wrong]("--sql\nSELECT name FROM users WHERE id = %(id)s")
 # error: [params-type-mismatch] "Optional.id is not required but query parameter 'id' is"
-r = SQL[tuple[str], Optional]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+i = SQL[tuple[str], Optional]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+
+# A name bound twice is not an alias.
+T = tuple[int]
+T = tuple[int, int]
+
+Pair = tuple[int, int]
+if T:
+    Pair = tuple[int]
+
+Wide = tuple[int, int]
+
+
+def run() -> None:
+    Wide = tuple[int]
+    w = SQL[tuple[str], Wide]("--sql\nSELECT name FROM users WHERE id = %s")
+
+
+class Queries:
+    Wide = tuple[int]
+    w = SQL[tuple[str], Wide]("--sql\nSELECT name FROM users WHERE id = %s")
+
+
+bt_q = SQL[tuple[str], T]("--sql\nSELECT name FROM users WHERE id = %s")
+bt_p = SQL[tuple[str], Pair]("--sql\nSELECT name FROM users WHERE id = %s")
 ```
 
-### Item types
+### Item types and unions
 
 `P` is judged as `param-type-mismatch` judges a value passed for it: `None` only for a
 parameter stored in a `NOT NULL` column, and a `str` for anything, since the server
-coerces text.
+coerces text. `typing.Any`, a cast parameter, a type narrower than the query takes, and a `P`
+written by `rewrite` are not reported. Each member of a union `P` must fit the query: a type
+checker accepts any one of them.
 
 ```python
 import datetime
-from typing import Optional, TypedDict
+import typing
+from typing import Optional, TypedDict, Union
 
-from sqlty import SQL
+from sqlty import SQL, NoParams
 
 
 class NewUser(TypedDict):
@@ -185,40 +152,53 @@ class NewUser(TypedDict):
     born: datetime.date | None
 
 
+class ById(TypedDict):
+    id: int
+
+
+class IdOnly(TypedDict):
+    id: int
+
+
 # error: [params-type-mismatch] "tuple[datetime.date] item 1 is datetime.date but query parameter 1 expects int"
 q = SQL[tuple[str], tuple[datetime.date]]("--sql\nSELECT name FROM users WHERE id = %s")
 r = SQL[tuple[str], tuple[Optional[int], str]]("--sql\nSELECT name FROM users WHERE id = %s AND name = %s")
 # error: [params-type-mismatch] "NewUser.id is int | None but query parameter 'id' is not nullable"
 new = SQL[tuple[int], NewUser]("--sql\nINSERT INTO users (id, name, born) VALUES (%(id)s, %(name)s, %(born)s) RETURNING id")
+s = SQL[tuple[str], tuple[typing.Any]]("--sql\nSELECT name FROM users WHERE id = %s")
+t = SQL[tuple[str], tuple[bytes]]("--sql\nSELECT name FROM users WHERE id = %s::INTEGER")
+u = SQL[tuple[str], ById]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+v = SQL[tuple[str], tuple[int | None, str]]("--sql\nSELECT name FROM users WHERE id = %s OR name = %s")
+w = SQL[tuple[str], typing.Any]("--sql\nSELECT name FROM users WHERE id = %s")
+x = SQL[tuple[str], IdOnly]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+
+# A union is checked member by member.
+type Params = tuple[bytes] | tuple[int]
+
+# error: [params-type-mismatch] "tuple[bytes] item 1 is bytes but query parameter 1 expects int"
+u_a = SQL[tuple[str], tuple[bytes] | tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [params-type-mismatch] "tuple[int, int] has 2 items but the query has 1 parameter"
+u_b = SQL[tuple[str], Union[tuple[int], tuple[int, int]]]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [params-type-mismatch] "ById is a TypedDict but the query takes positional parameters"
+u_c = SQL[tuple[str], tuple[int] | ById]("--sql\nSELECT name FROM users WHERE id = %s")
+u_d = SQL[tuple[str], tuple[int] | tuple[str]]("--sql\nSELECT name FROM users WHERE id = %s")
+u_e = SQL[tuple[int], NoParams]("--sql\nSELECT id FROM users")
+# error: [params-type-mismatch] "None takes none but the query has 1 parameter"
+u_f = SQL[tuple[str], Optional[tuple[int]]]("--sql\nSELECT name FROM users WHERE id = %s")
+u_g = SQL[tuple[int], tuple[()] | None]("--sql\nSELECT id FROM users")
+# error: [params-type-mismatch] "tuple[bytes] item 1 is bytes but query parameter 1 expects int"
+u_h = SQL[tuple[str], Params]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [params-type-mismatch] "tuple[bytes] item 1 is bytes but query parameter 1 expects int"
+u_i = SQL[tuple[str], Union[tuple[bytes], tuple[bytes]]]("--sql\nSELECT name FROM users WHERE id = %s")
+# error: [params-type-mismatch] "NoParams takes none but the query has 1 parameter"
+u_j = SQL[tuple[str], NoParams | tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
 ```
 
-### What fits
+### Aliases and bases from other modules
 
-`typing.Any`, a cast parameter, a type narrower than the query takes, and a `P`
-written by `rewrite` are not reported.
-
-```python
-import typing
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class ById(TypedDict):
-    id: int
-
-
-q = SQL[tuple[str], tuple[typing.Any]]("--sql\nSELECT name FROM users WHERE id = %s")
-r = SQL[tuple[str], tuple[bytes]]("--sql\nSELECT name FROM users WHERE id = %s::INTEGER")
-s = SQL[tuple[str], ById]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-t = SQL[tuple[str], tuple[int | None, str]]("--sql\nSELECT name FROM users WHERE id = %s OR name = %s")
-u = SQL[tuple[str], typing.Any]("--sql\nSELECT name FROM users WHERE id = %s")
-# error:
-```
-
-### A key of a base in another module
-
-Its type is not known here, so only the keys declared here are compared.
+`P` named by an alias is compared as the type the alias declares: `X = T`,
+`X: TypeAlias = T` or `type X = T`, through other aliases and imports. A key of a base in another module has a type not known
+here, so only the keys declared here are compared.
 
 `pkg/base.py`:
 
@@ -229,24 +209,6 @@ from typing import TypedDict
 class Base(TypedDict):
     id: str
 ```
-
-```python
-from sqlty import SQL
-from pkg.base import Base
-
-
-class ByIdAndName(Base):
-    name: int
-
-
-# error: [params-type-mismatch] "ByIdAndName.name is int but query parameter 'name' expects str"
-q = SQL[tuple[str], ByIdAndName]("--sql\nSELECT name FROM users WHERE id = %(id)s AND name = %(name)s")
-```
-
-### Through a type alias
-
-`P` named by an alias is compared as the type the alias declares: `X = T`,
-`X: TypeAlias = T` or `type X = T`, through other aliases and imports.
 
 `pkg/aliases.py`:
 
@@ -278,6 +240,7 @@ from sqlty import SQL
 from pkg import aliases
 from pkg.aliases import Born, Keyed
 from pkg.reexported import Reexported
+from pkg.base import Base
 
 T = tuple[str | None, datetime.date]
 Pair: TypeAlias = T
@@ -297,38 +260,14 @@ u = SQL[tuple[int], aliases.Born]("--sql\nSELECT id FROM users WHERE born = %s")
 v = SQL[tuple[str], Keyed]("--sql\nSELECT name FROM users WHERE id = %s")
 # error: [params-type-mismatch] "Reexported is a TypedDict but the query takes positional parameters"
 w = SQL[tuple[str], Reexported]("--sql\nSELECT name FROM users WHERE id = %s")
-```
 
-### A name bound twice is not an alias
-
-Nor is one a function or class binds where `P` is spelled.
-
-```python
-from sqlty import SQL
-
-T = tuple[int]
-T = tuple[int, int]
-
-Pair = tuple[int, int]
-if T:
-    Pair = tuple[int]
-
-Wide = tuple[int, int]
+# A key of a base in another module: its type is not known here, so only the keys declared here are compared.
+class ByIdAndName(Base):
+    name: int
 
 
-def run() -> None:
-    Wide = tuple[int]
-    w = SQL[tuple[str], Wide]("--sql\nSELECT name FROM users WHERE id = %s")
-
-
-class Queries:
-    Wide = tuple[int]
-    w = SQL[tuple[str], Wide]("--sql\nSELECT name FROM users WHERE id = %s")
-
-
-q = SQL[tuple[str], T]("--sql\nSELECT name FROM users WHERE id = %s")
-p = SQL[tuple[str], Pair]("--sql\nSELECT name FROM users WHERE id = %s")
-# error:
+# error: [params-type-mismatch] "ByIdAndName.name is int but query parameter 'name' expects str"
+bq = SQL[tuple[str], ByIdAndName]("--sql\nSELECT name FROM users WHERE id = %(id)s AND name = %(name)s")
 ```
 
 ## Passed to a helper
@@ -373,13 +312,20 @@ BY_ID = SQL[tuple[str], ById]("--sql\nSELECT name FROM users WHERE id = %(id)s")
 RENAME = SQL[tuple[()], tuple[str, int]]("--sql\nUPDATE users SET name = %s WHERE id = %s")
 ```
 
-### In the same module
+### Same module, imported and variants of `P`
+
+A tuple with `...`, `typing.Any` and a type that is not a `TypedDict` leave the arguments to
+the query, as for a string literal, and so does a `SQL[R]` without `P`. A local name is not the
+constant.
 
 ```python
-from typing import Any, TypedDict
+import typing
+from typing import Any, LiteralString, TypedDict
 
 from sqlty import SQL
+from pkg import queries
 from pkg.db import execute, fetch_one
+from pkg.queries import BY_ID as IMPORTED_BY_ID
 
 
 class ById(TypedDict):
@@ -390,7 +336,7 @@ BY_ID = SQL[tuple[str], ById]("--sql\nSELECT name FROM users WHERE id = %(id)s")
 RENAME = SQL[tuple[()], tuple[str, int]]("--sql\nUPDATE users SET name = %s WHERE id = %s")
 
 
-async def run(conn: Any) -> None:
+async def run_same(conn: Any) -> None:
     await fetch_one(conn, BY_ID, tuple[str], id=1)
     await fetch_one(conn, BY_ID, tuple[str], id=True)
     # error: [param-type-mismatch] "parameter 'id' expects int, got str"
@@ -404,25 +350,50 @@ async def run(conn: Any) -> None:
     execute(RENAME, ("ann", "1"))
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     execute(RENAME, ("ann",))
-```
-
-### Imported
-
-```python
-from typing import Any
-
-from pkg import queries
-from pkg.db import execute, fetch_one
-from pkg.queries import BY_ID
 
 
-async def run(conn: Any) -> None:
+# Imported.
+async def run_imported(conn: Any) -> None:
     # error: [param-type-mismatch] "parameter 'id' expects int, got str"
-    await fetch_one(conn, BY_ID, tuple[str], id="not-an-int")
+    await fetch_one(conn, IMPORTED_BY_ID, tuple[str], id="not-an-int")
     # error: [param-count-mismatch] "call is missing parameter 'id'"
-    await fetch_one(conn, BY_ID, tuple[str])
+    await fetch_one(conn, IMPORTED_BY_ID, tuple[str])
     # error: [param-type-mismatch] "parameter 1 expects str, got int"
     execute(queries.RENAME, (1, 1))
+
+
+# Variants of `P`: a cast parameter takes any value, so only `P` says what it is.
+Pair = tuple[str, int]
+ALIASED = SQL[tuple[()], Pair]("--sql\nUPDATE users SET name = %s WHERE id = %s::INTEGER")
+ANY = SQL[tuple[str], typing.Any]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+OPEN = SQL[tuple[()], tuple[int, ...]]("--sql\nUPDATE users SET name = %s WHERE id = %s")
+PLAIN = "SELECT name FROM users WHERE id = %(id)s"
+NO_P = SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+
+
+def run_alias() -> None:
+    execute(ALIASED, ("ann", 1))
+    # error: [param-type-mismatch] "parameter 2 expects int, got str"
+    execute(ALIASED, ("ann", "1"))
+
+
+async def run_open(conn: Any) -> None:
+    await fetch_one(conn, ANY, tuple[str], id="1")
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await fetch_one(conn, ANY, tuple[str])
+    execute(OPEN, ("ann", 1))
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await fetch_one(conn, PLAIN, tuple[str])
+
+
+async def run_without_p(conn: Any) -> None:
+    await fetch_one(conn, NO_P, tuple[str], id="1")
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await fetch_one(conn, NO_P, tuple[str])
+
+
+async def run_local(conn: Any, BY_ID: LiteralString) -> None:
+    await fetch_one(conn, BY_ID, tuple[str])
 ```
 
 ### `P` imported by the module of the query
@@ -458,50 +429,6 @@ async def run(conn: Any) -> None:
     await fetch_one(conn, BY_NAME, tuple[int], name=1)
 ```
 
-### `P` through an alias
-
-A cast parameter takes any value, so only `P` says what it is.
-
-```python
-from sqlty import SQL
-from pkg.db import execute
-
-Rename = tuple[str, int]
-RENAME = SQL[tuple[()], Rename]("--sql\nUPDATE users SET name = %s WHERE id = %s::INTEGER")
-
-
-def run() -> None:
-    execute(RENAME, ("ann", 1))
-    # error: [param-type-mismatch] "parameter 2 expects int, got str"
-    execute(RENAME, ("ann", "1"))
-```
-
-### `P` that is not compared
-
-A tuple with `...`, `typing.Any` and a type that is not a `TypedDict` leave the
-arguments to the query, as for a string literal.
-
-```python
-import typing
-from typing import Any
-
-from sqlty import SQL
-from pkg.db import execute, fetch_one
-
-ANY = SQL[tuple[str], typing.Any]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-OPEN = SQL[tuple[()], tuple[int, ...]]("--sql\nUPDATE users SET name = %s WHERE id = %s")
-PLAIN = "SELECT name FROM users WHERE id = %(id)s"
-
-
-async def run(conn: Any) -> None:
-    await fetch_one(conn, ANY, tuple[str], id="1")
-    # error: [param-count-mismatch] "call is missing parameter 'id'"
-    await fetch_one(conn, ANY, tuple[str])
-    execute(OPEN, ("ann", 1))
-    # error: [param-count-mismatch] "call is missing parameter 'id'"
-    await fetch_one(conn, PLAIN, tuple[str])
-```
-
 ### Without `preview`
 
 A name bound to a `SQL[R](...)` call is resolved without query variants; one bound
@@ -526,85 +453,4 @@ async def run(conn: Any) -> None:
     # error: [param-type-mismatch] "parameter 'id' expects int, got str"
     await fetch_one(conn, BY_ID, tuple[str], id="not-an-int")
     await fetch_one(conn, PLAIN, tuple[str])
-```
-
-### Without `P`
-
-`SQL[R]` has no `P`: the call is checked against the query, as a string literal is.
-
-```python
-from typing import Any
-
-from sqlty import SQL
-from pkg.db import fetch_one
-
-BY_ID = SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-
-
-async def run(conn: Any) -> None:
-    await fetch_one(conn, BY_ID, tuple[str], id="1")
-    # error: [param-count-mismatch] "call is missing parameter 'id'"
-    await fetch_one(conn, BY_ID, tuple[str])
-```
-
-### A local name is not the constant
-
-```python
-from typing import Any, LiteralString
-
-from sqlty import SQL
-from pkg.db import fetch_one
-
-BY_ID = SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-
-
-async def run(conn: Any, BY_ID: LiteralString) -> None:
-    await fetch_one(conn, BY_ID, tuple[str])
-# error:
-```
-
-## A union `P` is checked member by member
-
-Each member of a union `P` must fit the query: a type checker accepts any one of them.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-```
-
-```python
-from typing import Optional, TypedDict, Union
-
-from sqlty import SQL, NoParams
-
-
-class ById(TypedDict):
-    id: int
-
-
-type Params = tuple[bytes] | tuple[int]
-
-# error: [params-type-mismatch] "tuple[bytes] item 1 is bytes but query parameter 1 expects int"
-a = SQL[tuple[str], tuple[bytes] | tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
-# error: [params-type-mismatch] "tuple[int, int] has 2 items but the query has 1 parameter"
-b = SQL[tuple[str], Union[tuple[int], tuple[int, int]]]("--sql\nSELECT name FROM users WHERE id = %s")
-# error: [params-type-mismatch] "ById is a TypedDict but the query takes positional parameters"
-c = SQL[tuple[str], tuple[int] | ById]("--sql\nSELECT name FROM users WHERE id = %s")
-d = SQL[tuple[str], tuple[int] | tuple[str]]("--sql\nSELECT name FROM users WHERE id = %s")
-e = SQL[tuple[int], NoParams]("--sql\nSELECT id FROM users")
-# error: [params-type-mismatch] "None takes none but the query has 1 parameter"
-f = SQL[tuple[str], Optional[tuple[int]]]("--sql\nSELECT name FROM users WHERE id = %s")
-g = SQL[tuple[int], tuple[()] | None]("--sql\nSELECT id FROM users")
-# error: [params-type-mismatch] "tuple[bytes] item 1 is bytes but query parameter 1 expects int"
-h = SQL[tuple[str], Params]("--sql\nSELECT name FROM users WHERE id = %s")
-# error: [params-type-mismatch] "tuple[bytes] item 1 is bytes but query parameter 1 expects int"
-i = SQL[tuple[str], Union[tuple[bytes], tuple[bytes]]]("--sql\nSELECT name FROM users WHERE id = %s")
-# error: [params-type-mismatch] "NoParams takes none but the query has 1 parameter"
-j = SQL[tuple[str], NoParams | tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
 ```

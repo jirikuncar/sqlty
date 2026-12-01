@@ -1,5 +1,3 @@
-//! The analyzer's public entry points: type inference, column analysis, parse checks.
-
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -24,10 +22,8 @@ use super::query::{Analyzer, Column};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
 
-/// Load schema from CREATE TABLE, VIEW, DOMAIN and TYPE ... AS ENUM statements; in
-/// PostgreSQL also ALTER, DROP, search_path and functions (see `crate::catalog`).
-/// Returns the `(kind, name)` of the tables that could not be parsed even without
-/// their constraints and of the views that could not be parsed.
+/// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
+/// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
 pub fn load_schema_with_skipped(schema_sql: &str, dialect: &str) -> (Schema, Vec<SkippedObject>) {
     let (catalog, skipped) = crate::catalog::load(schema_sql, dialect);
     (Arc::new(catalog), skipped)
@@ -65,7 +61,6 @@ pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(schema_sql, dialect).0
 }
 
-/// Output columns of `view`'s query, named by its column list, as read against `catalog`.
 pub(crate) fn view_columns(
     catalog: &SchemaData,
     dialect: SqlDialect,
@@ -82,8 +77,6 @@ pub(crate) fn view_columns(
     columns
 }
 
-/// `(python_type, sql_type)` of a column of SQL type `sql_type`, whose Python type is
-/// `python_type` when that is not the one the SQL type maps to.
 pub(crate) fn typed(
     sql_type: String,
     python_type: Option<String>,
@@ -129,7 +122,8 @@ pub fn composite_columns(name: &str, dialect: &str, schema: &SchemaData) -> Opti
     )
 }
 
-/// Infer the Python return type for a SQL query, e.g. `tuple[int, str]`.
+/// The row type `check` writes for `sql`, e.g. `tuple[int, str]`; `None` when a column is
+/// untyped or `sql` returns no rows.
 pub fn infer_type(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<String> {
     analyze_select(sql, dialect, schema).and_then(|columns| row_type(&columns))
 }
@@ -231,11 +225,9 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
 
 /// A query as [`parse`] read it.
 pub struct Parsed {
-    /// The query sqlparser read, from [`parser_input`].
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     dialect: SqlDialect,
-    /// Whether sqlparser read the input as written, so its spans point into it.
     as_written: bool,
 }
 
@@ -310,9 +302,6 @@ impl Parsed {
         )
     }
 
-    /// The first statement with the placeholder at each range of `sql` in `numbered`
-    /// spelled as `spell` numbers it; `None` when one of them is not a placeholder of the
-    /// tree, or one of the tree's runs past it (`%sabc`).
     pub(super) fn numbered(
         &self,
         sql: &str,
@@ -361,8 +350,6 @@ impl Parsed {
         Some(stmt)
     }
 
-    /// The byte of the query at each of `sorted`, distinct locations of the text sqlparser
-    /// read, in one pass; `None` when one is not in it.
     fn offsets(&self, sorted: &[Location]) -> Option<Vec<usize>> {
         let text = self.input.text();
         let mut wanted = sorted.iter().peekable();
@@ -497,9 +484,6 @@ impl Parsed {
             .collect()
     }
 
-    /// The columns the analyzer finds in scope of the completion placeholder, or the strings
-    /// the column a placeholder string is compared with or written to holds; `None` when
-    /// the query does not parse or the analyzer never reaches it.
     pub(super) fn probe(&self, schema: &SchemaData) -> Option<Vec<super::Candidate>> {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::probing();
@@ -508,7 +492,6 @@ impl Parsed {
         analyzer.diag.probed()
     }
 
-    /// The bytes of the query sqlparser read at each of `spans`, in one pass over the text.
     fn bytes(&self, spans: &[Span]) -> Vec<Option<std::ops::Range<usize>>> {
         let mut ends: Vec<(Location, usize)> = spans
             .iter()
@@ -567,13 +550,10 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
     }
 }
 
-/// The SQL as parsed, `input` from [`parser_input`], in the dialects that name a column by
-/// its expression's text.
 pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| std::rc::Rc::from(input))
 }
 
-/// Whether `text` has `word` in any case: a statement without `with` has no CTE.
 fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())

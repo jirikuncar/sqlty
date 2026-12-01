@@ -34,7 +34,6 @@ var Analyzer = &analysis.Analyzer{
 
 var projects sync.Map
 
-// projectFor is the project of the Go module that holds dir, opened once.
 func projectFor(dir string) *engine.Project {
 	root := dir
 	for d := dir; filepath.Dir(d) != d; d = filepath.Dir(d) {
@@ -47,7 +46,6 @@ func projectFor(dir string) *engine.Project {
 	return open.(func() *engine.Project)()
 }
 
-// SQLArgs returns R and P when t is sqlty.SQL[R, P].
 func SQLArgs(t types.Type) (r, p types.Type, ok bool) {
 	n, isNamed := types.Unalias(t).(*types.Named)
 	if !isNamed || n.Obj().Name() != "SQL" || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != sqltyPath || n.TypeArgs().Len() != 2 {
@@ -94,14 +92,12 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// isConversion tells whether call is sqlty.SQL[R, P](query).
 func isConversion(pass *analysis.Pass, call *ast.CallExpr) bool {
 	tv := pass.TypesInfo.Types[call.Fun]
 	_, _, ok := SQLArgs(tv.Type)
 	return tv.IsType() && ok
 }
 
-// report reports a finding of rule at pos, unless the rules of its file ignore it.
 func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any) {
 	if severities(pass, pos)[rule] == "ignore" {
 		return
@@ -109,13 +105,10 @@ func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any
 	pass.Report(analysis.Diagnostic{Pos: pos, Category: rule, Message: oneLine.Replace("[" + rule + "] " + fmt.Sprintf(format, args...))})
 }
 
-// oneLine keeps a finding on one output line, where SQL text cannot start a workflow command.
 var oneLine = strings.NewReplacer("\r", `\r`, "\n", `\n`)
 
 var severitiesOf sync.Map
 
-// severities are the severities of the rules in the settings of the file at pos, read once;
-// what the configuration could not read is reported at pos, and nil when it could not be read.
 func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 	file := pass.Fset.Position(pos).Filename
 	read, _ := severitiesOf.LoadOrStore(file, sync.OnceValue(func() map[string]string {
@@ -129,7 +122,6 @@ func severities(pass *analysis.Pass, pos token.Pos) map[string]string {
 	return read.(func() map[string]string)()
 }
 
-// ask types sql, a query at pos, and reports what the configuration could not read.
 func ask(pass *analysis.Pass, pos token.Pos, sql string) (*engine.Query, error) {
 	file := pass.Fset.Position(pos).Filename
 	q, err := projectFor(filepath.Dir(file)).Query(file, sql)
@@ -167,8 +159,6 @@ func checkQuery(pass *analysis.Pass, lit ast.Expr, sql string, r, p types.Type) 
 	}
 }
 
-// position is where byte offset of the query's value lies in a raw string; elsewhere the
-// literal itself. It counts lines, as the value of a raw string has no carriage returns.
 func position(fset *token.FileSet, lit ast.Expr, offset int) token.Pos {
 	b, ok := lit.(*ast.BasicLit)
 	if !ok || !strings.HasPrefix(b.Value, "`") {
@@ -184,14 +174,12 @@ func position(fset *token.FileSet, lit ast.Expr, offset int) token.Pos {
 	return file.LineStart(line) + token.Pos(len(value)-newline-1)
 }
 
-// field is a struct field pgx.RowToStructByName scans into.
 type field struct {
 	v      *types.Var
 	column string
 	tagged bool
 }
 
-// wanted is the column name f matches, as a query would spell it.
 func (f field) wanted() string {
 	if f.tagged {
 		return f.column
@@ -206,7 +194,6 @@ func (f field) wanted() string {
 	return b.String()
 }
 
-// fields flattens st as pgx does: embedded structs inline, unexported and `db:"-"` fields skipped.
 func fields(st *types.Struct) []field {
 	var out []field
 	for i := range st.NumFields() {
@@ -231,8 +218,6 @@ func fields(st *types.Struct) []field {
 	return out
 }
 
-// columnFor is the column pgx scans into f: a db tag by exact name first, then any name
-// ignoring case, and ignoring underscores for an untagged field.
 func columnFor(columns []engine.Column, f field) int {
 	normal := func(s string) string { return s }
 	if !f.tagged {
@@ -286,7 +271,6 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 	}
 }
 
-// checkField checks the Go type t, named name, that column c is scanned into.
 func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, t types.Type) {
 	base, canNull := nullable(t)
 	if c.Nullable != nil && *c.Nullable && !canNull {
@@ -331,8 +315,6 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 	}
 }
 
-// takesQuery tells whether fn takes a query, then its arguments: the pgxq helpers, and
-// pgx's own Query, QueryRow, Exec and Batch.Queue given string(q).
 func takesQuery(fn *types.Func) bool {
 	switch fn.Pkg().Path() {
 	case pgxqPath:
@@ -343,7 +325,6 @@ func takesQuery(fn *types.Func) bool {
 	return false
 }
 
-// checkCall compares the arguments given after a query with the query's P.
 func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 	fn, ok := callee(pass, call).(*types.Func)
 	if !ok || fn.Pkg() == nil || !takesQuery(fn) || call.Ellipsis.IsValid() {
@@ -372,7 +353,6 @@ func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
 	}
 }
 
-// queryParams is P of arg, a sqlty.SQL[R, P] or its conversion string(q).
 func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 	if call, ok := ast.Unparen(arg).(*ast.CallExpr); ok && len(call.Args) == 1 && pass.TypesInfo.Types[call.Fun].IsType() {
 		arg = call.Args[0]
@@ -381,16 +361,11 @@ func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 	return p, ok
 }
 
-// isOption tells whether t is one of the pgx types a query's arguments may start with to
-// change how it runs, such as pgx.QueryExecModeSimpleProtocol or pgx.NamedArgs.
 func isOption(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/jackc/pgx/v5"
 }
 
-// fits tells whether arg can be passed as a parameter of type want: a basic type of the same
-// kind, of any size, as pgx encodes it. An untyped constant reaches the helper's ...any as
-// its default type, so the kind of its value is compared instead.
 func fits(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {
 	tv := pass.TypesInfo.Types[arg]
 	basic, isBasic := want.Underlying().(*types.Basic)
@@ -404,10 +379,8 @@ func fits(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {
 	return basic.Info()&constantFits[tv.Value.Kind()] != 0
 }
 
-// kinds are the basic kinds a value of one converts to another of, as pgx encodes them.
 const kinds = types.IsBoolean | types.IsInteger | types.IsFloat | types.IsComplex | types.IsString
 
-// constantFits are the basic types an untyped constant of each kind converts to.
 var constantFits = map[constant.Kind]types.BasicInfo{
 	constant.Bool:    types.IsBoolean,
 	constant.String:  types.IsString,
@@ -416,7 +389,6 @@ var constantFits = map[constant.Kind]types.BasicInfo{
 	constant.Complex: types.IsComplex,
 }
 
-// untyped tells whether arg is a constant expression without a type of its own.
 func untyped(pass *analysis.Pass, arg ast.Expr) bool {
 	switch e := ast.Unparen(arg).(type) {
 	case *ast.BasicLit:

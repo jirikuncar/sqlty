@@ -130,8 +130,6 @@ fn name_index(c: &mut Criterion) {
     group.finish();
 }
 
-/// Locating the query under a cursor in a module of 4000 queries: one scan per buffer
-/// version, then a binary search per request.
 fn query_at(c: &mut Criterion) {
     let source = python_source(4_000);
     let style = ImportStyle::parse(None).expect("the default import style");
@@ -148,10 +146,6 @@ fn query_at(c: &mut Criterion) {
     group.finish();
 }
 
-/// `sqlty check` of a module holding one query, as `sqlty rewrite` typed it, against a
-/// 500-table schema loaded once: the parse of the module, the query's analysis and every
-/// rule: what AGENTS.md "Check budget" bounds. `bench-ci` measures the typical queries
-/// (`benchmarks/one_query.sql`) too, as `one_query_us`.
 fn one_query(c: &mut Criterion) {
     let (schema, skipped) = analyzer::load_schema_with_skipped(&one_query_schema(500), "postgres");
     assert!(skipped.is_empty(), "{skipped:?}");

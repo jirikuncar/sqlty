@@ -52,7 +52,6 @@ func (f failure) err() error {
 	return errors.New(f.Error)
 }
 
-// inBytes turns the offsets of q's diagnostics, UTF-16 code units of sql, into bytes.
 func (q *Query) inBytes(sql string) {
 	for i := range q.Diagnostics {
 		d := &q.Diagnostics[i]
@@ -60,7 +59,6 @@ func (q *Query) inBytes(sql string) {
 	}
 }
 
-// byteOffset is the byte of s at units UTF-16 code units, as the engine counts offsets.
 func byteOffset(s string, units int) int {
 	counted := 0
 	for i, r := range s {

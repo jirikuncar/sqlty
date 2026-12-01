@@ -54,9 +54,9 @@ the Python packages sqlty depends on at runtime:
 | [mypy](https://github.com/python/mypy), [ty](https://github.com/astral-sh/ty), [Pyright](https://github.com/microsoft/pyright) | Type checking sqlty, and checking `SQL[T]` with each | MIT |
 | [prek](https://prek.j178.dev) | Git hooks | MIT |
 | [pytest](https://github.com/pytest-dev/pytest), [pytest-cov](https://github.com/pytest-dev/pytest-cov), [pytest-randomly](https://github.com/pytest-dev/pytest-randomly) | The test suite | MIT |
-| [Hypothesis](https://hypothesis.readthedocs.io) | Fuzzing the analyzer | MPL-2.0 |
 | [inline-snapshot](https://github.com/15r10nk/inline-snapshot) | Python snapshot tests | MIT |
 | [insta](https://insta.rs) | Rust snapshot tests | Apache-2.0 |
+| [proptest](https://github.com/proptest-rs/proptest) | Fuzzing the analyzer | MIT or Apache-2.0 |
 | [Criterion.rs](https://github.com/bheisler/criterion.rs) | Engine benchmarks | MIT or Apache-2.0 |
 | [pytest-codspeed](https://github.com/CodSpeedHQ/pytest-codspeed) | Benchmarks CodSpeed measures on every commit | MIT |
 | [DuckDB](https://duckdb.org) | Checking DuckDB's value types | MIT |

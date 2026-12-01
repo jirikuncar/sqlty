@@ -31,14 +31,7 @@ CREATE TABLE owners (id INTEGER PRIMARY KEY, item_id INTEGER);
 schema = "schema.sql"
 ```
 
-## COALESCE over a checked group
-
-```sql
-SELECT COALESCE(a_id, b_id) AS ref, COALESCE(b_id, a_id, 0) AS ref2, COALESCE(x, y) AS xy, z FROM items
--- inferred: tuple[int, int, int, int]
-```
-
-## The other column of a group where one is NULL
+## A group where one column is NULL
 
 Where a condition proves the other columns of a group NULL, the one left is
 set: in a `CASE` branch, or after `WHERE ... IS NULL`.
@@ -46,28 +39,22 @@ set: in a `CASE` branch, or after `WHERE ... IS NULL`.
 ```sql
 SELECT CASE WHEN a_id IS NOT NULL THEN a_id ELSE b_id END AS ref, CASE WHEN x IS NULL THEN y ELSE x END AS xy FROM items
 -- inferred: tuple[int, int]
-```
 
-```sql
 SELECT b_id FROM items WHERE a_id IS NULL
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT CASE WHEN a_id IS NOT NULL THEN a_id ELSE x END AS r, b_id FROM items WHERE x IS NULL
 -- inferred: tuple[int | None, int | None]
-```
 
-## Columns outside a group stay nullable
+-- COALESCE over a checked group is set
+SELECT COALESCE(a_id, b_id) AS ref, COALESCE(b_id, a_id, 0) AS ref2, COALESCE(x, y) AS xy, z FROM items
+-- inferred: tuple[int, int, int, int]
 
-```sql
+-- Columns outside a group stay nullable
 SELECT COALESCE(a_id, x) AS r, a_id, COALESCE(note, 'none') AS n FROM items
 -- inferred: tuple[int | None, int | None, str]
-```
 
-## A null-extended row has every column NULL
-
-```sql
+-- A null-extended row has every column NULL
 SELECT COALESCE(i.a_id, i.b_id) AS ref FROM owners o LEFT JOIN items i ON i.id = o.item_id
 -- inferred: tuple[int | None]
 ```
@@ -117,43 +104,30 @@ CREATE TABLE other (
 );
 ```
 
-### WHERE
+### WHERE and CASE pick a variant
 
 ```sql
+-- WHERE and CASE pick a variant
 SELECT card_last4, iban FROM payments WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT p.iban FROM payments p WHERE p.kind IN ('cash', 'iban') AND p.id > 1
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 -- inferred: tuple[str]
-```
 
-The columns of an alias list are matched to the `CHECK` by position:
-
-```sql
+-- The columns of an alias list are matched to the `CHECK` by position:
 SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-### CASE
-
-```sql
+-- CASE
 SELECT CASE kind WHEN 'card' THEN card_last4 ELSE iban END AS account FROM payments
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT CASE WHEN kind = 'card' THEN card_last4 ELSE 'none' END AS last4 FROM payments
 -- inferred: tuple[str]
 ```
-
-### Where WHERE makes the row present
 
 A `WHERE` that a null-extended row fails, such as `p.kind = 'card'`, keeps only the rows
 the join matched, so the `CHECK` holds for them. So does one that proves a nullable
@@ -162,14 +136,10 @@ discriminator set.
 ```sql
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id WHERE p.kind = 'card'
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT card_last4 FROM loose WHERE kind = 'card'
 -- inferred: tuple[str]
 ```
-
-### What is not narrowed
 
 Without a condition on `kind`, under `OR` that keeps both arms, on the side an outer join
 null-extends, or where the `CHECK` can be NULL (`loose.kind` is nullable, and `OR` keeps
@@ -178,36 +148,23 @@ its NULL rows), the columns keep their declared nullability.
 ```sql
 SELECT card_last4 FROM payments
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT iban FROM payments WHERE kind = 'card' OR kind = 'iban'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id AND p.kind = 'card'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT CASE WHEN kind = 'card' THEN iban ELSE '-' END AS iban FROM payments
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT card_last4 FROM loose WHERE kind = 'card' OR id > 1
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id WHERE p.kind = 'card' OR r.id > 1
 -- inferred: tuple[str | None]
-```
 
-A `CHECK` of another shape, a function or another operator, is not read.
-
-```sql
+-- A `CHECK` of another shape, a function or another operator, is not read.
 SELECT a FROM other WHERE kind = 'a'
 -- inferred: tuple[str | None]
 ```
@@ -273,38 +230,14 @@ CREATE TABLE odd (
     CHECK (kind = 'a' AND CURRENT_DATE = 1 AND c IS NOT NULL OR kind = 'b'),
     CHECK (kind = 'a' AND length(d) = 1 AND d IS NOT NULL OR kind = 'b'),
     CHECK (CASE kind
-                  WHEN '0' THEN e IS NOT NULL
-                  WHEN '1' THEN e IS NOT NULL
-                  WHEN '2' THEN e IS NOT NULL
-                  WHEN '3' THEN e IS NOT NULL
-                  WHEN '4' THEN e IS NOT NULL
-                  WHEN '5' THEN e IS NOT NULL
-                  WHEN '6' THEN e IS NOT NULL
-                  WHEN '7' THEN e IS NOT NULL
-                  WHEN '8' THEN e IS NOT NULL
-                  WHEN '9' THEN e IS NOT NULL
-                  WHEN '10' THEN e IS NOT NULL
-                  WHEN '11' THEN e IS NOT NULL
-                  WHEN '12' THEN e IS NOT NULL
-                  WHEN '13' THEN e IS NOT NULL
-                  WHEN '14' THEN e IS NOT NULL
-                  WHEN '15' THEN e IS NOT NULL
-                  WHEN '16' THEN e IS NOT NULL
-                  WHEN '17' THEN e IS NOT NULL
-                  WHEN '18' THEN e IS NOT NULL
-                  WHEN '19' THEN e IS NOT NULL
-                  WHEN '20' THEN e IS NOT NULL
-                  WHEN '21' THEN e IS NOT NULL
-                  WHEN '22' THEN e IS NOT NULL
-                  WHEN '23' THEN e IS NOT NULL
-                  WHEN '24' THEN e IS NOT NULL
-                  WHEN '25' THEN e IS NOT NULL
-                  WHEN '26' THEN e IS NOT NULL
-                  WHEN '27' THEN e IS NOT NULL
-                  WHEN '28' THEN e IS NOT NULL
-                  WHEN '29' THEN e IS NOT NULL
-                  WHEN '30' THEN e IS NOT NULL
-                  WHEN '31' THEN e IS NOT NULL
+                  WHEN '0' THEN e IS NOT NULL WHEN '1' THEN e IS NOT NULL WHEN '2' THEN e IS NOT NULL WHEN '3' THEN e IS NOT NULL
+                  WHEN '4' THEN e IS NOT NULL WHEN '5' THEN e IS NOT NULL WHEN '6' THEN e IS NOT NULL WHEN '7' THEN e IS NOT NULL
+                  WHEN '8' THEN e IS NOT NULL WHEN '9' THEN e IS NOT NULL WHEN '10' THEN e IS NOT NULL WHEN '11' THEN e IS NOT NULL
+                  WHEN '12' THEN e IS NOT NULL WHEN '13' THEN e IS NOT NULL WHEN '14' THEN e IS NOT NULL WHEN '15' THEN e IS NOT NULL
+                  WHEN '16' THEN e IS NOT NULL WHEN '17' THEN e IS NOT NULL WHEN '18' THEN e IS NOT NULL WHEN '19' THEN e IS NOT NULL
+                  WHEN '20' THEN e IS NOT NULL WHEN '21' THEN e IS NOT NULL WHEN '22' THEN e IS NOT NULL WHEN '23' THEN e IS NOT NULL
+                  WHEN '24' THEN e IS NOT NULL WHEN '25' THEN e IS NOT NULL WHEN '26' THEN e IS NOT NULL WHEN '27' THEN e IS NOT NULL
+                  WHEN '28' THEN e IS NOT NULL WHEN '29' THEN e IS NOT NULL WHEN '30' THEN e IS NOT NULL WHEN '31' THEN e IS NOT NULL
                   WHEN '32' THEN e IS NOT NULL
            END)
 );
@@ -331,26 +264,17 @@ schema = "forms.sql"
 ```sql
 SELECT card_last4, iban FROM simple WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT CASE kind WHEN 'iban' THEN iban ELSE 'none' END AS iban FROM simple
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT card_last4, iban FROM searched WHERE kind = 'card'
 -- inferred: tuple[str, str | None]
-```
 
-```sql
 SELECT iban FROM searched WHERE kind = 'iban'
 -- inferred: tuple[str]
-```
 
-No `WHEN` matches `'cash'`, so the `CHECK` says nothing about it.
-
-```sql
+-- No `WHEN` matches `'cash'`, so the `CHECK` says nothing about it.
 SELECT card_last4, iban FROM searched WHERE kind = 'cash'
 -- inferred: tuple[str | None, str | None]
 ```
@@ -361,9 +285,7 @@ it is the one.
 ```sql
 SELECT iban FROM counted WHERE kind = 'iban' AND card_last4 IS NULL
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT iban FROM counted WHERE kind = 'iban'
 -- inferred: tuple[str | None]
 ```
@@ -375,41 +297,26 @@ shape, another function, or a count over more than five columns or over somethin
 ```sql
 SELECT a FROM mixed WHERE kind = 'a'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT b, c, d FROM mixed WHERE kind = 'b' OR kind = 'c' OR kind = 'd'
 -- inferred: tuple[str | None, str | None, str | None]
-```
 
-```sql
 SELECT c FROM mixed WHERE kind = 'c'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT d FROM mixed WHERE kind = 'd'
 -- inferred: tuple[str | None]
-```
 
-```sql
 SELECT a, b, c, d FROM odd WHERE kind = 'a'
 -- inferred: tuple[str | None, str | None, str | None, str | None]
-```
 
-```sql
 SELECT e FROM odd WHERE kind = '1'
 -- inferred: tuple[str | None]
-```
 
-A `THEN TRUE` arm requires nothing, and the `ELSE` covers the other values.
-
-```sql
+-- A `THEN TRUE` arm requires nothing, and the `ELSE` covers the other values.
 SELECT a FROM tagged WHERE kind = 'b'
 -- inferred: tuple[str]
-```
 
-```sql
 SELECT x FROM repeated WHERE kind = 'card'
 -- inferred: tuple[str | None]
 ```
@@ -479,11 +386,8 @@ schema = "altered.sql"
 ```sql
 SELECT card_last4, iban FROM payments WHERE kind = 'iban'
 -- inferred: tuple[str | None, str | None]
-```
 
-A `CHECK` added by `ALTER TABLE` narrows as one in `CREATE TABLE` does.
-
-```sql
+-- A `CHECK` added by `ALTER TABLE` narrows as one in `CREATE TABLE` does.
 SELECT a FROM added WHERE kind = 'a'
 -- inferred: tuple[str]
 ```
@@ -512,9 +416,7 @@ A `CHECK` holds for the column it names, whatever the alias list calls it.
 ```sql
 SELECT z, c FROM items AS r(i, a, b, z, x, y, c)
 -- inferred: tuple[str | None, int]
-```
 
-```sql
 SELECT COALESCE(p, q) FROM items AS r(i, a, b, n, p, q)
 -- inferred: tuple[int]
 ```

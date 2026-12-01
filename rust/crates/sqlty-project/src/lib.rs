@@ -47,7 +47,8 @@ impl Files for Shared {
 }
 
 impl Shared {
-    /// The UTF-8 text of the file at `path`, a leading BOM dropped.
+    /// The UTF-8 text of the file at `path`, a leading BOM dropped; `None` when it is
+    /// missing, unread or not UTF-8.
     pub fn text(&self, path: &Path) -> Option<String> {
         match self.0.read(path) {
             Read::Text(data) => {

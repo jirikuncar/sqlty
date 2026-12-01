@@ -19,7 +19,6 @@ type Querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// scan is how a row becomes an R: by column name into a struct, else its one column.
 func scan[R any]() pgx.RowToFunc[R] {
 	if reflect.TypeFor[R]().Kind() == reflect.Struct {
 		return pgx.RowToStructByName[R]

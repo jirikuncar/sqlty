@@ -22,6 +22,10 @@ CREATE TABLE orders (
 
 ## Every place a constant is written
 
+A listed value, a parameter, an expression, `NULL`, a column without a list, a constant
+of another kind (PostgreSQL reads `'3'` as an integer), a tuple `SET` from a subquery,
+the rows `EXCEPT` removes and a `SELECT *` are not judged.
+
 ```python
 # error: [literal-write] "`orders.status` is 'pending' or 'paid', not 'refunded'"
 a = "--sql\nINSERT INTO orders (status) VALUES ('paid'), ('refunded')"
@@ -40,22 +44,14 @@ f = "--sql\nUPDATE orders SET (status, level) = ('refunded', 3) WHERE id = %s"
 g = "--sql\nINSERT INTO orders (status) SELECT 'refunded'"
 # error: [literal-write] "`orders.kind` is 'card' or 'iban', not 'cash'"
 h = "--sql\nINSERT INTO orders (status, kind) SELECT 'paid', 'card' UNION ALL SELECT 'paid', 'cash'"
-```
 
-## What is not reported
-
-A listed value, a parameter, an expression, `NULL`, a column without a list, a constant
-of another kind (PostgreSQL reads `'3'` as an integer), a tuple `SET` from a subquery,
-the rows `EXCEPT` removes and a `SELECT *` are not judged.
-
-```python
-# error:
-a = "--sql\nINSERT INTO orders (status, level, kind) VALUES ('paid', 2, 'card')"
-b = "--sql\nUPDATE orders SET status = %s, level = level + 1, note = 'x' WHERE id = %s"
-c = "--sql\nUPDATE orders SET kind = NULL WHERE id = %s"
-d = "--sql\nUPDATE orders SET level = '3', (status, note) = (SELECT 'refunded', 'x') WHERE id = %s"
-e = "--sql\nINSERT INTO orders (status) SELECT 'paid' EXCEPT SELECT 'refunded'"
-f = "--sql\nINSERT INTO orders SELECT * FROM orders"
+# Not reported
+i = "--sql\nINSERT INTO orders (status, level, kind) VALUES ('paid', 2, 'card')"
+j = "--sql\nUPDATE orders SET status = %s, level = level + 1, note = 'x' WHERE id = %s"
+k = "--sql\nUPDATE orders SET kind = NULL WHERE id = %s"
+l = "--sql\nUPDATE orders SET level = '3', (status, note) = (SELECT 'refunded', 'x') WHERE id = %s"
+m = "--sql\nINSERT INTO orders (status) SELECT 'paid' EXCEPT SELECT 'refunded'"
+n = "--sql\nINSERT INTO orders SELECT * FROM orders"
 ```
 
 ## CHAR padding

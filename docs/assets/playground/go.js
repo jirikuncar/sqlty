@@ -1,6 +1,3 @@
-// Go in the playground: the analyzer of sqlty-vet, built for WebAssembly by `make playground`
-// (go/playground), on queries.go. It asks the page's engine about each query, as the
-// cgo engine asks the native one; nothing downloads until Go is picked.
 
 export const SOURCE = `package queries
 
@@ -44,7 +41,6 @@ var Spent = sqlty.SQL[*float64, func(userID int32)](\`
 	SELECT SUM(o.total) FROM orders AS o WHERE o.user_id = $1\`)
 `;
 
-/** The queries `check` found whose text is that of the source, as typescript.js `queries`. */
 export function queries(found) {
   return (found.queries ?? [])
     .filter((query) => query.value)
@@ -57,10 +53,6 @@ export function queries(found) {
 
 let module;
 
-/**
- * The Go checker: `check(source, engine)`, where `engine` answers a request of the engine.
- * `wasm` is the response of sqlty_go.wasm, fetched next to this module by default.
- */
 export function load(wasm = fetch(new URL("sqlty_go.wasm", import.meta.url))) {
   module ??= (async () => {
     await import("../vendor/go/wasm_exec.js");

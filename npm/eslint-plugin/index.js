@@ -93,7 +93,6 @@ const checkSql = {
     const options = context.options[0] ?? {};
     const { targets, ...settings } = settingsOf(options);
     const { sourceCode } = context;
-    // JavaScript has no type arguments to write.
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
     const targeted = (node) => {
       const name = tagName(node);

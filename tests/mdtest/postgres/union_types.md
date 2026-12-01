@@ -11,6 +11,11 @@ come from the leftmost branch.
 ```sql
 CREATE TABLE events (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
 CREATE TABLE archived_events (id BIGINT PRIMARY KEY, amount BIGINT NOT NULL);
+CREATE VIEW all_events AS SELECT amount FROM events UNION ALL SELECT amount FROM archived_events;
+CREATE TYPE mood AS ENUM ('happy', 'sad');
+CREATE DOMAIN percent AS integer;
+CREATE TABLE a (m mood, p percent, tags TEXT[], ids INTEGER[]);
+CREATE TABLE b (m mood, p percent, tags TEXT[], ids BIGINT[]);
 ```
 
 ```toml
@@ -19,130 +24,79 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Integer branches promote to the wider type
+## Numbers promote to the wider type
 
 ```sql
 SELECT amount FROM events UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
-```
 
-## SUM over a promoted union is numeric
-
-```sql
+-- `SUM` over a promoted union is numeric:
 SELECT sum(amount) AS total
 FROM (SELECT amount FROM events UNION ALL SELECT amount FROM archived_events) AS u
 -- inferred: tuple[decimal.Decimal | None]
-```
 
-## NULL and placeholder branches take the other branch's type
-
-```sql
-SELECT NULL AS amount UNION ALL SELECT amount FROM events
--- columns: amount: int | None (INT)
-```
-
-```sql
-SELECT $1 AS amount UNION ALL SELECT amount FROM archived_events
--- columns: amount: int (BIGINT)
-```
-
-## A view over a union
-
-`schema.sql`:
-
-```sql
-CREATE TABLE events (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
-CREATE TABLE archived_events (id BIGINT PRIMARY KEY, amount BIGINT NOT NULL);
-CREATE VIEW all_events AS SELECT amount FROM events UNION ALL SELECT amount FROM archived_events;
-```
-
-```sql
+-- A view over a union resolves the same way:
 SELECT sum(amount) AS total FROM all_events
 -- inferred: tuple[decimal.Decimal | None]
-```
 
-## INTERSECT and EXCEPT
+-- NULL, placeholder and literal branches take the other branch's type
+SELECT NULL AS amount UNION ALL SELECT amount FROM events
+-- columns: amount: int | None (INT)
 
-```sql
+SELECT $1 AS amount UNION ALL SELECT amount FROM archived_events
+-- columns: amount: int (BIGINT)
+
+-- A literal takes the column's type:
+SELECT 0 AS amount UNION ALL SELECT amount FROM archived_events
+-- columns: amount: int (BIGINT)
+
+SELECT 1.5 AS amount UNION ALL SELECT amount FROM events
+-- columns: amount: decimal.Decimal (DECIMAL)
+
+-- INTERSECT and EXCEPT
 SELECT id FROM events INTERSECT SELECT id FROM archived_events
 -- columns: id: int (BIGINT)
-```
 
-```sql
 SELECT amount FROM events EXCEPT SELECT amount::NUMERIC FROM archived_events
 -- columns: amount: decimal.Decimal (DECIMAL)
-```
 
-## Nested set operations
-
-```sql
+-- Nested set operations
 SELECT id AS n FROM events
 UNION SELECT amount::SMALLINT FROM events
 UNION ALL (SELECT amount::DOUBLE PRECISION FROM archived_events EXCEPT SELECT NULL)
 -- columns: n: float (DOUBLE)
-```
 
-## Names come from the leftmost branch
-
-```sql
+-- Names come from the leftmost branch
 SELECT id AS key, amount AS value FROM events UNION SELECT amount, id FROM archived_events
 -- columns: key: int (BIGINT)
 -- columns: value: int (BIGINT)
 ```
 
-## Literals take the column's type
-
-```sql
-SELECT 0 AS amount UNION ALL SELECT amount FROM archived_events
--- columns: amount: int (BIGINT)
-```
-
-```sql
-SELECT 1.5 AS amount UNION ALL SELECT amount FROM events
--- columns: amount: decimal.Decimal (DECIMAL)
-```
-
-## Different categories are unknown
+## Other types
 
 ```sql
 SELECT amount FROM events UNION SELECT 'none'::text
 -- columns: amount: None (None)
-```
 
-```sql
 SELECT now() AS at UNION SELECT TRUE
 -- columns: at: None (None)
-```
 
-## Text and timestamps take the preferred type
-
-```sql
+-- Text and timestamps take the preferred type
 SELECT 'a'::VARCHAR(10) AS t UNION SELECT 'b'::VARCHAR(20)
 -- columns: t: str (VARCHAR)
-```
 
-```sql
 SELECT 'a'::CHAR(1) AS t UNION SELECT 'b'::TEXT
 -- columns: t: str (CHAR)
-```
 
-`text`, `varchar` and `char` cast to each other implicitly, so the first input's type wins.
-
-```sql
+-- `text`, `varchar` and `char` cast to each other implicitly, so the first input's type wins.
 SELECT 'a'::TEXT AS t UNION SELECT 'b'::CHAR(1)
 -- columns: t: str (TEXT)
-```
 
-```sql
 SELECT CURRENT_DATE AS at UNION SELECT now()
 -- columns: at: datetime.datetime (TIMESTAMPTZ)
-```
 
-## Recursive CTE combines both terms
-
-The recursive term reads the non-recursive term's types.
-
-```sql
+-- Recursive CTE combines both terms
+-- The recursive term reads the non-recursive term's types.
 WITH RECURSIVE t(n) AS (
     SELECT id FROM events
     UNION ALL
@@ -150,32 +104,15 @@ WITH RECURSIVE t(n) AS (
 )
 SELECT n FROM t
 -- columns: n: int (BIGINT)
-```
 
-## Enums, domains and arrays keep their type
-
-`schema.sql`:
-
-```sql
-CREATE TYPE mood AS ENUM ('happy', 'sad');
-CREATE DOMAIN percent AS integer;
-CREATE TABLE a (m mood, p percent, tags TEXT[], ids INTEGER[]);
-CREATE TABLE b (m mood, p percent, tags TEXT[], ids BIGINT[]);
-```
-
-```sql
+-- Enums, domains and arrays keep their type
 SELECT m, p, tags FROM a UNION SELECT m, p, tags FROM b
 -- inferred: tuple[typing.Literal['happy', 'sad'] | None, int | None, list[str] | None]
-```
 
-Arrays resolve by their elements.
-
-```sql
+-- Arrays resolve by their elements.
 SELECT ids FROM a UNION SELECT ids FROM b
 -- columns: ids: list[int] | None (ARRAY<BIGINT>)
-```
 
-```sql
 SELECT tags FROM a UNION SELECT ids FROM b
 -- columns: tags: None (None)
 ```

@@ -8,7 +8,7 @@ type Source = {
   schema?: string;
   /** `postgres` (default), `mysql`, `sqlite`, or another sqlparser-rs dialect. */
   dialect?: string;
-  /** The text of a `sqlty.toml`: `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules` and `types` apply. */
+  /** The text of a `sqlty.toml`: `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` apply. */
   config?: string;
   /** A table `config` or `project` answered, in place of `config`. */
   settings?: Settings;
@@ -112,7 +112,7 @@ export type Analysis = {
   fixed: string;
 };
 
-/** What `query` answers: `columns` is `null` for a statement that returns no rows; offsets count UTF-16 code units of `sql`. */
+/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
 export type QueryAnswer = {
   returns_rows: boolean;
   columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null }[] | null;

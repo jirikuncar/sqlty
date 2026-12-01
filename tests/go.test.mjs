@@ -1,5 +1,3 @@
-// The Go mode of the docs playground: the analyzer of sqlty-vet as WebAssembly (go.js),
-// `make playground` builds it, on the engine of the playground.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

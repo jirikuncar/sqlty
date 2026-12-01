@@ -8,7 +8,6 @@ COMMENT ON TABLE users IS 'People who sign in';
 COMMENT ON COLUMN users.name IS 'Shown on the profile';
 CREATE TABLE orders (id INT, user_id INT REFERENCES users (id));";
 
-/// `(label, description)` of what completion offers at the end of `sql`.
 fn described(sql: &str) -> Vec<(String, Option<String>)> {
     let (schema, _) = load_schema_with_skipped(SCHEMA, "postgres");
     let cursor = sql.find('|').unwrap_or(sql.len());
@@ -41,7 +40,6 @@ fn completion_carries_the_comment() {
     assert_eq!(described("SELECT 1 FROM ord"), [shown("orders", None)]);
 }
 
-/// What hover shows at the `|` of `sql` for a schema of `dialect`, `None` for nothing.
 fn hovered(schema_sql: &str, dialect: &str, sql: &str) -> Option<String> {
     let (schema, _) = load_schema_with_skipped(schema_sql, dialect);
     let cursor = sql.find('|')?;

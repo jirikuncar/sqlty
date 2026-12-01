@@ -62,26 +62,18 @@ POSTGRES_SOURCE = (
     f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/func.sgml"
 )
 POSTGRES_DOCS = "https://www.postgresql.org/docs/17/"
-# Words a signature may hold that are not SQL syntax: what follows an aggregate's arguments
-# and a parameter's default.
 ORDER_BY = re.compile(r"\s*<literal>ORDER BY</literal>\s*<literal>input_sort_columns</literal>")
-# Functions the documentation gives as a synopsis, without a result type: SQL syntax that
-# reads as a call.
 POSTGRES_SYNOPSES = {
     "coalesce(value: anyelement, ...) -> anyelement": "#FUNCTIONS-COALESCE-NVL-IFNULL",
     "nullif(value1: anyelement, value2: anyelement) -> anyelement": "#FUNCTIONS-NULLIF",
     "greatest(value: anyelement, ...) -> anyelement": "#FUNCTIONS-GREATEST-LEAST",
     "least(value: anyelement, ...) -> anyelement": "#FUNCTIONS-GREATEST-LEAST",
 }
-# Aggregates whose result the documentation gives as "same as input type".
 POSTGRES_AGGREGATES = {
     "any_value(anyelement) -> anyelement",
     "max(anyelement) -> anyelement",
     "min(anyelement) -> anyelement",
 }
-# Overloads pg_proc has that the documentation does not list: those without arguments
-# (`json_build_array_noargs`), a parameter with a default (`use_json_as_text`) and a
-# VARIADIC one that defaults to an empty array.
 POSTGRES_PG_PROC = {
     "json_build_array() -> json": "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE",
     "json_build_object() -> json": "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE",
@@ -102,7 +94,6 @@ def text(markup: str) -> str:
 
 
 def optional_defaults(params: str) -> str:
-    """`params` with those that have a default, which come last, optional."""
     parts = params.split(",")
     defaults = [i for i, part in enumerate(parts) if DEFAULT.search(part)]
     if not defaults or "[" in params or "<optional>" in params:
@@ -113,7 +104,6 @@ def optional_defaults(params: str) -> str:
 
 
 def postgres_signature(markup: str) -> str | None:
-    """`name(params) -> result` of a `func_signature` paragraph, `None` for SQL syntax."""
     markup = re.sub(r"<indexterm.*?</indexterm>", "", markup, flags=re.S)
     markup = re.sub(r"\s+", " ", markup).strip()
     found = re.match(r"<function>(\w+)</function> \((.*?)\) <returnvalue>(.*)$", markup)
@@ -193,14 +183,12 @@ DUCKDB_PAGES = {
     "window": "window_functions",
 }
 DUCKDB_KINDS = ("scalar", "aggregate", "window", "macro", "table", "table_macro")
-# More overloads than this with the same parameter names are one, typed where they agree.
 DUCKDB_OVERLOADS = 4
 DUCKDB_NAME = re.compile(r"[a-z][a-z0-9_]*")
 DUCKDB_NO_MATCH = ("No function matches", "does not support the supplied arguments")
 
 
 def duckdb_positional(con: Any, name: str, types: list[str]) -> int:
-    """How many of a table function's parameters a call binds positionally, the rest by name."""
     import duckdb  # noqa: PLC0415
 
     def binds(count: int) -> bool:
@@ -215,8 +203,6 @@ def duckdb_positional(con: Any, name: str, types: list[str]) -> int:
 
 
 def duckdb_required(con: Any, call: str, count: int, taken: set[int]) -> int:
-    """How many of `count` parameters a call must pass, probing with fewer down to an arity
-    another overload `taken`; `call` is a format string for the arguments."""
     import duckdb  # noqa: PLC0415
 
     required = count
@@ -235,7 +221,6 @@ def duckdb_required(con: Any, call: str, count: int, taken: set[int]) -> int:
 
 
 def duckdb_optional(params: list[str], required: int) -> str:
-    """`a, b[, c[, d]]` of `params`, those after the first `required` optional."""
     text = ", ".join(params[:required])
     for i, param in enumerate(params[required:]):
         text += f"[{', ' if required or i else ''}{param}"
@@ -303,12 +288,8 @@ def duckdb_catalog() -> list[str]:
 
 MYSQL_VERSION = "8.4"
 MYSQL_DOCS = f"https://dev.mysql.com/doc/refman/{MYSQL_VERSION}/en/"
-# Words after the arguments of a window or aggregate function.
 MYSQL_MODIFIERS = {"over_clause", "null_treatment", "from_first_last"}
-# Predicates the help tables write as calls.
 MYSQL_SYNTAX = {"exists"}
-# Forms a help topic gives only in prose (the full syntax of GROUP_CONCAT, GeomCollection()
-# "with no arguments is permitted"), and ATAN2(X), which the server takes as ATAN(X).
 MYSQL_FORMS = {
     "group_concat(expr[, ...])": "aggregate-functions.html",
     "geomcollection()": "gis-mysql-specific-functions.html",
@@ -318,12 +299,10 @@ MYSQL_FORMS = {
 MYSQL_CALL = re.compile(r"\s*([A-Za-z_]\w*)(\()?")
 MYSQL_MODIFIER = re.compile(r"\s*\[?(\w+)\]?")
 MYSQL_NEXT = re.compile(r"\s*(?:,|$)")
-# An optional part written with keywords or alternatives: `[USING charset_name]`.
 MYSQL_KEYWORD_OPTION = re.compile(r"\s*\[[^\[\]]*(?:[|{]|\b[A-Z]{2,}\b)[^\[\]]*\]")
 
 
 def mysql_calls(text: str) -> list[tuple[str, str]]:
-    """The `(name, arguments)` of each form of a help topic's syntax: `ROUND(X), ROUND(X,D)`."""
     text = re.sub(r"\s+", " ", text)
     calls = []
     at = 0
@@ -350,11 +329,9 @@ def mysql_calls(text: str) -> list[tuple[str, str]]:
 
 
 def mysql_parameters(arguments: str) -> str | None:
-    """`x[, y, ...]` of the arguments `x [,y] ...`; `None` for SQL syntax."""
     if re.match(r"\s*DISTINCT\b", arguments):
         return None
     arguments = re.sub(r"^\s*\[DISTINCT\]\s+", "", arguments)
-    # `[,info | iterations]`: one parameter, named either way.
     arguments = re.sub(r"\[\s*,\s*(\w+)\s*\|\s*\w+\s*\]", r"[,\1]", arguments)
     while (shorter := MYSQL_KEYWORD_OPTION.sub("", arguments)) != arguments:
         arguments = shorter
@@ -368,9 +345,7 @@ def mysql_parameters(arguments: str) -> str | None:
         (r"\s*\]", "]"),
         (r"(\w)\s*\.\.\.", r"\1, ..."),
         (r",\s*\[(?!,)", "[, "),
-        # A part after a parameter without a comma is not one: `str [flags]`.
         (r"(\w)\[(?!,)[^\[\]]*\]", r"\1"),
-        # The documentation numbers examples, `str1, str2, str3, ...`; one is enough.
         (r"(\w+1)(?:, \w+\d)+, \.\.\.", r"\1[, ...]"),
     ):
         arguments = re.sub(pattern, replacement, arguments)
@@ -431,19 +406,14 @@ SQLITE_FORMS = re.compile(
     r"|<dt><p><b>(\w+\([^<]*\).*?)</b>\s*</p></dt>",
     re.S,
 )
-# Forms the pages give in prose only: `json_pretty`'s "optional second argument", and the
-# table function of the series extension that the command-line shell compiles in.
 SQLITE_PROSE = {
     "json_pretty(json[, indent])": "json1.html#jpretty",
     "generate_series(start[, stop[, step]]) -> TABLE": "series.html",
 }
-# The pragma arguments SQLite names in `too many arguments on pragma_x - max N`.
 SQLITE_PRAGMA_ARGUMENTS = ("", "[argument]", "[argument[, schema]]")
 
 
 def sqlite_least(con: sqlite3.Connection) -> dict[str, int]:
-    """The fewest arguments each function the engine registers takes: its `narg`, any number
-    for `-1`, and at least `-narg - 2` for a lower one."""
     least: dict[str, int] = {}
     for name, narg in con.execute("SELECT name, narg FROM pragma_function_list"):
         count = narg if narg >= 0 else max(-narg - 2, 0)
@@ -452,7 +422,6 @@ def sqlite_least(con: sqlite3.Connection) -> dict[str, int]:
 
 
 def sqlite_form(arguments: str) -> tuple[list[str], bool]:
-    """The parameters of a documented form, and whether `...` repeats the last."""
     params = [p.strip().replace("-", "_") for p in arguments.split(",") if p.strip()]
     if "..." not in params:
         return params, False
@@ -470,7 +439,6 @@ def sqlite_signature(name: str, params: list[str], variadic: bool, required: int
 
 
 def sqlite_pragmas(con: sqlite3.Connection) -> dict[str, str]:
-    """`pragma_<name>` for each pragma SQLite reads as a table function."""
     lines = {}
     for (pragma,) in con.execute("PRAGMA pragma_list").fetchall():
         try:

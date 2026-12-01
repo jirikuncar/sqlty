@@ -1,5 +1,3 @@
-// @sqlty/wasm (npm/wasm/index.js) finding its module: `make wasm`, then
-// `node --test tests/wasm.test.mjs`.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

@@ -1,13 +1,3 @@
-"""Download what the docs used to load from CDNs into ``docs/assets/vendor/``, so the site
-and its playground work offline: Monaco, wllama (llama.cpp for the playground's ask), and the
-Inter and JetBrains Mono fonts.
-
-    python3 scripts/vendor_assets.py
-
-Each package is an npm tarball, checked against its registry integrity. ``make playground``
-runs it; the output is not committed.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -49,9 +39,6 @@ PACKAGES = {
     ),
 }
 
-# Monaco's language services the playground never starts (it uses its python, sql, ini, json
-# and typescript modes), its translations, and a copy of the TypeScript worker it never loads
-# (it loads vs/assets/ts.worker-*).
 UNUSED = (
     "vs/language/typescript/",
     "vs/language/css/",
@@ -78,7 +65,6 @@ def main() -> None:
     for name, (url, integrity, prefix) in PACKAGES.items():
         target = VENDOR / name
         stamp = target / ".integrity"
-        # A change to what is kept vendors the package again.
         version = f"{integrity} {UNUSED}"
         if stamp.exists() and stamp.read_text() == version:
             continue

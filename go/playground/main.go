@@ -57,8 +57,6 @@ func main() {
 	select {}
 }
 
-// check answers what go vet with sqlty-vet reports on source, a file of package main, and the
-// queries it holds; offsets are UTF-16 code units of source.
 func check(source string) map[string]any {
 	analyzer.Forget()
 	fset := token.NewFileSet()
@@ -120,7 +118,6 @@ func check(source string) map[string]any {
 	return map[string]any{"diagnostics": found, "queries": queries(fset, pkg, info, file, source, units)}
 }
 
-// queries are the sqlty.SQL[R, P] constants of file, as the analyzer checks them.
 func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *ast.File, source string, units []int) []query {
 	out := []query{}
 	qualifier := func(p *types.Package) string {
@@ -161,8 +158,6 @@ func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *as
 	return out
 }
 
-// value is where sql, the value of e, lies in source when it is a string literal that spells
-// it as is: a raw string without carriage returns, or a quoted one without escapes.
 func value(fset *token.FileSet, e ast.Expr, sql, source string, units []int) []int {
 	if call, ok := e.(*ast.CallExpr); ok && len(call.Args) == 1 {
 		e = call.Args[0]
@@ -179,7 +174,6 @@ func value(fset *token.FileSet, e ast.Expr, sql, source string, units []int) []i
 	return []int{units[start], units[end]}
 }
 
-// imported reads the packages of the export data that make go-playground embedded.
 type imported struct {
 	fset     *token.FileSet
 	packages map[string]*types.Package
@@ -197,7 +191,6 @@ func (i imported) Import(path string) (*types.Package, error) {
 	return gcexportdata.Read(f, i.fset, i.packages, path)
 }
 
-// offsets maps each byte offset of source, and its end, to UTF-16 code units.
 func offsets(source string) []int {
 	units := make([]int, len(source)+1)
 	n := 0

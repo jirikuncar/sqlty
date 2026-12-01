@@ -249,8 +249,6 @@ Handler.extensions_map[".mjs"] = "text/javascript"
 
 @asynccontextmanager
 async def browser(args):
-    # A persistent profile, as a person's browser has: a fresh context's storage quota is too
-    # small to cache the 1 GB+ models. COOP/COEP lets wllama use threads.
     Handler.mounts = {
         "/playground/": ROOT / "docs/assets/playground",
         "/eval/": HERE,

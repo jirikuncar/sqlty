@@ -35,7 +35,6 @@ from playwright.sync_api import Browser, BrowserContext, CDPSession, Page, Route
 
 SOURCE = "monaco.editor.getEditors().find((e) => e.getContainerDomNode().matches('[data-source]'))"
 MODEL = "monaco.editor.getModels().find((m) => m.getLanguageId() === '{}')"
-# The theme's repository facts call the GitHub API, which rate limits shared CI runners with 403s.
 GITHUB = json.dumps({"tag_name": "v0.0.0", "stargazers_count": 0, "forks_count": 0})
 
 
@@ -52,8 +51,6 @@ def main() -> None:
         browser = playwright.chromium.launch()
         coverage = Coverage()
         if args.url:
-            # Pages reports a custom domain's page_url as http://, which the browser loads as
-            # https:// (HSTS). A page of its own keeps that load's storage out of the checks.
             resolving = browser.new_page()
             resolving.goto(url)
             url = resolving.url
@@ -138,7 +135,6 @@ def check(page: Page, url: str) -> None:
 
 
 def embedded(page: Page, url: str) -> None:
-    """``?embed`` keeps a shared session with only the editor, the console and Fix all."""
     page.goto(url)
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
     page.evaluate(f"{SOURCE}.setValue('q = \"--sql\\\\nSELECT nme FROM users\"\\n')")
@@ -156,14 +152,12 @@ def embedded(page: Page, url: str) -> None:
 
 
 def example(page: Page, url: str) -> None:
-    """A docs example opens in the playground with its schema, rules and diagnostics."""
     page.goto(url.removesuffix("playground/") + "guide/name-diagnostics/")
     page.click(".sqlty-try >> nth=0")
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
 
-    # Back in the docs and to the playground again, without a full load in between.
     page.evaluate(
         "document.querySelector('.md-nav__link[href$=\"/guide/name-diagnostics/\"]').click()"
     )
@@ -175,7 +169,6 @@ def example(page: Page, url: str) -> None:
 
 
 def offline(page: Page, url: str) -> None:
-    """The service worker of ``scripts/offline.py`` keeps the docs and the playground offline."""
     page.goto(url)
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60_000)
     cached = "caches.match(new URL('../assets/playground/sqlty_wasm.wasm', location.href))"
@@ -192,9 +185,6 @@ def offline(page: Page, url: str) -> None:
         page.context.set_offline(False)
 
 
-# Lets a test panic the engine on its next check (`sqltyPanic`) and hold back the instances it
-# starts (`sqltyHeld`, counted in `sqltyStarted`), and records `window.open` instead of opening
-# tabs. `?refuse` makes storage and full screen refuse.
 INIT = """
 const stringify = JSON.stringify;
 JSON.stringify = (value, ...rest) => {
@@ -224,7 +214,6 @@ if (new URLSearchParams(location.search).has("refuse")) {
 }
 """
 
-# wllama with a scripted model: each completion is the next of `window.replies`.
 WLLAMA = """
 export class Wllama {
   setCompat() {}
@@ -236,7 +225,6 @@ export class Wllama {
 
 
 def exercise(browser: Browser, url: str, watch: Callable[[Page], None]) -> None:
-    """Every control of the playground, with what each one shows."""
     context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
     context.add_init_script(INIT)
     context.route("https://api.github.com/**", github)
@@ -281,8 +269,6 @@ REGISTRY = "https://registry.npmjs.org/@sqlty/wasm"
 
 
 def releases(browser: Browser, url: str, coverage: Coverage) -> None:
-    """Version lists the releases on npm, runs the one picked, and falls back to main."""
-    # Routes see no request the service worker answers.
     context = browser.new_context(service_workers="block")
     context.route("https://api.github.com/**", github)
     page = context.new_page()
@@ -336,7 +322,6 @@ def releases(browser: Browser, url: str, coverage: Coverage) -> None:
     assert page.evaluate(options) == ["", "1.2.3"]
 
     def pick(version: str) -> str:
-        """The page Version asks for: a 204 keeps this load, and its counts."""
         asked: list[str] = []
 
         def reload(route: Route) -> None:
@@ -397,8 +382,6 @@ def files_and_panels(page: Page) -> None:
 
 
 def schema_problems(page: Page) -> None:
-    """A schema whose row-level security is not forced: Problems and JSON name schema.sql, and
-    its problem opens it."""
     page.click('[data-file="schema"]')
     schema = page.evaluate(f"{SOURCE}.getValue()")
     rls = "ALTER TABLE users ENABLE ROW LEVEL SECURITY;\nCREATE POLICY t ON users USING (id = current_setting('app.id')::int);\n"
@@ -417,7 +400,6 @@ def schema_problems(page: Page) -> None:
 
 
 def breaking(page: Page) -> None:
-    """The Tour's schema without `email` breaks its first query; an empty before.sql compares nothing."""
     page.click('[data-file="schema"]')
     schema = page.evaluate(f"{SOURCE}.getValue()")
     page.evaluate(
@@ -436,7 +418,6 @@ def breaking(page: Page) -> None:
 
 
 def at(page: Page, text: str, offset: int = 0) -> None:
-    """Put the cursor `offset` characters into the first `text` of queries.py."""
     page.evaluate(
         f"""([text, offset]) => {{
             const editor = {SOURCE};
@@ -460,7 +441,6 @@ def editing(page: Page) -> None:
     page.wait_for_selector(".monaco-hover-content code")
     page.keyboard.press("Escape")
 
-    # The widget is laid out hidden headless; the second call disposes the first answer.
     for call in ("SUM(", "MAX("):
         at(page, f"{call}o.", len(call))
         page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerParameterHints', null)")
@@ -545,7 +525,6 @@ def commands(page: Page) -> None:
 
 
 def presenting(page: Page) -> None:
-    # Full screen changes after the click and the key: a late change ends the next presentation.
     settles = (
         "void (window.settled = new Promise((done) => {"
         " for (const name of ['fullscreenchange', 'fullscreenerror'])"
@@ -563,8 +542,6 @@ def presenting(page: Page) -> None:
     page.focus("[data-zoom='1']")
     page.keyboard.press("Control+Shift+F")
     assert page.get_attribute("[data-present]", "aria-pressed") == "true"
-    # Leaving full screen, as Escape does where the page cannot lock it, stops presenting;
-    # some headless browsers refuse full screen and only send the event.
     page.evaluate(
         "document.fullscreenElement ? document.exitFullscreen()"
         " : document.dispatchEvent(new Event('fullscreenchange'))"
@@ -662,15 +639,12 @@ def sharing(page: Page) -> None:
 
 
 def typescript(page: Page) -> None:
-    """The TypeScript example: what @sqlty/eslint-plugin reports with the options of its
-    eslint.config.js, per driver, in a shared link."""
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.ts"
     assert not page.is_visible('[data-tab="breaking"]')
     assert "Query is missing its row type" in page.inner_text("[data-problems]")
     assert page.inner_text('[data-file="config"]') == "eslint.config.js"
-    # Monaco's TypeScript service starts with queries.ts: its worker answers for the model.
     diagnostics = page.evaluate(
         f"""async () => {{
           const model = {MODEL.format("typescript")};
@@ -713,7 +687,6 @@ def typescript(page: Page) -> None:
     fixed = source(page)
     assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
-    # The shared session shows the first example: picking it again would not change it.
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.select_option("[data-example]", label="Tour")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
@@ -722,7 +695,6 @@ def typescript(page: Page) -> None:
 
 
 def golang(page: Page) -> None:
-    """The Go example: what go vet with sqlty-vet reports, and completion and hover in its queries."""
     page.select_option("[data-example]", label="Go (go vet)")
     page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
     assert page.inner_text('[data-file="python"]') == "queries.go"
@@ -753,8 +725,6 @@ def golang(page: Page) -> None:
 
 
 def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
-    """A Go checker that cannot load says so in place of problems."""
-    # The service worker of the other pages would answer from its cache.
     other = context.browser.new_context(service_workers="block").new_page()
     watch(other)
     other.route("https://api.github.com/**", github)
@@ -804,7 +774,6 @@ def zoomed(page: Page, url: str) -> None:
 
 
 def unsupported(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
-    """A browser wllama cannot run in, here one without OPFS, gets no Ask."""
     other = context.new_page()
     watch(other)
     other.add_init_script("delete StorageManager.prototype.getDirectory")
@@ -817,7 +786,6 @@ def unsupported(context: BrowserContext, url: str, watch: Callable[[Page], None]
 
 
 def webmcp(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
-    """A browser with WebMCP, here a stub of it, gets a tool that leaves the editor alone."""
     other = context.new_page()
     watch(other)
     other.add_init_script(
@@ -879,8 +847,6 @@ def asking(page: Page, url: str) -> None:
 
 
 class Coverage:
-    """V8 block coverage of the playground's script, over every page and page load it watches."""
-
     def __init__(self) -> None:
         self.sessions: list[CDPSession] = []
         self.taken: list[list[dict[str, Any]]] = []
@@ -890,7 +856,6 @@ class Coverage:
         session.send("Profiler.enable")
         session.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": True})
         self.sessions.append(session)
-        # The counts of a script go with the last page that holds it.
         goto = page.goto
         page.goto = lambda *args, **kwargs: (self.take(), goto(*args, **kwargs))[1]  # type: ignore[method-assign]
 
@@ -901,7 +866,6 @@ class Coverage:
                     self.taken.append(script["functions"])
 
     def missed(self, source: str) -> tuple[list[int], list[str]]:
-        """The lines whose first character no load ran, and the functions none called."""
         lines = {}
         offset = 0
         for number, line in enumerate(source.splitlines(keepends=True), 1):
@@ -927,8 +891,6 @@ class Coverage:
 
 
 def count(ranges: list[dict[str, int]], at: int) -> int:
-    """How often the innermost range around offset `at` ran."""
-    # Pages that share a renderer share its counts: a take may hold only some functions.
     holding = [r for r in ranges if r["startOffset"] <= at < r["endOffset"]]
     if not holding:
         return 0
