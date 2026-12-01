@@ -551,6 +551,7 @@ function speak(name) {
     });
   }
   language = name;
+  root.dataset.language = name;
   monaco.editor.setModelLanguage(models.python, name);
   root.querySelector('[data-file="python"]').textContent = { typescript: "queries.ts", go: "queries.go" }[name] ?? "queries.py";
   root.querySelector('[data-file="config"]').textContent = name === "typescript" ? "eslint.config.js" : "sqlty.toml";

@@ -137,6 +137,7 @@ function checked(options) {
   if (targets !== undefined && !(Array.isArray(targets) && targets.every((target) => typeof target?.tag === "string"))) {
     throw new Error("targets is a list of { tag }");
   }
+  if (targets?.some(({ tag }) => /^\/.*(?<!\\)\)[*+{].*\/$/.test(tag))) throw new Error("a regex tag repeats no group");
   settingsOf(options);
 }
 

@@ -138,6 +138,7 @@ queries as you type. It runs in your browser. The engine is compiled to
   .sqlty-menu small { font-size: 0.6rem; color: var(--md-default-fg-color--light); }
   .sqlty-menu [role="menuitem"]:hover, .sqlty-menu [role="menuitem"]:focus-visible { outline: none; color: var(--md-accent-fg-color); background-color: var(--md-code-bg-color); }
   [data-ask-open][aria-busy="true"]::after { content: "\2026"; }
+  #sqlty-playground:is([data-language="typescript"], [data-language="go"]) [data-ask-open], #sqlty-playground[data-language="go"] [data-fix] { display: none; }
   .sqlty-ask input {
     flex: 1 1 16rem; font: inherit; font-size: 0.7rem; padding: 0.3rem 0.7rem; color: var(--md-default-fg-color);
     background-color: var(--md-code-bg-color); border: 1px solid var(--md-default-fg-color--lighter); border-radius: 0.2rem;

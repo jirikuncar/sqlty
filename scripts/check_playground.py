@@ -643,6 +643,8 @@ def typescript(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.ts"
     assert not page.is_visible('[data-tab="breaking"]')
+    assert page.is_visible("[data-fix]")
+    assert not page.is_visible("[data-ask-open]")
     assert "Query is missing its row type" in page.inner_text("[data-problems]")
     assert page.inner_text('[data-file="config"]') == "eslint.config.js"
     diagnostics = page.evaluate(
@@ -699,6 +701,8 @@ def golang(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
     assert page.inner_text('[data-file="python"]') == "queries.go"
     assert not page.is_visible('[data-tab="breaking"]')
+    assert not page.is_visible("[data-fix]")
+    assert not page.is_visible("[data-ask-open]")
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
     assert "Contact.Email is string: use *string" in problems, problems
@@ -722,6 +726,7 @@ def golang(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.py"
     assert page.inner_text('[data-file="config"]') == "sqlty.toml"
+    assert page.is_visible("[data-fix]")
 
 
 def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:

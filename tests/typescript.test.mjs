@@ -175,6 +175,8 @@ export default [{
     ['"sqlty/check-sql": ["error", { targets: "sql" }]', "targets is a list of { tag }"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: 1 }] }]', "targets is a list of { tag }"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(/" }] }]', "Invalid regular expression: /^(?:()$/: Unterminated group"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(a+)+b/" }] }]', "a regex tag repeats no group"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(?:x|y){2}/" }] }]', "a regex tag repeats no group"],
   ];
   for (const [config, message] of errors) assert.equal(eslintOptions(config).error.replace("eslint.config.js: ", ""), message, config);
   assert.equal(settingsOf({ rules: { "unknown-column": "warn" } }).config, '[rules]\n"unknown-column" = "warn"\n');
