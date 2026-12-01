@@ -180,6 +180,13 @@ go-example: go-vet  ## Vet, then build go/example (run it: cd go/example && DATA
 go-lint: go-lib  ## Build a golangci-lint with the sqlty plugin and run it on go/example (needs golangci-lint v2)
 	cd go/example && golangci-lint custom && $(CURDIR)/rust/target/go/golangci-sqlty run ./...
 
+GO_FIX_TOOLCHAIN := go1.26.0
+
+.PHONY: go-fix
+go-fix: go-lint  ## Apply the analyzer's fixes with go vet -fix, go fix and golangci-lint --fix, and compare them with go/analyzer/testdata/fixes/*.golden
+	cd go && GOTOOLCHAIN=$(GO_FIX_TOOLCHAIN) go build -o $(GO_VET)-fix ./cmd/sqlty-vet
+	GOTOOLCHAIN=$(GO_FIX_TOOLCHAIN) scripts/check_go_fixes.sh $(GO_VET)-fix rust/target/go/golangci-sqlty
+
 # --- Examples ---
 
 .PHONY: check-examples

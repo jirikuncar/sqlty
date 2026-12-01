@@ -137,6 +137,37 @@ broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` i
 broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
+With Go 1.26 or newer, `-fix` applies what it can fix: a field of a column that can be NULL
+becomes a pointer (`nullable-mismatch`), a pointer of a column that is never NULL its value
+(`redundant-optional`), and a misspelled table or column the name it suggests.
+
+A field changes type only where nothing else reads it: its struct is declared in the
+query's file, the package names the struct only as the row type of `sqlty.SQL` and never
+reads the field, every query scans it from columns of one nullability, and no exported
+name reaches the struct, such as an exported query variable (unless the package is
+`main`). The analyzer sees only the files of the current build, so a file behind other
+build tags, or a test when golangci-lint runs with `run.tests: false`, may still read the
+field; so may a conversion of the row to an unnamed struct. `go build` reports each. A name in the SQL is fixed when the query is one string literal without
+escapes. A fix can uncover another, such as a misspelled column of a misspelled table,
+which the next run fixes. `-diff` prints the patch instead of applying it (paths shortened):
+
+```console
+$ go vet -vettool=$(which sqlty-vet) -fix -diff ./...
+--- contacts/contacts.go (old)
++++ contacts/contacts.go (new)
+@@ -3,7 +3,7 @@
+ import "github.com/jirikuncar/sqlty/go"
+
+ type contact struct {
+-	Name  string
++	Name  *string
+ 	Email string
+ }
+
+```
+
+`golangci-lint run --fix` and the playground's "Fix All in File" apply the same fixes.
+
 In GitHub Actions, the action in the repository's `go` directory downloads the `sqlty-vet`
 of its release (the GitHub Release `go/vX.Y.Z`), checks it against the digest GitHub
 records for the asset, and runs it under `go vet`. Each finding fails the job and stays in

@@ -36,7 +36,13 @@ type diagnostic struct {
 	Severity string `json:"severity"`
 	Start    int    `json:"start"`
 	End      int    `json:"end"`
-	Fix      []any  `json:"fix"`
+	Fix      []edit `json:"fix"`
+}
+
+type edit struct {
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	Replacement string `json:"replacement"`
 }
 
 type query struct {
@@ -65,7 +71,7 @@ func check(source string) map[string]any {
 	found := []diagnostic{}
 	compiled := true
 	add := func(rule, message string, start, end int) {
-		found = append(found, diagnostic{rule, message, "error", start, end, []any{}})
+		found = append(found, diagnostic{rule, message, "error", start, end, []edit{}})
 	}
 	file, err := parser.ParseFile(fset, "queries.go", source, parser.SkipObjectResolution)
 	if list, ok := err.(scanner.ErrorList); ok {
@@ -111,6 +117,11 @@ func check(source string) map[string]any {
 			add(rule, message, at(d.Pos), at(max(d.Pos, d.End)))
 			if severity := severities[rule]; severity != "" {
 				found[len(found)-1].Severity = severity
+			}
+			if len(d.SuggestedFixes) > 0 {
+				for _, e := range d.SuggestedFixes[0].TextEdits {
+					found[len(found)-1].Fix = append(found[len(found)-1].Fix, edit{at(e.Pos), at(e.End), string(e.NewText)})
+				}
 			}
 		},
 	}
