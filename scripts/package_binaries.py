@@ -34,7 +34,7 @@ SYSTEMS = {"darwin": "macOS", "linux": "Linux", "win32": "Windows"}
 
 FORMULA = """\
 class Sqlty < Formula
-  desc "Type-safe raw SQL for Python: row and parameter types from your SQL and schema"
+  desc "Type checker and linter for raw SQL in Python"
   homepage "https://sqlty.kuncar.dev/"
   version "{version}"
   license "MIT"
