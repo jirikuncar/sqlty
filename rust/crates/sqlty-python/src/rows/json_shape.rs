@@ -3,10 +3,11 @@
 //! The engine reports the shape of a `jsonb_build_object()`, `jsonb_agg()` or `to_jsonb()`
 //! column (see `sqlty_sql::json`); drivers decode the value into dicts, lists and scalars.
 //! [`json_problems`] compares that shape with the annotation, following nested `TypedDict`s,
-//! `list[...]` and `dict[str, ...]`, and lists what cannot hold it.
+//! `list[...]` and `dict[str, ...]`, and lists what cannot hold it. A lax Pydantic field takes
+//! what Pydantic converts: a string fits any scalar.
 //!
 //! Only what is decidable is reported: `Any`, `object`, classes sqlty cannot see into
-//! (imports, Pydantic models) and annotations it cannot read accept anything.
+//! (imports) and annotations it cannot read accept anything.
 
 use std::sync::Arc;
 
@@ -43,6 +44,7 @@ const MAX_DEPTH: usize = 32;
 struct Context<'a> {
     defs: &'a Dict<Arc<TypeInfo>>,
     aliases: &'a TypingAliases,
+    lax: bool,
 }
 
 enum Member {
@@ -67,7 +69,11 @@ pub fn json_problems(
         &value,
         annotation,
         name,
-        &Context { defs, aliases },
+        &Context {
+            defs,
+            aliases,
+            lax: false,
+        },
         &mut out,
         0,
     );
@@ -244,11 +250,14 @@ fn mismatch(built: &str, member: &Annotation, path: &str, out: &mut Vec<String>)
     ));
 }
 
-fn scalar_heads(shape: &JsonShape) -> &'static [&'static str] {
-    match shape {
-        JsonShape::Boolean => &["bool", "int", "float"],
-        JsonShape::Integer => &["int", "float"],
-        JsonShape::Number => &["float", "int", "Decimal"],
+fn scalar_heads(shape: &JsonShape, lax: bool) -> &'static [&'static str] {
+    match (shape, lax) {
+        (JsonShape::String, true) => &["str", "bool", "int", "float", "Decimal", "bytes"],
+        (JsonShape::Boolean, true) => &["bool", "int", "float", "Decimal"],
+        (JsonShape::Integer, true) => &["int", "float", "Decimal", "bool"],
+        (JsonShape::Boolean, false) => &["bool", "int", "float"],
+        (JsonShape::Integer, false) => &["int", "float"],
+        (JsonShape::Number, _) => &["float", "int", "Decimal"],
         _ => &["str"],
     }
 }
@@ -317,7 +326,7 @@ fn check_member(
         }
         scalar => {
             if (builtin || list || mapping || row_type.is_some())
-                && !scalar_heads(scalar).contains(&head)
+                && !scalar_heads(scalar, ctx.lax).contains(&head)
             {
                 mismatch(built, member, path, out);
             }
@@ -360,10 +369,7 @@ fn check_row_type(
     depth: usize,
 ) {
     let aliases = Some(info.aliases.as_ref()).filter(|aliases| !aliases.is_empty());
-    let inner = Context {
-        defs: ctx.defs,
-        aliases: aliases.unwrap_or(ctx.aliases),
-    };
+    let aliases = aliases.unwrap_or(ctx.aliases);
     let built: Dict<&JsonField> = fields
         .iter()
         .map(|field| (field.name.as_str(), field))
@@ -393,7 +399,12 @@ fn check_row_type(
                 &format!("is required by {} but the query may omit it", info.name),
             ));
         }
-        if let Some(annotation) = info.annotations.get(key).filter(|_| !model) {
+        if let Some(annotation) = info.annotations.get(key) {
+            let inner = Context {
+                defs: ctx.defs,
+                aliases,
+                lax: model && info.lax.contains(key),
+            };
             check(&field.value, annotation, &location, &inner, out, depth + 1);
         }
     }

@@ -21,8 +21,9 @@ so that sqlty knows its shape; the annotation is followed through nested `TypedD
 `list[...]` and `dict[str, ...]`. A scalar of the wrong type, a member that can be `null`
 while the annotation is not optional, a required key the query may omit or never builds,
 and a key the `TypedDict` does not declare are all reported, each with its path. A nested
-Pydantic model is checked for its keys only (by alias, extra keys allowed by
-`extra="allow"`), not for the types of its fields.
+Pydantic model reads its keys by alias (extra keys allowed by `extra="allow"`) and its
+fields by what Pydantic converts: in lax mode a string fits any scalar field, but a number
+never fits a `str`.
 
 ```toml
 [tool.sqlty]

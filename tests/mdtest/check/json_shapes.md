@@ -344,6 +344,60 @@ class Row:
 q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
 ```
 
+## Pydantic models
+
+A Pydantic model validates the JSON it gets, so its fields are checked against what
+Pydantic accepts. In lax mode, a string may hold a number, a date or a UUID, so a string
+fits every scalar field; a number fits `Decimal`. A number never fits a `str`, and an
+array or an object never fits a scalar. A strict field takes only its own type.
+
+```python
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
+
+from sqlty import SQL
+
+
+class Line(BaseModel):
+    sku: str
+    qty: int
+
+
+class Doc(BaseModel):
+    id: int
+    name: str
+    total: Decimal
+    lines: list[Line]
+
+
+class Strict(BaseModel):
+    id: int = Field(strict=True)
+
+
+class Row(BaseModel):
+    doc: Doc
+
+
+class StrictRow(BaseModel):
+    doc: Strict
+
+
+fits = SQL[Row]("""--sql
+SELECT jsonb_build_object(
+    'id', id::TEXT, 'name', 'n', 'total', total,
+    'lines', jsonb_build_array(jsonb_build_object('sku', 'a', 'qty', '1'))
+) AS doc FROM orders""")
+# error: [json-shape-mismatch] "Row.doc is Doc but query column 'doc' builds JSON that does not fit: doc.name is str but the query builds an integer; doc.lines[].qty is int but the query builds an array"
+wrong = SQL[Row]("""--sql
+SELECT jsonb_build_object(
+    'id', id, 'name', id, 'total', total,
+    'lines', jsonb_build_array(jsonb_build_object('sku', 'a', 'qty', jsonb_build_array(1)))
+) AS doc FROM orders""")
+# error: [json-shape-mismatch] "StrictRow.doc is Strict but query column 'doc' builds JSON that does not fit: doc.id is int but the query builds a string"
+strict = SQL[StrictRow]("--sql\nSELECT jsonb_build_object('id', id::TEXT) AS doc FROM orders")
+```
+
 ## Configuring the rule
 
 ```toml
