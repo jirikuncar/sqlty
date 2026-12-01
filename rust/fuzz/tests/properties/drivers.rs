@@ -19,8 +19,8 @@ const DRIVERS: [Driver; 2] = [
     Driver {
         name: "psycopg",
         dialect: "postgres",
-        convert: "import re\nfrom psycopg._queries import PostgresQuery\nfrom psycopg.adapt import Transformer\n\
-            def convert(query, args):\n    if not args and re.search('%[s(]', query.replace('%%', '')):\n        raise ValueError(query)\n    PostgresQuery(Transformer()).convert(query, args)\n",
+        convert: "import os, psycopg\n\
+            def convert(query, args):\n    with psycopg.connect(os.environ['SQLTY_PG_DSN']) as conn:\n        psycopg.ClientCursor(conn).mogrify(query, args)\n",
     },
     Driver {
         name: "rustmy",
@@ -74,8 +74,21 @@ fn calls_fail_where_the_driver_fails() {
             "calls_fail_where_the_driver_fails: set SQLTY_FUZZ_PYTHON to a Python with psycopg and rustmy"
         );
     }
+    let server = std::env::var_os("SQLTY_PG_DSN").is_some();
+    match server {
+        true => {
+            python::run("import os, psycopg\npsycopg.connect(os.environ['SQLTY_PG_DSN']).close()")
+                .expect("connects to SQLTY_PG_DSN")
+        }
+        false => {
+            eprintln!("calls_fail_where_the_driver_fails: set SQLTY_PG_DSN to check psycopg calls")
+        }
+    }
     check(case, |(at, sql, args)| {
         let driver = &DRIVERS[at];
+        if driver.name == "psycopg" && !server {
+            return Ok(());
+        }
         let literal = python::literal(&sql);
         let converted = python::run(&format!("{}convert({literal}, {args})\n", driver.convert));
         let source = format!(
