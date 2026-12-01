@@ -57,6 +57,10 @@ pub trait Host {
     fn extra_roots(&self) -> Vec<PathBuf>;
     /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
+    /// Whether the process ends after the command, so freeing its memory only delays the exit.
+    fn exits(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Parser)]
@@ -1050,6 +1054,13 @@ fn check(
     }
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
+    }
+    if host.exits() {
+        #[expect(
+            clippy::mem_forget,
+            reason = "the process exits next, and freeing a large workspace delays it"
+        )]
+        std::mem::forget(workspace);
     }
     Ok(
         if !args.exit_zero && (errors > 0 || (args.error_on_warning && warnings > 0)) {
