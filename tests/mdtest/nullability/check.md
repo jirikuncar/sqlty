@@ -288,6 +288,36 @@ def lookup(maybe: str | None) -> None:
     optional = fetch_one("SELECT %(key)s::TEXT AS key, jsonb_build_object('id', u.id, 'key', %(key)s::TEXT) AS doc FROM users u", Row, key=maybe)
 ```
 
+### JSON members
+
+A bound argument is non-null inside the JSON a query builds too, and a query that binds
+one elsewhere keeps its JSON shape.
+
+```python
+from typing import Annotated, LiteralString, TypedDict
+from sqlty import SQL
+
+def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /, **params: object) -> T: ...
+
+class Doc(TypedDict):
+    key: str
+
+class Row(TypedDict):
+    doc: Doc
+    keys: list[str]
+
+class Ids(TypedDict):
+    doc: dict[str, int]
+    ids: list[int]
+
+def lookup(maybe: str | None) -> None:
+    bound = fetch_one("SELECT jsonb_build_object('key', %(key)s::TEXT) AS doc, jsonb_build_array(%(key)s::TEXT) AS keys FROM users u", Row, key="x")
+    # error: [json-shape-mismatch] "Row.doc is Doc but query column 'doc' builds JSON that does not fit: doc.key can be null but is declared str"
+    # error: [json-shape-mismatch] "Row.keys is list[str] but query column 'keys' builds JSON that does not fit: keys[] can be null but is declared str"
+    optional = fetch_one("SELECT jsonb_build_object('key', %(key)s::TEXT) AS doc, jsonb_build_array(%(key)s::TEXT) AS keys FROM users u", Row, key=maybe)
+    ids = fetch_one("SELECT jsonb_build_object('id', u.id) AS doc, jsonb_build_array(u.id) AS ids FROM users u WHERE u.name = %(name)s", Ids, name="x")
+```
+
 ### From `P` of `SQL[R, P]` and the driver call
 
 `P` of `SQL[R, P]` states what the query is bound to, and so do the arguments of the
