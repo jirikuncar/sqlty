@@ -139,7 +139,7 @@ CASES = {
     ),
     "compatibility characters": (
         "from pkg.db import ｅｘｅｃｕｔｅ\nｅｘｅｃｕｔｅ('SELECT 1')\n",
-        [],
+        [(2, "SELECT 1")],
     ),
 }
 
