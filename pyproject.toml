@@ -108,7 +108,10 @@ dev = [
     "types-pygments>=2.19",
 ]
 # Only the DuckDB type tests need it, and it has no wheel for every Python.
-duckdb = ["duckdb>=1.4.0"]
+duckdb = [
+    "duckdb>=1.4.0",
+    "pytz>=2026.6",
+]
 psycopg = ["psycopg>=3.2.12"]
 # The aiosqlite calls sqlty checks, run against aiosqlite (tests/test_aiosqlite.py).
 aiosqlite = ["aiosqlite>=0.22.1"]

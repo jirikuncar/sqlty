@@ -58,7 +58,7 @@ PYTHON = {
 
 QUERIES = [
     "SELECT i, b, h, u, s, d, f, g FROM t",
-    "SELECT v, bl, bo, dt, tm, ts, iv, uu FROM t",
+    "SELECT v, bl, bo, dt, tm, ts, tz, iv, uu FROM t",
     "SELECT l, a, st, m, un FROM t",
     "SELECT i + b AS sum_, i * 2 AS twice, d + 1 AS dplus, g / 2 AS half, -i AS neg FROM t",
     "SELECT count(*) AS n, sum(i) AS total, max(v) AS top, min(dt) AS first FROM t",
