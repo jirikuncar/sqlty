@@ -410,13 +410,29 @@ fn nullable(nullability: Nullability) -> Option<bool> {
     }
 }
 
+fn pads(param: &analyzer::Param) -> bool {
+    param
+        .sql_type
+        .as_deref()
+        .is_some_and(|sql| sql.split(['(', '<']).next().map(str::trim) == Some("CHAR"))
+}
+
+fn same_char(a: &Lit, b: &Lit) -> bool {
+    match (a, b) {
+        (Lit::Str(a), Lit::Str(b)) => a.trim_end_matches(' ') == b.trim_end_matches(' '),
+        _ => a == b,
+    }
+}
+
 fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
     let spelled = crate::unparse::repr_str(text);
     let values = param.literal.as_deref().and_then(column_literal_values);
     if let Some(values) = values.filter(|values| values.iter().all(|v| matches!(v, Lit::Str(_)))) {
+        let written = Lit::Str(text.to_string());
+        let pads = pads(param);
         if values
             .iter()
-            .any(|value| *value == Lit::Str(text.to_string()))
+            .any(|value| *value == written || pads && same_char(value, &written))
         {
             return None;
         }
@@ -928,7 +944,10 @@ impl<'a> Module<'a, '_> {
             let column = column.and_then(column_literal_values);
             let declared = resolver.resolve(annotation, annotation_text, &NoNames);
             if let (Some(column), Some(declared)) = (column, declared) {
-                let extra = extra_literals(&declared, &column);
+                let mut extra = extra_literals(&declared, &column);
+                if postgres && pads(param) {
+                    extra.retain(|value| !column.iter().any(|known| same_char(known, value)));
+                }
                 if !extra.is_empty() {
                     let spelled = unparse(annotation, annotation_text);
                     let extra: Vec<String> = extra.iter().map(Lit::repr).collect();
