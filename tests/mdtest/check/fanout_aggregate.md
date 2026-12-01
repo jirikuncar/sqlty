@@ -93,6 +93,13 @@ d = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o CROSS JOIN (SELE
 # error: [fanout-aggregate] "SUM(o.total) aggregates orders, whose rows repeat once per big row"
 cte_no_key = SQL[tuple[float]]("--sql\nWITH big AS (SELECT id, order_id FROM order_items WHERE amount > 10) SELECT SUM(o.total) FROM orders o JOIN big ON big.order_id = o.id")
 cte_key = SQL[tuple[float]]("--sql\nWITH big AS (SELECT id, total FROM orders WHERE total > 10) SELECT SUM(o.total) FROM orders o JOIN big ON big.id = o.id")
+# a derived table with its own WITH keeps the key of the table it reads, unless a CTE of
+# that name hides the table
+derived_with = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (WITH m AS (SELECT 10 AS n) SELECT id, total FROM orders WHERE total > (SELECT n FROM m)) big ON big.id = o.id")
+# error: [fanout-aggregate] "SUM(o.total) aggregates orders, whose rows repeat once per big row"
+derived_with_no_key = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (WITH m AS (SELECT 10 AS n) SELECT id, order_id FROM order_items WHERE amount > (SELECT n FROM m)) big ON big.order_id = o.id")
+# error: [unproven-join] "the join of orders and big matches no primary or unique key"
+derived_shadowed = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (WITH codes AS (SELECT o2.code, o2.total FROM orders o2) SELECT code, total FROM codes) big ON big.code = o.code")
 
 # Keys
 a = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN codes k ON k.code = o.code")
