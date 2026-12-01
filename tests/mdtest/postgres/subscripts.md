@@ -74,6 +74,10 @@ SELECT (u).* FROM users AS u
 -- columns: tags: list[str] (ARRAY<TEXT>)
 -- columns: home: None (ADDRESS)
 
+-- An operator written right after the `)` of a parenthesized expression is not an expansion.
+SELECT (id + 1)*2 AS doubled FROM users WHERE (id, name)=(1, 'a') AND (id + 1)>2
+-- columns: doubled: int (INT)
+
 -- ARRAY literals resolve a common element type
 -- As for `UNION`, PostgreSQL resolves `ARRAY[1.5, 2]` to `numeric[]`; elements of
 -- different categories leave the array unknown.
