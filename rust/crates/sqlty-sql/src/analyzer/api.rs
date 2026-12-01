@@ -69,6 +69,19 @@ fn unnumbered(offset: usize, grown: &[(usize, usize)]) -> usize {
     offset - shift
 }
 
+/// [`load_schema_on_pool`] of each of `schemas`: a schema that starts with the statements
+/// of another one reads only the statements after them.
+pub fn load_schemas_on_pool(
+    schemas: &[&str],
+    dialect: &str,
+    overrides: crate::catalog::TypeOverrides,
+) -> Vec<(Schema, Vec<SkippedObject>)> {
+    crate::catalog::load_all(schemas, dialect, Arc::new(overrides))
+        .into_iter()
+        .map(|(catalog, skipped)| (Arc::new(catalog), skipped))
+        .collect()
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {

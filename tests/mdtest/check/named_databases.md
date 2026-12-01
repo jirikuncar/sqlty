@@ -153,3 +153,29 @@ r = SQL[tuple[int]]("--sql sqlty:db=lite\nSELECT id FROM users")
 # error: [unknown-table] "table `events` is not defined in the schema"
 s = SQL[tuple[int]]("--sql sqlty:db=replica\nSELECT n FROM events")
 ```
+
+## A database whose schema extends another
+
+A database may read another one's schema files and more after them; it sees the tables of
+both, and the other database only its own.
+
+```toml
+[tool.sqlty.databases.reporting]
+schema = ["app.sql", "reports.sql"]
+```
+
+`reports.sql`:
+
+```sql
+CREATE VIEW user_ids AS SELECT id FROM users;
+CREATE TABLE visits (user_id TEXT NOT NULL REFERENCES users (id), n INTEGER NOT NULL);
+```
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[str, int]]("--sql sqlty:db=reporting\nSELECT u.id, v.n FROM user_ids u JOIN visits v ON v.user_id = u.id")
+r = SQL[tuple[str]]("--sql sqlty:db=reporting\nSELECT id FROM users")
+# error: [unknown-table] "table `visits` is not defined in the schema"
+s = SQL[tuple[int]]("--sql\nSELECT n FROM visits")
+```

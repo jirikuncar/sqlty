@@ -276,3 +276,57 @@ fn a_schema_loads_on_a_pool_as_on_one_thread() {
         ["id:INT parent:INT", "id:INT parent:INT", "x:INT", "y:TEXT"]
     );
 }
+
+#[test]
+fn schemas_that_extend_another_load_as_on_their_own() {
+    let base = "CREATE SCHEMA s;\nSET search_path TO s;\nCREATE TABLE a (x int);\nCREATE VIEW v AS SELECT * FROM later;\n";
+    let extended =
+        format!("{base}\nCREATE TABLE later (y text);\nCREATE TABLE b (z int REFERENCES a (x));");
+    let open = "CREATE TABLE m (x int)\n-- open";
+    let merged = format!("{open}\n;CREATE TABLE n (y int);");
+    let quoted = "CREATE TABLE q (x int);\nSELECT $x$ 1;\nSELECT 2;\nSELECT 3;\nSELECT 4;";
+    let requoted = format!("{quoted}\n$x$;\nCREATE TABLE n (y int);");
+    let columns: Vec<String> = (0..=4096).map(|i| format!("c{i} int")).collect();
+    let limited = format!("CREATE TABLE wide ({});", columns.join(", "));
+    let unlimited = format!("{limited}\nCREATE TABLE n (y int);");
+    let schemas = [
+        base, &extended, open, &merged, quoted, &requoted, &limited, &unlimited, "",
+    ];
+    let described = |(schema, skipped): (analyzer::Schema, Vec<analyzer::SkippedObject>)| {
+        let columns = |table: &str| {
+            let sql = format!("SELECT * FROM {table}");
+            let columns = analyzer::analyze_select(&sql, "postgres", Some(&schema));
+            columns
+                .unwrap_or_default()
+                .into_iter()
+                .map(|column| format!("{}:{}", column.name, column.sql_type.unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        (
+            skipped,
+            ["s.a", "s.v", "s.later", "s.b", "m", "n"].map(columns),
+        )
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .unwrap();
+    let together = pool
+        .install(|| analyzer::load_schemas_on_pool(&schemas, "postgres", TypeOverrides::default()));
+    let alone = schemas.map(|schema| {
+        described(analyzer::load_schema_on_pool(
+            schema,
+            "postgres",
+            TypeOverrides::default(),
+        ))
+    });
+    assert_eq!(
+        together.into_iter().map(described).collect::<Vec<_>>(),
+        alone
+    );
+    assert_eq!(alone[1].1[1], "y:TEXT");
+    assert_eq!(alone[3].1[5], "y:INT");
+    assert_eq!(alone[5].1[5], "y:INT");
+    assert_eq!(alone[7].0, [("limit", "public.wide".to_string())]);
+}
