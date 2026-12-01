@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rayon::prelude::*;
+
 use sqlty_python::config;
 use sqlty_python::project::{self, Discovery, Files, Matched, Route, Router};
 use sqlty_python::queries;
@@ -17,6 +19,7 @@ use crate::Shared;
 pub const MAX_QUERY_VARIANTS: usize = 64;
 
 type LoadKey = (String, &'static str, Vec<(String, String)>);
+type Load<'a> = (&'a str, &'static str, &'a [(String, String)]);
 
 type Named = (
     String,
@@ -125,7 +128,37 @@ impl Schemas {
         if let Some(found) = self.lock().get(&key) {
             return Ok(Arc::clone(found));
         }
-        let (schema, skipped) = loaded_schema(text, dialect, types)?;
+        let loaded = loaded_schema(text, dialect, types)?;
+        Ok(self.store(key, loaded))
+    }
+
+    fn prefetch(&self, wanted: &[Load<'_>]) {
+        let mut seen = HashSet::new();
+        let missing: Vec<LoadKey> = wanted
+            .iter()
+            .filter(|key| seen.insert(**key))
+            .map(|&(text, dialect, types)| (text.to_string(), dialect, types.to_vec()))
+            .filter(|key| !self.lock().contains_key(key))
+            .collect();
+        let loaded: Vec<_> = crate::workspace::pool().install(|| {
+            missing
+                .par_iter()
+                .map(|(text, dialect, types)| loaded_schema(text, dialect, types))
+                .collect()
+        });
+        for (key, loaded) in missing.into_iter().zip(loaded) {
+            if let Ok(loaded) = loaded {
+                self.store(key, loaded);
+            }
+        }
+    }
+
+    fn store(
+        &self,
+        key: LoadKey,
+        (schema, skipped): (Schema, Vec<analyzer::SkippedObject>),
+    ) -> Schema {
+        let dialect = key.1;
         if !dialect
             .parse::<sqlty_sql::Dialect>()
             .is_ok_and(sqlty_sql::Dialect::checks_names)
@@ -146,7 +179,7 @@ impl Schemas {
             });
         }
         self.lock().insert(key, Arc::clone(&schema));
-        Ok(schema)
+        schema
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<LoadKey, Schema>> {
@@ -249,6 +282,17 @@ impl Directory {
             let types = own_types(&merged, settings.dialect);
             named.push((name.clone(), settings, schema, types));
         }
+        let wanted: Vec<_> = named
+            .iter()
+            .filter_map(|(_, settings, schema, types)| {
+                Some((
+                    schema.as_ref()?.text.as_str(),
+                    settings.dialect,
+                    types.as_slice(),
+                ))
+            })
+            .collect();
+        schemas.prefetch(&wanted);
         let plain: Vec<(String, &'static str, Option<Schema>)> = named
             .iter()
             .map(|(name, settings, schema, types)| {
