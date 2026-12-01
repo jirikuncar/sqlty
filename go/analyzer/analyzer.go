@@ -62,30 +62,36 @@ func isNoRows(t types.Type) bool {
 	return ok && n.Obj().Name() == "NoRows" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == sqltyPath
 }
 
+type fieldScans struct {
+	read  map[types.Object]bool
+	nulls map[token.Pos]map[bool]bool
+}
+
 var scansOf sync.Map
 
 func run(outer *analysis.Pass) (any, error) {
 	var found []analysis.Diagnostic
 	pass := *outer
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }
-	nulls := map[token.Pos]map[bool]bool{}
-	scansOf.Store(&pass, nulls)
+	scans := &fieldScans{map[types.Object]bool{}, map[token.Pos]map[bool]bool{}}
+	for _, obj := range outer.TypesInfo.Uses {
+		scans.read[obj] = true
+	}
+	scansOf.Store(&pass, scans)
 	defer scansOf.Delete(&pass)
 	inspect(&pass)
-	read := map[types.Object]bool{}
-	for _, obj := range outer.TypesInfo.Uses {
-		read[obj] = true
-	}
 	for _, d := range found {
-		if fieldFixed(d) {
-			pos := d.SuggestedFixes[0].TextEdits[0].Pos
-			if len(nulls[pos]) > 1 || read[outer.TypesInfo.Defs[fieldAt(outer, pos).Names[0]]] {
-				d.SuggestedFixes = nil
-			}
+		if fieldFixed(d) && len(scans.nulls[d.SuggestedFixes[0].TextEdits[0].Pos]) > 1 {
+			d.SuggestedFixes = nil
 		}
 		outer.Report(d)
 	}
 	return nil, nil
+}
+
+func scansIn(pass *analysis.Pass) *fieldScans {
+	scans, _ := scansOf.Load(pass)
+	return scans.(*fieldScans)
 }
 
 func fieldFixed(d analysis.Diagnostic) bool {
@@ -93,15 +99,14 @@ func fieldFixed(d analysis.Diagnostic) bool {
 }
 
 func scanned(pass *analysis.Pass, typ ast.Expr, c engine.Column) {
-	nulls, _ := scansOf.Load(pass)
 	if typ == nil || c.Nullable == nil {
 		return
 	}
-	seen := nulls.(map[token.Pos]map[bool]bool)
-	if seen[typ.Pos()] == nil {
-		seen[typ.Pos()] = map[bool]bool{}
+	nulls := scansIn(pass).nulls
+	if nulls[typ.Pos()] == nil {
+		nulls[typ.Pos()] = map[bool]bool{}
 	}
-	seen[typ.Pos()][*c.Nullable] = true
+	nulls[typ.Pos()][*c.Nullable] = true
 }
 
 func inspect(pass *analysis.Pass) {
@@ -329,7 +334,7 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 			report(pass, at.Pos(), "column-name-mismatch", "%s.%s is never scanned: %s, after it, also matches column `%s`", typeName(r), prev.Name(), f.v.Name(), q.Columns[i].Name)
 		}
 		scanned[i] = f.v
-		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), declared(pass, f.v))
+		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), declared(pass, at, f.v))
 	}
 	for i, c := range q.Columns {
 		if scanned[i] == nil {
@@ -338,23 +343,17 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 	}
 }
 
-func declared(pass *analysis.Pass, v *types.Var) ast.Expr {
-	if f := fieldAt(pass, v.Pos()); f != nil && v.Origin() == v && len(f.Names) == 1 {
-		return f.Type
+func declared(pass *analysis.Pass, at ast.Expr, v *types.Var) ast.Expr {
+	if v.Origin() != v || scansIn(pass).read[v] || pass.Fset.File(v.Pos()) != pass.Fset.File(at.Pos()) {
+		return nil
 	}
-	return nil
-}
-
-func fieldAt(pass *analysis.Pass, pos token.Pos) *ast.Field {
 	for _, file := range pass.Files {
-		if pos < file.FileStart || pos >= file.FileEnd {
+		if v.Pos() < file.FileStart || v.Pos() >= file.FileEnd {
 			continue
 		}
-		path, _ := astutil.PathEnclosingInterval(file, pos, pos)
-		for _, node := range path {
-			if f, ok := node.(*ast.Field); ok {
-				return f
-			}
+		path, _ := astutil.PathEnclosingInterval(file, v.Pos(), v.Pos())
+		if f := path[1].(*ast.Field); len(f.Names) == 1 {
+			return f.Type
 		}
 	}
 	return nil

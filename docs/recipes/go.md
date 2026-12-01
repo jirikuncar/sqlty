@@ -141,8 +141,8 @@ With Go 1.26 or newer, `-fix` applies what it can fix: a field of a column that 
 becomes a pointer (`nullable-mismatch`), a pointer of a column that is never NULL its value
 (`redundant-optional`), and a misspelled table or column in a string literal the name it
 suggests. A field keeps its type when the package reads it, when it belongs to a generic
-struct, or when another query scans it from a column of the other nullability, since
-changing it would break that code. `-diff` prints the patch instead of applying it (paths
+struct or a file other than the query's, or when another query scans it from a column of
+the other nullability, since changing it would break that code. `-diff` prints the patch instead of applying it (paths
 shortened here):
 
 ```console
