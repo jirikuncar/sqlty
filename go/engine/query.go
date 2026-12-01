@@ -28,6 +28,14 @@ type Diagnostic struct {
 	Severity string `json:"severity"`
 	Start    int    `json:"start"`
 	End      int    `json:"end"`
+	Fix      []Edit `json:"fix"`
+}
+
+// Edit replaces the bytes from Start to End of the query with Replacement.
+type Edit struct {
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	Replacement string `json:"replacement"`
 }
 
 // Query is what one parse of a query tells: Columns is nil when they are unknown.
@@ -56,6 +64,10 @@ func (q *Query) inBytes(sql string) {
 	for i := range q.Diagnostics {
 		d := &q.Diagnostics[i]
 		d.Start, d.End = byteOffset(sql, d.Start), byteOffset(sql, d.End)
+		for j := range d.Fix {
+			e := &d.Fix[j]
+			e.Start, e.End = byteOffset(sql, e.Start), byteOffset(sql, e.End)
+		}
 	}
 }
 

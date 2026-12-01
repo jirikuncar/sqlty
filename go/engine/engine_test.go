@@ -37,7 +37,7 @@ func TestQueryTypesColumnsAndParams(t *testing.T) {
 	}
 }
 
-func TestDiagnosticOffsetsAreBytes(t *testing.T) {
+func TestDiagnosticAndFixOffsetsAreBytes(t *testing.T) {
 	sql := "SELECT '\U0001F600', emial FROM users"
 	q, err := open(t).Query("q.go", sql)
 	if err != nil {
@@ -45,6 +45,9 @@ func TestDiagnosticOffsetsAreBytes(t *testing.T) {
 	}
 	if len(q.Diagnostics) != 1 || sql[q.Diagnostics[0].Start:q.Diagnostics[0].End] != "emial" {
 		t.Fatalf("diagnostics: %+v", q.Diagnostics)
+	}
+	if fix := q.Diagnostics[0].Fix; len(fix) != 1 || sql[fix[0].Start:fix[0].End] != "emial" || fix[0].Replacement != "email" {
+		t.Fatalf("fix: %+v", fix)
 	}
 }
 
