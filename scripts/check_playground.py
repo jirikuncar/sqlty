@@ -709,7 +709,7 @@ def golang(page: Page) -> None:
     assert not page.is_visible("[data-ask-open]")
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
-    assert "Contact.Email is string: use *string" in problems, problems
+    assert "contact.Email is string: use *string" in problems, problems
     page.click('[data-tab="types"]')
     types = page.inner_text("[data-types]")
     assert "sqlty.SQL[User, func(name string)]" in types, types
@@ -728,7 +728,7 @@ def golang(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.quickFix', null)")
     page.wait_for_selector("text=Fix nullable-mismatch")
     page.keyboard.press("Enter")
-    page.wait_for_selector("[data-problems]:not(:has-text('Contact.Email'))")
+    page.wait_for_selector("[data-problems]:not(:has-text('contact.Email'))")
     assert "\tEmail *string\n}\n\nvar Contacts" in source(page)
     page.click("[data-fix]")
     assert "`SELECT name FROM users`" in source(page)

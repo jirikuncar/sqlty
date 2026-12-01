@@ -25,13 +25,13 @@ func Find(ctx context.Context, conn *pgx.Conn, name string) (User, error) {
 	return pgxq.One(ctx, conn, GetUser, name)
 }
 
-// email can be NULL, but Contact.Email is a string.
-type Contact struct {
+// email can be NULL, but contact.Email is a string.
+type contact struct {
 	Name  string
 	Email string
 }
 
-var Contacts = sqlty.SQL[Contact, sqlty.NoParams](\`SELECT name, email FROM users\`)
+var Contacts = sqlty.SQL[contact, sqlty.NoParams](\`SELECT name, email FROM users\`)
 
 // A typo in a column name.
 var Typo = sqlty.SQL[string, sqlty.NoParams](\`SELECT nme FROM users\`)

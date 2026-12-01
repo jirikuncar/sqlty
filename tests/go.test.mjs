@@ -26,7 +26,7 @@ test("the example reports what go vet with sqlty-vet does, at its offsets", () =
     found.queries.map((query) => [query.row_type, query.param_type, query.types]),
     [
       ["User", "func(name string)", ["int32", "string", "*string"]],
-      ["Contact", "sqlty.NoParams", ["string", "*string"]],
+      ["contact", "sqlty.NoParams", ["string", "*string"]],
       ["string", "sqlty.NoParams", [""]],
       ["*float64", "func(userID int32)", ["pgtype.Numeric"]],
     ],

@@ -139,24 +139,29 @@ broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id 
 
 With Go 1.26 or newer, `-fix` applies what it can fix: a field of a column that can be NULL
 becomes a pointer (`nullable-mismatch`), a pointer of a column that is never NULL its value
-(`redundant-optional`), and a misspelled table or column in a string literal the name it
-suggests. A field keeps its type when the package reads it, when it belongs to a generic
-struct or a file other than the query's, or when another query scans it from a column of
-the other nullability, since changing it would break that code. `-diff` prints the patch instead of applying it (paths
-shortened here):
+(`redundant-optional`), and a misspelled table or column the name it suggests.
+
+A field changes type only where nothing else reads it: its struct is declared in the
+query's file, is not generic, and is private to the package (its name starts with a
+lowercase letter, or the package is `main`); the package never reads the field or sets it
+in a struct literal without field names; and every query scans it from columns of one
+nullability. A name in the SQL is fixed when the query is one string literal without
+escapes. A fix can uncover another, such as a misspelled column of a misspelled table,
+which the next run fixes. `-diff` prints the patch instead of applying it:
 
 ```console
 $ go vet -vettool=$(which sqlty-vet) -fix -diff ./...
---- users/users.go (old)
-+++ users/users.go (new)
-@@ -9,7 +9,7 @@
- type User struct {
- 	ID        int64
- 	Email     string
--	Name      string
-+	Name      *string
- 	CreatedAt time.Time `db:"created_at"`
+--- contacts/contacts.go (old)
++++ contacts/contacts.go (new)
+@@ -3,7 +3,7 @@
+ import "github.com/jirikuncar/sqlty/go"
+
+ type contact struct {
+-	Name  string
++	Name  *string
+ 	Email string
  }
+
 ```
 
 `golangci-lint run --fix` and the playground's "Fix All in File" apply the same fixes.

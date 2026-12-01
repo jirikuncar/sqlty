@@ -12,13 +12,16 @@ fixed() {
 	dir=$(mktemp -d)
 	cp -r "$root/go/analyzer/testdata/." "$dir"
 	cp "$root/go/example/.golangci.yml" "$dir"
-	(cd "$dir" && go mod edit -replace "github.com/jirikuncar/sqlty/go=$root/go" && { "$@" ./fixes > "$dir/out.txt" 2>&1 || true; })
-	for golden in "$dir"/fixes/*.golden; do
-		if ! diff -u "$golden" "${golden%.golden}"; then
-			echo "$name: ${golden%.golden} is not its golden file"
-			cat "$dir/out.txt"
-			failed=1
-		fi
+	(cd "$dir" && go mod edit -replace "github.com/jirikuncar/sqlty/go=$root/go")
+	for run in first second; do
+		(cd "$dir" && { "$@" ./fixes/... > "$dir/out.txt" 2>&1 || true; })
+		for golden in "$dir"/fixes/*.golden "$dir"/fixes/*/*.golden; do
+			if ! diff -u "$golden" "${golden%.golden}"; then
+				echo "$name, $run run: ${golden%.golden} is not its golden file"
+				cat "$dir/out.txt"
+				failed=1
+			fi
+		done
 	done
 	rm -rf "$dir"
 }
