@@ -145,17 +145,17 @@ export default [{
   plugins: { sqlty },
   rules: {
     // postgres.js by default
-    'sqlty/check-sql': ["error", { driver: 'pg', targets: [{ tag: "/db\\\\.query/", }], rules: { "unknown-column": "warn" }, n: -1.5, yes: true, quoted: 'it\\'s "q"' }],
+    'sqlty/check-sql': ["error", { driver: 'pg', targets: [{ tag: "/db\\\\.query/", }], rules: { "unknown-column": "warn" }, migrationsDir: 'it\\'s "q" \\x41\\u{42}\\u0043\\n' }],
   },
 }];`;
   assert.deepEqual(eslintOptions(config).options, {
     driver: "pg",
     targets: [{ tag: "/db\\.query/" }],
     rules: { "unknown-column": "warn" },
-    n: -1.5,
-    yes: true,
-    quoted: 'it\'s "q"',
+    migrationsDir: 'it\'s "q" ABC\n',
   });
+  assert.deepEqual(eslintOptions('"sqlty/check-sql": [2, { targets: [{ tag: "sql", skipTypeAnnotations: false }] }]').options.targets, [{ tag: "sql", skipTypeAnnotations: false }]);
+  assert.equal(eslintOptions('"sqlty/check-sql": [.5, -1.5]').error, "eslint.config.js: the options of sqlty/check-sql is an object");
   assert.deepEqual(eslintOptions("  "), { options: {} });
   const commented = '// "sqlty/check-sql": was off\n/* "sqlty/check-sql": "off" */ const s = "//"; "sqlty/check-sql": ["warn", { driver: "pg" }]';
   assert.deepEqual(eslintOptions(commented), { options: { driver: "pg" } });
@@ -169,11 +169,18 @@ export default [{
     ['"sqlty/check-sql": ["error", { 1: 2 }]', "expected a key at offset 31"],
     ['"sqlty/check-sql": ["error", { a: 1 // no end', "expected , at offset 45"],
     ['"sqlty/check-sql": ', "only literal values are read, not the end at offset 19"],
-    ['"sqlty/check-sql": ["error", "sql"]', "the options of sqlty/check-sql are an object"],
+    ['"sqlty/check-sql": ["error", "sql"]', "the options of sqlty/check-sql is an object"],
     ['"sqlty/check-sql": ["error", { driver: "p" }]', "driver is one of pg, postgres"],
     ['"sqlty/check-sql": ["error", { driver: "constructor" }]', "driver is one of pg, postgres"],
-    ['"sqlty/check-sql": ["error", { targets: "sql" }]', "targets is a list of { tag }"],
-    ['"sqlty/check-sql": ["error", { targets: [{ tag: 1 }] }]', "targets is a list of { tag }"],
+    ['"sqlty/check-sql": ["error", { targets: "sql" }]', "targets is an array"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: 1 }] }]', "targets[0].tag is a string"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: "sql", transform: 1 }] }]', "targets[0].transform is a string"],
+    ['"sqlty/check-sql": ["error", { targets: [{ tag: "sql", fieldTransform: "nope" }] }]', "targets[0].fieldTransform is one of camel, pascal, snake, screaming snake"],
+    ['"sqlty/check-sql": ["error", { targets: [{}] }]', "targets[0] has tag"],
+    ['"sqlty/check-sql": ["error", { overrides: { types: 1 } }]', "overrides.types is an object"],
+    ['"sqlty/check-sql": ["error", { schema: ["a", 1] }]', "schema[1] is a string"],
+    ['"sqlty/check-sql": ["error", { schema: 1 }]', "schema is string or array"],
+    ['"sqlty/check-sql": ["error", { n: 1 }]', "the options of sqlty/check-sql has no n"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(/" }] }]', "Invalid regular expression: /^(?:()$/: Unterminated group"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(a+)+b/" }] }]', "a regex tag repeats no group"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: "/(?:x|y){2}/" }] }]', "a regex tag repeats no group"],

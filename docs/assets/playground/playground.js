@@ -684,7 +684,8 @@ function session() {
 
 function restore(saved) {
   speak(["typescript", "go"].includes(saved.language) ? saved.language : "python");
-  const pairs = [[models.python, saved.source], [models.schema, saved.schema], [models.before, saved.before ?? ""], [models.config, saved.config]];
+  const config = saved.driver === "pg" ? ESLINT_CONFIG.replace('driver: "postgres"', 'driver: "pg"').replace(', transform: "{type}[]"', "") : ESLINT_CONFIG;
+  const pairs = [[models.python, saved.source], [models.schema, saved.schema], [models.before, saved.before ?? ""], [models.config, "driver" in saved ? config : saved.config]];
   for (const [model, value] of pairs) {
     if (typeof value === "string") replace(model, value);
   }

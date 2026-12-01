@@ -9,6 +9,38 @@ export const fields = {
   "screaming snake": (name) => fields.snake(name).toUpperCase(),
 };
 
+export const OPTIONS = {
+  type: "object",
+  properties: {
+    schema: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+    migrationsDir: { type: "string" },
+    dialect: { type: "string" },
+    driver: { enum: Object.keys(drivers) },
+    rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
+    enforceType: { enum: ["fix", "suggest"] },
+    overrides: {
+      type: "object",
+      properties: { types: { type: "object", additionalProperties: { type: "string" } } },
+      additionalProperties: false,
+    },
+    targets: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          tag: { type: "string" },
+          transform: { type: "string" },
+          fieldTransform: { enum: Object.keys(fields) },
+          skipTypeAnnotations: { type: "boolean" },
+        },
+        required: ["tag"],
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
 /**
  * What `check` takes from the options of the `sqlty/check-sql` rule, all but the schema, and
  * its `targets`, each with `matches(name)` for a tag name such as `db.query`.

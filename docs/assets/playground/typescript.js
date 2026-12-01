@@ -1,4 +1,4 @@
-import { check, compose, drivers, settingsOf, tsType } from "./core.js";
+import { check, compose, drivers, OPTIONS, settingsOf, tsType } from "./core.js";
 
 export { drivers, settingsOf, tsType };
 
@@ -129,16 +129,29 @@ export function eslintOptions(config) {
 }
 
 function checked(options) {
-  if (typeof options !== "object" || Array.isArray(options)) throw new Error("the options of sqlty/check-sql are an object");
-  if (options.driver !== undefined && !Object.hasOwn(drivers, options.driver)) {
-    throw new Error(`driver is one of ${Object.keys(drivers).join(", ")}`);
-  }
-  const { targets } = options;
-  if (targets !== undefined && !(Array.isArray(targets) && targets.every((target) => typeof target?.tag === "string"))) {
-    throw new Error("targets is a list of { tag }");
-  }
-  if (targets?.some(({ tag }) => /^\/.*(?<!\\)\)[*+{].*\/$/.test(tag))) throw new Error("a regex tag repeats no group");
+  fits(options, OPTIONS, "");
+  if (options.targets?.some(({ tag }) => /^\/.*(?<!\\)\)[*+{].*\/$/.test(tag))) throw new Error("a regex tag repeats no group");
   settingsOf(options);
+}
+
+function fits(value, schema, at) {
+  const name = at || "the options of sqlty/check-sql";
+  const type = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+  if (schema.anyOf) {
+    const branch = schema.anyOf.find((each) => each.type === type);
+    if (!branch) throw new Error(`${name} is ${schema.anyOf.map((each) => each.type).join(" or ")}`);
+    return fits(value, branch, at);
+  }
+  if (schema.enum && !schema.enum.includes(value)) throw new Error(`${name} is one of ${schema.enum.join(", ")}`);
+  if (schema.type && schema.type !== type) throw new Error(`${name} is ${/^[aeiou]/.test(schema.type) ? "an" : "a"} ${schema.type}`);
+  if (type === "array") value.forEach((item, i) => fits(item, schema.items, `${at}[${i}]`));
+  if (type !== "object") return;
+  for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) throw new Error(`${name} has ${key}`);
+  for (const [key, item] of Object.entries(value)) {
+    const property = schema.properties && Object.hasOwn(schema.properties, key) ? schema.properties[key] : schema.additionalProperties;
+    if (!property) throw new Error(`${name} has no ${key}`);
+    fits(item, property, at ? `${at}.${key}` : key);
+  }
 }
 
 function uncommented(text) {
@@ -148,7 +161,8 @@ function uncommented(text) {
 }
 
 const NAME = /[A-Za-z_$][\w$]*/y;
-const NUMBER = /-?\d+(\.\d+)?/y;
+const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
+const NUMBER = /-?(\d+\.?\d*|\.\d+)/y;
 
 function literal(text, i) {
   const skip = () => {
@@ -209,8 +223,9 @@ function literal(text, i) {
     const found = end.exec(text);
     if (!found) throw new Error(`unterminated string at offset ${i}`);
     i = end.lastIndex;
-    const body = found[0].slice(1, -1);
-    return JSON.parse(`"${quote === '"' ? body : body.replace(/\\'|"/g, (c) => (c === '"' ? '\\"' : "'"))}"`);
+    return found[0].slice(1, -1).replace(/\\(?:x([\da-fA-F]{2})|u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|([^]))/g, (_, x, braced, u, c) =>
+      c === undefined ? String.fromCodePoint(parseInt(x ?? braced ?? u, 16)) : (ESCAPES[c] ?? c),
+    );
   };
   return { value };
 }

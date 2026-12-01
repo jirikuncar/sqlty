@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { load } from "@sqlty/wasm";
-import { check, drivers, fields, settingsOf } from "./core.js";
+import { check, OPTIONS, settingsOf } from "./core.js";
 import metadata from "./package.json" with { type: "json" };
 
 const engine = await load();
@@ -48,39 +48,7 @@ const checkSql = {
     },
     fixable: "code",
     hasSuggestions: true,
-    schema: [
-      {
-        type: "object",
-        properties: {
-          schema: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
-          migrationsDir: { type: "string" },
-          dialect: { type: "string" },
-          driver: { enum: Object.keys(drivers) },
-          rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
-          enforceType: { enum: ["fix", "suggest"] },
-          overrides: {
-            type: "object",
-            properties: { types: { type: "object", additionalProperties: { type: "string" } } },
-            additionalProperties: false,
-          },
-          targets: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                tag: { type: "string" },
-                transform: { type: "string" },
-                fieldTransform: { enum: Object.keys(fields) },
-                skipTypeAnnotations: { type: "boolean" },
-              },
-              required: ["tag"],
-              additionalProperties: false,
-            },
-          },
-        },
-        additionalProperties: false,
-      },
-    ],
+    schema: [OPTIONS],
     messages: {
       sql: "{{message}} [{{rule}}]",
       missingTypeAnnotation: "Query is missing its row type: {{type}}",

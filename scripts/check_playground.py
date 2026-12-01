@@ -689,6 +689,13 @@ def typescript(page: Page) -> None:
     fixed = source(page)
     assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
+    encode = "(session) => import(new URL('../assets/playground/share.js', location.href)).then((m) => m.encode(session))"
+    old = page.evaluate(
+        encode, {"language": "typescript", "driver": "pg", "config": "", "source": fixed}
+    )
+    page.evaluate("(hash) => (location.hash = hash)", old)
+    page.wait_for_function(f"{eslint}.getValue().includes('driver: \"pg\"')")
+    assert "transform" not in page.evaluate(f"{eslint}.getValue()")
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.select_option("[data-example]", label="Tour")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")

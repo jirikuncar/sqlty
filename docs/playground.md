@@ -240,10 +240,10 @@ The file tabs above the editor switch between the files `sqlty check` reads:
 
 | File | What it holds | On your machine |
 |---|---|---|
-| `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion, hover and signature help in queries (`queries.ts` in the TypeScript example: in `sql` templates) | [`sqlty server`](recipes/vscode.md) |
+| `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion, hover and signature help in queries (`queries.ts` in the TypeScript example: in `sql` templates; `queries.go` in the Go example, as [`go vet`](recipes/go.md) checks it, with no quick fixes) | [`sqlty server`](recipes/vscode.md) |
 | `schema.sql` | The `CREATE TABLE` statements the queries are typed against | [`schema`](reference/configuration.md#schema) |
 | `before.sql` | The schema before a change to `schema.sql`, empty until you paste one | [`sqlty breaking --against`](guide/breaking-changes.md) |
-| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select (`eslint.config.js` in the TypeScript example: the literal options of `sqlty/check-sql`, read without running the file) | `sqlty.toml` or `pyproject.toml` |
+| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select (`eslint.config.js` in the TypeScript example: the literal options of `sqlty/check-sql`, read without running the file; the Go example reads its `rules`) | `sqlty.toml` or `pyproject.toml` |
 
 The console below the editor shows what sqlty makes of them:
 
