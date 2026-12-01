@@ -139,8 +139,11 @@ broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id 
 
 With Go 1.26 or newer, `-fix` applies what it can fix: a field of a column that can be NULL
 becomes a pointer (`nullable-mismatch`), a pointer of a column that is never NULL its value
-(`redundant-optional`), and a misspelled table or column the name it suggests. `-diff`
-prints the patch instead of applying it:
+(`redundant-optional`), and a misspelled table or column in a string literal the name it
+suggests. A field keeps its type when the package reads it, when it belongs to a generic
+struct, or when another query scans it from a column of the other nullability, since
+changing it would break that code. `-diff` prints the patch instead of applying it (paths
+shortened here):
 
 ```console
 $ go vet -vettool=$(which sqlty-vet) -fix -diff ./...
