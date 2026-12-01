@@ -1217,6 +1217,9 @@ impl Workspace for Plain {
     fn strip(&mut self, _: &Path, text: &str) -> Result<String, String> {
         Ok(text.to_string())
     }
+    fn changed(&mut self, _: &[PathBuf]) -> bool {
+        false
+    }
 }
 
 #[test]

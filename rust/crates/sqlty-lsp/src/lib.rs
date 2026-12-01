@@ -161,9 +161,7 @@ pub trait Workspace {
     }
     /// Read again the files of `paths` that changed on the disk; `false` when the
     /// workspace must be opened again instead.
-    fn changed(&mut self, _paths: &[PathBuf]) -> bool {
-        false
-    }
+    fn changed(&mut self, paths: &[PathBuf]) -> bool;
     /// What completion, hover, go to definition and highlighting in the buffer of `path`
     /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {

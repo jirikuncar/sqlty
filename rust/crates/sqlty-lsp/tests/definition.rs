@@ -40,6 +40,10 @@ impl Workspace for Project {
         Ok(text.to_string())
     }
 
+    fn changed(&mut self, _: &[PathBuf]) -> bool {
+        false
+    }
+
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
         let dialect = self.root.file_name()?.to_str()?.to_string();
         let sql = format!("{TABLES}\n{RENAMES}");

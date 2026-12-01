@@ -88,14 +88,12 @@ where
         let stale: Vec<Uri> = shared.background().drain().map(|(uri, _)| uri).collect();
         let roots: Vec<PathBuf> = self.loaded.keys().cloned().collect();
         for root in roots {
-            let Some(Ok(workspace)) = self.loaded.get_mut(&root) else {
-                self.load(root, shared);
-                continue;
-            };
-            if workspace.changed(paths) {
-                publish_breaking(workspace, shared);
-            } else {
-                self.load(root, shared);
+            let kept = (self.loaded.get_mut(&root))
+                .and_then(|loaded| loaded.as_mut().ok())
+                .is_some_and(|workspace| workspace.changed(paths));
+            match self.loaded.get_mut(&root) {
+                Some(Ok(workspace)) if kept => publish_breaking(workspace, shared),
+                _ => self.load(root, shared),
             }
         }
         for uri in stale {

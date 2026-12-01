@@ -37,6 +37,10 @@ impl Workspace for Plain {
         Ok(text.to_string())
     }
 
+    fn changed(&mut self, _: &[PathBuf]) -> bool {
+        false
+    }
+
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
