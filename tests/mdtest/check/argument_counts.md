@@ -35,9 +35,9 @@ q = SQL("--sql\nSELECT lower(*) FROM users")
 # error: [argument-count-mismatch] "`ltrim` takes 1 or 2 arguments, got 3: ltrim(string: text[, characters: text]) -> text; ltrim(bytes: bytea, bytesremoved: bytea) -> bytea"
 q = SQL[tuple[int | None]]("--sql\nSELECT id FROM users WHERE ltrim(name, 'x', 'y') = ''")
 
-# error: [argument-count-mismatch]
+# error[43:49]: [argument-count-mismatch]
 q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
-# error: [argument-count-mismatch]
+# error[43:52]: [argument-count-mismatch]
 q = SQL[tuple[str | None]]("--sql\nSELECT substring(name) FROM users")
 r = SQL[tuple[str | None, str | None]]("--sql\nSELECT substring(name FROM 2), substring(name FOR 1) FROM users")
 q = SQL[tuple[str | None, str | None, str, str | None]](

@@ -5,7 +5,7 @@ use sqlparser::ast::{
     visit_expressions, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Spanned,
     Statement,
 };
-use sqlparser::tokenizer::Span;
+use sqlparser::tokenizer::{Span, Token, Tokenizer};
 
 use super::dialect::SqlDialect;
 use super::names::table_key;
@@ -14,7 +14,7 @@ use crate::diagnostics::Rule;
 use crate::signatures::{signatures, Signature};
 
 impl Analyzer<'_> {
-    pub(super) fn check_argument_counts(&self, stmt: &Statement) {
+    pub(super) fn check_argument_counts(&self, stmt: &Statement, text: &str) {
         let _ = visit_expressions(stmt, |expr| {
             match expr {
                 Expr::Function(func) => self.check_arguments(func),
@@ -24,7 +24,7 @@ impl Analyzer<'_> {
                     substring_for: None,
                     shorthand,
                     ..
-                } => self.check_substring(*shorthand, expr.span()),
+                } => self.check_substring(*shorthand, expr.span(), text),
                 _ => {}
             }
             ControlFlow::<()>::Continue(())
@@ -64,7 +64,7 @@ impl Analyzer<'_> {
         self.check_count(overloads, list.args.len(), star, func.name.span());
     }
 
-    fn check_substring(&self, shorthand: bool, span: Span) {
+    fn check_substring(&self, shorthand: bool, argument: Span, text: &str) {
         let written = if shorthand { "substr" } else { "substring" };
         if self.schema.defines_function(written) {
             return;
@@ -74,7 +74,8 @@ impl Analyzer<'_> {
             true => named("SUBSTR"),
             false => named("SUBSTRING").or_else(|| named("SUBSTR")),
         };
-        if let Some(overloads) = overloads {
+        if let Some(overloads) = overloads.filter(|o| !o.iter().any(|s| s.accepts(1))) {
+            let span = name_before(text, argument, self.dialect).unwrap_or(argument);
             self.check_count(overloads, 1, false, span);
         }
     }
@@ -135,4 +136,24 @@ fn takes(overloads: &[Signature]) -> String {
         _ => words.concat(),
     };
     format!("{text} argument{plural}")
+}
+
+fn name_before(text: &str, argument: Span, dialect: SqlDialect) -> Option<Span> {
+    let tokens = Tokenizer::new(dialect.parser_dialect().as_ref(), text)
+        .tokenize_with_location()
+        .ok()?;
+    let before = |start: sqlparser::tokenizer::Location| {
+        (start.line, start.column) < (argument.start.line, argument.start.column)
+    };
+    let keyword = ["SUBSTR", "SUBSTRING"];
+    tokens.iter().rev().find_map(|token| match &token.token {
+        Token::Word(word)
+            if before(token.span.start)
+                && word.quote_style.is_none()
+                && keyword.iter().any(|k| word.value.eq_ignore_ascii_case(k)) =>
+        {
+            Some(token.span)
+        }
+        _ => None,
+    })
 }
