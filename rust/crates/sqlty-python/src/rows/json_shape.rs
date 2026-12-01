@@ -13,9 +13,8 @@ use std::sync::Arc;
 use ruff_python_ast::{Expr, Operator};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
 
-use crate::frozen::Table;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
-use crate::types::resolve::slice_items;
+use crate::types::resolve::{slice_items, TypingAliases};
 
 const LISTS: [&str; 6] = [
     "list",
@@ -43,7 +42,7 @@ const MAX_DEPTH: usize = 32;
 
 struct Context<'a> {
     defs: &'a Dict<Arc<TypeInfo>>,
-    aliases: &'a Table,
+    aliases: &'a TypingAliases,
 }
 
 enum Member {
@@ -59,7 +58,7 @@ pub fn json_problems(
     shape: &JsonShape,
     annotation: &Annotation,
     defs: &Dict<Arc<TypeInfo>>,
-    aliases: &Table,
+    aliases: &TypingAliases,
     name: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -426,7 +425,13 @@ mod tests {
             expr: *parsed.into_syntax().body,
             source: Arc::from(annotation),
         };
-        json_problems(shape, &annotation, &Dict::new(), &Table::default(), "")
+        json_problems(
+            shape,
+            &annotation,
+            &Dict::new(),
+            &TypingAliases::default(),
+            "",
+        )
     }
 
     #[test]

@@ -6,14 +6,14 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
-    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef,
+    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextRange};
 
 use super::extract::classify;
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{is_name, Found, Names, Resolver, TYPING_MODULES};
+use super::resolve::{is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
@@ -28,7 +28,7 @@ pub struct Source {
     pub comments: Vec<TextRange>,
     pub lines: Lines,
     /// `ParsedSource.typing_aliases`.
-    pub aliases: Arc<Table>,
+    pub aliases: Arc<TypingAliases>,
     /// `ParsedSource.imported_names`.
     pub imports: Table,
     /// Every import, in `ast.walk` order.
@@ -67,7 +67,7 @@ impl Source {
         Some(Source {
             lines: Lines::new(&text),
             text,
-            aliases: Arc::new(imports.typing.into_iter().collect()),
+            aliases: Arc::new(TypingAliases::of(&imports.entries)),
             imports: imports.imported,
             entries: imports.entries,
             module: None,
@@ -323,6 +323,7 @@ fn is_type_expr(expr: &Expr) -> bool {
         Expr::BinOp(op) => {
             op.op == Operator::BitOr && is_type_expr(&op.left) && is_type_expr(&op.right)
         }
+        Expr::UnaryOp(unary) => unary.op == UnaryOp::USub && unary.operand.is_number_literal_expr(),
         _ => false,
     }
 }
@@ -443,7 +444,7 @@ pub(crate) fn bound_names(body: &[Stmt]) -> HashMap<&str, usize> {
 
 const PYDANTIC_HOOKS: [&str; 2] = ["__get_pydantic_core_schema__", "__get_validators__"];
 
-fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
+fn plain_class(node: &StmtClassDef, aliases: &TypingAliases) -> bool {
     node.decorator_list.is_empty()
         && node
             .arguments
@@ -452,7 +453,6 @@ fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
         && node.type_params.is_none()
         && classify(
             node.bases(),
-            node.decorator_list.iter().map(|d| &d.expression),
             aliases,
             &|_| false,
             &|_| false,
@@ -470,7 +470,7 @@ enum Local {
     Class(usize),
 }
 
-fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<String, Local> {
+fn module_types(body: &[Stmt], aliases: &TypingAliases, imports: &Table) -> HashMap<String, Local> {
     let mut found: HashMap<String, Local> = HashMap::new();
     for (index, stmt) in body.iter().enumerate() {
         if let Some((name, _)) = type_alias(stmt, aliases) {
@@ -503,7 +503,7 @@ fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<Stri
     found
 }
 
-fn type_alias<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)> {
+fn type_alias<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
     let (target, value): (&Expr, &Expr) = match stmt {
         Stmt::Assign(node) if node.targets.len() == 1 && is_type_expr(&node.value) => {
             (&node.targets[0], &node.value)
@@ -517,7 +517,7 @@ fn type_alias<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)
     Some((target.as_name_expr()?.id.as_str(), value))
 }
 
-fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)> {
+fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
     let Stmt::Assign(node) = stmt else {
         return None;
     };

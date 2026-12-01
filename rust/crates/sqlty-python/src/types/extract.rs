@@ -10,7 +10,8 @@ use ruff_text_size::Ranged;
 use super::info::{Annotation, Dict, Kind, TypeInfo};
 use super::pydantic::{is_strict_name, Known};
 use super::resolve::{
-    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, QUALIFIERS,
+    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, TypingAliases,
+    QUALIFIERS,
 };
 use super::stdlib::{stdlib_class, Version};
 use super::symbols::{Index, ModuleTypes, Source};
@@ -18,7 +19,7 @@ use super::ty::{consistent, is_subclass, is_subtype, Promotions, Ty};
 use crate::frozen::Table;
 use crate::unparse::unparse;
 
-type Aliases = Table;
+type Aliases = TypingAliases;
 
 /// A statement of a class body that says something of its fields.
 pub enum Item<'a> {
@@ -164,7 +165,6 @@ pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
 /// holds are `TypedDict`s too, and of `models` models; `None` for a class that is no row.
 pub fn classify<'e>(
     bases: impl IntoIterator<Item = &'e Expr>,
-    decorators: impl IntoIterator<Item = &'e Expr>,
     aliases: &Aliases,
     typeddicts: &dyn Fn(&str) -> bool,
     models: &dyn Fn(&str) -> bool,
@@ -188,10 +188,17 @@ pub fn classify<'e>(
             return Some(Kind::Protocol);
         }
     }
-    decorators
-        .into_iter()
-        .any(|decorator| get_name(decorator) == Some("dataclass"))
-        .then_some(Kind::Dataclass)
+    None
+}
+
+fn is_dataclass(decorator: &Expr, imports: &Table) -> bool {
+    let callee = match decorator {
+        Expr::Call(call) => &call.func,
+        other => other,
+    };
+    get_name(callee) == Some("dataclass")
+        || qualname(callee, Some(imports))
+            .is_some_and(|name| name.rsplit('.').next() == Some("dataclass"))
 }
 
 fn functional_classes<'a>(source: &'a Source) -> Vec<ClassNode<'a>> {
@@ -826,7 +833,7 @@ fn has_enum(tp: &Ty, version: Version) -> bool {
             stdlib_class("enum.Enum", version).is_some_and(|e| is_subclass(class, &e))
         }
         Ty::Generic(_, args) | Ty::Union(args) => args.iter().any(|arg| has_enum(arg, version)),
-        Ty::Never | Ty::Literal(_) | Ty::NewType(_) => false,
+        Ty::Never | Ty::Literal(_) | Ty::NewType(_) | Ty::Ellipsis => false,
     }
 }
 
@@ -920,11 +927,16 @@ pub fn extract_type_definitions(
     for (position, node) in classes.iter().enumerate() {
         let kind = classify(
             node.bases.iter().copied(),
-            node.decorators.iter().copied(),
             aliases,
             &|name| typeddict_nodes.contains_key(name) || imported_kind(name, Kind::TypedDict),
             &|name| model_nodes.contains_key(name) || imported_kind(name, Kind::BaseModel),
-        );
+        )
+        .or_else(|| {
+            node.decorators
+                .iter()
+                .any(|decorator| is_dataclass(decorator, &source.imports))
+                .then_some(Kind::Dataclass)
+        });
         let Some(kind) = kind else {
             continue;
         };

@@ -233,6 +233,7 @@ D = Literal['a' 'b', None]
 E = Literal[1] | Literal[True] | Literal[1]
 F = Literal[1_0, 10]
 G = Literal[99999999999999999999999999, 'typing.x']
+H = Literal[-0x10, -0]
 class Row(TypedDict):
     a: A
     b: B
@@ -241,6 +242,7 @@ class Row(TypedDict):
     e: E
     f: F
     g: G
+    h: H
 class Model(BaseModel):
     a: A
     b: B
@@ -249,22 +251,25 @@ class Model(BaseModel):
     e: E
     f: F
     g: G
+    h: H
 # rows: Row TypedDict
 # rows:   a: A -> ?
 # rows:   b: B -> typing.Literal[()]
-# rows:   c: C -> ?
+# rows:   c: C -> typing.Literal[-1]
 # rows:   d: D -> ?
 # rows:   e: E -> typing.Literal[1] | typing.Literal[True]
 # rows:   f: F -> typing.Literal[10]
 # rows:   g: G -> typing.Literal[99999999999999999999999999, 'typing.x']
+# rows:   h: H -> typing.Literal[-16, 0]
 # rows: Model BaseModel
 # rows:   a: A -> ? lax
 # rows:   b: B -> typing.Literal[()] lax
-# rows:   c: C -> ? lax
+# rows:   c: C -> typing.Literal[-1] lax
 # rows:   d: D -> ? lax
 # rows:   e: E -> typing.Literal[1] | typing.Literal[True] lax
 # rows:   f: F -> typing.Literal[10] lax
 # rows:   g: G -> typing.Literal[99999999999999999999999999, 'typing.x'] lax
+# rows:   h: H -> typing.Literal[-16, 0] lax
 ```
 
 ## Generics
@@ -286,6 +291,7 @@ H = Optional[int, str]
 I = Union[int]
 J = Union[int, int | None, None]
 K = Annotated[int | None, 1]
+L = t.Tuple[str, ...] | tuple[str, ...] | None
 class Row(TypedDict):
     a: A
     b: B
@@ -298,6 +304,7 @@ class Row(TypedDict):
     i: I
     j: J
     k: K
+    l: L
 class Model(BaseModel):
     a: A
     b: B
@@ -310,9 +317,10 @@ class Model(BaseModel):
     i: I
     j: J
     k: K
+    l: L
 # rows: Row TypedDict
 # rows:   a: A -> tuple[()]
-# rows:   b: B -> tuple[int, typing.Any]
+# rows:   b: B -> tuple[int, ...]
 # rows:   c: C -> list[()]
 # rows:   d: D -> dict[str, typing.Any]
 # rows:   e: E -> list[int]
@@ -322,9 +330,10 @@ class Model(BaseModel):
 # rows:   i: I -> int
 # rows:   j: J -> int | None
 # rows:   k: K -> int | None
+# rows:   l: L -> tuple[str, ...] | None
 # rows: Model BaseModel
 # rows:   a: A -> tuple[()] lax
-# rows:   b: B -> tuple[int, typing.Any] lax
+# rows:   b: B -> tuple[int, ...] lax
 # rows:   c: C -> list[()] lax
 # rows:   d: D -> dict[str, typing.Any] lax
 # rows:   e: E -> list[int] lax
@@ -334,6 +343,7 @@ class Model(BaseModel):
 # rows:   i: I -> int lax
 # rows:   j: J -> int | None lax
 # rows:   k: K -> int | None lax
+# rows:   l: L -> tuple[str, ...] | None lax
 ```
 
 ## Standard library
@@ -431,14 +441,63 @@ class Model(BaseModel):
 # rows:   a: A -> typing.Never
 # rows:   b: B -> typing.Never
 # rows:   c: C -> typing.Any
-# rows:   d: D -> ?
+# rows:   d: D -> tuple[int]
 # rows:   e: E -> list[typing.Never]
 # rows:   f: F -> int | typing.Never
 # rows: Model BaseModel
 # rows:   a: A -> typing.Never lax
 # rows:   b: B -> typing.Never lax
 # rows:   c: C -> typing.Any lax
-# rows:   d: D -> ? lax
+# rows:   d: D -> tuple[int] lax
 # rows:   e: E -> list[typing.Never] lax
 # rows:   f: F -> int | typing.Never lax
+```
+
+## Star imports
+
+`from typing import *` binds the names of `typing.__all__`, as importing each would.
+
+```python
+from typing import *
+from typing_extensions import *
+class Row(TypedDict):
+    a: Tuple[int, str]
+    b: Optional[List[int]]
+    c: Annotated[Union[int, None], 1]
+    d: NotRequired[Dict[str, Any]]
+# rows: Row TypedDict
+# rows:   a: Tuple[int, str] -> tuple[int, str]
+# rows:   b: Optional[List[int]] -> list[int] | None
+# rows:   c: Annotated[Union[int, None], 1] -> int | None
+# rows:   d?: Dict[str, Any] -> dict[str, typing.Any]
+```
+
+A later import of the name from another module hides it, whether `typing` was imported
+by name or by star; a later star import binds it again.
+
+```python
+from typing import List, TypedDict
+from mylib import List
+class Row(TypedDict):
+    x: List[str]
+# rows: Row TypedDict
+# rows:   x: List[str] -> ?
+```
+
+```python
+from typing import *
+from mylib import List
+class Row(TypedDict):
+    x: List[str]
+# rows: Row TypedDict
+# rows:   x: List[str] -> ?
+```
+
+```python
+from mylib import List
+from typing import *
+class Row(TypedDict):
+    x: List[str]
+# rows: Row TypedDict
+# rows:   x: List[str] -> list[str]
 ```

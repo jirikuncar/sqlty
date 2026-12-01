@@ -16,6 +16,7 @@ use ruff_text_size::Ranged;
 
 use crate::drivers::{self, DriverCall};
 use crate::frozen::Table;
+use crate::types::resolve::TypingAliases;
 
 const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
 
@@ -151,7 +152,7 @@ pub fn facts(source: &str) -> Option<Facts> {
         typing_aliases: typing,
         ..Facts::default()
     };
-    let table: Table = found.typing_aliases.iter().cloned().collect();
+    let table = TypingAliases::pairs(&found.typing_aliases);
     let aliases = Aliases(&table);
     let mut calls = Calls {
         aliases: &aliases,
@@ -222,7 +223,7 @@ fn collect_imports<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, Imp
     }
 }
 
-struct Aliases<'p>(&'p Table);
+struct Aliases<'p>(&'p TypingAliases);
 
 impl Aliases<'_> {
     fn get(&self, name: &str) -> Option<&str> {
@@ -294,7 +295,7 @@ fn any_call(call: &ExprCall, aliases: &Aliases<'_>) -> Option<(usize, String)> {
 
 pub(crate) fn any_calls_among<'a>(
     calls: impl Iterator<Item = &'a ExprCall>,
-    typing: &Table,
+    typing: &TypingAliases,
 ) -> Vec<(usize, String)> {
     let aliases = Aliases(typing);
     let mut found: Vec<(usize, String)> =

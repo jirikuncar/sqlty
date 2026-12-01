@@ -124,8 +124,7 @@ class Generated(BaseModel):
 
 ## Pydantic dataclasses
 
-A `dataclass` decorator imported under another name is not recognized: `C` holds no row
-type.
+A `dataclass` decorator imported under another name is one too.
 
 ```python
 import pydantic
@@ -143,6 +142,8 @@ class C:
 # rows: A dataclass
 # rows:   a: int lax
 # rows: B dataclass
+# rows:   a: int
+# rows: C dataclass
 # rows:   a: int
 ```
 

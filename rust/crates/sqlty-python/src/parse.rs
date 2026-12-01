@@ -8,7 +8,8 @@
 //! - a `from __future__` import Python does not know (`braces`) or one that changes the
 //!   grammar (`barry_as_FLUFL`), in the leading block where `ast.parse` checks them;
 //! - more than 200 open brackets or 100 indentation levels (CPython's tokenizer limits);
-//! - 150 nested f- or t-strings, or a format spec nested three deep;
+//! - 150 nested f- or t-strings, or a format spec nested three deep in one
+//!   f- or t-string;
 //! - an expression or statement nested more than [`MAX_DEPTH`] deep, an `elif` counting as
 //!   one level as in `ast`: CPython gives up somewhere between 1,000 and 10,000 levels.
 //!
@@ -270,11 +271,13 @@ impl<'a> Visitor<'a> for Depth {
     #[recursive::recursive]
     fn visit_expr(&mut self, expr: &'a Expr) {
         let interpolated = matches!(expr, Expr::FString(_) | Expr::TString(_));
+        let spec = self.spec;
         if interpolated {
             self.interpolated += 1;
             if self.interpolated >= MAX_INTERPOLATED {
                 self.exceeded = true;
             }
+            self.spec = 0;
         }
         if self.enter() {
             walk_expr(self, expr);
@@ -282,6 +285,7 @@ impl<'a> Visitor<'a> for Depth {
         self.depth -= 1;
         if interpolated {
             self.interpolated -= 1;
+            self.spec = spec;
         }
     }
 
@@ -335,6 +339,7 @@ mod tests {
             &format!("x = {}1{}", "(".repeat(200), ")".repeat(200)),
             &format!("x = {}1{}", "f'{".repeat(149), "}'".repeat(149)),
             "x = f'{x:{y:{z}}}'\n",
+            "x = f'{x:{y:{f'{z:{w}}'}}}'\n",
         ] {
             assert!(module(source).is_some(), "{source:.60}");
         }

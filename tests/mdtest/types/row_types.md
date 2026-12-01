@@ -67,6 +67,31 @@ class Frozen:
 # rows:   id: int
 ```
 
+### Dataclass decorators imported under another name
+
+```python
+import dataclasses as d
+from dataclasses import dataclass as dc
+
+@dc
+class A:
+    id: int
+
+@dc(frozen=True)
+class B:
+    id: int
+
+@d.dataclass
+class C:
+    id: int
+# rows: A dataclass
+# rows:   id: int
+# rows: B dataclass
+# rows:   id: int
+# rows: C dataclass
+# rows:   id: int
+```
+
 ### Classes that are not row types
 
 A plain class and a row type without fields hold no row type.
@@ -290,6 +315,20 @@ class Row(TypedDict):
 # rows:   f3: t.Any -> typing.Any
 # rows:   f4: typing.Tuple[int] -> tuple[int]
 # rows:   f5: Tuple[int] -> tuple[int]
+```
+
+### Nested format specs
+
+CPython's tokenizer limits format specs to two levels within one f-string; an f-string
+nested in a field starts its own count.
+
+```python
+from typing import Annotated, TypedDict
+
+class Row(TypedDict):
+    a: Annotated[int, f'{r:{(lambda:f'{f'{'':}':{''}}')}}']
+# rows: Row TypedDict
+# rows:   a: Annotated[int, f'''{r:{(lambda: f"""{f"{'':}":{''}}""")}}'''] -> int
 ```
 
 ## NewType
