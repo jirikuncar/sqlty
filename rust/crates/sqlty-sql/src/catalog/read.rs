@@ -1,5 +1,5 @@
-use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
+use std::ops::Range;
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
@@ -74,64 +74,134 @@ impl<'a> Read<'a> {
     }
 }
 
-pub(super) fn read_statements<'a>(
-    source: &'a str,
-    statements: impl IntoIterator<Item = ddl::Statement<'a>, IntoIter: Send>,
-    dialect: SqlDialect,
-    loader: &mut Loader,
-    skipped: &mut Vec<SkippedObject>,
-    parallel: bool,
-) -> Vec<Op> {
-    let mut path = Rc::new(vec!["public".to_string()]);
-    let mut pending = Vec::new();
-    let mut apply = |read: Read| {
-        if loader.exhausted() {
-            skipped.push(("limit", format!("{} and later", statement_text(&read.stmt))));
-            return false;
+#[derive(Clone)]
+pub(super) struct Reading {
+    pub(super) loader: Loader,
+    pending: Vec<Op>,
+    skipped: Vec<SkippedObject>,
+    path: Arc<Vec<String>>,
+    statements_read: usize,
+    last: Option<(Range<usize>, usize)>,
+}
+
+impl Reading {
+    pub(super) fn new(loader: Loader) -> Self {
+        Reading {
+            loader,
+            pending: Vec::new(),
+            skipped: Vec::new(),
+            path: Arc::new(vec!["public".to_string()]),
+            statements_read: 0,
+            last: None,
         }
-        if let Some(schemas) = read.search_path {
-            loader.set_search_path(schemas.clone());
-            path = Rc::new(schemas);
-            return true;
+    }
+
+    pub(super) fn read<'a>(
+        &mut self,
+        source: &'a str,
+        statements: impl IntoIterator<Item = ddl::Statement<'a>, IntoIter: Send>,
+        dialect: SqlDialect,
+        parallel: bool,
+    ) {
+        let Reading {
+            loader,
+            pending,
+            skipped,
+            path,
+            statements_read,
+            last,
+        } = self;
+        let mut apply = |read: Read| {
+            if loader.exhausted() {
+                skipped.push(("limit", format!("{} and later", statement_text(&read.stmt))));
+                return false;
+            }
+            let (size, at) = (
+                read.stmt.size(),
+                read.stmt.range_in(source).unwrap_or_default(),
+            );
+            *statements_read += 1;
+            *last = Some((at.clone(), size));
+            if let Some(schemas) = read.search_path {
+                loader.set_search_path(schemas.clone());
+                *path = Arc::new(schemas);
+                return true;
+            }
+            for kind in read.ops {
+                let op = Op {
+                    path: path.clone(),
+                    kind,
+                    size,
+                    at: at.clone(),
+                };
+                if !loader.apply(&op, false) {
+                    pending.push(op);
+                }
+            }
+            skipped.extend(read.skipped);
+            true
+        };
+        let mut statements = statements.into_iter();
+        if !parallel || rayon::current_thread_index().is_none() {
+            for stmt in statements {
+                if !apply(Read::new(stmt, dialect)) {
+                    break;
+                }
+            }
+            return;
         }
-        let (size, at) = (
-            read.stmt.size(),
-            read.stmt.range_in(source).unwrap_or_default(),
-        );
-        for kind in read.ops {
-            let op = Op {
-                path: path.clone(),
-                kind,
-                size,
-                at: at.clone(),
-            };
-            if !loader.apply(&op, false) {
-                pending.push(op);
+        let mut parsed = read_batch(&mut statements, dialect);
+        let mut reading = true;
+        while reading && !parsed.is_empty() {
+            let mut next = Vec::new();
+            reading = rayon::in_place_scope(|scope| {
+                scope.spawn(|_| next = read_batch(&mut statements, dialect));
+                parsed.into_iter().all(&mut apply)
+            });
+            parsed = next;
+        }
+    }
+
+    fn extended(mut self, text: &str, dialect: SqlDialect) -> Option<Self> {
+        let mut skipped = self.skipped.iter().chain(&self.loader.skipped);
+        if skipped.any(|(kind, _)| *kind == "limit") {
+            return None;
+        }
+        let mut statements = ddl::statements(text, dialect == SqlDialect::MySql);
+        if let Some((range, size)) = &self.last {
+            let same = statements
+                .by_ref()
+                .nth(self.statements_read - 1)
+                .is_some_and(|last| {
+                    last.range_in(text).as_ref() == Some(range) && last.size() == *size
+                });
+            if !same {
+                return None;
             }
         }
-        skipped.extend(read.skipped);
-        true
-    };
-    let mut statements = statements.into_iter();
-    if !parallel || rayon::current_thread_index().is_none() {
-        for stmt in statements {
-            if !apply(Read::new(stmt, dialect)) {
-                break;
-            }
+        self.loader.allow(text);
+        self.read(text, statements, dialect, true);
+        Some(self)
+    }
+
+    fn finish(self) -> (Catalog, Vec<SkippedObject>) {
+        let Reading {
+            mut loader,
+            pending,
+            mut skipped,
+            ..
+        } = self;
+        loader.run(pending);
+        loader.resolve_foreign_keys();
+        skipped.append(&mut loader.skipped);
+        let mut catalog = loader.build();
+        catalog.sources = loader.sources(&catalog);
+        if catalog.search_path.is_empty() {
+            catalog.search_path.push("public".to_string());
         }
-        return pending;
+        catalog.index = NameIndex::new(&catalog);
+        (catalog, skipped)
     }
-    let mut parsed = read_batch(&mut statements, dialect);
-    let mut reading = true;
-    while reading && !parsed.is_empty() {
-        let mut next = Vec::new();
-        reading = rayon::in_place_scope(|scope| {
-            scope.spawn(|_| next = read_batch(&mut statements, dialect));
-            parsed.into_iter().all(&mut apply)
-        });
-        parsed = next;
-    }
-    pending
 }
 
 fn read_batch<'a>(
@@ -503,24 +573,33 @@ pub(crate) fn load_with(
     overrides: Arc<TypeOverrides>,
     parallel: bool,
 ) -> (Catalog, Vec<SkippedObject>) {
+    let dialect = SqlDialect::from_name(dialect);
+    fresh(schema_sql, dialect, overrides, parallel).finish()
+}
+
+fn fresh(
+    schema_sql: &str,
+    dialect: SqlDialect,
+    overrides: Arc<TypeOverrides>,
+    parallel: bool,
+) -> Reading {
+    let mut reading = begin(schema_sql, dialect, overrides);
+    let statements = ddl::statements(schema_sql, dialect == SqlDialect::MySql);
+    reading.read(schema_sql, statements, dialect, parallel);
+    reading
+}
+
+fn begin(schema_sql: &str, dialect: SqlDialect, overrides: Arc<TypeOverrides>) -> Reading {
     static BUILTIN: LazyLock<Loader> = LazyLock::new(|| {
-        let mut loader = Loader::new(SqlDialect::Postgres);
+        let mut reading = Reading::new(Loader::new(SqlDialect::Postgres));
         let builtin = ddl::statements(BUILTIN_SQL, false);
-        let mut skipped = Vec::new();
-        let ops = read_statements(
-            BUILTIN_SQL,
-            builtin,
-            SqlDialect::Postgres,
-            &mut loader,
-            &mut skipped,
-            false,
-        );
-        loader.run(ops);
+        reading.read(BUILTIN_SQL, builtin, SqlDialect::Postgres, false);
+        let mut loader = reading.loader;
+        loader.run(reading.pending);
         loader.search_path = vec!["public".to_string()];
         loader.defined.clear();
         loader
     });
-    let dialect = SqlDialect::from_name(dialect);
     let mut loader = if dialect == SqlDialect::Postgres {
         BUILTIN.fork()
     } else {
@@ -528,26 +607,65 @@ pub(crate) fn load_with(
     };
     loader.overrides = overrides;
     loader.allow(schema_sql);
-    let mut skipped = Vec::new();
-    let statements = ddl::statements(schema_sql, dialect == SqlDialect::MySql);
-    let ops = read_statements(
-        schema_sql,
-        statements,
-        dialect,
-        &mut loader,
-        &mut skipped,
-        parallel,
-    );
-    loader.run(ops);
-    loader.resolve_foreign_keys();
-    skipped.append(&mut loader.skipped);
-    let mut catalog = loader.build();
-    catalog.sources = loader.sources(&catalog);
-    if catalog.search_path.is_empty() {
-        catalog.search_path.push("public".to_string());
+    Reading::new(loader)
+}
+
+pub(crate) fn load_all(
+    schemas: &[&str],
+    dialect: &str,
+    overrides: Arc<TypeOverrides>,
+) -> Vec<(Catalog, Vec<SkippedObject>)> {
+    let mut family = Family {
+        schemas,
+        dialect: SqlDialect::from_name(dialect),
+        overrides,
+        extended_by: vec![Vec::new(); schemas.len()],
+        loaded: schemas.iter().map(|_| OnceLock::new()).collect(),
+    };
+    let mut roots = Vec::new();
+    for (at, schema) in schemas.iter().enumerate() {
+        let base = (0..schemas.len())
+            .filter(|&other| schemas[other].len() < schema.len())
+            .filter(|&other| schema.starts_with(schemas[other]))
+            .max_by_key(|&other| schemas[other].len());
+        match base {
+            Some(base) => family.extended_by[base].push(at),
+            None => roots.push(at),
+        }
     }
-    catalog.index = NameIndex::new(&catalog);
-    (catalog, skipped)
+    rayon::scope(|scope| {
+        for at in roots {
+            let family = &family;
+            scope.spawn(move |scope| family.load(scope, at, None));
+        }
+    });
+    family
+        .loaded
+        .into_iter()
+        .filter_map(OnceLock::into_inner)
+        .collect()
+}
+
+struct Family<'a> {
+    schemas: &'a [&'a str],
+    dialect: SqlDialect,
+    overrides: Arc<TypeOverrides>,
+    extended_by: Vec<Vec<usize>>,
+    loaded: Vec<OnceLock<(Catalog, Vec<SkippedObject>)>>,
+}
+
+impl<'a> Family<'a> {
+    fn load<'s>(&'s self, scope: &rayon::Scope<'s>, at: usize, base: Option<Reading>) {
+        let schema = self.schemas[at];
+        let reading = base
+            .and_then(|base| base.extended(schema, self.dialect))
+            .unwrap_or_else(|| fresh(schema, self.dialect, Arc::clone(&self.overrides), true));
+        for &next in &self.extended_by[at] {
+            let base = reading.clone();
+            scope.spawn(move |scope| self.load(scope, next, Some(base)));
+        }
+        let _ = self.loaded[at].set(reading.finish());
+    }
 }
 
 fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<CreateTable> {

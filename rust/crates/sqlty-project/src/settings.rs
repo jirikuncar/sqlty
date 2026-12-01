@@ -20,6 +20,7 @@ pub const MAX_QUERY_VARIANTS: usize = 64;
 
 type LoadKey = (String, &'static str, Vec<(String, String)>);
 type Load<'a> = (&'a str, &'static str, &'a [(String, String)]);
+type Group<'a> = (&'static str, &'a [(String, String)], Vec<&'a str>);
 
 type Named = (
     String,
@@ -134,21 +135,32 @@ impl Schemas {
 
     fn prefetch(&self, wanted: &[Load<'_>]) {
         let mut seen = HashSet::new();
-        let missing: Vec<LoadKey> = wanted
-            .iter()
-            .filter(|key| seen.insert(**key))
-            .map(|&(text, dialect, types)| (text.to_string(), dialect, types.to_vec()))
-            .filter(|key| !self.lock().contains_key(key))
-            .collect();
+        let mut groups: Vec<Group<'_>> = Vec::new();
+        for &(text, dialect, types) in wanted {
+            let key = (text.to_string(), dialect, types.to_vec());
+            if !seen.insert((text, dialect, types)) || self.lock().contains_key(&key) {
+                continue;
+            }
+            match groups
+                .iter_mut()
+                .find(|(d, t, _)| *d == dialect && *t == types)
+            {
+                Some((_, _, texts)) => texts.push(text),
+                None => groups.push((dialect, types, vec![text])),
+            }
+        }
         let loaded: Vec<_> = crate::workspace::pool().install(|| {
-            missing
+            groups
                 .par_iter()
-                .map(|(text, dialect, types)| loaded_schema(text, dialect, types))
+                .map(|(dialect, types, texts)| {
+                    let overrides = TypeOverrides::new(types, dialect).ok()?;
+                    Some(analyzer::load_schemas_on_pool(texts, dialect, overrides))
+                })
                 .collect()
         });
-        for (key, loaded) in missing.into_iter().zip(loaded) {
-            if let Ok(loaded) = loaded {
-                self.store(key, loaded);
+        for ((dialect, types, texts), loaded) in groups.into_iter().zip(loaded) {
+            for (text, loaded) in texts.into_iter().zip(loaded.into_iter().flatten()) {
+                self.store((text.to_string(), dialect, types.to_vec()), loaded);
             }
         }
     }
