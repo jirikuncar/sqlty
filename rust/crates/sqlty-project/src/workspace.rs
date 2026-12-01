@@ -704,6 +704,7 @@ impl Workspace {
         let work = self.prepared()?;
         let found: Vec<_> = pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -747,6 +748,7 @@ impl Workspace {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -771,6 +773,7 @@ impl Workspace {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
