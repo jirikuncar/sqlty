@@ -41,7 +41,7 @@ fn a_rule_becomes_data_and_a_match_arm() {
     let code = compile_one("rules/common/a.inference.toml", VALID).unwrap();
     assert!(code.contains(r#"id: "test.long-arrow""#));
     assert_eq!(predicates(&code, "left"), ["JSON | JSONB"]);
-    assert!(code.contains("BinaryOperator::LongArrow { .. } => &BINARY_RULES[0..1]"));
+    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[0..1]"));
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn prefix_operators_get_their_own_match() {
         .replace("left = ", "right = ")
         .replace("nullability = \"nullable\"\n", "");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("UnaryOperator::DoubleAt { .. } => &BINARY_RULES[0..1]"));
+    assert!(code.contains("UnaryOperator::DoubleAt => &BINARY_RULES[0..1]"));
     assert!(!code.contains("BinaryOperator::DoubleAt"));
 }
 
@@ -227,8 +227,8 @@ fn one_rule_can_cover_several_operators() {
         "operators = [\"LongArrow\", \"HashLongArrow\"]",
     );
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("BinaryOperator::HashLongArrow { .. } => &BINARY_RULES[0..1]"));
-    assert!(code.contains("BinaryOperator::LongArrow { .. } => &BINARY_RULES[1..2]"));
+    assert!(code.contains("BinaryOperator::HashLongArrow => &BINARY_RULES[0..1]"));
+    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[1..2]"));
     let both = rule.replace("operators =", "operator = \"Eq\"\noperators =");
     let message = error("rules/common/a.inference.toml", &both);
     assert!(
