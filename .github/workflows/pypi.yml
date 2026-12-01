@@ -389,7 +389,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh api "repos/$REPO/git/refs" -f ref="refs/tags/go/$TAG" -f sha="$GITHUB_SHA"
+          tagged=$(gh api "repos/$REPO/git/ref/tags/go/$TAG" --jq .object.sha 2>/dev/null || true)
+          [ "$tagged" = "$GITHUB_SHA" ] || gh api "repos/$REPO/git/refs" -f ref="refs/tags/go/$TAG" -f sha="$GITHUB_SHA"
 
   # sqlty-vet gets a release of its own on go/vX.Y.Z, made only here: an immutable release
   # takes assets only as a draft, so draft, attach, then publish. A re-run finishes a draft
