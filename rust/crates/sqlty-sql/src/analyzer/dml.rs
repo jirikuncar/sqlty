@@ -369,17 +369,21 @@ impl Analyzer<'_> {
         let check = |expr| analyzer.check_references(expr, &scope);
         match stmt {
             Statement::Insert(insert) => {
-                let untyped_values = |source: &Query| {
-                    self.dialect != SqlDialect::Postgres
-                        && insert.returning.is_none()
+                let values = |source: &Query| {
+                    insert.returning.is_none()
                         && source.with.is_none()
                         && matches!(source.body.as_ref(), SetExpr::Values(_))
                 };
-                let source_columns = insert
-                    .source
-                    .as_deref()
-                    .filter(|s| !untyped_values(s))
-                    .map(|source| self.query_columns(source));
+                let reader = match self.dialect {
+                    SqlDialect::MySql => self.correlated(&scope),
+                    _ => self.clone(),
+                };
+                let source_columns = (insert.source.as_deref())
+                    .filter(|s| self.types_values() || !values(s))
+                    .map(|source| match values(source) {
+                        true => reader.query_columns(source),
+                        false => self.query_columns(source),
+                    });
                 if let TableObject::TableName(name) = &insert.table {
                     let assigned: Vec<ObjectName> = assigned_columns(&insert.assignments);
                     let columns = if insert.columns.is_empty() {
