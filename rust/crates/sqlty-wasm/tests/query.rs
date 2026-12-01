@@ -30,6 +30,18 @@ fn query_types_bare_sql_and_its_parameters() {
 }
 
 #[test]
+fn query_reports_a_parameter_used_as_two_types() {
+    let sql = "SELECT id FROM users WHERE id = $1 OR name = $1";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let found = &answer["diagnostics"][0];
+    assert_eq!(found["rule"], "rejected-query");
+    assert_eq!(
+        found["message"],
+        "parameter 1 types INT and TEXT cannot be matched"
+    );
+}
+
+#[test]
 fn query_answers_the_labels_of_an_enum_column_as_its_python_type() {
     let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL);";
     let answer = ask(&json!({"op": "query", "sql": "SELECT m FROM t", "schema": schema}));

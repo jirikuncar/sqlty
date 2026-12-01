@@ -704,6 +704,7 @@ impl Workspace {
         let work = self.prepared()?;
         let found: Vec<_> = pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -747,6 +748,7 @@ impl Workspace {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -771,6 +773,7 @@ impl Workspace {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()
+                .with_max_len(1)
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
@@ -1093,7 +1096,7 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> 
     clippy::expect_used,
     reason = "a check cannot go on without its threads"
 )]
-fn pool() -> &'static rayon::ThreadPool {
+pub(crate) fn pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()

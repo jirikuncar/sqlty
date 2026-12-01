@@ -27,7 +27,7 @@ use super::input::parser_input;
 use super::literals::strip;
 use super::names::{object_name, table_key};
 use super::nullability::Nullability;
-use super::operators::{is_text, numeric_rank, operand_type};
+use super::operators::{is_text, numeric_rank, operand_type, unmatched};
 use super::preprocess::parse;
 use super::query::{rename_columns, Analyzer, Column};
 use super::registry::lookup;
@@ -61,6 +61,9 @@ pub struct Param {
     /// The `typing.Literal[...]` of the values the column it is compared with or stored in
     /// holds (an enum, a `CHECK` list), which `python_type` widens to `str` or `int`.
     pub literal: Option<String>,
+    /// The SQL types of two uses PostgreSQL cannot match, which it rejects:
+    /// `id = $1 OR name = $1` is `("INT", "TEXT")`.
+    pub conflict: Option<(String, String)>,
 }
 
 #[derive(Default)]
@@ -70,6 +73,8 @@ struct Hint {
     nullability: Nullability,
     cast: bool,
     untyped: Option<&'static str>,
+    conflict: Option<(String, String)>,
+    stored: bool,
 }
 
 #[derive(Default)]
@@ -135,7 +140,7 @@ impl Hints {
             .get_or_insert("TEXT");
     }
 
-    fn add_column(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+    fn column_values(&mut self, index: usize, typed: &Typed) -> &mut Hint {
         let exact = !typed
             .sql()
             .is_some_and(|sql| sql.eq_ignore_ascii_case("CITEXT"));
@@ -146,7 +151,23 @@ impl Hints {
             (Some(Some(known)), Some(column)) => Some(crate::values::union(known, column.to_vec())),
             _ => None,
         });
+        hint
+    }
+
+    fn add_column(&mut self, index: usize, typed: Typed) {
+        self.column_values(index, &typed).compare(typed);
+    }
+
+    fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+        let hint = self.column_values(index, &typed);
+        hint.stored |= hint.typed.python.is_none();
         hint.record(typed, nullability);
+    }
+
+    fn add_compared(&mut self, index: usize, typed: Typed) {
+        let hint = self.0.entry(index).or_default();
+        hint.values = Some(None);
+        hint.compare(typed);
     }
 
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
@@ -166,6 +187,19 @@ impl Hint {
         if hint.nullability == Nullability::Unknown {
             hint.nullability = nullability;
         }
+    }
+
+    fn compare(&mut self, typed: Typed) {
+        if self.typed.python.is_some() && self.conflict.is_none() && !self.stored {
+            let types = [self.typed.clone(), typed.clone()];
+            let cast = |a: &str, b: &str| {
+                a.starts_with("TIME") && !a.starts_with("TIMES") && b == "INTERVAL"
+            };
+            self.conflict = unmatched(&types)
+                .filter(|&(a, b)| !cast(a, b) && !cast(b, a))
+                .map(|(a, b)| (a.to_string(), b.to_string()));
+        }
+        self.record(typed, Nullability::Unknown);
     }
 }
 
@@ -192,13 +226,7 @@ pub(super) fn params_of(
     schema: Option<&SchemaData>,
     parsed: Option<&Parsed>,
 ) -> Option<Vec<Param>> {
-    let styles = Styles {
-        question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
-        sigil_names: dialect == SqlDialect::Sqlite,
-        dollar_numbers: dialect == SqlDialect::Postgres,
-        backslash_escapes: dialect == SqlDialect::MySql,
-    };
+    let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
@@ -271,10 +299,63 @@ pub(super) fn params_of(
                         .values
                         .flatten()
                         .and_then(|set| crate::values::render(&set)),
+                    conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
                 }
             })
             .collect(),
     )
+}
+
+fn styles(dialect: SqlDialect) -> Styles {
+    Styles {
+        question_marks: dialect != SqlDialect::Postgres,
+        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
+        sigil_names: dialect == SqlDialect::Sqlite,
+        dollar_numbers: dialect == SqlDialect::Postgres,
+        backslash_escapes: dialect == SqlDialect::MySql,
+    }
+}
+
+pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
+    let twice = |c| sql.bytes().filter(|&b| b == c).nth(1).is_some();
+    twice(b'$') && repeats_number(parsed)
+        || (sql.matches("%(").nth(1).is_some() || twice(b':'))
+            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+}
+
+pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
+    params.iter().filter_map(|param| {
+        let (a, b) = param.conflict.as_ref()?;
+        let label = match &param.name {
+            Some(name) => format!("`{name}`"),
+            None => param.index.to_string(),
+        };
+        Some(format!(
+            "parameter {label} types {a} and {b} cannot be matched"
+        ))
+    })
+}
+
+fn repeats_number(parsed: &Parsed) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let numbered = |text: &str| {
+        text.strip_prefix('$')?
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+    };
+    parsed.first().is_some_and(|stmt| {
+        visit_expressions(stmt, |expr| match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) if numbered(text).is_some_and(|n| !seen.insert(n)) => {
+                    ControlFlow::Break(())
+                }
+                _ => ControlFlow::Continue(()),
+            },
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break()
+    })
 }
 
 const MAX_PARAMS: usize = u16::MAX as usize;
@@ -332,10 +413,10 @@ impl<'a> Analyzer<'a> {
                     TableFactor::Table { name, .. } => Some(table_key(name, self.dialect)),
                     _ => None,
                 };
-                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
                 if let Some(selection) = &update.selection {
                     analyzer.walk_params(selection, &scope, out);
                 }
+                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
             }
             Statement::Delete(delete) => {
                 let (FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables)) =
@@ -643,7 +724,7 @@ impl<'a> Analyzer<'a> {
         let Some(col) = self.schema.column(table, column).flatten() else {
             return;
         };
-        out.add_column(
+        out.add_stored(
             index,
             col.typed(self.dialect),
             Nullability::declared(col.not_null),
@@ -685,9 +766,9 @@ impl<'a> Analyzer<'a> {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-            out.add_column(index, typed, Nullability::Unknown);
+            out.add_column(index, typed);
         } else {
-            out.add(index, typed, Nullability::Unknown);
+            out.add_compared(index, typed);
         }
     }
 

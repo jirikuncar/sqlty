@@ -44,7 +44,8 @@ use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows, suppress};
 use sqlty_sql::analyzer::{
     self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
-    parse, route, row_type, CandidateKind, Nullability, RuleRef, Schema, SchemaData, TypeOverrides,
+    param_conflicts, parse, route, row_type, CandidateKind, Nullability, RuleRef, Schema,
+    SchemaData, TypeOverrides,
 };
 
 #[derive(Deserialize)]
@@ -643,8 +644,9 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
         );
         return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>()});
     }
-    let (columns, found) = parsed.analyze_with_diagnostics(schema);
+    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
+    found.extend(param_conflicts(&params));
     let mut diagnostics: Vec<Value> = found
         .into_iter()
         .filter(|found| !found.shadowed_by.is_some_and(|rule| rules.is_enabled(rule)))
