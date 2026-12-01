@@ -30,3 +30,5 @@ equal to `values` where both exist. The parameter hint (`params.rs`), `literal-w
 (`dml.rs`), `unmatched-literal` and member naming read `checked`; row typing keeps `values`.
 `ALTER TABLE ... DROP CONSTRAINT` clears both. Then `judged` in the property goes, and the
 property requires `reported == rejected`.
+
+The fuzz pool of `limited` should then draw `CHAR(n)` sets with values padded to `n` (`'ab  '` in `CHAR(4)`), which today keep no set at `CHAR(8)`.
