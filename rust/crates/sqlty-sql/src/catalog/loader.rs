@@ -1,6 +1,5 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::{ControlFlow, Range};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use sqlparser::ast::{
@@ -107,6 +106,7 @@ pub(super) enum RawReturn {
     Rows(Vec<(String, DataType)>),
 }
 
+#[derive(Clone)]
 pub(super) enum OpKind {
     Table(Box<CreateTable>, Vec<Like>),
     View(Box<CreateView>, bool),
@@ -132,6 +132,7 @@ pub(super) enum Taint {
     Function,
 }
 
+#[derive(Clone)]
 pub(super) enum Commented {
     Relation(Vec<String>),
     Column(Vec<String>, String),
@@ -149,8 +150,9 @@ pub(super) struct Described {
     pub(super) view_columns: Vec<(String, Box<str>)>,
 }
 
+#[derive(Clone)]
 pub(super) struct Op {
-    pub(super) path: Rc<Vec<String>>,
+    pub(super) path: Arc<Vec<String>>,
     pub(super) kind: OpKind,
     pub(super) size: usize,
     pub(super) at: Range<usize>,
@@ -161,6 +163,7 @@ pub(super) enum AlterFail {
     Unsupported,
 }
 
+#[derive(Clone)]
 pub(super) struct Loader {
     pub(super) dialect: SqlDialect,
     pub(super) postgres: bool,
@@ -1052,7 +1055,7 @@ impl Loader {
     }
 
     pub(super) fn allow(&mut self, schema: &str) {
-        self.allowance += schema.len() / 2;
+        self.allowance = schema.len() / 2;
     }
 
     pub(super) fn set_search_path(&mut self, path: Vec<String>) {
