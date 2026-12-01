@@ -4,9 +4,10 @@ use std::rc::Rc;
 
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
-    analyze_params, param_conflicts, parse, route, row_type, Column, Param, Parsed,
+    analyze_params, param_conflicts, parse, route, row_type, Column, Nullability, Param, Parsed,
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
+use sqlty_sql::json::{JsonShape, JsonValue};
 
 use crate::options::Options;
 
@@ -15,6 +16,32 @@ pub(crate) struct Analysis {
     pub(crate) columns: Option<Vec<Column>>,
     pub(crate) diagnostics: Vec<NameDiagnostic>,
     pub(crate) row_type: Option<String>,
+}
+
+impl Analysis {
+    fn never_null(&self) -> bool {
+        self.columns.as_ref().is_some_and(|columns| {
+            columns.iter().all(|column| {
+                column.nullability == Nullability::NonNull
+                    && column.json.as_ref().is_none_or(never_null)
+            })
+        })
+    }
+}
+
+fn never_null(shape: &JsonShape) -> bool {
+    let value = |value: &JsonValue| !value.nullable && never_null(&value.shape);
+    match shape {
+        JsonShape::Array(item) | JsonShape::Map(item) => value(item),
+        JsonShape::Object(fields) => fields.iter().all(|field| value(&field.value)),
+        JsonShape::Any
+        | JsonShape::Never
+        | JsonShape::Null
+        | JsonShape::Boolean
+        | JsonShape::Integer
+        | JsonShape::Number
+        | JsonShape::String => true,
+    }
 }
 
 #[derive(Default)]
@@ -26,6 +53,7 @@ struct Slot {
 pub(crate) struct Analyses<'a> {
     options: &'a Options<'a>,
     known: RefCell<HashMap<String, Slot>>,
+    unbound: RefCell<HashMap<String, String>>,
 }
 
 #[cfg(test)]
@@ -39,6 +67,7 @@ impl<'a> Analyses<'a> {
         Self {
             options,
             known: RefCell::default(),
+            unbound: RefCell::default(),
         }
     }
 
@@ -73,6 +102,35 @@ impl<'a> Analyses<'a> {
         slot.analysis = Some(Rc::clone(&analysis));
         slot.params = params.or(slot.params.take());
         analysis
+    }
+
+    pub(crate) fn bind(
+        &self,
+        query: Option<&str>,
+        params: Option<&[crate::scopes::Param]>,
+    ) -> Option<String> {
+        let bound = crate::rows::bind(query, params, self.options.dialect.name())?;
+        if let Some(query) = query.filter(|query| *query != bound) {
+            let mut unbound = self.unbound.borrow_mut();
+            let origin = unbound.get(query).map_or(query, String::as_str).to_string();
+            unbound.insert(bound.clone(), origin);
+        }
+        Some(bound)
+    }
+
+    pub(crate) fn of_bound(&self, query: &str) -> Rc<Analysis> {
+        let unbound = self.unbound.borrow().get(query).cloned();
+        if let Some(analysis) = unbound
+            .map(|unbound| self.of(&unbound))
+            .filter(|analysis| analysis.never_null())
+        {
+            debug_assert_eq!(
+                format!("{:?}", analysis.columns),
+                format!("{:?}", self.of(query).columns)
+            );
+            return analysis;
+        }
+        self.of(query)
     }
 
     pub(crate) fn params(&self, query: &str) -> Option<Vec<Param>> {
