@@ -171,8 +171,15 @@ def example(page: Page, url: str) -> None:
 def offline(page: Page, url: str) -> None:
     page.goto(url)
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60_000)
-    cached = "caches.match(new URL('../assets/playground/sqlty_wasm.wasm', location.href))"
-    page.wait_for_function(f"{cached}.then(Boolean)", polling=500, timeout=60_000)
+    worker = page.request.get(f"{url}../sw.js").text()
+    playground = json.loads(re.search(r"^const PLAYGROUND = (.*);$", worker, re.MULTILINE)[1])
+    page.wait_for_function(
+        "(paths) => Promise.all(paths.map((path) => caches.match(new URL(`../${path}`, location.href))))"
+        ".then((hits) => hits.every(Boolean))",
+        arg=playground,
+        polling=500,
+        timeout=60_000,
+    )
     page.context.set_offline(True)
     try:
         page.goto(url + "?steps=../assets/playground/steps.json")
