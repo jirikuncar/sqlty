@@ -4,8 +4,8 @@ use sqlparser::ast::InTarget;
 use sqlparser::ast::Spanned;
 use sqlparser::ast::{
     BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
-    JoinConstraint, Query, Select, SelectItem, SetExpr, TableFactor, TableWithJoins, Value, Visit,
-    Visitor,
+    JoinConstraint, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
+    TableWithJoins, Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
@@ -208,20 +208,26 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn output_key(&self, query: &Query, columns: &[Column]) -> Option<Vec<String>> {
-        if !self.diag.enabled() || query.with.is_some() {
+        if !self.diag.enabled() {
             return None;
         }
         let SetExpr::Select(select) = query.body.as_ref() else {
             return None;
         };
-        let positions = self.key_positions(select)?;
+        let ctes: Vec<String> = query
+            .with
+            .iter()
+            .flat_map(|with| &with.cte_tables)
+            .map(|cte| fold(&cte.alias.name, self.dialect))
+            .collect();
+        let positions = self.key_positions(select, &ctes)?;
         positions
             .into_iter()
             .map(|at| columns.get(at).map(|column| column.name.clone()))
             .collect()
     }
 
-    fn key_positions(&self, select: &Select) -> Option<Vec<usize>> {
+    fn key_positions(&self, select: &Select, ctes: &[String]) -> Option<Vec<usize>> {
         let items = &select.projection;
         let starred = items.iter().any(|item| {
             matches!(
@@ -271,7 +277,12 @@ impl Analyzer<'_> {
         else {
             return None;
         };
-        if !from.joins.is_empty() || self.is_virtual(name) {
+        let cte = |part: &ObjectNamePart| {
+            part.as_ident()
+                .is_some_and(|ident| ctes.contains(&fold(ident, self.dialect)))
+        };
+        let shadowed = matches!(name.0.as_slice(), [part] if cte(part));
+        if !from.joins.is_empty() || shadowed || self.is_virtual(name) {
             return None;
         }
         let keys = self.schema.unique_keys(&table_key(name, self.dialect))?;
