@@ -349,10 +349,11 @@ jobs:
         if: env.SKIP != 'true'
         run: rustup toolchain install && rustup target add "$TARGET"
 
+      # Built with the newest Go: go vet refuses packages of a newer Go than built the vettool.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.SKIP != 'true'
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           # A release builds from a clean cache: one a pull request wrote could poison it.
           cache: false
 
@@ -364,7 +365,11 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           "dist/bin/$PACKAGE/sqlty-vet" -V=full
-          cd go/example && go vet -vettool="$GITHUB_WORKSPACE/dist/bin/$PACKAGE/sqlty-vet" ./...
+          oldest=go$(cd go && go mod edit -json | jq -r .Go)
+          cd go/example
+          for toolchain in local "$oldest"; do
+            GOTOOLCHAIN=$toolchain go vet -vettool="$GITHUB_WORKSPACE/dist/bin/$PACKAGE/sqlty-vet" ./...
+          done
 
       - name: Upload binary
         if: env.SKIP != 'true'
@@ -467,7 +472,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache: false
 
       # Its default version is the release's, as bump_version.py wrote it.
