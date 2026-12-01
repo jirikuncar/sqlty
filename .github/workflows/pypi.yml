@@ -19,6 +19,7 @@ on:
       - rust-toolchain.toml
       - go/go.mod
       - scripts/build_sqlty_vet.sh
+      - scripts/check_sqlty_vet.sh
       - scripts/package_binaries.py
       - scripts/stage_skills.sh
 
@@ -33,9 +34,10 @@ concurrency:
 # other platforms build from the sdist with a Rust toolchain.
 jobs:
   # A release, or a run by hand, publishes what the nightly run built from the same inputs,
-  # found by the hash of those inputs, and builds only when it never did. The nightly run
-  # skips inputs it already built. Only it and a run by hand on main record a build, so
-  # the release publishes what TestPyPI got, and never a pull request's artifacts.
+  # found by the hash of those inputs and of the newest Go minor, which builds sqlty-vet,
+  # and builds only when it never did. The nightly run skips inputs it already built.
+  # Only it and a run by hand on main record a build, so the release publishes what
+  # TestPyPI got, and never a pull request's artifacts.
   reuse:
     name: Find main's build of these inputs
     runs-on: ubuntu-latest
@@ -56,8 +58,10 @@ jobs:
           REPO: ${{ github.repository }}
           REUSE: ${{ github.event_name != 'pull_request' }}
         run: |
-          key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
-            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/stage_skills.sh skills src | git hash-object --stdin)
+          go=$(curl -fsS 'https://go.dev/dl/?mode=json' | jq -r '.[0].version | split(".")[:2] | join(".")')
+          key=$({ git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
+            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/check_sqlty_vet.sh scripts/stage_skills.sh skills src
+            echo "$go"; } | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
@@ -365,11 +369,7 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           "dist/bin/$PACKAGE/sqlty-vet" -V=full
-          oldest=go$(cd go && go mod edit -json | jq -r .Go)
-          cd go/example
-          for toolchain in local "$oldest"; do
-            GOTOOLCHAIN=$toolchain go vet -vettool="$GITHUB_WORKSPACE/dist/bin/$PACKAGE/sqlty-vet" ./...
-          done
+          scripts/check_sqlty_vet.sh "dist/bin/$PACKAGE/sqlty-vet"
 
       - name: Upload binary
         if: env.SKIP != 'true'
