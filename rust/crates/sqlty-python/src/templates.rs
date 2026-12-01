@@ -1,4 +1,4 @@
-//! The `--sql` t-strings of a module: the query psycopg sends for each,
+//! The t-strings of a module: the query psycopg sends for each,
 //! a field that passes a value becoming `%s`, and the types of those values.
 
 use ruff_python_ast::{
@@ -13,7 +13,7 @@ use crate::frozen::Table;
 use crate::module::Imports;
 use crate::scopes::{Lines, Scan, Scope};
 
-/// A t-string.
+/// A t-string as the query and parameter types psycopg receives for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Template {
     /// The line it starts on.
@@ -21,9 +21,10 @@ pub struct Template {
     /// Byte offsets.
     pub span: (usize, usize),
     /// The query, `%` doubled and each field `%s`; `None` when a field does not pass a value
-    /// (a conversion, or a format spec other than `s`, `b` or `t`).
+    /// (a conversion, `{x=}` without a format spec, or a format spec other than `s`, `b` or
+    /// `t`).
     pub query: Option<String>,
-    /// The type of the value of each field.
+    /// The type of the value of each field, `None` where the source does not state it.
     pub params: Vec<Option<String>>,
 }
 
@@ -62,7 +63,6 @@ fn read(
 ) -> Template {
     let span = (template.start().to_usize(), template.end().to_usize());
     let written = &source[template.range()];
-    // `ast` reads a newline in the source as `\n`, so read the t-string again with those.
     let reparsed = written
         .contains('\r')
         .then(|| {
@@ -112,7 +112,6 @@ fn read(
     }
 }
 
-/// Whether a field with `spec` passes its value: no spec, or `s`, `b` or `t` as plain text.
 fn wire(spec: Option<&InterpolatedStringFormatSpec>) -> bool {
     let Some(spec) = spec else {
         return true;

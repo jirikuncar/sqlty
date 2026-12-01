@@ -1,8 +1,3 @@
-//! The Python assertions of the mdtest suite (`# error:`, `# rewritten:`, `# fixed:`, ...) and
-//! the SQL ones of `driver` sections, through sqlty-python's public API. sqlty-format runs the
-//! ones that need sqruff (`# formatted:`, `sqruff` diagnostics); pytest runs `# decoded:`,
-//! which needs the Python codec.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -18,7 +13,10 @@ use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::suppress;
+use sqlty_python::types::extract::extract_type_definitions;
+use sqlty_python::types::info::{Annotation, Kind, TypeInfo};
 use sqlty_python::types::symbols::Source;
+use sqlty_python::types::ty::Ty;
 use sqlty_python::{
     breaking, check, config, fixer, json_types, locate, params, queries, rewriter, rows,
 };
@@ -26,7 +24,7 @@ use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
 
 const VERSION: (u8, u8) = (3, 14);
-const PYTHON: [&str; 10] = [
+const PYTHON: [&str; 11] = [
     "error",
     "rewritten",
     "rewritten-file",
@@ -37,12 +35,12 @@ const PYTHON: [&str; 10] = [
     "definition",
     "signature",
     "highlighted",
+    "rows",
 ];
-/// `# completions:` lists the first ones, then `...`: the system catalogs make lists long.
 const COMPLETIONS_SHOWN: usize = 10;
 const MAX_QUERY_VARIANTS: i64 = 64;
 
-/// sqruff's findings in a module, as `(message, span, query start)`.
+/// sqruff's findings in a module, passed in so this harness need not depend on sqruff.
 pub type Lint = fn(&str, &str, &ImportStyle) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
 pub type Format = fn(&str, &str, &ImportStyle) -> String;
@@ -107,7 +105,6 @@ impl harness::Runner for Python {
             }
             (None, "sql") => run.queries(&text, own)?,
             (None, _) => run.check(&text, own)?,
-            // `sqlty breaking`: what the other schema adds.
             (Some(against), "sql") => {
                 let own = run.queries(&text, own)?;
                 let found = run.queries(&text, Some(against))?;
@@ -162,7 +159,6 @@ fn key(found: &Diagnostic) -> (usize, &'static str, String) {
     (found.line, found.rule.name(), found.message.clone())
 }
 
-/// Whether the section turns `sqruff` on: its diagnostics need sqlty-format's linter.
 fn lints(section: &Section) -> bool {
     section
         .setting("rules")
@@ -171,7 +167,6 @@ fn lints(section: &Section) -> bool {
         .is_some_and(|severity| severity != "ignore")
 }
 
-/// The settings of a section, read as `tests/_mdtest/runner.py` reads them.
 struct Run<'s> {
     section: &'s Section,
     dialect: &'static str,
@@ -185,7 +180,6 @@ struct Run<'s> {
     variants: Option<usize>,
     coerce: HashSet<String>,
     helpers: Option<Arc<HelperIndex>>,
-    /// The schema of `against.sql`, which `# error:` compares with as `sqlty breaking` does.
     against: Option<Schema>,
     sqruff: Option<(Lint, Format)>,
 }
@@ -364,17 +358,33 @@ impl<'s> Run<'s> {
                     lines.join("\n")
                 }
             }
+            "rows" => self.rows(text),
             _ => return Err(format!("not a Python assertion: {kind}")),
         })
     }
 
-    /// `core.rewrite_source`: the wrappers, then the JSON and parameter types.
+    fn rows(&self, text: &str) -> String {
+        let Some(source) = Source::new(text, VERSION) else {
+            return "None".to_string();
+        };
+        let index = self.helpers.as_ref().map(|index| index.types());
+        let found = extract_type_definitions(&Arc::new(source), index.as_ref(), None);
+        let lines: Vec<String> = found
+            .iter()
+            .flat_map(|(name, info)| row_lines(name, info))
+            .collect();
+        if lines.is_empty() {
+            "None".to_string()
+        } else {
+            lines.join("\n")
+        }
+    }
+
     fn rewrite(&self, text: &str) -> Result<String, String> {
         let rewritten = rewriter::rewrite_source_with(text, &self.options(self.untyped)?, false);
         self.typed(text, rewritten)
     }
 
-    /// `core.fix_source`: the fixes, then the JSON and parameter types.
     fn fix(&self, text: &str) -> Result<String, String> {
         let parsed = Source::new(text, VERSION);
         let fixed = fixer::fix_module(
@@ -399,8 +409,6 @@ impl<'s> Run<'s> {
         Ok(written)
     }
 
-    /// `core.check_source`: the module's diagnostics, its `# sqlty: ignore` comments applied,
-    /// without the `redundant-optional` another of its queries refutes.
     fn check(&self, text: &str, schema: Option<&Schema>) -> Result<Vec<Diagnostic>, String> {
         let options = Options::new(
             self.dialect,
@@ -448,7 +456,6 @@ impl<'s> Run<'s> {
             .collect())
     }
 
-    /// `check` of a `.sql` file of named queries.
     fn queries(&self, text: &str, schema: Option<&Schema>) -> Result<Vec<Diagnostic>, String> {
         let format = self.section.str_setting("query-format").unwrap_or("auto");
         let format = format
@@ -465,7 +472,6 @@ impl<'s> Run<'s> {
         ))
     }
 
-    /// The queries `check` reads, with those helper calls pass.
     fn queries_of<'t>(&self, text: &'t str) -> Result<locate::Queries<'t>, String> {
         let starts: Vec<usize> = Source::new(text, VERSION)
             .map(|parsed| {
@@ -478,7 +484,6 @@ impl<'s> Run<'s> {
         Ok(locate::Queries::new(text, &self.style()?, &starts))
     }
 
-    /// `file:line text` of `range` of the joined schema files.
     fn in_schema(&self, range: std::ops::Range<usize>) -> String {
         let mut start = 0;
         for (name, text) in self.section.schema_files() {
@@ -506,7 +511,6 @@ impl<'s> Run<'s> {
         Ok(start + column - 1)
     }
 
-    /// The imports rewrite adds, which `# rewritten:` leaves out.
     fn imports(&self) -> HashSet<String> {
         let style = self
             .import_style
@@ -526,7 +530,6 @@ impl<'s> Run<'s> {
     }
 }
 
-/// The labelled `.py` files as modules (`pkg/db.py` is `pkg.db`), plus `functions`.
 fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     let modules: Vec<(String, &String)> = section
         .files
@@ -584,8 +587,6 @@ fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     Some(index.build())
 }
 
-/// Whether `requires-python` rules out every Python before 3.15, which reads
-/// `TypedDict(closed=True)`.
 fn requires_closed(requires: &str) -> bool {
     let bound = regex::Regex::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)").unwrap();
     let closed = bound.captures_iter(requires).any(|found| {
@@ -595,7 +596,90 @@ fn requires_closed(requires: &str) -> bool {
     closed
 }
 
-/// The 1-based line and column (in characters) of byte `offset`.
+fn row_lines(name: &str, info: &TypeInfo) -> Vec<String> {
+    let mut head = vec![name.to_string(), info.kind.as_str().to_string()];
+    if info.name != name {
+        head.push(format!("as {}", info.name));
+    }
+    if !info.type_params.is_empty() {
+        head.push(format!("params={}", info.type_params.join(",")));
+    }
+    if info.closed {
+        head.push("closed".to_string());
+    }
+    if let Some(extra) = &info.extra_items {
+        let tp = info
+            .extra_items_type
+            .as_ref()
+            .map_or_else(|| resolved(extra, "?"), shown);
+        let tp = if info.extra_items_readonly {
+            format!("ReadOnly[{tp}]")
+        } else {
+            tp
+        };
+        head.push(format!("extra_items={tp}"));
+    }
+    if info.owner != info.name {
+        head.push(format!("owner={}", info.owner));
+    }
+    if !info.bases.is_empty() {
+        head.push(format!("bases={}", info.bases.join(",")));
+    }
+    if info.allows_extra {
+        head.push("allows_extra".to_string());
+    }
+    let mut lines = vec![head.join(" ")];
+    lines.extend(info.errors.iter().map(|error| format!("  error: {error}")));
+    for (field, written) in &info.fields {
+        let annotation = info
+            .annotations
+            .get(field)
+            .map_or_else(|| written.clone(), Annotation::unparse);
+        let tp = info.field_types.get(field).and_then(Option::as_ref);
+        let tp = tp.map_or("?".to_string(), shown);
+        let optional = if info.required.contains(field) {
+            ""
+        } else {
+            "?"
+        };
+        let mut line = format!("  {field}{optional}: {}", resolved(&annotation, &tp));
+        if info.lax.contains(field) {
+            line.push_str(" lax");
+        }
+        if info.opaque.contains(field) {
+            line.push_str(" opaque");
+        }
+        let columns = info.column_names(field);
+        if info.kind == Kind::BaseModel && columns != [field.as_str()] {
+            line.push_str(&format!(" columns={}", columns.join(",")));
+        }
+        let coerced = info.coerced.as_ref().map(|types| {
+            let tp = types.get(field).and_then(Option::as_ref);
+            tp.map_or("?".to_string(), shown)
+        });
+        if let Some(coerced) = coerced.filter(|coerced| *coerced != tp) {
+            line.push_str(&format!(" coerced={coerced}"));
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+fn resolved(written: &str, tp: &str) -> String {
+    if written == tp {
+        written.to_string()
+    } else {
+        format!("{written} -> {tp}")
+    }
+}
+
+fn shown(tp: &Ty) -> String {
+    let repr = tp.repr();
+    repr.strip_prefix("<class '")
+        .and_then(|name| name.strip_suffix("'>"))
+        .map_or_else(|| repr.clone(), str::to_string)
+}
+
 fn position(text: &str, offset: usize) -> (usize, usize) {
     let offset = offset.min(text.len());
     let before = &text[..offset];
@@ -616,10 +700,10 @@ fn candidate_kind(kind: CandidateKind) -> &'static str {
         CandidateKind::Function => "function",
         CandidateKind::Keyword => "keyword",
         CandidateKind::Result => "result",
+        CandidateKind::Value => "value",
     }
 }
 
-/// `type` or `type.modifier`, as the LSP legend names them.
 fn highlight_kind(kind: Highlight) -> String {
     std::iter::once(kind.token_type())
         .chain(kind.modifiers().iter().copied())
@@ -627,8 +711,6 @@ fn highlight_kind(kind: Highlight) -> String {
         .join(".")
 }
 
-/// `output`, which must be valid Python with the same comments when `source` is; with
-/// `same_strings`, the same strings too: rewrite and strip only add or remove wrappers.
 fn parses(source: &str, output: String, same_strings: bool) -> Result<String, String> {
     if ruff_python_parser::parse_module(source).is_err() {
         return Ok(output);
@@ -650,8 +732,6 @@ fn parses(source: &str, output: String, same_strings: bool) -> Result<String, St
     Ok(output)
 }
 
-/// `source` without the classes `json-types = "typing.TypedDict"` generates, which are new
-/// code with comments and strings of their own.
 fn without_generated(source: &str) -> String {
     let generated = regex::Regex::new(
         r"# sqlty: generated\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|\w+ = typing\.TypedDict\([^\r\n]*\)\r?\n)",
@@ -674,8 +754,6 @@ fn comments(source: &str) -> Vec<String> {
     found
 }
 
-/// Every string value, implicit concatenation applied, sorted; those in the subscript of a
-/// called wrapper (`SQL[...](...)`) are the row type rewrite writes and strip removes.
 fn strings(source: &str) -> Vec<String> {
     #[derive(Default)]
     struct Strings {
@@ -704,7 +782,6 @@ fn strings(source: &str) -> Vec<String> {
     strings.found
 }
 
-/// `source` without the import lines rewrite adds, also where `;` joins them.
 fn without_imports(source: &str, imports: &HashSet<String>) -> String {
     source
         .lines()
@@ -722,8 +799,6 @@ fn without_imports(source: &str, imports: &HashSet<String>) -> String {
         .join("\n")
 }
 
-/// `# signature:` lines: each overload, the active one after `> ` with its active parameter
-/// in `**`.
 fn signature_lines(help: &analyzer::SignatureHelp) -> String {
     let lines: Vec<String> = help
         .signatures

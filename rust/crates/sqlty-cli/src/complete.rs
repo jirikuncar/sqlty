@@ -1,5 +1,3 @@
-//! `sqlty complete FILE:LINE:COL`: the names that can be typed at a cursor in a query string.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -11,7 +9,6 @@ use sqlty_sql::analyzer::CandidateKind;
 
 use crate::{workspace, Common, Host, Lines};
 
-/// The most names listed.
 const LIMIT: usize = 200;
 
 /// The cursor of `sqlty complete`: a file, a 1-based line and a 1-based column in characters.
@@ -22,7 +19,8 @@ pub struct Location {
     column: usize,
 }
 
-/// Parse `FILE:LINE:COL`.
+/// Reads the `FILE:LINE:COL` of `sqlty complete`, splitting at the last two colons so the
+/// path may hold colons.
 pub fn location(value: &str) -> Result<Location, String> {
     let invalid = || format!("expected FILE:LINE:COL, got {}", sqlty_project::repr(value));
     let (rest, column) = value.rsplit_once(':').ok_or_else(invalid)?;
@@ -131,11 +129,10 @@ fn kind(kind: CandidateKind) -> &'static str {
         CandidateKind::Function => "function",
         CandidateKind::Keyword => "keyword",
         CandidateKind::Result => "result",
+        CandidateKind::Value => "value",
     }
 }
 
-/// The byte offset of the 1-based `line` and `column` (in characters) of `text`; a column
-/// past the end of its line stops at the line break, a line past the last is the last.
 fn offset(text: &str, line: usize, column: usize) -> usize {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let Some(last) = lines.len().checked_sub(1) else {

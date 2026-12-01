@@ -9,6 +9,11 @@ DuckDB on the field.
 CREATE TABLE orders (id INT PRIMARY KEY, placed_at TIMESTAMP NOT NULL, shipped DATE)
 ```
 
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
 ## PostgreSQL
 
 `numeric` for every field since PostgreSQL 14; `date_part` stays `double precision`.
@@ -16,7 +21,6 @@ CREATE TABLE orders (id INT PRIMARY KEY, placed_at TIMESTAMP NOT NULL, shipped D
 ```toml
 [tool.sqlty]
 dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -32,7 +36,6 @@ SELECT EXTRACT(YEAR FROM placed_at) AS y, EXTRACT(EPOCH FROM placed_at) AS e, da
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -48,7 +51,6 @@ SELECT EXTRACT(YEAR FROM placed_at) AS y, EXTRACT(DAY FROM shipped) AS d FROM or
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -65,7 +67,6 @@ SELECT EXTRACT(YEAR FROM placed_at) AS y, EXTRACT(EPOCH FROM placed_at) AS e, EX
 ```toml
 [tool.sqlty]
 dialect = "clickhouse"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -83,7 +84,6 @@ Follows PostgreSQL.
 ```toml
 [tool.sqlty]
 dialect = "generic"
-schema = "schema.sql"
 ```
 
 ```sql

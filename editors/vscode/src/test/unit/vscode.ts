@@ -1,5 +1,3 @@
-// The part of the `vscode` API the extension uses, for unit tests under plain node: files are
-// real, the UI is whatever a test sets on `ui`, and every call it makes is in `calls`.
 import { readdirSync, readFileSync, statSync, globSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -8,12 +6,10 @@ import { URI, Utils } from "vscode-uri";
 
 export const calls: [string, ...unknown[]][] = [];
 
-/** What the user answers: each prompt returns what its function does. */
 export const ui = {
   quickPick: (items: unknown[]): unknown => items[0],
   inputBox: (): string | undefined => undefined,
   openDialog: (): Uri[] | undefined => undefined,
-  /** `"kill"` also stops a running process. */
   cancelled: false as boolean | "kill",
 };
 
@@ -205,7 +201,6 @@ export class SignatureHelp {
   activeParameter = 0;
 }
 
-/** A Python file holding `text`, as the editor has it open. */
 export function document(path: string, text: string, languageId = "python") {
   const lines = text.split("\n");
   return {
@@ -259,7 +254,6 @@ type Listener = (...args: any[]) => unknown;
 
 const listeners = new Map<string, Set<Listener>>();
 
-/** Calls the listeners of the event `name` with `args`. */
 export async function fire(name: string, ...args: unknown[]): Promise<void> {
   await Promise.all([...(listeners.get(name) ?? [])].map((listener) => listener(...args)));
 }
@@ -270,7 +264,6 @@ export const event = (name: string) => (listener: Listener) => {
   return new Disposable(() => set.delete(listener));
 };
 
-/** The providers registered, by kind: completion, codeActions (in order), hover and signature. */
 export const providers: Record<string, any[]> = {
   completion: [],
   codeActions: [],
@@ -283,7 +276,6 @@ const provide = (kind: string) => (_selector: unknown, provider: unknown) => {
   return new Disposable(() => providers[kind].splice(providers[kind].indexOf(provider), 1));
 };
 
-/** The settings, by `section.key`. */
 export const settings = new Map<string, unknown>();
 const commands_ = new Map<string, (...args: unknown[]) => unknown>();
 
@@ -400,7 +392,6 @@ export const extensions = {
 
 export const version = "1.0.0";
 
-/** The path of `uri` from `base`, as a test compares them. */
 export function under(base: string, uri: Uri): string {
   return relative(base, uri.fsPath);
 }

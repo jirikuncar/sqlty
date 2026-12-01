@@ -1,5 +1,3 @@
-"""Annotated query helpers across modules (the mdtest runner has one module per test)."""
-
 from __future__ import annotations
 
 import ast
@@ -41,7 +39,6 @@ def project(tmp_path, monkeypatch):
 
 
 def test_helpers_of_other_modules(project, capsys):
-    """`from`, aliased, module and relative imports all reach the helper."""
     bad = 'fetch_all("SELECT name FROM users", int)\n'
     sources = {
         "from_import.py": "from pkg.db import fetch_all\n" + bad,
@@ -65,7 +62,6 @@ def test_helpers_of_other_modules(project, capsys):
 
 
 def test_checking_a_subdirectory(project, capsys):
-    """A checked directory that is itself the package resolves `pkg.` imports."""
     (project / "pkg" / "use.py").write_text(
         'from pkg.db import fetch_all\nfetch_all("SELECT name FROM users", int)\n'
     )
@@ -127,7 +123,6 @@ def test_statistics_count_helper_queries(project, capsys):
 
 
 def test_unbindable_calls_are_skipped():
-    """Starred arguments and missing row parameters leave nothing to check."""
     source = DB + (
         "args = ()\n"
         "fetch_all(*args, int)\n"
@@ -162,7 +157,6 @@ BAD = '("SELECT name FROM users", int)\n'
 
 
 def test_method_receivers(project, capsys):
-    """Class, instance, annotation, `self` and `self.attr` receivers all bind the arguments."""
     (project / "pkg" / "methods.py").write_text(METHODS)
     import_db = "from pkg.methods import Db\n"
     sources = {
@@ -211,7 +205,6 @@ def test_package_reexports(project, capsys):
 
 
 def test_configured_functions(project, capsys):
-    """`[[tool.sqlty.functions]]` registers helpers without annotations."""
     entries = "".join(
         f'[[tool.sqlty.functions]]\nimport-path = "{path}"\nquery-param = "sql"\n'
         'return-type-param = "form"\n'
@@ -240,7 +233,6 @@ def test_configured_functions(project, capsys):
 
 
 def test_register_reads_unindexed_modules_from_roots(tmp_path):
-    """`roots` give the positional parameters of a module not indexed; an indexed one wins."""
     (tmp_path / "pkg" / "sub").mkdir(parents=True)
     (tmp_path / "pkg" / "h.py").write_text("def run(sql, form): ...\n")
     (tmp_path / "pkg" / "sub" / "__init__.py").write_text("def run(conn, sql, form): ...\n")
@@ -256,7 +248,6 @@ def test_register_reads_unindexed_modules_from_roots(tmp_path):
 
 
 def test_register_follows_reexports(tmp_path):
-    """A name a package re-exports is read from the module that defines it."""
     (tmp_path / "lib").mkdir()
     (tmp_path / "lib" / "__init__.py").write_text("from .core import Db, run as fetch\n")
     (tmp_path / "lib" / "core.py").write_text(
@@ -272,7 +263,6 @@ def test_register_follows_reexports(tmp_path):
 
 
 def test_register_reads_reexports_per_project(tmp_path):
-    """Two projects re-exporting a helper from different modules each get their own."""
     for name, target, signature in (("a", "core", "conn, sql"), ("b", "other", "sql, conn")):
         (tmp_path / name / "pkg").mkdir(parents=True)
         (tmp_path / name / "pkg" / "__init__.py").write_text(f"from .{target} import run\n")
@@ -305,7 +295,6 @@ def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: ty
 
 
 def test_query_variants_with_preview(project, capsys):
-    """`preview` checks each variant, counts each in `--statistics`, and never runs the code."""
     (project / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\npreview = true\n')
     marker = project / "ran"
     (project / "pkg" / "names.py").write_text("TABLE = 'users'\nWHERE = ' WHERE TRUE'\n")
@@ -331,7 +320,6 @@ def test_query_variants_with_preview(project, capsys):
 
 
 def test_compositions_use_fragments_of_other_modules(project, capsys, monkeypatch):
-    """Names imported from checked modules resolve to their one literal binding."""
     pytest.importorskip("psycopg")
     parses: list[str] = []
     real = ast.parse

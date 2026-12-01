@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# sqlty-vet for a Rust target, with the engine linked in:
-#
-#   scripts/build_sqlty_vet.sh x86_64-unknown-linux-gnu dist/bin/x86_64-unknown-linux-musl/sqlty-vet
-#
-# cgo links the C library of the build machine: a glibc target, built on the oldest runner.
-# go/engine links rust/target/release/libsqlty_ffi.a, which this replaces with the target's.
 set -euo pipefail
 target=$1
 out=$(realpath -m "$2")

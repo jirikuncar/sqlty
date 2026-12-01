@@ -1,5 +1,3 @@
-//! `SELECT *` expansion into an explicit column list, done on the query text.
-
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -15,7 +13,9 @@ use super::{SchemaColumn, SchemaData};
 pub(super) static STAR_ITEM: LazyLock<Regex> =
     LazyLock::new(|| crate::regex(r"^(?:(\w+)\s*\.\s*)?\*$"));
 
-/// Expand SELECT * into an explicit `col::TYPE` list, keeping other projections verbatim.
+/// The query with the `*` of its SELECT list written out as `col::TYPE` items, so the row
+/// type no longer changes with the schema; other items stay verbatim. `None` without a schema
+/// or when a star cannot be expanded.
 pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<String> {
     let (dialect, schema) = super::route(sql, dialect, schema);
     let schema = schema.filter(|schema| !schema.is_empty())?;
@@ -59,8 +59,6 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
             continue;
         };
         let reference = star.get(1).map(|m| m.as_str());
-        // A bare `*` over several sources lists each one's columns qualified by it, in
-        // FROM order: a bare `col` could be ambiguous.
         if reference.is_none() && sources.len() > 1 {
             if !analyzer.star_resolvable(&select.from, None) {
                 return None;
@@ -112,8 +110,6 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
     })
 }
 
-/// `qualifier.col::TYPE` (just `col` without a qualifier); without `::` (MySQL, SQLite,
-/// ...) the schema alone types the column, so it is written bare.
 fn cast_column(qualifier: &str, col: &SchemaColumn, dialect: SqlDialect) -> String {
     let name = if qualifier.is_empty() {
         col.ident.clone()
@@ -127,8 +123,6 @@ fn cast_column(qualifier: &str, col: &SchemaColumn, dialect: SqlDialect) -> Stri
     }
 }
 
-/// The name a FROM item is referred to by, when it needs no quoting: its alias, else its
-/// table name without the schema.
 fn unquoted_reference(factor: &TableFactor) -> Option<String> {
     let ident = match factor {
         TableFactor::Table {
@@ -140,7 +134,6 @@ fn unquoted_reference(factor: &TableFactor) -> Option<String> {
     ident.quote_style.is_none().then(|| ident.value.clone())
 }
 
-/// `clause` followed by the stars among `items` (`SELECT u.*, o.*`), if there are any.
 fn wildcards(items: &[SelectItem], clause: &str) -> Option<String> {
     let found: Vec<String> = items
         .iter()
@@ -202,7 +195,6 @@ pub(super) fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
 }
 
-/// Byte index of `keyword` outside parentheses at or after `start`.
 pub(super) fn top_level(sql_upper: &str, keyword: &str, start: usize) -> Option<usize> {
     let bytes = sql_upper.as_bytes();
     let mut depth = 0i32;
@@ -225,7 +217,6 @@ pub(super) fn top_level(sql_upper: &str, keyword: &str, start: usize) -> Option<
     None
 }
 
-/// Split on commas outside parentheses, trimming each item.
 pub(super) fn split_top_level(text: &str) -> Vec<&str> {
     let mut items = Vec::new();
     let (mut depth, mut start) = (0i32, 0);

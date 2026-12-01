@@ -11,10 +11,9 @@ use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
 use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 
-/// Users and orders, and 540 tables `t0`..`t539`.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
-        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT);\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
+        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT, state TEXT CHECK (state IN ('open')));\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
     );
     for i in 0..540 {
         sql += &format!("CREATE TABLE t{i} (id INT);\n");
@@ -22,21 +21,12 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     load_schema_with_skipped(&sql, "postgres").0
 });
 
-/// Lets a check of a buffer holding `slow` finish.
 static RELEASE: AtomicBool = AtomicBool::new(false);
-/// Lets a check of a buffer holding `hold` finish.
 static HOLD: AtomicBool = AtomicBool::new(false);
-/// Whether a check of a buffer holding `hold` started.
 static HELD: AtomicBool = AtomicBool::new(false);
-/// Lets a check of a buffer holding `pause` finish.
 static RESUME: AtomicBool = AtomicBool::new(false);
-/// Whether a check of a buffer holding `pause` started.
 static PAUSED: AtomicBool = AtomicBool::new(false);
 
-/// Reports each `bad`; its fix writes `good` and imports it, but fails on `nofix`. With a
-/// baseline, `old.py` of its root has a breaking change, and `gone.py`, which does not
-/// exist; the baseline `broken` fails and `once` has none after the first load. Completes with [`SCHEMA`] and the table `gen{N}`
-/// of its `N`th load; the strings `run(` is called with are helper queries.
 struct Fake {
     root: PathBuf,
     settings: Settings,
@@ -186,7 +176,6 @@ struct Client {
     connection: Connection,
     server: Option<JoinHandle<Result<(), String>>>,
     pending: Vec<Notification>,
-    /// What the server asked of the client, by method.
     asked: Vec<String>,
     next: i32,
     opened: Arc<AtomicUsize>,
@@ -238,6 +227,17 @@ impl Client {
         client
     }
 
+    fn unloaded(connection: Connection, thread: JoinHandle<Result<(), String>>) -> Self {
+        Self {
+            connection,
+            server: Some(thread),
+            pending: Vec::new(),
+            asked: Vec::new(),
+            next: 0,
+            opened: Arc::default(),
+        }
+    }
+
     fn notify(&self, method: &str, params: Value) {
         let notification = Notification::new(method.to_string(), params);
         self.connection.sender.send(notification.into()).unwrap();
@@ -246,6 +246,11 @@ impl Client {
     fn open(&self, uri: &str, text: &str) {
         let document = json!({"uri": uri, "languageId": "python", "version": 1, "text": text});
         self.notify("textDocument/didOpen", json!({"textDocument": document}));
+    }
+
+    fn open_checked(&mut self, uri: &str, text: &str) -> Value {
+        self.open(uri, text);
+        self.notification("textDocument/publishDiagnostics")
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
@@ -288,7 +293,6 @@ impl Client {
             .expect("the server answers")
     }
 
-    /// The notifications not read yet, once the server has stopped.
     fn shutdown(mut self) -> Vec<String> {
         assert_eq!(self.request("shutdown", Value::Null), Value::Null);
         self.notify("exit", Value::Null);
@@ -313,8 +317,7 @@ fn utf8() -> Value {
 #[test]
 fn diagnostics_are_published_in_utf16_units() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "é = bad\né = good\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///work/q.py", "é = bad\né = good\n");
     assert_eq!(published["version"], 1);
     let diagnostic = &published["diagnostics"][0];
     assert_eq!(
@@ -343,8 +346,7 @@ fn diagnostics_are_published_in_utf16_units() {
         "https://sqlty.kuncar.dev/reference/rules/stale-type/"
     );
     assert_eq!(diagnostic["tags"], Value::Null);
-    client.open("file:///work/u.py", "unused = bad\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///work/u.py", "unused = bad\n");
     assert_eq!(published["diagnostics"][0]["tags"], json!([1]));
     client.shutdown();
 }
@@ -352,8 +354,7 @@ fn diagnostics_are_published_in_utf16_units() {
 #[test]
 fn utf8_positions_when_the_client_offers_them() {
     let mut client = Client::start(&utf8());
-    client.open("file:///work/q.py", "é = bad\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///work/q.py", "é = bad\n");
     assert_eq!(
         published["diagnostics"][0]["range"]["start"]["character"],
         5
@@ -364,8 +365,7 @@ fn utf8_positions_when_the_client_offers_them() {
 #[test]
 fn a_quick_fix_carries_its_imports() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "x = 1\ny = bad\n");
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", "x = 1\ny = bad\n");
     let range = json!({"start": {"line": 1, "character": 5}, "end": {"line": 1, "character": 5}});
     let actions = client.request(
         "textDocument/codeAction",
@@ -466,8 +466,7 @@ fn rewrite_and_strip_are_source_actions() {
 #[test]
 fn an_edit_is_checked_at_its_version() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "y = bad\n");
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", "y = bad\n");
     let change = json!({"textDocument": {"uri": "file:///work/q.py", "version": 2}, "contentChanges": [{"text": "y = good\n"}]});
     client.notify("textDocument/didChange", change);
     let published = client.notification("textDocument/publishDiagnostics");
@@ -490,8 +489,7 @@ fn a_project_that_fails_to_load_is_reported_once() {
     assert_eq!(shown["message"], "sqlty: schema.sql does not exist");
     assert_eq!(shown["type"], 1);
     client.open("file:///broken/b.py", "bad\n");
-    client.open("file:///work/q.py", "bad\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///work/q.py", "bad\n");
     assert_eq!(published["uri"], "file:///work/q.py");
     let rest = client.shutdown();
     assert!(
@@ -531,8 +529,7 @@ fn a_failed_check_is_logged() {
 fn saving_the_config_reloads_the_project() {
     for name in ["pyproject.toml", "sqlty.toml", "Cargo.toml"] {
         let mut client = Client::start(&json!({}));
-        client.open("file:///work/q.py", "bad\n");
-        client.notification("textDocument/publishDiagnostics");
+        client.open_checked("file:///work/q.py", "bad\n");
         assert_eq!(client.opened.load(Ordering::SeqCst), 1);
         client.notify(
             "textDocument/didSave",
@@ -577,8 +574,7 @@ fn breaking_changes_in_files_that_are_not_open_are_published() {
         &options,
     );
     let new = crate::uri::from_path(&root.join("new.py")).unwrap();
-    client.open(new.as_str(), "ok\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked(new.as_str(), "ok\n");
     assert_eq!(published["uri"], old.as_str());
     let diagnostic = &published["diagnostics"][0];
     assert_eq!(diagnostic["source"], "sqlty breaking (backward)");
@@ -626,8 +622,7 @@ fn breaking_changes_in_files_that_are_not_open_are_published() {
 #[test]
 fn without_a_baseline_nothing_is_published_in_the_background() {
     let mut client = Client::start(&json!({}));
-    client.open("file:///work/q.py", "ok\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///work/q.py", "ok\n");
     assert_eq!(published["uri"], "file:///work/q.py");
     let rest = client.shutdown();
     assert!(
@@ -638,7 +633,6 @@ fn without_a_baseline_nothing_is_published_in_the_background() {
     );
 }
 
-/// The labels of a completion response, or `null`.
 fn labels(found: &Value) -> Value {
     if found.is_null() {
         return Value::Null;
@@ -694,14 +688,7 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
             })
             .map_err(|error| error.to_string())
         });
-        let mut client = Client {
-            connection,
-            server: Some(thread),
-            pending: Vec::new(),
-            asked: Vec::new(),
-            next: 0,
-            opened: Arc::default(),
-        };
+        let mut client = Client::unloaded(connection, thread);
         let result = client.request(
             "initialize",
             json!({"capabilities": {}, "initializationOptions": options}),
@@ -767,14 +754,7 @@ fn a_request_before_initialized_is_answered() {
         })
         .map_err(|error| error.to_string())
     });
-    let mut client = Client {
-        connection,
-        server: Some(thread),
-        pending: Vec::new(),
-        asked: Vec::new(),
-        next: 0,
-        opened: Arc::default(),
-    };
+    let mut client = Client::unloaded(connection, thread);
     client.request("initialize", json!({"capabilities": {}}));
     let answer = client.request(
         "textDocument/documentLink",
@@ -789,8 +769,7 @@ fn a_request_before_initialized_is_answered() {
 fn completion_after_a_dot_lists_the_columns() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT u. FROM users u\"\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     let found = client.complete("file:///work/q.py", 0, 21);
     assert_eq!(labels(&found), json!(["id", "name"]));
     assert_eq!(found["isIncomplete"], false);
@@ -816,7 +795,7 @@ fn completion_after_a_dot_lists_the_columns() {
         "Column of `u`: `TEXT NULL`\n\nShown on the profile"
     );
 
-    let text = "q = \"--sql\\nSEL\"\nk = \"--sql\\nSELECT id FROM users UNION A\"\no = \"--sql\\nSELECT id AS n FROM users ORDER BY \"\n";
+    let text = "q = \"--sql\\nSEL\"\nk = \"--sql\\nSELECT id FROM users UNION A\"\no = \"--sql\\nSELECT id AS n FROM users ORDER BY \"\ns = \"--sql\\nSELECT id FROM orders WHERE state = '\"\n";
     client.change("file:///work/q.py", 2, text);
     let skeleton = &client.complete("file:///work/q.py", 0, 15)["items"][0];
     assert_eq!(skeleton["kind"], 15, "a snippet");
@@ -833,6 +812,11 @@ fn completion_after_a_dot_lists_the_columns() {
         (&result["label"], &result["kind"]),
         (&json!("n"), &json!(5))
     );
+    let value = &client.complete("file:///work/q.py", 3, 49)["items"][0];
+    assert_eq!(
+        (&value["label"], &value["kind"]),
+        (&json!("open"), &json!(20))
+    );
     client.shutdown();
 }
 
@@ -840,8 +824,7 @@ fn completion_after_a_dot_lists_the_columns() {
 fn completion_in_helper_strings_only() {
     let mut client = Client::start(&json!({}));
     let text = "run(\"SELECT * FROM us\")\nother(\"SELECT * FROM us\")\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     assert_eq!(
         labels(&client.complete("file:///work/q.py", 0, 21)),
         json!(["users"])
@@ -864,8 +847,7 @@ fn completion_in_helper_strings_only() {
 fn a_long_list_is_capped_and_incomplete() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT * FROM t\"\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     let found = client.complete("file:///work/q.py", 0, 27);
     assert_eq!(found["items"].as_array().unwrap().len(), 200);
     assert_eq!(found["isIncomplete"], true);
@@ -884,8 +866,7 @@ fn a_long_list_is_capped_and_incomplete() {
 fn completion_is_answered_while_a_check_runs() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT u. FROM users u\"\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     client.change("file:///work/q.py", 2, &format!("{text}slow = 1\n"));
     std::thread::sleep(Duration::from_millis(50));
     client.notify("$/cancelRequest", json!({"id": 999}));
@@ -903,8 +884,7 @@ fn completion_is_answered_while_a_check_runs() {
 fn a_reload_swaps_the_schema_completion_reads() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT * FROM gen\"\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     assert_eq!(
         labels(&client.complete("file:///work/q.py", 0, 29)),
         json!(["generate_series", "generate_subscripts"])
@@ -929,8 +909,7 @@ fn completion_can_be_turned_off() {
         &json!({"completion": {"enable": false}}),
     );
     let text = "q = \"--sql\\nSELECT u. FROM users u\"\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     assert_eq!(client.complete("file:///work/q.py", 0, 21), Value::Null);
     client.shutdown();
 }
@@ -950,8 +929,7 @@ fn hover_says_what_a_word_of_a_query_is() {
     let mut client = Client::start(&json!({}));
     let text =
         "q = \"--sql\\nSELECT 1 FROM users u WHERE u.id = 1\"\nrun(\"SELECT 1 FROM users\")\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     let found = client.hover("file:///work/q.py", 0, 43);
     assert_eq!(
         found["contents"],
@@ -986,12 +964,10 @@ impl Client {
     }
 }
 
-/// Signature help of `left` and `upper`, checked from `hover_says_what_a_word_of_a_query_is`.
 fn signature_help_shows_the_overloads_of_a_call() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT left(name, 3), upper(name) FROM users\"\n";
-    client.open("file:///work/q.py", text);
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", text);
     let found = client.signature_help("file:///work/q.py", 0, 30);
     assert_eq!(
         found,
@@ -1022,14 +998,12 @@ fn signature_help_shows_the_overloads_of_a_call() {
     client.shutdown();
 }
 
-/// Past the last parameter, the count of parameters: VS Code highlights none.
 fn past_the_last_parameter_none_is_active() {
     let mut client = Client::start(&json!({}));
-    client.open(
+    client.open_checked(
         "file:///work/q.py",
         "q = \"--sql\\nSELECT left(name, 3, 4)\"\n",
     );
-    client.notification("textDocument/publishDiagnostics");
     let found = client.signature_help("file:///work/q.py", 0, 33);
     assert_eq!(found["activeParameter"], 2);
     client.shutdown();
@@ -1041,11 +1015,10 @@ fn signature_help_can_be_turned_off() {
         &json!([{"uri": "file:///work", "name": "work"}]),
         &json!({"signatureHelp": {"enable": false}}),
     );
-    client.open(
+    client.open_checked(
         "file:///work/q.py",
         "q = \"--sql\\nSELECT upper(name) FROM users\"\n",
     );
-    client.notification("textDocument/publishDiagnostics");
     assert_eq!(
         client.signature_help("file:///work/q.py", 0, 26),
         Value::Null
@@ -1060,15 +1033,13 @@ fn hover_can_be_turned_off() {
         &json!([{"uri": "file:///work", "name": "work"}]),
         &json!({"hover": {"enable": false}}),
     );
-    client.open("file:///work/q.py", "q = \"--sql\\nSELECT 1 FROM users\"\n");
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", "q = \"--sql\\nSELECT 1 FROM users\"\n");
     assert_eq!(client.hover("file:///work/q.py", 0, 26), Value::Null);
     client.shutdown();
     signature_help_can_be_turned_off();
 }
 
 impl Client {
-    /// Wait for the server to ask the client `method`.
     fn asked(&mut self, method: &str) {
         while !self.asked.iter().any(|asked| asked == method) {
             match self.receive() {
@@ -1087,7 +1058,6 @@ impl Client {
     }
 }
 
-/// `data` of semantic tokens as `(line, character, length, type)`, positions made absolute.
 fn decoded(tokens: &Value) -> Vec<(u64, u64, u64, u64)> {
     let data: Vec<u64> = serde_json::from_value(tokens["data"].clone()).unwrap();
     let (mut line, mut character) = (0, 0);
@@ -1134,8 +1104,7 @@ fn semantic_tokens_color_the_sql_of_checked_strings() {
 fn a_check_that_finds_helper_strings_asks_for_the_tokens_again() {
     let capabilities = json!({"workspace": {"semanticTokens": {"refreshSupport": true}}});
     let mut client = Client::start(&capabilities);
-    client.open("file:///work/q.py", "run(\"SELECT 1\")\n");
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/q.py", "run(\"SELECT 1\")\n");
     client.asked("workspace/semanticTokens/refresh");
     assert_eq!(decoded(&client.tokens("file:///work/q.py")).len(), 2);
     assert_eq!(client.asked, ["workspace/semanticTokens/refresh"]);
@@ -1205,13 +1174,11 @@ fn malformed_and_unknown_messages_change_nothing() {
             "{method}"
         );
     }
-    client.open("file:///work/q.py", "bad\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///work/q.py", "bad\n");
     assert_eq!(published["diagnostics"].as_array().unwrap().len(), 1);
     client.shutdown();
 }
 
-/// Reports nothing and changes nothing.
 struct Plain;
 
 impl Workspace for Plain {
@@ -1268,13 +1235,11 @@ fn no_code_actions_without_current_diagnostics_or_a_fix() {
     client.open("file:///work/c.py", "crash\n");
     assert!(client.logged().contains("crash"));
     assert_eq!(client.actions("file:///work/c.py", &json!(null)), json!([]));
-    client.open("file:///work/v.py", "bad\n");
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/v.py", "bad\n");
     client.change("file:///work/v.py", 2, "crash\n");
     assert!(client.logged().contains("crash"));
     assert_eq!(client.actions("file:///work/v.py", &json!(null)), json!([]));
-    client.open("file:///work/f.py", "bad nofix\n");
-    client.notification("textDocument/publishDiagnostics");
+    client.open_checked("file:///work/f.py", "bad nofix\n");
     assert_eq!(client.actions("file:///work/f.py", &fix_all), json!([]));
     assert!(client.logged().ends_with("f.py: cannot fix"));
     client.shutdown();
@@ -1284,8 +1249,7 @@ fn no_code_actions_without_current_diagnostics_or_a_fix() {
 fn a_file_outside_the_folders_is_checked_in_its_own_and_one_without_a_path_not_at_all() {
     let mut client = Client::start(&json!({}));
     client.open("untitled:Untitled-1", "bad\n");
-    client.open("file:///elsewhere/q.py", "bad\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked("file:///elsewhere/q.py", "bad\n");
     assert_eq!(published["uri"], "file:///elsewhere/q.py");
     assert_eq!(client.hover("file:///elsewhere/q.py", 0, 99), Value::Null);
     client.shutdown();
@@ -1294,11 +1258,10 @@ fn a_file_outside_the_folders_is_checked_in_its_own_and_one_without_a_path_not_a
 #[test]
 fn highlighting_skips_blank_lines_and_marks_parameters() {
     let mut client = Client::start(&json!({}));
-    client.open(
+    client.open_checked(
         "file:///work/q.py",
         "q = \"\"\"--sql\n/* a\n\n b */ SELECT 1 + %s\n\"\"\"\n",
     );
-    client.notification("textDocument/publishDiagnostics");
     let types: Vec<u64> = decoded(&client.tokens("file:///work/q.py"))
         .into_iter()
         .map(|token| token.3)
@@ -1307,11 +1270,10 @@ fn highlighting_skips_blank_lines_and_marks_parameters() {
         types.contains(&3) && types.contains(&4) && types.contains(&5),
         "{types:?}"
     );
-    client.open(
+    client.open_checked(
         "file:///work/s.py",
         "# bogus-style\nq = \"--sql\\nSELECT 1\"\n",
     );
-    client.notification("textDocument/publishDiagnostics");
     assert_eq!(client.tokens("file:///work/s.py"), json!({"data": []}));
     client.shutdown();
 }
@@ -1341,8 +1303,7 @@ fn breaking_changes_gone_after_a_reload_are_cleared_unless_open() {
         &json!({"breaking": {"against": "once"}}),
     );
     let new = crate::uri::from_path(&root.join("new.py")).unwrap();
-    client.open(new.as_str(), "ok\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked(new.as_str(), "ok\n");
     assert_eq!(published["uri"], old.as_str());
     client.notify(
         "workspace/didChangeWatchedFiles",
@@ -1367,7 +1328,6 @@ fn a_check_of_an_older_version_is_dropped() {
         std::thread::sleep(Duration::from_millis(5));
     }
     client.change("file:///work/q.py", 2, "bad warned\n");
-    // Answered after the change is applied: the held check then sees version 2.
     client.hover("file:///work/q.py", 0, 0);
     HOLD.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
@@ -1388,7 +1348,6 @@ fn a_check_of_a_closed_buffer_is_dropped() {
         "textDocument/didClose",
         json!({"textDocument": {"uri": "file:///work/r.py"}}),
     );
-    // Answered after the close is applied: the queued check then finds no buffer.
     client.hover("file:///work/q.py", 0, 0);
     RESUME.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
@@ -1411,15 +1370,13 @@ fn an_open_file_keeps_its_own_breaking_changes() {
         &json!([{"uri": folder, "name": "work"}]),
         &json!({"breaking": {"against": "main"}}),
     );
-    client.open(old.as_str(), "ok\n");
-    let published = client.notification("textDocument/publishDiagnostics");
+    let published = client.open_checked(old.as_str(), "ok\n");
     assert_eq!(published["uri"], old.as_str());
     assert_eq!(published["version"], 1);
     client.shutdown();
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// The test runs itself as the server, on its own standard input and output.
 #[test]
 fn stdio_serves_standard_input_and_output() {
     const NAME: &str = "tests::stdio_serves_standard_input_and_output";

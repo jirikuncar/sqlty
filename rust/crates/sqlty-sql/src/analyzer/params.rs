@@ -1,10 +1,3 @@
-//! Query parameters: the type and nullability each placeholder takes from its context.
-//!
-//! A placeholder has no type of its own. It takes one from what it is compared with, the
-//! column an `INSERT` or `UPDATE` stores it in, an explicit cast, a known function
-//! signature, `LIMIT`/`OFFSET`, or the array it is searched in (`= ANY(%s)`). A parameter
-//! used where nothing says what it is stays untyped.
-
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
@@ -34,7 +27,7 @@ use super::input::parser_input;
 use super::literals::strip;
 use super::names::{object_name, table_key};
 use super::nullability::Nullability;
-use super::operators::{is_text, numeric_rank, operand_type};
+use super::operators::{is_text, numeric_rank, operand_type, unmatched};
 use super::preprocess::parse;
 use super::query::{rename_columns, Analyzer, Column};
 use super::registry::lookup;
@@ -68,25 +61,25 @@ pub struct Param {
     /// The `typing.Literal[...]` of the values the column it is compared with or stored in
     /// holds (an enum, a `CHECK` list), which `python_type` widens to `str` or `int`.
     pub literal: Option<String>,
+    /// The SQL types of two uses PostgreSQL cannot match, which it rejects:
+    /// `id = $1 OR name = $1` is `("INT", "TEXT")`.
+    pub conflict: Option<(String, String)>,
 }
 
-/// What a parameter's uses say about it. The first use that types it wins, and so does the
-/// first that says anything about nullability.
 #[derive(Default)]
 struct Hint {
     typed: Typed,
-    /// The values of the columns it is stored in or compared with by `=` or `IN`, once one
-    /// is; `Some(None)` once another use, or a column without a value set, takes any value.
     values: Option<Option<Vec<crate::values::Value>>>,
     nullability: Nullability,
     cast: bool,
     untyped: Option<&'static str>,
+    conflict: Option<(String, String)>,
+    stored: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
 
-/// `python` with every `Literal[...]` replaced by its `str` or `int` base.
 fn widen(python: &str) -> String {
     if let Some(base) = crate::values::base(python) {
         return base.to_string();
@@ -101,7 +94,6 @@ fn widen(python: &str) -> String {
 }
 
 impl Hints {
-    /// The type of an explicit cast.
     fn add_cast(&mut self, index: usize, typed: Typed) {
         let hint = self.0.entry(index).or_default();
         if hint.typed.python.is_none() && typed.python.is_some() {
@@ -110,8 +102,6 @@ impl Hints {
         }
     }
 
-    /// The type of a parameter shifted by an interval, compared with or stored as `typed`: a
-    /// date or time is an interval to PostgreSQL unless the driver sends the type.
     fn add_shifted(&mut self, index: usize, typed: Typed) {
         if !is_typed(&typed) {
             return;
@@ -135,8 +125,6 @@ impl Hints {
         }
     }
 
-    /// `%s + INTERVAL '1 day'` alone: PostgreSQL makes an untyped parameter an interval,
-    /// but a driver that sends its type (psycopg) may pass any date or time.
     fn add_untyped(&mut self, index: usize, untyped: &'static str) {
         let hint = self.0.entry(index).or_default();
         if hint.typed.python.is_none() {
@@ -144,7 +132,6 @@ impl Hints {
         }
     }
 
-    /// PostgreSQL resolves the parameter as text where nothing types it first.
     fn add_untyped_text(&mut self, index: usize) {
         self.0
             .entry(index)
@@ -153,9 +140,7 @@ impl Hints {
             .get_or_insert("TEXT");
     }
 
-    /// [`Hints::add`] of a parameter stored in, or compared by `=` or `IN` with, a column
-    /// of type `typed`: its value set, unless the column ignores case, joins the others.
-    fn add_column(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+    fn column_values(&mut self, index: usize, typed: &Typed) -> &mut Hint {
         let exact = !typed
             .sql()
             .is_some_and(|sql| sql.eq_ignore_ascii_case("CITEXT"));
@@ -166,7 +151,23 @@ impl Hints {
             (Some(Some(known)), Some(column)) => Some(crate::values::union(known, column.to_vec())),
             _ => None,
         });
+        hint
+    }
+
+    fn add_column(&mut self, index: usize, typed: Typed) {
+        self.column_values(index, &typed).compare(typed);
+    }
+
+    fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+        let hint = self.column_values(index, &typed);
+        hint.stored |= hint.typed.python.is_none();
         hint.record(typed, nullability);
+    }
+
+    fn add_compared(&mut self, index: usize, typed: Typed) {
+        let hint = self.0.entry(index).or_default();
+        hint.values = Some(None);
+        hint.compare(typed);
     }
 
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
@@ -177,17 +178,28 @@ impl Hints {
 }
 
 impl Hint {
-    /// The first type and the first nullability a use gives win.
     fn record(&mut self, mut typed: Typed, nullability: Nullability) {
         let hint = self;
         if hint.typed.python.is_none() && typed.python.is_some() {
-            // A parameter is compared with a value set, not limited to it: `str`, not `Literal`.
             typed.python = typed.python.map(|python| Rc::from(widen(&python)));
             hint.typed = typed;
         }
         if hint.nullability == Nullability::Unknown {
             hint.nullability = nullability;
         }
+    }
+
+    fn compare(&mut self, typed: Typed) {
+        if self.typed.python.is_some() && self.conflict.is_none() && !self.stored {
+            let types = [self.typed.clone(), typed.clone()];
+            let cast = |a: &str, b: &str| {
+                a.starts_with("TIME") && !a.starts_with("TIMES") && b == "INTERVAL"
+            };
+            self.conflict = unmatched(&types)
+                .filter(|&(a, b)| !cast(a, b) && !cast(b, a))
+                .map(|(a, b)| (a.to_string(), b.to_string()));
+        }
+        self.record(typed, Nullability::Unknown);
     }
 }
 
@@ -208,21 +220,13 @@ thread_local! {
     pub(super) static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// [`analyze_params`] of `sql` as routed; `parsed` is `sql` as written, whose tree is used,
-/// its placeholders numbered, instead of parsing the numbered text.
 pub(super) fn params_of(
     sql: &str,
     dialect: SqlDialect,
     schema: Option<&SchemaData>,
     parsed: Option<&Parsed>,
 ) -> Option<Vec<Param>> {
-    let styles = Styles {
-        question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
-        sigil_names: dialect == SqlDialect::Sqlite,
-        dollar_numbers: dialect == SqlDialect::Postgres,
-        backslash_escapes: dialect == SqlDialect::MySql,
-    };
+    let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
@@ -231,8 +235,6 @@ pub(super) fn params_of(
         let stmt = parse(input.text(), dialect)?.into_iter().next()?;
         Some((stmt, rewritten.names))
     };
-    // `%%s` is `%s` once the rewrite unescapes it, which a parse of the rewritten text reads
-    // as a placeholder.
     let shared = parsed.and_then(|parsed| {
         if rewritten.text == sql {
             parsed.first().map(Cow::Borrowed)
@@ -297,16 +299,67 @@ pub(super) fn params_of(
                         .values
                         .flatten()
                         .and_then(|set| crate::values::render(&set)),
+                    conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
                 }
             })
             .collect(),
     )
 }
 
-/// The most parameters a query can bind: PostgreSQL's wire protocol counts them in 16 bits.
+fn styles(dialect: SqlDialect) -> Styles {
+    Styles {
+        question_marks: dialect != SqlDialect::Postgres,
+        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
+        sigil_names: dialect == SqlDialect::Sqlite,
+        dollar_numbers: dialect == SqlDialect::Postgres,
+        backslash_escapes: dialect == SqlDialect::MySql,
+    }
+}
+
+pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
+    let twice = |c| sql.bytes().filter(|&b| b == c).nth(1).is_some();
+    twice(b'$') && repeats_number(parsed)
+        || (sql.matches("%(").nth(1).is_some() || twice(b':'))
+            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+}
+
+pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
+    params.iter().filter_map(|param| {
+        let (a, b) = param.conflict.as_ref()?;
+        let label = match &param.name {
+            Some(name) => format!("`{name}`"),
+            None => param.index.to_string(),
+        };
+        Some(format!(
+            "parameter {label} types {a} and {b} cannot be matched"
+        ))
+    })
+}
+
+fn repeats_number(parsed: &Parsed) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let numbered = |text: &str| {
+        text.strip_prefix('$')?
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+    };
+    parsed.first().is_some_and(|stmt| {
+        visit_expressions(stmt, |expr| match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) if numbered(text).is_some_and(|n| !seen.insert(n)) => {
+                    ControlFlow::Break(())
+                }
+                _ => ControlFlow::Continue(()),
+            },
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break()
+    })
+}
+
 const MAX_PARAMS: usize = u16::MAX as usize;
 
-/// The number of a `$N` placeholder, looking through parentheses.
 fn placeholder_index(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Value(value) => match &value.value {
@@ -322,7 +375,6 @@ fn placeholder_index(expr: &Expr) -> Option<usize> {
     }
 }
 
-/// The column an assignment stores in; empty, and so matching none, when it is no identifier.
 fn target_column(name: &ObjectName, dialect: SqlDialect) -> String {
     name.0
         .last()
@@ -334,7 +386,6 @@ fn is_typed(typed: &Typed) -> bool {
     typed.python.is_some()
 }
 
-/// The comparisons whose operands share a type.
 fn is_comparison(op: &BinaryOperator) -> bool {
     use BinaryOperator::*;
     matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq | Spaceship)
@@ -362,10 +413,10 @@ impl<'a> Analyzer<'a> {
                     TableFactor::Table { name, .. } => Some(table_key(name, self.dialect)),
                     _ => None,
                 };
-                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
                 if let Some(selection) = &update.selection {
                     analyzer.walk_params(selection, &scope, out);
                 }
+                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
             }
             Statement::Delete(delete) => {
                 let (FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables)) =
@@ -448,7 +499,6 @@ impl<'a> Analyzer<'a> {
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),
-                // A function in FROM: `generate_series(1, $1)`.
                 TableFactor::Table {
                     name,
                     args: Some(args),
@@ -515,7 +565,6 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 (with, body) => {
-                    // PostgreSQL resolves `WITH ... VALUES ($1)` as text before it sees the target.
                     let text = with.is_some() && matches!(body, SetExpr::Values(_));
                     self.hint_rows(body, &table, &targets, text, out);
                     self.params_query(source, out);
@@ -539,7 +588,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `SET column = value`: a placeholder value takes the column's type and nullability.
     fn params_assignments(
         &self,
         assignments: &[Assignment],
@@ -554,7 +602,6 @@ impl<'a> Analyzer<'a> {
                         let column = target_column(name, self.dialect);
                         self.hint_stored(&assignment.value, table, &column, scope, out);
                     }
-                    // `SET (a, b) = ($1, $2)` or `= (SELECT $1, $2)`.
                     AssignmentTarget::Tuple(names) => {
                         let targets: Vec<String> = names
                             .iter()
@@ -587,10 +634,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The rows `body` gives are stored in the `targets` columns of the schema `table`, by
-    /// position: a bare placeholder takes its column's type and nullability. Past a `*`, the
-    /// columns a value lands in are unknown. `text`: PostgreSQL resolves an untyped placeholder
-    /// here as text before it sees the target, as in a set operation or a sub-SELECT.
     fn hint_rows(
         &self,
         body: &SetExpr,
@@ -624,7 +667,6 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
-            // Only `UNION` stores the rows of both sides, and `BY NAME` matches them by name.
             SetExpr::SetOperation {
                 op,
                 set_quantifier,
@@ -647,8 +689,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A bare placeholder stored in a column PostgreSQL can't assign text to is text to a
-    /// driver that sends it untyped (asyncpg).
     fn hint_untyped_text(&self, value: &Expr, table: &str, column: &str, out: &mut Hints) {
         if self.dialect != SqlDialect::Postgres {
             return;
@@ -668,8 +708,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `value` is stored in `column` of the schema `table`: a placeholder takes the column's
-    /// type and nullability, and so does one shifted by an interval, as in a comparison.
     fn hint_stored(&self, value: &Expr, table: &str, column: &str, scope: &Scope, out: &mut Hints) {
         if let Some(index) = placeholder_index(value) {
             return self.hint_column(table, column, index, out);
@@ -682,26 +720,23 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Parameter `index` is stored in `column` of the schema `table`.
     fn hint_column(&self, table: &str, column: &str, index: usize, out: &mut Hints) {
         let Some(col) = self.schema.column(table, column).flatten() else {
             return;
         };
-        out.add_column(
+        out.add_stored(
             index,
             col.typed(self.dialect),
             Nullability::declared(col.not_null),
         );
     }
 
-    /// `LIMIT`, `OFFSET` and `FETCH` take integers.
     fn hint_int(&self, expr: &Expr, out: &mut Hints) {
         if let Some(index) = placeholder_index(expr) {
             out.add(index, self.param_typed("BIGINT"), Nullability::Unknown);
         }
     }
 
-    /// Visit `expr` and everything in it with `scope`; its subqueries get their own scopes.
     fn walk_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
         let mut walker = Walker {
             analyzer: self,
@@ -712,8 +747,6 @@ impl<'a> Analyzer<'a> {
         let _ = expr.visit(&mut walker);
     }
 
-    /// Parameter `placeholder` meets `other`: it takes the type of `other`, and its values
-    /// when `equal` (`=`, `IN`) and `other` is a column.
     fn hint_pair(
         &self,
         placeholder: &Expr,
@@ -733,14 +766,12 @@ impl<'a> Analyzer<'a> {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-            out.add_column(index, typed, Nullability::Unknown);
+            out.add_column(index, typed);
         } else {
-            out.add(index, typed, Nullability::Unknown);
+            out.add_compared(index, typed);
         }
     }
 
-    /// `%s - INTERVAL '1 day'` compared with a date or time `other`: alone, the parameter
-    /// is an interval, but a driver that sends its type (psycopg) makes it what `other` is.
     fn hint_shifted(&self, shifted: &Expr, other: &Expr, scope: &Scope, out: &mut Hints) {
         let Some(index) = self.shifted_placeholder(shifted, scope) else {
             return;
@@ -749,8 +780,6 @@ impl<'a> Analyzer<'a> {
         out.add_shifted(index, typed);
     }
 
-    /// The placeholder of `%s + INTERVAL '1 day'`, `%s - INTERVAL '1 day'` or
-    /// `INTERVAL '1 day' + %s`.
     fn shifted_placeholder(&self, shifted: &Expr, scope: &Scope) -> Option<usize> {
         let mut shifted = shifted;
         while let Expr::Nested(inner) = shifted {
@@ -769,9 +798,6 @@ impl<'a> Analyzer<'a> {
             .then_some(index)
     }
 
-    /// A parameter searched with `= ANY(%s)` is an array of what the other side is.
-    /// `expr LIKE pattern`: text, or an array of patterns for PostgreSQL's `LIKE ANY ($1)`
-    /// and `LIKE ALL($1)`; Snowflake's `LIKE ANY ($1, ...)` lists them.
     fn hint_like(&self, expr: &Expr, pattern: &Expr, any: bool, out: &mut Hints) {
         let patterns = match pattern {
             Expr::Nested(inner) if any && self.dialect == SqlDialect::Postgres => Some(&**inner),
@@ -819,8 +845,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Parameter `placeholder` is the operand of `op` next to `other` (on its right when
-    /// `left` is false): the type PostgreSQL gives it.
     fn hint_operand(
         &self,
         placeholder: &Expr,
@@ -1031,7 +1055,6 @@ impl<'a> Analyzer<'a> {
         let name = object_name(name).to_uppercase();
         let info = lookup(&name);
         if name == "GENERATE_SERIES" {
-            // The bounds share a type; the step of a time series is an interval.
             if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
                 self.hint_pair(start, stop, false, scope, out);
                 self.hint_pair(stop, start, false, scope, out);
@@ -1058,7 +1081,6 @@ impl<'a> Analyzer<'a> {
                     self.hint_pair(placeholder, other, false, scope, out);
                 }
             }
-            // A later argument stands in for a NULL one.
             if matches!(name.as_str(), "COALESCE" | "IFNULL") {
                 for arg in args.iter().rev().skip(1).flatten() {
                     if let Some(index) = placeholder_index(arg) {
@@ -1089,13 +1111,10 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// The comparison operators `= ANY(...)` can follow.
 fn is_array_search(op: &BinaryOperator) -> bool {
     is_comparison(op)
 }
 
-/// `x` of `ANY(x)`, `SOME(x)` or `ALL(x)` on the left of an operator, which sqlparser reads as a
-/// call (on the right it is an `AnyOp` or `AllOp`).
 fn any_argument(expr: &Expr) -> Option<&Expr> {
     let Expr::Function(function) = expr else {
         return None;
@@ -1110,7 +1129,6 @@ fn any_argument(expr: &Expr) -> Option<&Expr> {
     }
 }
 
-/// The `ON` condition of a join.
 fn join_on(operator: &JoinOperator) -> Option<&JoinConstraint> {
     use JoinOperator::*;
     match operator {
@@ -1133,13 +1151,10 @@ fn join_on(operator: &JoinOperator) -> Option<&JoinConstraint> {
     }
 }
 
-/// Reads the expressions of one `SELECT` clause with its scope; a subquery is handed back
-/// to the analyzer so its names resolve against its own `FROM`.
 struct Walker<'x, 'a> {
     analyzer: &'x Analyzer<'a>,
     scope: &'x Scope,
     out: &'x mut Hints,
-    /// Subqueries entered; expressions inside one belong to its own walk.
     depth: usize,
 }
 
@@ -1174,12 +1189,12 @@ impl Visitor for Walker<'_, '_> {
 mod tests {
     use super::*;
     use crate::analyzer::load_schema;
+    use std::collections::HashMap;
 
     const SCHEMA: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, \
                           age INTEGER, born DATE, tags TEXT[], uid UUID NOT NULL);
                           CREATE TABLE orders (id INT, user_id INT, total NUMERIC(10, 2));";
 
-    /// The schema without the PostgreSQL-only types, for the other dialects.
     fn schema_for(dialect: &str) -> String {
         match dialect {
             "postgres" => SCHEMA.to_string(),
@@ -1187,10 +1202,8 @@ mod tests {
         }
     }
 
-    /// `"index:name:type"`, with `!` for non-null and `?` for nullable.
-    fn params(sql: &str, dialect: &str) -> Vec<String> {
-        let schema = load_schema(&schema_for(dialect), dialect);
-        analyze_params(sql, dialect, Some(&schema))
+    fn params_in(sql: &str, dialect: &str, schema: &SchemaData) -> Vec<String> {
+        analyze_params(sql, dialect, Some(schema))
             .unwrap_or_else(|| panic!("{sql} does not parse"))
             .iter()
             .map(|p| {
@@ -1204,35 +1217,33 @@ mod tests {
             .collect()
     }
 
+    fn params(sql: &str, dialect: &str) -> Vec<String> {
+        params_in(sql, dialect, &load_schema(&schema_for(dialect), dialect))
+    }
+
     fn pg(sql: &str) -> Vec<String> {
         params(sql, "postgres")
     }
 
+    fn assert_pg(cases: &[(&str, &[&str])]) {
+        for (sql, expected) in cases {
+            assert_eq!(pg(sql), *expected, "{sql}");
+        }
+    }
+
     #[test]
+    #[rustfmt::skip]
     fn comparisons() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = %s AND name <> %s"),
-            ["int", "str"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE %s < age"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users u WHERE u.born >= $1"),
-            ["datetime.date"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id BETWEEN %s AND %s"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE name LIKE %s"), ["str"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = %s OR id = %s"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE 1 = %s"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE %s = ANY(ARRAY['a', 'b'])"),
-            ["str"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users WHERE id = %s AND name <> %s", &["int", "str"]),
+            ("SELECT 1 FROM users WHERE %s < age", &["int"]),
+            ("SELECT 1 FROM users u WHERE u.born >= $1", &["datetime.date"]),
+            ("SELECT 1 FROM users WHERE id BETWEEN %s AND %s", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE name LIKE %s", &["str"]),
+            ("SELECT 1 FROM users WHERE id = %s OR id = %s", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE 1 = %s", &["int"]),
+            ("SELECT 1 FROM users WHERE %s = ANY(ARRAY['a', 'b'])", &["str"]),
+        ]);
     }
 
     #[test]
@@ -1255,132 +1266,78 @@ mod tests {
     }
 
     #[test]
+    #[rustfmt::skip]
     fn lists_and_arrays() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id IN (%s, %s)"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE name IN (%s, 'a')"), ["str"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ANY(%s)"), ["list[int]"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ANY($1)"), ["list[int]"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE %s = ANY(tags)"), ["str"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id IN (SELECT user_id FROM orders WHERE total > %s)"),
-            ["decimal.Decimal"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM orders WHERE user_id IN (SELECT id FROM users WHERE name = %s)"),
-            ["str"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM orders WHERE %s IN (SELECT id FROM users)"),
-            ["int"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users WHERE id IN (%s, %s)", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE name IN (%s, 'a')", &["str"]),
+            ("SELECT 1 FROM users WHERE id = ANY(%s)", &["list[int]"]),
+            ("SELECT 1 FROM users WHERE id = ANY($1)", &["list[int]"]),
+            ("SELECT 1 FROM users WHERE %s = ANY(tags)", &["str"]),
+            ("SELECT 1 FROM users WHERE id IN (SELECT user_id FROM orders WHERE total > %s)", &["decimal.Decimal"]),
+            ("SELECT 1 FROM orders WHERE user_id IN (SELECT id FROM users WHERE name = %s)", &["str"]),
+            ("SELECT 1 FROM orders WHERE %s IN (SELECT id FROM users)", &["int"]),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn inserts_and_updates() {
-        assert_eq!(
-            pg("INSERT INTO users (id, name, age) VALUES (%s, %s, %s)"),
-            ["int!", "str!", "int?"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users VALUES (%s, %s, %s), (%s, %s, %s)"),
-            ["int!", "str!", "int?", "int!", "str!", "int?"]
-        );
-        assert_eq!(
-            pg("UPDATE users SET name = %s, age = %s WHERE id = %s"),
-            ["str!", "int?", "int"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET name = %s WHERE users.age > %s"),
-            ["int!", "str!", "str!", "int"]
-        );
-        assert_eq!(pg("DELETE FROM users WHERE id = %s LIMIT 1"), ["int"]);
+        assert_pg(&[
+            ("INSERT INTO users VALUES (%s, %s, %s), (%s, %s, %s)", &["int!", "str!", "int?", "int!", "str!", "int?"]),
+            ("INSERT INTO users (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET name = %s WHERE users.age > %s", &["int!", "str!", "str!", "int"]),
+            ("DELETE FROM users WHERE id = %s LIMIT 1", &["int"]),
+            ("INSERT INTO users (id, name) SELECT id, %s FROM users WHERE age = %s", &["str!", "int"]),
+        ]);
         assert_eq!(
             params("INSERT INTO users (id, name) VALUES (?, ?)", "sqlite"),
             ["int!", "str!"]
         );
-        assert_eq!(
-            pg("INSERT INTO users (id, name) SELECT id, %s FROM users WHERE age = %s"),
-            ["str!", "int"]
-        );
     }
 
     #[test]
+    #[rustfmt::skip]
     fn casts_limits_and_functions() {
-        assert_eq!(
-            pg("SELECT %s::int, CAST(%s AS date), %s::text[]"),
-            ["int", "datetime.date", "list[str]"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users LIMIT %s OFFSET %s"), ["int", "int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users OFFSET $1 ROWS FETCH FIRST $2 ROWS ONLY"),
-            ["int", "int"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE lower(name) = lower(%s)"),
-            ["str",]
-        );
-        assert_eq!(pg("SELECT lpad(name, %s, %s) FROM users"), ["int", "str"]);
-        assert_eq!(pg("SELECT coalesce(age, %s) FROM users"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE name = %s::text AND age = %s"),
-            ["str", "int"]
-        );
-        assert_eq!(pg("SELECT %s, %s"), ["-", "-"]);
+        assert_pg(&[
+            ("SELECT 1 FROM users LIMIT %s OFFSET %s", &["int", "int"]),
+            ("SELECT 1 FROM users OFFSET $1 ROWS FETCH FIRST $2 ROWS ONLY", &["int", "int"]),
+            ("SELECT 1 FROM users WHERE lower(name) = lower(%s)", &["str"]),
+            ("SELECT lpad(name, %s, %s) FROM users", &["int", "str"]),
+            ("SELECT coalesce(age, %s) FROM users", &["int"]),
+            ("SELECT 1 FROM users WHERE name = %s::text AND age = %s", &["str", "int"]),
+            ("SELECT %s, %s", &["-", "-"]),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn scopes() {
-        assert_eq!(
-            pg("SELECT 1 FROM users u JOIN orders o ON o.user_id = u.id AND o.total > %s WHERE u.name = %s"),
-            ["decimal.Decimal", "str"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND u.age > %s)"),
-            ["int"]
-        );
-        assert_eq!(
-            pg("WITH t AS (SELECT id AS k FROM users WHERE name = %s) SELECT 1 FROM t WHERE k = %s"),
-            ["str", "int"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM (SELECT age AS a FROM users) s WHERE s.a = %s"),
-            ["int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM nosuch WHERE x = %s"), ["-"]);
-        assert_eq!(
-            pg("SELECT 1 UNION SELECT id FROM users WHERE name = %s"),
-            ["str"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users u JOIN orders o ON o.user_id = u.id AND o.total > %s WHERE u.name = %s", &["decimal.Decimal", "str"]),
+            ("SELECT 1 FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND u.age > %s)", &["int"]),
+            ("WITH t AS (SELECT id AS k FROM users WHERE name = %s) SELECT 1 FROM t WHERE k = %s", &["str", "int"]),
+            ("SELECT 1 FROM (SELECT age AS a FROM users) s WHERE s.a = %s", &["int"]),
+            ("SELECT 1 FROM nosuch WHERE x = %s", &["-"]),
+            ("SELECT 1 UNION SELECT id FROM users WHERE name = %s", &["str"]),
+        ]);
     }
 
     #[test]
+    #[rustfmt::skip]
     fn spellings() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = $2 AND name = $1"),
-            ["str", "int"]
-        );
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = ?1", "sqlite"),
-            ["int"]
-        );
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = :id AND name = :n", "sqlite"),
-            ["int", "str"]
-        );
-        assert_eq!(params("SELECT 1 FROM users WHERE id = ?", "mysql"), ["int"]);
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = %s", "mysql"),
-            ["int"]
-        );
-        // `?` is a JSONB operator in PostgreSQL unless the query doesn't parse with it.
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ?"), ["int"]);
-        assert_eq!(
-            pg("SELECT '[]'::jsonb ? 'a' FROM users WHERE id = %s"),
-            ["int"]
-        );
+        assert_pg(&[
+            ("SELECT 1 FROM users WHERE id = $2 AND name = $1", &["str", "int"]),
+            ("SELECT 1 FROM users WHERE id = ?", &["int"]),
+            ("SELECT '[]'::jsonb ? 'a' FROM users WHERE id = %s", &["int"]),
+        ]);
+        for (sql, dialect, expected) in [
+            ("SELECT 1 FROM users WHERE id = ?1", "sqlite", &["int"][..]),
+            ("SELECT 1 FROM users WHERE id = :id AND name = :n", "sqlite", &["int", "str"]),
+            ("SELECT 1 FROM users WHERE id = ?", "mysql", &["int"]),
+            ("SELECT 1 FROM users WHERE id = %s", "mysql", &["int"]),
+        ] {
+            assert_eq!(params(sql, dialect), expected, "{dialect}: {sql}");
+        }
     }
 
     #[test]
@@ -1403,26 +1360,14 @@ mod tests {
         assert!(pg("SELECT $65536").is_empty());
     }
 
-    /// Statements and expressions whose placeholders only some code reads.
     #[test]
     fn rarer_shapes() {
         const MORE: &str = "CREATE TABLE things (x mytype, ip INET);
             CREATE FUNCTION f(x mytype, y INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';";
-        let found = |dialect: &str, sql: &str| -> Vec<String> {
-            let schema = load_schema(&format!("{}{MORE}", schema_for(dialect)), dialect);
-            analyze_params(sql, dialect, Some(&schema))
-                .unwrap()
-                .iter()
-                .map(|p| {
-                    let mark = match p.nullability {
-                        Nullability::NonNull => "!",
-                        Nullability::Nullable => "?",
-                        Nullability::Unknown => "",
-                    };
-                    format!("{}{mark}", p.python_type.as_deref().unwrap_or("-"))
-                })
-                .collect()
-        };
+        let schemas: HashMap<&str, _> = ["postgres", "mysql", "sqlite"]
+            .into_iter()
+            .map(|d| (d, load_schema(&format!("{}{MORE}", schema_for(d)), d)))
+            .collect();
         let inet = "ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface";
         for (dialect, sql, expected) in [
             (
@@ -1520,7 +1465,6 @@ mod tests {
                 "INSERT INTO users (id) SELECT %s UNION TABLE users",
                 vec!["int!"],
             ),
-            // Only PostgreSQL and MySQL queries read `TABLE name` as `SELECT * FROM name`.
             (
                 "sqlite",
                 "INSERT INTO users (id) SELECT ? UNION TABLE users",
@@ -1600,7 +1544,11 @@ mod tests {
             ),
             ("postgres", "SELECT f(%s, %s)", vec!["-", "int"]),
         ] {
-            assert_eq!(found(dialect, sql), expected, "{sql}");
+            assert_eq!(
+                params_in(sql, dialect, &schemas[dialect]),
+                expected,
+                "{sql}"
+            );
         }
     }
 

@@ -26,21 +26,23 @@ ALTER TABLE users ADD COLUMN email TEXT;
 schema = ["schema.sql", "renames.sql"]
 ```
 
-## Table
+## Relations and columns
+
+A table.
 
 ```python
 q = "--sql\nSELECT 1 FROM ord<CURSOR>ers"
 # definition: schema.sql:2 orders
 ```
 
-## View
+A view.
 
 ```python
 q = "--sql\nSELECT 1 FROM user_na<CURSOR>mes"
 # definition: schema.sql:3 user_names
 ```
 
-## Column
+A column.
 
 ```python
 q = "--sql\nSELECT o.tot<CURSOR>al FROM orders o"
@@ -230,7 +232,7 @@ q = "--sql\nSELECT s.<CURSOR>n FROM (SELECT user_id, total FROM orders) s (n)"
 # definition: query n
 ```
 
-### Renamed column
+### Hidden by a column alias list
 
 ```python
 q = "--sql\nSELECT s.<CURSOR>user_id FROM (SELECT user_id, total FROM orders) s (n)"

@@ -3,7 +3,10 @@
 `nullable-mismatch` reports a row field that is not optional for a column that can be
 NULL; `redundant-optional` (opt-in) reports an optional field for a column that cannot be.
 
-## A non-optional field for a nullable column
+## Nullable columns against row types
+
+Unless a section says otherwise, the queries read a `users` table whose `name` can be
+NULL and `nick` cannot.
 
 ```toml
 [tool.sqlty]
@@ -15,6 +18,8 @@ schema = "schema.sql"
 ```sql
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, nick TEXT NOT NULL);
 ```
+
+### A non-optional field for a nullable column
 
 ```python
 from typing import TypedDict
@@ -29,51 +34,26 @@ class User(TypedDict):
 q = SQL[User]("--sql\nSELECT id, name, nick FROM users")
 ```
 
-## Optional fields are accepted
+### Optional fields, dataclasses, NamedTuples, Pydantic models and helpers
 
 `T | None` and `Optional[T]` fit a nullable column, and also a column that cannot be
 NULL: a wider annotation is not an error, only `redundant-optional` reports it.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, nick TEXT NOT NULL);
-```
-
 ```python
-from typing import Optional, TypedDict
+from dataclasses import dataclass
+from typing import Annotated, LiteralString, NamedTuple, Optional, TypedDict
+
+from pydantic import BaseModel
+
 from sqlty import SQL
 
-class User(TypedDict):
+
+class Wide(TypedDict):
     id: int | None
     name: Optional[str]
     nick: str | None
 
-q = SQL[User]("--sql\nSELECT id, name, nick FROM users")
-# error:
-```
-
-## Dataclasses, NamedTuples and Pydantic models
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-```
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
+q = SQL[Wide]("--sql\nSELECT id, name, nick FROM users")
 
 @dataclass
 class User:
@@ -82,11 +62,6 @@ class User:
 
 # error: [nullable-mismatch] "User.name is str but query column 'name' can be NULL"
 q = SQL[User]("--sql\nSELECT id, name FROM users")
-```
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
 
 class Row(NamedTuple):
     id: int
@@ -94,11 +69,6 @@ class Row(NamedTuple):
 
 # error: [nullable-mismatch] "Row.name is str but query column 'name' can be NULL"
 q = SQL[Row]("--sql\nSELECT id, name FROM users")
-```
-
-```python
-from pydantic import BaseModel
-from sqlty import SQL
 
 class Model(BaseModel):
     id: int
@@ -106,14 +76,19 @@ class Model(BaseModel):
 
 # error: [nullable-mismatch] "Model.name is str but query column 'name' can be NULL"
 q = SQL[Model]("--sql\nSELECT id, name FROM users")
+
+
+# A helper row type.
+def fetch[T](query: Annotated[LiteralString, SQL], row: type[T]) -> list[T]:
+    raise NotImplementedError
+
+
+# error: [nullable-mismatch] "tuple[int, str] item 1 is str but query column 'name' can be NULL"
+rows = fetch("SELECT id, name FROM users", tuple[int, str])
+rows = fetch("SELECT id, name FROM users", tuple[int, str | None])
 ```
 
-## Outer joins
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
+### Outer joins
 
 `schema.sql`:
 
@@ -134,43 +109,11 @@ class UserPost(TypedDict):
 q = SQL[UserPost]("--sql\nSELECT u.name, p.title FROM users u LEFT JOIN posts p ON p.user_id = u.id")
 ```
 
-## Unknown nullability is never reported
-
-Casts with no schema carry no nullability, so they are neither optional nor reported.
+### Fields typed Any are never reported
 
 ```toml
-[tool.sqlty]
-
 [tool.sqlty.rules]
 redundant-optional = "error"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: int
-    name: str | None
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## Fields typed Any are never reported
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-redundant-optional = "error"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -185,23 +128,14 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 # error:
 ```
 
-## redundant-optional
+### redundant-optional
 
 Strict mode: enable the rule to flag `| None` on columns that cannot be NULL. It stays
 off unless enabled.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 redundant-optional = "warn"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -216,20 +150,11 @@ class User(TypedDict):
 q = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
-## Switching nullable-mismatch off
+### Switching nullable-mismatch off
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 nullable-mismatch = "ignore"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -244,20 +169,11 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 # error:
 ```
 
-## Lowering the severity of nullable-mismatch
+### Lowering the severity of nullable-mismatch
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 nullable-mismatch = "warn"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```python
@@ -272,43 +188,12 @@ class User(TypedDict):
 q = SQL[User]("--sql\nSELECT id, name FROM users")
 ```
 
-## Helper row types
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-```
-
-```python
-from typing import Annotated, LiteralString
-
-from sqlty import SQL
-
-
-def fetch[T](query: Annotated[LiteralString, SQL], row: type[T]) -> list[T]:
-    raise NotImplementedError
-
-
-# error: [nullable-mismatch] "tuple[int, str] item 1 is str but query column 'name' can be NULL"
-rows = fetch("SELECT id, name FROM users", tuple[int, str])
-rows = fetch("SELECT id, name FROM users", tuple[int, str | None])
-```
-
-## A row type shared by queries
+### A row type shared by queries
 
 `redundant-optional` reports a field only when no query that loads the row type can
 return NULL for it.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 redundant-optional = "error"
 ```
@@ -337,6 +222,29 @@ mine = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s", 
 any_ = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s OR owner_id IS NULL", Coupon)
 # error: [redundant-optional] "Mine.owner_id is int | None but query column 'owner_id' is never NULL"
 only = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s", Mine)
+```
+
+## Unknown nullability is never reported
+
+Casts with no schema carry no nullability, so they are neither optional nor reported.
+
+```toml
+[tool.sqlty]
+
+[tool.sqlty.rules]
+redundant-optional = "error"
+```
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+
+class User(TypedDict):
+    id: int
+    name: str | None
+
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# error:
 ```
 
 ## Parameters follow the argument at the call site
@@ -378,6 +286,36 @@ def lookup(maybe: str | None) -> None:
     # error: [json-shape-mismatch] "Row.doc is Doc but query column 'doc' builds JSON that does not fit: doc.key can be null but is declared str"
     # error: [nullable-mismatch] "Row.key is str but query column 'key' can be NULL"
     optional = fetch_one("SELECT %(key)s::TEXT AS key, jsonb_build_object('id', u.id, 'key', %(key)s::TEXT) AS doc FROM users u", Row, key=maybe)
+```
+
+### JSON members
+
+A bound argument is non-null inside the JSON a query builds too, and a query that binds
+one elsewhere keeps its JSON shape.
+
+```python
+from typing import Annotated, LiteralString, TypedDict
+from sqlty import SQL
+
+def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /, **params: object) -> T: ...
+
+class Doc(TypedDict):
+    key: str
+
+class Row(TypedDict):
+    doc: Doc
+    keys: list[str]
+
+class Ids(TypedDict):
+    doc: dict[str, int]
+    ids: list[int]
+
+def lookup(maybe: str | None) -> None:
+    bound = fetch_one("SELECT jsonb_build_object('key', %(key)s::TEXT) AS doc, jsonb_build_array(%(key)s::TEXT) AS keys FROM users u", Row, key="x")
+    # error: [json-shape-mismatch] "Row.doc is Doc but query column 'doc' builds JSON that does not fit: doc.key can be null but is declared str"
+    # error: [json-shape-mismatch] "Row.keys is list[str] but query column 'keys' builds JSON that does not fit: keys[] can be null but is declared str"
+    optional = fetch_one("SELECT jsonb_build_object('key', %(key)s::TEXT) AS doc, jsonb_build_array(%(key)s::TEXT) AS keys FROM users u", Row, key=maybe)
+    ids = fetch_one("SELECT jsonb_build_object('id', u.id) AS doc, jsonb_build_array(u.id) AS ids FROM users u WHERE u.name = %(name)s", Ids, name="x")
 ```
 
 ### From `P` of `SQL[R, P]` and the driver call
@@ -550,7 +488,8 @@ def insert(owner_id: int, maybe: int | None) -> None:
 An argument annotated with a `NewType`, or a constant made by one, has the type of its
 supertype, so it excludes `None` as that does, whether the `NewType` is defined in the
 module, through another `NewType`, or imported from a checked module. A function of the module named `NewType`
-is not `typing.NewType`.
+is not `typing.NewType`. An argument annotated with a type alias has the type the alias
+stands for.
 
 ```toml
 [tool.sqlty]
@@ -591,7 +530,7 @@ ADMIN = OwnerId(1)
 
 ```python
 import typing as t
-from typing import NamedTuple, NewType
+from typing import NamedTuple, NewType, Optional, TypeAlias
 from uuid import UUID
 
 import ids
@@ -631,6 +570,24 @@ def coalesce(local: LocalId, imported: OwnerId, ref: Ref) -> None:
     fetch_all("SELECT coalesce(ref, %(ref)s) AS ref FROM items", RefRow, ref=ref)
     # error: [param-type-mismatch] "parameter 'ref' expects uuid.UUID, got int"
     fetch_all("SELECT coalesce(ref, %(ref)s) AS ref FROM items", RefRow, ref=imported)
+
+# An argument annotated with a type alias has the type the alias stands for.
+UserId = int
+Typed: TypeAlias = int
+type Stated = int
+Maybe = int | None
+Older = Optional[int]
+Wrapped = NewType("Wrapped", UserId)
+
+def aliased(user: UserId, typed: Typed, stated: Stated, wrapped: Wrapped, maybe: Maybe, older: Older) -> None:
+    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=user)
+    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=typed)
+    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=stated)
+    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=wrapped)
+    # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
+    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=maybe)
+    # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
+    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=older)
 ```
 
 #### What is not a `NewType`
@@ -963,37 +920,6 @@ def named(uuid: uuid.UUID) -> None:
 
 def generic[Tried](tried: Tried) -> None:
     fetch_all("SELECT ref FROM items WHERE ref = %(ref)s", RefRow, ref=tried)
-```
-
-#### Type aliases
-
-An argument annotated with a type alias has the type the alias stands for.
-
-```python
-from typing import NamedTuple, NewType, Optional, TypeAlias
-
-from db import fetch_all
-
-UserId = int
-Typed: TypeAlias = int
-type Stated = int
-Maybe = int | None
-Older = Optional[int]
-Wrapped = NewType("Wrapped", UserId)
-
-class Row(NamedTuple):
-    id: int
-    owner_id: int
-
-def insert(user: UserId, typed: Typed, stated: Stated, wrapped: Wrapped, maybe: Maybe, older: Older) -> None:
-    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=user)
-    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=typed)
-    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=stated)
-    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=wrapped)
-    # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
-    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=maybe)
-    # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
-    fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=older)
 ```
 
 #### Driver calls and t-strings

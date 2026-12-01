@@ -1,14 +1,9 @@
-// TypeScript in the playground: the checks of @sqlty/eslint-plugin (core.js, copied from
-// npm/eslint-plugin by `make playground`) on the `sql` tagged templates of the source. ESLint
-// reads templates from a TypeScript syntax tree; this reads them with a scanner that skips
-// comments and strings, enough for the examples a playground holds.
-import { check, drivers, tsType } from "./core.js";
+import { check, compose, drivers, tsType } from "./core.js";
 
 export { drivers, tsType };
 
 const IDENTIFIER = /[\w$.]/;
 
-/** The tagged templates of `source` whose tag is `tag`, as `check` takes them. */
 export function templates(source, tag = "sql") {
   const found = [];
   let i = 0;
@@ -36,7 +31,6 @@ function string(source, i) {
   return i + 1;
 }
 
-/** The template starting at the backtick at `i`: its texts, interpolations and end. */
 function read(source, i) {
   const quasis = [];
   const expressions = [];
@@ -56,7 +50,6 @@ function read(source, i) {
   return { quasis, expressions, end: i + 1 };
 }
 
-/** The offset of the `}` that closes the interpolation from `i`. */
 function closing(source, i) {
   for (let depth = 0; i < source.length; i++) {
     const c = source[i];
@@ -68,7 +61,6 @@ function closing(source, i) {
   return i;
 }
 
-/** The tag of the template at `i` and its `<...>`, when it has one. */
 function tagOf(source, i) {
   let end = i;
   let typeArguments;
@@ -89,10 +81,6 @@ function tagOf(source, i) {
   return { name: source.slice(start, end), tag: { start, end }, typeArguments };
 }
 
-/**
- * What the plugin reports on `source`, as the playground lists diagnostics, and each query
- * it checked: `settings` as `check` takes them.
- */
 export function lint(source, settings) {
   const diagnostics = [];
   const queries = [];
@@ -115,4 +103,8 @@ export function lint(source, settings) {
     queries.push({ line: line(template.tag.start), sql: found.sql, type: found.type, columns: found.columns ?? [], params: found.params ?? [] });
   }
   return { diagnostics, queries };
+}
+
+export function queries(source, dialect) {
+  return templates(source).map(({ quasis, expressions }) => compose(quasis, expressions, dialect));
 }

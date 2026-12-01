@@ -27,29 +27,15 @@ f = SQL("--sql\nWITH d AS (DELETE FROM users RETURNING id) SELECT id FROM d")
 g = SQL("--sql\nWITH u AS (UPDATE users SET name = 'x' RETURNING id) SELECT id FROM u")
 # error: [missing-where] "`DELETE` without `WHERE` removes every row of `public.users`: add a `WHERE`, or `WHERE true` to mean it"
 h = SQL("--sql\ndelete from public.users")
-```
 
-Any `WHERE` is the opt-in:
-
-```python
-from sqlty import SQL
-
-a = SQL("--sql\nDELETE FROM sessions WHERE true")
-b = SQL("--sql\nUPDATE users SET name = 'x' WHERE id = 1")
-c = SQL("--sql\nWITH d AS (DELETE FROM users WHERE id = 1 RETURNING id) SELECT id FROM d")
-d = SQL("--sql\nSELECT 1")
-e = SQL("--sql\nINSERT INTO users (id) VALUES (1)")
-f = SQL("--sql\nEXPLAIN DELETE FROM sessions")
-# error:
-```
-
-Ignored by a comment:
-
-```python
-from sqlty import SQL
-
-a = SQL("--sql\nDELETE FROM sessions")  # sqlty: ignore[missing-where]
-# error:
+# Any `WHERE` is the opt-in, and a comment can ignore the rule:
+i = SQL("--sql\nDELETE FROM sessions WHERE true")
+j = SQL("--sql\nUPDATE users SET name = 'x' WHERE id = 1")
+k = SQL("--sql\nWITH d AS (DELETE FROM users WHERE id = 1 RETURNING id) SELECT id FROM d")
+l = SQL("--sql\nSELECT 1")
+m = SQL("--sql\nINSERT INTO users (id) VALUES (1)")
+n = SQL("--sql\nEXPLAIN DELETE FROM sessions")
+o = SQL("--sql\nDELETE FROM sessions")  # sqlty: ignore[missing-where]
 ```
 
 ## A `.sql` file of named queries

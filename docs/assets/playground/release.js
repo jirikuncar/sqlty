@@ -1,10 +1,6 @@
-// Released engines, from the @sqlty/wasm tarballs on the npm registry, checked against the
-// integrity the registry lists: each with its own `engine.js`, which speaks its module's
-// exports. The playground runs its own build otherwise: that of main.
 const REGISTRY = "https://registry.npmjs.org/@sqlty/wasm";
 const RELEASE = /^\d+\.\d+\.\d+$/;
 
-// The released versions, newest first.
 export async function versions() {
   const found = await json(REGISTRY, { headers: { Accept: "application/vnd.npm.install-v1+json" } });
   return Object.values(found.versions)
@@ -13,7 +9,6 @@ export async function versions() {
     .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
 }
 
-// The `sqlty_wasm.wasm` of the release `version`, and the `engine.js` that loads it.
 export async function released(version) {
   if (!RELEASE.test(version)) throw new Error(`${version} is not a release`);
   const { dist } = await json(`${REGISTRY}/${version}`);
@@ -27,7 +22,6 @@ export async function released(version) {
   return { wasm: entry(tar, "package/sqlty_wasm.wasm"), engine: new TextDecoder().decode(entry(tar, "package/engine.js")) };
 }
 
-// The file `name` of a tar archive.
 export function entry(tar, name) {
   const field = (header, start, length) => new TextDecoder().decode(header.subarray(start, start + length)).replace(/\0.*$/s, "");
   for (let at = 0; at + 512 <= tar.length; ) {

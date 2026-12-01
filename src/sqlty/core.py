@@ -315,7 +315,7 @@ def fix_source(source: str | ParsedSource, settings: Settings = DEFAULT) -> str:
 def check_source(
     source: str | ParsedSource, settings: Settings = DEFAULT, *, row_usage: RowUsage | None = None
 ) -> list[Diagnostic]:
-    """Check Python source for SQL type issues.
+    """The diagnostics ``sqlty check`` reports for ``source``, without importing or running it.
 
     A column that can be NULL infers as ``T | None`` (``narrow-type`` compares against
     that), and ``nullable-mismatch`` reports a row field that does not admit ``None`` for it.
@@ -433,7 +433,6 @@ def breaking_source(
         for d in check_source(parsed, against)
         if (d.get("line"), d["rule"], d["message"]) not in own
         and d["rule"] not in CODE_RULES
-        # An annotation wider than the rows still reads them.
         and d["rule"] not in {"stale-type", "redundant-optional", "redundant-literal"}
     ]
 
@@ -443,8 +442,9 @@ class Completion(NamedTuple):
 
     ``kind`` is ``table``, ``view``, ``cte``, ``column``, ``join`` for a table a
     foreign key links to one in scope, its ``ON`` clause included, ``function``,
-    ``keyword``, or ``result`` for a select item an ``ORDER BY`` or ``GROUP BY`` key names
-    by alias or position; ``detail`` the schema of a relation or function, the alias (or
+    ``keyword``, ``result`` for a select item an ``ORDER BY`` or ``GROUP BY`` key names
+    by alias or position, or ``value`` for a string the column a string literal is compared
+    with or written to holds; ``detail`` the schema of a relation or function, the alias (or
     table) of a column, a built-in function's first overload, a result's select item, or
     the snippet a clause skeleton inserts (``${1:name}`` is a tab stop, as in LSP).
     """
@@ -473,7 +473,7 @@ def complete_source(
     *,
     limit: int = 200,
 ) -> Completions | None:
-    r"""The table, column and function names and the keywords that complete at 1-based ``line`` and ``column`` of ``source``.
+    r"""The table, column and function names, keywords and column values that complete at 1-based ``line`` and ``column`` of ``source``.
 
     ``column`` counts characters, as ``sqlty check --output-format json`` does. The cursor
     must be in a query ``check`` reads: a ``--sql`` marked string, the argument of
@@ -563,7 +563,6 @@ def _index(settings: Settings) -> ModuleIndex | None:
 
 
 def _typed(source: str, original: str, settings: Settings) -> str:
-    """``source`` with the JSON and parameter types ``settings`` asks for."""
     if settings.json_types == "typing.TypedDict" and source != original:
         source = _add_json_types(
             source,
@@ -584,7 +583,6 @@ def _typed(source: str, original: str, settings: Settings) -> str:
 
 
 def _helper_starts(parsed: ParsedSource, settings: Settings) -> list[int]:
-    """The byte offsets of the string literals helper calls pass as their query."""
     return [start for _, _, _, start in helper_sites(parsed, settings.helpers) if start is not None]
 
 

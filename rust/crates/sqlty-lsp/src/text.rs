@@ -1,9 +1,6 @@
-//! Byte offsets of the checker against the positions of the protocol.
-
 use lsp_types::{Position, PositionEncodingKind, Range, TextEdit};
 use sqlty_python::utf16::Utf16;
 
-/// Where each line of a text starts, to turn byte offsets into positions and back.
 pub(crate) struct LineIndex<'a> {
     text: &'a str,
     starts: Vec<usize>,
@@ -70,7 +67,6 @@ impl<'a> LineIndex<'a> {
     }
 }
 
-/// One edit that turns `old` into `new`: the span between their common prefix and suffix.
 pub(crate) fn diff(old: &str, new: &str, index: &LineIndex<'_>) -> Option<TextEdit> {
     if old == new {
         return None;

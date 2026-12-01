@@ -70,7 +70,6 @@ end
 
 
 def npm(version: str, binaries: Path, out: Path) -> list[Path]:
-    """Write the ``@sqlty/cli`` and ``sqlty`` packages and one package per platform to ``out``."""
     main = json.loads((ROOT / "npm/sqlty/package.json").read_text())
     written = []
     for target, (platform, arch) in TARGETS.items():
@@ -100,7 +99,6 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
         main["optionalDependencies"][name] = version
         written.append(package)
     main["version"] = version
-    # The unscoped name holds a place for when npm grants it.
     for name in ("@sqlty/cli", "sqlty"):
         package = out / name
         shutil.copytree(ROOT / "npm/sqlty", package)
@@ -112,7 +110,6 @@ def npm(version: str, binaries: Path, out: Path) -> list[Path]:
 
 
 def homebrew(version: str, tarballs: Path) -> str:
-    """The Homebrew formula of the release ``version``."""
     stanzas = {}
     for target, (platform, arch) in TARGETS.items():
         if platform == "win32":

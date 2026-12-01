@@ -29,13 +29,25 @@ SELECT id FROM orders WHERE status = %s AND priority = %s AND status = ANY(%s)
 -- params: 3: list[str] (ARRAY<TEXT>)
 ```
 
-## An arbitrary str argument is accepted
+## Arguments checked against a column's values
+
+An arbitrary `str` argument is accepted. A complex number, a list of only `None` and
+a dict with a key that is not a string give nothing to compare; a negated `bool` is
+an `int` and a set is a list.
+
+`P` of `SQL[R, P]` that annotates a parameter `Literal[...]` with a value its column never
+holds is reported: the database rejects the write, or the comparison matches no row. A
+`Literal` that keeps one value of the column, and a `str`, are accepted. A parameter
+also compared with a constant, or by another operator than `=` and `IN`, may hold
+other values: it is not judged.
 
 ```python
-from typing import Annotated, LiteralString
+from typing import Annotated, Any, Literal, LiteralString, TypedDict
 from sqlty import SQL
 
 def fetch_all[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...], form: type[T], /) -> list[T]: ...
+
+def fetch_any[T](query: Annotated[LiteralString, SQL], params: Any, form: type[T], /) -> list[T]: ...
 
 def by_status(status: str, priority: int) -> list[int]:
     return fetch_all("SELECT id FROM orders WHERE status = %s AND priority = %s", (status, priority), int)
@@ -45,68 +57,33 @@ known = fetch_all("SELECT id FROM orders WHERE status = %s", ("paid",), int)
 unlisted = fetch_all("SELECT id FROM orders WHERE status = %s", ("unknown",), int)
 # error: [param-type-mismatch] "parameter 1 expects str, got bytes"
 wrong = fetch_all("SELECT id FROM orders WHERE status = %s", (b"paid",), int)
-```
 
-## Arguments of no checked type
-
-A complex number, a list of only `None` and a dict with a key that is not a string give
-nothing to compare; a negated `bool` is an `int` and a set is a list.
-
-```python
-from typing import Annotated, Any, LiteralString
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString, SQL], params: Any, form: type[T], /) -> list[T]: ...
-
-a = fetch_all("SELECT id FROM orders WHERE priority = %s", (1j,), int)
-b = fetch_all("SELECT id FROM orders WHERE priority = %s", (-1j,), int)
-c = fetch_all("SELECT id FROM orders WHERE priority = %s", (-True,), int)
-d = fetch_all("SELECT id FROM orders WHERE priority = ANY(%s)", ({1, 2},), int)
-e = fetch_all("SELECT id FROM orders WHERE priority = ANY(%s)", ([None],), int)
-f = fetch_all("SELECT id FROM orders WHERE priority = %(p)s", {1: 2}, int)
-# error:
-```
-
-## A `Literal` parameter type outside the column's values
-
-`P` of `SQL[R, P]` that annotates a parameter `Literal[...]` with a value its column never
-holds is reported: the database rejects the write, or the comparison matches no row. A
-`Literal` that keeps one value of the column, and a `str`, are accepted.
-
-```python
-from typing import Literal, TypedDict
-from sqlty import SQL
+a = fetch_any("SELECT id FROM orders WHERE priority = %s", (1j,), int)
+b = fetch_any("SELECT id FROM orders WHERE priority = %s", (-1j,), int)
+c = fetch_any("SELECT id FROM orders WHERE priority = %s", (-True,), int)
+d = fetch_any("SELECT id FROM orders WHERE priority = ANY(%s)", ({1, 2},), int)
+e = fetch_any("SELECT id FROM orders WHERE priority = ANY(%s)", ([None],), int)
+f = fetch_any("SELECT id FROM orders WHERE priority = %(p)s", {1: 2}, int)
 
 class Refund(TypedDict):
     status: Literal["paid", "refunded"]
 
 # error: [params-type-mismatch] "tuple[Literal['refunded'], int] item 1 is Literal['refunded'] but query parameter 1 is never 'refunded'"
-a = SQL[tuple[int], tuple[Literal["refunded"], int]]("--sql\nSELECT id FROM orders WHERE status = %s AND priority = %s")
+lit_a = SQL[tuple[int], tuple[Literal["refunded"], int]]("--sql\nSELECT id FROM orders WHERE status = %s AND priority = %s")
 # error: [params-type-mismatch] "tuple[str, Literal[3, 4] | None] item 2 is Literal[3, 4] | None but query parameter 2 is never 4"
 # error: [params-type-mismatch] "tuple[str, Literal[3, 4] | None] item 2 is Literal[3, 4] | None but query parameter 2 is not nullable"
-b = SQL[tuple[()], tuple[str, Literal[3, 4] | None]]("--sql\nUPDATE orders SET status = %s, priority = %s WHERE id = 1")
+lit_b = SQL[tuple[()], tuple[str, Literal[3, 4] | None]]("--sql\nUPDATE orders SET status = %s, priority = %s WHERE id = 1")
 # error: [params-type-mismatch] "Refund.status is Literal['paid', 'refunded'] but query parameter 'status' is never 'refunded'"
-c = SQL[tuple[int], Refund]("--sql\nSELECT id FROM orders WHERE status = %(status)s")
-d = SQL[tuple[int], tuple[Literal["paid", "pending"], Literal[1] | None, str]]("--sql\nSELECT id FROM orders WHERE status = %s AND priority = %s AND status = %s")
-```
-
-### Only where the column limits the parameter
-
-A parameter also compared with a constant, or by another operator than `=` and `IN`, may
-hold other values: it is not judged.
-
-```python
-from typing import Literal, TypedDict
-from sqlty import SQL
+lit_c = SQL[tuple[int], Refund]("--sql\nSELECT id FROM orders WHERE status = %(status)s")
+lit_d = SQL[tuple[int], tuple[Literal["paid", "pending"], Literal[1] | None, str]]("--sql\nSELECT id FROM orders WHERE status = %s AND priority = %s AND status = %s")
 
 class Filter(TypedDict):
     f: Literal["all", "paid"]
 
-# error:
-a = SQL[tuple[int], Filter]("--sql\nSELECT id FROM orders WHERE (%(f)s = 'all' OR status = %(f)s)")
-b = SQL[tuple[int], tuple[Literal["m"]]]("--sql\nSELECT id FROM orders WHERE status > %s")
-c = SQL[tuple[int], tuple[Literal["x"]]]("--sql\nSELECT id FROM orders WHERE status <> %s")
-d = SQL[tuple[str], tuple[Literal["unknown"]]]("--sql\nSELECT COALESCE(status, %s) FROM orders")
+lit_e = SQL[tuple[int], Filter]("--sql\nSELECT id FROM orders WHERE (%(f)s = 'all' OR status = %(f)s)")
+lit_f = SQL[tuple[int], tuple[Literal["m"]]]("--sql\nSELECT id FROM orders WHERE status > %s")
+lit_g = SQL[tuple[int], tuple[Literal["x"]]]("--sql\nSELECT id FROM orders WHERE status <> %s")
+lit_h = SQL[tuple[str], tuple[Literal["unknown"]]]("--sql\nSELECT COALESCE(status, %s) FROM orders")
 ```
 
 ### A TypedDict of another module

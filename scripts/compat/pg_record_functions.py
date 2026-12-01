@@ -1,15 +1,3 @@
-"""The columns of PostgreSQL's built-in functions that return `record` through OUT parameters.
-
-Reads `pg_proc` on a live server and writes
-`rust/crates/sqlty-sql/src/analyzer/pg_record_functions.rs`, which types
-`SELECT * FROM pg_stat_file('x')` and the like. A function whose overloads return
-different columns, or a column sqlty has no SQL type for, is left out, and so are the
-ones `table_functions.rs` reads itself.
-
-    SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres \\
-        uv run python scripts/compat/pg_record_functions.py
-"""
-
 from __future__ import annotations
 
 import json

@@ -5,10 +5,6 @@ import { join, resolve } from "node:path";
 
 import { downloadAndUnzipVSCode } from "@vscode/test-electron";
 
-/**
- * `runTests` always passes `--disable-workspace-trust`, so this launches VS Code itself: with
- * trust enabled and no prompt, the fixture opens in Restricted Mode.
- */
 async function main(): Promise<void> {
   const executable = await downloadAndUnzipVSCode();
   const profile = mkdtempSync(join(tmpdir(), "sqlty-restricted-"));

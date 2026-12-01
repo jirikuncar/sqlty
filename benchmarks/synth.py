@@ -20,9 +20,6 @@ from pathlib import Path
 PKG = "bigapp"
 STATUSES = ("new", "active", "closed")
 
-# Every kind exercises one analysis feature. ``{t}``/``{p}`` are the table and its
-# parent table, ``{v}``/``{f}`` a view and a function over ``{t}``.
-# Each entry: (name, sql, row, params) where ``row`` is a ``(style, fields)`` pair.
 KINDS: list[tuple[str, str, list[tuple[str, str]] | None, str | None]] = [
     (
         "join",
@@ -122,7 +119,6 @@ KINDS: list[tuple[str, str, list[tuple[str, str]] | None, str | None]] = [
     ),
 ]
 
-# Row-type styles: how the fields become a Python type.
 STYLES = ("typeddict", "dataclass", "tuple", "tuple", "helper", "execute", "execute", "bare")
 
 
@@ -135,7 +131,6 @@ ALTER TABLE app.t0002 DROP COLUMN name;
 
 
 def schema_sql(tables: int, seed: int = 0) -> str:
-    """Schema of ``tables`` tables with ALTERs, views, enums, CHECKs and functions."""
     rng = random.Random(seed)
     out = [
         "CREATE SCHEMA app;",
@@ -176,7 +171,6 @@ def schema_sql(tables: int, seed: int = 0) -> str:
 
 
 def unresolved_alter_schema(tables: int = 2000) -> str:
-    """The known schema-load case: tables, then ALTERs on tables that do not exist."""
     out = [
         f"CREATE TABLE t{i} (id integer PRIMARY KEY, name text NOT NULL);" for i in range(tables)
     ]
@@ -185,7 +179,6 @@ def unresolved_alter_schema(tables: int = 2000) -> str:
 
 
 def _row_type(style: str, name: str, fields: list[tuple[str, str]]) -> tuple[str, str]:
-    """Class definition (may be empty) and the type expression for a row."""
     if style == "typeddict":
         body = "\n".join(f"    {f}: {t}" for f, t in fields)
         return f"class {name}(TypedDict):\n{body}\n\n", name
@@ -196,7 +189,6 @@ def _row_type(style: str, name: str, fields: list[tuple[str, str]]) -> tuple[str
 
 
 def _query(rng: random.Random, tables: int, n: int, idx: int) -> tuple[str, str]:
-    """One query as ``(class_defs, statement)``."""
     kind, sql, fields, params = KINDS[rng.randrange(len(KINDS))]
     i = rng.randrange(1, tables)
     sql = sql.format(t=f"t{i:04d}", p=f"t{i - 1:04d}", v=f"v{i:04d}", f=f"f{i:04d}")
@@ -254,7 +246,6 @@ def generate(
         "def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /, **params: object) -> list[T]: ...\n\n\n"
         "def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...] | dict[str, object] = (), /) -> None: ...\n"
     )
-    # Spread the queries over a random subset of the files; the rest hold plain code.
     per_file = [0] * files
     for _ in range(queries):
         per_file[rng.randrange(files)] += 1
@@ -266,7 +257,6 @@ def generate(
 
 
 def write_module(path: str | Path, *, queries: int, tables: int, seed: int = 7) -> None:
-    """One module of ``queries`` queries, for a project ``generate`` wrote."""
     Path(path).write_text(_module(random.Random(seed), tables, 99_999, queries))
 
 
@@ -293,7 +283,6 @@ def _module(rng: random.Random, tables: int, n: int, queries: int) -> str:
 
 
 def _write_sql_files(folder: Path, rng: random.Random, files: int, tables: int) -> None:
-    """aiosql query files of three queries each, from the kinds without parameters."""
     kinds = [(name, sql) for name, sql, _fields, params in KINDS if params is None]
     folder.mkdir(parents=True, exist_ok=True)
     for n in range(files):

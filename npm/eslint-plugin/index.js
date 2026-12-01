@@ -46,6 +46,59 @@ function tagName(node) {
   return node.type === "ThisExpression" ? "this" : undefined;
 }
 
+const VALUES = new Set(["CatchClause", "FunctionName", "Parameter", "Variable"]);
+
+/** The one declaration of type `name`, `undefined` for a global such as `Date`, `null` for a merged one. */
+function declaration(name, sourceCode) {
+  for (let scope = sourceCode.getScope(name); scope; scope = scope.upper) {
+    const defs = scope.set.get(name.name)?.defs.filter((def) => !VALUES.has(def.type));
+    if (defs?.length) return defs.length === 1 ? defs[0].node : null;
+  }
+}
+
+/**
+ * The text of type `node` with the type aliases and interfaces of the file it names written
+ * out, comments blanked; `undefined` when it names a type this file does not spell out, such
+ * as an import.
+ */
+function expand(node, sourceCode, text, seen = new Set()) {
+  if (node.type === "TSQualifiedName") return undefined;
+  if (node.type === "TSTypeReference" && !node.typeArguments && node.typeName.type === "Identifier") {
+    const declared = declaration(node.typeName, sourceCode);
+    if (declared === null) return undefined;
+    if (declared && !seen.has(declared)) {
+      const alias = declared.type === "TSTypeAliasDeclaration";
+      const plain = declared.type === "TSInterfaceDeclaration" && !declared.extends?.length && !declared.typeParameters;
+      if (!alias && !plain) return undefined;
+      const body = alias ? declared.typeAnnotation : declared.body;
+      const inner = expand(body, sourceCode, text, new Set(seen).add(declared));
+      const grouped = node.parent.type === "TSArrayType" && /^TS(Union|Intersection)Type$/.test(body.type);
+      return grouped && inner !== undefined ? `(${inner})` : inner;
+    }
+  }
+  const children = (sourceCode.visitorKeys[node.type] ?? [])
+    .flatMap((key) => node[key] ?? [])
+    .sort((a, b) => a.range[0] - b.range[0]);
+  let written = "";
+  let at = node.range[0];
+  for (const child of children) {
+    const inner = expand(child, sourceCode, text, seen);
+    if (inner === undefined) return undefined;
+    written += text.slice(at, child.range[0]) + inner;
+    at = child.range[1];
+  }
+  return written + text.slice(at, node.range[1]);
+}
+
+/** The source of `sourceCode` with its comments as spaces, so offsets stay. */
+function uncommented(sourceCode) {
+  let text = sourceCode.text;
+  for (const { range: [start, end] } of sourceCode.getAllComments()) {
+    text = text.slice(0, start) + " ".repeat(end - start) + text.slice(end);
+  }
+  return text;
+}
+
 const checkSql = {
   meta: {
     type: "problem",
@@ -103,7 +156,6 @@ const checkSql = {
       .map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`)
       .join("\n");
     const { sourceCode } = context;
-    // JavaScript has no type arguments to write.
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
     const targeted = (node) => {
       const name = tagName(node);
@@ -112,6 +164,7 @@ const checkSql = {
     const fragment = (node) =>
       (node.type === "TaggedTemplateExpression" && targeted(node.tag)) || (node.type === "CallExpression" && targeted(node.callee));
     let schema;
+    let text;
 
     return {
       TaggedTemplateExpression(node) {
@@ -122,7 +175,7 @@ const checkSql = {
         const template = {
           quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
           expressions: node.quasi.expressions.map(({ range: [start, end] }) => ({ start, end })),
-          typeArguments: written && { start: written.range[0], end: written.range[1], inner: sourceCode.getText(written.params[0]) },
+          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (text ??= uncommented(sourceCode))) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
         const found = check(template, {

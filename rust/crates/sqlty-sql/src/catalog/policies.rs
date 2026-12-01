@@ -1,11 +1,3 @@
-//! PostgreSQL row-level security policies: `CREATE`, `ALTER` and `DROP POLICY`, and what
-//! they prove about the tenant a row belongs to.
-//!
-//! A policy that compares a column to a session value (`current_setting(...)`,
-//! `current_user`, `session_user` or a `tenancy.session-functions` call) names a tenant
-//! key. A table whose policies pin one for every command, with `FORCE ROW LEVEL SECURITY`,
-//! is scoped by the database: <https://www.postgresql.org/docs/17/ddl-rowsecurity.html>.
-
 use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
@@ -17,23 +9,17 @@ use super::names::fold;
 use crate::analyzer::fanout::{conjuncts, strip};
 use crate::analyzer::SqlDialect;
 
-/// A policy of a table, as `CREATE POLICY` and later `ALTER POLICY` leave it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Policy {
     name: String,
     restrictive: bool,
-    /// `None` for `ALL`.
     command: Option<CreatePolicyCommand>,
-    /// `TO PUBLIC`, or no `TO`: it applies to every role.
     public: bool,
     using: Option<Expr>,
     with_check: Option<Expr>,
-    /// The bytes of the latest `CREATE` or `ALTER POLICY` that set it.
     at: Range<usize>,
 }
 
-/// A `CREATE`, `ALTER` or `DROP POLICY` (by name), or a policy statement sqlparser does
-/// not read, which may let any row through.
 pub(super) enum Change {
     Create(CreatePolicy),
     Alter(AlterPolicy),
@@ -41,7 +27,6 @@ pub(super) enum Change {
     Unknown,
 }
 
-/// Applies a `CREATE`, `ALTER` or `DROP POLICY` to the policies of its table.
 pub(super) fn apply(
     policies: &mut Vec<Policy>,
     change: &Change,
@@ -106,7 +91,6 @@ fn is_public(to: Option<&[Owner]>) -> bool {
     })
 }
 
-/// PostgreSQL drops the policies that read a dropped column (`DROP COLUMN ... CASCADE`).
 pub(super) fn drop_column(policies: &mut Vec<Policy>, column: &str, dialect: SqlDialect) {
     policies.retain(|policy| {
         let reads = |expr: &Option<Expr>| {
@@ -120,7 +104,6 @@ pub(super) fn drop_column(policies: &mut Vec<Policy>, column: &str, dialect: Sql
     });
 }
 
-/// A policy follows a renamed column.
 pub(super) fn rename_column(policies: &mut [Policy], old: &str, new: &str, dialect: SqlDialect) {
     for expr in policies
         .iter_mut()
@@ -141,7 +124,6 @@ pub(super) fn rename_column(policies: &mut [Policy], old: &str, new: &str, diale
 }
 
 impl Policy {
-    /// The columns of `columns` its `USING` or `WITH CHECK` pins to a session value.
     pub(super) fn session_columns<'c>(
         &self,
         columns: &'c [String],
@@ -156,15 +138,10 @@ impl Policy {
     }
 }
 
-/// Whether the policies scope every command to a tenant key of `keys`: for `SELECT`,
-/// `INSERT`, `UPDATE` and `DELETE`, a restrictive policy for every role pins one, or each
-/// permissive one does (none at all denies every row). A row an `INSERT` or `UPDATE`
-/// writes passes `WITH CHECK`, or `USING` when the policy has none.
 pub(super) fn enforce(policies: &[Policy], keys: &[Vec<String>], functions: &[String]) -> bool {
     gaps(policies, keys, functions).is_empty()
 }
 
-/// A permissive policy that lets a command through for rows of any tenant.
 pub(super) struct Gap<'p> {
     pub policy: &'p Policy,
     pub command: CreatePolicyCommand,
@@ -172,8 +149,6 @@ pub(super) struct Gap<'p> {
     pub written: bool,
 }
 
-/// What keeps [`enforce`] from holding: for each command no restrictive policy scopes, the
-/// permissive policies that do not, in order.
 pub(super) fn gaps<'p>(
     policies: &'p [Policy],
     keys: &[Vec<String>],
@@ -185,7 +160,6 @@ pub(super) fn gaps<'p>(
         keys.iter()
             .any(|key| key.iter().all(|column| pinned.contains(column)))
     };
-    // `Some(written)` when the policy lets the command through for another tenant's rows.
     let gap = |policy: &Policy, command: CreatePolicyCommand| {
         let reads = !matches!(command, Insert) && !pins(policy.using.as_ref());
         let writes = matches!(command, Insert | Update)
@@ -218,23 +192,19 @@ pub(super) fn gaps<'p>(
 }
 
 impl Policy {
-    /// The policy's name, empty for one sqlparser could not read.
     pub(super) fn name(&self) -> &str {
         &self.name
     }
 
-    /// Whether it has a `WITH CHECK` of its own.
     pub(super) fn checks(&self) -> bool {
         self.with_check.is_some()
     }
 
-    /// The bytes of the latest statement that set it.
     pub(super) fn at(&self) -> Range<usize> {
         self.at.clone()
     }
 }
 
-/// The columns `expr` compares to a session value with `=` in a conjunct, folded.
 fn pinned(expr: &Expr, functions: &[String]) -> Vec<String> {
     conjuncts(expr)
         .into_iter()
@@ -257,7 +227,6 @@ fn column(expr: &Expr) -> Option<String> {
     last_ident(uncast(expr)).map(|ident| fold(ident, SqlDialect::Postgres))
 }
 
-/// The column a plain or qualified name reads: `org_id`, `t.org_id`.
 fn last_ident(expr: &Expr) -> Option<&Ident> {
     match expr {
         Expr::Identifier(ident) => Some(ident),
@@ -273,8 +242,6 @@ fn uncast(expr: &Expr) -> &Expr {
     }
 }
 
-/// `current_setting(...)`, `current_user`, `session_user`, or a call of a session
-/// function, cast or not, or alone in a scalar subquery (`(SELECT auth.uid())`).
 fn is_session(expr: &Expr, functions: &[String]) -> bool {
     match uncast(expr) {
         Expr::Function(function) => {

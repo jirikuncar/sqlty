@@ -1,11 +1,3 @@
-//! `textDocument/semanticTokens/full` and `/range`: the SQL tokens of the strings `sqlty
-//! check` reads, or of a `.sql` file's statements, answered on the protocol thread from the
-//! buffer's text and its last check. A range request reads only the queries it overlaps.
-//!
-//! Before the first check, or in a file without helper calls, the marked and wrapped
-//! strings are found from the text alone. A check that finds other helper strings asks the
-//! client to request the tokens again (`workspace/semanticTokens/refresh`).
-
 use lsp_types::{
     PositionEncodingKind, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens,
     SemanticTokensLegend,
@@ -21,8 +13,6 @@ use crate::completion::moved;
 use crate::text::LineIndex;
 use crate::{CompletionContext, Document};
 
-/// The token types and modifiers [`Highlight`] names, in legend order: indices already
-/// sent never change.
 const TYPES: [&str; 14] = [
     "keyword",
     "string",
@@ -48,9 +38,6 @@ pub(crate) fn legend() -> SemanticTokensLegend {
     }
 }
 
-/// The tokens of `document` that overlap `within` (all of them for `None`), one per line of
-/// each colored range: of its checked strings for a Python buffer, of its statements for a
-/// `.sql` one the project's `queries` name (others have no dialect to lex them by).
 pub(crate) fn tokens(
     document: &Document,
     encoding: &PositionEncodingKind,
@@ -110,8 +97,6 @@ pub(crate) fn tokens(
     }
 }
 
-/// What to color in the statements of a `.sql` file that overlap `within`, each with the
-/// comments before it.
 fn statements(
     text: &str,
     dialect: &str,
@@ -138,9 +123,6 @@ fn statements(
     found
 }
 
-/// What highlighting reads of `text` from its last check: the helper strings, moved with
-/// the edits since, the dialect and the import style. Before the first check: none,
-/// PostgreSQL and the default.
 pub(crate) fn reading(
     checked: Option<&(String, CompletionContext)>,
     text: &str,

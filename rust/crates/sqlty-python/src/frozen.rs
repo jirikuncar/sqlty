@@ -52,7 +52,6 @@ impl<V, S> From<HashMap<String, V, S>> for Frozen<V> {
     }
 }
 
-/// A later pair wins, as in a `HashMap`.
 impl<V> FromIterator<(String, V)> for Frozen<V> {
     fn from_iter<I: IntoIterator<Item = (String, V)>>(pairs: I) -> Self {
         let mut entries: Vec<(String, V)> = pairs.into_iter().collect();

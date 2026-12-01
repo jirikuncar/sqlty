@@ -10,7 +10,11 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## An unreadable ALTER TABLE
+## Statements the catalog cannot read
+
+An `ALTER TABLE` it cannot read leaves the table's shape unknown. An `ALTER` of a
+column that does not exist is one PostgreSQL rejects; the catalog skips the statement.
+An unreadable `CREATE TABLE` is skipped, so its table is unknown.
 
 `schema.sql`:
 
@@ -19,44 +23,22 @@ CREATE TABLE moved (id INTEGER);
 CREATE TABLE kept (id INTEGER);
 ALTER TABLE moved SET SCHEMA archive;
 ALTER TABLE kept OWNER TO app;
+CREATE TABLE t (a INTEGER);
+ALTER TABLE t ALTER COLUMN missing TYPE TEXT;
+CREATE TABLE broken (a INTEGER, b ??? );
 ```
 
 ```sql
 SELECT id FROM moved
 -- inferred: None
-```
 
-```sql
 SELECT id FROM kept
 -- inferred: tuple[int | None]
-```
 
-## An ALTER of a column that does not exist
-
-PostgreSQL rejects it; the catalog skips the statement.
-
-`schema.sql`:
-
-```sql
-CREATE TABLE t (a INTEGER);
-ALTER TABLE t ALTER COLUMN missing TYPE TEXT;
-```
-
-```sql
 SELECT a FROM t
 -- inferred: tuple[int | None]
-```
 
-## An unreadable CREATE TABLE is skipped
-
-`schema.sql`:
-
-```sql
-CREATE TABLE t (a INTEGER, b ??? );
-```
-
-```sql
-SELECT a FROM t
+SELECT a FROM broken
 -- inferred: None
 ```
 
@@ -83,9 +65,7 @@ DROP TABLE orders;
 ```sql
 SELECT * FROM users
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT total FROM shop.orders
 -- inferred: tuple[decimal.Decimal | None]
 ```

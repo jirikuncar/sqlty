@@ -5,7 +5,6 @@ import * as vscode from "vscode";
 
 import type { Rule } from "./commands";
 
-/** A `sqlty` to run: `command` with `args` before the subcommand. */
 export type Cli = { command: string; args: string[] };
 
 type Output = { stdout: string; stderr: string; code: number };
@@ -34,7 +33,6 @@ function run(
   });
 }
 
-/** The rules `sqlty rule` lists: `name  severity  description` a line. */
 export async function rules(cli: Cli): Promise<Rule[] | undefined> {
   try {
     const { stdout, code } = await run(cli, ["rule"]);
@@ -51,7 +49,6 @@ export async function rules(cli: Cli): Promise<Rule[] | undefined> {
   }
 }
 
-/** A position of `sqlty check --output-format json`: 1-based line and column. */
 type At = { line: number; column: number };
 
 type Found = {
@@ -64,10 +61,6 @@ type Found = {
   end?: At;
 };
 
-/**
- * `sqlty check` of each workspace folder, into `collection`: what the server does not check,
- * as it checks open files only. A file opened later is the server's again.
- */
 export async function checkWorkspace(
   cli: Cli,
   collection: vscode.DiagnosticCollection,
@@ -155,7 +148,6 @@ function diagnostic(found: Found): vscode.Diagnostic {
   return created;
 }
 
-/** Sets `sqlty.breaking.against` from a git ref, a snapshot or schema file, or a typed revision. */
 export async function breakingAgainst(): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (folder === undefined) {
@@ -207,7 +199,6 @@ export async function breakingAgainst(): Promise<void> {
   await config.update("breaking.against", against, vscode.ConfigurationTarget.Workspace);
 }
 
-/** The branches and tags of the repository at `cwd`, the last committed to first. */
 async function gitRefs(cwd: string): Promise<string[]> {
   const git = { command: "git", args: [] };
   const args = ["for-each-ref", "--format=%(refname)\t%(refname:short)", "--sort=-committerdate"];

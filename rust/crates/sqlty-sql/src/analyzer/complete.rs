@@ -45,7 +45,6 @@ use super::{parse, SchemaData, SqlDialect};
 use crate::catalog::{ColumnOf, Columns, RelationKind, RelationRef};
 use crate::signatures::Signature;
 
-/// The column name the cursor's word is replaced by, which no schema defines.
 pub(super) const PLACEHOLDER: &str = "__sqlty_cursor__";
 
 /// What a completion inserts.
@@ -68,6 +67,8 @@ pub enum CandidateKind {
     /// A result column an `ORDER BY` or `GROUP BY` key names by alias or position, whose
     /// detail is its select item.
     Result,
+    /// A string the compared or written column holds: an enum label or a `CHECK` constant.
+    Value,
 }
 
 /// One completion.
@@ -136,8 +137,8 @@ pub struct Completions {
 /// functions whose name starts with a typed word, O(log n + k) in each function catalog.
 /// In `ORDER BY` and `GROUP BY`, the aliases and positions of the select list come first,
 /// typed by one analysis of the statement before the clause. Then the keywords and clause
-/// skeletons that fit there. Nothing completes in a string
-/// or a comment.
+/// skeletons that fit there. In a string compared with a column or written to it, the
+/// strings the column holds, and nothing else; nothing completes in a comment.
 pub fn complete(
     query: &str,
     cursor: usize,
@@ -148,8 +149,12 @@ pub fn complete(
     let (dialect, schema) = super::route(query, dialect, schema);
     let dialect = SqlDialect::from_name(dialect);
     let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
-    let Some(before) = query.get(..cursor).and_then(lex) else {
-        return Completions::default();
+    let before = match query.get(..cursor).map(tokens) {
+        Some(Ok(before)) => before,
+        Some(Err(open)) if query[open..].starts_with('\'') => {
+            return values(query, open..cursor, dialect, schema, limit);
+        }
+        _ => return Completions::default(),
     };
     let Some((context, prefix)) = context(&before, cursor) else {
         let replace = word(&before, cursor);
@@ -180,19 +185,24 @@ pub fn complete(
                 Some(qualifier) => schema.relations_with_prefix(typed, Some(qualifier), limit + 1),
                 None => schema.visible_relations_with_prefix(typed, limit + 1),
             };
-            let mut found: Vec<Candidate> = relations
-                .into_iter()
-                .map(|relation| relation_candidate(relation, schema, dialect))
-                .collect();
+            let mut first = rustc_hash::FxHashSet::default();
             if qualifier.is_none() && rows && !join {
                 let selected =
                     selected_columns(&before[..before.len() - usize::from(!prefix.is_empty())]);
                 ranked = schema
-                    .relations_with_columns(&selected, typed, limit + 1)
+                    .relations_with_columns(&selected, &relations, typed, limit + 1)
                     .into_iter()
-                    .map(|(relation, _)| relation_candidate(relation, schema, dialect))
+                    .map(|(relation, _)| {
+                        first.insert(relation.name.key);
+                        relation_candidate(relation, schema, dialect)
+                    })
                     .collect();
             }
+            let mut found: Vec<Candidate> = relations
+                .into_iter()
+                .filter(|relation| !first.contains(relation.name.key))
+                .map(|relation| relation_candidate(relation, schema, dialect))
+                .collect();
             if join {
                 let scope = &before[..before.len() - usize::from(!prefix.is_empty())];
                 found.extend(joins(scope, typed, schema, dialect, limit + 1));
@@ -247,7 +257,6 @@ pub fn complete(
                 })
                 .filter(|candidate| matched(&candidate.label, typed, schema).is_some())
                 .collect();
-            // With nothing typed and several relations in scope, `alias.column` says whose it is.
             if blank && found.iter().any(|c| c.detail != found[0].detail) {
                 let tokens = lex(query).unwrap_or_default();
                 let quoted = quoted(&tokens);
@@ -268,8 +277,6 @@ pub fn complete(
     with_keywords(found, &before, typed, dialect, limit)
 }
 
-/// `found`, then up to `limit` in all the keywords that fit after `before` and start with
-/// `typed`, the word before the cursor.
 fn with_keywords(
     mut found: Completions,
     before: &[Tok],
@@ -301,7 +308,6 @@ fn with_keywords(
     found
 }
 
-/// A relation as a candidate.
 fn relation_candidate(
     relation: RelationRef<'_>,
     schema: &SchemaData,
@@ -322,7 +328,6 @@ fn relation_candidate(
     }
 }
 
-/// `ranked` in its own order, then the rest of `candidates` as [`finish`] orders them.
 fn finish_ranked(
     ranked: Vec<Candidate>,
     candidates: Vec<Candidate>,
@@ -349,9 +354,6 @@ fn finish_ranked(
     }
 }
 
-/// The unqualified names of the columns the select list before the trailing `FROM` of
-/// `tokens` reads: the last part of a dotted name, not a function, an alias, a type after
-/// `::`, a number or a keyword. Empty when the `FROM` follows no `SELECT` at its depth.
 fn selected_columns(tokens: &[Tok]) -> Vec<&str> {
     let Some(from) = tokens
         .last()
@@ -370,7 +372,6 @@ fn selected_columns(tokens: &[Tok]) -> Vec<&str> {
     let mut found = Vec::new();
     let mut subquery = None;
     for (i, tok) in list.iter().enumerate() {
-        // A subquery's names are its own.
         match subquery {
             Some(depth) if tok.depth > depth || tok.text != ")" => continue,
             Some(_) => {
@@ -410,7 +411,6 @@ fn selected_columns(tokens: &[Tok]) -> Vec<&str> {
     found
 }
 
-/// Words of a select list that are no column, or after which a column may follow.
 const SELECT_WORDS: [&str; 32] = [
     "SELECT",
     "DISTINCT",
@@ -446,11 +446,6 @@ const SELECT_WORDS: [&str; 32] = [
     "EXISTS",
 ];
 
-/// How `typed` matches `label`, both folded as the catalog folds names: 0 when the label
-/// starts with it, 1 when each typed character starts a word of the label (after `_`),
-/// follows the one before or is a `_` (`uid` and `u_i` find `user_id`), 2 as a subsequence
-/// from the start of a word (`usd` finds `used_at`, `d` finds nothing); `None` for no
-/// match. A word ends at `_` only, not at a change of case.
 fn matched(label: &str, typed: &str, schema: &SchemaData) -> Option<u8> {
     let (label, typed) = (schema.fold_typed(label), schema.fold_typed(typed));
     if label.starts_with(&typed) {
@@ -477,7 +472,6 @@ fn matched(label: &str, typed: &str, schema: &SchemaData) -> Option<u8> {
     chars.all(|c| rest.any(|&l| l == c)).then_some(2)
 }
 
-/// `candidates` in the order completion lists them, at most `limit`.
 fn finish(
     mut candidates: Vec<Candidate>,
     typed: &str,
@@ -485,15 +479,12 @@ fn finish(
     replace: Range<usize>,
     limit: usize,
 ) -> Completions {
-    // The schema's own relations before PostgreSQL's system catalogs, whose columns name
-    // their relation `schema.name`.
     let builtin = |c: &Candidate| match (c.kind, c.detail.as_deref()) {
         (CandidateKind::Column, Some(detail)) => {
             detail.starts_with("pg_catalog.") || detail.starts_with("information_schema.")
         }
         (_, detail) => matches!(detail, Some("pg_catalog" | "information_schema")),
     };
-    // A built-in function's detail is its first overload, `name(...)`.
     let signature = |c: &Candidate| {
         c.kind == CandidateKind::Function && c.detail.as_deref().is_some_and(|d| d.contains('('))
     };
@@ -508,7 +499,6 @@ fn finish(
             c.label.clone(),
         )
     });
-    // A table named twice without aliases offers each column twice, from the same source.
     candidates.dedup_by(|a, b| a.label == b.label && a.kind == b.kind && a.detail == b.detail);
     let incomplete = candidates.len() > limit;
     candidates.truncate(limit);
@@ -519,16 +509,11 @@ fn finish(
     }
 }
 
-/// Whether no relation is in scope at the end of `before`: no `FROM` or `JOIN` item of
-/// `query` around it names one.
 fn unscoped(query: &str, before: &[Tok], schema: &SchemaData) -> bool {
     lex(query)
         .is_some_and(|tokens| named_relations(&tokens, cursor_depth(before), schema).is_empty())
 }
 
-/// The columns of every table and view whose name starts with `typed`, at most `limit`,
-/// each naming its relation: what a column completes to before the query has a `FROM`.
-/// O(log C + k) in the catalog's column index.
 fn everywhere<'a>(
     typed: &str,
     schema: &'a SchemaData,
@@ -564,8 +549,6 @@ fn everywhere<'a>(
         })
 }
 
-/// The functions whose name starts with `typed`, at most `limit` of each: the schema's, then
-/// the dialect's built-ins. O(log n + k) in each catalog.
 fn functions<'a>(
     typed: &'a str,
     schema: &'a SchemaData,
@@ -589,9 +572,6 @@ fn functions<'a>(
     defined.chain(builtin)
 }
 
-/// The dialect's built-in functions whose name starts with `typed` and that return rows, at
-/// most `limit`, each with its first such overload. O(log n + m) in the function catalog,
-/// for the m names that start with `typed`.
 fn table_functions<'a>(
     typed: &'a str,
     schema: &'a SchemaData,
@@ -625,7 +605,6 @@ fn table_functions<'a>(
         .flatten()
 }
 
-/// A built-in function, its first overload as detail.
 fn builtin(overloads: &[&Signature]) -> Candidate {
     Candidate {
         label: overloads[0].name.to_string(),
@@ -640,20 +619,13 @@ fn builtin(overloads: &[&Signature]) -> Candidate {
     }
 }
 
-/// What the cursor stands for; the qualifier is the schema of a relation, the alias or
-/// table of a column.
 enum Context {
-    /// Also whether it follows `JOIN`, and whether a table function can go there: in `FROM`
-    /// or after `JOIN`, unqualified.
     Relation(Option<String>, bool, bool),
-    /// After `LATERAL`, where only a function or a subquery can go.
     Function,
     Column(Option<String>),
 }
 
-/// Clauses whose items are relations.
 pub(super) const RELATION_CLAUSES: [&str; 5] = ["FROM", "JOIN", "UPDATE", "INTO", "TABLE"];
-/// Clauses whose items are expressions over columns.
 pub(super) const COLUMN_CLAUSES: [&str; 8] = [
     "SELECT",
     "WHERE",
@@ -664,12 +636,10 @@ pub(super) const COLUMN_CLAUSES: [&str; 8] = [
     "RETURNING",
     "DISTINCT",
 ];
-/// Words after which an expression starts.
 const OPERATOR_WORDS: [&str; 10] = [
     "AND", "OR", "NOT", "WHEN", "THEN", "ELSE", "IN", "LIKE", "ILIKE", "BETWEEN",
 ];
 
-/// Whether `tok` ends an expression: a name, a literal, a placeholder or `)`.
 pub(super) fn ends_item(tok: &Tok) -> bool {
     let starts = |words: &[&str]| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w));
     if tok.word {
@@ -678,14 +648,12 @@ pub(super) fn ends_item(tok: &Tok) -> bool {
     matches!(tok.text.as_str(), ")" | "?") || tok.text.starts_with('\'')
 }
 
-/// The context of the cursor at the end of `tokens`, and the bytes of the word it is in.
 fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
     let prefix = word(tokens, cursor);
     let mut end = tokens.len() - usize::from(!prefix.is_empty());
     let qualifier = match end.checked_sub(2).map(|i| (&tokens[i], &tokens[i + 1])) {
         Some((name, dot)) if name.word && dot.text == "." => {
             end -= 2;
-            // Quotes stay: the catalog keeps the case of a quoted schema and folds the rest.
             Some(name.text.clone())
         }
         _ => None,
@@ -724,7 +692,6 @@ fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
     Some((context, prefix))
 }
 
-/// The bytes of the word that ends at `cursor`, the last of `tokens`, or `cursor..cursor`.
 fn word(tokens: &[Tok], cursor: usize) -> Range<usize> {
     match tokens.last() {
         Some(last) if last.word && last.span.end == cursor => last.span.clone(),
@@ -732,8 +699,6 @@ fn word(tokens: &[Tok], cursor: usize) -> Range<usize> {
     }
 }
 
-/// The nearest clause keyword before the end of `tokens` at `depth` or around it, and
-/// whether a `(` lies between.
 fn clause(tokens: &[Tok], mut depth: usize) -> Option<(&str, bool)> {
     let mut crossed = false;
     for tok in tokens.iter().rev() {
@@ -760,8 +725,6 @@ fn clause(tokens: &[Tok], mut depth: usize) -> Option<(&str, bool)> {
     None
 }
 
-/// The names of the CTEs `WITH [RECURSIVE] name [(columns)] AS [[NOT] MATERIALIZED] (` and
-/// `, name ... AS (` declare.
 fn ctes(tokens: &[Tok]) -> Vec<&str> {
     let is = |at: usize, word: &str| {
         tokens
@@ -806,10 +769,6 @@ fn ctes(tokens: &[Tok]) -> Vec<&str> {
     found
 }
 
-/// The tables a foreign key links to those the `FROM` and `JOIN` items of `scope` name,
-/// whose name starts with `typed`, each with the `ON` clause joining it: at most `limit`.
-/// A table whose name is already a qualifier in scope is left out, since its `ON` clause
-/// would be ambiguous.
 fn joins(
     scope: &[Tok],
     typed: &str,
@@ -865,8 +824,6 @@ fn joins(
     found
 }
 
-/// The columns of the schema relations the `FROM` and `JOIN` items around the cursor name,
-/// read from the tokens: what stands in when the query does not parse.
 fn scanned_columns(query: &str, before: &[Tok], schema: &SchemaData) -> Vec<Candidate> {
     let Some(tokens) = lex(query) else {
         return Vec::new();
@@ -903,8 +860,6 @@ fn scanned_columns(query: &str, before: &[Tok], schema: &SchemaData) -> Vec<Cand
     found
 }
 
-/// The relations the `FROM` and `JOIN` items of `tokens` at `depth` or around it name: the
-/// name, folded and dotted, then the alias and the last part of the name as written.
 fn named_relations<'t>(
     tokens: &'t [Tok],
     depth: usize,
@@ -960,7 +915,6 @@ fn named_relations<'t>(
     found
 }
 
-/// Whether `word` is a keyword that can follow a `FROM` item, so it is no alias.
 pub(super) fn is_keyword(word: &str) -> bool {
     [
         "WHERE",
@@ -994,18 +948,12 @@ pub(super) fn is_keyword(word: &str) -> bool {
     .any(|w| word.eq_ignore_ascii_case(w))
 }
 
-/// How the query writes the relation a column `source` names, which [`Source`] keeps folded:
-/// `"Order"` for the reference `order`.
-///
-/// [`Source`]: super::scope::Source
 fn written(quoted: &HashMap<String, &str>, source: &str, dialect: SqlDialect) -> String {
     quoted
         .get(source)
         .map_or_else(|| spelled(source, dialect), |text| (*text).to_string())
 }
 
-/// The quoted names of the relations `tokens` read, by their folded text; the first
-/// spelling of each.
 fn quoted(tokens: &[Tok]) -> HashMap<String, &str> {
     let mut found = HashMap::new();
     let names = super::definition::relation_names(tokens).map(|at| &tokens[at]);
@@ -1017,7 +965,6 @@ fn quoted(tokens: &[Tok]) -> HashMap<String, &str> {
     found
 }
 
-/// `name` as a query writes it: double-quoted in PostgreSQL when folding would change it.
 fn spelled(name: &str, dialect: SqlDialect) -> String {
     let plain = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && name
@@ -1030,15 +977,12 @@ fn spelled(name: &str, dialect: SqlDialect) -> String {
     }
 }
 
-/// Open parentheses before the end of `tokens`.
 fn cursor_depth(tokens: &[Tok]) -> usize {
     tokens
         .last()
         .map_or(0, |tok| tok.depth + usize::from(tok.text == "("))
 }
 
-/// `rest`, the query after the cursor, past the rest of the word `typed` ends with: up to
-/// the closing quote of a quoted word, also of one that starts at the cursor.
 fn after_word<'q>(typed: &str, rest: &'q str) -> &'q str {
     let quote = |text: &str| text.chars().next().filter(|c| matches!(c, '"' | '`'));
     let open = quote(typed).filter(|&q| typed.len() == 1 || !typed.ends_with(q));
@@ -1058,19 +1002,60 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
 }
 
-/// A token of the query: a word (name or keyword, quoted or not), a string literal or one
-/// punctuation char.
 pub(super) struct Tok {
     pub(super) text: String,
     pub(super) word: bool,
     pub(super) span: Range<usize>,
-    /// Open parentheses before it; a `(` and its `)` count the outer level.
     pub(super) depth: usize,
 }
 
-/// The tokens of `text`, without comments; `None` when `text` ends inside a
-/// string or a comment. A quoted name left open at the end is a word.
+fn values(
+    query: &str,
+    typed: Range<usize>,
+    dialect: SqlDialect,
+    schema: &SchemaData,
+    limit: usize,
+) -> Completions {
+    let replace = typed.start + 1..typed.end;
+    let before = &query[..typed.start];
+    let rest = &query[typed.end..];
+    let probe = |after: &str| {
+        parse(&format!("{before}'{PLACEHOLDER}'{after}"), dialect.name()).probe(schema)
+    };
+    let probed = string_end(rest)
+        .and_then(|end| probe(&rest[end..]))
+        .or_else(|| probe(&")".repeat(lex(before).map_or(0, |t| cursor_depth(&t)))));
+    let typed = &query[replace.clone()];
+    let mut candidates: Vec<Candidate> = probed
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|candidate| candidate.label.starts_with(typed))
+        .collect();
+    let incomplete = candidates.len() > limit;
+    candidates.truncate(limit);
+    Completions {
+        candidates,
+        replace,
+        incomplete,
+    }
+}
+
 pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
+    tokens(text).ok()
+}
+
+fn string_end(rest: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        at += rest[at..].find('\'')? + 1;
+        if !rest[at..].starts_with('\'') {
+            return Some(at);
+        }
+        at += 1;
+    }
+}
+
+fn tokens(text: &str) -> Result<Vec<Tok>, usize> {
     let mut tokens = Vec::new();
     let mut depth = 0usize;
     let mut chars = text.char_indices().peekable();
@@ -1084,7 +1069,7 @@ pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
         } else if rest.starts_with("/*") {
             skip_to(rest.find("*/").map(|n| n + 2))
         } else if c == '\'' {
-            let end = skip_to(rest[1..].find('\'').map(|n| n + 2))?;
+            let end = skip_to(string_end(&rest[1..]).map(|n| n + 1)).ok_or(start)?;
             tokens.push(Tok {
                 text: text[start..end].to_string(),
                 word: false,
@@ -1125,12 +1110,12 @@ pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
             }
             Some(start + c.len_utf8())
         };
-        let end = end?;
+        let end = end.ok_or(start)?;
         while chars.peek().is_some_and(|&(at, _)| at < end) {
             chars.next();
         }
     }
-    Some(tokens)
+    Ok(tokens)
 }
 
 #[cfg(test)]
@@ -1145,8 +1130,6 @@ mod tests {
         CREATE VIEW user_names AS SELECT id, name FROM users;
         CREATE TABLE legacy (LIKE missing);";
 
-    /// The labels completing at the `|` of `sql`, as `label:detail`, functions and keywords
-    /// left out.
     fn labels(sql: &str, catalog: &Catalog, dialect: &str) -> Vec<String> {
         let cursor = sql.find('|').expect("a cursor");
         let sql = sql.replacen('|', "", 1);
@@ -1445,8 +1428,6 @@ mod tests {
         }
     }
 
-    /// Completion looks up the relations in scope by name and walks only the matches of a
-    /// prefix: the catalog entries it reaches are as many at 50, 540 and 5000 tables.
     #[test]
     fn work_does_not_depend_on_the_number_of_tables() {
         let queries = [

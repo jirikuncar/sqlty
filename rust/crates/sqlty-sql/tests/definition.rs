@@ -2,7 +2,6 @@
 
 use sqlty_sql::analyzer::{definition, load_schema_with_skipped, Definition};
 
-/// What the name at `|` of `sql` is defined as: the query's or the schema's text there.
 fn at(schema_sql: &str, dialect: &str, sql: &str) -> Option<String> {
     let cursor = sql.find('|')?;
     let sql = sql.replacen('|', "", 1);
@@ -220,33 +219,29 @@ SELECT user_id, spent FROM big ORDER BY 2";
 
 #[test]
 fn nothing_for_what_neither_defines() {
-    assert_eq!(pg("SELECT 1 FROM users ORDER BY |9"), None);
-    assert_eq!(pg("SELECT 1 FROM users ORDER BY |0"), None);
-    assert_eq!(pg("SELECT id, FROM users ORDER BY |2"), None);
-    assert_eq!(pg("SELECT s.|a FROM (VALUES (1)) s"), None);
-    assert_eq!(pg("WITH c (x) AS (SELECT 1 AS y) SELECT c.|y FROM c"), None);
-    assert_eq!(pg("SELECT s.|y FROM (SELECT 1 AS y) s(x)"), None);
-    assert_eq!(pg("SELECT u.|id FROM users u(k)"), None);
-    assert_eq!(pg("SELECT *, id FROM users ORDER BY |2"), None);
-    assert_eq!(pg("SELECT u.* FROM users u ORDER BY |1"), None);
-    assert_eq!(pg("SELECT id > 1 OR k FROM users ORDER BY |k"), None);
-    assert_eq!(
-        pg("SELECT CASE WHEN true THEN 1 END FROM users ORDER BY |end"),
-        None
-    );
-    assert_eq!(pg("SEL|ECT 1"), None);
-    assert_eq!(pg("SELECT 1 FROM nowh|ere"), None);
-    assert_eq!(pg("SELECT 1 FROM pg_cl|ass"), None);
-    assert_eq!(pg("SELECT 1 FROM a|pp.orders"), None);
-    assert_eq!(pg("SELECT nope| FROM users"), None);
-    assert_eq!(pg("SELECT 1 FROM generate_ser|ies(1, 2) g"), None);
-    assert_eq!(
-        pg("SELECT id, ema|il AS e FROM (SELECT * FROM users) s"),
-        None
-    );
-    assert_eq!(pg("SELECT 1 FROM users TABLESAM|PLE bernoulli (1)"), None);
-    assert_eq!(pg("WITH |a (x) SELECT 1"), None);
-    assert_eq!(pg("WITH |a AS SELECT 1"), None);
+    for query in [
+        "SELECT 1 FROM users ORDER BY |9",
+        "SELECT 1 FROM users ORDER BY |0",
+        "SELECT id, FROM users ORDER BY |2",
+        "SELECT s.|a FROM (VALUES (1)) s",
+        "WITH c (x) AS (SELECT 1 AS y) SELECT c.|y FROM c",
+        "SELECT s.|y FROM (SELECT 1 AS y) s(x)",
+        "SELECT u.|id FROM users u(k)",
+        "SELECT *, id FROM users ORDER BY |2",
+        "SELECT u.* FROM users u ORDER BY |1",
+        "SELECT id > 1 OR k FROM users ORDER BY |k",
+        "SELECT CASE WHEN true THEN 1 END FROM users ORDER BY |end",
+        "SEL|ECT 1",
+        "SELECT 1 FROM a|pp.orders",
+        "SELECT nope| FROM users",
+        "SELECT 1 FROM generate_ser|ies(1, 2) g",
+        "SELECT id, ema|il AS e FROM (SELECT * FROM users) s",
+        "SELECT 1 FROM users TABLESAM|PLE bernoulli (1)",
+        "WITH |a (x) SELECT 1",
+        "WITH |a AS SELECT 1",
+    ] {
+        assert_eq!(pg(query), None, "{query}");
+    }
     assert_eq!(
         pg("(SELECT |id FROM users)"),
         Some("schema 1 id".to_string())

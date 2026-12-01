@@ -14,35 +14,26 @@ schema = "schema.sql"
 CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(50) NOT NULL, age INT);
 ```
 
-## Format and pyformat
+## Parameter styles
 
 ```sql
 SELECT id FROM users WHERE name = %s AND age > %(min)s
 -- params: 1: str (VARCHAR(50))
 -- params: min: int (INT)
-```
 
-## Question marks
-
-```sql
+-- Question marks
 INSERT INTO users (id, name, age) VALUES (?, ?, ?)
 -- params: 1: int (INT) NOT NULL
 -- params: 2: str (VARCHAR(50)) NOT NULL
 -- params: 3: int (INT) NULL
-```
 
-## INSERT ... SET
-
-```sql
+-- INSERT ... SET
 INSERT INTO users SET id = %s, name = %s, age = %s
 -- params: 1: int (INT) NOT NULL
 -- params: 2: str (VARCHAR(50)) NOT NULL
 -- params: 3: int (INT) NULL
-```
 
-## Backslash escapes in strings
-
-```sql
+-- A backslash escape in a string keeps the `?` inside it text.
 SELECT 'it\'s ?', id FROM users WHERE name = ?
 -- params: 1: str (VARCHAR(50))
 ```

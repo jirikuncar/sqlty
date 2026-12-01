@@ -45,7 +45,6 @@ suite("sqlty", () => {
     const uri = vscode.Uri.joinPath(folder.uri, "complete.py");
     const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document);
-    // `stale-rewrite` of the unwrapped string: the buffer has been checked.
     await diagnostics(uri, (found) => found.length > 0);
 
     const position = document.positionAt(document.getText().indexOf("u.") + 2);
@@ -257,7 +256,6 @@ suite("playground", () => {
   });
 });
 
-/** An executable that prints `sqlty <version>` for `--version`, like `sqlty --version`. */
 function fakeSqlty(version: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "sqlty-")), "sqlty");
   writeFileSync(path, `#!/bin/sh\necho "sqlty ${version}"\n`);
@@ -265,7 +263,6 @@ function fakeSqlty(version: string): string {
   return path;
 }
 
-/** The code actions of `kind` at `range`, asked again while VS Code cancels them. */
 async function codeActions(
   uri: vscode.Uri,
   range: vscode.Range,
@@ -285,7 +282,6 @@ async function codeActions(
         throw error;
       }
     }
-    // A provider registered meanwhile cancels the request: it throws, or answers nothing.
     if (actions.some((action) => action.kind?.value.startsWith(kind))) {
       return actions;
     }
@@ -294,7 +290,6 @@ async function codeActions(
   return actions;
 }
 
-/** Run `command` until the text of `document` matches `done`: a cancelled run changes nothing. */
 async function untilText(
   command: string,
   document: vscode.TextDocument,
@@ -306,7 +301,6 @@ async function untilText(
   return document.getText();
 }
 
-/** The diagnostics of `uri` once `done` holds for them. */
 async function diagnostics(
   uri: vscode.Uri,
   done: (found: vscode.Diagnostic[]) => boolean,

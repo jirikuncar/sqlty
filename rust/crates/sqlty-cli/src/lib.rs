@@ -1,5 +1,5 @@
-//! The `sqlty` command line: `rewrite`, `strip`, `format`, `check`, `rule`, `skill` and
-//! `version`, on the files of a [`Host`].
+//! The `sqlty` command line, written once against a [`Host`] so the native executable and
+//! the Python package run the same commands.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
@@ -37,26 +37,30 @@ pub trait Host {
     fn out(&mut self, text: &str);
     /// Write to standard error.
     fn err(&mut self, text: &str);
-    /// Report a warning, as Python's `logging` does.
+    /// Report a warning: to Python's `logging` in the package, to standard error otherwise.
     fn warn(&mut self, message: &str);
-    /// Report an error, as Python's `logging` does.
+    /// Report an error: to Python's `logging` in the package, to standard error otherwise.
     fn error(&mut self, message: &str);
-    /// The files commands read.
+    /// Where commands read sources, configs and schemas, so a host can serve files not on disk.
     fn files(&self) -> Arc<dyn Files + Send + Sync>;
-    /// Replace the file at `path`.
+    /// Replace the file at `path`, creating its directories; `Err` is the reason shown.
     fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String>;
     /// Run `command`; whether it succeeded, and its standard error.
     fn run(&mut self, command: &[String]) -> Result<(bool, String), String>;
     /// The current directory, absolute.
     fn cwd(&self) -> PathBuf;
-    /// An environment variable.
+    /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
     fn env(&self, name: &str) -> Option<String>;
     /// The Python the sources are read as.
     fn python(&self) -> Version;
     /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.
     fn extra_roots(&self) -> Vec<PathBuf>;
-    /// The version of sqlty.
+    /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
+    /// Whether the process ends after the command, so freeing its memory only delays the exit.
+    fn exits(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Parser)]
@@ -282,7 +286,6 @@ enum OutputFormat {
     Sarif,
 }
 
-/// `check --show-settings`: what `path` is checked with, as TOML.
 fn show_settings(path: &Path, settings: &FileSettings) -> String {
     let quote = |text: &str| toml::Value::String(text.to_string()).to_string();
     let list = |items: Vec<String>| format!("[{}]", items.join(", "));
@@ -388,7 +391,6 @@ pub fn reference() -> Vec<Reference> {
         .collect()
 }
 
-/// `-c, --config KEY=VALUE`, `--untyped {skip,sentinel}` or `paths ...`.
 fn invocation(arg: &clap::Arg) -> String {
     let possible: Vec<String> = arg
         .get_possible_values()
@@ -499,7 +501,6 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
     })
 }
 
-/// `--error/--warn/--ignore` in command-line order.
 fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
     let mut found: Vec<(usize, String, String)> = Vec::new();
     for severity in ["error", "warn", "ignore"] {
@@ -559,8 +560,6 @@ fn rule(host: &mut dyn Host, name: Option<&str>) -> i32 {
     }
 }
 
-/// A rule page of `docs/reference/rules/` with its links to other pages pointing at the
-/// documentation site.
 fn rule_doc(text: &str) -> String {
     let link =
         sqlty_sql::regex(r"\]\((?P<up>(?:\.\./)*)(?P<page>[^)\s:]+)\.md(?P<anchor>#[^)\s]*)?\)");
@@ -623,7 +622,6 @@ fn skill(
     }
 }
 
-/// `path` as `pathlib` spells it: no `.` components, no trailing or doubled separators.
 fn pure(path: &Path) -> PathBuf {
     let pure: PathBuf = path
         .components()
@@ -635,7 +633,6 @@ fn pure(path: &Path) -> PathBuf {
     }
 }
 
-/// The workspace of the paths of `common`, with its flags.
 fn workspace(
     host: &mut dyn Host,
     common: &Common,
@@ -843,7 +840,6 @@ fn report_unreadable(host: &mut dyn Host, workspace: &Workspace) {
     }
 }
 
-/// Write `text` over the Python file `path` with its byte order mark and line endings.
 fn write_source(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), String> {
     let absolute = host.cwd().join(path);
     let raw = match host.files().read(&absolute) {
@@ -864,7 +860,6 @@ fn write_source(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), Stri
     host.write(&absolute, &data)
 }
 
-/// Run `format-command` on `path`; whether it ran and succeeded.
 fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool {
     let Some(program) = command.first() else {
         return false;
@@ -1060,6 +1055,13 @@ fn check(
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
     }
+    if host.exits() {
+        #[expect(
+            clippy::mem_forget,
+            reason = "the process exits next, and freeing a large workspace delays it"
+        )]
+        std::mem::forget(workspace);
+    }
     Ok(
         if !args.exit_zero && (errors > 0 || (args.error_on_warning && warnings > 0)) {
             EXIT_FOUND
@@ -1071,7 +1073,6 @@ fn check(
     )
 }
 
-/// Diagnostics about the type of a query's rows, which `--explain` traces to inference rules.
 const EXPLAINED_RULES: [&str; 8] = [
     "stale-type",
     "narrow-type",
@@ -1083,7 +1084,6 @@ const EXPLAINED_RULES: [&str; 8] = [
     "json-shape-mismatch",
 ];
 
-/// One line of query counts; skipped strings are broken down by rule.
 fn statistics(modules: &[std::collections::HashMap<&'static str, usize>]) -> String {
     let count =
         |name: &str| -> usize { modules.iter().filter_map(|counts| counts.get(name)).sum() };
@@ -1114,7 +1114,6 @@ fn statistics(modules: &[std::collections::HashMap<&'static str, usize>]) -> Str
     line
 }
 
-/// The unified diff of `old` and `new`, both named `path`, with three lines of context.
 fn unified_diff(path: &str, old: &str, new: &str) -> String {
     similar::TextDiff::from_lines(old, new)
         .unified_diff()
@@ -1122,15 +1121,11 @@ fn unified_diff(path: &str, old: &str, new: &str) -> String {
         .to_string()
 }
 
-/// Bytes between two counts of characters in [`Lines`].
 const BLOCK: usize = 256;
 
-/// The line starts of a text and its characters counted every [`BLOCK`] bytes, so that a
-/// position costs a binary search and at most one block.
 struct Lines<'a> {
     text: &'a str,
     starts: Vec<usize>,
-    /// The characters before each block.
     chars: Vec<usize>,
 }
 
@@ -1152,8 +1147,6 @@ impl<'a> Lines<'a> {
         }
     }
 
-    /// The 1-based line and column (in characters) of the byte `offset`; a column inside a
-    /// character counts that character.
     fn position(&self, offset: usize) -> Position {
         let offset = offset.min(self.text.len());
         let line = self.starts.partition_point(|&start| start <= offset);
@@ -1171,7 +1164,6 @@ fn line_starts(bytes: &[u8]) -> impl Iterator<Item = usize> + '_ {
     (1..=bytes.len()).filter(|&at| bytes[at - 1] == b'\n')
 }
 
-/// The UTF-8 bytes that start a character.
 fn char_starts(bytes: &[u8]) -> usize {
     bytes.iter().filter(|&&byte| byte & 0xC0 != 0x80).count()
 }
@@ -1189,7 +1181,6 @@ struct JsonEdit {
     replacement: String,
 }
 
-/// Another place a row of `--output-format json` points at.
 #[derive(Serialize)]
 struct JsonRelated {
     message: String,
@@ -1197,7 +1188,6 @@ struct JsonRelated {
     end: Position,
 }
 
-/// A row of `--output-format json`.
 #[derive(Serialize)]
 struct JsonDiagnostic {
     file: String,
@@ -1214,7 +1204,6 @@ struct JsonDiagnostic {
     breaking: Option<Breaking>,
 }
 
-/// Which check of `sqlty breaking` found a row.
 #[derive(Clone, Serialize)]
 struct Breaking {
     direction: &'static str,
@@ -1252,8 +1241,6 @@ fn json_diagnostic(path: &Path, diag: &Diagnostic, lines: &Lines<'_>) -> JsonDia
     }
 }
 
-/// `value` as two-space indented ASCII JSON, with a trailing newline, so a redirected
-/// stdout in any encoding takes it.
 fn pretty(value: &impl Serialize) -> String {
     let mut out = String::new();
     for char in serde_json::to_string_pretty(value)
@@ -1306,7 +1293,6 @@ fn level(severity: &str) -> &'static str {
     }
 }
 
-/// The rows of `--output-format json` as one SARIF 2.1.0 run.
 fn sarif_log<'a>(version: &'a str, rows: &'a [JsonDiagnostic]) -> SarifLog<'a> {
     let rules = Rule::ALL
         .iter()

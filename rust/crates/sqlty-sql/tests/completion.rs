@@ -6,7 +6,6 @@ fn load(sql: &str, dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(sql, dialect).0
 }
 
-/// `column:relation` for each column whose name starts with `prefix`, at most `limit`.
 fn columns(catalog: &SchemaData, prefix: &str, limit: usize) -> Vec<String> {
     catalog
         .columns_with_prefix(prefix, limit)
@@ -24,7 +23,6 @@ fn columns(catalog: &SchemaData, prefix: &str, limit: usize) -> Vec<String> {
         .collect()
 }
 
-/// `label kind detail` of each candidate at the `|` of `sql`.
 fn complete(sql: &str, catalog: &SchemaData, dialect: &str) -> Vec<String> {
     let cursor = sql.find('|').unwrap_or_default();
     let sql = sql.replacen('|', "", 1);
@@ -436,4 +434,41 @@ fn order_by_and_group_by_keys_name_results() {
         hovered("SELECT name AS id FROM users GROUP BY |id"),
         Some("Column `id` of `users`: `INT NOT NULL`".to_string())
     );
+}
+
+#[test]
+fn strings_complete_to_the_values_of_their_column() {
+    let catalog = load(
+        "CREATE TYPE mood AS ENUM ('fine', 'it''s ok');\
+         CREATE TABLE days (id INT, mood mood, n INT CHECK (n IN (1, 2)), note TEXT)",
+        "postgres",
+    );
+    let values = |sql: &str| complete(sql, &catalog, "postgres");
+    assert_eq!(
+        values("SELECT id FROM days WHERE mood = '|"),
+        ["fine:Value:", "it''s ok:Value:"]
+    );
+    assert_eq!(
+        values("SELECT id FROM days WHERE mood IN ('fine', 'it''|"),
+        ["it''s ok:Value:"]
+    );
+    assert_eq!(
+        values("SELECT id FROM days WHERE (mood = '|') AND id = 1"),
+        ["fine:Value:", "it''s ok:Value:"]
+    );
+    for sql in [
+        "SELECT id FROM days WHERE mood IN ('|'",
+        "SELECT id FROM days WHERE mood = '|' AND",
+        "INSERT INTO days (id, mood) VALUES (1, '|'",
+    ] {
+        assert_eq!(values(sql), ["fine:Value:", "it''s ok:Value:"], "{sql}");
+    }
+    assert!(values("SELECT id FROM days WHERE n = '|").is_empty());
+    assert!(values("SELECT id FROM days WHERE note = '|").is_empty());
+    assert!(values("SELECT '|").is_empty());
+    assert!(values("SELECT id FROM days /* '|").is_empty());
+    let sql = "SELECT id FROM days WHERE mood = '";
+    let found = analyzer::complete(sql, sql.len(), "postgres", Some(&catalog), 1);
+    assert_eq!((found.candidates.len(), found.incomplete), (1, true));
+    assert_eq!(found.replace, sql.len()..sql.len());
 }

@@ -5,6 +5,7 @@
 
 use serde_json::{json, Value};
 use sqlty_wasm::run;
+use std::collections::BTreeSet;
 
 const SCHEMA: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);";
 
@@ -12,9 +13,12 @@ fn ask(request: &Value) -> Value {
     serde_json::from_str(&run(&request.to_string())).unwrap()
 }
 
+fn analyze(source: &str) -> Value {
+    ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}))
+}
+
 fn rules_of(source: &str) -> Vec<String> {
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     let diagnostics = answer["diagnostics"].as_array().unwrap();
     diagnostics
         .iter()
@@ -25,8 +29,7 @@ fn rules_of(source: &str) -> Vec<String> {
 #[test]
 fn analyze_types_each_query_and_its_parameters() {
     let source = "q = \"--sql\\nSELECT id, email FROM users WHERE name = %s\"\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     assert_eq!(
         answer["queries"],
         json!([{
@@ -50,13 +53,11 @@ fn analyze_types_each_query_and_its_parameters() {
 
 #[test]
 fn analyze_highlights_a_long_line_in_utf16_units() {
-    // Each offset used to be counted from the start of the source: quadratic in its length.
     let source = format!(
         "é = \"--sql\\nSELECT 'ü', {}\"\n",
         vec!["1"; 50_000].join(", ")
     );
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(&source);
     let highlights = answer["highlights"].as_array().unwrap();
     assert_eq!(highlights.len(), 3 + 50_000);
     assert_eq!(highlights[2], json!([19, 22, "string", []]));
@@ -66,8 +67,7 @@ fn analyze_highlights_a_long_line_in_utf16_units() {
 #[test]
 fn analyze_reports_diagnostics_in_utf16_units() {
     let source = "é = SQL[tuple[str]](\"--sql\\nSELECT nme FROM users\")\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     assert_eq!(
         answer["diagnostics"],
         json!([{
@@ -81,8 +81,7 @@ fn analyze_reports_diagnostics_in_utf16_units() {
         }])
     );
     let source = "é = SQL[tuple[int]](\"--sql\\nSELECT id FROM users u, users v\")\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     assert_eq!(
         answer["diagnostics"][0]["related"],
         json!([
@@ -112,7 +111,6 @@ fn complete_and_hover_at_a_utf16_offset() {
     signature_help_names_the_active_parameter();
 }
 
-/// Checked from `complete_and_hover_at_a_utf16_offset`.
 fn signature_help_names_the_active_parameter() {
     let source = "é = \"--sql\\nSELECT left(name, 3) FROM users\"";
     let cursor = source.find('3').unwrap() - 1;
@@ -157,8 +155,7 @@ fn param_types_are_written_by_rewrite_and_fix_all() {
         q = SQL[tuple[str], QParams](\"--sql\\nSELECT name FROM users WHERE id = %(id)s\")\n";
     assert_eq!(answer["rewritten"], expected);
     assert_eq!(answer["fixed"], expected);
-    let answer =
-        ask(&json!({"op": "analyze", "source": expected, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(expected);
     assert_eq!(answer["stripped"], source);
     let answer = ask(&json!({
         "op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres",
@@ -172,8 +169,7 @@ fn param_types_are_written_by_rewrite_and_fix_all() {
 #[test]
 fn analyze_gives_quick_fixes_and_what_fix_and_strip_make() {
     let source = "é = \"--sql\\nSELECT id FROM users\"\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     assert_eq!(answer["diagnostics"][0]["rule"], "stale-rewrite");
     assert_eq!(
         answer["diagnostics"][0]["fix"],
@@ -184,8 +180,7 @@ fn analyze_gives_quick_fixes_and_what_fix_and_strip_make() {
     );
     let fixed = "from sqlty import SQL\né = SQL[tuple[int]](\"--sql\\nSELECT id FROM users\")\n";
     assert_eq!(answer["fixed"], fixed);
-    let answer =
-        ask(&json!({"op": "analyze", "source": fixed, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(fixed);
     assert_eq!(answer["stripped"], source);
     assert_eq!(answer["diagnostics"], json!([]));
 }
@@ -205,8 +200,7 @@ fn format_lays_out_the_query_strings_in_the_configured_dialect() {
 #[test]
 fn each_column_names_the_inference_rules_that_typed_it() {
     let source = "q = \"--sql\\nSELECT SUM(id) AS total FROM users\"\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     let column = &answer["queries"][0]["columns"][0];
     assert_eq!(column["type_rule"]["id"], "postgres.aggregate.sum-integers");
     assert!(column["type_rule"]["reference"]
@@ -322,8 +316,7 @@ fn a_field_one_query_needs_optional_is_not_redundant() {
 #[test]
 fn parameters_stored_in_a_column_know_if_they_take_none() {
     let source = "q = \"--sql\\nINSERT INTO users (id, name, email) VALUES (%s, %s, %s)\"\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     let nullable: Vec<_> = answer["queries"][0]["params"]
         .as_array()
         .unwrap()
@@ -335,7 +328,6 @@ fn parameters_stored_in_a_column_know_if_they_take_none() {
 
 #[test]
 fn an_offset_past_the_end_is_the_end() {
-    // "é" is one UTF-16 unit but two bytes: a clamp counted in units would land inside the query.
     let source = "é = \"--sql\\nSELECT * FROM \"";
     let end = source.encode_utf16().count();
     let at = |op: &str, offset: usize| {
@@ -357,7 +349,7 @@ fn every_highlight_and_candidate_kind_has_a_name() {
         "op": "analyze", "source": colored,
         "schema": format!("{SCHEMA}\nCREATE VIEW v AS SELECT id FROM users;"), "dialect": "postgres",
     }));
-    let kinds: std::collections::BTreeSet<_> = answer["highlights"]
+    let kinds: BTreeSet<_> = answer["highlights"]
         .as_array()
         .unwrap()
         .iter()
@@ -386,7 +378,7 @@ fn every_highlight_and_candidate_kind_has_a_name() {
         "op": "complete", "source": source, "offset": source.len() - 1,
         "schema": format!("{SCHEMA}\nCREATE VIEW v AS SELECT id FROM users;"), "dialect": "postgres",
     }));
-    let kinds: std::collections::BTreeSet<_> = complete["items"]
+    let kinds: BTreeSet<_> = complete["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -420,17 +412,21 @@ fn every_highlight_and_candidate_kind_has_a_name() {
         "op": "complete", "source": source, "offset": source.len() - 1, "schema": SCHEMA, "dialect": "postgres",
     }));
     assert_eq!(complete["items"][0]["kind"], "result");
+    let source = "q = \"--sql\\nSELECT id FROM users WHERE name IN ('\"";
+    let complete = ask(&json!({
+        "op": "complete", "source": source, "offset": source.len() - 1,
+        "schema": "CREATE TABLE users (id INT, name TEXT CHECK (name IN ('ann')));", "dialect": "postgres",
+    }));
+    assert_eq!(complete["items"][0]["kind"], "value");
 }
 
 #[test]
 fn analyze_keeps_what_ignore_comments_suppress() {
     let source = "q = \"--sql\\nSELECT * FROM users\"  # sqlty: ignore\n";
-    let answer =
-        ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
+    let answer = analyze(source);
     assert_eq!(answer["diagnostics"], json!([]));
     assert_eq!(answer["fixed"], source);
 
-    // A source that does not parse is read by its strings, and its comments by the lexer.
     let broken = "q = \"--sql\\nSELECT 1 FROM\"{}\ndef f(:\n";
     let rules = |source: String| {
         let answer = ask(&json!({"op": "analyze", "source": source, "dialect": "postgres"}));

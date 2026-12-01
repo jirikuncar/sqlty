@@ -1,6 +1,3 @@
-//! The CTEs of a `WITH`: the order they are typed in, and `unused-cte`, a CTE that neither
-//! another CTE nor the statement reads.
-
 use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -14,22 +11,15 @@ use sqlparser::tokenizer::Span;
 use super::dialect::SqlDialect;
 use crate::catalog::fold;
 
-/// The typing orders of the SQLite `WITH`s analyzed so far, by address. One walk of an outer
-/// `WITH` finds the orders of every `WITH` nested in it, so nesting costs no repeated walks.
 #[derive(Clone, Default)]
 pub(super) struct CteOrders(Rc<RefCell<FxHashMap<usize, Order>>>);
 
-/// The order a `WITH` is typed in, and its CTE names, which tell a `WITH` that reuses the
-/// address of a dropped one apart.
 struct Order {
     names: Vec<String>,
     order: Vec<usize>,
 }
 
 impl CteOrders {
-    /// The CTEs of `with` in the order they are typed: as written, but in SQLite, which lets
-    /// a CTE read any other of its `WITH`, each after the CTEs it reads. CTEs that read each
-    /// other, which SQLite rejects, are typed in the order the search meets them.
     pub(super) fn of<'w>(&self, with: &'w With, dialect: SqlDialect) -> Vec<&'w Cte> {
         let ctes = &with.cte_tables;
         if dialect != SqlDialect::Sqlite || ctes.len() < 2 {
@@ -63,23 +53,17 @@ impl CteOrders {
     }
 }
 
-/// The CTEs a CTE body reads of its own `WITH`, for every `WITH` met: an unqualified name
-/// reads the CTE of the innermost `WITH` that binds it.
 struct Siblings {
     dialect: SqlDialect,
     frames: Vec<Level>,
     orders: FxHashMap<usize, Order>,
 }
 
-/// A `WITH` being walked.
 struct Level {
     key: usize,
-    /// Its CTE names, in order.
     written: Vec<String>,
-    /// The first CTE of each name.
     names: FxHashMap<String, usize>,
     queries: FxHashMap<usize, usize>,
-    /// The CTE whose body is being walked.
     current: Option<usize>,
     reads: Vec<Vec<usize>>,
 }
@@ -121,7 +105,6 @@ impl Siblings {
         self.orders.extend(done);
     }
 
-    /// Marks the CTE of the innermost `WITH` whose body is `query` as walked, or as left.
     fn walking(&mut self, query: &Query, inside: bool) {
         let key = std::ptr::from_ref(query) as usize;
         let level = self.frames.last_mut().and_then(|level| {
@@ -174,8 +157,6 @@ impl Visitor for Siblings {
     }
 }
 
-/// The CTEs, each after those it `reads`, depth first without recursion so a long chain of
-/// CTEs cannot overflow the stack.
 fn topological(reads: &[Vec<usize>]) -> Vec<usize> {
     let mut seen = vec![false; reads.len()];
     let mut order = Vec::with_capacity(reads.len());
@@ -201,8 +182,6 @@ fn topological(reads: &[Vec<usize>]) -> Vec<usize> {
     order
 }
 
-/// The name and span of each CTE of `stmt` that nothing reads, innermost first. A
-/// data-modifying CTE runs unread; a recursive one reading only itself never runs.
 pub(super) fn unused_ctes(stmt: &Statement, dialect: SqlDialect) -> Vec<(String, Span)> {
     let mut walk = Walk {
         dialect,
@@ -217,7 +196,6 @@ pub(super) fn unused_ctes(stmt: &Statement, dialect: SqlDialect) -> Vec<(String,
 
 struct Entry {
     name: String,
-    /// The body, to know when the walk enters it.
     query: *const Query,
     span: Span,
     modifies: bool,
@@ -226,20 +204,15 @@ struct Entry {
 
 struct Frame {
     ctes: Vec<Entry>,
-    /// How many of `ctes` the query being walked sees.
     visible: usize,
-    /// The CTE whose body the walk enters next, or is in.
     next: usize,
-    /// Whether the walk is in the body of `next`.
     inside: bool,
 }
 
 struct Walk {
     dialect: SqlDialect,
     frames: Vec<Frame>,
-    /// The visible CTEs of each name, innermost last, as (frame, CTE) indices.
     scope: FxHashMap<String, Vec<(usize, usize)>>,
-    /// The relation visited next names a table function, not a CTE.
     function: bool,
     unused: Vec<(String, Span)>,
 }
@@ -248,14 +221,12 @@ impl Walk {
     fn read(&mut self, name: &str) {
         if let Some(&(frame, cte)) = self.scope.get(name).and_then(|found| found.last()) {
             let frame = &mut self.frames[frame];
-            // A recursive CTE reading itself runs only when something else reads it.
             if !(frame.inside && frame.next == cte) {
                 frame.ctes[cte].read = true;
             }
         }
     }
 
-    /// Makes the first `visible` CTEs of the innermost `WITH` visible.
     fn show(&mut self, visible: usize) {
         let at = self.frames.len() - 1;
         let frame = &mut self.frames[at];
@@ -266,8 +237,6 @@ impl Walk {
         frame.visible = frame.visible.max(visible);
     }
 
-    /// Makes the CTEs of the enclosing `WITH` visible to `query` if it is the CTE body
-    /// walked next, `after` it is walked or before.
     fn enter(&mut self, query: &Query, after: bool) {
         let Some(frame) = self.frames.last_mut() else {
             return;
@@ -284,7 +253,6 @@ impl Walk {
         }
     }
 
-    /// `TABLE name`, which sqlparser does not visit as a relation.
     fn tables(&mut self, body: &SetExpr) {
         match body {
             SetExpr::Table(table) => {
@@ -329,7 +297,6 @@ impl Visitor for Walk {
                 next: 0,
                 inside: false,
             });
-            // SQLite lets any CTE of a `WITH` read any other, `RECURSIVE` or not.
             if with.recursive || self.dialect == SqlDialect::Sqlite {
                 self.show(all);
             }

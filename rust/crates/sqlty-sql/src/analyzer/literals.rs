@@ -1,11 +1,3 @@
-//! Literal value sets in expression types.
-//!
-//! A column or expression whose values are known is typed `typing.Literal[...]` (see
-//! [`crate::values`]); the SQL type stays next to it. Constants are `Literal`s too, with no
-//! SQL type, so `CASE`, `COALESCE`, `UNION` and `VALUES` over constants unify into the set of
-//! their values. Everything that computes a new value from its inputs ([`strip`]) goes back
-//! to the plain type, so a set is always a superset of the values an expression can take.
-
 use std::rc::Rc;
 
 use crate::values::{self, Value as Lit};
@@ -15,31 +7,25 @@ use super::operators::common_type;
 use super::python_type;
 use super::typed::Typed;
 
-/// A string or integer constant.
 pub(super) fn constant(value: Lit) -> Typed {
     Typed::of_values(vec![value], None).unwrap_or(Typed::UNKNOWN)
 }
 
-/// The values `typed` is limited to, when it is a `Literal`.
 pub(super) fn value_set(typed: &Typed) -> Option<Vec<Lit>> {
     typed.values.as_deref().map(<[Lit]>::to_vec)
 }
 
-/// The Python type with a `Literal` collapsed to `str` or `int`, for code that tells
-/// constants by their Python type.
 pub(super) fn python_kind(typed: &Typed) -> Option<&str> {
     let python = typed.python()?;
     Some(values::base(python).unwrap_or(python))
 }
 
-/// `typed` without its value set: what a computation over it gives.
 pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
     let Some(kind) = typed.python().and_then(values::base) else {
         return typed;
     };
     match typed.sql {
         None => Typed::python_only(kind),
-        // A user-defined enum has no plain Python type.
         Some(sql_type) => Typed {
             python: python_type(&sql_type, dialect).map(Rc::from),
             sql: Some(sql_type),
@@ -48,9 +34,6 @@ pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
     }
 }
 
-/// The type of a set operation's column (or `CASE`, `COALESCE`...) over `left` and `right`
-/// when either has a value set: the plain types unify as usual, and the sets unite when both
-/// have one. `None` when neither has, so the caller unifies as usual.
 pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<Option<Typed>> {
     let (known_left, known_right) = (value_set(left), value_set(right));
     if known_left.is_none() && known_right.is_none() {
@@ -66,7 +49,6 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
     };
     if let (Some(a), Some(b)) = (known_left, known_right) {
         let all = values::union(a, b);
-        // An enum keeps every label it has; other sets widen past the cap.
         let enum_type = plain.python.is_none() && plain.sql.is_some();
         if enum_type || all.len() <= values::MAX_VALUES {
             if let Some(typed) = Typed::of_values(all, plain.sql.clone()) {
@@ -142,40 +124,24 @@ mod tests {
             Some("TEXT".to_string()),
         );
         assert_eq!(strip(column, dialect), Typed::of_sql("TEXT", dialect));
-    }
-
-    #[test]
-    fn strip_leaves_plain_types_alone() {
-        let int = Typed::of_sql("INT", SqlDialect::Postgres);
-        assert_eq!(strip(int.clone(), SqlDialect::Postgres), int);
-        assert_eq!(strip(Typed::UNKNOWN, SqlDialect::Postgres), Typed::UNKNOWN);
-    }
-
-    #[test]
-    fn strip_keeps_the_sql_type_of_an_enum_without_a_python_type() {
+        let int = Typed::of_sql("INT", dialect);
+        assert_eq!(strip(int.clone(), dialect), int);
+        assert_eq!(strip(Typed::UNKNOWN, dialect), Typed::UNKNOWN);
         let enum_value = Typed::new(
             Some("typing.Literal['a']".to_string()),
             Some("mood".to_string()),
         );
-        let stripped = strip(enum_value, SqlDialect::Postgres);
+        let stripped = strip(enum_value, dialect);
         assert_eq!(stripped.python(), None);
         assert_eq!(stripped.sql(), Some("mood"));
     }
 
     #[test]
-    fn merge_unites_two_sets() {
+    fn merge_unites_sets_and_gives_the_plain_type_otherwise() {
         let merged = merge(&set(&["a", "b"]), &set(&["b", "c"]), SqlDialect::Postgres);
         assert_eq!(show(merged), "typing.Literal['a', 'b', 'c'] | ?");
-    }
-
-    #[test]
-    fn merge_ignores_inputs_without_a_set() {
         let plain = Typed::python_only("str");
         assert_eq!(show(merge(&plain, &plain, SqlDialect::Postgres)), "no sets");
-    }
-
-    #[test]
-    fn merge_with_one_set_gives_the_plain_type() {
         let text_column = Typed::of_sql("TEXT", SqlDialect::Postgres);
         let merged = merge(&set(&["a"]), &text_column, SqlDialect::Postgres);
         assert_eq!(show(merged), "str | TEXT");

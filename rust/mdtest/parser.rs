@@ -1,10 +1,3 @@
-//! Markdown to test sections, as `tests/_mdtest/parser.py` reads them.
-//!
-//! A heading opens a section; sections with assertions are tests. Setup (`toml` config
-//! and labelled files) is inherited by nested sections, code never is. Each code block with
-//! assertions is a unit: a `sql` block on its own, a `python` block together with the
-//! assertion-free python blocks right before it.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -15,7 +8,7 @@ pub const CURSOR: &str = "<CURSOR>";
 
 const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|error";
 const PY_KINDS: &str =
-    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted";
+    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows";
 
 static PY_ASSERTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(\s*)#\s+({PY_KINDS})(\[[^\]]*\])?:(?: (.*))?$")).unwrap()
@@ -28,7 +21,7 @@ static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$").unwrap());
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([^`]+)`:\s*$").unwrap());
+static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([\w./-]+\.\w+)`:\s*$").unwrap());
 static DIRECTIVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$").unwrap());
 
@@ -106,7 +99,7 @@ impl Section {
         titles.join(" - ")
     }
 
-    /// `[tool.sqlty]`.
+    /// The section's `[tool.sqlty]` table, empty when its config has none.
     pub fn settings(&self) -> &toml::Table {
         static EMPTY: LazyLock<toml::Table> = LazyLock::new(toml::Table::new);
         self.config
@@ -150,7 +143,7 @@ impl Section {
             .collect()
     }
 
-    /// The `schema` files, joined in order.
+    /// The files the `schema` setting names, joined in order; `None` when it names none.
     pub fn schema_sql(&self) -> Option<String> {
         self.joined(self.setting("schema"))
     }
@@ -191,7 +184,6 @@ pub fn parse(path: &Path, text: &str) -> Vec<Section> {
         units: Vec::new(),
         setup: Vec::new(),
     };
-    // Indices into `sections`; 0 is the root.
     let mut sections = vec![root];
     let mut stack = vec![0];
     let mut label: Option<String> = None;
@@ -342,7 +334,25 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
     let mut pending: Vec<usize> = Vec::new();
     for (offset, text) in body.iter().enumerate() {
         let md = start + offset;
-        if let Some(found) = SQL_ASSERTION.captures(text) {
+        let found = SQL_ASSERTION.captures(text);
+        if !(migration || schema) && assertions.iter().any(|a| a.kind != "error") {
+            if text.trim().is_empty() {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_none_or(|f| &f[2] == "error" || repeats(&assertions, &f[2], md))
+            {
+                section.units.push(Unit {
+                    lang: "sql",
+                    lines: std::mem::take(&mut lines),
+                    assertions: std::mem::take(&mut assertions),
+                    migration,
+                    schema,
+                });
+            }
+        }
+        if let Some(found) = found {
             let mut new = assertion(&found[2], found.get(3).map(|v| v.as_str()), md, "--");
             new.indent = found[1].to_string();
             if new.kind == "error" {
@@ -369,7 +379,13 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
     }
 }
 
-/// Merges a comment continuing the previous assertion of the same kind.
+fn repeats(assertions: &[Assertion], kind: &str, line: usize) -> bool {
+    let continues = assertions
+        .last()
+        .is_some_and(|last| last.kind == kind && last.line + last.span == line);
+    !continues && assertions.iter().any(|a| a.kind == kind)
+}
+
 fn append(assertions: &mut Vec<Assertion>, new: Assertion) {
     if let Some(prev) = assertions.last_mut() {
         if new.kind != "error" && prev.kind == new.kind && prev.line + prev.span == new.line {

@@ -1,11 +1,3 @@
-"""Types sqlty infers in the ``duckdb`` dialect against DuckDB itself.
-
-DuckDB runs in-process, so this runs in every test run. Each query runs on a table with
-one row of values: the type DuckDB describes for a column must map to the Python type
-sqlty infers, and the value the Python client returns must be an instance of it. A column
-sqlty leaves untyped is not a mismatch; ``KNOWN_GAPS`` lists understood mismatches.
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -43,7 +35,6 @@ INSERT INTO t VALUES (
 )
 """
 
-# The Python type the DuckDB client returns for each type DuckDB describes, by base name.
 PYTHON = {
     "INTEGER": "int",
     "BIGINT": "int",
@@ -67,8 +58,7 @@ PYTHON = {
 
 QUERIES = [
     "SELECT i, b, h, u, s, d, f, g FROM t",
-    # `tz` is left out: the client needs pytz to return a TIMESTAMPTZ.
-    "SELECT v, bl, bo, dt, tm, ts, iv, uu FROM t",
+    "SELECT v, bl, bo, dt, tm, ts, tz, iv, uu FROM t",
     "SELECT l, a, st, m, un FROM t",
     "SELECT i + b AS sum_, i * 2 AS twice, d + 1 AS dplus, g / 2 AS half, -i AS neg FROM t",
     "SELECT count(*) AS n, sum(i) AS total, max(v) AS top, min(dt) AS first FROM t",
@@ -80,7 +70,6 @@ QUERIES = [
     "SELECT extract(year FROM ts) AS y, extract(epoch FROM ts) AS e, extract(day FROM dt) AS d FROM t",
 ]
 
-# Understood mismatches, by query, with the reason.
 KNOWN_GAPS: dict[str, str] = {}
 
 
@@ -94,7 +83,6 @@ def conn():
 
 
 def _expected(described: str) -> str | None:
-    """The Python type of a type DuckDB describes, when the table above maps it."""
     base = re.split(r"[(\[]", described, maxsplit=1)[0].strip()
     if described.endswith("[]"):
         inner = _expected(described[:-2])
@@ -136,14 +124,12 @@ def _script(path: str) -> ModuleType:
 
 
 def test_generated_rules_are_current() -> None:
-    """``rules/duckdb/catalog.inference.toml`` is what DuckDB gives (``make generate-duckdb-rules``)."""
     outputs, _ = _script("scripts/generate_duckdb_rules.py").generate()
     for output, text in outputs.items():
         assert output.read_text() == text, "run `make generate-duckdb-rules`"
 
 
 def test_function_catalog_is_current() -> None:
-    """``functions/duckdb.txt`` is what DuckDB lists (``generate_function_catalog.py duckdb``)."""
     script = _script("scripts/generate_function_catalog.py")
     text = script.render(
         "duckdb", script.DUCKDB_DOCS, script.DUCKDB_SOURCE, script.duckdb_catalog()
@@ -154,7 +140,6 @@ def test_function_catalog_is_current() -> None:
 
 
 def test_functions_match_duckdb() -> None:
-    """Every call of a DuckDB built-in that sqlty types has the type DuckDB gives it."""
     engine_functions = _script("scripts/compat/engine_functions.py")
     results = engine_functions.compare(engine_functions.DuckDB())
     assert results.mismatch == []

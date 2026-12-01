@@ -46,7 +46,6 @@ EXAMPLE = re.compile(r'<p>\s*<code class="literal">((?:(?!</code>).)*)</code>\s*
 FUNCTION = re.compile(r'<code class="function">([a-z_0-9]+)</code>')
 TAG = re.compile(r"<[^>]+>")
 
-# A polymorphic argument is called with an int4, int4[] or int4 range.
 POLYMORPHIC = {
     "anyelement": "int4",
     "anynonarray": "int4",
@@ -60,7 +59,6 @@ POLYMORPHIC = {
     "anymultirange": "int4multirange",
     "anycompatiblemultirange": "int4multirange",
 }
-# Types no query can produce from a NULL, or that only internal callers pass.
 PSEUDO = {
     "internal",
     "cstring",
@@ -158,7 +156,6 @@ def main() -> int:
 
 
 def _pages(docs: Path | None, major: int) -> list[tuple[str, str]]:
-    """The name and HTML of each page of the chapter."""
     if docs is not None:
         return [(path.name, path.read_text()) for path in sorted(docs.glob("functions-*.html"))]
     base = f"https://www.postgresql.org/docs/{major}/"
@@ -210,7 +207,6 @@ def _fetch(url: str) -> str:
 
 
 def _describe(conn: Any, query: str) -> list[tuple[str, int]] | str:
-    """The names and type OIDs of the query's columns, or the server's error."""
     pgconn = conn.pgconn
     result = pgconn.prepare(b"sqlty_docs", query.encode())
     if result.status != pq.ExecStatus.COMMAND_OK:
