@@ -74,7 +74,8 @@ COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
 }
 
 
-_IP = {"IPvAnyAddress", "IPvAnyInterface", "IPvAnyNetwork"}
+_NETWORKS = {"IPvAnyInterface", "IPvAnyNetwork"}
+_IP = {"IPvAnyAddress"} | _NETWORKS
 _FLOATS = {
     "PositiveFloat",
     "NegativeFloat",
@@ -139,7 +140,12 @@ EXCEPTIONS = [
     (
         "pydantic reads an integer or bytes as a packed address",
         _IP,
-        {"integer", "boolean", "bytea"},
+        {"integer", "bytea"},
+    ),
+    (
+        "pydantic reads a bool as a packed address",
+        {"IPvAnyAddress"},
+        {"boolean"},
     ),
     (
         "an INET value with a prefix is an interface, which derives from an address",
@@ -215,7 +221,6 @@ def _accepts(tp: typing.Any, values: list[object]) -> bool:
     return False
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning:ipaddress")
 @pytest.mark.filterwarnings("ignore::pydantic.warnings.PydanticDeprecatedSince20")
 @pytest.mark.parametrize("name", sorted(_types()))
 def test_pydantic_agrees(name: str) -> None:
@@ -224,6 +229,7 @@ def test_pydantic_agrees(name: str) -> None:
     disagree = {
         column: "pydantic accepts" if column in rejected else "pydantic rejects"
         for column, (_, groups) in COLUMNS.items()
+        if not (name in _NETWORKS and column == "boolean")
         if all(_accepts(tp, group) for group in groups) == (column in rejected)
     }
     excused = {column for _, names, columns in EXCEPTIONS if name in names for column in columns}

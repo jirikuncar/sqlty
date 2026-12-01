@@ -255,6 +255,8 @@ def exercise(browser: Browser, url: str, watch: Callable[[Page], None]) -> None:
     opening(page)
     sharing(page)
     typescript(page)
+    golang(page)
+    unloaded(context, url, watch)
     resizing(page)
     zoomed(page, url)
     unsupported(context, url, watch)
@@ -540,10 +542,8 @@ def presenting(page: Page) -> None:
     page.focus("[data-zoom='1']")
     page.keyboard.press("Control+Shift+F")
     assert page.get_attribute("[data-present]", "aria-pressed") == "true"
-    page.evaluate(
-        "document.fullscreenElement ? document.exitFullscreen()"
-        " : document.dispatchEvent(new Event('fullscreenchange'))"
-    )
+    page.wait_for_function("document.fullscreenElement")
+    page.evaluate("document.exitFullscreen()")
     page.wait_for_function(
         "!document.querySelector('#sqlty-playground').classList.contains('sqlty-present')"
     )
@@ -641,7 +641,10 @@ def typescript(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.ts"
     assert not page.is_visible('[data-tab="breaking"]')
+    assert page.is_visible("[data-fix]")
+    assert not page.is_visible("[data-ask-open]")
     assert "Query is missing its row type" in page.inner_text("[data-problems]")
+    assert page.inner_text('[data-file="config"]') == "eslint.config.js"
     diagnostics = page.evaluate(
         f"""async () => {{
           const model = {MODEL.format("typescript")};
@@ -660,25 +663,86 @@ def typescript(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
     page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
     page.keyboard.press("Escape")
-    page.select_option("[data-driver]", "pg")
+    eslint = MODEL.format("javascript")
+    edit = f"(text) => {eslint}.setValue(text)"
+    config = page.evaluate(f"{eslint}.getValue()")
+    page.evaluate(edit, config.replace("check-sql", "check-sql-typo"))
+    page.wait_for_selector("[data-problems]:has-text('does not configure sqlty/check-sql')")
+    page.evaluate(edit, config.replace('driver: "postgres"', "driver: pg"))
+    page.wait_for_selector("[data-problems]:has-text('only literal values are read, not pg')")
+    page.evaluate(edit, config.replace('["error", {', '["off", {'))
+    page.wait_for_selector("[data-problems]:has-text('No problems.')")
+    page.evaluate(edit, config.replace('driver: "postgres"', 'driver: "pg"'))
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     page.wait_for_timeout(500)
     shared = page.url
     page.goto("about:blank")
     page.goto(shared)
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')", timeout=60_000)
-    assert page.input_value("[data-driver]") == "pg"
+    assert 'driver: "pg"' in page.evaluate(f"{eslint}.getValue()")
     page.click('[data-tab="types"]')
     assert "string | null" in page.inner_text("[data-types]")
     page.click('[data-tab="problems"]')
     page.click("[data-fix]")
     fixed = source(page)
-    assert "sql<{ id: number; name: string; email: string | null }>`SELECT id" in fixed, fixed
+    assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
+    encode = "(session) => import(new URL('../assets/playground/share.js', location.href)).then((m) => m.encode(session))"
+    old = page.evaluate(
+        encode, {"language": "typescript", "driver": "pg", "config": "", "source": fixed}
+    )
+    page.evaluate("(hash) => (location.hash = hash)", old)
+    page.wait_for_function(f"{eslint}.getValue().includes('driver: \"pg\"')")
+    assert "transform" not in page.evaluate(f"{eslint}.getValue()")
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.select_option("[data-example]", label="Tour")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     assert page.inner_text('[data-file="python"]') == "queries.py"
     assert page.is_visible('[data-tab="breaking"]')
+
+
+def golang(page: Page) -> None:
+    page.select_option("[data-example]", label="Go (go vet)")
+    page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
+    assert page.inner_text('[data-file="python"]') == "queries.go"
+    assert not page.is_visible('[data-tab="breaking"]')
+    assert not page.is_visible("[data-fix]")
+    assert not page.is_visible("[data-ask-open]")
+    problems = page.inner_text("[data-problems]")
+    assert "unknown-column" in problems, problems
+    assert "Contact.Email is string: use *string" in problems, problems
+    page.click('[data-tab="types"]')
+    types = page.inner_text("[data-types]")
+    assert "sqlty.SQL[User, func(name string)]" in types, types
+    assert "*string" in types, types
+    page.click('[data-tab="problems"]')
+    at(page, "SELECT nme", len("SELECT nme"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")
+    page.wait_for_selector(".suggest-widget .monaco-list-row")
+    assert "name" in page.inner_text(".suggest-widget")
+    page.keyboard.press("Escape")
+    at(page, "nme FROM users`", len("nme FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
+    page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
+    page.keyboard.press("Escape")
+    page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    page.select_option("[data-example]", label="Tour")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    assert page.inner_text('[data-file="python"]') == "queries.py"
+    assert page.inner_text('[data-file="config"]') == "sqlty.toml"
+    assert page.is_visible("[data-fix]")
+
+
+def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
+    other = context.browser.new_context(service_workers="block").new_page()
+    watch(other)
+    other.route("https://api.github.com/**", github)
+    other.route("**/sqlty_go.wasm", lambda route: route.fulfill(status=404))
+    other.goto(url)
+    other.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
+    other.select_option("[data-example]", label="Go (go vet)")
+    other.wait_for_selector("[data-problems]:has-text('The Go checker did not load')")
 
 
 def resizing(page: Page) -> None:

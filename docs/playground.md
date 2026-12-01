@@ -26,12 +26,6 @@ queries as you type. It runs in your browser. The engine is compiled to
         <option value="sqlite">SQLite</option>
       </select>
     </label>
-    <label data-driver-label hidden><span class="sqlty-label">Driver</span>
-      <select data-driver>
-        <option value="postgres">postgres.js</option>
-        <option value="pg">node-postgres</option>
-      </select>
-    </label>
     <label><span class="sqlty-label">Version</span>
       <select data-version title="main runs the latest build; a release comes from npm"></select>
     </label>
@@ -144,6 +138,7 @@ queries as you type. It runs in your browser. The engine is compiled to
   .sqlty-menu small { font-size: 0.6rem; color: var(--md-default-fg-color--light); }
   .sqlty-menu [role="menuitem"]:hover, .sqlty-menu [role="menuitem"]:focus-visible { outline: none; color: var(--md-accent-fg-color); background-color: var(--md-code-bg-color); }
   [data-ask-open][aria-busy="true"]::after { content: "\2026"; }
+  #sqlty-playground:is([data-language="typescript"], [data-language="go"]) [data-ask-open], #sqlty-playground[data-language="go"] [data-fix] { display: none; }
   .sqlty-ask input {
     flex: 1 1 16rem; font: inherit; font-size: 0.7rem; padding: 0.3rem 0.7rem; color: var(--md-default-fg-color);
     background-color: var(--md-code-bg-color); border: 1px solid var(--md-default-fg-color--lighter); border-radius: 0.2rem;
@@ -245,10 +240,10 @@ The file tabs above the editor switch between the files `sqlty check` reads:
 
 | File | What it holds | On your machine |
 |---|---|---|
-| `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion, hover and signature help in queries (`queries.ts` in the TypeScript example: in `sql` templates) | [`sqlty server`](recipes/vscode.md) |
+| `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion, hover and signature help in queries (`queries.ts` in the TypeScript example: in `sql` templates; `queries.go` in the Go example, as [`go vet`](recipes/go.md) checks it, with no quick fixes) | [`sqlty server`](recipes/vscode.md) |
 | `schema.sql` | The `CREATE TABLE` statements the queries are typed against | [`schema`](reference/configuration.md#schema) |
 | `before.sql` | The schema before a change to `schema.sql`, empty until you paste one | [`sqlty breaking --against`](guide/breaking-changes.md) |
-| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select | `sqlty.toml` or `pyproject.toml` |
+| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select (`eslint.config.js` in the TypeScript example: the literal options of `sqlty/check-sql`, read without running the file; the Go example reads its `rules`) | `sqlty.toml` or `pyproject.toml` |
 
 The console below the editor shows what sqlty makes of them:
 

@@ -131,3 +131,16 @@ func columnTypes(c engine.Column) []string {
 	}
 	return nil
 }
+
+// GoType is the Go type a field scanning column c is best declared as, such as *string for
+// a nullable TEXT; "" when sqlty does not know one.
+func GoType(c engine.Column) string {
+	want := columnTypes(c)
+	if want == nil {
+		return ""
+	}
+	if c.Nullable != nil && *c.Nullable && !strings.HasPrefix(want[0], "pgtype.") {
+		return "*" + want[0]
+	}
+	return want[0]
+}

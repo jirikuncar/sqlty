@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 from collections.abc import Iterator
@@ -212,19 +211,26 @@ class Schemas:
         self.conn = conn
         self.loaded: str | None = None
         self.seeded = False
+        self.errors: list[str] = []
 
     def load(self, schema_sql: str, *, seeded: bool = False) -> None:
+        import psycopg
+
         if schema_sql != self.loaded:
             self.loaded = schema_sql
             self.seeded = False
+            self.errors = []
             self._reset()
             try:
                 self.conn.execute(schema_sql)
-            except Exception:
+            except psycopg.Error:
                 for statement in re.split(r";[ \t]*\n", schema_sql):
                     if statement.strip():
-                        with contextlib.suppress(Exception):
+                        try:
                             self.conn.execute(statement)
+                        except psycopg.Error as error:
+                            first = str(error).splitlines()[0]
+                            self.errors.append(f"{statement.strip().splitlines()[0]}: {first}")
         if seeded and not self.seeded:
             self.seeded = True
             seed(self.conn)
@@ -253,14 +259,16 @@ def load_domains(conn: Any) -> dict[str, str]:
     return dict(rows)
 
 
-def describe(conn: Any, query: str) -> list[tuple[str, int]]:
+def describe(conn: Any, query: str, schema_errors: list[str]) -> list[tuple[str, int]]:
     from psycopg import pq
 
     pgconn = conn.pgconn
     result = pgconn.prepare(b"sqlty_describe", query.encode())
     if result.status != pq.ExecStatus.COMMAND_OK:
-        message = result.error_message.decode(errors="replace").strip()
-        pytest.skip(f"the server rejects the query: {message.splitlines()[0]}")
+        message = result.error_message.decode(errors="replace").strip().splitlines()[0]
+        rejected = "; ".join(schema_errors)
+        because = f" (the schema statements it rejects: {rejected})" if rejected else ""
+        pytest.skip(f"the server rejects the query: {message}{because}")
     try:
         description = pgconn.describe_prepared(b"sqlty_describe")
         return [
@@ -278,7 +286,7 @@ def test_matches_server(
     case: Case, conn: Any, pg_types: dict[int, tuple[str, str]], schemas: Schemas
 ) -> None:
     schemas.load(case.schema_sql)
-    server = describe(conn, case.query)
+    server = describe(conn, case.query, schemas.errors)
     ours = core.analyze_select(case.query, dialect="postgres", schema_sql=case.schema_sql)
     if ours is None:
         pytest.skip("sqlty does not type the query")

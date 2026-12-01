@@ -73,7 +73,7 @@ end
 """
 FORMULAE = {
     "sqlty": (
-        "Type-safe raw SQL for Python: row and parameter types from your SQL and schema",
+        "Type checker and linter for raw SQL in Python",
         "sqlty-cli-{system}-{version}.tgz",
         REGISTRY + "/@sqlty/cli-{system}/-/cli-{system}-{version}.tgz",
         "bin/sqlty",
