@@ -794,6 +794,35 @@ impl<'a> Analyzer<'a> {
         Ok((analyzer, scope))
     }
 
+    fn json_table_columns(
+        &self,
+        columns: &[JsonTableColumn],
+        present: Nullability,
+        defined: &mut Vec<Column>,
+    ) {
+        for column in columns {
+            match column {
+                JsonTableColumn::Named(column) => defined.push(Column::from_typed(
+                    alias_name(&column.name, self.dialect),
+                    self.cast_typed(&column.r#type),
+                    if column.exists {
+                        present
+                    } else {
+                        Nullability::Nullable
+                    },
+                )),
+                JsonTableColumn::ForOrdinality(name) => defined.push(Column::from_typed(
+                    alias_name(name, self.dialect),
+                    self.cast_typed(&DataType::Int(None)),
+                    present,
+                )),
+                JsonTableColumn::Nested(nested) => {
+                    self.json_table_columns(&nested.columns, Nullability::Nullable, defined);
+                }
+            }
+        }
+    }
+
     fn defined_columns(&self, factor: &TableFactor) -> Option<(String, Vec<Column>)> {
         if let TableFactor::JsonTable {
             columns,
@@ -801,27 +830,9 @@ impl<'a> Analyzer<'a> {
             ..
         } = factor
         {
-            let columns = columns
-                .iter()
-                .map(|column| match column {
-                    JsonTableColumn::Named(column) => Some(Column::from_typed(
-                        alias_name(&column.name, self.dialect),
-                        self.cast_typed(&column.r#type),
-                        if column.exists {
-                            Nullability::NonNull
-                        } else {
-                            Nullability::Nullable
-                        },
-                    )),
-                    JsonTableColumn::ForOrdinality(name) => Some(Column::from_typed(
-                        alias_name(name, self.dialect),
-                        self.cast_typed(&DataType::Int(None)),
-                        Nullability::NonNull,
-                    )),
-                    JsonTableColumn::Nested(_) => None,
-                })
-                .collect::<Option<Vec<Column>>>()?;
-            return Some((alias.name.value.to_lowercase(), columns));
+            let mut defined = Vec::new();
+            self.json_table_columns(columns, Nullability::NonNull, &mut defined);
+            return Some((alias.name.value.to_lowercase(), defined));
         }
         if let TableFactor::XmlTable { columns, alias, .. } = factor {
             let mut columns: Vec<Column> = columns
