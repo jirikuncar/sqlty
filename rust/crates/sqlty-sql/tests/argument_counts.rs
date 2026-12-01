@@ -61,7 +61,17 @@ fn substring_of_one_argument_is_counted_as_a_call() {
             .into_iter()
             .map(|(_, span)| span)
             .collect::<Vec<_>>(),
-        [Some("name".to_string())]
+        [Some("SUBSTRING".to_string())]
+    );
+    assert_eq!(
+        reported(
+            "SELECT substring(name, 1), substr(\n  upper(name)) FROM users",
+            "postgres"
+        )
+        .into_iter()
+        .map(|(_, span)| span)
+        .collect::<Vec<_>>(),
+        [Some("substr".to_string())]
     );
     assert!(message("SELECT substr(name) FROM users", "postgres")
         .starts_with("`substr` takes 2 or 3 arguments, got 1"));
