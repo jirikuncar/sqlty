@@ -120,7 +120,7 @@ pub fn unparsed_ignores(text: &str) -> Vec<Ignore> {
 pub fn sql_ignores(text: &str, statements: &[Range<usize>]) -> Vec<Ignore> {
     #[expect(clippy::expect_used, reason = "the pattern is written here")]
     static IGNORE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
-        regex::bytes::Regex::new(r"(?-u)--\s*sqlty:\s*ignore\b(?:\[([^\]]*)\])?")
+        regex::bytes::Regex::new(r"(?-u)--\s*sqlty:\s*ignore\b(?:\[([^\]\r\n]*)\])?")
             .expect("a valid pattern")
     });
     if !text.contains("sqlty:") {
@@ -406,6 +406,8 @@ mod tests {
         );
         assert_eq!(&text[found[1].span.0..found[1].span.1], "--sqlty:ignore");
         assert!(sql_ignores("SELECT 1", &[]).is_empty());
+        let unclosed = sql_ignores("-- sqlty: ignore[x\r-- sqlty: ignore[y]\n", &[]);
+        assert_eq!(lines_and_rules(&unclosed), [(1, None)]);
 
         let rules = RuleConfig::default().only(&[Rule::SelectStar, Rule::UnusedIgnore]);
         let kept = apply_sql(&found, vec![diag(Rule::SelectStar, 4, 0..1)], &rules);
