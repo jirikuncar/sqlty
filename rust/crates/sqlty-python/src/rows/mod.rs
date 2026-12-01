@@ -144,7 +144,7 @@ impl Check<'_> {
     }
 
     pub(crate) fn columns(&self, query: Option<&str>) -> Option<Vec<RowColumn>> {
-        let analysis = self.analyses.of(query?);
+        let analysis = self.analyses.of_bound(query?);
         let columns = analysis.columns.as_ref()?;
         let columns: Vec<RowColumn> = columns.iter().cloned().map(RowColumn::from).collect();
         (!columns.is_empty()).then_some(columns)
@@ -446,9 +446,8 @@ fn check_structural(
     bound: &HashMap<(usize, usize), Vec<Param>>,
 ) {
     for (line, name, query, span) in user_queries {
-        let dialect = ctx.settings.options.dialect.name();
         let query = match bound.get(span) {
-            Some(params) if !params.is_empty() => bind(query.as_deref(), Some(params), dialect),
+            Some(params) if !params.is_empty() => ctx.analyses.bind(query.as_deref(), Some(params)),
             _ => query.clone(),
         };
         let (Some(mut columns), Some(info)) = (

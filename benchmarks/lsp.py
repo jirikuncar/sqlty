@@ -97,6 +97,11 @@ def _position(text: str, needle: str) -> dict[str, int]:
     return {"line": line, "character": offset - (text.rfind("\n", 0, offset) + 1)}
 
 
+VSCODE_CAPABILITIES = {
+    "textDocument": {"completion": {"completionList": {"itemDefaults": ["editRange"]}}}
+}
+
+
 def measure(exe: str, root: Path, module: Path, table: str) -> dict[str, dict[str, float]]:
     server = Server(exe, root)
     try:
@@ -111,7 +116,7 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
     uri = module.as_uri()
     doc = {"textDocument": {"uri": uri}}
     start = time.perf_counter()
-    server.request("initialize", {"capabilities": {}, "rootUri": root.as_uri()})
+    server.request("initialize", {"capabilities": VSCODE_CAPABILITIES, "rootUri": root.as_uri()})
     server.send({"method": "initialized", "params": {}})
     opened = {"uri": uri, "languageId": "python", "version": 1, "text": text}
     server.send({"method": "textDocument/didOpen", "params": {"textDocument": opened}})
