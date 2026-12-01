@@ -41,10 +41,13 @@ const OPEN: [&str; 2] = ["Any", "object"];
 const MAX_PROBLEMS: usize = 3;
 const MAX_DEPTH: usize = 32;
 
-struct Context<'a> {
-    defs: &'a Dict<Arc<TypeInfo>>,
-    aliases: &'a TypingAliases,
-    lax: bool,
+/// What an annotation is read with: the user types of the file, its typing names, and
+/// whether the field takes what Pydantic converts in lax mode.
+#[derive(Clone, Copy)]
+pub struct Context<'a> {
+    pub defs: &'a Dict<Arc<TypeInfo>>,
+    pub aliases: &'a TypingAliases,
+    pub lax: bool,
 }
 
 enum Member {
@@ -54,29 +57,16 @@ enum Member {
 
 /// What keeps `annotation` from holding the JSON of `shape`, as sentences; empty if it fits.
 ///
-/// `defs` are the user types of the file and `aliases` its typing names. Each sentence
-/// starts with the path of the value below `name`: `items[].price is int but ...`.
+/// Each sentence starts with the path of the value below `name`: `items[].price is int but ...`.
 pub fn json_problems(
     shape: &JsonShape,
     annotation: &Annotation,
-    defs: &Dict<Arc<TypeInfo>>,
-    aliases: &TypingAliases,
+    ctx: &Context<'_>,
     name: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let value = JsonValue::new(shape.clone(), false);
-    check(
-        &value,
-        annotation,
-        name,
-        &Context {
-            defs,
-            aliases,
-            lax: false,
-        },
-        &mut out,
-        0,
-    );
+    check(&value, annotation, name, ctx, &mut out, 0);
     out
 }
 
@@ -252,9 +242,8 @@ fn mismatch(built: &str, member: &Annotation, path: &str, out: &mut Vec<String>)
 
 fn scalar_heads(shape: &JsonShape, lax: bool) -> &'static [&'static str] {
     match (shape, lax) {
-        (JsonShape::String, true) => &["str", "bool", "int", "float", "Decimal", "bytes"],
-        (JsonShape::Boolean, true) => &["bool", "int", "float", "Decimal"],
-        (JsonShape::Integer, true) => &["int", "float", "Decimal", "bool"],
+        (JsonShape::String, true) => &["str", "bool", "int", "float", "bytes"],
+        (JsonShape::Integer, true) => &["int", "float", "bool"],
         (JsonShape::Boolean, false) => &["bool", "int", "float"],
         (JsonShape::Integer, false) => &["int", "float"],
         (JsonShape::Number, _) => &["float", "int", "Decimal"],
@@ -403,7 +392,11 @@ fn check_row_type(
             let inner = Context {
                 defs: ctx.defs,
                 aliases,
-                lax: model && info.lax.contains(key),
+                lax: if model {
+                    info.lax.contains(key)
+                } else {
+                    ctx.lax
+                },
             };
             check(&field.value, annotation, &location, &inner, out, depth + 1);
         }
@@ -436,13 +429,12 @@ mod tests {
             expr: *parsed.into_syntax().body,
             source: Arc::from(annotation),
         };
-        json_problems(
-            shape,
-            &annotation,
-            &Dict::new(),
-            &TypingAliases::default(),
-            "",
-        )
+        let ctx = Context {
+            defs: &Dict::new(),
+            aliases: &TypingAliases::default(),
+            lax: false,
+        };
+        json_problems(shape, &annotation, &ctx, "")
     }
 
     #[test]

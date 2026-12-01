@@ -348,8 +348,8 @@ q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
 
 A Pydantic model validates the JSON it gets, so its fields are checked against what
 Pydantic accepts. In lax mode, a string may hold a number, a date or a UUID, so a string
-fits every scalar field; a number fits `Decimal`. A number never fits a `str`, and an
-array or an object never fits a scalar. A strict field takes only its own type.
+fits every scalar field. A number never fits a `str`, and an
+array or an object never fits a scalar. A strict field keeps the rules of a `TypedDict`.
 
 ```python
 from decimal import Decimal
@@ -396,6 +396,31 @@ SELECT jsonb_build_object(
 ) AS doc FROM orders""")
 # error: [json-shape-mismatch] "StrictRow.doc is Strict but query column 'doc' builds JSON that does not fit: doc.id is int but the query builds a string"
 strict = SQL[StrictRow]("--sql\nSELECT jsonb_build_object('id', id::TEXT) AS doc FROM orders")
+```
+
+The fields of the model a query returns, and a `TypedDict` inside a lax field, take the
+same conversions.
+
+```python
+from typing import TypedDict
+
+from pydantic import BaseModel
+
+from sqlty import SQL
+
+
+class Ids(TypedDict):
+    id: int
+
+
+class Row(BaseModel):
+    ids: list[int]
+    doc: Ids
+
+
+fits = SQL[Row]("--sql\nSELECT coalesce(jsonb_agg(id::TEXT), '[]') AS ids, jsonb_build_object('id', '1') AS doc FROM orders")
+# error: [json-shape-mismatch] "Row.ids is list[int] but query column 'ids' builds JSON that does not fit: ids[] is int but the query builds an array"
+wrong = SQL[Row]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_array(id)), '[]') AS ids, jsonb_build_object('id', 1) AS doc FROM orders")
 ```
 
 ## Configuring the rule
