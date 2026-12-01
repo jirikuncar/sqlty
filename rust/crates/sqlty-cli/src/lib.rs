@@ -1056,6 +1056,10 @@ fn check(
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
     }
     if host.exits() {
+        #[expect(
+            clippy::mem_forget,
+            reason = "the process exits next, and freeing a large workspace delays it"
+        )]
         std::mem::forget(workspace);
     }
     Ok(
