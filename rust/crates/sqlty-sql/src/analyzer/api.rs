@@ -423,8 +423,17 @@ impl Parsed {
         &self,
         schema: Option<&SchemaData>,
     ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>) {
+        let (columns, found, _) = self.analyze_with_param_nulls(schema);
+        (columns, found)
+    }
+
+    /// [`Parsed::analyze_with_diagnostics`], and whether binding a `%s` can change the columns.
+    pub fn analyze_with_param_nulls(
+        &self,
+        schema: Option<&SchemaData>,
+    ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>, bool) {
         let Some(stmt) = self.first() else {
-            return (None, Vec::new());
+            return (None, Vec::new(), false);
         };
         let mut analyzer = Analyzer::new(
             schema.unwrap_or_else(|| crate::catalog::empty(self.dialect)),
@@ -433,6 +442,7 @@ impl Parsed {
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(columns) = analyzer.statement_columns(stmt);
+        let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
         if contains_ignore_case(self.input.text(), b"with") {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
@@ -479,7 +489,8 @@ impl Parsed {
                 related.span = bytes.next().flatten();
             }
         }
-        (columns, found.into_iter().map(|(found, _)| found).collect())
+        let found = found.into_iter().map(|(found, _)| found).collect();
+        (columns, found, param_nulls)
     }
 
     /// `rejected-query` for each parameter of `sql`, the text given to [`parse`], that

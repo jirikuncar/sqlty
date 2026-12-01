@@ -213,7 +213,7 @@ fn is_null(value: &Expr) -> bool {
     }
 }
 
-fn has_placeholder<V: Visit>(value: &V) -> bool {
+pub(super) fn has_placeholder<V: Visit>(value: &V) -> bool {
     let found = visit_expressions(value, |expr| match expr {
         Expr::Value(value) if matches!(value.value, Value::Placeholder(_)) => {
             ControlFlow::Break(())

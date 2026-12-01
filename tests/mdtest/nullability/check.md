@@ -978,3 +978,38 @@ class Tagged(TypedDict):
 # error:
 tagged = fetch_one("SELECT '%s' AS tag, name FROM users WHERE id = %s", Tagged, 1)
 ```
+
+## Arguments outside the columns
+
+An argument that only filters rows leaves a nullable column nullable, and one written
+into the returned row makes that column non-null.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+```
+
+```python
+from typing import Annotated, LiteralString, TypedDict
+from sqlty import SQL
+
+def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /, **params: object) -> T: ...
+
+class Named(TypedDict):
+    name: str
+
+class Renamed(TypedDict):
+    id: int
+    name: str
+
+def lookup(name: str) -> None:
+    # error: [nullable-mismatch] "Named.name is str but query column 'name' can be NULL"
+    named = fetch_one("SELECT name FROM users WHERE id = %(id)s", Named, id=1)
+    renamed = fetch_one("UPDATE users SET name = %(name)s WHERE id = %(id)s RETURNING id, name", Renamed, name=name, id=1)
+```

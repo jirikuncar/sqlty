@@ -278,6 +278,31 @@ fn a_schema_loads_on_a_pool_as_on_one_thread() {
 }
 
 #[test]
+fn a_parameter_decides_nullability_only_where_it_reaches_a_column() {
+    let schema = analyzer::load_schema_with_skipped(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
+        "postgres",
+    )
+    .0;
+    let decides = |sql: &str| {
+        analyzer::parse(sql, "postgres")
+            .analyze_with_param_nulls(Some(&schema))
+            .2
+    };
+    assert!(!decides("SELECT name FROM users WHERE id = %s"));
+    assert!(!decides(
+        "SELECT name FROM users WHERE coalesce(name, %s) IS NOT NULL"
+    ));
+    assert!(decides("SELECT %s::text AS name"));
+    assert!(decides(
+        "SELECT coalesce(name, %s) FROM users WHERE coalesce(name, %s) IS NOT NULL"
+    ));
+    assert!(decides(
+        "UPDATE users SET name = %s WHERE id = 1 RETURNING name"
+    ));
+}
+
+#[test]
 fn schemas_that_extend_another_load_as_on_their_own() {
     let base = "CREATE SCHEMA s;\nSET search_path TO s;\nCREATE TABLE a (x int);\nCREATE VIEW v AS SELECT * FROM later;\n";
     let extended =
