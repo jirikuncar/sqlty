@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -120,6 +120,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
+    pub(super) param_nulls: Rc<Cell<bool>>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -137,6 +138,7 @@ impl<'a> Analyzer<'a> {
             view_names: Rc::default(),
             cte_orders: CteOrders::default(),
             tenant_sink: None,
+            param_nulls: Rc::default(),
         }
     }
 

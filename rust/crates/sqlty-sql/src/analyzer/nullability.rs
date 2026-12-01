@@ -19,6 +19,7 @@ use super::literals::python_kind;
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::narrowing::Learned;
+use super::null_writes::has_placeholder;
 use super::operators::operand_type;
 use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
@@ -646,11 +647,18 @@ impl<'a> Analyzer<'a> {
     pub(super) fn nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         if !facts.non_null_exprs.is_empty() || !facts.rolled_up_exprs.is_empty() {
             let key = ExprKey::of(expr);
-            if facts.non_null_exprs.contains(&key) {
-                return Nullability::NonNull;
-            }
-            if facts.rolled_up_exprs.contains(&key) {
-                return Nullability::Nullable;
+            let known = if facts.non_null_exprs.contains(&key) {
+                Some(Nullability::NonNull)
+            } else if facts.rolled_up_exprs.contains(&key) {
+                Some(Nullability::Nullable)
+            } else {
+                None
+            };
+            if let Some(known) = known {
+                if has_placeholder(expr) {
+                    self.param_nulls.set(true);
+                }
+                return known;
             }
         }
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
@@ -695,6 +703,7 @@ impl<'a> Analyzer<'a> {
             Expr::Value(value) => match &value.value {
                 Value::Null => Nullability::Nullable,
                 Value::Placeholder(text) if PSYCOPG.contains(&text.as_str()) => {
+                    self.param_nulls.set(true);
                     Nullability::Nullable
                 }
                 Value::Placeholder(text) if BOUND.contains(&text.as_str()) => Nullability::NonNull,

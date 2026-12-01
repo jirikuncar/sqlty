@@ -16,6 +16,7 @@ pub(crate) struct Analysis {
     pub(crate) columns: Option<Vec<Column>>,
     pub(crate) diagnostics: Vec<NameDiagnostic>,
     pub(crate) row_type: Option<String>,
+    param_nulls: bool,
 }
 
 impl Analysis {
@@ -84,7 +85,7 @@ impl<'a> Analyses<'a> {
         ANALYZED.with(|count| count.set(count.get() + 1));
         let (dialect, schema) = self.routed(query);
         let parsed = Rc::new(self.parse(query, dialect));
-        let (columns, mut diagnostics) = parsed.analyze_with_diagnostics(schema);
+        let (columns, mut diagnostics, param_nulls) = parsed.analyze_with_param_nulls(schema);
         let params = parsed
             .repeats_param(query)
             .then(|| parsed.params(query, schema));
@@ -96,6 +97,7 @@ impl<'a> Analyses<'a> {
             parsed,
             columns,
             diagnostics,
+            param_nulls,
         });
         let mut known = self.known.borrow_mut();
         let slot = known.entry(query.to_string()).or_default();
@@ -122,7 +124,7 @@ impl<'a> Analyses<'a> {
         let unbound = self.unbound.borrow().get(query).cloned();
         if let Some(analysis) = unbound
             .map(|unbound| self.of(&unbound))
-            .filter(|analysis| analysis.never_null())
+            .filter(|analysis| !analysis.param_nulls || analysis.never_null())
         {
             debug_assert_eq!(
                 format!("{:?}", analysis.columns),
