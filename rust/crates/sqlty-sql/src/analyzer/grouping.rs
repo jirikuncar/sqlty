@@ -43,13 +43,12 @@ impl Analyzer<'_> {
                 SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
             )
         });
-        if !wildcard
-            && keys.iter().any(|key| {
-                super::query::position(key, self.dialect).is_some_and(|n| {
-                    !usize::try_from(n).is_ok_and(|n| (1..=select.projection.len()).contains(&n))
-                })
+        if keys.iter().any(|key| {
+            super::query::position(key, self.dialect).is_some_and(|n| {
+                wildcard
+                    || !usize::try_from(n).is_ok_and(|n| (1..=select.projection.len()).contains(&n))
             })
-        {
+        }) {
             return;
         }
         let mut grouped = Grouped::default();

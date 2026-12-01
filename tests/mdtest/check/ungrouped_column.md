@@ -25,7 +25,8 @@ other columns, and `orders` has none, so its `id` covers nothing. `*` and `t.*` 
 column of their tables, and a whole-row reference such as `row_to_json(o)` reads them all, so
 each must be grouped. Columns of derived tables and CTEs have no primary key to group by.
 
-A position in parentheses is a position, as PostgreSQL reads it. `*` over a `JOIN ... USING` or
+A position in parentheses is a position, as PostgreSQL reads it. A position with `*` is not
+judged: it counts the columns `*` expands to. `*` over a `JOIN ... USING` or
 `NATURAL JOIN` selects the merged column from the left table, so grouping by it or by the left
 table's column covers it; the right table's own columns must still be grouped. A `RIGHT` or `FULL`
 merge takes the column from the right or from both, and is not judged. Aggregates, window functions and subqueries hold their own columns, a column of an
@@ -82,6 +83,7 @@ f = SQL[tuple[str | None, int | None]]("--sql\nSELECT status, sum(total) FROM or
 g = SQL[tuple[int, int]]("--sql\nSELECT user_id, status, count(*) FROM orders GROUP BY (user_id, status)")
 
 h = SQL[tuple[int, str]]("--sql\nSELECT user_id, status FROM orders GROUP BY (1), (2)")
+i = SQL[tuple[int, int, str, int]]("--sql\nSELECT * FROM orders GROUP BY 1, 2, 3, 4")
 
 a = SQL[tuple[int, str, str | None, int]]("--sql\nSELECT u.*, count(*) FROM users u JOIN orders o ON o.user_id = u.id GROUP BY u.id")
 b = SQL[tuple[str, int]]("--sql\nSELECT row_to_json(u)::text, count(*) FROM users u GROUP BY u.id")
