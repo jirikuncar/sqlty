@@ -497,6 +497,9 @@ impl<'a> Analyzer<'a> {
             Value::Number(number, _) => Ok(number.parse().map_or_else(
                 |_| match self.dialect {
                     SqlDialect::Postgres => Typed::python_only(decimal_type(self.dialect)),
+                    SqlDialect::MySql if number.parse::<u64>().is_err() => {
+                        Typed::python_only(decimal_type(self.dialect))
+                    }
                     _ => Typed::python_only("int"),
                 },
                 |n| constant(crate::values::Value::Int(n)),
