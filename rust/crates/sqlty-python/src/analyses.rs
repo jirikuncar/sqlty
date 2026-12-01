@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use sqlty_sql::analyzer::SchemaData;
-use sqlty_sql::analyzer::{analyze_params, parse, route, row_type, Column, Param, Parsed};
+use sqlty_sql::analyzer::{
+    analyze_params, param_conflicts, parse, route, row_type, Column, Param, Parsed,
+};
 use sqlty_sql::diagnostics::NameDiagnostic;
 
 use crate::options::Options;
@@ -53,18 +55,23 @@ impl<'a> Analyses<'a> {
         ANALYZED.with(|count| count.set(count.get() + 1));
         let (dialect, schema) = self.routed(query);
         let parsed = Rc::new(self.parse(query, dialect));
-        let (columns, diagnostics) = parsed.analyze_with_diagnostics(schema);
+        let (columns, mut diagnostics) = parsed.analyze_with_diagnostics(schema);
+        let params = parsed
+            .repeats_param(query)
+            .then(|| parsed.params(query, schema));
+        if let Some(Some(params)) = &params {
+            diagnostics.extend(param_conflicts(params));
+        }
         let analysis = Rc::new(Analysis {
             row_type: columns.as_deref().and_then(row_type),
             parsed,
             columns,
             diagnostics,
         });
-        self.known
-            .borrow_mut()
-            .entry(query.to_string())
-            .or_default()
-            .analysis = Some(Rc::clone(&analysis));
+        let mut known = self.known.borrow_mut();
+        let slot = known.entry(query.to_string()).or_default();
+        slot.analysis = Some(Rc::clone(&analysis));
+        slot.params = params.or(slot.params.take());
         analysis
     }
 

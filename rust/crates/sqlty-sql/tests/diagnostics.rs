@@ -38,6 +38,9 @@ const CASES: &[Case] = &[
     ("sqlite", "INSERT INTO states (id, status) SELECT 1, 'gone' UNION ALL SELECT 2, 'open' EXCEPT SELECT 3, 'lost'", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "SELECT s.id FROM states s WHERE s.status IN ('gone', 'lost') AND level = 1", &["[unmatched-literal] `s.status` is never 'gone' or 'lost', so this WHERE matches no row"]),
     ("postgres", "DELETE FROM states WHERE 2 = level", &["[unmatched-literal] `states.level` is never 2, so this WHERE matches no row"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] parameter 1 types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] parameter `x` types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
     ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
     ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
     ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
@@ -448,6 +451,13 @@ const SCHEMAS: &[Case] = &[
 
 #[rustfmt::skip]
 const PARAMS: &[Case] = &[
+    ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
+    ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status || $1 = 'x'", &["1: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
+    ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
+    ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
     ("postgres", "UPDATE states SET level = %s WHERE status = %s", &["1: int (INT) Nullable of typing.Literal[1]", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),
     ("postgres", "SELECT id FROM states WHERE status IN (%s, 'open') AND (%s = 'all' OR status = %s) AND status > %s AND status NOT IN (%s)", &["1: str (TEXT) Unknown of typing.Literal['open', 'shut']", "2: str (None) Unknown", "3: str (TEXT) Unknown of typing.Literal['open', 'shut']", "4: str (TEXT) Unknown", "5: str (TEXT) Unknown"]),
     ("postgres", "SELECT id FROM states s JOIN states t ON t.id = s.id WHERE s.status = %(v)s OR t.status = %(v)s OR s.id::text = %(v)s", &["1 v: str (TEXT) Unknown"]),
@@ -577,8 +587,12 @@ fn params(dialect: &str, sql: &str) -> Vec<String> {
                 .map(|t| format!(" untyped {t}"))
                 .unwrap_or_default();
             let literal = p.literal.map(|t| format!(" of {t}")).unwrap_or_default();
+            let conflict = p
+                .conflict
+                .map(|(a, b)| format!(" conflicts {a} and {b}"))
+                .unwrap_or_default();
             format!(
-                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}",
+                "{}{name}: {python} ({sql}) {:?}{cast}{untyped}{literal}{conflict}",
                 p.index, p.nullability
             )
         })
