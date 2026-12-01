@@ -113,7 +113,7 @@ wasm:  ## The engine as WebAssembly, in the @sqlty/wasm package (needs the wasm3
 	cp rust/target/wasm32-unknown-unknown/wasm/sqlty_wasm.wasm npm/wasm/
 
 .PHONY: playground
-playground: wasm  ## The engine as WebAssembly, and Monaco and the fonts, for the docs playground
+playground: wasm go-playground  ## The engine as WebAssembly, and Monaco and the fonts, for the docs playground
 	cp npm/wasm/sqlty_wasm.wasm npm/wasm/engine.js npm/eslint-plugin/core.js npm/eslint-plugin/types.js docs/assets/playground/
 	python3 scripts/generate_playground_examples.py
 	python3 scripts/vendor_assets.py
@@ -156,6 +156,16 @@ go-test: go-lib  ## The Go module's tests; fails on any statement they leave unr
 	mkdir -p $(dir $(GO_COVER))
 	cd go && go vet ./... && go test -count=1 -coverpkg=./... -coverprofile=$(GO_COVER) ./...
 	cd go && go tool cover -func=$(GO_COVER) | awk '!/100.0%$$/ { short = 1; print } END { exit short }'
+
+GO_PLAYGROUND_IMPORTS := context errors fmt strings time github.com/jackc/pgx/v5 github.com/jackc/pgx/v5/pgtype \
+	github.com/jirikuncar/sqlty/go github.com/jirikuncar/sqlty/go/pgxq
+
+.PHONY: go-playground
+go-playground:  ## The Go analyzer as WebAssembly, and the export data of the packages queries.go may import, for the playground
+	cd go/playground && go run export.go export $(GO_PLAYGROUND_IMPORTS)
+	cd go && GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o ../docs/assets/playground/sqlty_go.wasm ./playground
+	mkdir -p docs/assets/vendor/go
+	cp "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" docs/assets/vendor/go/
 
 .PHONY: go-vet
 go-vet: go-lib  ## Build sqlty-vet and run it under go vet on go/example
