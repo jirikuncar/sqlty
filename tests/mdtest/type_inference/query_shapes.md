@@ -411,9 +411,10 @@ SELECT !i, - tx FROM f
 SELECT Usernme FROM u
 -- columns: Usernme: None (None)
 
-SELECT 1e3, 99999999999999999999
+SELECT 1e3, 18446744073709551615, 99999999999999999999
 -- columns: 1e3: float (None)
--- columns: 99999999999999999999: int (None)
+-- columns: 18446744073709551615: int (None)
+-- columns: 99999999999999999999: decimal.Decimal (None)
 
 SELECT 'a'::ENUM('A', 'B')
 -- columns: 'a'::ENUM('A', 'B'): str (ENUM('A', 'B'))
@@ -421,8 +422,10 @@ SELECT 'a'::ENUM('A', 'B')
 SELECT CAST(i AS a.b) FROM f
 -- columns: CAST(i AS a.b): None (A.B)
 
-SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (a INT PATH '$.a', NESTED PATH '$.b[*]' COLUMNS (b INT PATH '$'))) AS jt
--- columns: *: None (None)
+SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (a INT PATH '$.a', NESTED PATH '$.b[*]' COLUMNS (b INT PATH '$', n FOR ORDINALITY))) AS jt
+-- columns: a: int | None (INT)
+-- columns: b: int | None (INT)
+-- columns: n: int | None (INT)
 
 SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (a INT PATH '$.a')) AS jt JOIN f ON true
 -- columns: a: int | None (INT)
