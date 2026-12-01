@@ -405,7 +405,7 @@ impl Parsed {
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(columns) = analyzer.statement_columns(stmt);
-        analyzer.check_argument_counts(stmt);
+        analyzer.check_argument_counts(stmt, self.input.text());
         if contains_ignore_case(self.input.text(), b"with") {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
