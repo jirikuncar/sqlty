@@ -111,3 +111,15 @@ rows("SELECT name FROM users", tuple[int])
 # error: [column-type-mismatch]
 r("SELECT name FROM users", tuple[int])
 ```
+
+### Called with compatibility characters
+
+Python reads a name in NFKC form, so a call spelled in fullwidth letters calls the helper.
+
+```python
+from pkg.db import ｆｅｔｃｈ＿ａｌｌ
+
+def read():
+    # error: [column-type-mismatch]
+    return ｆｅｔｃｈ＿ａｌｌ("SELECT name FROM users", tuple[int])
+```
