@@ -539,7 +539,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn types_values(&self) -> bool {
+    pub(super) fn types_values(&self) -> bool {
         matches!(
             self.dialect,
             SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite

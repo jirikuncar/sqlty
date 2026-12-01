@@ -176,6 +176,17 @@ a = SQL[tuple[int]]("-- sql\nSELECT users.id FROM users AS u")
 b = SQL[tuple[int]]("-- sql\nSELECT users.id FROM teams")
 ```
 
+A `VALUES` row of an `INSERT` may read the columns of the table it inserts into.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `nope` does not exist in `users`"
+c = SQL("-- sql\nINSERT INTO users (id, name) VALUES (1, nope)")
+# error:
+d = SQL("-- sql\nINSERT INTO users (id, name) VALUES (1, CONCAT('u', id))")
+```
+
 ##### SQLite
 
 ```toml
@@ -190,6 +201,29 @@ from sqlty import SQL
 a = SQL[tuple[int]]("--sql\nSELECT users.id FROM users AS u")
 # error: [unknown-table] "`users` is not a table or alias in the FROM clause"
 b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
+```
+
+###### A `VALUES` row of an `INSERT` reads no column
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `nope` does not exist: the query has no FROM"
+c = SQL("--sql\nINSERT INTO users (id, name) VALUES (1, nope)")
+# error:
+d = SQL("--sql\nINSERT INTO users (id, name) VALUES (1, 'a')")
 ```
 
 ##### DuckDB

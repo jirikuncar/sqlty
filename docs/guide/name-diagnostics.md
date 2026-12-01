@@ -98,7 +98,8 @@ The rules read the select list, `WHERE`, `JOIN ... ON`, `GROUP BY`, `HAVING` and
 `INSERT`, `UPDATE` and `DELETE`, also when they return no rows. A name may also be a
 result column's alias where the dialect reads one: SQLite anywhere, MySQL in
 `GROUP BY`, `HAVING` and `ORDER BY`, PostgreSQL only as a bare name in `GROUP BY`
-and `ORDER BY`.
+and `ORDER BY`. In MySQL, a `VALUES` row of an `INSERT` may read the columns of the
+table it inserts into.
 
 ```toml
 [tool.sqlty]
