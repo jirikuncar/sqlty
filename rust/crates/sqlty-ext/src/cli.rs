@@ -8,7 +8,8 @@ use sqlty_python::types::stdlib::Version;
 
 /// Run `sqlty ARGS...` (`args[0]` is the program); the exit code.
 #[pyfunction]
-pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
+#[pyo3(signature = (args, exits=false))]
+pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>, exits: bool) -> PyResult<i32> {
     let sys = py.import("sys")?;
     let info = sys.getattr("version_info")?;
     let mut host = PyHost {
@@ -18,6 +19,7 @@ pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
         ),
         extra_roots: sys.getattr("path")?.extract()?,
         error: None,
+        exits,
     };
     let code = py.detach(|| sqlty_cli::run(args, &mut host));
     match host.error {
@@ -56,6 +58,7 @@ struct PyHost {
     python: Version,
     extra_roots: Vec<PathBuf>,
     error: Option<PyErr>,
+    exits: bool,
 }
 
 impl PyHost {
@@ -134,6 +137,10 @@ impl sqlty_cli::Host for PyHost {
 
     fn python(&self) -> Version {
         self.python
+    }
+
+    fn exits(&self) -> bool {
+        self.exits
     }
 
     fn extra_roots(&self) -> Vec<PathBuf> {
