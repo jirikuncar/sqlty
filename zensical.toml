@@ -64,6 +64,7 @@ nav = [
     { "Joins and aggregates" = "guide/joins.md" },
     { "Breaking schema changes" = "guide/breaking-changes.md" },
     { "Drivers and ORMs" = "guide/drivers-and-orms.md" },
+    { "CRUD without an ORM" = "guide/crud-without-orm.md" },
     { "Untyped queries" = "guide/untyped.md" },
     { "Row types" = "guide/row-types.md" },
     { "JSON shapes" = "guide/json-shapes.md" },

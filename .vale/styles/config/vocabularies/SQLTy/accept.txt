@@ -43,6 +43,7 @@ Eliya
 Env
 ESLint
 Esqueleto
+Fastify
 formatter
 func
 Giacomo
