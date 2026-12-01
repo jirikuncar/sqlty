@@ -723,7 +723,7 @@ class PanicException(BaseException): ...
 def _crash(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], exc: BaseException):
     from sqlty import _core
 
-    def crash(argv: list[str]) -> int:
+    def crash(argv: list[str], exits: bool = False) -> int:
         raise exc
 
     monkeypatch.setattr(_core, "cli", crash)
