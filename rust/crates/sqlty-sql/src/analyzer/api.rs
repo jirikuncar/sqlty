@@ -17,7 +17,7 @@ use super::input::{parser_input, Input, PSYCOPG};
 use super::names::alias_name;
 use super::naming;
 use super::params::{conflicts, params_of, repeats_param, Param};
-use super::preprocess::{parse_input_as_written, parse_query, too_deep, MAX_DEPTH};
+use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
 use super::query::{Analyzer, Column};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
@@ -53,6 +53,20 @@ pub fn load_schema_on_pool(
     let (catalog, skipped) =
         crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), true);
     (Arc::new(catalog), skipped)
+}
+
+fn unnumbered(offset: usize, grown: &[(usize, usize)]) -> usize {
+    let mut shift = 0;
+    for &(mark, by) in grown {
+        if offset <= mark + shift {
+            break;
+        }
+        if offset <= mark + shift + by {
+            return mark + 1;
+        }
+        shift += by;
+    }
+    offset - shift
 }
 
 #[cfg(test)]
@@ -233,12 +247,13 @@ pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
 pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let dialect = SqlDialect::from_name(dialect);
     let input = parser_input(sql, dialect).into_owned();
-    let (stmts, as_written) = parse_input_as_written(input.text(), dialect);
+    let (stmts, renumbered) = parse_input_renumbered(input.text(), dialect);
     Parsed {
         input,
         stmts,
         dialect,
-        as_written,
+        as_written: renumbered.is_none(),
+        renumbered,
     }
 }
 
@@ -248,6 +263,7 @@ pub struct Parsed {
     stmts: Option<Vec<Statement>>,
     dialect: SqlDialect,
     as_written: bool,
+    renumbered: Option<Renumbered>,
 }
 
 impl Parsed {
@@ -440,19 +456,15 @@ impl Parsed {
             }
         }
         let mut found = analyzer.diag.located();
-        if self.as_written {
-            let spans: Vec<Span> = found
-                .iter()
-                .flat_map(|(found, at)| {
-                    std::iter::once(*at).chain(found.related.iter().map(|r| r.at))
-                })
-                .collect();
-            let mut bytes = self.bytes(&spans).into_iter();
-            for (found, _) in &mut found {
-                found.span = bytes.next().flatten();
-                for related in &mut found.related {
-                    related.span = bytes.next().flatten();
-                }
+        let spans: Vec<Span> = found
+            .iter()
+            .flat_map(|(found, at)| std::iter::once(*at).chain(found.related.iter().map(|r| r.at)))
+            .collect();
+        let mut bytes = self.bytes(&spans).into_iter();
+        for (found, _) in &mut found {
+            found.span = bytes.next().flatten();
+            for related in &mut found.related {
+                related.span = bytes.next().flatten();
             }
         }
         (columns, found.into_iter().map(|(found, _)| found).collect())
@@ -541,10 +553,16 @@ impl Parsed {
             .flat_map(|(i, span)| [(span.start, 2 * i), (span.end, 2 * i + 1)])
             .collect();
         ends.sort_by_key(|(at, _)| (at.line, at.column));
-        let mut offsets = Offsets::new(self.input.text());
+        let (text, grown) = match &self.renumbered {
+            Some((text, grown)) => (text.as_str(), grown.as_slice()),
+            None => (self.input.text(), &[][..]),
+        };
+        let mut offsets = Offsets::new(text);
         let mut at = vec![None; ends.len()];
         for (location, i) in ends {
-            at[i] = offsets.offset(location);
+            at[i] = offsets
+                .offset(location)
+                .map(|offset| unnumbered(offset, grown));
         }
         at.chunks(2)
             .map(|pair| match *pair {
