@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
@@ -394,6 +395,17 @@ impl<'a> Analyzer<'a> {
             return None;
         };
         Some((found, column))
+    }
+
+    pub(super) fn checked_values(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+    ) -> Option<Arc<[crate::values::Value]>> {
+        match self.find_reference(expr, scope)?.found {
+            ColumnRef::Schema(column) => column.checked.clone(),
+            _ => None,
+        }
     }
 
     pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nullability {

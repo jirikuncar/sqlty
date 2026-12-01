@@ -13,6 +13,7 @@ CREATE TABLE docs (id INTEGER PRIMARY KEY, body JSONB NOT NULL CHECK (jsonb_type
 CREATE TABLE shapes (id INTEGER PRIMARY KEY, area CIRCLE);
 CREATE TABLE states (id INTEGER PRIMARY KEY, status TEXT CHECK (status IN ('open', 'shut')), level INT CHECK (level IN (1)));
 CREATE TABLE flags (id INTEGER PRIMARY KEY, code CHAR(2) CHECK (code IN ('a ', 'bc')));
+CREATE TABLE dues (id INTEGER PRIMARY KEY, state CHAR(8) CHECK (state IN ('pending', 'paid')));
 CREATE TABLE tagged (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, a TEXT, CHECK (kind = 'a' AND a IS NOT NULL OR kind = 'b'), CHECK (kind IN ('a', 'b') AND tagged.a IS NULL OR kind = 'c'));
 CREATE VIEW tagged_view AS SELECT * FROM tagged;
 CREATE FUNCTION order_count() RETURNS INT LANGUAGE sql AS 'SELECT 1';
@@ -458,6 +459,9 @@ const PARAMS: &[Case] = &[
     ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
     ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
     ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
+    ("postgres", "UPDATE dues SET state = %s WHERE state = %s AND id = %s", &["1: str (CHAR(8)) Nullable of typing.Literal['pending', 'paid']", "2: str (CHAR(8)) Unknown of typing.Literal['pending', 'paid']", "3: int (INT) Unknown"]),
+    ("postgres", "WITH d AS (SELECT state FROM dues) SELECT 1 FROM d WHERE state = %s", &["1: str (CHAR(8)) Unknown"]),
+    ("postgres", "SELECT p.id FROM dues p, states s WHERE p.state = %s AND s.status = %s AND p.state = s.status", &["1: str (CHAR(8)) Unknown of typing.Literal['pending', 'paid']", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),
     ("postgres", "UPDATE states SET level = %s WHERE status = %s", &["1: int (INT) Nullable of typing.Literal[1]", "2: str (TEXT) Unknown of typing.Literal['open', 'shut']"]),
     ("postgres", "SELECT id FROM states WHERE status IN (%s, 'open') AND (%s = 'all' OR status = %s) AND status > %s AND status NOT IN (%s)", &["1: str (TEXT) Unknown of typing.Literal['open', 'shut']", "2: str (None) Unknown", "3: str (TEXT) Unknown of typing.Literal['open', 'shut']", "4: str (TEXT) Unknown", "5: str (TEXT) Unknown"]),
     ("postgres", "SELECT id FROM states s JOIN states t ON t.id = s.id WHERE s.status = %(v)s OR t.status = %(v)s OR s.id::text = %(v)s", &["1 v: str (TEXT) Unknown"]),
