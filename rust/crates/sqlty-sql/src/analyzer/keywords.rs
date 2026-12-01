@@ -1,14 +1,6 @@
-//! The keywords and clause snippets that fit a cursor, for completion.
-//!
-//! [`keywords`] reads the tokens before the cursor: at the start of a statement it offers
-//! the statements, after `SELECT` its quantifiers, after a set operator the next `SELECT`,
-//! and after a finished item of a clause the clauses that may follow it in the dialect. A
-//! snippet uses the LSP syntax: `${1:name}` is a tab stop with a placeholder.
-
 use super::complete::{ends_item, is_keyword, Tok, RELATION_CLAUSES};
 use super::SqlDialect;
 
-/// A keyword, or a clause skeleton with its snippet.
 pub(super) type Keyword = (&'static str, Option<&'static str>);
 
 const SELECT: Keyword = ("SELECT … FROM …", Some("SELECT ${1} FROM ${2}"));
@@ -26,7 +18,6 @@ const STATEMENTS: [Keyword; 5] = [
     ),
 ];
 const SET_OPERATORS: [&str; 3] = ["UNION", "INTERSECT", "EXCEPT"];
-/// Words that start or join a clause besides those that start an expression.
 const CLAUSE_WORDS: [&str; 10] = [
     "WITH",
     "AS",
@@ -40,8 +31,6 @@ const CLAUSE_WORDS: [&str; 10] = [
     "EXISTS",
 ];
 
-/// What fits after the `tokens` before the cursor (without the word typed there), in the
-/// order they are offered.
 pub(super) fn keywords(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     let is = |tok: Option<&Tok>, words: &[&str]| {
         tok.is_some_and(|t| t.word && words.iter().any(|w| t.text.eq_ignore_ascii_case(w)))
@@ -80,7 +69,6 @@ pub(super) fn keywords(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     }
 }
 
-/// Whether `tok` ends an item of a clause: an expression, `*` or a relation.
 fn finishes(tok: &Tok) -> bool {
     let joins = tok.word
         && (is_keyword(&tok.text)
@@ -91,7 +79,6 @@ fn finishes(tok: &Tok) -> bool {
     tok.text == "*" || (ends_item(tok) && !joins)
 }
 
-/// The clauses that may follow the clause the end of `tokens` is in.
 fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     let Some((clause, at)) = clause(tokens) else {
         return Vec::new();
@@ -182,8 +169,6 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     found
 }
 
-/// The clause the end of `tokens` is in, at its depth (`GROUP BY` and `ORDER BY` as one),
-/// and its position.
 pub(super) fn clause(tokens: &[Tok]) -> Option<(&'static str, usize)> {
     const CLAUSES: [&str; 17] = [
         "SELECT",
@@ -239,8 +224,6 @@ pub(super) fn clause(tokens: &[Tok]) -> Option<(&'static str, usize)> {
     None
 }
 
-/// The verb of the statement the clause at position `at` of `tokens` belongs to: the last
-/// `SELECT`, `INSERT`, `UPDATE` or `DELETE` up to it at its depth.
 fn statement(tokens: &[Tok], at: usize) -> &'static str {
     let start = tokens[..at]
         .iter()

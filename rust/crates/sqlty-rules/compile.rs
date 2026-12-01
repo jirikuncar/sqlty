@@ -1,14 +1,9 @@
-//! The rule page compiler: `docs/reference/rules/*.md` to Rust source. `build.rs` runs it;
-//! `tests/registry_compiler.rs` tests it.
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-/// The most rules a `RuleSet` (one `u64`) holds.
 const MAX_RULES: usize = 128;
 
-/// The groups a rule may name, with the `Group` variant of each.
 const GROUPS: [(&str, &str); 8] = [
     ("row-type", "RowType"),
     ("query", "Query"),
@@ -20,14 +15,10 @@ const GROUPS: [(&str, &str); 8] = [
     ("internal", "Internal"),
 ];
 
-/// The severities a rule may name, with the `Severity` variant of each.
 const SEVERITIES: [(&str, &str); 3] = [("error", "Error"), ("warn", "Warn"), ("ignore", "Ignore")];
 
-/// Where a rule is reported: by the SQL analyzer, the Python checks, or the migration checks
-/// of `sqlty breaking`.
 const ORIGINS: [&str; 3] = ["SQL", "Python", "Migration"];
 
-/// The front matter of a rule page.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Front {
@@ -50,7 +41,6 @@ struct Page<'a> {
 
 /// Rust source of the registry of `pages`, each a file name and its text.
 pub fn compile(pages: &[(String, String)]) -> Result<String, String> {
-    // A Windows checkout ends lines with CRLF.
     let pages: Vec<(String, String)> = pages
         .iter()
         .map(|(file, text)| (file.clone(), text.replace("\r\n", "\n")))
@@ -122,7 +112,6 @@ fn parse<'a>(file: &'a str, text: &'a str) -> Result<Page<'a>, String> {
     })
 }
 
-/// The front matter between `---` lines, and the page after it and one blank line.
 fn split(text: &str) -> Result<(&str, &str), String> {
     let rest = text
         .strip_prefix("---\n")
@@ -140,8 +129,6 @@ fn split(text: &str) -> Result<(&str, &str), String> {
     Err("unterminated front matter: no closing `---` line".to_string())
 }
 
-/// The front matter is YAML for the docs site, written as `key: value` lines whose values
-/// are TOML too: quoted strings, integers and booleans.
 fn as_toml(front: &str) -> String {
     front
         .lines()
@@ -160,7 +147,6 @@ fn lookup(table: &[(&str, &'static str)], key: &str, what: &str) -> Result<&'sta
         })
 }
 
-/// `UnknownTable` for `unknown-table`.
 fn variant(stem: &str) -> Result<String, String> {
     let mut out = String::new();
     for part in stem.split('-') {

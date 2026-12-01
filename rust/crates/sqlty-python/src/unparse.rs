@@ -67,7 +67,6 @@ impl Prec {
 
 /// `ast.unparse(expr)`, for an expression of `source`.
 pub fn unparse(expr: &Expr, source: &str) -> String {
-    // Python reads `\r\n` and `\r` as `\n` before it parses, also inside a literal.
     let written = source.get(expr.range().to_std_range()).unwrap_or("");
     let normal = written
         .contains('\r')
@@ -93,7 +92,6 @@ struct Unparser<'s> {
     source: &'s str,
 }
 
-/// A value of an f- or t-string as `ast` holds it.
 enum Part<'a> {
     Text(String),
     Field(&'a InterpolatedElement, ConversionFlag),
@@ -130,7 +128,6 @@ impl Unparser<'_> {
         }
     }
 
-    /// `items_view`: a lone item keeps a trailing comma.
     fn items(&mut self, items: &[Expr]) {
         self.list(items);
         if items.len() == 1 {
@@ -370,7 +367,6 @@ impl Unparser<'_> {
                 self.interpolated(&parts, true);
             }
             Expr::StringLiteral(e) => {
-                // `Constant.kind`: only a lowercase `u` on the first part.
                 let written = self.source.get(e.start().to_usize()..);
                 if written.is_some_and(|text| text.starts_with('u')) {
                     self.out.push('u');
@@ -458,7 +454,6 @@ impl Unparser<'_> {
         self.expr(&keyword.value, Prec::Test);
     }
 
-    /// A parameter of a lambda, which has no annotation.
     fn parameter(&self, parameter: &Parameter) -> String {
         parameter.name.to_string()
     }
@@ -504,7 +499,6 @@ impl Unparser<'_> {
         out.join(", ")
     }
 
-    /// An f- or t-string (`template`): each value written apart, then quoted together.
     fn interpolated(&mut self, parts: &[Part<'_>], template: bool) {
         let written: Vec<(String, bool)> = parts
             .iter()
@@ -610,8 +604,6 @@ impl Unparser<'_> {
     }
 }
 
-/// The text between the fields of an f- or t-string, format specs included, as the
-/// `Constant` nodes of `ast` hold it.
 pub(crate) fn constants(expr: &Expr, source: &str) -> Vec<String> {
     fn collect(parts: Vec<Part<'_>>, source: &str, out: &mut Vec<String>) {
         for part in parts {
@@ -639,7 +631,6 @@ pub(crate) fn constants(expr: &Expr, source: &str) -> Vec<String> {
                 }
             }
         }
-        // A t-string: only f- and t-strings are passed.
         other => {
             for part in other
                 .as_t_string_expr()
@@ -669,7 +660,6 @@ pub fn interpolation_text(field: &InterpolatedElement, source: &str) -> String {
 fn interpolation_text_as(field: &InterpolatedElement, source: &str, legacy: bool) -> String {
     let text = field_text_as(field, source, legacy);
     if legacy {
-        // `_strip_interpolation_expr` dropped every trailing blank and `=`, debug field or not.
         return text
             .trim_end_matches(|c: char| c.is_whitespace() || c == '=')
             .to_string();
@@ -677,7 +667,6 @@ fn interpolation_text_as(field: &InterpolatedElement, source: &str, legacy: bool
     if field.debug_text.is_none() {
         return text;
     }
-    // `_strip_interpolation_debug_expr`: whitespace and line continuations after the `=` go.
     let mut rest = text.as_str();
     loop {
         let trimmed = rest.trim_end();
@@ -706,14 +695,11 @@ fn field_text_as(field: &InterpolatedElement, source: &str, legacy: bool) -> Str
     };
     let mut text = source.get(start..stop).unwrap_or("");
     if field.conversion != ConversionFlag::None {
-        // `!`, the conversion letter and the blanks around them end the text.
         let end = text.trim_end().len().saturating_sub(1);
         text = text[..end].trim_end();
         text = text.strip_suffix('!').unwrap_or(text);
     }
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    // The old tokenizer ended the text at its last `!` outside comments, the `!=` before a
-    // format spec included, and only then dropped the comments.
     let cut = legacy && field.conversion == ConversionFlag::None && field.format_spec.is_some();
     let text = match last_bang(&text).filter(|_| cut) {
         Some(bang) => &text[..bang],
@@ -722,7 +708,6 @@ fn field_text_as(field: &InterpolatedElement, source: &str, legacy: bool) -> Str
     without_comments(text, legacy)
 }
 
-/// The offset of the last `!=` of `text` outside brackets and string literals.
 fn last_bang(text: &str) -> Option<usize> {
     let mut tokens = lexer::lex(text, Mode::Expression);
     let (mut depth, mut found) = (0usize, None);
@@ -747,8 +732,6 @@ fn last_bang(text: &str) -> Option<usize> {
     }
 }
 
-/// `text` without its comments, as `set_ftstring_expr` drops them: a quote opens a string
-/// until the same quote, and a `#` outside one runs to the end of its line.
 fn without_comments(text: &str, legacy: bool) -> String {
     let chars: Vec<char> = text.chars().collect();
     let (mut in_string, mut quote) = (false, ' ');
@@ -791,7 +774,6 @@ fn without_comments(text: &str, legacy: bool) -> String {
             while i < chars.len() && chars[i] != '\n' {
                 i += 1;
             }
-            // The newline that ends the comment, if any.
             out.extend(chars.get(i));
         } else {
             out.push(c);
@@ -811,8 +793,6 @@ fn push_text(parts: &mut Vec<Part<'_>>, text: &str) {
     }
 }
 
-/// The values of an f- or t-string as `ast` holds them: adjacent text merged, `{x=}` as the
-/// text `x=` and a field converted with `!r` unless it has a conversion or a spec.
 fn fields<'a>(elements: &'a InterpolatedStringElements, parts: &mut Vec<Part<'a>>, source: &str) {
     for element in elements {
         match element {
@@ -834,7 +814,6 @@ fn fields<'a>(elements: &'a InterpolatedStringElements, parts: &mut Vec<Part<'a>
 static UNPRINTABLE: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(r"[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]"));
 
-/// `str.isprintable` of one character.
 fn printable(c: char) -> bool {
     c == ' ' || (c.is_ascii() && !c.is_ascii_control()) || {
         let mut buffer = [0u8; 4];
@@ -842,7 +821,6 @@ fn printable(c: char) -> bool {
     }
 }
 
-/// `c.encode("unicode_escape")`.
 fn unicode_escape(c: char, out: &mut String) {
     match c {
         '\\' => out.push_str("\\\\"),
@@ -861,7 +839,6 @@ fn unicode_escape(c: char, out: &mut String) {
     }
 }
 
-/// The escaped text and the quotes that can hold it.
 fn str_literal<'q>(text: &str, quotes: &[&'q str]) -> (String, Vec<&'q str>) {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
@@ -883,7 +860,6 @@ fn str_literal<'q>(text: &str, quotes: &[&'q str]) -> (String, Vec<&'q str>) {
             .unwrap_or(if first == "'" { "'" } else { "\"" });
         return (quoted[1..quoted.len() - 1].to_string(), vec![quote]);
     }
-    // A quote ending the text is escaped when every quote that can hold it starts with it.
     possible.sort_by_key(|q| escaped.ends_with(&q[..1]));
     if escaped.ends_with(&possible[0][..1]) {
         escaped.insert(escaped.len() - 1, '\\');
@@ -948,9 +924,6 @@ pub fn repr_float(value: f64) -> String {
     if value.is_infinite() {
         return if value > 0.0 { "1e309" } else { "-1e309" }.to_string();
     }
-    // The shortest digits that read back as `value`. Of two such spellings equally near,
-    // `repr` takes the even one, where `{value:e}` rounds up: the rounding of the exact
-    // value to as many digits is that one, when it reads back.
     let shortest = format!("{value:e}");
     let digits = shortest.split_once('e').map_or(0, |(mantissa, _)| {
         mantissa.bytes().filter(u8::is_ascii_digit).count()
@@ -996,7 +969,6 @@ pub fn repr_float(value: f64) -> String {
     format!("{mantissa}e{sign}{:02}", exponent.abs())
 }
 
-/// The decimal spelling of an integer literal of any size and base.
 fn decimal(literal: &str) -> String {
     let text: String = literal.chars().filter(|c| *c != '_').collect();
     let lower = text.to_ascii_lowercase();
@@ -1006,7 +978,6 @@ fn decimal(literal: &str) -> String {
         Some("0b") => (2, &lower[2..]),
         _ => (10, lower.as_str()),
     };
-    // Base 10^9 limbs, least significant first.
     let mut limbs: Vec<u64> = vec![0];
     for digit in digits.chars().filter_map(|c| c.to_digit(radix)) {
         let mut carry = u64::from(digit);
@@ -1073,7 +1044,6 @@ mod tests {
         }
     }
 
-    /// `Interpolation.str` as CPython 3.14.6 (legacy) and 3.14.10 read each field.
     #[test]
     fn interpolation_texts() {
         for (source, legacy, current) in [

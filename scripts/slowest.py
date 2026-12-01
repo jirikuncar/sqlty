@@ -1,11 +1,3 @@
-"""The slowest packages and tests of a run, as Markdown, from the JUnit reports in DIR.
-
-    python3 scripts/slowest.py DIR [N]   # N slowest tests, 20 by default
-
-DIR holds one `<package>*.xml` per test run and `times.txt`, `<package> <seconds>` lines of
-each package's wall time: build, tests and coverage report (scripts/coverage.sh writes both).
-"""
-
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict

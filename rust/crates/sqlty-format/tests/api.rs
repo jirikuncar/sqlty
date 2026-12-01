@@ -86,13 +86,10 @@ fn a_query_of_concatenated_literals_is_not_formatted() {
 
 #[test]
 fn a_query_past_max_tokens_is_neither_formatted_nor_linted() {
-    // The limit is 4096 tokens: a word or a punctuation mark each. Only the size matters
-    // here, so the query is a sum of `a`s.
     const MAX_TOKENS: usize = 4096;
     let sum = |terms: usize| vec!["a"; terms].join("+");
     let short = format!("q = \"\"\"--sql\nselect {}\"\"\"\n", sum(2));
     assert_ne!(format(&short), short);
-    // `select`, each `a` and each `+`: one past the limit.
     let long = format!(
         "q = \"\"\"--sql\nselect {}\"\"\"\n",
         sum(MAX_TOKENS / 2 + 1)

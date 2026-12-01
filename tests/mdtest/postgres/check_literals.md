@@ -35,6 +35,13 @@ SELECT status, priority, channel, note FROM orders
 -- columns: note: str | None (TEXT)
 ```
 
+The rewrite writes the literals into the row type.
+
+```python
+q = "--sql\nSELECT status, priority, note FROM orders"
+# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid', 'refunded'], typing.Literal[1, 2, 3] | None, str | None]]("--sql\nSELECT status, priority, note FROM orders")
+```
+
 ## ANY (ARRAY[...]), with the casts pg_dump writes
 
 `schema.sql`:
@@ -299,9 +306,7 @@ CREATE VIEW order_status AS SELECT id, status, 'order' AS kind FROM orders;
 SELECT status, kind FROM order_status
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 -- columns: kind: typing.Literal['order'] (None)
-```
 
-```sql
 WITH o AS (SELECT status FROM orders) SELECT status FROM (SELECT status FROM o) t
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 ```
@@ -318,40 +323,28 @@ CREATE TABLE refunds (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK (status
 ```sql
 SELECT status FROM orders UNION SELECT status FROM refunds
 -- columns: status: typing.Literal['pending', 'paid', 'refunded'] (TEXT)
-```
 
-A constant joins the values; a column of unknown values widens them.
-
-```sql
+-- A constant joins the values; a column of unknown values widens them.
 SELECT status FROM orders UNION ALL SELECT 'cancelled'
 -- columns: status: typing.Literal['pending', 'paid', 'cancelled'] (TEXT)
-```
 
-```sql
 SELECT status FROM orders UNION ALL SELECT name::TEXT FROM (SELECT 'x' AS name) t
 -- columns: status: str (TEXT)
-```
 
-```sql
 SELECT COALESCE(status, 'none') AS a, CASE WHEN id > 1 THEN status ELSE 'first' END AS b,
        CASE WHEN id > 1 THEN status ELSE name END AS c
 FROM (SELECT o.id, o.status, 'n'::TEXT AS name FROM orders o) t
 -- columns: a: typing.Literal['pending', 'paid', 'none'] (TEXT)
 -- columns: b: typing.Literal['pending', 'paid', 'first'] (TEXT)
 -- columns: c: str (TEXT)
-```
 
-A function of the column gives the plain type.
-
-```sql
+-- A function of the column gives the plain type.
 SELECT upper(status) AS up, status || '!' AS bang, lower(status)::TEXT AS low
 FROM orders
 -- columns: up: str (TEXT)
 -- columns: bang: str (TEXT)
 -- columns: low: str (TEXT)
-```
 
-```sql
 SELECT MAX(status) AS biggest FROM orders
 -- columns: biggest: typing.Literal['pending', 'paid'] | None (TEXT)
 ```
@@ -371,30 +364,10 @@ CREATE TABLE people (id INTEGER PRIMARY KEY, mood mood NOT NULL, other mood);
 ```sql
 SELECT mood FROM people UNION SELECT other FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] | None (MOOD)
-```
 
-```sql
 SELECT mood, CASE WHEN id > 1 THEN mood ELSE 'sad' END AS m FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] (MOOD)
 -- columns: m: typing.Literal['sad', 'ok', 'happy'] (MOOD)
-```
-
-## Rewrite
-
-```python
-q = "--sql\nSELECT status, priority, note FROM orders"
-# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid', 'refunded'], typing.Literal[1, 2, 3] | None, str | None]]("--sql\nSELECT status, priority, note FROM orders")
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'refunded')),
-    priority INTEGER CHECK (priority IN (1, 2, 3)),
-    note TEXT
-);
 ```
 
 ## Collations and citext
@@ -466,9 +439,7 @@ SELECT s, m, kind FROM v
 -- columns: s: str | None (TEXT)
 -- columns: m: typing.Literal['sad', 'ok'] | None (MOOD)
 -- columns: kind: typing.Literal['k'] (None)
-```
 
-```sql
 SELECT s FROM w
 -- columns: s: str | None (TEXT)
 ```

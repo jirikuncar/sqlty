@@ -36,7 +36,7 @@ pub trait ArgTypes {
     /// The text of `expr` when it is a `str` literal, or a name `stack` binds once to one.
     fn arg_text(&self, expr: &Expr, stack: &[Scope]) -> Option<String>;
 
-    /// `expr` passed for the parameter `key`.
+    /// What a check compares with the placeholder `key`: the type and literal text of `expr`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
         Param {
             key,
@@ -45,7 +45,8 @@ pub trait ArgTypes {
         }
     }
 
-    /// The arguments a tuple or list literal, or a dict literal of string keys, passes.
+    /// The arguments a tuple or list literal, or a dict literal of string keys, passes;
+    /// `None` for anything else or a starred item, as the count of arguments is then unknown.
     fn literal_params(&self, arg: &Expr, stack: &[Scope]) -> Option<Vec<Param>> {
         let items = match arg {
             Expr::Tuple(tuple) => &tuple.elts,
@@ -129,8 +130,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
         SourceTypes::new(None, imported, scan, None)
     }
 
-    /// The type of the constant `dotted` imports from a checked module, unless `head` is
-    /// bound in `stack`.
     fn imported_constant(&self, dotted: &str, head: &str, stack: &[Scope]) -> Option<String> {
         let project = self.project?;
         if self.binds(stack, head) {
@@ -146,7 +145,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
         found
     }
 
-    /// [`Self::imported_constant`], uncached.
     fn constant(&self, project: Project<'s>, dotted: &str) -> Option<String> {
         let (source, value) = project
             .helpers
@@ -165,7 +163,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
         })
     }
 
-    /// Whether `name` is a parameter of, or assigned in, the module or a function of `stack`.
     fn binds(&self, stack: &[Scope], name: &str) -> bool {
         stack
             .iter()
@@ -174,7 +171,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
             .any(|&scope| self.scan.types.contains_key(&(scope, name)))
     }
 
-    /// Whether `scope` binds `name` once, and not as a parameter.
     fn bound_once(&self, scope: Scope, name: &str) -> bool {
         match self.scan.scopes[scope] {
             Node::Module => self.source.is_some_and(|source| !source.rebound(name)),
@@ -189,13 +185,10 @@ impl<'a, 's> SourceTypes<'a, 's> {
         }
     }
 
-    /// The class a variable holds in `stack`.
     fn type_of(&self, stack: &[Scope], name: &str) -> Option<String> {
         self.variable(stack, name).and_then(|(_, kind, _)| kind)
     }
 
-    /// The class a variable holds in `stack`, with the scopes its annotation is read in, and
-    /// whether the innermost of them is a function it is a parameter of.
     fn variable<'t>(
         &self,
         stack: &'t [Scope],
@@ -215,7 +208,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
         Some((&stack[..end], kind.clone(), parameter))
     }
 
-    /// The class `self.name` holds in the innermost class of `stack`.
     fn attribute_type(&self, stack: &[Scope], name: &str) -> Option<String> {
         let class = stack
             .iter()
@@ -224,10 +216,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
         self.scan.attributes.get(&(*class, name)).cloned().flatten()
     }
 
-    /// The class of an instance of the type spelled `name` in `stack`; a `NewType` or alias
-    /// has that of the type it stands for. A name the module binds more than once, or a
-    /// scope of `stack` binds, is unknown; a `parameter` annotation is read around the
-    /// innermost scope, which only its type parameters reach.
     fn class(&self, name: Option<String>, stack: &[Scope], parameter: bool) -> Option<String> {
         let name = name?;
         let head = name.split('.').next().unwrap_or_default();
@@ -355,7 +343,6 @@ impl ArgTypes for SourceTypes<'_, '_> {
     }
 }
 
-/// The type `names` gives the dotted `name`.
 fn resolve<S: std::ops::Deref<Target = Source>>(names: &ModuleTypes<S>, name: &str) -> Option<Ty> {
     let parsed = crate::parse::expression(name)?;
     names
@@ -364,8 +351,6 @@ fn resolve<S: std::ops::Deref<Target = Source>>(names: &ModuleTypes<S>, name: &s
         .resolve(&parsed.syntax().body, name, names)
 }
 
-/// `ty` spelled as [`class_of`] spells a class: a `NewType` as its supertype, nothing for
-/// what is not a builtin or a known imported class.
 fn spell(ty: &Ty) -> Option<String> {
     match ty.base() {
         Ty::Class(class) if class.module == "builtins" => {
@@ -379,8 +364,6 @@ fn spell(ty: &Ty) -> Option<String> {
     }
 }
 
-/// The class each module-level name of `source` holds, as [`SourceTypes`] reads a variable,
-/// walked once per module.
 fn module_kinds(source: &Source) -> &HashMap<String, Option<String>> {
     source.kinds.get_or_init(|| {
         Scan::new(source.body())

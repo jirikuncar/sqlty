@@ -1,4 +1,4 @@
-//! Text PostgreSQL rejects for a type, as `tests/test_param_text.py` checks it against a
+//! Text PostgreSQL rejects for a type, as `tests/test_driver_values.py` checks it against a
 //! server: every rejected case here is one the server rejects too.
 
 use sqlty_python::input::rejected;

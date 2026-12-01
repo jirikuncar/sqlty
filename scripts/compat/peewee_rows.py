@@ -1,13 +1,9 @@
-"""Rows from peewee: each field's column type per database (`field_type`, through the
-database's `field_types`), with the field's Python value type."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
 
 from harness import Row
 
-# The Python type of each field's value (peewee documentation, "Field types table").
 PYTHON = {
     "AutoField": "int",
     "BigAutoField": "int",

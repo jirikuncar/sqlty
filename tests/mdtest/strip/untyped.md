@@ -24,18 +24,6 @@ assert row_form(q) is UNTYPED
 # stripped: assert row_form(q) is UNTYPED
 ```
 
-## Strip a rewritten SQL[UNTYPED]
-
-```toml
-[tool.sqlty]
-untyped = "sentinel"
-```
-
-```python
-q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
-# stripped: q = "--sql\nSELECT x, y FROM pairs"
-```
-
 ## Strip with module import
 
 ```toml

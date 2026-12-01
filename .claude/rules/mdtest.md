@@ -35,6 +35,7 @@ its row to the table of `docs/reference/rules.md`.
 | Stripping | `tests/mdtest/strip/` | `basic_strip.md` |
 | Formatting | `tests/mdtest/format/` | `format.md` |
 | Lint rules | `tests/mdtest/check/` | `type_annotation.md` |
+| Row types read from source | `tests/mdtest/types/` | `row_types.md` |
 | Magic codec | `tests/mdtest/codec/` | `basic_codec.md` |
 | `.sql` query files | `tests/mdtest/queries/` | `named_queries.md` |
 | Completion | `tests/mdtest/completion/` | `completion.md` |
@@ -54,6 +55,9 @@ its row to the table of `docs/reference/rules.md`.
 - Each block with assertions is checked on its own, together with the
   assertion-free python blocks right before it (literate setup); later
   blocks are not part of it. Prose may sit between blocks.
+- A `sql` block holds one query per run of assertions: the next query starts
+  on the first code line, `-- error:` or repeated assertion kind after a
+  `-- inferred:`, `-- columns:` and the like. Write variants of one behavior as queries of one block.
 - Other languages (`bash`, `text`, ...) and blocks tagged ```` ```python ignore ````
   are prose.
 - Directives: `<!-- mdtest:skip reason -->`, `<!-- mdtest:xfail reason -->`.
@@ -112,6 +116,7 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 | `# definition:` | `python`, at its `<CURSOR>` | `locate::definition`: `file:line text` in the schema, `query text` in the query; `None` for none |
 | `# signature:` | `python`, at its `<CURSOR>` | `locate::signature_help`: an overload per line, the active one after `> ` with its parameter in `**`; `None` for none |
 | `# highlighted:` | `python`, whole code | `Queries::highlights`: `kind text` per colored token, a line each; `None` for none |
+| `# rows:` | `python`, whole code | `extract_type_definitions`: each row type as `name kind` plus `as`, `params=`, `closed`, `extra_items=`, `owner=`, `bases=`, `allows_extra` where they apply, an `error:` line per inheritance error, then a line per field: `name?:` when not required, `annotation -> type` (`?` unknown), then `lax`, `opaque`, `columns=`, `coerced=`; `None` for none |
 | `# error: [rule] "message"` | end of its line, or on the line above | `sqlty check`; `sqlty breaking` with an `against.sql` |
 
 - Consecutive comments of one kind form a multi-line value.

@@ -1,5 +1,3 @@
-"""The comparison harness of scripts/compat/, on hand-written rows."""
-
 from __future__ import annotations
 
 import sys

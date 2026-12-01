@@ -80,30 +80,45 @@ fn rules_are_listed_by_order_and_pages_by_file_name() {
 }
 
 #[test]
-fn a_page_needs_front_matter() {
-    let message = error("# chasm-join\n");
-    assert!(
-        message.starts_with("chasm-join.md: missing front matter"),
-        "{message}"
-    );
+fn a_page_without_a_valid_head_names_the_file_and_the_part() {
+    let cases = [
+        ("# chasm-join\n".to_string(), "missing front matter"),
+        ("---\norder: 10\n".to_string(), "unterminated front matter"),
+        (
+            PAGE.replace("\"names\"", "\"nothing\""),
+            "unknown group \"nothing\" (expected row-type, query",
+        ),
+    ];
+    for (text, start) in cases {
+        let message = error(&text);
+        assert!(
+            message.starts_with(&format!("chasm-join.md: {start}")),
+            "{message}"
+        );
+    }
 }
 
 #[test]
-fn front_matter_must_end() {
-    let message = error("---\norder: 10\n");
-    assert!(
-        message.starts_with("chasm-join.md: unterminated front matter"),
-        "{message}"
-    );
-}
-
-#[test]
-fn front_matter_needs_a_blank_line_after_it() {
-    let message = error(&PAGE.replace("---\n\n#", "---\n#"));
-    assert_eq!(
-        message,
-        "chasm-join.md: front matter must be followed by a blank line"
-    );
+fn a_page_that_breaks_a_rule_names_the_file_and_the_rule() {
+    let summary = "summary: \"Two \\\"tables\\\" meet\"";
+    #[rustfmt::skip]
+    let cases = [
+        ("---\n\n#", "---\n#", "front matter must be followed by a blank line"),
+        ("severity: \"warn\"", "severity: \"loud\"", "unknown severity \"loud\" (expected error, warn, ignore)"),
+        ("\"SQL\"", "\"rust\"", "unknown origin \"rust\" (expected SQL, Python or Migration)"),
+        (summary, "summary: \" \"", "the summary is empty"),
+        ("# chasm-join", "# other", "the page must start with `# chasm-join`"),
+        ("**warn**", "**error**", "missing the line `Default severity: **warn**`"),
+        ("## What it does", "## What", "missing the section `## What it does`"),
+        ("## Why is this bad?", "## Why", "missing the section `## Why is this bad?`"),
+    ];
+    for (from, to, message) in cases {
+        assert_eq!(
+            error(&PAGE.replace(from, to)),
+            format!("chasm-join.md: {message}"),
+            "{from} -> {to}"
+        );
+    }
 }
 
 #[test]
@@ -124,63 +139,6 @@ fn orders_must_differ() {
     assert_eq!(
         message,
         "chasm-join.md: order 10 is also the order of a-rule.md"
-    );
-}
-
-#[test]
-fn group_severity_and_origin_are_checked() {
-    let message = error(&PAGE.replace("\"names\"", "\"nothing\""));
-    assert!(
-        message.starts_with("chasm-join.md: unknown group \"nothing\" (expected row-type, query"),
-        "{message}"
-    );
-    let message = error(&PAGE.replace("severity: \"warn\"", "severity: \"loud\""));
-    assert_eq!(
-        message,
-        "chasm-join.md: unknown severity \"loud\" (expected error, warn, ignore)"
-    );
-    let message = error(&PAGE.replace("\"SQL\"", "\"rust\""));
-    assert_eq!(
-        message,
-        "chasm-join.md: unknown origin \"rust\" (expected SQL, Python or Migration)"
-    );
-}
-
-#[test]
-fn the_summary_must_say_something() {
-    let message = error(&PAGE.replace("summary: \"Two \\\"tables\\\" meet\"", "summary: \" \""));
-    assert_eq!(message, "chasm-join.md: the summary is empty");
-}
-
-#[test]
-fn the_title_must_be_the_file_stem() {
-    let message = error(&PAGE.replace("# chasm-join", "# other"));
-    assert_eq!(
-        message,
-        "chasm-join.md: the page must start with `# chasm-join`"
-    );
-}
-
-#[test]
-fn the_default_severity_line_must_agree() {
-    let message = error(&PAGE.replace("**warn**", "**error**"));
-    assert_eq!(
-        message,
-        "chasm-join.md: missing the line `Default severity: **warn**`"
-    );
-}
-
-#[test]
-fn both_sections_are_required() {
-    let message = error(&PAGE.replace("## What it does", "## What"));
-    assert_eq!(
-        message,
-        "chasm-join.md: missing the section `## What it does`"
-    );
-    let message = error(&PAGE.replace("## Why is this bad?", "## Why"));
-    assert_eq!(
-        message,
-        "chasm-join.md: missing the section `## Why is this bad?`"
     );
 }
 

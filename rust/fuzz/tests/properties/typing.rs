@@ -1,7 +1,3 @@
-//! The row and parameter types since 0.8.0: `SQL[X | None]` reported and fixed to `SQL[X]`,
-//! and, with `SQLTY_PG_DSN`, a `Literal` parameter reported for exactly the values its
-//! column rejects.
-
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
@@ -19,7 +15,6 @@ static USERS_SCHEMA: LazyLock<Schema> = LazyLock::new(|| engine::schema(USERS, "
 
 const HEADER: &str = "import typing\nfrom typing import NamedTuple, Optional, Union\n\nfrom sqlty import SQL\n\n\nclass User(NamedTuple):\n    id: int\n    name: str\n\n\n";
 
-/// Row types the query matches, and the spellings that add `None` to one.
 const ROWS: [&str; 3] = ["User", "tuple[int, str]", "\"User\""];
 const OPTIONAL: [&str; 7] = [
     "{} | None",
@@ -75,11 +70,9 @@ fn optional_rows_are_reported_and_fixed() {
     });
 }
 
-/// Column values a `Literal` may name, near misses among them.
 const TEXTS: [&str; 7] = ["paid", "pending", "Paid", "paid ", " paid", "x", ""];
 const INTEGERS: [&str; 7] = ["1", "2", "-1", "3", "0", "0x2", "-0"];
 
-/// A column limited to a set of values, by `CHECK ... IN`, `CHECK ... =` or an enum.
 #[derive(Debug)]
 struct Limited {
     schema: String,
@@ -124,7 +117,6 @@ fn limited(d: &mut Draw<'_>) -> Limited {
     }
 }
 
-/// An integer literal in decimal, as messages spell it: `0x2` is `2`, `-0` is `0`.
 fn decimal(value: &str) -> String {
     let (sign, digits) = value
         .strip_prefix('-')
@@ -139,7 +131,6 @@ fn decimal(value: &str) -> String {
     }
 }
 
-/// The values a message says the parameter never holds.
 static NEVER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"is never (.+)$").expect("a regex"));
 
 fn never(message: &str) -> BTreeSet<String> {
@@ -212,7 +203,6 @@ fn literal_parameters_are_reported_where_the_column_rejects_them() {
             .filter(|(rule, _)| *rule == "params-type-mismatch")
             .flat_map(|(_, message)| never(message))
             .collect();
-        // A `CHAR` pads its values, so sqlty does not judge them: it may only report fewer.
         let judged = !column.schema.contains("CHAR(");
         prop_assert!(
             reported.is_subset(&rejected) && (!judged || reported == rejected),

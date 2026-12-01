@@ -1,10 +1,3 @@
-//! Snapshots for `sqlty breaking`: what `--save` writes and `--against` reads.
-//!
-//! A snapshot holds what checking a revision needs, so a release is a baseline without its
-//! git history: its Python files and `.sql` query files, the settings each is checked
-//! with, and the schemas they name. A file the snapshot lacks takes the schema of its
-//! nearest directory.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,11 +20,8 @@ pub struct Snapshot {
     pub label: String,
     schemas: Vec<(Arc<str>, &'static str, super::Types)>,
     directories: HashMap<String, Option<usize>>,
-    /// The schema of each database of the configuration of each directory; `None` in a
-    /// snapshot saved before they were recorded.
     databases: Option<HashMap<String, HashMap<String, usize>>>,
     files: Vec<File>,
-    /// The index in `files` of each relative path.
     paths: HashMap<PathBuf, usize>,
     loaded: HashMap<usize, Schema>,
     index: Option<Arc<HelperIndex>>,
@@ -126,7 +116,6 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
         "databases": databases,
         "files": files,
     });
-    // A `Value` always serializes: its keys are strings.
     Ok(serde_json::to_string_pretty(&data).unwrap_or_default() + "\n")
 }
 
@@ -341,7 +330,6 @@ impl Snapshot {
         Ok(schema)
     }
 
-    /// The schema index of the file `relative`, or of its nearest directory.
     fn schema_index(&self, relative: &Path) -> Option<usize> {
         if let Some(file) = self.paths.get(relative).map(|&at| &self.files[at]) {
             let sql = file.settings.schema_sql.as_ref()?;
@@ -361,13 +349,11 @@ fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-/// The index `value` holds, when below `count`.
 fn position(value: &Value, count: usize) -> Option<usize> {
     let at = usize::try_from(value.as_u64()?).ok()?;
     (at < count).then_some(at)
 }
 
-/// A JSON object of strings as pairs; anything else is none.
 fn pairs(value: Option<&Value>) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = value
         .and_then(Value::as_object)
@@ -394,8 +380,6 @@ impl Queries for Snapshot {
             .collect())
     }
 
-    /// A snapshot keeps the checked files, not the directories they were read from: its
-    /// `functions` are found among them only.
     fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = match &self.index {
             Some(index) => Arc::clone(index),
@@ -419,9 +403,6 @@ impl Schemas for Snapshot {
         self.against_schema(index, own)
     }
 
-    /// The schema the snapshot recorded for the database `name` of the configuration of
-    /// `directory`, or of the nearest directory it recorded above. A snapshot saved
-    /// before databases were recorded knows the project's own only, as its directory's.
     fn database(
         &mut self,
         directory: &Path,
@@ -442,7 +423,6 @@ impl Schemas for Snapshot {
 }
 
 impl Snapshot {
-    /// The baseline of the schema at `index`, none without one.
     fn against_schema(
         &mut self,
         index: Option<usize>,

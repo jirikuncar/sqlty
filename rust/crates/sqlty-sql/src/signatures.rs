@@ -52,7 +52,6 @@ pub struct Parameter {
 }
 
 pub(crate) struct Catalog {
-    /// Sorted by name.
     signatures: &'static [Signature],
 }
 
@@ -86,7 +85,6 @@ impl Signature {
     }
 }
 
-/// The catalogs `dialect` reads, in order: its own, or for `generic` those it extends.
 fn catalogs(dialect: SqlDialect) -> &'static [&'static Catalog] {
     static PG: [&Catalog; 1] = [&POSTGRES];
     static DUCK: [&Catalog; 1] = [&DUCKDB];
@@ -115,8 +113,6 @@ pub fn signatures(dialect: SqlDialect, name: &str) -> &'static [Signature] {
     &[]
 }
 
-/// The built-in functions of `dialect` that return rows, each once. O(n) in the size of the
-/// catalog.
 pub(crate) fn set_returning(dialect: SqlDialect) -> Vec<&'static str> {
     let mut names: Vec<&str> = catalogs(dialect)
         .iter()
@@ -150,7 +146,6 @@ pub fn with_prefix(
     })
 }
 
-/// `lower` against `name` folded to lower case, without allocating.
 fn cmp_folded(lower: &str, name: &str) -> std::cmp::Ordering {
     lower
         .bytes()

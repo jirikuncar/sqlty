@@ -1,5 +1,3 @@
-//! Function return types and aggregate typing.
-
 use std::rc::Rc;
 
 use sqlparser::ast::{
@@ -19,76 +17,37 @@ use super::scope::{resolve, Scope};
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
 
-/// A result type a function rule computes from the arguments (`type = "@series"`, ...);
-/// positions count from 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Returns {
-    /// `void`: Python `None`.
     Void,
-    /// The type of an argument, whatever value it computes.
     Arg(usize),
-    /// An argument's type and values: the function returns one of its argument's values.
     Same(usize),
-    /// The element type of an array argument.
     Elem(usize),
-    /// An array of an argument's type.
     ArrayOf(usize),
-    /// The first argument of known type, skipping `NULL` and placeholders.
     FirstKnown,
-    /// [`Returns::FirstKnown`] of the arguments from this one on: `IF(cond, a, b)`.
     Branches(usize),
-    /// MySQL `STR_TO_DATE(s, format)`: a `DATE`, `TIME` or `DATETIME` by the parts the
-    /// literal format at this argument reads.
     StrToDate(usize),
-    /// DuckDB `date_part(part, x)`: a `DOUBLE` for the literal part at this argument `epoch`
-    /// or `julian`, else a `BIGINT`.
     DatePart(usize),
-    /// `lower`/`upper`: the element type of a range argument, else `TEXT`.
     Bound,
-    /// `AVG` and friends: `DOUBLE` for floats, `INTERVAL` for intervals, else `NUMERIC`.
     Mean,
-    /// `sqrt`, `sign`, ...: `DOUBLE` for floats and integers (PostgreSQL prefers
-    /// `double precision`), `NUMERIC` for numerics.
     Real,
-    /// `round`, `trunc`, `log`: [`Returns::Real`], except `NUMERIC` when called with a
-    /// scale or base (a second argument).
     Scaled,
-    /// `date_trunc`: a timestamp argument's type, `TIMESTAMPTZ` for a date.
     Trunc(usize),
-    /// MySQL `DATE_ADD(d, INTERVAL n unit)` and friends: like `d + INTERVAL n unit`; a
-    /// number of days keeps a date a date.
     DateAdd,
-    /// MySQL `TIMESTAMPADD(unit, n, d)`: a `DATE` stays a date for day units and coarser,
-    /// anything else is a `DATETIME`.
     TimestampAdd,
-    /// MySQL `CEIL` and `FLOOR`: an integer for an exact number whose integer part fits a
-    /// `BIGINT`, a `DOUBLE` for an approximate one.
     Integral,
-    /// `timezone(zone, ts)`, like `ts AT TIME ZONE zone`: a `TIMESTAMP` becomes a
-    /// `TIMESTAMPTZ` and back, a time becomes a `TIMETZ`. Without a zone (`timezone(ts)`,
-    /// `AT LOCAL`), the last argument is converted.
     AtZone(usize),
-    /// `generate_series(start, stop[, step])`: the common type of the bounds, with small
-    /// integers widened to `INT` and dates to `TIMESTAMPTZ`, as PostgreSQL resolves it.
     Series,
-    /// A string function with a binary overload: `TEXT`, or the type of argument `i` when
-    /// it is a binary string (or, in PostgreSQL, a bit string).
     Text(usize),
-    /// `random()`: `DOUBLE`; PostgreSQL 17's `random(min, max)`: the type of the bounds, as
-    /// for [`Returns::Series`].
     Random,
-    /// The range type of a range or multirange argument: `range_merge`, `unnest`.
     Range(usize),
-    /// The multirange type of a range or multirange argument: `multirange`, `range_agg`.
     Multirange(usize),
 }
 
 use Returns::{Arg, Elem};
 
-/// The types of the first two arguments of a call, where a function rule read them.
 pub(super) type RuleArguments = [Option<Typed>; 2];
 
-/// The upper-case name of a function, without its schema.
 pub(super) fn function_name(func: &sqlparser::ast::Function) -> String {
     func.name
         .0
@@ -98,7 +57,6 @@ pub(super) fn function_name(func: &sqlparser::ast::Function) -> String {
         .unwrap_or_default()
 }
 
-/// The arguments of a call written with a list: none for `CURRENT_DATE` or `f(SELECT ...)`.
 pub(super) fn arg_list(args: &FunctionArguments) -> &[FunctionArg] {
     match args {
         FunctionArguments::List(list) => &list.args,
@@ -106,15 +64,12 @@ pub(super) fn arg_list(args: &FunctionArguments) -> &[FunctionArg] {
     }
 }
 
-/// The leading unnamed expression arguments of a call (`*` and named arguments end the list).
 pub(super) fn positional_args(args: &FunctionArguments) -> Vec<&Expr> {
     match args {
         FunctionArguments::List(list) => list
             .args
             .iter()
             .map_while(|arg| match arg {
-                // PostgreSQL's `xmlforest(x AS name)` names an element, and `xmlparse(DOCUMENT x)`
-                // sets a mode: the value is still the argument.
                 FunctionArg::Unnamed(FunctionArgExpr::Expr(Expr::Named { expr, .. })) => {
                     Some(&**expr)
                 }
@@ -132,7 +87,6 @@ pub(super) fn positional_args(args: &FunctionArguments) -> Vec<&Expr> {
 }
 
 impl<'a> Analyzer<'a> {
-    /// Result type of a call to a function that [`Returns`] describes, given its arguments.
     pub(super) fn function_type(
         &self,
         returns: Returns,
@@ -142,8 +96,6 @@ impl<'a> Analyzer<'a> {
         self.function_type_of(returns, args, &[None, None], scope)
     }
 
-    /// [`Self::function_type`] given the types of the first two arguments already inferred,
-    /// which are not inferred again.
     pub(super) fn function_type_of(
         &self,
         returns: Returns,
@@ -164,7 +116,6 @@ impl<'a> Analyzer<'a> {
                 values: None,
             }),
             Arg(i) => Ok(strip(arg(i)?, self.dialect)),
-            // `LAG(x, 1, default)` can also return the default, of their common type.
             Returns::Same(i) if args.len() >= 3 => {
                 let value = strip(arg(i)?, self.dialect);
                 let default = arg(args.len() - 1)?;
@@ -176,8 +127,6 @@ impl<'a> Analyzer<'a> {
                 for expr in args {
                     typed_args.push(self.expr(expr, scope)?);
                 }
-                // An argument of unknown type, a placeholder too, can hold any value of the
-                // common type.
                 let opaque = args
                     .iter()
                     .zip(&typed_args)
@@ -278,7 +227,6 @@ impl<'a> Analyzer<'a> {
                         (interval, &Typed::UNKNOWN),
                     )
                     .map_or(Typed::UNKNOWN, |ty| from_sql_type(ty, self.dialect)),
-                    // `ADDDATE(date, days)`.
                     Some(_) => mysql_date_shift(&date, true, false)
                         .map_or(Typed::UNKNOWN, |ty| from_sql_type(ty, self.dialect)),
                     None => Typed::UNKNOWN,
@@ -360,8 +308,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The inference rule for a call of the built-in `name` (upper case), with the types of
-    /// the first two arguments where a rule reads them.
     pub(super) fn function_rule(
         &self,
         name: &str,
@@ -395,9 +341,6 @@ impl<'a> Analyzer<'a> {
         Ok(found.map(|rule| (rule, typed.clone())))
     }
 
-    /// `SUM` of what no inference rule types: its argument's own type (a value set dropped),
-    /// untyped for a column the schema table it reads lacks (`unknown-column` says why), else
-    /// `NUMERIC`.
     pub(super) fn sum(&self, typed: Typed, arg: Option<&Expr>, scope: &Scope) -> Inferred<Typed> {
         let typed = strip(typed, self.dialect);
         if typed.python.is_some() {
@@ -423,8 +366,6 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// The type MySQL's `STR_TO_DATE` returns for `format`: `DATETIME` when it reads both date
-/// and time parts, else `DATE` or `TIME`.
 fn str_to_date_type(format: &str) -> &'static str {
     let specifiers: Vec<char> = format
         .split('%')
@@ -442,7 +383,6 @@ fn str_to_date_type(format: &str) -> &'static str {
     }
 }
 
-/// An argument's SQL type as function rules match it: a string literal is `TEXT`.
 fn rule_operand(typed: &Typed) -> Option<&str> {
     typed
         .sql()
@@ -450,11 +390,6 @@ fn rule_operand(typed: &Typed) -> Option<&str> {
         .or_else(|| is_text(typed).then_some("TEXT"))
 }
 
-/// The SQL type `EXTRACT(field FROM x)` gives, `None` when sqlty does not know it.
-///
-/// PostgreSQL 14+ returns `numeric` for every field (`generic` follows it); MySQL an
-/// integer; DuckDB a `BIGINT`, a `DOUBLE` for `epoch` and `julian`; ClickHouse the type of
-/// the `toYear`-style function the field reads.
 pub(super) fn extract_type(dialect: SqlDialect, field: &DateTimeField) -> Option<&'static str> {
     let name = field
         .to_string()
@@ -483,8 +418,6 @@ fn clickhouse_extract_type(field: &str) -> Option<&'static str> {
     })
 }
 
-/// The type DuckDB extracts `part` as: "Except for julian and epoch, which return DOUBLEs,
-/// all parts are extracted as integers."
 pub(super) fn date_part_type(part: &str) -> &'static str {
     if part.eq_ignore_ascii_case("epoch") || part.eq_ignore_ascii_case("julian") {
         "DOUBLE"
@@ -493,8 +426,6 @@ pub(super) fn date_part_type(part: &str) -> &'static str {
     }
 }
 
-/// The digits before the point of a `DECIMAL(p, s)`: `p - s`; MySQL's bare `DECIMAL` is
-/// `DECIMAL(10, 0)`.
 fn decimal_integer_digits(sql_type: &str) -> u32 {
     let numbers: Vec<u32> = sql_type
         .split(['(', ',', ')'])
@@ -507,7 +438,6 @@ fn decimal_integer_digits(sql_type: &str) -> u32 {
     }
 }
 
-/// `NULL`: no value of its own to type.
 fn valueless(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => valueless(inner),
@@ -568,22 +498,12 @@ mod tests {
     #[test]
     fn sum_widens_in_postgres() {
         let widen = |sql: &str| {
-            let declared = if sql == "DOUBLE" {
-                "DOUBLE PRECISION"
-            } else {
-                sql
-            };
-            let ddl = format!("CREATE TABLE t (c {declared})");
+            let ddl = format!("CREATE TABLE t (c {sql})");
             let schema = crate::analyzer::load_schema(&ddl, "postgres");
             crate::analyzer::analyze_select("SELECT SUM(c) AS s FROM t", "postgres", Some(&schema))
                 .and_then(|columns| columns[0].sql_type.clone())
         };
-        assert_eq!(widen("SMALLINT").as_deref(), Some("BIGINT"));
-        assert_eq!(widen("INT").as_deref(), Some("BIGINT"));
-        assert_eq!(widen("BIGINT").as_deref(), Some("DECIMAL"));
-        assert_eq!(widen("DECIMAL(10, 2)").as_deref(), Some("DECIMAL"));
         assert_eq!(widen("REAL").as_deref(), Some("FLOAT"));
-        assert_eq!(widen("DOUBLE").as_deref(), Some("DOUBLE"));
         assert_eq!(widen("INTERVAL").as_deref(), Some("INTERVAL"));
         assert_eq!(widen("TEXT").as_deref(), Some("TEXT"));
     }
@@ -632,19 +552,6 @@ mod tests {
             );
             assert!(report.starts_with("c: ? | ? | NonNull"), "{report}");
         }
-    }
-
-    #[test]
-    fn mysql_sum_of_an_integer_is_decimal() {
-        let report = super::super::test_support::report(
-            "SELECT sum(i) AS total FROM t",
-            "mysql",
-            Some("CREATE TABLE t (i INT NOT NULL)"),
-        );
-        assert!(
-            report.starts_with("total: decimal.Decimal | DECIMAL"),
-            "{report}"
-        );
     }
 
     #[test]

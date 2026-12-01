@@ -10,7 +10,6 @@ use sqlty_cli::{run, Host, EXIT_ERROR};
 use sqlty_python::project::Files;
 use sqlty_python::types::stdlib::Version;
 
-/// A host that keeps what the commands print and panics when asked its version.
 struct Crashing {
     err: String,
 }

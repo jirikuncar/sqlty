@@ -16,7 +16,8 @@ select id from users where id=%s""")
 # formatted: where id = %s""")
 ```
 
-## Placeholders
+Placeholders are kept, and so are the `{name}` fields of a `str.format` or `sql.SQL`
+template, even where a field stands for a keyword's argument, as `{limit}` does.
 
 ```python
 q = """--sql
@@ -29,9 +30,21 @@ SELECT a,b FROM t WHERE x = ? AND y=%(y)s AND z LIKE 'a%%'"""
 # formatted: WHERE x = ? AND y = %(y)s AND z LIKE 'a%%'"""
 ```
 
+```python
+q = """--sql
+select a,b from {table} where id={id} limit {limit}"""
+# formatted: q = """--sql
+# formatted: select
+# formatted:     a,
+# formatted:     b
+# formatted: from {table}
+# formatted: where id = {id} limit {limit}"""
+```
+
 ## Left alone
 
-A backslash, an f-string or concatenated literals.
+A backslash, an f-string or concatenated literals. sqruff lays out what it reads and
+leaves the rest, so a query that does not parse stays as it is.
 
 ```python
 q = """--sql
@@ -47,26 +60,6 @@ select a,b """ """from t""")
 # formatted: s = ("""--sql
 # formatted: select a,b """ """from t""")
 ```
-
-## Format fields
-
-The `{name}` fields of a `str.format` or `sql.SQL` template are kept like placeholders,
-even where a field stands for a keyword's argument, as `{limit}` does.
-
-```python
-q = """--sql
-select a,b from {table} where id={id} limit {limit}"""
-# formatted: q = """--sql
-# formatted: select
-# formatted:     a,
-# formatted:     b
-# formatted: from {table}
-# formatted: where id = {id} limit {limit}"""
-```
-
-## A query that does not parse
-
-sqruff lays out what it reads and leaves the rest.
 
 ```python
 q = """--sql

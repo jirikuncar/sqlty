@@ -1,12 +1,3 @@
-//! Prefix lookups: the relations, functions and types whose name starts with what was
-//! typed, for completion.
-//!
-//! A hash map answers "is there a `users`" but not "what starts with `us`" without
-//! scanning every key. [`NameIndex`] keeps each kind of name sorted twice, by bare name and
-//! by `schema.name`, so a prefix is a binary search and a walk over the matches:
-//! O(log N + k). It holds the catalog's own `Arc<str>` keys, so it adds pointers, not
-//! copies of the names. `load` builds it once.
-
 use std::sync::Arc;
 
 use super::column_index::ColumnNames;
@@ -16,19 +7,15 @@ use crate::analyzer::Column;
 
 #[cfg(test)]
 thread_local! {
-    /// How many catalog entries lookups reached on this thread: sorted entries a prefix
-    /// lookup walked, and relations looked up by name.
     static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Count one catalog entry reached.
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(super) fn visit() {
     VISITED.with(|count| count.set(count.get() + 1));
 }
 
-/// How many catalog entries the lookups of `run` reach.
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn visited(run: impl FnOnce()) -> usize {
@@ -135,8 +122,6 @@ impl Catalog {
             if schemas[..i].contains(schema) || keys.len() == limit {
                 continue;
             }
-            // shortcut: a name hidden by a schema before it still counts toward the walk's
-            // limit, so a heavily shadowed schema may return fewer than it could.
             keys.extend(
                 sorted
                     .matching(&prefix, Some(schema), &self.search_path, limit - keys.len())
@@ -197,8 +182,6 @@ impl Catalog {
             .map(|key| self.name_ref(key))
     }
 
-    /// Typed text as the catalog keys it: PostgreSQL keeps the case of a quoted name and
-    /// folds an unquoted one; other dialects compare names case-insensitively.
     pub(crate) fn fold_typed(&self, text: &str) -> String {
         if !self.postgres {
             return text
@@ -213,7 +196,6 @@ impl Catalog {
     }
 }
 
-/// The names of each kind, sorted for prefix lookups.
 #[derive(Clone, Default)]
 pub(super) struct NameIndex {
     pub(super) relations: Sorted,
@@ -224,7 +206,6 @@ pub(super) struct NameIndex {
 }
 
 impl NameIndex {
-    /// The index of `catalog`'s names and columns. O(N log N + C log C).
     pub(super) fn new(catalog: &Catalog) -> Self {
         let relations = Sorted::new(catalog.relations.keys());
         NameIndex {
@@ -242,7 +223,6 @@ impl NameIndex {
     }
 }
 
-/// `schema.name` keys, sorted by `(schema, name)` and by `(name, key)`.
 #[derive(Clone, Default)]
 pub(super) struct Sorted {
     pub(super) by_key: Vec<Arc<str>>,
@@ -259,8 +239,6 @@ impl Sorted {
         Sorted { by_key, by_name }
     }
 
-    /// Keys whose name starts with `prefix`: in `schema`, or with `None` those a bare name
-    /// finds along `path`. At most `limit`.
     fn matching(
         &self,
         prefix: &str,
@@ -297,8 +275,6 @@ impl Sorted {
         found
     }
 
-    /// Whether a bare `name` finds the one in `schema`: no schema before it on `path`
-    /// defines the name. O(path length × log N).
     pub(super) fn visible(&self, schema: &str, name: &str, path: &[String]) -> bool {
         std::iter::once("pg_catalog")
             .chain(path.iter().map(String::as_str))
@@ -313,7 +289,6 @@ impl Sorted {
     }
 }
 
-/// The columns of `relation`; `None` for one of unknown shape.
 pub(super) fn shape(relation: &Relation) -> Option<Columns<'_>> {
     match relation {
         Relation::Table(table) => Some(Columns::Table(&table.columns)),
@@ -322,7 +297,6 @@ pub(super) fn shape(relation: &Relation) -> Option<Columns<'_>> {
     }
 }
 
-/// `schema.name` as `(schema, name)`.
 pub(super) fn split(key: &str) -> (&str, &str) {
     key.split_once('.').unwrap_or(("", key))
 }
@@ -485,8 +459,6 @@ mod tests {
         assert_eq!(types, ["tone", "tpct", "tpoint"]);
     }
 
-    /// The index holds the catalog's keys, not copies: two pointers per name, and every
-    /// key's one allocation is shared by the map, both sorted orders and the sources.
     #[test]
     fn index_shares_the_catalog_keys() {
         let mut sql = String::new();
@@ -506,8 +478,6 @@ mod tests {
         assert!(pointers <= 2 * 2 * c.relations.len() * size_of::<Arc<str>>());
     }
 
-    /// A lookup walks the matches it returns (and the entry that ends them), never the
-    /// rest of the catalog: the counts are the same at 50, 540 and 5000 tables.
     #[test]
     fn lookups_do_not_depend_on_the_number_of_tables() {
         let counts: Vec<_> = [50, 540, 5000]

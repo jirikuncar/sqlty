@@ -1,16 +1,103 @@
 //! `_ast_type`: an annotation resolved to a type, from source alone.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
 use ruff_python_ast::{Expr, Number, Operator, UnaryOp};
 
 use super::pydantic::Known;
 use super::stdlib::{stdlib_class, Version};
 use super::ty::{builtins, py_strip, Class, Lit, Ty};
-use crate::frozen::Table;
+use crate::frozen::{Frozen, Table};
+use crate::module::Import;
 
 pub const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
 pub const QUALIFIERS: [&str; 3] = ["ReadOnly", "Required", "NotRequired"];
+
+const TYPING_ALL: &str =
+    "AbstractSet Annotated Any AnyStr AsyncContextManager AsyncGenerator AsyncIterable \
+     AsyncIterator Awaitable BinaryIO ByteString Callable ChainMap ClassVar Collection \
+     Concatenate Container ContextManager Coroutine Counter DefaultDict Deque Dict Final \
+     ForwardRef FrozenSet Generator Generic Hashable IO ItemsView Iterable Iterator \
+     KeysView List Literal LiteralString Mapping MappingView Match MutableMapping \
+     MutableSequence MutableSet NamedTuple Never NewType NoDefault NoExtraItems NoReturn \
+     NotRequired Optional OrderedDict ParamSpec ParamSpecArgs ParamSpecKwargs Pattern \
+     Protocol ReadOnly Required Reversible Self Sequence Set Sized SupportsAbs \
+     SupportsBytes SupportsComplex SupportsFloat SupportsIndex SupportsInt SupportsRound \
+     TYPE_CHECKING Text TextIO Tuple Type TypeAlias TypeAliasType TypeForm TypeGuard \
+     TypeIs TypeVar TypeVarTuple TypedDict Union Unpack ValuesView assert_never \
+     assert_type cast clear_overloads dataclass_transform disjoint_base \
+     evaluate_forward_ref final get_args get_origin get_overloads get_protocol_members \
+     get_type_hints is_protocol is_typeddict no_type_check no_type_check_decorator \
+     overload override reveal_type runtime_checkable";
+
+static TYPING: LazyLock<Table> = LazyLock::new(|| {
+    TYPING_ALL
+        .split_whitespace()
+        .map(|name| (name.to_string(), name.to_string()))
+        .collect()
+});
+
+/// Local names of `typing` and its members, to the originals, as the module's last import
+/// of each name binds it: `from typing import *` binds each name of `typing.__all__`, and
+/// an import from another module hides the name.
+#[derive(Clone, Debug, Default)]
+pub struct TypingAliases {
+    names: Frozen<Option<String>>,
+    star: bool,
+}
+
+impl TypingAliases {
+    /// The aliases the imports `entries`, in order, bind.
+    pub fn of(entries: &[Import]) -> Self {
+        let mut names: HashMap<String, Option<String>> = HashMap::new();
+        let mut star = false;
+        for entry in entries {
+            let typing = match &entry.module {
+                Some(module) => TYPING_MODULES.contains(&module.as_str()),
+                None => TYPING_MODULES.contains(&entry.original.as_str()),
+            };
+            if typing && entry.module.is_some() && entry.original == "*" {
+                star = true;
+                names.retain(|name, _| TYPING.get(name).is_none());
+            } else if typing {
+                names.insert(entry.local.clone(), Some(entry.original.clone()));
+            } else if entry.original != "*" {
+                let bound = entry.local.split('.').next().unwrap_or_default();
+                names.insert(bound.to_string(), None);
+            }
+        }
+        Self {
+            names: names.into(),
+            star,
+        }
+    }
+
+    /// The aliases of `(local, original)` pairs, a later pair winning.
+    pub fn pairs(pairs: &[(String, String)]) -> Self {
+        Self {
+            names: pairs
+                .iter()
+                .map(|(local, original)| (local.clone(), Some(original.clone())))
+                .collect(),
+            star: false,
+        }
+    }
+
+    /// Whether no name is an alias.
+    pub fn is_empty(&self) -> bool {
+        !self.star && self.names.is_empty()
+    }
+
+    /// The `typing` member or module `name` stands for.
+    pub fn get(&self, name: &str) -> Option<&String> {
+        match self.names.get(name) {
+            Some(found) => found.as_ref(),
+            None if self.star => TYPING.get(name),
+            None => None,
+        }
+    }
+}
 
 /// What a name stands for: the value of an alias, read in `source`, or a type.
 pub enum Found<'a> {
@@ -23,7 +110,8 @@ pub trait Names {
     fn get(&self, name: &str) -> Option<Found<'_>>;
 }
 
-/// No names.
+/// [`Names`] for an annotation read without its module's own names: only builtins,
+/// `typing` and the [`Resolver`]'s imports resolve.
 pub struct NoNames;
 
 impl Names for NoNames {
@@ -32,7 +120,6 @@ impl Names for NoNames {
     }
 }
 
-/// `names` without `hidden`, so an alias that refers to itself is unknown.
 struct Hiding<'a> {
     names: &'a dyn Names,
     hidden: &'a str,
@@ -52,7 +139,7 @@ impl Names for Hiding<'_> {
 #[derive(Clone, Copy)]
 pub struct Resolver<'a> {
     /// Local names of `typing` and its members, to the originals.
-    pub aliases: &'a Table,
+    pub aliases: &'a TypingAliases,
     /// `ParsedSource.imported_names`; without it, qualified names are unknown.
     pub imports: Option<&'a Table>,
     pub known: Known,
@@ -103,7 +190,7 @@ fn is_generic(class: &Arc<Class>) -> bool {
         .any(|generic| Arc::ptr_eq(generic, class))
 }
 
-/// `_get_name`: the simple name of an expression.
+/// `_get_name`: the last name an expression spells: `X` of `X`, `mod.X` or `X(...)`.
 pub fn get_name(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Name(name) => Some(name.id.as_str()),
@@ -113,8 +200,8 @@ pub fn get_name(expr: &Expr) -> Option<&str> {
     }
 }
 
-/// `_is_name`.
-pub fn is_name(expr: &Expr, name: &str, aliases: &Table) -> bool {
+/// `_is_name`: whether [`get_name`] of `expr` is `name`, directly or through a local alias.
+pub fn is_name(expr: &Expr, name: &str, aliases: &TypingAliases) -> bool {
     get_name(expr).is_some_and(|n| aliases.get(n).map_or(n, String::as_str) == name)
 }
 
@@ -150,7 +237,7 @@ pub fn slice_items(slice: &Expr) -> &[Expr] {
 /// `NotRequired`, and whether it is `Required` (true) or `NotRequired` (false).
 pub fn unwrap_qualifiers<'e>(
     mut annotation: &'e Expr,
-    aliases: &Table,
+    aliases: &TypingAliases,
 ) -> (&'e Expr, Option<bool>) {
     let mut required = None;
     while let Expr::Subscript(sub) = annotation {
@@ -169,8 +256,6 @@ pub fn unwrap_qualifiers<'e>(
     (annotation, required)
 }
 
-/// The value of a `Literal[...]` item: a `str`, a `bool` or an `int` constant, a negative one
-/// too, the `int` in decimal (`0x10` is `16`).
 pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
     match expr {
         Expr::StringLiteral(text) => Some(Lit::Str(crate::parse::text(text, source))),
@@ -247,7 +332,6 @@ impl<'a> Resolver<'a> {
                             let hiding = Hiding { names, hidden: id };
                             self.resolve(alias, alias_source, &hiding)
                         }
-                        // Only where `names` answers the same name differently each time.
                         Found::Type(found) => Some(found),
                     };
                 }
@@ -280,9 +364,15 @@ impl<'a> Resolver<'a> {
                 }
                 if let Some(Ty::Class(origin)) = self.resolve(&sub.value, source, names) {
                     if is_generic(&origin) {
-                        let args = slice_items(&sub.slice)
+                        let items = slice_items(&sub.slice);
+                        let variadic = Arc::ptr_eq(&origin, &builtins().tuple)
+                            && matches!(items, [_, Expr::EllipsisLiteral(_)]);
+                        let args = items
                             .iter()
-                            .map(|arg| self.resolve(arg, source, names).unwrap_or_else(Ty::any))
+                            .map(|arg| match arg {
+                                Expr::EllipsisLiteral(_) if variadic => Ty::Ellipsis,
+                                _ => self.resolve(arg, source, names).unwrap_or_else(Ty::any),
+                            })
                             .collect();
                         return Some(Ty::Generic(origin, args));
                     }
@@ -309,31 +399,12 @@ impl<'a> Resolver<'a> {
         source: &str,
         names: &dyn Names,
     ) -> Option<Ty> {
-        // Every member is resolved, as each may fill a cache of `names`.
         let resolved: Vec<Option<Ty>> = members
             .into_iter()
             .map(|member| self.resolve(member, source, names))
             .collect();
         Ty::union(resolved.into_iter().collect::<Option<Vec<Ty>>>()?)
     }
-}
-
-/// `_annotation_type`: an annotation known only as text, without its module's imports.
-pub fn annotation_type(annotation: &str, version: Version) -> Option<Ty> {
-    static GENERICS: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
-        ["List", "Dict", "Set", "FrozenSet", "Tuple"]
-            .iter()
-            .map(|name| ((*name).to_string(), (*name).to_string()))
-            .collect()
-    });
-    let parsed = crate::parse::expression(annotation)?;
-    let resolver = Resolver {
-        aliases: &GENERICS,
-        imports: None,
-        known: Known::Imported,
-        version,
-    };
-    resolver.resolve(&parsed.syntax().body, annotation, &NoNames)
 }
 
 #[cfg(test)]
@@ -353,7 +424,7 @@ mod tests {
         );
         let parsed = ruff_python_parser::parse_expression("a[0][int]").unwrap();
         let annotation = &parsed.syntax().body;
-        let (unwrapped, required) = unwrap_qualifiers(annotation, &Table::default());
+        let (unwrapped, required) = unwrap_qualifiers(annotation, &TypingAliases::default());
         assert!(std::ptr::eq(unwrapped, annotation.as_ref()));
         assert_eq!(required, None);
     }

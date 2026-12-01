@@ -1,6 +1,3 @@
-//! The `[tool.sqlty]` table for the host: loaded and validated by
-//! `sqlty_python::config`, converted to and from Python values here.
-
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -42,7 +39,6 @@ fn find_error(error: FindError) -> PyErr {
     }
 }
 
-/// `(table, skipped functions, file)` of `find_config`.
 type FoundConfig<'py> = (Bound<'py, PyDict>, Vec<String>, PathBuf);
 
 /// The nearest configuration of `directory`, an absolute path, as `(table, skipped
@@ -76,7 +72,6 @@ fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
     config::driver_types(driver, dialect)
 }
 
-/// Add the key lists and `ConfigSyntaxError` to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ConfigSyntaxError", m.py().get_type::<ConfigSyntaxError>())?;
     m.add("TOOL_KEYS", config::TOOL_KEYS)?;
@@ -101,8 +96,6 @@ fn table_to_py<'py>(py: Python<'py>, table: &Table) -> PyResult<Bound<'py, PyDic
     Ok(dict)
 }
 
-/// Validated tables hold strings, booleans and integers in their values; a date can only
-/// sit under a key the host ignores, so it is handed over as its TOML text.
 fn to_py<'py>(py: Python<'py>, value: &Value) -> PyResult<Bound<'py, PyAny>> {
     Ok(match value {
         Value::String(text) => text.into_pyobject(py)?.into_any(),
@@ -118,8 +111,6 @@ fn to_py<'py>(py: Python<'py>, value: &Value) -> PyResult<Bound<'py, PyAny>> {
     })
 }
 
-/// A value of a `tomllib` table; anything TOML has no type for, a date included, becomes
-/// its `str()`, as a misplaced value is still reported by the key it sits under.
 fn to_toml(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(if let Ok(dict) = value.cast::<PyDict>() {
         Value::Table(to_table(dict)?)

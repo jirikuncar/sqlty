@@ -69,7 +69,6 @@ fn tables() -> [HashMap<String, Ty>; 3] {
     let network = union(&[&class(&b.ipv4_network), &class(&b.ipv6_network)]);
     let interface = union(&[&class(&b.ipv4_interface), &class(&b.ipv6_interface)]);
 
-    // name -> (type for a type checker, input of a model)
     let mut types: Vec<(String, Ty, Ty)> = Vec::new();
     let mut networks: Vec<(String, Ty, Ty)> = Vec::new();
     let mut same = |names: &[&str], tp: &Ty| {
@@ -202,7 +201,6 @@ fn tables() -> [HashMap<String, Ty>; 3] {
             }
         }
     }
-    // `conint(...)` and the like, by the type of their result.
     for (name, tp) in [
         ("conint", &int),
         ("confloat", &float),
@@ -220,7 +218,6 @@ fn tables() -> [HashMap<String, Ty>; 3] {
             model.insert(key, tp.clone());
         }
     }
-    // A model's input of `Json[T]` is the JSON text, whatever `T`.
     for key in ["pydantic.Json", "pydantic.types.Json"] {
         model.insert(key.to_string(), text.clone());
         model.insert(format!("{key}[]"), text.clone());

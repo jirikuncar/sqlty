@@ -1,15 +1,3 @@
-"""Nullability of the MySQL mdtests, against the nullability MySQL derives.
-
-Runs every query `tests/test_server_describe.py` runs on MySQL and writes
-`reports/mysql_nullability.md`: the columns sqlty types as non-null that MySQL marks
-nullable in `CREATE TABLE ... AS` the query, and the reverse. Neither list is a defect by
-itself. MySQL marks many expressions nullable that cannot be NULL, and sqlty may not prove
-what MySQL does; each entry is a lead to check by hand.
-
-    SQLTY_MYSQL_DSN=mysql://root@127.0.0.1:3306/probe \\
-        uv run --with pymysql python scripts/compat/mysql_nullability.py
-"""
-
 from __future__ import annotations
 
 import os

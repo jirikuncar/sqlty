@@ -10,7 +10,8 @@ use super::ty::{builtins, Class};
 /// A Python version, `(major, minor)`.
 pub type Version = (u8, u8);
 
-/// `stdlib_class`: the class `module.Name` of the standard library of Python `version`.
+/// `stdlib_class`: the class `module.Name` of the standard library of Python `version`;
+/// `None` when that version lacks it.
 ///
 /// A column type is itself; any other class is a stand-in deriving from the column type
 /// the real one does, and from the stand-in of `enum.Enum` when it is an enum.

@@ -1,5 +1,3 @@
-"""The acceptance spec of plans/2026-10-27-query-variants.md is frozen: only its xfail markers may go."""
-
 import hashlib
 import re
 from pathlib import Path

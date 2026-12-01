@@ -1,12 +1,10 @@
-// The TypeScript mode of the docs playground: @sqlty/eslint-plugin's checks (core.js and
-// types.js, copied by `make playground`) on the tagged templates typescript.js reads.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
 import { compose, cook, rowType } from "../docs/assets/playground/core.js";
-import { drivers, lint, templates, tsType } from "../docs/assets/playground/typescript.js";
+import { drivers, lint, queries, templates, tsType } from "../docs/assets/playground/typescript.js";
 
 const engine = await load(await readFile(new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url)));
 const text = `CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL, email TEXT, scores NUMERIC[]);
@@ -81,11 +79,27 @@ test("the schema is sent again once the engine no longer holds its key", () => {
 test("escapes, interpolations and line continuations map back to the source", () => {
   assert.deepEqual(cook(String.raw`a\n\x41\u0042\u{1F600}\`\
 b`), { text: "a\nAB\u{1F600}`b", units: [0, 1, 3, 7, 13, 13, 22, 26, 27] });
-  const { sql, range } = compose([{ raw: "SELECT ", start: 10 }, { raw: " AS x", start: 30 }], [{ start: 19, end: 28 }]);
+  const { sql, range, at } = compose([{ raw: "SELECT ", start: 10 }, { raw: " AS x", start: 30 }], [{ start: 19, end: 28 }]);
   assert.equal(sql, "SELECT $1 AS x");
   assert.deepEqual(range(7, 9), [19, 28]);
   assert.deepEqual(range(10, 12), [31, 33]);
   assert.deepEqual(range(0, 0), [10, 11]);
+  assert.deepEqual([5, 10, 17, 19, 30, 35, 36].map(at), [undefined, 0, 7, undefined, 9, 14, undefined]);
+  assert.equal(compose([{ raw: String.raw`a\nb`, start: 0 }], []).at(3), 2);
+});
+
+test("completion in a template reads its query and maps the replaced word back", () => {
+  const source = "const a = 1;\nconst b = sql`SELECT na FROM users WHERE id = ${a}`;";
+  const cursor = source.indexOf(" FROM");
+  const [query] = queries(source, "postgres");
+  assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
+  const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
+  assert.equal(found.items[0].label, "name");
+  assert.deepEqual(query.range(found.start, found.end), [cursor - 2, cursor]);
+  assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
+  assert.equal(query.at(3), undefined);
+  const [empty] = queries("sql``", "postgres");
+  assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
 });
 
 test("row types follow the driver, the overrides, transform and fieldTransform", () => {
