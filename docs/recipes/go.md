@@ -6,9 +6,9 @@ description: Type raw SQL in Go as a generic SQL[R, P] string and check each que
 
 !!! warning "Preview"
     `go get github.com/jirikuncar/sqlty/go` gives `sqlty.SQL` and `pgxq`, which need no
-    engine. The analyzer links the engine: `sqlty-vet` comes prebuilt with the native
-    `sqlty` for macOS and Linux with glibc 2.35 or newer (not Alpine), and the golangci-lint
-    plugin builds from a checkout.
+    engine. The analyzer links the engine: `sqlty-vet` comes prebuilt for macOS and
+    Linux with glibc 2.35 or newer (not Alpine), and the golangci-lint plugin builds
+    from a checkout.
 
 A query in Go is a string, and the struct you scan it into is a guess. pgx reports a
 wrong guess when the query runs, here on the row of a user without posts:
@@ -122,9 +122,9 @@ A schema file that cannot be read is reported at the first query, as `sqlty: ...
 
 ## Run it in go vet
 
-`brew install jirikuncar/sqlty/sqlty` installs `sqlty-vet` beside `sqlty`. From a
-checkout of the repository, `make go-vet` builds it into `rust/target/go/`. Then run it
-on your module:
+`brew install jirikuncar/sqlty/sqlty-vet` installs `sqlty-vet` on its own, without
+`sqlty`. From a checkout of the repository, `make go-vet` builds it into
+`rust/target/go/`. Then run it on your module:
 
 ```console
 $ go vet -vettool=$(which sqlty-vet) ./...
@@ -137,10 +137,10 @@ broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` i
 broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
-In GitHub Actions, the action in the repository's `go` directory installs the
-`sqlty-vet` of its release, checked against the npm registry's digest, and runs it under
-`go vet`. Each finding fails the job and stays in the log; GitHub annotates the first ones
-on their lines:
+In GitHub Actions, the action in the repository's `go` directory downloads the `sqlty-vet`
+of its release (the GitHub Release `go/vX.Y.Z`), checks it against the digest GitHub
+records for the asset, and runs it under `go vet`. Each finding fails the job and stays in
+the log; GitHub annotates the first ones on their lines:
 
 ```yaml
 - uses: actions/setup-go@v7
