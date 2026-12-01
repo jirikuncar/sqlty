@@ -46,7 +46,7 @@ func projectFor(dir string) *engine.Project {
 	return open.(func() *engine.Project)()
 }
 
-func sqlArgs(t types.Type) (r, p types.Type, ok bool) {
+func SQLArgs(t types.Type) (r, p types.Type, ok bool) {
 	n, isNamed := types.Unalias(t).(*types.Named)
 	if !isNamed || n.Obj().Name() != "SQL" || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != sqltyPath {
 		return nil, nil, false
@@ -77,7 +77,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return true
 			}
 			tv := pass.TypesInfo.Types[e]
-			r, p, ok := sqlArgs(tv.Type)
+			r, p, ok := SQLArgs(tv.Type)
 			if !ok || tv.Value == nil {
 				return true
 			}
@@ -94,7 +94,7 @@ func run(pass *analysis.Pass) (any, error) {
 
 func isConversion(pass *analysis.Pass, call *ast.CallExpr) bool {
 	tv := pass.TypesInfo.Types[call.Fun]
-	_, _, ok := sqlArgs(tv.Type)
+	_, _, ok := SQLArgs(tv.Type)
 	return tv.IsType() && ok
 }
 
@@ -357,7 +357,7 @@ func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 	if call, ok := ast.Unparen(arg).(*ast.CallExpr); ok && len(call.Args) == 1 && pass.TypesInfo.Types[call.Fun].IsType() {
 		arg = call.Args[0]
 	}
-	_, p, ok := sqlArgs(pass.TypesInfo.TypeOf(arg))
+	_, p, ok := SQLArgs(pass.TypesInfo.TypeOf(arg))
 	return p, ok
 }
 
