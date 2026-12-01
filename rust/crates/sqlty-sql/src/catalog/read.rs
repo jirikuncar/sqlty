@@ -80,7 +80,7 @@ pub(super) struct Reading {
     pending: Vec<Op>,
     skipped: Vec<SkippedObject>,
     path: Arc<Vec<String>>,
-    read: usize,
+    statements_read: usize,
     last: Option<(Range<usize>, usize)>,
 }
 
@@ -91,7 +91,7 @@ impl Reading {
             pending: Vec::new(),
             skipped: Vec::new(),
             path: Arc::new(vec!["public".to_string()]),
-            read: 0,
+            statements_read: 0,
             last: None,
         }
     }
@@ -108,7 +108,7 @@ impl Reading {
             pending,
             skipped,
             path,
-            read: count,
+            statements_read,
             last,
         } = self;
         let mut apply = |read: Read| {
@@ -120,7 +120,7 @@ impl Reading {
                 read.stmt.size(),
                 read.stmt.range_in(source).unwrap_or_default(),
             );
-            *count += 1;
+            *statements_read += 1;
             *last = Some((at.clone(), size));
             if let Some(schemas) = read.search_path {
                 loader.set_search_path(schemas.clone());
@@ -169,9 +169,12 @@ impl Reading {
         }
         let mut statements = ddl::statements(text, dialect == SqlDialect::MySql);
         if let Some((range, size)) = &self.last {
-            let same = statements.by_ref().nth(self.read - 1).is_some_and(|last| {
-                last.range_in(text).as_ref() == Some(range) && last.size() == *size
-            });
+            let same = statements
+                .by_ref()
+                .nth(self.statements_read - 1)
+                .is_some_and(|last| {
+                    last.range_in(text).as_ref() == Some(range) && last.size() == *size
+                });
             if !same {
                 return None;
             }
@@ -571,10 +574,19 @@ pub(crate) fn load_with(
     parallel: bool,
 ) -> (Catalog, Vec<SkippedObject>) {
     let dialect = SqlDialect::from_name(dialect);
+    fresh(schema_sql, dialect, overrides, parallel).finish()
+}
+
+fn fresh(
+    schema_sql: &str,
+    dialect: SqlDialect,
+    overrides: Arc<TypeOverrides>,
+    parallel: bool,
+) -> Reading {
     let mut reading = begin(schema_sql, dialect, overrides);
     let statements = ddl::statements(schema_sql, dialect == SqlDialect::MySql);
     reading.read(schema_sql, statements, dialect, parallel);
-    reading.finish()
+    reading
 }
 
 fn begin(schema_sql: &str, dialect: SqlDialect, overrides: Arc<TypeOverrides>) -> Reading {
@@ -647,12 +659,7 @@ impl<'a> Family<'a> {
         let schema = self.schemas[at];
         let reading = base
             .and_then(|base| base.extended(schema, self.dialect))
-            .unwrap_or_else(|| {
-                let mut reading = begin(schema, self.dialect, Arc::clone(&self.overrides));
-                let statements = ddl::statements(schema, self.dialect == SqlDialect::MySql);
-                reading.read(schema, statements, self.dialect, true);
-                reading
-            });
+            .unwrap_or_else(|| fresh(schema, self.dialect, Arc::clone(&self.overrides), true));
         for &next in &self.extended_by[at] {
             let base = reading.clone();
             scope.spawn(move |scope| self.load(scope, next, Some(base)));
