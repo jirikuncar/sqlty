@@ -16,7 +16,7 @@ use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::names::alias_name;
 use super::naming;
-use super::params::{params_of, Param};
+use super::params::{conflicts, params_of, repeats_param, Param};
 use super::preprocess::{parse_input_as_written, parse_query, too_deep, MAX_DEPTH};
 use super::query::{Analyzer, Column};
 use super::star_expand::statement_stars;
@@ -149,6 +149,22 @@ pub fn analyze_select(
     analyze_with_diagnostics(sql, dialect, schema).0
 }
 
+/// `rejected-query` for each of `params` that PostgreSQL types twice without a common type,
+/// what [`Parsed::param_conflicts`] reports from [`Parsed::params`].
+pub fn param_conflicts(params: &[Param]) -> Vec<NameDiagnostic> {
+    let found = conflicts(params).map(|message| NameDiagnostic {
+        rule: Rule::RejectedQuery,
+        message,
+        span: None,
+        replacement: None,
+        table: None,
+        column: None,
+        shadowed_by: None,
+        related: Vec::new(),
+    });
+    found.collect()
+}
+
 /// [`analyze_select`], and why columns are untyped: unknown or ambiguous names, unknown
 /// functions and types, constructs the analyzer does not type. Name resolution (tables,
 /// columns, ambiguity) is only judged when `schema` has tables or views.
@@ -158,7 +174,10 @@ pub fn analyze_with_diagnostics(
     schema: Option<&SchemaData>,
 ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>) {
     let (dialect, schema) = super::route(sql, dialect, schema);
-    parse(sql, dialect).analyze_with_diagnostics(schema)
+    let parsed = parse(sql, dialect);
+    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
+    found.extend(parsed.param_conflicts(sql, schema));
+    (columns, found)
 }
 
 /// [`analyze_select`] and [`analyze_params`](super::analyze_params) of one parse of `sql`,
@@ -437,6 +456,29 @@ impl Parsed {
             }
         }
         (columns, found.into_iter().map(|(found, _)| found).collect())
+    }
+
+    /// `rejected-query` for each parameter of `sql`, the text given to [`parse`], that
+    /// PostgreSQL types twice without a common type: `id = $1 OR name = $1`.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::parse;
+    ///
+    /// let sql = "SELECT 1 WHERE 1 = $1 OR now() = $1";
+    /// let found = parse(sql, "postgres").param_conflicts(sql, None);
+    /// assert_eq!(found[0].message, "parameter 1 types INT and TIMESTAMPTZ cannot be matched");
+    /// ```
+    pub fn param_conflicts(&self, sql: &str, schema: Option<&SchemaData>) -> Vec<NameDiagnostic> {
+        if !self.repeats_param(sql) {
+            return Vec::new();
+        }
+        param_conflicts(&self.params(sql, schema).unwrap_or_default())
+    }
+
+    /// Whether a PostgreSQL query `sql`, the text given to [`parse`], uses a placeholder
+    /// twice: [`Parsed::param_conflicts`] is empty otherwise.
+    pub fn repeats_param(&self, sql: &str) -> bool {
+        self.dialect == SqlDialect::Postgres && repeats_param(self, sql)
     }
 
     /// What the names of the query's statements stand for, as byte ranges of the
