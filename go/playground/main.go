@@ -63,6 +63,7 @@ func check(source string) map[string]any {
 	units := offsets(source)
 	at := func(pos token.Pos) int { return units[fset.Position(pos).Offset] }
 	found := []diagnostic{}
+	compiled := true
 	add := func(rule, message string, start, end int) {
 		found = append(found, diagnostic{rule, message, "error", start, end, []any{}})
 	}
@@ -87,6 +88,7 @@ func check(source string) map[string]any {
 		Importer: imported{fset, map[string]*types.Package{}},
 		Error: func(err error) {
 			e := err.(types.Error)
+			compiled = false
 			add("compile", e.Msg, at(e.Pos), at(e.Pos))
 		},
 	}
@@ -112,8 +114,10 @@ func check(source string) map[string]any {
 			}
 		},
 	}
-	if _, err := analyzer.Analyzer.Run(pass); err != nil {
-		add("internal-error", err.Error(), 0, 0)
+	if compiled {
+		if _, err := analyzer.Analyzer.Run(pass); err != nil {
+			add("internal-error", err.Error(), 0, 0)
+		}
 	}
 	return map[string]any{"diagnostics": found, "queries": queries(fset, pkg, info, file, source, units)}
 }
@@ -128,6 +132,10 @@ func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *as
 	}
 	ast.Inspect(file, func(node ast.Node) bool {
 		e, ok := node.(ast.Expr)
+		switch node.(type) {
+		case *ast.Ident, *ast.SelectorExpr:
+			ok = false
+		}
 		if !ok {
 			return true
 		}

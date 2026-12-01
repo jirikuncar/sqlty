@@ -45,6 +45,13 @@ test("what does not parse or compile is reported, and an unknown import too", ()
   assert.match(found.diagnostics[0].message, /the playground has no package os/);
 });
 
+test("code that does not compile gets no sqlty checks, as go vet runs none", () => {
+  const typo = vet(SOURCE.replace("GetUser, name)", "GetUser, nam)").replace("SELECT nme", "SELECT name"));
+  assert.deepEqual(typo.diagnostics.map(({ rule }) => rule), ["compile"]);
+  assert.match(typo.diagnostics[0].message, /undefined: nam/);
+  assert.ok(vet(SOURCE).diagnostics.some(({ rule }) => rule === "unknown-column"));
+});
+
 test("completion and hover find a query by its text, in UTF-16 units", () => {
   const source = 'package q\n\nimport "github.com/jirikuncar/sqlty/go"\n\n// é\nvar Q = sqlty.SQL[string, sqlty.NoParams](`SELECT name FROM users`)\nvar R = sqlty.SQL[string, sqlty.NoParams]("SELECT \\x6e" + "ame FROM users")\n';
   const [query, ...rest] = queries(vet(source));
