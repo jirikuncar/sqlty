@@ -6,7 +6,7 @@ keywords:
   - "Squawk"
   - "PostgreSQL migration linter"
   - "zero-downtime migrations"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs Squawk
@@ -20,7 +20,7 @@ migration runs.
 
 ## Quick comparison
 
-| | Squawk 2.74 | SQLTy 0.9 |
+| | Squawk 2.74 | SQLTy 0.10 |
 |-|-------------|-----------|
 | Reads | The SQL files or stdin you pass | New statements in the `schema` files, against a git revision or snapshot |
 | Knows the existing schema | No: only tables created in the same transaction | Yes: every table and column of the baseline |

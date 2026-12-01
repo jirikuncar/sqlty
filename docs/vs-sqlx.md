@@ -7,7 +7,7 @@ keywords:
   - "compile-time checked SQL"
   - "query macro"
   - "typed SQL Python"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs SQLx
@@ -21,7 +21,7 @@ guarantee in Python, or who run both languages.
 
 ## Quick comparison
 
-| | SQLx 0.9 | SQLTy 0.9 |
+| | SQLx 0.9 | SQLTy 0.10 |
 |-|----------|-----------|
 | Language | Rust | Python (the native `sqlty` executable checks any Python 3 project; the annotations need Python 3.14) |
 | When it checks | `cargo build`, in the macro expansion | `sqlty check`, the language server, pre-commit or CI |
@@ -152,5 +152,5 @@ See [Configuration](reference/configuration.md) for every key.
 
 ## Sources
 
-- [SQLx 0.9.0 release notes](https://github.com/transact-rs/sqlx/discussions/4271)
+- SQLx 0.9.1 (crates.io), [0.9.0 release notes](https://github.com/transact-rs/sqlx/discussions/4271)
 - [`query!`](https://docs.rs/sqlx/latest/sqlx/macro.query.html), [`query_as!`](https://docs.rs/sqlx/latest/sqlx/macro.query_as.html), [`sqlx.toml` reference](https://docs.rs/sqlx/latest/sqlx/_config/_reference/index.html)

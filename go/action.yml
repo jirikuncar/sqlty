@@ -13,7 +13,7 @@ inputs:
     default: .
   version:
     description: The sqlty release whose sqlty-vet is installed.
-    default: 0.9.0 # scripts/bump_version.py
+    default: 0.10.0 # scripts/bump_version.py
   install-only:
     description: Install sqlty-vet and put it on PATH, without running go vet.
     default: "false"

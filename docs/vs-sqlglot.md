@@ -6,7 +6,7 @@ keywords:
   - "sqlglot annotate_types"
   - "SQL type inference"
   - "SQL parser Python"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs sqlglot
@@ -19,7 +19,7 @@ parameters, and reports mismatches. SQLTy runs sqlglot's own type tests to find 
 
 ## Quick comparison
 
-| | sqlglot 30.33 | SQLTy 0.9 |
+| | sqlglot 30.36 | SQLTy 0.10 |
 |---|---|---|
 | What it is | A library you call | A CLI, language server and type checker |
 | Output | SQL types on an AST (`DOUBLE`, `ARRAY<STRING>`) | Python types (`float`, `list[str]`, `X \| None`) and diagnostics |
@@ -29,8 +29,8 @@ parameters, and reports mismatches. SQLTy runs sqlglot's own type tests to find 
 | Dialects | 33 | PostgreSQL, MySQL, SQLite; DuckDB and others best effort |
 | Written in | Python (optional compiled tokenizer) | Rust |
 
-On sqlglot's `annotate_types` and `annotate_functions` fixtures, 221 expressions get the same
-type, 6 differ and 49 are left untyped by SQLTy (97 have no Python equivalent). All the
+On sqlglot's `annotate_types` and `annotate_functions` fixtures, 223 expressions get the same
+type, 6 differ and 49 are left untyped by SQLTy (98 have no Python equivalent). All the
 differences are decimal literals, which sqlglot reads as `DOUBLE` and PostgreSQL as `numeric`,
 plus `ALL(SELECT 1)`. The gaps are functions that none of PostgreSQL, MySQL and SQLite has,
 such as `SORT_ARRAY`.
@@ -67,5 +67,5 @@ sqlglot's type fixtures to find what SQLTy doesn't type yet.
 
 ## Sources
 
-- [sqlglot](https://github.com/tobymao/sqlglot) 30.33.0, `annotate_types.sql` and `annotate_functions.sql` fixtures
+- [sqlglot](https://github.com/tobymao/sqlglot) 30.36.0, `annotate_types.sql` and `annotate_functions.sql` fixtures
 - `scripts/compat/reports/sqlglot.md` in the SQLTy repository (regenerated weekly)
