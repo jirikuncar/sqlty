@@ -46,6 +46,45 @@ function tagName(node) {
   return node.type === "ThisExpression" ? "this" : undefined;
 }
 
+/** The declaration `name` refers to, `undefined` for a global such as `Date`. */
+function declaration(name, sourceCode) {
+  for (let scope = sourceCode.getScope(name); scope; scope = scope.upper) {
+    const variable = scope.set.get(name.name);
+    if (variable) return variable.defs[0]?.node;
+  }
+}
+
+/**
+ * The text of type `node` with the type aliases and interfaces of the file it names written
+ * out; `undefined` when it names a type this file does not spell out, such as an import.
+ */
+function expand(node, sourceCode, seen = new Set()) {
+  if (node.type === "TSTypeReference" && !node.typeArguments && node.typeName.type === "Identifier") {
+    const declared = declaration(node.typeName, sourceCode);
+    if (declared && !seen.has(declared)) {
+      const alias = declared.type === "TSTypeAliasDeclaration";
+      const plain = declared.type === "TSInterfaceDeclaration" && !declared.extends?.length && !declared.typeParameters;
+      if (!alias && !plain) return undefined;
+      const body = alias ? declared.typeAnnotation : declared.body;
+      const text = expand(body, sourceCode, new Set(seen).add(declared));
+      const grouped = node.parent.type === "TSArrayType" && /^TS(Union|Intersection)Type$/.test(body.type);
+      return grouped && text !== undefined ? `(${text})` : text;
+    }
+  }
+  const children = (sourceCode.visitorKeys[node.type] ?? [])
+    .flatMap((key) => node[key] ?? [])
+    .sort((a, b) => a.range[0] - b.range[0]);
+  let text = "";
+  let at = node.range[0];
+  for (const child of children) {
+    const inner = expand(child, sourceCode, seen);
+    if (inner === undefined) return undefined;
+    text += sourceCode.text.slice(at, child.range[0]) + inner;
+    at = child.range[1];
+  }
+  return text + sourceCode.text.slice(at, node.range[1]);
+}
+
 const checkSql = {
   meta: {
     type: "problem",
@@ -121,7 +160,7 @@ const checkSql = {
         const template = {
           quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
           expressions: node.quasi.expressions.map(({ range: [start, end] }) => ({ start, end })),
-          typeArguments: written && { start: written.range[0], end: written.range[1], inner: sourceCode.getText(written.params[0]) },
+          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
         const found = check(template, {

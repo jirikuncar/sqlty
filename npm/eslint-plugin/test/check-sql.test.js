@@ -37,6 +37,27 @@ tester.run("check-sql", rule, {
       code: "sql`SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id`",
     },
     {
+      name: "a type alias or an interface of the file with the row's shape",
+      options: options({ targets: [{ tag: "sql", transform: "{type}[]" }] }),
+      code: `type Id = string;
+        type User = { id: Id; name: string; email: string | null };
+        interface Named {
+          name: string
+        }
+        sql<User[]>\`SELECT id, name, email FROM users\`;
+        sql<Named[]>\`SELECT name FROM users\`;`,
+    },
+    {
+      name: "an imported row type is not judged",
+      options: options(),
+      code: 'import type { User } from "./types"; sql<User>`SELECT id, name, email FROM users`',
+    },
+    {
+      name: "an interface that extends another is not judged",
+      options: options(),
+      code: "interface Base { id: number } interface User extends Base {} sql<User>`SELECT id FROM users`",
+    },
+    {
       options: options({ targets: [{ tag: "/db\\.(one|many)/" }] }),
       code: "db.one<{ id: string }>`SELECT id FROM users WHERE name = ${name}`",
     },
@@ -62,6 +83,20 @@ tester.run("check-sql", rule, {
       code: "sql<{ id: number }>`SELECT id FROM users`",
       output: "sql<{ id: string }>`SELECT id FROM users`",
       errors: [{ messageId: "incorrectTypeAnnotation", line: 1, column: 4 }],
+    },
+    {
+      name: "a type alias with another shape is reported",
+      options: options({ targets: [{ tag: "sql", transform: "{type}[]" }] }),
+      code: "type User = { id: number }; sql<User[]>`SELECT id FROM users`",
+      output: "type User = { id: number }; sql<{ id: string }[]>`SELECT id FROM users`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
+    },
+    {
+      name: "a union alias in an array keeps its grouping",
+      options: options({ targets: [{ tag: "sql", transform: "{type}[]" }] }),
+      code: "type Row = { id: string } | { id: null }; sql<Row[]>`SELECT id FROM users`",
+      output: "type Row = { id: string } | { id: null }; sql<{ id: string }[]>`SELECT id FROM users`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
     },
     {
       name: "an unknown column is reported where it is written, with a suggestion",

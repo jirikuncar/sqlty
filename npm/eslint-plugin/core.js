@@ -107,7 +107,8 @@ const normalized = (text) => text.replace(/[\s;,]+/g, "");
 
 /**
  * Check one template: `quasis` and `expressions` as `compose` takes them, `typeArguments` the
- * source range and `inner` text of its `<...>` if written, `tag` the source range of its tag.
+ * source range and `inner` text of its `<...>` if written (`inner` undefined when it cannot be
+ * read, which leaves it unjudged), `tag` the source range of its tag.
  * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config`, `driver`,
  * `overrides` and `target`.
  *
@@ -157,7 +158,8 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
       fix: [],
     });
   }
-  if (!type || target.skipTypeAnnotations || (typeArguments && normalized(typeArguments.inner) === normalized(type))) return result;
+  if (!type || target.skipTypeAnnotations || (typeArguments && (typeArguments.inner === undefined || normalized(typeArguments.inner) === normalized(type))))
+    return result;
   const [start, end] = typeArguments ? [typeArguments.start, typeArguments.end] : [tag.end, tag.end];
   problems.push({
     rule: "row-type",

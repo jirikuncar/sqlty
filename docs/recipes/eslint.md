@@ -86,6 +86,15 @@ export const user = (id: number) =>
 Each interpolation is a parameter (`$1`, `$2`, ...). JavaScript has no type
 arguments, so a `.js` file gets the SQL problems only.
 
+A type alias or interface of the same file is read as the type it names, so queries that
+return the same row can share one:
+
+```ts
+type User = { id: number; name: string; email: string | null };
+
+export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM users WHERE id = ${id}`;
+```
+
 ## Options
 
 | Option | |
@@ -125,3 +134,5 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 - PostgreSQL only for now.
 - A template that interpolates another `sql` fragment or call is skipped.
 - The types of interpolated values are not checked against their parameters.
+- A row type imported from another file, or an interface that extends another, is not
+  checked.
