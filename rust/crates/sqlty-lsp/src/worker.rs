@@ -28,7 +28,7 @@ pub(crate) fn work<W, F>(
         let mut checks: Vec<Uri> = Vec::new();
         for job in std::iter::once(first).chain(queue.try_iter()) {
             match job {
-                Job::Reload => workspaces.reload(shared),
+                Job::Reload(paths) => workspaces.reload(shared, &paths),
                 Job::Source(id, uri, kinds) => {
                     let actions: Vec<_> = kinds
                         .into_iter()
@@ -84,11 +84,19 @@ where
         self.loaded.insert(root, loaded);
     }
 
-    fn reload(&mut self, shared: &Shared) {
-        let roots: Vec<PathBuf> = self.loaded.drain().map(|(root, _)| root).collect();
+    fn reload(&mut self, shared: &Shared, paths: &[PathBuf]) {
         let stale: Vec<Uri> = shared.background().drain().map(|(uri, _)| uri).collect();
+        let roots: Vec<PathBuf> = self.loaded.keys().cloned().collect();
         for root in roots {
-            self.load(root, shared);
+            let Some(Ok(workspace)) = self.loaded.get_mut(&root) else {
+                self.load(root, shared);
+                continue;
+            };
+            if workspace.changed(paths) {
+                publish_breaking(workspace, shared);
+            } else {
+                self.load(root, shared);
+            }
         }
         for uri in stale {
             let current = shared.background().contains_key(&uri);

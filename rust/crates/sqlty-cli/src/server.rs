@@ -112,6 +112,10 @@ impl Workspace for RustWorkspace {
             .collect())
     }
 
+    fn changed(&mut self, paths: &[PathBuf]) -> bool {
+        self.workspace.changed(paths).is_ok()
+    }
+
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
         let found = self.workspace.completion(path)?;
         Some(CompletionContext {

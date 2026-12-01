@@ -1186,3 +1186,79 @@ fn a_query_file_has_a_completion_context_when_the_project_names_it() {
     );
     assert!(other.is_none());
 }
+
+#[test]
+fn an_edit_keeps_the_helpers_of_other_modules_until_a_helper_changes() {
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n",
+        ),
+    ]);
+    let (db, other, usage) = (
+        Path::new("/repo/db.py"),
+        Path::new("/repo/other.py"),
+        Path::new("/repo/use.py"),
+    );
+    let call = "from db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let mut check = |path: &Path, text: &str| rules(&workspace.check(path, text).expect("checks"));
+    assert_eq!(check(usage, call), ["unknown-column"]);
+    assert!(check(other, "x = 1\n").is_empty());
+    assert!(check(other, "x = 2\n").is_empty());
+    assert_eq!(check(usage, call), ["unknown-column"]);
+    assert!(check(db, "def run(query: str) -> None: ...\n").is_empty());
+    assert!(check(usage, call).is_empty());
+}
+
+#[test]
+fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
+    let root = disk_project(
+        "changed",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+            ("app/a.py", "q = \"--sql\\nSELECT name FROM users\"\n"),
+        ],
+    );
+    let mut workspace = open_disk(&root);
+    let mut steps = Vec::new();
+    let mut change = |workspace: &mut Workspace, path: &str, text: Option<&str>| {
+        let path = root.join(path);
+        match text {
+            Some(text) => fs::write(&path, text).expect("writes"),
+            None => fs::remove_file(&path).expect("removes"),
+        }
+        workspace.changed(&[path]).expect("reads");
+        let found = |workspace: &mut Workspace| -> Vec<Vec<&'static str>> {
+            (workspace.check_all().expect("checks").iter())
+                .map(|found| rules(found))
+                .collect()
+        };
+        let mut opened = open_disk(&root);
+        let read = (workspace.files().to_vec(), found(workspace));
+        assert_eq!(read, (opened.files().to_vec(), found(&mut opened)));
+        steps.push(read.1);
+    };
+    let unknown = "q = \"--sql\\nSELECT nope FROM users\"\n";
+    let names = "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL);";
+    let excluded = "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"app/a.py\"]\n";
+    change(&mut workspace, "schema.sql", Some(names));
+    change(&mut workspace, "app/a.py", Some(unknown));
+    change(&mut workspace, "app/b.py", Some(unknown));
+    change(&mut workspace, "pyproject.toml", Some(excluded));
+    change(&mut workspace, "app/b.py", None);
+    fs::remove_dir_all(&root).expect("removes");
+    let unknown = vec!["unknown-column"];
+    assert_eq!(
+        steps,
+        [
+            vec![vec!["stale-rewrite"]],
+            vec![unknown.clone()],
+            vec![unknown.clone(), unknown.clone()],
+            vec![unknown],
+            vec![],
+        ]
+    );
+}

@@ -84,6 +84,7 @@ pub struct Workspace {
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
+    force_exclude: bool,
 }
 
 /// A schema of a configuration under the paths: one database, and what each of its
@@ -175,6 +176,7 @@ impl Workspace {
             configured: HashMap::new(),
             resolved: Mutex::default(),
             configs: Mutex::default(),
+            force_exclude,
         };
         workspace.paths = workspace.project_paths(paths)?;
         workspace.roots = workspace
@@ -249,9 +251,87 @@ impl Workspace {
         }
         let module = self.module(path, Arc::from(text), true);
         let _ = self.directory_at(parent(&module.resolved));
+        let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
+        let kept = plain(&module)
+            && (self.modules.get(path)).is_some_and(|old| plain(old) && old.names == module.names);
+        if kept {
+            let (names, source) = (&module.names, &module.source);
+            self.index = self.index.take().map(|index| index.replaced(names, source));
+            let reads = |function: &Function| {
+                let module = function
+                    .import_path
+                    .rsplit_once('.')
+                    .map_or("", |(module, _)| module);
+                names.iter().any(|name| module.starts_with(name.as_str()))
+            };
+            self.configured
+                .retain(|(functions, _), _| !functions.iter().any(reads));
+            for index in self.configured.values_mut() {
+                *index = index.replaced(names, source);
+            }
+        } else {
+            self.index = None;
+            self.configured.clear();
+        }
         if self.modules.insert(path.to_path_buf(), module).is_none() {
             self.order.push(path.to_path_buf());
         }
+    }
+
+    /// Read again what changed on the disk at `paths`, as an editor's file watcher reports
+    /// it: a module alone; a `.sql` file the settings and schemas; any other file, as a
+    /// configuration, also the set of modules, keeping those whose text did not change.
+    pub fn changed(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        let (modules, others): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+            .iter()
+            .partition(|path| self.modules.contains_key(*path));
+        for path in modules {
+            match self.decoded(path) {
+                Ok(text) => self.update(path, &text),
+                Err(_) => self.forget(std::slice::from_ref(path)),
+            }
+        }
+        if others.is_empty() {
+            return Ok(());
+        }
+        self.directories.clear();
+        self.configs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.schemas.age();
+        if others
+            .iter()
+            .all(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        {
+            return Ok(());
+        }
+        self.discovery.forget();
+        let collected = self.collect(self.force_exclude)?;
+        let kept: HashSet<&PathBuf> = collected.iter().collect();
+        let gone: Vec<PathBuf> = (self.order.iter())
+            .filter(|path| !kept.contains(path))
+            .cloned()
+            .collect();
+        self.forget(&gone);
+        for path in collected {
+            if !self.modules.contains_key(&path) {
+                if let Ok(text) = self.decoded(&path) {
+                    self.update(&path, &text);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn forget(&mut self, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        for path in paths {
+            self.modules.remove(path);
+        }
+        self.order.retain(|path| self.modules.contains_key(path));
         self.index = None;
         self.configured.clear();
     }
@@ -644,7 +724,7 @@ impl Workspace {
 
     fn directory_at(&mut self, directory: &Path) -> Result<Arc<Directory>, String> {
         if !self.directories.contains_key(directory) {
-            let made = self.load_directory(directory);
+            let made = pool().install(|| self.load_directory(directory));
             self.directories.insert(directory.to_path_buf(), made);
         }
         self.directories[directory].clone()
@@ -837,6 +917,14 @@ impl Workspace {
     }
 
     fn prepared(&mut self) -> Result<Vec<Prepared>, String> {
+        let unread: Vec<PathBuf> = (self.order.iter())
+            .map(|path| parent(&self.modules[path].resolved))
+            .filter(|directory| !self.directories.contains_key(*directory))
+            .map(Path::to_path_buf)
+            .collect();
+        for directory in unread {
+            let _ = self.directory_at(&directory);
+        }
         let this = &*self;
         let (index, found) = pool().install(|| {
             rayon::join(
