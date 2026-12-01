@@ -10,4 +10,4 @@ type split struct {
 	Name string
 }
 
-var Split = sqlty.SQL[split, sqlty.NoParams](`SELECT name FROM users`) // want "\\[nullable-mismatch\\] column `name` can be NULL, but fixes\\.split\\.Name"
+var splitNames = sqlty.SQL[split, sqlty.NoParams](`SELECT name FROM users`) // want "\\[nullable-mismatch\\] column `name` can be NULL, but fixes\\.split\\.Name"

@@ -39,7 +39,7 @@ test("a fix makes the field a pointer, or takes the column the engine suggests",
   assert.deepEqual(
     found.diagnostics.map(({ fix }) => fix),
     [
-      [{ start: at("string\n}\n\nvar Contacts"), end: at("string\n}\n\nvar Contacts"), replacement: "*" }],
+      [{ start: at("string\n}\n\nvar contacts"), end: at("string\n}\n\nvar contacts"), replacement: "*" }],
       [{ start: at("nme FROM"), end: at(" FROM users`)\n\n// Ctrl"), replacement: "name" }],
     ],
   );

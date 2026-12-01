@@ -62,11 +62,17 @@ func isNoRows(t types.Type) bool {
 }
 
 type scope struct {
-	pass  *analysis.Pass
-	scans map[*types.Var]map[bool]bool
-	fixed map[token.Pos]*types.Var
-	decls map[token.Pos]*ast.Field
-	read  map[types.Object]bool
+	pass    *analysis.Pass
+	scans   map[*types.Var]map[bool]bool
+	fixed   map[token.Pos]*types.Var
+	decls   map[token.Pos]decl
+	read    map[types.Object]bool
+	exposed map[*types.TypeName]bool
+}
+
+type decl struct {
+	field *ast.Field
+	owner *types.TypeName
 }
 
 func run(outer *analysis.Pass) (any, error) {
@@ -99,55 +105,113 @@ func (s *scope) scanned(v *types.Var, c engine.Column) {
 }
 
 func (s *scope) declared(at ast.Expr, v *types.Var) ast.Expr {
-	if v.Origin() != v || s.pass.Fset.File(v.Pos()) != s.pass.Fset.File(at.Pos()) {
+	if s.pass.Fset.File(v.Pos()) != s.pass.Fset.File(at.Pos()) {
 		return nil
 	}
 	if s.decls == nil {
 		s.index()
 	}
-	f := s.decls[v.Pos()]
-	if f == nil || s.read[v] {
+	d, ok := s.decls[v.Pos()]
+	if !ok || s.read[v] || s.exposed[d.owner] {
 		return nil
 	}
-	s.fixed[f.Type.Pos()] = v
-	return f.Type
+	s.fixed[d.field.Type.Pos()] = v
+	return d.field.Type
 }
 
 func (s *scope) index() {
-	s.decls, s.read = map[token.Pos]*ast.Field{}, map[types.Object]bool{}
-	for _, obj := range s.pass.TypesInfo.Uses {
-		s.read[obj] = true
-	}
+	s.decls, s.read, s.exposed = map[token.Pos]decl{}, map[types.Object]bool{}, map[*types.TypeName]bool{}
+	info := s.pass.TypesInfo
+	rows := map[*ast.Ident]bool{}
 	for _, file := range s.pass.Files {
 		ast.Inspect(file, func(node ast.Node) bool {
 			switch n := node.(type) {
 			case *ast.TypeSpec:
-				if st, ok := n.Type.(*ast.StructType); ok && !reachable(s.pass, n.Name) {
+				if st, ok := n.Type.(*ast.StructType); ok {
 					for _, f := range st.Fields.List {
 						if len(f.Names) == 1 {
-							s.decls[f.Names[0].Pos()] = f
+							s.decls[f.Names[0].Pos()] = decl{f, info.Defs[n.Name].(*types.TypeName)}
 						}
 					}
 				}
-			case *ast.CompositeLit:
-				if st, ok := s.pass.TypesInfo.TypeOf(n).Underlying().(*types.Struct); ok && len(n.Elts) > 0 && !isKeyed(n.Elts[0]) {
-					for i := range st.NumFields() {
-						s.read[st.Field(i)] = true
+			case *ast.IndexListExpr:
+				if _, _, ok := SQLArgs(info.TypeOf(n)); ok {
+					if id, ok := n.Indices[0].(*ast.Ident); ok {
+						rows[id] = true
 					}
 				}
 			}
 			return true
 		})
 	}
+	for id, obj := range info.Uses {
+		s.read[obj] = true
+		if tn, ok := obj.(*types.TypeName); ok && !rows[id] {
+			s.exposed[tn] = true
+		}
+	}
+	if s.pass.Pkg.Name() == "main" {
+		return
+	}
+	seen := map[types.Type]bool{}
+	for _, name := range s.pass.Pkg.Scope().Names() {
+		if obj := s.pass.Pkg.Scope().Lookup(name); obj.Exported() {
+			s.expose(obj.Type(), seen)
+		}
+	}
 }
 
-func isKeyed(e ast.Expr) bool {
-	_, ok := e.(*ast.KeyValueExpr)
-	return ok
-}
-
-func reachable(pass *analysis.Pass, name *ast.Ident) bool {
-	return name.IsExported() && pass.Pkg.Name() != "main"
+func (s *scope) expose(t types.Type, seen map[types.Type]bool) {
+	if seen[t] {
+		return
+	}
+	seen[t] = true
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		for arg := range t.TypeArgs().Types() {
+			s.expose(arg, seen)
+		}
+		if t.Obj().Pkg() != s.pass.Pkg {
+			return
+		}
+		s.exposed[t.Obj()] = true
+		s.expose(t.Underlying(), seen)
+		for m := range t.Methods() {
+			if m.Exported() {
+				s.expose(m.Type(), seen)
+			}
+		}
+	case *types.Pointer:
+		s.expose(t.Elem(), seen)
+	case *types.Slice:
+		s.expose(t.Elem(), seen)
+	case *types.Array:
+		s.expose(t.Elem(), seen)
+	case *types.Chan:
+		s.expose(t.Elem(), seen)
+	case *types.Map:
+		s.expose(t.Key(), seen)
+		s.expose(t.Elem(), seen)
+	case *types.Signature:
+		s.expose(t.Params(), seen)
+		s.expose(t.Results(), seen)
+	case *types.Tuple:
+		for v := range t.Variables() {
+			s.expose(v.Type(), seen)
+		}
+	case *types.Struct:
+		for f := range t.Fields() {
+			if f.Exported() {
+				s.expose(f.Type(), seen)
+			}
+		}
+	case *types.Interface:
+		for m := range t.Methods() {
+			if m.Exported() {
+				s.expose(m.Type(), seen)
+			}
+		}
+	}
 }
 
 func inspect(s *scope) {

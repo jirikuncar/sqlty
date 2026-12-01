@@ -142,12 +142,13 @@ becomes a pointer (`nullable-mismatch`), a pointer of a column that is never NUL
 (`redundant-optional`), and a misspelled table or column the name it suggests.
 
 A field changes type only where nothing else reads it: its struct is declared in the
-query's file, is not generic, and is private to the package (its name starts with a
-lowercase letter, or the package is `main`); the package never reads the field or sets it
-in a struct literal without field names; and every query scans it from columns of one
-nullability. A name in the SQL is fixed when the query is one string literal without
+query's file, the package names the struct only as the row type of `sqlty.SQL` and never
+reads the field, every query scans it from columns of one nullability, and no exported
+name reaches the struct, such as an exported query variable (unless the package is
+`main`). golangci-lint with `run.tests: false` does not see tests, which may read the
+field too. A name in the SQL is fixed when the query is one string literal without
 escapes. A fix can uncover another, such as a misspelled column of a misspelled table,
-which the next run fixes. `-diff` prints the patch instead of applying it:
+which the next run fixes. `-diff` prints the patch instead of applying it (paths shortened):
 
 ```console
 $ go vet -vettool=$(which sqlty-vet) -fix -diff ./...

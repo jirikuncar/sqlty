@@ -15,7 +15,7 @@ func TestAnalyzer(t *testing.T) {
 }
 
 func TestSuggestedFixes(t *testing.T) {
-	analysistest.RunWithSuggestedFixes(t, analysistest.TestData(), analyzer.Analyzer, "./fixes", "./fixes/app")
+	analysistest.RunWithSuggestedFixes(t, analysistest.TestData(), analyzer.Analyzer, "./fixes", "./fixes/app", "./fixes/exposed")
 }
 
 func TestABadConfigurationIsAnInternalError(t *testing.T) {

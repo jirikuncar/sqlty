@@ -22,6 +22,10 @@ fixed() {
 				failed=1
 			fi
 		done
+		if ! (cd "$dir" && go build ./fixes/...); then
+			echo "$name, $run run: the fixed code does not build"
+			failed=1
+		fi
 	done
 	rm -rf "$dir"
 }

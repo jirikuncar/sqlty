@@ -31,7 +31,7 @@ type contact struct {
 	Email string
 }
 
-var Contacts = sqlty.SQL[contact, sqlty.NoParams](\`SELECT name, email FROM users\`)
+var contacts = sqlty.SQL[contact, sqlty.NoParams](\`SELECT name, email FROM users\`)
 
 // A typo in a column name.
 var Typo = sqlty.SQL[string, sqlty.NoParams](\`SELECT nme FROM users\`)

@@ -729,7 +729,7 @@ def golang(page: Page) -> None:
     page.wait_for_selector("text=Fix nullable-mismatch")
     page.keyboard.press("Enter")
     page.wait_for_selector("[data-problems]:not(:has-text('contact.Email'))")
-    assert "\tEmail *string\n}\n\nvar Contacts" in source(page)
+    assert "\tEmail *string\n}\n\nvar contacts" in source(page)
     page.click("[data-fix]")
     assert "`SELECT name FROM users`" in source(page)
     page.wait_for_selector("[data-problems]:not(:has-text('unknown-column'))")
