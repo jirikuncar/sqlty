@@ -7,7 +7,7 @@ keywords:
   - "SQL linter"
   - "SQL type checker"
   - "dbt linting"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs SQLFluff
@@ -20,7 +20,7 @@ SQLFluff's rules.
 
 ## Quick comparison
 
-| | SQLFluff 4.5 | SQLTy 0.9 |
+| | SQLFluff 4.5 | SQLTy 0.10 |
 |---|---|---|
 | Checks | Style: aliasing, layout, capitalization, some structure | Types, nullability, parameters, names, migrations |
 | Knows your schema | No | Yes |

@@ -6,7 +6,7 @@ keywords:
   - "PostgreSQL migration linter"
   - "lock-safe migrations"
   - "AI-written migrations"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs pgdeadbolt
@@ -18,7 +18,7 @@ linter on `libpg_query` with 16 rules and suggested rewrites. SQLTy's migration 
 
 ## Quick comparison
 
-| | pgdeadbolt 0.1 | SQLTy 0.9 |
+| | pgdeadbolt 0.1 | SQLTy 0.10 |
 |---|---|---|
 | Dangerous forms in its 23 rule cases | Its own tests pass | 19 of 19 that map to a SQLTy rule |
 | Safe forms flagged | None | None of 23 |
@@ -65,4 +65,4 @@ No. Its migration rules report the problem, and each rule's page says how to fix
 ## Sources
 
 - [pgdeadbolt](https://github.com/aryan-tah/pgdeadbolt) 5d8b6a8, `test/rules.test.ts` and `test/fixtures`; npm `pgdeadbolt` 0.1.0
-- SQLTy run on the migration rule branches (2026-11-20). Two gaps found then (an ignore comment on the line above, and `CREATE INDEX` without a lock timeout) were fixed in #1234 and #1236
+- SQLTy 0.10.0 run on the same cases (2026-12-01); first run on the migration rule branches (2026-11-20). Two gaps found then (an ignore comment on the line above, and `CREATE INDEX` without a lock timeout) were fixed in #1234 and #1236

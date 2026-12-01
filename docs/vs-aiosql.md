@@ -7,7 +7,7 @@ keywords:
   - "named SQL queries"
   - "typed SQL files"
   - "aiosql types"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs aiosql and PugSQL
@@ -20,7 +20,7 @@ together.
 
 ## Quick comparison
 
-| | aiosql 16.2 / PugSQL 0.3 | SQLTy 0.9 |
+| | aiosql 16.2 / PugSQL 0.3 | SQLTy 0.10 |
 |---|---|---|
 | What it does | Loads `-- name:` queries as functions | Checks SQL against the schema |
 | Types of loaded functions | None (`__annotations__` is empty) | Row types inferred from the schema |
@@ -52,4 +52,4 @@ headers as they are.
 
 ## Sources
 
-- aiosql 16.2, PugSQL 0.3.7 (PyPI), run on one schema and 12 queries (2026-11-29)
+- aiosql 16.2, PugSQL 0.3.7 (PyPI), rerun on one schema with a misspelled column, sqlty 0.10.0 (2026-12-01)

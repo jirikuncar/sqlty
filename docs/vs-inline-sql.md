@@ -6,7 +6,7 @@ keywords:
   - "SQL highlighting in strings"
   - "VS Code SQL extension"
   - "SQL in Python strings"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs Inline SQL
@@ -21,11 +21,11 @@ in Python against your schema files, as you type.
 
 ## Quick comparison
 
-| | Inline SQL 2.16 | SQLTy 0.9 |
+| | Inline SQL 2.16 | SQLTy 0.10 |
 |---|---|---|
 | Host languages | Python, Go, JS/TS, Ruby, Java, C#, Rust, PHP, Lua, Vue/Svelte | Python, plus `.sql` query files |
 | Highlighting trigger | `--sql`, or a string starting with `SELECT `, `INSERT INTO ` and others | `--sql` on the first line, including f- and t-strings |
-| Offline checks | sql-lint style checks: missing `WHERE`, unmatched parentheses | Unknown tables and columns with suggestions, parameters, row types, nullability |
+| Offline checks | sql-lint style checks: missing `WHERE`, unmatched parentheses | Unknown tables and columns with suggestions, parameters, row types, nullability, `UPDATE` and `DELETE` without `WHERE` |
 | Schema awareness | Only with a live database (`EXPLAIN`) | Static, from schema files |
 | Diagnostic span | The whole string, always an error | The exact token, with the rule's severity and name |
 | When | On save | As you type |
@@ -45,7 +45,6 @@ in Python against your schema files, as you type.
 
 - **Ten languages.** SQLTy highlights `--sql` strings only in Python for now.
 - **Highlighting without a marker,** for strings that start with a SQL keyword.
-- **A missing `WHERE` on `UPDATE` and `DELETE`,** which SQLTy doesn't report yet.
 
 ## Which should you choose?
 
@@ -57,7 +56,6 @@ They can be installed side by side: Inline SQL for the other languages, SQLTy fo
 
 ## What SQLTy is missing
 
-- `UPDATE` and `DELETE` without `WHERE` ([#1471](https://github.com/jirikuncar/sqlty/issues/1471)).
 - `--sql` highlighting in TypeScript, JavaScript, Rust and Go ([#1472](https://github.com/jirikuncar/sqlty/issues/1472)).
 - Highlighting strings without a marker.
 
@@ -70,4 +68,4 @@ Yes. They run side by side: Inline SQL for the other languages, SQLTy for Python
 ## Sources
 
 - [barklan/inline_sql_syntax](https://github.com/barklan/inline_sql_syntax) at 22148f4 (last commit 2022-10-17), Inline SQL 2.16.0, sql-lint 0.0.19
-- Database mode run against a local PostgreSQL 16, sqlty 0.9.0 (2026-11-28)
+- Database mode run against a local PostgreSQL 16, sqlty 0.9.0 (2026-11-28); `missing-where` rechecked with sqlty 0.10.0 (2026-12-01)

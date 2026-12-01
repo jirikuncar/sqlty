@@ -7,7 +7,7 @@ keywords:
   - "SQL formatter"
   - "SQL type checker"
   - "SQLFluff in Rust"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs sqruff
@@ -21,7 +21,7 @@ it knows your tables, so it can check column names, types, nullability and param
 
 ## Quick comparison
 
-| | sqruff 0.44 | SQLTy 0.9 |
+| | sqruff 0.44 | SQLTy 0.10 |
 |---|---|---|
 | Checks | Style and some correctness (ambiguous references, unused aliases) | Types, nullability, parameters, schema references, migrations |
 | Knows your schema | No | Yes: DDL and migrations |
@@ -29,7 +29,7 @@ it knows your tables, so it can check column names, types, nullability and param
 | Rules | 78, 55 with fixes | Over 70, one of them `sqruff` (sqruff's core rules, off by default) |
 | Dialects | 27 hand-written grammars, including Athena, Databricks, Trino, Teradata | sqlparser-rs dialects; PostgreSQL, MySQL, SQLite tested, others best effort |
 | Templating | Jinja, dbt, SQLMesh, placeholders | Not needed: f-strings and branches read as query variants |
-| Editor | Diagnostics, whole-file formatting, semantic tokens | Diagnostics, quick fixes, completion, hover, go to definition, schema-aware semantic tokens |
+| Editor | Diagnostics, whole-file formatting, semantic tokens | Diagnostics, quick fixes, completion, hover, signature help, go to definition, schema-aware semantic tokens |
 | Speed per query | About 1.7 ms (4 cores) | About 20 µs type check |
 | Editor latency, 100-query file | 355 ms per edit | 28 ms per edit |
 
@@ -38,7 +38,7 @@ it knows your tables, so it can check column names, types, nullability and param
 - **It knows your tables.** A misspelled column, a wrong row type or a nullable column read as
   non-null are invisible to a style linter.
 - **SQL in code.** Queries inside Python strings, which sqruff doesn't read.
-- **A richer language server**, with quick fixes, completion, hover and go to definition.
+- **A richer language server**, with quick fixes, completion, hover, signature help and go to definition.
 - **Speed.** It's about 80 times faster per query in CI, and 12 times faster per edit in the
   editor.
 

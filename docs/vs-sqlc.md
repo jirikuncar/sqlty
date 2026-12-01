@@ -7,7 +7,7 @@ keywords:
   - "sqlc-gen-python"
   - "typed SQL Python"
   - "SQL code generation"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs sqlc
@@ -22,7 +22,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 
 ## Quick comparison
 
-| | sqlc 1.31 with a Python plugin | SQLTy 0.9 |
+| | sqlc 1.31 with a Python plugin | SQLTy 0.10 |
 |-|--------------------------------|-----------|
 | Where queries live | Annotated `.sql` files (`-- name: GetUser :one`) | String literals in Python, or the same annotated `.sql` files |
 | Output | Generated Python modules, regenerated on every change | No generated code: `SQL[T]` annotations that `sqlty rewrite` writes into your source |
@@ -33,7 +33,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
 | Lint | `sqlc vet`: rules you write in CEL | Over 70 built-in rules, many with fixes |
 | Breaking changes | `sqlc verify`, against queries pushed to sqlc's hosted service | `sqlty breaking`, against a git revision or a snapshot, locally |
-| Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5 |
+| Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5; TypeScript and JavaScript templates, as an [ESLint plugin](recipes/eslint.md) |
 | Editor | Generated code is plain Python | Language server, VS Code extension, playground |
 
 ## The same query in both

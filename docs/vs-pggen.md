@@ -7,7 +7,7 @@ keywords:
   - "typed SQL Go"
   - "pgx code generation"
   - "go vet SQL"
-verified: "0.9.0"
+verified: "0.10.0"
 ---
 
 # SQLTy vs pggen
@@ -61,4 +61,4 @@ No. The analyzer reads the schema files that `sqlty.toml` names, in `go vet` and
 
 ## Sources
 
-- [pggen](https://github.com/jschaf/pggen) README and `go.mod` (pgx v4.18.3) at 632aa8e; run on PostgreSQL 16 with one schema and 4 queries (2026-11-27)
+- [pggen](https://github.com/jschaf/pggen) README and `go.mod` (pgx v4.18.3) at 632aa8e; run on PostgreSQL 17 with one schema and 4 queries (2026-12-01)
