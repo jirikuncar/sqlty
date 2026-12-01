@@ -34,7 +34,13 @@ fn never_null(shape: &JsonShape) -> bool {
     match shape {
         JsonShape::Array(item) | JsonShape::Map(item) => value(item),
         JsonShape::Object(fields) => fields.iter().all(|field| value(&field.value)),
-        _ => true,
+        JsonShape::Any
+        | JsonShape::Never
+        | JsonShape::Null
+        | JsonShape::Boolean
+        | JsonShape::Integer
+        | JsonShape::Number
+        | JsonShape::String => true,
     }
 }
 

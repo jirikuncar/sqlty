@@ -19,6 +19,7 @@ use crate::Shared;
 pub const MAX_QUERY_VARIANTS: usize = 64;
 
 type LoadKey = (String, &'static str, Vec<(String, String)>);
+type Load<'a> = (&'a str, &'static str, &'a [(String, String)]);
 
 type Named = (
     String,
@@ -131,11 +132,13 @@ impl Schemas {
         Ok(self.store(key, loaded))
     }
 
-    fn prefetch(&self, keys: Vec<LoadKey>) {
+    fn prefetch(&self, wanted: &[Load<'_>]) {
         let mut seen = HashSet::new();
-        let missing: Vec<LoadKey> = keys
-            .into_iter()
-            .filter(|key| !self.lock().contains_key(key) && seen.insert(key.clone()))
+        let missing: Vec<LoadKey> = wanted
+            .iter()
+            .filter(|key| seen.insert(**key))
+            .map(|&(text, dialect, types)| (text.to_string(), dialect, types.to_vec()))
+            .filter(|key| !self.lock().contains_key(key))
             .collect();
         let loaded: Vec<_> = crate::workspace::pool().install(|| {
             missing
@@ -279,18 +282,17 @@ impl Directory {
             let types = own_types(&merged, settings.dialect);
             named.push((name.clone(), settings, schema, types));
         }
-        schemas.prefetch(
-            named
-                .iter()
-                .filter_map(|(_, settings, schema, types)| {
-                    Some((
-                        schema.as_ref()?.text.clone(),
-                        settings.dialect,
-                        types.clone(),
-                    ))
-                })
-                .collect(),
-        );
+        let wanted: Vec<_> = named
+            .iter()
+            .filter_map(|(_, settings, schema, types)| {
+                Some((
+                    schema.as_ref()?.text.as_str(),
+                    settings.dialect,
+                    types.as_slice(),
+                ))
+            })
+            .collect();
+        schemas.prefetch(&wanted);
         let plain: Vec<(String, &'static str, Option<Schema>)> = named
             .iter()
             .map(|(name, settings, schema, types)| {
