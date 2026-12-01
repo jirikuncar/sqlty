@@ -312,6 +312,31 @@ a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]
 function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
 highlighted in its first literal only.
 
+### TypeScript, JavaScript, Rust and Go
+
+The same marker colors SQL in TypeScript and JavaScript template literals, Rust strings and
+raw strings, and Go strings and raw strings. These languages get highlighting only, no
+checks yet:
+
+```rust
+let row = sqlx::query(r#"--sql
+    SELECT id, name FROM users WHERE id = $1
+"#);
+```
+
+```go
+rows, err := db.Query(`--sql
+    SELECT id, name FROM users WHERE id = $1`, id)
+```
+
+The `${...}` expressions of a template literal keep the colors of TypeScript. A Rust raw
+string is colored with up to three `#`.
+
+!!! note "Semantic tokens override the grammar"
+    A language server that colors strings paints over the SQL. For Rust, set
+    `"rust-analyzer.semanticHighlighting.strings.enable": false`. gopls sends no semantic
+    tokens unless `ui.semanticTokens` is on.
+
 In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
 newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
 CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's

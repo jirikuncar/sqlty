@@ -214,6 +214,39 @@
         "embeddedLanguages": {
           "meta.embedded.sql": "sql"
         }
+      },
+      {
+        "scopeName": "sqlty.sql.injection.template",
+        "path": "./syntaxes/sql-injection-template.tmLanguage.json",
+        "injectTo": [
+          "source.ts",
+          "source.tsx",
+          "source.js",
+          "source.js.jsx"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.sql": "sql"
+        }
+      },
+      {
+        "scopeName": "sqlty.sql.injection.rust",
+        "path": "./syntaxes/sql-injection-rust.tmLanguage.json",
+        "injectTo": [
+          "source.rust"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.sql": "sql"
+        }
+      },
+      {
+        "scopeName": "sqlty.sql.injection.go",
+        "path": "./syntaxes/sql-injection-go.tmLanguage.json",
+        "injectTo": [
+          "source.go"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.sql": "sql"
+        }
       }
     ],
     "menus": {

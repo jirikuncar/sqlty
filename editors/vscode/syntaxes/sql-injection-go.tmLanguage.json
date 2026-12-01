@@ -1,0 +1,86 @@
+{
+  "scopeName": "sqlty.sql.injection.go",
+  "injectionSelector": "L:string.quoted.double.go, L:string.quoted.raw.go",
+  "patterns": [
+    {
+      "include": "#double"
+    },
+    {
+      "include": "#raw"
+    }
+  ],
+  "repository": {
+    "double": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=^\"|[^\\\\]\")[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=\")",
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|\")|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\")"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\")",
+          "patterns": [
+            {
+              "include": "#escape"
+            }
+          ]
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "raw": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=`)[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=`)",
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|`)|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=`)"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=`)"
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "escape": {
+      "name": "constant.character.escape.sql",
+      "match": "\\\\(?:\\r?\\n|.)"
+    }
+  }
+}
