@@ -124,6 +124,16 @@ n2 = SQL[tuple[int]]("--sql\nSELECT xxxx_id FROM orders o JOIN users u ON u.id =
 n3 = SQL[tuple[int]]("--sql\nSELECT idd FROM teams t JOIN users u ON u.team_id = t.id")
 ```
 
+A query with `?` placeholders, which PostgreSQL reads once they are numbered, is underlined
+where it is written.
+
+```python
+from sqlty import SQL
+
+# error[76:80]: [unknown-column] "column `nmae` does not exist in `users`; did you mean `name`?"
+q1 = SQL[tuple[int, str]]("--sql\nSELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nmae FROM users WHERE id = ?")
+```
+
 The fixed query has a new type, which `stale-type` then writes too. A column whose name needs
 quotes is written in them, unless the quote would end the Python string.
 
