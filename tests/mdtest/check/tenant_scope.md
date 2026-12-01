@@ -174,11 +174,12 @@ same_name = SQL[tuple[str]]("--sql\nWITH x AS (SELECT p.name, p.org_id, i.org_id
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 recursive = SQL[tuple[int]]("--sql\nWITH RECURSIVE r AS (SELECT id, org_id FROM projects UNION ALL SELECT id, org_id FROM r) SELECT id FROM r WHERE org_id = %s")
 
-# MERGE is not judged, so a CTE or derived table it reads is judged by its body.
-# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
-merge_cte = SQL("--sql\nWITH p AS (SELECT id, org_id FROM projects) MERGE INTO invoices i USING p ON i.project_id = p.id WHEN MATCHED THEN DELETE")
+# A CTE or derived table a MERGE reads is pinned by the MERGE.
+# error:
+merge_cte = SQL("--sql\nWITH p AS (SELECT id, org_id FROM projects) MERGE INTO invoices i USING p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN MATCHED THEN DELETE")
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
+# error: [tenant-scope] "`invoices` is merged into without `invoices.org_id = <parameter>`"
 merge_derived = SQL("--sql\nMERGE INTO invoices i USING (SELECT id, org_id FROM projects) p ON i.project_id = p.id WHEN MATCHED THEN DELETE")
 
 # A window, `DISTINCT ON`, a `LIMIT` or a grouping that is not by the tenant key reads the rows of every tenant before the outer query picks some, so the CTE is judged by its body.
@@ -219,6 +220,58 @@ joined_2 = SQL("--sql\nDELETE FROM invoices USING projects p WHERE invoices.org_
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 from_unscoped = SQL("--sql\nUPDATE invoices SET project_id = p.id FROM projects p WHERE invoices.org_id = %s AND p.name = %s")
+
+# MERGE
+# The `ON` of a MERGE pins the target and the source as an inner join does, but the
+# target alone when `WHEN NOT MATCHED` inserts the source rows it does not match, and the
+# source alone when `WHEN NOT MATCHED BY SOURCE` changes the target rows it does not match.
+# error:
+merge_matched = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN MATCHED THEN DELETE")
+
+# error: [tenant-scope] "`invoices` is merged into without `invoices.org_id = <parameter>`"
+merge_target = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.project_id = p.id AND p.org_id = %s WHEN MATCHED THEN DELETE")
+
+# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
+# error: [tenant-scope] "`invoices` is merged into without `invoices.org_id = <parameter>`"
+# error: [tenant-scope] "INSERT into `invoices` does not set `org_id` from a parameter"
+merge_inserted = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (p.org_id, p.id)")
+
+# error:
+merge_upsert = SQL("--sql\nMERGE INTO invoices i USING (SELECT id, org_id FROM projects WHERE org_id = %s) p ON i.org_id = p.org_id AND i.project_id = p.id WHEN MATCHED THEN UPDATE SET project_id = p.id WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (p.org_id, p.id)")
+
+# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
+# error: [tenant-scope] "`invoices` is merged into without `invoices.org_id = <parameter>`"
+merge_both = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND p.org_id = %s WHEN NOT MATCHED THEN DO NOTHING WHEN NOT MATCHED BY SOURCE THEN DO NOTHING WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (%s, %s) WHEN NOT MATCHED BY SOURCE THEN DELETE")
+
+# error:
+merge_skipped = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN NOT MATCHED THEN DO NOTHING")
+
+# error: [tenant-scope] "`invoices` is merged into without `invoices.org_id = <parameter>`"
+merge_by_source = SQL("--sql\nMERGE INTO invoices i USING (SELECT id, org_id FROM projects WHERE org_id = %s) p ON i.org_id = p.org_id AND i.project_id = p.id WHEN NOT MATCHED BY SOURCE THEN DELETE")
+
+# Its INSERT and UPDATE set the tenant key from a parameter or a source column.
+# error: [tenant-scope] "INSERT into `invoices` does not set `org_id` from a parameter"
+merge_insert_constant = SQL("--sql\nMERGE INTO invoices i USING (SELECT id, org_id FROM projects WHERE org_id = %s) p ON i.org_id = p.org_id AND i.project_id = p.id WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (1, p.id)")
+
+# error:
+merge_insert_parameter = SQL("--sql\nMERGE INTO invoices i USING (SELECT id, org_id FROM projects WHERE org_id = %s) p ON i.org_id = p.org_id AND i.project_id = p.id WHEN NOT MATCHED THEN INSERT (org_id, project_id) VALUES (%s, id)")
+
+# error: [tenant-scope] "UPDATE of `invoices` does not set `org_id` from a parameter"
+merge_moved = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN MATCHED THEN UPDATE SET org_id = 2")
+
+# A source column that is not its pinned tenant key moves the row to another tenant.
+# error: [tenant-scope] "UPDATE of `invoices` does not set `org_id` from a parameter"
+merge_moved_by_id = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN MATCHED THEN UPDATE SET org_id = p.id")
+
+# The tenant table may be inserted into, and a table without a tenant key is not judged.
+# error:
+merge_new_org = SQL("--sql\nMERGE INTO orgs o USING (SELECT %s::TEXT AS name) n ON o.name = n.name AND o.id = %s WHEN NOT MATCHED THEN INSERT (name) VALUES (n.name)")
+
+# error:
+merge_tags = SQL("--sql\nMERGE INTO tags t USING (SELECT %s::TEXT AS name) n ON t.name = n.name WHEN NOT MATCHED THEN INSERT (name) VALUES (n.name)")
+
+# error:
+merge_handed = SQL("--sql\nMERGE INTO invoices i USING projects p ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s WHEN MATCHED THEN UPDATE SET org_id = p.org_id")
 
 # INSERT
 # error:

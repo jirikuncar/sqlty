@@ -217,8 +217,7 @@ impl<'a> Analyzer<'a> {
                 };
                 let (mut columns, carried) = {
                     let mut body = inner.clone();
-                    let merge = matches!(query.body.as_ref(), SetExpr::Merge(_));
-                    body.tenant_sink = (!recursive && !merge)
+                    body.tenant_sink = (!recursive)
                         .then(|| inner.tenant_sink(&cte.query))
                         .flatten();
                     let columns = columns_of(&body)?;
