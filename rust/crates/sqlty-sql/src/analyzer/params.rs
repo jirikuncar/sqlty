@@ -317,9 +317,12 @@ fn styles(dialect: SqlDialect) -> Styles {
 }
 
 pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
-    let twice = |c| sql.bytes().filter(|&b| b == c).nth(1).is_some();
-    twice(b'$') && repeats_number(parsed)
-        || (sql.matches("%(").nth(1).is_some() || twice(b':'))
+    let twice = |c| sql.matches(c).nth(1).is_some();
+    let mut named = sql
+        .match_indices('%')
+        .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
+    twice('$') && repeats_number(parsed)
+        || (named.nth(1).is_some() || twice(':'))
             && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
 }
 

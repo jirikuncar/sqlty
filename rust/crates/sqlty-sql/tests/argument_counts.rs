@@ -126,3 +126,20 @@ fn a_substr_the_schema_defines_is_not_counted() {
         .1;
     assert!(!found.iter().any(|d| d.rule == Rule::ArgumentCountMismatch));
 }
+
+#[test]
+fn a_mismatched_call_in_the_select_list_explains_its_untyped_column() {
+    let schema = load_schema_with_skipped(SCHEMA, "postgres").0;
+    for sql in [
+        "SELECT coalesce() FROM users",
+        "WITH c AS (SELECT upper() AS x) SELECT x FROM c",
+    ] {
+        let rules: Vec<Rule> = parse(sql, "postgres")
+            .analyze_with_diagnostics(Some(&schema))
+            .1
+            .into_iter()
+            .map(|found| found.rule)
+            .collect();
+        assert_eq!(rules, [Rule::ArgumentCountMismatch], "{sql}");
+    }
+}

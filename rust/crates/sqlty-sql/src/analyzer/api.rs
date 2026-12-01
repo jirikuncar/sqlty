@@ -617,7 +617,7 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::R
 fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())
-        .any(|found| found.eq_ignore_ascii_case(word))
+        .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
 }
 
 #[cfg(test)]
