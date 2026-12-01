@@ -137,6 +137,27 @@ broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` i
 broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
+With Go 1.26 or newer, `-fix` applies what it can fix: a field of a column that can be NULL
+becomes a pointer (`nullable-mismatch`), a pointer of a column that is never NULL its value
+(`redundant-optional`), and a misspelled table or column the name it suggests. `-diff`
+prints the patch instead of applying it:
+
+```console
+$ go vet -vettool=$(which sqlty-vet) -fix -diff ./...
+--- users/users.go (old)
++++ users/users.go (new)
+@@ -9,7 +9,7 @@
+ type User struct {
+ 	ID        int64
+ 	Email     string
+-	Name      string
++	Name      *string
+ 	CreatedAt time.Time `db:"created_at"`
+ }
+```
+
+`golangci-lint run --fix` and the playground's "Fix All in File" apply the same fixes.
+
 In GitHub Actions, the action in the repository's `go` directory downloads the `sqlty-vet`
 of its release (the GitHub Release `go/vX.Y.Z`), checks it against the digest GitHub
 records for the asset, and runs it under `go vet`. Each finding fails the job and stays in

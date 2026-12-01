@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/ast/astutil"
 
 	"github.com/jirikuncar/sqlty/go/engine"
 )
@@ -99,10 +101,18 @@ func isConversion(pass *analysis.Pass, call *ast.CallExpr) bool {
 }
 
 func report(pass *analysis.Pass, pos token.Pos, rule, format string, args ...any) {
+	reportFixed(pass, pos, rule, nil, fmt.Sprintf(format, args...))
+}
+
+func reportFixed(pass *analysis.Pass, pos token.Pos, rule string, fixes []analysis.SuggestedFix, message string) {
 	if severities(pass, pos)[rule] == "ignore" {
 		return
 	}
-	pass.Report(analysis.Diagnostic{Pos: pos, Category: rule, Message: oneLine.Replace("[" + rule + "] " + fmt.Sprintf(format, args...))})
+	pass.Report(analysis.Diagnostic{Pos: pos, Category: rule, Message: oneLine.Replace("[" + rule + "] " + message), SuggestedFixes: fixes})
+}
+
+func replaced(message string, pos, end token.Pos, text string) []analysis.SuggestedFix {
+	return []analysis.SuggestedFix{{Message: message, TextEdits: []analysis.TextEdit{{Pos: pos, End: end, NewText: []byte(text)}}}}
 }
 
 var oneLine = strings.NewReplacer("\r", `\r`, "\n", `\n`)
@@ -146,7 +156,7 @@ func checkQuery(pass *analysis.Pass, lit ast.Expr, sql string, r, p types.Type) 
 		return
 	}
 	for _, d := range q.Diagnostics {
-		report(pass, position(pass.Fset, lit, d.Start), d.Rule, "%s", d.Message)
+		reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
 	}
 	if q.ReturnsRows && q.Columns == nil {
 		return
@@ -172,6 +182,22 @@ func position(fset *token.FileSet, lit ast.Expr, offset int) token.Pos {
 	file := fset.File(b.Pos())
 	line := file.Line(b.Pos()) + strings.Count(value, "\n")
 	return file.LineStart(line) + token.Pos(len(value)-newline-1)
+}
+
+func sqlFixes(lit ast.Expr, sql string, edits []engine.Edit) []analysis.SuggestedFix {
+	b, ok := lit.(*ast.BasicLit)
+	if !ok || b.Value[1:len(b.Value)-1] != sql {
+		return nil
+	}
+	var fixes []analysis.SuggestedFix
+	for _, e := range edits {
+		quote := b.Value[:1]
+		if text, err := strconv.Unquote(quote + e.Replacement + quote); err == nil && text == e.Replacement {
+			start := b.Pos() + 1
+			fixes = append(fixes, replaced(fmt.Sprintf("Replace with `%s`", text), start+token.Pos(e.Start), start+token.Pos(e.End), text)...)
+		}
+	}
+	return fixes
 }
 
 type field struct {
@@ -245,7 +271,7 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but its row type %s is one value", len(q.Columns), typeName(r))
 			return
 		}
-		checkField(pass, at, q.Columns[0], "R", r)
+		checkField(pass, at, q.Columns[0], "R", r, nil)
 		return
 	}
 	if slices.ContainsFunc(q.Columns, func(c engine.Column) bool { return c.Name == "*" }) {
@@ -262,7 +288,7 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 			report(pass, at.Pos(), "column-name-mismatch", "%s.%s is never scanned: %s, after it, also matches column `%s`", typeName(r), prev.Name(), f.v.Name(), q.Columns[i].Name)
 		}
 		scanned[i] = f.v
-		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type())
+		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), declared(pass, f.v))
 	}
 	for i, c := range q.Columns {
 		if scanned[i] == nil {
@@ -271,13 +297,34 @@ func checkRow(pass *analysis.Pass, at ast.Expr, q *engine.Query, r types.Type) {
 	}
 }
 
-func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, t types.Type) {
+func declared(pass *analysis.Pass, v *types.Var) ast.Expr {
+	for _, file := range pass.Files {
+		if v.Pos() < file.FileStart || v.Pos() >= file.FileEnd {
+			continue
+		}
+		path, _ := astutil.PathEnclosingInterval(file, v.Pos(), v.Pos())
+		if f, ok := path[1].(*ast.Field); ok && len(f.Names) == 1 {
+			return f.Type
+		}
+	}
+	return nil
+}
+
+func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, t types.Type, typ ast.Expr) {
 	base, canNull := nullable(t)
 	if c.Nullable != nil && *c.Nullable && !canNull {
-		report(pass, at.Pos(), "nullable-mismatch", "column `%s` can be NULL, but %s is %s: use *%s", c.Name, name, typeName(t), typeName(t))
+		var fixes []analysis.SuggestedFix
+		if typ != nil {
+			fixes = replaced(fmt.Sprintf("Change %s to *%s", name, typeName(t)), typ.Pos(), typ.Pos(), "*")
+		}
+		reportFixed(pass, at.Pos(), "nullable-mismatch", fixes, fmt.Sprintf("column `%s` can be NULL, but %s is %s: use *%s", c.Name, name, typeName(t), typeName(t)))
 	}
 	if _, ptr := t.(*types.Pointer); ptr && c.Nullable != nil && !*c.Nullable {
-		report(pass, at.Pos(), "redundant-optional", "column `%s` is never NULL: %s can be %s", c.Name, name, typeName(base))
+		var fixes []analysis.SuggestedFix
+		if star, ok := typ.(*ast.StarExpr); ok {
+			fixes = replaced(fmt.Sprintf("Change %s to %s", name, typeName(base)), star.Star, star.X.Pos(), "")
+		}
+		reportFixed(pass, at.Pos(), "redundant-optional", fixes, fmt.Sprintf("column `%s` is never NULL: %s can be %s", c.Name, name, typeName(base)))
 	}
 	if want := columnTypes(c); want != nil && !accepts(base, want, scans) {
 		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s, but %s is %s: use %s", c.Name, *c.SQLType, name, typeName(base), strings.Join(want, " or "))

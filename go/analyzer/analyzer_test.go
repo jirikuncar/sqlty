@@ -14,6 +14,10 @@ func TestAnalyzer(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic")
 }
 
+func TestSuggestedFixes(t *testing.T) {
+	analysistest.RunWithSuggestedFixes(t, analysistest.TestData(), analyzer.Analyzer, "./fixes")
+}
+
 func TestABadConfigurationIsAnInternalError(t *testing.T) {
 	dir, err := filepath.Abs("_badconfig")
 	if err != nil {

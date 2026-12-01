@@ -706,7 +706,6 @@ def golang(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
     assert page.inner_text('[data-file="python"]') == "queries.go"
     assert not page.is_visible('[data-tab="breaking"]')
-    assert not page.is_visible("[data-fix]")
     assert not page.is_visible("[data-ask-open]")
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
@@ -725,6 +724,11 @@ def golang(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
     page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
     page.keyboard.press("Escape")
+    page.click("[data-fix]")
+    fixed = page.evaluate(f"{SOURCE}.getValue()")
+    assert "\tEmail *string\n}\n\nvar Contacts" in fixed, fixed
+    assert "`SELECT name FROM users`" in fixed, fixed
+    page.wait_for_selector("[data-problems]:not(:has-text('Contact.Email'))")
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     page.select_option("[data-example]", label="Tour")

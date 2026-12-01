@@ -33,6 +33,18 @@ test("the example reports what go vet with sqlty-vet does, at its offsets", () =
   );
 });
 
+test("a fix makes the field a pointer, or takes the column the engine suggests", () => {
+  const found = vet(SOURCE);
+  const at = (text) => SOURCE.indexOf(text);
+  assert.deepEqual(
+    found.diagnostics.map(({ fix }) => fix),
+    [
+      [{ start: at("string\n}\n\nvar Contacts"), end: at("string\n}\n\nvar Contacts"), replacement: "*" }],
+      [{ start: at("nme FROM"), end: at(" FROM users`)\n\n// Ctrl"), replacement: "name" }],
+    ],
+  );
+});
+
 test("the severities of sqlty.toml apply to the analyzer's own rules", () => {
   const found = vet(SOURCE, '[rules]\nnullable-mismatch = "warn"\nunknown-column = "ignore"\n');
   assert.deepEqual(found.diagnostics.map(({ rule, severity }) => [rule, severity]), [["nullable-mismatch", "warn"]]);
