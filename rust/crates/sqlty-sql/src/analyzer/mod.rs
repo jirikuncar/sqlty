@@ -123,6 +123,14 @@ impl SchemaColumn {
         }
     }
 
+    fn param_typed(&self, dialect: SqlDialect) -> Typed {
+        let mut typed = self.typed(dialect);
+        if typed.values.is_none() {
+            typed.values = self.checked.clone();
+        }
+        typed
+    }
+
     fn output_name(&self) -> String {
         let ident = self.ident.as_str();
         let unquoted =

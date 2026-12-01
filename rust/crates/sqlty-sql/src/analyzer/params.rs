@@ -726,7 +726,7 @@ impl<'a> Analyzer<'a> {
         };
         out.add_stored(
             index,
-            col.typed(self.dialect),
+            col.param_typed(self.dialect),
             Nullability::declared(col.not_null),
         );
     }
@@ -761,11 +761,14 @@ impl<'a> Analyzer<'a> {
         if placeholder_index(other).is_some() {
             return;
         }
-        let Ok(typed) = self.expr(other, scope);
+        let Ok(mut typed) = self.expr(other, scope);
         if !is_typed(&typed) {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+            if typed.values.is_none() && typed.sql().is_some_and(|sql| sql.starts_with("CHAR")) {
+                typed.values = self.checked_values(other, scope);
+            }
             out.add_column(index, typed);
         } else {
             out.add_compared(index, typed);

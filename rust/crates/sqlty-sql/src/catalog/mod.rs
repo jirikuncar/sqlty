@@ -64,6 +64,7 @@ pub struct SchemaColumn {
     /// The labels of the enum the column has, `None` for other types.
     pub allowed_values: Option<Arc<[String]>>,
     pub(crate) values: Option<Arc<[crate::values::Value]>>,
+    pub(crate) checked: Option<Arc<[crate::values::Value]>>,
     /// MySQL's `INVISIBLE`: read only by name, left out of `SELECT *` and of an `INSERT`
     /// without a column list.
     pub invisible: bool,

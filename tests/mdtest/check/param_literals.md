@@ -158,9 +158,8 @@ c = SQL[tuple[int], tuple[Literal[--1]]]("--sql\nSELECT id FROM moves WHERE step
 ### A CHAR(n) column
 
 PostgreSQL drops the trailing spaces of a `CHAR(n)` value before it compares or stores it,
-so `'paid '` is `'paid'`. A column whose values are all `n` characters long has a value
-set; one with values of other lengths keeps `str`, as its values come back padded, and is
-not judged.
+so `'paid '` is `'paid'`. Its parameters are judged against the `CHECK` values even when
+they are shorter than `n`; the rows keep `str` there, as their values come back padded.
 
 ```toml
 [tool.sqlty]
@@ -171,6 +170,7 @@ schema = "flags.sql"
 
 ```sql
 CREATE TABLE flags (id INTEGER PRIMARY KEY, flag CHAR(4) NOT NULL CHECK (flag IN ('paid', 'open', 'ab  ')));
+CREATE TABLE payments (id INTEGER PRIMARY KEY, state CHAR(8) NOT NULL CHECK (state IN ('pending', 'paid')));
 ```
 
 ```python
@@ -187,6 +187,13 @@ c = fetch_any("SELECT id FROM flags WHERE flag = %s", ("paid  ",), int)
 e = fetch_any("SELECT id FROM flags WHERE flag = %s", ("ab",), int)
 # error: [param-type-mismatch] "parameter 1 is ' paid', not one of 'ab  ', 'open', 'paid'"
 d = fetch_any("SELECT id FROM flags WHERE flag = %s", (" paid",), int)
+
+f = SQL[tuple[str], tuple[Literal["paid", "pending  "]]]("--sql\nSELECT state FROM payments WHERE state = %s")
+# error: [params-type-mismatch] "tuple[Literal['open']] item 1 is Literal['open'] but query parameter 1 is never 'open'"
+g = SQL[tuple[()], tuple[Literal["open"]]]("--sql\nINSERT INTO payments (id, state) VALUES (1, %s)")
+h = fetch_any("SELECT id FROM payments WHERE state IN (%s, 'paid')", ("paid    ",), int)
+# error: [param-type-mismatch] "parameter 1 is 'Paid', not one of 'paid', 'pending'"
+i = fetch_any("SELECT id FROM payments WHERE state = %s", ("Paid",), int)
 ```
 
 ### SQLite
