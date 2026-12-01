@@ -375,7 +375,6 @@ def test_page_fits_search_results(page: Path) -> None:
 
 
 def test_home_heading_is_text() -> None:
-    """SEO audits want an H1 of at least 20 characters; the wordmark images alone read "SQLTy"."""
     heading = re.search(r"^# (.+?)(?: \{.*\})?$", (ROOT / "docs/index.md").read_text(), re.M)[1]
     assert heading == "SQLTy: type checker and linter for raw SQL"
 
