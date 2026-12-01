@@ -80,8 +80,21 @@ export const totals = (since: Date) => sql<{ name: string; spent: number }[]>\`
   GROUP BY u.name
 \`;
 
+// An enum is the union of its values.
+export const statuses = sql\`SELECT id, status FROM shipments\`;
+
 // A typo in a column name.
 export const typo = sql\`SELECT nme FROM users\`;
+`;
+
+const TYPESCRIPT_SCHEMA = `${SCHEMA}
+CREATE TYPE shipment_status AS ENUM ('packed', 'shipped', 'delivered');
+
+CREATE TABLE shipments (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders (id),
+    status shipment_status NOT NULL
+);
 `;
 
 const ESLINT_CONFIG = `import parser from "@typescript-eslint/parser";
@@ -200,7 +213,7 @@ const notes = root.querySelector("[data-notes]");
 const present = root.querySelector("[data-present]");
 const opener = root.querySelector("[data-open]");
 examples.unshift({ name: "Tour", source: SOURCE, schema: SCHEMA, dialect: "postgres", config: CONFIG });
-examples.push({ name: "TypeScript (ESLint plugin)", language: "typescript", source: TYPESCRIPT, schema: SCHEMA, dialect: "postgres", config: ESLINT_CONFIG });
+examples.push({ name: "TypeScript (ESLint plugin)", language: "typescript", source: TYPESCRIPT, schema: TYPESCRIPT_SCHEMA, dialect: "postgres", config: ESLINT_CONFIG });
 examples.push({ name: "Go (go vet)", language: "go", source: GO, schema: SCHEMA, dialect: "postgres", config: "" });
 examples.push({ name: "Tour in steps", deck: new URL("steps.json", import.meta.url) }, { name: "Open a file...", file: true });
 const option = (value, textContent) => Object.assign(document.createElement("option"), { value, textContent });
@@ -490,11 +503,11 @@ function linted() {
         schema: schema.trim() && { key: `schema.sql@${models.schema.getVersionId()}`, text: () => schema },
       });
   const driver = drivers[settings.driver ?? "postgres"];
-  const typed = (sqlType, nullable) => `${tsType(sqlType, driver, settings.overrides)}${nullable ? " | null" : ""}`;
+  const typed = (sqlType, nullable, pythonType) => `${tsType(sqlType, driver, settings.overrides, pythonType)}${nullable ? " | null" : ""}`;
   const queries = found.queries.map((query) => ({
     ...query,
     row_type: query.type,
-    columns: query.columns.map((column) => ({ ...column, type: typed(column.sql_type, column.nullable) })),
+    columns: query.columns.map((column) => ({ ...column, type: typed(column.sql_type, column.nullable, column.python_type) })),
     params: query.params.map((param) => ({ ...param, type: typed(param.sql_type) })),
   }));
   return { ...found, queries, highlights: [], fixed: fixed(models.python.getValue(), found.diagnostics) };

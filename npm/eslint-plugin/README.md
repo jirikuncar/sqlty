@@ -53,4 +53,5 @@ Interpolations are parameters (`$1`, `$2`, ...). A template that interpolates an
 The drivers differ: `bigint` and `numeric` are strings in both, `interval` is an object in
 node-postgres and a string in postgres.js, `numeric[]` is `number[]` in node-postgres and
 `string[]` in postgres.js, and node-postgres leaves arrays of types it does not register (an
-enum's) as their literal text.
+enum's) as their literal text. An enum column is the union of its values, such as
+`'dog' | 'cat'`, as is a `text` column a `CHECK (col IN (...))` limits.

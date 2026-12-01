@@ -694,6 +694,10 @@ def typescript(page: Page) -> None:
     fixed = source(page)
     assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
+    assert (
+        "sql<{ id: number; status: 'packed' | 'shipped' | 'delivered' }[]>`SELECT id, status"
+        in fixed
+    ), fixed
     encode = "(session) => import(new URL('../assets/playground/share.js', location.href)).then((m) => m.encode(session))"
     old = page.evaluate(
         encode, {"language": "typescript", "driver": "pg", "config": "", "source": fixed}

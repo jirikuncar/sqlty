@@ -133,6 +133,24 @@ test("arrays differ by driver", () => {
   assert.equal(tsType("ARRAY<UUID>", drivers.pg, { UUID: "Id | string" }), "(Id | string)[]");
 });
 
+test("a string Literal of the engine is a union of its values", () => {
+  const pet = "typing.Literal['dog', 'cat']";
+  const cases = [
+    ["PET", pet, "'dog' | 'cat'", "'dog' | 'cat'"],
+    ["ARRAY<PET>", `list[${pet}]`, "string", "('dog' | 'cat')[]"],
+    ["ARRAY<TEXT>", `list[${pet}]`, "('dog' | 'cat')[]", "('dog' | 'cat')[]"],
+    ["ARRAY<ARRAY<PET>>", `list[list[${pet}]]`, "string[]", "('dog' | 'cat')[][]"],
+    ["INT", "typing.Literal[1]", "number", "number"],
+    ["TEXT", "typing.Literal[\"it's\"]", "string", "string"],
+    ["TEXT", "typing.Literal['a\\'b']", "string", "string"],
+    ["TEXT", "str", "string", "string"],
+  ];
+  for (const [sqlType, pythonType, pg, postgres] of cases) {
+    assert.equal(tsType(sqlType, drivers.pg, {}, pythonType), pg, sqlType);
+    assert.equal(tsType(sqlType, drivers.postgres, {}, pythonType), postgres, sqlType);
+  }
+});
+
 test("each target checks the templates of its tag, a /regex/ too", () => {
   const source = "db.query`SELECT nme FROM users`; sql`SELECT nme FROM users`; other`SELECT nme FROM users`";
   const found = lint(source, settings({ targets: targets({ tag: "/db\\.\\w+/" }, { tag: "sql", skipTypeAnnotations: true }) }));
