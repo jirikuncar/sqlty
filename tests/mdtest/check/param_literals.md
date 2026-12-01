@@ -196,6 +196,31 @@ h = fetch_any("SELECT id FROM payments WHERE state IN (%s, 'paid')", ("paid    "
 i = fetch_any("SELECT id FROM payments WHERE state = %s", ("Paid",), int)
 ```
 
+### A CHAR(n) column of an overridden type
+
+A converter's type replaces the column's values, so its parameters are not judged.
+
+```toml
+[tool.sqlty]
+schema = "codes.sql"
+
+[tool.sqlty.types]
+CHAR = "app.Code"
+```
+
+`codes.sql`:
+
+```sql
+CREATE TABLE codes (id INTEGER PRIMARY KEY, code CHAR(8) NOT NULL CHECK (code IN ('pending', 'paid')));
+```
+
+```python
+from typing import Literal
+from sqlty import SQL
+
+a = SQL[tuple[int], tuple[Literal["open"]]]("--sql\nSELECT id FROM codes WHERE code = %s")
+```
+
 ### SQLite
 
 ```toml

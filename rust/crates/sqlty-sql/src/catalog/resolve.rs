@@ -419,6 +419,7 @@ impl<'a> Resolver<'a> {
         checked: Checks<'_>,
     ) -> SchemaColumn {
         let resolved = self.resolve(ty);
+        let overridden = resolved.python_type.is_some();
         let python_type = checked.apply(
             resolved.python_type,
             &resolved.sql_type,
@@ -427,7 +428,7 @@ impl<'a> Resolver<'a> {
         let values = literal_values(python_type.as_deref());
         let checked = checked
             .padded(&resolved.sql_type)
-            .filter(|_| values.is_none())
+            .filter(|_| values.is_none() && !overridden)
             .map(Arc::from);
         SchemaColumn {
             name: name.to_string(),
