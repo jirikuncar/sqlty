@@ -69,8 +69,7 @@ fn unnumbered(offset: usize, grown: &[(usize, usize)]) -> usize {
     offset - shift
 }
 
-/// [`load_schema_on_pool`] of each of `schemas`: a schema that starts with the statements
-/// of another one reads only the statements after them.
+/// [`load_schema_on_pool`] of each of `schemas`, parsing the statements they share once.
 pub fn load_schemas_on_pool(
     schemas: &[&str],
     dialect: &str,
