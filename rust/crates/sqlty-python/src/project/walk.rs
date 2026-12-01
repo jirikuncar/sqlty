@@ -565,23 +565,44 @@ fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, F
 
 fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
     let mut found = Vec::new();
-    let mut todo = vec![String::new()];
-    while let Some(relative) = todo.pop() {
+    let mut walked = vec![(files.canonical(directory), None)];
+    let mut todo = vec![(String::new(), 0)];
+    while let Some((relative, at)) = todo.pop() {
         for (name, kind) in entries(&directory.join(&relative), files)? {
             if name.starts_with('.') {
                 continue;
             }
             let path = match relative.is_empty() {
-                true => name,
+                true => name.clone(),
                 false => format!("{relative}/{name}"),
             };
-            if matches!(kind, Kind::Dir | Kind::LinkedDir) && path.matches('/').count() < 64 {
-                todo.push(path.clone());
+            let real = match kind {
+                Kind::Dir => Some(walked[at].0.join(&name)),
+                Kind::LinkedDir => Some(files.canonical(&directory.join(&path)))
+                    .filter(|real| !walks_into(&walked, at, real)),
+                Kind::File | Kind::Other => None,
+            };
+            if let Some(real) = real {
+                walked.push((real, Some(at)));
+                todo.push((path.clone(), walked.len() - 1));
             }
             found.push((path, kind));
         }
     }
     Ok(found)
+}
+
+fn walks_into(walked: &[(PathBuf, Option<usize>)], mut at: usize, real: &Path) -> bool {
+    loop {
+        let (seen, parent) = &walked[at];
+        if seen == real {
+            return true;
+        }
+        match parent {
+            Some(parent) => at = *parent,
+            None => return false,
+        }
+    }
 }
 
 #[cfg(test)]
