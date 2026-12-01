@@ -400,6 +400,7 @@ const quickFixes = {
       const found = current.diagnostics.find(
         (diagnostic) =>
           diagnostic.rule === marker.code &&
+          diagnostic.message === marker.message &&
           diagnostic.fix.length &&
           model.getPositionAt(diagnostic.start).lineNumber === marker.startLineNumber &&
           model.getPositionAt(diagnostic.start).column === marker.startColumn,
@@ -430,7 +431,7 @@ const quickFixes = {
     return { actions, dispose() {} };
   },
 };
-for (const id of ["python", "typescript"]) monaco.languages.registerCodeActionProvider(id, quickFixes);
+for (const id of ["python", "typescript", "go"]) monaco.languages.registerCodeActionProvider(id, quickFixes);
 
 const hovers = {
   provideHover(model, position) {
@@ -508,7 +509,7 @@ function vetted() {
     columns: query.columns.map((column, index) => ({ ...column, type: query.types[index] || undefined })),
     params: [],
   }));
-  return { ...found, queries, highlights: [], fixed: models.python.getValue() };
+  return { ...found, queries, highlights: [], fixed: fixed(models.python.getValue(), found.diagnostics) };
 }
 
 let vet;
@@ -524,7 +525,8 @@ function goChecked() {
 }
 
 function fixed(source, diagnostics) {
-  for (const edit of diagnostics.flatMap((found) => found.fix).sort((a, b) => b.start - a.start)) {
+  const edits = new Map(diagnostics.flatMap((found) => found.fix).map((edit) => [JSON.stringify(edit), edit]));
+  for (const edit of [...edits.values()].sort((a, b) => b.start - a.start)) {
     source = source.slice(0, edit.start) + edit.replacement + source.slice(edit.end);
   }
   return source;

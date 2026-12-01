@@ -713,11 +713,10 @@ def golang(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
     assert page.inner_text('[data-file="python"]') == "queries.go"
     assert not page.is_visible('[data-tab="breaking"]')
-    assert not page.is_visible("[data-fix]")
     assert not page.is_visible("[data-ask-open]")
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
-    assert "Contact.Email is string: use *string" in problems, problems
+    assert "contact.Email is string: use *string" in problems, problems
     page.click('[data-tab="types"]')
     types = page.inner_text("[data-types]")
     assert "sqlty.SQL[User, func(name string)]" in types, types
@@ -732,6 +731,15 @@ def golang(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
     page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
     page.keyboard.press("Escape")
+    at(page, "`SELECT name, email")
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.quickFix', null)")
+    page.wait_for_selector("text=Fix nullable-mismatch")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("[data-problems]:not(:has-text('contact.Email'))")
+    assert "\tEmail *string\n}\n\nvar contacts" in source(page)
+    page.click("[data-fix]")
+    assert "`SELECT name FROM users`" in source(page)
+    page.wait_for_selector("[data-problems]:not(:has-text('unknown-column'))")
     page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
     page.select_option("[data-example]", label="Tour")
