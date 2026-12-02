@@ -54,6 +54,46 @@ forward reference: `SQL["User"](...)` is checked as `SQL[User](...)`.
     next `rewrite` writes `SQL[tuple[...]]`. Edit such files in place; see
     [Editing queries](writing-queries.md#editing-queries).
 
+## Generated row classes
+
+With `row-style`, `rewrite` and `check --fix` write the class for you, so fields are read by
+name. `"namedtuple"`, `"typeddict"`, `"dataclass"` and `"pydantic"` pick its form;
+`"tuple"`, the default, keeps `SQL[tuple[...]]`.
+
+```toml
+[tool.sqlty]
+row-style = "namedtuple"
+param-types = false
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+GET_USER = "--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = %s"
+user = execute(conn, GET_USER, (1,)).fetchone()
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class GetUserRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: GET_USER = SQL[GetUserRow]("--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = %s")
+# rewritten-file: user = execute(conn, GET_USER, (1,)).fetchone()
+```
+
+The class is named after the query's target and written after the imports, under a
+`# sqlty: generated` line; `sqlty strip` removes it. Only a module-level query that rewrite
+wraps gets one, and only when the `sqlty.drivers` helpers that build rows as the class
+(psycopg and rustmy `execute`, asyncpg `fetch` and `fetchrow`) are its only uses: a query
+also passed to `cursor.execute`, whose rows are tuples, keeps `SQL[tuple[...]]`. So does a
+query with a column that is no field name, such as `count(*)` or a name used twice.
+
 ## What is checked
 
 `TypedDict`, `@dataclass` and Pydantic `BaseModel` fields are matched to

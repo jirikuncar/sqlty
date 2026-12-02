@@ -88,7 +88,7 @@ def string_constants(source: str) -> list[str]:
 
 
 _GENERATED = re.compile(
-    r"# sqlty: generated\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+"
+    r"# sqlty: generated\r?\n(?:(?:@dataclasses\.dataclass\r?\n)?class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+"
     r"|\w+ = typing\.TypedDict\([^\r\n]*\)\r?\n)"
 )
 

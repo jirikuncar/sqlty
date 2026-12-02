@@ -30,7 +30,7 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 21] = [
+pub const TOOL_KEYS: [&str; 22] = [
     "dialect",
     "driver",
     "schema",
@@ -42,6 +42,7 @@ pub const TOOL_KEYS: [&str; 21] = [
     "untyped",
     "json-types",
     "param-types",
+    "row-style",
     "preview",
     "max-query-variants",
     "coerce-row-types",
@@ -237,6 +238,16 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
         if table.get(key).is_some_and(|value| !value.is_str()) {
             return fail(format!("[tool.sqlty] {key} must be a string"));
         }
+    }
+    if table.get("row-style").is_some_and(|style| {
+        !style
+            .as_str()
+            .is_some_and(|style| crate::row_types::RowStyle::parse(style).is_some())
+    }) {
+        return fail(format!(
+            "[tool.sqlty] row-style must be one of: {}",
+            crate::row_types::RowStyle::NAMES.join(", ")
+        ));
     }
     if table
         .get("driver")

@@ -115,6 +115,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check --fix`",
         "Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]`",
     ),
+    "row-style": KeyDoc(
+        '`"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"`',
+        '`"tuple"`',
+        "`rewrite`, `check --fix`",
+        "What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class",
+    ),
     "preview": KeyDoc(
         "boolean",
         "`false`",
