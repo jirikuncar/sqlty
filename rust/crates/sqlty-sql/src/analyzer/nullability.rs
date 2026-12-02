@@ -702,9 +702,6 @@ impl<'a> Analyzer<'a> {
             }
             Expr::Value(value) => match &value.value {
                 Value::Null => Nullability::Nullable,
-                Value::Placeholder(_) if self.numbers.contains_key(&value.span.start) => {
-                    Nullability::Unknown
-                }
                 Value::Placeholder(text) if PSYCOPG.contains(&text.as_str()) => {
                     self.param_nulls.set(true);
                     Nullability::Nullable

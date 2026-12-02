@@ -367,13 +367,17 @@ pub(super) fn placeholder_number(text: &str) -> Option<usize> {
         .filter(|n| (1..=MAX_PARAMS).contains(n))
 }
 
+fn number_of(numbers: &Numbers, at: Location, text: &str) -> Option<usize> {
+    match numbers.get(&at) {
+        Some(&n) => Some(n).filter(|n| (1..=MAX_PARAMS).contains(n)),
+        None => placeholder_number(text),
+    }
+}
+
 fn placeholder_indexes(placeholders: &[(Location, String)], numbers: &Numbers) -> Vec<usize> {
     let mut found: Vec<usize> = placeholders
         .iter()
-        .filter_map(|(at, text)| match numbers.get(at) {
-            Some(&n) => Some(n).filter(|n| (1..=MAX_PARAMS).contains(n)),
-            None => placeholder_number(text),
-        })
+        .filter_map(|(at, text)| number_of(numbers, *at, text))
         .collect();
     found.sort_unstable();
     found.dedup();
@@ -400,10 +404,7 @@ impl<'a> Analyzer<'a> {
     fn param_index(&self, expr: &Expr) -> Option<usize> {
         match expr {
             Expr::Value(value) => match &value.value {
-                Value::Placeholder(text) => match self.numbers.get(&value.span.start) {
-                    Some(&n) => Some(n).filter(|n| (1..=MAX_PARAMS).contains(n)),
-                    None => placeholder_number(text),
-                },
+                Value::Placeholder(text) => number_of(&self.numbers, value.span.start, text),
                 _ => None,
             },
             Expr::Nested(inner) => self.param_index(inner),
