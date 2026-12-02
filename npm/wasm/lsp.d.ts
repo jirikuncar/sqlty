@@ -1,3 +1,6 @@
+import type * as VSCode from "vscode";
+import type * as Monaco from "monaco-editor";
+
 /** A Language Server Protocol position: zero-based, `character` in UTF-16 code units. */
 export type Position = { line: number; character: number };
 export type Range = { start: Position; end: Position };
@@ -50,25 +53,25 @@ export type CodeAction = {
 export function offsetAt(text: string, position: Position): number;
 
 /** Turns engine answers into objects of the `vscode` API it is given. */
-export function vscode(api: any): {
-  range(range: Range): any;
-  completion(list: CompletionList): any[];
-  hover(hover: Hover): any;
-  signatureHelp(help: SignatureHelp): any;
-  location(location: Location): any;
-  diagnostic(found: LspDiagnostic): any;
+export function vscode(api: typeof VSCode): {
+  range(range: Range): VSCode.Range;
+  completion(list: CompletionList): VSCode.CompletionItem[];
+  hover(hover: Hover): VSCode.Hover;
+  signatureHelp(help: SignatureHelp): VSCode.SignatureHelp;
+  location(location: Location): VSCode.Location;
+  diagnostic(found: LspDiagnostic): VSCode.Diagnostic;
   /** The quick fix of `diagnostics` in the document `uri`. */
-  action(action: CodeAction, uri: any, diagnostics: any[]): any;
+  action(action: CodeAction, uri: VSCode.Uri, diagnostics: VSCode.Diagnostic[]): VSCode.CodeAction;
 };
 
 /** Turns engine answers into objects of the Monaco API (`monaco`) it is given. */
-export function monaco(api: any): {
-  range(range: Range): any;
-  completion(list: CompletionList): { incomplete: boolean; suggestions: any[] };
-  hover(hover: Hover): any;
-  signatureHelp(help: SignatureHelp): any;
-  location(location: Location): any;
-  marker(found: LspDiagnostic): any;
+export function monaco(api: typeof Monaco): {
+  range(range: Range): Monaco.Range;
+  completion(list: CompletionList): Monaco.languages.CompletionList;
+  hover(hover: Hover): Monaco.languages.Hover;
+  signatureHelp(help: SignatureHelp): Monaco.languages.SignatureHelpResult;
+  location(location: Location): Monaco.languages.Location;
+  marker(found: LspDiagnostic): Monaco.editor.IMarkerData;
   /** The quick fix of `markers` in `model`. */
-  action(action: CodeAction, model: any, markers: any[]): any;
+  action(action: CodeAction, model: Monaco.editor.ITextModel, markers: Monaco.editor.IMarkerData[]): Monaco.languages.CodeAction;
 };
