@@ -223,7 +223,7 @@ fn query_answers_json_literals_as_their_shape() {
 
 #[test]
 fn query_answers_typescript_types_by_driver() {
-    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL, ms mood[] NOT NULL, k TEXT NOT NULL CHECK (k IN ('a', 'b')), ks TEXT[] NOT NULL, d INTERVAL NOT NULL, big BIGINT, n NUMERIC(10, 2) NOT NULL, ns NUMERIC[] NOT NULL, nn INT[][] NOT NULL, at TIMESTAMPTZ NOT NULL, doc JSONB);";
+    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TYPE odd AS ENUM ('a\\b', 'it''s'); CREATE TABLE t (m mood NOT NULL, ms mood[] NOT NULL, k TEXT NOT NULL CHECK (k IN ('a', 'b')), ks TEXT[] NOT NULL, d INTERVAL NOT NULL, big BIGINT, n NUMERIC(10, 2) NOT NULL, ns NUMERIC[] NOT NULL, nn INT[][] NOT NULL, at TIMESTAMPTZ NOT NULL, doc JSONB, b BOOLEAN NOT NULL, raw BYTEA NOT NULL, odd odd NOT NULL);";
     let cases = [
         ("m", "'sad' | 'ok'", "'sad' | 'ok'"),
         ("ms", "string", "('sad' | 'ok')[]"),
@@ -246,6 +246,12 @@ fn query_answers_typescript_types_by_driver() {
         ("at", "Date", "Date"),
         ("doc", "unknown | null", "unknown | null"),
         ("1 AS \"two words\"", "number", "number"),
+        ("b", "boolean", "boolean"),
+        ("NULL AS x", "unknown | null", "unknown | null"),
+        ("raw", "Buffer", "Buffer"),
+        ("odd", "string", "string"),
+        ("'null'::json AS j", "null", "null"),
+        ("'true'::json AS j", "boolean", "boolean"),
     ];
     for (expression, pg, postgres) in cases {
         let typed = |driver: &str| {
@@ -284,6 +290,8 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
         ]
     );
     assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
+    let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
+    assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
 }
 
 #[test]

@@ -803,9 +803,7 @@ fn constant_sql_type(python_type: &str) -> Option<&'static str> {
 }
 
 fn completed(list: Value) -> Value {
-    let Ok(mut list) = serde_json::from_value::<CompletionList>(list) else {
-        return Value::Null;
-    };
+    let mut list: CompletionList = serde_json::from_value(list).unwrap_or_default();
     list.items = list.items.into_iter().map(sqlty_editor::resolve).collect();
     json!(list)
 }

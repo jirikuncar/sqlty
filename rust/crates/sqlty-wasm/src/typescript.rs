@@ -115,29 +115,24 @@ fn unsized_name(sql: &str) -> &str {
 }
 
 fn narrowed(ts: &str, python: Option<&str>) -> String {
-    let literal = python.and_then(|p| p.strip_prefix("typing.Literal[")?.strip_suffix(']'));
-    let (Some(mut rest), "string") = (literal, ts) else {
-        return ts.to_string();
-    };
+    match ts {
+        "string" => labels(python),
+        _ => None,
+    }
+    .unwrap_or_else(|| ts.to_string())
+}
+
+fn labels(python: Option<&str>) -> Option<String> {
+    let mut rest = python?.strip_prefix("typing.Literal[")?.strip_suffix(']')?;
     let mut values = Vec::new();
     while !rest.is_empty() {
-        let Some((value, after)) = rest
-            .trim_start()
-            .strip_prefix('\'')
-            .and_then(|text| text.split_once('\''))
-            .filter(|(value, _)| !value.contains('\\'))
-        else {
-            return ts.to_string();
-        };
-        let after = after.trim_start();
-        rest = match after.strip_prefix(',') {
-            Some(after) => after,
-            None if after.is_empty() => after,
-            None => return ts.to_string(),
-        };
+        let quoted = rest.trim_start().strip_prefix('\'')?.split_once('\'');
+        let (value, after) = quoted.filter(|(value, _)| !value.contains('\\'))?;
+        rest = after.trim_start();
+        rest = rest.strip_prefix(',').unwrap_or(rest);
         values.push(format!("'{value}'"));
     }
-    values.join(" | ")
+    Some(values.join(" | "))
 }
 
 fn json_type(shape: &JsonShape) -> String {
