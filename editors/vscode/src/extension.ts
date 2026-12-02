@@ -17,14 +17,21 @@ import {
   SOURCE_ACTIONS_VERSION,
 } from "./server";
 import type { Engine } from "./web/config";
-import { breakingAgainst, checkWorkspace, type Cli, rules } from "./workspace";
+import { breakingAgainst, checkWorkspace, type Cli, contains, rules } from "./workspace";
 
-let client: LanguageClient | undefined;
+const GLOB = "**/{pyproject.toml,sqlty.toml,Cargo.toml,*.sql}";
+
+type Root = {
+  folder: vscode.WorkspaceFolder | undefined;
+  client?: LanguageClient;
+  running?: Server;
+  problem?: string;
+};
+
+let roots: Root[] = [];
 let engine: vscode.Disposable | undefined;
 let extension: vscode.Uri;
 let output: vscode.LogOutputChannel | undefined;
-let running: Server | undefined;
-let problem: string | undefined;
 let wasm: Promise<Engine> | undefined;
 let queue: Promise<void> = Promise.resolve();
 let pending: Promise<void> | undefined;
@@ -38,7 +45,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     workspace,
     vscode.commands.registerCommand("sqlty.restart", restart),
     vscode.commands.registerCommand("sqlty.checkWorkspace", () =>
-      running ? checkWorkspace(cli(running), workspace, output!) : notRunning(),
+      active().running ? checkWorkspace(cliOf, workspace, output!) : notRunning(),
     ),
     vscode.commands.registerCommand("sqlty.breakingAgainst", breakingAgainst),
     vscode.workspace.onDidOpenTextDocument((document) => workspace.delete(document.uri)),
@@ -47,7 +54,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       engine: () => (wasm ??= loadEngine(extension)),
       unsupported,
       describe,
-      rules: async () => (running && vscode.workspace.isTrusted ? rules(cli(running)) : undefined),
+      rules: async () => {
+        const { running } = active();
+        return running && vscode.workspace.isTrusted ? rules(cli(running)) : undefined;
+      },
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("sqlty")) {
@@ -88,29 +98,37 @@ function serialized(step: () => Promise<void>): Promise<void> {
 async function start(): Promise<void> {
   if (!vscode.workspace.isTrusted) {
     engine = await startEngine(extension, output!);
-    problem = undefined;
     output?.info("Restricted Mode: the bundled engine checks until the workspace is trusted");
     return;
   }
-  const settings = readSettings();
-  const interpreter = settings.interpreter.length > 0 ? settings.interpreter : await selected();
+  roots = outermost().map((folder) => ({ folder }));
+  for (const root of roots) {
+    await startIn(root);
+  }
+}
+
+async function startIn(root: Root): Promise<void> {
+  const settings = readSettings(root.folder);
+  const interpreter =
+    settings.interpreter.length > 0 ? settings.interpreter : await selected(root.folder);
   const found = await findServer(settings, interpreter);
   if ("error" in found) {
-    problem = found.error;
+    root.problem = found.error;
     output?.error(found.error);
     void vscode.window.showErrorMessage(found.error);
     return;
   }
-  problem = undefined;
   const { server } = found;
   const command = [server.command, ...server.args].join(" ");
   output?.info(`Starting ${command} (sqlty ${server.version}, from ${server.origin})`);
   const serverOptions: ServerOptions = { command: server.command, args: server.args };
+  const within = root.folder && { pattern: `${root.folder.uri.fsPath}/**/*` };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
-      { scheme: "file", language: "python" },
-      { scheme: "file", language: "sql" },
+      { scheme: "file", language: "python", ...within },
+      { scheme: "file", language: "sql", ...within },
     ],
+    workspaceFolder: root.folder,
     initializationOptions: {
       breaking: settings.breaking,
       completion: settings.completion,
@@ -119,15 +137,15 @@ async function start(): Promise<void> {
     outputChannel: output,
     synchronize: {
       fileEvents: vscode.workspace.createFileSystemWatcher(
-        "**/{pyproject.toml,sqlty.toml,Cargo.toml,*.sql}",
+        root.folder === undefined ? GLOB : new vscode.RelativePattern(root.folder, GLOB),
       ),
     },
   };
-  client = new LanguageClient("sqlty", "sqlty", serverOptions, clientOptions);
-  await client.start();
-  running = server;
+  root.client = new LanguageClient("sqlty", "sqlty", serverOptions, clientOptions);
+  await root.client.start();
+  root.running = server;
   void vscode.commands.executeCommand("setContext", "sqlty.server", true);
-  const advertised = client.initializeResult?.capabilities.completionProvider !== undefined;
+  const advertised = root.client.initializeResult?.capabilities.completionProvider !== undefined;
   const notice = completionNotice(settings, advertised, server.version);
   if (notice !== undefined) {
     output?.warn(notice);
@@ -135,21 +153,22 @@ async function start(): Promise<void> {
 }
 
 async function stop(): Promise<void> {
-  running = undefined;
   void vscode.commands.executeCommand("setContext", "sqlty.server", false);
   engine?.dispose();
   engine = undefined;
-  const stopping = client;
-  client = undefined;
-  try {
-    await stopping?.dispose();
-  } catch (error) {
-    output?.error(`Stopping sqlty server failed: ${error}`);
+  const stopping = roots;
+  roots = [];
+  for (const { client } of stopping) {
+    try {
+      await client?.dispose();
+    } catch (error) {
+      output?.error(`Stopping sqlty server failed: ${error}`);
+    }
   }
 }
 
-function readSettings(): Settings {
-  const config = vscode.workspace.getConfiguration("sqlty", folder());
+function readSettings(folder: vscode.WorkspaceFolder | undefined): Settings {
+  const config = vscode.workspace.getConfiguration("sqlty", folder?.uri);
   return {
     path: config.get<string[]>("path", []),
     interpreter: config.get<string[]>("interpreter", []),
@@ -162,12 +181,12 @@ function readSettings(): Settings {
   };
 }
 
-async function selected(): Promise<string[] | undefined> {
+async function selected(folder: vscode.WorkspaceFolder | undefined): Promise<string[] | undefined> {
   const python = await pythonExtension();
   if (python === undefined) {
     return undefined;
   }
-  const active = python.environments.getActiveEnvironmentPath(folder());
+  const active = python.environments.getActiveEnvironmentPath(folder?.uri);
   const environment = await python.environments.resolveEnvironment(active);
   const executable = environment?.executable.uri?.fsPath;
   return executable === undefined ? undefined : [executable];
@@ -180,8 +199,25 @@ async function pythonExtension(): Promise<PythonExtension | undefined> {
   return PythonExtension.api();
 }
 
-function folder(): vscode.Uri | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri;
+function outermost(): (vscode.WorkspaceFolder | undefined)[] {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const outer = folders.filter(
+    (folder) => !folders.some((other) => other !== folder && contains(other, folder.uri)),
+  );
+  return outer.length > 0 ? outer : [undefined];
+}
+
+function rootOf(uri: vscode.Uri | undefined): Root | undefined {
+  return roots.find((root) => root.folder === undefined || (uri && contains(root.folder, uri)));
+}
+
+function active(): Root {
+  return rootOf(vscode.window.activeTextEditor?.document.uri) ?? roots[0] ?? { folder: undefined };
+}
+
+function cliOf(folder: vscode.WorkspaceFolder): Cli | undefined {
+  const running = rootOf(folder.uri)?.running;
+  return running && cli(running);
 }
 
 function cli(server: Server): Cli {
@@ -190,7 +226,7 @@ function cli(server: Server): Cli {
 
 function notRunning(): void {
   void vscode.window.showErrorMessage(
-    problem ?? "sqlty: sqlty server is not running; see the logs.",
+    active().problem ?? "sqlty: sqlty server is not running; see the logs.",
   );
 }
 
@@ -198,6 +234,7 @@ function unsupported(kind: string): string | undefined {
   if (engine !== undefined) {
     return undefined;
   }
+  const { client, running, problem } = active();
   if (client === undefined || running === undefined) {
     return problem ?? "sqlty: sqlty server is not running; see the logs.";
   }
@@ -213,10 +250,11 @@ function describe(): string[] {
   if (engine !== undefined) {
     return ["Checks with: the bundled engine (Restricted Mode)"];
   }
+  const { folder, client, running, problem } = active();
   if (running === undefined) {
     return [`Checks with: nothing (${problem ?? "sqlty server is not running"})`];
   }
-  const settings = readSettings();
+  const settings = readSettings(folder);
   const provider = client?.initializeResult?.capabilities.codeActionProvider;
   const kinds = typeof provider === "object" ? (provider.codeActionKinds ?? []) : [];
   return [
