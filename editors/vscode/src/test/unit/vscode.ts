@@ -297,16 +297,18 @@ export const workspace = {
     globSync(pattern.pattern, { cwd: pattern.base.fsPath }).map((path) =>
       Uri.file(join(pattern.base.fsPath, path)),
     ),
-  getConfiguration: (section: string) => ({
+  getConfiguration: (section: string, scope?: Uri) => ({
     get: <T>(key: string, fallback: T): T =>
-      (settings.get(`${section}.${key}`) as T | undefined) ?? fallback,
+      (settings.get(`${scope?.fsPath}:${section}.${key}`) as T | undefined) ??
+      (settings.get(`${section}.${key}`) as T | undefined) ??
+      fallback,
     update: async (key: string, value: unknown, target: ConfigurationTarget) => {
       calls.push(["configuration.update", `${section}.${key}`, value, target]);
       settings.set(`${section}.${key}`, value);
     },
   }),
   applyEdit: async (edit: unknown) => calls.push(["workspace.applyEdit", edit]),
-  createFileSystemWatcher: (pattern: string) => ({
+  createFileSystemWatcher: (pattern: string | RelativePattern) => ({
     onDidChange: event(`watcher.change ${pattern}`),
     onDidCreate: event(`watcher.create ${pattern}`),
     onDidDelete: event(`watcher.delete ${pattern}`),

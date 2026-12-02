@@ -71,6 +71,10 @@ The extension restarts the server when one of these changes, or when you run
 **sqlty: Restart Server**. Saving `sqlty.toml`, `pyproject.toml`, `Cargo.toml` or a `.sql` file reloads the
 project's settings and schema without a restart.
 
+In a multi-root workspace each folder gets its own server, found with that folder's settings
+and interpreter. A folder inside another one shares the outer folder's server, and a file
+outside every folder is not checked.
+
 ## Fix on save
 
 `source.fixAll.sqlty` is `sqlty check --fix` on the file: a stale `SQL[T]` is rewritten,

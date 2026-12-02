@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -17,6 +17,7 @@ import {
   settings,
   ui,
   Uri,
+  window,
   workspace,
 } from "./vscode";
 
@@ -171,6 +172,51 @@ test("settings, folders and the interpreter restart the server", async () => {
   await restarted("client.start");
   workspace.workspaceFolders = undefined;
   extensions.getExtension = getExtension;
+});
+
+test("each outermost folder gets a server with its own settings", async () => {
+  const [{ uri: first }] = workspace.workspaceFolders!;
+  const second = Uri.file(mkdtempSync(join(tmpdir(), "sqlty-")));
+  const nested = Uri.file(join(first.fsPath, "nested"));
+  mkdirSync(nested.fsPath);
+  workspace.workspaceFolders = [
+    { uri: first, name: "first" },
+    { uri: nested, name: "nested" },
+    { uri: second, name: "second" },
+    { uri: Uri.file("/missing"), name: "missing" },
+  ];
+  const old = sqlty("0.5.0");
+  const current = sqlty("0.6.0");
+  settings.set(`${first.fsPath}:sqlty.path`, [old]);
+  settings.set(`${second.fsPath}:sqlty.path`, [current]);
+  settings.set(`${nested.fsPath}:sqlty.path`, ["/nonexistent/sqlty"]);
+  process.env.PATH = "";
+  server.capabilities = {};
+  calls.length = 0;
+  await activate(context as never);
+  assert.deepEqual(
+    calls.filter(([name]) => name === "client.start"),
+    [
+      ["client.start", old, "server"],
+      ["client.start", current, "server"],
+    ],
+  );
+
+  const found = async (path: string) => {
+    window.activeTextEditor = { document: document(path, "") };
+    return String((await run("sqlty.fixAll"))[0]).match(/found (\S+)\./)?.[1];
+  };
+  assert.equal(await found(join(second.fsPath, "q.py")), "0.6.0");
+  assert.equal(await found(join(nested.fsPath, "q.py")), "0.5.0");
+  assert.equal(await found("/elsewhere/q.py"), "0.5.0");
+  window.activeTextEditor = { document: document("/missing/q.py", "") };
+  assert.deepEqual(await run("sqlty.fixAll"), [
+    "sqlty: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
+  ]);
+  window.activeTextEditor = undefined;
+  assert.deepEqual(await run("sqlty.checkWorkspace"), [
+    "sqlty: no problems outside the open files.",
+  ]);
 });
 
 function lifecycle(): string[] {
