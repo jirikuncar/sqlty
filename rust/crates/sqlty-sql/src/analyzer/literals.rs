@@ -22,7 +22,10 @@ pub(super) fn python_kind(typed: &Typed) -> Option<&str> {
 
 pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
     let Some(kind) = typed.python().and_then(values::base) else {
-        return typed;
+        return Typed {
+            values: None,
+            ..typed
+        };
     };
     match typed.sql {
         None => Typed::python_only(kind),
