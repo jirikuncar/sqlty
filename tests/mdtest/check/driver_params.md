@@ -97,6 +97,19 @@ def placeholders(cur: psycopg.Cursor) -> None:
     # error: [param-type-mismatch] "query mixes `%s` and `%(name)s` placeholders, which psycopg rejects"
     cur.execute("SELECT id FROM users WHERE id = %s OR name = %(name)s", {"name": "a"})
 
+# psycopg reads only `%s` and `%(name)s`: `$n` and `?` are no placeholders to it. A `$1` in a
+# string, a `%(name)s` used twice and the `?` JSONB operator are fine.
+def foreign_placeholders(cur: psycopg.Cursor, data: str) -> None:
+    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which psycopg does not read: write `%s` or `%(name)s`"
+    cur.execute("SELECT name FROM users WHERE id = %s AND age = $2", (1, 2))
+    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which psycopg does not read: write `%s` or `%(name)s`"
+    cur.execute("SELECT name FROM users WHERE id = %s AND age = ?", (1, 2))
+    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which psycopg does not read: write `%s` or `%(name)s`"
+    cur.execute("SELECT name FROM users WHERE id = $1", (1,))
+    cur.execute("SELECT name FROM users WHERE id = %s AND name <> '$1'", (1,))
+    cur.execute("SELECT name FROM users WHERE id = %(id)s OR age = %(id)s", {"id": 1})
+    cur.execute("SELECT name FROM users WHERE %s::JSONB ? 'key'", (data,))
+
 # A query bound to a name or wrapped in SQL.
 QUERY = "DELETE FROM users WHERE id = %s"
 WRAPPED = SQL[tuple[()]]("--sql\nDELETE FROM users WHERE id = %s")

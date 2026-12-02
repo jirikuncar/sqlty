@@ -70,6 +70,8 @@ def sequence_or_mapping(cur: rustmy.Cursor) -> None:
     cur.execute("SELECT id FROM users WHERE id = %(id)s", [1])
     # error: [param-type-mismatch] "query mixes `%s` and `%(name)s` placeholders, which rustmy rejects"
     cur.execute("SELECT id FROM users WHERE id = %s OR name = %(name)s", (1, "a"))
+    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which rustmy does not read: write `%s` or `%(name)s`"
+    cur.execute("SELECT id FROM users WHERE id = %s OR name = ?", (1, "a"))
 
 many_conn = rustmy.connect(host="localhost", database="app")
 many = many_conn.cursor()

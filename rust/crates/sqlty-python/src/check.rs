@@ -13,6 +13,7 @@ use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
+use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::analyses::Analyses;
 use crate::arg_types::Project;
@@ -653,6 +654,20 @@ impl<'a> Module<'a, '_> {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
+        }
+        if let Some(driver) = percent.filter(|_| {
+            let found = percent_placeholders(query);
+            let read = if named {
+                dict(found.into_iter().map(|at| (&query[at], ()))).len()
+            } else {
+                found.len()
+            };
+            params.len() > read
+        }) {
+            let message = format!(
+                "query has `$n` or `?` placeholders, which {driver} does not read: write `%s` or `%(name)s`"
+            );
+            return vec![(Rule::ParamCountMismatch, message)];
         }
         if (named && !args.is_empty() && !by_name) || (positional && by_name && !params.is_empty())
         {

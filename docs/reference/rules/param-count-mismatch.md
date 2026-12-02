@@ -23,6 +23,8 @@ spelled out (a `params` argument holding a tuple, list or dict literal,
 - names of the query (`%(name)s`, `:name`) the call does not pass. A name used
   twice is one parameter. Keys the query does not use are
   [`extra-param`](extra-param.md).
+- a `$1` or `?` passed to psycopg or rustmy, which read only `%s` and `%(name)s` and
+  reject the call.
 
 Driver calls are checked too: `execute` and `executemany` (each row) on a
 psycopg, sqlite3, aiosqlite or rustmy connection or cursor, `execute_fetchall` and
