@@ -1368,48 +1368,18 @@ fn named_as_wrapper(calls: Vec<(usize, String)>, wrapper: &str) -> Vec<usize> {
         .collect()
 }
 
-/// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
-/// line.
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
-pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
-    static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
-        sqlty_sql::regex(
-            r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
-        )
-    });
-    let settings = run.settings;
-    let analyses = Analyses::new(settings.options);
-    let (options, rules) = (settings.options, settings.rules);
-    let facts = ModuleFacts::new(source);
+static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+    sqlty_sql::regex(
+        r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
+    )
+});
+
+fn driver_calls_in<'a, 't>(
+    source: &'a Source,
+    facts: &ModuleFacts<'a>,
+    types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+) -> Vec<Call<'a>> {
     let text = &*source.text;
-    let wrapper = options.style.wrapper_name.as_str();
-    let import_line = options.style.import_line.as_str();
-    let scan = std::cell::OnceCell::new();
-    let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
-
-    let mut base = Vec::new();
-    if may_need_lexing(text, wrapper) {
-        let any_calls = any_calls_in(&facts, &options.style);
-        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
-        checker::add_fix_imports(scanned(), text, options, &mut base);
-    }
-
-    let types = std::cell::OnceCell::new();
-    let types = || -> &dyn crate::arg_types::ArgTypes {
-        types.get_or_init(|| {
-            facts.arg_types(run.helpers.map(|helpers| Project {
-                helpers,
-                module: run.settings.module,
-            }))
-        })
-    };
-    let mut found = helper_calls_in(
-        &facts,
-        run.helpers,
-        run.settings.module,
-        run.variants,
-        &types,
-    );
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     if drivers::may_hold(text) {
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
@@ -1463,11 +1433,15 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             });
         }
     }
+    driver_calls
+}
+
+fn drop_params_read_by_drivers(found: &mut [Call<'_>], driver_calls: &[Call<'_>]) {
     let by_driver: HashSet<(usize, usize)> = driver_calls
         .iter()
         .filter_map(|call| call.query_span)
         .collect();
-    for call in &mut found {
+    for call in found {
         if call
             .query_span
             .is_some_and(|span| by_driver.contains(&span))
@@ -1475,7 +1449,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             call.params = None;
         }
     }
-    let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
+}
+
+fn split_variants<'a>(found: Vec<Call<'a>>) -> (Vec<Call<'a>>, Vec<Call<'a>>) {
     let (branched, mut found): (Vec<Call<'_>>, Vec<Call<'_>>) =
         found.into_iter().partition(|call| call.variants.len() > 1);
     let variants = branched.iter().flat_map(|call| {
@@ -1494,12 +1470,14 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         })
         .collect();
     found.extend(variants);
-    base.retain(|diagnostic| {
-        !(diagnostic.rule == Rule::StaleRewrite && typed.contains(&diagnostic.line))
-    });
+    (branched, found)
+}
+
+fn push_sqruff(base: &mut Vec<Diagnostic>, source: &Source, run: &Run<'_>) {
+    let rules = run.settings.rules;
     if rules.is_enabled(Rule::Sqruff) {
         let severity = rules.severity(Rule::Sqruff);
-        base.extend((run.lint)(text).into_iter().map(|lint| Diagnostic {
+        base.extend((run.lint)(&source.text).into_iter().map(|lint| Diagnostic {
             rule: Rule::Sqruff,
             message: lint.message,
             severity,
@@ -1509,6 +1487,84 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             related: Vec::new(),
         }));
     }
+}
+
+fn named_rows(found: &[Call<'_>], rows: &[Option<String>], analyses: &Analyses) -> Vec<RowQuery> {
+    found
+        .iter()
+        .filter(|call| call.query.is_some())
+        .zip(rows)
+        .filter_map(|(call, row)| {
+            let (node, row) = (call.row?, row.as_ref().filter(|row| !row.is_empty())?);
+            Some((
+                call.line,
+                row.clone(),
+                analyses.bind(call.query.as_deref(), call.params.as_deref()),
+                (node.start().to_usize(), node.end().to_usize()),
+            ))
+        })
+        .collect()
+}
+
+fn check_module(mut module: Module<'_, '_>) -> Found {
+    module.unchecked_queries();
+    module.check_params();
+    module.declared_params();
+    module.ctx.typeddict_inheritance();
+    module.select_star();
+    module.unparsed();
+    module.names();
+    let bound = module.bound_params();
+    module.ctx.structural(&bound);
+    module.ctx.aliases();
+    module.values();
+    module.ctx.finish()
+}
+
+/// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
+/// line.
+pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
+    let settings = run.settings;
+    let analyses = Analyses::new(settings.options);
+    let (options, rules) = (settings.options, settings.rules);
+    let facts = ModuleFacts::new(source);
+    let text = &*source.text;
+    let wrapper = options.style.wrapper_name.as_str();
+    let import_line = options.style.import_line.as_str();
+    let scan = std::cell::OnceCell::new();
+    let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
+
+    let mut base = Vec::new();
+    if may_need_lexing(text, wrapper) {
+        let any_calls = any_calls_in(&facts, &options.style);
+        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
+        checker::add_fix_imports(scanned(), text, options, &mut base);
+    }
+
+    let types = std::cell::OnceCell::new();
+    let types = || -> &dyn crate::arg_types::ArgTypes {
+        types.get_or_init(|| {
+            facts.arg_types(run.helpers.map(|helpers| Project {
+                helpers,
+                module: run.settings.module,
+            }))
+        })
+    };
+    let mut found = helper_calls_in(
+        &facts,
+        run.helpers,
+        run.settings.module,
+        run.variants,
+        &types,
+    );
+    let driver_calls = driver_calls_in(source, &facts, &types);
+    drop_params_read_by_drivers(&mut found, &driver_calls);
+    let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
+    let (branched, found) = split_variants(found);
+    base.retain(|diagnostic| {
+        !(diagnostic.rule == Rule::StaleRewrite && typed.contains(&diagnostic.line))
+    });
+    push_sqruff(&mut base, source, run);
     let queries: Vec<RowQuery> = if may_wrap(text, import_line) {
         row_queries(scanned())
     } else {
@@ -1534,26 +1590,13 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         .filter(|call| call.query.is_some())
         .map(|call| call.row.map(|row| unparse(row, text)))
         .collect();
-    let named: Vec<RowQuery> = found
-        .iter()
-        .filter(|call| call.query.is_some())
-        .zip(&rows)
-        .filter_map(|(call, row)| {
-            let (node, row) = (call.row?, row.as_ref().filter(|row| !row.is_empty())?);
-            Some((
-                call.line,
-                row.clone(),
-                analyses.bind(call.query.as_deref(), call.params.as_deref()),
-                (node.start().to_usize(), node.end().to_usize()),
-            ))
-        })
-        .collect();
+    let named = named_rows(&found, &rows, &analyses);
     let names: Vec<String> = declared
         .iter()
         .filter(|call| matches!(call.params, Expr::Name(_) | Expr::Attribute(_)))
         .map(|call| unparse(call.params, text))
         .collect();
-    let mut module = Module {
+    let passes = check_module(Module {
         run,
         ctx: Check::new(source, settings, queries, named, &names, analyses),
         source,
@@ -1563,19 +1606,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         declared,
         rows,
         literals: None,
-    };
-    module.unchecked_queries();
-    module.check_params();
-    module.declared_params();
-    module.ctx.typeddict_inheritance();
-    module.select_star();
-    module.unparsed();
-    module.names();
-    let bound = module.bound_params();
-    module.ctx.structural(&bound);
-    module.ctx.aliases();
-    module.values();
-    let passes = module.ctx.finish();
+    });
     out.diagnostics.extend(passes.diagnostics);
     if !branched.is_empty() {
         out.diagnostics = merge_variants(out.diagnostics, &branched);

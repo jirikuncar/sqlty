@@ -153,34 +153,18 @@ fn postgres() -> String {
 /// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy`
 /// apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
 /// `settings` replaces it with a table `config` answered, `extend` applied.
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
     let request: Request = match serde_json::from_str(request) {
         Ok(request) => request,
         Err(found) => return error(found.to_string()),
     };
-    let op = match request.op {
+    let op = match &request.op {
         Op::Source(op) => op,
-        Op::Config => {
-            let path = request.path.as_str();
-            let name = path.rsplit('/').next().unwrap_or(path);
-            return match config::load(request.source.as_bytes(), name, path, request.required) {
-                Ok(found) => json!(found.map(|found| json!({ "config": found.table }))).to_string(),
-                Err(found) => error(found.to_string()),
-            };
-        }
+        Op::Config => return config_answer(&request),
         Op::Project => return project(&request.path, &request.files).to_string(),
     };
-    let settings = match &request.settings {
-        Some(table) => Ok(resolved(&routed(
-            table,
-            request.base.as_ref(),
-            request.file.as_ref(),
-        ))),
-        None => settings(&request.config),
-    };
-    let settings = match settings {
+    let settings = match request_settings(&request) {
         Ok(settings) => settings,
         Err(found) => return error(found),
     };
@@ -192,23 +176,7 @@ pub fn run(request: &str) -> String {
     let units = sqlty_python::utf16::Utf16::new(source);
     let utf16 = |byte: usize| units.at(byte);
     if let Some(cause) = &request.crashed {
-        let found = check::crashed(cause, &rules).diagnostics;
-        let found: Vec<_> = found.into_iter().map(|found| found.diagnostic).collect();
-        return match op {
-            SourceOp::Analyze => json!({
-                "diagnostics": reported(&found, utf16),
-                "queries": [],
-                "highlights": [],
-                "rewritten": source,
-                "stripped": source,
-                "fixed": source,
-            })
-            .to_string(),
-            _ => error(format!(
-                "sqlty crashed: {cause}; please report it at {}",
-                sqlty_python::report::issue_url(cause)
-            )),
-        };
+        return crashed_answer(op, cause, &rules, source, &units);
     }
     if let Some(message) = request.panic {
         #[expect(clippy::panic, reason = "the request asks for it")]
@@ -216,25 +184,10 @@ pub fn run(request: &str) -> String {
     }
     let dialect = settings.dialect.as_deref().unwrap_or(&request.dialect);
     let param_types = settings.param_types;
-    let overrides = match TypeOverrides::new(&settings.types, dialect) {
-        Ok(overrides) => overrides,
-        Err(found) => return error(format!("[tool.sqlty.types]: {found}")),
+    let (schema, before) = match load_schemas(&request, &settings.types, dialect, op) {
+        Ok(loaded) => loaded,
+        Err(answer) => return answer,
     };
-    let load = |text: &str, key: Option<&str>| {
-        cached(key.unwrap_or(text), dialect, &settings.types, || {
-            (!text.trim().is_empty()).then(|| match overrides.is_empty() {
-                true => load_schema_with_skipped(text, dialect).0,
-                false => load_schema_with_overrides(text, dialect, overrides.clone()).0,
-            })
-        })
-    };
-    let schema = load(&request.schema, request.schema_key.as_deref());
-    if request.schema_key.is_some() && schema.is_none() {
-        return json!({ "need": "schema" }).to_string();
-    }
-    let before = matches!(op, SourceOp::Breaking)
-        .then(|| load(&request.before, None))
-        .flatten();
     let mut options = match Options::new(
         dialect,
         schema.as_deref(),
@@ -257,100 +210,31 @@ pub fn run(request: &str) -> String {
             settings.variants,
         )
     };
-    let bare = request.sql.is_some();
-    let sql = request.sql.as_deref().unwrap_or_default();
-    let sql_units = sqlty_python::utf16::Utf16::new(sql);
-    let at = |byte: usize| match bare {
-        true => sql_units.at(byte),
-        false => units.at(byte),
-    };
-    let offset = byte_offset(if bare { sql } else { source }, request.offset);
     let queries = Queries::new(source, &options.style, &[]);
+    let cursor = Cursor::new(&request, &units, &queries, options.schema, dialect);
     let params = |source: String| match param_types {
         true => add_param_types(&source, &options, false),
         false => source,
     };
     let answer = match op {
-        SourceOp::Analyze => {
-            let diagnostics = check(&options, &schema);
-            let schema_units = sqlty_python::utf16::Utf16::new(&request.schema);
-            let schema_diagnostics: Vec<Diagnostic> = schema
-                .as_deref()
-                .map(|loaded| check_schema(loaded, &[(request.schema.as_str(), &rules)]))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .collect();
-            json!({
-            "diagnostics": reported(&diagnostics, utf16),
-            "schema_diagnostics": reported(&schema_diagnostics, |byte| schema_units.at(byte)),
-            "queries": query_sites(source, &options.style, &[])
-                .into_iter()
-                .filter(|(_, kind, _)| *kind == SiteKind::Query)
-                .map(|(line, _, sql)| described(line, &sql, dialect, &options))
-                .collect::<Vec<_>>(),
-            "highlights": queries
-                .highlights(dialect, schema.as_deref())
-                .into_iter()
-                .map(|(range, kind)| json!([utf16(range.start), utf16(range.end), kind.token_type(), kind.modifiers()]))
-                .collect::<Vec<_>>(),
-            "rewritten": params(rewrite_source_with(source, &options, false)),
-            "stripped": strip_source(source, &options.style),
-            "fixed": params(fix_module(source, Source::new(source, VERSION).as_ref(), &options, &rules, None, None)),
-            })
-        }
-        SourceOp::Complete => match if bare {
-            Some(analyzer::complete(sql, offset, dialect, options.schema, 50))
-        } else {
-            locate::complete(&queries, offset, dialect, options.schema, 50)
-        } {
-            Some(found) => json!({
-                "start": at(found.replace.start),
-                "end": at(found.replace.end),
-                "items": found.candidates.iter().map(|candidate| json!({
-                    "label": candidate.label,
-                    "kind": candidate_kind(candidate.kind),
-                    "detail": candidate.detail,
-                    "sql_type": candidate.sql_type,
-                    "nullable": candidate.nullable,
-                })).collect::<Vec<_>>(),
-            }),
-            None => Value::Null,
-        },
-        SourceOp::Hover => match if bare {
-            analyzer::hover(sql, offset, dialect, options.schema)
-        } else {
-            locate::hover(&queries, offset, dialect, options.schema)
-        } {
-            Some(found) => json!({
-                "start": at(found.range.start),
-                "end": at(found.range.end),
-                "contents": found.contents,
-            }),
-            None => Value::Null,
-        },
-        SourceOp::Signature => {
-            match if bare {
-                analyzer::signature_help(sql, offset, dialect, options.schema)
-            } else {
-                locate::signature_help(&queries, offset, dialect, options.schema)
-            } {
-                Some(found) => json!({
-                    "signatures": found.signatures.iter().map(|signature| json!({
-                        "label": signature.label,
-                        "url": signature.url(),
-                        "parameters": signature.parameters.iter().map(|p| [p.label.0, p.label.1]).collect::<Vec<_>>(),
-                    })).collect::<Vec<_>>(),
-                    "active_signature": found.active_signature,
-                    "active_parameter": found.active_parameter.unwrap_or(found.signatures[found.active_signature].parameters.len()),
-                }),
-                None => Value::Null,
-            }
-        }
+        SourceOp::Analyze => analyze_json(&Analyzed {
+            diagnostics: check(&options, &schema),
+            request: &request,
+            dialect,
+            options: &options,
+            schema: &schema,
+            queries: &queries,
+            rules: &rules,
+            params: &params,
+            units: &units,
+        }),
+        SourceOp::Complete => cursor.complete(),
+        SourceOp::Hover => cursor.hover(),
+        SourceOp::Signature => cursor.signature(),
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
-        SourceOp::Query => query(sql, dialect, options.schema, &rules),
+        SourceOp::Query => query(cursor.sql, dialect, options.schema, &rules),
         SourceOp::Severities => json!({ "severities": Rule::ALL
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
@@ -365,6 +249,241 @@ pub fn run(request: &str) -> String {
         }
     };
     answer.to_string()
+}
+
+fn request_settings(request: &Request) -> Result<Settings, String> {
+    match &request.settings {
+        Some(table) => Ok(resolved(&routed(
+            table,
+            request.base.as_ref(),
+            request.file.as_ref(),
+        ))),
+        None => settings(&request.config),
+    }
+}
+
+struct Cursor<'a> {
+    bare: bool,
+    sql: &'a str,
+    sql_units: sqlty_python::utf16::Utf16,
+    units: &'a sqlty_python::utf16::Utf16,
+    offset: usize,
+    queries: &'a Queries<'a>,
+    dialect: &'a str,
+    schema: Option<&'a SchemaData>,
+}
+
+impl<'a> Cursor<'a> {
+    fn new(
+        request: &'a Request,
+        units: &'a sqlty_python::utf16::Utf16,
+        queries: &'a Queries<'a>,
+        schema: Option<&'a SchemaData>,
+        dialect: &'a str,
+    ) -> Self {
+        let bare = request.sql.is_some();
+        let sql = request.sql.as_deref().unwrap_or_default();
+        Cursor {
+            bare,
+            sql,
+            sql_units: sqlty_python::utf16::Utf16::new(sql),
+            units,
+            offset: byte_offset(if bare { sql } else { &request.source }, request.offset),
+            queries,
+            dialect,
+            schema,
+        }
+    }
+
+    fn at(&self, byte: usize) -> usize {
+        match self.bare {
+            true => self.sql_units.at(byte),
+            false => self.units.at(byte),
+        }
+    }
+
+    fn complete(&self) -> Value {
+        let (sql, offset, dialect, schema) = (self.sql, self.offset, self.dialect, self.schema);
+        let found = if self.bare {
+            Some(analyzer::complete(sql, offset, dialect, schema, 50))
+        } else {
+            locate::complete(self.queries, offset, dialect, schema, 50)
+        };
+        found.map_or(Value::Null, |found| {
+            completion_json(&found, |byte| self.at(byte))
+        })
+    }
+
+    fn hover(&self) -> Value {
+        let (sql, offset, dialect, schema) = (self.sql, self.offset, self.dialect, self.schema);
+        let found = if self.bare {
+            analyzer::hover(sql, offset, dialect, schema)
+        } else {
+            locate::hover(self.queries, offset, dialect, schema)
+        };
+        found.map_or(Value::Null, |found| {
+            json!({
+                "start": self.at(found.range.start),
+                "end": self.at(found.range.end),
+                "contents": found.contents,
+            })
+        })
+    }
+
+    fn signature(&self) -> Value {
+        let (sql, offset, dialect, schema) = (self.sql, self.offset, self.dialect, self.schema);
+        let found = if self.bare {
+            analyzer::signature_help(sql, offset, dialect, schema)
+        } else {
+            locate::signature_help(self.queries, offset, dialect, schema)
+        };
+        found.map_or(Value::Null, |found| signature_json(&found))
+    }
+}
+
+fn config_answer(request: &Request) -> String {
+    let path = request.path.as_str();
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match config::load(request.source.as_bytes(), name, path, request.required) {
+        Ok(found) => json!(found.map(|found| json!({ "config": found.table }))).to_string(),
+        Err(found) => json!({ "error": found.to_string() }).to_string(),
+    }
+}
+
+fn crashed_answer(
+    op: &SourceOp,
+    cause: &str,
+    rules: &RuleConfig,
+    source: &str,
+    units: &sqlty_python::utf16::Utf16,
+) -> String {
+    let found = check::crashed(cause, rules).diagnostics;
+    let found: Vec<_> = found.into_iter().map(|found| found.diagnostic).collect();
+    match op {
+        SourceOp::Analyze => json!({
+            "diagnostics": reported(&found, |byte| units.at(byte)),
+            "queries": [],
+            "highlights": [],
+            "rewritten": source,
+            "stripped": source,
+            "fixed": source,
+        })
+        .to_string(),
+        _ => json!({ "error": format!(
+            "sqlty crashed: {cause}; please report it at {}",
+            sqlty_python::report::issue_url(cause)
+        ) })
+        .to_string(),
+    }
+}
+
+fn load_schemas(
+    request: &Request,
+    types: &[(String, String)],
+    dialect: &str,
+    op: &SourceOp,
+) -> Result<(Option<Schema>, Option<Schema>), String> {
+    let overrides = match TypeOverrides::new(types, dialect) {
+        Ok(overrides) => overrides,
+        Err(found) => {
+            return Err(json!({ "error": format!("[tool.sqlty.types]: {found}") }).to_string())
+        }
+    };
+    let load = |text: &str, key: Option<&str>| {
+        cached(key.unwrap_or(text), dialect, types, || {
+            (!text.trim().is_empty()).then(|| match overrides.is_empty() {
+                true => load_schema_with_skipped(text, dialect).0,
+                false => load_schema_with_overrides(text, dialect, overrides.clone()).0,
+            })
+        })
+    };
+    let schema = load(&request.schema, request.schema_key.as_deref());
+    if request.schema_key.is_some() && schema.is_none() {
+        return Err(json!({ "need": "schema" }).to_string());
+    }
+    let before = matches!(op, SourceOp::Breaking)
+        .then(|| load(&request.before, None))
+        .flatten();
+    Ok((schema, before))
+}
+
+struct Analyzed<'a> {
+    diagnostics: Vec<Diagnostic>,
+    request: &'a Request,
+    dialect: &'a str,
+    options: &'a Options<'a>,
+    schema: &'a Option<Schema>,
+    queries: &'a Queries<'a>,
+    rules: &'a RuleConfig,
+    params: &'a dyn Fn(String) -> String,
+    units: &'a sqlty_python::utf16::Utf16,
+}
+
+fn analyze_json(analyzed: &Analyzed<'_>) -> Value {
+    let Analyzed {
+        diagnostics,
+        request,
+        dialect,
+        options,
+        schema,
+        queries,
+        rules,
+        params,
+        units,
+    } = analyzed;
+    let source = request.source.as_str();
+    let utf16 = |byte: usize| units.at(byte);
+    let schema_units = sqlty_python::utf16::Utf16::new(&request.schema);
+    let schema_diagnostics: Vec<Diagnostic> = schema
+        .as_deref()
+        .map(|loaded| check_schema(loaded, &[(request.schema.as_str(), rules)]))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    json!({
+    "diagnostics": reported(diagnostics, utf16),
+    "schema_diagnostics": reported(&schema_diagnostics, |byte| schema_units.at(byte)),
+    "queries": query_sites(source, &options.style, &[])
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == SiteKind::Query)
+        .map(|(line, _, sql)| described(line, &sql, dialect, options))
+        .collect::<Vec<_>>(),
+    "highlights": queries
+        .highlights(dialect, schema.as_deref())
+        .into_iter()
+        .map(|(range, kind)| json!([utf16(range.start), utf16(range.end), kind.token_type(), kind.modifiers()]))
+        .collect::<Vec<_>>(),
+    "rewritten": params(rewrite_source_with(source, options, false)),
+    "stripped": strip_source(source, &options.style),
+    "fixed": params(fix_module(source, Source::new(source, VERSION).as_ref(), options, rules, None, None)),
+    })
+}
+
+fn completion_json(found: &analyzer::Completions, at: impl Fn(usize) -> usize) -> Value {
+    json!({
+        "start": at(found.replace.start),
+        "end": at(found.replace.end),
+        "items": found.candidates.iter().map(|candidate| json!({
+            "label": candidate.label,
+            "kind": candidate_kind(candidate.kind),
+            "detail": candidate.detail,
+            "sql_type": candidate.sql_type,
+            "nullable": candidate.nullable,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn signature_json(found: &analyzer::SignatureHelp) -> Value {
+    json!({
+        "signatures": found.signatures.iter().map(|signature| json!({
+            "label": signature.label,
+            "url": signature.url(),
+            "parameters": signature.parameters.iter().map(|p| [p.label.0, p.label.1]).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "active_signature": found.active_signature,
+        "active_parameter": found.active_parameter.unwrap_or(found.signatures[found.active_signature].parameters.len()),
+    })
 }
 
 struct Settings {

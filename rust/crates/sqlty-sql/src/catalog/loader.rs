@@ -254,7 +254,6 @@ impl Loader {
         None
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn create_table(
         &mut self,
         create: &CreateTable,
@@ -266,33 +265,79 @@ impl Loader {
             return true;
         }
         let mut table = RawTable::default();
-        if self.postgres {
-            let mut sources: Vec<Vec<String>> = create
-                .inherits
-                .iter()
-                .flatten()
-                .map(|name| parts(name, self.dialect))
-                .collect();
-            sources.extend(
-                create
-                    .partition_of
-                    .as_ref()
-                    .map(|name| parts(name, self.dialect)),
-            );
-            for source in &sources {
-                let Some((parent, parent_table)) = self.table_of(source, path) else {
-                    return false;
-                };
-                if self.too_wide(table.columns.len() + parent_table.columns.len()) {
-                    self.give_up_as("limit", create, path);
-                    return true;
-                }
-                table.unknown |= parent_table.unknown;
-                merge_columns(&mut table.columns, parent_table.columns.clone());
-                self.inherited.insert(parent.clone());
-                table.parents.push(parent);
-            }
+        if let Some(done) = self.inherit_columns(&mut table, create, path) {
+            return done;
         }
+        if let Some(done) = self.copy_like_clause(&mut table, create, path) {
+            return done;
+        }
+        if let Some(done) = self.declare_columns(&mut table, create, likes, path) {
+            return done;
+        }
+        let loose_keys =
+            self.dialect == SqlDialect::Sqlite && create.sqlite_table_options.options.is_empty();
+        if loose_keys {
+            self.loosen_sqlite_keys(&mut table, create);
+        }
+        if self.name_checks(create, &table, likes) {
+            table.named_checks = Some(Box::default());
+        }
+        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+        self.apply_constraints(&mut table, create, bare, loose_keys);
+        self.collect_unique(&mut table, create);
+        if !has_other_engine(create) {
+            table.foreign_keys = self.declared_foreign_keys(create, &key, &table, path);
+        }
+        if create.query.is_none() && !table.columns.is_empty() {
+            self.define(&key, table_comment(create), false);
+            self.set_relation(key, Some(Rel::Table(table)));
+        }
+        true
+    }
+
+    fn inherit_columns(
+        &mut self,
+        table: &mut RawTable,
+        create: &CreateTable,
+        path: &[String],
+    ) -> Option<bool> {
+        if !self.postgres {
+            return None;
+        }
+        let mut sources: Vec<Vec<String>> = create
+            .inherits
+            .iter()
+            .flatten()
+            .map(|name| parts(name, self.dialect))
+            .collect();
+        sources.extend(
+            create
+                .partition_of
+                .as_ref()
+                .map(|name| parts(name, self.dialect)),
+        );
+        for source in &sources {
+            let Some((parent, parent_table)) = self.table_of(source, path) else {
+                return Some(false);
+            };
+            if self.too_wide(table.columns.len() + parent_table.columns.len()) {
+                self.give_up_as("limit", create, path);
+                return Some(true);
+            }
+            table.unknown |= parent_table.unknown;
+            merge_columns(&mut table.columns, parent_table.columns.clone());
+            self.inherited.insert(parent.clone());
+            table.parents.push(parent);
+        }
+        None
+    }
+
+    fn copy_like_clause(
+        &mut self,
+        table: &mut RawTable,
+        create: &CreateTable,
+        path: &[String],
+    ) -> Option<bool> {
         if let (
             true,
             Some(CreateTableLikeKind::Parenthesized(like) | CreateTableLikeKind::Plain(like)),
@@ -301,10 +346,18 @@ impl Loader {
             &create.like,
         ) {
             let source = parts(&like.name, self.dialect);
-            if let Some(done) = self.copy_like(&mut table, &source, create, path) {
-                return done;
-            }
+            return self.copy_like(table, &source, create, path);
         }
+        None
+    }
+
+    fn declare_columns(
+        &mut self,
+        table: &mut RawTable,
+        create: &CreateTable,
+        likes: &[Like],
+        path: &[String],
+    ) -> Option<bool> {
         let mut declared = Vec::with_capacity(create.columns.len());
         for column in &create.columns {
             let like = (!likes.is_empty())
@@ -313,8 +366,8 @@ impl Loader {
                 .map(|(_, source)| source);
             if let Some(source) = like {
                 merge_columns(&mut table.columns, declared.drain(..));
-                if let Some(done) = self.copy_like(&mut table, source, create, path) {
-                    return done;
+                if let Some(done) = self.copy_like(table, source, create, path) {
+                    return Some(done);
                 }
             } else if column.data_type != DataType::Unspecified
                 || self.dialect == SqlDialect::Sqlite
@@ -323,30 +376,33 @@ impl Loader {
             }
         }
         merge_columns(&mut table.columns, declared);
-        let loose_keys =
-            self.dialect == SqlDialect::Sqlite && create.sqlite_table_options.options.is_empty();
-        if loose_keys {
-            for def in &create.columns {
-                let keyed = def
-                    .options
-                    .iter()
-                    .any(|o| matches!(o.option, ColumnOption::PrimaryKey(_)));
-                let declared = def
-                    .options
-                    .iter()
-                    .any(|o| matches!(o.option, ColumnOption::NotNull));
-                let name = fold(&def.name, self.dialect);
-                let loose = keyed && !declared && !is_rowid_type(&def.data_type);
-                if let Some(column) = table
-                    .columns
-                    .iter_mut()
-                    .find(|c| c.name == name)
-                    .filter(|_| loose)
-                {
-                    column.not_null = false;
-                }
+        None
+    }
+
+    fn loosen_sqlite_keys(&self, table: &mut RawTable, create: &CreateTable) {
+        for def in &create.columns {
+            let keyed = def
+                .options
+                .iter()
+                .any(|o| matches!(o.option, ColumnOption::PrimaryKey(_)));
+            let declared = def
+                .options
+                .iter()
+                .any(|o| matches!(o.option, ColumnOption::NotNull));
+            let name = fold(&def.name, self.dialect);
+            let loose = keyed && !declared && !is_rowid_type(&def.data_type);
+            if let Some(column) = table
+                .columns
+                .iter_mut()
+                .find(|c| c.name == name)
+                .filter(|_| loose)
+            {
+                column.not_null = false;
             }
         }
+    }
+
+    fn name_checks(&self, create: &CreateTable, table: &RawTable, likes: &[Like]) -> bool {
         let last_column = create.columns.last().map(|c| c.name.span.start);
         let declared_first = create.constraints.iter().any(|c| match (c, last_column) {
             (TableConstraint::Check(check), Some(column)) => {
@@ -355,15 +411,20 @@ impl Loader {
             }
             _ => false,
         });
-        if self.postgres
+        self.postgres
             && table.parents.is_empty()
             && likes.is_empty()
             && create.like.is_none()
             && !declared_first
-        {
-            table.named_checks = Some(Box::default());
-        }
-        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+    }
+
+    fn apply_constraints(
+        &self,
+        table: &mut RawTable,
+        create: &CreateTable,
+        bare: &str,
+        loose_keys: bool,
+    ) {
         for def in &create.columns {
             for option in &def.options {
                 if let ColumnOption::Check(check) = &option.option {
@@ -372,7 +433,7 @@ impl Loader {
                         .extend(nonnull_groups(&check.expr, self.dialect));
                     table.checks.extend(discriminating(&check.expr));
                     let name = check.name.as_ref().or(option.name.as_ref());
-                    name_check(&mut table, bare, name, &check.expr, self.dialect);
+                    name_check(table, bare, name, &check.expr, self.dialect);
                 }
             }
         }
@@ -384,38 +445,42 @@ impl Loader {
                     .extend(nonnull_groups(&check.expr, self.dialect));
                 table.checks.extend(discriminating(&check.expr));
                 let name = check.name.as_ref();
-                name_check(&mut table, bare, name, &check.expr, self.dialect);
+                name_check(table, bare, name, &check.expr, self.dialect);
             }
-            if let TableConstraint::PrimaryKey(pk) = constraint {
-                if let ([key], SqlDialect::Sqlite) = (pk.columns.as_slice(), self.dialect) {
-                    if let Expr::Identifier(ident) = &key.column.expr {
-                        let name = fold(ident, self.dialect);
-                        if let Some(column) = table.columns.iter_mut().find(|c| c.name == name) {
-                            column.has_default |= is_rowid_type(&column.ty);
-                        }
+            let TableConstraint::PrimaryKey(pk) = constraint else {
+                continue;
+            };
+            if let ([key], SqlDialect::Sqlite) = (pk.columns.as_slice(), self.dialect) {
+                if let Expr::Identifier(ident) = &key.column.expr {
+                    let name = fold(ident, self.dialect);
+                    if let Some(column) = table.columns.iter_mut().find(|c| c.name == name) {
+                        column.has_default |= is_rowid_type(&column.ty);
                     }
                 }
-                if loose_keys
-                    && !(pk.columns.len() == 1
-                        && column_named(&table.columns, &pk.columns[0].column.expr, self.dialect)
-                            .is_some_and(|c| is_rowid_type(&c.ty)))
-                {
-                    for (position, index_column) in pk.columns.iter().enumerate() {
-                        mark_loose_primary_key(
-                            &mut table.columns,
-                            &index_column.column.expr,
-                            self.dialect,
-                            position,
-                        );
-                    }
-                    continue;
-                }
+            }
+            if loose_keys
+                && !(pk.columns.len() == 1
+                    && column_named(&table.columns, &pk.columns[0].column.expr, self.dialect)
+                        .is_some_and(|c| is_rowid_type(&c.ty)))
+            {
                 for (position, index_column) in pk.columns.iter().enumerate() {
-                    let expr = &index_column.column.expr;
-                    mark_primary_key(&mut table.columns, expr, self.dialect, position);
+                    mark_loose_primary_key(
+                        &mut table.columns,
+                        &index_column.column.expr,
+                        self.dialect,
+                        position,
+                    );
                 }
+                continue;
+            }
+            for (position, index_column) in pk.columns.iter().enumerate() {
+                let expr = &index_column.column.expr;
+                mark_primary_key(&mut table.columns, expr, self.dialect, position);
             }
         }
+    }
+
+    fn collect_unique(&self, table: &mut RawTable, create: &CreateTable) {
         for def in &create.columns {
             for option in &def.options {
                 if let ColumnOption::Unique(_) = option.option {
@@ -434,6 +499,15 @@ impl Loader {
                     .extend(unique_key(name, &unique.columns, self.dialect));
             }
         }
+    }
+
+    fn declared_foreign_keys(
+        &mut self,
+        create: &CreateTable,
+        key: &str,
+        table: &RawTable,
+        path: &[String],
+    ) -> Vec<RawForeignKey> {
         let column_keys = create.columns.iter().flat_map(|def| {
             def.options
                 .iter()
@@ -449,23 +523,10 @@ impl Loader {
                 TableConstraint::ForeignKey(fk) => Some((fk, fk.columns.clone())),
                 _ => None,
             });
-        let other_engine = matches!(&create.table_options, CreateTableOptions::Plain(options)
-            if options.iter().any(|option| matches!(option,
-                SqlOption::NamedParenthesizedList(list)
-                    if list.key.value.eq_ignore_ascii_case("engine")
-                        && list.name.as_ref().is_some_and(|name| !name.value.eq_ignore_ascii_case("innodb")))));
-        if !other_engine {
-            let declared: Vec<RawForeignKey> = column_keys
-                .chain(table_keys)
-                .map(|(fk, columns)| self.foreign_key(fk, &columns, &key, &table, path, true))
-                .collect();
-            table.foreign_keys = declared;
-        }
-        if create.query.is_none() && !table.columns.is_empty() {
-            self.define(&key, table_comment(create), false);
-            self.set_relation(key, Some(Rel::Table(table)));
-        }
-        true
+        column_keys
+            .chain(table_keys)
+            .map(|(fk, columns)| self.foreign_key(fk, &columns, key, table, path, true))
+            .collect()
     }
 
     pub(super) fn define(&mut self, key: &str, comment: Option<Box<str>>, keep: bool) {
@@ -980,6 +1041,14 @@ fn forget_values(column: &mut Column, dialect: SqlDialect) {
     if checkable && values::parse(python).is_some() {
         column.python_type = typed(sql.clone(), None, dialect).0;
     }
+}
+
+fn has_other_engine(create: &CreateTable) -> bool {
+    matches!(&create.table_options, CreateTableOptions::Plain(options)
+        if options.iter().any(|option| matches!(option,
+            SqlOption::NamedParenthesizedList(list)
+                if list.key.value.eq_ignore_ascii_case("engine")
+                    && list.name.as_ref().is_some_and(|name| !name.value.eq_ignore_ascii_case("innodb")))))
 }
 
 fn table_comment(create: &CreateTable) -> Option<Box<str>> {
