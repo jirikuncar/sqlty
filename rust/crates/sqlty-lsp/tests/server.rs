@@ -1,3 +1,13 @@
+//! The language server over in-memory connections: protocol in, protocol out, with a fake
+//! workspace.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a test fails on any unexpected answer"
+)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -9,11 +19,17 @@ use serde_json::{json, Value};
 
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
-use crate::{run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
+use sqlty_lsp::{
+    run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace, EXIT_GRACE,
+};
+
+fn uri(path: &Path) -> String {
+    url::Url::from_file_path(path).unwrap().to_string()
+}
 
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let mut sql = String::from(
-        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT, state TEXT CHECK (state IN ('open')));\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
+        "CREATE TABLE users (id INT NOT NULL, name TEXT);\nCREATE TABLE orders (id INT, user_id INT REFERENCES users (id), state TEXT CHECK (state IN ('open')));\nCREATE VIEW active AS SELECT id FROM users;\nCREATE FUNCTION greeting(name TEXT) RETURNS TEXT AS 'SELECT name' LANGUAGE sql;\nCOMMENT ON COLUMN users.name IS 'Shown on the profile';\n",
     );
     for i in 0..540 {
         sql += &format!("CREATE TABLE t{i} (id INT);\n");
@@ -26,6 +42,7 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 static RESUME: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static UNSTALL: AtomicBool = AtomicBool::new(false);
 
 struct Fake {
     root: PathBuf,
@@ -54,8 +71,11 @@ impl Workspace for Fake {
         while text.contains("pause") && !RESUME.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
         }
+        while text.contains("stall") && !UNSTALL.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         if text.contains("hang") {
-            std::thread::sleep(3 * crate::EXIT_GRACE);
+            std::thread::sleep(3 * EXIT_GRACE);
         }
         let severity = if text.contains("warned") {
             Severity::Warning
@@ -68,6 +88,16 @@ impl Workspace for Fake {
             "stale-type"
         };
         self.checked = text.to_string();
+        let inside = text.match_indices("mid").map(|(at, _)| Diagnostic {
+            rule: "stale-type".to_string(),
+            message: "mid-character".to_string(),
+            severity,
+            start: at - 1,
+            end: at + 3,
+            fix: Vec::new(),
+            source: None,
+            related: Vec::new(),
+        });
         Ok(text
             .match_indices("bad")
             .map(|(at, _)| Diagnostic {
@@ -99,6 +129,7 @@ impl Workspace for Fake {
                     .into_iter()
                     .collect(),
             })
+            .chain(inside)
             .collect())
     }
 
@@ -110,7 +141,12 @@ impl Workspace for Fake {
     }
 
     fn format(&mut self, _: &Path, text: &str) -> Result<String, String> {
-        Ok(text.replace("x=1", "x = 1"))
+        let text = text.replace("x=1", "x = 1");
+        Ok(if text.ends_with('\n') {
+            text
+        } else {
+            text + "\n"
+        })
     }
 
     fn rewrite(&mut self, _: &Path, text: &str) -> Result<String, String> {
@@ -504,7 +540,7 @@ fn a_running_check_does_not_hold_up_exit() {
     client.open("file:///work/q.py", "hang bad\n");
     let stopping = std::time::Instant::now();
     let rest = client.shutdown();
-    assert!(stopping.elapsed() < 2 * crate::EXIT_GRACE);
+    assert!(stopping.elapsed() < 2 * EXIT_GRACE);
     assert!(
         !rest
             .iter()
@@ -565,15 +601,15 @@ fn breaking_changes_in_files_that_are_not_open_are_published() {
     let root = std::env::temp_dir().join(format!("sqlty-lsp-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("old.py"), "q = bio\n").unwrap();
-    let folder = crate::uri::from_path(&root).unwrap();
-    let old = crate::uri::from_path(&root.join("old.py")).unwrap();
+    let folder = uri(&root);
+    let old = uri(&root.join("old.py"));
     let options = json!({"breaking": {"against": "main", "direction": "both"}});
     let mut client = Client::with(
         &json!({}),
         &json!([{"uri": folder, "name": "work"}]),
         &options,
     );
-    let new = crate::uri::from_path(&root.join("new.py")).unwrap();
+    let new = uri(&root.join("new.py"));
     let published = client.open_checked(new.as_str(), "ok\n");
     assert_eq!(published["uri"], old.as_str());
     let diagnostic = &published["diagnostics"][0];
@@ -602,7 +638,7 @@ fn breaking_changes_in_files_that_are_not_open_are_published() {
 
     client.notify(
         "workspace/didChangeWatchedFiles",
-        json!({"changes": [{"uri": crate::uri::from_path(&root.join("schema.sql")).unwrap(), "type": 2}]}),
+        json!({"changes": [{"uri": uri(&root.join("schema.sql")), "type": 2}]}),
     );
     let reloaded = loop {
         let published = client.notification("textDocument/publishDiagnostics");
@@ -1295,19 +1331,19 @@ fn breaking_changes_gone_after_a_reload_are_cleared_unless_open() {
     let root = std::env::temp_dir().join(format!("sqlty-lsp-once-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("old.py"), "q = bio\n").unwrap();
-    let folder = crate::uri::from_path(&root).unwrap();
-    let old = crate::uri::from_path(&root.join("old.py")).unwrap();
+    let folder = uri(&root);
+    let old = uri(&root.join("old.py"));
     let mut client = Client::with(
         &json!({}),
         &json!([{"uri": folder, "name": "work"}]),
         &json!({"breaking": {"against": "once"}}),
     );
-    let new = crate::uri::from_path(&root.join("new.py")).unwrap();
+    let new = uri(&root.join("new.py"));
     let published = client.open_checked(new.as_str(), "ok\n");
     assert_eq!(published["uri"], old.as_str());
     client.notify(
         "workspace/didChangeWatchedFiles",
-        json!({"changes": [{"uri": crate::uri::from_path(&root.join("schema.sql")).unwrap(), "type": 2}]}),
+        json!({"changes": [{"uri": uri(&root.join("schema.sql")), "type": 2}]}),
     );
     let cleared = loop {
         let published = client.notification("textDocument/publishDiagnostics");
@@ -1363,8 +1399,8 @@ fn an_open_file_keeps_its_own_breaking_changes() {
     let root = std::env::temp_dir().join(format!("sqlty-lsp-open-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("old.py"), "q = bio\n").unwrap();
-    let folder = crate::uri::from_path(&root).unwrap();
-    let old = crate::uri::from_path(&root.join("old.py")).unwrap();
+    let folder = uri(&root);
+    let old = uri(&root.join("old.py"));
     let mut client = Client::with(
         &json!({}),
         &json!([{"uri": folder, "name": "work"}]),
@@ -1379,9 +1415,9 @@ fn an_open_file_keeps_its_own_breaking_changes() {
 
 #[test]
 fn stdio_serves_standard_input_and_output() {
-    const NAME: &str = "tests::stdio_serves_standard_input_and_output";
+    const NAME: &str = "stdio_serves_standard_input_and_output";
     if std::env::var_os("SQLTY_LSP_STDIO").is_some() {
-        crate::stdio(|_: &Path, _: &Settings| Ok(Plain)).unwrap();
+        sqlty_lsp::stdio(|_: &Path, _: &Settings| Ok(Plain)).unwrap();
         return;
     }
     let mut server = std::process::Command::new(std::env::current_exe().unwrap())
@@ -1409,4 +1445,193 @@ fn stdio_serves_standard_input_and_output() {
     let output = server.wait_with_output().unwrap();
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains(r#""id":2,"result":null"#));
+}
+
+#[test]
+fn views_ctes_joins_and_functions_have_their_own_kinds_and_details() {
+    let mut client = Client::start(&json!({}));
+    let text = "t = \"--sql\\nSELECT * FROM user\"\n\
+                q = \"--sql\\nSELECT * FROM active\"\n\
+                r = \"--sql\\nWITH c AS (SELECT 1 AS a) SELECT * FROM c\"\n\
+                s = \"--sql\\nSELECT * FROM orders o JOIN us\"\n\
+                f = \"--sql\\nSELECT uppe\"\n\
+                g = \"--sql\\nSELECT greet\"\n";
+    client.open_checked("file:///work/q.py", text);
+    let mut found = Vec::new();
+    for (line, character) in [(0, 27), (1, 29), (2, 53), (3, 40), (4, 22), (5, 23)] {
+        let list = client.complete("file:///work/q.py", line, character);
+        let item = list["items"][0].clone();
+        let resolved = client.request("completionItem/resolve", item.clone());
+        found.push((
+            item["label"].clone(),
+            item["kind"].clone(),
+            item["textEdit"]["newText"].clone(),
+            resolved["detail"].clone(),
+        ));
+    }
+    assert_eq!(
+        found,
+        [
+            (
+                json!("users"),
+                json!(22),
+                json!("users"),
+                json!("table in public")
+            ),
+            (
+                json!("active"),
+                json!(22),
+                json!("active"),
+                json!("view in public")
+            ),
+            (json!("c"), json!(9), json!("c"), json!("CTE of the query")),
+            (
+                json!("users ON users.id = o.user_id"),
+                json!(22),
+                json!("users ON users.id = o.user_id"),
+                json!("join on a foreign key in public")
+            ),
+            (
+                json!("upper"),
+                json!(3),
+                json!("upper("),
+                json!("upper(text) -> text (+2 more)")
+            ),
+            (
+                json!("greeting"),
+                json!(3),
+                json!("greeting("),
+                json!("function in public")
+            ),
+        ]
+    );
+    client.shutdown();
+}
+
+#[test]
+fn an_item_without_data_resolves_to_itself() {
+    let mut client = Client::start(&json!({}));
+    let item = json!({"label": "x", "detail": "y"});
+    assert_eq!(client.request("completionItem/resolve", item.clone()), item);
+    client.shutdown();
+}
+
+#[test]
+fn positions_count_units_of_the_agreed_encoding() {
+    let text = "\u{e9} = 1\nx = '\u{1d11e}' + bad\n";
+    for (capabilities, character) in [(json!({}), 11), (utf8(), 13)] {
+        let mut client = Client::start(&capabilities);
+        let published = client.open_checked("file:///work/q.py", text);
+        assert_eq!(
+            published["diagnostics"][0]["range"]["start"],
+            json!({"line": 1, "character": character})
+        );
+        let range =
+            json!({"start": {"line": 9, "character": 0}, "end": {"line": 9, "character": 0}});
+        let params = json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range, "context": {"diagnostics": [], "only": ["source.fixAll"]}});
+        let actions = client.request("textDocument/codeAction", params);
+        let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
+        assert_eq!(edit["range"]["start"]["character"], character);
+        client.shutdown();
+    }
+}
+
+#[test]
+fn a_format_edit_replaces_only_the_changed_span() {
+    let mut client = Client::start(&json!({}));
+    let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}});
+    let mut edit = |text: &str| {
+        client.open_checked("file:///work/q.py", text);
+        let params = json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range, "context": {"diagnostics": [], "only": ["source.format"]}});
+        let actions = client.request("textDocument/codeAction", params);
+        let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
+        (edit["newText"].clone(), edit["range"].clone())
+    };
+    let at = |character| json!({"line": 0, "character": character});
+    assert_eq!(
+        edit("x=1\n"),
+        (json!(" = "), json!({"start": at(1), "end": at(2)}))
+    );
+    assert_eq!(
+        edit("y"),
+        (json!("\n"), json!({"start": at(1), "end": at(1)})),
+        "only appended"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_path_with_spaces_round_trips_and_an_untitled_buffer_has_none() {
+    let mut client = Client::start(&json!({}));
+    let path = std::env::temp_dir().join("a dir").join("\u{fc}.py");
+    let file = uri(&path);
+    assert!(file.contains("a%20dir/%C3%BC.py"), "{file}");
+    let published = client.open_checked(&file, "ab bad\n");
+    assert_eq!(published["uri"], file.as_str());
+    let crashed = path.with_file_name("crash.py");
+    client.open(&uri(&crashed), "crash\n");
+    let logged = client.notification("window/logMessage");
+    assert_eq!(
+        logged["message"],
+        format!("sqlty: checking {}: Traceback: crash", crashed.display())
+    );
+    client.open("untitled:Untitled-1", "bad\n");
+    let params = json!({"textDocument": {"uri": file}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "context": {"diagnostics": [], "only": ["source.fixAll"]}});
+    let actions = client.request("textDocument/codeAction", params);
+    assert_eq!(
+        actions[0]["edit"]["documentChanges"][0]["edits"][0]["newText"],
+        "goo"
+    );
+    let untitled = json!({"textDocument": {"uri": "untitled:Untitled-1"}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "context": {"diagnostics": [], "only": ["source.fixAll"]}});
+    assert_eq!(
+        client.request("textDocument/codeAction", untitled),
+        json!([])
+    );
+    client.shutdown();
+}
+
+#[test]
+fn helper_strings_follow_an_edit_and_are_dropped_with_it() {
+    let mut client = Client::start(&json!({}));
+    let text = "run(\"SELECT * FROM us\")\nrun(\"SELECT * FROM us\")\n";
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, text);
+    client.change(uri, 2, &format!("# stall\n{text}"));
+    assert_eq!(labels(&client.complete(uri, 1, 21)), json!(["users"]));
+    assert_eq!(labels(&client.complete(uri, 2, 21)), json!(["users"]));
+    client.change(uri, 3, &format!("# stall\n# note\n{text}"));
+    assert_eq!(labels(&client.complete(uri, 2, 21)), json!(["users"]));
+    assert_eq!(labels(&client.complete(uri, 3, 21)), json!(["users"]));
+    client.change(uri, 4, "# stall\nrun(1)\nrun(\"SELECT * FROM us\")\n");
+    assert_eq!(client.complete(uri, 1, 5), Value::Null);
+    assert_eq!(labels(&client.complete(uri, 2, 21)), json!(["users"]));
+    UNSTALL.store(true, Ordering::SeqCst);
+    client.shutdown();
+}
+
+#[test]
+fn a_span_inside_a_character_is_reported_at_the_character() {
+    let mut client = Client::start(&json!({}));
+    let published = client.open_checked("file:///work/q.py", "\u{e9}mid\n");
+    assert_eq!(
+        published["diagnostics"][0]["range"],
+        json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 4}})
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_cursor_past_the_last_line_or_after_wide_characters_is_located() {
+    let uri = "file:///work/q.py";
+    let text = "q = \"--sql\\nSELECT \u{e9}, u. FROM users u\"\n";
+    for (capabilities, character) in [(json!({}), 24), (utf8(), 25)] {
+        let mut client = Client::start(&capabilities);
+        client.open_checked(uri, text);
+        assert_eq!(
+            labels(&client.complete(uri, 0, character)),
+            json!(["id", "name"])
+        );
+        assert_eq!(client.complete(uri, 99, 0), Value::Null);
+        client.shutdown();
+    }
 }
