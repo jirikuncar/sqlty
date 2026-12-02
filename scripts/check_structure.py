@@ -155,6 +155,17 @@ def production(path: str) -> bool:
     return len(pieces) > 3 and pieces[2] == "src" and not path.endswith("build.rs")
 
 
+def attributes(text: list[str], start: int) -> str:
+    first = start
+    while (
+        first > 0
+        and text[first - 1].strip()
+        and not text[first - 1].rstrip().endswith((";", "{", "}"))
+    ):
+        first -= 1
+    return " ".join(text[first : start + 1])
+
+
 @dataclass
 class Facts:
     uses: set[tuple[str, str, str, str]]
@@ -184,8 +195,7 @@ def collect(root: str, documents: list[Document]) -> Facts:
                 continue
             crate, module, _ = found
             start = occ.span[0] if occ.span else occ.line
-            attributes = " ".join(text[max(0, start - 3) : start + 1])
-            if TEST_MODULE.search(module) or "cfg(test)" in attributes:
+            if TEST_MODULE.search(module) or "cfg(test)" in attributes(text, start):
                 tested.add(occ.symbol)
             else:
                 home[occ.symbol] = (crate, module)

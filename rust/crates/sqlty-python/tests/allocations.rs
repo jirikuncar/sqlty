@@ -1,5 +1,5 @@
-//! Allocations of one module's check, counted on this thread, may only fall: a rise is a copy
-//! or a store on the hot path.
+//! Allocations of one module's check, counted on this thread, are recorded: a rise is a copy or
+//! a store on the hot path, a fall lowers the record.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -66,7 +66,7 @@ EMAILS = \"--sql\\nSELECT email FROM users WHERE name = %(name)s\"
 ";
 
 #[test]
-fn checking_a_module_allocates_no_more_than_on_main() {
+fn checking_a_module_allocates_its_recorded_count() {
     let schema = load_schema_with_skipped(SCHEMA, "postgres").0;
     let options = Options::new("postgres", Some(&*schema), None, false).expect("options");
     let rules = RuleConfig::from_overrides(None).expect("rules");
@@ -92,5 +92,5 @@ fn checking_a_module_allocates_no_more_than_on_main() {
     };
     check();
     let found = allocations(check);
-    assert!(found <= 712, "{found} allocations, 712 allowed");
+    assert_eq!(found, 712, "allocations of a module check");
 }

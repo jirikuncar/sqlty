@@ -1,5 +1,5 @@
-//! Allocations of one query's typing, counted on this thread, may only fall: a rise is a copy
-//! or a store on the hot path.
+//! Allocations of one query's typing, counted on this thread, are recorded: a rise is a copy or a
+//! store on the hot path, a fall lowers the record.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -42,7 +42,7 @@ const SCHEMA: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL
 CREATE TABLE orders (id INT PRIMARY KEY, user_id INT NOT NULL REFERENCES users (id), total NUMERIC);";
 
 #[test]
-fn typing_a_query_allocates_no_more_than_on_main() {
+fn typing_a_query_allocates_its_recorded_count() {
     let schema = load_schema_with_skipped(SCHEMA, "postgres").0;
     let cases = [
         ("SELECT id, name FROM users WHERE id = $1", 225),
@@ -65,6 +65,9 @@ fn typing_a_query_allocates_no_more_than_on_main() {
             )
         })
         .collect();
-    let risen: Vec<_> = found.iter().filter(|(n, most)| n > most).collect();
-    assert!(risen.is_empty(), "allocations (found, allowed): {found:?}");
+    let changed: Vec<_> = found.iter().filter(|(n, most)| n != most).collect();
+    assert!(
+        changed.is_empty(),
+        "allocations (found, recorded): {found:?}"
+    );
 }

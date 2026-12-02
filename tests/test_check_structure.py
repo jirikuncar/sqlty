@@ -124,3 +124,31 @@ def test_peers_may_use_each_other_and_unlisted_modules_fail(tmp_path: Path) -> N
 
 def test_every_crate_depends_only_on_the_crates_it_lists() -> None:
     assert check_structure.crate_edges(tomllib.loads(check_structure.CONFIG.read_text())) == []
+
+
+def test_only_the_items_own_attributes_make_it_test_code(tmp_path: Path) -> None:
+    scip = index(
+        tmp_path,
+        {
+            "crates/sqlty-x/src/a.rs": (
+                "fn f() {}\n",
+                [occurrence("a/f().", 0, definition=True, span=(0, 0))],
+                {"a/f().": FUNCTION},
+            ),
+            "crates/sqlty-x/src/b.rs": (
+                "#[cfg(test)]\nuse std::fmt;\n\nfn g() {\n    f();\n}\n#[cfg(test)]\nfn t() {\n    f();\n}\n",
+                [
+                    occurrence("b/g().", 3, definition=True, span=(3, 5)),
+                    occurrence("a/f().", 4),
+                    occurrence("b/t().", 7, definition=True, span=(7, 9)),
+                    occurrence("a/f().", 8),
+                ],
+                {"b/g().": FUNCTION, "b/t().": FUNCTION},
+            ),
+        },
+    )
+    root, documents = check_structure.read_index(scip)
+    found, _ = check_structure.violations(
+        check_structure.collect(root, documents), tomllib.loads('[layers]\nsqlty-x = ["a", "b"]\n')
+    )
+    assert found == {"sqlty-x: b -> a: a/f()."}

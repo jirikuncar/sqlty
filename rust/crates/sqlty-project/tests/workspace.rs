@@ -664,7 +664,7 @@ impl Files for Counted {
 }
 
 #[test]
-fn a_check_reads_each_file_once() {
+fn a_check_reads_no_file_twice_but_pyproject_toml() {
     let counted = Arc::new(Counted {
         tree: Tree(
             COMMAND
