@@ -243,11 +243,11 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     if table.get("row-style").is_some_and(|style| {
         !style
             .as_str()
-            .is_some_and(|style| crate::row_types::RowStyle::parse(style).is_some())
+            .is_some_and(|style| crate::options::RowStyle::parse(style).is_some())
     }) {
         return fail(format!(
             "[tool.sqlty] row-style must be one of: {}",
-            crate::row_types::RowStyle::NAMES.join(", ")
+            crate::options::RowStyle::NAMES.join(", ")
         ));
     }
     if table
@@ -276,9 +276,9 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
         }
     }
     if let Some(format) = table.get("query-format") {
-        let names = crate::queries::Format::NAMES;
+        let names = crate::options::Format::NAMES;
         match format.as_str() {
-            Some(name) if name.parse::<crate::queries::Format>().is_ok() => {}
+            Some(name) if name.parse::<crate::options::Format>().is_ok() => {}
             Some(name) => {
                 return fail(format!(
                     "[tool.sqlty] unknown query-format '{name}'{}; expected one of: {}",

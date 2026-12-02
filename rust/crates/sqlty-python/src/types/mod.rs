@@ -11,6 +11,7 @@
 //!
 //! Any other name is unknown, and a field of unknown type is never reported.
 
+pub mod aliases;
 pub mod compat;
 pub mod extract;
 pub mod generic;

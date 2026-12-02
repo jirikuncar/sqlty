@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use ruff_python_ast::{Expr, ExprCall};
 
-use crate::arg_types::{Project, SourceTypes};
 use crate::scopes::Scan;
+use crate::source_types::{Project, SourceTypes};
 use crate::types::symbols::Source;
 
 /// A parsed module and, once something asks, the one [`Scan`] of its tree.

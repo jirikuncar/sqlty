@@ -18,7 +18,6 @@
 //! stays where it is in the file.
 
 use std::ops::Range;
-use std::str::FromStr;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -26,46 +25,13 @@ use sqlty_sql::analyzer::{
     self, database_name, parse, route_named, statement_ranges, unknown_named,
 };
 
-use crate::checker::{star_finding, unparsed_message, Diagnostic, Related};
+use crate::checker::{star_finding, unparsed_message};
+use crate::diagnostic::{Diagnostic, Related};
+use crate::lines::Lines;
+pub use crate::options::Format;
 use crate::options::Options;
-use crate::rewriter::LineIndex;
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::suppress::{apply_sql, sql_ignores};
-
-/// How a `.sql` file names its queries (`query-format`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    /// The format of each file's first header; `File` when it has none.
-    Auto,
-    /// `-- name: get-user^`.
-    Aiosql,
-    /// `-- name: GetUser :one`.
-    Sqlc,
-    /// `-- :name get_user :one`.
-    Pugsql,
-    /// No header: one query, named after the file.
-    File,
-}
-
-impl Format {
-    /// The `query-format` values.
-    pub const NAMES: [&'static str; 5] = ["auto", "aiosql", "sqlc", "pugsql", "file"];
-}
-
-impl FromStr for Format {
-    type Err = ();
-
-    fn from_str(name: &str) -> Result<Self, ()> {
-        Ok(match name {
-            "auto" => Format::Auto,
-            "aiosql" => Format::Aiosql,
-            "sqlc" => Format::Sqlc,
-            "pugsql" => Format::Pugsql,
-            "file" => Format::File,
-            _ => return Err(()),
-        })
-    }
-}
 
 /// A query of a `.sql` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -299,7 +265,7 @@ pub fn check_queries(
         None => (options.dialect.name(), None),
     };
     let mut found = Vec::new();
-    let lines = LineIndex::new(source);
+    let lines = Lines::new(source);
     let mut report =
         |rule: Rule, message: String, span: Range<usize>, related: Vec<(Range<usize>, String)>| {
             if rules.is_enabled(rule) {
@@ -307,14 +273,14 @@ pub fn check_queries(
                     rule,
                     message,
                     severity: rules.severity(rule),
-                    line: lines.line_at(span.start),
+                    line: lines.line(span.start),
                     span,
                     fix: Vec::new(),
                     related: related
                         .into_iter()
                         .map(|(span, message)| Related {
                             message,
-                            line: lines.line_at(span.start),
+                            line: lines.line(span.start),
                             span,
                         })
                         .collect(),

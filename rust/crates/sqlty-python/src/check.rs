@@ -15,23 +15,22 @@ use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
 
 use crate::analyses::Analyses;
-use crate::arg_types::Project;
 use crate::calls::{helper_calls_in, is_marked, Call};
-use crate::checker::{self, Diagnostic};
+use crate::chars::is_word;
+use crate::checker;
+use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
-use crate::rewriter::ImportStyle;
-use crate::rows::Reported;
+use crate::options::{may_wrap, ImportStyle};
 use crate::rows::{
-    alias_target, row_queries, row_shape, value_diagnostics, Check, Found, RowQuery, RowShape,
-    Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
-use crate::types::generic::is_word;
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
@@ -148,14 +147,6 @@ fn may_need_lexing(text: &str, wrapper: &str) -> bool {
         sqlty_sql::regex(&format!("(?i)-{gap}-{gap}s{gap}q{gap}l"))
     });
     text.contains(&format!("{wrapper}[")) || text.contains("UNTYPED") || MARKER.is_match(text)
-}
-
-pub(crate) fn may_wrap(text: &str, import_line: &str) -> bool {
-    let name = import_line
-        .trim()
-        .strip_prefix("from sqlty import SQL as ")
-        .map_or("SQL", str::trim);
-    text.contains(name)
 }
 
 fn names_params(text: &str, wrapper: &str) -> bool {

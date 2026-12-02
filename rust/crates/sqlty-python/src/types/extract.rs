@@ -10,8 +10,8 @@ use ruff_text_size::Ranged;
 use super::info::{Annotation, Dict, Kind, TypeInfo};
 use super::pydantic::{is_strict_name, Known};
 use super::resolve::{
-    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, TypingAliases,
-    QUALIFIERS,
+    classify, get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver,
+    TypingAliases, QUALIFIERS,
 };
 use super::stdlib::{stdlib_class, Version};
 use super::symbols::{Index, ModuleTypes, Source};
@@ -159,36 +159,6 @@ pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
         }
     }
     Vec::new()
-}
-
-/// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
-/// holds are `TypedDict`s too, and of `models` models; `None` for a class that is no row.
-pub fn classify<'e>(
-    bases: impl IntoIterator<Item = &'e Expr>,
-    aliases: &Aliases,
-    typeddicts: &dyn Fn(&str) -> bool,
-    models: &dyn Fn(&str) -> bool,
-) -> Option<Kind> {
-    for base in bases {
-        let name = get_name(base).map(|name| aliases.get(name).map_or(name, String::as_str));
-        let bare = match base {
-            Expr::Name(name) => Some(name.id.as_str()),
-            _ => None,
-        };
-        if name == Some("TypedDict") || bare.is_some_and(typeddicts) {
-            return Some(Kind::TypedDict);
-        }
-        if name == Some("NamedTuple") {
-            return Some(Kind::NamedTuple);
-        }
-        if name == Some("BaseModel") || bare.is_some_and(models) {
-            return Some(Kind::BaseModel);
-        }
-        if name == Some("Protocol") {
-            return Some(Kind::Protocol);
-        }
-    }
-    None
 }
 
 fn is_dataclass(decorator: &Expr, imports: &Table) -> bool {

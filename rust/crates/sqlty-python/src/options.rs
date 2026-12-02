@@ -3,8 +3,8 @@
 use sqlty_sql::analyzer::SchemaData;
 pub use sqlty_sql::{Dialect, UnknownDialect};
 
-use crate::rewriter::ImportStyle;
 use crate::rules::RuleConfigError;
+use std::str::FromStr;
 
 /// A setting the caller passed that sqlty does not support.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -18,7 +18,7 @@ pub enum ConfigError {
     /// The dialect is not one sqlty knows.
     #[error(transparent)]
     Dialect(#[from] UnknownDialect),
-    /// The `query-format` setting is not one of [`Format::NAMES`](crate::queries::Format::NAMES).
+    /// The `query-format` setting is not one of [`Format::NAMES`].
     #[error("unknown query-format '{0}'; expected one of: auto, aiosql, sqlc, pugsql, file")]
     QueryFormat(String),
 }
@@ -50,5 +50,160 @@ impl<'a> Options<'a> {
             style: ImportStyle::parse(import_style)?,
             untyped,
         })
+    }
+}
+
+pub(crate) fn may_wrap(text: &str, import_line: &str) -> bool {
+    let name = import_line
+        .trim()
+        .strip_prefix("from sqlty import SQL as ")
+        .map_or("SQL", str::trim);
+    text.contains(name)
+}
+
+/// How a `.sql` file names its queries (`query-format`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// The format of each file's first header; `File` when it has none.
+    Auto,
+    /// `-- name: get-user^`.
+    Aiosql,
+    /// `-- name: GetUser :one`.
+    Sqlc,
+    /// `-- :name get_user :one`.
+    Pugsql,
+    /// No header: one query, named after the file.
+    File,
+}
+
+impl Format {
+    /// The `query-format` values.
+    pub const NAMES: [&'static str; 5] = ["auto", "aiosql", "sqlc", "pugsql", "file"];
+}
+
+impl FromStr for Format {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, ()> {
+        Ok(match name {
+            "auto" => Format::Auto,
+            "aiosql" => Format::Aiosql,
+            "sqlc" => Format::Sqlc,
+            "pugsql" => Format::Pugsql,
+            "file" => Format::File,
+            _ => return Err(()),
+        })
+    }
+}
+
+/// The `row-style` setting: what a row of a query is written as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowStyle {
+    /// `SQL[tuple[...]]`, the default.
+    #[default]
+    Tuple,
+    /// A `typing.NamedTuple` class.
+    NamedTuple,
+    /// A `typing.TypedDict` class.
+    TypedDict,
+    /// A `@dataclasses.dataclass` class.
+    Dataclass,
+    /// A `pydantic.BaseModel` class.
+    Pydantic,
+}
+
+impl RowStyle {
+    /// The values `row-style` takes.
+    pub const NAMES: [&str; 5] = ["tuple", "namedtuple", "typeddict", "dataclass", "pydantic"];
+
+    /// The style a `row-style` value names.
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "tuple" => Self::Tuple,
+            "namedtuple" => Self::NamedTuple,
+            "typeddict" => Self::TypedDict,
+            "dataclass" => Self::Dataclass,
+            "pydantic" => Self::Pydantic,
+            _ => return None,
+        })
+    }
+
+    /// The `row-style` value that names this style.
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+}
+
+/// Parsed `import-style`: the import line to inject and the `[T](...)` wrapper prefix.
+///
+/// `from sqlty import SQL` -> `SQL`, `from sqlty import SQL as Q` -> `Q`,
+/// `import sqlty` -> `sqlty.SQL`, `import sqlty as sy` -> `sy.SQL`.
+pub struct ImportStyle {
+    /// The import statement `rewrite` adds (and `strip` removes).
+    pub import_line: String,
+    /// The name the wrapper is called by in the source, such as `SQL` or `sqlty.SQL`.
+    pub wrapper_name: String,
+}
+
+impl Default for ImportStyle {
+    fn default() -> Self {
+        ImportStyle {
+            import_line: "from sqlty import SQL".to_string(),
+            wrapper_name: "SQL".to_string(),
+        }
+    }
+}
+
+impl ImportStyle {
+    /// Read the `import-style` setting; `None` or empty is `from sqlty import SQL`.
+    pub fn parse(style: Option<&str>) -> Result<Self, ConfigError> {
+        let Some(style) = style.map(str::trim).filter(|style| !style.is_empty()) else {
+            return Ok(Self::default());
+        };
+        let wrapper_name = if style == "from sqlty import SQL" {
+            "SQL".to_string()
+        } else if let Some(alias) = style.strip_prefix("from sqlty import SQL as ") {
+            alias.trim().to_string()
+        } else if style == "import sqlty" {
+            "sqlty.SQL".to_string()
+        } else if let Some(alias) = style.strip_prefix("import sqlty as ") {
+            format!("{}.SQL", alias.trim())
+        } else {
+            return Err(ConfigError::ImportStyle(style.to_string()));
+        };
+        Ok(ImportStyle {
+            import_line: style.to_string(),
+            wrapper_name,
+        })
+    }
+
+    pub(crate) fn untyped_name(&self) -> String {
+        match self.wrapper_name.rsplit_once('.') {
+            Some((module, _)) => format!("{module}.UNTYPED"),
+            None => "UNTYPED".to_string(),
+        }
+    }
+
+    pub(crate) fn template_name(&self) -> String {
+        template_wrapper(&self.wrapper_name)
+    }
+
+    pub(crate) fn template_import(&self) -> Option<&'static str> {
+        (!self.wrapper_name.contains('.')).then_some("from sqlty import SQLTemplate")
+    }
+
+    pub(crate) fn untyped_import(&self) -> Option<&'static str> {
+        (!self.wrapper_name.contains('.')).then_some("from sqlty import UNTYPED")
+    }
+
+    pub(crate) fn no_params_import(&self) -> Option<&'static str> {
+        (!self.wrapper_name.contains('.')).then_some("from sqlty import NoParams")
+    }
+}
+
+pub(crate) fn template_wrapper(wrapper: &str) -> String {
+    match wrapper.rsplit_once('.') {
+        Some((module, _)) => format!("{module}.SQLTemplate"),
+        None => "SQLTemplate".to_string(),
     }
 }

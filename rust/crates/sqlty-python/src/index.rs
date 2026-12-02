@@ -11,80 +11,17 @@ use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::Expr;
 
-use crate::calls::{definitions, helper, index_functions, parameter_names, rank, Helper, Kind};
-use crate::frozen::{Frozen, Table};
-use crate::module::Import;
+use crate::frozen::Table;
+use crate::helper_defs::{
+    definitions, helper, index_functions, parameter_names, rank, Helper, Kind,
+};
+pub use crate::imports::{imports_of, module_of, Functions, Targets};
 use crate::types::extract::extract_type_definitions;
 use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::stdlib::Version;
 use crate::types::symbols::{Index, ModuleTypes, RowType, Source};
 use crate::types::ty::Ty;
-
-/// Local names bound to imported names `(module, name)`.
-pub type Functions = Frozen<(String, String)>;
-/// What `imports_of` gives: the functions, and the modules by local name.
-pub type Targets = (Functions, Table);
-
-/// The local names `entries` bind to imported functions `(module, name)` and to modules,
-/// which tell what a call of the module `module` reaches in another; relative imports are
-/// left out when `module` is `None`.
-pub fn imports_of(entries: &[Import], module: Option<&str>) -> Targets {
-    let mut functions = Vec::new();
-    let mut modules = Vec::new();
-    let package = module.map_or("", |module| {
-        module.rsplit_once('.').map_or("", |(package, _)| package)
-    });
-    for import in entries {
-        let Some(base) = &import.module else {
-            modules.push((import.local.clone(), import.original.clone()));
-            continue;
-        };
-        let mut base = base.clone();
-        if import.level != 0 {
-            if module.is_none() {
-                continue;
-            }
-            let parts: Vec<&str> = if package.is_empty() {
-                Vec::new()
-            } else {
-                package.split('.').collect()
-            };
-            let up = import.level as usize - 1;
-            if up > parts.len() {
-                continue;
-            }
-            let mut parts: Vec<&str> = parts[..parts.len() - up].to_vec();
-            if !base.is_empty() {
-                parts.push(&base);
-            }
-            base = parts.join(".");
-        }
-        modules.push((
-            import.local.clone(),
-            if base.is_empty() {
-                import.original.clone()
-            } else {
-                format!("{base}.{}", import.original)
-            },
-        ));
-        functions.push((import.local.clone(), (base, import.original.clone())));
-    }
-    (
-        functions.into_iter().collect(),
-        modules.into_iter().collect(),
-    )
-}
-
-/// The module a dotted prefix names, through the modules `modules` binds.
-pub fn module_of(prefix: &str, modules: &Table) -> String {
-    let (head, rest) = prefix.split_once('.').unwrap_or((prefix, ""));
-    match modules.get(head) {
-        Some(module) if rest.is_empty() => module.clone(),
-        Some(module) => format!("{module}.{rest}"),
-        None => prefix.to_string(),
-    }
-}
 
 fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     let (functions, modules) = source.targets();
@@ -693,7 +630,7 @@ impl Tree {
     }
 
     fn constant(&self, module: &str, name: &str, depth: usize) -> Option<(&Source, &Expr)> {
-        self.value(module, name, crate::compose::constant, depth)
+        self.value(module, name, Source::constant, depth)
     }
 
     fn value<'s>(

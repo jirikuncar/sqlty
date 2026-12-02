@@ -1,103 +1,18 @@
 //! `_ast_type`: an annotation resolved to a type, from source alone.
 
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use ruff_python_ast::{Expr, Number, Operator, UnaryOp};
 
+use super::info::Kind;
 use super::pydantic::Known;
 use super::stdlib::{stdlib_class, Version};
 use super::ty::{builtins, py_strip, Class, Lit, Ty};
-use crate::frozen::{Frozen, Table};
-use crate::module::Import;
+use crate::frozen::Table;
 
-pub const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
+pub use super::aliases::TypingAliases;
+pub use crate::imports::TYPING_MODULES;
 pub const QUALIFIERS: [&str; 3] = ["ReadOnly", "Required", "NotRequired"];
-
-const TYPING_ALL: &str =
-    "AbstractSet Annotated Any AnyStr AsyncContextManager AsyncGenerator AsyncIterable \
-     AsyncIterator Awaitable BinaryIO ByteString Callable ChainMap ClassVar Collection \
-     Concatenate Container ContextManager Coroutine Counter DefaultDict Deque Dict Final \
-     ForwardRef FrozenSet Generator Generic Hashable IO ItemsView Iterable Iterator \
-     KeysView List Literal LiteralString Mapping MappingView Match MutableMapping \
-     MutableSequence MutableSet NamedTuple Never NewType NoDefault NoExtraItems NoReturn \
-     NotRequired Optional OrderedDict ParamSpec ParamSpecArgs ParamSpecKwargs Pattern \
-     Protocol ReadOnly Required Reversible Self Sequence Set Sized SupportsAbs \
-     SupportsBytes SupportsComplex SupportsFloat SupportsIndex SupportsInt SupportsRound \
-     TYPE_CHECKING Text TextIO Tuple Type TypeAlias TypeAliasType TypeForm TypeGuard \
-     TypeIs TypeVar TypeVarTuple TypedDict Union Unpack ValuesView assert_never \
-     assert_type cast clear_overloads dataclass_transform disjoint_base \
-     evaluate_forward_ref final get_args get_origin get_overloads get_protocol_members \
-     get_type_hints is_protocol is_typeddict no_type_check no_type_check_decorator \
-     overload override reveal_type runtime_checkable";
-
-static TYPING: LazyLock<Table> = LazyLock::new(|| {
-    TYPING_ALL
-        .split_whitespace()
-        .map(|name| (name.to_string(), name.to_string()))
-        .collect()
-});
-
-/// Local names of `typing` and its members, to the originals, as the module's last import
-/// of each name binds it: `from typing import *` binds each name of `typing.__all__`, and
-/// an import from another module hides the name.
-#[derive(Clone, Debug, Default)]
-pub struct TypingAliases {
-    names: Frozen<Option<String>>,
-    star: bool,
-}
-
-impl TypingAliases {
-    /// The aliases the imports `entries`, in order, bind.
-    pub fn of(entries: &[Import]) -> Self {
-        let mut names: HashMap<String, Option<String>> = HashMap::new();
-        let mut star = false;
-        for entry in entries {
-            let typing = match &entry.module {
-                Some(module) => TYPING_MODULES.contains(&module.as_str()),
-                None => TYPING_MODULES.contains(&entry.original.as_str()),
-            };
-            if typing && entry.module.is_some() && entry.original == "*" {
-                star = true;
-                names.retain(|name, _| TYPING.get(name).is_none());
-            } else if typing {
-                names.insert(entry.local.clone(), Some(entry.original.clone()));
-            } else if entry.original != "*" {
-                let bound = entry.local.split('.').next().unwrap_or_default();
-                names.insert(bound.to_string(), None);
-            }
-        }
-        Self {
-            names: names.into(),
-            star,
-        }
-    }
-
-    /// The aliases of `(local, original)` pairs, a later pair winning.
-    pub fn pairs(pairs: &[(String, String)]) -> Self {
-        Self {
-            names: pairs
-                .iter()
-                .map(|(local, original)| (local.clone(), Some(original.clone())))
-                .collect(),
-            star: false,
-        }
-    }
-
-    /// Whether no name is an alias.
-    pub fn is_empty(&self) -> bool {
-        !self.star && self.names.is_empty()
-    }
-
-    /// The `typing` member or module `name` stands for.
-    pub fn get(&self, name: &str) -> Option<&String> {
-        match self.names.get(name) {
-            Some(found) => found.as_ref(),
-            None if self.star => TYPING.get(name),
-            None => None,
-        }
-    }
-}
 
 /// What a name stands for: the value of an alias, read in `source`, or a type.
 pub enum Found<'a> {
@@ -402,6 +317,36 @@ impl<'a> Resolver<'a> {
             .collect();
         Ty::union(resolved.into_iter().collect::<Option<Vec<Ty>>>()?)
     }
+}
+
+/// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
+/// holds are `TypedDict`s too, and of `models` models; `None` for a class that is no row.
+pub fn classify<'e>(
+    bases: impl IntoIterator<Item = &'e Expr>,
+    aliases: &TypingAliases,
+    typeddicts: &dyn Fn(&str) -> bool,
+    models: &dyn Fn(&str) -> bool,
+) -> Option<Kind> {
+    for base in bases {
+        let name = get_name(base).map(|name| aliases.get(name).map_or(name, String::as_str));
+        let bare = match base {
+            Expr::Name(name) => Some(name.id.as_str()),
+            _ => None,
+        };
+        if name == Some("TypedDict") || bare.is_some_and(typeddicts) {
+            return Some(Kind::TypedDict);
+        }
+        if name == Some("NamedTuple") {
+            return Some(Kind::NamedTuple);
+        }
+        if name == Some("BaseModel") || bare.is_some_and(models) {
+            return Some(Kind::BaseModel);
+        }
+        if name == Some("Protocol") {
+            return Some(Kind::Protocol);
+        }
+    }
+    None
 }
 
 #[cfg(test)]

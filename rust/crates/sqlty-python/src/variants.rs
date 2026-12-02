@@ -709,7 +709,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 .filter_map(|(key, count)| (count > 1).then_some(key))
                 .collect(),
             scan: compose::Scan::new(source),
-            marker: crate::calls::marker_names(source).1,
+            marker: crate::helper_defs::marker_names(source).1,
             frame: Rc::new(frame.unwrap_or(Frame {
                 source,
                 body: &[],
@@ -1274,7 +1274,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             return Err(Halt::Dynamic);
         }
         let module = self.module(frame.source);
-        if let Some(value) = compose::constant(frame.source, name) {
+        if let Some(value) = frame.source.constant(name) {
             let constants = Rc::clone(&module.frame);
             return self.values(Operand::Expr(value), path, &constants);
         }

@@ -12,16 +12,16 @@ use std::sync::Arc;
 use ruff_python_ast::{Expr, Operator};
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::JsonShape;
-use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::analyses::Analyses;
 use crate::checker::{
     unchecked_form, unchecked_message, without_none, wrapped_queries, Diagnostic,
 };
+pub use crate::diagnostic::{FieldKey, Found, Reported};
 use crate::options::Options;
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
-use crate::scopes::{Key, Param};
+use crate::scopes::Param;
 use crate::types::compat::{
     accepts, check_type_compatibility, column_literal_values, declared_literal_values,
     extra_literals, field_type, set_member,
@@ -70,29 +70,6 @@ impl RowColumn {
 }
 
 type Finding = (Rule, String);
-
-/// `(module, row type, field)`.
-pub type FieldKey = (Option<String>, String, String);
-
-/// A diagnostic, and the field a `redundant-optional` one is about.
-///
-/// `redundant-optional` is a question about a row type, not a query: a field is redundant
-/// only when no query that loads the type can return NULL for it, so a run drops the
-/// reports whose field another query needs `| None` for (see [`Found::needed`]).
-#[derive(Debug)]
-pub struct Reported {
-    pub diagnostic: Diagnostic,
-    pub redundant: Option<FieldKey>,
-}
-
-/// What [`check`] found in a module.
-#[derive(Debug, Default)]
-pub struct Found {
-    /// The diagnostics, by line.
-    pub diagnostics: Vec<Reported>,
-    /// The fields some query of the module needs `| None` for.
-    pub needed: HashSet<FieldKey>,
-}
 
 /// What a module is checked with.
 pub struct Settings<'a> {
@@ -195,7 +172,7 @@ impl Check<'_> {
 
 /// The diagnostics of the row types `source` names in `SQL[Row](...)` calls.
 pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
-    if !crate::check::may_wrap(&source.text, &settings.options.style.import_line) {
+    if !crate::options::may_wrap(&source.text, &settings.options.style.import_line) {
         return Found::default();
     }
     let scan = Scan::new(&*source.text, &settings.options.style.wrapper_name);
@@ -344,42 +321,6 @@ impl<'a> Check<'a> {
         check_aliases(self, &aliased);
         self.aliased = aliased;
     }
-}
-
-pub(crate) fn bind(query: Option<&str>, params: Option<&[Param]>, dialect: &str) -> Option<String> {
-    let query = query?;
-    let non_null: HashSet<&Key> = params
-        .unwrap_or_default()
-        .iter()
-        .filter(|param| param.kind.as_deref().is_some_and(|kind| kind != "None"))
-        .map(|param| &param.key)
-        .collect();
-    if non_null.is_empty() {
-        return Some(query.to_string());
-    }
-    let dialect = dialect.to_lowercase();
-    let marker = if dialect == "postgres" || dialect == "postgresql" {
-        "$0"
-    } else {
-        "?0"
-    };
-    let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
-    for range in percent_placeholders(query) {
-        let key = match query[range.clone()].strip_prefix("%(") {
-            Some(named) => Key::Name(named[..named.len() - 2].to_string()),
-            None => {
-                position += 1;
-                Key::Index(position)
-            }
-        };
-        if non_null.contains(&key) {
-            bound.push_str(&query[last..range.start]);
-            bound.push_str(marker);
-            last = range.end;
-        }
-    }
-    bound.push_str(&query[last..]);
-    Some(bound)
 }
 
 pub(crate) fn alias_target<'a>(
