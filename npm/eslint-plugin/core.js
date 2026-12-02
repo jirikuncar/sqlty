@@ -1,4 +1,4 @@
-import { drivers, jsonType, key, tsType } from "./types.js";
+import { columnOverrides, drivers, jsonType, key, tsType } from "./types.js";
 
 export { drivers, jsonType, tsType };
 
@@ -46,10 +46,11 @@ export const OPTIONS = {
  * its `targets`, each with `matches(name)` for a tag name such as `db.query`.
  */
 export function settingsOf(options) {
-  const rules = Object.entries(options.rules ?? {}).map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`);
+  const table = (name, entries) => (entries.length ? `[${name}]\n${entries.map(([k, v]) => `${JSON.stringify(k)} = ${JSON.stringify(v)}`).join("\n")}\n` : "");
+  const columns = columnOverrides(options.overrides?.types).map((column, i) => [column, `sqlty_column_${i}`]);
   return {
     dialect: options.dialect,
-    config: rules.length ? `[rules]\n${rules.join("\n")}\n` : "",
+    config: table("rules", Object.entries(options.rules ?? {})) + table("types", columns),
     driver: options.driver,
     overrides: options.overrides?.types,
     targets: (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) })),
