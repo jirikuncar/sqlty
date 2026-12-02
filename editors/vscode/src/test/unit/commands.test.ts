@@ -23,10 +23,8 @@ import {
   window,
 } from "./vscode";
 
-const engine =
-  (settings: Record<string, unknown> | null): Engine =>
-  () =>
-    settings === null ? null : { config: settings };
+const engine = (settings: Record<string, unknown> | null): Engine =>
+  (() => (settings === null ? null : { config: settings })) as unknown as Engine;
 
 function host(overrides: Partial<Host> = {}): Host {
   return {
