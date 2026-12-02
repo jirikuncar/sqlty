@@ -5,13 +5,14 @@ export type Engine = (request: Record<string, unknown>) => any;
 export type Table = Record<string, unknown>;
 
 export type Project =
-  | { settings: Table; schema: string; schemaFiles: [string, number][]; base?: string }
+  | { settings: Table; schema: string; schemaFiles: [string, number][] }
   | { error: string };
 
-export async function project(engine: Engine, directory: vscode.Uri): Promise<Project> {
+export async function project(engine: Engine, file: vscode.Uri): Promise<Project> {
+  const directory = parent(file);
   const files: Record<string, string | null> = {};
   for (;;) {
-    const answer = engine({ op: "project", path: directory.path, files });
+    const answer = engine({ op: "project", path: directory.path, files, file: file.path });
     if (answer === null || "warning" in answer) {
       return { settings: {}, schema: "", schemaFiles: [] };
     }
@@ -24,7 +25,7 @@ export async function project(engine: Engine, directory: vscode.Uri): Promise<Pr
     }
     const table = answer.config as Table;
     const base = parent(directory.with({ path: answer.file }));
-    return { settings: table, ...(await readSchemas(schemasOf(table, base))), base: base.path };
+    return { settings: table, ...(await readSchemas(schemasOf(table, base))) };
   }
 }
 
