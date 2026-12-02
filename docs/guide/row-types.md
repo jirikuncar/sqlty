@@ -94,6 +94,11 @@ wraps gets one, and only when the `sqlty.drivers` helpers that build rows as the
 also passed to `cursor.execute`, whose rows are tuples, keeps `SQL[tuple[...]]`. So does a
 query with a column that is no field name, such as `count(*)` or a name used twice.
 
+!!! warning "Rows change at runtime"
+    The helpers build each row as the class, so only `"namedtuple"` keeps `row[0]` and
+    `id, name = row` working. A `TypedDict` row is a `dict`, so unpacking it gives its keys,
+    and a dataclass or Pydantic row cannot be indexed or unpacked.
+
 ## What is checked
 
 `TypedDict`, `@dataclass` and Pydantic `BaseModel` fields are matched to

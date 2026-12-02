@@ -325,6 +325,7 @@ fn show_settings(path: &Path, settings: &FileSettings) -> String {
     let untyped = if settings.untyped { "sentinel" } else { "skip" };
     lines.push(format!("untyped = {}", quote(untyped)));
     lines.push(format!("param-types = {}", settings.param_types));
+    lines.push(format!("row-style = {}", quote(settings.row_style.name())));
     lines.push(format!("closed-params = {}", settings.closed_params));
     lines.push(format!("rules = {}", table(rules)));
     lines.push(format!("types = {}", table(types)));

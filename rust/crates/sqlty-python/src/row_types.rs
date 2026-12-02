@@ -7,8 +7,10 @@
 //! passed elsewhere, such as to `cursor.execute`, keeps its `tuple`, and so does one whose
 //! columns are not all distinct field names.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, ExprCall, ExprContext, ExprStringLiteral, Stmt};
 use ruff_text_size::Ranged;
@@ -17,6 +19,7 @@ use sqlty_sql::analyzer;
 use crate::edit::{apply_edits, Edit};
 use crate::options::Options;
 use crate::params::{class_name, is_field, with_imports, Module};
+use crate::rewriter::TYPE_MODULES;
 use crate::scan::Scan;
 use crate::scopes::dotted;
 use crate::types::stdlib::Version;
@@ -31,6 +34,22 @@ const ROW_HELPERS: [&str; 5] = [
     "sqlty.drivers.asyncpg.fetchrow",
 ];
 const TUPLE_METHODS: [&str; 2] = ["count", "index"];
+const MODEL_METHODS: [&str; 12] = [
+    "construct",
+    "copy",
+    "dict",
+    "from_orm",
+    "json",
+    "parse_file",
+    "parse_obj",
+    "parse_raw",
+    "schema",
+    "schema_json",
+    "update_forward_refs",
+    "validate",
+];
+
+static DOTTED: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\b[A-Za-z_][\w.]*\."));
 
 /// The `row-style` setting: what a row of a query is written as.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,10 +83,26 @@ impl RowStyle {
         })
     }
 
+    /// The `row-style` value that names this style.
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
     fn admits(self, field: &str) -> bool {
         is_field(field)
             && !field.starts_with('_')
-            && !(self == Self::NamedTuple && TUPLE_METHODS.contains(&field))
+            && match self {
+                Self::NamedTuple => !TUPLE_METHODS.contains(&field),
+                Self::Pydantic => !field.starts_with("model_") && !MODEL_METHODS.contains(&field),
+                _ => true,
+            }
+    }
+
+    fn builds(self, written: &str) -> bool {
+        self != Self::Pydantic
+            || DOTTED
+                .find_iter(written)
+                .all(|name| TYPE_MODULES.contains(&&name.as_str()[..name.as_str().len() - 1]))
     }
 
     fn class(self, name: &str, fields: &[(String, String)]) -> String {
@@ -116,25 +151,29 @@ pub fn add_row_types(
     else {
         return after.to_string();
     };
-    let plain = assignments(original.body(), Expr::is_string_literal_expr);
-    let wrapper = options.style.wrapper_name.as_str();
-    let wrapped = assignments(source.body(), |value| {
-        tuple_row(value, after, wrapper).is_some()
-    });
+    let plain: HashSet<&str> = assignments(original.body())
+        .filter(|(_, value)| value.is_string_literal_expr())
+        .map(|(name, _)| name)
+        .collect();
     let mut uses = Uses {
         imports: imports(source.body()),
         rows: HashMap::new(),
+        stores: HashMap::new(),
     };
     uses.visit_body(source.body());
+    let wrapper = options.style.wrapper_name.as_str();
     let mut module = Module::of(&Scan::new(after, ""), false);
     let mut edits = Vec::new();
-    for (target, value) in &wrapped {
-        if !plain.contains_key(target) || uses.rows.get(*target) != Some(&true) {
-            continue;
-        }
+    for (target, value) in assignments(source.body()) {
         let Some((row, items, query)) = tuple_row(value, after, wrapper) else {
             continue;
         };
+        if !plain.contains(target)
+            || uses.stores.get(target) != Some(&1)
+            || uses.rows.get(target) != Some(&true)
+        {
+            continue;
+        }
         let query = crate::parse::text(query, after);
         let dialect = options.dialect.name();
         let Some(columns) = analyzer::analyze_select(&query, dialect, options.schema) else {
@@ -151,6 +190,9 @@ pub fn add_row_types(
             .zip(items)
             .map(|(column, item)| (column.name.clone(), unparse(item, after)))
             .collect();
+        if !fields.iter().all(|(_, written)| style.builds(written)) {
+            continue;
+        }
         let name = format!("{}Row", class_name(target));
         if let Some(name) = module.named(&name, |name| style.class(name, &fields)) {
             edits.push(Edit::new(row.range().to_std_range(), name));
@@ -162,30 +204,18 @@ pub fn add_row_types(
     with_imports(after, &module.with_classes(&apply_edits(after, edits).0))
 }
 
-fn assignments(body: &[Stmt], wanted: impl Fn(&Expr) -> bool) -> HashMap<&str, &Expr> {
-    let mut found: HashMap<&str, Option<&Expr>> = HashMap::new();
-    for stmt in body {
-        let (targets, value): (&[Expr], Option<&Expr>) = match stmt {
-            Stmt::Assign(assign) => (&assign.targets, Some(&assign.value)),
-            Stmt::AnnAssign(assign) => (
-                std::slice::from_ref(&assign.target),
-                assign.value.as_deref(),
-            ),
-            Stmt::AugAssign(assign) => (std::slice::from_ref(&assign.target), None),
-            _ => continue,
-        };
-        for target in targets {
-            if let Expr::Name(name) = target {
-                let once = targets.len() == 1 && !found.contains_key(name.id.as_str());
-                let value = value.filter(|value| once && wanted(value));
-                found.insert(name.id.as_str(), value);
-            }
-        }
-    }
-    found
-        .into_iter()
-        .filter_map(|(name, value)| Some((name, value?)))
-        .collect()
+fn assignments(body: &[Stmt]) -> impl Iterator<Item = (&str, &Expr)> {
+    body.iter().filter_map(|stmt| match stmt {
+        Stmt::Assign(assign) => match &*assign.targets {
+            [Expr::Name(name)] => Some((name.id.as_str(), &*assign.value)),
+            _ => None,
+        },
+        Stmt::AnnAssign(assign) => Some((
+            assign.target.as_name_expr()?.id.as_str(),
+            assign.value.as_deref()?,
+        )),
+        _ => None,
+    })
 }
 
 fn tuple_row<'a>(
@@ -228,10 +258,8 @@ fn imports(body: &[Stmt]) -> HashMap<String, String> {
                     };
                 }
             }
-            Stmt::ImportFrom(import) if import.level == 0 => {
-                let Some(module) = &import.module else {
-                    continue;
-                };
+            Stmt::ImportFrom(import) => {
+                let module = import.module.as_ref().map_or("", |module| module.as_str());
                 for alias in &import.names {
                     let local = alias.asname.as_ref().unwrap_or(&alias.name);
                     found.insert(local.to_string(), format!("{module}.{}", alias.name));
@@ -246,6 +274,7 @@ fn imports(body: &[Stmt]) -> HashMap<String, String> {
 struct Uses {
     imports: HashMap<String, String>,
     rows: HashMap<String, bool>,
+    stores: HashMap<String, usize>,
 }
 
 impl Uses {
@@ -289,6 +318,9 @@ impl<'a> Visitor<'a> for Uses {
             }
             Expr::Name(name) if name.ctx == ExprContext::Load => {
                 self.record(name.id.as_str(), false);
+            }
+            Expr::Name(name) => {
+                *self.stores.entry(name.id.to_string()).or_default() += 1;
             }
             _ => walk_expr(self, expr),
         }

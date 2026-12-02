@@ -39,6 +39,7 @@ def _corpus(kind: str) -> list[Any]:
                 import_style=settings.get("import-style"),
                 untyped=settings.get("untyped") == "sentinel",
                 json_types=settings.get("json-types", "typing.Any"),
+                row_style=settings.get("row-style", "tuple"),
                 param_types=settings.get("param-types", True),
             )
             units = [u for u in section.units if u.lang == kind]
@@ -133,7 +134,7 @@ def test_diagnostics_underline_their_subject(source: str, options: core.Settings
 
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_each_fix_stands_alone(source: str, options: core.Settings) -> None:
-    options = dataclasses.replace(options, json_types="typing.Any")
+    options = dataclasses.replace(options, json_types="typing.Any", row_style="tuple")
     expected = collections.Counter(core.fix_source(source, options).splitlines())
     data = source.encode()
     for diagnostic in core.check_source(source, options):

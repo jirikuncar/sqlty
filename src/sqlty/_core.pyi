@@ -279,6 +279,16 @@ def add_json_types(
     schema_sql: str | Schema | None = None,
     import_style: str | None = None,
 ) -> str: ...
+def add_row_types(
+    source: str,
+    rewritten: str,
+    *,
+    row_style: str,
+    version: tuple[int, int],
+    dialect: str = "postgres",
+    schema_sql: str | Schema | None = None,
+    import_style: str | None = None,
+) -> str: ...
 def module_ignores(
     source: str, version: tuple[int, int]
 ) -> list[tuple[int, list[str] | None, int, int]]: ...

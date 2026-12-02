@@ -363,6 +363,9 @@ See [Generated row classes](../guide/row-types.md#generated-row-classes).
 row-style = "namedtuple"
 ```
 
+!!! warning "Rows change at runtime"
+    Only `"namedtuple"` rows can still be indexed and unpacked as tuples.
+
 ## `coerce-row-types`
 
 The `TypedDict`, `NamedTuple` and dataclass rows your code validates with Pydantic,
