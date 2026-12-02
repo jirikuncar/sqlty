@@ -108,15 +108,15 @@ pub(crate) fn definition(
             schema_sql,
         ),
     }?;
-    let location = sqlty_editor::location(
+    sqlty_editor::location(
         found,
         &position.text_document.uri,
         &at.index,
         schema_sql.map(|sql| (sql, context.schema_files.as_slice())),
         crate::uri::from_path,
         encoding,
-    )?;
-    Some(GotoDefinitionResponse::Scalar(location))
+    )
+    .map(GotoDefinitionResponse::Scalar)
 }
 
 pub(crate) fn quick_fixes(
