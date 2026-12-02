@@ -42,6 +42,7 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 static RESUME: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static UNSTALL: AtomicBool = AtomicBool::new(false);
 
 struct Fake {
     root: PathBuf,
@@ -68,6 +69,9 @@ impl Workspace for Fake {
             PAUSED.store(true, Ordering::SeqCst);
         }
         while text.contains("pause") && !RESUME.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        while text.contains("stall") && !UNSTALL.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
         }
         if text.contains("hang") {
@@ -137,7 +141,12 @@ impl Workspace for Fake {
     }
 
     fn format(&mut self, _: &Path, text: &str) -> Result<String, String> {
-        Ok(text.replace("x=1", "x = 1"))
+        let text = text.replace("x=1", "x = 1");
+        Ok(if text.ends_with('\n') {
+            text
+        } else {
+            text + "\n"
+        })
     }
 
     fn rewrite(&mut self, _: &Path, text: &str) -> Result<String, String> {
@@ -1441,14 +1450,15 @@ fn stdio_serves_standard_input_and_output() {
 #[test]
 fn views_ctes_joins_and_functions_have_their_own_kinds_and_details() {
     let mut client = Client::start(&json!({}));
-    let text = "q = \"--sql\\nSELECT * FROM active\"\n\
+    let text = "t = \"--sql\\nSELECT * FROM user\"\n\
+                q = \"--sql\\nSELECT * FROM active\"\n\
                 r = \"--sql\\nWITH c AS (SELECT 1 AS a) SELECT * FROM c\"\n\
                 s = \"--sql\\nSELECT * FROM orders o JOIN us\"\n\
                 f = \"--sql\\nSELECT uppe\"\n\
                 g = \"--sql\\nSELECT greet\"\n";
     client.open_checked("file:///work/q.py", text);
     let mut found = Vec::new();
-    for (line, character) in [(0, 29), (1, 53), (2, 40), (3, 22), (4, 23)] {
+    for (line, character) in [(0, 27), (1, 29), (2, 53), (3, 40), (4, 22), (5, 23)] {
         let list = client.complete("file:///work/q.py", line, character);
         let item = list["items"][0].clone();
         let resolved = client.request("completionItem/resolve", item.clone());
@@ -1462,6 +1472,12 @@ fn views_ctes_joins_and_functions_have_their_own_kinds_and_details() {
     assert_eq!(
         found,
         [
+            (
+                json!("users"),
+                json!(22),
+                json!("users"),
+                json!("table in public")
+            ),
             (
                 json!("active"),
                 json!(22),
@@ -1521,17 +1537,25 @@ fn positions_count_units_of_the_agreed_encoding() {
 }
 
 #[test]
-fn a_format_edit_replaces_only_the_changed_middle() {
+fn a_format_edit_replaces_only_the_changed_span() {
     let mut client = Client::start(&json!({}));
-    client.open_checked("file:///work/q.py", "x=1");
     let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}});
-    let params = json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range, "context": {"diagnostics": [], "only": ["source.format"]}});
-    let actions = client.request("textDocument/codeAction", params);
-    let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
-    assert_eq!(edit["newText"], " = ");
+    let mut edit = |text: &str| {
+        client.open_checked("file:///work/q.py", text);
+        let params = json!({"textDocument": {"uri": "file:///work/q.py"}, "range": range, "context": {"diagnostics": [], "only": ["source.format"]}});
+        let actions = client.request("textDocument/codeAction", params);
+        let edit = &actions[0]["edit"]["documentChanges"][0]["edits"][0];
+        (edit["newText"].clone(), edit["range"].clone())
+    };
+    let at = |character| json!({"line": 0, "character": character});
     assert_eq!(
-        edit["range"],
-        json!({"start": {"line": 0, "character": 1}, "end": {"line": 0, "character": 2}})
+        edit("x=1\n"),
+        (json!(" = "), json!({"start": at(1), "end": at(2)}))
+    );
+    assert_eq!(
+        edit("y"),
+        (json!("\n"), json!({"start": at(1), "end": at(1)})),
+        "only appended"
     );
     client.shutdown();
 }
@@ -1544,6 +1568,13 @@ fn a_path_with_spaces_round_trips_and_an_untitled_buffer_has_none() {
     assert!(file.contains("a%20dir/%C3%BC.py"), "{file}");
     let published = client.open_checked(&file, "ab bad\n");
     assert_eq!(published["uri"], file.as_str());
+    let crashed = path.with_file_name("crash.py");
+    client.open(&uri(&crashed), "crash\n");
+    let logged = client.notification("window/logMessage");
+    assert_eq!(
+        logged["message"],
+        format!("sqlty: checking {}: Traceback: crash", crashed.display())
+    );
     client.open("untitled:Untitled-1", "bad\n");
     let params = json!({"textDocument": {"uri": file}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "context": {"diagnostics": [], "only": ["source.fixAll"]}});
     let actions = client.request("textDocument/codeAction", params);
@@ -1565,15 +1596,16 @@ fn helper_strings_follow_an_edit_and_are_dropped_with_it() {
     let text = "run(\"SELECT * FROM us\")\nrun(\"SELECT * FROM us\")\n";
     let uri = "file:///work/q.py";
     client.open_checked(uri, text);
-    client.change(uri, 2, text);
-    assert_eq!(labels(&client.complete(uri, 0, 21)), json!(["users"]));
-    assert_eq!(labels(&client.complete(uri, 1, 21)), json!(["users"]));
-    client.change(uri, 3, &format!("# note\n{text}"));
+    client.change(uri, 2, &format!("# stall\n{text}"));
     assert_eq!(labels(&client.complete(uri, 1, 21)), json!(["users"]));
     assert_eq!(labels(&client.complete(uri, 2, 21)), json!(["users"]));
-    client.change(uri, 4, "run(1)\nrun(\"SELECT * FROM us\")\n");
-    assert_eq!(client.complete(uri, 0, 5), Value::Null);
-    assert_eq!(labels(&client.complete(uri, 1, 21)), json!(["users"]));
+    client.change(uri, 3, &format!("# stall\n# note\n{text}"));
+    assert_eq!(labels(&client.complete(uri, 2, 21)), json!(["users"]));
+    assert_eq!(labels(&client.complete(uri, 3, 21)), json!(["users"]));
+    client.change(uri, 4, "# stall\nrun(1)\nrun(\"SELECT * FROM us\")\n");
+    assert_eq!(client.complete(uri, 1, 5), Value::Null);
+    assert_eq!(labels(&client.complete(uri, 2, 21)), json!(["users"]));
+    UNSTALL.store(true, Ordering::SeqCst);
     client.shutdown();
 }
 
