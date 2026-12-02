@@ -23,12 +23,14 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use super::complete::{complete, lex, Candidate, CandidateKind, Tok};
+use super::complete::complete;
+use super::cursor_lex::{lex, Tok};
 use super::result_keys::{result_keys, select_list, SelectList};
 use super::signature_help::unquoted;
 use super::{analyze_select, explain_select, SchemaData, SqlDialect};
 use crate::catalog::Columns;
 use crate::column::Column;
+use crate::editor::{Candidate, CandidateKind};
 use crate::signatures::signatures;
 
 /// What a word of a query is.

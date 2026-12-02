@@ -1,8 +1,9 @@
 use std::ops::Range;
 
-use super::complete::{ends_item, is_keyword, Candidate, CandidateKind, Tok};
+use super::cursor_lex::{ends_item, is_keyword, Tok};
 use super::hover::AFTER_SELECT;
 use super::keywords::clause;
+use crate::editor::{Candidate, CandidateKind};
 
 use super::{analyze_select, SchemaData};
 use crate::column::{Column, Nullability};

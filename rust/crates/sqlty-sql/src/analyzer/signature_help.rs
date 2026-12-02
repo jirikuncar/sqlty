@@ -13,7 +13,7 @@
 
 use std::ops::Range;
 
-use super::complete::{lex, Tok};
+use super::cursor_lex::{lex, Tok};
 use super::{SchemaData, SqlDialect};
 use crate::signatures::{signatures, Signature};
 

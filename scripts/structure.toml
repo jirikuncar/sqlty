@@ -83,6 +83,8 @@ sqlty-sql = [
     [
         "analyzer/ast",
         "column",
+        "editor",
+        "analyzer/cursor_lex",
         "analyzer/dialect",
         "analyzer/sql_type",
         "analyzer/preprocess",

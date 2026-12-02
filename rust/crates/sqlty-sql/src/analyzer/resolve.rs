@@ -603,7 +603,7 @@ impl<'a> Analyzer<'a> {
                 .collect(),
             None => all.iter().collect(),
         };
-        if name == super::complete::PLACEHOLDER {
+        if name == crate::editor::PLACEHOLDER {
             return self.diag.probe(|| self.candidate_columns(&candidates));
         }
         let pool: &[&Source] = if candidates.is_empty() { &all } else { &[] };

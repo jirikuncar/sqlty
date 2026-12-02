@@ -1,4 +1,4 @@
-use super::complete::{ends_item, is_keyword, Tok, RELATION_CLAUSES};
+use super::cursor_lex::{ends_item, is_keyword, Tok, RELATION_CLAUSES};
 use super::SqlDialect;
 
 pub(super) type Keyword = (&'static str, Option<&'static str>);

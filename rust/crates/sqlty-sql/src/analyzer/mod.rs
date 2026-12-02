@@ -14,6 +14,7 @@ mod arguments;
 pub(crate) mod ast;
 mod complete;
 mod ctes;
+mod cursor_lex;
 mod databases;
 mod definition;
 mod dialect;
@@ -73,6 +74,7 @@ mod writes;
 
 pub use crate::column::Column;
 pub use crate::column::Nullability;
+pub use crate::editor::{Candidate, CandidateKind};
 #[cfg(test)]
 pub(crate) use api::load_schema;
 pub use api::{
@@ -82,7 +84,7 @@ pub use api::{
     statement_ranges, Parsed,
 };
 pub(crate) use api::{typed, view_columns};
-pub use complete::{complete, Candidate, CandidateKind, Completions};
+pub use complete::{complete, Completions};
 pub use databases::{
     database_name, route, route_named, unknown_database, unknown_named, Databases, DEFAULT,
 };

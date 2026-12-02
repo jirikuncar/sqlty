@@ -22,11 +22,11 @@
 use std::cmp::Reverse;
 use std::ops::Range;
 
-use super::complete::{
-    complete, is_keyword, lex, CandidateKind, Tok, COLUMN_CLAUSES, RELATION_CLAUSES,
-};
+use super::complete::complete;
+use super::cursor_lex::{is_keyword, lex, Tok, COLUMN_CLAUSES, RELATION_CLAUSES};
 use super::hover::AFTER_SELECT;
 use super::SchemaData;
+use crate::editor::CandidateKind;
 
 const SHOWN: usize = 50;
 
