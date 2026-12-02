@@ -60,6 +60,18 @@ var Counted32 = sqlty.SQL[int32, sqlty.NoParams]("SELECT count(*) FROM users") /
 
 var Pair = sqlty.SQL[int64, sqlty.NoParams]("SELECT id, email FROM users") // want "\\[column-count-mismatch\\] query returns 2 columns, but its row type int64 is one value"
 
+var Moments = sqlty.SQL[time.Time, sqlty.NoParams]("SELECT created_at, email FROM users") // want "query returns 2 columns, but its row type time\\.Time is one value"
+
+// Account scans itself from a pgx.Row, which is no sql.Scanner: pgx reads it by name.
+type Account struct {
+	ID    int64
+	Email string
+}
+
+func (a *Account) Scan(row pgx.Row) error { return row.Scan(&a.ID, &a.Email) }
+
+var Accounts = sqlty.SQL[Account, sqlty.NoParams]("SELECT id, mail FROM users") // want "\\[unknown-column\\] column `mail`" "Account\\.Email matches no column" "column `mail` has no field"
+
 type Extras struct {
 	Feeling int
 	Span    string
