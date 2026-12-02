@@ -13,90 +13,86 @@ CREATE TABLE orders (
   note text
 );`;
 
-const PY = "from decimal import Decimal\n\nfrom sqlty import SQL\n\n";
+const PY = "from datetime import datetime\nfrom decimal import Decimal\n\nfrom sqlty import SQL\n\n";
 
 const GO = 'package shop\n\nimport "github.com/jirikuncar/sqlty/go"\n\n';
 
 export const LEVELS = [
   {
     language: "python",
-    title: "Warm-up",
+    title: "First day: list the users",
     task: "Type the Python type of the `name` column.",
     code: `${PY}users = SQL[tuple[int, ▢]]("--sql\\nSELECT id, name FROM users")\n`,
     answers: ["str"],
-    lesson: "`name` is `text NOT NULL`, so every row holds a `str`. `SQL[T]` records the row type next to the query, where a type checker can see it.",
+    lesson: "`name` is `text NOT NULL`, so every row holds a `str`. `SQL[T]` keeps the row type next to the query, where mypy, Pyright and ty can see it.",
   },
   {
     language: "python",
-    title: "Nobody said NOT NULL",
-    task: "`email` has no constraint. What does a row hold?",
+    title: "Marketing wants a mailing list",
+    task: "`email` has no `NOT NULL`. What can a row hold?",
     code: `${PY}contacts = SQL[tuple[str, ▢]]("--sql\\nSELECT name, email FROM users")\n`,
     answers: ["str | None"],
-    lesson: "A column without `NOT NULL` can hold NULL, which arrives in Python as `None`. Forget it, and `email.lower()` fails in production, not in review.",
+    lesson: "A column without `NOT NULL` can hold NULL, which psycopg returns as `None`. Call `email.lower()` on it and the code fails at run time; with `str | None`, the type checker catches it first.",
   },
   {
     language: "python",
-    title: "The LEFT JOIN trap",
+    title: "Finance asks who spent what",
     task: "`orders.total` is `NOT NULL`. Is it still, after this join?",
     code: `${PY}spend = SQL[tuple[str, ▢]]("""--sql
 SELECT u.name, o.total
 FROM users AS u
 LEFT JOIN orders AS o ON o.user_id = u.id""")\n`,
     answers: ["Decimal | None"],
-    lesson: "A user with no orders still gets a row, with NULL in every `orders` column. The outer side of a LEFT JOIN makes even `NOT NULL` columns nullable.",
+    lesson: "A user with no orders still gets a row, with NULL in every `orders` column. So on the outer side of a LEFT JOIN, even a `NOT NULL` column is nullable.",
   },
   {
     language: "python",
-    title: "The sum of nothing",
+    title: "A new customer opens the dashboard",
     task: "What does SUM return for a user with no orders?",
     code: `${PY}spent = SQL[tuple[▢]]("""--sql
 SELECT SUM(total) FROM orders WHERE user_id = %(user_id)s""")\n`,
     answers: ["Decimal | None"],
-    lesson: "SUM over zero rows is NULL, not 0. So are MIN, MAX and AVG. The type of `numeric` in Python is `Decimal`.",
+    lesson: "SUM over zero rows is NULL, not 0, and so are MIN, MAX and AVG. A `numeric` arrives in Python as a `Decimal`.",
   },
   {
     language: "python",
-    title: "COUNT never lies",
-    task: "And COUNT over zero rows?",
+    title: "Support counts a customer's orders",
+    task: "And COUNT, for a user with no orders?",
     code: `${PY}placed = SQL[tuple[▢]]("""--sql
 SELECT COUNT(*) FROM orders WHERE user_id = %(user_id)s""")\n`,
     answers: ["int"],
-    lesson: "COUNT is the one aggregate that answers 0 for no rows. Writing `int | None` is not safe, it is stale: sqlty reports it, so the `None` checks downstream can go.",
+    lesson: "COUNT answers 0 for no rows, never NULL. sqlty reports `int | None` here as stale, so the `None` checks that follow can go.",
   },
   {
     language: "python",
-    title: "COALESCE to the rescue",
-    task: "The NULL from SUM is gone. What is left?",
+    title: "The dashboard wants a zero",
+    task: "COALESCE replaces the NULL from SUM. What type is left?",
     code: `${PY}spent = SQL[tuple[▢]]("""--sql
 SELECT COALESCE(SUM(total), 0) FROM orders WHERE user_id = %(user_id)s""")\n`,
     answers: ["Decimal"],
-    lesson: "COALESCE takes the first argument that is not NULL, and the literal `0` never is. The type stays `Decimal`: the `0` is cast to numeric.",
+    lesson: "COALESCE returns its first argument that is not NULL, and the literal `0` never is. The result stays `numeric`: PostgreSQL converts the `0` to the type of the SUM.",
   },
   {
     language: "python",
-    title: "Average of integers",
-    task: "`id` is a `bigint`. What is its average?",
+    title: "An analyst asks for an average",
+    task: "`id` is a `bigint`. What type is its average?",
     code: `${PY}mean = SQL[tuple[▢]]("--sql\\nSELECT AVG(id) FROM orders")\n`,
     answers: ["Decimal | None"],
-    lesson: "PostgreSQL averages integers as `numeric`, so the answer is a `Decimal`, not an `int`. And AVG of an empty table is NULL.",
+    lesson: "PostgreSQL returns the AVG of an integer column as `numeric`, so you get a `Decimal`, not an `int` or a `float`. Over no rows, it is NULL.",
   },
   {
     language: "python",
-    title: "The latest signup",
+    title: "Growth asks for the latest signup",
     task: "`created_at` is `NOT NULL`. Is the newest one?",
-    code: `from datetime import datetime
-
-from sqlty import SQL
-
-newest = SQL[tuple[▢]]("--sql\\nSELECT MAX(created_at) FROM users")
+    code: `${PY}newest = SQL[tuple[▢]]("--sql\\nSELECT MAX(created_at) FROM users")
 `,
     answers: ["datetime | None"],
-    lesson: "MAX over an empty table is NULL, whatever the column says. A `timestamptz` arrives as a `datetime` that knows its time zone.",
+    lesson: "MAX over no rows is NULL, even for a `NOT NULL` column. psycopg returns a `timestamptz` as a `datetime` with its time zone set.",
   },
   {
     language: "typescript",
-    title: "COUNT is a string",
-    task: "postgres.js reads a `bigint` count. What type does it hand you?",
+    title: "The admin panel moves to TypeScript",
+    task: "postgres.js reads the `bigint` that COUNT returns. What does it hand you?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
@@ -105,12 +101,12 @@ export const placed = () =>
   sql<{ n: ▢ }[]>\`SELECT COUNT(*) AS n FROM orders\`;
 `,
     answers: ["string"],
-    lesson: "COUNT returns `bigint`, which can exceed `Number.MAX_SAFE_INTEGER`, so the driver returns it as a string. Cast in SQL (`COUNT(*)::int`) to get a number.",
+    lesson: "postgres.js returns a `bigint` as a string by default: a JavaScript number cannot hold every 64-bit integer, and a `BigInt` does not survive `JSON.stringify`. Cast in SQL, `COUNT(*)::int`, to get a number.",
   },
   {
     language: "typescript",
-    title: "Money is text",
-    task: "And a `numeric(10, 2)`?",
+    title: "Finance wants totals in the browser",
+    task: "What does postgres.js hand you for a `numeric(10, 2)`?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
@@ -119,12 +115,12 @@ export const totals = () =>
   sql<{ id: string; total: ▢ }[]>\`SELECT id, total FROM orders\`;
 `,
     answers: ["string"],
-    lesson: "JavaScript numbers are floats, and floats lose cents. Drivers return `numeric` as a string so no digit is lost.",
+    lesson: "A JavaScript number cannot hold every decimal value exactly, so postgres.js returns a `numeric` as a string, and no digit is lost.",
   },
   {
     language: "typescript",
-    title: "Optional notes",
-    task: "An inner join this time. Can `note` be missing?",
+    title: "Packing slips print the notes",
+    task: "This is an inner join. Can `note` be missing?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
@@ -134,11 +130,11 @@ export const notes = () =>
     SELECT u.name, o.note FROM users AS u JOIN orders AS o ON o.user_id = u.id\`;
 `,
     answers: ["string | null"],
-    lesson: "An inner join keeps nullability as it is: `name` stays a string, but `note` has no `NOT NULL`, so it comes back as `null` sometimes.",
+    lesson: "An inner join keeps each column's nullability: `name` is still a string, and `note`, which has no `NOT NULL`, can be `null`.",
   },
   {
     language: "go",
-    title: "Pointers for NULL",
+    title: "The mailer is rewritten in Go",
     task: "Which Go type can hold a NULL `email`?",
     code: `${GO}type Contact struct {
 	Name  string
@@ -148,22 +144,22 @@ export const notes = () =>
 var Contacts = sqlty.SQL[Contact, sqlty.NoParams](\`SELECT name, email FROM users\`)
 `,
     answers: ["*string"],
-    lesson: "Scanning NULL into a plain `string` is an error at run time. A pointer is `nil` for NULL, so the scan works and the compiler makes you check it.",
+    lesson: "pgx fails at run time when it scans NULL into a `string`. A `*string` is `nil` for NULL, so the scan succeeds and the code checks for `nil` instead.",
   },
   {
     language: "go",
-    title: "SUM in Go",
-    task: "Pick a row type for a SUM of `numeric`.",
+    title: "The Go dashboard shows spend",
+    task: "Pick a row type for the SUM of a `numeric` column.",
     code: `${GO}var Spent = sqlty.SQL[▢, func(userID int64)](\`
 	SELECT SUM(total) FROM orders WHERE user_id = $1\`)
 `,
     answers: ["*float64"],
-    lesson: "The same trap as in Python: SUM of no rows is NULL. Any type that can hold a numeric works, as long as it is a pointer.",
+    lesson: "As in Python, SUM over no rows is NULL. Use a pointer, such as `*float64` or `*string`: it is `nil` when there is no sum.",
   },
   {
     language: "go",
-    title: "Typed parameters",
-    task: "Give the query its parameter as a func type.",
+    title: "Go looks a user up by id",
+    task: "Name the parameter and give it a Go type, in a func type.",
     code: `${GO}type User struct {
 	ID   int64
 	Name string
@@ -172,6 +168,6 @@ var Contacts = sqlty.SQL[Contact, sqlty.NoParams](\`SELECT name, email FROM user
 var GetUser = sqlty.SQL[User, ▢](\`SELECT id, name FROM users WHERE id = $1\`)
 `,
     answers: ["func(id int64)"],
-    lesson: "`P` lists the parameters as a func type, so their names show up in your editor. `$1` is compared with `users.id`, a `bigint`, so `func(id string)` is reported.",
+    lesson: "`P` is a func type that names each parameter; like `R`, it exists only for the compiler and sqlty. `$1` is compared with `users.id`, a `bigint`, so `func(id string)` or `func(id int32)` is reported.",
   },
 ];

@@ -177,6 +177,10 @@ def typing_game(page: Page, url: str) -> None:
     page.evaluate("localStorage.clear()")
     page.reload()
     answers = page.evaluate("import('./levels.js').then((m) => m.LEVELS.map((l) => l.answers))")
+    page.wait_for_selector("[data-code] .slot")
+    assert not page.is_visible("[data-task]")
+    page.click("[data-clue]")
+    assert page.is_visible("[data-task]")
     for level, values in enumerate(answers):
         page.wait_for_selector(f"[data-level]:text-is('{level + 1} / {len(answers)}')")
         slots = page.locator("[data-code] .slot")

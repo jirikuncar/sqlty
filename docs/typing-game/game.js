@@ -20,6 +20,7 @@ const view = {
   language: $("[data-language]"),
   title: $("[data-title]"),
   task: $("[data-task]"),
+  clue: $("[data-clue]"),
   code: $("[data-code]"),
   status: $("[data-status]"),
   hint: $("[data-hint]"),
@@ -76,6 +77,8 @@ function render() {
   view.language.dataset.language = level.language;
   view.title.textContent = level.title;
   view.task.innerHTML = inline(level.task);
+  view.task.hidden = true;
+  view.clue.setAttribute("aria-expanded", "false");
   view.code.replaceChildren(...code(level));
   view.lesson.hidden = true;
   view.hint.hidden = true;
@@ -257,6 +260,10 @@ function highlight(text, language) {
 }
 
 view.check.addEventListener("click", judge);
+view.clue.addEventListener("click", () => {
+  view.task.hidden = !view.task.hidden;
+  view.clue.setAttribute("aria-expanded", String(!view.task.hidden));
+});
 view.hintButton.addEventListener("click", () => {
   hinted = true;
   view.hint.hidden = false;
