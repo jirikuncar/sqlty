@@ -63,6 +63,12 @@ impl From<analyzer::Column> for RowColumn {
     }
 }
 
+impl RowColumn {
+    fn only_null(&self) -> bool {
+        self.nullable == Some(true) && self.python_type.as_deref() == Some("None")
+    }
+}
+
 type Finding = (Rule, String);
 
 /// `(module, row type, field)`.
@@ -860,7 +866,10 @@ impl Structural<'_> {
         item: &str,
     ) -> Vec<Finding> {
         let python_type = column.python_type.as_deref().filter(|tp| !tp.is_empty());
-        if python_type.is_some() && !check_type_compatibility(info, field, python_type) {
+        if !column.only_null()
+            && python_type.is_some()
+            && !check_type_compatibility(info, field, python_type)
+        {
             let declared = info
                 .fields
                 .iter()
@@ -1038,7 +1047,7 @@ pub(crate) fn value_diagnostics(
         ) else {
             continue;
         };
-        if accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
+        if column.only_null() || accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
             found.extend(field_diagnostics(
                 &item,
                 Some(resolved),

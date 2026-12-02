@@ -864,6 +864,31 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn always_null(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> bool {
+        if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
+            || (facts.null.is_empty() && facts.cases.is_empty())
+        {
+            return false;
+        }
+        let Some(resolved) = self.resolve_reference(expr, scope) else {
+            return false;
+        };
+        if self.dialect == SqlDialect::MySql
+            && self.declared_nullability(&resolved) == Nullability::NonNull
+        {
+            return false;
+        }
+        let (reference, column) = (&*resolved.reference, &*resolved.column);
+        let null = |facts: &Facts| {
+            facts
+                .null
+                .iter()
+                .any(|(r, c)| r == reference && c == column)
+                && !facts.is_non_null(reference, column)
+        };
+        null(facts) || (!facts.cases.is_empty() && facts.cases().all(|case| null(&case)))
+    }
+
     fn column_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
             return Nullability::Unknown;

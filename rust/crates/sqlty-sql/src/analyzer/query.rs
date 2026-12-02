@@ -26,6 +26,7 @@ use super::dml::{
 use super::explain::Explained;
 use super::expr::is_field_star;
 use super::grouping::grouping_keys;
+use super::json::is_null_literal;
 use super::literals::strip;
 use super::names::{alias_name, column_name, object_name};
 use super::nullability::{Facts, Nullability};
@@ -62,6 +63,7 @@ pub struct Column {
     /// The shape of the JSON value the column holds, when the query spells it out.
     pub json: Option<JsonShape>,
     pub(crate) values: Option<Arc<[values::Value]>>,
+    pub(crate) null: bool,
 }
 
 impl Column {
@@ -73,6 +75,7 @@ impl Column {
             nullability: Nullability::Unknown,
             json: None,
             values: None,
+            null: false,
         }
     }
 
@@ -90,6 +93,7 @@ impl Column {
             nullability,
             json: None,
             values,
+            null: false,
         }
     }
 
@@ -471,18 +475,30 @@ impl<'a> Analyzer<'a> {
             .collect();
         let width = branches.first().and_then(|b| b.as_ref()).map(Vec::len);
         let nullability = set_nullability(body, &mut shapes.into_iter(), width);
+        let all_typed = branches
+            .iter()
+            .all(|branch| branch.as_ref().map(Vec::len) == width);
         let mut branches = branches.into_iter();
         let Some(mut columns) = branches.next().flatten() else {
             return Ok(None);
         };
+        let width = columns.len();
+        if !all_typed {
+            for column in &mut columns {
+                column.null = false;
+            }
+        }
         let mut shapes: Vec<Option<JsonShape>> =
             columns.iter().map(|col| col.json.clone()).collect();
         let mut types: Vec<Option<Typed>> = columns.iter().map(|col| Some(col.typed())).collect();
-        for branch in branches
-            .flatten()
-            .filter(|cols| cols.len() == columns.len())
-        {
-            for ((common, shape), col) in types.iter_mut().zip(&mut shapes).zip(branch) {
+        for branch in branches.flatten().filter(|cols| cols.len() == width) {
+            for (((common, shape), col), kept) in types
+                .iter_mut()
+                .zip(&mut shapes)
+                .zip(branch)
+                .zip(columns.iter_mut())
+            {
+                kept.null &= col.null;
                 *shape = shape.take().zip(col.json.clone()).map(|(a, b)| a.unify(&b));
                 *common = common
                     .take()
@@ -772,6 +788,12 @@ impl<'a> Analyzer<'a> {
                 Some(_) => None,
                 None => self.column_json(expr, sql_type.as_deref(), scope)?,
             };
+            let null = is_null_literal(expr)
+                || (sql_type
+                    .as_deref()
+                    .and_then(|ty| self.composite_fields(ty))
+                    .is_none()
+                    && self.always_null(expr, scope, facts));
             columns.push(Column {
                 name,
                 python_type,
@@ -779,6 +801,7 @@ impl<'a> Analyzer<'a> {
                 nullability,
                 json,
                 values,
+                null,
             });
             if let Some(rules) = &mut rules {
                 rules.push(self.column_rules(expr, scope));
@@ -1046,6 +1069,7 @@ mod tests {
             nullability,
             json: None,
             values: None,
+            null: false,
         }
     }
 
