@@ -326,6 +326,7 @@ jobs:
         if: needs.changes.outputs.lane != 'main'
         run: |
           make playground
+          npm ci --prefix npm --no-audit --no-fund
           node --test --experimental-test-coverage \
             --test-coverage-include='docs/assets/playground/*.js' --test-coverage-include='npm/wasm/*.js' \
             --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=92 \
@@ -335,9 +336,7 @@ jobs:
       - name: Run @sqlty/eslint-plugin
         if: needs.changes.outputs.lane != 'main'
         working-directory: npm
-        run: |
-          npm ci --no-audit --no-fund
-          npm test -w @sqlty/eslint-plugin
+        run: npm test -w @sqlty/eslint-plugin
 
   # The Go module links the engine as a static library: its tests, then the example under
   # go vet, through the action, and run on PostgreSQL.

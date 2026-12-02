@@ -711,6 +711,7 @@ def typescript(page: Page) -> None:
     assert "string | null" in page.inner_text("[data-types]")
     page.click('[data-tab="problems"]')
     page.click("[data-fix]")
+    page.wait_for_function(f"{SOURCE}.getValue().includes('SELECT name FROM users')")
     fixed = source(page)
     assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed

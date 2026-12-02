@@ -161,6 +161,7 @@ const [monaco, ask, examples] = await Promise.all([
   fetch(new URL("examples.json", import.meta.url)).then((response) => response.json()),
 ]);
 monaco.typescript.typescriptDefaults.setModeConfiguration({});
+monaco.typescript.typescriptDefaults.setWorkerOptions({ customWorkerPath: new URL("templates.js", import.meta.url).href });
 monaco.typescript.typescriptDefaults.addExtraLib(DRIVER_TYPES, "file:///node_modules/drivers.d.ts");
 
 for (const [name, base] of [["sqlty-light", "vs"], ["sqlty-dark", "vs-dark"]]) {
@@ -414,11 +415,16 @@ async function start(root, signal) {
     releaseDocumentSemanticTokens() {},
   }));
 
-  function located(op, model, position) {
+  async function tagged(source) {
+    const worker = await (await monaco.typescript.getTypeScriptWorker())(models.python.uri);
+    return worker.templates(source);
+  }
+
+  async function located(op, model, position) {
     const offset = model.getOffsetAt(position);
     if (language === "python") return ask(request(op, offset));
     const eslint = language === "typescript" && linting();
-    const held = eslint ? queries(model.getValue(), eslint.dialect, eslint.targets) : goQueries(goChecked());
+    const held = eslint ? queries(await tagged(model.getValue()), eslint.dialect, eslint.targets) : goQueries(goChecked());
     const query = held.find((query) => query.at(offset) !== undefined);
     if (!query) return null;
     const found = ask({ ...request(op, query.at(offset)), ...(eslint && { dialect: eslint.dialect, config: eslint.config }), source: "", sql: query.sql });
@@ -429,8 +435,8 @@ async function start(root, signal) {
 
   const completions = {
     triggerCharacters: [" ", ".", ","],
-    provideCompletionItems(model, position) {
-      const found = located("complete", model, position);
+    async provideCompletionItems(model, position) {
+      const found = await located("complete", model, position);
       if (!found?.items) return { suggestions: [] };
       const range = monaco.Range.fromPositions(
         model.getPositionAt(found.start),
@@ -498,8 +504,8 @@ async function start(root, signal) {
   for (const id of ["python", "typescript", "go"]) owned(monaco.languages.registerCodeActionProvider(id, quickFixes));
 
   const hovers = {
-    provideHover(model, position) {
-      const found = located("hover", model, position);
+    async provideHover(model, position) {
+      const found = await located("hover", model, position);
       if (!found?.contents) return null;
       return {
         range: monaco.Range.fromPositions(
@@ -515,8 +521,8 @@ async function start(root, signal) {
   const signatureHelp = {
     signatureHelpTriggerCharacters: ["(", ","],
     signatureHelpRetriggerCharacters: [","],
-    provideSignatureHelp(model, position) {
-      const found = located("signature", model, position);
+    async provideSignatureHelp(model, position) {
+      const found = await located("signature", model, position);
       if (!found?.signatures) return null;
       const signatures = found.signatures.map((signature) => ({
         label: signature.label,
@@ -541,14 +547,14 @@ async function start(root, signal) {
     return { ...settings, dialect: settings.dialect ?? dialect.value, error: read.error, off: read.options === null };
   }
 
-  function linted() {
+  async function linted() {
     const { error, off, ...settings } = linting();
     if (error) return { error };
     const schema = models.schema.getValue();
     const source = models.python.getValue();
     const found = off
       ? { diagnostics: [], queries: [] }
-      : lint(source, {
+      : lint(source, await tagged(source), {
           ...settings,
           engine: ask,
           schema: schema.trim() && { key: `schema.sql@${models.schema.getVersionId()}`, text: () => schema },
@@ -561,7 +567,7 @@ async function start(root, signal) {
       columns: query.columns.map((column) => ({ ...column, type: typed(column.sql_type, column.nullable, column.python_type) })),
       params: query.params.map((param) => ({ ...param, type: typed(param.sql_type) })),
     }));
-    return { ...found, queries, highlights: [], fixed: fixed(models.python.getValue(), found.diagnostics) };
+    return { ...found, queries, highlights: [], fixed: fixed(source, found.diagnostics) };
   }
 
   function vetted() {
@@ -624,8 +630,11 @@ async function start(root, signal) {
     for (const python of root.querySelectorAll("[data-python]")) python.hidden = name !== "python";
   }
 
-  function refresh() {
-    const answer = { typescript: linted, go: vetted }[language]?.() ?? ask(request("analyze"));
+  let turn = 0;
+  async function refresh() {
+    const mine = ++turn;
+    const answer = await ({ typescript: linted, go: vetted }[language]?.() ?? ask(request("analyze")));
+    if (mine !== turn || signal.aborted) return;
     const problems = root.querySelector("[data-problems]");
     if (answer.error) {
       problems.textContent = answer.error;
@@ -910,8 +919,8 @@ async function start(root, signal) {
     ["format", format, "Format Queries in File"],
   ];
   for (const [button, made, title] of commands) {
-    const run = () => {
-      refresh();
+    const run = async () => {
+      await refresh();
       const model = models.python;
       const text = typeof made === "function" ? made() : current[made];
       if (text === undefined || text === model.getValue()) return;
