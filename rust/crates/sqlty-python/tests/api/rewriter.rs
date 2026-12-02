@@ -105,6 +105,7 @@ fn only_top_level_imports_of_sqlty_bind_the_wrapper() {
     for missed in [
         "from sqlty import SQL as Q, UNTYPED  # c\n",
         "from sqlty import (\n    A,  # )\n    B as C,\n)\n",
+        "from sqlty import (\n    SQL as Q,\n)\n",
         "x = 1\nif x: pass; from sqlty import SQL\n",
         "if x:\n    pass\nelse: pass; from sqlty import SQL\n",
         "if x:\n    from sqlty import SQL\n",
@@ -112,17 +113,26 @@ fn only_top_level_imports_of_sqlty_bind_the_wrapper() {
     ] {
         assert!(added(missed), "{missed}");
     }
+    let style = Some("from sqlty import SQL as Q");
+    let source = "from sqlty import (\n    SQL as Q,\n)\nq = \"--sql\\nSELECT 1::INTEGER\"\n";
+    let rewritten = rewrite_source(source, "postgres", None, style, false);
+    assert_eq!(
+        rewritten.matches("from sqlty import").count(),
+        1,
+        "{rewritten}"
+    );
+    assert!(rewritten.contains("Q[tuple[int]]("), "{rewritten}");
 }
 
 #[test]
 fn test_imports_after_a_long_line() {
     let long = ["1"; 50_000].join("+");
     let source = format!(
-        "x = {long}\nfrom sqlty import SQL\nx = {long}; from sqlty import A\nq = \"--sql\\nSELECT 1::INTEGER\"\n"
+        "x = {long}\nx = {long}; from sqlty import SQL\nq = \"--sql\\nSELECT 1::INTEGER\"\n"
     );
     let rewritten = rewrite_source(&source, "postgres", None, None, false);
     assert!(rewritten.ends_with("q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")\n"));
-    assert_eq!(rewritten.matches("from sqlty import").count(), 2);
+    assert_eq!(rewritten.matches("from sqlty import").count(), 1);
 }
 
 #[test]
