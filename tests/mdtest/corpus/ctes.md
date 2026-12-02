@@ -81,3 +81,34 @@ WITH RECURSIVE ancestors AS (
 SELECT * FROM ancestors
 -- inferred: tuple[str]
 ```
+
+A parameter in a CTE's query is typed against the CTE's own columns, so in a recursive
+term it takes the type the anchor gives the column, as PostgreSQL types it.
+
+```sql
+WITH RECURSIVE r(n, path) AS (
+    SELECT 1, 'a'::text
+    UNION ALL
+    SELECT n + 1, path || $1 FROM r WHERE n < 10
+)
+SELECT * FROM r
+-- params: 1: str (TEXT)
+
+WITH RECURSIVE d(day) AS (
+    SELECT $1::date
+    UNION ALL
+    SELECT day + 1 FROM d WHERE day < $2
+)
+SELECT day FROM d
+-- params: 1: datetime.date (DATE)
+-- params: 2: datetime.date (DATE)
+
+WITH RECURSIVE t AS (
+    SELECT symbol, price FROM tickers WHERE symbol = $1
+    UNION ALL
+    SELECT k.symbol, k.price FROM tickers k JOIN t ON k.symbol > t.symbol WHERE t.price < $2
+)
+SELECT symbol FROM t
+-- params: 1: str (TEXT)
+-- params: 2: decimal.Decimal (DECIMAL)
+```
