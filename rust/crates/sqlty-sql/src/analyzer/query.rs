@@ -515,7 +515,9 @@ impl<'a> Analyzer<'a> {
                     ),
                 );
             }
-            (column.python_type, column.sql_type) = common.unwrap_or(Typed::UNKNOWN).into_strings();
+            let mut common = common.unwrap_or(Typed::UNKNOWN);
+            column.values = common.values.take();
+            (column.python_type, column.sql_type) = common.into_strings();
         }
         for ((column, nullability), shape) in columns.iter_mut().zip(nullability).zip(shapes) {
             column.nullability = nullability;
