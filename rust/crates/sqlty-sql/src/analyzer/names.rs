@@ -7,6 +7,7 @@ use crate::catalog::folded;
 
 use super::ast::leftmost_select;
 use super::dialect::SqlDialect;
+use super::text_names::ident_name;
 
 pub(super) fn object_name(name: &ObjectName) -> String {
     name.0
@@ -32,13 +33,6 @@ pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> 
             }
             Cow::Owned(key)
         }
-    }
-}
-
-pub(super) fn ident_name(ident: &Ident) -> String {
-    match ident.quote_style {
-        Some(_) => ident.value.clone(),
-        None => ident.value.to_lowercase(),
     }
 }
 

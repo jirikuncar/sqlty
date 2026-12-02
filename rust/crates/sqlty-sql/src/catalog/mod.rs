@@ -25,7 +25,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use sqlparser::ast::{DataType, Expr};
 
-use crate::analyzer::{Extensions, SqlDialect};
+use crate::analyzer::SqlDialect;
 use crate::ddl::RowEvents;
 
 use crate::column::Column;
@@ -1500,5 +1500,19 @@ mod tests {
             resolve::BUILDS.with(std::cell::Cell::get)
         };
         assert_eq!(builds(4), builds(64));
+    }
+}
+
+/// `(kind, name)` of a schema table or view that could not be parsed, `("statement", text)`
+/// of a statement that does not parse and would set keys, `NOT NULL`, defaults or a type, or
+/// `("limit", name)` of what the schema's size limits leave unknown.
+pub type SkippedObject = (&'static str, String);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Extensions(pub(crate) u32);
+
+impl Extensions {
+    pub(crate) fn admit(self, bit: u32) -> bool {
+        bit == 0 || self.0 & bit != 0
     }
 }

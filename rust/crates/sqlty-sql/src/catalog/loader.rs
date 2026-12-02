@@ -9,9 +9,7 @@ use sqlparser::ast::{
     SqlOption, Statement, TableConstraint, Visit, Visitor,
 };
 
-use crate::analyzer::{
-    canonical_type, extension_bit, typed, view_columns, SkippedObject, SqlDialect,
-};
+use crate::analyzer::{canonical_type, extension_bit, typed, view_columns, SqlDialect};
 use crate::ddl::{Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
@@ -21,7 +19,7 @@ use super::columns::{
 };
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new, type_key};
 use super::policies::{self, Policy};
-use super::{Catalog, ForeignKey, TypeOverrides};
+use super::{Catalog, ForeignKey, SkippedObject, TypeOverrides};
 use crate::column::{Column, Nullability};
 use crate::MAX_COLUMNS;
 

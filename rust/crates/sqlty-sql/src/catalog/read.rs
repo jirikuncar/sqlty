@@ -8,7 +8,7 @@ use sqlparser::ast::{
 };
 use sqlparser::parser::Parser;
 
-use crate::analyzer::{parse_ddl, parse_function_without_hints, SkippedObject, SqlDialect};
+use crate::analyzer::{parse_ddl, parse_function_without_hints, SqlDialect};
 use crate::ddl;
 use crate::values::{self};
 
@@ -18,8 +18,8 @@ use super::index::NameIndex;
 use super::loader::{Commented, Loader, Op, OpKind, Taint, TypeDef};
 use super::names::{fold, parts};
 use super::policies::Change;
-use super::Catalog;
 use super::TypeOverrides;
+use super::{Catalog, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));

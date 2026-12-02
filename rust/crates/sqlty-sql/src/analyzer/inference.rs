@@ -3,6 +3,7 @@ use sqlparser::ast::{BinaryOperator, UnaryOperator};
 use super::dialect::SqlDialect;
 use super::functions::Returns;
 use super::sql_type::type_base;
+use crate::catalog::Extensions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuleType {
@@ -55,15 +56,6 @@ impl RuleRef {
 pub(crate) struct References {
     pub(crate) all: &'static str,
     pub(crate) each: &'static [(SqlDialect, &'static str)],
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Extensions(pub(crate) u32);
-
-impl Extensions {
-    fn admit(self, bit: u32) -> bool {
-        bit == 0 || self.0 & bit != 0
-    }
 }
 
 pub(crate) fn extension_name(bit: u32) -> Option<&'static str> {

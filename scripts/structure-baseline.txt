@@ -226,11 +226,8 @@ sqlty-sql: analyzer/tenancy -> analyzer/dml: analyzer/dml/assigned_names().
 sqlty-sql: analyzer/tenancy -> analyzer/dml: analyzer/dml/impl#[`Analyzer<'_>`]listed().
 sqlty-sql: analyzer/tenancy -> analyzer/dml: analyzer/dml/written_rows().
 sqlty-sql: analyzer/tenancy -> analyzer/query: analyzer/query/Analyzer#
-sqlty-sql: analyzer/text_names -> analyzer/names: analyzer/names/ident_name().
-sqlty-sql: analyzer/tokens -> analyzer/star_expand: analyzer/star_expand/is_word().
 sqlty-sql: catalog -> <root>: regex().
 sqlty-sql: catalog -> analyzer/databases: analyzer/databases/Databases#
-sqlty-sql: catalog -> analyzer/inference: analyzer/inference/Extensions#
 sqlty-sql: catalog -> catalog/index: catalog/index/NameIndex#
 sqlty-sql: catalog -> catalog/names: catalog/names/lookup_key().
 sqlty-sql: catalog -> catalog/policies: catalog/policies/Gap#
@@ -287,11 +284,8 @@ sqlty-sql: catalog/joins -> catalog/index: catalog/index/split().
 sqlty-sql: catalog/loader -> <root>: MAX_COLUMNS.
 sqlty-sql: catalog/loader -> analyzer/api: analyzer/api/typed().
 sqlty-sql: catalog/loader -> analyzer/api: analyzer/api/view_columns().
-sqlty-sql: catalog/loader -> analyzer: analyzer/SkippedObject#
 sqlty-sql: catalog/read -> <root>: regex().
-sqlty-sql: catalog/read -> analyzer: analyzer/SkippedObject#
 sqlty-sql: catalog/resolve -> analyzer/api: analyzer/api/typed().
-sqlty-sql: catalog/resolve -> analyzer/inference: analyzer/inference/Extensions#
 sqlty-sql: catalog/resolve -> catalog/loader: catalog/loader/Defined#
 sqlty-sql: catalog/resolve -> catalog/loader: catalog/loader/Described#
 sqlty-sql: catalog/resolve -> catalog/loader: catalog/loader/Loader#

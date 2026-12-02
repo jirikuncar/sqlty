@@ -9,6 +9,7 @@ use super::names::object_name;
 use super::preprocess::parse_first;
 use super::query::Analyzer;
 use super::scope::{relation_name, relations, table_source, Scope};
+use super::tokens::is_word;
 use super::{SchemaColumn, SchemaData};
 
 pub(super) static STAR_ITEM: LazyLock<Regex> =
@@ -190,10 +191,6 @@ fn body_stars(body: &SetExpr, stars: &mut Vec<String>) {
         }
         _ => {}
     }
-}
-
-pub(super) fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
 }
 
 pub(super) fn top_level(sql_upper: &str, keyword: &str, start: usize) -> Option<usize> {

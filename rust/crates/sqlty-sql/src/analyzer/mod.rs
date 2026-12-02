@@ -94,10 +94,10 @@ pub use duplicates::duplicate_columns;
 pub use explain::{explain_select, ColumnRules};
 use expr::from_sql_type;
 pub use hover::{hover, Hover};
+pub(crate) use inference::extension_bit;
 #[cfg(test)]
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
-pub(crate) use inference::{extension_bit, Extensions};
 pub(crate) use input::iso_types;
 pub use params::{analyze_params, Param};
 pub(crate) use preprocess::{parse_ddl, parse_function_without_hints, parse_query};
@@ -111,7 +111,7 @@ use typed::{Inferred, Typed};
 
 pub use crate::catalog::{
     deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Join, NameRef,
-    NamedColumn, RelationKind, RelationRef, SchemaColumn, TypeOverrides,
+    NamedColumn, RelationKind, RelationRef, SchemaColumn, SkippedObject, TypeOverrides,
 };
 
 /// A loaded schema, shared so callers can cache it across queries.
@@ -149,8 +149,3 @@ impl SchemaColumn {
         unquoted.unwrap_or_else(|| ident.to_string())
     }
 }
-
-/// `(kind, name)` of a schema table or view that could not be parsed, `("statement", text)`
-/// of a statement that does not parse and would set keys, `NOT NULL`, defaults or a type, or
-/// `("limit", name)` of what the schema's size limits leave unknown.
-pub type SkippedObject = (&'static str, String);
