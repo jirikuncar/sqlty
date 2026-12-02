@@ -2,9 +2,11 @@ package pgxq_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -61,6 +63,10 @@ func (r *rows) Next() bool {
 
 func (r *rows) Scan(dest ...any) error {
 	for i, d := range dest {
+		if scanner, ok := d.(sql.Scanner); ok {
+			_ = scanner.Scan(r.values[r.at-1][i])
+			continue
+		}
 		v, into := reflect.ValueOf(r.values[r.at-1][i]), reflect.ValueOf(d).Elem()
 		if !v.Type().AssignableTo(into.Type()) {
 			return errBadScan
@@ -99,6 +105,27 @@ func TestARowTypeThatIsNotAStructIsTheOneColumn(t *testing.T) {
 	got, err := pgxq.One(context.Background(), &db{rows: [][]any{{int64(2)}}}, countIDs)
 	if err != nil || got != 2 {
 		t.Fatal(got, err)
+	}
+}
+
+type cents struct{ value int64 }
+
+func (c *cents) Scan(src any) error {
+	c.value = src.(int64)
+	return nil
+}
+
+func TestAStructPgxScansWholeIsTheOneColumn(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	newest := sqlty.SQL[time.Time, sqlty.NoParams]("SELECT max(created_at) FROM users")
+	got, err := pgxq.One(context.Background(), &db{rows: [][]any{{at}}}, newest)
+	if err != nil || !got.Equal(at) {
+		t.Fatal(got, err)
+	}
+	total := sqlty.SQL[cents, sqlty.NoParams]("SELECT sum(cost) FROM extras")
+	money, err := pgxq.One(context.Background(), &db{rows: [][]any{{int64(7)}}}, total)
+	if err != nil || money.value != 7 {
+		t.Fatal(money, err)
 	}
 }
 
