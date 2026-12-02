@@ -203,10 +203,18 @@ tester.run("check-sql", rule, {
       errors: [{ messageId: "missingTypeAnnotation" }],
     },
     {
-      name: "a table.column override wins over its SQL type through an alias and a CTE, keeping NULL",
-      options: options({ overrides: { types: { "users.email": "Email", "pets.kind": "Kind", TEXT: "Text" } } }),
-      code: "sql`WITH p AS (SELECT kind FROM pets) SELECT u.email AS e, u.name, p.kind FROM users u, p`",
-      output: "sql<{ e: Email | null; name: Text; kind: Kind }>`WITH p AS (SELECT kind FROM pets) SELECT u.email AS e, u.name, p.kind FROM users u, p`",
+      name: "a table.column override wins over its SQL type, through aliases and CTEs, and keeps the column's nullability",
+      options: options({ overrides: { types: { "users.email": "Email", "public.users.tags": "Tag[]", TEXT: "Text", BIGINT: "bigint" } } }),
+      code: "sql`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u, (SELECT tags, name FROM users) s`",
+      output:
+        "sql<{ e: Email | null; tags: Tag[]; id: bigint; name: Text }>`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u, (SELECT tags, name FROM users) s`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "JSON the query builds from an overridden column keeps its shape",
+      options: options({ overrides: { types: { "users.name": "Name" } } }),
+      code: "sql`SELECT json_build_object('name', name) AS j FROM users`",
+      output: "sql<{ j: { name: string } }>`SELECT json_build_object('name', name) AS j FROM users`",
       errors: [{ messageId: "missingTypeAnnotation" }],
     },
     {

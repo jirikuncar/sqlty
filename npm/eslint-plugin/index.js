@@ -51,12 +51,12 @@ function declaration(name, sourceCode) {
 
 /**
  * The text of type `node` with the type aliases and interfaces of the file it names written
- * out, comments blanked; `undefined` when it names a type this file does not spell out, such
- * as an import.
+ * out, except the names in `kept`, comments blanked; `undefined` when it names a type this
+ * file does not spell out, such as an import.
  */
-function expand(node, sourceCode, text, seen = new Set()) {
+function expand(node, sourceCode, text, kept, seen = new Set()) {
   if (node.type === "TSQualifiedName") return undefined;
-  if (node.type === "TSTypeReference" && !node.typeArguments && node.typeName.type === "Identifier") {
+  if (node.type === "TSTypeReference" && !node.typeArguments && node.typeName.type === "Identifier" && !kept.has(node.typeName.name)) {
     const declared = declaration(node.typeName, sourceCode);
     if (declared === null) return undefined;
     if (declared && !seen.has(declared)) {
@@ -64,7 +64,7 @@ function expand(node, sourceCode, text, seen = new Set()) {
       const plain = declared.type === "TSInterfaceDeclaration" && !declared.extends?.length && !declared.typeParameters;
       if (!alias && !plain) return undefined;
       const body = alias ? declared.typeAnnotation : declared.body;
-      const inner = expand(body, sourceCode, text, new Set(seen).add(declared));
+      const inner = expand(body, sourceCode, text, kept, new Set(seen).add(declared));
       const grouped = node.parent.type === "TSArrayType" && /^TS(Union|Intersection)Type$/.test(body.type);
       return grouped && inner !== undefined ? `(${inner})` : inner;
     }
@@ -75,7 +75,7 @@ function expand(node, sourceCode, text, seen = new Set()) {
   let written = "";
   let at = node.range[0];
   for (const child of children) {
-    const inner = expand(child, sourceCode, text, seen);
+    const inner = expand(child, sourceCode, text, kept, seen);
     if (inner === undefined) return undefined;
     written += text.slice(at, child.range[0]) + inner;
     at = child.range[1];
@@ -114,6 +114,7 @@ const checkSql = {
     const options = context.options[0] ?? {};
     const { targets, ...settings } = settingsOf(options);
     const { sourceCode } = context;
+    const kept = new Set(Object.values(options.overrides?.types ?? {}).flatMap((type) => type.match(/[A-Za-z_$][\w$]*/g) ?? []));
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
     const targeted = (node) => {
       const name = tagName(node);
@@ -133,7 +134,7 @@ const checkSql = {
         const template = {
           quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
           expressions: node.quasi.expressions.map(({ range: [start, end] }) => ({ start, end })),
-          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (text ??= uncommented(sourceCode))) },
+          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (text ??= uncommented(sourceCode)), kept) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
         const found = check(template, {

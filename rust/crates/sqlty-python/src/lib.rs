@@ -16,6 +16,7 @@
 //! - [`config`]: the `[tool.sqlty]` table, loaded and validated for every host.
 //! - [`options`]: the settings every entry point shares.
 //! - [`params`]: [`params::add_param_types`] writes the `P` of `SQL[R, P]`.
+//! - [`row_types`]: [`row_types::add_row_types`] writes the named row classes of `row-style`.
 //! - [`module`]: [`module::facts`] reads what a module imports and calls.
 //! - [`queries`]: [`queries::check_queries`] checks the named queries of a `.sql` file.
 //! - [`migrations`]: [`migrations::check_migrations`] checks what new migration statements lock.
@@ -69,6 +70,7 @@ pub mod project;
 pub mod queries;
 pub mod report;
 pub mod rewriter;
+pub mod row_types;
 #[allow(missing_docs)]
 pub mod rows;
 pub mod rules;

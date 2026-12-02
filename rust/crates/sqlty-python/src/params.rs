@@ -25,7 +25,15 @@ use crate::scan::Scan;
 use crate::tokens::{Kind, Token};
 
 const MARKER: &str = "# sqlty: generated";
-const MODULES: [&str; 5] = ["datetime", "decimal", "ipaddress", "typing", "uuid"];
+const MODULES: [&str; 7] = [
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "ipaddress",
+    "pydantic",
+    "typing",
+    "uuid",
+];
 const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
@@ -35,7 +43,7 @@ const KEYWORDS: [&str; 35] = [
 
 static GROUP: LazyLock<Regex> = LazyLock::new(|| {
     let block = format!(
-        r"{MARKER}\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)"
+        r"{MARKER}\r?\n(?:(?:@dataclasses\.dataclass\r?\n)?class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)"
     );
     sqlty_sql::regex(&format!(
         r"(?:\r?\n){{2}}{block}(?:(?:\r?\n){{2}}{block})*(?:\r?\n){{2}}"
@@ -100,16 +108,17 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
             let items: Vec<&str> = types.iter().map(|(_, text)| text.as_str()).collect();
             format!("tuple[{}]", items.join(", "))
         } else {
-            let name = target(&scan, &call.span).unwrap_or("query");
-            let name = match is_upper(name) {
-                true => pascal(&name.to_lowercase()),
-                false => pascal(name),
-            };
+            let name = class_name(target(&scan, &call.span).unwrap_or("query"));
             let fields = types
                 .into_iter()
                 .map(|(name, text)| (name.unwrap_or_default(), text))
                 .collect::<Vec<_>>();
-            module.named_class(&fields, &format!("{name}Params"))
+            let closed = module.closed;
+            module
+                .named(&format!("{name}Params"), |name| {
+                    class(name, &fields, closed)
+                })
+                .unwrap_or_else(|| "typing.Any".to_string())
         };
         edits.push(Edit::new(row_end..row_end, format!(", {text}")));
     }
@@ -170,7 +179,7 @@ fn target<'s>(scan: &'s Scan, call: &Range<usize>) -> Option<&'s str> {
     (plain(start) && start + 1 < first && text(start + 1) == ":").then(|| text(start))
 }
 
-struct Module {
+pub(crate) struct Module {
     closed: bool,
     taken: Vec<String>,
     existing: Vec<(String, String)>,
@@ -178,7 +187,7 @@ struct Module {
 }
 
 impl Module {
-    fn of(scan: &Scan, closed: bool) -> Self {
+    pub(crate) fn of(scan: &Scan, closed: bool) -> Self {
         let source = scan.source();
         let mut module = Module {
             closed,
@@ -201,32 +210,32 @@ impl Module {
         module
     }
 
-    fn named_class(&mut self, fields: &[(String, String)], name: &str) -> String {
+    pub(crate) fn named(&mut self, name: &str, code: impl Fn(&str) -> String) -> Option<String> {
         for n in 1..100 {
             let candidate = match n {
                 1 => name.to_string(),
                 n => format!("{name}{n}"),
             };
-            let code = class(&candidate, fields, self.closed);
+            let code = code(&candidate);
             let same = |found: &[(String, String)], text: &str| {
                 found
                     .iter()
                     .any(|(name, code)| *name == candidate && code == text)
             };
             if same(&self.existing, code.trim_end()) || same(&self.new, &code) {
-                return candidate;
+                return Some(candidate);
             }
             let free =
                 |found: &[(String, String)]| found.iter().all(|(name, _)| *name != candidate);
             if !self.taken.contains(&candidate) && free(&self.new) {
                 self.new.push((candidate.clone(), code));
-                return candidate;
+                return Some(candidate);
             }
         }
-        "typing.Any".to_string()
+        None
     }
 
-    fn with_classes(&self, source: &str) -> String {
+    pub(crate) fn with_classes(&self, source: &str) -> String {
         if self.new.is_empty() {
             return source.to_string();
         }
@@ -279,7 +288,7 @@ fn head<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     })
 }
 
-fn with_imports(before: &str, source: &str) -> String {
+pub(crate) fn with_imports(before: &str, source: &str) -> String {
     static NAMED: LazyLock<Regex> =
         LazyLock::new(|| sqlty_sql::regex(&format!(r"\b(?:{})\.", MODULES.join("|"))));
     let scan = Scan::new(source, "");
@@ -435,9 +444,7 @@ fn block(text: &str) -> String {
 }
 
 fn class(name: &str, fields: &[(String, String)], closed: bool) -> String {
-    let identifiers = fields
-        .iter()
-        .all(|(key, _)| is_identifier(key) && !KEYWORDS.contains(&key.as_str()));
+    let identifiers = fields.iter().all(|(key, _)| is_field(key));
     if !fields.is_empty() && identifiers {
         let body: String = fields
             .iter()
@@ -458,6 +465,10 @@ fn class(name: &str, fields: &[(String, String)], closed: bool) -> String {
     )
 }
 
+pub(crate) fn is_field(key: &str) -> bool {
+    is_identifier(key) && !KEYWORDS.contains(&key)
+}
+
 fn is_identifier(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
@@ -476,6 +487,13 @@ fn repr(text: &str) -> String {
         _ => escaped,
     };
     format!("{quote}{escaped}{quote}")
+}
+
+pub(crate) fn class_name(target: &str) -> String {
+    match is_upper(target) {
+        true => pascal(&target.to_lowercase()),
+        false => pascal(target),
+    }
 }
 
 fn is_upper(text: &str) -> bool {
@@ -520,7 +538,7 @@ mod tests {
             new: Vec::new(),
             closed: false,
         };
-        assert_eq!(module.named_class(&[], "A"), "typing.Any");
+        assert_eq!(module.named("A", |name| class(name, &[], false)), None);
         module.new.push(("A".into(), code.into()));
         assert_eq!(
             module.with_classes("import typing"),

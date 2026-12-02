@@ -45,6 +45,7 @@ dialect = "postgres"
 schema = true
 untyped = "skip"
 param-types = true
+row-style = "tuple"
 closed-params = false
 rules = { "unknown-column" = "ignore" }
 ...
