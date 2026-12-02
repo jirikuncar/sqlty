@@ -167,8 +167,9 @@ SELECT ST_StartPoint(shape) AS start, ST_ClosestPoint(geom, shape) AS closest, S
 
 ## Aggregates
 
-`ST_Union`, `ST_Collect` and `ST_MakeLine` of one argument aggregate; of two they are
-scalar.
+`ST_Extent` and `ST_3DExtent` aggregate. `ST_Union`, `ST_Collect` and `ST_MakeLine` are typed
+`str | None` in either form, as an aggregate of one argument or a function of two or of an
+array, since sqlty does not tell the forms apart.
 
 ```sql
 SELECT kind, ST_Union(geom) AS merged, ST_Collect(geom) AS collected, ST_Extent(geom) AS extent, ST_3DExtent(geom) AS extent3 FROM places GROUP BY kind
@@ -183,9 +184,10 @@ SELECT kind, ST_Union(geom) AS merged, ST_Collect(geom) AS collected, ST_Extent(
 -- rules: extent: postgres.postgis.box2d / postgres.postgis.box2d
 -- rules: extent3: postgres.postgis.box3d / postgres.postgis.box3d
 
-SELECT kind, ST_MakeLine(geom, geom) AS line FROM places
+SELECT kind, ST_MakeLine(geom, geom) AS line, ST_Union(ARRAY[geom, geom]) AS merged FROM places
 -- columns: kind: str (TEXT)
 -- columns: line: str | None (GEOMETRY)
+-- columns: merged: str | None (GEOMETRY)
 ```
 
 ```python

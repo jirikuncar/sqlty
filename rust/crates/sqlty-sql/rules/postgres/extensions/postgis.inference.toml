@@ -133,8 +133,8 @@ dialects = ["postgres"]
 extension = "postgis"
 type = "SMALLINT"
 nullability = "strict"
-reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (integer ST_CoordDim(geometry geomA), integer ST_NDims(geometry g1), smallint ST_Zmflag(geometry geomA))"
-reasoning = "PostgreSQL declares these as `smallint`, NULL only for a NULL argument."
+reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (ST_CoordDim, ST_NDims: the number of coordinate dimensions; smallint ST_Zmflag(geometry geomA))"
+reasoning = "PostGIS 3.5 declares each as returning `smallint` in `pg_proc`, though the manual writes `integer` for the first two; NULL only for a NULL argument."
 
 [[function]]
 id = "postgres.postgis.clusters"
@@ -189,7 +189,7 @@ reasoning = "On a geography, these return a geography."
 
 [[function]]
 id = "postgres.postgis.geometry"
-functions = ["ST_BUFFER", "ST_CENTROID", "ST_INTERSECTION", "ST_SEGMENTIZE", "ST_SETSRID", "ST_PROJECT", "ST_LINEINTERPOLATEPOINT", "ST_LINEINTERPOLATEPOINTS", "ST_MAKEPOINT", "ST_MAKEPOINTM", "ST_POINT", "ST_POINTZ", "ST_POINTM", "ST_POINTZM", "ST_MAKEENVELOPE", "ST_TILEENVELOPE", "ST_MAKEPOLYGON", "ST_POLYGON", "ST_LINEFROMMULTIPOINT", "ST_GEOMFROMTEXT", "ST_GEOMETRYFROMTEXT", "ST_GEOMFROMEWKT", "ST_GEOMFROMWKB", "ST_GEOMFROMEWKB", "ST_GEOMFROMGEOJSON", "ST_GEOMFROMGML", "ST_GEOMFROMKML", "ST_GEOMFROMTWKB", "ST_LINEFROMENCODEDPOLYLINE", "ST_TRANSFORM", "ST_ENVELOPE", "ST_BOUNDARY", "ST_BOUNDINGDIAGONAL", "ST_CONVEXHULL", "ST_CONCAVEHULL", "ST_POINTONSURFACE", "ST_DIFFERENCE", "ST_SYMDIFFERENCE", "ST_UNARYUNION", "ST_SIMPLIFY", "ST_SIMPLIFYPRESERVETOPOLOGY", "ST_SIMPLIFYVW", "ST_MAKEVALID", "ST_MULTI", "ST_FORCE2D", "ST_FORCE3D", "ST_FORCE3DZ", "ST_FORCE3DM", "ST_FORCE4D", "ST_FORCECOLLECTION", "ST_FORCERHR", "ST_FORCEPOLYGONCW", "ST_FORCEPOLYGONCCW", "ST_REVERSE", "ST_NORMALIZE", "ST_TRANSLATE", "ST_SCALE", "ST_ROTATE", "ST_AFFINE", "ST_FLIPCOORDINATES", "ST_SNAPTOGRID", "ST_SNAP", "ST_LINEMERGE", "ST_COLLECTIONEXTRACT", "ST_REMOVEREPEATEDPOINTS", "ST_ADDPOINT", "ST_SETPOINT", "ST_REMOVEPOINT", "ST_CURVETOLINE", "ST_LINETOCURVE", "ST_SPLIT", "ST_OFFSETCURVE", "ST_DELAUNAYTRIANGLES", "ST_CHAIKINSMOOTHING", "ST_REDUCEPRECISION", "ST_ORIENTEDENVELOPE", "ST_MINIMUMBOUNDINGCIRCLE", "ST_SHIFTLONGITUDE", "ST_WRAPX", "ST_POINTS", "ST_ADDMEASURE", "ST_LOCATEALONG", "ST_LOCATEBETWEEN"]
+functions = ["ST_BUFFER", "ST_CENTROID", "ST_INTERSECTION", "ST_SEGMENTIZE", "ST_SETSRID", "ST_PROJECT", "ST_LINEINTERPOLATEPOINT", "ST_LINEINTERPOLATEPOINTS", "ST_MAKEPOINT", "ST_MAKEPOINTM", "ST_POINT", "ST_POINTZ", "ST_POINTM", "ST_POINTZM", "ST_MAKEENVELOPE", "ST_TILEENVELOPE", "ST_MAKEPOLYGON", "ST_POLYGON", "ST_LINEFROMMULTIPOINT", "ST_GEOMFROMTEXT", "ST_GEOMETRYFROMTEXT", "ST_GEOMFROMEWKT", "ST_GEOMFROMWKB", "ST_GEOMFROMEWKB", "ST_GEOMFROMGEOJSON", "ST_GEOMFROMGML", "ST_GEOMFROMKML", "ST_GEOMFROMTWKB", "ST_LINEFROMENCODEDPOLYLINE", "ST_TRANSFORM", "ST_ENVELOPE", "ST_BOUNDINGDIAGONAL", "ST_CONVEXHULL", "ST_CONCAVEHULL", "ST_POINTONSURFACE", "ST_DIFFERENCE", "ST_SYMDIFFERENCE", "ST_UNARYUNION", "ST_SIMPLIFY", "ST_SIMPLIFYPRESERVETOPOLOGY", "ST_SIMPLIFYVW", "ST_MAKEVALID", "ST_MULTI", "ST_FORCE2D", "ST_FORCE3D", "ST_FORCE3DZ", "ST_FORCE3DM", "ST_FORCE4D", "ST_FORCECOLLECTION", "ST_FORCERHR", "ST_FORCEPOLYGONCW", "ST_FORCEPOLYGONCCW", "ST_REVERSE", "ST_NORMALIZE", "ST_TRANSLATE", "ST_SCALE", "ST_ROTATE", "ST_AFFINE", "ST_FLIPCOORDINATES", "ST_SNAPTOGRID", "ST_SNAP", "ST_LINEMERGE", "ST_COLLECTIONEXTRACT", "ST_REMOVEREPEATEDPOINTS", "ST_ADDPOINT", "ST_SETPOINT", "ST_REMOVEPOINT", "ST_CURVETOLINE", "ST_LINETOCURVE", "ST_SPLIT", "ST_OFFSETCURVE", "ST_DELAUNAYTRIANGLES", "ST_CHAIKINSMOOTHING", "ST_REDUCEPRECISION", "ST_ORIENTEDENVELOPE", "ST_MINIMUMBOUNDINGCIRCLE", "ST_SHIFTLONGITUDE", "ST_WRAPX", "ST_POINTS", "ST_ADDMEASURE", "ST_LOCATEALONG", "ST_LOCATEBETWEEN"]
 dialects = ["postgres"]
 extension = "postgis"
 type = "GEOMETRY"
@@ -210,12 +210,12 @@ reasoning = "On geographies, these return a geography, NULL when one is empty."
 
 [[function]]
 id = "postgres.postgis.geometry-nullable"
-functions = ["ST_CLOSESTPOINT", "ST_SHORTESTLINE", "ST_LINESUBSTRING", "ST_POINTFROMTEXT", "ST_LINEFROMTEXT", "ST_POLYGONFROMTEXT", "ST_POINTFROMWKB", "ST_LINEFROMWKB", "ST_3DCLOSESTPOINT", "ST_3DSHORTESTLINE", "ST_LONGESTLINE", "ST_3DLONGESTLINE", "ST_STARTPOINT", "ST_ENDPOINT", "ST_POINTN", "ST_GEOMETRYN", "ST_EXTERIORRING", "ST_INTERIORRINGN", "ST_PATCHN", "ST_CURVEN", "ST_GEOMFROMGEOHASH", "ST_POINTFROMGEOHASH", "ST_ASMVTGEOM", "ST_VORONOIPOLYGONS", "ST_VORONOILINES", "ST_GEOMETRICMEDIAN", "ST_UNION", "ST_COLLECT", "ST_MAKELINE", "ST_POLYGONIZE", "ST_MEMUNION"]
+functions = ["ST_CLOSESTPOINT", "ST_SHORTESTLINE", "ST_LINESUBSTRING", "ST_BOUNDARY", "ST_POINTFROMTEXT", "ST_LINEFROMTEXT", "ST_POLYGONFROMTEXT", "ST_POINTFROMWKB", "ST_LINEFROMWKB", "ST_3DCLOSESTPOINT", "ST_3DSHORTESTLINE", "ST_LONGESTLINE", "ST_3DLONGESTLINE", "ST_STARTPOINT", "ST_ENDPOINT", "ST_POINTN", "ST_GEOMETRYN", "ST_EXTERIORRING", "ST_INTERIORRINGN", "ST_PATCHN", "ST_CURVEN", "ST_GEOMFROMGEOHASH", "ST_POINTFROMGEOHASH", "ST_ASMVTGEOM", "ST_VORONOIPOLYGONS", "ST_VORONOILINES", "ST_GEOMETRICMEDIAN", "ST_UNION", "ST_COLLECT", "ST_MAKELINE", "ST_POLYGONIZE", "ST_MEMUNION"]
 dialects = ["postgres"]
 extension = "postgis"
 type = "GEOMETRY"
 nullability = "nullable"
-reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (geometry ST_StartPoint(geometry geomA): NULL for other than a line, geometry ST_GeometryN(geometry geomA, integer n)); 7.12 Measurement Functions (geometry ST_ClosestPoint(geometry geom1, geometry geom2)); 7.13 Overlay Functions (geometry ST_Union(geometry set g1field)); 7.3 Geometry Constructors (geometry ST_Collect(geometry set g1field)); 7.8 Geometry Input (geometry ST_PointFromText(text WKT): NULL for WKT of another kind)"
+reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (geometry ST_StartPoint(geometry geomA): NULL for other than a line, geometry ST_GeometryN(geometry geomA, integer n)); 7.4 Geometry Accessors (geometry ST_Boundary(geometry geomA): NULL for a GEOMETRYCOLLECTION); 7.12 Measurement Functions (geometry ST_ClosestPoint(geometry geom1, geometry geom2)); 7.13 Overlay Functions (geometry ST_Union(geometry set g1field)); 7.3 Geometry Constructors (geometry ST_Collect(geometry set g1field)); 7.8 Geometry Input (geometry ST_PointFromText(text WKT): NULL for WKT of another kind)"
 reasoning = "A geometry, NULL for a part the shape lacks, an empty shape, input of another kind, or an aggregate over no rows."
 
 [[function]]

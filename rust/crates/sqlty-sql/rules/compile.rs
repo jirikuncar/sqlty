@@ -571,10 +571,12 @@ fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]
     for (dialect, extends) in extensions {
         let first = extends.iter().find(|extended| {
             rules.iter().any(|other| {
-                other.dialects.contains(extended) && other.operators.iter().any(|n| n == name)
+                other.extension == 0
+                    && other.dialects.contains(extended)
+                    && other.operators.iter().any(|n| n == name)
             })
         });
-        if first.is_some_and(|extended| rule.dialects.contains(extended)) {
+        if rule.extension == 0 && first.is_some_and(|extended| rule.dialects.contains(extended)) {
             dialects.push(dialect);
         }
     }

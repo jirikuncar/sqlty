@@ -27,14 +27,6 @@ pub(super) fn lookup(name: &str) -> Option<&'static FunctionInfo> {
     REGISTRY.get(name)
 }
 
-pub(super) fn scalar_form(name: &str, args: usize) -> bool {
-    args >= 2
-        && matches!(
-            name,
-            "MIN" | "MAX" | "ST_UNION" | "ST_COLLECT" | "ST_MAKELINE"
-        )
-}
-
 static REGISTRY: LazyLock<HashMap<&'static str, FunctionInfo>> = LazyLock::new(|| {
     let mut registry: HashMap<&'static str, FunctionInfo> = HashMap::new();
     fn entry<'m>(
@@ -87,8 +79,6 @@ const AGGREGATES: &[&str] = &[
     "STRING_AGG",
     "GROUP_CONCAT",
     "ST_COLLECT",
-    "ST_UNION",
-    "ST_MAKELINE",
     "ST_EXTENT",
     "ST_3DEXTENT",
     "ST_MEMUNION",
