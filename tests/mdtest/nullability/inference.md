@@ -145,6 +145,53 @@ SELECT id::INTEGER, name::TEXT FROM users
 -- inferred: tuple[int, str]
 ```
 
+## A bare NULL is None
+
+A column that is the literal `NULL` is always NULL, so its row type is `None`. A cast gives
+it a type, and a set operation takes the type of its other branches.
+
+```toml
+[tool.sqlty]
+```
+
+```sql
+SELECT NULL, NULL AS nothing, (NULL), 1 AS id
+-- inferred: tuple[None, None, None, int]
+
+SELECT NULL::INTEGER, CAST(NULL AS TEXT)
+-- inferred: tuple[int | None, str | None]
+
+SELECT 1::INTEGER UNION ALL SELECT NULL
+-- inferred: tuple[int | None]
+
+SELECT NULL UNION ALL SELECT 'a'::TEXT
+-- inferred: tuple[str | None]
+
+SELECT NULL AS nothing ORDER BY 1
+-- inferred: tuple[None]
+
+-- Next to a `*`, `NULL` is `None` too.
+SELECT *, NULL AS deleted FROM (SELECT 1::INTEGER AS id) AS t
+-- inferred: tuple[int, None]
+
+SELECT NULL AS kind, t.*, NULL AS deleted FROM (SELECT 1::INTEGER AS id) AS t
+-- inferred: tuple[None, int, None]
+
+WITH t AS (SELECT 1) SELECT NULL FROM t
+-- inferred: tuple[None]
+```
+
+Only a result column written as `NULL` is `None`. A column read from a derived table, or a
+`*` over one, stays untyped like any column whose values sqlty cannot know.
+
+```sql
+SELECT x FROM (SELECT NULL AS x) AS t
+-- inferred: None
+
+SELECT * FROM (SELECT NULL AS x) AS t
+-- inferred: None
+```
+
 ## Outer joins null-extend the optional side
 
 ```toml

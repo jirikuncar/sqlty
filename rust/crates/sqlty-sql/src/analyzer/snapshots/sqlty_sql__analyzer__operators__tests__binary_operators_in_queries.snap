@@ -43,7 +43,7 @@ d: bool | BOOLEAN | Nullable
 SELECT NULL + 1 AS a, 1 + NULL AS b, NULL AS c FROM t
 a: int | INT | Nullable
 b: int | INT | Nullable
-c: ? | ? | Nullable
+c: None | ? | Nullable
 
 SELECT i + txt AS a FROM t
 a: ? | ? | Nullable

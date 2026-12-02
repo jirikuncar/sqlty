@@ -58,7 +58,7 @@ c = "--sql\nSELECT * FROM (VALUES (1, 'a')) AS v"
 
 ## Why is this bad?
 
-sqlty does not guess a type for a construct it does not understand. Without this rule the column is untyped and nothing says why; with it, every untyped column has a diagnostic. `NULL` and placeholders such as `$1` are untyped by nature and not reported.
+sqlty does not guess a type for a construct it does not understand. Without this rule the column is untyped and nothing says why; with it, every untyped column has a diagnostic. Placeholders such as `$1` are untyped by nature and not reported, and so is `NULL`, whose SQL type is unknown (as a result column, its row type is `None`).
 
 ## How to fix
 

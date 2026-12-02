@@ -247,6 +247,39 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error:
 ```
 
+## A bare NULL is None
+
+A column that is the literal `NULL` is `None` in a row type: a tuple item or a field
+typed as anything else is reported, and an optional field fits it.
+
+```toml
+[tool.sqlty]
+```
+
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Nothing(NamedTuple):
+    x: None
+
+class Maybe(NamedTuple):
+    x: int | None
+
+class Number(NamedTuple):
+    x: int
+
+a = SQL[tuple[None, int]]("--sql\nSELECT NULL, 1::INTEGER")
+b = SQL[Nothing]("--sql\nSELECT NULL AS x")
+c = SQL[Maybe]("--sql\nSELECT NULL AS x")
+# error: [narrow-type] "SQL[tuple[int]] should be SQL[tuple[None]]"
+d = SQL[tuple[int]]("--sql\nSELECT NULL")
+# error: [stale-type] "SQL[tuple[int | None]] should be SQL[tuple[None]]"
+f = SQL[tuple[int | None]]("--sql\nSELECT NULL")
+# error: [column-type-mismatch] "Number.x is int but query column 'x' infers None"
+e = SQL[Number]("--sql\nSELECT NULL AS x")
+```
+
 ## Parameters follow the argument at the call site
 
 A placeholder echoed into the result can be NULL, since a caller may bind `None`.

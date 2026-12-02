@@ -54,10 +54,7 @@ pub fn explain_select(
     analyzer.explain = Some(explained.clone());
     analyzer.source = super::api::text_source(&input.source, dialect);
     let columns = analyzer.statement_columns(&stmt).ok()??;
-    let items = match &stmt {
-        Statement::Query(query) => top_projection(query),
-        _ => returning(&stmt),
-    };
+    let items = result_items(&stmt);
     let explained = explained.borrow();
     let rules = items.and_then(|items| explained.get(&(items.as_ptr() as usize)));
     Some(
@@ -78,10 +75,21 @@ pub fn explain_select(
     )
 }
 
+pub(super) fn result_items(stmt: &Statement) -> Option<&[SelectItem]> {
+    match stmt {
+        Statement::Query(query) => top_projection(query),
+        _ => returning(stmt),
+    }
+}
+
 fn top_projection(query: &Query) -> Option<&[SelectItem]> {
     match query.body.as_ref() {
         SetExpr::Select(select) => Some(&select.projection),
         SetExpr::Query(inner) => top_projection(inner),
+        SetExpr::Insert(stmt)
+        | SetExpr::Update(stmt)
+        | SetExpr::Delete(stmt)
+        | SetExpr::Merge(stmt) => returning(stmt),
         _ => None,
     }
 }
