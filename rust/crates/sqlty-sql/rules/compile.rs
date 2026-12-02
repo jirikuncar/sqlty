@@ -11,7 +11,7 @@ const DIALECTS: [(&str, &str); 5] = [
     ("duckdb", "SqlDialect::Other(\"duckdb\")"),
 ];
 
-const PG_EXTENSIONS: [&str; 7] = [
+const PG_EXTENSIONS: [&str; 8] = [
     "hstore",
     "pg_trgm",
     "fuzzystrmatch",
@@ -19,13 +19,14 @@ const PG_EXTENSIONS: [&str; 7] = [
     "ltree",
     "intarray",
     "vector",
+    "postgis",
 ];
 
 const EXTENSIONS_DIR: &str = "rules/postgres/extensions/";
 
 const DOCUMENTED: [&str; 5] = ["postgres", "mysql", "sqlite", "duckdb", "clickhouse"];
 
-const SQL_TYPES: [&str; 97] = [
+const SQL_TYPES: [&str; 100] = [
     "UDECIMAL",
     "UTINYINT",
     "USMALLINT",
@@ -102,6 +103,9 @@ const SQL_TYPES: [&str; 97] = [
     "CIRCLE",
     "POLYGON",
     "GEOMETRY",
+    "GEOGRAPHY",
+    "BOX2D",
+    "BOX3D",
     "MACADDR8",
     "PG_LSN",
     "PG_SNAPSHOT",
@@ -567,10 +571,12 @@ fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]
     for (dialect, extends) in extensions {
         let first = extends.iter().find(|extended| {
             rules.iter().any(|other| {
-                other.dialects.contains(extended) && other.operators.iter().any(|n| n == name)
+                other.extension == 0
+                    && other.dialects.contains(extended)
+                    && other.operators.iter().any(|n| n == name)
             })
         });
-        if first.is_some_and(|extended| rule.dialects.contains(extended)) {
+        if rule.extension == 0 && first.is_some_and(|extended| rule.dialects.contains(extended)) {
             dialects.push(dialect);
         }
     }

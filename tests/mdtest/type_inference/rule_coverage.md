@@ -1229,3 +1229,10 @@ SELECT GREATEST(1, 2) AS greatest, CBRT(8) AS cbrt, RAND() AS rand, MONTHNAME(CU
 -- columns: iif: typing.Literal[1, 2] (None)
 -- columns: not: int (None)
 ```
+
+A function only a PostgreSQL extension has in PostgreSQL, such as `ST_AsText`, keeps MySQL's rule:
+
+```sql
+SELECT ST_AsText(ST_GeomFromText('POINT(1 2)')) AS wkt
+-- rules: wkt: mysql.spatial.text / mysql.spatial.text
+```

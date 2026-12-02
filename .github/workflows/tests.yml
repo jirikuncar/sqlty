@@ -478,6 +478,15 @@ jobs:
       - name: Build Rust extension
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
+      # The pgvector image has no PostGIS; without it, tests/mdtest/postgres/postgis.md is skipped.
+      - name: Install PostGIS on the PostgreSQL server
+        if: needs.changes.outputs.pg-fidelity == 'true'
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES" sh -c 'apt-get update -qq && apt-get install -y -qq "postgresql-$PG_MAJOR-postgis-3" > /dev/null'
+          docker exec "$POSTGRES" psql -U postgres -c 'CREATE EXTENSION postgis' -c 'DROP EXTENSION postgis'
+
       # Each waits on its server, so the two run at once; each with half the workers.
       - parallel:
           - name: Compare with PostgreSQL's column names and types

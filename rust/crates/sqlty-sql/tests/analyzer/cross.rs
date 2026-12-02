@@ -252,7 +252,7 @@ fn ctes_and_derived_tables_give_their_columns() {
 
 fn diagnose(sql: &str) -> Vec<(&'static str, String)> {
     let schema = Some(load_schema(
-        "CREATE TABLE a (id INT, n INT, g GEOMETRY); CREATE TABLE b (id INT, t TEXT);",
+        "CREATE TABLE a (id INT, n INT, g RASTER); CREATE TABLE b (id INT, t TEXT);",
         "postgres",
     ));
     analyze_with_diagnostics(sql, "postgres", schema.as_deref())
@@ -352,7 +352,7 @@ fn known_names_report_nothing() {
 
 fn underlined(sql: &str) -> Vec<(&'static str, Option<&str>)> {
     let schema = Some(load_schema(
-        "CREATE TABLE a (id INT, n INT, g GEOMETRY); CREATE TABLE b (id INT, t TEXT);",
+        "CREATE TABLE a (id INT, n INT, g RASTER); CREATE TABLE b (id INT, t TEXT);",
         "postgres",
     ));
     analyze_with_diagnostics(sql, "postgres", schema.as_deref())
@@ -543,7 +543,7 @@ fn set_operations_unify_their_branch_types() {
     let schema = Some(load_schema(
         "CREATE TABLE a (n INTEGER, t TEXT, d DATE);\
          CREATE TABLE b (n BIGINT, t VARCHAR(5), d TIMESTAMP);\
-         CREATE TABLE c (g GEOMETRY);",
+         CREATE TABLE c (g RASTER);",
         "postgres",
     ));
     let sql_types = |sql: &str| -> Vec<Option<String>> {
@@ -584,7 +584,7 @@ fn set_operations_unify_their_branch_types() {
     );
     assert_eq!(
         sql_types("SELECT g, ARRAY[g] FROM c UNION SELECT n, ARRAY[g] FROM a, c"),
-        types(&["", "ARRAY<GEOMETRY>"])
+        types(&["", "ARRAY<RASTER>"])
     );
     assert_eq!(
         sql_types("SELECT ARRAY[n], n * 1.5 FROM a UNION SELECT ARRAY[n], n FROM b"),
@@ -724,7 +724,7 @@ fn reads_of_a_deprecated_column_are_reported_writes_are_not() {
         deprecated_type("public.b.t", None, None),
     ];
     let overrides = TypeOverrides::new(&types, "postgres").unwrap();
-    let schema = "CREATE TABLE a (id INT, n INT, g GEOMETRY); CREATE TABLE b (id INT, t TEXT);";
+    let schema = "CREATE TABLE a (id INT, n INT, g RASTER); CREATE TABLE b (id INT, t TEXT);";
     let (schema, _) = load_schema_with_overrides(schema, "postgres", overrides);
     let found = |sql: &str| -> Vec<(String, Option<String>)> {
         analyze_with_diagnostics(sql, "postgres", Some(&schema))
@@ -744,7 +744,7 @@ fn reads_of_a_deprecated_column_are_reported_writes_are_not() {
             (n.to_string(), Some("a".into())),
             ("`b.t` is deprecated".to_string(), Some("b".into())),
             (
-                "column `a.g` has type `GEOMETRY`, which has no Python type".to_string(),
+                "column `a.g` has type `RASTER`, which has no Python type".to_string(),
                 None
             ),
         ]
