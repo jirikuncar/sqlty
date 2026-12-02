@@ -483,7 +483,7 @@ fn class_name(expr: Option<&Expr>) -> Option<String> {
                     chars
                         .next()
                         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                        && chars.all(crate::types::generic::is_word)
+                        && chars.all(crate::chars::is_word)
                 })
                 .then(|| text.to_string())
         }

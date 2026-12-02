@@ -11,7 +11,7 @@ use ruff_python_ast::visitor::{
 use ruff_python_ast::{Comprehension, ExceptHandler, Expr, ExprCall, ExprContext, Stmt};
 use ruff_text_size::Ranged;
 
-use crate::arg_types::{ArgTypes, SourceTypes};
+use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
 use crate::scopes::{dotted, is_scalar, Lines, Node, Scan, Scope};
 pub use crate::scopes::{Key, Param};
@@ -121,21 +121,6 @@ pub fn may_hold(text: &str) -> bool {
         && ["execute", "fetch", "scalar"]
             .iter()
             .any(|method| text.contains(method))
-}
-
-/// The driver calls of `body`, in source order.
-///
-/// `imported` maps the module's local names to the dotted names they import, as
-/// `ParsedSource.imported_names` does.
-pub fn find(source: &str, body: &[Stmt], imported: &Table) -> Vec<DriverCall> {
-    let scan = Scan::new(body);
-    find_in(
-        source,
-        body,
-        imported,
-        &scan,
-        &SourceTypes::imports_only(imported, &scan),
-    )
 }
 
 fn wanted(call: &ExprCall, helpers: bool) -> bool {

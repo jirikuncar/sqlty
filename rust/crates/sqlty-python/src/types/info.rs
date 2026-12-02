@@ -1,6 +1,6 @@
 //! Row-type description ([`TypeInfo`]).
 
-use crate::types::resolve::TypingAliases;
+use crate::types::aliases::TypingAliases;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 

@@ -9,11 +9,11 @@ use regex::Regex;
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{lexer, Mode};
 
+use crate::chars::is_word;
 use crate::diagnostic::{Diagnostic, Reported};
 use crate::lines::LineIndex;
 use crate::rules::{Rule, RuleConfig};
 use crate::scopes::Lines;
-use crate::types::generic::is_word;
 use crate::types::symbols::Source;
 
 /// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment, or `-- sqlty: ignore` in a

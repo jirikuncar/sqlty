@@ -44,6 +44,7 @@ pub mod arg_types;
 pub mod breaking;
 #[allow(missing_docs)]
 pub mod calls;
+pub(crate) mod chars;
 #[allow(missing_docs)]
 pub mod check;
 pub mod checker;
@@ -58,8 +59,11 @@ pub mod facts;
 pub mod fixer;
 pub mod frozen;
 pub(crate) mod header;
+#[allow(missing_docs)]
+pub(crate) mod helper_defs;
 pub mod helpers;
 pub(crate) mod import_lines;
+pub(crate) mod imports;
 #[allow(missing_docs)]
 pub mod index;
 pub mod input;
@@ -81,6 +85,7 @@ pub mod rows;
 pub mod rules;
 pub(crate) mod scan;
 pub mod scopes;
+pub mod source_types;
 pub(crate) mod sql_marker;
 pub mod suppress;
 pub(crate) mod template;

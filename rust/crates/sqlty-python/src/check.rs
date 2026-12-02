@@ -15,8 +15,8 @@ use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
 
 use crate::analyses::Analyses;
-use crate::arg_types::Project;
 use crate::calls::{helper_calls_in, is_marked, Call};
+use crate::chars::is_word;
 use crate::checker;
 use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
@@ -29,8 +29,8 @@ use crate::rows::{
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
-use crate::types::generic::is_word;
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
