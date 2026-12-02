@@ -3,9 +3,9 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 use sqlparser::ast::{
-    visit_expressions, visit_expressions_mut, Assignment, AssignmentTarget, BinaryOperator,
-    DataType, Expr, Function, FunctionArguments, ObjectName, OnInsert, SetExpr, Statement, Value,
-    ValueWithSpan, Visit, Visitor,
+    Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
+    ObjectName, OnInsert, SetExpr, Statement, Value, ValueWithSpan, Visit, VisitMut, Visitor,
+    VisitorMut,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
@@ -14,6 +14,7 @@ use sqlparser::tokenizer::{Token, Tokenizer};
 use super::dialect::SqlDialect;
 use super::dml::selects_into;
 use super::input::{iso_types, parser_input};
+use super::params::placeholder_index;
 use super::text_names::{line_starts, offset};
 
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
@@ -47,36 +48,86 @@ thread_local! {
 }
 
 pub(super) fn parse(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
+    parse_placeholders(sql, dialect).map(|read| read.stmts)
+}
+
+pub(super) struct Read {
+    pub(super) stmts: Vec<Statement>,
+    pub(super) placeholders: Vec<usize>,
+}
+
+pub(super) fn parse_placeholders(sql: &str, dialect: SqlDialect) -> Option<Read> {
     #[cfg(test)]
     PARSES.with(|n| n.set(n.get() + 1));
     let stmts = Parser::parse_sql(dialect.parser_dialect().as_ref(), sql).ok()?;
     checked(stmts, sql, dialect)
 }
 
-fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
-    if reject_unsupported(&stmts, dialect) || too_deep(&stmts) {
+fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
+    if stmts.iter().any(|stmt| rejected_statement(stmt, dialect)) {
         return None;
     }
-    if dialect == SqlDialect::Postgres && names_bare_function(sql) {
-        let _ = visit_expressions_mut(&mut stmts, |expr| {
+    let mut walk = Prepare {
+        sql,
+        dialect,
+        bare_functions: dialect == SqlDialect::Postgres && names_bare_function(sql),
+        integers: spells_integers(sql).then(|| line_starts(sql)),
+        depth: 0,
+        placeholders: Some(Vec::new()),
+    };
+    let mut placeholders = Vec::new();
+    for stmt in &mut stmts {
+        if stmt.visit(&mut walk).is_break() {
+            return None;
+        }
+        if let Some(first) = walk.placeholders.take() {
+            placeholders = first;
+        }
+    }
+    placeholders.sort_unstable();
+    placeholders.dedup();
+    Some(Read {
+        stmts,
+        placeholders,
+    })
+}
+
+struct Prepare<'a> {
+    sql: &'a str,
+    dialect: SqlDialect,
+    bare_functions: bool,
+    integers: Option<Vec<usize>>,
+    depth: usize,
+    placeholders: Option<Vec<usize>>,
+}
+
+impl VisitorMut for Prepare<'_> {
+    type Break = ();
+
+    fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH || unsupported(expr, self.dialect) {
+            return ControlFlow::Break(());
+        }
+        if let (Some(found), Some(index)) = (&mut self.placeholders, placeholder_index(expr)) {
+            found.push(index);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
+        self.depth -= 1;
+        if self.bare_functions {
             bare_function(expr);
-            ControlFlow::<()>::Continue(())
-        });
-    }
-    if dialect == SqlDialect::Sqlite {
-        let _ = visit_expressions_mut(&mut stmts, |expr| {
+        }
+        if self.dialect == SqlDialect::Sqlite {
             sqlite_is(expr);
-            ControlFlow::<()>::Continue(())
-        });
+        }
+        if let Some(lines) = &self.integers {
+            integer_literal(expr, self.sql, lines, self.dialect);
+        }
+        ControlFlow::Continue(())
     }
-    if spells_integers(sql) {
-        let lines = line_starts(sql);
-        let _ = visit_expressions_mut(&mut stmts, |expr| {
-            integer_literal(expr, sql, &lines, dialect);
-            ControlFlow::<()>::Continue(())
-        });
-    }
-    Some(stmts)
 }
 
 fn spells_integers(sql: &str) -> bool {
@@ -199,7 +250,7 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         let mut parser = Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens.clone());
         let stmt = parser.parse_statement().ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
-            return checked(vec![stmt], &sql, SqlDialect::Postgres);
+            return checked(vec![stmt], &sql, SqlDialect::Postgres).map(|read| read.stmts);
         }
         let at = parser.index();
         let mut hint =
@@ -278,21 +329,23 @@ pub(crate) fn parse_query(sql: &str, dialect: SqlDialect) -> Option<Vec<Statemen
 }
 
 pub(super) fn parse_input(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
-    parse_input_renumbered(sql, dialect).0
+    parse_input_renumbered(sql, dialect)
+        .0
+        .map(|read| read.stmts)
 }
 
 pub(super) fn parse_input_renumbered(
     sql: &str,
     dialect: SqlDialect,
-) -> (Option<Vec<Statement>>, Option<Renumbered>) {
-    if let Some(stmts) = parse(sql, dialect) {
-        return (Some(stmts), None);
+) -> (Option<Read>, Option<Renumbered>) {
+    if let Some(read) = parse_placeholders(sql, dialect) {
+        return (Some(read), None);
     }
     if dialect != SqlDialect::Postgres || !sql.contains('?') {
         return (None, None);
     }
     let numbered = numbered_with_growth(sql);
-    (parse(&numbered.0, dialect), Some(numbered))
+    (parse_placeholders(&numbered.0, dialect), Some(numbered))
 }
 
 pub(super) fn quoted_end(bytes: &[u8], start: usize) -> usize {
@@ -355,35 +408,32 @@ pub(super) fn too_deep(stmts: &[Statement]) -> bool {
     stmts.iter().any(|stmt| stmt.visit(&mut depth).is_break())
 }
 
-pub(super) fn reject_unsupported(stmts: &[Statement], dialect: SqlDialect) -> bool {
-    let foreign = |dt: &DataType| {
-        dialect != SqlDialect::MySql
-            && matches!(
-                dt,
-                DataType::Set(_) | DataType::SignedInteger | DataType::UnsignedInteger
-            )
-    };
-    let bad_expr = |expr: &Expr| match expr {
-        Expr::Function(func)
-            if func.name.0.len() == 1
-                && func.name.0[0]
-                    .as_ident()
-                    .is_some_and(|ident| ident.quote_style.is_none())
-                && func.name.to_string().eq_ignore_ascii_case("CAST") =>
-        {
-            ControlFlow::Break(())
+fn foreign(data_type: &DataType, dialect: SqlDialect) -> bool {
+    dialect != SqlDialect::MySql
+        && matches!(
+            data_type,
+            DataType::Set(_) | DataType::SignedInteger | DataType::UnsignedInteger
+        )
+}
+
+fn unsupported(expr: &Expr, dialect: SqlDialect) -> bool {
+    match expr {
+        Expr::Function(func) => {
+            matches!(func.name.0.as_slice(), [part] if part.as_ident().is_some_and(|ident| {
+                ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case("CAST")
+            }))
         }
-        Expr::Cast { data_type, .. } if foreign(data_type) => ControlFlow::Break(()),
-        _ => ControlFlow::Continue(()),
-    };
-    stmts.iter().any(|stmt| {
-        visit_expressions(stmt, bad_expr).is_break()
-            || matches!(stmt, Statement::CreateTable(create)
-                if create.columns.iter().any(|col| foreign(&col.data_type)))
-            || matches!(stmt, Statement::Query(query)
-                if dialect == SqlDialect::Sqlite && selects_into(&query.body))
-            || dialect == SqlDialect::MySql && assigns_tuple(stmt)
-    })
+        Expr::Cast { data_type, .. } => foreign(data_type, dialect),
+        _ => false,
+    }
+}
+
+fn rejected_statement(stmt: &Statement, dialect: SqlDialect) -> bool {
+    matches!(stmt, Statement::CreateTable(create)
+        if create.columns.iter().any(|col| foreign(&col.data_type, dialect)))
+        || matches!(stmt, Statement::Query(query)
+            if dialect == SqlDialect::Sqlite && selects_into(&query.body))
+        || dialect == SqlDialect::MySql && assigns_tuple(stmt)
 }
 
 fn assigns_tuple(stmt: &Statement) -> bool {

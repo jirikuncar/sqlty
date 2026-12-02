@@ -28,7 +28,7 @@ use super::literals::strip;
 use super::names::{object_name, table_key};
 use super::nullability::Nullability;
 use super::operators::{is_text, numeric_rank, operand_type, unmatched};
-use super::preprocess::parse;
+use super::preprocess::parse_placeholders;
 use super::query::{rename_columns, Analyzer, Column};
 use super::registry::lookup;
 use super::scope::{relations, Scope, Source};
@@ -232,28 +232,32 @@ pub(super) fn params_of(
         #[cfg(test)]
         PARSED.with(|count| count.set(count.get() + 1));
         let input = parser_input(&rewritten.text, dialect);
-        let stmt = parse(input.text(), dialect)?.into_iter().next()?;
-        Some((stmt, rewritten.names))
+        let read = parse_placeholders(input.text(), dialect)?;
+        let stmt = read.stmts.into_iter().next()?;
+        Some((stmt, read.placeholders, rewritten.names))
     };
     let shared = parsed.and_then(|parsed| {
         if rewritten.text == sql {
-            parsed.first().map(Cow::Borrowed)
+            parsed
+                .first()
+                .map(|stmt| (Cow::Borrowed(stmt), Cow::Borrowed(parsed.placeholders())))
         } else if sql.contains("%%") {
             None
         } else {
-            parsed
-                .numbered(sql, &rewritten.numbered, |n| styles.number(n))
-                .map(Cow::Owned)
+            let stmt = parsed.numbered(sql, &rewritten.numbered, |n| styles.number(n))?;
+            let placeholders = placeholders_of(&stmt);
+            Some((Cow::Owned(stmt), Cow::Owned(placeholders)))
         }
     });
     let (owned, names);
-    let stmt = match shared {
-        Some(stmt) => {
+    let (stmt, placeholders) = match shared {
+        Some(shared) => {
             names = rewritten.names;
-            stmt
+            shared
         }
         None => {
-            (owned, names) = read(rewritten).or_else(|| {
+            let placeholders;
+            (owned, placeholders, names) = read(rewritten).or_else(|| {
                 (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
                     read(placeholders::rewrite(
                         sql,
@@ -264,7 +268,7 @@ pub(super) fn params_of(
                     ))
                 })?
             })?;
-            Cow::Borrowed(&owned)
+            (Cow::Borrowed(&owned), Cow::Owned(placeholders))
         }
     };
     let stmt: &Statement = &stmt;
@@ -273,12 +277,9 @@ pub(super) fn params_of(
         dialect,
     );
     let mut hints = Hints::default();
-    let _ = visit_expressions(stmt, |expr| {
-        if let Some(index) = placeholder_index(expr) {
-            hints.0.entry(index).or_default();
-        }
-        ControlFlow::<()>::Continue(())
-    });
+    for &index in placeholders.iter() {
+        hints.0.entry(index).or_default();
+    }
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()
@@ -361,9 +362,18 @@ fn repeats_number(parsed: &Parsed) -> bool {
     })
 }
 
+fn placeholders_of(stmt: &Statement) -> Vec<usize> {
+    let mut found = Vec::new();
+    let _ = visit_expressions(stmt, |expr| {
+        found.extend(placeholder_index(expr));
+        ControlFlow::<()>::Continue(())
+    });
+    found
+}
+
 const MAX_PARAMS: usize = u16::MAX as usize;
 
-fn placeholder_index(expr: &Expr) -> Option<usize> {
+pub(super) fn placeholder_index(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Value(value) => match &value.value {
             Value::Placeholder(text) => text

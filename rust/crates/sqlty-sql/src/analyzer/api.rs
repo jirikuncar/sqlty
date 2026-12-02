@@ -262,10 +262,14 @@ pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
 pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let dialect = SqlDialect::from_name(dialect);
     let input = parser_input(sql, dialect).into_owned();
-    let (stmts, renumbered) = parse_input_renumbered(input.text(), dialect);
+    let (read, renumbered) = parse_input_renumbered(input.text(), dialect);
+    let (stmts, placeholders) = read.map_or((None, Vec::new()), |read| {
+        (Some(read.stmts), read.placeholders)
+    });
     Parsed {
         input,
         stmts,
+        placeholders,
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
@@ -276,6 +280,7 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
 pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
+    placeholders: Vec<usize>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -622,6 +627,10 @@ impl Parsed {
         let mut stars = Vec::new();
         statement_stars(self.first()?, &mut stars);
         Some(stars)
+    }
+
+    pub(super) fn placeholders(&self) -> &[usize] {
+        &self.placeholders
     }
 
     pub(super) fn first(&self) -> Option<&Statement> {
