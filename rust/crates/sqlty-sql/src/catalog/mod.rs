@@ -9,6 +9,7 @@ mod names;
 mod policies;
 mod read;
 mod resolve;
+mod state;
 
 pub use column_index::{ColumnOf, NamedColumn};
 #[cfg(test)]
@@ -626,8 +627,8 @@ impl Catalog {
     /// Why each tenant table with row-level security is not scoped by the database, at the
     /// statement that leaves it so: `tenant-policy` findings, sorted by position. The table's
     /// queries are judged by `tenant-scope` meanwhile.
-    pub fn tenant_policies(&self) -> Vec<crate::migrations::Finding> {
-        use crate::migrations::Finding;
+    pub fn tenant_policies(&self) -> Vec<crate::finding::Finding> {
+        use crate::finding::Finding;
         let functions = self.overrides.tenancy.as_ref();
         let functions = functions.map_or(&[][..], |tenancy| &tenancy.session_functions);
         let mut found = Vec::new();
@@ -945,7 +946,7 @@ mod tests {
 
     #[test]
     fn relations_past_the_schema_columns_are_unknown() {
-        let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
+        let copies = state::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
         let mut sql = wide("big", crate::MAX_COLUMNS) + "CREATE SCHEMA s;\n";
         for i in 0..copies {
             sql += &format!("CREATE TABLE s.t{i} (LIKE big);\n");
@@ -980,21 +981,21 @@ mod tests {
 
     #[test]
     fn a_long_schema_may_hold_as_many_columns_as_it_spells_out() {
-        let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
+        let copies = state::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
         let mut sql = wide("big", crate::MAX_COLUMNS);
         for i in 0..copies {
             sql += &format!("CREATE TABLE t{i} (LIKE big);\n");
         }
         let (c, _) = load(&sql, "postgres");
         assert!(c.table(&format!("t{}", copies - 1)).is_none());
-        sql += &" ".repeat(2 * loader::MAX_SCHEMA_COLUMNS);
+        sql += &" ".repeat(2 * state::MAX_SCHEMA_COLUMNS);
         let (c, skipped) = load(&sql, "postgres");
         assert!(c.table(&format!("t{}", copies - 1)).is_some() && skipped.is_empty());
     }
 
     #[test]
     fn a_view_past_the_limits_counts_as_it_is_held() {
-        let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 32;
+        let copies = state::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 32;
         let mut sql = wide("big", crate::MAX_COLUMNS);
         for i in 0..copies {
             sql += &format!("CREATE VIEW f{i} AS SELECT * FROM big;\n");
@@ -1013,7 +1014,7 @@ mod tests {
 
     #[test]
     fn a_chain_written_backwards_stops_after_max_retried() {
-        let n = 2 * (loader::MAX_RETRIED as f64 / 16.0).sqrt() as usize;
+        let n = 2 * (state::MAX_RETRIED as f64 / 16.0).sqrt() as usize;
         let mut sql: String = (0..n)
             .map(|i| format!("CREATE TABLE t{i} (LIKE t{});\n", i + 1))
             .collect();
@@ -1036,9 +1037,9 @@ mod tests {
     }
 
     fn writes_past_the_limit(sql: impl Fn(usize) -> String) -> (usize, String) {
-        (loader::MAX_WRITTEN / crate::MAX_COLUMNS..)
+        (state::MAX_WRITTEN / crate::MAX_COLUMNS..)
             .map(|n| (n, sql(n)))
-            .find(|(n, sql)| n * crate::MAX_COLUMNS > loader::MAX_WRITTEN + sql.len() / 2)
+            .find(|(n, sql)| n * crate::MAX_COLUMNS > state::MAX_WRITTEN + sql.len() / 2)
             .unwrap()
     }
 

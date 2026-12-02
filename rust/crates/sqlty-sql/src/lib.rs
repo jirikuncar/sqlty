@@ -40,6 +40,7 @@ pub(crate) mod catalog;
 pub(crate) mod ddl;
 pub mod diagnostics;
 pub(crate) mod editor;
+pub(crate) mod finding;
 pub mod highlight;
 pub mod json;
 pub mod migrations;

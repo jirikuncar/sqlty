@@ -17,7 +17,7 @@
 //! INDEX` locks the table SHARE, `REINDEX` locks it SHARE and the index ACCESS EXCLUSIVE, and the
 //! others lock the table ACCESS EXCLUSIVE. All of them block writes.
 
-use std::ops::{ControlFlow, Range};
+use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
@@ -36,18 +36,8 @@ use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::fold;
 use crate::ddl::{self, RowEvents, Statement as Raw};
 
+pub use crate::finding::Finding;
 pub use sqlty_rules::Rule;
-
-/// One thing a new statement of a migration locks or breaks.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Finding {
-    /// The rule that fired.
-    pub rule: Rule,
-    /// What the statement locks or breaks, and the safe way to do it.
-    pub message: String,
-    /// The bytes of the statement in its file.
-    pub span: Range<usize>,
-}
 
 const VOLATILE: [&str; 12] = [
     "clock_timestamp",

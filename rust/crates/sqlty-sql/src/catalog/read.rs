@@ -15,9 +15,9 @@ use crate::values::{self};
 use super::alter::changes_columns;
 use super::columns::{add_values, unique_key};
 use super::index::NameIndex;
-use super::loader::{Commented, Loader, Op, OpKind, Taint, TypeDef};
 use super::names::{fold, parts};
 use super::policies::Change;
+use super::state::{Commented, Loader, Op, OpKind, Taint, TypeDef};
 use super::TypeOverrides;
 use super::{Catalog, SkippedObject};
 
