@@ -659,10 +659,27 @@ def typescript(page: Page) -> None:
         f"""async () => {{
           const model = {MODEL.format("typescript")};
           const worker = await (await monaco.typescript.getTypeScriptWorker())(model.uri);
-          return worker.getSyntacticDiagnostics(model.uri.toString());
+          const uri = model.uri.toString();
+          const found = [
+            ...(await worker.getSyntacticDiagnostics(uri)),
+            ...(await worker.getSemanticDiagnostics(uri)),
+          ];
+          return found.map((d) => d.messageText);
         }}"""
     )
     assert diagnostics == [], diagnostics
+    typed = page.evaluate(
+        f"""async () => {{
+          const model = {MODEL.format("typescript")};
+          const worker = await (await monaco.typescript.getTypeScriptWorker())(model.uri);
+          const source = model.getValue();
+          model.setValue(source + "\\nexport const ended: number = sql.end();\\n");
+          const found = await worker.getSemanticDiagnostics(model.uri.toString());
+          model.setValue(source);
+          return found.map((d) => d.messageText);
+        }}"""
+    )
+    assert typed == ["Type 'Promise<void>' is not assignable to type 'number'."], typed
     page.click('[data-file="python"]')
     at(page, "SELECT nme", len("SELECT nme"))
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")

@@ -101,6 +101,32 @@ CREATE TABLE shipments (
 );
 `;
 
+const DRIVER_TYPES = `declare module "postgres" {
+  type Row = Record<string, any>;
+  interface PendingQuery<T> extends Promise<T> {}
+  interface Sql {
+    <T extends readonly any[] = Row[]>(strings: TemplateStringsArray, ...values: any[]): PendingQuery<T>;
+    end(): Promise<void>;
+  }
+  function postgres(url?: string, options?: object): Sql;
+  export default postgres;
+}
+
+declare module "pg" {
+  interface QueryResult<R> { rows: R[]; rowCount: number | null }
+  class Queryable {
+    constructor(config?: string | object);
+    connect(): Promise<void>;
+    query<R = Record<string, any>>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
+    end(): Promise<void>;
+  }
+  export class Client extends Queryable {}
+  export class Pool extends Queryable {}
+  const pg: { Client: typeof Client; Pool: typeof Pool };
+  export default pg;
+}
+`;
+
 const ESLINT_CONFIG = `import parser from "@typescript-eslint/parser";
 import sqlty from "@sqlty/eslint-plugin";
 
@@ -135,6 +161,7 @@ const [monaco, ask, examples] = await Promise.all([
   fetch(new URL("examples.json", import.meta.url)).then((response) => response.json()),
 ]);
 monaco.typescript.typescriptDefaults.setModeConfiguration({});
+monaco.typescript.typescriptDefaults.addExtraLib(DRIVER_TYPES, "file:///node_modules/drivers.d.ts");
 
 for (const [name, base] of [["sqlty-light", "vs"], ["sqlty-dark", "vs-dark"]]) {
   monaco.editor.defineTheme(name, {
@@ -572,7 +599,6 @@ async function start(root, signal) {
   function speak(name) {
     if (name === "typescript" && !typed) {
       typed = true;
-      monaco.typescript.typescriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true });
       monaco.typescript.typescriptDefaults.setModeConfiguration({
         completionItems: true,
         hovers: true,
