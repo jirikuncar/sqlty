@@ -34,6 +34,10 @@ fn suggests_the_one_close_name() {
         suggestion("nmae", &["id", "name"], false).as_deref(),
         Some("name")
     );
+    assert_eq!(
+        suggestion("nmae", &["name", "nmxx"], false).as_deref(),
+        Some("name")
+    );
     assert_eq!(suggestion("NAM", &["name"], false).as_deref(), Some("name"));
     assert_eq!(
         suggestion("NAM", &["\"Name\""], false).as_deref(),

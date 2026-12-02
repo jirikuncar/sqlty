@@ -69,8 +69,8 @@ SELECT * FROM odd
 
 ## search_path in its spellings
 
-A `search_path` set empty, a statement that sets something else and `SET search_path FROM
-CURRENT` leave new tables in `public`.
+A `search_path` set empty leaves new tables in `public`; a statement that sets something else
+and `SET search_path FROM CURRENT` keep the path as it was.
 
 `schema.sql`:
 
@@ -85,6 +85,7 @@ SELECT pg_catalog.set_config('search_path', 'b, c', false);
 CREATE TABLE four (id int);
 SELECT pg_catalog.set_config('search_path', '', false);
 CREATE TABLE five (id int);
+SET search_path TO app;
 SET statement_timeout = 0;
 CREATE TABLE six (id int);
 SET search_path FROM CURRENT;
@@ -117,12 +118,12 @@ SELECT * FROM public.five
 ```
 
 ```sql
-SELECT * FROM public.six
+SELECT * FROM app.six
 -- columns: id: int | None (INT)
 ```
 
 ```sql
-SELECT * FROM public.seven
+SELECT * FROM app.seven
 -- columns: id: int | None (INT)
 ```
 

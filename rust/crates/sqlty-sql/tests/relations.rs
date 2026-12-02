@@ -134,5 +134,12 @@ fn other_dialects_have_no_schemas() {
             ["usage:Table", "users:Table"],
             "{dialect}"
         );
+        let columns = complete("SELECT u. FROM Users u", 9, dialect, Some(&c), 10);
+        let labels: Vec<&str> = columns
+            .candidates
+            .iter()
+            .map(|c| c.label.as_str())
+            .collect();
+        assert_eq!(labels, ["id"], "{dialect}");
     }
 }
