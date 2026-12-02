@@ -520,6 +520,7 @@ fn reports_invalid_settings() {
     for (config, error) in [
         ("json-types = \"nope\"", "json-types must be 'typing.Any' or 'typing.TypedDict'"),
         ("import-style = \"nope\"", "Unsupported import-style: 'nope'"),
+        ("row-style = \"nope\"", "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"),
         ("schema = \"schema.sql\"\ntypes = { \"(\" = \"int\" }", "[tool.sqlty.types]: "),
         ("[tool.sqlty.databases.logs]\nschema = \"schema.sql\"\n[tool.sqlty.types]\n\"(\" = \"int\"", "[tool.sqlty.types]: "),
     ] {

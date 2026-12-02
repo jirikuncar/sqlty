@@ -182,6 +182,11 @@ fn reports_unknown_keys_rules_and_severities() {
     assert!(invalid("max-query-variants = 0").contains("positive integer"));
     assert!(invalid("coerce-row-types = \"app.User\"").contains("list of row type names"));
     assert!(invalid("driver = \"psycopg2\"").contains("must be \"psycopg\" or \"asyncpg\""));
+    for style in ["row-style = \"nope\"", "row-style = 1"] {
+        assert!(invalid(style).contains(
+            "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"
+        ));
+    }
     assert!(invalid("types = { DATE = 1 }").contains("types must be a table"));
     assert!(invalid("databases = 1").contains("databases must be a table of tables"));
     assert_eq!(

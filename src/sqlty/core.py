@@ -21,6 +21,7 @@ from sqlty._core import (
 )
 from sqlty._core import add_json_types as _add_json_types
 from sqlty._core import add_param_types as _add_param_types
+from sqlty._core import add_row_types as _add_row_types
 from sqlty._core import analyze_params as _analyze_params
 from sqlty._core import analyze_select as _analyze_select
 from sqlty._core import complete_source as _complete_source
@@ -102,8 +103,8 @@ class Settings:
     ``rules`` maps a rule to its severity, as ``[tool.sqlty.rules]``; ``helpers`` indexes
     the project's modules, so calls to their helpers are checked (``HelperIndex``).
     ``query_variants`` is ``max-query-variants`` when ``preview`` is on, else ``None``.
-    ``json_types``, ``param_types`` and ``closed_params`` shape what ``rewrite_source`` and
-    ``fix_source`` write.
+    ``json_types``, ``row_style``, ``param_types`` and ``closed_params`` shape what
+    ``rewrite_source`` and ``fix_source`` write.
 
     Example:
         >>> settings = Settings(dialect="sqlite", rules={"select-star": "error"})
@@ -120,6 +121,7 @@ class Settings:
     query_variants: int | None = None
     coerce_row_types: Collection[str] = ()
     json_types: str = "typing.Any"
+    row_style: str = "tuple"
     param_types: bool = True
     closed_params: bool = False
 
@@ -224,7 +226,9 @@ def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: boo
     r"""Wrap each ``--sql`` string in ``SQL[T](...)``, ``T`` the row type it infers.
 
     With ``json_types="typing.TypedDict"``, a JSON column of known shape gets a generated
-    ``TypedDict`` instead of ``typing.Any``. With ``param_types``, each ``SQL[R]`` call gets the
+    ``TypedDict`` instead of ``typing.Any``. With ``row_style``, a module-level query only
+    ``sqlty.drivers`` helpers run gets a generated row class instead of ``tuple[...]``. With
+    ``param_types``, each ``SQL[R]`` call gets the
     type of its parameters, ``SQL[R, P]``: a ``tuple``, or a generated ``TypedDict`` for named
     parameters, ``closed=True`` with ``closed_params`` (Python 3.15).
 
@@ -566,6 +570,16 @@ def _typed(source: str, original: str, settings: Settings) -> str:
     if settings.json_types == "typing.TypedDict" and source != original:
         source = _add_json_types(
             source,
+            version=sys.version_info[:2],
+            dialect=settings.dialect,
+            schema_sql=settings.schema_sql,
+            import_style=settings.import_style,
+        )
+    if settings.row_style != "tuple":
+        source = _add_row_types(
+            original,
+            source,
+            row_style=settings.row_style,
             version=sys.version_info[:2],
             dialect=settings.dialect,
             schema_sql=settings.schema_sql,

@@ -1,0 +1,562 @@
+# Named row types
+
+With `row-style`, `rewrite` and `check --fix` write a named row class instead of
+`SQL[tuple[...]]` for a module-level query that only `sqlty.drivers` helpers run, as they
+build each row as the class.
+
+```toml
+[tool.sqlty]
+row-style = "namedtuple"
+param-types = false
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);
+```
+
+## A `NamedTuple` named after its target
+
+```python
+from sqlty.drivers.psycopg import execute
+
+GET_USER = "--sql\nSELECT id, name, email FROM users WHERE id = %s"
+
+
+def get_user(conn, user_id):
+    return execute(conn, GET_USER, (user_id,)).fetchone()
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class GetUserRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:     email: str | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: GET_USER = SQL[GetUserRow]("--sql\nSELECT id, name, email FROM users WHERE id = %s")
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: def get_user(conn, user_id):
+# rewritten-file:     return execute(conn, GET_USER, (user_id,)).fetchone()
+```
+
+## Each style
+
+### `typeddict`
+
+```toml
+[tool.sqlty]
+row-style = "typeddict"
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users).fetchall()
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow(typing.TypedDict):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users).fetchall()
+```
+
+### `dataclass`
+
+```toml
+[tool.sqlty]
+row-style = "dataclass"
+```
+
+```python
+from sqlty.drivers import asyncpg
+
+users = "--sql\nSELECT id, name FROM users"
+
+
+async def all_users(conn):
+    return await asyncpg.fetch(conn, users)
+# rewritten-file: import dataclasses
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers import asyncpg
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: @dataclasses.dataclass
+# rewritten-file: class UsersRow:
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: async def all_users(conn):
+# rewritten-file:     return await asyncpg.fetch(conn, users)
+```
+
+### `pydantic`
+
+```toml
+[tool.sqlty]
+row-style = "pydantic"
+```
+
+```python
+import sqlty.drivers.rustmy as db
+
+users = "--sql\nSELECT id, email FROM users"
+rows = db.execute(conn, users).fetchall()
+# rewritten-file: import pydantic
+# rewritten-file: from sqlty import SQL
+# rewritten-file: import sqlty.drivers.rustmy as db
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow(pydantic.BaseModel):
+# rewritten-file:     id: int
+# rewritten-file:     email: str | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: users = SQL[UsersRow]("--sql\nSELECT id, email FROM users")
+# rewritten-file: rows = db.execute(conn, users).fetchall()
+```
+
+## Strip removes the class
+
+```toml
+[tool.sqlty]
+row-style = "dataclass"
+```
+
+```python
+import dataclasses
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+@dataclasses.dataclass
+class UsersRow:
+    id: int
+    name: str
+
+
+users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
+rows = execute(conn, users).fetchall()
+# stripped: from sqlty.drivers.psycopg import execute
+# stripped: users = "--sql\nSELECT id, name FROM users"
+# stripped: rows = execute(conn, users).fetchall()
+```
+
+## `check` accepts the class it wrote
+
+```python
+import typing
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+class GetUserRow(typing.NamedTuple):
+    id: int
+    name: str
+    email: str | None
+
+
+GET_USER = SQL[GetUserRow]("--sql\nSELECT id, name, email FROM users WHERE id = %s")
+row = execute(conn, GET_USER, (1,)).fetchone()
+# error:
+```
+
+## `check --fix` writes it too
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users).fetchall()
+# fixed: import typing
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class UsersRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:     name: str
+# fixed:
+# fixed:
+# fixed:
+# fixed: users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
+# fixed: rows = execute(conn, users).fetchall()
+```
+
+## Parameter types follow the class
+
+```toml
+[tool.sqlty]
+param-types = true
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+by_id = "--sql\nSELECT name FROM users WHERE id = %s"
+row = execute(conn, by_id, (1,)).fetchone()
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class ByIdRow(typing.NamedTuple):
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: by_id = SQL[ByIdRow, tuple[int | None]]("--sql\nSELECT name FROM users WHERE id = %s")
+# rewritten-file: row = execute(conn, by_id, (1,)).fetchone()
+```
+
+## A query that keeps its `tuple`
+
+### Also run by a driver method
+
+`cursor.execute` returns tuples, whatever the row type says.
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users).fetchall()
+cur.execute(users)
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users).fetchall()
+# rewritten-file: cur.execute(users)
+```
+
+### Passed to another function
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users).fetchall()
+log(users)
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users).fetchall()
+# rewritten-file: log(users)
+```
+
+### Run by a helper that returns one value
+
+```python
+from sqlty.drivers.psycopg import scalar
+
+count = "--sql\nSELECT count(*) AS n FROM users"
+n = scalar(conn, count)
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import scalar
+# rewritten-file:
+# rewritten-file: count = SQL[tuple[int]]("--sql\nSELECT count(*) AS n FROM users")
+# rewritten-file: n = scalar(conn, count)
+```
+
+### Not run
+
+```python
+users = "--sql\nSELECT id, name FROM users"
+# rewritten-file: from sqlty import SQL
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+```
+
+### Columns without a field name
+
+```python
+from sqlty.drivers.psycopg import execute
+
+counts = "--sql\nSELECT count(*), max(id) FROM users"
+same = "--sql\nSELECT id, id FROM users"
+private = "--sql\nSELECT id AS _id FROM users"
+methods = "--sql\nSELECT id AS index FROM users"
+execute(conn, counts)
+execute(conn, same)
+execute(conn, private)
+execute(conn, methods)
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: counts = SQL[tuple[int, int | None]]("--sql\nSELECT count(*), max(id) FROM users")
+# rewritten-file: same = SQL[tuple[int, int]]("--sql\nSELECT id, id FROM users")
+# rewritten-file: private = SQL[tuple[int]]("--sql\nSELECT id AS _id FROM users")
+# rewritten-file: methods = SQL[tuple[int]]("--sql\nSELECT id AS index FROM users")
+# rewritten-file: execute(conn, counts)
+# rewritten-file: execute(conn, same)
+# rewritten-file: execute(conn, private)
+# rewritten-file: execute(conn, methods)
+```
+
+### Named by an annotated or unpacked target
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users: str = "--sql\nSELECT id, name FROM users"
+first, second = "--sql\nSELECT id FROM users", "--sql\nSELECT name FROM users"
+pending: str
+rows = execute(conn, users, prepare=True).fetchall()
+execute(conn, first)
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: users: str = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
+# rewritten-file: first, second = SQL[tuple[int]]("--sql\nSELECT id FROM users"), SQL[tuple[str]]("--sql\nSELECT name FROM users")
+# rewritten-file: pending: str
+# rewritten-file: rows = execute(conn, users, prepare=True).fetchall()
+# rewritten-file: execute(conn, first)
+```
+
+### Already wrapped
+
+A query you wrapped keeps the row type you gave it.
+
+```python
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+rows = execute(conn, users).fetchall()
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users).fetchall()
+```
+
+### Assigned more than once
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id, name FROM users"
+if debug:
+    users = "--sql\nSELECT id, name FROM users ORDER BY id"
+rows = execute(conn, users).fetchall()
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+# rewritten-file: if debug:
+# rewritten-file:     users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users ORDER BY id")
+# rewritten-file: rows = execute(conn, users).fetchall()
+```
+
+### A Pydantic model's own names
+
+```toml
+[tool.sqlty]
+row-style = "pydantic"
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+config = "--sql\nSELECT id AS model_config FROM users"
+json = "--sql\nSELECT name AS json FROM users"
+execute(conn, config)
+execute(conn, json)
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: config = SQL[tuple[int]]("--sql\nSELECT id AS model_config FROM users")
+# rewritten-file: json = SQL[tuple[str]]("--sql\nSELECT name AS json FROM users")
+# rewritten-file: execute(conn, config)
+# rewritten-file: execute(conn, json)
+```
+
+### A type Pydantic cannot validate
+
+```toml
+[tool.sqlty]
+row-style = "pydantic"
+driver = "psycopg"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE bookings (id INTEGER PRIMARY KEY, during int4range NOT NULL, at TIMESTAMP NOT NULL);
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+spans = "--sql\nSELECT id, during FROM bookings"
+times = "--sql\nSELECT id, at FROM bookings"
+execute(conn, spans)
+execute(conn, times)
+# rewritten-file: import datetime
+# rewritten-file: import psycopg.types.range
+# rewritten-file: import pydantic
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class TimesRow(pydantic.BaseModel):
+# rewritten-file:     id: int
+# rewritten-file:     at: datetime.datetime
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: spans = SQL[tuple[int, psycopg.types.range.Range[int]]]("--sql\nSELECT id, during FROM bookings")
+# rewritten-file: times = SQL[TimesRow]("--sql\nSELECT id, at FROM bookings")
+# rewritten-file: execute(conn, spans)
+# rewritten-file: execute(conn, times)
+```
+
+## Classes follow the queries
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id FROM users"
+USERS = "--sql\nSELECT name FROM users"
+emails = "--sql\nSELECT email FROM users"
+execute(conn, users)
+execute(conn, USERS)
+execute(conn, emails)
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow2(typing.NamedTuple):
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class EmailsRow(typing.NamedTuple):
+# rewritten-file:     email: str | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: users = SQL[UsersRow]("--sql\nSELECT id FROM users")
+# rewritten-file: USERS = SQL[UsersRow2]("--sql\nSELECT name FROM users")
+# rewritten-file: emails = SQL[EmailsRow]("--sql\nSELECT email FROM users")
+# rewritten-file: execute(conn, users)
+# rewritten-file: execute(conn, USERS)
+# rewritten-file: execute(conn, emails)
+```
+
+## Rows a write returns, and a query sqlty cannot read
+
+```python
+from sqlty.drivers.psycopg import execute
+
+added = "--sql\nINSERT INTO users (id, name) VALUES (1, 'a') RETURNING id"
+broken = "--sql\nSELECT id FROM nowhere"
+execute(conn, added)
+execute(conn, broken)
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class AddedRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: added = SQL[AddedRow]("--sql\nINSERT INTO users (id, name) VALUES (1, 'a') RETURNING id")
+# rewritten-file: broken = "--sql\nSELECT id FROM nowhere"
+# rewritten-file: execute(conn, added)
+# rewritten-file: execute(conn, broken)
+```
+
+## A name already taken gets a number
+
+```python
+from sqlty.drivers.psycopg import execute
+
+UsersRow = None
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users).fetchall()
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow2(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: UsersRow = None
+# rewritten-file: users = SQL[UsersRow2]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users).fetchall()
+```
+
+## `tuple`, the default, writes no class
+
+```toml
+[tool.sqlty]
+row-style = "tuple"
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users).fetchall()
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users).fetchall()
+```

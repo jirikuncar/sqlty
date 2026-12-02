@@ -164,7 +164,7 @@ fn rarer_shapes() {
             "postgres",
             "SELECT 1 FROM |s.t",
         ),
-        contents_in(views, "postgres", "SELECT a::geometry AS |q FROM t"),
+        contents_in(views, "postgres", "SELECT a::raster AS |q FROM t"),
         contents_in(views, "sqlite", "SELECT json_extract(b, '$') AS |q FROM t")
             .lines()
             .next()
@@ -191,7 +191,7 @@ fn rarer_shapes() {
             "Column `a` of `t`: `INT NULL`",
             "Result column `b`: `str | None` (`TEXT`)",
             "",
-            "Result column `q`: `GEOMETRY`",
+            "Result column `q`: `RASTER`",
             "Result column `q`: `typing.Any`",
             "View `public.p`\n- `p` `INT`",
             "Result column `a`: `int | None` (`INT`)",

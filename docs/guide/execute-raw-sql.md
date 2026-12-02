@@ -174,6 +174,9 @@ async def find(conn: asyncpg.Connection, user_id: int) -> User | None:
     return await fetchrow(conn, by_id, user_id)
 ```
 
+`rewrite` can write the class for you: see
+[Generated row classes](row-types.md#generated-row-classes).
+
 ## aiosqlite
 
 aiosqlite wraps `sqlite3` for `asyncio`. A connection passed to a function is

@@ -110,7 +110,6 @@ directory. SQLx runs it, and SQLTy reads it as the schema.
 
 - Rust support ([#855](https://github.com/jirikuncar/sqlty/issues/855)).
 - A check against a live database: a schema file that drifts from production goes unnoticed.
-- Types for PostgreSQL extensions such as pgcrypto or PostGIS ([#1356](https://github.com/jirikuncar/sqlty/issues/1356)).
 
 ## Common questions
 

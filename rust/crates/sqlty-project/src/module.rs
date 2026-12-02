@@ -9,7 +9,7 @@ use sqlty_python::options::Options;
 use sqlty_python::rows::{self, Found};
 use sqlty_python::rules::{Rule, RuleConfig};
 use sqlty_python::types::symbols::{Index, Source};
-use sqlty_python::{fixer, json_types, params, queries, rewriter, suppress};
+use sqlty_python::{fixer, json_types, params, queries, rewriter, row_types, suppress};
 use sqlty_sql::analyzer::{self, SchemaData};
 
 use crate::settings::FileSettings;
@@ -276,6 +276,13 @@ fn typed(text: &str, changed: String, options: &Options<'_>, settings: &FileSett
     if settings.json_typed_dicts && changed != text {
         changed = json_types::add_json_types(&changed, &options, settings.version);
     }
+    changed = row_types::add_row_types(
+        text,
+        &changed,
+        &options,
+        settings.row_style,
+        settings.version,
+    );
     if settings.param_types {
         changed = params::add_param_types(&changed, &options, settings.closed_params);
     }
