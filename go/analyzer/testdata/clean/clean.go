@@ -122,6 +122,10 @@ var ListExtras = sqlty.SQL[Extras, sqlty.NoParams]("SELECT feeling, span, addr, 
 
 var SetCost = sqlty.SQL[sqlty.NoRows, func(cost Money, feeling string)]("UPDATE extras SET cost = $1 WHERE feeling = $2")
 
+var TotalCost = sqlty.SQL[Money, sqlty.NoParams]("SELECT cost FROM extras LIMIT 1")
+
+var AnyName = sqlty.SQL[sql.NullString, sqlty.NoParams]("SELECT name FROM users LIMIT 1")
+
 func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = pgxq.One(ctx, conn, GetUser, "ada@example.com")
 	_, _ = pgxq.All(ctx, conn, ListUserPosts)
