@@ -56,6 +56,9 @@ The row factory is chosen from the query's runtime row type
 | `Protocol` | `namedtuple_row` |
 | any other class (dataclass, `NamedTuple`, Pydantic model) | `class_row(T)` |
 
+`rewrite` can write `T` for a query that only these helpers run: see
+[Generated row classes](row-types.md#generated-row-classes).
+
 A query without a runtime row type, such as a plain string, yields tuples.
 
 A [t-string query](writing-queries.md#t-strings), `SQLTemplate[T](t"...")`, runs
