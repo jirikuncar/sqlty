@@ -3,7 +3,7 @@ use std::cell::OnceCell;
 use std::ops::Range;
 
 use crate::import_lines::{imports_of, sql_names, Import};
-use crate::lines::LineIndex;
+use crate::lines::Lines;
 use crate::rules::Rule;
 use crate::sql_marker::{after_marker, decode_escapes};
 use crate::template::template_content;
@@ -30,7 +30,7 @@ pub(crate) struct Scan<'s> {
     text: Cow<'s, str>,
     pub tokens: Vec<Token>,
     pub calls: Calls,
-    pub lines: LineIndex,
+    pub lines: Lines,
     /// The names sqlty's `SQL` is bound to (see [`sql_names`]).
     pub sql_names: Vec<String>,
     groups: OnceCell<Vec<Group>>,
@@ -48,7 +48,7 @@ impl<'s> Scan<'s> {
             Vec::new()
         };
         let calls = wrapper_calls(&text, &tokens, wrapper, &sql_names);
-        let lines = LineIndex::new(&text);
+        let lines = Lines::new(&text);
         Self {
             text,
             tokens,
@@ -99,7 +99,7 @@ impl<'s> Scan<'s> {
         let concatenated = plus(before) || plus(after);
         Group {
             concatenated,
-            line: self.lines.line_at(start),
+            line: self.lines.line(start),
             enclosing: self
                 .calls
                 .enclosing_index(start, self.tokens[tokens[0]].span.end),
@@ -161,13 +161,7 @@ impl<'s> Scan<'s> {
             .calls
             .iter()
             .filter(|call| call.content(&self.text).is_some_and(|text| marked(&text)))
-            .map(|call| {
-                (
-                    self.lines.line_at(call.span.start),
-                    call.strings.clone(),
-                    true,
-                )
-            });
+            .map(|call| (self.lines.line(call.span.start), call.strings.clone(), true));
         groups.chain(calls).collect()
     }
 
