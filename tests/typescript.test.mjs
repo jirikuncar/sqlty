@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
 import { compose, cook, jsonType, rowType } from "../docs/assets/playground/core.js";
-import { drivers, eslintOptions, lint, queries, settingsOf, templates, tsType } from "../docs/assets/playground/typescript.js";
+import { drivers, eslintOptions, lint as linted, queries as held, settingsOf, tsType } from "../docs/assets/playground/typescript.js";
+
+globalThis.self = globalThis;
+await import("../docs/assets/playground/templates.js");
+const Worker = self.customTSWorkerFactory(class {}, { typescript: createRequire(import.meta.url)("../npm/node_modules/typescript") });
+const templates = (source) => new Worker().templates(source);
+const lint = async (source, settings) => linted(source, await templates(source), settings);
+const queries = async (source, dialect, targets) => held(await templates(source), dialect, targets);
 
 const engine = await load(await readFile(new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url)));
 const text = `CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL, email TEXT, scores NUMERIC[]);
@@ -14,27 +22,39 @@ const schema = { key: "test", text: () => text };
 const settings = (more = {}) => ({ engine, schema, targets: settingsOf({}).targets, ...more });
 const targets = (...list) => settingsOf({ targets: list }).targets;
 
-test("only the sql tagged templates outside comments and strings are read", () => {
+test("tagged templates are read from the TypeScript syntax tree, outside comments and strings", async () => {
   const source = [
     "// sql`SELECT 1` in a comment",
     "/* sql`SELECT 2` */ const s = 'sql`SELECT 3`' + \"\\\"sql`\";",
-    "other`SELECT 4`; `SELECT 5`; (x>`6`);",
-    "db.sql`SELECT 7`;",
-    "sql<{ a: Map<string, number> }>`SELECT ${f({ a: '}' })} ${`n${1}`} 8`;",
+    "other`SELECT 4`; `SELECT 5`; (x>`6`); f()`7`;",
+    "this.db.sql`SELECT 8`;",
+    "sql<{ a: Map<string, number> }>`SELECT ${f({ a: '}' })} ${`n${1}`} 9`;",
+    "(sql)`${(sql)`a`} ${db.sql(x)} ${db?.sql(x)} ${(sql as any)`b`}`;",
     "/* unterminated",
   ].join("\n");
-  const found = templates(source);
-  assert.equal(found.length, 1);
-  assert.equal(found[0].typeArguments.inner, "{ a: Map<string, number> }");
+  const found = await templates(source);
+  assert.deepEqual(found.map(({ name }) => name), ["other", "this.db.sql", "sql", "sql", "sql"]);
+  const typed = found[2];
+  assert.deepEqual(typed.typeArguments, { start: source.indexOf("<{"), end: source.indexOf("`SELECT ${f"), inner: "{ a: Map<string, number> }" });
+  assert.deepEqual(typed.quasis.map(({ raw }) => raw), ["SELECT ", " ", " 9"]);
   assert.deepEqual(
-    found[0].expressions.map(({ start, end }) => source.slice(start, end)),
-    ["f({ a: '}' })", "`n${1}`"],
+    typed.expressions.map(({ start, end, tag }) => [source.slice(start, end), tag]),
+    [["f({ a: '}' })", "f"], ["`n${1}`", undefined]],
   );
-  assert.deepEqual(templates("x > y`z`"), []);
-  assert.deepEqual(templates("sql`SELECT ${unclosed")[0].expressions, [{ start: 13, end: 21 }]);
+  assert.deepEqual(found[3].expressions.map(({ tag }) => tag), ["sql", "db.sql", undefined, undefined]);
+  assert.equal(source.slice(found[3].tag.start, found[3].tag.end), "(sql)");
+  assert.deepEqual(await templates("x > y`z`"), [{ name: "y", tag: { start: 4, end: 5 }, typeArguments: undefined, quasis: [{ raw: "z", start: 6 }], expressions: [] }]);
+  assert.deepEqual((await templates("sql`SELECT ${unclosed"))[0].expressions, [{ start: 13, end: 21, tag: undefined }]);
 });
 
-test("a missing and a stale row type, an unknown column and its fix, on their lines", () => {
+test("a template holding a query fragment is left to the fragment", async () => {
+  const source = "sql`SELECT * FROM ${sql`users`} WHERE nme = 1`; sql`SELECT ${(sql(x))} FROM users WHERE nme = 1`; f`${sql`SELECT nme FROM users`}`";
+  const found = await lint(source, settings());
+  assert.deepEqual(found.queries.map(({ sql }) => sql), ["users", "SELECT nme FROM users"]);
+  assert.deepEqual(found.diagnostics.map(({ rule, start }) => [rule, source.slice(start, start + 3)]), [["unparsed-query", "use"], ["unknown-column", "nme"]]);
+});
+
+test("a missing and a stale row type, an unknown column and its fix, on their lines", async () => {
   const source = [
     "const a = sql`SELECT id, name FROM users WHERE id = ${id}`;",
     "const b = sql<{ id: number }>`SELECT id FROM users`;",
@@ -43,7 +63,7 @@ test("a missing and a stale row type, an unknown column and its fix, on their li
     "const e = sql`SELECT * FROM ${sql(table)}`;",
     "const f = sql`DELETE FROM users WHERE id = ${id}`;",
   ].join("\n");
-  const found = lint(source, settings());
+  const found = await lint(source, settings());
   assert.deepEqual(
     found.diagnostics.map(({ rule, line, missing }) => [rule, line, missing]),
     [["row-type", 1, true], ["row-type", 2, false], ["unknown-column", 4, undefined]],
@@ -54,26 +74,26 @@ test("a missing and a stale row type, an unknown column and its fix, on their li
   assert.equal(found.queries[0].params[0].sql_type, "BIGINT");
 });
 
-test("skipTypeAnnotations reports the SQL only, and an engine error stops the check", () => {
+test("skipTypeAnnotations reports the SQL only, and an engine error stops the check", async () => {
   const source = "sql`SELECT id FROM users`";
-  assert.deepEqual(lint(source, settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }) })).diagnostics, []);
-  assert.match(lint(source, settings({ dialect: "nope" })).error, /nope/);
+  assert.deepEqual((await lint(source, settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }) }))).diagnostics, []);
+  assert.match((await lint(source, settings({ dialect: "nope" }))).error, /nope/);
 });
 
-test("columns that fieldTransform gives one key are reported without a row type", () => {
+test("columns that fieldTransform gives one key are reported without a row type", async () => {
   const source = 'sql`SELECT name, name AS "Name" FROM users`';
-  const found = lint(source, settings({ targets: targets({ tag: "sql", fieldTransform: "pascal" }) }));
+  const found = await lint(source, settings({ targets: targets({ tag: "sql", fieldTransform: "pascal" }) }));
   assert.deepEqual(
     found.diagnostics.map(({ rule, message }) => [rule, message]),
     [["row-type", "Columns `name` and `Name` both become the key `Name`: alias one"]],
   );
 });
 
-test("the schema is sent again once the engine no longer holds its key", () => {
+test("the schema is sent again once the engine no longer holds its key", async () => {
   let sent = 0;
   const counting = { key: "fresh", text: () => (sent++, text) };
-  lint("sql`SELECT id FROM users`", settings({ schema: counting }));
-  lint("sql`SELECT id FROM users`", settings({ schema: counting }));
+  await lint("sql`SELECT id FROM users`", settings({ schema: counting }));
+  await lint("sql`SELECT id FROM users`", settings({ schema: counting }));
   assert.equal(sent, 1);
 });
 
@@ -89,17 +109,17 @@ b`), { text: "a\nAB\u{1F600}`b", units: [0, 1, 3, 7, 13, 13, 22, 26, 27] });
   assert.equal(compose([{ raw: String.raw`a\nb`, start: 0 }], []).at(3), 2);
 });
 
-test("completion in a template reads its query and maps the replaced word back", () => {
+test("completion in a template reads its query and maps the replaced word back", async () => {
   const source = "const a = 1;\nconst b = sql`SELECT na FROM users WHERE id = ${a}`;";
   const cursor = source.indexOf(" FROM");
-  const [query] = queries(source, "postgres", settingsOf({}).targets);
+  const [query] = await queries(source, "postgres", settingsOf({}).targets);
   assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
   const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
   assert.equal(found.items[0].label, "name");
   assert.deepEqual(query.range(found.start, found.end), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
-  const [empty] = queries("sql``", "postgres", settingsOf({}).targets);
+  const [empty] = await queries("sql``", "postgres", settingsOf({}).targets);
   assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
 });
 
@@ -172,9 +192,9 @@ test("a JSON shape of the engine is its TypeScript type", () => {
   assert.equal(rowType(columns, {}, drivers.pg, { JSONB: "Doc" }), "{ doc: Doc | null }");
 });
 
-test("each target checks the templates of its tag, a /regex/ too", () => {
+test("each target checks the templates of its tag, a /regex/ too", async () => {
   const source = "db.query`SELECT nme FROM users`; sql`SELECT nme FROM users`; other`SELECT nme FROM users`";
-  const found = lint(source, settings({ targets: targets({ tag: "/db\\.\\w+/" }, { tag: "sql", skipTypeAnnotations: true }) }));
+  const found = await lint(source, settings({ targets: targets({ tag: "/db\\.\\w+/" }, { tag: "sql", skipTypeAnnotations: true }) }));
   assert.deepEqual(found.diagnostics.map(({ rule, start }) => [rule, start]), [["unknown-column", 16], ["unknown-column", 44]]);
 });
 
