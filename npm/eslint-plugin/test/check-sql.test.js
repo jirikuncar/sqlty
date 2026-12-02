@@ -203,6 +203,13 @@ tester.run("check-sql", rule, {
       errors: [{ messageId: "missingTypeAnnotation" }],
     },
     {
+      name: "a table.column override wins over its SQL type through an alias and a CTE, keeping NULL",
+      options: options({ overrides: { types: { "users.email": "Email", "pets.kind": "Kind", TEXT: "Text" } } }),
+      code: "sql`WITH p AS (SELECT kind FROM pets) SELECT u.email AS e, u.name, p.kind FROM users u, p`",
+      output: "sql<{ e: Email | null; name: Text; kind: Kind }>`WITH p AS (SELECT kind FROM pets) SELECT u.email AS e, u.name, p.kind FROM users u, p`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
       name: "postgres.js keeps numeric[] as strings",
       options: options({ driver: "postgres" }),
       code: "sql`SELECT scores FROM users`",

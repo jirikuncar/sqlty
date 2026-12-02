@@ -43,9 +43,15 @@ export type BreakingRequest = Source & { op: "breaking"; before: string };
 /**
  * Types one bare SQL query, for a host in any language: `schema` once with a `schema_key`,
  * then the key alone until the answer is `{ need: "schema" }`. A cached key keeps its schema,
- * so a new schema text needs a new key.
+ * so a new schema text needs a new key. With `typescript`, each column and parameter gets
+ * the TypeScript type `driver` gives its value, `types` (by `table.column` or SQL type) first.
  */
-export type QueryRequest = Omit<Source, "source"> & { op: "query"; sql: string; schema_key?: string };
+export type QueryRequest = Omit<Source, "source"> & {
+  op: "query";
+  sql: string;
+  schema_key?: string;
+  typescript?: { driver?: "pg" | "postgres"; types?: Record<string, string> };
+};
 /** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
 /** Validates the sqlty table of the file `path` holding `source`. */
@@ -139,8 +145,8 @@ export type JsonValue = { shape: JsonShape; nullable: boolean };
 /** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
 export type QueryAnswer = {
   returns_rows: boolean;
-  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null }[] | null;
-  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null }[];
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
+  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
   diagnostics: Omit<Diagnostic, "line">[];
 };
 

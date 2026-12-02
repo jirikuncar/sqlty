@@ -4,7 +4,7 @@ import { released, versions } from "./release.js";
 import { decode, encode, MAX_LINK } from "./share.js";
 import { fold, unfold } from "./steps.js";
 import { SOURCE as GO, load as loadGo, queries as goQueries } from "./go.js";
-import { drivers, eslintOptions, lint, queries, settingsOf, tsType } from "./typescript.js";
+import { eslintOptions, lint, queries, settingsOf } from "./typescript.js";
 
 const MONACO = new URL("../vendor/monaco/vs", import.meta.url).href;
 const SCHEMA = `CREATE TABLE users (
@@ -50,6 +50,9 @@ const TYPESCRIPT = `import postgres from "postgres";
 // @sqlty/eslint-plugin checks the sql tagged templates of TypeScript in ESLint, with no
 // database: "Fix all" writes each row type, as eslint --fix does.
 const sql = postgres();
+
+// overrides in eslint.config.js type a column wherever a query reads it.
+type Email = \`\${string}@\${string}\`;
 
 export const user = (id: number) => sql\`SELECT id, name, email FROM users WHERE id = \${id}\`;
 
@@ -122,6 +125,7 @@ export default [
       "sqlty/check-sql": ["error", {
         schema: "schema.sql",
         driver: "postgres",
+        overrides: { types: { "users.email": "Email" } },
         targets: [{ tag: "sql", transform: "{type}[]" }],
       }],
     },
@@ -484,13 +488,11 @@ async function start(root, signal) {
           engine: ask,
           schema: schema.trim() && { key: `schema.sql@${models.schema.getVersionId()}`, text: () => schema },
         });
-    const driver = drivers[settings.driver ?? "postgres"];
-    const typed = (sqlType, nullable, pythonType) => `${tsType(sqlType, driver, settings.overrides, pythonType)}${nullable ? " | null" : ""}`;
     const queries = found.queries.map((query) => ({
       ...query,
       row_type: query.type,
-      columns: query.columns.map((column) => ({ ...column, type: typed(column.sql_type, column.nullable, column.python_type) })),
-      params: query.params.map((param) => ({ ...param, type: typed(param.sql_type) })),
+      columns: query.columns.map((column) => ({ ...column, type: column.typescript })),
+      params: query.params.map((param) => ({ ...param, type: param.typescript })),
     }));
     return { ...found, queries, fixed: fixed(source, found.diagnostics) };
   }

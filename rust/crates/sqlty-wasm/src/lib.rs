@@ -52,6 +52,9 @@ use sqlty_sql::analyzer::{
     TypeOverrides,
 };
 use sqlty_sql::json::{JsonShape, JsonValue};
+pub use typescript::TypeScript;
+
+mod typescript;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,6 +123,7 @@ struct Request {
     schema_files: Vec<(String, usize)>,
     #[serde(default)]
     diagnostics: Vec<sqlty_editor::Diagnostic>,
+    typescript: Option<TypeScript>,
 }
 
 fn untitled() -> String {
@@ -146,6 +150,9 @@ fn postgres() -> String {
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
 ///   language; offsets into `sql`. With `schema_key`, `schema` is sent once, not per query.
+///   With `typescript` (`driver`, `pg` or `postgres`, and `types`, TypeScript types by
+///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
+///   value.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
@@ -209,7 +216,7 @@ pub fn run(request: &str) -> String {
         ))),
         None => settings(&request.config),
     };
-    let settings = match settings {
+    let mut settings = match settings {
         Ok(settings) => settings,
         Err(found) => return error(found),
     };
@@ -242,6 +249,9 @@ pub fn run(request: &str) -> String {
         #[expect(clippy::panic, reason = "the request asks for it")]
         std::panic::panic_any(message);
     }
+    settings
+        .types
+        .extend(request.typescript.iter().flat_map(TypeScript::columns));
     let dialect = settings.dialect.as_deref().unwrap_or(&request.dialect);
     let param_types = settings.param_types;
     let overrides = match TypeOverrides::new(&settings.types, dialect) {
@@ -393,7 +403,13 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
-        SourceOp::Query => query(sql, dialect, options.schema, &rules),
+        SourceOp::Query => query(
+            sql,
+            dialect,
+            options.schema,
+            &rules,
+            request.typescript.as_ref(),
+        ),
         SourceOp::Severities => json!({ "severities": Rule::ALL
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
@@ -657,7 +673,13 @@ fn cached(
 
 /// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
 /// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same.
-pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &RuleConfig) -> Value {
+pub fn query(
+    sql: &str,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+    rules: &RuleConfig,
+    typescript: Option<&TypeScript>,
+) -> Value {
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
     let parsed = parse(sql, routed);
@@ -712,19 +734,32 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
     }
     json!({
         "returns_rows": parsed.returns_rows(),
-        "columns": columns.map(|columns| columns.iter().map(|column| json!({
-            "name": column.name,
-            "sql_type": column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?)),
-            "python_type": column.python_type,
-            "nullable": nullable(column.nullability),
-            "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
-        })).collect::<Vec<_>>()),
-        "params": params.iter().map(|param| json!({
-            "index": param.index,
-            "name": param.name,
-            "sql_type": param.sql_type,
-            "nullable": nullable(param.nullability),
-        })).collect::<Vec<_>>(),
+        "columns": columns.map(|columns| columns.iter().map(|column| {
+            let sql_type = column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?));
+            let mut found = json!({
+                "name": column.name,
+                "sql_type": sql_type,
+                "python_type": column.python_type.as_deref().filter(|python| !python.starts_with(typescript::COLUMN)),
+                "nullable": nullable(column.nullability),
+                "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
+            });
+            if let Some(typescript) = typescript {
+                found["typescript"] = json!(typescript.column(column, sql_type));
+            }
+            found
+        }).collect::<Vec<_>>()),
+        "params": params.iter().map(|param| {
+            let mut found = json!({
+                "index": param.index,
+                "name": param.name,
+                "sql_type": param.sql_type,
+                "nullable": nullable(param.nullability),
+            });
+            if let Some(typescript) = typescript {
+                found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
+            }
+            found
+        }).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
     })
 }

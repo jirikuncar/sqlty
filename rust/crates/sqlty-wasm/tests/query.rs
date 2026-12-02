@@ -206,3 +206,112 @@ fn query_answers_json_literals_as_their_shape() {
         ]
     );
 }
+
+#[test]
+fn query_answers_typescript_types_by_driver() {
+    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL, ms mood[] NOT NULL, k TEXT NOT NULL CHECK (k IN ('a', 'b')), ks TEXT[] NOT NULL, d INTERVAL NOT NULL, big BIGINT, n NUMERIC(10, 2) NOT NULL, ns NUMERIC[] NOT NULL, nn INT[][] NOT NULL, at TIMESTAMPTZ NOT NULL, doc JSONB);";
+    let cases = [
+        ("m", "'sad' | 'ok'", "'sad' | 'ok'"),
+        ("ms", "string", "('sad' | 'ok')[]"),
+        ("k", "'a' | 'b'", "'a' | 'b'"),
+        ("ks", "string[]", "string[]"),
+        (
+            "d",
+            "import(\"postgres-interval\").IPostgresInterval",
+            "string",
+        ),
+        (
+            "ARRAY[d]",
+            "import(\"postgres-interval\").IPostgresInterval[]",
+            "string[]",
+        ),
+        ("big", "string | null", "string | null"),
+        ("n", "string", "string"),
+        ("ns", "number[]", "string[]"),
+        ("nn", "number[][]", "number[][]"),
+        ("at", "Date", "Date"),
+        ("doc", "unknown | null", "unknown | null"),
+        ("1 AS \"two words\"", "number", "number"),
+    ];
+    for (expression, pg, postgres) in cases {
+        let typed = |driver: &str| {
+            let request = json!({"op": "query", "sql": format!("SELECT {expression} FROM t"), "schema": schema, "typescript": {"driver": driver}});
+            ask(&request)["columns"][0]["typescript"].clone()
+        };
+        assert_eq!(
+            [typed("pg"), typed("postgres")],
+            [json!(pg), json!(postgres)],
+            "{expression}"
+        );
+    }
+}
+
+#[test]
+fn query_answers_json_the_query_builds_as_its_typescript_type() {
+    let sql = "SELECT json_build_object('id', id, 'two words', ARRAY[email], 'none', NULL) AS j, \
+               jsonb_object_agg(name, email) AS m, '{}'::json AS o, json_agg(email) AS e FROM users GROUP BY id";
+    let typed = |types: Value| {
+        let request =
+            json!({"op": "query", "sql": sql, "schema": SCHEMA, "typescript": {"types": types}});
+        let answer = ask(&request);
+        let columns = answer["columns"].as_array().expect("columns").clone();
+        columns
+            .into_iter()
+            .map(|column| column["typescript"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        typed(json!({})),
+        [
+            json!("{ id: number; \"two words\": string[]; none: unknown }"),
+            json!("Record<string, string | null>"),
+            json!("Record<string, never>"),
+            json!("(string | null)[]"),
+        ]
+    );
+    assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
+}
+
+#[test]
+fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
+    let schema =
+        "CREATE TABLE person (id BIGINT PRIMARY KEY, address JSONB, profile JSONB NOT NULL);";
+    let types = json!({"person.address": "Address", "public.person.profile": "Profile", "BIGINT": "bigint"});
+    let cases = [
+        ("SELECT id, address, profile FROM person", ["bigint", "Address | null", "Profile"]),
+        ("SELECT p.address AS a, p.profile, p.id FROM person p", ["Address | null", "Profile", "bigint"]),
+        ("SELECT * FROM (SELECT address, profile, id FROM person) s", ["Address | null", "Profile", "bigint"]),
+        (
+            "WITH c AS (SELECT address, profile, id FROM person) SELECT address, profile, id FROM c",
+            ["Address | null", "Profile", "bigint"],
+        ),
+        (
+            "SELECT address->'street', jsonb_build_object('a', address), id::TEXT FROM person",
+            ["unknown | null", "{ a: unknown }", "string"],
+        ),
+    ];
+    for (sql, expected) in cases {
+        let request =
+            json!({"op": "query", "sql": sql, "schema": schema, "typescript": {"types": types}});
+        let answer = ask(&request);
+        let typed: Vec<&Value> = answer["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| &column["typescript"])
+            .collect();
+        assert_eq!(
+            typed,
+            expected.map(|ts| json!(ts)).iter().collect::<Vec<_>>(),
+            "{sql}"
+        );
+    }
+    let request = json!({"op": "query", "sql": "SELECT address FROM person", "schema": schema, "typescript": {"types": types}});
+    assert_eq!(ask(&request)["columns"][0]["python_type"], Value::Null);
+    let request = json!({"op": "query", "sql": "SELECT 1 FROM person WHERE id = $1 AND profile = $2", "schema": schema, "typescript": {"types": types}});
+    let params = &ask(&request)["params"];
+    assert_eq!(
+        [&params[0]["typescript"], &params[1]["typescript"]],
+        ["bigint", "unknown"]
+    );
+}

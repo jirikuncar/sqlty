@@ -1,6 +1,6 @@
-import { check, compose, drivers, OPTIONS, settingsOf, tsType } from "./core.js";
+import { check, compose, OPTIONS, settingsOf } from "./core.js";
 
-export { drivers, settingsOf, tsType };
+export { settingsOf };
 
 export function lint(source, found, settings) {
   const diagnostics = [];

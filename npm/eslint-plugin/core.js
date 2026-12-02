@@ -1,6 +1,4 @@
-import { drivers, jsonType, key, tsType } from "./types.js";
-
-export { drivers, jsonType, tsType };
+const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
 export const fields = {
   camel: (name) => name.replace(/_+([a-z0-9])/g, (_, c) => c.toUpperCase()),
@@ -15,7 +13,7 @@ export const OPTIONS = {
     schema: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
     migrationsDir: { type: "string" },
     dialect: { type: "string" },
-    driver: { enum: Object.keys(drivers) },
+    driver: { enum: ["pg", "postgres"] },
     rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
     enforceType: { enum: ["fix", "suggest"] },
     overrides: {
@@ -66,17 +64,14 @@ function matcher(tag) {
 const same = (name) => name;
 
 /**
- * The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it; `undefined`
- * when two columns would share a key.
+ * The row type of `columns`, each with its `typescript` type, as `target` (`transform`,
+ * `fieldTransform`) writes it; `undefined` when two columns would share a key.
  */
-export function rowType(columns, target, driver, overrides = {}) {
+export function rowType(columns, target) {
   const rename = fields[target.fieldTransform] ?? same;
   const keys = columns.map(({ name }) => key(rename(name)));
   if (new Set(keys).size < keys.length) return undefined;
-  const members = columns.map(({ sql_type, python_type, nullable, json }, i) => {
-    const type = json && !(sql_type in overrides) ? jsonType(json) : tsType(sql_type, driver, overrides, python_type);
-    return `${keys[i]}: ${nullable ? `${type} | null` : type}`;
-  });
+  const members = columns.map(({ typescript }, i) => `${keys[i]}: ${typescript}`);
   const type = members.length ? `{ ${members.join("; ")} }` : "Record<string, never>";
   return target.transform ? target.transform.replaceAll("{type}", type) : type;
 }
@@ -179,6 +174,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     schema_key: schema?.key,
     dialect,
     config: settings.config ?? "",
+    typescript: { driver: settings.driver, types: settings.overrides },
   };
   let answer = engine(request);
   if (answer.need === "schema") {
@@ -196,7 +192,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
   });
   const result = { sql, columns: answer.columns, params: answer.params, problems };
   if (!answer.returns_rows || !answer.columns || problems.length) return result;
-  const type = rowType(answer.columns, target, drivers[settings.driver ?? "postgres"], settings.overrides);
+  const type = rowType(answer.columns, target);
   result.type = type;
   const shared = !type && !target.skipTypeAnnotations && sharedKey(answer.columns, target);
   if (shared) {
