@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
-use ruff_python_ast::{Expr, ExprCall, ExprContext, ExprStringLiteral, Stmt};
+use ruff_python_ast::{Expr, ExprCall, ExprContext, ExprStringLiteral, Stmt, StmtClassDef};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Column};
 
@@ -23,7 +23,7 @@ use crate::edit::{apply_edits, Edit};
 use crate::json_types::MARKER;
 use crate::options::Options;
 use crate::params::{class_name, is_field, with_imports, Module};
-use crate::rewriter::{has_import, insert_imports, Spelling, TYPE_MODULES};
+use crate::rewriter::{has_import, insert_imports, type_modules, Spelling, TYPE_MODULES};
 use crate::scan::Scan;
 use crate::scopes::dotted;
 use crate::types::stdlib::Version;
@@ -161,7 +161,8 @@ pub fn add_row_types(
     let scan = Scan::new(after, "");
     let spelling = Spelling::of(&scan);
     let mut used = Vec::new();
-    let mut edits = refreshed(&source, options, style, &spelling, &mut used);
+    let mut edits = refreshed(&source, options, &spelling, &mut used);
+    let refreshed: Vec<String> = edits.iter().map(|edit| edit.replacement.clone()).collect();
     let plain: HashSet<&str> = assignments(original.body())
         .filter(|(_, value)| value.is_string_literal_expr())
         .map(|(name, _)| name)
@@ -213,6 +214,16 @@ pub fn add_row_types(
     let missing: Vec<String> = spelling
         .imports_of(&used)
         .into_iter()
+        .chain(
+            type_modules(options)
+                .into_iter()
+                .filter(|module| {
+                    refreshed
+                        .iter()
+                        .any(|field| field.contains(&format!("{module}.")))
+                })
+                .map(|module| format!("import {module}")),
+        )
         .filter(|line| !has_import(&typed, line))
         .collect();
     if missing.is_empty() {
@@ -225,31 +236,42 @@ pub fn add_row_types(
 fn refreshed(
     source: &Source,
     options: &Options<'_>,
-    style: RowStyle,
     spelling: &Spelling,
     used: &mut Vec<String>,
 ) -> Vec<Edit> {
     let text = &*source.text;
     let wrapper = options.style.wrapper_name.as_str();
-    let mut queries: HashMap<&str, Vec<&ExprStringLiteral>> = HashMap::new();
-    for (_, value) in assignments(source.body()) {
-        if let Some((Expr::Name(row), query)) =
-            wrapped(value, text, wrapper).map(|(row, query)| (first_item(row), query))
-        {
-            queries.entry(row.id.as_str()).or_default().push(query);
-        }
-    }
+    let mut rows = Rows {
+        text,
+        wrapper,
+        found: HashMap::new(),
+    };
+    rows.visit_body(source.body());
+    let queries: HashMap<&str, &ExprStringLiteral> = assignments(source.body())
+        .filter_map(|(_, value)| wrapped(value, text, wrapper))
+        .filter_map(|(row, query)| Some((first_item(row).as_name_expr()?.id.as_str(), query)))
+        .collect();
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut edits = Vec::new();
     for stmt in source.body() {
         let Stmt::ClassDef(class) = stmt else {
             continue;
         };
-        let (Some([query]), true) = (
-            queries.get(class.name.as_str()).map(Vec::as_slice),
-            generated(text, class.start().to_usize()),
+        let (Some(query), Some(1), Some(style), Some(first), Some(last)) = (
+            queries.get(class.name.as_str()),
+            rows.found.get(class.name.as_str()),
+            own_style(class, text),
+            class.body.first(),
+            class.body.last(),
         ) else {
             continue;
         };
+        let start = text[..first.start().to_usize()]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let end = text[last.end().to_usize()..]
+            .find(['\r', '\n'])
+            .map_or(text.len(), |i| last.end().to_usize() + i);
         let written: Option<Vec<(&str, String)>> = class
             .body
             .iter()
@@ -287,20 +309,29 @@ fn refreshed(
             continue;
         };
         used.extend(noted.into_iter().map(String::from));
-        let (Some(first), Some(last)) = (class.body.first(), class.body.last()) else {
-            continue;
-        };
-        let start = text[..first.start().to_usize()]
-            .rfind('\n')
-            .map_or(0, |i| i + 1);
         let body: Vec<String> = current
             .iter()
             .map(|(field, written)| format!("    {field}: {written}"))
             .collect();
-        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        edits.push(Edit::new(start..last.end().to_usize(), body.join(eol)));
+        edits.push(Edit::new(start..end, body.join(eol)));
     }
     edits
+}
+
+fn own_style(class: &StmtClassDef, text: &str) -> Option<RowStyle> {
+    let start = class.start().to_usize();
+    let first = class.body.first()?.start().to_usize();
+    let head = text[start..first].replace("\r\n", "\n");
+    let head = head.trim_end_matches([' ', '\t']);
+    let name = class.name.as_str();
+    [
+        RowStyle::NamedTuple,
+        RowStyle::TypedDict,
+        RowStyle::Dataclass,
+        RowStyle::Pydantic,
+    ]
+    .into_iter()
+    .find(|style| generated(text, start) && style.class(name, &[]) == head)
 }
 
 fn generated(text: &str, start: usize) -> bool {
@@ -452,5 +483,32 @@ impl<'a> Visitor<'a> for Uses {
             }
             _ => walk_expr(self, expr),
         }
+    }
+}
+
+struct Rows<'t> {
+    text: &'t str,
+    wrapper: &'t str,
+    found: HashMap<String, usize>,
+}
+
+impl<'a> Visitor<'a> for Rows<'_> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Some(func) = expr
+            .as_call_expr()
+            .and_then(|call| call.func.as_subscript_expr())
+        {
+            if unparse(&func.value, self.text) == self.wrapper {
+                let name = match first_item(&func.slice) {
+                    Expr::Name(name) => Some(name.id.to_string()),
+                    Expr::StringLiteral(name) => Some(name.value.to_string()),
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    *self.found.entry(name).or_default() += 1;
+                }
+            }
+        }
+        walk_expr(self, expr);
     }
 }

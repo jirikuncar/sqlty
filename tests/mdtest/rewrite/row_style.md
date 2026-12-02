@@ -261,11 +261,13 @@ CREATE TABLE users (
     created_at TIMESTAMP NOT NULL
 );
 CREATE TABLE docs (id INTEGER PRIMARY KEY, body JSONB NOT NULL, name TEXT NOT NULL);
+CREATE TABLE bookings (id INTEGER PRIMARY KEY, during int4range NOT NULL);
 ```
 
 ### Keeping the class's own form and spelling
 
-A `dataclass` keeps its decorator, and `datetime` is spelled as the module imports it.
+A `dataclass` keeps its decorator, and `datetime` is spelled as the module imports it. The
+fields replace the old ones whole, with their comments.
 
 ```python
 import dataclasses
@@ -279,7 +281,7 @@ from sqlty.drivers.psycopg import execute
 @dataclasses.dataclass
 class UsersRow:
     id: int
-    name: str
+    name: str  # display name
 
 
 users = SQL[UsersRow, tuple[int | None]]("--sql\nSELECT id, created_at FROM users WHERE id = %s")
@@ -338,8 +340,9 @@ execute(conn, docs)
 
 ### Classes it leaves alone
 
-A class without the marker, one two queries share, and one whose query now has a column
-that is no field name keep their fields; the `column-*` rules report them.
+A class without the marker, one two queries share (wherever the second one is), one with
+more than fields, and one whose query now has a column that is no field name keep their
+fields; the `column-*` rules report them.
 
 ```python
 import typing
@@ -362,14 +365,23 @@ class CountRow(typing.NamedTuple):
     n: int
 
 
+# sqlty: generated
+class NamedRow(typing.NamedTuple):
+    id: int = 0
+
+
 own = SQL[OwnRow]("--sql\nSELECT name FROM users")
 first = SQL[SharedRow]("--sql\nSELECT name FROM users")
-second = SQL[SharedRow]("--sql\nSELECT id FROM users")
 count = SQL[CountRow]("--sql\nSELECT count(*) FROM users")
+named = SQL[NamedRow]("--sql\nSELECT name FROM users")
 execute(conn, own)
 execute(conn, first)
-execute(conn, second)
 execute(conn, count)
+execute(conn, named)
+
+
+def ids(conn):
+    return execute(conn, SQL[SharedRow]("--sql\nSELECT id FROM users")).fetchall()
 # fixed: import typing
 # fixed:
 # fixed: from sqlty import SQL
@@ -390,14 +402,80 @@ execute(conn, count)
 # fixed:     n: int
 # fixed:
 # fixed:
+# fixed: # sqlty: generated
+# fixed: class NamedRow(typing.NamedTuple):
+# fixed:     id: int = 0
+# fixed:
+# fixed:
 # fixed: own = SQL[OwnRow]("--sql\nSELECT name FROM users")
 # fixed: first = SQL[SharedRow]("--sql\nSELECT name FROM users")
-# fixed: second = SQL[SharedRow]("--sql\nSELECT id FROM users")
 # fixed: count = SQL[CountRow]("--sql\nSELECT count(*) FROM users")
+# fixed: named = SQL[NamedRow]("--sql\nSELECT name FROM users")
 # fixed: execute(conn, own)
 # fixed: execute(conn, first)
-# fixed: execute(conn, second)
 # fixed: execute(conn, count)
+# fixed: execute(conn, named)
+# fixed:
+# fixed:
+# fixed: def ids(conn):
+# fixed:     return execute(conn, SQL[SharedRow]("--sql\nSELECT id FROM users")).fetchall()
+```
+
+### A class of another form follows its own rules
+
+With `row-style = "namedtuple"`, a generated Pydantic model still keeps Pydantic's limits: a
+range column it cannot validate leaves it alone, while a `NamedTuple` would take it.
+
+```toml
+[tool.sqlty]
+driver = "psycopg"
+```
+
+```python
+import pydantic
+import typing
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+class SpansRow(pydantic.BaseModel):
+    id: int
+
+
+# sqlty: generated
+class DuringRow(typing.NamedTuple):
+    id: int
+
+
+spans = SQL[SpansRow]("--sql\nSELECT id, during FROM bookings")
+during = SQL[DuringRow]("--sql\nSELECT id, during FROM bookings")
+execute(conn, spans)
+execute(conn, during)
+# fixed: import psycopg.types.range
+# fixed: import pydantic
+# fixed: import typing
+# fixed:
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class SpansRow(pydantic.BaseModel):
+# fixed:     id: int
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class DuringRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:     during: psycopg.types.range.Range[int]
+# fixed:
+# fixed:
+# fixed: spans = SQL[SpansRow]("--sql\nSELECT id, during FROM bookings")
+# fixed: during = SQL[DuringRow]("--sql\nSELECT id, during FROM bookings")
+# fixed: execute(conn, spans)
+# fixed: execute(conn, during)
 ```
 
 ## Parameter types follow the class

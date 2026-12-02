@@ -94,9 +94,9 @@ wraps gets one, and only when the `sqlty.drivers` helpers that build rows as the
 also passed to `cursor.execute`, whose rows are tuples, keeps `SQL[tuple[...]]`. So does a
 query with a column that is no field name, such as `count(*)` or a name used twice.
 
-When the query changes, `check` reports the class's stale fields and `check --fix` rewrites
-them, keeping the class's name and form. A class without the marker, or one two queries
-share, is never rewritten.
+When the query changes, `check` reports the class's stale fields, and `rewrite` and
+`check --fix` rewrite them, keeping the class's name and form. A class without the marker,
+one two queries share, or one with more than fields is never rewritten.
 
 !!! warning "Rows change at runtime"
     The helpers build each row as the class, so only `"namedtuple"` keeps `row[0]` and
