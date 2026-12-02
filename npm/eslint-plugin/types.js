@@ -82,8 +82,17 @@ const postgres = { scalars, arrays: scalars, everyArray: true };
 
 export const drivers = { pg, postgres };
 
-/** The TypeScript type `driver` gives a value of `sqlType`, `overrides` (by SQL type) first; a `string` the engine's `pythonType` holds as `typing.Literal[...]` is the union of its values. */
+/** The `table.column` keys of `overrides`; the engine types the column of the `i`th as the Python type `sqlty_column_<i>`. */
+export const columnOverrides = (overrides = {}) => Object.keys(overrides).filter((name) => name.includes("."));
+
+/**
+ * The TypeScript type `driver` gives a value of `sqlType`, `overrides` (by `table.column`, then
+ * by SQL type) first; a `string` the engine's `pythonType` holds as `typing.Literal[...]` is the
+ * union of its values.
+ */
 export function tsType(sqlType, driver, overrides = {}, pythonType = null) {
+  const column = /^sqlty_column_(\d+)$/.exec(pythonType ?? "")?.[1];
+  if (column !== undefined) return overrides[columnOverrides(overrides)[column]];
   if (sqlType == null) return "unknown";
   const name = sqlType.replace(/\(.*\)$/, "").trim();
   if (name in overrides) return overrides[name];

@@ -40,7 +40,7 @@ export default [
 | `dialect` | `postgres` (default) |
 | `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)): what JavaScript type each SQL type arrives as |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
-| `overrides.types` | TypeScript type per SQL type, such as `{ "BIGINT": "bigint" }` |
+| `overrides.types` | TypeScript type per SQL type or `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
 | `enforceType` | `fix` (default) or `suggest` |
 
