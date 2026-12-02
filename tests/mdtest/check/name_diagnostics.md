@@ -691,7 +691,7 @@ q4 = SQL[tuple[int]]("--sql\nSELECT Users.Id FROM USERS")
 
 # Whole-row references, NULL and placeholders
 w1 = SQL[tuple[object]]("--sql\nSELECT u FROM users u")
-w2 = SQL[tuple[int, int]]("--sql\nSELECT NULL, 1::INTEGER")
+w2 = SQL[tuple[None, int]]("--sql\nSELECT NULL, 1::INTEGER")
 w3 = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id = $1")
 
 # DML with RETURNING

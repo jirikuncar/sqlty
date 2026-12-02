@@ -41,6 +41,7 @@ CREATE VIEW opaque AS SELECT * FROM not_in_schema;
 CREATE TABLE users_backup AS SELECT id, name, role, 'v1' AS version FROM users;
 CREATE TABLE IF NOT EXISTS user_ids AS SELECT id FROM users WITH NO DATA;
 CREATE TABLE altered AS SELECT id FROM users;
+CREATE TABLE blank AS SELECT id, NULL AS note FROM users;
 ALTER TABLE altered ADD COLUMN note TEXT;
 ```
 
@@ -108,4 +109,12 @@ SELECT * FROM user_ids
 
 SELECT id, note FROM altered
 -- inferred: None
+
+-- A `NULL` column holds whatever is inserted later, so it stays untyped.
+SELECT * FROM blank
+-- inferred: None
+
+-- A `NULL` in `RETURNING` is `None`, after a `WITH` too.
+WITH old AS (SELECT id FROM blank) INSERT INTO blank (id) SELECT id FROM old RETURNING id, NULL AS note
+-- inferred: tuple[int | None, None]
 ```

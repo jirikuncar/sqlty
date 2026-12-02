@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use sqlparser::ast::{visit_expressions, visit_expressions_mut, Expr, Statement, Value};
+use sqlparser::ast::{
+    visit_expressions, visit_expressions_mut, Expr, SelectItem, Statement, Value,
+};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
@@ -12,8 +14,10 @@ use crate::highlight::{Highlight, Offsets};
 
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
+use super::explain::result_items;
 use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
+use super::json::is_null_literal;
 use super::names::alias_name;
 use super::naming;
 use super::params::{conflicts, params_of, repeats_param, Param};
@@ -101,6 +105,35 @@ pub(crate) fn view_columns(
         column.name = alias_name(&name.name, dialect);
     }
     columns
+}
+
+fn type_null_items(stmt: &Statement, columns: &mut [Column]) {
+    let Some(items) = result_items(stmt) else {
+        return;
+    };
+    let front = items.iter().map_while(single_expr).count();
+    for (expr, column) in items.iter().map_while(single_expr).zip(columns.iter_mut()) {
+        type_null(expr, column);
+    }
+    if front < items.len() {
+        let tail = items.iter().rev().map_while(single_expr);
+        for (expr, column) in tail.zip(columns.iter_mut().rev()) {
+            type_null(expr, column);
+        }
+    }
+}
+
+fn single_expr(item: &SelectItem) -> Option<&Expr> {
+    match item {
+        SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => Some(expr),
+        _ => None,
+    }
+}
+
+fn type_null(expr: &Expr, column: &mut Column) {
+    if is_null_literal(expr) && column.python_type.is_none() {
+        column.python_type = Some("None".to_string());
+    }
 }
 
 pub(crate) fn typed(
@@ -441,7 +474,10 @@ impl Parsed {
         );
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        let Ok(columns) = analyzer.statement_columns(stmt);
+        let Ok(mut columns) = analyzer.statement_columns(stmt);
+        if let Some(columns) = &mut columns {
+            type_null_items(stmt, columns);
+        }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
         if contains_ignore_case(self.input.text(), b"with") {

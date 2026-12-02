@@ -639,7 +639,7 @@ mod tests {
                 "View `v`\n- `x`\n- `a` `INT NULL`",
                 "Column `x` of `v`",
                 "Result column `q`",
-                "Result column `q`",
+                "Result column `q`: `None`",
                 "Result column `q`: `int | None` (`INT`)",
                 "Column `a` of `t`: `INT NULL`",
                 "Result column `b`: `str | None` (`TEXT`)",

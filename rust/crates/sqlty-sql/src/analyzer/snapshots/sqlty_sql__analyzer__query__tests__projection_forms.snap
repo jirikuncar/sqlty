@@ -6,7 +6,7 @@ SELECT 1, 'x', true, NULL
 ?column?: int | ? | NonNull
 ?column?: typing.Literal['x'] | ? | NonNull
 ?column?: bool | ? | NonNull
-?column?: ? | ? | Nullable
+?column?: None | ? | Nullable
 
 SELECT id, id AS again, label l FROM a
 id: int | INT | NonNull

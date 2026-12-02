@@ -9,7 +9,7 @@ c: int | ? | NonNull
 d: decimal.Decimal | ? | NonNull
 e: typing.Literal['x'] | ? | NonNull
 f: bool | ? | NonNull
-g: ? | ? | Nullable
+g: None | ? | Nullable
 
 SELECT -i AS a, @ i AS b, ~i AS c, NOT true AS d FROM t
 a: int | INT | NonNull

@@ -5,7 +5,7 @@ description: What sqlty does when it cannot infer a query's row type, how the UN
 # Untyped queries
 
 Some queries return rows whose type sqlty cannot infer: columns of tables without a schema,
-an expression it has no rule for (a function the schema doesn't declare, a bare `NULL`), and
+an expression it has no rule for (a function the schema doesn't declare), and
 `SELECT` statements sqlty cannot parse. One untyped column leaves the whole row untyped. By
 default `sqlty rewrite` leaves them as plain strings, so nothing marks them as untyped:
 
