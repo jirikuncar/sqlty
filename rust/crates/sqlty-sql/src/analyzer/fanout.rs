@@ -9,12 +9,14 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::ast::{conjuncts, strip};
 use super::functions::function_name;
 use super::grouping::{has_aggregate, is_aggregate_call};
 use super::names::table_key;
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::{join_constraint, Scope};
 use crate::catalog::fold;
+use crate::column::Column;
 use crate::diagnostics::Rule;
 
 const DUPLICATE_SENSITIVE: [&str; 10] = [
@@ -533,29 +535,6 @@ pub(super) fn join_conditions<'a>(
                 _ => {}
             }
         }
-    }
-}
-
-pub(crate) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
-    match expr {
-        Expr::BinaryOp {
-            left,
-            op: BinaryOperator::And,
-            right,
-        } => {
-            let mut found = conjuncts(left);
-            found.extend(conjuncts(right));
-            found
-        }
-        Expr::Nested(inner) => conjuncts(inner),
-        other => vec![other],
-    }
-}
-
-pub(crate) fn strip(expr: &Expr) -> &Expr {
-    match expr {
-        Expr::Nested(inner) => strip(inner),
-        other => other,
     }
 }
 

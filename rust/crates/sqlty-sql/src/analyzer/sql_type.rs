@@ -1,7 +1,10 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
+use rustc_hash::FxHashMap;
 use sqlparser::ast::{ArrayElemTypeDef, DataType, StructField};
 use sqlparser::parser::Parser;
 
@@ -786,6 +789,56 @@ fn sqlite_affinity(name: &str) -> Option<String> {
         }
         .to_string(),
     )
+}
+
+pub(crate) fn mapped(sql: &str, dialect: SqlDialect) -> (Option<Rc<str>>, Rc<str>) {
+    type Mapped = FxHashMap<Rc<str>, Option<Rc<str>>>;
+    thread_local! {
+        static MAPPED: RefCell<Vec<(SqlDialect, Mapped)>> = const { RefCell::new(Vec::new()) };
+    }
+    MAPPED.with_borrow_mut(|mapped| {
+        let at = match mapped.iter().position(|(seen, _)| *seen == dialect) {
+            Some(at) => at,
+            None => {
+                mapped.push((dialect, Mapped::default()));
+                mapped.len() - 1
+            }
+        };
+        let types = &mut mapped[at].1;
+        if let Some((sql, python)) = types.get_key_value(sql) {
+            return (python.clone(), Rc::clone(sql));
+        }
+        if types.len() >= 4096 {
+            types.clear();
+        }
+        let python: Option<Rc<str>> = python_type(sql, dialect).map(Rc::from);
+        let sql: Rc<str> = Rc::from(sql);
+        types.insert(Rc::clone(&sql), python.clone());
+        (python, sql)
+    })
+}
+
+pub(crate) fn typed(
+    sql_type: String,
+    python_type: Option<String>,
+    dialect: SqlDialect,
+) -> (Option<String>, Option<String>) {
+    match python_type {
+        Some(python_type) => (Some(python_type), Some(sql_type)),
+        None => {
+            let (python, sql) = mapped(&sql_type, dialect);
+            (python.map(|ty| ty.to_string()), Some(sql.to_string()))
+        }
+    }
+}
+
+pub(super) fn array_element(sql_type: &str) -> Option<&str> {
+    let inner = sql_type.strip_prefix("ARRAY<")?;
+    Some(&inner[..inner.rfind('>')?])
+}
+
+pub(super) fn type_base(sql_type: &str) -> &str {
+    sql_type.split(['(', '<']).next().unwrap_or_default().trim()
 }
 
 #[cfg(test)]

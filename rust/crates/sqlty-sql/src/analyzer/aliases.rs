@@ -7,8 +7,9 @@ use sqlparser::tokenizer::Span;
 
 use super::dialect::SqlDialect;
 use super::names::alias_name;
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::Source;
+use crate::column::Column;
 use crate::diagnostics::Rule;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

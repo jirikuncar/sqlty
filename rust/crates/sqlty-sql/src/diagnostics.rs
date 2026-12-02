@@ -70,8 +70,8 @@ struct Inner {
     at: Vec<Span>,
     explained: usize,
     probing: bool,
-    probe: Option<Vec<crate::analyzer::Candidate>>,
-    names: Option<Vec<(Span, crate::highlight::Highlight)>>,
+    probe: Option<Vec<crate::editor::Candidate>>,
+    names: Option<Vec<(Span, crate::editor::Highlight)>>,
 }
 
 impl Inner {
@@ -119,11 +119,11 @@ impl Diagnostics {
         })))
     }
 
-    pub(crate) fn probed(&self) -> Option<Vec<crate::analyzer::Candidate>> {
+    pub(crate) fn probed(&self) -> Option<Vec<crate::editor::Candidate>> {
         self.0.borrow_mut().probe.take()
     }
 
-    pub(crate) fn probe(&self, candidates: impl FnOnce() -> Vec<crate::analyzer::Candidate>) {
+    pub(crate) fn probe(&self, candidates: impl FnOnce() -> Vec<crate::editor::Candidate>) {
         let mut inner = self.0.borrow_mut();
         if inner.enabled && inner.probe.is_none() {
             inner.probe = Some(candidates());
@@ -138,7 +138,7 @@ impl Diagnostics {
         })))
     }
 
-    pub(crate) fn name(&self, span: Span, kind: crate::highlight::Highlight) {
+    pub(crate) fn name(&self, span: Span, kind: crate::editor::Highlight) {
         let mut inner = self.0.borrow_mut();
         inner
             .names
@@ -155,7 +155,7 @@ impl Diagnostics {
         inner.names.is_some() || inner.probing
     }
 
-    pub(crate) fn names(&self) -> Vec<(Span, crate::highlight::Highlight)> {
+    pub(crate) fn names(&self) -> Vec<(Span, crate::editor::Highlight)> {
         self.0.borrow_mut().names.take().unwrap_or_default()
     }
 

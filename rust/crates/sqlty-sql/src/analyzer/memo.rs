@@ -5,10 +5,11 @@ use std::rc::Rc;
 
 use sqlparser::ast::Query;
 
-use super::nullability::Facts;
+use super::facts::Facts;
 use super::query::Analyzer;
 use super::scope::Scope;
-use super::{Column, Inferred};
+use super::Inferred;
+use crate::column::Column;
 use rustc_hash::FxHasher;
 
 pub(super) type SubqueryColumns = Rc<Inferred<Option<Vec<Column>>>>;

@@ -5,17 +5,17 @@ use rustc_hash::FxHashMap;
 
 use sqlparser::ast::{visit_expressions, ArrayElemTypeDef, DataType, EnumMember, Expr, Ident};
 
-use crate::analyzer::{canonical_type, extension_bit, typed, Extensions, SqlDialect};
+use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::RowEvents;
 use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
 use super::index::NameIndex;
-use super::loader::{u32_range, Loader, RawFunction, RawReturn, Rel, TypeDef};
 use super::names::{lookup_key, type_key};
+use super::state::{u32_range, Loader, RawFunction, RawReturn, Rel, TypeDef};
 use super::{
-    Catalog, CatalogData, Comments, Function, FunctionReturn, Relation, SchemaColumn, Source,
-    TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
+    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, Relation, SchemaColumn,
+    Source, TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
 };
 
 type Keyed<T> = FxHashMap<Arc<str>, T>;

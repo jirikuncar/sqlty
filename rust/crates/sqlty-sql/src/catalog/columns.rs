@@ -11,9 +11,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::analyzer::SqlDialect;
 use crate::values::{self, Value};
 
-use super::loader::RawUnique;
 use super::names::fold;
 use super::names::parts;
+use super::state::RawUnique;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct RawColumn {

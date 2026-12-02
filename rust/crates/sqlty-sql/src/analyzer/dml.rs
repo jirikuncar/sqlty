@@ -6,14 +6,16 @@ use sqlparser::ast::{
     SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
 };
 
+use super::ast::selects_into;
 use super::dialect::SqlDialect;
 
+use super::facts::Facts;
+use super::facts::Learned;
 use super::names::{object_name, table_key};
-use super::narrowing::Learned;
-use super::nullability::{Facts, Nullability};
 use super::query::Analyzer;
 use super::scope::{table_scope, Scope, Source, Table};
 use crate::catalog::fold;
+use crate::column::Nullability;
 use crate::ddl::RowEvents;
 use crate::diagnostics::{Diagnostics, Rule};
 
@@ -27,15 +29,6 @@ pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
             body => !selects_into(body),
         },
         _ => returning(stmt).is_some(),
-    }
-}
-
-pub(super) fn selects_into(body: &SetExpr) -> bool {
-    match body {
-        SetExpr::Select(select) => select.into.is_some(),
-        SetExpr::SetOperation { left, .. } => selects_into(left),
-        SetExpr::Query(query) => selects_into(&query.body),
-        _ => false,
     }
 }
 
@@ -678,7 +671,7 @@ fn other_sources() -> Source {
 
 fn insert_widths(
     insert: &sqlparser::ast::Insert,
-    columns: Option<&super::Inferred<Option<Vec<super::query::Column>>>>,
+    columns: Option<&super::Inferred<Option<Vec<crate::column::Column>>>>,
 ) -> Option<Vec<usize>> {
     let Some(source) = insert.source.as_deref() else {
         return insert.assignments.is_empty().then(|| vec![0]);
@@ -687,7 +680,7 @@ fn insert_widths(
         return Some(values.rows.iter().map(|row| row.len()).collect());
     }
     match columns {
-        Some(Ok(Some(columns))) if !columns.iter().any(super::query::Column::is_unknown_star) => {
+        Some(Ok(Some(columns))) if !columns.iter().any(crate::column::Column::is_unknown_star) => {
             Some(vec![columns.len()])
         }
         _ => None,

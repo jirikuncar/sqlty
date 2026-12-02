@@ -8,18 +8,18 @@ use sqlparser::ast::{
 };
 use sqlparser::parser::Parser;
 
-use crate::analyzer::{parse_ddl, parse_function_without_hints, SkippedObject, SqlDialect};
+use crate::analyzer::{parse_ddl, parse_function_without_hints, SqlDialect};
 use crate::ddl;
 use crate::values::{self};
 
 use super::alter::changes_columns;
 use super::columns::{add_values, unique_key};
 use super::index::NameIndex;
-use super::loader::{Commented, Loader, Op, OpKind, Taint, TypeDef};
 use super::names::{fold, parts};
 use super::policies::Change;
-use super::Catalog;
+use super::state::{Commented, Loader, Op, OpKind, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
+use super::{Catalog, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
@@ -564,18 +564,15 @@ pub(super) const BUILTIN_SQL: &str = concat!(
     include_str!("pg_catalog_views.sql")
 );
 
-pub(crate) fn load(schema_sql: &str, dialect: &str) -> (Catalog, Vec<SkippedObject>) {
-    load_with(schema_sql, dialect, Arc::default(), false)
-}
-
 pub(crate) fn load_with(
     schema_sql: &str,
     dialect: &str,
     overrides: Arc<TypeOverrides>,
     parallel: bool,
+    view_typer: ViewTyper,
 ) -> (Catalog, Vec<SkippedObject>) {
     let dialect = SqlDialect::from_name(dialect);
-    fresh(schema_sql, dialect, overrides, parallel).finish()
+    fresh(schema_sql, dialect, overrides, parallel, view_typer).finish()
 }
 
 fn fresh(
@@ -583,16 +580,23 @@ fn fresh(
     dialect: SqlDialect,
     overrides: Arc<TypeOverrides>,
     parallel: bool,
+    view_typer: ViewTyper,
 ) -> Reading {
-    let mut reading = begin(schema_sql, dialect, overrides);
+    let mut reading = begin(schema_sql, dialect, overrides, view_typer);
     let statements = ddl::statements(schema_sql, dialect == SqlDialect::MySql);
     reading.read(schema_sql, statements, dialect, parallel);
     reading
 }
 
-fn begin(schema_sql: &str, dialect: SqlDialect, overrides: Arc<TypeOverrides>) -> Reading {
-    static BUILTIN: LazyLock<Loader> = LazyLock::new(|| {
-        let mut reading = Reading::new(Loader::new(SqlDialect::Postgres));
+fn begin(
+    schema_sql: &str,
+    dialect: SqlDialect,
+    overrides: Arc<TypeOverrides>,
+    view_typer: ViewTyper,
+) -> Reading {
+    static BUILTIN: OnceLock<Loader> = OnceLock::new();
+    let builtin = || {
+        let mut reading = Reading::new(Loader::new(SqlDialect::Postgres, view_typer));
         let builtin = ddl::statements(BUILTIN_SQL, false);
         reading.read(BUILTIN_SQL, builtin, SqlDialect::Postgres, false);
         let mut loader = reading.loader;
@@ -600,11 +604,11 @@ fn begin(schema_sql: &str, dialect: SqlDialect, overrides: Arc<TypeOverrides>) -
         loader.search_path = vec!["public".to_string()];
         loader.defined.clear();
         loader
-    });
+    };
     let mut loader = if dialect == SqlDialect::Postgres {
-        BUILTIN.fork()
+        BUILTIN.get_or_init(builtin).fork()
     } else {
-        Loader::new(dialect)
+        Loader::new(dialect, view_typer)
     };
     loader.overrides = overrides;
     loader.allow(schema_sql);
@@ -615,8 +619,10 @@ pub(crate) fn load_all(
     schemas: &[&str],
     dialect: &str,
     overrides: Arc<TypeOverrides>,
+    view_typer: ViewTyper,
 ) -> Vec<(Catalog, Vec<SkippedObject>)> {
     let mut family = Family {
+        view_typer,
         schemas,
         dialect: SqlDialect::from_name(dialect),
         overrides,
@@ -648,6 +654,7 @@ pub(crate) fn load_all(
 }
 
 struct Family<'a> {
+    view_typer: ViewTyper,
     schemas: &'a [&'a str],
     dialect: SqlDialect,
     overrides: Arc<TypeOverrides>,
@@ -660,7 +667,15 @@ impl<'a> Family<'a> {
         let schema = self.schemas[at];
         let reading = base
             .and_then(|base| base.extended(schema, self.dialect))
-            .unwrap_or_else(|| fresh(schema, self.dialect, Arc::clone(&self.overrides), true));
+            .unwrap_or_else(|| {
+                fresh(
+                    schema,
+                    self.dialect,
+                    Arc::clone(&self.overrides),
+                    true,
+                    self.view_typer,
+                )
+            });
         for &next in &self.extended_by[at] {
             let base = reading.clone();
             scope.spawn(move |scope| self.load(scope, next, Some(base)));

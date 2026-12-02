@@ -9,6 +9,9 @@ mod names;
 mod policies;
 mod read;
 mod resolve;
+mod state;
+#[cfg(test)]
+mod test_support;
 
 pub use column_index::{ColumnOf, NamedColumn};
 #[cfg(test)]
@@ -17,7 +20,9 @@ pub use index::{Columns, NameRef, RelationKind, RelationRef};
 pub use joins::Join;
 pub(crate) use lookup::Lookup;
 pub(crate) use names::{fold, folded, lowercase};
-pub(crate) use read::{load, load_all, load_with};
+pub(crate) use read::{load_all, load_with};
+#[cfg(test)]
+pub(crate) use test_support::load;
 
 use rustc_hash::FxHashMap;
 use std::ops::Range;
@@ -25,9 +30,10 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use sqlparser::ast::{DataType, Expr};
 
-use crate::analyzer::{Column, Extensions, SqlDialect};
+use crate::analyzer::SqlDialect;
 use crate::ddl::RowEvents;
 
+use crate::column::Column;
 use index::NameIndex;
 use names::lookup_key;
 use resolve::Resolver;
@@ -625,8 +631,8 @@ impl Catalog {
     /// Why each tenant table with row-level security is not scoped by the database, at the
     /// statement that leaves it so: `tenant-policy` findings, sorted by position. The table's
     /// queries are judged by `tenant-scope` meanwhile.
-    pub fn tenant_policies(&self) -> Vec<crate::migrations::Finding> {
-        use crate::migrations::Finding;
+    pub fn tenant_policies(&self) -> Vec<crate::finding::Finding> {
+        use crate::finding::Finding;
         let functions = self.overrides.tenancy.as_ref();
         let functions = functions.map_or(&[][..], |tenancy| &tenancy.session_functions);
         let mut found = Vec::new();
@@ -866,16 +872,6 @@ fn same_return(a: &FunctionReturn, b: &FunctionReturn) -> bool {
     }
 }
 
-pub(crate) fn empty(dialect: SqlDialect) -> &'static Catalog {
-    static POSTGRES: LazyLock<Catalog> = LazyLock::new(|| load("", "postgres").0);
-    static OTHER: LazyLock<Catalog> = LazyLock::new(Catalog::default);
-    if dialect == SqlDialect::Postgres {
-        &POSTGRES
-    } else {
-        &OTHER
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -944,7 +940,7 @@ mod tests {
 
     #[test]
     fn relations_past_the_schema_columns_are_unknown() {
-        let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
+        let copies = state::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
         let mut sql = wide("big", crate::MAX_COLUMNS) + "CREATE SCHEMA s;\n";
         for i in 0..copies {
             sql += &format!("CREATE TABLE s.t{i} (LIKE big);\n");
@@ -979,21 +975,21 @@ mod tests {
 
     #[test]
     fn a_long_schema_may_hold_as_many_columns_as_it_spells_out() {
-        let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
+        let copies = state::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 16;
         let mut sql = wide("big", crate::MAX_COLUMNS);
         for i in 0..copies {
             sql += &format!("CREATE TABLE t{i} (LIKE big);\n");
         }
         let (c, _) = load(&sql, "postgres");
         assert!(c.table(&format!("t{}", copies - 1)).is_none());
-        sql += &" ".repeat(2 * loader::MAX_SCHEMA_COLUMNS);
+        sql += &" ".repeat(2 * state::MAX_SCHEMA_COLUMNS);
         let (c, skipped) = load(&sql, "postgres");
         assert!(c.table(&format!("t{}", copies - 1)).is_some() && skipped.is_empty());
     }
 
     #[test]
     fn a_view_past_the_limits_counts_as_it_is_held() {
-        let copies = loader::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 32;
+        let copies = state::MAX_SCHEMA_COLUMNS / crate::MAX_COLUMNS + 32;
         let mut sql = wide("big", crate::MAX_COLUMNS);
         for i in 0..copies {
             sql += &format!("CREATE VIEW f{i} AS SELECT * FROM big;\n");
@@ -1012,7 +1008,7 @@ mod tests {
 
     #[test]
     fn a_chain_written_backwards_stops_after_max_retried() {
-        let n = 2 * (loader::MAX_RETRIED as f64 / 16.0).sqrt() as usize;
+        let n = 2 * (state::MAX_RETRIED as f64 / 16.0).sqrt() as usize;
         let mut sql: String = (0..n)
             .map(|i| format!("CREATE TABLE t{i} (LIKE t{});\n", i + 1))
             .collect();
@@ -1035,9 +1031,9 @@ mod tests {
     }
 
     fn writes_past_the_limit(sql: impl Fn(usize) -> String) -> (usize, String) {
-        (loader::MAX_WRITTEN / crate::MAX_COLUMNS..)
+        (state::MAX_WRITTEN / crate::MAX_COLUMNS..)
             .map(|n| (n, sql(n)))
-            .find(|(n, sql)| n * crate::MAX_COLUMNS > loader::MAX_WRITTEN + sql.len() / 2)
+            .find(|(n, sql)| n * crate::MAX_COLUMNS > state::MAX_WRITTEN + sql.len() / 2)
             .unwrap()
     }
 
@@ -1499,5 +1495,19 @@ mod tests {
             resolve::BUILDS.with(std::cell::Cell::get)
         };
         assert_eq!(builds(4), builds(64));
+    }
+}
+
+/// `(kind, name)` of a schema table or view that could not be parsed, `("statement", text)`
+/// of a statement that does not parse and would set keys, `NOT NULL`, defaults or a type, or
+/// `("limit", name)` of what the schema's size limits leave unknown.
+pub type SkippedObject = (&'static str, String);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Extensions(pub(crate) u32);
+
+impl Extensions {
+    pub(crate) fn admit(self, bit: u32) -> bool {
+        bit == 0 || self.0 & bit != 0
     }
 }

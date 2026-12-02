@@ -4,7 +4,7 @@ use std::ops::Deref;
 use rustc_hash::FxHashMap;
 
 use super::{Catalog, Relation, SchemaColumn};
-use crate::analyzer::Column;
+use crate::column::Column;
 
 pub(crate) struct Lookup<'a> {
     catalog: &'a Catalog,

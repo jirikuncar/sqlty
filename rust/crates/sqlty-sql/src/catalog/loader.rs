@@ -1,301 +1,32 @@
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::ops::{ControlFlow, Range};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use sqlparser::ast::{
-    AlterTable, AlterType, ArgMode, ColumnOption, CommentDef, CreateFunction, CreateTable,
-    CreateTableLikeKind, CreateTableOptions, CreateView, DataType, Expr, ForeignKeyConstraint,
-    FunctionCalledOnNull, FunctionReturnType, Ident, ObjectName, ObjectType, Query, Spanned,
-    SqlOption, Statement, TableConstraint, Visit, Visitor,
+    ArgMode, ColumnOption, CommentDef, CreateFunction, CreateTable, CreateTableLikeKind,
+    CreateTableOptions, CreateView, DataType, Expr, FunctionCalledOnNull, FunctionReturnType,
+    ObjectName, ObjectType, Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
 };
 
-use crate::analyzer::{
-    canonical_type, extension_bit, typed, view_columns, Column, Nullability, SkippedObject,
-    SqlDialect,
-};
-use crate::ddl::{Like, RowEvents, RowTrigger};
+use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
+use crate::ddl::Like;
 use crate::values::{self, Value};
 
 use super::columns::{
     apply_check, column_named, discriminating, is_rowid_type, mark_loose_primary_key,
     mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_key, RawColumn,
 };
-use super::names::{fold, key_of, lookup_key, parts, schema_for_new, type_key};
-use super::policies::{self, Policy};
-use super::{Catalog, ForeignKey, TypeOverrides};
+use super::names::{fold, parts, type_key};
+use super::policies;
+use super::state::{
+    name_check, primary_key, u32_range, Commented, Loader, Op, OpKind, RawForeignKey, RawFunction,
+    RawReturn, RawTable, RawUnique, Rel, Taint, TypeDef, MAX_RETRIED, MAX_SCHEMA_COLUMNS,
+    MAX_WRITTEN,
+};
+use crate::column::{Column, Nullability};
 use crate::MAX_COLUMNS;
 
-#[derive(Clone, Default, PartialEq)]
-pub(super) struct RawTable {
-    pub(super) columns: Vec<RawColumn>,
-    pub(super) parents: Vec<String>,
-    pub(super) unknown: bool,
-    pub(super) nonnull_groups: Vec<Vec<String>>,
-    pub(super) checks: Vec<Expr>,
-    pub(super) named_checks: Option<Box<NamedChecks>>,
-    pub(super) row_triggers: Vec<(String, RowEvents)>,
-    pub(super) foreign_keys: Vec<RawForeignKey>,
-    pub(super) unique: Vec<RawUnique>,
-    pub(super) row_security: bool,
-    pub(super) force_row_security: bool,
-    pub(super) row_security_at: Range<usize>,
-    pub(super) policies: Vec<Policy>,
-}
-
-#[derive(Clone, Default, PartialEq)]
-pub(super) struct NamedChecks(pub(super) Vec<(String, Expr)>);
-
-#[derive(Clone, PartialEq)]
-pub(super) struct RawUnique {
-    pub(super) name: Option<String>,
-    pub(super) columns: Vec<String>,
-}
-
-#[derive(Clone, PartialEq)]
-pub(super) struct RawForeignKey {
-    pub(super) name: Option<String>,
-    pub(super) key: ForeignKey,
-    pub(super) immediate: bool,
-    pub(super) validated: bool,
-    pub(super) waiting: Option<Box<(Vec<String>, Vec<String>)>>,
-}
-
-#[derive(Clone)]
-pub(super) enum Rel {
-    Table(RawTable),
-    View(Vec<Column>),
-}
-
-impl Rel {
-    fn width(&self) -> usize {
-        match self {
-            Rel::Table(table) => table.columns.len(),
-            Rel::View(columns) => columns.len(),
-        }
-    }
-
-    pub(super) fn table(&self) -> Option<&RawTable> {
-        match self {
-            Rel::Table(table) => Some(table),
-            Rel::View(_) => None,
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(super) enum TypeDef {
-    Domain(DataType, Option<Vec<Value>>),
-    Enum(Vec<String>),
-    Composite(Vec<(String, DataType)>),
-    Unknown,
-}
-
-#[derive(Clone)]
-pub(super) struct RawFunction {
-    pub(super) args: Vec<DataType>,
-    pub(super) required: usize,
-    pub(super) variadic: bool,
-    pub(super) returns: RawReturn,
-    pub(super) strict: bool,
-}
-
-#[derive(Clone)]
-pub(super) enum RawReturn {
-    Scalar(DataType),
-    SetOf(DataType),
-    Rows(Vec<(String, DataType)>),
-}
-
-#[derive(Clone)]
-pub(super) enum OpKind {
-    Table(Box<CreateTable>, Vec<Like>),
-    View(Box<CreateView>, bool),
-    Domain(ObjectName, DataType, Option<Vec<Value>>),
-    Type(ObjectName, TypeDef),
-    AlterTable(Box<AlterTable>),
-    AlterType(AlterType),
-    Drop(Box<Statement>),
-    Function(Box<CreateFunction>),
-    RowTrigger(RowTrigger),
-    UniqueIndex(Vec<String>, RawUnique),
-    DropTrigger(Vec<String>, Option<Vec<String>>),
-    Extension(String, Option<String>),
-    Policy(Vec<String>, Box<policies::Change>),
-    Taint(Taint, Vec<String>),
-    Comment(Commented, Option<Box<str>>),
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Taint {
-    Relation,
-    Type,
-    Function,
-}
-
-#[derive(Clone)]
-pub(super) enum Commented {
-    Relation(Vec<String>),
-    Column(Vec<String>, String),
-}
-
-#[derive(Clone, Default)]
-pub(super) struct Defined {
-    pub(super) at: Range<usize>,
-    pub(super) comments: Option<Box<Described>>,
-}
-
-#[derive(Clone, Default)]
-pub(super) struct Described {
-    pub(super) relation: Option<Box<str>>,
-    pub(super) view_columns: Vec<(String, Box<str>)>,
-}
-
-#[derive(Clone)]
-pub(super) struct Op {
-    pub(super) path: Arc<Vec<String>>,
-    pub(super) kind: OpKind,
-    pub(super) size: usize,
-    pub(super) at: Range<usize>,
-}
-
-pub(super) enum AlterFail {
-    Missing,
-    Unsupported,
-}
-
-#[derive(Clone)]
-pub(super) struct Loader {
-    pub(super) dialect: SqlDialect,
-    pub(super) postgres: bool,
-    pub(super) relations: FxHashMap<String, Rel>,
-    pub(super) types: FxHashMap<String, TypeDef>,
-    pub(super) enum_labels: FxHashMap<String, FxHashSet<String>>,
-    pub(super) functions: FxHashMap<String, Vec<RawFunction>>,
-    pub(super) unknown_functions: FxHashSet<String>,
-    pub(super) extensions: FxHashMap<String, String>,
-    pub(super) search_path: Vec<String>,
-    pub(super) cache: Option<Catalog>,
-    pub(super) stale_functions: FxHashSet<String>,
-    pub(super) stale_relations: FxHashSet<String>,
-    pub(super) type_aliases: FxHashMap<String, String>,
-    pub(super) skipped: Vec<SkippedObject>,
-    pub(super) overrides: Arc<TypeOverrides>,
-    pub(super) returned_by: FxHashMap<String, FxHashSet<String>>,
-    pub(super) inherited: FxHashSet<String>,
-    held: usize,
-    allowance: usize,
-    written: usize,
-    pub(super) at: Range<usize>,
-    pub(super) defined: FxHashMap<String, Defined>,
-}
-
-pub(super) const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
-
-pub(super) const LARGE_ENUM: usize = 64;
-
-pub(super) const MAX_RETRIED: usize = 1 << 24;
-
-pub(super) const MAX_WRITTEN: usize = 1 << 22;
-
 impl Loader {
-    pub(super) fn new(dialect: SqlDialect) -> Self {
-        Loader {
-            dialect,
-            postgres: dialect == SqlDialect::Postgres,
-            relations: FxHashMap::default(),
-            types: FxHashMap::default(),
-            enum_labels: FxHashMap::default(),
-            functions: FxHashMap::default(),
-            unknown_functions: FxHashSet::default(),
-            extensions: FxHashMap::default(),
-            search_path: vec!["public".to_string()],
-            cache: None,
-            stale_functions: FxHashSet::default(),
-            stale_relations: FxHashSet::default(),
-            skipped: Vec::new(),
-            type_aliases: FxHashMap::default(),
-            returned_by: FxHashMap::default(),
-            overrides: Arc::default(),
-            inherited: FxHashSet::default(),
-            held: 0,
-            allowance: 0,
-            written: 0,
-            at: 0..0,
-            defined: FxHashMap::default(),
-        }
-    }
-
-    pub(super) fn fork(&self) -> Self {
-        Loader {
-            dialect: self.dialect,
-            postgres: self.postgres,
-            relations: self.relations.clone(),
-            types: self.types.clone(),
-            enum_labels: FxHashMap::default(),
-            functions: self.functions.clone(),
-            unknown_functions: self.unknown_functions.clone(),
-            extensions: self.extensions.clone(),
-            search_path: self.search_path.clone(),
-            cache: None,
-            stale_functions: self.stale_functions.clone(),
-            stale_relations: FxHashSet::default(),
-            type_aliases: self.type_aliases.clone(),
-            skipped: self.skipped.clone(),
-            overrides: Arc::clone(&self.overrides),
-            returned_by: self.returned_by.clone(),
-            inherited: self.inherited.clone(),
-            held: self.held,
-            allowance: self.allowance,
-            written: 0,
-            at: 0..0,
-            defined: FxHashMap::default(),
-        }
-    }
-
-    pub(super) fn new_key(&self, name: &ObjectName, path: &[String]) -> String {
-        let parts = parts(name, self.dialect);
-        match parts.as_slice() {
-            [] => String::new(),
-            [only] => format!("{}.{only}", self.default_schema(path)),
-            _ if self.postgres => key_of(&parts, self.dialect),
-            [.., last] => format!("public.{last}"),
-        }
-    }
-
-    pub(super) fn default_schema<'a>(&self, path: &'a [String]) -> &'a str {
-        if self.postgres {
-            schema_for_new(path)
-        } else {
-            "public"
-        }
-    }
-
-    pub(super) fn lookup<T>(
-        &self,
-        map: &FxHashMap<String, T>,
-        parts: &[String],
-        path: &[String],
-    ) -> Option<String> {
-        if parts.is_empty() {
-            return None;
-        }
-        lookup_key(map, path, &key_of(parts, self.dialect)).map(str::to_string)
-    }
-
-    pub(super) fn table_key(&self, parts: &[String], path: &[String]) -> Option<String> {
-        self.table_of(parts, path).map(|(key, _)| key)
-    }
-
-    pub(super) fn table_of(
-        &self,
-        parts: &[String],
-        path: &[String],
-    ) -> Option<(String, &RawTable)> {
-        let key = self.lookup(&self.relations, parts, path)?;
-        let table = self.relations.get(&key)?.table()?;
-        Some((key, table))
-    }
-
     pub(super) fn change_table(&mut self, key: String, change: impl FnOnce(&mut RawTable)) {
         if let Some(Rel::Table(table)) = self.relations.get_mut(&key) {
             let mut table = std::mem::take(table);
@@ -787,56 +518,6 @@ impl Loader {
         true
     }
 
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
-    pub(super) fn foreign_key(
-        &self,
-        fk: &ForeignKeyConstraint,
-        columns: &[Ident],
-        key: &str,
-        table: &RawTable,
-        path: &[String],
-        validated: bool,
-    ) -> RawForeignKey {
-        let parts = parts(&fk.foreign_table, self.dialect);
-        let found = if self.new_key(&fk.foreign_table, path) == key {
-            Some((key.to_string(), table))
-        } else {
-            self.table_of(&parts, path)
-        };
-        let referred: Vec<String> = fk
-            .referred_columns
-            .iter()
-            .map(|ident| fold(ident, self.dialect))
-            .collect();
-        let (target, referred, waiting) = match found {
-            Some((target, columns_of)) if referred.is_empty() => {
-                (target, primary_key(columns_of), None)
-            }
-            Some((target, _)) => (target, referred, None),
-            None => (
-                String::new(),
-                referred,
-                Some(Box::new((parts, path.to_vec()))),
-            ),
-        };
-        let characteristics = fk.characteristics.as_ref();
-        RawForeignKey {
-            name: fk.name.as_ref().map(|name| fold(name, self.dialect)),
-            key: ForeignKey {
-                columns: columns
-                    .iter()
-                    .map(|ident| fold(ident, self.dialect))
-                    .collect(),
-                table: target,
-                referred,
-            },
-            immediate: characteristics.and_then(|c| c.deferrable) != Some(true)
-                && characteristics.and_then(|c| c.enforced) != Some(false),
-            validated,
-            waiting,
-        }
-    }
-
     pub(super) fn resolve_foreign_keys(&mut self) {
         let mut found = FxHashMap::default();
         for (key, rel) in &self.relations {
@@ -897,7 +578,7 @@ impl Loader {
         }
         let key = self.new_key(&view.name, path);
         let dialect = self.dialect;
-        let mut columns = view_columns(self.snapshot(), dialect, view);
+        let mut columns = (self.view_typer)(self.snapshot(), dialect, view);
         if table {
             for column in &mut columns {
                 forget_values(column, dialect);
@@ -1020,22 +701,6 @@ impl Loader {
         self.stale_relations.insert(key);
     }
 
-    pub(super) fn move_relation(&mut self, from: &str, to: String) {
-        let moved = self.defined.remove(from).map(|mut defined| {
-            defined.at = self.at.clone();
-            defined
-        });
-        self.defined
-            .extend(moved.map(|defined| (to.clone(), defined)));
-        let replaced = self
-            .relations
-            .remove(from)
-            .and_then(|moved| self.relations.insert(to, moved));
-        self.held = self
-            .held
-            .saturating_sub(replaced.map_or(0, |rel| rel.width()));
-    }
-
     fn within_limits(&mut self, key: &str, rel: Rel) -> Rel {
         self.held = self
             .held
@@ -1072,25 +737,6 @@ impl Loader {
 
     fn too_wide(&self, width: usize) -> bool {
         width > MAX_COLUMNS || self.held + width > MAX_SCHEMA_COLUMNS + self.allowance
-    }
-
-    pub(super) fn descendants(&self, key: &str) -> Vec<String> {
-        let mut found: Vec<String> = Vec::new();
-        let mut queue = vec![key.to_string()];
-        while let Some(parent) = queue.pop() {
-            if !self.inherited.contains(&parent) {
-                continue;
-            }
-            for (name, rel) in &self.relations {
-                if let Rel::Table(table) = rel {
-                    if table.parents.contains(&parent) && !found.contains(name) {
-                        found.push(name.clone());
-                        queue.push(name.clone());
-                    }
-                }
-            }
-        }
-        found
     }
 
     pub(super) fn taint(&mut self, what: Taint, name: &[String], path: &[String]) -> bool {
@@ -1322,12 +968,6 @@ impl Loader {
     }
 }
 
-fn primary_key(table: &RawTable) -> Vec<String> {
-    let mut key: Vec<_> = table.columns.iter().filter(|c| c.primary_key).collect();
-    key.sort_by_key(|column| column.key_position);
-    key.into_iter().map(|column| column.name.clone()).collect()
-}
-
 fn forget_values(column: &mut Column, dialect: SqlDialect) {
     let (Some(python), Some(sql)) = (&column.python_type, &column.sql_type) else {
         return;
@@ -1340,11 +980,6 @@ fn forget_values(column: &mut Column, dialect: SqlDialect) {
     if checkable && values::parse(python).is_some() {
         column.python_type = typed(sql.clone(), None, dialect).0;
     }
-}
-
-pub(super) fn u32_range(at: &Range<usize>) -> Range<u32> {
-    let cut = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    cut(at.start)..cut(at.end)
 }
 
 fn table_comment(create: &CreateTable) -> Option<Box<str>> {
@@ -1363,61 +998,4 @@ fn table_comment(create: &CreateTable) -> Option<Box<str>> {
         })
         .filter(|text| !text.is_empty())
         .map(|text| text.as_str().into())
-}
-
-pub(super) fn name_check(
-    table: &mut RawTable,
-    bare: &str,
-    name: Option<&Ident>,
-    expr: &Expr,
-    dialect: SqlDialect,
-) {
-    let Some(named) = table.named_checks.as_deref_mut() else {
-        return;
-    };
-    let name = match name {
-        Some(name) => fold(name, dialect),
-        None => {
-            let mut read = FxHashSet::default();
-            let _ = expr.visit(&mut ColumnsRead(&mut read, dialect));
-            let mut read = table.columns.iter().filter(|c| read.contains(&c.name));
-            let base = match (read.next(), read.next()) {
-                (Some(only), None) => format!("{bare}_{}_check", only.name),
-                _ => format!("{bare}_check"),
-            };
-            let taken = |name: &str| named.0.iter().any(|(own, _)| own == name);
-            let mut name = base.clone();
-            for n in 1.. {
-                if !taken(&name) {
-                    break;
-                }
-                name = format!("{base}{n}");
-            }
-            name
-        }
-    };
-    if name.len() > 63 {
-        table.named_checks = None;
-        return;
-    }
-    named.0.push((name, expr.clone()));
-}
-
-struct ColumnsRead<'a>(&'a mut FxHashSet<String>, SqlDialect);
-
-impl Visitor for ColumnsRead<'_> {
-    type Break = ();
-
-    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        match expr {
-            Expr::Identifier(ident) => {
-                self.0.insert(fold(ident, self.1));
-            }
-            Expr::CompoundIdentifier(parts) => {
-                self.0.extend(parts.last().map(|part| fold(part, self.1)));
-            }
-            _ => {}
-        }
-        ControlFlow::Continue(())
-    }
 }
