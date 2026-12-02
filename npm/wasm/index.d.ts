@@ -63,6 +63,16 @@ export type ProjectRequest = {
   files: Record<string, string | null>;
   file?: string;
 };
+/**
+ * Expands the `schema` `entries` of a table, relative to the directory `path`, as `sqlty check` does,
+ * listing directories from `listings` (each entry `[name, isDirectory]`; `null`: no such directory).
+ */
+export type SchemaRequest = {
+  op: "schema";
+  path: string;
+  entries: string[];
+  listings: Record<string, [string, boolean][] | null>;
+};
 export type Request =
   | AnalyzeRequest
   | FormatRequest
@@ -77,7 +87,8 @@ export type Request =
   | QueryRequest
   | SeveritiesRequest
   | ConfigRequest
-  | ProjectRequest;
+  | ProjectRequest
+  | SchemaRequest;
 
 export type Failure = { error: string };
 
@@ -160,6 +171,8 @@ export type ProjectAnswer =
   | { warning: string }
   | null;
 
+export type SchemaAnswer = { files: string[] } | { need: string };
+
 export type Answer =
   | Analysis
   | { formatted: string }
@@ -176,6 +189,7 @@ export type Answer =
   | { need: "schema" }
   | { config: Settings }
   | ProjectAnswer
+  | SchemaAnswer
   | null;
 
 /** Answers a request synchronously. */
@@ -194,6 +208,7 @@ export interface Engine {
   (request: SeveritiesRequest): { severities: Record<string, "error" | "warn" | "ignore"> } | Failure;
   (request: ConfigRequest): { config: Settings } | null | Failure;
   (request: ProjectRequest): ProjectAnswer | Failure;
+  (request: SchemaRequest): SchemaAnswer;
   (request: Request): Answer | Failure;
 }
 

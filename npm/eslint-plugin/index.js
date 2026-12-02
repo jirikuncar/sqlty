@@ -35,16 +35,23 @@ function projectOf(file) {
   }
 }
 
-function sqlFiles(entry, cwd) {
-  const found = path.resolve(cwd, entry);
-  if (/[*?[]/.test(entry)) return fs.globSync(entry, { cwd }).map((name) => path.resolve(cwd, name)).sort();
-  if (!fs.existsSync(found)) throw new Error(`sqlty: Schema file not found: ${found}`);
-  if (!fs.statSync(found).isDirectory()) return [found];
-  return fs
-    .readdirSync(found, { recursive: true })
-    .filter((name) => name.endsWith(".sql"))
-    .sort()
-    .map((name) => path.join(found, name));
+function listing(directory) {
+  try {
+    return fs.readdirSync(directory, { withFileTypes: true }).map((entry) => [entry.name, entry.isDirectory()]);
+  } catch {
+    return null;
+  }
+}
+
+/** The files `entries` name relative to `cwd`, as `sqlty check` expands them. */
+function sqlFiles(entries, cwd) {
+  const listings = {};
+  for (;;) {
+    const answer = engine({ op: "schema", path: cwd, entries, listings });
+    if (answer.error) throw new Error(`sqlty: ${answer.error}`);
+    if (!answer.need) return answer.files.map((file) => path.resolve(file));
+    listings[answer.need] = listing(answer.need);
+  }
 }
 
 /** The schema files of `options`, else of `project`: `key` names their version, `text()` reads them. */
@@ -52,9 +59,12 @@ function schemaOf(options, cwd, project) {
   const own = options.schema !== undefined || options.migrationsDir !== undefined;
   const paths = own
     ? [options.schema ?? []].flat().map((file) => path.resolve(cwd, file))
-    : [project?.settings.schema ?? []].flat().flatMap((entry) => sqlFiles(entry, project.base));
-  if (options.migrationsDir) paths.push(...sqlFiles(options.migrationsDir, cwd));
-  const files = [...new Set(paths)].map((file) => [file, fs.statSync(file).mtimeMs]);
+    : sqlFiles([project?.settings.schema ?? []].flat(), project?.base);
+  if (options.migrationsDir) paths.push(...sqlFiles([options.migrationsDir], cwd));
+  const files = [...new Set(paths)].map((file) => {
+    if (!fs.existsSync(file)) throw new Error(`sqlty: Schema file not found: ${file}`);
+    return [file, fs.statSync(file).mtimeMs];
+  });
   return {
     key: files.length ? JSON.stringify(files) : undefined,
     text: () => files.map(([file, mtimeMs]) => read(file, mtimeMs)).join(";\n"),

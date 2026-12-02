@@ -25,7 +25,7 @@ export async function project(engine: Engine, file: vscode.Uri): Promise<Project
     }
     const table = answer.config as Table;
     const base = parent(directory.with({ path: answer.file }));
-    return { settings: table, ...(await readSchemas(schemasOf(table, base))) };
+    return { settings: table, ...(await readSchemas(engine, schemasOf(table, base))) };
   }
 }
 
@@ -48,18 +48,15 @@ function schemasOf(table: Table, base: vscode.Uri): Schemas | undefined {
 }
 
 async function readSchemas(
+  engine: Engine,
   schemas: Schemas | undefined,
 ): Promise<{ schema: string; schemaFiles: [string, number][] }> {
   if (schemas === undefined) {
     return { schema: "", schemaFiles: [] };
   }
-  const files = new Map<string, vscode.Uri>();
-  for (const entry of schemas.entries) {
-    for (const uri of await expand(schemas.base, entry)) {
-      files.set(uri.toString(), uri);
-    }
-  }
-  const uris = [...files.values()];
+  const uris = (await expanded(engine, schemas)).map((path) =>
+    vscode.Uri.joinPath(schemas.base.with({ path: "/" }), path),
+  );
   const texts = await Promise.all(uris.map(readText));
   const schemaFiles: [string, number][] = [];
   let schema = "";
@@ -73,37 +70,24 @@ async function readSchemas(
   return { schema, schemaFiles };
 }
 
-async function expand(base: vscode.Uri, entry: string): Promise<vscode.Uri[]> {
-  if (/[*?[]/.test(entry)) {
-    const found = await vscode.workspace.findFiles(new vscode.RelativePattern(base, entry));
-    return found.sort(byPath);
+async function expanded(engine: Engine, { base, entries }: Schemas): Promise<string[]> {
+  const listings: Record<string, [string, boolean][] | null> = {};
+  for (;;) {
+    const answer = engine({ op: "schema", path: base.path, entries, listings });
+    if (!("need" in answer)) {
+      return answer.files;
+    }
+    listings[answer.need] = await listing(base.with({ path: answer.need }));
   }
-  const uri = vscode.Uri.joinPath(base, entry);
+}
+
+async function listing(directory: vscode.Uri): Promise<[string, boolean][] | null> {
   try {
-    if ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) {
-      return (await sqlFiles(uri)).sort(byPath);
-    }
+    const entries = await vscode.workspace.fs.readDirectory(directory);
+    return entries.map(([name, type]) => [name, (type & vscode.FileType.Directory) !== 0]);
   } catch {
-    return [];
+    return null;
   }
-  return [uri];
-}
-
-async function sqlFiles(directory: vscode.Uri): Promise<vscode.Uri[]> {
-  const found: vscode.Uri[] = [];
-  for (const [name, type] of await vscode.workspace.fs.readDirectory(directory)) {
-    const uri = vscode.Uri.joinPath(directory, name);
-    if (type & vscode.FileType.Directory) {
-      found.push(...(await sqlFiles(uri)));
-    } else if (name.endsWith(".sql")) {
-      found.push(uri);
-    }
-  }
-  return found;
-}
-
-function byPath(a: vscode.Uri, b: vscode.Uri): number {
-  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }
 
 function parent(uri: vscode.Uri): vscode.Uri {

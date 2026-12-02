@@ -74,3 +74,39 @@ fn project_answers_the_table_a_file_reads() {
     );
     assert_eq!(read("/w/lib/q.ts"), json!({"schema": "db/a.sql"}));
 }
+
+#[test]
+fn schema_lists_each_directory_it_walks() {
+    let mut listings = serde_json::Map::new();
+    let mut asked = Vec::new();
+    let answer = loop {
+        let answer = ask(&json!({
+            "op": "schema",
+            "path": "/w",
+            "entries": ["base.sql", "db", "more/*.sql", "base.sql"],
+            "listings": listings,
+        }));
+        let Some(path) = answer["need"].as_str() else {
+            break answer;
+        };
+        asked.push(path.to_string());
+        let entries = match path {
+            "/w/db" => json!([
+                ["b.sql", false],
+                ["a.sql", false],
+                ["x", true],
+                ["n.txt", false]
+            ]),
+            "/w/db/x" => json!([["c.sql", false]]),
+            "/w/" => json!([["base.sql", false], ["db", true], ["more", true]]),
+            "/w/more" => json!([["m.sql", false]]),
+            _ => Value::Null,
+        };
+        listings.insert(path.to_string(), entries);
+    };
+    assert_eq!(asked, ["/w/base.sql", "/w/db", "/w/db/x", "/w/", "/w/more"]);
+    assert_eq!(
+        answer,
+        json!({"files": ["/w/base.sql", "/w/db/a.sql", "/w/db/b.sql", "/w/db/x/c.sql", "/w/more/m.sql"]})
+    );
+}
