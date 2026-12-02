@@ -30,6 +30,7 @@ stale-type = "error"
 | [`json-shape-mismatch`](rules/json-shape-mismatch.md) | Row type | error | no | Row type field can't hold the JSON its column builds |
 | [`redundant-optional`](rules/redundant-optional.md) | Row type | ignore | no | Row type field is optional but its column cannot be NULL |
 | [`literal-mismatch`](rules/literal-mismatch.md) | Row type | error | no | Row type field is a Literal that does not cover its column's values |
+| [`tuple-rows`](rules/tuple-rows.md) | Row type | error | no | Row type is a class, but the driver call returns tuples |
 | [`redundant-literal`](rules/redundant-literal.md) | Row type | ignore | no | Row type field is a Literal that lists values its column never takes |
 | [`select-star`](rules/select-star.md) | Query | warn | yes | SELECT * that sqlty check --fix expands to a column list |
 | [`select-star-no-schema`](rules/select-star-no-schema.md) | Query | error | no | SELECT * with no schema to expand it |
