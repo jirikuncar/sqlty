@@ -618,7 +618,8 @@ impl Parsed {
     }
 
     pub(super) fn replay(&self, schema: &SchemaData) -> Option<Memo> {
-        self.is_query().then(|| Memo::Replay(self.resolved(schema)))
+        let (resolved_for, resolved) = self.resolved.borrow_mut().take()?;
+        resolved_for.is(schema).then(|| Memo::Replay(resolved))
     }
 
     fn is_query(&self) -> bool {

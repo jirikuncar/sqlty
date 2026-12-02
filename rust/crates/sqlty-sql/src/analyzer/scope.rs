@@ -5,8 +5,8 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use sqlparser::ast::{
-    DataType, Expr, Join, JoinConstraint, JoinOperator, JsonTableColumn, ObjectName, TableFactor,
-    TableWithJoins, Value, XmlTableColumnOption,
+    DataType, Expr, Join, JoinConstraint, JoinOperator, JsonTableColumn, ObjectName, Select,
+    TableFactor, TableWithJoins, Value, XmlTableColumnOption,
 };
 
 use crate::catalog::{fold, FunctionReturn};
@@ -624,25 +624,30 @@ impl<'a> Analyzer<'a> {
         inner
     }
 
-    pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
-        let at = from.as_ptr() as usize;
-        let memo = self.memo.as_ref().filter(|_| !from.is_empty());
+    pub(super) fn select_scope(&self, select: &Select) -> Inferred<(Analyzer<'a>, Scope)> {
+        let at = std::ptr::from_ref(select) as usize;
+        let memo = self.memo.as_ref();
         if let Some(Memo::Replay(typed)) = memo {
-            if let Some(typed) = typed.scope.get().filter(|typed| typed.from == at) {
+            if let Some(typed) = typed.scope.get().filter(|typed| typed.select == at) {
                 let mut analyzer = self.clone();
                 analyzer.memo = None;
                 analyzer.merged = Rc::clone(&typed.merged);
-                analyzer.virtuals = typed.virtuals.clone();
+                if let Some(virtuals) = &typed.virtuals {
+                    analyzer.virtuals = virtuals.clone();
+                }
                 return Ok((analyzer, typed.scope.clone()));
             }
         }
-        let (analyzer, scope) = self.scope_built(from)?;
+        let (analyzer, scope) = self.scope_of(&select.from)?;
         if let Some(Memo::Record(typed)) = memo {
             if typed.scope.get().is_none() {
                 let _ = typed.scope.set(TypedScope {
-                    from: at,
+                    select: at,
                     merged: Rc::clone(&analyzer.merged),
-                    virtuals: analyzer.virtuals.clone(),
+                    virtuals: (!analyzer.virtuals.memo.is(&self.virtuals.memo)).then(|| Virtuals {
+                        memo: SubqueryMemo::default(),
+                        ..analyzer.virtuals.clone()
+                    }),
                     scope: scope.clone(),
                 });
             }
@@ -650,7 +655,7 @@ impl<'a> Analyzer<'a> {
         Ok((analyzer, scope))
     }
 
-    fn scope_built(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
+    pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
         analyzer.memo = None;

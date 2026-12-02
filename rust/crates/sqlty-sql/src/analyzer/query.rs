@@ -137,9 +137,9 @@ pub(super) struct Resolved {
 }
 
 pub(super) struct TypedScope {
-    pub(super) from: usize,
+    pub(super) select: usize,
     pub(super) merged: Rc<[String]>,
-    pub(super) virtuals: Virtuals,
+    pub(super) virtuals: Option<Virtuals>,
     pub(super) scope: Scope,
 }
 
@@ -425,7 +425,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn select_columns(&self, select: &Select) -> Inferred<Vec<Column>> {
-        let (mut analyzer, scope) = self.scope_of(&select.from)?;
+        let (mut analyzer, scope) = self.select_scope(select)?;
         if analyzer.diag.enabled() {
             let conditions = select
                 .from

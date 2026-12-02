@@ -517,7 +517,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
-        let (analyzer, scope) = self.scope_reading(&select.from);
+        let (analyzer, scope) = self
+            .select_scope(select)
+            .unwrap_or_else(|never| match never {});
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),
