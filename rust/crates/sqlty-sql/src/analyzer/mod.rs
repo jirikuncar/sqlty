@@ -70,6 +70,7 @@ mod text_names;
 mod tokens;
 mod type_algebra;
 mod typed;
+mod views;
 mod writes;
 
 pub use crate::column::Column;
@@ -83,7 +84,6 @@ pub use api::{
     load_schemas_on_pool, param_conflicts, parse, parse_error, returns_rows, row_type,
     statement_ranges, Parsed,
 };
-pub(crate) use api::{typed, view_columns};
 pub use complete::{complete, Completions};
 pub use databases::{
     database_name, route, route_named, unknown_database, unknown_named, Databases, DEFAULT,
@@ -102,12 +102,15 @@ pub(crate) use input::iso_types;
 pub use params::{analyze_params, Param};
 pub(crate) use preprocess::{parse_ddl, parse_function_without_hints, parse_query};
 pub use signature_help::{signature_help, SignatureHelp};
-pub(crate) use sql_type::canonical_type;
 pub use sql_type::python_types;
+pub(crate) use sql_type::{canonical_type, typed};
 use sql_type::{decimal_type, python_type, ANY, DECIMAL};
 pub use star_expand::expand_star;
 pub use tables::{query_tables, TableRef};
 use typed::{Inferred, Typed};
+pub(crate) use views::empty;
+#[cfg(test)]
+pub(crate) use views::view_columns;
 
 pub use crate::catalog::{
     deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Join, NameRef,

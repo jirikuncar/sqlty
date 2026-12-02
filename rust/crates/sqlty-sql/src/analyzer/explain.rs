@@ -47,7 +47,7 @@ pub fn explain_select(
     let input = parser_input(sql, dialect);
     let stmt = parse_input(input.text(), dialect)?.into_iter().next()?;
     let mut analyzer = Analyzer::new(
-        schema.unwrap_or_else(|| crate::catalog::empty(dialect)),
+        schema.unwrap_or_else(|| crate::analyzer::empty(dialect)),
         dialect,
     );
     let explained = Explained::default();

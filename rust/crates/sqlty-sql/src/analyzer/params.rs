@@ -249,7 +249,7 @@ pub(super) fn params_of(
         };
         Some((parsed, numbers))
     });
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
+    let schema = schema.unwrap_or_else(|| crate::analyzer::empty(dialect));
     let owned;
     let (stmt, placeholders, numbers, names, ctes) = match shared {
         Some((parsed, numbers)) => (

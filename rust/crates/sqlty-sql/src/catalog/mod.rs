@@ -10,6 +10,8 @@ mod policies;
 mod read;
 mod resolve;
 mod state;
+#[cfg(test)]
+mod test_support;
 
 pub use column_index::{ColumnOf, NamedColumn};
 #[cfg(test)]
@@ -18,7 +20,9 @@ pub use index::{Columns, NameRef, RelationKind, RelationRef};
 pub use joins::Join;
 pub(crate) use lookup::Lookup;
 pub(crate) use names::{fold, folded, lowercase};
-pub(crate) use read::{load, load_all, load_with};
+pub(crate) use read::{load_all, load_with};
+#[cfg(test)]
+pub(crate) use test_support::load;
 
 use rustc_hash::FxHashMap;
 use std::ops::Range;
@@ -865,16 +869,6 @@ fn same_return(a: &FunctionReturn, b: &FunctionReturn) -> bool {
         | (FunctionReturn::SetOf(a), FunctionReturn::SetOf(b))
         | (FunctionReturn::Row(a, _), FunctionReturn::Row(b, _)) => a == b,
         _ => false,
-    }
-}
-
-pub(crate) fn empty(dialect: SqlDialect) -> &'static Catalog {
-    static POSTGRES: LazyLock<Catalog> = LazyLock::new(|| load("", "postgres").0);
-    static OTHER: LazyLock<Catalog> = LazyLock::new(Catalog::default);
-    if dialect == SqlDialect::Postgres {
-        &POSTGRES
-    } else {
-        &OTHER
     }
 }
 

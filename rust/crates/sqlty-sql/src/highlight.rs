@@ -58,7 +58,7 @@ pub fn highlight(
 ) -> Vec<(Range<usize>, Highlight)> {
     let (dialect, schema) = crate::analyzer::route(sql, dialect, schema);
     let names = crate::analyzer::parse(sql, dialect).names(schema);
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(SqlDialect::from_name(dialect)));
+    let schema = schema.unwrap_or_else(|| crate::analyzer::empty(SqlDialect::from_name(dialect)));
     let builtin = |name: String, defines: fn(&SchemaData, &str) -> bool| {
         !schema.is_empty() && !defines(schema, &name)
     };

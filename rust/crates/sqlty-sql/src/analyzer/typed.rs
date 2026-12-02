@@ -1,10 +1,8 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
-
-use super::{python_type, SqlDialect};
+use super::sql_type::mapped;
+use super::SqlDialect;
 use crate::column::{Column, Nullability};
 use crate::values::{self, Value};
 
@@ -61,38 +59,12 @@ impl Typed {
     }
 
     pub(super) fn of_sql(sql: &str, dialect: SqlDialect) -> Self {
-        type Mapped = FxHashMap<Rc<str>, Option<Rc<str>>>;
-        thread_local! {
-            static MAPPED: RefCell<Vec<(SqlDialect, Mapped)>> = const { RefCell::new(Vec::new()) };
+        let (python, sql) = mapped(sql, dialect);
+        Typed {
+            python,
+            sql: Some(sql),
+            values: None,
         }
-        MAPPED.with_borrow_mut(|mapped| {
-            let at = match mapped.iter().position(|(seen, _)| *seen == dialect) {
-                Some(at) => at,
-                None => {
-                    mapped.push((dialect, Mapped::default()));
-                    mapped.len() - 1
-                }
-            };
-            let types = &mut mapped[at].1;
-            if let Some((sql, python)) = types.get_key_value(sql) {
-                return Typed {
-                    python: python.clone(),
-                    sql: Some(Rc::clone(sql)),
-                    values: None,
-                };
-            }
-            if types.len() >= 4096 {
-                types.clear();
-            }
-            let python: Option<Rc<str>> = python_type(sql, dialect).map(Rc::from);
-            let sql: Rc<str> = Rc::from(sql);
-            types.insert(Rc::clone(&sql), python.clone());
-            Typed {
-                python,
-                sql: Some(sql),
-                values: None,
-            }
-        })
     }
 
     pub(super) fn python(&self) -> Option<&str> {

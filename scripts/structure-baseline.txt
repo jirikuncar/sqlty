@@ -238,7 +238,6 @@ sqlty-sql: catalog -> catalog/policies: catalog/policies/impl#[Policy]at().
 sqlty-sql: catalog -> catalog/policies: catalog/policies/impl#[Policy]checks().
 sqlty-sql: catalog -> catalog/policies: catalog/policies/impl#[Policy]name().
 sqlty-sql: catalog -> catalog/policies: catalog/policies/impl#[Policy]session_columns().
-sqlty-sql: catalog -> catalog/read: catalog/read/load().
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/Resolved#
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/Resolver#
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/impl#[`Resolver<'a>`]resolve().
@@ -263,8 +262,5 @@ sqlty-sql: catalog/joins -> catalog/index: catalog/index/impl#[Catalog]fold_type
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/impl#[Catalog]name_ref().
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/split().
 sqlty-sql: catalog/loader -> <root>: MAX_COLUMNS.
-sqlty-sql: catalog/loader -> analyzer/api: analyzer/api/typed().
-sqlty-sql: catalog/loader -> analyzer/api: analyzer/api/view_columns().
 sqlty-sql: catalog/read -> <root>: regex().
-sqlty-sql: catalog/resolve -> analyzer/api: analyzer/api/typed().
 sqlty-sql: ddl -> <root>: regex().

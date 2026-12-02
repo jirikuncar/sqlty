@@ -83,7 +83,7 @@ pub fn complete(
 ) -> Completions {
     let (dialect, schema) = super::route(query, dialect, schema);
     let dialect = SqlDialect::from_name(dialect);
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
+    let schema = schema.unwrap_or_else(|| crate::analyzer::empty(dialect));
     let before = match query.get(..cursor).map(tokens) {
         Some(Ok(before)) => before,
         Some(Err(open)) if query[open..].starts_with('\'') => {

@@ -155,9 +155,12 @@ pub(super) enum AlterFail {
     Unsupported,
 }
 
+pub(crate) type ViewTyper = fn(&Catalog, SqlDialect, &CreateView) -> Vec<Column>;
+
 #[derive(Clone)]
 pub(super) struct Loader {
     pub(super) dialect: SqlDialect,
+    pub(super) view_typer: ViewTyper,
     pub(super) postgres: bool,
     pub(super) relations: FxHashMap<String, Rel>,
     pub(super) types: FxHashMap<String, TypeDef>,
@@ -190,9 +193,10 @@ pub(super) const MAX_RETRIED: usize = 1 << 24;
 pub(super) const MAX_WRITTEN: usize = 1 << 22;
 
 impl Loader {
-    pub(super) fn new(dialect: SqlDialect) -> Self {
+    pub(super) fn new(dialect: SqlDialect, view_typer: ViewTyper) -> Self {
         Loader {
             dialect,
+            view_typer,
             postgres: dialect == SqlDialect::Postgres,
             relations: FxHashMap::default(),
             types: FxHashMap::default(),
@@ -220,6 +224,7 @@ impl Loader {
     pub(super) fn fork(&self) -> Self {
         Loader {
             dialect: self.dialect,
+            view_typer: self.view_typer,
             postgres: self.postgres,
             relations: self.relations.clone(),
             types: self.types.clone(),

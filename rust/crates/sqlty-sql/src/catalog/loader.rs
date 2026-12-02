@@ -8,7 +8,7 @@ use sqlparser::ast::{
     ObjectName, ObjectType, Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
 };
 
-use crate::analyzer::{canonical_type, extension_bit, typed, view_columns, SqlDialect};
+use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::Like;
 use crate::values::{self, Value};
 
@@ -578,7 +578,7 @@ impl Loader {
         }
         let key = self.new_key(&view.name, path);
         let dialect = self.dialect;
-        let mut columns = view_columns(self.snapshot(), dialect, view);
+        let mut columns = (self.view_typer)(self.snapshot(), dialect, view);
         if table {
             for column in &mut columns {
                 forget_values(column, dialect);

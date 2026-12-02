@@ -13,21 +13,21 @@ use crate::highlight::{Highlight, Offsets};
 
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
-use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
-use super::names::alias_name;
 use super::naming;
 use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
 use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
 use super::query::{Analyzer, CteMemo, TypedCtes};
 use super::star_expand::statement_stars;
+use super::views::{empty, view_columns};
 use super::{Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nullability};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
 /// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
 pub fn load_schema_with_skipped(schema_sql: &str, dialect: &str) -> (Schema, Vec<SkippedObject>) {
-    let (catalog, skipped) = crate::catalog::load(schema_sql, dialect);
+    let (catalog, skipped) =
+        crate::catalog::load_with(schema_sql, dialect, Arc::default(), false, view_columns);
     (Arc::new(catalog), skipped)
 }
 
@@ -39,8 +39,13 @@ pub fn load_schema_with_overrides(
     dialect: &str,
     overrides: crate::catalog::TypeOverrides,
 ) -> (Schema, Vec<SkippedObject>) {
-    let (catalog, skipped) =
-        crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), false);
+    let (catalog, skipped) = crate::catalog::load_with(
+        schema_sql,
+        dialect,
+        Arc::new(overrides),
+        false,
+        view_columns,
+    );
     (Arc::new(catalog), skipped)
 }
 
@@ -53,7 +58,7 @@ pub fn load_schema_on_pool(
     overrides: crate::catalog::TypeOverrides,
 ) -> (Schema, Vec<SkippedObject>) {
     let (catalog, skipped) =
-        crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), true);
+        crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), true, view_columns);
     (Arc::new(catalog), skipped)
 }
 
@@ -77,7 +82,7 @@ pub fn load_schemas_on_pool(
     dialect: &str,
     overrides: crate::catalog::TypeOverrides,
 ) -> Vec<(Schema, Vec<SkippedObject>)> {
-    crate::catalog::load_all(schemas, dialect, Arc::new(overrides))
+    crate::catalog::load_all(schemas, dialect, Arc::new(overrides), view_columns)
         .into_iter()
         .map(|(catalog, skipped)| (Arc::new(catalog), skipped))
         .collect()
@@ -87,36 +92,6 @@ pub fn load_schemas_on_pool(
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(schema_sql, dialect).0
-}
-
-pub(crate) fn view_columns(
-    catalog: &SchemaData,
-    dialect: SqlDialect,
-    view: &sqlparser::ast::CreateView,
-) -> Vec<Column> {
-    let analyzer = Analyzer::new(catalog, dialect);
-    let mut columns = match analyzer.query_columns(&view.query) {
-        Ok(Some(columns)) => columns,
-        _ => vec![Column::unknown("*")],
-    };
-    for (column, name) in columns.iter_mut().zip(&view.columns) {
-        column.name = alias_name(&name.name, dialect);
-    }
-    for column in &mut columns {
-        column.null = false;
-    }
-    columns
-}
-
-pub(crate) fn typed(
-    sql_type: String,
-    python_type: Option<String>,
-    dialect: SqlDialect,
-) -> (Option<String>, Option<String>) {
-    match python_type {
-        Some(python_type) => (Some(python_type), Some(sql_type)),
-        None => from_sql_type(&sql_type, dialect).into_strings(),
-    }
 }
 
 impl Column {
@@ -424,7 +399,7 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let schema = schema.unwrap_or_else(|| crate::catalog::empty(self.dialect));
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
@@ -515,10 +490,8 @@ impl Parsed {
         let Some(stmts) = self.stmts.as_ref().filter(|_| self.as_written) else {
             return Vec::new();
         };
-        let mut analyzer = Analyzer::new(
-            schema.unwrap_or_else(|| crate::catalog::empty(self.dialect)),
-            self.dialect,
-        );
+        let mut analyzer =
+            Analyzer::new(schema.unwrap_or_else(|| empty(self.dialect)), self.dialect);
         analyzer.diag = Diagnostics::naming();
         analyzer.source = text_source(&self.input.source, self.dialect);
         for stmt in stmts {

@@ -57,7 +57,7 @@ pub fn definition(
         (Some(schema), Some(routed)) if schema.shares_data(routed) => Some(routed),
         _ => None,
     };
-    let empty = crate::catalog::empty(super::SqlDialect::from_name(routed_dialect));
+    let empty = crate::analyzer::empty(super::SqlDialect::from_name(routed_dialect));
     let tokens = lex(query)?;
     let at = tokens
         .iter()

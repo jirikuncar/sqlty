@@ -628,7 +628,7 @@ mod tests {
     use crate::analyzer::parse_ddl;
 
     fn loader_and(sql: &str, dialect: SqlDialect) -> (Loader, Statement) {
-        let mut loader = Loader::new(SqlDialect::Postgres);
+        let mut loader = Loader::new(SqlDialect::Postgres, |_, _, _| Vec::new());
         let Some(Statement::CreateTable(create)) =
             parse_ddl("CREATE TABLE t (a INT)", SqlDialect::Postgres)
                 .and_then(|s| s.into_iter().next())
@@ -643,7 +643,7 @@ mod tests {
     #[test]
     fn adding_values_to_a_large_enum_uses_its_index() {
         let path = ["public".to_string()];
-        let mut loader = Loader::new(SqlDialect::Postgres);
+        let mut loader = Loader::new(SqlDialect::Postgres, |_, _, _| Vec::new());
         let labels = (0..=LARGE_ENUM).map(|i| format!("l{i}")).collect();
         loader
             .types
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn changing_a_table_that_is_not_there_does_nothing() {
-        let mut loader = Loader::new(SqlDialect::Postgres);
+        let mut loader = Loader::new(SqlDialect::Postgres, |_, _, _| Vec::new());
         loader.change_table("public.t".to_string(), |_| unreachable!());
         assert!(loader.relations.is_empty());
     }
