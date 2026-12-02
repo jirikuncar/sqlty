@@ -81,11 +81,13 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, total NUM
 users = "--sql\nSELECT id, name, nick FROM users"
 left = "--sql\nSELECT u.id, o.id FROM users u LEFT JOIN orders o ON o.user_id = u.id"
 narrowed = "--sql\nSELECT nick FROM users WHERE nick IS NOT NULL"
+missing = "--sql\nSELECT id, nick FROM users WHERE nick IS NULL"
 total = "--sql\nSELECT count(*), max(total) FROM orders"
 # rewritten: import decimal
 # rewritten: users = SQL[tuple[int, str, str | None]]("--sql\nSELECT id, name, nick FROM users")
 # rewritten: left = SQL[tuple[int, int | None]]("--sql\nSELECT u.id, o.id FROM users u LEFT JOIN orders o ON o.user_id = u.id")
 # rewritten: narrowed = SQL[tuple[str]]("--sql\nSELECT nick FROM users WHERE nick IS NOT NULL")
+# rewritten: missing = SQL[tuple[int, None]]("--sql\nSELECT id, nick FROM users WHERE nick IS NULL")
 # rewritten: total = SQL[tuple[int, decimal.Decimal | None]]("--sql\nSELECT count(*), max(total) FROM orders")
 ```
 
@@ -98,7 +100,7 @@ What makes a column nullable or not:
   `COALESCE(a, b)` non-null. A `CHECK` that ties columns to a discriminator, an `OR` of
   `AND`s of `kind = 'card'`, `kind IN (...)` and `col IS [NOT] NULL`, narrows them where a
   `WHERE` or a `CASE` branch picks one of its arms: under `kind = 'card'`, the columns that
-  arm requires are non-null. The same `CHECK` written as `CASE kind WHEN 'card' THEN ...
+  arm requires are non-null, and those it requires to be NULL are `None`. The same `CHECK` written as `CASE kind WHEN 'card' THEN ...
   END`, or with `num_nonnulls(a, b) = 1` and `num_nulls(a, b) = 2` in an arm, narrows too.
   A generated column is as nullable as its expression, unless it reads another generated
   column.
@@ -116,6 +118,11 @@ What makes a column nullable or not:
   `a IS NOT NULL OR b IS NOT NULL`. The right side of `AND`, `OR` and a `CASE` branch is read under what the left side
   established. A non-null column of an outer-joined table in `WHERE` also drops the
   null-extended rows.
+- **Always NULL.** A result column written as `NULL`, or a column a `WHERE` proves NULL
+  (`nick IS NULL`), is `None`. A tuple item must say `None`; a class field may keep
+  `T | None`, since other queries loading the class may return a value. A `*`, a derived
+  table, a view or `CREATE TABLE ... AS` reading such a column keeps its type, and so do a
+  `NOT NULL` column and a composite value.
 - **Expressions.** Operators and most functions are NULL when an argument is.
   `COALESCE` is nullable only if every argument is. `NULLIF`, JSON accessors, array
   subscripts and a `CASE` without `ELSE` can always be NULL. MySQL and SQLite return

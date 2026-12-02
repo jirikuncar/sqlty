@@ -276,7 +276,7 @@ c = SQL[Maybe]("--sql\nSELECT NULL AS x")
 d = SQL[tuple[int]]("--sql\nSELECT NULL")
 # error: [stale-type] "SQL[tuple[int | None]] should be SQL[tuple[None]]"
 f = SQL[tuple[int | None]]("--sql\nSELECT NULL")
-# error: [column-type-mismatch] "Number.x is int but query column 'x' infers None"
+# error: [nullable-mismatch] "Number.x is int but query column 'x' can be NULL"
 e = SQL[Number]("--sql\nSELECT NULL AS x")
 ```
 

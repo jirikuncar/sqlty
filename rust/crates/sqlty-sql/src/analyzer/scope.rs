@@ -986,6 +986,7 @@ impl<'a> Analyzer<'a> {
             for column in &mut columns {
                 let key = self.column_key(&column.name);
                 column.nullability = self.facts.column(reference, &key, column.nullability);
+                column.null = false;
             }
             for (rename, column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {
                 column.name.clone_from(&rename.alias);

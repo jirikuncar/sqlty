@@ -83,7 +83,8 @@ SELECT COALESCE(a_id, b_id) AS ab, COALESCE(c_id, d_id) AS cd FROM items
 
 A tagged union stored as a discriminator and per-variant columns: the `CHECK` lists, for
 each value of `kind`, which columns are set. A `WHERE` or `CASE` branch that picks a value
-of `kind` leaves only its arm, so the columns that arm requires are non-null.
+of `kind` leaves only its arm, so the columns that arm requires are non-null, and those it
+requires to be NULL are `None`.
 
 `schema.sql`:
 
@@ -113,7 +114,7 @@ CREATE TABLE other (
 ```sql
 -- WHERE and CASE pick a variant
 SELECT card_last4, iban FROM payments WHERE kind = 'card'
--- inferred: tuple[str, str | None]
+-- inferred: tuple[str, None]
 
 SELECT p.iban FROM payments p WHERE p.kind IN ('cash', 'iban') AND p.id > 1
 -- inferred: tuple[str]
@@ -123,7 +124,7 @@ SELECT card_last4 FROM payments WHERE kind <> 'iban' AND kind <> 'cash'
 
 -- The columns of an alias list are matched to the `CHECK` by position:
 SELECT c, iban FROM payments AS p(i, k, c) WHERE k = 'card'
--- inferred: tuple[str, str | None]
+-- inferred: tuple[str, None]
 
 -- CASE
 SELECT CASE kind WHEN 'card' THEN card_last4 ELSE iban END AS account FROM payments
@@ -171,6 +172,55 @@ SELECT p.card_last4 FROM refunds r LEFT JOIN payments p ON p.id = r.payment_id W
 -- A `CHECK` of another shape, a function or another operator, is not read.
 SELECT a FROM other WHERE kind = 'a'
 -- inferred: tuple[str | None]
+```
+
+### A column the arm requires to be NULL is None
+
+Under `kind = 'card'` the `CHECK` proves `iban` NULL, so it infers `None` and `check` reads a
+tuple item as exact. A class field may keep `str | None`, as other queries sharing the class
+may return a value. Without a filter that picks one arm, nothing is proven.
+
+```sql
+SELECT iban FROM payments WHERE kind = 'card' AND id > 1
+-- inferred: tuple[None]
+
+SELECT card_last4 FROM payments WHERE kind IN ('iban', 'cash')
+-- inferred: tuple[None]
+
+SELECT iban FROM payments WHERE kind = 'card' UNION ALL SELECT iban FROM payments WHERE kind = 'iban'
+-- inferred: tuple[str | None]
+
+SELECT iban FROM payments WHERE kind = 'card' UNION ALL SELECT card_last4 FROM payments WHERE kind = 'iban'
+-- inferred: tuple[None]
+
+-- A derived table or a view reading it keeps its type.
+SELECT d.iban FROM (SELECT iban FROM payments WHERE kind = 'card') AS d
+-- inferred: tuple[str | None]
+```
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Card(NamedTuple):
+    card_last4: str
+    iban: str | None
+
+class Strict(NamedTuple):
+    card_last4: str
+    iban: str
+
+a = SQL[tuple[str, None]]("--sql\nSELECT card_last4, iban FROM payments WHERE kind = 'card'")
+b = SQL[Card]("--sql\nSELECT card_last4, iban FROM payments WHERE kind = 'card'")
+# error: [stale-type] "SQL[tuple[str, str | None]] should be SQL[tuple[str, None]]"
+c = SQL[tuple[str, str | None]]("--sql\nSELECT card_last4, iban FROM payments WHERE kind = 'card'")
+# error: [nullable-mismatch] "Strict.iban is str but query column 'iban' can be NULL"
+d = SQL[Strict]("--sql\nSELECT card_last4, iban FROM payments WHERE kind = 'card'")
 ```
 
 ### CASE and num_nonnulls forms
@@ -267,7 +317,7 @@ schema = "forms.sql"
 
 ```sql
 SELECT card_last4, iban FROM simple WHERE kind = 'card'
--- inferred: tuple[str, str | None]
+-- inferred: tuple[str, None]
 
 SELECT CASE kind WHEN 'iban' THEN iban ELSE 'none' END AS iban FROM simple
 -- inferred: tuple[str]
