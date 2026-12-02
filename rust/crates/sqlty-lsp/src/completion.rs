@@ -8,8 +8,8 @@ use sqlty_python::locate::{self, Queries};
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_sql::analyzer::{Candidate, CandidateKind};
 
+use crate::session::Document;
 use crate::text::LineIndex;
-use crate::Document;
 
 const LIMIT: usize = 200;
 

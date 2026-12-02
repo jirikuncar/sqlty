@@ -7,7 +7,10 @@ use sqlty_python::project::Files;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_sql::analyzer::CandidateKind;
 
-use crate::{workspace, Common, Host, Lines};
+use crate::args::Common;
+use crate::host::Host;
+use crate::open::open_workspace;
+use crate::output::Lines;
 
 const LIMIT: usize = 200;
 
@@ -65,7 +68,7 @@ pub fn run(
             .push(parent.unwrap_or(Path::new(".")).to_path_buf());
     }
     common.paths.insert(0, path.clone());
-    let mut workspace = workspace(host, &common, severities, None, true)?;
+    let mut workspace = open_workspace(host, &common, severities, None, true)?;
     let canonical = files.canonical(&absolute);
     let path = workspace
         .files()

@@ -1,0 +1,57 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use sqlty_project::Workspace;
+use sqlty_python::project::Files;
+use sqlty_python::types::stdlib::Version;
+
+/// `check` reported an error, or `--check`/`--diff` found files to change.
+pub const EXIT_FOUND: i32 = 1;
+/// Bad usage or configuration, a missing path, a file that is not UTF-8, or a crash.
+pub const EXIT_ERROR: i32 = 2;
+
+pub(crate) const DOCS_URL: &str = "https://sqlty.kuncar.dev/";
+
+/// Where the command line runs: its streams, its files and the commands it may start.
+pub trait Host {
+    /// Write to standard output.
+    fn out(&mut self, text: &str);
+    /// Write to standard error.
+    fn err(&mut self, text: &str);
+    /// Report a warning: to Python's `logging` in the package, to standard error otherwise.
+    fn warn(&mut self, message: &str);
+    /// Report an error: to Python's `logging` in the package, to standard error otherwise.
+    fn error(&mut self, message: &str);
+    /// Where commands read sources, configs and schemas, so a host can serve files not on disk.
+    fn files(&self) -> Arc<dyn Files + Send + Sync>;
+    /// Replace the file at `path`, creating its directories; `Err` is the reason shown.
+    fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String>;
+    /// Run `command`; whether it succeeded, and its standard error.
+    fn run(&mut self, command: &[String]) -> Result<(bool, String), String>;
+    /// The current directory, absolute.
+    fn cwd(&self) -> PathBuf;
+    /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
+    fn env(&self, name: &str) -> Option<String>;
+    /// The Python the sources are read as.
+    fn python(&self) -> Version;
+    /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.
+    fn extra_roots(&self) -> Vec<PathBuf>;
+    /// The version `sqlty version` prints and SARIF logs name as the tool's.
+    fn version(&self) -> String;
+    /// Whether the process ends after the command, so freeing its memory only delays the exit.
+    fn exits(&self) -> bool {
+        false
+    }
+}
+
+pub(crate) fn warn_all(host: &mut dyn Host, workspace: &Workspace) {
+    for warning in workspace.warnings() {
+        host.warn(&warning);
+    }
+}
+
+pub(crate) fn report_unreadable(host: &mut dyn Host, workspace: &Workspace) {
+    for (path, why) in workspace.unreadable() {
+        host.error(&format!("{}: not UTF-8 ({why}); skipped", path.display()));
+    }
+}

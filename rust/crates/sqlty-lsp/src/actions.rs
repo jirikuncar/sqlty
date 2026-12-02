@@ -9,8 +9,9 @@ use lsp_types::{
 
 use sqlty_sql::diagnostics::Rule;
 
+use crate::model::{Diagnostic, Severity};
+use crate::session::Document;
 use crate::text::LineIndex;
-use crate::{Diagnostic, Document, Severity};
 
 const RULES: &str = "https://sqlty.kuncar.dev/reference/rules/";
 

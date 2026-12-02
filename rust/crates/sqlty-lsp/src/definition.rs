@@ -5,8 +5,9 @@ use sqlty_python::rewriter::ImportStyle;
 use sqlty_sql::analyzer::Definition;
 
 use crate::completion::moved;
+use crate::model::CompletionContext;
+use crate::session::Document;
 use crate::text::LineIndex;
-use crate::{CompletionContext, Document};
 
 pub(crate) fn definition(
     document: &Document,

@@ -5,8 +5,10 @@ use std::sync::mpsc::Receiver;
 use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
+use crate::model::Workspace;
+use crate::session::{Job, Settings, Shared};
 use crate::text::{diff, LineIndex};
-use crate::{actions, highlight, Job, Settings, Shared, Workspace, FORMAT, REWRITE, STRIP};
+use crate::{actions, highlight, FORMAT, REWRITE, STRIP};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
