@@ -67,6 +67,11 @@ tester.run("check-sql", rule, {
       code: "interface Base { id: number } interface User extends Base {} sql<User>`SELECT id FROM users`",
     },
     {
+      name: "an enum union written with double quotes",
+      options: options(),
+      code: 'sql<{ kind: "dog" | "cat" | "hamster" }>`SELECT kind FROM pets`',
+    },
+    {
       options: options({ targets: [{ tag: "/db\\.(one|many)/" }] }),
       code: "db.one<{ id: string }>`SELECT id FROM users WHERE name = ${name}`",
     },
@@ -166,6 +171,50 @@ tester.run("check-sql", rule, {
       options: options({ driver: "pg" }),
       code: "sql`SELECT balance, scores, tags, created_at FROM users`",
       output: "sql<{ balance: string; scores: number[] | null; tags: string[]; created_at: Date }>`SELECT balance, scores, tags, created_at FROM users`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "enum and CHECK columns are unions of their values, an enum array too in postgres.js",
+      options: options(),
+      code: "sql`SELECT kind, likes, size FROM pets`",
+      output: "sql<{ kind: 'dog' | 'cat' | 'hamster'; likes: ('dog' | 'cat' | 'hamster')[] | null; size: 'small' | 'large' | null }>`SELECT kind, likes, size FROM pets`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "node-postgres leaves an enum array as its text, and overrides replace a union",
+      options: options({ driver: "pg", overrides: { types: { PET: "Pet" } } }),
+      code: "sql<{ kind: string; likes: string | null }>`SELECT kind, likes FROM pets`",
+      output: "sql<{ kind: Pet; likes: Pet[] | null }>`SELECT kind, likes FROM pets`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
+    },
+    {
+      name: "JSON built in the query is its shape, dates as strings",
+      options: options(),
+      code: "sql`SELECT json_build_object('id', id, 'email', email, 'at', created_at) AS j, json_agg(name) AS names FROM users GROUP BY id`",
+      output:
+        "sql<{ j: { id: number; email: string | null; at: string }; names: string[] }>`SELECT json_build_object('id', id, 'email', email, 'at', created_at) AS j, json_agg(name) AS names FROM users GROUP BY id`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "overrides replace a JSON shape",
+      options: options({ overrides: { types: { JSON: "Payload" } } }),
+      code: "sql`SELECT to_json(pets) AS pet FROM pets`",
+      output: "sql<{ pet: Payload }>`SELECT to_json(pets) AS pet FROM pets`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "a table.column override wins over its SQL type, through aliases and CTEs, and keeps the column's nullability",
+      options: options({ overrides: { types: { "users.email": "Email", "public.users.tags": "Tag[]", TEXT: "Text", BIGINT: "bigint" } } }),
+      code: "sql`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u, (SELECT tags, name FROM users) s`",
+      output:
+        "sql<{ e: Email | null; tags: Tag[]; id: bigint; name: Text }>`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u, (SELECT tags, name FROM users) s`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
+      name: "JSON the query builds from an overridden column keeps its shape",
+      options: options({ overrides: { types: { "users.name": "Name" } } }),
+      code: "sql`SELECT json_build_object('name', name) AS j FROM users`",
+      output: "sql<{ j: { name: string } }>`SELECT json_build_object('name', name) AS j FROM users`",
       errors: [{ messageId: "missingTypeAnnotation" }],
     },
     {

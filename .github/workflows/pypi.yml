@@ -19,6 +19,7 @@ on:
       - rust-toolchain.toml
       - go/go.mod
       - scripts/build_sqlty_vet.sh
+      - scripts/check_sqlty_vet.sh
       - scripts/package_binaries.py
       - scripts/stage_skills.sh
 
@@ -33,9 +34,10 @@ concurrency:
 # other platforms build from the sdist with a Rust toolchain.
 jobs:
   # A release, or a run by hand, publishes what the nightly run built from the same inputs,
-  # found by the hash of those inputs, and builds only when it never did. The nightly run
-  # skips inputs it already built. Only it and a run by hand on main record a build, so
-  # the release publishes what TestPyPI got, and never a pull request's artifacts.
+  # found by the hash of those inputs and of the newest Go minor, which builds sqlty-vet,
+  # and builds only when it never did. The nightly run skips inputs it already built.
+  # Only it and a run by hand on main record a build, so the release publishes what
+  # TestPyPI got, and never a pull request's artifacts.
   reuse:
     name: Find main's build of these inputs
     runs-on: ubuntu-latest
@@ -45,6 +47,7 @@ jobs:
     outputs:
       key: ${{ steps.find.outputs.key }}
       run-id: ${{ steps.find.outputs.run-id }}
+      go: ${{ steps.find.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,8 +59,11 @@ jobs:
           REPO: ${{ github.repository }}
           REUSE: ${{ github.event_name != 'pull_request' }}
         run: |
-          key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
-            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/stage_skills.sh skills src | git hash-object --stdin)
+          go=$(curl -fsS 'https://go.dev/dl/?mode=json' | jq -re '.[0].version')
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          key=$({ git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
+            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/check_sqlty_vet.sh scripts/stage_skills.sh skills src
+            echo "${go%.*}"; } | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
@@ -349,10 +355,11 @@ jobs:
         if: env.SKIP != 'true'
         run: rustup toolchain install && rustup target add "$TARGET"
 
+      # Built with the newest Go: go vet refuses packages of a newer Go than built the vettool.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.SKIP != 'true'
         with:
-          go-version-file: go/go.mod
+          go-version: ${{ needs.reuse.outputs.go }}
           # A release builds from a clean cache: one a pull request wrote could poison it.
           cache: false
 
@@ -364,7 +371,7 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           "dist/bin/$PACKAGE/sqlty-vet" -V=full
-          cd go/example && go vet -vettool="$GITHUB_WORKSPACE/dist/bin/$PACKAGE/sqlty-vet" ./...
+          scripts/check_sqlty_vet.sh "dist/bin/$PACKAGE/sqlty-vet"
 
       - name: Upload binary
         if: env.SKIP != 'true'
@@ -372,6 +379,22 @@ jobs:
         with:
           name: binary-vet-${{ matrix.package }}
           path: dist/
+
+  built:
+    name: Check every artifact was built
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    needs: [reuse, build-wheels, build-sdist, build-binaries, build-sqlty-vet, build-wasm, build-eslint-plugin]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          REUSED: ${{ needs.reuse.outputs.run-id != '' }}
+        run: |
+          echo "$NEEDS" | jq -re --argjson reused "$REUSED" '
+            del(.reuse) | to_entries
+            | map(select(.value.result != "success"
+                and (.value.result != "skipped" or ($reused | not) or (.key | IN("build-wasm", "build-eslint-plugin")))))
+            | if length == 0 then "all built" else (map("::error::\(.key): \(.value.result)\n") | add | halt_error) end'
 
   # pkg.go.dev and `go get` find the Go module of a release by its go/ tag.
   tag-go-module:
@@ -389,7 +412,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh api "repos/$REPO/git/refs" -f ref="refs/tags/go/$TAG" -f sha="$GITHUB_SHA"
+          tagged=$(gh api "repos/$REPO/git/ref/tags/go/$TAG" --jq .object.sha 2>/dev/null || true)
+          [ "$tagged" = "$GITHUB_SHA" ] || gh api "repos/$REPO/git/refs" -f ref="refs/tags/go/$TAG" -f sha="$GITHUB_SHA"
 
   # sqlty-vet gets a release of its own on go/vX.Y.Z, made only here: an immutable release
   # takes assets only as a draft, so draft, attach, then publish. A re-run finishes a draft
@@ -397,7 +421,7 @@ jobs:
   release-sqlty-vet:
     name: Release sqlty-vet
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.tag-go-module.result == 'success' }}
-    needs: [reuse, build-sqlty-vet, tag-go-module]
+    needs: [reuse, built, build-sqlty-vet, tag-go-module]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -450,7 +474,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache: false
 
       # Its default version is the release's, as bump_version.py wrote it.
@@ -474,7 +498,7 @@ jobs:
   publish-to-pypi:
     name: Publish to PyPI
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'release' && github.event.action == 'published') }}
-    needs: [reuse, build-wheels, build-sdist]
+    needs: [reuse, built, build-wheels, build-sdist]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -497,7 +521,7 @@ jobs:
   publish-to-testpypi:
     name: Publish to TestPyPI
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch') }}
-    needs: [reuse, build-wheels, build-sdist]
+    needs: [reuse, built, build-wheels, build-sdist]
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -522,8 +546,8 @@ jobs:
   # A run by hand packs and checks every package without publishing it.
   publish-to-npm:
     name: Publish to npm
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-binaries]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
+    needs: [reuse, built, build-binaries]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -560,7 +584,8 @@ jobs:
           DRY_RUN: ${{ github.event_name != 'release' && '--dry-run' || '' }}
         run: |
           version=$(sed -n '/^\[workspace.package\]/{n;s/^version = "\(.*\)"/\1/p;}' rust/Cargo.toml)
-          for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
+          packages=$(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm)
+          for package in $packages; do
             name=$(node -p "require('./$package/package.json').name")
             # npm refuses the unscoped name as too close to sqlite until it grants an exception.
             [ "$name" = sqlty ] && continue
@@ -617,7 +642,7 @@ jobs:
   publish-wasm-to-npm:
     name: Publish @sqlty/wasm to npm
     if: github.event_name == 'release' && github.event.action == 'published'
-    needs: build-wasm
+    needs: [built, build-wasm]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -701,7 +726,7 @@ jobs:
   publish-eslint-plugin-to-npm:
     name: Publish @sqlty/eslint-plugin to npm
     if: github.event_name == 'release' && github.event.action == 'published'
-    needs: [build-eslint-plugin, publish-wasm-to-npm]
+    needs: [built, build-eslint-plugin, publish-wasm-to-npm]
     runs-on: ubuntu-latest
     environment:
       name: npm
@@ -793,8 +818,8 @@ jobs:
   # pushing them.
   publish-to-homebrew:
     name: Update the Homebrew tap
-    if: ${{ !cancelled() && needs.publish-to-npm.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
-    needs: [reuse, build-sqlty-vet, publish-to-npm, release-sqlty-vet]
+    if: ${{ !cancelled() && needs.built.result == 'success' && needs.publish-to-npm.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')) }}
+    needs: [reuse, built, build-sqlty-vet, publish-to-npm, release-sqlty-vet]
     runs-on: ubuntu-latest
     environment:
       name: homebrew
@@ -836,7 +861,8 @@ jobs:
           [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist/tarballs
-          for package in $(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm); do
+          packages=$(python3 scripts/package_binaries.py npm "$version" dist/bin dist/npm)
+          for package in $packages; do
             (cd "$package" && npm pack --silent --pack-destination "$GITHUB_WORKSPACE/dist/tarballs")
           done
           formulae=sqlty

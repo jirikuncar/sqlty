@@ -8,7 +8,7 @@ Aliases never change the type.
 ```sql
 -- Literals
 SELECT 1, 1.5, 'text', TRUE, NULL
--- inferred: None
+-- inferred: tuple[int, decimal.Decimal, typing.Literal['text'], bool, None]
 
 -- An alias never changes the type
 SELECT COUNT(*) AS total, SUM(amount) AS revenue FROM orders

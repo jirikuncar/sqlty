@@ -84,6 +84,14 @@ SELECT d + INTERVAL 1 DAY AS a, ts - INTERVAL 1 HOUR AS b, TIMESTAMPADD(DAY, 1, 
 -- columns: j: datetime.datetime (DATETIME)
 ```
 
+`IS NULL` matches a zero date in a `NOT NULL` date column, so it does not make the column
+`None` there.
+
+```sql
+SELECT d FROM e WHERE d IS NULL
+-- inferred: tuple[datetime.date]
+```
+
 ### WITH ROLLUP nulls the grouping columns
 
 `schema.sql`:

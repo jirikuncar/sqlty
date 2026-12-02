@@ -55,6 +55,7 @@ These look like bugs but follow the drivers:
 | `INTERVAL` with a year or month part | `datetime.timedelta` | psycopg counts a year as 365 days and a month as 30 |
 | Ranges, multiranges | unknown; with [`driver = "psycopg"`](configuration.md#driver), psycopg's `Range` and `Multirange` | psycopg loads them as its own classes, which the mapping does not name unless you opt in; [`unknown-type`](rules/unknown-type.md) names them |
 | PostgreSQL geometric types (`point`, `box`, ...) | `str` | psycopg has no loader for them and returns their text |
+| PostGIS `geometry`, `geography`, `box2d`, `box3d` | `str` | psycopg returns hex-encoded EWKB or the box's text unless `register_shapely` runs |
 | `DATE 'infinity'`, MySQL `'0000-00-00'` | the column's type | Values outside Python's range: psycopg raises `DataError` for `infinity` (asyncpg and psycopg2 return `date.max`), PyMySQL returns a zero date as `str`, mysqlclient as `None` |
 | DuckDB `T[3]` | `tuple[T, ...]` | The DuckDB client returns a fixed-size `ARRAY` as a tuple, a `LIST` (`T[]`) as a list |
 

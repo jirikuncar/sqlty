@@ -53,6 +53,11 @@ def test_unknown_query_format() -> None:
         _core.check_queries("SELECT 1", query_format="bogus")
 
 
+def test_unknown_row_style() -> None:
+    with pytest.raises(ValueError, match="row_style must be one of: tuple, namedtuple"):
+        _core.add_row_types("", "", row_style="bogus", version=VERSION)
+
+
 def test_check_queries() -> None:
     found = _core.check_queries(
         "-- name: get-user^\nSELECT nope FROM users", schema_sql="CREATE TABLE users (id INT)"

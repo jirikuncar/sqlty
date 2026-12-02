@@ -1,6 +1,6 @@
-import { drivers, tsType } from "./types.js";
+import { columnOverrides, drivers, jsonType, key, tsType } from "./types.js";
 
-export { drivers, tsType };
+export { drivers, jsonType, tsType };
 
 export const fields = {
   camel: (name) => name.replace(/_+([a-z0-9])/g, (_, c) => c.toUpperCase()),
@@ -46,10 +46,11 @@ export const OPTIONS = {
  * its `targets`, each with `matches(name)` for a tag name such as `db.query`.
  */
 export function settingsOf(options) {
-  const rules = Object.entries(options.rules ?? {}).map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`);
+  const table = (name, entries) => (entries.length ? `[${name}]\n${entries.map(([k, v]) => `${JSON.stringify(k)} = ${JSON.stringify(v)}`).join("\n")}\n` : "");
+  const columns = columnOverrides(options.overrides?.types).map((column, i) => [column, `sqlty_column_${i}`]);
   return {
     dialect: options.dialect,
-    config: rules.length ? `[rules]\n${rules.join("\n")}\n` : "",
+    config: table("rules", Object.entries(options.rules ?? {})) + table("types", columns),
     driver: options.driver,
     overrides: options.overrides?.types,
     targets: (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) })),
@@ -64,7 +65,6 @@ function matcher(tag) {
 }
 
 const same = (name) => name;
-const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
 /**
  * The row type of `columns` as `target` (`transform`, `fieldTransform`) writes it; `undefined`
@@ -74,8 +74,8 @@ export function rowType(columns, target, driver, overrides = {}) {
   const rename = fields[target.fieldTransform] ?? same;
   const keys = columns.map(({ name }) => key(rename(name)));
   if (new Set(keys).size < keys.length) return undefined;
-  const members = columns.map(({ sql_type, nullable }, i) => {
-    const type = tsType(sql_type, driver, overrides);
+  const members = columns.map(({ sql_type, python_type, nullable, json }, i) => {
+    const type = json && !(sql_type in overrides) ? jsonType(json) : tsType(sql_type, driver, overrides, python_type);
     return `${keys[i]}: ${nullable ? `${type} | null` : type}`;
   });
   const type = members.length ? `{ ${members.join("; ")} }` : "Record<string, never>";
@@ -157,7 +157,7 @@ export function compose(quasis, expressions, dialect = "postgres") {
   return { sql, range, at };
 }
 
-const normalized = (text) => text.replace(/[\s;,]+/g, "");
+const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/g, '"$1"');
 
 /**
  * Check one template: `quasis` and `expressions` as `compose` takes them, `typeArguments` the

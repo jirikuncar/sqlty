@@ -112,10 +112,22 @@ export type Analysis = {
   fixed: string;
 };
 
+/** The shape of the JSON a query builds, such as `json_build_object('id', id)`: `any` when unknown. */
+export type JsonShape =
+  | "any"
+  | "null"
+  | "boolean"
+  | "number"
+  | "string"
+  | { array: JsonValue }
+  | { map: JsonValue }
+  | { object: { name: string; value: JsonValue; optional: boolean }[] };
+export type JsonValue = { shape: JsonShape; nullable: boolean };
+
 /** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
 export type QueryAnswer = {
   returns_rows: boolean;
-  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null }[] | null;
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null }[];
   diagnostics: Omit<Diagnostic, "line">[];
 };

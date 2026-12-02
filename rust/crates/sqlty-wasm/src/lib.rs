@@ -47,6 +47,7 @@ use sqlty_sql::analyzer::{
     param_conflicts, parse, route, row_type, CandidateKind, Nullability, RuleRef, Schema,
     SchemaData, TypeOverrides,
 };
+use sqlty_sql::json::{JsonShape, JsonValue};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -672,6 +673,7 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
             "sql_type": column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?)),
             "python_type": column.python_type,
             "nullable": nullable(column.nullability),
+            "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
         })).collect::<Vec<_>>()),
         "params": params.iter().map(|param| json!({
             "index": param.index,
@@ -681,6 +683,25 @@ pub fn query(sql: &str, dialect: &str, schema: Option<&SchemaData>, rules: &Rule
         })).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
     })
+}
+
+fn json_shape(shape: &JsonShape) -> Value {
+    let value =
+        |value: &JsonValue| json!({"shape": json_shape(&value.shape), "nullable": value.nullable});
+    match shape {
+        JsonShape::Any | JsonShape::Never => json!("any"),
+        JsonShape::Null => json!("null"),
+        JsonShape::Boolean => json!("boolean"),
+        JsonShape::Integer | JsonShape::Number => json!("number"),
+        JsonShape::String => json!("string"),
+        JsonShape::Array(item) => json!({"array": value(item)}),
+        JsonShape::Map(item) => json!({"map": value(item)}),
+        JsonShape::Object(fields) => json!({"object": fields.iter().map(|field| json!({
+            "name": field.name,
+            "value": value(&field.value),
+            "optional": field.optional,
+        })).collect::<Vec<_>>()}),
+    }
 }
 
 fn constant_sql_type(python_type: &str) -> Option<&'static str> {

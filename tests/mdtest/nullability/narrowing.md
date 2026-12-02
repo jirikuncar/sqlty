@@ -87,9 +87,19 @@ SELECT age, nick FROM users WHERE age > 18 OR nick = 'x'
 SELECT age FROM users WHERE age > 18 OR age < 10
 -- inferred: tuple[int]
 
--- `IS NULL`, `IS DISTINCT FROM` a value and `COALESCE(...)` tell nothing about the column.
+-- `IS NULL` makes the column `None`; `COALESCE(...)` tells nothing about it.
 SELECT age, nick FROM users WHERE age IS NULL AND coalesce(nick, 'x') = 'x'
--- inferred: tuple[int | None, str | None]
+-- inferred: tuple[None, str | None]
+
+-- Only a test every row passes proves the column NULL.
+SELECT age FROM users WHERE age IS NULL OR age > 1
+-- inferred: tuple[int | None]
+
+SELECT age FROM users WHERE NOT (age IS NOT NULL)
+-- inferred: tuple[None]
+
+SELECT u.age FROM (SELECT age FROM users WHERE age IS NULL) AS u
+-- inferred: tuple[int | None]
 
 SELECT nick FROM users WHERE nick IS DISTINCT FROM 'x'
 -- inferred: tuple[str | None]
@@ -174,6 +184,42 @@ SELECT (prefs -> 'theme')::TEXT FROM users WHERE (prefs -> 'theme') IS NOT NULL
 -- inferred: tuple[str]
 ```
 
+## A column proven NULL is None
+
+`IS NULL` in `WHERE` makes the column `None` in the result, except under a `*` and in a
+set operation with a branch sqlty cannot type. A composite value keeps its type too: its
+`IS NULL` holds when every field is NULL, a value PostgreSQL still returns.
+
+```toml
+[tool.sqlty]
+schema = "types.sql"
+```
+
+`types.sql`:
+
+```sql
+CREATE TYPE address AS (street TEXT, zip INT);
+CREATE TABLE people (id INTEGER PRIMARY KEY, nick TEXT, home address, born DATE);
+CREATE TABLE misc (x TEXT);
+```
+
+```sql
+SELECT nick FROM people WHERE nick IS NULL
+-- inferred: tuple[None]
+
+SELECT home FROM people WHERE home IS NULL
+-- columns: home: None (ADDRESS)
+
+SELECT * FROM people WHERE nick IS NULL
+-- columns: id: int (INT)
+-- columns: nick: str | None (TEXT)
+-- columns: home: None (ADDRESS)
+-- columns: born: datetime.date | None (DATE)
+
+SELECT nick FROM people WHERE nick IS NULL UNION ALL TABLE misc
+-- inferred: tuple[str | None]
+```
+
 ## Outer joins: a non-null column proves the row is there
 
 A `LEFT JOIN` makes the joined relation optional. A `WHERE` that NULL cannot satisfy on one
@@ -189,9 +235,9 @@ SELECT users.id, orders.id, orders.total FROM users LEFT JOIN orders ON orders.u
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.total > 100
 -- inferred: tuple[int, int]
 
--- `IS NULL` is the anti-join: the relation stays optional.
+-- `IS NULL` is the anti-join: the relation stays optional, and the column tested is `None`.
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE orders.id IS NULL
--- inferred: tuple[int, int | None]
+-- inferred: tuple[int, None]
 
 -- An `OR` keeps the join optional unless both sides prove the relation.
 SELECT users.id, orders.id FROM users LEFT JOIN orders ON orders.user_id = users.id WHERE users.id = 1 OR orders.id = 1

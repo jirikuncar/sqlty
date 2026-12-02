@@ -104,7 +104,7 @@ export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM user
 | `dialect` | `postgres` (default) |
 | `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
-| `overrides.types` | the TypeScript type of a SQL type, such as `{ "BIGINT": "bigint" }` |
+| `overrides.types` | the TypeScript type of a SQL type or a `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
 | `enforceType` | `fix` (default) or `suggest` |
 
@@ -122,12 +122,18 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 | `date`, `timestamp`, `timestamptz` | `Date` | `Date` |
 | `interval` | `string` | `IPostgresInterval` |
 | `numeric[]` | `string[]` | `number[]` |
-| an array of an enum | `string[]` | `string`, the array's literal text |
+| an enum, a `text` column with a `CHECK (col IN (...))` | `'a' \| 'b'` | `'a' \| 'b'` |
+| an array of an enum | `('a' \| 'b')[]` | `string`, the array's literal text |
 | `json`, `jsonb` | `unknown` | `unknown` |
+| JSON the query builds (`json_build_object`, `json_agg`, `to_json(row)`) | its shape, such as `{ id: number; at: string }` | the same |
 | `bytea` | `Buffer` | `Buffer` |
 
 `overrides.types` changes one, such as `bigint` for a postgres.js client created with
-`types: { bigint: postgres.BigInt }`.
+`types: { bigint: postgres.BigInt }`. A `table.column` key, such as `"person.address": "Address"`
+for a `jsonb` column of a known shape, types that column wherever a query reads it, through
+aliases, subqueries and CTEs, and wins over its SQL type. The column stays nullable, as
+`Address | null`. A type an override names, declared in the file or imported, is compared
+by its name.
 
 ## Limits
 

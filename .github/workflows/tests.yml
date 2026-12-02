@@ -319,13 +319,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: needs.changes.outputs.lane != 'main'
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache-dependency-path: go/**/go.sum
 
       - name: Run the engine of the docs playground and @sqlty/wasm
         if: needs.changes.outputs.lane != 'main'
         run: |
           make playground
+          npm ci --prefix npm --no-audit --no-fund
           node --test --experimental-test-coverage \
             --test-coverage-include='docs/assets/playground/*.js' --test-coverage-include='npm/wasm/*.js' \
             --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=92 \
@@ -335,9 +336,7 @@ jobs:
       - name: Run @sqlty/eslint-plugin
         if: needs.changes.outputs.lane != 'main'
         working-directory: npm
-        run: |
-          npm ci --no-audit --no-fund
-          npm test -w @sqlty/eslint-plugin
+        run: npm test -w @sqlty/eslint-plugin
 
   # The Go module links the engine as a static library: its tests, then the example under
   # go vet, through the action, and run on PostgreSQL.
@@ -370,7 +369,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache-dependency-path: go/**/go.sum
 
       - name: Run the Go tests, go vet on the example and build it
@@ -478,6 +477,15 @@ jobs:
 
       - name: Build Rust extension
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
+
+      # The pgvector image has no PostGIS; without it, tests/mdtest/postgres/postgis.md is skipped.
+      - name: Install PostGIS on the PostgreSQL server
+        if: needs.changes.outputs.pg-fidelity == 'true'
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES" sh -c 'apt-get update -qq && apt-get install -y -qq "postgresql-$PG_MAJOR-postgis-3" > /dev/null'
+          docker exec "$POSTGRES" psql -U postgres -c 'CREATE EXTENSION postgis' -c 'DROP EXTENSION postgis'
 
       # Each waits on its server, so the two run at once; each with half the workers.
       - parallel:

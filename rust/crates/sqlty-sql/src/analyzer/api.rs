@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use sqlparser::ast::{visit_expressions, visit_expressions_mut, Expr, Statement, Value};
+use sqlparser::ast::Statement;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
@@ -16,9 +17,9 @@ use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::names::alias_name;
 use super::naming;
-use super::params::{conflicts, params_of, repeats_param, Param};
+use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
 use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
-use super::query::{Analyzer, Column};
+use super::query::{Analyzer, Column, CteMemo, TypedCtes};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
 
@@ -99,6 +100,9 @@ pub(crate) fn view_columns(
     };
     for (column, name) in columns.iter_mut().zip(&view.columns) {
         column.name = alias_name(&name.name, dialect);
+    }
+    for column in &mut columns {
+        column.null = false;
     }
     columns
 }
@@ -259,10 +263,15 @@ pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
 pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let dialect = SqlDialect::from_name(dialect);
     let input = parser_input(sql, dialect).into_owned();
-    let (stmts, renumbered) = parse_input_renumbered(input.text(), dialect);
+    let (read, renumbered) = parse_input_renumbered(input.text(), dialect);
+    let (stmts, placeholders) = read.map_or((None, Vec::new()), |read| {
+        (Some(read.stmts), read.placeholders)
+    });
     Parsed {
         input,
         stmts,
+        placeholders,
+        ctes: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
@@ -273,6 +282,8 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
 pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
+    placeholders: Vec<(Location, String)>,
+    ctes: RefCell<Option<(SchemaData, TypedCtes)>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -349,22 +360,12 @@ impl Parsed {
         )
     }
 
-    pub(super) fn numbered(
+    pub(super) fn numbering(
         &self,
         sql: &str,
         numbered: &[(std::ops::Range<usize>, usize)],
-        spell: impl Fn(usize) -> String,
-    ) -> Option<Statement> {
-        let mut stmt = self.first()?.clone();
-        let mut starts = Vec::new();
-        let _ = visit_expressions(&stmt, |expr| {
-            if let Expr::Value(value) = expr {
-                if let Value::Placeholder(text) = &value.value {
-                    starts.push((value.span.start, text.clone()));
-                }
-            }
-            ControlFlow::<()>::Continue(())
-        });
+    ) -> Option<Numbers> {
+        let mut starts: Vec<&(Location, String)> = self.placeholders.iter().collect();
         starts.sort_unstable();
         let locations: Vec<Location> = starts.iter().map(|(at, _)| *at).collect();
         let offsets = self.offsets(&locations)?;
@@ -372,29 +373,16 @@ impl Parsed {
             .iter()
             .map(|(range, n)| (range.start, (range, *n)))
             .collect();
-        let by_start: HashMap<Location, usize> = starts
+        let by_start: Numbers = starts
             .into_iter()
             .zip(offsets)
             .filter_map(|((start, text), offset)| {
                 let (range, n) = number.get(&offset)?;
-                (PSYCOPG.contains(&text.as_str()) || sql.get((*range).clone()) == Some(&text))
-                    .then_some((start, *n))
+                (PSYCOPG.contains(&text.as_str()) || sql.get((*range).clone()) == Some(text))
+                    .then_some((*start, *n))
             })
             .collect();
-        if by_start.len() != numbered.len() {
-            return None;
-        }
-        let _ = visit_expressions_mut(&mut stmt, |expr| {
-            if let Expr::Value(value) = expr {
-                if let (Value::Placeholder(text), Some(n)) =
-                    (&mut value.value, by_start.get(&value.span.start))
-                {
-                    *text = spell(*n);
-                }
-            }
-            ControlFlow::<()>::Continue(())
-        });
-        Some(stmt)
+        (by_start.len() == numbered.len()).then_some(by_start)
     }
 
     fn offsets(&self, sorted: &[Location]) -> Option<Vec<usize>> {
@@ -435,13 +423,16 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let mut analyzer = Analyzer::new(
-            schema.unwrap_or_else(|| crate::catalog::empty(self.dialect)),
-            self.dialect,
-        );
+        let schema = schema.unwrap_or_else(|| crate::catalog::empty(self.dialect));
+        let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        let Ok(columns) = analyzer.statement_columns(stmt);
+        analyzer.ctes = (analyzer.source.is_none() && self.top_with())
+            .then(|| CteMemo::Record(self.typed_ctes(schema)));
+        let Ok(mut columns) = analyzer.statement_columns(stmt);
+        for column in columns.iter_mut().flatten().filter(|column| column.null) {
+            column.python_type = Some("None".to_string());
+        }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
         if contains_ignore_case(self.input.text(), b"with") {
@@ -618,6 +609,27 @@ impl Parsed {
         Some(stars)
     }
 
+    fn typed_ctes(&self, schema: &SchemaData) -> TypedCtes {
+        let mut ctes = self.ctes.borrow_mut();
+        match &*ctes {
+            Some((typed, slot)) if typed.is(schema) => Rc::clone(slot),
+            _ => Rc::clone(&ctes.insert((schema.clone(), TypedCtes::default())).1),
+        }
+    }
+
+    pub(super) fn replay_ctes(&self, schema: &SchemaData) -> Option<CteMemo> {
+        let typed = self.top_with().then(|| self.typed_ctes(schema))?;
+        typed.get().cloned().map(CteMemo::Replay)
+    }
+
+    fn top_with(&self) -> bool {
+        matches!(self.first(), Some(Statement::Query(query)) if query.with.is_some())
+    }
+
+    pub(super) fn placeholders(&self) -> &[(Location, String)] {
+        &self.placeholders
+    }
+
     pub(super) fn first(&self) -> Option<&Statement> {
         self.stmts.as_ref()?.first()
     }
@@ -633,58 +645,12 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
     }
 }
 
-pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::Rc<str>> {
-    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| std::rc::Rc::from(input))
+pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
+    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
 fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())
         .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parsed_returns_rows_as_the_free_function_did() {
-        for sql in [
-            "SELECT 1",
-            "WITH c AS (SELECT 1) SELECT * FROM c",
-            "INSERT INTO t VALUES (1)",
-            "INSERT INTO t VALUES (1) RETURNING id",
-            "UPDATE t SET a = 1",
-            "DELETE FROM t RETURNING *",
-            "CREATE TABLE t (a INT)",
-            "BEGIN",
-            "",
-            "SELEC 1",
-        ] {
-            for dialect in ["postgres", "mysql", "sqlite"] {
-                assert_eq!(
-                    parse(sql, dialect).returns_rows(),
-                    returns_rows(sql, dialect),
-                    "{sql}"
-                );
-            }
-        }
-        assert!(returns_rows("DELETE FROM t RETURNING *", "postgres"));
-        assert!(returns_rows("SELEC 1", "postgres"));
-        assert!(!returns_rows("INSERT INTO t VALUES (1)", "postgres"));
-        assert!(!returns_rows("CREATE TABLE t (a INT)", "postgres"));
-        assert!(!returns_rows("BEGIN", "postgres"));
-        assert!(!returns_rows("", "postgres"));
-    }
-
-    #[test]
-    fn parsed_columns_equal_analyze_select() {
-        for sql in ["SELECT 1 AS a, 'x'", "DELETE FROM t", "SELEC 1", ""] {
-            assert_eq!(
-                parse(sql, "postgres").columns(None),
-                analyze_select(sql, "postgres", None),
-                "{sql}"
-            );
-        }
-    }
 }

@@ -15,7 +15,7 @@ schema = "schema.sql"
 `schema.sql`:
 
 ```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team_id INTEGER, "Mixed" TEXT, shape GEOMETRY);
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team_id INTEGER, "Mixed" TEXT, shape RASTER);
 CREATE TABLE teams (id INTEGER PRIMARY KEY, title TEXT);
 CREATE TABLE orders (id INTEGER, user_id INTEGER, total NUMERIC(10, 2));
 ```
@@ -176,6 +176,17 @@ a = SQL[tuple[int]]("-- sql\nSELECT users.id FROM users AS u")
 b = SQL[tuple[int]]("-- sql\nSELECT users.id FROM teams")
 ```
 
+A `VALUES` row of an `INSERT` may read the columns of the table it inserts into.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `nope` does not exist in `users`"
+c = SQL("-- sql\nINSERT INTO users (id, name) VALUES (1, nope)")
+# error:
+d = SQL("-- sql\nINSERT INTO users (id, name) VALUES (1, CONCAT('u', id))")
+```
+
 ##### SQLite
 
 ```toml
@@ -190,6 +201,29 @@ from sqlty import SQL
 a = SQL[tuple[int]]("--sql\nSELECT users.id FROM users AS u")
 # error: [unknown-table] "`users` is not a table or alias in the FROM clause"
 b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
+```
+
+###### A `VALUES` row of an `INSERT` reads no column
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `nope` does not exist: the query has no FROM"
+c = SQL("--sql\nINSERT INTO users (id, name) VALUES (1, nope)")
+# error:
+d = SQL("--sql\nINSERT INTO users (id, name) VALUES (1, 'a')")
 ```
 
 ##### DuckDB
@@ -489,7 +523,7 @@ from sqlty import SQL
 f1 = SQL[tuple[int]]("--sql\nSELECT frobnicate(id) FROM users")
 # error: [unknown-type] "type `mood` has no Python type"
 f2 = SQL[tuple[str]]("--sql\nSELECT name::mood FROM users")
-# error: [unknown-type] "column `users.shape` has type `GEOMETRY`"
+# error: [unknown-type] "column `users.shape` has type `RASTER`"
 f3 = SQL[tuple[str]]("--sql\nSELECT shape FROM users")
 # error: [unsupported-syntax] "expression `1 OPERATOR(pg_catalog.+) 1` is not typed"
 f4 = SQL[tuple[object]]("--sql\nSELECT 1 OPERATOR(pg_catalog.+) 1")
@@ -657,7 +691,7 @@ q4 = SQL[tuple[int]]("--sql\nSELECT Users.Id FROM USERS")
 
 # Whole-row references, NULL and placeholders
 w1 = SQL[tuple[object]]("--sql\nSELECT u FROM users u")
-w2 = SQL[tuple[int, int]]("--sql\nSELECT NULL, 1::INTEGER")
+w2 = SQL[tuple[None, int]]("--sql\nSELECT NULL, 1::INTEGER")
 w3 = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id = $1")
 
 # DML with RETURNING
@@ -860,16 +894,16 @@ select-star = "ignore"
 `schema.sql`:
 
 ```sql
-CREATE TABLE a (id INTEGER, g GEOMETRY);
+CREATE TABLE a (id INTEGER, g RASTER);
 CREATE VIEW opaque AS SELECT id, 1 OPERATOR(pg_catalog.+) 1 AS day FROM a;
 ```
 
 ```python
 from sqlty import SQL
 
-# error: [unknown-type] "column `a.g` has type `GEOMETRY`, which has no Python type"
+# error: [unknown-type] "column `a.g` has type `RASTER`, which has no Python type"
 x = SQL[tuple[int, str]]("--sql\nSELECT * FROM a")
-# error: [unknown-type] "column `a.g` has type `GEOMETRY`, which has no Python type"
+# error: [unknown-type] "column `a.g` has type `RASTER`, which has no Python type"
 y = SQL[tuple[int, str]]("--sql\nSELECT a.* FROM a, generate_series(1, 3) AS g(x)")
 # error: [unsupported-syntax] "view column `opaque.day` is not typed by the view's query"
 z = SQL[tuple[int, object]]("--sql\nSELECT * FROM opaque")

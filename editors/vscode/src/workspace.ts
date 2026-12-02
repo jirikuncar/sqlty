@@ -61,8 +61,13 @@ type Found = {
   end?: At;
 };
 
+export function contains(folder: vscode.WorkspaceFolder, uri: vscode.Uri): boolean {
+  const path = relative(folder.uri.fsPath, uri.fsPath);
+  return !path.startsWith("..") && !isAbsolute(path);
+}
+
 export async function checkWorkspace(
-  cli: Cli,
+  cliOf: (folder: vscode.WorkspaceFolder) => Cli | undefined,
   collection: vscode.DiagnosticCollection,
   output: vscode.LogOutputChannel,
 ): Promise<void> {
@@ -81,6 +86,10 @@ export async function checkWorkspace(
       let problems = 0;
       for (const folder of vscode.workspace.workspaceFolders ?? []) {
         const cwd = folder.uri.fsPath;
+        const cli = cliOf(folder);
+        if (cli === undefined) {
+          continue;
+        }
         let checked: Output;
         try {
           checked = await run(cli, ["check", "--output-format", "json"], cwd, token);

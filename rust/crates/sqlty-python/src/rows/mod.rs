@@ -63,6 +63,12 @@ impl From<analyzer::Column> for RowColumn {
     }
 }
 
+impl RowColumn {
+    fn only_null(&self) -> bool {
+        self.nullable == Some(true) && self.python_type.as_deref() == Some("None")
+    }
+}
+
 type Finding = (Rule, String);
 
 /// `(module, row type, field)`.
@@ -651,8 +657,7 @@ fn json_diagnostics(
     label: &str,
     annotation: Option<&Annotation>,
     column: &RowColumn,
-    defs: &Dict<Arc<TypeInfo>>,
-    aliases: &TypingAliases,
+    ctx: &json_shape::Context<'_>,
     rules: &RuleConfig,
 ) -> Vec<Finding> {
     let (Some(shape), Some(annotation)) = (&column.json, annotation) else {
@@ -661,7 +666,7 @@ fn json_diagnostics(
     if !rules.is_enabled(Rule::JsonShapeMismatch) {
         return Vec::new();
     }
-    let problems = json_shape::json_problems(shape, annotation, defs, aliases, &column.name);
+    let problems = json_shape::json_problems(shape, annotation, ctx, &column.name);
     if problems.is_empty() {
         return Vec::new();
     }
@@ -861,7 +866,10 @@ impl Structural<'_> {
         item: &str,
     ) -> Vec<Finding> {
         let python_type = column.python_type.as_deref().filter(|tp| !tp.is_empty());
-        if python_type.is_some() && !check_type_compatibility(info, field, python_type) {
+        if !column.only_null()
+            && python_type.is_some()
+            && !check_type_compatibility(info, field, python_type)
+        {
             let declared = info
                 .fields
                 .iter()
@@ -899,8 +907,11 @@ impl Structural<'_> {
             &label,
             annotation,
             column,
-            self.defs,
-            &info.aliases,
+            &json_shape::Context {
+                defs: self.defs,
+                aliases: &info.aliases,
+                lax: info.kind == Kind::BaseModel && info.lax.contains(field),
+            },
             self.rules,
         ));
         let nested = column
@@ -1023,8 +1034,11 @@ pub(crate) fn value_diagnostics(
             &item,
             Some(node),
             column,
-            defs,
-            &shape.aliases,
+            &json_shape::Context {
+                defs,
+                aliases: &shape.aliases,
+                lax: false,
+            },
             rules,
         ));
         let (Some(resolved), Some(python_type)) = (
@@ -1033,7 +1047,7 @@ pub(crate) fn value_diagnostics(
         ) else {
             continue;
         };
-        if accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
+        if column.only_null() || accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
             found.extend(field_diagnostics(
                 &item,
                 Some(resolved),

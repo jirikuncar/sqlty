@@ -158,12 +158,15 @@ def example(page: Page, url: str) -> None:
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
 
+    page.evaluate("window.sqltyLoaded = true")
     page.evaluate(
         "document.querySelector('.md-nav__link[href$=\"/guide/name-diagnostics/\"]').click()"
     )
     page.wait_for_selector(".sqlty-try")
     page.evaluate("document.querySelectorAll('.sqlty-try')[1].click()")
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
+    assert page.evaluate("window.sqltyLoaded"), "the playground reloaded the page"
+    assert page.evaluate("monaco.editor.getEditors().length") == 2
     shared = "import(new URL('../assets/playground/share.js', location.href)).then((m) => m.decode(location.hash.slice(1)))"
     assert page.evaluate(f"{shared}.then((s) => s.source)") == page.evaluate(f"{SOURCE}.getValue()")
 
@@ -656,10 +659,27 @@ def typescript(page: Page) -> None:
         f"""async () => {{
           const model = {MODEL.format("typescript")};
           const worker = await (await monaco.typescript.getTypeScriptWorker())(model.uri);
-          return worker.getSyntacticDiagnostics(model.uri.toString());
+          const uri = model.uri.toString();
+          const found = [
+            ...(await worker.getSyntacticDiagnostics(uri)),
+            ...(await worker.getSemanticDiagnostics(uri)),
+          ];
+          return found.map((d) => d.messageText);
         }}"""
     )
     assert diagnostics == [], diagnostics
+    typed = page.evaluate(
+        f"""async () => {{
+          const model = {MODEL.format("typescript")};
+          const worker = await (await monaco.typescript.getTypeScriptWorker())(model.uri);
+          const source = model.getValue();
+          model.setValue(source + "\\nexport const ended: number = sql.end();\\n");
+          const found = await worker.getSemanticDiagnostics(model.uri.toString());
+          model.setValue(source);
+          return found.map((d) => d.messageText);
+        }}"""
+    )
+    assert typed == ["Type 'Promise<void>' is not assignable to type 'number'."], typed
     page.click('[data-file="python"]')
     at(page, "SELECT nme", len("SELECT nme"))
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")
@@ -691,9 +711,14 @@ def typescript(page: Page) -> None:
     assert "string | null" in page.inner_text("[data-types]")
     page.click('[data-tab="problems"]')
     page.click("[data-fix]")
+    page.wait_for_function(f"{SOURCE}.getValue().includes('SELECT name FROM users')")
     fixed = source(page)
     assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
+    assert (
+        "sql<{ id: number; status: 'packed' | 'shipped' | 'delivered'; order_info: { total: number; placed_at: string } }[]>`"
+        in fixed
+    ), fixed
     encode = "(session) => import(new URL('../assets/playground/share.js', location.href)).then((m) => m.encode(session))"
     old = page.evaluate(
         encode, {"language": "typescript", "driver": "pg", "config": "", "source": fixed}

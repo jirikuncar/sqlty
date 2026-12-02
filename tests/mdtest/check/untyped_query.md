@@ -39,7 +39,7 @@ a = SQL[UNTYPED]("--sql\nSELECT id, mystery_fn(email) FROM users")
 # error: [untyped-query] "SQL[UNTYPED] has no inferable row type: expression `1 OPERATOR(pg_catalog.+) 1` is not typed; cast it to a type"
 b = SQL[UNTYPED]("--sql\nSELECT id, 1 OPERATOR(pg_catalog.+) 1 FROM users")
 # error: [untyped-query] "SQL[UNTYPED] has no inferable row type: column `nothing` is untyped; cast it to a type"
-c = SQL[UNTYPED]("--sql\nSELECT id, NULL AS nothing FROM users")
+c = SQL[UNTYPED]("--sql\nSELECT id, nothing FROM users, (SELECT NULL AS nothing) AS t")
 ```
 
 ## Rule can be ignored

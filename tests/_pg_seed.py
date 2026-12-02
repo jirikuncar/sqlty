@@ -77,6 +77,7 @@ def _value(conn: Any, type_oid: int, typmod: int, k: int) -> str | None:
         f"[{k},{k + 1})",
         f"({k},{k})",
         "{}",
+        f"SRID=4326;POINT({k} {k})",
         f"v{k}",
     ):
         try:
