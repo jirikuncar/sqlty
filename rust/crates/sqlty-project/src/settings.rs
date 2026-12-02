@@ -8,6 +8,7 @@ use sqlty_python::config;
 use sqlty_python::project::{self, Discovery, Files, Matched, Route, Router};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::row_types::RowStyle;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
 use toml::{Table, Value};
@@ -73,6 +74,8 @@ pub struct FileSettings {
     pub json_typed_dicts: bool,
     /// `param-types`, on unless set to `false`.
     pub param_types: bool,
+    /// `row-style`.
+    pub row_style: RowStyle,
     /// Whether `requires-python` rules out every Python before 3.15.
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
@@ -594,6 +597,9 @@ fn settings(
         import_style,
         untyped,
         json_typed_dicts,
+        row_style: text("row-style")
+            .and_then(RowStyle::parse)
+            .unwrap_or_default(),
         param_types: table
             .get("param-types")
             .and_then(Value::as_bool)

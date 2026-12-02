@@ -26,7 +26,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 |-|--------------------------------|-----------|
 | Where queries live | Annotated `.sql` files (`-- name: GetUser :one`) | String literals in Python, or the same annotated `.sql` files |
 | Output | Generated Python modules, regenerated on every change | No generated code: `SQL[T]` annotations that `sqlty rewrite` writes into your source |
-| Row type | A generated dataclass, or a Pydantic, attrs or msgspec model | Your own tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model |
+| Row type | A generated dataclass, or a Pydantic, attrs or msgspec model | Your own tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model, or one `rewrite` writes with `row-style` |
 | Driver | sqlc-gen-python: SQLAlchemy; sqlc-gen-better-python: asyncpg, psycopg, sqlite3, aiosqlite, asyncmy, PyMySQL | Any driver that takes a `str`: sqlite3, psycopg, rustmy, SQLAlchemy `text()`, Django; asyncpg through `sqlty.drivers.asyncpg` |
 | Types come from | `CREATE TABLE`; optionally a PostgreSQL database for harder queries | `CREATE TABLE`, migrations and casts; never a database |
 | Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`) | PostgreSQL, MySQL, SQLite; DuckDB best effort |
@@ -122,7 +122,9 @@ them with pgx v5 through `pgxq`, and supports only PostgreSQL.
 ## What SQLTy is missing
 
 - Code generation: there is no function to call, so you pass the query to your driver.
-- Named row classes from `rewrite`: it writes tuples, so you write the class yourself ([#1354](https://github.com/jirikuncar/sqlty/issues/1354)).
+- Named row classes for every query: `rewrite` writes one only for a module-level query that
+  `sqlty.drivers` helpers alone run ([`row-style`](reference/configuration.md#row-style)); for
+  the others you write the class yourself ([#1354](https://github.com/jirikuncar/sqlty/issues/1354)).
 - Cardinality: sqlc's `:one`/`:many` is declared, while SQLTy doesn't yet report `fetchone()` on a
   query that returns many rows.
 

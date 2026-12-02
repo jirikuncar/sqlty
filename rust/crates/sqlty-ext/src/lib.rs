@@ -48,6 +48,7 @@ use sqlty_python::locate;
 use sqlty_python::params;
 use sqlty_python::queries;
 use sqlty_python::rewriter;
+use sqlty_python::row_types::{self, RowStyle};
 use sqlty_sql::analyzer;
 
 use std::collections::{HashMap, HashSet};
@@ -665,6 +666,40 @@ fn add_json_types(
             source, &options, version,
         ))
     })
+}
+
+/// `rewritten`, the `rewrite` or `check --fix` of `source`, with the queries it wrapped
+/// written with a named row class of `row_style`, below a `# sqlty: generated` line.
+///
+/// Raises:
+///     ValueError: unsupported import_style or row_style
+#[pyfunction]
+#[pyo3(signature = (source, rewritten, *, row_style, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
+#[allow(clippy::too_many_arguments)]
+fn add_row_types(
+    py: Python<'_>,
+    source: &str,
+    rewritten: &str,
+    row_style: &str,
+    version: (u8, u8),
+    dialect: DialectArg,
+    schema_sql: Option<SchemaArg>,
+    import_style: Option<&str>,
+) -> PyResult<String> {
+    let style = RowStyle::parse(row_style).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "row_style must be one of: {}",
+            RowStyle::NAMES.join(", ")
+        ))
+    })?;
+    let dialect = dialect.0;
+    Ok(detach(py, || {
+        let schema = schema(schema_sql, dialect);
+        let options = Options::new(dialect, schema.as_deref(), import_style, false)?;
+        Ok::<_, Error>(row_types::add_row_types(
+            source, rewritten, &options, style, version,
+        ))
+    })?)
 }
 
 /// Strip Python source: SQL[T]("--sql\n...") -> "--sql\n...".
@@ -2045,6 +2080,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fix_module, m)?)?;
     m.add_function(wrap_pyfunction!(module_helpers, m)?)?;
     m.add_function(wrap_pyfunction!(add_json_types, m)?)?;
+    m.add_function(wrap_pyfunction!(add_row_types, m)?)?;
     m.add_function(wrap_pyfunction!(module_calls, m)?)?;
     m.add_class::<ModuleIndex>()?;
     m.add_function(wrap_pyfunction!(query_sites, m)?)?;

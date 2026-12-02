@@ -11,6 +11,7 @@ use sqlty_python::checker::Diagnostic;
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
 use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::row_types::RowStyle;
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::suppress;
 use sqlty_python::types::extract::extract_type_definitions;
@@ -18,7 +19,7 @@ use sqlty_python::types::info::{Annotation, Kind, TypeInfo};
 use sqlty_python::types::symbols::Source;
 use sqlty_python::types::ty::Ty;
 use sqlty_python::{
-    breaking, check, config, fixer, json_types, locate, params, queries, rewriter, rows,
+    breaking, check, config, fixer, json_types, locate, params, queries, rewriter, row_types, rows,
 };
 use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
@@ -174,6 +175,7 @@ struct Run<'s> {
     import_style: Option<&'s str>,
     untyped: bool,
     typed_json: bool,
+    row_style: RowStyle,
     param_types: bool,
     closed_params: bool,
     rules: RuleConfig,
@@ -216,6 +218,10 @@ impl<'s> Run<'s> {
             untyped: section.str_setting("untyped") == Some("sentinel"),
             typed_json: section.str_setting("json-types") == Some("typing.TypedDict"),
             param_types: flag("param-types", true),
+            row_style: section
+                .str_setting("row-style")
+                .and_then(RowStyle::parse)
+                .unwrap_or_default(),
             closed_params: requires.is_some_and(requires_closed),
             rules: RuleConfig::from_overrides(rules).map_err(|e| e.to_string())?,
             variants: flag("preview", true).then(|| {
@@ -403,6 +409,7 @@ impl<'s> Run<'s> {
         if self.typed_json && written != text {
             written = json_types::add_json_types(&written, &options, VERSION);
         }
+        written = row_types::add_row_types(text, &written, &options, self.row_style, VERSION);
         if self.param_types {
             written = params::add_param_types(&written, &options, self.closed_params);
         }
@@ -734,7 +741,7 @@ fn parses(source: &str, output: String, same_strings: bool) -> Result<String, St
 
 fn without_generated(source: &str) -> String {
     let generated = regex::Regex::new(
-        r"# sqlty: generated\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|\w+ = typing\.TypedDict\([^\r\n]*\)\r?\n)",
+        r"# sqlty: generated\r?\n(?:(?:@dataclasses\.dataclass\r?\n)?class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|\w+ = typing\.TypedDict\([^\r\n]*\)\r?\n)",
     )
     .unwrap();
     generated.replace_all(source, "").into_owned()

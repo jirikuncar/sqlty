@@ -24,6 +24,7 @@ use crate::tokens::{string_at, tokenize, Kind, Token};
 use sqlty_sql::analyzer::{infer_type, returns_rows, route, SchemaData};
 
 pub(crate) const TYPE_MODULES: [&str; 5] = ["datetime", "uuid", "decimal", "ipaddress", "typing"];
+const GENERATED_MODULES: [&str; 2] = ["dataclasses", "pydantic"];
 
 static CODING: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#.*?coding[:=]"));
 
@@ -607,7 +608,7 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
             || (line == istyle.import_line
                 && !source.contains(&wrapper_marker)
                 && !(module_style && source.contains(&template_marker)))
-            || TYPE_MODULES.iter().any(|module| {
+            || TYPE_MODULES.iter().chain(&GENERATED_MODULES).any(|module| {
                 line == format!("import {module}") && !source.contains(&format!("{module}."))
             })
             || unused_datetime_import(source, &strings, line)
