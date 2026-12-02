@@ -110,14 +110,14 @@ CALLS = {
         2,
     ),
     "declared fit": (
-        "    cur.execute(SQL[Row, tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
+        "    cur.execute(SQL[tuple[int, str], tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
         "WHERE id = %s AND id = ANY(%s)'), (1, []))\n"
-        "    cur.execute(SQL[Row, tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
+        "    cur.execute(SQL[tuple[int, str], tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
         "WHERE id = %s AND id = ANY(%s)'), (b'x', 'x'))\n",
         1,
     ),
     "declared variable": (
-        "    p = SQL[Row, tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
+        "    p = SQL[tuple[int, str], tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
         "WHERE id = %s AND id = ANY(%s)')\n    cur.execute(p, (1, []))\n    cur.execute(p, (b'x', 'x'))\n",
         1,
     ),
