@@ -279,7 +279,8 @@ typed.run("check-sql with type information", rule, {
       name: "values the parameter takes, or whose value is not known",
       filename: file,
       options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
-      code: `${values} const id = "42"; let big = 1n;
+      code: `${values} const id = "42"; let big = 1n; const { length } = "forty"; const [first] = "4x";
+        sql\`SELECT id FROM users WHERE id = \${length} OR id = \${first}\`;
         sql\`SELECT id FROM users WHERE id = \${id} AND id = \${n} AND name = \${s} AND name = \${true} AND email = \${maybe} AND id = \${big}\`;
         sql\`INSERT INTO pets (id, kind, size) VALUES (\${1}, \${"cat" as "cat" | "dog"}, \${null})\`;
         sql\`SELECT id FROM users WHERE id = \${"x"}::int\`;`,

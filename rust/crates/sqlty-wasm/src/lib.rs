@@ -667,8 +667,12 @@ pub fn query(
             diagnostic(found.rule, found.message, span, found.replacement)
         })
         .collect();
+    let postgres = routed.parse() == Ok(analyzer::SqlDialect::Postgres);
     for (param, sent) in params.iter().zip(values) {
-        if let Some(message) = sent.iter().find_map(|value| rejected_value(param, value)) {
+        if let Some(message) = sent
+            .iter()
+            .find_map(|value| rejected_value(param, value, postgres))
+        {
             let label = format!("parameter {}", param.index);
             if let Some(mut found) = diagnostic(
                 Rule::ParamTypeMismatch,
@@ -710,12 +714,12 @@ pub fn query(
     })
 }
 
-fn rejected_value(param: &analyzer::Param, value: &Value) -> Option<String> {
+fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Option<String> {
     if value["null"] == true {
         return (param.nullability == Nullability::NonNull)
             .then(|| "is not nullable, got null".to_string());
     }
-    let text = value["text"].as_str().filter(|_| !param.cast)?;
+    let text = value["text"].as_str().filter(|_| postgres && !param.cast)?;
     let sql_type = param.sql_type.as_deref().unwrap_or_default();
     let spelled = || sqlty_python::unparse::repr_str(text);
     if matches!(sql_type, "JSON" | "JSONB") {

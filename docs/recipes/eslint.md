@@ -164,7 +164,7 @@ by its name.
 - A template that interpolates another `sql` fragment or call is skipped.
 - An interpolated value is checked only with type information. Date, time and interval text
   is reported only when it holds no value at all, and postgres.js values of a `boolean`
-  parameter are not checked: postgres.js 3 sends any of them as `true` or `false`.
+  parameter are not checked: postgres.js 3.4 sends any of them as `true` or `false`.
 - A row type imported from another file, a class, an enum, a generic type or an interface
   that extends another or is declared twice is not checked.
 - The playground reads type arguments as written, not the aliases they name.

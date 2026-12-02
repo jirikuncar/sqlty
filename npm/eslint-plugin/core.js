@@ -183,7 +183,7 @@ const AT = "2024-01-02T03:04:05.000Z";
 /**
  * What `driver` sends for the value `member` of a parameter of `sqlType`: `{ text }` as the
  * server reads it, `{ null: true }`, `{ error }` when the driver throws, `undefined` when it
- * is not judged (postgres.js 3 sends any value of a `boolean` parameter as `'t'` or `'f'`).
+ * is not judged (postgres.js 3.4 sends any value of a `boolean` parameter as `'t'` or `'f'`).
  * A member is `{ string }`, `{ number }`, `{ bigint }`, `{ boolean }`,
  * `{ date: true }`, `{ null: true }` or `{ undefined: true }`.
  */
@@ -198,7 +198,7 @@ export function sent(member, sqlType, driver = "postgres") {
     return { text: kind === "date" ? JSON.stringify(AT) : JSON.stringify(value) };
   }
   if (driver === "postgres" && type === "BOOLEAN") return undefined;
-  if (driver === "postgres" && kind === "number" && DATES.has(type)) return Number.isNaN(new Date(value).getTime()) ? { error: `is ${value}, which is no date` } : undefined;
+  if (driver === "postgres" && DATES.has(type) && kind === "number") return Number.isNaN(new Date(value).getTime()) ? { error: `is ${value}, which postgres.js cannot read as a date` } : undefined;
   if (driver === "pg" && kind === "date") return { text: "2024-01-02T03:04:05.000+00:00" };
   return { text: spelled[kind]() };
 }
@@ -227,13 +227,15 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     dialect,
     config: settings.config ?? "",
   };
-  let answer = engine(request);
+  let asked = request;
+  let answer = engine(asked);
   if (answer.need === "schema") {
     const text = schema.text();
-    answer = engine(text.trim() ? { ...request, schema: text } : { ...request, schema_key: undefined });
+    asked = text.trim() ? { ...request, schema: text } : { ...request, schema_key: undefined };
+    answer = engine(asked);
   }
   if (answer.error) return { sql, error: answer.error, problems: [] };
-  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, request, settings)].map((found) => {
+  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, asked, settings)].map((found) => {
     const [start, end] = range(found.start, found.end);
     const fix = found.fix.map((edit) => {
       const [from, to] = range(edit.start, edit.end);

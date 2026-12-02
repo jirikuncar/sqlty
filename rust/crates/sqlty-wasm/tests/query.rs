@@ -263,3 +263,17 @@ fn query_takes_any_value_for_a_cast_parameter() {
     let answer = ask(&json!({"op": "query", "sql": sql, "values": [[{"text": "forty"}]]}));
     assert_eq!(answer["diagnostics"], json!([]));
 }
+
+#[test]
+fn query_judges_value_text_on_postgres_only() {
+    let schema = "CREATE TABLE t (n INT NOT NULL);";
+    let sql = "INSERT INTO t (n) VALUES (?)";
+    let values = json!([[{"text": "forty"}, {"null": true}]]);
+    let answer = ask(
+        &json!({"op": "query", "sql": sql, "schema": schema, "dialect": "mysql", "values": values}),
+    );
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "parameter 1 is not nullable, got null"
+    );
+}

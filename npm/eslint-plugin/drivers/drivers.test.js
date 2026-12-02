@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { Linter } from "eslint";
@@ -11,6 +14,7 @@ const dsn = process.env.SQLTY_PG_DSN;
 assert.ok(dsn, "SQLTY_PG_DSN names the PostgreSQL server the drivers run against");
 
 const fixtures = fileURLToPath(new URL("../test/fixtures/", import.meta.url));
+const schemaFile = join(mkdtempSync(join(tmpdir(), "sqlty-drivers-")), "schema.sql");
 const schema = `CREATE TYPE species AS ENUM ('dog', 'cat');
 CREATE TABLE t (
   i INT NOT NULL, n NUMERIC, b BOOLEAN, x TEXT, d DATE, ts TIMESTAMPTZ, u UUID, s species,
@@ -28,6 +32,7 @@ const values = {
   '"a"': "a",
   '"{1,2}"': "{1,2}",
   '"[1]"': "[1]",
+  '"today"': "today",
   42: 42,
   4.5: 4.5,
   1: 1,
@@ -67,7 +72,7 @@ function linted(driver) {
       rules: {
         "sqlty/check-sql": [
           "error",
-          { schema: fixtures + "drivers.sql", driver, rules: { "literal-write": "ignore" }, targets: [{ tag: "sql", skipTypeAnnotations: true }] },
+          { schema: schemaFile, driver, rules: { "literal-write": "ignore" }, targets: [{ tag: "sql", skipTypeAnnotations: true }] },
         ],
       },
     },
@@ -80,11 +85,15 @@ function linted(driver) {
 }
 
 /**
- * Parameters whose rejected values are not all reported: date, time and interval text is
- * judged only when it holds no value at all, as `sqlty check` does, and postgres.js 3 sends
- * any value of a `boolean` parameter as `'t'` or `'f'`, so its values are not judged.
+ * Cases whose failure is not reported. Date, time and interval text is judged only when it
+ * holds no value at all, as `sqlty check` does: a string, a number or bigint as its digits,
+ * some of which are dates (`20240102`), and a `Date` as text an interval may hold. postgres.js
+ * 3.4 sends any value of a `boolean` parameter as `'t'` or `'f'`, so its values are not judged.
  */
-const lenient = { pg: /^(d|ts|iv) /, postgres: /^(d|ts|iv|b) / };
+const lenient = {
+  pg: /^(d|ts|iv) \w+ (".*"|\d.*|new Date.*)$/,
+  postgres: /^((d|ts) \w+ (".*"|\d+n)|iv \w+ (".*"|new Date.*)|b .*)$/,
+};
 
 async function differences(driver, run) {
   const found = [];
@@ -96,15 +105,14 @@ async function differences(driver, run) {
     } catch (error) {
       failed = error.message;
     }
-    if (reported ? !failed : failed && !lenient[driver].test(name)) found.push(`${name} ${written}: ${reported ? "reported" : "not reported"}, ${failed || "runs"}`);
+    if (reported ? !failed : failed && !lenient[driver].test(`${name} ${written}`)) found.push(`${name} ${written}: ${reported ? "reported" : "not reported"}, ${failed || "runs"}`);
   }
   return found;
 }
 
 test("the plugin reports what node-postgres and postgres.js reject, and only that", async (t) => {
-  const { writeFileSync, rmSync } = await import("node:fs");
-  writeFileSync(fixtures + "drivers.sql", schema);
-  t.after(() => rmSync(fixtures + "drivers.sql"));
+  writeFileSync(schemaFile, schema);
+  t.after(() => rmSync(dirname(schemaFile), { recursive: true }));
   const setup = new pg.Client({ connectionString: dsn });
   await setup.connect();
   await setup.query("DROP SCHEMA IF EXISTS eslint_drivers CASCADE; CREATE SCHEMA eslint_drivers");

@@ -92,8 +92,8 @@ function membersOf(node, sourceCode) {
   const services = sourceCode.parserServices;
   if (!services?.program) return [];
   const checker = services.program.getTypeChecker();
-  const bound = node.type === "Identifier" && sourceCode.getScope(node).references.find((ref) => ref.identifier === node)?.resolved?.defs;
-  const init = bound?.length === 1 && bound[0].parent?.kind === "const" ? bound[0].node.init : undefined;
+  const bound = node.type === "Identifier" && constant(node, sourceCode);
+  const init = bound && bound.node.id === bound.name ? bound.node.init : undefined;
   const literal = init && (init.type === "Literal" || (init.type === "UnaryExpression" && init.operator === "-" && init.argument.type === "Literal"));
   const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node));
   return (type.isUnion() ? type.types : [type]).flatMap((member) => {
@@ -105,6 +105,14 @@ function membersOf(node, sourceCode) {
     if (name === "null" || name === "undefined") return [{ [name]: true }];
     return name === "Date" ? [{ date: true }] : [];
   });
+}
+
+/** The one `const` declaration of the variable `name` refers to, if it is one. */
+function constant(name, sourceCode) {
+  for (let scope = sourceCode.getScope(name); scope; scope = scope.upper) {
+    const defs = scope.set.get(name.name)?.defs;
+    if (defs) return defs.length === 1 && defs[0].type === "Variable" && defs[0].parent.kind === "const" ? defs[0] : undefined;
+  }
 }
 
 /** The source of `sourceCode` with its comments as spaces, so offsets stay. */
@@ -140,6 +148,7 @@ const checkSql = {
     const { sourceCode } = context;
     const kept = new Set(Object.values(options.overrides?.types ?? {}).flatMap((type) => type.match(/[A-Za-z_$][\w$]*/g) ?? []));
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
+    const judging = options.rules?.["param-type-mismatch"] !== "ignore";
     const targeted = (node) => {
       const name = tagName(node);
       return name && targets.find((target) => target.matches(name));
@@ -157,7 +166,7 @@ const checkSql = {
         const written = node.typeArguments ?? node.typeParameters;
         const template = {
           quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
-          expressions: node.quasi.expressions.map((expression) => ({ start: expression.range[0], end: expression.range[1], members: membersOf(expression, sourceCode) })),
+          expressions: node.quasi.expressions.map((expression) => ({ start: expression.range[0], end: expression.range[1], members: judging && membersOf(expression, sourceCode) })),
           typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (text ??= uncommented(sourceCode)), kept) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
