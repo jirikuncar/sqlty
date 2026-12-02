@@ -18,10 +18,10 @@ use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
 use super::ast::selects_into;
+use super::column_rules::Explained;
 use super::ctes::CteOrders;
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
-use super::explain::Explained;
 use super::expr::is_field_star;
 use super::facts::Facts;
 use super::grouping::grouping_keys;

@@ -12,6 +12,7 @@ mod aliases;
 mod api;
 mod arguments;
 pub(crate) mod ast;
+mod column_rules;
 mod complete;
 mod ctes;
 mod cursor_lex;
@@ -76,6 +77,7 @@ mod writes;
 pub use crate::column::Column;
 pub use crate::column::Nullability;
 pub use crate::editor::{Candidate, CandidateKind};
+pub use api::analyze_params;
 #[cfg(test)]
 pub(crate) use api::load_schema;
 pub use api::{
@@ -99,7 +101,7 @@ pub(crate) use inference::extension_bit;
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
 pub(crate) use input::iso_types;
-pub use params::{analyze_params, Param};
+pub use params::Param;
 pub(crate) use preprocess::{parse_ddl, parse_function_without_hints, parse_query};
 pub use signature_help::{signature_help, SignatureHelp};
 pub use sql_type::python_types;

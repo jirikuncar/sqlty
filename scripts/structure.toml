@@ -34,7 +34,7 @@ sqlty-sql = [
     ["analyzer/complete", "analyzer/hover", "analyzer/definition", "analyzer/signature_help", "analyzer/suggest"],
     ["analyzer/result_keys", "analyzer/keywords"],
     ["analyzer", "analyzer/api", "analyzer/explain", "analyzer/duplicates"],
-    ["analyzer/query", "analyzer/dml", "analyzer/params", "analyzer/from_clause", "analyzer/views"],
+    ["analyzer/query", "analyzer/dml", "analyzer/params", "analyzer/from_clause", "analyzer/views", "analyzer/column_rules"],
     "analyzer/star_expand",
     [
         "analyzer/tenancy",
@@ -138,6 +138,7 @@ sqlty-python = [
 # Expression and query typing recurse into each other (a subquery inside an expression).
 [recursive.sqlty-sql.typing]
 modules = [
+    "analyzer/column_rules",
     "analyzer/dml",
     "analyzer/explain",
     "analyzer/expr",

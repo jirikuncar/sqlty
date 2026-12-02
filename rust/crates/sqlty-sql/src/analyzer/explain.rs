@@ -1,18 +1,14 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use sqlparser::ast::{BinaryOperator, Expr, Query, SelectItem, SetExpr, Statement};
+use sqlparser::ast::{Query, SelectItem, SetExpr, Statement};
 
+use super::column_rules::Explained;
 use super::dialect::SqlDialect;
 use super::dml::returning;
-use super::functions::positional_args;
 use super::inference::RuleRef;
 use super::input::parser_input;
 use super::preprocess::parse_input;
 use super::query::Analyzer;
-use super::scope::Scope;
-use super::type_algebra::mysql_date_add;
 use super::SchemaData;
 
 /// The rules of a result column: the one that gave its type and the one that gave its
@@ -26,8 +22,6 @@ pub struct ColumnRules {
     /// The rule that decided whether the column can be NULL.
     pub nullability_rule: Option<RuleRef>,
 }
-
-pub(super) type Explained = Rc<RefCell<HashMap<usize, Vec<(Option<RuleRef>, Option<RuleRef>)>>>>;
 
 /// The inference rules behind each result column of `sql`, in the order of
 /// [`analyze_select`](super::analyze_select)'s columns; `None` when it returns no rows or
@@ -91,43 +85,5 @@ fn top_projection(query: &Query) -> Option<&[SelectItem]> {
         | SetExpr::Delete(stmt)
         | SetExpr::Merge(stmt) => returning(stmt),
         _ => None,
-    }
-}
-
-impl Analyzer<'_> {
-    pub(super) fn column_rules(
-        &self,
-        expr: &Expr,
-        scope: &Scope,
-    ) -> (Option<RuleRef>, Option<RuleRef>) {
-        let rule = match expr {
-            Expr::Nested(inner) => return self.column_rules(inner, scope),
-            Expr::BinaryOp { left, op, right } => {
-                let date_add = self.dialect == SqlDialect::MySql
-                    && matches!(op, BinaryOperator::Plus | BinaryOperator::Minus)
-                    && matches!(
-                        (self.expr(left, scope), self.expr(right, scope)),
-                        (Ok(l), Ok(r)) if mysql_date_add(op, (left, &l), (right, &r)).is_some()
-                    );
-                match self.binary_rule(left, op, right, scope) {
-                    Ok(Some((rule, _))) if !date_add => Some(rule.explained()),
-                    _ => None,
-                }
-            }
-            Expr::UnaryOp { op, expr: inner } => match self.prefix_rule(op, inner, scope) {
-                Ok(Some((rule, _))) => Some(rule.explained()),
-                _ => None,
-            },
-            Expr::Function(func) => {
-                let name = self.builtin_name(&func.name);
-                let args = positional_args(&func.args);
-                match self.function_rule(&name, &args, scope) {
-                    Ok(Some((rule, _))) => Some(rule.explained()),
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        (rule, rule)
     }
 }

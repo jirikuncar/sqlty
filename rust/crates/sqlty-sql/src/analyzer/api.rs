@@ -3,20 +3,25 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use sqlparser::ast::Statement;
+use std::ops::ControlFlow;
+
+use sqlparser::ast::{visit_expressions, Expr, Statement, Value};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
 use crate::diagnostics::Rule;
 use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::highlight::{Highlight, Offsets};
+use crate::placeholders::{self, Rewritten, Styles};
 
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
-use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
+use super::params::{conflicts, params_in, styles, Numbers, Param, Read};
+use super::preprocess::{
+    parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
+};
 use super::query::{Analyzer, CteMemo, TypedCtes};
 use super::star_expand::statement_stars;
 use super::views::{empty, view_columns};
@@ -627,4 +632,124 @@ fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())
         .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
+}
+
+/// The parameters of the first statement of `sql`, in order, with their inferred types.
+/// `None` when the query does not parse.
+///
+/// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
+/// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
+/// not parse otherwise, being also a JSONB operator), `:name` in SQLite and PostgreSQL
+/// (SQLAlchemy's `text()`), `@name` and `$name` in SQLite.
+pub fn analyze_params(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<Param>> {
+    let (dialect, schema) = super::route(sql, dialect, schema);
+    params_of(sql, SqlDialect::from_name(dialect), schema, None)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn params_of(
+    sql: &str,
+    dialect: SqlDialect,
+    schema: Option<&SchemaData>,
+    parsed: Option<&Parsed>,
+) -> Option<Vec<Param>> {
+    let styles = styles(dialect);
+    let rewritten = placeholders::rewrite(sql, styles);
+    let read = |rewritten: Rewritten| {
+        #[cfg(test)]
+        PARSED.with(|count| count.set(count.get() + 1));
+        let input = parser_input(&rewritten.text, dialect);
+        let read = parse_placeholders(input.text(), dialect)?;
+        let stmt = read.stmts.into_iter().next()?;
+        Some((stmt, read.placeholders, rewritten.names))
+    };
+    let shared = parsed.and_then(|parsed| {
+        let numbers = if rewritten.text == sql {
+            Numbers::default()
+        } else if sql.contains("%%") {
+            return None;
+        } else {
+            parsed.numbering(sql, &rewritten.numbered)?
+        };
+        Some((parsed, numbers))
+    });
+    let schema = schema.unwrap_or_else(|| empty(dialect));
+    let owned;
+    let (stmt, placeholders, numbers, names, ctes) = match shared {
+        Some((parsed, numbers)) => (
+            parsed.first()?,
+            parsed.placeholders(),
+            numbers,
+            rewritten.names,
+            parsed.replay_ctes(schema),
+        ),
+        None => {
+            let (stmt, placeholders, names) = read(rewritten).or_else(|| {
+                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+                    read(placeholders::rewrite(
+                        sql,
+                        Styles {
+                            question_marks: true,
+                            ..styles
+                        },
+                    ))
+                })?
+            })?;
+            owned = (stmt, placeholders);
+            (
+                &owned.0,
+                owned.1.as_slice(),
+                Numbers::default(),
+                names,
+                None,
+            )
+        }
+    };
+    Some(params_in(
+        Read {
+            stmt,
+            placeholders,
+            numbers,
+            names,
+            ctes,
+        },
+        schema,
+        dialect,
+    ))
+}
+
+pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
+    let twice = |c| sql.matches(c).nth(1).is_some();
+    let mut named = sql
+        .match_indices('%')
+        .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
+    twice('$') && repeats_number(parsed)
+        || (named.nth(1).is_some() || twice(':'))
+            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+}
+
+fn repeats_number(parsed: &Parsed) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let numbered = |text: &str| {
+        text.strip_prefix('$')?
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+    };
+    parsed.first().is_some_and(|stmt| {
+        visit_expressions(stmt, |expr| match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) if numbered(text).is_some_and(|n| !seen.insert(n)) => {
+                    ControlFlow::Break(())
+                }
+                _ => ControlFlow::Continue(()),
+            },
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break()
+    })
 }

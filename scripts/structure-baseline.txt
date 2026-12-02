@@ -174,17 +174,10 @@ sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/written_rows().
 sqlty-sql: analyzer/null_writes -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/nullability -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/operators -> analyzer/query: analyzer/query/Analyzer#
-sqlty-sql: analyzer/params -> analyzer/api: analyzer/api/Parsed#
-sqlty-sql: analyzer/params -> analyzer/api: analyzer/api/impl#[Parsed]first().
-sqlty-sql: analyzer/params -> analyzer/api: analyzer/api/impl#[Parsed]numbering().
-sqlty-sql: analyzer/params -> analyzer/api: analyzer/api/impl#[Parsed]placeholders().
-sqlty-sql: analyzer/params -> analyzer/api: analyzer/api/impl#[Parsed]replay_ctes().
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]param_typed().
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/preprocess -> <root>: regex().
 sqlty-sql: analyzer/query -> <root>: MAX_COLUMNS.
-sqlty-sql: analyzer/query -> analyzer/explain: analyzer/explain/Explained#
-sqlty-sql: analyzer/query -> analyzer/explain: analyzer/explain/impl#[`Analyzer<'_>`]column_rules().
 sqlty-sql: analyzer/query -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/references -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/resolve -> analyzer/expr: analyzer/expr/impl#[`Analyzer<'a>`]builtin_name().
