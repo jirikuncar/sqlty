@@ -113,7 +113,7 @@ pub(crate) fn definition(
         &position.text_document.uri,
         &at.index,
         schema_sql.map(|sql| (sql, context.schema_files.as_slice())),
-        |path| crate::uri::from_path(path),
+        crate::uri::from_path,
         encoding,
     )?;
     Some(GotoDefinitionResponse::Scalar(location))
