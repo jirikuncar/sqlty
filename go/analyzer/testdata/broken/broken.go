@@ -60,6 +60,8 @@ var Counted32 = sqlty.SQL[int32, sqlty.NoParams]("SELECT count(*) FROM users") /
 
 var Pair = sqlty.SQL[int64, sqlty.NoParams]("SELECT id, email FROM users") // want "\\[column-count-mismatch\\] query returns 2 columns, but its row type int64 is one value"
 
+var Moments = sqlty.SQL[time.Time, sqlty.NoParams]("SELECT created_at, email FROM users") // want "query returns 2 columns, but its row type time\\.Time is one value"
+
 type Extras struct {
 	Feeling int
 	Span    string

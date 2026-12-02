@@ -92,6 +92,10 @@ var GetBytes = sqlty.SQL[Bytes, sqlty.NoParams]("SELECT raw, code FROM kinds")
 
 var Count = sqlty.SQL[int64, sqlty.NoParams]("SELECT count(*) FROM users")
 
+var Spent = sqlty.SQL[pgtype.Numeric, func(userID int64)]("SELECT sum(price) FROM kinds WHERE regular = $1")
+
+var Newest = sqlty.SQL[time.Time, sqlty.NoParams]("SELECT created_at FROM users LIMIT 1")
+
 var Flagged = sqlty.SQL[sqlty.NoRows, func(flag bool, ratio float64, code string, approx complex128)](
 	"UPDATE kinds SET flag = $1, ratio = $2, code = $3 WHERE doc = $4")
 

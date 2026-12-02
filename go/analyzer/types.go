@@ -101,6 +101,16 @@ func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
 	return types.IsInterface(t) || custom(t)
 }
 
+func scansWhole(t types.Type) bool {
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
+		path := n.Obj().Pkg().Path()
+		if path == "github.com/jackc/pgx/v5/pgtype" || path == "time" && n.Obj().Name() == "Time" {
+			return true
+		}
+	}
+	return scans(t)
+}
+
 func scans(t types.Type) bool {
 	return hasMethod(types.NewPointer(t), "Scan", 1, 1)
 }
