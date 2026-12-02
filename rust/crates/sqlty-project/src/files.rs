@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sqlty_python::project::{normalized, Files, Kind, Listing, Read};
 
@@ -55,6 +56,45 @@ impl Files for Disk {
                 }
                 _ => return path,
             }
+        }
+    }
+}
+
+/// A host's files, shared by the parts of a project.
+#[derive(Clone)]
+pub struct Shared(pub Arc<dyn Files + Send + Sync>);
+
+impl Files for Shared {
+    fn read(&self, path: &Path) -> Read {
+        self.0.read(path)
+    }
+
+    fn list(&self, path: &Path) -> Listing {
+        self.0.list(path)
+    }
+
+    fn canonical(&self, path: &Path) -> PathBuf {
+        self.0.canonical(path)
+    }
+
+    fn is_link(&self, path: &Path) -> bool {
+        self.0.is_link(path)
+    }
+}
+
+impl Shared {
+    /// The UTF-8 text of the file at `path`, a leading BOM dropped; `None` when it is
+    /// missing, unread or not UTF-8.
+    pub fn text(&self, path: &Path) -> Option<String> {
+        match self.0.read(path) {
+            Read::Text(data) => {
+                let text = String::from_utf8(data).ok()?;
+                Some(
+                    text.strip_prefix('\u{feff}')
+                        .map_or(text.clone(), str::to_string),
+                )
+            }
+            Read::Missing | Read::Unread => None,
         }
     }
 }
