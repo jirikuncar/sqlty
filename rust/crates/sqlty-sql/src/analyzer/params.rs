@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -28,12 +27,13 @@ use super::literals::strip;
 use super::names::{object_name, table_key};
 use super::nullability::Nullability;
 use super::operators::{is_text, numeric_rank, operand_type, unmatched};
-use super::preprocess::parse;
-use super::query::{rename_columns, Analyzer, Column};
+use super::preprocess::parse_placeholders;
+use super::query::Analyzer;
 use super::registry::lookup;
 use super::scope::{relations, Scope, Source};
 use super::typed::Typed;
 use super::SchemaData;
+use sqlparser::tokenizer::Location;
 
 /// A query parameter: `$N` in the rewritten query, and what its context says about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +76,8 @@ struct Hint {
     conflict: Option<(String, String)>,
     stored: bool,
 }
+
+pub(super) type Numbers = rustc_hash::FxHashMap<Location, usize>;
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
@@ -232,28 +234,32 @@ pub(super) fn params_of(
         #[cfg(test)]
         PARSED.with(|count| count.set(count.get() + 1));
         let input = parser_input(&rewritten.text, dialect);
-        let stmt = parse(input.text(), dialect)?.into_iter().next()?;
-        Some((stmt, rewritten.names))
+        let read = parse_placeholders(input.text(), dialect)?;
+        let stmt = read.stmts.into_iter().next()?;
+        Some((stmt, read.placeholders, rewritten.names))
     };
     let shared = parsed.and_then(|parsed| {
-        if rewritten.text == sql {
-            parsed.first().map(Cow::Borrowed)
+        let numbers = if rewritten.text == sql {
+            Numbers::default()
         } else if sql.contains("%%") {
-            None
+            return None;
         } else {
-            parsed
-                .numbered(sql, &rewritten.numbered, |n| styles.number(n))
-                .map(Cow::Owned)
-        }
+            parsed.numbering(sql, &rewritten.numbered)?
+        };
+        Some((parsed, numbers))
     });
-    let (owned, names);
-    let stmt = match shared {
-        Some(stmt) => {
-            names = rewritten.names;
-            stmt
-        }
+    let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
+    let owned;
+    let (stmt, placeholders, numbers, names, ctes) = match shared {
+        Some((parsed, numbers)) => (
+            parsed.first()?,
+            parsed.placeholders(),
+            numbers,
+            rewritten.names,
+            parsed.replay_ctes(schema),
+        ),
         None => {
-            (owned, names) = read(rewritten).or_else(|| {
+            let (stmt, placeholders, names) = read(rewritten).or_else(|| {
                 (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
                     read(placeholders::rewrite(
                         sql,
@@ -264,21 +270,23 @@ pub(super) fn params_of(
                     ))
                 })?
             })?;
-            Cow::Borrowed(&owned)
+            owned = (stmt, placeholders);
+            (
+                &owned.0,
+                owned.1.as_slice(),
+                Numbers::default(),
+                names,
+                None,
+            )
         }
     };
-    let stmt: &Statement = &stmt;
-    let analyzer = Analyzer::new(
-        schema.unwrap_or_else(|| crate::catalog::empty(dialect)),
-        dialect,
-    );
     let mut hints = Hints::default();
-    let _ = visit_expressions(stmt, |expr| {
-        if let Some(index) = placeholder_index(expr) {
-            hints.0.entry(index).or_default();
-        }
-        ControlFlow::<()>::Continue(())
-    });
+    for index in placeholder_indexes(placeholders, &numbers) {
+        hints.0.entry(index).or_default();
+    }
+    let mut analyzer = Analyzer::new(schema, dialect);
+    analyzer.numbers = Rc::new(numbers);
+    analyzer.ctes = ctes;
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()
@@ -363,19 +371,28 @@ fn repeats_number(parsed: &Parsed) -> bool {
 
 const MAX_PARAMS: usize = u16::MAX as usize;
 
-fn placeholder_index(expr: &Expr) -> Option<usize> {
-    match expr {
-        Expr::Value(value) => match &value.value {
-            Value::Placeholder(text) => text
-                .strip_prefix(['$', '?'])?
-                .parse()
-                .ok()
-                .filter(|n| (1..=MAX_PARAMS).contains(n)),
-            _ => None,
-        },
-        Expr::Nested(inner) => placeholder_index(inner),
-        _ => None,
+pub(super) fn placeholder_number(text: &str) -> Option<usize> {
+    text.strip_prefix(['$', '?'])?
+        .parse()
+        .ok()
+        .filter(|n| (1..=MAX_PARAMS).contains(n))
+}
+
+fn number_of(numbers: &Numbers, at: Location, text: &str) -> Option<usize> {
+    match numbers.get(&at) {
+        Some(&n) => Some(n).filter(|n| (1..=MAX_PARAMS).contains(n)),
+        None => placeholder_number(text),
     }
+}
+
+fn placeholder_indexes(placeholders: &[(Location, String)], numbers: &Numbers) -> Vec<usize> {
+    let mut found: Vec<usize> = placeholders
+        .iter()
+        .filter_map(|(at, text)| number_of(numbers, *at, text))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 fn target_column(name: &ObjectName, dialect: SqlDialect) -> String {
@@ -395,6 +412,17 @@ fn is_comparison(op: &BinaryOperator) -> bool {
 }
 
 impl<'a> Analyzer<'a> {
+    fn param_index(&self, expr: &Expr) -> Option<usize> {
+        match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) => number_of(&self.numbers, value.span.start, text),
+                _ => None,
+            },
+            Expr::Nested(inner) => self.param_index(inner),
+            _ => None,
+        }
+    }
+
     fn param_typed(&self, sql_type: &str) -> Typed {
         from_sql_type(sql_type, self.dialect)
     }
@@ -443,21 +471,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_query(&self, query: &Query, out: &mut Hints) {
-        let mut analyzer = self.clone();
-        if let Some(with) = &query.with {
-            for cte in self.cte_orders.of(with, self.dialect) {
-                analyzer.params_query(&cte.query, out);
-                let mut columns = analyzer
-                    .query_columns(&cte.query)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| vec![Column::unknown("*")]);
-                rename_columns(&mut columns, &cte.alias, self.dialect);
-                analyzer
-                    .virtuals
-                    .insert(fold(&cte.alias.name, self.dialect), columns);
-            }
-        }
+        let analyzer = match &query.with {
+            Some(with) => self
+                .with_ctes(with, |inner, cte| inner.params_query(&cte.query, out))
+                .unwrap_or_else(|never| match never {}),
+            None => self.clone(),
+        };
         analyzer.params_body(&query.body, out);
         match &query.limit_clause {
             Some(LimitClause::LimitOffset { limit, offset, .. }) => {
@@ -696,7 +715,7 @@ impl<'a> Analyzer<'a> {
         if self.dialect != SqlDialect::Postgres {
             return;
         }
-        let Some(index) = placeholder_index(value) else {
+        let Some(index) = self.param_index(value) else {
             return;
         };
         if let Some(col) = self
@@ -712,7 +731,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn hint_stored(&self, value: &Expr, table: &str, column: &str, scope: &Scope, out: &mut Hints) {
-        if let Some(index) = placeholder_index(value) {
+        if let Some(index) = self.param_index(value) {
             return self.hint_column(table, column, index, out);
         }
         let Some(index) = self.shifted_placeholder(value, scope) else {
@@ -735,7 +754,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn hint_int(&self, expr: &Expr, out: &mut Hints) {
-        if let Some(index) = placeholder_index(expr) {
+        if let Some(index) = self.param_index(expr) {
             out.add(index, self.param_typed("BIGINT"), Nullability::Unknown);
         }
     }
@@ -758,10 +777,10 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         out: &mut Hints,
     ) {
-        let Some(index) = placeholder_index(placeholder) else {
+        let Some(index) = self.param_index(placeholder) else {
             return;
         };
-        if placeholder_index(other).is_some() {
+        if self.param_index(other).is_some() {
             return;
         }
         let Ok(mut typed) = self.expr(other, scope);
@@ -794,7 +813,7 @@ impl<'a> Analyzer<'a> {
         let Expr::BinaryOp { left, op, right } = shifted else {
             return None;
         };
-        let (index, interval) = match (op, placeholder_index(left), placeholder_index(right)) {
+        let (index, interval) = match (op, self.param_index(left), self.param_index(right)) {
             (BinaryOperator::Plus | BinaryOperator::Minus, Some(index), None) => (index, right),
             (BinaryOperator::Plus, None, Some(index)) => (index, left),
             _ => return None,
@@ -814,7 +833,7 @@ impl<'a> Analyzer<'a> {
         match (patterns, pattern) {
             (Some(Expr::Array(array)), _) => texts.extend(&array.elem),
             (Some(array), _) => {
-                if let Some(index) = placeholder_index(array) {
+                if let Some(index) = self.param_index(array) {
                     let text = self.param_typed("TEXT");
                     let typed = Typed::new(
                         text.python.map(|python| format!("list[{python}]")),
@@ -827,14 +846,14 @@ impl<'a> Analyzer<'a> {
             (None, _) => texts.push(pattern),
         }
         for operand in texts {
-            if let Some(index) = placeholder_index(operand) {
+            if let Some(index) = self.param_index(operand) {
                 out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
             }
         }
     }
 
     fn hint_array(&self, array: &Expr, element: &Expr, scope: &Scope, out: &mut Hints) {
-        let Some(index) = placeholder_index(array) else {
+        let Some(index) = self.param_index(array) else {
             return;
         };
         if let Ok(Typed {
@@ -861,7 +880,7 @@ impl<'a> Analyzer<'a> {
         out: &mut Hints,
     ) {
         use BinaryOperator::*;
-        let (Some(index), None) = (placeholder_index(placeholder), placeholder_index(other)) else {
+        let (Some(index), None) = (self.param_index(placeholder), self.param_index(other)) else {
             return;
         };
         let Ok(typed) = self.expr(other, scope);
@@ -925,7 +944,7 @@ impl<'a> Analyzer<'a> {
                         self.hint_pair(element, left, false, scope, out);
                     }
                 }
-                if let Some(index) = placeholder_index(left) {
+                if let Some(index) = self.param_index(left) {
                     if let Ok(Typed { sql: Some(sql), .. }) = self.expr(right, scope) {
                         if let Some(element) = array_element(&sql) {
                             out.add(
@@ -942,7 +961,7 @@ impl<'a> Analyzer<'a> {
                 self.hint_operand(right, op, left, false, scope, out);
             }
             Expr::AtTimeZone { time_zone, .. } => {
-                if let Some(index) = placeholder_index(time_zone) {
+                if let Some(index) = self.param_index(time_zone) {
                     out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
                 }
             }
@@ -997,7 +1016,7 @@ impl<'a> Analyzer<'a> {
                 target: InTarget::Subquery(subquery),
                 ..
             } => {
-                if let Some(index) = placeholder_index(expr) {
+                if let Some(index) = self.param_index(expr) {
                     let columns = self.correlated(scope).query_columns(subquery);
                     let columns = columns.unwrap_or_else(|never| match never {});
                     if let Some([column]) = columns.as_deref() {
@@ -1016,7 +1035,7 @@ impl<'a> Analyzer<'a> {
             } => self.hint_like(expr, pattern, *any, out),
             Expr::SimilarTo { expr, pattern, .. } => self.hint_like(expr, pattern, false, out),
             Expr::Cast { expr: inner, .. } => {
-                if let (Some(index), Ok(typed)) = (placeholder_index(inner), self.expr(expr, scope))
+                if let (Some(index), Ok(typed)) = (self.param_index(inner), self.expr(expr, scope))
                 {
                     if is_typed(&typed) {
                         out.add_cast(index, typed);
@@ -1030,11 +1049,11 @@ impl<'a> Analyzer<'a> {
                 substring_for,
                 ..
             } => {
-                if let Some(index) = placeholder_index(text) {
+                if let Some(index) = self.param_index(text) {
                     out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
                 }
                 for bound in [substring_from, substring_for].into_iter().flatten() {
-                    if let Some(index) = placeholder_index(bound) {
+                    if let Some(index) = self.param_index(bound) {
                         out.add(index, self.param_typed("INT"), Nullability::Unknown);
                     }
                 }
@@ -1073,7 +1092,7 @@ impl<'a> Analyzer<'a> {
                             )
                         })
                     });
-                    match placeholder_index(step) {
+                    match self.param_index(step) {
                         Some(index) if temporal => {
                             out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
                         }
@@ -1089,15 +1108,17 @@ impl<'a> Analyzer<'a> {
             }
             if matches!(name.as_str(), "COALESCE" | "IFNULL") {
                 for arg in args.iter().rev().skip(1).flatten() {
-                    if let Some(index) = placeholder_index(arg) {
+                    if let Some(index) = self.param_index(arg) {
                         out.add(index, Typed::default(), Nullability::Nullable);
                     }
                 }
             }
         } else if let Some(types) = info.and_then(|info| info.signature) {
             for (arg, sql_type) in args.iter().zip(types) {
-                if let (Some(index), false) = (arg.and_then(placeholder_index), sql_type.is_empty())
-                {
+                if let (Some(index), false) = (
+                    arg.and_then(|arg| self.param_index(arg)),
+                    sql_type.is_empty(),
+                ) {
                     out.add(index, self.param_typed(sql_type), Nullability::Unknown);
                 }
             }
@@ -1106,7 +1127,7 @@ impl<'a> Analyzer<'a> {
             .function_args(&table_key(function, self.dialect), args.len())
         {
             for (arg, typed) in args.iter().zip(types) {
-                if let Some(index) = arg.and_then(placeholder_index) {
+                if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
                     let typed: Typed = typed.clone().into();
                     if is_typed(&typed) {
                         out.add(index, typed, Nullability::Unknown);

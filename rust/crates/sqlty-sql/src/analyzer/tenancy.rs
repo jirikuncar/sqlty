@@ -29,7 +29,7 @@ struct Pins {
     arcs: HashMap<Node, Vec<Node>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Carried {
     pub(super) pinned: Vec<String>,
     pub(super) unpinned: Vec<Unpinned<(String, String)>>,

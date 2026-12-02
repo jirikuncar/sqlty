@@ -132,7 +132,8 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 `types: { bigint: postgres.BigInt }`. A `table.column` key, such as `"person.address": "Address"`
 for a `jsonb` column of a known shape, types that column wherever a query reads it, through
 aliases, subqueries and CTEs, and wins over its SQL type. The column stays nullable, as
-`Address | null`.
+`Address | null`. A type an override names, declared in the file or imported, is compared
+by its name.
 
 ## Limits
 
