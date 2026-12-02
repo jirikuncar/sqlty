@@ -61,6 +61,9 @@ anything. `None` is reported only for a parameter stored in a `NOT NULL`
 column. SQLite is dynamically typed: with `dialect = "sqlite"` only `None` is
 checked.
 
+The ESLint plugin checks the values interpolated into a query template, with type
+information: see [TypeScript and JavaScript](../../recipes/eslint.md#values-the-parameter-cannot-take).
+
 ## Why is this bad?
 
 The database rejects the value, or compares it in a way that never matches,

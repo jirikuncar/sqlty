@@ -123,7 +123,19 @@ struct Request {
     schema_files: Vec<(String, usize)>,
     #[serde(default)]
     diagnostics: Vec<sqlty_editor::Diagnostic>,
-    typescript: Option<TypeScript>,
+    #[serde(flatten)]
+    asked: Asked,
+}
+
+/// What a host asks of `query` besides the analysis of its SQL.
+#[derive(Default, Deserialize)]
+pub struct Asked {
+    /// The TypeScript types to give columns and parameters.
+    #[serde(default)]
+    pub typescript: Option<TypeScript>,
+    /// Per placeholder, the values a host may send for it.
+    #[serde(default)]
+    pub values: Vec<Vec<Value>>,
 }
 
 fn untitled() -> String {
@@ -249,9 +261,13 @@ pub fn run(request: &str) -> String {
         #[expect(clippy::panic, reason = "the request asks for it")]
         std::panic::panic_any(message);
     }
-    settings
-        .types
-        .extend(request.typescript.iter().flat_map(TypeScript::columns));
+    settings.types.extend(
+        request
+            .asked
+            .typescript
+            .iter()
+            .flat_map(TypeScript::columns),
+    );
     let dialect = settings.dialect.as_deref().unwrap_or(&request.dialect);
     let param_types = settings.param_types;
     let overrides = match TypeOverrides::new(&settings.types, dialect) {
@@ -403,13 +419,7 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
         }
-        SourceOp::Query => query(
-            sql,
-            dialect,
-            options.schema,
-            &rules,
-            request.typescript.as_ref(),
-        ),
+        SourceOp::Query => query(sql, dialect, options.schema, &rules, &request.asked),
         SourceOp::Severities => json!({ "severities": Rule::ALL
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
@@ -672,14 +682,18 @@ fn cached(
 }
 
 /// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
-/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same.
+/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
+/// placeholder in `values`, what a host may send for it: `{"text": ...}` as the server reads it, or
+/// `{"null": true}`; the first one the parameter rejects is a `param-type-mismatch`
+/// diagnostic that names its placeholder as `param`.
 pub fn query(
     sql: &str,
     dialect: &str,
     schema: Option<&SchemaData>,
     rules: &RuleConfig,
-    typescript: Option<&TypeScript>,
+    asked: &Asked,
 ) -> Value {
+    let (typescript, values) = (asked.typescript.as_ref(), &asked.values);
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
     let parsed = parse(sql, routed);
@@ -722,6 +736,24 @@ pub fn query(
             diagnostic(found.rule, found.message, span, found.replacement)
         })
         .collect();
+    let postgres = routed.parse() == Ok(analyzer::SqlDialect::Postgres);
+    for (param, sent) in params.iter().zip(values) {
+        if let Some(message) = sent
+            .iter()
+            .find_map(|value| rejected_value(param, value, postgres))
+        {
+            let label = format!("parameter {}", param.index);
+            if let Some(mut found) = diagnostic(
+                Rule::ParamTypeMismatch,
+                format!("{label} {message}"),
+                0..sql.len(),
+                None,
+            ) {
+                found["param"] = json!(param.index);
+                diagnostics.push(found);
+            }
+        }
+    }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(
@@ -762,6 +794,28 @@ pub fn query(
         }).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
     })
+}
+
+fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Option<String> {
+    if value["null"] == true {
+        return (param.nullability == Nullability::NonNull)
+            .then(|| "is not nullable, got null".to_string());
+    }
+    let text = value["text"].as_str().filter(|_| postgres && !param.cast)?;
+    let sql_type = param.sql_type.as_deref().unwrap_or_default();
+    let spelled = || sqlty_python::unparse::repr_str(text);
+    if matches!(sql_type, "JSON" | "JSONB") {
+        return serde_json::from_str::<serde::de::IgnoredAny>(text)
+            .is_err()
+            .then(|| format!("is {}, which is not valid JSON", spelled()));
+    }
+    let literal = text.trim_start();
+    if sql_type.starts_with("ARRAY<")
+        && !(literal.starts_with('{') || literal.starts_with('[') && literal.contains("]={"))
+    {
+        return Some(format!("is {}, which is no array literal", spelled()));
+    }
+    check::rejected_text(param, text)
 }
 
 fn json_shape(shape: &JsonShape) -> Value {

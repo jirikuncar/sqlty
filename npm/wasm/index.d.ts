@@ -51,6 +51,8 @@ export type QueryRequest = Omit<Source, "source"> & {
   sql: string;
   schema_key?: string;
   typescript?: { driver?: "pg" | "postgres"; types?: Record<string, string> };
+  /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
+  values?: ({ text: string } | { null: true })[][];
 };
 /** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
@@ -147,7 +149,8 @@ export type QueryAnswer = {
   returns_rows: boolean;
   columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
-  diagnostics: Omit<Diagnostic, "line">[];
+  /** A `param-type-mismatch` names the placeholder of the value as `param`. */
+  diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
 };
 
 export type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";
