@@ -302,7 +302,7 @@ pub(crate) fn with_imports(before: &str, source: &str) -> String {
             let first = tokens
                 .get(1)
                 .map_or("", |token| &source[token.span.clone()]);
-            let start = scan.lines.line(tokens[0].span.start);
+            let start = scan.lines.line_at(tokens[0].span.start);
             (from, first.to_string(), start..end_line(&scan, statement))
         })
         .collect();
@@ -373,7 +373,7 @@ fn statements<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
 
 fn end_line(scan: &Scan, statement: Range<usize>) -> usize {
     let span = &scan.tokens[statement.end - 1].span;
-    scan.lines.line(span.end - 1)
+    scan.lines.line_at(span.end - 1)
 }
 
 fn is_import(source: &str, tokens: &[Token], future: bool) -> bool {

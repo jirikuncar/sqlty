@@ -180,7 +180,7 @@ struct At {
 
 impl At {
     fn new(scan: &Scan, span: Range<usize>) -> Self {
-        Self::at_line(scan.lines.line(span.start), span)
+        Self::at_line(scan.lines.line_at(span.start), span)
     }
 
     fn at_line(line: usize, span: Range<usize>) -> Self {
@@ -346,7 +346,7 @@ impl Checker<'_> {
 
     fn wrapped_call(&mut self, call: &Call) {
         let scan = self.scan;
-        let line = scan.lines.line(call.span.start);
+        let line = scan.lines.line_at(call.span.start);
         let Some(sql_content) = call.content(scan.source()) else {
             self.unchecked_argument(call, &At::at_line(line, call.span.clone()));
             return;
@@ -445,7 +445,7 @@ impl Checker<'_> {
                     let span = locate(related.span.as_ref()?)?;
                     Some(Related {
                         message: related.message.clone(),
-                        line: self.scan.lines.line(span.start),
+                        line: self.scan.lines.line_at(span.start),
                         span,
                     })
                 })
@@ -816,7 +816,7 @@ pub fn query_sites(
             && !call.is_any(&any_calls)
             && !holds_start(&skipped, &call.span)
         {
-            let line = scan.lines.line(call.span.start);
+            let line = scan.lines.line_at(call.span.start);
             sites.push((line, SiteKind::Skipped(Rule::UncheckedQuery), String::new()));
         }
     }
@@ -853,7 +853,7 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
                 })
             });
             (
-                scan.lines.line(call.span.start),
+                scan.lines.line_at(call.span.start),
                 {
                     let written = call.row_type(source);
                     without_none(written).unwrap_or(written).to_string()

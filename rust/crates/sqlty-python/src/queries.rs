@@ -27,7 +27,7 @@ use sqlty_sql::analyzer::{
 
 use crate::checker::{star_finding, unparsed_message};
 use crate::diagnostic::{Diagnostic, Related};
-use crate::lines::Lines;
+use crate::lines::LineIndex;
 pub use crate::options::Format;
 use crate::options::Options;
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
@@ -265,7 +265,7 @@ pub fn check_queries(
         None => (options.dialect.name(), None),
     };
     let mut found = Vec::new();
-    let lines = Lines::new(source);
+    let lines = LineIndex::new(source);
     let mut report =
         |rule: Rule, message: String, span: Range<usize>, related: Vec<(Range<usize>, String)>| {
             if rules.is_enabled(rule) {
@@ -273,14 +273,14 @@ pub fn check_queries(
                     rule,
                     message,
                     severity: rules.severity(rule),
-                    line: lines.line(span.start),
+                    line: lines.line_at(span.start),
                     span,
                     fix: Vec::new(),
                     related: related
                         .into_iter()
                         .map(|(span, message)| Related {
                             message,
-                            line: lines.line(span.start),
+                            line: lines.line_at(span.start),
                             span,
                         })
                         .collect(),

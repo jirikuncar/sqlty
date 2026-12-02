@@ -11,8 +11,9 @@ use ruff_python_parser::{lexer, Mode};
 
 use crate::chars::is_word;
 use crate::diagnostic::{Diagnostic, Reported};
-use crate::lines::Lines;
+use crate::lines::LineIndex;
 use crate::rules::{Rule, RuleConfig};
+use crate::scopes::Lines;
 use crate::types::symbols::Source;
 
 /// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment, or `-- sqlty: ignore` in a
@@ -182,11 +183,11 @@ fn is_comment(row: &[u8]) -> bool {
 }
 
 fn statement_ends(text: &str, statements: &[Range<usize>]) -> HashMap<usize, usize> {
-    let lines = Lines::new(text);
+    let lines = LineIndex::new(text);
     let mut last: HashMap<usize, usize> = HashMap::new();
     for statement in statements {
-        let first = lines.line(statement.start);
-        let end = lines.line(statement.end.saturating_sub(1).max(statement.start));
+        let first = lines.line_at(statement.start);
+        let end = lines.line_at(statement.end.saturating_sub(1).max(statement.start));
         let entry = last.entry(first).or_insert(end);
         *entry = (*entry).max(end);
     }
