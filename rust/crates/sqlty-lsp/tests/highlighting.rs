@@ -190,3 +190,19 @@ fn a_typescript_template_is_colored_and_its_interpolations_are_not() {
     );
     client.shutdown();
 }
+
+#[test]
+fn a_typescript_file_is_not_colored_when_its_language_is_not_listed() {
+    let options = json!({"completion": {"enable": false}, "definition": {"enable": false},
+                         "highlighting": {"languages": ["python"]}});
+    let mut client = Client::with(&json!({}), &options, Some(SCHEMA));
+    let uri = "file:///work/q.ts";
+    client.open_as(uri, "typescript", "sql`SELECT name FROM users`;\n");
+    client.notification("textDocument/publishDiagnostics");
+    let tokens = client.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument": {"uri": uri}}),
+    );
+    assert_eq!(tokens, serde_json::Value::Null);
+    client.shutdown();
+}
