@@ -86,7 +86,7 @@ CREATE TABLE four (id int);
 SELECT pg_catalog.set_config('search_path', '', false);
 CREATE TABLE five (id int);
 SET search_path TO app;
-SET statement_timeout = 0;
+SET application_name = 'sqlty';
 CREATE TABLE six (id int);
 SET search_path FROM CURRENT;
 CREATE TABLE seven (id int);
