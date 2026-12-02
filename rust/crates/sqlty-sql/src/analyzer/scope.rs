@@ -19,7 +19,7 @@ use super::dialect::SqlDialect;
 use super::memo::SubqueryMemo;
 use super::names::{alias_name, object_name, table_key};
 use super::nullability::Nullability;
-use super::query::{rename_columns, Analyzer, Column};
+use super::query::{rename_columns, Analyzer, Column, Memo, TypedScope};
 use super::table_functions::table_args;
 use super::tenancy::Carried;
 use super::typed::Typed;
@@ -625,8 +625,35 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
+        let at = from.as_ptr() as usize;
+        let memo = self.memo.as_ref().filter(|_| !from.is_empty());
+        if let Some(Memo::Replay(typed)) = memo {
+            if let Some(typed) = typed.scope.get().filter(|typed| typed.from == at) {
+                let mut analyzer = self.clone();
+                analyzer.memo = None;
+                analyzer.merged = Rc::clone(&typed.merged);
+                analyzer.virtuals = typed.virtuals.clone();
+                return Ok((analyzer, typed.scope.clone()));
+            }
+        }
+        let (analyzer, scope) = self.scope_built(from)?;
+        if let Some(Memo::Record(typed)) = memo {
+            if typed.scope.get().is_none() {
+                let _ = typed.scope.set(TypedScope {
+                    from: at,
+                    merged: Rc::clone(&analyzer.merged),
+                    virtuals: analyzer.virtuals.clone(),
+                    scope: scope.clone(),
+                });
+            }
+        }
+        Ok((analyzer, scope))
+    }
+
+    fn scope_built(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
+        analyzer.memo = None;
         analyzer.merged = merged_columns(from, analyzer.dialect).into();
         let mut scope = Scope::new();
         for factor in relations(from) {
