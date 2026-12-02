@@ -77,7 +77,6 @@
     }
     .step[data-result="clean"] { background: var(--accent); border-color: var(--accent) }
     .step[data-result="hinted"] { background: color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent) }
-    .step[data-result="revealed"] { background: var(--line) }
     .step[aria-current] { outline: 2px solid var(--ink); outline-offset: 2px }
     main {
       max-width: 1120px;
@@ -178,7 +177,6 @@
         <button type="button" class="action primary" data-check>Check</button>
         <button type="button" class="action primary" data-next hidden>Next level</button>
         <button type="button" class="action" data-hint-button disabled>Hint</button>
-        <button type="button" class="action" data-reveal hidden>Show answer</button>
         <span class="keys"><kbd>Tab</kbd> next box <kbd>Enter</kbd> check</span>
       </div>
     </section>

@@ -26,7 +26,6 @@ const view = {
   lesson: $("[data-lesson]"),
   check: $("[data-check]"),
   hintButton: $("[data-hint-button]"),
-  reveal: $("[data-reveal]"),
   next: $("[data-next]"),
   play: $("[data-play]"),
   end: $("[data-end]"),
@@ -38,13 +37,14 @@ const view = {
 const engine = fetch(new URL("../assets/playground/sqlty_wasm.wasm", import.meta.url))
   .then((response) => response.arrayBuffer())
   .then(load);
+engine.catch(() => {});
 let goChecker;
 
 const state = restore();
 let current = Math.min(state.results.findIndex((result) => !result), LEVELS.length - 1);
 if (current < 0) current = LEVELS.length;
 let solved = false;
-let round = {};
+let hinted = false;
 let started = performance.now();
 
 function restore() {
@@ -70,7 +70,7 @@ function render() {
   const level = LEVELS[current];
   solved = false;
   started = performance.now();
-  round = { hinted: false, revealed: false, tries: 0 };
+  hinted = false;
   view.level.textContent = `${current + 1} / ${LEVELS.length}`;
   view.language.textContent = LANGUAGES[level.language];
   view.language.dataset.language = level.language;
@@ -82,7 +82,6 @@ function render() {
   view.next.hidden = true;
   view.check.hidden = false;
   view.hintButton.disabled = true;
-  view.reveal.hidden = true;
   say("");
   slots()[0]?.focus();
 }
@@ -156,17 +155,23 @@ async function judge() {
     slots().find((input) => !input.value.trim())?.focus();
     return;
   }
+  const index = current;
   say("sqlty is checking...", "info");
-  const found = await diagnostics(level, text);
+  let found;
+  try {
+    found = await diagnostics(level, text);
+  } catch (error) {
+    goChecker = undefined;
+    found = { error: `sqlty did not load: ${error}` };
+  }
+  if (index !== current || solved) return;
   if (found.error) return say(found.error, "error");
-  round.tries++;
   if (!found.length) return win(level);
   slots().forEach((input) => input.setAttribute("aria-invalid", "true"));
   const rules = [...new Set(found.map((diagnostic) => diagnostic.rule))];
   say(`Not quite: sqlty reports ${rules.map((rule) => `<code>${escape(rule)}</code>`).join(", ")}.`, "error", true);
   view.hint.innerHTML = found.map((diagnostic) => `<p>${inline(escape(diagnostic.message))}</p>`).join("");
   view.hintButton.disabled = false;
-  view.reveal.hidden = round.tries < 2;
 }
 
 async function diagnostics(level, text) {
@@ -194,8 +199,8 @@ function typescript(sqlty, text) {
 
 function win(level) {
   solved = true;
-  const result = round.revealed ? "revealed" : round.hinted ? "hinted" : "clean";
-  state.results[current] = state.results[current] === "clean" ? "clean" : result;
+  const result = hinted ? "hinted" : "clean";
+  state.results[current] ??= result;
   state.elapsed += performance.now() - started;
   save();
   renderProgress();
@@ -203,16 +208,12 @@ function win(level) {
     input.removeAttribute("aria-invalid");
     input.readOnly = true;
   });
-  say(
-    { clean: "Solved. sqlty agrees.", hinted: "Solved, with a hint.", revealed: "Solved, with the answer shown." }[result],
-    "success",
-  );
+  say(hinted ? "Solved, with a hint." : "Solved. sqlty agrees.", "success");
   view.lesson.innerHTML = inline(level.lesson);
   view.lesson.hidden = false;
   view.hint.hidden = true;
   view.check.hidden = true;
   view.hintButton.disabled = true;
-  view.reveal.hidden = true;
   view.next.hidden = false;
   view.next.textContent = current === LEVELS.length - 1 ? "See your score" : "Next level";
   view.next.focus();
@@ -225,7 +226,7 @@ function finish() {
   const minutes = Math.max(1, Math.round(state.elapsed / 60_000));
   view.summary.innerHTML = `
     <p class="score">${count("clean")} <span>of ${LEVELS.length} without help</span></p>
-    <p>${count("hinted")} with a hint, ${count("revealed")} with the answer shown, in about ${minutes} minute${minutes === 1 ? "" : "s"}.</p>`;
+    <p>${count("hinted")} with a hint, in about ${minutes} minute${minutes === 1 ? "" : "s"}.</p>`;
   view.again.focus();
 }
 
@@ -257,16 +258,8 @@ function highlight(text, language) {
 
 view.check.addEventListener("click", judge);
 view.hintButton.addEventListener("click", () => {
-  round.hinted = true;
+  hinted = true;
   view.hint.hidden = false;
-});
-view.reveal.addEventListener("click", () => {
-  round.revealed = true;
-  slots().forEach((input, index) => {
-    input.value = LEVELS[current].answers[index];
-    fit(input);
-  });
-  judge();
 });
 view.next.addEventListener("click", () => {
   current++;
