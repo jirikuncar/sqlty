@@ -131,6 +131,7 @@ def check(page: Page, url: str) -> None:
 
     embedded(page, url)
     example(page, url)
+    typing_game(page, url)
     offline(page, url)
 
 
@@ -169,6 +170,27 @@ def example(page: Page, url: str) -> None:
     assert page.evaluate("monaco.editor.getEditors().length") == 2
     shared = "import(new URL('../assets/playground/share.js', location.href)).then((m) => m.decode(location.hash.slice(1)))"
     assert page.evaluate(f"{shared}.then((s) => s.source)") == page.evaluate(f"{SOURCE}.getValue()")
+
+
+def typing_game(page: Page, url: str) -> None:
+    page.goto(url.removesuffix("playground/") + "typing-game/")
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    answers = page.evaluate("import('./levels.js').then((m) => m.LEVELS.map((l) => l.answers))")
+    for level, values in enumerate(answers):
+        page.wait_for_selector(f"[data-level]:text-is('{level + 1} / {len(answers)}')")
+        slots = page.locator("[data-code] .slot")
+        for slot in range(slots.count()):
+            slots.nth(slot).fill("bytes")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("[data-status][data-kind=error]", timeout=60_000)
+        for slot, value in enumerate(values):
+            slots.nth(slot).fill(value)
+        page.keyboard.press("Enter")
+        page.wait_for_selector("[data-status][data-kind=success]", timeout=60_000)
+        page.keyboard.press("Enter")
+    page.wait_for_selector("[data-end]:not([hidden])")
+    assert page.inner_text(".score").startswith(f"{len(answers)} "), page.inner_text(".score")
 
 
 def offline(page: Page, url: str) -> None:

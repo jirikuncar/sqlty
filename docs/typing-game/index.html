@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Typing game - SQLTy</title>
+  <meta name="description" content="Guess the type of a SQL result in Python, TypeScript and Go, and let the SQLTy engine judge your answer in the browser.">
+  <link rel="icon" href="../assets/favicon/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/vendor/fonts.css">
+  <style>
+    :root {
+      --bg: #f6f5f1;
+      --panel: #ffffff;
+      --ink: #111111;
+      --muted: #5d6160;
+      --line: #dddcd6;
+      --accent: #008f5d;
+      --accent-ink: #ffffff;
+      --code-bg: #fbfbf9;
+      --error: #b3261e;
+      --hint: #8a5a00;
+      --t-keyword: #7a3eb1;
+      --t-string: #8a5a00;
+      --t-sql: #0b6bcb;
+      --t-type: #008f5d;
+      --t-comment: #80847f;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e0f10;
+        --panel: #17191a;
+        --ink: #e6e6e6;
+        --muted: #9ea3a0;
+        --line: #2b2f2e;
+        --accent: #54ffbd;
+        --accent-ink: #0e0f10;
+        --code-bg: #121414;
+        --error: #ff8a80;
+        --hint: #f2c46b;
+        --t-keyword: #c79bf2;
+        --t-string: #f2c46b;
+        --t-sql: #7cc4ff;
+        --t-type: #54ffbd;
+        --t-comment: #737a76;
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.55 "Inter Variable", system-ui, sans-serif;
+    }
+    code, pre, .slot { font-family: "JetBrains Mono Variable", ui-monospace, monospace }
+    a { color: var(--accent) }
+    header {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header a.brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font-weight: 700 }
+    header img { width: 32px; height: 32px }
+    .dark-only { display: none }
+    @media (prefers-color-scheme: dark) { .dark-only { display: block } .light-only { display: none } }
+    [data-progress] { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap }
+    .step {
+      width: 18px; height: 18px; padding: 0;
+      border: 1.5px solid var(--line); border-radius: 4px;
+      background: transparent; cursor: pointer;
+    }
+    .step[data-result="clean"] { background: var(--accent); border-color: var(--accent) }
+    .step[data-result="hinted"] { background: color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent) }
+    .step[data-result="revealed"] { background: var(--line) }
+    .step[aria-current] { outline: 2px solid var(--ink); outline-offset: 2px }
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr) } }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px }
+    .meta { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 14px }
+    [data-language] {
+      font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+      padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink);
+    }
+    h1 { font-size: 26px; line-height: 1.2; margin: 10px 0 4px }
+    [data-task] { margin: 0 0 16px; color: var(--muted) }
+    p code, li code, [data-status] code { font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--code-bg); border: 1px solid var(--line) }
+    pre {
+      margin: 0;
+      padding: 16px;
+      overflow-x: auto;
+      background: var(--code-bg);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+      tab-size: 4;
+    }
+    .slot {
+      font-size: inherit;
+      color: var(--ink);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      border: 0;
+      border-bottom: 2px solid var(--accent);
+      border-radius: 3px 3px 0 0;
+      padding: 0 4px;
+      margin: 0 1px;
+      outline: none;
+    }
+    .slot:focus { background: color-mix(in srgb, var(--accent) 22%, transparent) }
+    .slot[aria-invalid] { border-bottom-color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent) }
+    .slot[readonly] { background: transparent; border-bottom-style: dotted }
+    .t-keyword { color: var(--t-keyword) }
+    .t-string { color: var(--t-string) }
+    .t-sql { color: var(--t-sql); font-weight: 600 }
+    .t-type { color: var(--t-type) }
+    .t-comment { color: var(--t-comment); font-style: italic }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; align-items: center }
+    button.action {
+      font: inherit; font-size: 15px; font-weight: 600;
+      padding: 8px 16px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    }
+    button.action.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
+    button.action:disabled { opacity: .45; cursor: default }
+    kbd { font: 12px "JetBrains Mono Variable", monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted) }
+    .keys { color: var(--muted); font-size: 13px; margin-left: auto }
+    [data-status] { min-height: 1.6em; margin: 14px 0 0 }
+    [data-status][data-kind="error"] { color: var(--error) }
+    [data-status][data-kind="success"] { color: var(--accent); font-weight: 600 }
+    [data-status][data-kind="info"] { color: var(--muted) }
+    [data-hint], [data-lesson] { margin-top: 12px; padding: 12px 14px; border-radius: 8px; border-left: 3px solid }
+    [data-hint] { border-color: var(--hint); background: color-mix(in srgb, var(--hint) 10%, transparent) }
+    [data-hint] p, [data-lesson] p { margin: 0 }
+    [data-lesson] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent) }
+    aside h2 { font-size: 15px; margin: 0 0 8px }
+    aside pre { font-size: 12px }
+    aside p { color: var(--muted); font-size: 14px; margin: 12px 0 0 }
+    [data-end] { text-align: center; padding: 40px 20px }
+    .score { font-size: 56px; font-weight: 800; margin: 8px 0; line-height: 1 }
+    .score span { font-size: 18px; font-weight: 500; color: var(--muted) }
+    [hidden] { display: none !important }
+  </style>
+  <script type="module" src="game.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="../">
+      <img class="light-only" src="../assets/sqlty-mark-light.svg" alt="">
+      <img class="dark-only" src="../assets/sqlty-mark-dark.svg" alt="">
+      <span>SQLTy typing game</span>
+    </a>
+    <nav data-progress aria-label="Levels"></nav>
+  </header>
+  <main>
+    <section class="card" data-play hidden>
+      <div class="meta"><span data-language></span><span data-level></span></div>
+      <h1 data-title></h1>
+      <p data-task></p>
+      <pre data-code></pre>
+      <p data-status role="status" aria-live="polite"></p>
+      <div data-hint hidden></div>
+      <div data-lesson hidden></div>
+      <div class="actions">
+        <button type="button" class="action primary" data-check>Check</button>
+        <button type="button" class="action primary" data-next hidden>Next level</button>
+        <button type="button" class="action" data-hint-button disabled>Hint</button>
+        <button type="button" class="action" data-reveal hidden>Show answer</button>
+        <span class="keys"><kbd>Tab</kbd> next box <kbd>Enter</kbd> check</span>
+      </div>
+    </section>
+    <section class="card" data-end hidden>
+      <h1>Every query typed</h1>
+      <div data-summary></div>
+      <p>Catch these before they reach production: <a href="../quickstart/">get started with SQLTy</a> or try your own queries in the <a href="../playground/">playground</a>.</p>
+      <div class="actions" style="justify-content: center">
+        <button type="button" class="action primary" data-again>Play again</button>
+      </div>
+    </section>
+    <aside class="card">
+      <h2>Schema</h2>
+      <pre data-schema></pre>
+      <p>Fill each box with the type the driver hands you. The real SQLTy engine, compiled to WebAssembly, checks your answer in this page.</p>
+    </aside>
+  </main>
+</body>
+</html>
