@@ -1,0 +1,152 @@
+# Each crate's modules in layers, top to bottom; a list is a layer of peers.
+# `""` is the crate root (lib.rs). Checked by scripts/check_structure.py.
+
+[crates]
+sqlty-rules = []
+sqlty-sql = ["sqlty-rules"]
+sqlty-python = ["sqlty-rules", "sqlty-sql"]
+sqlty-format = ["sqlty-python", "sqlty-sql"]
+sqlty-project = ["sqlty-format", "sqlty-python", "sqlty-sql"]
+sqlty-lsp = ["sqlty-python", "sqlty-sql"]
+sqlty-cli = ["sqlty-lsp", "sqlty-project", "sqlty-python", "sqlty-rules", "sqlty-sql"]
+sqlty-wasm = ["sqlty-format", "sqlty-python", "sqlty-sql"]
+sqlty-ffi = ["sqlty-project", "sqlty-python", "sqlty-wasm"]
+sqlty-ext = ["sqlty-cli", "sqlty-format", "sqlty-project", "sqlty-python", "sqlty-sql"]
+sqlty-bench = ["sqlty-python", "sqlty-sql"]
+
+[layers]
+sqlty-rules = [""]
+sqlty-format = [""]
+sqlty-wasm = [""]
+sqlty-ffi = [""]
+sqlty-bench = [""]
+sqlty-ext = ["", "cli", "config"]
+sqlty-project = ["", "workspace", "module", "settings", "flags", "disk"]
+sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "complete"]]
+sqlty-lsp = [
+    "",
+    "worker",
+    ["actions", "completion", "definition", "hover", "signature", "highlight"],
+    ["text", "uri"],
+]
+sqlty-sql = [
+    ["", "highlight", "migrations"],
+    ["analyzer/complete", "analyzer/hover", "analyzer/definition", "analyzer/signature_help", "analyzer/suggest"],
+    ["analyzer/result_keys", "analyzer/keywords"],
+    ["analyzer", "analyzer/api", "analyzer/explain", "analyzer/duplicates"],
+    ["analyzer/query", "analyzer/dml", "analyzer/params"],
+    "analyzer/star_expand",
+    [
+        "analyzer/tenancy",
+        "analyzer/fanout",
+        "analyzer/foreign_keys",
+        "analyzer/entities",
+        "analyzer/null_writes",
+        "analyzer/grouping",
+        "analyzer/writes",
+        "analyzer/ctes",
+        "analyzer/arguments",
+    ],
+    [
+        "analyzer/expr",
+        "analyzer/functions",
+        "analyzer/operators",
+        "analyzer/literals",
+        "analyzer/nullability",
+        "analyzer/json",
+        "analyzer/narrowing",
+        "analyzer/memo",
+        "analyzer/references",
+        "analyzer/table_functions",
+        "analyzer/merged_star",
+        "analyzer/scope",
+    ],
+    ["analyzer/resolve", "analyzer/aliases", "analyzer/naming"],
+    [
+        "analyzer/typed",
+        "analyzer/registry",
+        "analyzer/inference",
+        "analyzer/names",
+        "analyzer/tables",
+        "analyzer/hashing",
+        "analyzer/databases",
+    ],
+    "catalog/read",
+    "catalog/loader",
+    ["catalog/alter", "catalog/resolve"],
+    ["catalog/columns", "catalog/policies"],
+    "catalog/lookup",
+    "catalog/index",
+    ["catalog/column_index", "catalog/joins", "catalog/names"],
+    "catalog",
+    [
+        "analyzer/dialect",
+        "analyzer/sql_type",
+        "analyzer/preprocess",
+        "analyzer/input",
+        "analyzer/respell",
+        "analyzer/tokens",
+        "analyzer/text_names",
+        "analyzer/pg_record_functions",
+        "diagnostics",
+        "ddl",
+        "values",
+        "json",
+        "placeholders",
+        "signatures",
+    ],
+]
+sqlty-python = [
+    ["", "check", "fixer", "queries", "migrations", "breaking", "row_types", "json_types", "params", "locate"],
+    ["rows", "rows/json_shape"],
+    ["checker", "templates"],
+    "suppress",
+    "analyses",
+    "calls",
+    "variants",
+    ["module", "facts"],
+    "index",
+    "drivers",
+    "arg_types",
+    "compose",
+    "types",
+    "types/extract",
+    "types/compat",
+    "types/symbols",
+    "types/generic",
+    "types/resolve",
+    "types/info",
+    ["types/pydantic", "types/stdlib", "types/stdlib_table"],
+    "types/ty",
+    ["scopes", "helpers"],
+    "rewriter",
+    "scan",
+    "template",
+    "tokens",
+    "project",
+    "project/walk",
+    ["project/route", "project/glob", "project/modules"],
+    ["options", "rules", "frozen", "unparse", "parse", "utf16", "config", "report", "input", "edit"],
+]
+
+# Expression and query typing recurse into each other (a subquery inside an expression).
+[recursive.sqlty-sql.typing]
+modules = [
+    "analyzer/dml",
+    "analyzer/explain",
+    "analyzer/expr",
+    "analyzer/foreign_keys",
+    "analyzer/functions",
+    "analyzer/json",
+    "analyzer/memo",
+    "analyzer/narrowing",
+    "analyzer/null_writes",
+    "analyzer/nullability",
+    "analyzer/operators",
+    "analyzer/query",
+    "analyzer/resolve",
+    "analyzer/scope",
+    "analyzer/table_functions",
+    "analyzer/tenancy",
+]
+back-edges = ["analyzer/memo -> analyzer/query::query_columns", "analyzer/scope -> analyzer/query::query_columns"]

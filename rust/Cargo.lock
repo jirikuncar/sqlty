@@ -1807,7 +1807,6 @@ dependencies = [
  "ruff_text_size",
  "sqlty-cli",
  "sqlty-format",
- "sqlty-lsp",
  "sqlty-project",
  "sqlty-python",
  "sqlty-sql",

@@ -270,6 +270,10 @@ uv run ruff format .
 uv run ruff check --fix .
 ```
 
+`make structure` checks module layers, call cycles and crate edges of the Rust code
+(AGENTS.md "Structure"); it needs `rustup component add rust-analyzer` and takes about
+a minute and a half, most of it rust-analyzer indexing.
+
 ## Benchmarks
 
 The end-to-end and CodSpeed benchmarks need a release build
