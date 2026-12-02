@@ -190,7 +190,6 @@ const AT = "2024-01-02T03:04:05.000Z";
 export function sent(member, sqlType, driver = "postgres") {
   const type = (sqlType ?? "").replace(/\(.*\)$/, "").trim();
   const [kind, value] = Object.entries(member)[0];
-  const spelled = { string: () => String(value), number: () => String(value), bigint: () => String(value), boolean: () => String(value), date: () => AT };
   if (kind === "null" || (kind === "undefined" && driver === "pg")) return { null: true };
   if (kind === "undefined") return { error: "is undefined, which postgres.js does not send" };
   if (driver === "postgres" && (type === "JSON" || type === "JSONB")) {
@@ -200,7 +199,7 @@ export function sent(member, sqlType, driver = "postgres") {
   if (driver === "postgres" && type === "BOOLEAN") return undefined;
   if (driver === "postgres" && DATES.has(type) && kind === "number") return Number.isNaN(new Date(value).getTime()) ? { error: `is ${value}, which postgres.js cannot read as a date` } : undefined;
   if (driver === "pg" && kind === "date") return { text: "2024-01-02T03:04:05.000+00:00" };
-  return { text: spelled[kind]() };
+  return { text: kind === "date" ? AT : String(value) };
 }
 
 const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/g, '"$1"');

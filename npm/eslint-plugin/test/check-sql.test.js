@@ -268,7 +268,7 @@ tester.run("check-sql", rule, {
 });
 
 const typed = new RuleTester({
-  languageOptions: { parser, parserOptions: { project: "tsconfig.json", tsconfigRootDir: dirname(schema) } },
+  languageOptions: { parser, parserOptions: { project: "tsconfig.json", tsconfigRootDir: dirname(schema), disallowAutomaticSingleRunInference: true } },
 });
 const file = fileURLToPath(new URL("./fixtures/file.ts", import.meta.url));
 const values = "declare const sql: any; declare const n: number; declare const s: string; declare const maybe: number | null;";

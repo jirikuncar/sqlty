@@ -67,7 +67,7 @@ function linted(driver) {
     `declare const sql: any;\n${lines.join("\n")}`,
     {
       files: ["**/*.ts"],
-      languageOptions: { parser, parserOptions: { project: "tsconfig.json", tsconfigRootDir: fixtures } },
+      languageOptions: { parser, parserOptions: { project: "tsconfig.json", tsconfigRootDir: fixtures, disallowAutomaticSingleRunInference: true } },
       plugins: { sqlty: plugin },
       rules: {
         "sqlty/check-sql": [
