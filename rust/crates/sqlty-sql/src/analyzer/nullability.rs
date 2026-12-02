@@ -22,7 +22,7 @@ use super::narrowing::Learned;
 use super::null_writes::has_placeholder;
 use super::operators::operand_type;
 use super::query::Analyzer;
-use super::registry::{lookup, Behavior};
+use super::registry::{lookup, scalar_form, Behavior};
 use super::scope::{table_source, Scope};
 use crate::catalog::fold;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -526,10 +526,9 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
         Expr::Function(func) => {
             let name = function_name(func);
             let args = positional_args(&func.args);
-            let scalar_min_max = matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2;
             let mysql_any_value = dialect == SqlDialect::MySql && name == "ANY_VALUE";
             (func.over.is_none()
-                && !scalar_min_max
+                && !scalar_form(&name, args.len())
                 && !mysql_any_value
                 && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
                     || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate)))

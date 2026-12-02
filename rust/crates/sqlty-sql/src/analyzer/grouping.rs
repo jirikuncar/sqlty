@@ -10,7 +10,7 @@ use super::dialect::SqlDialect;
 use super::functions::{function_name, positional_args};
 use super::names::object_name;
 use super::query::Analyzer;
-use super::registry::lookup;
+use super::registry::{lookup, scalar_form};
 use super::scope::{any_merging_join, Scope, Source};
 use crate::catalog::{fold, SchemaColumn};
 use crate::diagnostics::Rule;
@@ -281,10 +281,8 @@ pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
         return false;
     };
     let name = function_name(func);
-    let scalar_min_max =
-        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
     func.over.is_none()
-        && !scalar_min_max
+        && !scalar_form(&name, positional_args(&func.args).len())
         && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
             || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
 }

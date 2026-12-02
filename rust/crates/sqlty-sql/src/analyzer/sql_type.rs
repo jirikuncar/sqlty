@@ -508,6 +508,10 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
         ("VECTOR", "str"),
         ("HALFVEC", "str"),
         ("SPARSEVEC", "str"),
+        ("GEOMETRY", "str"),
+        ("GEOGRAPHY", "str"),
+        ("BOX2D", "str"),
+        ("BOX3D", "str"),
         ("BPCHAR", "str"),
         ("XML", "str"),
         ("MONEY", "str"),
@@ -708,7 +712,7 @@ pub(super) fn decimal_type(dialect: SqlDialect) -> &'static str {
     }
 }
 
-const POSTGRES_EXTENSION_TYPES: [&str; 8] = [
+const POSTGRES_EXTENSION_TYPES: [&str; 12] = [
     "HSTORE",
     "LTREE",
     "LQUERY",
@@ -717,6 +721,10 @@ const POSTGRES_EXTENSION_TYPES: [&str; 8] = [
     "VECTOR",
     "HALFVEC",
     "SPARSEVEC",
+    "GEOMETRY",
+    "GEOGRAPHY",
+    "BOX2D",
+    "BOX3D",
 ];
 
 fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {

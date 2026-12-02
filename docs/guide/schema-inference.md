@@ -485,8 +485,12 @@ vector`) brings `l2_distance`, `cosine_distance`, `vector_dims`, ...; a `vector`
 or `sparsevec` is the `str` psycopg returns (with pgvector-python 0.5's `register_vector`,
 set `VECTOR = "pgvector.Vector"`, `HALFVEC = "pgvector.HalfVector"` and
 `SPARSEVEC = "pgvector.SparseVector"` in `[tool.sqlty.types]`), and `<->`, `<#>` and `<=>`
-give a `float`. Other
-extensions keep their functions unknown.
+give a `float`. PostGIS (`CREATE EXTENSION postgis`) brings `ST_Area`, `ST_Distance`,
+`ST_Intersects`, `ST_Buffer`, `ST_AsText`, `ST_Extent`, ...; a `geometry`, `geography`,
+`box2d` or `box3d` is the `str` psycopg returns (with `register_shapely`, set
+`GEOMETRY = "shapely.geometry.base.BaseGeometry"`), a function with a geography overload
+returns a geography for a geography argument, and `&&`, `~` and `@` give a `bool`, `<->` a
+`float`. Other extensions keep their functions unknown.
 
 ```toml
 [tool.sqlty]

@@ -1,0 +1,259 @@
+# The PostGIS extension: geometries, geographies, their boxes, and the functions and
+# operators on them. Functions that measure, test or build a shape are typed; set-returning,
+# record-returning and raster functions are not.
+
+[[rule]]
+id = "postgres.postgis.bbox"
+operators = ["PGOverlap", "AndLt", "AndGt", "PGBitwiseShiftLeft", "PGBitwiseShiftRight", "AndLtPipe", "PipeAndGt", "LtLtPipe", "PipeGtGt", "At", "PGRegexMatch", "TildeEq", "Custom:&&&"]
+dialects = ["postgres"]
+extension = "postgis"
+left = ["GEOMETRY"]
+right = ["GEOMETRY"]
+type = "BOOLEAN"
+left-parameter = "GEOMETRY"
+right-parameter = "GEOMETRY"
+reference.postgres = "PostGIS 3.5 Manual, 7.10.1 Bounding Box Operators (&&, &&&, &<, &<|, &>, <<, <<|, >>, @, |&>, |>>, ~, ~= on geometry A, geometry B → boolean)"
+reasoning = "Each compares the bounding boxes of two geometries, true or false, NULL only for a NULL operand."
+
+[[rule]]
+id = "postgres.postgis.bbox-geography"
+operator = "PGOverlap"
+dialects = ["postgres"]
+extension = "postgis"
+left = ["GEOGRAPHY"]
+right = ["GEOGRAPHY"]
+type = "BOOLEAN"
+left-parameter = "GEOGRAPHY"
+right-parameter = "GEOGRAPHY"
+reference.postgres = "PostGIS 3.5 Manual, 7.10.1 Bounding Box Operators (boolean &&( geography A , geography B ))"
+reasoning = "Two geographies' boxes overlap or not, NULL only for a NULL operand."
+
+[[rule]]
+id = "postgres.postgis.distance"
+operators = ["LtDashGt", "Custom:<<->>", "Custom:|=|"]
+dialects = ["postgres"]
+extension = "postgis"
+left = ["GEOMETRY"]
+type = "DOUBLE"
+nullability = "nullable"
+left-parameter = "GEOMETRY"
+right-parameter = "GEOMETRY"
+reference.postgres = "PostGIS 3.5 Manual, 7.10.2 Distance Operators (double precision <->( geometry A , geometry B ), <->( geography A , geography B ), <<->>, |=|)"
+reasoning = "A distance is a `double precision`, NULL when either shape is empty."
+
+[[rule]]
+id = "postgres.postgis.distance-geography"
+operator = "LtDashGt"
+dialects = ["postgres"]
+extension = "postgis"
+left = ["GEOGRAPHY"]
+type = "DOUBLE"
+nullability = "nullable"
+left-parameter = "GEOGRAPHY"
+right-parameter = "GEOGRAPHY"
+reference.postgres = "PostGIS 3.5 Manual, 7.10.2 Distance Operators (double precision <->( geography A , geography B ))"
+reasoning = "A distance between geographies is a `double precision`, NULL when either is empty."
+
+[[rule]]
+id = "postgres.postgis.box-distance"
+operator = "Custom:<#>"
+dialects = ["postgres"]
+extension = "postgis"
+left = ["GEOMETRY"]
+type = "DOUBLE"
+left-parameter = "GEOMETRY"
+right-parameter = "GEOMETRY"
+reference.postgres = "PostGIS 3.5 Manual, 7.10.2 Distance Operators (double precision <#>( geometry A , geometry B ))"
+reasoning = "The distance between two bounding boxes is a `double precision`, NULL only for a NULL operand."
+
+[[function]]
+id = "postgres.postgis.measures"
+functions = ["ST_AREA", "ST_LENGTH", "ST_LENGTH2D", "ST_3DLENGTH", "ST_PERIMETER", "ST_PERIMETER2D", "ST_3DPERIMETER", "ST_LENGTHSPHEROID", "ST_MINIMUMCLEARANCE"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "DOUBLE"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.12 Measurement Functions (float ST_Area(geometry g1), float ST_Length(geometry a_2dlinestring), float ST_Perimeter(geometry g1))"
+reasoning = "An area, length or perimeter is a `double precision`; an empty shape measures 0."
+
+[[function]]
+id = "postgres.postgis.distances"
+functions = ["ST_DISTANCE", "ST_3DDISTANCE", "ST_DISTANCESPHERE", "ST_DISTANCESPHEROID", "ST_MAXDISTANCE", "ST_3DMAXDISTANCE", "ST_HAUSDORFFDISTANCE", "ST_ANGLE", "ST_FRECHETDISTANCE", "ST_AZIMUTH", "ST_LINELOCATEPOINT", "ST_INTERPOLATEPOINT"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "DOUBLE"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.12 Measurement Functions (float ST_Distance(geometry g1, geometry g2), float ST_Azimuth(geometry origin, geometry target), float ST_Angle(geometry point1, geometry point2, geometry point3, geometry point4)); 7.19 Linear Referencing (float8 ST_LineLocatePoint(geometry a_linestring, geometry a_point))"
+reasoning = "A distance, bearing or fraction is a `double precision`, NULL for an empty shape or two equal points."
+
+[[function]]
+id = "postgres.postgis.coordinates"
+functions = ["ST_X", "ST_Y", "ST_Z", "ST_M", "ST_XMIN", "ST_XMAX", "ST_YMIN", "ST_YMAX", "ST_ZMIN", "ST_ZMAX"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "DOUBLE"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (float ST_X(geometry a_point), float ST_Z(geometry a_point)); 7.18 Bounding Box Functions (float ST_XMin(box3d aGeomorBox2DorBox3D))"
+reasoning = "A coordinate is a `double precision`, NULL for an empty point or a missing Z or M."
+
+[[function]]
+id = "postgres.postgis.predicates"
+functions = ["ST_INTERSECTS", "ST_CONTAINS", "ST_CONTAINSPROPERLY", "ST_WITHIN", "ST_COVERS", "ST_COVEREDBY", "ST_CROSSES", "ST_DISJOINT", "ST_EQUALS", "ST_ORDERINGEQUALS", "ST_OVERLAPS", "ST_TOUCHES", "ST_RELATEMATCH", "ST_3DINTERSECTS", "ST_DWITHIN", "ST_DFULLYWITHIN", "ST_3DDWITHIN", "ST_3DDFULLYWITHIN", "ST_POINTINSIDECIRCLE", "ST_ISVALID", "ST_ISEMPTY", "ST_ISSIMPLE", "ST_ISCLOSED", "ST_ISRING", "ST_ISCOLLECTION", "ST_ISPOLYGONCW", "ST_ISPOLYGONCCW", "ST_HASARC", "ST_HASZ", "ST_HASM", "ST_ISVALIDTRAJECTORY", "ST_CPAWITHIN"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "BOOLEAN"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.11 Spatial Relationships (boolean ST_Intersects( geometry geomA , geometry geomB ), boolean ST_DWithin(geometry g1, geometry g2, double precision distance_of_srid)); 7.4 Geometry Accessors (boolean ST_IsEmpty(geometry geomA)); 7.6 Geometry Validation (boolean ST_IsValid(geometry g))"
+reasoning = "Each tests two shapes or one, true or false, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.counts"
+functions = ["ST_SRID", "ST_DIMENSION", "ST_NPOINTS", "ST_NUMGEOMETRIES", "ST_MEMSIZE", "ST_NRINGS", "ST_LINECROSSINGDIRECTION"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "INT"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.7 Spatial Reference System Functions (integer ST_SRID(geometry g1)); 7.4 Geometry Accessors (integer ST_Dimension(geometry g), integer ST_NPoints(geometry g1), integer ST_NumGeometries(geometry geom))"
+reasoning = "An identifier or a count is an `integer`, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.part-counts"
+functions = ["ST_NUMPOINTS", "ST_NUMINTERIORRINGS", "ST_NUMINTERIORRING", "ST_NUMPATCHES", "ST_NUMCURVES"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "INT"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (integer ST_NumPoints(geometry g1): NULL for other than a LineString; integer ST_NumInteriorRings(geometry a_polygon): NULL for other than a polygon)"
+reasoning = "A count of a part some kinds of geometry lack is an `integer`, NULL for those kinds."
+
+[[function]]
+id = "postgres.postgis.dimensions"
+functions = ["ST_COORDDIM", "ST_NDIMS", "ST_ZMFLAG"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "SMALLINT"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (integer ST_CoordDim(geometry geomA), integer ST_NDims(geometry g1), smallint ST_Zmflag(geometry geomA))"
+reasoning = "PostgreSQL declares these as `smallint`, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.clusters"
+functions = ["ST_CLUSTERDBSCAN", "ST_CLUSTERKMEANS", "ST_CLUSTERINTERSECTINGWIN", "ST_CLUSTERWITHINWIN"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "INT"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.17 Clustering Functions (integer ST_ClusterDBSCAN(geometry winset geom, float8 eps, integer minpoints): NULL for a geometry in no cluster)"
+reasoning = "A cluster number is an `integer`, NULL for noise or an empty geometry."
+
+[[function]]
+id = "postgres.postgis.text"
+functions = ["ST_ASTEXT", "ST_ASEWKT", "ST_ASGEOJSON", "ST_ASHEXEWKB", "ST_ASSVG", "ST_ASLATLONTEXT", "ST_ASENCODEDPOLYLINE", "ST_ASMARC21", "ST_GEOMETRYTYPE", "ST_SUMMARY", "ST_ISVALIDREASON"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "TEXT"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.9 Geometry Output (text ST_AsText(geometry g1), text ST_AsGeoJSON(geometry geom)); 7.4 Geometry Accessors (text ST_GeometryType(geometry g1)); 7.6 Geometry Validation (text ST_IsValidReason(geometry geomA))"
+reasoning = "Each writes a shape or its description as `text`, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.text-nullable"
+functions = ["ST_GEOHASH", "ST_ASKML", "ST_ASGML", "ST_ASX3D", "GEOMETRYTYPE"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "TEXT"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.9 Geometry Output (text ST_GeoHash(geometry geom, integer maxchars=full_precision_of_point), text ST_AsKML(geometry geom), text ST_AsGML(geometry geom)); 7.4 Geometry Accessors (text GeometryType(geometry geomA))"
+reasoning = "These write `text`, NULL for an empty shape or one they cannot write."
+
+[[function]]
+id = "postgres.postgis.binary"
+functions = ["ST_ASBINARY", "ST_ASEWKB"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "BYTEA"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.9.2 Well-Known Binary (WKB) (bytea ST_AsBinary(geometry g1), bytea ST_AsEWKB(geometry g1))"
+reasoning = "Well-known binary is a `bytea`, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.geography-processing"
+functions = ["ST_BUFFER", "ST_CENTROID", "ST_INTERSECTION", "ST_SEGMENTIZE", "ST_SETSRID", "ST_PROJECT", "ST_LINEINTERPOLATEPOINT", "ST_LINEINTERPOLATEPOINTS"]
+dialects = ["postgres"]
+extension = "postgis"
+argument = ["GEOGRAPHY"]
+type = "GEOGRAPHY"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.14 Geometry Processing (geography ST_Buffer(geography g1, float radius_of_buffer_in_meters), geography ST_Centroid(geography g1)); 7.13 Overlay Functions (geography ST_Intersection( geography geogA , geography geogB ))"
+reasoning = "On a geography, these return a geography."
+
+[[function]]
+id = "postgres.postgis.geometry"
+functions = ["ST_BUFFER", "ST_CENTROID", "ST_INTERSECTION", "ST_SEGMENTIZE", "ST_SETSRID", "ST_PROJECT", "ST_LINEINTERPOLATEPOINT", "ST_LINEINTERPOLATEPOINTS", "ST_MAKEPOINT", "ST_MAKEPOINTM", "ST_POINT", "ST_POINTZ", "ST_POINTM", "ST_POINTZM", "ST_MAKEENVELOPE", "ST_TILEENVELOPE", "ST_MAKEPOLYGON", "ST_POLYGON", "ST_LINEFROMMULTIPOINT", "ST_GEOMFROMTEXT", "ST_GEOMETRYFROMTEXT", "ST_GEOMFROMEWKT", "ST_GEOMFROMWKB", "ST_GEOMFROMEWKB", "ST_GEOMFROMGEOJSON", "ST_GEOMFROMGML", "ST_GEOMFROMKML", "ST_GEOMFROMTWKB", "ST_LINEFROMENCODEDPOLYLINE", "ST_TRANSFORM", "ST_ENVELOPE", "ST_BOUNDARY", "ST_BOUNDINGDIAGONAL", "ST_CONVEXHULL", "ST_CONCAVEHULL", "ST_POINTONSURFACE", "ST_DIFFERENCE", "ST_SYMDIFFERENCE", "ST_UNARYUNION", "ST_SIMPLIFY", "ST_SIMPLIFYPRESERVETOPOLOGY", "ST_SIMPLIFYVW", "ST_MAKEVALID", "ST_MULTI", "ST_FORCE2D", "ST_FORCE3D", "ST_FORCE3DZ", "ST_FORCE3DM", "ST_FORCE4D", "ST_FORCECOLLECTION", "ST_FORCERHR", "ST_FORCEPOLYGONCW", "ST_FORCEPOLYGONCCW", "ST_REVERSE", "ST_NORMALIZE", "ST_TRANSLATE", "ST_SCALE", "ST_ROTATE", "ST_AFFINE", "ST_FLIPCOORDINATES", "ST_SNAPTOGRID", "ST_SNAP", "ST_LINEMERGE", "ST_COLLECTIONEXTRACT", "ST_REMOVEREPEATEDPOINTS", "ST_ADDPOINT", "ST_SETPOINT", "ST_REMOVEPOINT", "ST_CURVETOLINE", "ST_LINETOCURVE", "ST_SPLIT", "ST_OFFSETCURVE", "ST_DELAUNAYTRIANGLES", "ST_CHAIKINSMOOTHING", "ST_REDUCEPRECISION", "ST_ORIENTEDENVELOPE", "ST_MINIMUMBOUNDINGCIRCLE", "ST_SHIFTLONGITUDE", "ST_WRAPX", "ST_POINTS", "ST_ADDMEASURE", "ST_LOCATEALONG", "ST_LOCATEBETWEEN"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "GEOMETRY"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.3 Geometry Constructors (geometry ST_MakePoint(double precision x, double precision y)); 7.8 Geometry Input (geometry ST_GeomFromText(text WKT)); 7.7 Spatial Reference System Functions (geometry ST_Transform(geometry g1, integer srid)); 7.14 Geometry Processing (geometry ST_Buffer(geometry g1, float radius_of_buffer)); 7.5 Geometry Editors; 7.16 Affine Transformations"
+reasoning = "Each builds or changes a shape and returns a geometry, an empty one for empty input, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.geography-closest"
+functions = ["ST_CLOSESTPOINT", "ST_SHORTESTLINE", "ST_LINESUBSTRING"]
+dialects = ["postgres"]
+extension = "postgis"
+argument = ["GEOGRAPHY"]
+type = "GEOGRAPHY"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.12 Measurement Functions (geography ST_ClosestPoint(geography geom1, geography geom2), geography ST_ShortestLine(geography geom1, geography geom2)); 7.19 Linear Referencing (geography ST_LineSubstring(geography a_linestring, float8 startfraction, float8 endfraction))"
+reasoning = "On geographies, these return a geography, NULL when one is empty."
+
+[[function]]
+id = "postgres.postgis.geometry-nullable"
+functions = ["ST_CLOSESTPOINT", "ST_SHORTESTLINE", "ST_LINESUBSTRING", "ST_POINTFROMTEXT", "ST_LINEFROMTEXT", "ST_POLYGONFROMTEXT", "ST_POINTFROMWKB", "ST_LINEFROMWKB", "ST_3DCLOSESTPOINT", "ST_3DSHORTESTLINE", "ST_LONGESTLINE", "ST_3DLONGESTLINE", "ST_STARTPOINT", "ST_ENDPOINT", "ST_POINTN", "ST_GEOMETRYN", "ST_EXTERIORRING", "ST_INTERIORRINGN", "ST_PATCHN", "ST_CURVEN", "ST_GEOMFROMGEOHASH", "ST_POINTFROMGEOHASH", "ST_ASMVTGEOM", "ST_VORONOIPOLYGONS", "ST_VORONOILINES", "ST_GEOMETRICMEDIAN", "ST_UNION", "ST_COLLECT", "ST_MAKELINE", "ST_POLYGONIZE", "ST_MEMUNION"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "GEOMETRY"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (geometry ST_StartPoint(geometry geomA): NULL for other than a line, geometry ST_GeometryN(geometry geomA, integer n)); 7.12 Measurement Functions (geometry ST_ClosestPoint(geometry geom1, geometry geom2)); 7.13 Overlay Functions (geometry ST_Union(geometry set g1field)); 7.3 Geometry Constructors (geometry ST_Collect(geometry set g1field)); 7.8 Geometry Input (geometry ST_PointFromText(text WKT): NULL for WKT of another kind)"
+reasoning = "A geometry, NULL for a part the shape lacks, an empty shape, input of another kind, or an aggregate over no rows."
+
+[[function]]
+id = "postgres.postgis.geography"
+functions = ["ST_GEOGFROMTEXT", "ST_GEOGRAPHYFROMTEXT", "ST_GEOGFROMWKB"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "GEOGRAPHY"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.8 Geometry Input (geography ST_GeogFromText(text EWKT), geography ST_GeogFromWKB(bytea wkb))"
+reasoning = "Reading a geography gives a geography, NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.postgis.box2d"
+functions = ["BOX2D", "ST_EXTENT"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "BOX2D"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box2d Box2D(geometry geom), box2d ST_Extent(geometry set geomfield))"
+reasoning = "A 2D bounding box, NULL for an empty shape or an aggregate over no rows."
+
+[[function]]
+id = "postgres.postgis.make-box2d"
+function = "ST_MAKEBOX2D"
+dialects = ["postgres"]
+extension = "postgis"
+type = "BOX2D"
+nullability = "strict"
+reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box2d ST_MakeBox2D(geometry pointLowLeft, geometry pointUpRight))"
+reasoning = "The box between two points is a `box2d`."
+
+[[function]]
+id = "postgres.postgis.box3d"
+functions = ["BOX3D", "ST_3DEXTENT"]
+dialects = ["postgres"]
+extension = "postgis"
+type = "BOX3D"
+nullability = "nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box3d Box3D(geometry geom), box3d ST_3DExtent(geometry set geomfield))"
+reasoning = "A 3D bounding box, NULL for an empty shape or an aggregate over no rows."
