@@ -78,3 +78,29 @@ WITH deleted_users AS (
 SELECT id::INTEGER, name::TEXT, email::TEXT FROM deleted_users
 -- inferred: tuple[int, str, str]
 ```
+
+## A CTE nested in a set operation branch
+
+A recursive CTE inside another, or a CTE whose `VALUES` branch is united with a
+`SELECT`, read from a branch of a set operation, unites the branch types once: the
+value set of `VALUES (1)` does not survive into the `int` the union gives.
+
+```sql
+WITH RECURSIVE t(j) AS (
+    WITH RECURSIVE s(i) AS (
+        VALUES (1)
+        UNION ALL
+        SELECT i + 1 FROM s WHERE i < 10
+    )
+    SELECT i FROM s
+    UNION ALL
+    SELECT j + 1 FROM t WHERE j < 10
+)
+SELECT * FROM t
+-- columns: j: int (INT)
+```
+
+```sql
+SELECT 1 AS n UNION ALL (WITH s(i) AS (VALUES (1) UNION ALL SELECT 2) SELECT i FROM s)
+-- columns: n: int (None)
+```

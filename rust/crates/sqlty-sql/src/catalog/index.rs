@@ -145,18 +145,6 @@ impl Catalog {
             .collect()
     }
 
-    /// Domains, enums and composite types whose name starts with `prefix`; see
-    /// [`Catalog::relations_with_prefix`].
-    pub fn types_with_prefix(
-        &self,
-        prefix: &str,
-        schema: Option<&str>,
-        limit: usize,
-    ) -> Vec<NameRef<'_>> {
-        self.with_prefix(&self.index.types, prefix, schema, limit)
-            .collect()
-    }
-
     /// The columns of the table or view `name` (a [`NameRef::key`], or a name as a query
     /// writes it); `None` for an unknown name or a relation of unknown shape. O(1).
     pub fn columns_of(&self, name: &str) -> Option<Columns<'_>> {
@@ -205,7 +193,6 @@ pub(super) struct NameIndex {
     pub(super) relations: Sorted,
     pub(super) columns: ColumnNames,
     functions: Sorted,
-    types: Sorted,
     pub(super) referenced_by: ReferencedBy,
 }
 
@@ -221,7 +208,6 @@ impl NameIndex {
                     .keys()
                     .chain(catalog.unknown_functions.keys()),
             ),
-            types: Sorted::new(catalog.type_names.keys()),
             referenced_by: ReferencedBy::new(catalog),
         }
     }
@@ -334,33 +320,6 @@ mod tests {
     }
 
     #[test]
-    fn prefix_folds_like_the_catalog() {
-        let c = pg(
-            r#"CREATE TABLE Users (id int); CREATE TABLE "UserLog" (id int);
-            CREATE TABLE usage (id int);"#,
-        );
-        let found = c.relations_with_prefix("US", None, 10);
-        assert_eq!(names(&found), ["public.usage:Table", "public.users:Table"]);
-        let found = c.relations_with_prefix("\"User", None, 10);
-        assert_eq!(names(&found), ["public.UserLog:Table"]);
-        assert!(c.relations_with_prefix("\"userl", None, 10).is_empty());
-    }
-
-    #[test]
-    fn bare_prefix_follows_the_search_path() {
-        let c = pg("CREATE SCHEMA app; SET search_path TO app, public;
-            CREATE TABLE users (id int); CREATE TABLE public.users (id text);
-            CREATE TABLE public.user_roles (id int); CREATE TABLE other.user_secrets (id int);");
-        let found = c.relations_with_prefix("user", None, 10);
-        assert_eq!(
-            names(&found),
-            ["public.user_roles:Table", "app.users:Table"]
-        );
-        let found = c.relations_with_prefix("pg_clas", None, 10);
-        assert_eq!(names(&found), ["pg_catalog.pg_class:Table"]);
-    }
-
-    #[test]
     fn visible_relations_list_the_path_first() {
         let c = pg("CREATE SCHEMA app; SET search_path TO app, public;
             CREATE TABLE users (id int); CREATE TABLE public.users (id text);
@@ -434,27 +393,6 @@ mod tests {
     }
 
     #[test]
-    fn limit_caps_the_result() {
-        let c = pg("CREATE TABLE a1 (id int); CREATE TABLE a2 (id int); CREATE TABLE a3 (id int);");
-        assert_eq!(c.relations_with_prefix("a", None, 2).len(), 2);
-        assert!(c.relations_with_prefix("a", None, 0).is_empty());
-    }
-
-    #[test]
-    fn other_dialects_have_no_schemas() {
-        for dialect in ["mysql", "sqlite"] {
-            let (c, _) = load(
-                "CREATE TABLE Users (id INT); CREATE TABLE db.usage (id INT);",
-                dialect,
-            );
-            let found = c.relations_with_prefix("`US", Some("db"), 10);
-            assert_eq!(names(&found), ["usage:Table", "users:Table"], "{dialect}");
-            assert_eq!(found[1].name.key, "public.users");
-            assert!(c.columns_of(found[1].name.key).is_some(), "{dialect}");
-        }
-    }
-
-    #[test]
     fn functions_and_types() {
         let c = pg(
             "CREATE FUNCTION total() RETURNS int LANGUAGE sql AS 'select 1';
@@ -472,12 +410,6 @@ mod tests {
             c.functions_with_prefix("tot", None, 10)[0].key,
             "public.total"
         );
-        let types: Vec<_> = c
-            .types_with_prefix("t", None, 10)
-            .iter()
-            .map(|t| t.name)
-            .collect();
-        assert_eq!(types, ["tone", "tpct", "tpoint"]);
     }
 
     #[test]

@@ -1237,12 +1237,4 @@ mod tests {
         assert_eq!(found(&format!("{EVENTS}{USERS}")), expected);
         std::fs::remove_dir_all(&root).expect("removes");
     }
-
-    #[test]
-    fn parses_the_direction_setting() {
-        assert_eq!(Direction::parse("forward"), Direction::Forward);
-        assert_eq!(Direction::parse("both"), Direction::Both);
-        assert_eq!(Direction::parse("nope"), Direction::Both);
-        assert_eq!(Direction::parse("backward").name(), "backward");
-    }
 }

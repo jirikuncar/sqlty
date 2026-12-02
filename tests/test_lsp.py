@@ -274,13 +274,15 @@ def test_a_schema_file_baseline_outside_a_repository(tmp_path: Path) -> None:
     assert server.published() == {}
 
 
-@pytest.mark.parametrize("direction", ["forward", "backward"])
-def test_one_direction(repo: Path, direction: str) -> None:
+@pytest.mark.parametrize(
+    ("direction", "reported"),
+    [("forward", (1, 0)), ("backward", (0, 1)), ("both", (1, 1)), ("nope", (1, 1))],
+)
+def test_one_direction(repo: Path, direction: str, reported: tuple[int, int]) -> None:
     with Server(repo) as server:
         server.start(repo, {"breaking": {"against": "HEAD", "direction": direction}})
         found = server.check(repo / "app" / "new.py", NEW_CODE)
-    forward = sourced(found, "forward")
-    assert (len(forward), len(server.published())) == ((1, 0) if direction == "forward" else (0, 1))
+    assert (len(sourced(found, "forward")), len(server.published())) == reported
 
 
 def test_an_unchanged_schema_is_not_checked_again(repo: Path) -> None:
