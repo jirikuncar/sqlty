@@ -123,8 +123,25 @@ pub(crate) fn repeats_name(sql: &str, styles: Styles) -> bool {
 /// assert_eq!(percent_placeholders("SELECT %s, %(id)s, 5 %% 2"), [7..9, 11..17]);
 /// ```
 pub fn percent_placeholders(sql: &str) -> Vec<std::ops::Range<usize>> {
+    percent_placeholders_in(sql, false)
+}
+
+/// [`percent_placeholders`], where a backslash escapes the next character in a string when
+/// `backslash_escapes` holds (MySQL).
+///
+/// ```
+/// use sqlty_sql::placeholders::percent_placeholders_in;
+///
+/// assert_eq!(percent_placeholders_in(r"SELECT 'O\'s', %s", true), [15..17]);
+/// assert!(percent_placeholders_in(r"SELECT 'O\'s', %s", false).is_empty());
+/// ```
+pub fn percent_placeholders_in(sql: &str, backslash_escapes: bool) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
-    scan(sql, Styles::default(), |at, end, token| {
+    let styles = Styles {
+        backslash_escapes,
+        ..Styles::default()
+    };
+    scan(sql, styles, |at, end, token| {
         if !matches!(token, Token::Percent) {
             found.push(at..end);
         }

@@ -100,11 +100,11 @@ def placeholders(cur: psycopg.Cursor) -> None:
 # psycopg reads only `%s` and `%(name)s`: `$n` and `?` are no placeholders to it. A `$1` in a
 # string, a `%(name)s` used twice and the `?` JSONB operator are fine.
 def foreign_placeholders(cur: psycopg.Cursor, data: str) -> None:
-    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which psycopg does not read: write `%s` or `%(name)s`"
+    # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which psycopg does not read (`$1`, `?`, `:name`)"
     cur.execute("SELECT name FROM users WHERE id = %s AND age = $2", (1, 2))
-    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which psycopg does not read: write `%s` or `%(name)s`"
+    # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which psycopg does not read (`$1`, `?`, `:name`)"
     cur.execute("SELECT name FROM users WHERE id = %s AND age = ?", (1, 2))
-    # error: [param-count-mismatch] "query has `$n` or `?` placeholders, which psycopg does not read: write `%s` or `%(name)s`"
+    # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which psycopg does not read (`$1`, `?`, `:name`)"
     cur.execute("SELECT name FROM users WHERE id = $1", (1,))
     cur.execute("SELECT name FROM users WHERE id = %s AND name <> '$1'", (1,))
     cur.execute("SELECT name FROM users WHERE id = %(id)s OR age = %(id)s", {"id": 1})
