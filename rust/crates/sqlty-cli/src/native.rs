@@ -11,7 +11,7 @@ use std::sync::Arc;
 use sqlty_python::project::Files;
 use sqlty_python::types::stdlib::Version;
 
-use crate::Host;
+use crate::host::Host;
 
 /// Run `sqlty` with the arguments of this process; the exit code.
 pub fn main() -> i32 {

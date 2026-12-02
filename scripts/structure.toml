@@ -22,7 +22,7 @@ sqlty-ffi = [""]
 sqlty-bench = [""]
 sqlty-ext = ["", "cli", "config"]
 sqlty-project = ["", "workspace", "module", "settings", "flags", ["files", "pool"]]
-sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "complete"]]
+sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "complete"], "open", ["args", "output"], "host"]
 sqlty-lsp = [
     "",
     "worker",

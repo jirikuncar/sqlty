@@ -18,10 +18,9 @@ use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
-use crate::{
-    github_annotation, json_diagnostic, pretty, report_unreadable, sarif_log, warn_all, Breaking,
-    Host, Lines, OutputFormat, EXIT_FOUND,
-};
+use crate::args::OutputFormat;
+use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
+use crate::output::{github_annotation, json_diagnostic, pretty, sarif_log, Breaking, Lines};
 
 mod snapshot;
 
