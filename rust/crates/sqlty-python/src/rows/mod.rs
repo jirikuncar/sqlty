@@ -183,7 +183,7 @@ impl Check<'_> {
         };
         let params = crate::types::extract::type_params(node, source);
         let names = ModuleTypes::new(
-            self.source.clone(),
+            Arc::clone(self.source),
             self.settings.index,
             self.settings.module,
         );
@@ -219,6 +219,7 @@ pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
 }
 
 impl<'a> Check<'a> {
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(crate) fn new(
         source: &'a Arc<Source>,
         settings: &'a Settings<'a>,
@@ -420,7 +421,7 @@ fn check_typeddict_inheritance(ctx: &mut Check<'_>, user_queries: &[RowQuery]) {
         for base in &info.bases {
             visit(base, defs, seen, active);
         }
-        seen.insert(name, info.clone());
+        seen.insert(name, Arc::clone(info));
     }
     let mut seen = Dict::new();
     let mut active = HashSet::new();
@@ -735,6 +736,7 @@ struct Structural<'a> {
 }
 
 impl Structural<'_> {
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn diagnostics(
         &self,
         type_name: &str,
@@ -856,6 +858,7 @@ impl Structural<'_> {
         found
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn type_mismatch(
         &self,
         type_name: &str,
@@ -946,7 +949,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
     let resolve = |expr: &Expr| resolver.resolve(expr, &source.text, &NoNames);
     let annotation = |expr: &Expr| Annotation {
         expr: expr.clone(),
-        source: source.text.clone(),
+        source: Arc::clone(&source.text),
     };
     if let Expr::Subscript(sub) = row {
         if resolve(&sub.value).is_some_and(|tp| tp.is(&b.tuple)) {
@@ -970,7 +973,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
                 text: text.to_string(),
                 is_tuple: true,
                 targets,
-                aliases: source.aliases.clone(),
+                aliases: Arc::clone(&source.aliases),
             });
         }
     }
@@ -995,7 +998,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
             Some(resolved),
             annotation(row),
         )],
-        aliases: source.aliases.clone(),
+        aliases: Arc::clone(&source.aliases),
     })
 }
 

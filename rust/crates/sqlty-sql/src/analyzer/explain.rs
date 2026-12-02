@@ -51,7 +51,7 @@ pub fn explain_select(
         dialect,
     );
     let explained = Explained::default();
-    analyzer.explain = Some(explained.clone());
+    analyzer.explain = Some(Rc::clone(&explained));
     analyzer.source = super::api::text_source(&input.source, dialect);
     let columns = analyzer.statement_columns(&stmt).ok()??;
     let items = result_items(&stmt);

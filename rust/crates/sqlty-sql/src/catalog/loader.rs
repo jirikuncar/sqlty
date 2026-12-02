@@ -371,11 +371,12 @@ impl Loader {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn apply(&mut self, op: &Op, force: bool) -> bool {
         if *op.path != self.search_path {
             self.set_search_path(op.path.to_vec());
         }
-        let path = op.path.clone();
+        let path = Arc::clone(&op.path);
         self.at = op.at.clone();
         let blocked = match &op.kind {
             OpKind::Table(create, likes) => !self.create_table(create, likes, &path),
@@ -522,6 +523,7 @@ impl Loader {
         None
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn create_table(
         &mut self,
         create: &CreateTable,
@@ -785,6 +787,7 @@ impl Loader {
         true
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(super) fn foreign_key(
         &self,
         fk: &ForeignKeyConstraint,

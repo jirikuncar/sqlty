@@ -64,6 +64,8 @@ panic_in_result_fn = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 unnested_or_patterns = "warn"
+too_many_lines = "warn"
+clone_on_ref_ptr = "warn"
 
 [workspace.lints.rust]
 missing_docs = "warn"

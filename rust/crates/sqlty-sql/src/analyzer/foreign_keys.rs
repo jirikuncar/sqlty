@@ -412,6 +412,7 @@ impl<'s> Analyzer<'s> {
         true
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn judge_composites<'r>(
         &self,
         group: &Group<'s, 'r>,
@@ -740,6 +741,7 @@ impl<'r, 's> Reader<'r, 's> {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn compare<'g>(
         &self,
         left: &'g Expr,

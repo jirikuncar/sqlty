@@ -578,6 +578,7 @@ impl<'a> Module<'a, '_> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn param_diagnostics(
         &self,
         call: &Call<'_>,
@@ -813,6 +814,7 @@ impl<'a> Module<'a, '_> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn member_params_diagnostics(
         &self,
         name: &str,
@@ -1377,6 +1379,7 @@ fn named_as_wrapper(calls: Vec<(usize, String)>, wrapper: &str) -> Vec<usize> {
 
 /// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
 /// line.
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
         sqlty_sql::regex(

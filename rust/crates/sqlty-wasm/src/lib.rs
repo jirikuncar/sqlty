@@ -153,6 +153,7 @@ fn postgres() -> String {
 /// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy`
 /// apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
 /// `settings` replaces it with a table `config` answered, `extend` applied.
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
     let request: Request = match serde_json::from_str(request) {
@@ -458,6 +459,7 @@ fn settings(config: &str) -> Result<Settings, String> {
 
 const VERSION: (u8, u8) = (3, 14);
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn checked(
     source: &str,
     dialect: &str,
@@ -604,7 +606,7 @@ fn cached(
                 load()?,
             ),
         };
-        let schema = entry.1.clone();
+        let schema = Arc::clone(&entry.1);
         schemas.insert(0, entry);
         schemas.truncate(2);
         Some(schema)

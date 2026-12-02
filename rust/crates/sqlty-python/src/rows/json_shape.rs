@@ -98,7 +98,7 @@ fn head<'e>(node: &'e Expr, ctx: &'e Context<'_>) -> Option<&'e str> {
 fn members(node: &Annotation, ctx: &Context<'_>, depth: usize) -> Vec<Member> {
     let part = |expr: &Expr| Annotation {
         expr: expr.clone(),
-        source: node.source.clone(),
+        source: Arc::clone(&node.source),
     };
     if depth > MAX_DEPTH {
         return vec![Member::Node(node.clone())];
@@ -188,6 +188,7 @@ fn join(path: &str, name: &str) -> String {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check(
     value: &JsonValue,
     node: &Annotation,
@@ -251,6 +252,7 @@ fn scalar_heads(shape: &JsonShape, lax: bool) -> &'static [&'static str] {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check_member(
     shape: &JsonShape,
     built: &str,
@@ -276,7 +278,7 @@ fn check_member(
     );
     let part = |expr: &Expr| Annotation {
         expr: expr.clone(),
-        source: member.source.clone(),
+        source: Arc::clone(&member.source),
     };
     match shape {
         JsonShape::Array(items) => {
@@ -345,10 +347,11 @@ fn mapping_parts(
     }
     Some(Annotation {
         expr: item.clone(),
-        source: member.source.clone(),
+        source: Arc::clone(&member.source),
     })
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check_row_type(
     fields: &[JsonField],
     info: &TypeInfo,

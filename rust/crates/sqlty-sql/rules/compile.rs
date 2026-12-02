@@ -583,6 +583,7 @@ fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]
     dialects.join(", ")
 }
 
+#[allow(clippy::too_many_lines, reason = "split it, never grow it")]
 fn check(def: RuleDef, function: bool, file: &str, tier: u8) -> Result<Rule, String> {
     let fail = |message: String| Err(format!("rule {} ({file}): {message}", def.id));
     if def.id.trim().is_empty() {
@@ -965,6 +966,7 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
         "\n/// The extensions rules require, by bit.\npub(crate) const EXTENSION_NAMES: &[&str] = &{PG_EXTENSIONS:?};"
     );
     out.push_str("\n/// The bit of the SQL type `sql` in an operand predicate; none for a type no rule can name.\n");
+    out.push_str("#[allow(clippy::too_many_lines, reason = \"one arm per SQL type\")]\n");
     out.push_str("fn type_bit(sql: &str) -> u128 {\n    match sql {\n");
     for name in SQL_TYPES {
         let _ = writeln!(out, "        {name:?} => {:#x},", type_bit(name));
@@ -1026,6 +1028,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
     out.push_str(
         "/// The rules of the function `name` (upper case), in the order they are tried.\n",
     );
+    out.push_str("#[allow(clippy::too_many_lines, reason = \"one arm per rule\")]\n");
     out.push_str("pub(crate) fn function_rules(name: &str) -> &'static [FunctionRule] {\n");
     out.push_str("    match name {\n");
     for (name, start, end) in &ranges {

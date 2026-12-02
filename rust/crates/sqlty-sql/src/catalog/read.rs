@@ -129,7 +129,7 @@ impl Reading {
             }
             for kind in read.ops {
                 let op = Op {
-                    path: path.clone(),
+                    path: Arc::clone(path),
                     kind,
                     size,
                     at: at.clone(),
@@ -221,6 +221,7 @@ fn read_batch<'a>(
         .collect()
 }
 
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 fn read_statement(
     stmt: &ddl::Statement,
     dialect: SqlDialect,

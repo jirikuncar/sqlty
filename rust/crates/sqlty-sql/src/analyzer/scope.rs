@@ -624,6 +624,7 @@ impl<'a> Analyzer<'a> {
         inner
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();

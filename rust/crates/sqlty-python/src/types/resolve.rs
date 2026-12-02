@@ -148,7 +148,7 @@ pub struct Resolver<'a> {
 
 fn scalar(name: &str) -> Option<Ty> {
     let b = builtins();
-    let class = |c: &Arc<Class>| Some(Ty::Class(c.clone()));
+    let class = |c: &Arc<Class>| Some(Ty::Class(Arc::clone(c)));
     match name {
         "int" => class(&b.int),
         "float" => class(&b.float),
@@ -170,17 +170,14 @@ fn scalar(name: &str) -> Option<Ty> {
 
 fn typing_generic(name: &str) -> Option<Ty> {
     let b = builtins();
-    Some(Ty::Class(
-        match name {
-            "List" => &b.list,
-            "Dict" => &b.dict,
-            "Set" => &b.set,
-            "FrozenSet" => &b.frozenset,
-            "Tuple" => &b.tuple,
-            _ => return None,
-        }
-        .clone(),
-    ))
+    Some(Ty::Class(Arc::clone(match name {
+        "List" => &b.list,
+        "Dict" => &b.dict,
+        "Set" => &b.set,
+        "FrozenSet" => &b.frozenset,
+        "Tuple" => &b.tuple,
+        _ => return None,
+    })))
 }
 
 fn is_generic(class: &Arc<Class>) -> bool {

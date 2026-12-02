@@ -181,6 +181,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
 /// let found = definition(source, Format::Auto, source.find("u.").unwrap(), "postgres", Some(&schema), Some(schema_sql));
 /// assert_eq!(found, Some(Definition::Query(42..43)));
 /// ```
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub fn definition(
     source: &str,
     format: Format,
@@ -284,6 +285,7 @@ fn is_sqlc(rest: &str) -> bool {
 /// names (`-- sqlty: db=name`, else `unknown-database`): `unparsed-query`, `select-star` and
 /// the name rules, at the name when the analyzer knows where it is written, else at the
 /// statement; without what its `-- sqlty: ignore` comments drop, with their `unused-ignore`.
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn check_queries(
     source: &str,
     format: Format,

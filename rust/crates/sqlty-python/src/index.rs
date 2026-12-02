@@ -301,6 +301,7 @@ impl Builder {
     /// a helper taking its query as `query` and its row type as `row`, see
     /// `[[tool.sqlty.functions]]`. Its definition is read from an indexed module, or from
     /// the first of `roots` holding it.
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub fn register(
         &mut self,
         import_path: &str,
@@ -354,6 +355,7 @@ impl Builder {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn definition(
         &self,
         parts: &[&str],
@@ -365,7 +367,7 @@ impl Builder {
     ) -> Option<Helper> {
         let module = parts.join(".");
         let source = match self.sources().get(&module) {
-            Some(known) => known.source()?.clone(),
+            Some(known) => Arc::clone(known.source()?),
             None => self.module_source(parts, roots)?,
         };
         let wanted: Vec<&str> = [Some(query), row].into_iter().flatten().collect();
@@ -496,7 +498,7 @@ impl Builder {
         let words = words(&names);
         let tree = self.tree.unwrap_or_else(|| {
             Arc::new_cyclic(|this| Tree {
-                this: this.clone(),
+                this: Weak::clone(this),
                 sources: self.added,
                 exports: Mutex::default(),
                 row_types: Mutex::default(),
@@ -522,10 +524,10 @@ impl HelperIndex {
     pub fn fork(&self) -> Builder {
         Builder {
             modules: self.modules.clone(),
-            tree: Some(self.tree.clone()),
+            tree: Some(Arc::clone(&self.tree)),
             added: HashMap::new(),
             version: self.version,
-            read: self.read.clone(),
+            read: Arc::clone(&self.read),
         }
     }
 
@@ -562,7 +564,7 @@ impl HelperIndex {
 
     /// The types and row types of the modules.
     pub fn types(&self) -> Arc<dyn Index> {
-        self.tree.clone()
+        Arc::<Tree>::clone(&self.tree)
     }
 
     /// The helper `name` (maybe `Class.method`) of `module`, following the names the module
@@ -632,11 +634,11 @@ impl HelperIndex {
 impl Tree {
     fn reexports(&self, module: &str, source: &Source) -> Arc<Functions> {
         if let Some(found) = lock(&self.exports).get(module) {
-            return found.clone();
+            return Arc::clone(found);
         }
         let name = source.module.as_deref().unwrap_or(module);
         let exports = Arc::new(imports_of(&source.entries, Some(name)).0);
-        lock(&self.exports).insert(module.to_string(), exports.clone());
+        lock(&self.exports).insert(module.to_string(), Arc::clone(&exports));
         exports
     }
 
@@ -661,11 +663,11 @@ impl Tree {
             known.unwrap_or_else(|| {
                 let index: Option<Arc<dyn Index>> = self.this.upgrade().map(|this| this as _);
                 let names = Arc::new(ModuleTypes::new(
-                    source.clone(),
+                    Arc::clone(source),
                     index.as_ref(),
                     Some(module),
                 ));
-                lock(&self.names_of).insert(module.to_string(), names.clone());
+                lock(&self.names_of).insert(module.to_string(), Arc::clone(&names));
                 names
             })
         };
@@ -732,7 +734,7 @@ impl Tree {
             Some(module),
         ));
         drop(busy);
-        lock(&self.row_types).insert(module.to_string(), defs.clone());
+        lock(&self.row_types).insert(module.to_string(), Arc::clone(&defs));
         defs
     }
 
@@ -750,7 +752,7 @@ impl Tree {
         let defs = self.definitions(module, source);
         if let Some(info) = defs.get(name) {
             return Some(RowType {
-                info: info.clone(),
+                info: Arc::clone(info),
                 defs,
             });
         }

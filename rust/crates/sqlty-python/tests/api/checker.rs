@@ -1,6 +1,7 @@
 use crate::common::*;
 use sqlty_python::checker::query_sites;
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check_source(
     source: &str,
     dialect: &str,

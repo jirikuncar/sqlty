@@ -694,7 +694,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     fn module(&mut self, source: &'a Source) -> Rc<Module<'a>> {
         let key = std::ptr::from_ref(source);
         if let Some(found) = self.modules.get(&key) {
-            return found.clone();
+            return Rc::clone(found);
         }
         let frame = Frame::new(source, Follow::Constants, &[], &[]);
         let mut tests = Tests {
@@ -721,7 +721,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 returns_guarded: false,
             })),
         });
-        self.modules.insert(key, module.clone());
+        self.modules.insert(key, Rc::clone(&module));
         module
     }
 
@@ -771,16 +771,17 @@ impl<'a, 'r> Walk<'a, 'r> {
             .iter()
             .filter_map(|path| match path.conds.get(&key) {
                 Some((known, _)) => (*known == outcome).then(|| path.clone()),
-                None => Some(path.assume(&key, outcome, reads.clone())),
+                None => Some(path.assume(&key, outcome, Rc::clone(&reads))),
             })
             .collect()
     }
 
     fn bound_names(&mut self, node: Node<'a>) -> Rc<HashSet<String>> {
-        self.bound
-            .entry(node.id())
-            .or_insert_with(|| Rc::new(Own::of(&[node]).changed_names()))
-            .clone()
+        Rc::clone(
+            self.bound
+                .entry(node.id())
+                .or_insert_with(|| Rc::new(Own::of(&[node]).changed_names())),
+        )
     }
 
     fn touched(&mut self, frame: &Frame<'a>, node: Node<'a>) -> bool {
@@ -795,6 +796,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         })
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn block(
         &mut self,
         frame: &Frame<'a>,
@@ -817,6 +819,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     }
 
     #[expect(clippy::expect_used, reason = "a block holding the target stops at it")]
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn enter(
         &mut self,
         frame: &Frame<'a>,
@@ -877,6 +880,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             .expect("a block holding the target stops at it")
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn statement(
         &mut self,
         frame: &Frame<'a>,
@@ -988,6 +992,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         Ok(blocks)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn assign(
         &mut self,
         frame: &Frame<'a>,
@@ -1270,7 +1275,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
         let module = self.module(frame.source);
         if let Some(value) = compose::constant(frame.source, name) {
-            let constants = module.frame.clone();
+            let constants = Rc::clone(&module.frame);
             return self.values(Operand::Expr(value), path, &constants);
         }
         self.resolved(name, path, frame)
@@ -1294,7 +1299,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     ) -> Walked<'a, Vec<Taken<'a>>> {
         let resolve = self.resolve.ok_or(Halt::Dynamic)?;
         let (source, value) = resolve(frame.source, dotted).ok_or(Halt::Dynamic)?;
-        let constants = self.module(source).frame.clone();
+        let constants = Rc::clone(&self.module(source).frame);
         self.values(Operand::Expr(value), path, &constants)
     }
 
@@ -1406,6 +1411,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn returns(
         &mut self,
         function: &'a StmtFunctionDef,
@@ -1453,7 +1459,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         read.sort_unstable();
         let mut entries: Vec<(Path<'a>, Lines, Path<'a>)> =
             vec![(Path::default(), Lines::new(), path.clone())];
-        let constants = self.module(frame.source).frame.clone();
+        let constants = Rc::clone(&self.module(frame.source).frame);
         for name in read {
             let annotation = callee
                 .params
@@ -1620,6 +1626,7 @@ fn strings(pattern: &Pattern, source: &str) -> Option<HashSet<String>> {
 /// `query_variants`: the queries `query`, an argument of the call at `call`, takes on the
 /// paths reaching it; `stack` are the functions and classes around the call, outermost
 /// first. `None` where Python computes something the model of [`compose`] does not.
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub fn query_variants<'a>(
     source: &'a Source,
     stack: &[Scope<'a>],

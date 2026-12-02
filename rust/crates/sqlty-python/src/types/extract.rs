@@ -889,8 +889,8 @@ pub fn extract_type_definitions(
     module: Option<&str>,
 ) -> Dict<Arc<TypeInfo>> {
     let aliases = &source.aliases;
-    let text: Arc<str> = source.text.clone();
-    let names = ModuleTypes::new(source.clone(), index, module);
+    let text: Arc<str> = Arc::clone(&source.text);
+    let names = ModuleTypes::new(Arc::clone(source), index, module);
 
     let mut classes: Vec<ClassNode<'_>> = source
         .classes()
@@ -954,9 +954,9 @@ pub fn extract_type_definitions(
     let mut bases: HashMap<String, Arc<TypeInfo>> = HashMap::new();
     for (name, info) in &imported_bases {
         if info.kind == Kind::TypedDict {
-            typeddicts.insert((*name).to_string(), info.clone());
+            typeddicts.insert((*name).to_string(), Arc::clone(info));
         } else {
-            bases.insert((*name).to_string(), info.clone());
+            bases.insert((*name).to_string(), Arc::clone(info));
         }
     }
     let mut imported: HashMap<String, Vec<Arc<TypeInfo>>> = HashMap::new();
@@ -1034,7 +1034,7 @@ pub fn extract_type_definitions(
             allows_extra: kind == Kind::Protocol,
             lax: BTreeSet::new(),
             annotations: Dict::new(),
-            aliases: aliases.clone(),
+            aliases: Arc::clone(aliases),
             module: module.map(str::to_string),
             coerced: None,
             type_params: node.type_params.clone(),
@@ -1072,7 +1072,7 @@ pub fn extract_type_definitions(
                     name,
                     Annotation {
                         expr: unwrap_qualifiers(annotation, aliases).0.clone(),
-                        source: text.clone(),
+                        source: Arc::clone(&text),
                     },
                 );
             }
@@ -1084,7 +1084,7 @@ pub fn extract_type_definitions(
                     .get(p.name.as_str())
                     .is_some_and(|base| Arc::ptr_eq(base, p))
                 {
-                    vec![p.clone()]
+                    vec![Arc::clone(p)]
                 } else {
                     imported.get(&p.name).cloned().unwrap_or_default()
                 }
@@ -1146,9 +1146,9 @@ pub fn extract_type_definitions(
         let info = Arc::new(info);
         imported.insert(info.name.clone(), inherited);
         if kind == Kind::TypedDict {
-            typeddicts.insert(info.name.clone(), info.clone());
+            typeddicts.insert(info.name.clone(), Arc::clone(&info));
         } else {
-            bases.insert(info.name.clone(), info.clone());
+            bases.insert(info.name.clone(), Arc::clone(&info));
         }
         if has_fields {
             result.insert(info.name.clone(), info);

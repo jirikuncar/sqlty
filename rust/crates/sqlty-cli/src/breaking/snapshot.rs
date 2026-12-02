@@ -158,6 +158,7 @@ pub(crate) fn format_name(format: Format) -> &'static str {
 
 impl Snapshot {
     /// The snapshot at `path`, shown as `shown`, limited to `paths`, named `label`.
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub fn load(
         path: &Path,
         shown: &Path,
@@ -324,11 +325,11 @@ impl Snapshot {
 
     fn schema(&mut self, index: usize) -> Result<Schema, String> {
         if let Some(schema) = self.loaded.get(&index) {
-            return Ok(schema.clone());
+            return Ok(Arc::clone(schema));
         }
         let (sql, dialect, types) = &self.schemas[index];
         let schema = sqlty_project::load_schema(sql, dialect, types)?;
-        self.loaded.insert(index, schema.clone());
+        self.loaded.insert(index, Arc::clone(&schema));
         Ok(schema)
     }
 

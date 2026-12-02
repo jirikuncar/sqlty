@@ -203,6 +203,7 @@ struct Session<'a> {
 }
 
 impl Model {
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn file(&mut self, sql: &str, max_timeout: Option<&str>) -> Vec<Finding> {
         let mut found = Vec::new();
         if is_dump(sql) {
@@ -489,6 +490,7 @@ impl Model {
         parse(stmt)
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn apply(&mut self, stmt: &Statement, likes: &[String]) {
         match stmt {
             Statement::CreateTable(create) => {
@@ -743,6 +745,7 @@ impl Model {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn apply_op(&mut self, table: &str, op: &AlterTableOperation) {
         match op {
             AlterTableOperation::AddColumn { column_def, .. } => {
@@ -1516,6 +1519,7 @@ impl Model {
         self.created.contains(&key(name))
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn judge(&self, stmt: &Statement, report: &mut impl FnMut(Rule, String)) -> Judged {
         match stmt {
             Statement::CreateIndex(index) => self.judge_index(
@@ -1635,6 +1639,7 @@ impl Model {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn judge_op(
         &self,
         table: &str,

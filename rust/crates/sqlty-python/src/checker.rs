@@ -239,6 +239,7 @@ impl Checker<'_> {
         self.report_related(rule, message, at, fix, Vec::new());
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn report_related(
         &mut self,
         rule: Rule,
@@ -1353,6 +1354,7 @@ mod tests {
     use crate::analyses::ANALYZED;
     use sqlty_sql::analyzer::SchemaData;
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn check_source(
         source: &str,
         dialect: &str,

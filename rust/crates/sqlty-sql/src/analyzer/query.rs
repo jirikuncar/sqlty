@@ -691,6 +691,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn projection(
         &self,
         items: &[SelectItem],

@@ -748,6 +748,7 @@ impl Transform {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn transform(
     host: &mut dyn Host,
     common: &Common,
@@ -887,6 +888,7 @@ fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool 
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 fn check(
     host: &mut dyn Host,
     common: &Common,

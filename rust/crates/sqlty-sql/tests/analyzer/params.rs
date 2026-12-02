@@ -172,6 +172,7 @@ fn placeholder_numbers_past_max_params_are_not_parameters() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn rarer_shapes() {
     const MORE: &str = "CREATE TABLE things (x mytype, ip INET);
         CREATE FUNCTION f(x mytype, y INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';";

@@ -343,6 +343,7 @@ impl<'a> Finder<'a, '_> {
         self.push(call, first, query, params, driver, single);
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn push(
         &mut self,
         call: &ExprCall,

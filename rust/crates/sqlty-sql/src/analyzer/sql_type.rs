@@ -63,6 +63,7 @@ pub(super) fn python_type(sql_type: &str, dialect: SqlDialect) -> Option<String>
 
 impl SqlType {
     #[deny(clippy::wildcard_enum_match_arm)]
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(crate) fn of(dt: &DataType, dialect: SqlDialect) -> SqlType {
         let of = |dt: &DataType| SqlType::of(dt, dialect);
         match dt {
@@ -569,6 +570,7 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
     ])
 });
 
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
     let common = match dt {
         DataType::Integer(None) | DataType::Int(None) | DataType::Int4(None) => Some("INT"),

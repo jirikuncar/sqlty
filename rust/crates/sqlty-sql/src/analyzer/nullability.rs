@@ -974,6 +974,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn binary_nullability(
         &self,
         left: &Expr,
@@ -1037,6 +1038,7 @@ impl<'a> Analyzer<'a> {
         any_nullable([of(left), of(right)])
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn substring_nullability(
         &self,
         inner: &Expr,
@@ -1117,6 +1119,7 @@ impl<'a> Analyzer<'a> {
             .map_or(Nullability::Unknown, |col| col.nullability)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn case_nullability(
         &self,
         operand: Option<&Expr>,
@@ -1176,6 +1179,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn function_nullability(
         &self,
         func: &sqlparser::ast::Function,

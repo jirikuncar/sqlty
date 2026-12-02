@@ -656,6 +656,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn hint_rows(
         &self,
         body: &SetExpr,
@@ -730,6 +731,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn hint_stored(&self, value: &Expr, table: &str, column: &str, scope: &Scope, out: &mut Hints) {
         if let Some(index) = self.param_index(value) {
             return self.hint_column(table, column, index, out);
@@ -769,6 +771,7 @@ impl<'a> Analyzer<'a> {
         let _ = expr.visit(&mut walker);
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn hint_pair(
         &self,
         placeholder: &Expr,
@@ -870,6 +873,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn hint_operand(
         &self,
         placeholder: &Expr,
@@ -919,6 +923,7 @@ impl<'a> Analyzer<'a> {
         out.add(index, self.param_typed(sql_type), Nullability::Unknown);
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn expr_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
         match expr {
             Expr::BinaryOp { left, op, right } if is_comparison(op) => {
