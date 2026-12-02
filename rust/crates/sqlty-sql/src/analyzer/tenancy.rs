@@ -13,8 +13,8 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::ast::{conjuncts, strip};
 use super::dml::{assigned_names, written_rows};
-use super::fanout::{conjuncts, strip};
 use super::grouping::has_aggregate;
 use super::names::{object_name, table_key};
 use super::query::{Analyzer, Column};

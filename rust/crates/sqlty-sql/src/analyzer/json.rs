@@ -5,14 +5,14 @@ use sqlparser::ast::{BinaryOperator, DataType, Expr, UnaryOperator, Value};
 use crate::json::{JsonField, JsonShape, JsonValue};
 
 use super::dialect::SqlDialect;
-use super::expr::array_element;
 use super::functions::positional_args;
 use super::memo::{first_column, Reporting};
 use super::names::object_name;
 use super::nullability::Nullability;
-use super::operators::type_base;
 use super::query::{Analyzer, Column};
 use super::scope::Scope;
+use super::sql_type::array_element;
+use super::sql_type::type_base;
 use super::typed::Typed;
 use super::{Inferred, ANY, DECIMAL};
 

@@ -788,6 +788,15 @@ fn sqlite_affinity(name: &str) -> Option<String> {
     )
 }
 
+pub(super) fn array_element(sql_type: &str) -> Option<&str> {
+    let inner = sql_type.strip_prefix("ARRAY<")?;
+    Some(&inner[..inner.rfind('>')?])
+}
+
+pub(super) fn type_base(sql_type: &str) -> &str {
+    sql_type.split(['(', '<']).next().unwrap_or_default().trim()
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod scalar_python_types {

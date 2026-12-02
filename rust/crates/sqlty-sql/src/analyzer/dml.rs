@@ -6,6 +6,7 @@ use sqlparser::ast::{
     SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
 };
 
+use super::ast::selects_into;
 use super::dialect::SqlDialect;
 
 use super::names::{object_name, table_key};
@@ -27,15 +28,6 @@ pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
             body => !selects_into(body),
         },
         _ => returning(stmt).is_some(),
-    }
-}
-
-pub(super) fn selects_into(body: &SetExpr) -> bool {
-    match body {
-        SetExpr::Select(select) => select.into.is_some(),
-        SetExpr::SetOperation { left, .. } => selects_into(left),
-        SetExpr::Query(query) => selects_into(&query.body),
-        _ => false,
     }
 }
 

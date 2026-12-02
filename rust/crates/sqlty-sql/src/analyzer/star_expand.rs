@@ -3,10 +3,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 use sqlparser::ast::{Query, SelectItem, SetExpr, Statement, TableFactor};
 
+use super::ast::leftmost_select;
 use super::dialect::SqlDialect;
 use super::names::object_name;
 use super::preprocess::parse_first;
-use super::query::{leftmost_select, Analyzer};
+use super::query::Analyzer;
 use super::scope::{relation_name, relations, table_source, Scope};
 use super::{SchemaColumn, SchemaData};
 

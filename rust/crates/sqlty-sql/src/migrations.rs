@@ -31,6 +31,7 @@ use sqlparser::ast::{
     TableObject,
 };
 
+use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::fold;
 use crate::ddl::{self, RowEvents, Statement as Raw};
@@ -1200,7 +1201,7 @@ impl Model {
             _ => false,
         };
         let literal = |value: &Expr| matches!(value, Expr::Value(_));
-        conjuncts(selection).any(|expr| match expr {
+        conjuncts(selection).into_iter().any(|expr| match expr {
             Expr::Between { negated: false, .. } => true,
             Expr::BinaryOp {
                 left,
@@ -2292,18 +2293,6 @@ fn blocks_writes(mode: Option<&LockTableMode>) -> bool {
                 | LockTableMode::ShareUpdateExclusive
         )
     )
-}
-
-fn conjuncts(expr: &Expr) -> Box<dyn Iterator<Item = &Expr> + '_> {
-    match expr {
-        Expr::BinaryOp {
-            left,
-            op: BinaryOperator::And,
-            right,
-        } => Box::new(conjuncts(left).chain(conjuncts(right))),
-        Expr::Nested(inner) => conjuncts(inner),
-        _ => Box::new(std::iter::once(expr)),
-    }
 }
 
 struct Backfill {

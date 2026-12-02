@@ -568,7 +568,7 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() || !self.judges_names() {
             return;
         }
-        for term in super::fanout::conjuncts(selection) {
+        for term in super::ast::conjuncts(selection) {
             let (column, constants): (&Expr, Vec<&Expr>) = match term {
                 Expr::BinaryOp {
                     left,
@@ -631,7 +631,7 @@ impl<'a> Analyzer<'a> {
         {
             return None;
         }
-        let kind = super::literals::python_kind(&typed);
+        let kind = super::type_algebra::python_kind(&typed);
         let same = |value: &Value| match value {
             Value::Str(_) => kind == Some("str"),
             Value::Int(_) => kind == Some("int"),
@@ -653,7 +653,7 @@ impl<'a> Analyzer<'a> {
         constants: Vec<Value>,
     ) -> Vec<Value> {
         if self.dialect == SqlDialect::Postgres
-            && sql_type.is_some_and(|sql| super::operators::type_base(sql) == "CHAR")
+            && sql_type.is_some_and(|sql| super::sql_type::type_base(sql) == "CHAR")
         {
             crate::values::unpadded(known, constants)
         } else {

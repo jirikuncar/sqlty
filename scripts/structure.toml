@@ -51,7 +51,6 @@ sqlty-sql = [
         "analyzer/expr",
         "analyzer/functions",
         "analyzer/operators",
-        "analyzer/literals",
         "analyzer/nullability",
         "analyzer/json",
         "analyzer/narrowing",
@@ -64,6 +63,7 @@ sqlty-sql = [
     ["analyzer/resolve", "analyzer/aliases", "analyzer/naming"],
     [
         "analyzer/typed",
+        "analyzer/type_algebra",
         "analyzer/registry",
         "analyzer/inference",
         "analyzer/names",
@@ -80,6 +80,7 @@ sqlty-sql = [
     ["catalog/column_index", "catalog/joins", "catalog/names"],
     "catalog",
     [
+        "analyzer/ast",
         "analyzer/dialect",
         "analyzer/sql_type",
         "analyzer/preprocess",

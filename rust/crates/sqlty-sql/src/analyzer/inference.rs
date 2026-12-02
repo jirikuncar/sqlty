@@ -2,7 +2,7 @@ use sqlparser::ast::{BinaryOperator, UnaryOperator};
 
 use super::dialect::SqlDialect;
 use super::functions::Returns;
-use super::operators::type_base;
+use super::sql_type::type_base;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuleType {

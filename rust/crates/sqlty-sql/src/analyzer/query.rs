@@ -18,34 +18,23 @@ use crate::values;
 use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
+use super::ast::selects_into;
 use super::ctes::CteOrders;
 use super::dialect::SqlDialect;
-use super::dml::{
-    dml_scope, joined_tables, merge_source, returning, selects_into, unmatched_sources,
-};
+use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::explain::Explained;
 use super::expr::is_field_star;
 use super::grouping::grouping_keys;
 use super::json::is_null_literal;
-use super::literals::strip;
 use super::names::{alias_name, column_name, object_name};
 use super::nullability::{Facts, Nullability};
-use super::operators::{common_of, common_type};
 use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
 use super::tenancy::{Carried, TenantSink};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
+use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
-
-pub(super) fn leftmost_select(body: &SetExpr) -> Option<&Select> {
-    match body {
-        SetExpr::Select(select) => Some(select),
-        SetExpr::SetOperation { left, .. } => leftmost_select(left),
-        SetExpr::Query(query) => leftmost_select(&query.body),
-        _ => None,
-    }
-}
 
 /// A result column: name, Python type and SQL type; unknown types are `None`.
 ///
@@ -1110,34 +1099,5 @@ fn names_result_column(key: &Expr, select: &Select) -> bool {
             _ => false,
         }),
         _ => false,
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use sqlparser::ast::Statement;
-
-    use super::super::test_support::statement;
-    use super::*;
-
-    #[test]
-    fn leftmost_select_descends_into_set_operations() {
-        let name = |sql: &str| {
-            let Statement::Query(query) = statement(sql, SqlDialect::Postgres) else {
-                panic!("not a query");
-            };
-            leftmost_select(&query.body).map(|select| select.projection[0].to_string())
-        };
-        assert_eq!(name("SELECT 1 AS a").as_deref(), Some("1 AS a"));
-        assert_eq!(
-            name("SELECT 1 AS a UNION SELECT 2 AS b").as_deref(),
-            Some("1 AS a")
-        );
-        assert_eq!(
-            name("(SELECT 3 AS c) UNION SELECT 2 AS b").as_deref(),
-            Some("3 AS c")
-        );
-        assert_eq!(name("VALUES (1)"), None);
     }
 }

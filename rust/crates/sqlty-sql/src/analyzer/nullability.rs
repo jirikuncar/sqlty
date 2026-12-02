@@ -7,6 +7,7 @@ use sqlparser::ast::{
     TableWithJoins, Value,
 };
 
+use super::ast::{conjuncts, has_placeholder};
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::functions::{arg_list, function_name, positional_args};
@@ -15,15 +16,13 @@ use super::inference::{
     binary_rules, function_rules, typed_by_rule, FunctionNullability, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
-use super::literals::python_kind;
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::narrowing::Learned;
-use super::null_writes::has_placeholder;
-use super::operators::operand_type;
 use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
 use super::scope::{table_source, Scope};
+use super::type_algebra::{operand_type, python_kind};
 use crate::catalog::fold;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -435,22 +434,6 @@ impl Analyzer<'_> {
 }
 
 pub(super) type Matched = (String, Vec<(String, String)>);
-
-fn conjuncts(expr: &Expr) -> Vec<&Expr> {
-    match expr {
-        Expr::Nested(inner) => conjuncts(inner),
-        Expr::BinaryOp {
-            left,
-            op: BinaryOperator::And,
-            right,
-        } => {
-            let mut all = conjuncts(left);
-            all.extend(conjuncts(right));
-            all
-        }
-        other => vec![other],
-    }
-}
 
 fn always_matches(join: &Join, dialect: SqlDialect) -> bool {
     let unconditional = match &join.join_operator {

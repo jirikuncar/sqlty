@@ -169,7 +169,6 @@ sqlty-sql: analyzer/grouping -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/grouping -> analyzer/query: analyzer/query/Column#
 sqlty-sql: analyzer/grouping -> analyzer/query: analyzer/query/position().
 sqlty-sql: analyzer/inference -> analyzer/functions: analyzer/functions/Returns#
-sqlty-sql: analyzer/inference -> analyzer/operators: analyzer/operators/type_base().
 sqlty-sql: analyzer/input -> <root>: regex().
 sqlty-sql: analyzer/json -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/json -> analyzer/query: analyzer/query/Column#
@@ -189,14 +188,12 @@ sqlty-sql: analyzer/merged_star -> <root>: MAX_COLUMNS.
 sqlty-sql: analyzer/merged_star -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/merged_star -> analyzer/query: analyzer/query/Column#
 sqlty-sql: analyzer/merged_star -> analyzer/query: analyzer/query/impl#[Column]is_unknown_star().
-sqlty-sql: analyzer/names -> analyzer/query: analyzer/query/leftmost_select().
 sqlty-sql: analyzer/naming -> analyzer/complete: analyzer/complete/Candidate#
 sqlty-sql: analyzer/naming -> analyzer/complete: analyzer/complete/CandidateKind#
 sqlty-sql: analyzer/naming -> analyzer/complete: analyzer/complete/PLACEHOLDER.
 sqlty-sql: analyzer/naming -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/naming -> analyzer/scope: analyzer/scope/Scope#
 sqlty-sql: analyzer/naming -> highlight: highlight/Highlight#
-sqlty-sql: analyzer/narrowing -> analyzer/fanout: analyzer/fanout/conjuncts().
 sqlty-sql: analyzer/narrowing -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/assigned_values().
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/impl#[`Analyzer<'_>`]listed().
@@ -204,7 +201,6 @@ sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/impl#[`Analyzer<'_
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/written_rows().
 sqlty-sql: analyzer/null_writes -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/null_writes -> analyzer/query: analyzer/query/Column#
-sqlty-sql: analyzer/nullability -> analyzer/null_writes: analyzer/null_writes/has_placeholder().
 sqlty-sql: analyzer/nullability -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/nullability -> analyzer/query: analyzer/query/Column#
 sqlty-sql: analyzer/operators -> analyzer/query: analyzer/query/Analyzer#
@@ -217,7 +213,6 @@ sqlty-sql: analyzer/params -> analyzer/api: analyzer/api/impl#[Parsed]replay_cte
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]param_typed().
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/preprocess -> <root>: regex().
-sqlty-sql: analyzer/preprocess -> analyzer/dml: analyzer/dml/selects_into().
 sqlty-sql: analyzer/query -> <root>: MAX_COLUMNS.
 sqlty-sql: analyzer/query -> analyzer/explain: analyzer/explain/Explained#
 sqlty-sql: analyzer/query -> analyzer/explain: analyzer/explain/impl#[`Analyzer<'_>`]column_rules().
@@ -230,7 +225,6 @@ sqlty-sql: analyzer/resolve -> analyzer/complete: analyzer/complete/impl#[Candid
 sqlty-sql: analyzer/resolve -> analyzer/complete: analyzer/complete/impl#[Candidate]described().
 sqlty-sql: analyzer/resolve -> analyzer/expr: analyzer/expr/impl#[`Analyzer<'a>`]builtin_name().
 sqlty-sql: analyzer/resolve -> analyzer/expr: analyzer/expr/impl#[`Analyzer<'a>`]display_name().
-sqlty-sql: analyzer/resolve -> analyzer/literals: analyzer/literals/value_set().
 sqlty-sql: analyzer/resolve -> analyzer/nullability: analyzer/nullability/Facts#
 sqlty-sql: analyzer/resolve -> analyzer/nullability: analyzer/nullability/Nullability#
 sqlty-sql: analyzer/resolve -> analyzer/nullability: analyzer/nullability/impl#[Nullability]declared().
@@ -284,7 +278,6 @@ sqlty-sql: analyzer/scope -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/star_expand -> <root>: regex().
 sqlty-sql: analyzer/star_expand -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/star_expand -> analyzer/query: analyzer/query/impl#[`Analyzer<'a>`]new().
-sqlty-sql: analyzer/star_expand -> analyzer/query: analyzer/query/leftmost_select().
 sqlty-sql: analyzer/table_functions -> analyzer/grouping: analyzer/grouping/is_aggregate_call().
 sqlty-sql: analyzer/table_functions -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/table_functions -> analyzer/query: analyzer/query/Column#
@@ -301,7 +294,6 @@ sqlty-sql: analyzer/tenancy -> analyzer/query: analyzer/query/Column#
 sqlty-sql: analyzer/tenancy -> analyzer/query: analyzer/query/impl#[Column]is_unknown_star().
 sqlty-sql: analyzer/text_names -> analyzer/names: analyzer/names/ident_name().
 sqlty-sql: analyzer/tokens -> analyzer/star_expand: analyzer/star_expand/is_word().
-sqlty-sql: call cycle across analyzer/literals, analyzer/operators
 sqlty-sql: catalog -> <root>: regex().
 sqlty-sql: catalog -> analyzer/databases: analyzer/databases/Databases#
 sqlty-sql: catalog -> analyzer/inference: analyzer/inference/Extensions#
@@ -369,8 +361,6 @@ sqlty-sql: catalog/loader -> analyzer/query: analyzer/query/Column#
 sqlty-sql: catalog/loader -> analyzer/query: analyzer/query/impl#[Column]unknown().
 sqlty-sql: catalog/loader -> analyzer: analyzer/SkippedObject#
 sqlty-sql: catalog/lookup -> analyzer/query: analyzer/query/Column#
-sqlty-sql: catalog/policies -> analyzer/fanout: analyzer/fanout/conjuncts().
-sqlty-sql: catalog/policies -> analyzer/fanout: analyzer/fanout/strip().
 sqlty-sql: catalog/read -> <root>: regex().
 sqlty-sql: catalog/read -> analyzer: analyzer/SkippedObject#
 sqlty-sql: catalog/resolve -> analyzer/api: analyzer/api/typed().

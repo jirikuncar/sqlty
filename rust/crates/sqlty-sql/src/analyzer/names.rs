@@ -5,8 +5,8 @@ use sqlparser::ast::{AccessExpr, DataType, Expr, Ident, ObjectName, Query, Selec
 
 use crate::catalog::folded;
 
+use super::ast::leftmost_select;
 use super::dialect::SqlDialect;
-use super::query::leftmost_select;
 
 pub(super) fn object_name(name: &ObjectName) -> String {
     name.0

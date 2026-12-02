@@ -9,10 +9,10 @@ use super::dml::returning;
 use super::functions::positional_args;
 use super::inference::RuleRef;
 use super::input::parser_input;
-use super::operators::mysql_date_add;
 use super::preprocess::parse_input;
 use super::query::Analyzer;
 use super::scope::Scope;
+use super::type_algebra::mysql_date_add;
 use super::SchemaData;
 
 /// The rules of a result column: the one that gave its type and the one that gave its
