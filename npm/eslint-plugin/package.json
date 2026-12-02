@@ -35,9 +35,14 @@
     ".": "./index.js",
     "./package.json": "./package.json"
   },
-  "files": ["index.js", "core.js", "types.js"],
+  "files": [
+    "index.js",
+    "core.js",
+    "types.js"
+  ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "test:drivers": "node --test drivers/*.test.js"
   },
   "dependencies": {
     "@sqlty/wasm": "0.10.0"
@@ -48,6 +53,8 @@
   "devDependencies": {
     "@typescript-eslint/parser": "8.74.0",
     "eslint": "10.15.0",
+    "pg": "8.23.1",
+    "postgres": "4.2.0",
     "typescript": "5.9.3"
   },
   "engines": {
