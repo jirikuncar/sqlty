@@ -10,6 +10,7 @@ use sqlparser::ast::{
 use super::ast::{conjuncts, has_placeholder};
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
+use super::facts::{Facts, Learned, Matched};
 use super::functions::{arg_list, function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{
@@ -18,134 +19,31 @@ use super::inference::{
 use super::input::{BOUND, PSYCOPG};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
-use super::narrowing::Learned;
 use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
-use super::scope::{table_source, Scope};
+use super::resolve::{ColumnRef, Resolved};
+use super::scope::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
-use crate::catalog::fold;
+use crate::catalog::{fold, SchemaColumn};
 use crate::column::Nullability;
-use rustc_hash::{FxHashMap, FxHashSet};
-
-#[derive(Clone, Default, PartialEq, Eq)]
-pub(super) struct Facts {
-    null_extended: Rc<Vec<String>>,
-    pub(super) non_null: Rc<FxHashMap<String, FxHashSet<String>>>,
-    pub(super) present: Rc<Vec<String>>,
-    matched: Rc<Vec<Matched>>,
-    pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
-    pub(super) grouped: bool,
-    pub(super) one_group: bool,
-    pub(super) lockstep: bool,
-    rolled_up: Rc<Vec<(String, String)>>,
-    rolled_up_exprs: Rc<FxHashSet<ExprKey>>,
-    pub(super) values: Rc<Vec<super::narrowing::ColumnValues>>,
-    pub(super) null: Rc<Vec<(String, String)>>,
-    pub(super) cases: Rc<Vec<Learned>>,
-}
-
-impl Facts {
-    pub(super) fn join(&mut self, extended: Vec<String>) {
-        Rc::make_mut(&mut self.null_extended).extend(extended);
-    }
-
-    pub(super) fn extensions(&self, reference: &str) -> usize {
-        self.null_extended
-            .iter()
-            .filter(|r| *r == reference)
-            .count()
-    }
-
-    pub(super) fn without_joins(&self) -> Self {
-        Self {
-            null_extended: Rc::default(),
-            ..self.clone()
-        }
-    }
-
-    pub(super) fn join_matched(&mut self, matched: Vec<Matched>) {
-        if !matched.is_empty() {
-            Rc::make_mut(&mut self.matched).extend(matched);
-        }
-    }
-
-    pub(super) fn is_null_extended(&self, reference: &str) -> bool {
-        self.null_extended.iter().any(|r| r == reference)
-            && !self.present.iter().any(|r| r == reference)
-            && !self
-                .matched
-                .iter()
-                .any(|(r, key)| r == reference && key.iter().all(|(r, c)| self.is_non_null(r, c)))
-    }
-
-    pub(super) fn is_non_null(&self, reference: &str, column: &str) -> bool {
-        self.non_null
-            .get(reference)
-            .is_some_and(|columns| columns.contains(column))
-    }
-
-    pub(super) fn contradicts(&self) -> bool {
-        self.null.iter().any(|(r, c)| self.is_non_null(r, c))
-            || self
-                .values
-                .iter()
-                .any(|(r, c, values)| values.is_empty() && self.is_non_null(r, c))
-    }
-
-    pub(super) fn column(
-        &self,
-        reference: &str,
-        column: &str,
-        declared: Nullability,
-    ) -> Nullability {
-        let rolled = self
-            .rolled_up
-            .iter()
-            .any(|(r, c)| r == reference && c == column);
-        if rolled {
-            Nullability::Nullable
-        } else if self.is_non_null(reference, column) {
-            Nullability::NonNull
-        } else if self.is_null_extended(reference) {
-            Nullability::Nullable
-        } else {
-            declared
-        }
-    }
-
-    pub(super) fn without(&mut self, scope: &Scope) {
-        let shadowed = |r: &String| scope.reads(r);
-        fn forget<T: Clone>(list: &mut Rc<Vec<T>>, gone: impl Fn(&T) -> bool) {
-            if list.iter().any(&gone) {
-                Rc::make_mut(list).retain(|item| !gone(item));
-            }
-        }
-        forget(&mut self.null_extended, |r| shadowed(r));
-        if self.non_null.keys().any(&shadowed) {
-            Rc::make_mut(&mut self.non_null).retain(|r, _| !shadowed(r));
-        }
-        forget(&mut self.present, |r| shadowed(r));
-        forget(&mut self.matched, |(r, key)| {
-            shadowed(r) || key.iter().any(|(r, _)| shadowed(r))
-        });
-        forget(&mut self.rolled_up, |(r, _)| shadowed(r));
-        forget(&mut self.values, |(r, _, _)| shadowed(r));
-        forget(&mut self.null, |(r, _)| shadowed(r));
-        self.non_null_exprs = Rc::default();
-        self.rolled_up_exprs = Rc::default();
-        self.cases = Rc::default();
-    }
-
-    fn ungrouped_rows(&self) -> Facts {
-        Facts {
-            rolled_up: Rc::default(),
-            rolled_up_exprs: Rc::default(),
-            ..self.clone()
-        }
-    }
-}
 
 impl Analyzer<'_> {
+    pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nullability {
+        let (table, column) = (&*resolved.table, &*resolved.column);
+        match &resolved.found {
+            ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => Nullability::NonNull,
+            ColumnRef::Schema(SchemaColumn {
+                not_null: false,
+                generated: Some(expr),
+                ..
+            }) => {
+                let scope = Scope::from(vec![Source::named(table.to_string(), table.to_string())]);
+                self.nullability(expr, &scope, &Facts::default())
+            }
+            found => found.nullability(),
+        }
+    }
+
     pub(super) fn null_extended(&self, from: &[TableWithJoins]) -> Vec<String> {
         self.outer_joins(from).0
     }
@@ -412,8 +310,6 @@ impl Analyzer<'_> {
     }
 }
 
-pub(super) type Matched = (String, Vec<(String, String)>);
-
 fn always_matches(join: &Join, dialect: SqlDialect) -> bool {
     let unconditional = match &join.join_operator {
         JoinOperator::Left(constraint) | JoinOperator::LeftOuter(constraint) => {
@@ -582,7 +478,7 @@ fn returns_one_row(query: &Query, dialect: SqlDialect) -> bool {
 impl<'a> Analyzer<'a> {
     pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
-        facts.without(scope);
+        facts.without(|reference| scope.reads(reference));
         let (extended, matched) = self.outer_joins(&select.from);
         facts.join(extended);
         facts.join_matched(matched);

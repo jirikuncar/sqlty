@@ -7,9 +7,9 @@ use sqlparser::ast::{
 use super::ast::has_placeholder;
 use super::dialect::SqlDialect;
 use super::dml::{assigned_values, written_rows};
+use super::facts::Facts;
+use super::facts::Learned;
 use super::names::{object_name, table_key};
-use super::narrowing::Learned;
-use super::nullability::Facts;
 use super::query::Analyzer;
 use super::scope::{table_scope, Scope};
 use crate::column::{Column, Nullability};

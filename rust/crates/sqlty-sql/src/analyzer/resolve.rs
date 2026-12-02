@@ -15,7 +15,6 @@ use crate::signatures::{set_returning, signatures};
 use super::aliases::Named;
 use super::dialect::SqlDialect;
 use super::names::table_key;
-use super::nullability::Facts;
 use super::query::Analyzer;
 use super::scope::{relations, Scope, Source, Table};
 use super::suggest;
@@ -55,7 +54,7 @@ fn sources<'s>(scope: &'s Scope, outer: &'s Scope) -> impl Iterator<Item = &'s S
     scope.iter().chain(outer.iter())
 }
 
-enum ColumnRef<'s, 'c> {
+pub(super) enum ColumnRef<'s, 'c> {
     Virtual { column: &'s Column, local: bool },
     Schema(&'c SchemaColumn),
     System(Typed),
@@ -70,7 +69,7 @@ impl ColumnRef<'_, '_> {
         }
     }
 
-    fn nullability(&self) -> Nullability {
+    pub(super) fn nullability(&self) -> Nullability {
         match self {
             ColumnRef::Virtual { column, .. } => column.nullability,
             ColumnRef::Schema(column) => Nullability::declared(column.not_null),
@@ -83,7 +82,7 @@ pub(super) struct Resolved<'r, 'c> {
     pub(super) reference: Cow<'r, str>,
     pub(super) table: Cow<'r, str>,
     pub(super) column: Cow<'r, str>,
-    found: ColumnRef<'r, 'c>,
+    pub(super) found: ColumnRef<'r, 'c>,
     parts: &'r [Ident],
     ambiguous: bool,
 }
@@ -406,22 +405,6 @@ impl<'a> Analyzer<'a> {
         match self.find_reference(expr, scope)?.found {
             ColumnRef::Schema(column) => column.checked.clone(),
             _ => None,
-        }
-    }
-
-    pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nullability {
-        let (table, column) = (&*resolved.table, &*resolved.column);
-        match &resolved.found {
-            ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => Nullability::NonNull,
-            ColumnRef::Schema(SchemaColumn {
-                not_null: false,
-                generated: Some(expr),
-                ..
-            }) => {
-                let scope = Scope::from(vec![Source::named(table.to_string(), table.to_string())]);
-                self.nullability(expr, &scope, &Facts::default())
-            }
-            found => found.nullability(),
         }
     }
 

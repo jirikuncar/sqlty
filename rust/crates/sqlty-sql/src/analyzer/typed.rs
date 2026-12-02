@@ -8,6 +8,8 @@ use super::{python_type, SqlDialect};
 use crate::column::{Column, Nullability};
 use crate::values::{self, Value};
 
+pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Typed {
     pub(super) python: Option<Rc<str>>,

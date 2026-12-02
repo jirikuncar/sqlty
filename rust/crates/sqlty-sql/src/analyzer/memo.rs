@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use sqlparser::ast::Query;
 
-use super::nullability::Facts;
+use super::facts::Facts;
 use super::query::Analyzer;
 use super::scope::Scope;
 use super::Inferred;

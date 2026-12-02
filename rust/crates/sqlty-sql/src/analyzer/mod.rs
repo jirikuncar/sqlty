@@ -22,8 +22,10 @@ mod duplicates;
 mod entities;
 mod explain;
 mod expr;
+mod facts;
 pub(crate) mod fanout;
 mod foreign_keys;
+mod from_clause;
 mod functions;
 mod grouping;
 mod hashing;
@@ -103,7 +105,7 @@ pub use sql_type::python_types;
 use sql_type::{decimal_type, python_type, ANY, DECIMAL};
 pub use star_expand::expand_star;
 pub use tables::{query_tables, TableRef};
-use typed::Typed;
+use typed::{Inferred, Typed};
 
 pub use crate::catalog::{
     deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Join, NameRef,
@@ -150,5 +152,3 @@ impl SchemaColumn {
 /// of a statement that does not parse and would set keys, `NOT NULL`, defaults or a type, or
 /// `("limit", name)` of what the schema's size limits leave unknown.
 pub type SkippedObject = (&'static str, String);
-
-type Inferred<T> = Result<T, std::convert::Infallible>;
