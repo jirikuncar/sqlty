@@ -44,6 +44,9 @@ export default [
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
 | `enforceType` | `fix` (default) or `suggest` |
 
+The `sqlty.toml` or `pyproject.toml` that `sqlty check` finds for a file gives its schema,
+dialect and rules when the options do not.
+
 A row type can be a type alias or interface of the same file, such as `sql<User[]>`; one
 imported from another file is not checked.
 

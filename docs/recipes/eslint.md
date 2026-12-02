@@ -111,6 +111,11 @@ export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM user
 The options follow [SafeQL](https://safeql.dev/api/)'s, which asks a running
 PostgreSQL to type the same templates.
 
+A repository that also checks Python configures sqlty once: the plugin reads the
+`sqlty.toml` or `pyproject.toml` that `sqlty check` finds for each file, its `schema`,
+`dialect` and `rules` included. The ESLint options win: `schema` or `migrationsDir`
+replaces the configured schema, and `rules` the severities it names.
+
 ## Drivers
 
 The row type is what the driver hands JavaScript, which is not always the SQL type:

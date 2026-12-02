@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
@@ -34,4 +37,26 @@ test("--fix settles on a row type that names an override type", async () => {
     assert.deepEqual(result.messages, [], declared);
     assert.equal(result.output, `${declared}\nexport const a = () => sql<{ pet: Doc[] }>\`SELECT to_json(pets) AS pet FROM pets\`;`);
   }
+});
+
+test("sqlty.toml gives the schema and rules when the options do not", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  fs.mkdirSync(path.join(root, "db/migrations"), { recursive: true });
+  fs.mkdirSync(path.join(root, "src"));
+  fs.writeFileSync(path.join(root, "db/migrations/1.sql"), "CREATE TABLE users (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "db/migrations/2.sql"), "ALTER TABLE users ADD COLUMN name TEXT;");
+  fs.writeFileSync(path.join(root, "db/extra.sql"), "CREATE TABLE pets (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "sqlty.toml"), 'schema = ["db/migrations", "db/*.sql"]\n\n[rules]\nunknown-table = "ignore"\n');
+  const lint = async (options) => {
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", options] } },
+    });
+    const source = "sql<{ name: string | null }>`SELECT name FROM users`; sql<{ nme: unknown }>`SELECT nme FROM pets`; sql<{ x: unknown }>`SELECT x FROM nowhere`;";
+    const [result] = await eslint.lintText(source, { filePath: path.join(root, "src/queries.ts") });
+    return result.messages.map(({ message }) => message);
+  };
+  assert.deepEqual(await lint({}), ["column `nme` does not exist in `pets` [unknown-column]"]);
+  assert.deepEqual(await lint({ rules: { "unknown-column": "ignore", "unknown-table": "error" } }), ["table `nowhere` is not defined in the schema [unknown-table]"]);
 });

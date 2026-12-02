@@ -175,6 +175,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     dialect,
     config: settings.config ?? "",
     typescript: { driver: settings.driver, types: settings.overrides },
+    ...settings.project,
   };
   let answer = engine(request);
   if (answer.need === "schema") {
