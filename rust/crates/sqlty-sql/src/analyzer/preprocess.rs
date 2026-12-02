@@ -9,12 +9,11 @@ use sqlparser::ast::{
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
-use sqlparser::tokenizer::{Token, Tokenizer};
+use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::dialect::SqlDialect;
 use super::dml::selects_into;
 use super::input::{iso_types, parser_input};
-use super::params::placeholder_index;
 use super::text_names::{line_starts, offset};
 
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
@@ -53,7 +52,7 @@ pub(super) fn parse(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
 
 pub(super) struct Read {
     pub(super) stmts: Vec<Statement>,
-    pub(super) placeholders: Vec<usize>,
+    pub(super) placeholders: Vec<(Location, String)>,
 }
 
 pub(super) fn parse_placeholders(sql: &str, dialect: SqlDialect) -> Option<Read> {
@@ -84,8 +83,6 @@ fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<
             placeholders = first;
         }
     }
-    placeholders.sort_unstable();
-    placeholders.dedup();
     Some(Read {
         stmts,
         placeholders,
@@ -98,7 +95,7 @@ struct Prepare<'a> {
     bare_functions: bool,
     integers: Option<Vec<usize>>,
     depth: usize,
-    placeholders: Option<Vec<usize>>,
+    placeholders: Option<Vec<(Location, String)>>,
 }
 
 impl VisitorMut for Prepare<'_> {
@@ -109,8 +106,10 @@ impl VisitorMut for Prepare<'_> {
         if self.depth > MAX_DEPTH || unsupported(expr, self.dialect) {
             return ControlFlow::Break(());
         }
-        if let (Some(found), Some(index)) = (&mut self.placeholders, placeholder_index(expr)) {
-            found.push(index);
+        if let (Some(found), Expr::Value(value)) = (&mut self.placeholders, &*expr) {
+            if let Value::Placeholder(text) = &value.value {
+                found.push((value.span.start, text.clone()));
+            }
         }
         ControlFlow::Continue(())
     }

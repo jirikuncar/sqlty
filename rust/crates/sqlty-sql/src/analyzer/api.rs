@@ -1,8 +1,7 @@
 use std::collections::HashMap;
-use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use sqlparser::ast::{visit_expressions, visit_expressions_mut, Expr, Statement, Value};
+use sqlparser::ast::Statement;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
@@ -16,7 +15,7 @@ use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::names::alias_name;
 use super::naming;
-use super::params::{conflicts, params_of, repeats_param, Param};
+use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
 use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
 use super::query::{Analyzer, Column};
 use super::star_expand::statement_stars;
@@ -280,7 +279,7 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
 pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
-    placeholders: Vec<usize>,
+    placeholders: Vec<(Location, String)>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -357,22 +356,12 @@ impl Parsed {
         )
     }
 
-    pub(super) fn numbered(
+    pub(super) fn numbering(
         &self,
         sql: &str,
         numbered: &[(std::ops::Range<usize>, usize)],
-        spell: impl Fn(usize) -> String,
-    ) -> Option<Statement> {
-        let mut stmt = self.first()?.clone();
-        let mut starts = Vec::new();
-        let _ = visit_expressions(&stmt, |expr| {
-            if let Expr::Value(value) = expr {
-                if let Value::Placeholder(text) = &value.value {
-                    starts.push((value.span.start, text.clone()));
-                }
-            }
-            ControlFlow::<()>::Continue(())
-        });
+    ) -> Option<Numbers> {
+        let mut starts: Vec<&(Location, String)> = self.placeholders.iter().collect();
         starts.sort_unstable();
         let locations: Vec<Location> = starts.iter().map(|(at, _)| *at).collect();
         let offsets = self.offsets(&locations)?;
@@ -380,29 +369,16 @@ impl Parsed {
             .iter()
             .map(|(range, n)| (range.start, (range, *n)))
             .collect();
-        let by_start: HashMap<Location, usize> = starts
+        let by_start: Numbers = starts
             .into_iter()
             .zip(offsets)
             .filter_map(|((start, text), offset)| {
                 let (range, n) = number.get(&offset)?;
-                (PSYCOPG.contains(&text.as_str()) || sql.get((*range).clone()) == Some(&text))
-                    .then_some((start, *n))
+                (PSYCOPG.contains(&text.as_str()) || sql.get((*range).clone()) == Some(text))
+                    .then_some((*start, *n))
             })
             .collect();
-        if by_start.len() != numbered.len() {
-            return None;
-        }
-        let _ = visit_expressions_mut(&mut stmt, |expr| {
-            if let Expr::Value(value) = expr {
-                if let (Value::Placeholder(text), Some(n)) =
-                    (&mut value.value, by_start.get(&value.span.start))
-                {
-                    *text = spell(*n);
-                }
-            }
-            ControlFlow::<()>::Continue(())
-        });
-        Some(stmt)
+        (by_start.len() == numbered.len()).then_some(by_start)
     }
 
     fn offsets(&self, sorted: &[Location]) -> Option<Vec<usize>> {
@@ -629,7 +605,7 @@ impl Parsed {
         Some(stars)
     }
 
-    pub(super) fn placeholders(&self) -> &[usize] {
+    pub(super) fn placeholders(&self) -> &[(Location, String)] {
         &self.placeholders
     }
 

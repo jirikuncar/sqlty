@@ -31,6 +31,7 @@ use super::literals::strip;
 use super::names::{alias_name, column_name, object_name};
 use super::nullability::{Facts, Nullability};
 use super::operators::{common_of, common_type};
+use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
 use super::tenancy::TenantSink;
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
@@ -125,6 +126,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
+    pub(super) numbers: Rc<Numbers>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -143,6 +145,7 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
+            numbers: Rc::default(),
         }
     }
 
