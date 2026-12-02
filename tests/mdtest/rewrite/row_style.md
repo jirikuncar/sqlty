@@ -347,6 +347,7 @@ fields; the `column-*` rules report them.
 ```python
 import typing
 
+import sqlty
 from sqlty import SQL
 from sqlty.drivers.psycopg import execute
 
@@ -357,6 +358,11 @@ class OwnRow(typing.NamedTuple):
 
 # sqlty: generated
 class SharedRow(typing.NamedTuple):
+    id: int
+
+
+# sqlty: generated
+class DottedRow(typing.NamedTuple):
     id: int
 
 
@@ -372,18 +378,24 @@ class NamedRow(typing.NamedTuple):
 
 own = SQL[OwnRow]("--sql\nSELECT name FROM users")
 first = SQL[SharedRow]("--sql\nSELECT name FROM users")
+dotted = SQL[DottedRow]("--sql\nSELECT name FROM users")
 count = SQL[CountRow]("--sql\nSELECT count(*) FROM users")
 named = SQL[NamedRow]("--sql\nSELECT name FROM users")
 execute(conn, own)
 execute(conn, first)
+execute(conn, dotted)
 execute(conn, count)
 execute(conn, named)
 
 
 def ids(conn):
     return execute(conn, SQL[SharedRow]("--sql\nSELECT id FROM users")).fetchall()
+
+
+ids_too = sqlty.SQL[DottedRow]("--sql\nSELECT id FROM users")
 # fixed: import typing
 # fixed:
+# fixed: import sqlty
 # fixed: from sqlty import SQL
 # fixed: from sqlty.drivers.psycopg import execute
 # fixed:
@@ -394,6 +406,11 @@ def ids(conn):
 # fixed:
 # fixed: # sqlty: generated
 # fixed: class SharedRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class DottedRow(typing.NamedTuple):
 # fixed:     id: int
 # fixed:
 # fixed:
@@ -409,16 +426,21 @@ def ids(conn):
 # fixed:
 # fixed: own = SQL[OwnRow]("--sql\nSELECT name FROM users")
 # fixed: first = SQL[SharedRow]("--sql\nSELECT name FROM users")
+# fixed: dotted = SQL[DottedRow]("--sql\nSELECT name FROM users")
 # fixed: count = SQL[CountRow]("--sql\nSELECT count(*) FROM users")
 # fixed: named = SQL[NamedRow]("--sql\nSELECT name FROM users")
 # fixed: execute(conn, own)
 # fixed: execute(conn, first)
+# fixed: execute(conn, dotted)
 # fixed: execute(conn, count)
 # fixed: execute(conn, named)
 # fixed:
 # fixed:
 # fixed: def ids(conn):
 # fixed:     return execute(conn, SQL[SharedRow]("--sql\nSELECT id FROM users")).fetchall()
+# fixed:
+# fixed:
+# fixed: ids_too = sqlty.SQL[DottedRow]("--sql\nSELECT id FROM users")
 ```
 
 ### A class of another form follows its own rules

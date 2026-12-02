@@ -498,7 +498,9 @@ impl<'a> Visitor<'a> for Rows<'_> {
             .as_call_expr()
             .and_then(|call| call.func.as_subscript_expr())
         {
-            if unparse(&func.value, self.text) == self.wrapper {
+            let callee = unparse(&func.value, self.text);
+            let short = self.wrapper.rsplit('.').next().unwrap_or(self.wrapper);
+            if callee == self.wrapper || callee.ends_with(&format!(".{short}")) {
                 let name = match first_item(&func.slice) {
                     Expr::Name(name) => Some(name.id.to_string()),
                     Expr::StringLiteral(name) => Some(name.value.to_string()),
