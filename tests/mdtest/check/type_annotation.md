@@ -25,7 +25,9 @@ other members, or one of a `Union` of several, is no `optional-row`: the row typ
 import datetime
 import typing
 import uuid
+from collections.abc import Set
 from decimal import Decimal
+from ipaddress import IPv4Address
 from typing import Annotated, NamedTuple, Optional, Protocol, TypeAlias, TypedDict, Union
 from sqlty import SQL, SQLTemplate
 
@@ -112,6 +114,10 @@ one4 = SQL[Decimal]("--sql\nSELECT sum(1.5::NUMERIC) FROM users")
 one5 = SQL[datetime.date]("--sql\nSELECT 'x'::TEXT")
 # error: [narrow-type] "SQL[uuid.UUID] should be SQL[tuple[uuid.UUID]]: a row is never a single value"
 one6 = SQL[uuid.UUID]("--sql\nSELECT gen_random_uuid()")
+# error: [narrow-type] "SQL[IPv4Address] should be SQL[tuple[str]]: a row is never a single value"
+one7 = SQL[IPv4Address]("--sql\nSELECT 'x'::TEXT")
+# error: [narrow-type] "SQL[Set[int]] should be SQL[tuple[int]]: a row is never a single value"
+one8 = SQL[Set[int]]("--sql\nSELECT 1::INTEGER")
 
 # Optional row types:
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
