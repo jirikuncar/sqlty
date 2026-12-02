@@ -14,14 +14,18 @@ matched to attributes by name, and the query may return more columns than the
 protocol lists.
 
 A row type spelled as a string, as a forward reference to a class defined
-later, is checked as the type it names. A single value is never a row.
+later, is checked as the type it names. A single value is never a row, whether a builtin or a
+standard library class such as `Decimal`.
 
 An optional row type reports the `None` and checks the rest as the row type. A `None` between
 other members, or one of a `Union` of several, is no `optional-row`: the row type is a union,
 `unchecked-row-type`.
 
 ```python
+import datetime
 import typing
+import uuid
+from decimal import Decimal
 from typing import Annotated, NamedTuple, Optional, Protocol, TypeAlias, TypedDict, Union
 from sqlty import SQL, SQLTemplate
 
@@ -100,6 +104,14 @@ fw2 = SQL["tuple[str]"]("--sql\nSELECT 1::INTEGER")
 # error: [narrow-type] "SQL[int] should be SQL[tuple[int]]: a row is never a single value"
 one1 = SQL[int]("--sql\nSELECT count(*)::INTEGER FROM users")
 one2 = SQL[int]("--sql\nSELECT $1")
+# error: [narrow-type] "SQL[Decimal] should be SQL[tuple[str]]: a row is never a single value"
+one3 = SQL[Decimal]("--sql\nSELECT 'x'::TEXT")
+# error: [narrow-type] "SQL[Decimal] should be SQL[tuple[Decimal | None]]: a row is never a single value"
+one4 = SQL[Decimal]("--sql\nSELECT sum(1.5::NUMERIC) FROM users")
+# error: [narrow-type] "SQL[datetime.date] should be SQL[tuple[str]]: a row is never a single value"
+one5 = SQL[datetime.date]("--sql\nSELECT 'x'::TEXT")
+# error: [narrow-type] "SQL[uuid.UUID] should be SQL[tuple[uuid.UUID]]: a row is never a single value"
+one6 = SQL[uuid.UUID]("--sql\nSELECT gen_random_uuid()")
 
 # Optional row types:
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"

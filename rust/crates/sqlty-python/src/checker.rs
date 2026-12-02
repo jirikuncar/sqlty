@@ -604,7 +604,8 @@ impl Checker<'_> {
             return;
         }
 
-        if is_scalar(annotated) && self.rules.is_enabled(Rule::NarrowType) {
+        if is_scalar(&qualify(annotated, &self.imported)) && self.rules.is_enabled(Rule::NarrowType)
+        {
             if let Some(current) = self
                 .infer(sql_content)
                 .map(|current| self.spell(current))
@@ -911,7 +912,7 @@ fn is_scalar(annotated: &str) -> bool {
                     | "List"
                     | "Set"
                     | "FrozenSet"
-            )
+            ) || crate::scopes::IMPORTED.contains(&base)
         })
 }
 
