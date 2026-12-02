@@ -168,3 +168,25 @@ fn highlighting_can_be_limited_to_sql_files() {
     assert_eq!(tokens, serde_json::Value::Null);
     client.shutdown();
 }
+
+#[test]
+fn a_typescript_template_is_colored_and_its_interpolations_are_not() {
+    let mut client = Client::with(&json!({}), &json!({}), Some(SCHEMA));
+    let uri = "file:///work/q.ts";
+    client.open_as(
+        uri,
+        "typescript",
+        "sql`SELECT name FROM users WHERE id = ${id}`;\n",
+    );
+    client.notification("textDocument/publishDiagnostics");
+    let starts: Vec<_> = client
+        .tokens(uri)
+        .into_iter()
+        .map(|(_, character, length, ..)| (character, length))
+        .collect();
+    assert_eq!(
+        starts,
+        [(4, 6), (11, 4), (16, 4), (21, 5), (27, 5), (33, 2), (36, 1)]
+    );
+    client.shutdown();
+}

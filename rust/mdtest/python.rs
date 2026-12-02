@@ -298,7 +298,7 @@ impl<'s> Run<'s> {
             }
             "completions" => {
                 let offset = self.cursor(unit, kind)?;
-                let queries = self.queries_of(text)?;
+                let queries = self.queries_of(unit, text)?;
                 let found =
                     locate::complete(&queries, offset, self.dialect, self.schema.as_deref(), 200);
                 match found {
@@ -324,13 +324,13 @@ impl<'s> Run<'s> {
             }
             "hover" => {
                 let offset = self.cursor(unit, kind)?;
-                let queries = self.queries_of(text)?;
+                let queries = self.queries_of(unit, text)?;
                 locate::hover(&queries, offset, self.dialect, self.schema.as_deref())
                     .map_or_else(|| "None".to_string(), |found| found.contents)
             }
             "definition" => {
                 let offset = self.cursor(unit, kind)?;
-                let queries = self.queries_of(text)?;
+                let queries = self.queries_of(unit, text)?;
                 let sql = self.section.schema_sql();
                 let schema = self.schema.as_deref();
                 match locate::definition(&queries, offset, self.dialect, schema, sql.as_deref()) {
@@ -341,12 +341,12 @@ impl<'s> Run<'s> {
             }
             "signature" => {
                 let offset = self.cursor(unit, kind)?;
-                let queries = self.queries_of(text)?;
+                let queries = self.queries_of(unit, text)?;
                 locate::signature_help(&queries, offset, self.dialect, self.schema.as_deref())
                     .map_or_else(|| "None".to_string(), |help| signature_lines(&help))
             }
             "highlighted" => {
-                let queries = self.queries_of(text)?;
+                let queries = self.queries_of(unit, text)?;
                 let lines: Vec<String> = queries
                     .highlights(self.dialect, self.schema.as_deref())
                     .into_iter()
@@ -479,7 +479,11 @@ impl<'s> Run<'s> {
         ))
     }
 
-    fn queries_of<'t>(&self, text: &'t str) -> Result<locate::Queries<'t>, String> {
+    fn queries_of<'t>(&self, unit: &Unit, text: &'t str) -> Result<locate::Queries<'t>, String> {
+        if unit.lang == "ts" {
+            let tags = sqlty_python::tagged::Tags::default();
+            return Ok(locate::Queries::tagged(text, &tags, self.dialect));
+        }
         let starts: Vec<usize> = Source::new(text, VERSION)
             .map(|parsed| {
                 check::sites(&parsed, self.helpers.as_deref(), None, None)

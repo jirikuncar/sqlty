@@ -59,7 +59,11 @@
   ],
   "activationEvents": [
     "onLanguage:python",
-    "onLanguage:sql"
+    "onLanguage:sql",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact"
   ],
   "main": "./dist/extension.js",
   "browser": "./dist/web.js",
@@ -123,7 +127,28 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "Color the statements of `.sql` files by what their names are in the schema. Needs sqlty 0.9.1 or newer; Python files keep the colors of their language server."
+          "markdownDescription": "Color the statements of `.sql` files by what their names are in the schema. Needs sqlty 0.9.1 or newer; Python, TypeScript and JavaScript files keep the colors of their language server."
+        },
+        "sqlty.typescript.targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag"
+            ]
+          },
+          "default": [
+            {
+              "tag": "sql"
+            }
+          ],
+          "scope": "resource",
+          "markdownDescription": "The `targets` of `@sqlty/eslint-plugin`: the tagged templates of TypeScript and JavaScript files to complete and hover SQL in, such as `[{\"tag\": \"db.query\"}]` or a `/regex/` tag. Other keys are ignored, so the plugin's list can be copied."
         },
         "sqlty.trace.server": {
           "type": "string",

@@ -37,6 +37,8 @@ pub enum Route {
     Wrapper,
     /// The query argument of a helper or a `[[tool.sqlty.functions]]` function.
     Helper,
+    /// A TypeScript or JavaScript tagged template, its interpolations as parameters.
+    Template,
 }
 
 impl Route {
@@ -46,7 +48,12 @@ impl Route {
             Route::Marker => "marker",
             Route::Wrapper => "wrapper",
             Route::Helper => "helper",
+            Route::Template => "template",
         }
+    }
+
+    fn marked(self) -> bool {
+        matches!(self, Route::Marker | Route::Wrapper)
     }
 }
 
@@ -54,6 +61,7 @@ impl Route {
 pub struct Queries<'s> {
     source: &'s str,
     sites: Vec<(Vec<Range<usize>>, Route)>,
+    question: bool,
 }
 
 impl<'s> Queries<'s> {
@@ -83,7 +91,37 @@ impl<'s> Queries<'s> {
         }
         sites.sort_by_key(|(strings, _)| strings[0].start);
         sites.dedup_by_key(|(strings, _)| strings[0].start);
-        Queries { source, sites }
+        Queries {
+            source,
+            sites,
+            question: false,
+        }
+    }
+
+    /// The tagged templates of the TypeScript or JavaScript `source` that `tags` match, as
+    /// the ESLint plugin reads them: interpolations are `$1`, `$2`, ..., or `?` in `dialect`
+    /// `mysql`.
+    ///
+    /// ```
+    /// use sqlty_python::locate::{Queries, Route};
+    /// use sqlty_python::tagged::Tags;
+    ///
+    /// let source = "sql`SELECT id FROM users WHERE id = ${id} AND`";
+    /// let queries = Queries::tagged(source, &Tags::default(), "postgres");
+    /// let at = queries.at(source.len() - 1).unwrap();
+    /// assert_eq!((at.text.as_str(), at.route), ("SELECT id FROM users WHERE id = $1 AND", Route::Template));
+    /// ```
+    pub fn tagged(source: &'s str, tags: &crate::tagged::Tags, dialect: &str) -> Self {
+        let mut sites: Vec<_> = crate::tagged::templates(source, tags)
+            .into_iter()
+            .map(|quasis| (quasis, Route::Template))
+            .collect();
+        sites.sort_by_key(|(quasis, _)| quasis[0].start);
+        Queries {
+            source,
+            sites,
+            question: dialect == "mysql",
+        }
     }
 
     /// The string literals of each query, as source byte ranges, in source order.
@@ -101,7 +139,7 @@ impl<'s> Queries<'s> {
         if offset > strings[strings.len() - 1].end {
             return None;
         }
-        let decoded = self.decode(strings)?;
+        let decoded = self.decode(strings, *route)?;
         let cursor = decoded.literals.iter().find_map(|literal| {
             if !literal.content.contains(&offset) && literal.content.end != offset {
                 return None;
@@ -122,7 +160,7 @@ impl<'s> Queries<'s> {
             )
         })?;
         let (shift, text) = text(decoded.value, *route)?;
-        if cursor < shift + MARKER.len() && *route != Route::Helper {
+        if cursor < shift + MARKER.len() && route.marked() {
             return None;
         }
         Some(QueryAt {
@@ -162,12 +200,12 @@ impl<'s> Queries<'s> {
             .iter()
             .take_while(|(strings, _)| strings[0].start < within.end)
         {
-            let Some(decoded) = self.decode(strings) else {
+            let Some(decoded) = self.decode(strings, *route) else {
                 continue;
             };
             let value = decoded.value.as_str();
             let (marker, sql) = match route {
-                Route::Helper => (None, 0),
+                Route::Helper | Route::Template => (None, 0),
                 Route::Marker | Route::Wrapper => {
                     let Some(rest) = after_marker(value) else {
                         continue;
@@ -189,7 +227,10 @@ impl<'s> Queries<'s> {
         found
     }
 
-    fn decode(&self, strings: &[Range<usize>]) -> Option<Decoded> {
+    fn decode(&self, strings: &[Range<usize>], route: Route) -> Option<Decoded> {
+        if route == Route::Template {
+            return Some(self.decode_template(strings));
+        }
         let mut decoded = Decoded::default();
         for span in strings {
             let literal = &self.source[span.clone()];
@@ -227,11 +268,47 @@ impl<'s> Queries<'s> {
         }
         Some(decoded)
     }
+
+    fn decode_template(&self, quasis: &[Range<usize>]) -> Decoded {
+        let mut decoded = Decoded::default();
+        for (i, quasi) in quasis.iter().enumerate() {
+            if i > 0 {
+                let placeholder = if self.question {
+                    "?".to_string()
+                } else {
+                    format!("${i}")
+                };
+                let at = quasis[i - 1].end;
+                decoded.pieces.push(Piece {
+                    value: decoded.value.len(),
+                    source: at..at,
+                    verbatim: false,
+                });
+                decoded.value.push_str(&placeholder);
+            }
+            let first = decoded.pieces.len();
+            let (pieces, value) = (&mut decoded.pieces, &mut decoded.value);
+            crate::tagged::cook(&self.source[quasi.clone()], |piece, written| {
+                pieces.push(Piece {
+                    value: value.len(),
+                    source: quasi.start + written.start..quasi.start + written.end,
+                    verbatim: piece.len() == written.len(),
+                });
+                value.push_str(piece);
+            });
+            decoded.literals.push(Literal {
+                content: quasi.clone(),
+                pieces: first..decoded.pieces.len(),
+                value_end: decoded.value.len(),
+            });
+        }
+        decoded
+    }
 }
 
 fn text(value: String, route: Route) -> Option<(usize, String)> {
     match route {
-        Route::Helper => Some((0, value)),
+        Route::Helper | Route::Template => Some((0, value)),
         Route::Marker | Route::Wrapper => {
             let rest = after_marker(&value)?;
             let marker_end = value.len() - rest.len();
@@ -363,7 +440,7 @@ impl QueryAt {
     /// Where byte `offset` of `text` is written in the source; an offset in an escape
     /// sequence maps to its start. `None` past the end of `text`, or in the marker.
     pub fn source_offset(&self, offset: usize) -> Option<usize> {
-        if offset > self.text.len() || (self.route != Route::Helper && offset < MARKER.len()) {
+        if offset > self.text.len() || (self.route.marked() && offset < MARKER.len()) {
             return None;
         }
         let at = offset + self.shift;

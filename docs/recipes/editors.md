@@ -84,6 +84,40 @@ reads as a name; without a schema that defines `users`, its names stay uncolored
     A tree-sitter injection reads the source, where `\n` is two characters, so it would
     read `"--sql\nSELECT 1"` as one SQL comment. The server reads the string's value.
 
+### TypeScript and JavaScript
+
+The server also completes, hovers and highlights the SQL of the tagged templates that
+[`@sqlty/eslint-plugin`](eslint.md) checks. Without it, `` sql`SELECT u.` `` offers nothing,
+and a misspelled column shows up only when ESLint runs. Add their file types, and put the
+schema in a `sqlty.toml` next to `package.json`, since a TypeScript project has no
+`pyproject.toml`:
+
+```lua
+vim.lsp.config("sqlty", {
+  cmd = { "sqlty", "server" },
+  filetypes = { "python", "typescript", "typescriptreact", "javascript", "javascriptreact" },
+  root_markers = { "sqlty.toml", "pyproject.toml", ".git" },
+  init_options = { typescript = { targets = { { tag = "sql" }, { tag = "db.query" } } } },
+})
+```
+
+```toml ignore
+# sqlty.toml
+schema = "schema.sql"
+```
+
+`typescript.targets` takes the plugin's `targets`, so its list can be copied; only `tag` is
+read. Each `${...}` is a parameter, `$1`, `$2`, ... as the plugin sends it:
+
+```ts
+const rows = await sql`SELECT u. FROM users u WHERE u.id = ${id}`;
+//                               ^ completes id, name and the other columns of users
+```
+
+ESLint reports the diagnostics; the server sends none for these files, so nothing is
+reported twice. Neovim merges the semantic tokens of every server, so the SQL is colored
+next to the tokens of the TypeScript server.
+
 ### nvim-lint
 
 [nvim-lint](https://codeberg.org/mfussenegger/nvim-lint) has no sqlty linter yet. Define one
@@ -148,6 +182,7 @@ init_options = {
   signatureHelp = { enable = true },
   definition = { enable = true },
   highlighting = { enable = true },
+  typescript = { targets = { { tag = "sql" } } },
 }
 ```
 
@@ -160,7 +195,8 @@ init_options = {
 | `signatureHelp.enable` | `true` | Show the overloads of a built-in function while its arguments are typed, the parameter under the cursor highlighted |
 | `definition.enable` | `true` | Go from a table, column or alias of a query to the schema statement or query text that defines it |
 | `highlighting.enable` | `true` | Send the SQL of checked strings as semantic tokens |
-| `highlighting.languages` | `["python", "sql"]` | The buffers to send semantic tokens for: the checked strings of Python files, the statements of `.sql` files |
+| `highlighting.languages` | all | The language identifiers of the buffers to send semantic tokens for, such as `python`, `sql` and `typescript`: the checked strings of Python files, the statements of `.sql` files, the templates of TypeScript and JavaScript files |
+| `typescript.targets` | `[{ tag = "sql" }]` | The `targets` of `@sqlty/eslint-plugin`: the tags whose templates are queries, a name such as `db.query` or a `/regex/` |
 
 ## Vim
 

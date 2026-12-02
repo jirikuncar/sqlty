@@ -47,25 +47,16 @@ suite("sqlty", () => {
     await vscode.window.showTextDocument(document);
     await diagnostics(uri, (found) => found.length > 0);
 
-    const position = document.positionAt(document.getText().indexOf("u.") + 2);
-    const sqlty = async () => {
-      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
-        "vscode.executeCompletionItemProvider",
-        uri,
-        position,
-        ".",
-      );
-      return list.items.filter((item) => item.sortText?.match(/^\d{4}$/));
-    };
-    let items = await sqlty();
-    for (let tries = 0; items.length === 0 && tries < 50; tries++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      items = await sqlty();
-    }
-    assert.deepEqual(
-      items.map((item) => item.label),
-      ["id", "name", "score"].map((label) => ({ label, description: "u" })),
-    );
+    await assertColumns(document);
+  });
+
+  test("completes the columns of a table in a TypeScript template", async () => {
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const uri = vscode.Uri.joinPath(folder.uri, "complete.ts");
+    const document = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(document);
+
+    await assertColumns(document);
   });
 
   test("offers the closest column as the quick fix of unknown-column", async () => {
@@ -199,6 +190,28 @@ suite("sqlty", () => {
   });
 });
 
+async function assertColumns(document: vscode.TextDocument): Promise<void> {
+  const position = document.positionAt(document.getText().indexOf("u.") + 2);
+  const sqlty = async () => {
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+      "vscode.executeCompletionItemProvider",
+      document.uri,
+      position,
+      ".",
+    );
+    return list.items.filter((item) => item.sortText?.match(/^\d{4}$/));
+  };
+  let items = await sqlty();
+  for (let tries = 0; items.length === 0 && tries < 50; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    items = await sqlty();
+  }
+  assert.deepEqual(
+    items.map((item) => item.label),
+    ["id", "name", "score"].map((label) => ({ label, description: "u" })),
+  );
+}
+
 suite("findServer", () => {
   const settings = (path: string[]): Settings => ({
     path,
@@ -206,6 +219,7 @@ suite("findServer", () => {
     breaking: { against: "", direction: "both" },
     completion: { enable: true },
     highlighting: { enable: true },
+    typescript: { targets: [{ tag: "sql" }] },
   });
 
   test("tells when the server is too old to complete", () => {
