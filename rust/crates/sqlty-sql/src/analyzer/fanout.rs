@@ -13,9 +13,10 @@ use super::ast::{conjuncts, strip};
 use super::functions::function_name;
 use super::grouping::{has_aggregate, is_aggregate_call};
 use super::names::table_key;
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::{join_constraint, Scope};
 use crate::catalog::fold;
+use crate::column::Column;
 use crate::diagnostics::Rule;
 
 const DUPLICATE_SENSITIVE: [&str; 10] = [

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 
 use super::{python_type, SqlDialect};
+use crate::column::{Column, Nullability};
 use crate::values::{self, Value};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -108,6 +109,30 @@ impl Typed {
         (
             self.python.map(|ty| ty.to_string()),
             self.sql.map(|ty| ty.to_string()),
+        )
+    }
+}
+
+impl Column {
+    pub(super) fn from_typed(name: String, typed: Typed, nullability: Nullability) -> Self {
+        let values = typed.values.clone();
+        let (python_type, sql_type) = typed.into_strings();
+        Column {
+            name,
+            python_type,
+            sql_type,
+            nullability,
+            json: None,
+            values,
+            null: false,
+        }
+    }
+
+    pub(super) fn typed(&self) -> Typed {
+        Typed::with_values(
+            self.python_type.clone(),
+            self.sql_type.clone(),
+            self.values.clone(),
         )
     }
 }

@@ -81,6 +81,7 @@ sqlty-sql = [
     "catalog",
     [
         "analyzer/ast",
+        "column",
         "analyzer/dialect",
         "analyzer/sql_type",
         "analyzer/preprocess",

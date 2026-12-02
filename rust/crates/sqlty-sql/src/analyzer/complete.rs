@@ -39,10 +39,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use super::keywords::keywords;
-use super::nullability::Nullability;
+
 use super::result_keys::result_keys;
 use super::{parse, SchemaData, SqlDialect};
 use crate::catalog::{ColumnOf, Columns, RelationKind, RelationRef};
+use crate::column::Nullability;
 use crate::signatures::Signature;
 
 pub(super) const PLACEHOLDER: &str = "__sqlty_cursor__";

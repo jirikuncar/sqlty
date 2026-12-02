@@ -3,8 +3,9 @@ use std::ops::Range;
 use super::complete::{ends_item, is_keyword, Candidate, CandidateKind, Tok};
 use super::hover::AFTER_SELECT;
 use super::keywords::clause;
-use super::nullability::Nullability;
-use super::{analyze_select, Column, SchemaData};
+
+use super::{analyze_select, SchemaData};
+use crate::column::{Column, Nullability};
 
 pub(super) struct SelectList {
     pub(super) depth: usize,

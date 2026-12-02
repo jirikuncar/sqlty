@@ -25,9 +25,10 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use sqlparser::ast::{DataType, Expr};
 
-use crate::analyzer::{Column, Extensions, SqlDialect};
+use crate::analyzer::{Extensions, SqlDialect};
 use crate::ddl::RowEvents;
 
+use crate::column::Column;
 use index::NameIndex;
 use names::lookup_key;
 use resolve::Resolver;

@@ -10,8 +10,7 @@ use sqlparser::ast::{
 };
 
 use crate::analyzer::{
-    canonical_type, extension_bit, typed, view_columns, Column, Nullability, SkippedObject,
-    SqlDialect,
+    canonical_type, extension_bit, typed, view_columns, SkippedObject, SqlDialect,
 };
 use crate::ddl::{Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
@@ -23,6 +22,7 @@ use super::columns::{
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new, type_key};
 use super::policies::{self, Policy};
 use super::{Catalog, ForeignKey, TypeOverrides};
+use crate::column::{Column, Nullability};
 use crate::MAX_COLUMNS;
 
 #[derive(Clone, Default, PartialEq)]

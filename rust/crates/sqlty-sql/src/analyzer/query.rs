@@ -1,7 +1,6 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use sqlparser::ast::{
     AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
@@ -27,7 +26,7 @@ use super::expr::is_field_star;
 use super::grouping::grouping_keys;
 use super::json::is_null_literal;
 use super::names::{alias_name, column_name, object_name};
-use super::nullability::{Facts, Nullability};
+use super::nullability::Facts;
 use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
 use super::tenancy::{Carried, TenantSink};
@@ -35,70 +34,7 @@ use super::text_names::{item_texts, line_starts, offset, returning_start, text_c
 use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
-
-/// A result column: name, Python type and SQL type; unknown types are `None`.
-///
-/// `nullability` is kept next to the type, never inside it. Callers decide whether to
-/// spell it (see [`Column::display_type`]); only [`Nullability::Nullable`] makes a type optional.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Column {
-    /// The result column's name, as PostgreSQL names it (`?column?` for an unnamed expression).
-    pub name: String,
-    /// The Python type, e.g. `int` or `list[str]`; `None` when it is not known.
-    pub python_type: Option<String>,
-    /// The canonical SQL type, e.g. `BIGINT`; `None` for a constant or an unknown type.
-    pub sql_type: Option<String>,
-    /// Whether the column can be NULL.
-    pub nullability: Nullability,
-    /// The shape of the JSON value the column holds, when the query spells it out.
-    pub json: Option<JsonShape>,
-    pub(crate) values: Option<Arc<[values::Value]>>,
-    pub(crate) null: bool,
-}
-
-impl Column {
-    pub(crate) fn unknown(name: &str) -> Self {
-        Column {
-            name: name.to_string(),
-            python_type: None,
-            sql_type: None,
-            nullability: Nullability::Unknown,
-            json: None,
-            values: None,
-            null: false,
-        }
-    }
-
-    pub(crate) fn nullable(&self) -> bool {
-        self.nullability == Nullability::Nullable
-    }
-
-    pub(super) fn from_typed(name: String, typed: Typed, nullability: Nullability) -> Self {
-        let values = typed.values.clone();
-        let (python_type, sql_type) = typed.into_strings();
-        Column {
-            name,
-            python_type,
-            sql_type,
-            nullability,
-            json: None,
-            values,
-            null: false,
-        }
-    }
-
-    pub(super) fn typed(&self) -> Typed {
-        Typed::with_values(
-            self.python_type.clone(),
-            self.sql_type.clone(),
-            self.values.clone(),
-        )
-    }
-
-    pub(super) fn is_unknown_star(&self) -> bool {
-        self.name == "*" && self.python_type.is_none()
-    }
-}
+use crate::column::{Column, Nullability};
 
 #[derive(Clone)]
 pub(super) struct Analyzer<'a> {

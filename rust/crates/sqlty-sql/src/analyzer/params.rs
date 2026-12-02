@@ -24,7 +24,7 @@ use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
 use super::input::parser_input;
 use super::names::{object_name, table_key};
-use super::nullability::Nullability;
+
 use super::preprocess::parse_placeholders;
 use super::query::Analyzer;
 use super::registry::lookup;
@@ -33,6 +33,7 @@ use super::sql_type::array_element;
 use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
 use super::typed::Typed;
 use super::SchemaData;
+use crate::column::Nullability;
 use sqlparser::tokenizer::Location;
 
 /// A query parameter: `$N` in the rewritten query, and what its context says about it.

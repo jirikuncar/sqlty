@@ -19,9 +19,10 @@ use super::names::alias_name;
 use super::naming;
 use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
 use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
-use super::query::{Analyzer, Column, CteMemo, TypedCtes};
+use super::query::{Analyzer, CteMemo, TypedCtes};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
+use crate::column::{Column, Nullability};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
 /// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
@@ -145,7 +146,7 @@ pub fn composite_columns(name: &str, dialect: &str, schema: &SchemaData) -> Opti
                 Column::from_typed(
                     field.name.clone(),
                     field.typed(dialect),
-                    super::nullability::Nullability::declared(field.not_null),
+                    Nullability::declared(field.not_null),
                 )
             })
             .collect(),

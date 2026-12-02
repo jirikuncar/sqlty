@@ -13,7 +13,7 @@ use super::functions::{arg_list, extract_type, positional_args, Returns};
 use super::inference::{extension_name, function_rules, Extensions, FunctionType};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
@@ -23,6 +23,7 @@ use super::type_algebra::{
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
+use crate::column::Column;
 
 pub(super) fn range_element(sql_type: &str) -> Option<&'static str> {
     Some(match range_kind(sql_type)? {

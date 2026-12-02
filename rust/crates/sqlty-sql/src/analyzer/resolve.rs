@@ -15,14 +15,15 @@ use crate::signatures::{set_returning, signatures};
 use super::aliases::Named;
 use super::dialect::SqlDialect;
 use super::names::table_key;
-use super::nullability::{Facts, Nullability};
-use super::query::{Analyzer, Column};
+use super::nullability::Facts;
+use super::query::Analyzer;
 use super::scope::{relations, Scope, Source, Table};
 use super::suggest;
 use super::type_algebra::value_set;
 use super::typed::Typed;
 use super::Candidate;
 use super::SchemaColumn;
+use crate::column::{Column, Nullability};
 
 type Taken<'a> = (Option<Span>, Span, FxHashMap<Cow<'a, str>, Span>);
 

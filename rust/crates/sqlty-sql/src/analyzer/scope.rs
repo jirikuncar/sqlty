@@ -18,12 +18,14 @@ use super::aliases::{Renamed, Renames};
 use super::dialect::SqlDialect;
 use super::memo::SubqueryMemo;
 use super::names::{alias_name, object_name, table_key};
-use super::nullability::Nullability;
-use super::query::{rename_columns, Analyzer, Column};
+
+use super::query::rename_columns;
+use super::query::Analyzer;
 use super::table_functions::table_args;
 use super::tenancy::Carried;
 use super::typed::Typed;
 use super::{Inferred, SchemaColumn};
+use crate::column::{Column, Nullability};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Source {

@@ -17,8 +17,9 @@ use super::ast::{conjuncts, strip};
 use super::dml::{assigned_names, written_rows};
 use super::grouping::has_aggregate;
 use super::names::{object_name, table_key};
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::{any_merging_join, relation_name, Scope};
+use crate::column::Column;
 use crate::diagnostics::{Diagnostics, Rule};
 
 type Node = (String, String);

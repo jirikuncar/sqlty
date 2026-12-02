@@ -26,8 +26,9 @@ use std::ops::Range;
 use super::complete::{complete, lex, Candidate, CandidateKind, Tok};
 use super::result_keys::{result_keys, select_list, SelectList};
 use super::signature_help::unquoted;
-use super::{analyze_select, explain_select, Column, SchemaData, SqlDialect};
+use super::{analyze_select, explain_select, SchemaData, SqlDialect};
 use crate::catalog::Columns;
+use crate::column::Column;
 use crate::signatures::signatures;
 
 /// What a word of a query is.

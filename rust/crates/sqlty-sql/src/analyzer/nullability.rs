@@ -24,29 +24,8 @@ use super::registry::{lookup, Behavior};
 use super::scope::{table_source, Scope};
 use super::type_algebra::{operand_type, python_kind};
 use crate::catalog::fold;
+use crate::column::Nullability;
 use rustc_hash::{FxHashMap, FxHashSet};
-
-/// Whether a column can be NULL.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Nullability {
-    /// NULL can occur.
-    Nullable,
-    /// NULL cannot occur.
-    NonNull,
-    /// Not known: treated as non-null when typing a row.
-    #[default]
-    Unknown,
-}
-
-impl Nullability {
-    pub(super) fn declared(not_null: bool) -> Self {
-        if not_null {
-            Nullability::NonNull
-        } else {
-            Nullability::Nullable
-        }
-    }
-}
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Facts {
