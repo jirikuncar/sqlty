@@ -212,6 +212,194 @@ rows = execute(conn, users).fetchall()
 # fixed: rows = execute(conn, users).fetchall()
 ```
 
+## `check --fix` follows a changed query
+
+The query gained `created_at` and lost `email`: the class keeps its name and gets the
+query's fields.
+
+```python
+import typing
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+class GetUserRow(typing.NamedTuple):
+    id: int
+    name: str
+    email: str | None
+
+
+GET_USER = SQL[GetUserRow]("--sql\nSELECT id, name, created_at FROM users WHERE id = %s")
+row = execute(conn, GET_USER, (1,)).fetchone()
+# fixed: import datetime
+# fixed: import typing
+# fixed:
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class GetUserRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:     name: str
+# fixed:     created_at: datetime.datetime
+# fixed:
+# fixed:
+# fixed: GET_USER = SQL[GetUserRow]("--sql\nSELECT id, name, created_at FROM users WHERE id = %s")
+# fixed: row = execute(conn, GET_USER, (1,)).fetchone()
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE TABLE docs (id INTEGER PRIMARY KEY, body JSONB NOT NULL, name TEXT NOT NULL);
+```
+
+### Keeping the class's own form and spelling
+
+A `dataclass` keeps its decorator, and `datetime` is spelled as the module imports it.
+
+```python
+import dataclasses
+from datetime import datetime
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+@dataclasses.dataclass
+class UsersRow:
+    id: int
+    name: str
+
+
+users = SQL[UsersRow, tuple[int | None]]("--sql\nSELECT id, created_at FROM users WHERE id = %s")
+rows = execute(conn, users, (1,)).fetchall()
+# fixed: import dataclasses
+# fixed: from datetime import datetime
+# fixed:
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: @dataclasses.dataclass
+# fixed: class UsersRow:
+# fixed:     id: int
+# fixed:     created_at: datetime
+# fixed:
+# fixed:
+# fixed: users = SQL[UsersRow, tuple[int | None]]("--sql\nSELECT id, created_at FROM users WHERE id = %s")
+# fixed: rows = execute(conn, users, (1,)).fetchall()
+```
+
+A JSON field keeps the type written for it, since the query only knows it as `typing.Any`.
+
+```python
+import typing
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+class DocsRow(typing.NamedTuple):
+    id: int
+    body: dict[str, int]
+
+
+docs = SQL[DocsRow]("--sql\nSELECT id, body, name FROM docs")
+execute(conn, docs)
+# fixed: import typing
+# fixed:
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class DocsRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:     body: dict[str, int]
+# fixed:     name: str
+# fixed:
+# fixed:
+# fixed: docs = SQL[DocsRow]("--sql\nSELECT id, body, name FROM docs")
+# fixed: execute(conn, docs)
+```
+
+### Classes it leaves alone
+
+A class without the marker, one two queries share, and one whose query now has a column
+that is no field name keep their fields; the `column-*` rules report them.
+
+```python
+import typing
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+class OwnRow(typing.NamedTuple):
+    id: int
+
+
+# sqlty: generated
+class SharedRow(typing.NamedTuple):
+    id: int
+
+
+# sqlty: generated
+class CountRow(typing.NamedTuple):
+    n: int
+
+
+own = SQL[OwnRow]("--sql\nSELECT name FROM users")
+first = SQL[SharedRow]("--sql\nSELECT name FROM users")
+second = SQL[SharedRow]("--sql\nSELECT id FROM users")
+count = SQL[CountRow]("--sql\nSELECT count(*) FROM users")
+execute(conn, own)
+execute(conn, first)
+execute(conn, second)
+execute(conn, count)
+# fixed: import typing
+# fixed:
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: class OwnRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class SharedRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class CountRow(typing.NamedTuple):
+# fixed:     n: int
+# fixed:
+# fixed:
+# fixed: own = SQL[OwnRow]("--sql\nSELECT name FROM users")
+# fixed: first = SQL[SharedRow]("--sql\nSELECT name FROM users")
+# fixed: second = SQL[SharedRow]("--sql\nSELECT id FROM users")
+# fixed: count = SQL[CountRow]("--sql\nSELECT count(*) FROM users")
+# fixed: execute(conn, own)
+# fixed: execute(conn, first)
+# fixed: execute(conn, second)
+# fixed: execute(conn, count)
+```
+
 ## Parameter types follow the class
 
 ```toml

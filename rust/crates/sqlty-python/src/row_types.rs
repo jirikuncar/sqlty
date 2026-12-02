@@ -6,6 +6,9 @@
 //! use of the query is a `sqlty.drivers` helper that builds rows as the class; a query also
 //! passed elsewhere, such as to `cursor.execute`, keeps its `tuple`, and so does one whose
 //! columns are not all distinct field names.
+//!
+//! When the query of a generated class changes, the same pass rewrites the class's fields to
+//! the query's columns, keeping its name and head, unless another query also uses it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -14,12 +17,13 @@ use regex::Regex;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, ExprCall, ExprContext, ExprStringLiteral, Stmt};
 use ruff_text_size::Ranged;
-use sqlty_sql::analyzer;
+use sqlty_sql::analyzer::{self, Column};
 
 use crate::edit::{apply_edits, Edit};
+use crate::json_types::MARKER;
 use crate::options::Options;
 use crate::params::{class_name, is_field, with_imports, Module};
-use crate::rewriter::TYPE_MODULES;
+use crate::rewriter::{has_import, insert_imports, Spelling, TYPE_MODULES};
 use crate::scan::Scan;
 use crate::scopes::dotted;
 use crate::types::stdlib::Version;
@@ -33,6 +37,7 @@ const ROW_HELPERS: [&str; 5] = [
     "sqlty.drivers.asyncpg.fetch",
     "sqlty.drivers.asyncpg.fetchrow",
 ];
+const ANY: &str = "typing.Any";
 const TUPLE_METHODS: [&str; 2] = ["count", "index"];
 const MODEL_METHODS: [&str; 12] = [
     "construct",
@@ -121,7 +126,8 @@ impl RowStyle {
 }
 
 /// `after`, the `rewrite` or `check --fix` of `before`, with the queries it wrapped written
-/// with a named row class of `style`; unchanged when it does not parse.
+/// with a named row class of `style` and the fields of generated classes whose query changed
+/// rewritten; unchanged when it does not parse.
 ///
 /// Example:
 ///
@@ -143,7 +149,7 @@ pub fn add_row_types(
     style: RowStyle,
     version: Version,
 ) -> String {
-    if style == RowStyle::Tuple || before == after {
+    if style == RowStyle::Tuple {
         return after.to_string();
     }
     let (Some(original), Some(source)) =
@@ -151,6 +157,11 @@ pub fn add_row_types(
     else {
         return after.to_string();
     };
+    let wrapper = options.style.wrapper_name.as_str();
+    let scan = Scan::new(after, "");
+    let spelling = Spelling::of(&scan);
+    let mut used = Vec::new();
+    let mut edits = refreshed(&source, options, style, &spelling, &mut used);
     let plain: HashSet<&str> = assignments(original.body())
         .filter(|(_, value)| value.is_string_literal_expr())
         .map(|(name, _)| name)
@@ -161,11 +172,12 @@ pub fn add_row_types(
         stores: HashMap::new(),
     };
     uses.visit_body(source.body());
-    let wrapper = options.style.wrapper_name.as_str();
-    let mut module = Module::of(&Scan::new(after, ""), false);
-    let mut edits = Vec::new();
+    let mut module = Module::of(&scan, false);
     for (target, value) in assignments(source.body()) {
-        let Some((row, items, query)) = tuple_row(value, after, wrapper) else {
+        let Some((row, query)) = wrapped(value, after, wrapper) else {
+            continue;
+        };
+        let Some(items) = tuple_items(row, after) else {
             continue;
         };
         if !plain.contains(target)
@@ -174,21 +186,16 @@ pub fn add_row_types(
         {
             continue;
         }
-        let query = crate::parse::text(query, after);
-        let dialect = options.dialect.name();
-        let Some(columns) = analyzer::analyze_select(&query, dialect, options.schema) else {
+        let Some(columns) = fields(query, after, options, style) else {
             continue;
         };
-        let mut names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
-        names.sort_unstable();
-        let distinct = names.windows(2).all(|pair| pair[0] != pair[1]);
-        if columns.len() != items.len() || !distinct || !names.iter().all(|n| style.admits(n)) {
+        if columns.len() != items.len() {
             continue;
         }
         let fields: Vec<(String, String)> = columns
-            .iter()
+            .into_iter()
             .zip(items)
-            .map(|(column, item)| (column.name.clone(), unparse(item, after)))
+            .map(|(column, item)| (column.name, unparse(item, after)))
             .collect();
         if !fields.iter().all(|(_, written)| style.builds(written)) {
             continue;
@@ -201,7 +208,118 @@ pub fn add_row_types(
     if edits.is_empty() {
         return after.to_string();
     }
-    with_imports(after, &module.with_classes(&apply_edits(after, edits).0))
+    let typed = with_imports(after, &module.with_classes(&apply_edits(after, edits).0));
+    let used: Vec<&str> = used.iter().map(String::as_str).collect();
+    let missing: Vec<String> = spelling
+        .imports_of(&used)
+        .into_iter()
+        .filter(|line| !has_import(&typed, line))
+        .collect();
+    if missing.is_empty() {
+        typed
+    } else {
+        insert_imports(&typed, &missing)
+    }
+}
+
+fn refreshed(
+    source: &Source,
+    options: &Options<'_>,
+    style: RowStyle,
+    spelling: &Spelling,
+    used: &mut Vec<String>,
+) -> Vec<Edit> {
+    let text = &*source.text;
+    let wrapper = options.style.wrapper_name.as_str();
+    let mut queries: HashMap<&str, Vec<&ExprStringLiteral>> = HashMap::new();
+    for (_, value) in assignments(source.body()) {
+        if let Some((Expr::Name(row), query)) =
+            wrapped(value, text, wrapper).map(|(row, query)| (first_item(row), query))
+        {
+            queries.entry(row.id.as_str()).or_default().push(query);
+        }
+    }
+    let mut edits = Vec::new();
+    for stmt in source.body() {
+        let Stmt::ClassDef(class) = stmt else {
+            continue;
+        };
+        let (Some([query]), true) = (
+            queries.get(class.name.as_str()).map(Vec::as_slice),
+            generated(text, class.start().to_usize()),
+        ) else {
+            continue;
+        };
+        let written: Option<Vec<(&str, String)>> = class
+            .body
+            .iter()
+            .map(|stmt| match stmt {
+                Stmt::AnnAssign(field) if field.value.is_none() => Some((
+                    field.target.as_name_expr()?.id.as_str(),
+                    unparse(&field.annotation, text),
+                )),
+                _ => None,
+            })
+            .collect();
+        let (Some(written), Some(columns)) = (written, fields(query, text, options, style)) else {
+            continue;
+        };
+        let mut noted = Vec::new();
+        let current: Option<Vec<(String, String)>> = columns
+            .into_iter()
+            .map(|column| {
+                let kept = written.iter().find(|(name, _)| *name == column.name);
+                let spelled = match (column.display_type(), kept) {
+                    (Some(found), Some((_, kept))) if found.starts_with(ANY) => kept.clone(),
+                    (found, _) => spelling.respell_noting(found?, &mut noted),
+                };
+                Some((column.name, spelled))
+            })
+            .collect();
+        let Some(current) = current.filter(|current| {
+            current.iter().all(|(_, written)| style.builds(written))
+                && !current.is_empty()
+                && current
+                    .iter()
+                    .map(|(n, w)| (n.as_str(), w))
+                    .ne(written.iter().map(|(n, w)| (*n, w)))
+        }) else {
+            continue;
+        };
+        used.extend(noted.into_iter().map(String::from));
+        let (Some(first), Some(last)) = (class.body.first(), class.body.last()) else {
+            continue;
+        };
+        let start = text[..first.start().to_usize()]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let body: Vec<String> = current
+            .iter()
+            .map(|(field, written)| format!("    {field}: {written}"))
+            .collect();
+        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        edits.push(Edit::new(start..last.end().to_usize(), body.join(eol)));
+    }
+    edits
+}
+
+fn generated(text: &str, start: usize) -> bool {
+    let above = text[..start].trim_end_matches(['\n', '\r']);
+    above[above.rfind('\n').map_or(0, |i| i + 1)..] == *MARKER
+}
+
+fn fields(
+    query: &ExprStringLiteral,
+    text: &str,
+    options: &Options<'_>,
+    style: RowStyle,
+) -> Option<Vec<Column>> {
+    let query = crate::parse::text(query, text);
+    let columns = analyzer::analyze_select(&query, options.dialect.name(), options.schema)?;
+    let mut names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
+    names.sort_unstable();
+    let distinct = names.windows(2).all(|pair| pair[0] != pair[1]);
+    (distinct && names.iter().all(|name| style.admits(name))).then_some(columns)
 }
 
 fn assignments(body: &[Stmt]) -> impl Iterator<Item = (&str, &Expr)> {
@@ -218,11 +336,11 @@ fn assignments(body: &[Stmt]) -> impl Iterator<Item = (&str, &Expr)> {
     })
 }
 
-fn tuple_row<'a>(
+fn wrapped<'a>(
     value: &'a Expr,
     text: &str,
     wrapper: &str,
-) -> Option<(&'a Expr, Vec<&'a Expr>, &'a ExprStringLiteral)> {
+) -> Option<(&'a Expr, &'a ExprStringLiteral)> {
     let call = value.as_call_expr()?;
     let [Expr::StringLiteral(query)] = &*call.arguments.args else {
         return None;
@@ -231,15 +349,25 @@ fn tuple_row<'a>(
     if !call.arguments.keywords.is_empty() || unparse(&func.value, text) != wrapper {
         return None;
     }
-    let row = func.slice.as_subscript_expr()?;
+    Some((&func.slice, query))
+}
+
+fn first_item(slice: &Expr) -> &Expr {
+    match slice {
+        Expr::Tuple(tuple) => tuple.elts.first().unwrap_or(slice),
+        row => row,
+    }
+}
+
+fn tuple_items<'a>(row: &'a Expr, text: &str) -> Option<Vec<&'a Expr>> {
+    let row = row.as_subscript_expr()?;
     if unparse(&row.value, text) != "tuple" {
         return None;
     }
-    let items = match row.slice.as_ref() {
+    Some(match row.slice.as_ref() {
         Expr::Tuple(tuple) => tuple.elts.iter().collect(),
         item => vec![item],
-    };
-    Some((&func.slice, items, query))
+    })
 }
 
 fn imports(body: &[Stmt]) -> HashMap<String, String> {
