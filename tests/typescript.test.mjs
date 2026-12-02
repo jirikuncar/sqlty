@@ -81,6 +81,30 @@ test("a table.column override types its column through an alias", async () => {
   assert.equal(found.queries[0].type, "{ key: UserId; id: UserId }");
 });
 
+test("the values a host reads in interpolations are judged as the driver sends them", async () => {
+  const source = "sql`SELECT id FROM users WHERE id = ${a} AND name = ${b} AND to_json(name)::jsonb = ${c}`";
+  const [template] = await templates(source);
+  const members = [[{ string: "forty" }, { number: 4.5 }], [{ undefined: true }], [{ bigint: "5" }, { date: true }]];
+  template.expressions.forEach((expression, i) => (expression.members = members[i]));
+  const messages = (more) => linted(source, [template], settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }), ...more })).diagnostics.map(({ message }) => message);
+  assert.deepEqual(messages(), [
+    "parameter 2 is undefined, which postgres.js does not send",
+    "parameter 3 is 5n, which postgres.js cannot send as JSON",
+    "parameter 1 is 'forty', which is not valid input for bigint",
+  ]);
+  assert.deepEqual(messages({ driver: "pg" }), [
+    "parameter 1 is 'forty', which is not valid input for bigint",
+    "parameter 3 is '2024-01-02T03:04:05.000+00:00', which is not valid JSON",
+  ]);
+  assert.deepEqual(messages({ rules: { "param-type-mismatch": "ignore" } }), []);
+  const { sent } = await import("../docs/assets/playground/core.js");
+  assert.deepEqual(sent({ boolean: true }, "BOOLEAN"), undefined);
+  assert.deepEqual(sent({ number: 1e300 }, "DATE"), { error: "is 1e+300, which postgres.js cannot read as a date" });
+  assert.deepEqual(sent({ number: 0 }, "TIMESTAMP(3)"), undefined);
+  assert.deepEqual(sent({ date: true }, "TEXT", "pg"), { text: "2024-01-02T03:04:05.000+00:00" });
+  assert.deepEqual(sent({ date: true }, "JSON"), { text: '"2024-01-02T03:04:05.000Z"' });
+});
+
 test("skipTypeAnnotations reports the SQL only, and an engine error stops the check", async () => {
   const source = "sql`SELECT id FROM users`";
   assert.deepEqual((await lint(source, settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }) }))).diagnostics, []);

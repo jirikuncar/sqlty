@@ -527,6 +527,9 @@ fn definition_finds_a_name_in_the_query_or_in_its_schema_file() {
     assert_eq!(users["uri"], "file:///b.sql");
     assert_eq!(users["range"]["start"], json!({"line": 0, "character": 13}));
     assert_eq!(definition(0), Value::Null);
+    let sql = "WITH c AS (SELECT 1) SELECT * FROM c";
+    let bare = ask(&json!({"op": "definition", "sql": sql, "offset": sql.len() - 1}));
+    assert_eq!(bare["range"]["start"], json!({"line": 0, "character": 5}));
 }
 
 #[test]
@@ -558,8 +561,13 @@ fn diagnostics_become_those_of_the_language_server_with_their_quick_fixes() {
         json!([{"range": range, "newText": "name"}])
     );
     let answer = ask(&json!({"op": "diagnostics", "source": "x", "diagnostics": [
-        {"rule": "unused-cte", "message": "m", "severity": "warn", "start": 0, "end": 1},
+        {"rule": "unused-cte", "message": "m", "severity": "warn", "start": 0, "end": 1,
+         "related": [{"start": 0, "end": 1, "message": "r"}]},
     ]}));
+    assert_eq!(
+        answer["diagnostics"][0]["relatedInformation"][0]["message"],
+        "r"
+    );
     assert_eq!(answer["diagnostics"][0]["tags"], json!([1]));
     assert_eq!(answer["diagnostics"][0]["severity"], 2);
     assert_eq!(answer["actions"], json!([null]));

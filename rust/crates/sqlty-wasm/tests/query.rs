@@ -223,7 +223,7 @@ fn query_answers_json_literals_as_their_shape() {
 
 #[test]
 fn query_answers_typescript_types_by_driver() {
-    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL, ms mood[] NOT NULL, k TEXT NOT NULL CHECK (k IN ('a', 'b')), ks TEXT[] NOT NULL, d INTERVAL NOT NULL, big BIGINT, n NUMERIC(10, 2) NOT NULL, ns NUMERIC[] NOT NULL, nn INT[][] NOT NULL, at TIMESTAMPTZ NOT NULL, doc JSONB);";
+    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TYPE odd AS ENUM ('a\\b', 'it''s'); CREATE TABLE t (m mood NOT NULL, ms mood[] NOT NULL, k TEXT NOT NULL CHECK (k IN ('a', 'b')), ks TEXT[] NOT NULL, d INTERVAL NOT NULL, big BIGINT, n NUMERIC(10, 2) NOT NULL, ns NUMERIC[] NOT NULL, nn INT[][] NOT NULL, at TIMESTAMPTZ NOT NULL, doc JSONB, b BOOLEAN NOT NULL, raw BYTEA NOT NULL, odd odd NOT NULL);";
     let cases = [
         ("m", "'sad' | 'ok'", "'sad' | 'ok'"),
         ("ms", "string", "('sad' | 'ok')[]"),
@@ -246,6 +246,12 @@ fn query_answers_typescript_types_by_driver() {
         ("at", "Date", "Date"),
         ("doc", "unknown | null", "unknown | null"),
         ("1 AS \"two words\"", "number", "number"),
+        ("b", "boolean", "boolean"),
+        ("NULL AS x", "unknown | null", "unknown | null"),
+        ("raw", "Buffer", "Buffer"),
+        ("odd", "string", "string"),
+        ("'null'::json AS j", "null", "null"),
+        ("'true'::json AS j", "boolean", "boolean"),
     ];
     for (expression, pg, postgres) in cases {
         let typed = |driver: &str| {
@@ -284,6 +290,8 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
         ]
     );
     assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
+    let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
+    assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
 }
 
 #[test]
@@ -328,4 +336,81 @@ fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
         [&params[0]["typescript"], &params[1]["typescript"]],
         ["bigint", "unknown"]
     );
+}
+
+#[test]
+fn query_reports_the_values_a_parameter_rejects() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat');
+        CREATE TABLE pet (age INT NOT NULL, species species NOT NULL, doc JSONB, tags TEXT[], kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "INSERT INTO pet (age, species, doc, tags, kind) VALUES ($1, $2, $3, $4, $5)";
+    let text = |text: &str| json!({"text": text});
+    let messages = |values: Value| {
+        let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema, "values": values}));
+        answer["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|found| {
+                (
+                    found["param"].as_u64().expect("param"),
+                    found["message"].as_str().expect("message").to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        messages(json!([
+            [text("42"), text("forty")],
+            [{"null": true}],
+            [text("{}"), text("dog")],
+            [text("{a}"), text("[1:1]={1}"), text("[1]")],
+            [text("[1]")],
+        ])),
+        [
+            (
+                1,
+                "parameter 1 is 'forty', which is not valid input for integer"
+            ),
+            (2, "parameter 2 is not nullable, got null"),
+            (3, "parameter 3 is 'dog', which is not valid JSON"),
+            (4, "parameter 4 is '[1]', which is no array literal"),
+            (5, "parameter 5 is '[1]', not one of 'a', 'b'"),
+        ]
+        .map(|(param, message)| (param, message.to_string()))
+    );
+    assert_eq!(
+        messages(
+            json!([[text("-7")], [text("cat"), text("lizard")], [text("\"dog\"")], [], [{"null": true}]])
+        ),
+        [(
+            2,
+            "parameter 2 is 'lizard', not one of 'cat', 'dog'".to_string()
+        )]
+    );
+}
+
+#[test]
+fn query_takes_any_value_for_a_cast_parameter() {
+    let sql = "SELECT $1::int";
+    let answer = ask(&json!({"op": "query", "sql": sql, "values": [[{"text": "forty"}]]}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}
+
+#[test]
+fn query_judges_value_text_on_postgres_only_and_unless_ignored() {
+    let schema = "CREATE TABLE t (n INT NOT NULL);";
+    let sql = "INSERT INTO t (n) VALUES (?)";
+    let values = json!([[{"text": "forty"}, {"null": true}]]);
+    let answer = ask(
+        &json!({"op": "query", "sql": sql, "schema": schema, "dialect": "mysql", "values": values}),
+    );
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "parameter 1 is not nullable, got null"
+    );
+    let config = "[rules]\n\"param-type-mismatch\" = \"ignore\"\n";
+    let answer = ask(
+        &json!({"op": "query", "sql": sql, "schema": schema, "dialect": "mysql", "config": config, "values": values}),
+    );
+    assert_eq!(answer["diagnostics"], json!([]));
 }

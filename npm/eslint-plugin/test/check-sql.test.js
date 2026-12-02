@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RuleTester } from "eslint";
 import parser from "@typescript-eslint/parser";
@@ -262,6 +263,72 @@ tester.run("check-sql", rule, {
       options: options({ rules: { "unknown-column": "warn" } }),
       code: "sql`SELECT nope FROM users`",
       errors: [{ messageId: "sql" }],
+    },
+  ],
+});
+
+const typed = new RuleTester({
+  languageOptions: { parser, parserOptions: { project: "tsconfig.json", tsconfigRootDir: dirname(schema), disallowAutomaticSingleRunInference: true } },
+});
+const file = fileURLToPath(new URL("./fixtures/file.ts", import.meta.url));
+const values = "declare const sql: any; declare const n: number; declare const s: string; declare const maybe: number | null;";
+
+typed.run("check-sql with type information", rule, {
+  valid: [
+    {
+      name: "values the parameter takes, or whose value is not known",
+      filename: file,
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `${values} const id = "42"; let big = 1n; const { length } = "forty"; const [first] = "4x";
+        sql\`SELECT id FROM users WHERE id = \${length} OR id = \${first}\`;
+        sql\`SELECT id FROM users WHERE id = \${id} AND id = \${n} AND name = \${s} AND name = \${true} AND email = \${maybe} AND id = \${big}\`;
+        sql\`INSERT INTO pets (id, kind, size) VALUES (\${1}, \${"cat" as "cat" | "dog"}, \${null})\`;
+        sql\`SELECT id FROM users WHERE id = \${"x"}::int\`;`,
+    },
+    {
+      name: "an ignored rule",
+      filename: file,
+      options: options({ rules: { "param-type-mismatch": "ignore" }, targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: "declare const sql: any; sql`SELECT id FROM users WHERE id = ${true}`",
+    },
+  ],
+  invalid: [
+    {
+      name: "a const bound to a literal, a boolean, an enum value and null",
+      filename: file,
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `${values} const age: string = "forty"; const hasPets = true; const kind: string = "lizard";
+sql\`SELECT id FROM users WHERE id > \${age} OR id = \${hasPets}\`;
+sql\`INSERT INTO pets (id, kind, likes) VALUES (\${maybe}, \${kind}, \${new Date()})\`;`,
+      errors: [
+        { message: "parameter 1 is 'forty', which is not valid input for bigint [param-type-mismatch]", line: 2, column: 39, endColumn: 42 },
+        { message: "parameter 2 is 'true', which is not valid input for bigint [param-type-mismatch]", line: 2, column: 54, endColumn: 61 },
+        { message: "parameter 1 is not nullable, got null [param-type-mismatch]", line: 3 },
+        { message: "parameter 2 is 'lizard', not one of 'cat', 'dog', 'hamster' [param-type-mismatch]", line: 3 },
+        { message: "parameter 3 is '2024-01-02T03:04:05.000Z', which is no array literal [param-type-mismatch]", line: 3 },
+      ],
+    },
+    {
+      name: "what postgres.js throws on",
+      filename: file,
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `declare const sql: any; declare const gone: string | undefined;
+sql\`SELECT id FROM users WHERE name = \${gone} OR to_json(name)::jsonb = \${5n}\`;`,
+      errors: [
+        { message: "parameter 1 is undefined, which postgres.js does not send [param-type-mismatch]" },
+        { message: "parameter 2 is 5n, which postgres.js cannot send as JSON [param-type-mismatch]" },
+      ],
+    },
+    {
+      name: "node-postgres sends undefined as null and a Date as local time",
+      filename: file,
+      options: options({ driver: "pg", targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `declare const sql: any; declare const gone: number | undefined;
+sql\`INSERT INTO pets (id, kind) VALUES (\${gone}, \${new Date()})\`;`,
+      errors: [
+        { message: "parameter 1 is not nullable, got null [param-type-mismatch]" },
+        { message: "parameter 2 is '2024-01-02T03:04:05.000+00:00', not one of 'cat', 'dog', 'hamster' [param-type-mismatch]" },
+      ],
     },
   ],
 });

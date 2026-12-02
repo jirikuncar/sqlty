@@ -424,7 +424,9 @@ fn same_char(a: &Lit, b: &Lit) -> bool {
     }
 }
 
-fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
+/// Why PostgreSQL rejects `text` as the value of `param`: not one of its enum or `CHECK`
+/// values, or not valid input for its type; `None` when it takes it.
+pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
     let spelled = crate::unparse::repr_str(text);
     let values = param.literal.as_deref().and_then(column_literal_values);
     if let Some(values) = values.filter(|values| values.iter().all(|v| matches!(v, Lit::Str(_)))) {
