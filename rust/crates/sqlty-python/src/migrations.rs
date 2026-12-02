@@ -1,7 +1,8 @@
 //! The migration checks of `sqlty breaking` and the schema checks of `sqlty check`, with the
 //! user's severities and suppressions.
 
-use crate::checker::{query_sites, Diagnostic, SiteKind};
+use crate::checker::{query_sites, SiteKind};
+use crate::diagnostic::Diagnostic;
 use crate::queries::{split, Format};
 use crate::rewriter::{ImportStyle, LineIndex};
 use crate::rules::{Rule, RuleConfig};

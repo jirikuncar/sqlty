@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use sqlty_sql::analyzer::SchemaData;
@@ -8,8 +8,10 @@ use sqlty_sql::analyzer::{
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
 use sqlty_sql::json::{JsonShape, JsonValue};
+use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
+use crate::scopes::Key;
 
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
@@ -111,7 +113,7 @@ impl<'a> Analyses<'a> {
         query: Option<&str>,
         params: Option<&[crate::scopes::Param]>,
     ) -> Option<String> {
-        let bound = crate::rows::bind(query, params, self.options.dialect.name())?;
+        let bound = bind(query, params, self.options.dialect.name())?;
         if let Some(query) = query.filter(|query| *query != bound) {
             let mut unbound = self.unbound.borrow_mut();
             let origin = unbound.get(query).map_or(query, String::as_str).to_string();
@@ -165,4 +167,44 @@ impl<'a> Analyses<'a> {
         PARSED.with(|count| count.set(count.get() + 1));
         parse(query, dialect)
     }
+}
+
+fn bind(
+    query: Option<&str>,
+    params: Option<&[crate::scopes::Param]>,
+    dialect: &str,
+) -> Option<String> {
+    let query = query?;
+    let non_null: HashSet<&Key> = params
+        .unwrap_or_default()
+        .iter()
+        .filter(|param| param.kind.as_deref().is_some_and(|kind| kind != "None"))
+        .map(|param| &param.key)
+        .collect();
+    if non_null.is_empty() {
+        return Some(query.to_string());
+    }
+    let dialect = dialect.to_lowercase();
+    let marker = if dialect == "postgres" || dialect == "postgresql" {
+        "$0"
+    } else {
+        "?0"
+    };
+    let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
+    for range in percent_placeholders(query) {
+        let key = match query[range.clone()].strip_prefix("%(") {
+            Some(named) => Key::Name(named[..named.len() - 2].to_string()),
+            None => {
+                position += 1;
+                Key::Index(position)
+            }
+        };
+        if non_null.contains(&key) {
+            bound.push_str(&query[last..range.start]);
+            bound.push_str(marker);
+            last = range.end;
+        }
+    }
+    bound.push_str(&query[last..]);
+    Some(bound)
 }

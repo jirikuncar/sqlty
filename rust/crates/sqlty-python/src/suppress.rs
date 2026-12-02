@@ -9,9 +9,8 @@ use regex::Regex;
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{lexer, Mode};
 
-use crate::checker::Diagnostic;
+use crate::diagnostic::{Diagnostic, Reported};
 use crate::rewriter::LineIndex;
-use crate::rows::Reported;
 use crate::rules::{Rule, RuleConfig};
 use crate::scopes::Lines;
 use crate::types::generic::is_word;

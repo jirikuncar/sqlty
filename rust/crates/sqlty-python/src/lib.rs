@@ -50,6 +50,8 @@ pub mod checker;
 #[allow(missing_docs)]
 pub mod compose;
 pub mod config;
+#[allow(missing_docs)]
+pub mod diagnostic;
 pub mod drivers;
 pub mod edit;
 pub mod facts;

@@ -52,3 +52,11 @@ impl<'a> Options<'a> {
         })
     }
 }
+
+pub(crate) fn may_wrap(text: &str, import_line: &str) -> bool {
+    let name = import_line
+        .trim()
+        .strip_prefix("from sqlty import SQL as ")
+        .map_or("SQL", str::trim);
+    text.contains(name)
+}

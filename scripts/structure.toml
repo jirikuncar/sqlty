@@ -126,7 +126,7 @@ sqlty-python = [
     "project",
     "project/walk",
     ["project/route", "project/glob", "project/modules"],
-    ["options", "rules", "frozen", "unparse", "parse", "utf16", "config", "report", "input", "edit"],
+    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "config", "report", "input", "edit"],
 ]
 
 # Expression and query typing recurse into each other (a subquery inside an expression).

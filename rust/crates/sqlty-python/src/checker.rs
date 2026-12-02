@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use crate::analyses::{Analyses, Analysis};
+pub use crate::diagnostic::{Diagnostic, Related};
 use crate::edit::Edit;
 use crate::options::{Dialect, Options};
 use crate::rewriter::{
@@ -20,7 +21,7 @@ use crate::rewriter::{
     imported_names, marked_query, strip_line_break, type_modules, wrapper_imports, wraps,
     ImportStyle, Spelling,
 };
-use crate::rules::{Rule, RuleConfig, Severity, SQL_RULES};
+use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::tokens::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
@@ -75,36 +76,6 @@ fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
 }
 
 pub(crate) const QUOTES: [&str; 4] = ["\"\"\"", "'''", "\"", "'"];
-
-/// One finding of a check: where it points, how loudly it reports and the edits that fix it.
-#[derive(Debug)]
-pub struct Diagnostic {
-    /// The rule that fired.
-    pub rule: Rule,
-    /// What is wrong, for the user.
-    pub message: String,
-    /// How loudly the rule reports, as configured.
-    pub severity: Severity,
-    /// 1-based line of the source the diagnostic points at: where its call or string starts.
-    pub line: usize,
-    /// Byte range of what it is about: the row type, the query's strings, or the call.
-    pub span: Range<usize>,
-    /// The edits `sqlty check --fix` makes for it; empty when it has no fix.
-    pub fix: Vec<Edit>,
-    /// Other places it is about: the tables an ambiguous column is in.
-    pub related: Vec<Related>,
-}
-
-/// A place of the source a [`Diagnostic`] points at besides its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Related {
-    /// What is there, for the user.
-    pub message: String,
-    /// 1-based line of the source it starts on.
-    pub line: usize,
-    /// Its byte range in the source.
-    pub span: Range<usize>,
-}
 
 /// The lexing-pass diagnostics of `source`, without the imports their fixes need; the
 /// `SQL[typing.Any](...)` calls at `any_calls` are not `unchecked-query`.

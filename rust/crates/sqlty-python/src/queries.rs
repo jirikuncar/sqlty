@@ -26,7 +26,8 @@ use sqlty_sql::analyzer::{
     self, database_name, parse, route_named, statement_ranges, unknown_named,
 };
 
-use crate::checker::{star_finding, unparsed_message, Diagnostic, Related};
+use crate::checker::{star_finding, unparsed_message};
+use crate::diagnostic::{Diagnostic, Related};
 use crate::options::Options;
 use crate::rewriter::LineIndex;
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
