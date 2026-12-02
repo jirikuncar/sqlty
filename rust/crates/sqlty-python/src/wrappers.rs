@@ -317,7 +317,7 @@ pub(crate) fn wrapper_calls(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::tokens::tokenize;
+    use crate::tokens::{field_end, string_at, tokenize};
 
     fn calls(source: &str) -> Calls {
         wrapper_calls(source, &tokenize(source), "SQL", &[])
@@ -419,7 +419,10 @@ mod tests {
     }
 
     #[test]
-    fn rarer_wrappers() {
+    fn rarer_tokens_and_wrappers() {
+        assert_eq!(field_end(b"{a", 1, false), None);
+        assert_eq!(field_end(b"{a:x", 1, true), None);
+        assert_eq!(string_at(" 'x'", 0), None);
         let groups = |source: &str| -> Vec<usize> {
             string_groups(source, &tokenize(source))
                 .iter()

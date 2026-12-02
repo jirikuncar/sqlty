@@ -295,11 +295,4 @@ mod tests {
             vec![Kind::Name, Kind::Op, Kind::Str, Kind::Str, Kind::Newline]
         );
     }
-
-    #[test]
-    fn rarer_tokens() {
-        assert_eq!(field_end(b"{a", 1, false), None);
-        assert_eq!(field_end(b"{a:x", 1, true), None);
-        assert_eq!(string_at(" 'x'", 0), None);
-    }
 }
