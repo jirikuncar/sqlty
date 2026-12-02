@@ -425,11 +425,10 @@ impl Parsed {
         };
         let schema = schema.unwrap_or_else(|| crate::catalog::empty(self.dialect));
         let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.ctes = self
-            .top_with()
-            .then(|| CteMemo::Record(self.typed_ctes(schema)));
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer.ctes = (analyzer.source.is_none() && self.top_with())
+            .then(|| CteMemo::Record(self.typed_ctes(schema)));
         let Ok(mut columns) = analyzer.statement_columns(stmt);
         for column in columns.iter_mut().flatten().filter(|column| column.null) {
             column.python_type = Some("None".to_string());
