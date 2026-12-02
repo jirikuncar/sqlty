@@ -123,6 +123,20 @@ fn query_reuses_a_schema_by_its_key() {
 }
 
 #[test]
+fn query_reuses_a_schema_by_its_key_with_typescript_column_types() {
+    let types: serde_json::Map<String, Value> = (0..8)
+        .map(|n| (format!("users.c{n}"), json!(format!("T{n}"))))
+        .collect();
+    let request = json!({"op": "query", "sql": "SELECT name FROM users", "schema_key": "ts", "typescript": {"types": types}});
+    let mut first = request.clone();
+    first["schema"] = json!(SCHEMA);
+    ask(&first);
+    for _ in 0..10 {
+        assert_eq!(ask(&request)["columns"][0]["typescript"], "string");
+    }
+}
+
+#[test]
 fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
     let sql = "SELECT '😀', na, left(name, 3) FROM users";
     let at = |text: &str| {

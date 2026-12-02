@@ -378,7 +378,7 @@ pub fn run(request: &str) -> String {
         }
         SourceOp::Tokens => json!(sqlty_editor::tokens(
             queries.highlights(dialect, schema.as_deref()),
-            &index
+            &LineIndex::new(source, &PositionEncodingKind::UTF16)
         )),
         SourceOp::Diagnostics => {
             let found: Vec<_> = request

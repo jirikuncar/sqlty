@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use sqlty_sql::analyzer::{Column, Nullability};
@@ -14,7 +14,7 @@ pub struct TypeScript {
     #[serde(default)]
     driver: Driver,
     #[serde(default)]
-    types: HashMap<String, String>,
+    types: BTreeMap<String, String>,
 }
 
 #[derive(Default, Deserialize)]

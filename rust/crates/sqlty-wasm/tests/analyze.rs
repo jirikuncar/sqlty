@@ -90,6 +90,16 @@ fn tokens_of_a_long_line_count_utf16_units() {
 }
 
 #[test]
+fn tokens_are_those_of_the_source_when_a_query_is_sent() {
+    let source = "q = \"--sql\\nSELECT id FROM users WHERE id = 1\"\n";
+    let request = json!({"op": "tokens", "source": source, "schema": SCHEMA, "sql": "SELECT 1"});
+    assert_eq!(
+        ask(&request),
+        ask(&json!({"op": "tokens", "source": source, "schema": SCHEMA}))
+    );
+}
+
+#[test]
 fn analyze_reports_diagnostics_in_utf16_units() {
     let source = "é = SQL[tuple[str]](\"--sql\\nSELECT nme FROM users\")\n";
     let answer = analyze(source);
