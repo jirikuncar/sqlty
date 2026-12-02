@@ -23,14 +23,14 @@ function text(file) {
   }
 }
 
-/** The `sqlty.toml` (or `pyproject.toml`) settings that apply to `file`, as `sqlty check` finds them. */
+/** The `sqlty.toml` (or `pyproject.toml`) settings `file` reads, as `sqlty check` finds and routes them. */
 function projectOf(file) {
   const files = {};
   for (;;) {
-    const answer = engine({ op: "project", path: path.dirname(file), files });
+    const answer = engine({ op: "project", path: path.dirname(file), files, file });
     if (answer === null || "warning" in answer) return undefined;
     if (answer.error) throw new Error(`sqlty: ${answer.error}`);
-    if (!answer.need) return { settings: answer.config, base: path.dirname(answer.file), file };
+    if (!answer.need) return { settings: answer.config, base: path.dirname(answer.file) };
     files[answer.need] = text(answer.need);
   }
 }
@@ -38,6 +38,7 @@ function projectOf(file) {
 function sqlFiles(entry, cwd) {
   const found = path.resolve(cwd, entry);
   if (/[*?[]/.test(entry)) return fs.globSync(entry, { cwd }).map((name) => path.resolve(cwd, name)).sort();
+  if (!fs.existsSync(found)) throw new Error(`sqlty: Schema file not found: ${found}`);
   if (!fs.statSync(found).isDirectory()) return [found];
   return fs
     .readdirSync(found, { recursive: true })
@@ -53,7 +54,7 @@ function schemaOf(options, cwd, project) {
     ? [options.schema ?? []].flat().map((file) => path.resolve(cwd, file))
     : [project?.settings.schema ?? []].flat().flatMap((entry) => sqlFiles(entry, project.base));
   if (options.migrationsDir) paths.push(...sqlFiles(options.migrationsDir, cwd));
-  const files = paths.map((file) => [file, fs.statSync(file).mtimeMs]);
+  const files = [...new Set(paths)].map((file) => [file, fs.statSync(file).mtimeMs]);
   return {
     key: files.length ? JSON.stringify(files) : undefined,
     text: () => files.map(([file, mtimeMs]) => read(file, mtimeMs)).join(";\n"),
@@ -164,11 +165,7 @@ const checkSql = {
           const found = projectOf(context.physicalFilename);
           project = found && {
             ...found,
-            settings: {
-              ...found.settings,
-              ...(options.dialect && { dialect: options.dialect }),
-              rules: { ...found.settings.rules, ...options.rules },
-            },
+            settings: { ...found.settings, ...(options.dialect && { dialect: options.dialect }), rules: { ...found.settings.rules, ...options.rules } },
           };
           schema = schemaOf(options, context.cwd, project);
         }
@@ -184,7 +181,7 @@ const checkSql = {
           dialect: settings.dialect ?? project?.settings.dialect,
           engine,
           schema,
-          project,
+          project: project?.settings,
           target: typed ? target : { ...target, skipTypeAnnotations: true },
         });
         if (found.error) throw new Error(`sqlty: ${found.error}`);

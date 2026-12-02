@@ -56,11 +56,15 @@ export type QueryRequest = Omit<Source, "source"> & {
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
 /** Validates the sqlty table of the file `path` holding `source`. */
 export type ConfigRequest = { op: "config"; source: string; path: string; required?: boolean };
-/** Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file). */
+/**
+ * Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file);
+ * with `file`, the table that file reads, its database and overrides applied.
+ */
 export type ProjectRequest = {
   op: "project";
   path: string;
   files: Record<string, string | null>;
+  file?: string;
 };
 export type Request =
   | AnalyzeRequest

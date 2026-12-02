@@ -60,3 +60,17 @@ fn project_asks_for_each_file_it_reads() {
         Value::Null
     );
 }
+
+#[test]
+fn project_answers_the_table_a_file_reads() {
+    let config = "schema = \"db/a.sql\"\n\n[databases.events]\ndialect = \"sqlite\"\nschema = \"db/b.sql\"\ninclude = [\"src/events\"]\n\n[[overrides]]\ninclude = [\"src\"]\nrules = { unknown-table = \"ignore\" }\n";
+    let files = json!({"/w/sqlty.toml": config});
+    let read = |file: &str| {
+        ask(&json!({"op": "project", "path": "/w", "files": files, "file": file}))["config"].clone()
+    };
+    assert_eq!(
+        read("/w/src/events/q.ts"),
+        json!({"dialect": "sqlite", "schema": "db/b.sql", "include": ["src/events"], "exclude": [], "rules": {"unknown-table": "ignore"}})
+    );
+    assert_eq!(read("/w/lib/q.ts"), json!({"schema": "db/a.sql"}));
+}

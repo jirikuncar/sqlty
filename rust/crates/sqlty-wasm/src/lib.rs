@@ -165,7 +165,8 @@ fn postgres() -> String {
 ///   `queries` relative to the directory of `file`; `null` when no file has one;
 ///   `{"need": path}` for a file `files` lacks, which the host reads and asks again with;
 ///   `{"warning": message}` for a `pyproject.toml` or `Cargo.toml` that is not TOML, which
-///   `sqlty check` skips. The host passes the table as `settings`.
+///   `sqlty check` skips. The host passes the table as `settings`. With `file`, the table
+///   is the one that file reads, its database's keys and its overrides' rules applied.
 ///
 /// The editor ops answer as `sqlty server` does, in Language Server Protocol JSON with
 /// UTF-16 positions in the source, or in `sql` when sent: `complete`, `hover`, `signature`
@@ -205,7 +206,9 @@ pub fn run(request: &str) -> String {
                 Err(found) => error(found.to_string()),
             };
         }
-        Op::Project => return project(&request.path, &request.files).to_string(),
+        Op::Project => {
+            return project(&request.path, &request.files, request.file.as_deref()).to_string()
+        }
         Op::Legend => return json!(sqlty_editor::legend()).to_string(),
     };
     let settings = match &request.settings {
@@ -884,14 +887,23 @@ fn routed(
         .unwrap_or_default()
 }
 
-fn project(directory: &str, files: &HashMap<String, Option<String>>) -> Value {
+fn project(directory: &str, files: &HashMap<String, Option<String>>, file: Option<&str>) -> Value {
     let read = |path: &Path| match path.to_str().and_then(|path| files.get(path)) {
         Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),
         Some(None) => Read::Missing,
         None => Read::Unread,
     };
     match project::find(Path::new(directory), &read) {
-        Ok(Some(found)) => json!({ "config": found.config.table, "file": found.file }),
+        Ok(Some(found)) => {
+            let mut table = found.config.table;
+            if let Some(file) = file {
+                let base = found.file.parent().unwrap_or(Path::new(""));
+                let missing = |_: &Path| Read::Missing;
+                let route = project::route(&table, base, Path::new(file), &missing);
+                table = project::file_table(&table, &route);
+            }
+            json!({ "config": table, "file": found.file })
+        }
         Ok(None) => Value::Null,
         Err(FindError::Need(path)) => json!({ "need": path }),
         Err(FindError::Syntax(message)) => json!({ "warning": message }),

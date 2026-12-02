@@ -60,3 +60,30 @@ test("sqlty.toml gives the schema and rules when the options do not", async () =
   assert.deepEqual(await lint({}), ["column `nme` does not exist in `pets` [unknown-column]"]);
   assert.deepEqual(await lint({ rules: { "unknown-column": "ignore", "unknown-table": "error" } }), ["table `nowhere` is not defined in the schema [unknown-table]"]);
 });
+
+test("a file reads the schema, dialect and rules of its database and overrides, under the ESLint options", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  fs.mkdirSync(path.join(root, "db"));
+  fs.mkdirSync(path.join(root, "src/events"), { recursive: true });
+  fs.writeFileSync(path.join(root, "db/a.sql"), "CREATE TABLE users (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "db/b.sql"), "CREATE TABLE events (n INT NOT NULL);");
+  const config = ['schema = "db/a.sql"', "", "[databases.events]", 'dialect = "mysql"', 'schema = "db/b.sql"', 'include = ["src/events"]', "", "[[overrides]]", 'include = ["src"]', 'rules = { unknown-table = "ignore" }'];
+  fs.writeFileSync(path.join(root, "sqlty.toml"), config.join("\n"));
+  const lint = async (file, options = {}) => {
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", options] } },
+    });
+    const source = "sql<{ n: number }>`SELECT n FROM events WHERE n = ${1}`; sql<{ x: unknown }>`SELECT x FROM nowhere`;";
+    const [result] = await eslint.lintText(source, { filePath: path.join(root, file) });
+    return result.messages.map(({ message }) => message);
+  };
+  assert.deepEqual(await lint("src/events/q.ts"), []);
+  assert.deepEqual(await lint("src/q.ts", { rules: { "unknown-table": "error" } }), [
+    "table `events` is not defined in the schema [unknown-table]",
+    "table `nowhere` is not defined in the schema [unknown-table]",
+  ]);
+  fs.writeFileSync(path.join(root, "sqlty.toml"), 'schema = ["db/a.sql", "db/gone.sql"]');
+  await assert.rejects(lint("src/q.ts"), /Schema file not found: .*gone\.sql/);
+});
