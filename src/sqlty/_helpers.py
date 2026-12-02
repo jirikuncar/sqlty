@@ -4,7 +4,7 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlty._core import (
     ModuleIndex,
@@ -17,6 +17,8 @@ from sqlty._source import ParsedSource
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from sqlty._core import _Helper
 
 
 @dataclass(frozen=True)
@@ -34,9 +36,8 @@ class Helper:
     database: str | None = None
 
 
-def _helper_of(name: str, fields: tuple[Any, ...]) -> Helper:
-    positional, keywords, *rest = fields
-    return Helper(name, tuple(positional), frozenset(keywords), *rest)
+def _helper_of(name: str, fields: _Helper) -> Helper:
+    return Helper(name, tuple(fields[0]), frozenset(fields[1]), *fields[2:])
 
 
 class HelperIndex:

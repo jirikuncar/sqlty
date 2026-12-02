@@ -1,6 +1,7 @@
+import type { Engine } from "@sqlty/wasm";
 import * as vscode from "vscode";
 
-export type Engine = (request: Record<string, unknown>) => any;
+export type { Engine };
 
 export type Table = Record<string, unknown>;
 
@@ -22,7 +23,7 @@ export async function project(engine: Engine, directory: vscode.Uri): Promise<Pr
       files[answer.need] = await readText(directory.with({ path: answer.need }));
       continue;
     }
-    const table = answer.config as Table;
+    const table = answer.config;
     const base = parent(directory.with({ path: answer.file }));
     return { settings: table, ...(await readSchemas(schemasOf(table, base))), base: base.path };
   }
