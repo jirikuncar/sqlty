@@ -110,8 +110,6 @@ struct Request {
     #[serde(default)]
     files: HashMap<String, Option<String>>,
     #[serde(default)]
-    base: Option<String>,
-    #[serde(default)]
     file: Option<String>,
     #[serde(default)]
     crashed: Option<String>,
@@ -212,11 +210,7 @@ pub fn run(request: &str) -> String {
         Op::Legend => return json!(sqlty_editor::legend()).to_string(),
     };
     let settings = match &request.settings {
-        Some(table) => Ok(resolved(&routed(
-            table,
-            request.base.as_ref(),
-            request.file.as_ref(),
-        ))),
+        Some(table) => Ok(resolved(table)),
         None => settings(&request.config),
     };
     let mut settings = match settings {
@@ -866,25 +860,6 @@ mod abi {
     extern "C" fn output_len() -> usize {
         OUTPUT.with_borrow(String::len)
     }
-}
-
-fn routed(
-    table: &serde_json::Map<String, Value>,
-    base: Option<&String>,
-    file: Option<&String>,
-) -> serde_json::Map<String, Value> {
-    let (Some(base), Some(file)) = (base, file) else {
-        return table.clone();
-    };
-    let Ok(project) = serde_json::from_value::<toml::Table>(Value::Object(table.clone())) else {
-        return table.clone();
-    };
-    let missing = |_: &Path| Read::Missing;
-    let found = project::route(&project, Path::new(base), Path::new(file), &missing);
-    json!(project::file_table(&project, &found))
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
 }
 
 fn project(directory: &str, files: &HashMap<String, Option<String>>, file: Option<&str>) -> Value {

@@ -12,9 +12,6 @@ type Source = {
   config?: string;
   /** A table `config` or `project` answered, in place of `config`. */
   settings?: Settings;
-  /** With `file`, the directory `settings` came from: routes `file` to its database and overrides. */
-  base?: string;
-  file?: string;
   /** The URI of the source in Language Server Protocol answers; `untitled:source` by default. */
   uri?: string;
 };
