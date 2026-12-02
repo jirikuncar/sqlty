@@ -380,7 +380,7 @@ impl<'a> Finder<'a, '_> {
             driver,
             single,
             query_span: (first.start().to_usize(), first.end().to_usize()),
-            row_class: self.row_class.clone(),
+            row_class: self.row_class.take(),
         });
     }
 
@@ -612,10 +612,7 @@ impl<'a> Finder<'a, '_> {
 
     fn row_class(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
         let wrapped = match first {
-            Expr::Name(name) => match self.lookup(name.id.as_str(), chain)?.as_slice() {
-                [(Some(value), _)] => *value,
-                _ => return None,
-            },
+            Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
             first => first,
         };
         let func = wrapped.as_call_expr()?.func.as_subscript_expr()?;
@@ -627,8 +624,27 @@ impl<'a> Finder<'a, '_> {
             row => row,
         };
         let name = dotted(row)?;
-        let builtin = matches!(name.as_str(), "tuple" | "dict" | "list" | "object");
-        let typing = self.types.qualified(row).is_some_and(|qualified| {
+        let mut target = row;
+        let mut seen = HashSet::new();
+        while let Expr::Name(alias) = target {
+            let found = self
+                .alias(alias.id.as_str(), chain)
+                .or_else(|| self.bound(alias.id.as_str(), chain));
+            match found {
+                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_)))
+                    if seen.insert(alias.id.as_str()) =>
+                {
+                    target = value;
+                }
+                _ => break,
+            }
+        }
+        if let Expr::Subscript(sub) = target {
+            target = &sub.value;
+        }
+        let builtin = dotted(target)
+            .is_some_and(|base| matches!(base.as_str(), "tuple" | "dict" | "list" | "object"));
+        let typing = self.types.qualified(target).is_some_and(|qualified| {
             qualified
                 .strip_prefix("typing.")
                 .or_else(|| qualified.strip_prefix("typing_extensions."))
@@ -637,11 +653,15 @@ impl<'a> Finder<'a, '_> {
         (!builtin && !typing).then_some(name)
     }
 
-    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+    fn bound(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
         match self.lookup(name, chain)?.as_slice() {
-            [(value, _)] => literal(*value, self.source),
+            [(value, _)] => *value,
             _ => None,
         }
+    }
+
+    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+        literal(self.bound(name, chain), self.source)
     }
 }
 

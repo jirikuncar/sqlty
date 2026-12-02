@@ -1456,8 +1456,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
     if drivers::may_hold(text) {
+        let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
-            if let Some(class) = call.row_class.filter(|_| !sets_rows(text)) {
+            if let Some(class) = call.row_class.filter(|_| !sets_rows) {
                 tuple_rows.push((call.line, class, call.driver, call.query_span));
             }
             driver_calls.push(Call {

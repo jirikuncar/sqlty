@@ -71,6 +71,8 @@ async def run():
     await pg.fetch(users)
     # error: [tuple-rows] "asyncpg returns `asyncpg.Record`s here, not `User` rows: run the query with `sqlty.drivers.asyncpg.fetch`"
     await pg.fetchrow(by_id, 1)
+    # error: [tuple-rows] "asyncpg returns `asyncpg.Record`s here, not `User` rows: run the query with `sqlty.drivers.asyncpg.fetch`"
+    await pg.fetchmany(by_id, [(1,), (2,)])
     async with aiosqlite.connect("x.db") as db:
         # error: [tuple-rows] "aiosqlite returns tuples here, not `UserDict` rows: run the query with a `row_factory`"
         await db.execute_fetchall(dicts)
@@ -78,8 +80,8 @@ async def run():
 
 ## Rows that fit
 
-A `tuple[...]` or `Any` row type, the `sqlty.drivers` helpers, `executemany` and asyncpg's
-`execute` and `fetchval`, which return no rows, are not reported.
+A `tuple[...]` or `Any` row type, a tuple alias, the `sqlty.drivers` helpers,
+`executemany` and asyncpg's `execute` and `fetchval`, which return no rows, are not reported.
 
 ```python
 import asyncpg
@@ -95,6 +97,8 @@ class UserRow(NamedTuple):
     name: str
 
 
+Pair = tuple[int, str]
+type Both = Pair
 users = SQL[UserRow]("--sql\nSELECT id, name FROM users")
 pairs = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
 loose = SQL[Any]("--sql\nSELECT id, name FROM users")
@@ -103,6 +107,8 @@ add = SQL[UserRow]("--sql\nINSERT INTO users (id, name) VALUES (%s, %s) RETURNIN
 conn = psycopg.connect("dbname=x")
 conn.execute(pairs)
 conn.execute(loose)
+conn.execute(SQL[Pair]("--sql\nSELECT id, name FROM users"))
+conn.execute(SQL[Both]("--sql\nSELECT id, name FROM users"))
 execute(conn, users)
 conn.cursor().executemany(add, [(1, "a")])
 
