@@ -15,15 +15,17 @@ use std::sync::LazyLock;
 use crate::analyses::{Analyses, Analysis};
 pub use crate::diagnostic::{Diagnostic, Related};
 use crate::edit::Edit;
+use crate::header::import_edit;
+use crate::import_lines::{imported_names, Spelling};
 use crate::options::{Dialect, Options};
-use crate::rewriter::{
-    after_marker, decode_escapes, ends_marker_line, extract_string_content, import_edit,
-    imported_names, marked_query, strip_line_break, type_modules, wrapper_imports, wraps,
-    ImportStyle, Spelling,
-};
+use crate::rewriter::{type_modules, wrapper_imports, wraps, ImportStyle};
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
-use crate::tokens::{content, query_offset, Call};
+use crate::sql_marker::{
+    after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
+    strip_line_break,
+};
+use crate::wrappers::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
 use std::ops::Range;
 
@@ -116,8 +118,8 @@ pub(crate) fn check_source_with(
         rules,
         any_calls: sorted(any_calls),
         diagnostics: Vec::new(),
-        spelling: Spelling::of(scan),
-        imported: imported_names(scan),
+        spelling: Spelling::of(scan.source(), scan.imports()),
+        imported: imported_names(scan.imports()),
         analyses,
     };
     if options.dialect == Dialect::MySql {

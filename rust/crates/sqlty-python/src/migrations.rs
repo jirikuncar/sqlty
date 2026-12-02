@@ -3,8 +3,9 @@
 
 use crate::checker::{query_sites, SiteKind};
 use crate::diagnostic::Diagnostic;
+use crate::lines::LineIndex;
+use crate::options::ImportStyle;
 use crate::queries::{split, Format};
-use crate::rewriter::{ImportStyle, LineIndex};
 use crate::rules::{Rule, RuleConfig};
 use crate::suppress::{apply_sql, sql_ignores};
 

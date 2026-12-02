@@ -22,8 +22,7 @@ use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
-use crate::options::may_wrap;
-use crate::rewriter::ImportStyle;
+use crate::options::{may_wrap, ImportStyle};
 use crate::rows::{
     alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
 };

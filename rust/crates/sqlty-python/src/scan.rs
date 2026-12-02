@@ -2,10 +2,13 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::Range;
 
-use crate::rewriter::{after_marker, decode_escapes, imports_of, sql_names, Import, LineIndex};
+use crate::import_lines::{imports_of, sql_names, Import};
+use crate::lines::LineIndex;
 use crate::rules::Rule;
+use crate::sql_marker::{after_marker, decode_escapes};
 use crate::template::template_content;
-use crate::tokens::{content, string_groups, tokenize, wrapper_calls, Call, Calls, Kind, Token};
+use crate::tokens::{tokenize, Kind, Token};
+use crate::wrappers::{content, is_template_token, string_groups, wrapper_calls, Call, Calls};
 
 pub(crate) struct Group {
     /// Indices into [`Scan::tokens`].
@@ -129,7 +132,7 @@ impl<'s> Scan<'s> {
     pub(crate) fn is_template(&self, group: &[usize]) -> bool {
         group
             .iter()
-            .all(|&i| self.tokens[i].is_template(&self.text))
+            .all(|&i| is_template_token(&self.tokens[i], &self.text))
     }
 
     pub(crate) fn template_blocker(&self, group: &[usize]) -> Option<String> {

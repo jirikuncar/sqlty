@@ -19,9 +19,11 @@ use regex::Regex;
 use sqlty_sql::analyzer::{analyze_params, Nullability, Param};
 
 use crate::edit::{apply_edits, Edit};
+use crate::header::insert_imports;
+use crate::import_lines::Spelling;
 use crate::options::Options;
-use crate::rewriter::{decode_escapes, insert_imports, Spelling};
 use crate::scan::Scan;
+use crate::sql_marker::decode_escapes;
 use crate::tokens::{Kind, Token};
 
 const MARKER: &str = "# sqlty: generated";
@@ -76,7 +78,7 @@ pub(crate) fn strip_generated(source: &str) -> Cow<'_, str> {
 pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String {
     let scan = Scan::new(source, &options.style.wrapper_name);
     let mut module = Module::of(&scan, closed);
-    let spelling = Spelling::of(&scan);
+    let spelling = Spelling::of(scan.source(), scan.imports());
     let mut used = Vec::new();
     let mut edits = Vec::new();
     for call in &scan.calls {

@@ -97,7 +97,7 @@ sqlty-sql = [
     ],
 ]
 sqlty-python = [
-    ["", "check", "fixer", "queries", "migrations", "breaking", "row_types", "json_types", "params", "locate"],
+    ["", "check", "fixer", "queries", "migrations", "breaking", "row_types", "json_types", "locate"],
     ["rows", "rows/json_shape"],
     ["checker", "templates"],
     "suppress",
@@ -120,13 +120,16 @@ sqlty-python = [
     "types/ty",
     ["scopes", "helpers"],
     "rewriter",
+    "params",
     "scan",
-    "template",
-    "tokens",
+    "wrappers",
+    ["template", "import_lines"],
+    "header",
+    ["tokens", "sql_marker"],
     "project",
     "project/walk",
     ["project/route", "project/glob", "project/modules"],
-    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "config", "report", "input", "edit"],
+    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "config", "report", "input", "edit"],
 ]
 
 # Expression and query typing recurse into each other (a subquery inside an expression).

@@ -18,6 +18,7 @@ use sqlty_sql::analyzer;
 
 use crate::edit::{apply_edits, Edit};
 use crate::options::Options;
+pub use crate::options::RowStyle;
 use crate::params::{class_name, is_field, with_imports, Module};
 use crate::rewriter::TYPE_MODULES;
 use crate::scan::Scan;
@@ -51,43 +52,7 @@ const MODEL_METHODS: [&str; 12] = [
 
 static DOTTED: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\b[A-Za-z_][\w.]*\."));
 
-/// The `row-style` setting: what a row of a query is written as.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RowStyle {
-    /// `SQL[tuple[...]]`, the default.
-    #[default]
-    Tuple,
-    /// A `typing.NamedTuple` class.
-    NamedTuple,
-    /// A `typing.TypedDict` class.
-    TypedDict,
-    /// A `@dataclasses.dataclass` class.
-    Dataclass,
-    /// A `pydantic.BaseModel` class.
-    Pydantic,
-}
-
 impl RowStyle {
-    /// The values `row-style` takes.
-    pub const NAMES: [&str; 5] = ["tuple", "namedtuple", "typeddict", "dataclass", "pydantic"];
-
-    /// The style a `row-style` value names.
-    pub fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "tuple" => Self::Tuple,
-            "namedtuple" => Self::NamedTuple,
-            "typeddict" => Self::TypedDict,
-            "dataclass" => Self::Dataclass,
-            "pydantic" => Self::Pydantic,
-            _ => return None,
-        })
-    }
-
-    /// The `row-style` value that names this style.
-    pub fn name(self) -> &'static str {
-        Self::NAMES[self as usize]
-    }
-
     fn admits(self, field: &str) -> bool {
         is_field(field)
             && !field.starts_with('_')

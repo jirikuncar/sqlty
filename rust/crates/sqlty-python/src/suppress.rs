@@ -10,7 +10,7 @@ use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{lexer, Mode};
 
 use crate::diagnostic::{Diagnostic, Reported};
-use crate::rewriter::LineIndex;
+use crate::lines::LineIndex;
 use crate::rules::{Rule, RuleConfig};
 use crate::scopes::Lines;
 use crate::types::generic::is_word;
