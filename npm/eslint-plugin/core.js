@@ -52,6 +52,7 @@ export function settingsOf(options) {
     dialect: options.dialect,
     config: table("rules", Object.entries(options.rules ?? {})) + table("types", columns),
     driver: options.driver,
+    rules: options.rules,
     overrides: options.overrides?.types,
     targets: (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) })),
   };
@@ -92,6 +93,25 @@ function sharedKey(columns, target) {
     if (first !== undefined && first !== name) return [first, name, shared];
     seen.set(shared, name);
   }
+}
+
+/**
+ * The `param-type-mismatch` diagnostics of the `members` of `expressions` as `params` take
+ * them, each with the `param` it is about: the driver throws, or the engine rejects what the
+ * driver sends.
+ */
+function judged(expressions, params, request, settings) {
+  const severity = settings.rules?.["param-type-mismatch"] ?? "error";
+  if (severity === "ignore" || !expressions.some(({ members }) => members?.length)) return [];
+  const thrown = [];
+  const values = expressions.map(({ members = [] }, i) => {
+    const each = members.map((member) => sent(member, params[i]?.sql_type, settings.driver)).filter(Boolean);
+    const error = each.find((value) => value.error)?.error;
+    if (error) thrown.push({ rule: "param-type-mismatch", message: `parameter ${i + 1} ${error}`, severity, param: i + 1, start: 0, end: 0, fix: [] });
+    return error ? [] : each;
+  });
+  const answer = settings.engine({ ...request, values });
+  return [...thrown, ...(answer.diagnostics ?? []).filter((found) => found.param !== undefined)];
 }
 
 const ESCAPE = /\\(u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|\r\n|[^])/y;
@@ -157,6 +177,32 @@ export function compose(quasis, expressions, dialect = "postgres") {
   return { sql, range, at };
 }
 
+const DATES = new Set(["DATE", "TIMESTAMP", "TIMESTAMPTZ"]);
+const AT = "2024-01-02T03:04:05.000Z";
+
+/**
+ * What `driver` sends for the value `member` of a parameter of `sqlType`: `{ text }` as the
+ * server reads it, `{ null: true }`, `{ error }` when the driver throws, `undefined` when it
+ * is not judged (postgres.js 3 sends any value of a `boolean` parameter as `'t'` or `'f'`).
+ * A member is `{ string }`, `{ number }`, `{ bigint }`, `{ boolean }`,
+ * `{ date: true }`, `{ null: true }` or `{ undefined: true }`.
+ */
+export function sent(member, sqlType, driver = "postgres") {
+  const type = (sqlType ?? "").replace(/\(.*\)$/, "").trim();
+  const [kind, value] = Object.entries(member)[0];
+  const spelled = { string: () => String(value), number: () => String(value), bigint: () => String(value), boolean: () => String(value), date: () => AT };
+  if (kind === "null" || (kind === "undefined" && driver === "pg")) return { null: true };
+  if (kind === "undefined") return { error: "is undefined, which postgres.js does not send" };
+  if (driver === "postgres" && (type === "JSON" || type === "JSONB")) {
+    if (kind === "bigint") return { error: `is ${value}n, which postgres.js cannot send as JSON` };
+    return { text: kind === "date" ? JSON.stringify(AT) : JSON.stringify(value) };
+  }
+  if (driver === "postgres" && type === "BOOLEAN") return undefined;
+  if (driver === "postgres" && kind === "number" && DATES.has(type)) return Number.isNaN(new Date(value).getTime()) ? { error: `is ${value}, which is no date` } : undefined;
+  if (driver === "pg" && kind === "date") return { text: "2024-01-02T03:04:05.000+00:00" };
+  return { text: spelled[kind]() };
+}
+
 const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/g, '"$1"');
 
 /**
@@ -187,13 +233,14 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     answer = engine(text.trim() ? { ...request, schema: text } : { ...request, schema_key: undefined });
   }
   if (answer.error) return { sql, error: answer.error, problems: [] };
-  const problems = answer.diagnostics.map((found) => {
+  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, request, settings)].map((found) => {
     const [start, end] = range(found.start, found.end);
     const fix = found.fix.map((edit) => {
       const [from, to] = range(edit.start, edit.end);
       return { start: from, end: to, replacement: edit.replacement };
     });
-    return { rule: found.rule, message: found.message, severity: found.severity, start, end, fix };
+    const at = found.param === undefined ? { start, end } : expressions[found.param - 1];
+    return { rule: found.rule, message: found.message, severity: found.severity, start: at.start, end: at.end, fix };
   });
   const result = { sql, columns: answer.columns, params: answer.params, problems };
   if (!answer.returns_rows || !answer.columns || problems.length) return result;

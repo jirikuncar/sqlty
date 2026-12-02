@@ -205,3 +205,61 @@ fn query_answers_json_literals_as_their_shape() {
         ]
     );
 }
+
+#[test]
+fn query_reports_the_values_a_parameter_rejects() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat');
+        CREATE TABLE pet (age INT NOT NULL, species species NOT NULL, doc JSONB, tags TEXT[], kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "INSERT INTO pet (age, species, doc, tags, kind) VALUES ($1, $2, $3, $4, $5)";
+    let text = |text: &str| json!({"text": text});
+    let messages = |values: Value| {
+        let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema, "values": values}));
+        answer["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|found| {
+                (
+                    found["param"].as_u64().expect("param"),
+                    found["message"].as_str().expect("message").to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        messages(json!([
+            [text("42"), text("forty")],
+            [{"null": true}],
+            [text("{}"), text("dog")],
+            [text("{a}"), text("[1:1]={1}"), text("[1]")],
+            [text("[1]")],
+        ])),
+        [
+            (
+                1,
+                "parameter 1 is 'forty', which is not valid input for integer"
+            ),
+            (2, "parameter 2 is not nullable, got null"),
+            (3, "parameter 3 is 'dog', which is not valid JSON"),
+            (4, "parameter 4 is '[1]', which is no array literal"),
+            (5, "parameter 5 is '[1]', not one of 'a', 'b'"),
+        ]
+        .map(|(param, message)| (param, message.to_string()))
+    );
+    assert_eq!(
+        messages(
+            json!([[text("-7")], [text("cat"), text("lizard")], [text("\"dog\"")], [], [{"null": true}]])
+        ),
+        [(
+            2,
+            "parameter 2 is 'lizard', not one of 'cat', 'dog'".to_string()
+        )]
+    );
+}
+
+#[test]
+fn query_takes_any_value_for_a_cast_parameter() {
+    let sql = "SELECT $1::int";
+    let answer = ask(&json!({"op": "query", "sql": sql, "values": [[{"text": "forty"}]]}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}
