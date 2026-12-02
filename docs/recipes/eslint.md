@@ -129,7 +129,8 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 | `bytea` | `Buffer` | `Buffer` |
 
 `overrides.types` changes one, such as `bigint` for a postgres.js client created with
-`types: { bigint: postgres.BigInt }`.
+`types: { bigint: postgres.BigInt }`. A type an override names, declared in the file
+or imported, is compared by its name.
 
 ## Limits
 
