@@ -74,6 +74,12 @@ test("a missing and a stale row type, an unknown column and its fix, on their li
   assert.equal(found.queries[0].params[0].sql_type, "BIGINT");
 });
 
+test("a table.column override types its column through an alias", async () => {
+  const overrides = { BIGINT: "bigint", "users.id": "UserId" };
+  const found = await lint("sql`SELECT u.id AS key, id FROM users u`", settings(settingsOf({ overrides: { types: overrides } })));
+  assert.equal(found.queries[0].type, "{ key: UserId; id: UserId }");
+});
+
 test("skipTypeAnnotations reports the SQL only, and an engine error stops the check", async () => {
   const source = "sql`SELECT id FROM users`";
   assert.deepEqual((await lint(source, settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }) }))).diagnostics, []);
