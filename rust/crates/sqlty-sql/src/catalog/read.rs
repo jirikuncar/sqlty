@@ -221,7 +221,6 @@ fn read_batch<'a>(
         .collect()
 }
 
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 fn read_statement(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
@@ -234,219 +233,270 @@ fn read_statement(
             return Some(schemas);
         }
     }
-    let parser_dialect = dialect.parser_dialect();
-    let parse_part = |text: &str| Parser::new(parser_dialect.as_ref()).try_with_sql(text).ok();
+    if let Some((name, module, args)) = (dialect == SqlDialect::Sqlite)
+        .then(|| stmt.virtual_table())
+        .flatten()
     {
-        let reads_like = postgres || dialect == SqlDialect::MySql;
-        if let Some((name, module, args)) = (dialect == SqlDialect::Sqlite)
-            .then(|| stmt.virtual_table())
-            .flatten()
-        {
-            match virtual_table(&name, &module, &args) {
-                Some(create) => push(OpKind::Table(Box::new(create), Vec::new())),
-                None => skipped.push(("table", name)),
-            }
-        } else if stmt.is_create_table() {
-            let (likes, text) = match reads_like.then(|| stmt.without_like(true)).flatten() {
-                Some((text, likes)) => (likes, Some(text)),
-                None => (Vec::new(), None),
-            };
-            let parsed = match &text {
-                None => parse_ddl(&stmt.sql(), dialect)
-                    .or_else(|| parse_ddl(&without_fk_action_columns(&stmt.sql()), dialect))
-                    .or_else(|| parse_ddl(&stmt.without_constraints()?, dialect))
-                    .or_else(|| {
-                        let text = stmt.without_partitioning()?;
-                        parse_ddl(&text, dialect).or_else(|| {
-                            let reduced = ddl::split_statements(&text, !postgres);
-                            parse_ddl(&reduced.first()?.without_constraints()?, dialect)
-                        })
-                    }),
-                Some(text) => parse_ddl(text, dialect).or_else(|| {
-                    let reduced = ddl::split_statements(text, false);
-                    parse_ddl(&reduced.first()?.without_constraints()?, dialect)
-                }),
-            };
-            let parsed = parsed
-                .and_then(|stmts| stmts.into_iter().next())
-                .and_then(|stmt| match stmt {
-                    Statement::CreateTable(create)
-                        if create.columns.is_empty()
-                            && create.like.is_none()
-                            && create.query.is_some() =>
-                    {
-                        let query = create.query.as_ref()?;
-                        let exists = if create.if_not_exists {
-                            "IF NOT EXISTS "
-                        } else {
-                            ""
-                        };
-                        let sql = format!("CREATE VIEW {exists}{} AS {query}", create.name);
-                        parse_ddl(&sql, dialect)?.into_iter().next()
-                    }
-                    stmt => Some(stmt),
-                });
-            match parsed {
-                Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), true)),
-                Some(Statement::CreateTable(create))
-                    if !create.columns.is_empty()
-                        || postgres
-                        || create.like.is_some()
-                        || !likes.is_empty() =>
-                {
-                    push(OpKind::Table(Box::new(create), likes));
-                }
-                Some(_) => {}
-                None => skipped.push(("table", stmt.table_name())),
-            }
-        } else if stmt.creates("domain") {
-            let parsed = stmt.domain().and_then(|(name, base)| {
-                let name = parse_part(&name)?.parse_object_name(false).ok()?;
-                let base = parse_part(&base)?.parse_data_type().ok()?;
-                Some((name, base))
-            });
-            if let Some((name, base)) = parsed {
-                let mut checked = None;
-                let checks = if stmt.has_word("collate") {
-                    Vec::new()
-                } else {
-                    stmt.domain_checks()
-                };
-                for text in checks {
-                    let found = parse_part(&text)
-                        .and_then(|mut parser| parser.parse_expr().ok())
-                        .and_then(|expr| {
-                            values::check_values(&expr, &|ident| {
-                                ident.value.eq_ignore_ascii_case("value")
-                            })
-                        });
-                    add_values(&mut checked, found);
-                }
-                push(OpKind::Domain(name, base, checked));
-            }
-        } else if stmt.creates("type") {
-            let parsed = parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next());
-            if parsed.is_none() {
-                skipped.push(("statement", statement_text(stmt)));
-            }
-            if let Some(Statement::CreateType {
-                name,
-                representation: Some(representation),
-            }) = parsed
-            {
-                let def = match representation {
-                    UserDefinedTypeRepresentation::Enum { labels } => {
-                        TypeDef::Enum(labels.into_iter().map(|label| label.value).collect())
-                    }
-                    UserDefinedTypeRepresentation::Composite { attributes } => TypeDef::Composite(
-                        attributes
-                            .into_iter()
-                            .map(|attr| (fold(&attr.name, dialect), attr.data_type))
-                            .collect(),
-                    ),
-                    _ => return None,
-                };
-                push(OpKind::Type(name, def));
-            }
-        } else if stmt.creates("view") {
-            let parsed = parse_ddl(&stmt.sql(), dialect)
-                .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
-            match parsed.and_then(|stmts| stmts.into_iter().next()) {
-                Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
-                _ => {
-                    skipped.push(("view", stmt.view_name()));
-                    if postgres {
-                        push(OpKind::Taint(
-                            Taint::Relation,
-                            stmt.name_parts_after("view"),
-                        ));
-                    }
-                }
-            }
-        } else if postgres && stmt.creates("function") {
-            let parsed = parse_ddl(&stmt.sql(), dialect)
-                .or_else(|| parse_function_without_hints(&stmt.sql()));
-            match parsed.and_then(|stmts| stmts.into_iter().next()) {
-                Some(Statement::CreateFunction(create)) => push(OpKind::Function(Box::new(create))),
-                _ => push(OpKind::Taint(
-                    Taint::Function,
-                    stmt.name_parts_after("function"),
-                )),
-            }
-        } else if postgres && stmt.creates("extension") {
-            if let Some(Statement::CreateExtension(create)) =
-                parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next())
-            {
-                push(OpKind::Extension(
-                    fold(&create.name, dialect),
-                    create.schema.map(|schema| fold(&schema, dialect)),
-                ));
-            }
-        } else if postgres && stmt.creates("policy") {
-            match parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next()) {
-                Some(Statement::CreatePolicy(create)) => {
-                    let table = parts(&create.table_name, dialect);
-                    push(OpKind::Policy(table, Box::new(Change::Create(create))));
-                }
-                _ => {
-                    skipped.push(("statement", statement_text(stmt)));
-                    let table = stmt.name_parts_after("on");
-                    push(OpKind::Policy(table, Box::new(Change::Unknown)));
-                }
-            }
-        } else if (postgres || dialect == SqlDialect::Other("duckdb"))
-            && stmt.target("comment").is_some()
-        {
-            if let Some(Statement::Comment {
-                object_type,
-                object_name,
-                comment,
-                ..
-            }) = parse_ddl(&stmt.sql(), SqlDialect::Postgres)
-                .and_then(|stmts| stmts.into_iter().next())
-            {
-                let mut name = parts(&object_name, dialect);
-                let target = match object_type {
-                    CommentObject::Table
-                    | CommentObject::View
-                    | CommentObject::MaterializedView
-                    | CommentObject::ForeignTable => Some(Commented::Relation(name)),
-                    CommentObject::Column => name
-                        .pop()
-                        .filter(|_| !name.is_empty())
-                        .map(|column| Commented::Column(name, column)),
-                    _ => None,
-                };
-                let text = comment.filter(|text| !text.is_empty());
-                let text = text.map(String::into_boxed_str);
-                (target.into_iter()).for_each(|target| push(OpKind::Comment(target, text.clone())));
-            }
-        } else if stmt.creates("index") {
-            if let Some(Statement::CreateIndex(index)) =
-                parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next())
-            {
-                let name = index
-                    .name
-                    .as_ref()
-                    .and_then(|name| name.0.last()?.as_ident());
-                let key = unique_key(name, &index.columns, dialect);
-                if let (true, None, Some(key)) = (index.unique, &index.predicate, key) {
-                    push(OpKind::UniqueIndex(parts(&index.table_name, dialect), key));
-                }
-            }
-        } else if let Some(trigger) = stmt
-            .before_row_trigger()
-            .filter(|_| matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql))
-        {
-            push(OpKind::RowTrigger(trigger));
-        } else if matches!(
-            dialect,
-            SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
-        ) {
-            read_alter_or_drop(stmt, dialect, push, skipped);
+        match virtual_table(&name, &module, &args) {
+            Some(create) => push(OpKind::Table(Box::new(create), Vec::new())),
+            None => skipped.push(("table", name)),
         }
+    } else if stmt.is_create_table() {
+        read_create_table(stmt, dialect, push, skipped);
+    } else if stmt.creates("domain") {
+        read_domain(stmt, dialect, push);
+    } else if stmt.creates("type") {
+        read_type(stmt, dialect, push, skipped);
+    } else if stmt.creates("view") {
+        read_view(stmt, dialect, push, skipped);
+    } else if postgres && stmt.creates("function") {
+        read_function(stmt, dialect, push);
+    } else if postgres && stmt.creates("extension") {
+        read_extension(stmt, dialect, push);
+    } else if postgres && stmt.creates("policy") {
+        read_policy(stmt, dialect, push, skipped);
+    } else if (postgres || dialect == SqlDialect::Other("duckdb"))
+        && stmt.target("comment").is_some()
+    {
+        read_comment(stmt, dialect, push);
+    } else if stmt.creates("index") {
+        read_index(stmt, dialect, push);
+    } else if let Some(trigger) = stmt
+        .before_row_trigger()
+        .filter(|_| matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql))
+    {
+        push(OpKind::RowTrigger(trigger));
+    } else if matches!(
+        dialect,
+        SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
+    ) {
+        read_alter_or_drop(stmt, dialect, push, skipped);
     }
     None
+}
+
+fn read_create_table(
+    stmt: &ddl::Statement,
+    dialect: SqlDialect,
+    push: &mut impl FnMut(OpKind),
+    skipped: &mut Vec<SkippedObject>,
+) {
+    let postgres = dialect == SqlDialect::Postgres;
+    let reads_like = postgres || dialect == SqlDialect::MySql;
+    let (likes, text) = match reads_like.then(|| stmt.without_like(true)).flatten() {
+        Some((text, likes)) => (likes, Some(text)),
+        None => (Vec::new(), None),
+    };
+    let parsed = match &text {
+        None => parse_ddl(&stmt.sql(), dialect)
+            .or_else(|| parse_ddl(&without_fk_action_columns(&stmt.sql()), dialect))
+            .or_else(|| parse_ddl(&stmt.without_constraints()?, dialect))
+            .or_else(|| {
+                let text = stmt.without_partitioning()?;
+                parse_ddl(&text, dialect).or_else(|| {
+                    let reduced = ddl::split_statements(&text, !postgres);
+                    parse_ddl(&reduced.first()?.without_constraints()?, dialect)
+                })
+            }),
+        Some(text) => parse_ddl(text, dialect).or_else(|| {
+            let reduced = ddl::split_statements(text, false);
+            parse_ddl(&reduced.first()?.without_constraints()?, dialect)
+        }),
+    };
+    let parsed = parsed
+        .and_then(|stmts| stmts.into_iter().next())
+        .and_then(|stmt| match stmt {
+            Statement::CreateTable(create)
+                if create.columns.is_empty() && create.like.is_none() && create.query.is_some() =>
+            {
+                let query = create.query.as_ref()?;
+                let exists = if create.if_not_exists {
+                    "IF NOT EXISTS "
+                } else {
+                    ""
+                };
+                let sql = format!("CREATE VIEW {exists}{} AS {query}", create.name);
+                parse_ddl(&sql, dialect)?.into_iter().next()
+            }
+            stmt => Some(stmt),
+        });
+    match parsed {
+        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), true)),
+        Some(Statement::CreateTable(create))
+            if !create.columns.is_empty()
+                || postgres
+                || create.like.is_some()
+                || !likes.is_empty() =>
+        {
+            push(OpKind::Table(Box::new(create), likes));
+        }
+        Some(_) => {}
+        None => skipped.push(("table", stmt.table_name())),
+    }
+}
+
+fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    let parser_dialect = dialect.parser_dialect();
+    let parse_part = |text: &str| Parser::new(parser_dialect.as_ref()).try_with_sql(text).ok();
+    let parsed = stmt.domain().and_then(|(name, base)| {
+        let name = parse_part(&name)?.parse_object_name(false).ok()?;
+        let base = parse_part(&base)?.parse_data_type().ok()?;
+        Some((name, base))
+    });
+    if let Some((name, base)) = parsed {
+        let mut checked = None;
+        let checks = if stmt.has_word("collate") {
+            Vec::new()
+        } else {
+            stmt.domain_checks()
+        };
+        for text in checks {
+            let found = parse_part(&text)
+                .and_then(|mut parser| parser.parse_expr().ok())
+                .and_then(|expr| {
+                    values::check_values(&expr, &|ident| ident.value.eq_ignore_ascii_case("value"))
+                });
+            add_values(&mut checked, found);
+        }
+        push(OpKind::Domain(name, base, checked));
+    }
+}
+
+fn read_type(
+    stmt: &ddl::Statement,
+    dialect: SqlDialect,
+    push: &mut impl FnMut(OpKind),
+    skipped: &mut Vec<SkippedObject>,
+) {
+    let parsed = parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next());
+    if parsed.is_none() {
+        skipped.push(("statement", statement_text(stmt)));
+    }
+    if let Some(Statement::CreateType {
+        name,
+        representation: Some(representation),
+    }) = parsed
+    {
+        let def = match representation {
+            UserDefinedTypeRepresentation::Enum { labels } => {
+                TypeDef::Enum(labels.into_iter().map(|label| label.value).collect())
+            }
+            UserDefinedTypeRepresentation::Composite { attributes } => TypeDef::Composite(
+                attributes
+                    .into_iter()
+                    .map(|attr| (fold(&attr.name, dialect), attr.data_type))
+                    .collect(),
+            ),
+            _ => return,
+        };
+        push(OpKind::Type(name, def));
+    }
+}
+
+fn read_view(
+    stmt: &ddl::Statement,
+    dialect: SqlDialect,
+    push: &mut impl FnMut(OpKind),
+    skipped: &mut Vec<SkippedObject>,
+) {
+    let postgres = dialect == SqlDialect::Postgres;
+    let parsed = parse_ddl(&stmt.sql(), dialect)
+        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
+    match parsed.and_then(|stmts| stmts.into_iter().next()) {
+        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
+        _ => {
+            skipped.push(("view", stmt.view_name()));
+            if postgres {
+                push(OpKind::Taint(
+                    Taint::Relation,
+                    stmt.name_parts_after("view"),
+                ));
+            }
+        }
+    }
+}
+
+fn read_function(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    let parsed =
+        parse_ddl(&stmt.sql(), dialect).or_else(|| parse_function_without_hints(&stmt.sql()));
+    match parsed.and_then(|stmts| stmts.into_iter().next()) {
+        Some(Statement::CreateFunction(create)) => push(OpKind::Function(Box::new(create))),
+        _ => push(OpKind::Taint(
+            Taint::Function,
+            stmt.name_parts_after("function"),
+        )),
+    }
+}
+
+fn read_extension(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    if let Some(Statement::CreateExtension(create)) =
+        parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next())
+    {
+        push(OpKind::Extension(
+            fold(&create.name, dialect),
+            create.schema.map(|schema| fold(&schema, dialect)),
+        ));
+    }
+}
+
+fn read_policy(
+    stmt: &ddl::Statement,
+    dialect: SqlDialect,
+    push: &mut impl FnMut(OpKind),
+    skipped: &mut Vec<SkippedObject>,
+) {
+    match parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next()) {
+        Some(Statement::CreatePolicy(create)) => {
+            let table = parts(&create.table_name, dialect);
+            push(OpKind::Policy(table, Box::new(Change::Create(create))));
+        }
+        _ => {
+            skipped.push(("statement", statement_text(stmt)));
+            let table = stmt.name_parts_after("on");
+            push(OpKind::Policy(table, Box::new(Change::Unknown)));
+        }
+    }
+}
+
+fn read_comment(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    if let Some(Statement::Comment {
+        object_type,
+        object_name,
+        comment,
+        ..
+    }) = parse_ddl(&stmt.sql(), SqlDialect::Postgres).and_then(|stmts| stmts.into_iter().next())
+    {
+        let mut name = parts(&object_name, dialect);
+        let target = match object_type {
+            CommentObject::Table
+            | CommentObject::View
+            | CommentObject::MaterializedView
+            | CommentObject::ForeignTable => Some(Commented::Relation(name)),
+            CommentObject::Column => name
+                .pop()
+                .filter(|_| !name.is_empty())
+                .map(|column| Commented::Column(name, column)),
+            _ => None,
+        };
+        let text = comment.filter(|text| !text.is_empty());
+        let text = text.map(String::into_boxed_str);
+        (target.into_iter()).for_each(|target| push(OpKind::Comment(target, text.clone())));
+    }
+}
+
+fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    if let Some(Statement::CreateIndex(index)) =
+        parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next())
+    {
+        let name = index
+            .name
+            .as_ref()
+            .and_then(|name| name.0.last()?.as_ident());
+        let key = unique_key(name, &index.columns, dialect);
+        if let (true, None, Some(key)) = (index.unique, &index.predicate, key) {
+            push(OpKind::UniqueIndex(parts(&index.table_name, dialect), key));
+        }
+    }
 }
 
 fn without_fk_action_columns(sql: &str) -> String {
