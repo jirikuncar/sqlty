@@ -113,8 +113,8 @@ pub fn unparsed_ignores(text: &str) -> Vec<Ignore> {
 /// line covers the next line that is not a comment (`--`, or wholly `/* ... */`), through the
 /// last line of the one of `statements` (byte ranges) that starts there; a blank line or the
 /// end of the file first leaves it covering its own line, where it suppresses nothing. Lines
-/// end at `\n`, as the diagnostics of queries and migrations count them, so a lone `\r` ends
-/// none. Strings and dollar quotes are not lexed: a line in one that spells the comment counts.
+/// end at `\n`, `\r\n` or `\r`, as the diagnostics of queries and migrations count them.
+/// Strings and dollar quotes are not lexed: a line in one that spells the comment counts.
 pub fn sql_ignores(text: &str, statements: &[Range<usize>]) -> Vec<Ignore> {
     #[expect(clippy::expect_used, reason = "the pattern is written here")]
     static IGNORE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
@@ -127,14 +127,10 @@ pub fn sql_ignores(text: &str, statements: &[Range<usize>]) -> Vec<Ignore> {
     let mut found: Vec<Ignore> = Vec::new();
     let mut waiting: Vec<usize> = Vec::new();
     let mut last_lines = None;
-    let mut start = 0;
-    for (row, line) in text
-        .as_bytes()
-        .split_inclusive(|&byte| byte == b'\n')
-        .zip(1..)
-    {
-        let row_start = start;
-        start += row.len();
+    let lines = Lines::new(text);
+    for (line, range) in lines.rows(text) {
+        let row_start = range.start;
+        let row = &text.as_bytes()[range];
         if let Some(matched) = IGNORE.captures(row) {
             let whole = matched.get_match();
             let alone = row[..whole.start()].iter().all(u8::is_ascii_whitespace);
@@ -162,7 +158,7 @@ pub fn sql_ignores(text: &str, statements: &[Range<usize>]) -> Vec<Ignore> {
             waiting.clear();
         } else if !is_comment(row) && !waiting.is_empty() {
             let through = last_lines
-                .get_or_insert_with(|| statement_ends(text, statements))
+                .get_or_insert_with(|| statement_ends(&lines, statements))
                 .get(&line)
                 .map_or(line, |&last| last.max(line));
             for index in waiting.drain(..) {
@@ -181,8 +177,7 @@ fn is_comment(row: &[u8]) -> bool {
         })
 }
 
-fn statement_ends(text: &str, statements: &[Range<usize>]) -> HashMap<usize, usize> {
-    let lines = Lines::new(text);
+fn statement_ends(lines: &Lines, statements: &[Range<usize>]) -> HashMap<usize, usize> {
     let mut last: HashMap<usize, usize> = HashMap::new();
     for statement in statements {
         let first = lines.line(statement.start);

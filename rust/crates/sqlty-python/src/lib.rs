@@ -68,7 +68,7 @@ pub(crate) mod imports;
 pub mod index;
 pub mod input;
 pub mod json_types;
-pub(crate) mod lines;
+pub mod lines;
 pub mod locate;
 pub mod migrations;
 pub mod module;

@@ -1871,6 +1871,7 @@ name = "sqlty-python"
 version = "0.10.0"
 dependencies = [
  "ignore",
+ "memchr",
  "rayon",
  "recursive",
  "regex",

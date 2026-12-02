@@ -1,3 +1,7 @@
+//! Line numbers of byte offsets, one numbering for diagnostics, ignore comments and positions.
+
+use std::ops::Range;
+
 /// 1-based line numbers of byte offsets, counting `\n`, `\r\n` and `\r` as `ast` does.
 pub struct Lines(Vec<usize>);
 
@@ -7,20 +11,31 @@ impl Lines {
         let bytes = source.as_bytes();
         let mut starts = Vec::with_capacity(4);
         starts.push(0);
-        let mut i = 0;
-        while i < bytes.len() {
-            match bytes[i] {
-                b'\n' => starts.push(i + 1),
-                b'\r' if bytes.get(i + 1) == Some(&b'\n') => {
-                    starts.push(i + 2);
-                    i += 1;
-                }
-                b'\r' => starts.push(i + 1),
-                _ => {}
+        for at in memchr::memchr2_iter(b'\n', b'\r', bytes) {
+            if bytes[at] == b'\n' || bytes.get(at + 1) != Some(&b'\n') {
+                starts.push(at + 1);
             }
-            i += 1;
         }
         Self(starts)
+    }
+
+    /// The offsets each line starts at, the first `0`.
+    pub fn into_starts(self) -> Vec<usize> {
+        self.0
+    }
+
+    /// Each line of `text` as a 1-based number and its byte range, line end included.
+    pub fn rows<'a>(&'a self, text: &'a str) -> impl Iterator<Item = (usize, Range<usize>)> + 'a {
+        let ends = self.0[1..]
+            .iter()
+            .copied()
+            .chain(std::iter::once(text.len()));
+        self.0
+            .iter()
+            .copied()
+            .zip(ends)
+            .zip(1..)
+            .map(|((start, end), line)| (line, start..end))
     }
 
     /// The line `offset` is on.

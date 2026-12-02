@@ -54,7 +54,6 @@ pub(crate) struct Lines<'a> {
 impl<'a> Lines<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         let bytes = text.as_bytes();
-        let breaks = line_starts(bytes);
         let mut chars = Vec::with_capacity(bytes.len() / BLOCK + 1);
         let mut count = 0;
         for block in bytes.chunks(BLOCK) {
@@ -64,7 +63,7 @@ impl<'a> Lines<'a> {
         chars.push(count);
         Lines {
             text,
-            starts: std::iter::once(0).chain(breaks).collect(),
+            starts: sqlty_python::lines::Lines::new(text).into_starts(),
             chars,
         }
     }
@@ -80,10 +79,6 @@ impl<'a> Lines<'a> {
         let block = offset / BLOCK;
         self.chars[block] + char_starts(&self.text.as_bytes()[block * BLOCK..offset])
     }
-}
-
-pub(crate) fn line_starts(bytes: &[u8]) -> impl Iterator<Item = usize> + '_ {
-    (1..=bytes.len()).filter(|&at| bytes[at - 1] == b'\n')
 }
 
 pub(crate) fn char_starts(bytes: &[u8]) -> usize {
