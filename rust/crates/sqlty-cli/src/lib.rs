@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
-use sqlty_project::{FileSettings, Shared};
+use sqlty_project::{FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::project::Read;
 use sqlty_python::report;
@@ -30,7 +30,8 @@ use crate::args::{Change, CheckArgs, Common, OutputFormat};
 use crate::host::{report_unreadable, warn_all, DOCS_URL};
 use crate::open::{open_workspace, pure};
 use crate::output::{
-    github_annotation, json_diagnostic, pretty, sarif_log, statistics, unified_diff, Lines,
+    github_annotation, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
+    JsonDiagnostic, Lines,
 };
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
@@ -600,13 +601,17 @@ fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool 
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
-fn check(
-    host: &mut dyn Host,
-    common: &Common,
-    args: &CheckArgs,
-    severities: Vec<(String, String)>,
-) -> Result<i32, String> {
+type Report = (PathBuf, Diagnostic, Arc<str>);
+
+fn push_reports(reports: &mut Vec<Report>, path: &Path, found: Vec<Diagnostic>, text: &Arc<str>) {
+    reports.extend(
+        found
+            .into_iter()
+            .map(|diag| (path.to_path_buf(), diag, Arc::clone(text))),
+    );
+}
+
+fn reject_conflicting_exit_flags(args: &CheckArgs) -> Result<(), String> {
     if args.error_on_warning && (args.exit_zero || args.exit_zero_on_warning) {
         let other = if args.exit_zero {
             "--exit-zero"
@@ -615,69 +620,81 @@ fn check(
         };
         return Err(format!("--error-on-warning cannot be used with {other}"));
     }
-    let mut workspace = open_workspace(host, common, severities, None, true)?;
-    report_unreadable(host, &workspace);
-    let query_files = workspace.query_files()?;
-    warn_all(host, &workspace);
-    let files = workspace.files().to_vec();
-    if args.show_files || args.show_settings {
-        let mut shown: Vec<&PathBuf> = files.iter().chain(&query_files).collect();
-        shown.sort();
-        if args.show_files {
-            for path in shown {
-                host.out(&format!("{}\n", path.display()));
-            }
-        } else if let Some(path) = shown.first() {
-            let settings = workspace.settings(path)?;
-            host.out(&show_settings(path, &settings));
-            warn_all(host, &workspace);
+    Ok(())
+}
+
+fn show_files_or_settings(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    files: &[PathBuf],
+    query_files: &[PathBuf],
+    args: &CheckArgs,
+) -> Result<(), String> {
+    let mut shown: Vec<&PathBuf> = files.iter().chain(query_files).collect();
+    shown.sort();
+    if args.show_files {
+        for path in shown {
+            host.out(&format!("{}\n", path.display()));
         }
-        return Ok(0);
+    } else if let Some(path) = shown.first() {
+        let settings = workspace.settings(path)?;
+        host.out(&show_settings(path, &settings));
+        warn_all(host, workspace);
     }
-    let mut unreadable = !workspace.unreadable().is_empty();
-    let schema_files = workspace.schema_diagnostics()?;
-    if files.is_empty() && query_files.is_empty() && schema_files.is_empty() && !unreadable {
-        if !common.quiet {
-            host.warn("No Python files found");
-        }
-        return Ok(0);
-    }
-    let text_output = args.output_format == OutputFormat::Text;
+    Ok(())
+}
+
+fn fix_files(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    files: &[PathBuf],
+    verbose: bool,
+    text_output: bool,
+) -> Result<usize, String> {
     let mut fixed_files = 0;
-    if args.fix {
-        for (path, fixed) in files.iter().zip(workspace.fix_all()?) {
-            if workspace.text(path) == Some(fixed.as_str()) {
-                continue;
-            }
-            write_source(host, path, &fixed)?;
-            let settings = workspace.settings(path)?;
-            let mut fixed = fixed;
-            if format_command(host, path, &settings.format_command) {
-                let absolute = host.cwd().join(path);
-                let text = Shared(host.files()).text(&absolute);
-                fixed = text.map_or(fixed, |text| text.replace("\r\n", "\n"));
-            }
-            workspace.update(path, &fixed);
-            fixed_files += 1;
-            if common.verbose > 0 {
-                match text_output {
-                    true => host.out(&format!("Fixed {}\n", path.display())),
-                    false => host.err(&format!("Fixed {}\n", path.display())),
-                }
+    for (path, fixed) in files.iter().zip(workspace.fix_all()?) {
+        if workspace.text(path) == Some(fixed.as_str()) {
+            continue;
+        }
+        write_source(host, path, &fixed)?;
+        let settings = workspace.settings(path)?;
+        let mut fixed = fixed;
+        if format_command(host, path, &settings.format_command) {
+            let absolute = host.cwd().join(path);
+            let text = Shared(host.files()).text(&absolute);
+            fixed = text.map_or(fixed, |text| text.replace("\r\n", "\n"));
+        }
+        workspace.update(path, &fixed);
+        fixed_files += 1;
+        if verbose {
+            match text_output {
+                true => host.out(&format!("Fixed {}\n", path.display())),
+                false => host.err(&format!("Fixed {}\n", path.display())),
             }
         }
     }
-    let mut reports: Vec<(PathBuf, Diagnostic, Arc<str>)> = Vec::new();
+    Ok(fixed_files)
+}
+
+fn module_reports(workspace: &mut Workspace, files: &[PathBuf]) -> Result<Vec<Report>, String> {
+    let mut reports = Vec::new();
     for (path, found) in files.iter().zip(workspace.check_all()?) {
         let text: Arc<str> = Arc::from(workspace.text(path).unwrap_or(""));
-        reports.extend(
-            found
-                .into_iter()
-                .map(|diag| (path.clone(), diag, Arc::clone(&text))),
-        );
+        push_reports(&mut reports, path, found, &text);
     }
+    Ok(reports)
+}
+
+fn query_file_reports(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    query_files: &[PathBuf],
+    reports: &mut Vec<Report>,
+    show_types: bool,
+) -> Result<(Vec<String>, bool), String> {
     let mut types = Vec::new();
-    for path in &query_files {
+    let mut unreadable = false;
+    for path in query_files {
         let text = match Shared(host.files()).text(&host.cwd().join(path)) {
             Some(text) => text.replace("\r\n", "\n"),
             None => {
@@ -687,30 +704,28 @@ fn check(
             }
         };
         let found = workspace.check_queries(path, &text)?;
-        if common.verbose > 0 && text_output && !common.quiet {
+        if show_types {
             let shown = path.display();
             let found = workspace.query_types(path, &text)?;
             types.extend(found.into_iter().map(|line| format!("{shown}: {line}")));
         }
         let text: Arc<str> = Arc::from(text);
-        reports.extend(
-            found
-                .into_iter()
-                .map(|diag| (path.clone(), diag, Arc::clone(&text))),
-        );
+        push_reports(reports, path, found, &text);
     }
-    for (path, found, text) in schema_files {
-        reports.extend(
-            found
-                .into_iter()
-                .map(|diag| (path.clone(), diag, Arc::clone(&text))),
-        );
-    }
-    warn_all(host, &workspace);
+    Ok((types, unreadable))
+}
+
+fn print_reports(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    args: &CheckArgs,
+    quiet: bool,
+    reports: &[Report],
+) -> Result<(usize, usize, Vec<JsonDiagnostic>), String> {
     let (mut errors, mut warnings) = (0, 0);
     let mut shown = Vec::new();
     let mut lines = std::collections::HashMap::new();
-    for (path, diag, text) in &reports {
+    for (path, diag, text) in reports {
         errors += usize::from(diag.severity == Severity::Error);
         warnings += usize::from(diag.severity == Severity::Warn);
         match args.output_format {
@@ -721,7 +736,7 @@ fn check(
                 shown.push(json_diagnostic(path, diag, lines));
             }
             OutputFormat::Github => host.out(&format!("{}\n", github_annotation(path, diag))),
-            OutputFormat::Text if !common.quiet => {
+            OutputFormat::Text if !quiet => {
                 let (rule, message) = (diag.rule.name(), &diag.message);
                 host.out(&format!(
                     "{}:{}: [{rule}] {message}\n",
@@ -745,6 +760,71 @@ fn check(
             OutputFormat::Text => {}
         }
     }
+    Ok((errors, warnings, shown))
+}
+
+fn print_summary(host: &mut dyn Host, fixed_files: usize, errors: usize, warnings: usize) {
+    if fixed_files > 0 {
+        host.out(&format!("Fixed {fixed_files} file(s)\n"));
+    }
+    if errors > 0 || warnings > 0 {
+        let mut parts = Vec::new();
+        if errors > 0 {
+            parts.push(format!("{errors} error(s)"));
+        }
+        if warnings > 0 {
+            parts.push(format!("{warnings} warning(s)"));
+        }
+        host.out(&format!("Found {}\n", parts.join(", ")));
+    }
+}
+
+fn check(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    severities: Vec<(String, String)>,
+) -> Result<i32, String> {
+    reject_conflicting_exit_flags(args)?;
+    let mut workspace = open_workspace(host, common, severities, None, true)?;
+    report_unreadable(host, &workspace);
+    let query_files = workspace.query_files()?;
+    warn_all(host, &workspace);
+    let files = workspace.files().to_vec();
+    if args.show_files || args.show_settings {
+        show_files_or_settings(host, &mut workspace, &files, &query_files, args)?;
+        return Ok(0);
+    }
+    let mut unreadable = !workspace.unreadable().is_empty();
+    let schema_files = workspace.schema_diagnostics()?;
+    if files.is_empty() && query_files.is_empty() && schema_files.is_empty() && !unreadable {
+        if !common.quiet {
+            host.warn("No Python files found");
+        }
+        return Ok(0);
+    }
+    let text_output = args.output_format == OutputFormat::Text;
+    let fixed_files = match args.fix {
+        true => fix_files(
+            host,
+            &mut workspace,
+            &files,
+            common.verbose > 0,
+            text_output,
+        )?,
+        false => 0,
+    };
+    let mut reports = module_reports(&mut workspace, &files)?;
+    let show_types = common.verbose > 0 && text_output && !common.quiet;
+    let (types, unreadable_queries) =
+        query_file_reports(host, &mut workspace, &query_files, &mut reports, show_types)?;
+    unreadable |= unreadable_queries;
+    for (path, found, text) in schema_files {
+        push_reports(&mut reports, &path, found, &text);
+    }
+    warn_all(host, &workspace);
+    let (errors, warnings, shown) =
+        print_reports(host, &mut workspace, args, common.quiet, &reports)?;
     for line in types {
         host.out(&format!("{line}\n"));
     }
@@ -754,18 +834,8 @@ fn check(
         OutputFormat::Text | OutputFormat::Github => {}
     }
     let text = text_output && !common.quiet;
-    if fixed_files > 0 && text {
-        host.out(&format!("Fixed {fixed_files} file(s)\n"));
-    }
-    if text && (errors > 0 || warnings > 0) {
-        let mut parts = Vec::new();
-        if errors > 0 {
-            parts.push(format!("{errors} error(s)"));
-        }
-        if warnings > 0 {
-            parts.push(format!("{warnings} warning(s)"));
-        }
-        host.out(&format!("Found {}\n", parts.join(", ")));
+    if text {
+        print_summary(host, fixed_files, errors, warnings);
     }
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
