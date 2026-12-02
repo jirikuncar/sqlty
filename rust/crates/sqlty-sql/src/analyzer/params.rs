@@ -246,11 +246,18 @@ pub(super) fn params_of(
         } else {
             parsed.numbering(sql, &rewritten.numbered)?
         };
-        Some((parsed.first()?, parsed.placeholders(), numbers))
+        Some((parsed, numbers))
     });
+    let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
     let owned;
-    let (stmt, placeholders, numbers, names) = match shared {
-        Some((stmt, placeholders, numbers)) => (stmt, placeholders, numbers, rewritten.names),
+    let (stmt, placeholders, numbers, names, ctes) = match shared {
+        Some((parsed, numbers)) => (
+            parsed.first()?,
+            parsed.placeholders(),
+            numbers,
+            rewritten.names,
+            parsed.replay_ctes(schema),
+        ),
         None => {
             let (stmt, placeholders, names) = read(rewritten).or_else(|| {
                 (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
@@ -264,18 +271,22 @@ pub(super) fn params_of(
                 })?
             })?;
             owned = (stmt, placeholders);
-            (&owned.0, owned.1.as_slice(), Numbers::default(), names)
+            (
+                &owned.0,
+                owned.1.as_slice(),
+                Numbers::default(),
+                names,
+                None,
+            )
         }
     };
     let mut hints = Hints::default();
     for index in placeholder_indexes(placeholders, &numbers) {
         hints.0.entry(index).or_default();
     }
-    let mut analyzer = Analyzer::new(
-        schema.unwrap_or_else(|| crate::catalog::empty(dialect)),
-        dialect,
-    );
+    let mut analyzer = Analyzer::new(schema, dialect);
     analyzer.numbers = Rc::new(numbers);
+    analyzer.ctes = ctes;
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()

@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -33,7 +33,7 @@ use super::nullability::{Facts, Nullability};
 use super::operators::{common_of, common_type};
 use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
-use super::tenancy::TenantSink;
+use super::tenancy::{Carried, TenantSink};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
@@ -127,6 +127,22 @@ pub(super) struct Analyzer<'a> {
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
+    pub(super) ctes: Option<CteMemo>,
+}
+
+pub(super) type TypedCtes = Rc<OnceCell<Rc<[TypedCte]>>>;
+
+#[derive(Clone)]
+pub(super) enum CteMemo {
+    Record(TypedCtes),
+    Replay(Rc<[TypedCte]>),
+}
+
+pub(super) struct TypedCte {
+    seed: Option<Vec<Column>>,
+    columns: Vec<Column>,
+    key: Option<Vec<String>>,
+    carried: Option<Carried>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -146,6 +162,7 @@ impl<'a> Analyzer<'a> {
             tenant_sink: None,
             param_nulls: Rc::default(),
             numbers: Rc::default(),
+            ctes: None,
         }
     }
 
@@ -206,9 +223,30 @@ impl<'a> Analyzer<'a> {
         mut each: impl FnMut(&Self, &Cte),
     ) -> Inferred<Self> {
         let mut inner = self.clone();
+        inner.ctes = None;
+        if let Some(CteMemo::Replay(typed)) = &self.ctes {
+            for (cte, typed) in self
+                .cte_orders
+                .of(with, self.dialect)
+                .into_iter()
+                .zip(typed.iter())
+            {
+                let name = fold(&cte.alias.name, self.dialect);
+                if let Some(seed) = &typed.seed {
+                    inner.virtuals.insert(name.clone(), seed.clone());
+                }
+                each(&inner, cte);
+                inner.virtuals.insert(name.clone(), typed.columns.clone());
+                inner.virtuals.set_key(&name, typed.key.clone());
+                inner.virtuals.set_carried(&name, typed.carried.clone());
+            }
+            return Ok(inner);
+        }
+        let mut typed = Vec::new();
         for cte in self.cte_orders.of(with, self.dialect) {
             let name = fold(&cte.alias.name, self.dialect);
             let mut recursive = false;
+            let mut seeded = None;
             if let (true, SetExpr::SetOperation { left, .. }) =
                 (with.recursive, cte.query.body.as_ref())
             {
@@ -221,6 +259,9 @@ impl<'a> Analyzer<'a> {
                         }
                     }
                     rename_columns(&mut seed, &cte.alias, self.dialect);
+                    if let Some(CteMemo::Record(_)) = &self.ctes {
+                        seeded = Some(seed.clone());
+                    }
                     inner.virtuals.insert(name.clone(), seed);
                     recursive = true;
                 }
@@ -264,9 +305,20 @@ impl<'a> Analyzer<'a> {
                 .then(|| inner.output_key(&cte.query, &columns))
                 .flatten();
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
+            if let Some(CteMemo::Record(_)) = &self.ctes {
+                typed.push(TypedCte {
+                    seed: seeded,
+                    columns: columns.clone(),
+                    key: key.clone(),
+                    carried: carried.clone(),
+                });
+            }
             inner.virtuals.insert(name.clone(), columns);
             inner.virtuals.set_key(&name, key);
             inner.virtuals.set_carried(&name, carried);
+        }
+        if let Some(CteMemo::Record(slot)) = &self.ctes {
+            let _ = slot.set(typed.into());
         }
         Ok(inner)
     }

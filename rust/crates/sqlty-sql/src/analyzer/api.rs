@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use sqlparser::ast::Statement;
@@ -17,7 +19,7 @@ use super::names::alias_name;
 use super::naming;
 use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
 use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
-use super::query::{Analyzer, Column};
+use super::query::{Analyzer, Column, CteMemo, TypedCtes};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
 
@@ -269,6 +271,7 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
         input,
         stmts,
         placeholders,
+        ctes: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
@@ -280,6 +283,7 @@ pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     placeholders: Vec<(Location, String)>,
+    ctes: RefCell<Option<(SchemaData, TypedCtes)>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -419,10 +423,11 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let mut analyzer = Analyzer::new(
-            schema.unwrap_or_else(|| crate::catalog::empty(self.dialect)),
-            self.dialect,
-        );
+        let schema = schema.unwrap_or_else(|| crate::catalog::empty(self.dialect));
+        let mut analyzer = Analyzer::new(schema, self.dialect);
+        analyzer.ctes = self
+            .top_with()
+            .then(|| CteMemo::Record(self.typed_ctes(schema)));
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
         let Ok(mut columns) = analyzer.statement_columns(stmt);
@@ -605,6 +610,23 @@ impl Parsed {
         Some(stars)
     }
 
+    fn typed_ctes(&self, schema: &SchemaData) -> TypedCtes {
+        let mut ctes = self.ctes.borrow_mut();
+        match &*ctes {
+            Some((typed, slot)) if typed.is(schema) => Rc::clone(slot),
+            _ => Rc::clone(&ctes.insert((schema.clone(), TypedCtes::default())).1),
+        }
+    }
+
+    pub(super) fn replay_ctes(&self, schema: &SchemaData) -> Option<CteMemo> {
+        let typed = self.top_with().then(|| self.typed_ctes(schema))?;
+        typed.get().cloned().map(CteMemo::Replay)
+    }
+
+    fn top_with(&self) -> bool {
+        matches!(self.first(), Some(Statement::Query(query)) if query.with.is_some())
+    }
+
     pub(super) fn placeholders(&self) -> &[(Location, String)] {
         &self.placeholders
     }
@@ -624,8 +646,8 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
     }
 }
 
-pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<std::rc::Rc<str>> {
-    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| std::rc::Rc::from(input))
+pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
+    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
 fn contains_ignore_case(text: &str, word: &[u8]) -> bool {

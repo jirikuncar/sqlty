@@ -172,6 +172,15 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub(crate) fn is(&self, other: &Catalog) -> bool {
+        Arc::ptr_eq(&self.data, &other.data)
+            && match (&self.databases, &other.databases) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
     pub(crate) fn routed(&self, databases: crate::analyzer::Databases) -> Self {
         Self {
             data: Arc::clone(&self.data),
