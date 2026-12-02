@@ -1,11 +1,11 @@
-pub(crate) struct LineIndex(crate::scopes::Lines);
+pub(crate) struct LineIndex(Vec<usize>);
 
 impl LineIndex {
     pub(crate) fn new(source: &str) -> Self {
-        Self(crate::scopes::Lines::new(source))
+        Self(source.match_indices('\n').map(|(i, _)| i).collect())
     }
 
     pub(crate) fn line_at(&self, pos: usize) -> usize {
-        self.0.line(pos)
+        self.0.partition_point(|&newline| newline < pos) + 1
     }
 }
