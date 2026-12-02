@@ -319,7 +319,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: needs.changes.outputs.lane != 'main'
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache-dependency-path: go/**/go.sum
 
       - name: Run the engine of the docs playground and @sqlty/wasm
@@ -369,7 +369,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache-dependency-path: go/**/go.sum
 
       - name: Run the Go tests, go vet on the example and build it

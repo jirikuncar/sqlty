@@ -19,6 +19,7 @@ on:
       - rust-toolchain.toml
       - go/go.mod
       - scripts/build_sqlty_vet.sh
+      - scripts/check_sqlty_vet.sh
       - scripts/package_binaries.py
       - scripts/stage_skills.sh
 
@@ -33,9 +34,10 @@ concurrency:
 # other platforms build from the sdist with a Rust toolchain.
 jobs:
   # A release, or a run by hand, publishes what the nightly run built from the same inputs,
-  # found by the hash of those inputs, and builds only when it never did. The nightly run
-  # skips inputs it already built. Only it and a run by hand on main record a build, so
-  # the release publishes what TestPyPI got, and never a pull request's artifacts.
+  # found by the hash of those inputs and of the newest Go minor, which builds sqlty-vet,
+  # and builds only when it never did. The nightly run skips inputs it already built.
+  # Only it and a run by hand on main record a build, so the release publishes what
+  # TestPyPI got, and never a pull request's artifacts.
   reuse:
     name: Find main's build of these inputs
     runs-on: ubuntu-latest
@@ -45,6 +47,7 @@ jobs:
     outputs:
       key: ${{ steps.find.outputs.key }}
       run-id: ${{ steps.find.outputs.run-id }}
+      go: ${{ steps.find.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,8 +59,11 @@ jobs:
           REPO: ${{ github.repository }}
           REUSE: ${{ github.event_name != 'pull_request' }}
         run: |
-          key=$(git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
-            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/stage_skills.sh skills src | git hash-object --stdin)
+          go=$(curl -fsS 'https://go.dev/dl/?mode=json' | jq -re '.[0].version')
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          key=$({ git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
+            rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/check_sqlty_vet.sh scripts/stage_skills.sh skills src
+            echo "${go%.*}"; } | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"
           [ "$REUSE" = true ] || exit 0
           for run in $(gh api "repos/$REPO/actions/artifacts?name=build-$key" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
@@ -349,10 +355,11 @@ jobs:
         if: env.SKIP != 'true'
         run: rustup toolchain install && rustup target add "$TARGET"
 
+      # Built with the newest Go: go vet refuses packages of a newer Go than built the vettool.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.SKIP != 'true'
         with:
-          go-version-file: go/go.mod
+          go-version: ${{ needs.reuse.outputs.go }}
           # A release builds from a clean cache: one a pull request wrote could poison it.
           cache: false
 
@@ -364,7 +371,7 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           "dist/bin/$PACKAGE/sqlty-vet" -V=full
-          cd go/example && go vet -vettool="$GITHUB_WORKSPACE/dist/bin/$PACKAGE/sqlty-vet" ./...
+          scripts/check_sqlty_vet.sh "dist/bin/$PACKAGE/sqlty-vet"
 
       - name: Upload binary
         if: env.SKIP != 'true'
@@ -467,7 +474,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go/go.mod
+          go-version: stable
           cache: false
 
       # Its default version is the release's, as bump_version.py wrote it.
