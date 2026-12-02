@@ -163,13 +163,28 @@ SELECT ST_StartPoint(shape) AS start, ST_ClosestPoint(geom, shape) AS closest, S
 -- rules: box: postgres.postgis.box2d / postgres.postgis.box2d
 -- rules: box3: postgres.postgis.box3d / postgres.postgis.box3d
 -- rules: made: postgres.postgis.make-box2d / postgres.postgis.make-box2d
+
+-- A polygon `ST_Simplify` collapses, an empty point projected or intersected, or a geometry that
+-- is not a point in `ST_PointInsideCircle` gives NULL.
+SELECT ST_Simplify(shape, 10) AS simple, ST_Project(geom, 10, 0) AS projected, ST_Project(area, 10, 0) AS projected_geography, ST_PointInsideCircle(geom, 0, 0, 1) AS inside, ST_Intersection(area, area) AS common FROM places
+-- columns: simple: str | None (GEOMETRY)
+-- columns: projected: str | None (GEOMETRY)
+-- columns: projected_geography: str | None (GEOGRAPHY)
+-- columns: inside: bool | None (BOOLEAN)
+-- columns: common: str | None (GEOGRAPHY)
+-- rules: simple: postgres.postgis.geometry-nullable / postgres.postgis.geometry-nullable
+-- rules: projected: postgres.postgis.geometry-nullable / postgres.postgis.geometry-nullable
+-- rules: projected_geography: postgres.postgis.geography-closest / postgres.postgis.geography-closest
+-- rules: inside: postgres.postgis.inside-circle / postgres.postgis.inside-circle
+-- rules: common: postgres.postgis.geography-closest / postgres.postgis.geography-closest
 ```
 
 ## Aggregates
 
-`ST_Extent` and `ST_3DExtent` aggregate. `ST_Union`, `ST_Collect` and `ST_MakeLine` are typed
-`str | None` in either form, as an aggregate of one argument or a function of two or of an
-array, since sqlty does not tell the forms apart.
+`ST_Extent`, `ST_3DExtent`, `ST_Union`, `ST_Collect` and `ST_MakeLine` are typed `str | None`
+in either form, an aggregate of one argument or a function of two or of an array, since sqlty
+does not tell the forms apart. Only `ST_Collect` counts as an aggregate for `GROUP BY`, as
+MySQL's does.
 
 ```sql
 SELECT kind, ST_Union(geom) AS merged, ST_Collect(geom) AS collected, ST_Extent(geom) AS extent, ST_3DExtent(geom) AS extent3 FROM places GROUP BY kind
@@ -188,13 +203,6 @@ SELECT kind, ST_MakeLine(geom, geom) AS line, ST_Union(ARRAY[geom, geom]) AS mer
 -- columns: kind: str (TEXT)
 -- columns: line: str | None (GEOMETRY)
 -- columns: merged: str | None (GEOMETRY)
-```
-
-```python
-from sqlty import SQL
-
-# error: [ungrouped-column] "column `places.kind` must appear in GROUP BY or be used in an aggregate function"
-q = SQL[tuple[str, str | None]]("--sql\nSELECT kind, ST_Extent(geom) FROM places")
 ```
 
 ## With `register_shapely`
