@@ -4,14 +4,16 @@ export type Engine = (request: Record<string, unknown>) => any;
 
 export type Table = Record<string, unknown>;
 
-export type Project = { settings: Table; schema: string; base?: string } | { error: string };
+export type Project =
+  | { settings: Table; schema: string; schemaFiles: [string, number][]; base?: string }
+  | { error: string };
 
 export async function project(engine: Engine, directory: vscode.Uri): Promise<Project> {
   const files: Record<string, string | null> = {};
   for (;;) {
     const answer = engine({ op: "project", path: directory.path, files });
     if (answer === null || "warning" in answer) {
-      return { settings: {}, schema: "" };
+      return { settings: {}, schema: "", schemaFiles: [] };
     }
     if ("error" in answer) {
       return { error: answer.error };
@@ -22,7 +24,7 @@ export async function project(engine: Engine, directory: vscode.Uri): Promise<Pr
     }
     const table = answer.config as Table;
     const base = parent(directory.with({ path: answer.file }));
-    return { settings: table, schema: await readSchemas(schemasOf(table, base)), base: base.path };
+    return { settings: table, ...(await readSchemas(schemasOf(table, base))), base: base.path };
   }
 }
 
@@ -44,9 +46,11 @@ function schemasOf(table: Table, base: vscode.Uri): Schemas | undefined {
   return Array.isArray(schema) ? { base, entries: schema as string[] } : undefined;
 }
 
-async function readSchemas(schemas: Schemas | undefined): Promise<string> {
+async function readSchemas(
+  schemas: Schemas | undefined,
+): Promise<{ schema: string; schemaFiles: [string, number][] }> {
   if (schemas === undefined) {
-    return "";
+    return { schema: "", schemaFiles: [] };
   }
   const files = new Map<string, vscode.Uri>();
   for (const entry of schemas.entries) {
@@ -54,8 +58,18 @@ async function readSchemas(schemas: Schemas | undefined): Promise<string> {
       files.set(uri.toString(), uri);
     }
   }
-  const texts = await Promise.all([...files.values()].map(readText));
-  return texts.filter((text) => text !== null).join("\n");
+  const uris = [...files.values()];
+  const texts = await Promise.all(uris.map(readText));
+  const schemaFiles: [string, number][] = [];
+  let schema = "";
+  texts.forEach((text, at) => {
+    if (text !== null) {
+      schema += schemaFiles.length ? "\n" : "";
+      schemaFiles.push([uris[at].toString(), schema.length]);
+      schema += text;
+    }
+  });
+  return { schema, schemaFiles };
 }
 
 async function expand(base: vscode.Uri, entry: string): Promise<vscode.Uri[]> {

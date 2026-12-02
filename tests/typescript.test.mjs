@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
+import { offsetAt } from "../npm/wasm/lsp.js";
 import { compose, cook, jsonType, rowType } from "../docs/assets/playground/core.js";
 import { drivers, eslintOptions, lint as linted, queries as held, settingsOf, tsType } from "../docs/assets/playground/typescript.js";
 
@@ -116,7 +117,8 @@ test("completion in a template reads its query and maps the replaced word back",
   assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
   const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
   assert.equal(found.items[0].label, "name");
-  assert.deepEqual(query.range(found.start, found.end), [cursor - 2, cursor]);
+  const { start, end } = found.items[0].textEdit.range;
+  assert.deepEqual(query.range(offsetAt(query.sql, start), offsetAt(query.sql, end)), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
   const [empty] = await queries("sql``", "postgres", settingsOf({}).targets);

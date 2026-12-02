@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { load } from "../npm/wasm/index.js";
+import { offsetAt } from "../npm/wasm/lsp.js";
 
 const wasm = new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url);
 const request = { op: "analyze", source: 'q = "--sql\\nSELECT 1 AS n"' };
@@ -29,4 +30,12 @@ test("a failed response", async () => {
   await assert.rejects(load(new Response("", { status: 404, statusText: "Not Found" })), {
     message: "sqlty_wasm.wasm: 404 Not Found",
   });
+});
+
+test("the offset of a position, past a line's or the text's end the end of the text", () => {
+  const text = "é\n𝄞x\n";
+  assert.deepEqual(
+    [[0, 1], [1, 2], [1, 9], [2, 0], [5, 0]].map(([line, character]) => offsetAt(text, { line, character })),
+    [1, 4, 6, 6, 6],
+  );
 });

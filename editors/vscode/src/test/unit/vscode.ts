@@ -72,9 +72,24 @@ export enum DiagnosticTag {
   Unnecessary = 1,
 }
 
+export class Location {
+  constructor(
+    readonly uri: Uri,
+    readonly range: Range,
+  ) {}
+}
+
+export class DiagnosticRelatedInformation {
+  constructor(
+    readonly location: Location,
+    readonly message: string,
+  ) {}
+}
+
 export class Diagnostic {
   source?: string;
   tags?: DiagnosticTag[];
+  relatedInformation?: DiagnosticRelatedInformation[];
   code?: string | number | { value: string | number; target: Uri };
   constructor(
     readonly range: Range,
@@ -125,19 +140,25 @@ export class Disposable {
 export enum CompletionItemKind {
   Function = 2,
   Field = 4,
-  Variable = 5,
-  Class = 6,
-  Interface = 7,
+  Module = 8,
+  Keyword = 13,
   Snippet = 14,
+  EnumMember = 19,
+  Struct = 21,
+}
+
+export class SnippetString {
+  constructor(readonly value: string) {}
 }
 
 export class CompletionItem {
   detail?: string;
-  insertText?: string;
+  documentation?: MarkdownString;
+  insertText?: string | SnippetString;
   range?: Range;
   sortText?: string;
   constructor(
-    readonly label: string,
+    readonly label: string | { label: string; description?: string },
     readonly kind?: CompletionItemKind,
   ) {}
 }
@@ -158,6 +179,7 @@ export class CodeActionKind {
 
 export class CodeAction {
   diagnostics?: Diagnostic[];
+  isPreferred?: boolean;
   edit?: WorkspaceEdit;
   constructor(
     readonly title: string,
@@ -199,6 +221,17 @@ export class SignatureHelp {
   signatures: SignatureInformation[] = [];
   activeSignature = 0;
   activeParameter = 0;
+}
+
+export class SemanticTokensLegend {
+  constructor(
+    readonly tokenTypes: string[],
+    readonly tokenModifiers: string[],
+  ) {}
+}
+
+export class SemanticTokens {
+  constructor(readonly data: Uint32Array) {}
 }
 
 export function document(path: string, text: string, languageId = "python") {
@@ -269,6 +302,8 @@ export const providers: Record<string, any[]> = {
   codeActions: [],
   hover: [],
   signature: [],
+  definition: [],
+  tokens: [],
 };
 
 const provide = (kind: string) => (_selector: unknown, provider: unknown) => {
@@ -374,6 +409,8 @@ export const languages = {
   registerCodeActionsProvider: provide("codeActions"),
   registerHoverProvider: provide("hover"),
   registerSignatureHelpProvider: provide("signature"),
+  registerDefinitionProvider: provide("definition"),
+  registerDocumentSemanticTokensProvider: provide("tokens"),
   getDiagnostics(uri?: Uri): unknown {
     return uri === undefined
       ? this.diagnostics

@@ -143,16 +143,16 @@ test("completion, hover and quick fixes come from the engine", async () => {
   const [completion] = providers.completion;
   const items = await completion.provideCompletionItems(complete, complete.positionAt(21));
   assert.deepEqual(
-    items.map((item: { label: string; kind: number; detail: string; sortText: string }) => [
+    items.map((item: { label: object; kind: number; detail: string; sortText: string }) => [
       item.label,
       item.kind,
       item.detail,
       item.sortText,
     ]),
     [
-      ["id", 4, "u", "0000"],
-      ["name", 4, "u", "0001"],
-      ["score", 4, "u", "0002"],
+      [{ label: "id", description: "u" }, 4, "INT NULL", "0000"],
+      [{ label: "name", description: "u" }, 4, "TEXT NULL", "0001"],
+      [{ label: "score", description: "u" }, 4, "FLOAT NULL", "0002"],
     ],
   );
   assert.equal(await completion.provideCompletionItems(q, new Position(0, 0)), undefined);
@@ -160,7 +160,12 @@ test("completion, hover and quick fixes come from the engine", async () => {
   const [called] = await completion.provideCompletionItems(upper, upper.positionAt(22));
   assert.deepEqual(
     [called.label, called.kind, called.insertText, called.detail],
-    ["upper", 2, "upper(", "upper(text) -> text (+2 more)"],
+    [
+      { label: "upper", description: "upper(text) -> text (+2 more)" },
+      2,
+      "upper(",
+      "upper(text) -> text (+2 more)",
+    ],
   );
 
   const [hover] = providers.hover;
@@ -176,6 +181,23 @@ test("completion, hover and quick fixes come from the engine", async () => {
   const [action] = quickFix.provideCodeActions(q, undefined, { diagnostics: [...found, other] });
   assert.equal(action.title, "Fix narrow-type");
   assert.deepEqual(action.edit.replaced[0][2], "tuple[float | None]");
+  disposable.dispose();
+});
+
+test("go to definition and highlighting come from the engine", async () => {
+  const q = fixture("q.py");
+  const { disposable } = await started(q);
+  const [definition] = providers.definition;
+  const found = await definition.provideDefinition(q, q.positionAt(q.getText().indexOf("users")));
+  assert.equal(found.uri.toString(), Uri.file(resolve("fixture", "schema.sql")).toString());
+  assert.deepEqual(
+    [found.range.start, found.range.end],
+    [new Position(0, 13), new Position(0, 18)],
+  );
+  assert.equal(await definition.provideDefinition(q, new Position(0, 0)), undefined);
+  const [tokens] = providers.tokens;
+  const { data } = await tokens.provideDocumentSemanticTokens(q);
+  assert.deepEqual(Array.from(data.slice(0, 5)), [2, 21, 5, 3, 0]);
   disposable.dispose();
 });
 

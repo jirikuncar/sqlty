@@ -132,17 +132,18 @@ fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
     };
     let complete =
         ask(&json!({"op": "complete", "sql": sql, "schema": SCHEMA, "offset": at(", left")}));
+    let position = |at: usize| json!({"line": 0, "character": at});
     assert_eq!(
-        (&complete["start"], &complete["end"]),
-        (&json!(at("na")), &json!(at(", left")))
+        complete["items"][0]["textEdit"]["range"],
+        json!({"start": position(at("na")), "end": position(at(", left"))})
     );
     assert_eq!(complete["items"][0]["label"], "name");
     let hover =
         ask(&json!({"op": "hover", "sql": sql, "schema": SCHEMA, "offset": at("users") + 1}));
-    assert_eq!(hover["start"], at("users"));
+    assert_eq!(hover["range"]["start"], position(at("users")));
     let signature =
         ask(&json!({"op": "signature", "sql": sql, "schema": SCHEMA, "offset": at("3)")}));
-    assert_eq!(signature["active_parameter"], 1);
+    assert_eq!(signature["activeParameter"], 1);
 }
 
 #[test]

@@ -1,33 +1,17 @@
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionList,
-    CompletionParams, CompletionTextEdit, Documentation, InsertTextFormat, MarkupContent,
-    MarkupKind, PositionEncodingKind, TextEdit,
+    CompletionTextEdit, Documentation, InsertTextFormat, MarkupContent, MarkupKind, TextEdit,
 };
 use serde_json::{json, Value};
-use sqlty_python::locate::{self, Queries};
-use sqlty_python::rewriter::ImportStyle;
-use sqlty_sql::analyzer::{Candidate, CandidateKind};
+use sqlty_sql::analyzer::{Candidate, CandidateKind, Completions};
 
 use crate::text::LineIndex;
-use crate::Document;
 
-const LIMIT: usize = 200;
-
-pub(crate) fn complete(
-    document: &Document,
-    params: &CompletionParams,
-    encoding: &PositionEncodingKind,
-    edit_range: bool,
-) -> Option<Value> {
-    let (checked, context) = document.completion.as_ref()?;
-    let text = &document.text;
-    let index = LineIndex::new(text, encoding);
-    let offset = index.offset(params.text_document_position.position);
-    let style = ImportStyle::parse(context.import_style.as_deref()).ok()?;
-    let starts = moved(&context.helper_starts, checked, text);
-    let queries = Queries::new(text, &style, &starts);
-    let schema = context.schema.as_deref();
-    let found = locate::complete(&queries, offset, &context.dialect, schema, LIMIT)?;
+/// The candidates of [`sqlty_sql::analyzer::complete`] as a completion list, kept in the
+/// engine's order. Each item carries its detail and documentation in `data` for
+/// [`resolve`]. With `edit_range`, the range goes once into `itemDefaults` and an item
+/// whose text differs from its label says so in `textEditText`.
+pub fn completion(found: Completions, index: &LineIndex<'_>, edit_range: bool) -> Value {
     let range = index.range(found.replace.start, found.replace.end);
     let items = found
         .candidates
@@ -45,7 +29,7 @@ pub(crate) fn complete(
             is_incomplete: found.incomplete,
             items,
         };
-        return serde_json::to_value(list).ok();
+        return serde_json::to_value(list).unwrap_or_default();
     }
     let items: Vec<Value> = items
         .map(|(item, new_text)| {
@@ -57,14 +41,15 @@ pub(crate) fn complete(
             item
         })
         .collect();
-    Some(json!({
+    json!({
         "isIncomplete": found.incomplete,
         "itemDefaults": {"editRange": range},
         "items": items,
-    }))
+    })
 }
 
-pub(crate) fn resolve(mut item: CompletionItem) -> CompletionItem {
+/// `item` with the detail and documentation [`completion`] left in its `data`.
+pub fn resolve(mut item: CompletionItem) -> CompletionItem {
     if let Some(data) = item.data.take() {
         item.detail = data[0].as_str().map(str::to_string);
         item.documentation = data[1].as_str().map(|value| {
@@ -138,29 +123,4 @@ fn item(mut candidate: Candidate, rank: usize) -> (CompletionItem, String) {
         ..CompletionItem::default()
     };
     (item, new_text)
-}
-
-pub(crate) fn moved(starts: &[usize], old: &str, new: &str) -> Vec<usize> {
-    let (old, new) = (old.as_bytes(), new.as_bytes());
-    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let room = old.len().min(new.len()) - prefix;
-    let suffix = old
-        .iter()
-        .rev()
-        .zip(new.iter().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    starts
-        .iter()
-        .filter_map(|&start| {
-            if start < prefix {
-                Some(start)
-            } else if start >= old.len() - suffix {
-                Some(start + new.len() - old.len())
-            } else {
-                None
-            }
-        })
-        .collect()
 }

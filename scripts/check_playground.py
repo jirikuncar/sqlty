@@ -462,6 +462,12 @@ def editing(page: Page) -> None:
         assert page.query_selector(".parameter-hints-widget .signature .parameter.active")
     page.keyboard.press("Escape")
 
+    at(page, "FROM users AS u", len("FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.revealDefinition', null)")
+    page.wait_for_selector('[data-file="schema"][aria-selected="true"]')
+    assert page.evaluate(f"{SOURCE}.getModel().getWordAtPosition({SOURCE}.getPosition())?.word") == "users"
+    page.click('[data-file="python"]')
+
     at(page, "SELECT nme", len("SELECT "))
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.quickFix', null)")
     page.wait_for_selector("text=Fix unknown-column")
