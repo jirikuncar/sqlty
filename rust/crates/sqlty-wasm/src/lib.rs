@@ -41,7 +41,7 @@ use sqlty_python::rewriter::{rewrite_source_with, strip_source};
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::rules::{Rule, Severity};
 use sqlty_python::types::symbols::Source;
-use sqlty_python::{check, rows, suppress};
+use sqlty_python::{check, rows};
 use sqlty_sql::analyzer::{
     self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
     param_conflicts, parse, route, row_type, CandidateKind, Nullability, RuleRef, Schema,
@@ -476,31 +476,19 @@ fn checked(
         module: None,
         coerce: &coerce,
     };
-    let lint = |text: &str| {
-        sqlty_format::lint_source(text, dialect, &options.style)
-            .into_iter()
-            .map(|found| check::Lint {
-                message: format!("{}: {}", found.code, found.message),
-                span: found.span,
-                query_start: found.query_start,
-            })
-            .collect()
-    };
-    let run = check::Run {
+    let pipeline = sqlty_format::pipeline::Pipeline {
         settings: &settings,
+        dialect,
         has_schema,
-        lint: &lint,
         helpers: None,
         variants,
     };
     let module = Source::new(source, VERSION).map(Arc::new);
-    let found = check::module(source, module.as_ref(), &run);
-    let ignores = match &module {
-        Some(module) => suppress::ignores(module),
-        None => suppress::unparsed_ignores(source),
-    };
+    let found = sqlty_format::pipeline::check_module(source, module.as_ref(), &pipeline);
+    let found = sqlty_format::pipeline::suppressed(source, module.as_ref(), found, rules);
     let needed = found.needed;
-    suppress::apply(&ignores, found.diagnostics, rules)
+    found
+        .diagnostics
         .into_iter()
         .filter(|reported| {
             !reported

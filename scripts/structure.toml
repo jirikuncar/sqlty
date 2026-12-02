@@ -16,7 +16,7 @@ sqlty-bench = ["sqlty-python", "sqlty-sql"]
 
 [layers]
 sqlty-rules = [""]
-sqlty-format = [""]
+sqlty-format = ["pipeline", ""]
 sqlty-wasm = [""]
 sqlty-ffi = [""]
 sqlty-bench = [""]
