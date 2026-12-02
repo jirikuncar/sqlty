@@ -4,9 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use sqlparser::ast::{
-    AccessExpr, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
+    AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
     SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
-    TableAlias, TableWithJoins, UnaryOperator, Value,
+    TableAlias, TableWithJoins, UnaryOperator, Value, With,
 };
 
 use sqlparser::tokenizer::Location;
@@ -194,72 +194,81 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn query_columns(&self, query: &Query) -> Inferred<Option<Vec<Column>>> {
-        if let Some(with) = &query.with {
-            let mut inner = self.clone();
-            for cte in self.cte_orders.of(with, self.dialect) {
-                let name = fold(&cte.alias.name, self.dialect);
-                let mut recursive = false;
-                if let (true, SetExpr::SetOperation { left, .. }) =
-                    (with.recursive, cte.query.body.as_ref())
-                {
-                    if let Some(mut seed) = inner.anchor_columns(left)? {
-                        if !matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_)) {
-                            for column in &mut seed {
-                                let plain = strip(column.typed(), self.dialect);
-                                (column.python_type, column.sql_type) = plain.into_strings();
-                                column.values = None;
-                            }
-                        }
-                        rename_columns(&mut seed, &cte.alias, self.dialect);
-                        inner.virtuals.insert(name.clone(), seed);
-                        recursive = true;
-                    }
-                }
-                let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
-                    let mut columns = inner
-                        .query_columns(&cte.query)?
-                        .unwrap_or_else(|| vec![Column::unknown("*")]);
-                    rename_columns(&mut columns, &cte.alias, self.dialect);
-                    Ok(columns)
-                };
-                let (mut columns, carried) = {
-                    let mut body = inner.clone();
-                    body.tenant_sink = (!recursive)
-                        .then(|| inner.tenant_sink(&cte.query))
-                        .flatten();
-                    let columns = columns_of(&body)?;
-                    let carried = body.carried(&columns);
-                    (columns, carried)
-                };
-                for _ in 0..=columns.len() + 1 {
-                    if !recursive {
-                        break;
-                    }
-                    let known: Vec<Nullability> = inner
-                        .virtuals
-                        .get(&name)
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|col| col.nullability)
-                        .collect();
-                    let now: Vec<Nullability> = columns.iter().map(|col| col.nullability).collect();
-                    if known == now {
-                        break;
-                    }
-                    inner.virtuals.insert(name.clone(), columns);
-                    columns = columns_of(&inner)?;
-                }
-                let key = (!recursive)
-                    .then(|| inner.output_key(&cte.query, &columns))
-                    .flatten();
-                inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
-                inner.virtuals.insert(name.clone(), columns);
-                inner.virtuals.set_key(&name, key);
-                inner.virtuals.set_carried(&name, carried);
-            }
-            return inner.query_body(query);
+        match &query.with {
+            Some(with) => self.with_ctes(with, |_, _| {})?.query_body(query),
+            None => self.query_body(query),
         }
-        self.query_body(query)
+    }
+
+    pub(super) fn with_ctes(
+        &self,
+        with: &With,
+        mut each: impl FnMut(&Self, &Cte),
+    ) -> Inferred<Self> {
+        let mut inner = self.clone();
+        for cte in self.cte_orders.of(with, self.dialect) {
+            let name = fold(&cte.alias.name, self.dialect);
+            let mut recursive = false;
+            if let (true, SetExpr::SetOperation { left, .. }) =
+                (with.recursive, cte.query.body.as_ref())
+            {
+                if let Some(mut seed) = inner.anchor_columns(left)? {
+                    if !matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_)) {
+                        for column in &mut seed {
+                            let plain = strip(column.typed(), self.dialect);
+                            (column.python_type, column.sql_type) = plain.into_strings();
+                            column.values = None;
+                        }
+                    }
+                    rename_columns(&mut seed, &cte.alias, self.dialect);
+                    inner.virtuals.insert(name.clone(), seed);
+                    recursive = true;
+                }
+            }
+            each(&inner, cte);
+            let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
+                let mut columns = inner
+                    .query_columns(&cte.query)?
+                    .unwrap_or_else(|| vec![Column::unknown("*")]);
+                rename_columns(&mut columns, &cte.alias, self.dialect);
+                Ok(columns)
+            };
+            let (mut columns, carried) = {
+                let mut body = inner.clone();
+                body.tenant_sink = (!recursive)
+                    .then(|| inner.tenant_sink(&cte.query))
+                    .flatten();
+                let columns = columns_of(&body)?;
+                let carried = body.carried(&columns);
+                (columns, carried)
+            };
+            for _ in 0..=columns.len() + 1 {
+                if !recursive {
+                    break;
+                }
+                let known: Vec<Nullability> = inner
+                    .virtuals
+                    .get(&name)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|col| col.nullability)
+                    .collect();
+                let now: Vec<Nullability> = columns.iter().map(|col| col.nullability).collect();
+                if known == now {
+                    break;
+                }
+                inner.virtuals.insert(name.clone(), columns);
+                columns = columns_of(&inner)?;
+            }
+            let key = (!recursive)
+                .then(|| inner.output_key(&cte.query, &columns))
+                .flatten();
+            inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
+            inner.virtuals.insert(name.clone(), columns);
+            inner.virtuals.set_key(&name, key);
+            inner.virtuals.set_carried(&name, carried);
+        }
+        Ok(inner)
     }
 
     fn anchor_columns(&self, body: &SetExpr) -> Inferred<Option<Vec<Column>>> {

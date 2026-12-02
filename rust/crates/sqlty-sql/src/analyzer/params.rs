@@ -28,7 +28,7 @@ use super::names::{object_name, table_key};
 use super::nullability::Nullability;
 use super::operators::{is_text, numeric_rank, operand_type, unmatched};
 use super::preprocess::parse_placeholders;
-use super::query::{rename_columns, Analyzer, Column};
+use super::query::Analyzer;
 use super::registry::lookup;
 use super::scope::{relations, Scope, Source};
 use super::typed::Typed;
@@ -460,21 +460,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_query(&self, query: &Query, out: &mut Hints) {
-        let mut analyzer = self.clone();
-        if let Some(with) = &query.with {
-            for cte in self.cte_orders.of(with, self.dialect) {
-                analyzer.params_query(&cte.query, out);
-                let mut columns = analyzer
-                    .query_columns(&cte.query)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| vec![Column::unknown("*")]);
-                rename_columns(&mut columns, &cte.alias, self.dialect);
-                analyzer
-                    .virtuals
-                    .insert(fold(&cte.alias.name, self.dialect), columns);
-            }
-        }
+        let analyzer = match &query.with {
+            Some(with) => self
+                .with_ctes(with, |inner, cte| inner.params_query(&cte.query, out))
+                .unwrap_or_else(|never| match never {}),
+            None => self.clone(),
+        };
         analyzer.params_body(&query.body, out);
         match &query.limit_clause {
             Some(LimitClause::LimitOffset { limit, offset, .. }) => {
