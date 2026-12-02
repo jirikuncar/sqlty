@@ -37,8 +37,7 @@
   },
   "files": [
     "index.js",
-    "core.js",
-    "types.js"
+    "core.js"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",

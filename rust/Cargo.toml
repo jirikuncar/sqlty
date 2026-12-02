@@ -31,6 +31,7 @@ sqlty-rules = { path = "crates/sqlty-rules" }
 sqlty-sql = { path = "crates/sqlty-sql" }
 sqlty-python = { path = "crates/sqlty-python" }
 sqlty-lsp = { path = "crates/sqlty-lsp" }
+sqlty-editor = { path = "crates/sqlty-editor" }
 sqlty-format = { path = "crates/sqlty-format" }
 sqlty-project = { path = "crates/sqlty-project" }
 sqlty-cli = { path = "crates/sqlty-cli" }

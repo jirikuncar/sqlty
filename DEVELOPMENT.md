@@ -334,6 +334,7 @@ rust/
     ├── sqlty-format/    # sqlty format: query strings laid out by sqruff
     ├── sqlty-project/   # A project read from disk: settings, helpers, checks
     ├── sqlty-cli/       # Every sqlty command; main.rs is the standalone sqlty executable
+    ├── sqlty-editor/    # Editor features as LSP answers, for sqlty-lsp and sqlty-wasm
     ├── sqlty-lsp/       # The language server of sqlty server
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
