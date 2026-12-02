@@ -105,7 +105,7 @@ const DRIVER_TYPES = `declare module "postgres" {
   type Row = Record<string, any>;
   interface PendingQuery<T> extends Promise<T> {}
   interface Sql {
-    <T extends readonly any[] = Row[]>(strings: TemplateStringsArray, ...values: any[]): PendingQuery<T>;
+    <T extends readonly unknown[] = Row[]>(strings: TemplateStringsArray, ...values: unknown[]): PendingQuery<T>;
     end(): Promise<void>;
   }
   function postgres(url?: string, options?: object): Sql;

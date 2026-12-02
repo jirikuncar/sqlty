@@ -1,4 +1,4 @@
-import { type Request } from "@sqlty/wasm";
+import type { Analysis, Completions, Failure, Hover, Request, Signatures } from "@sqlty/wasm";
 import { load } from "@sqlty/wasm/engine";
 import * as vscode from "vscode";
 
@@ -23,7 +23,10 @@ export async function startEngine(
     }
     return projects.get(key)!;
   };
-  const ask = async (document: vscode.TextDocument, request: Record<string, unknown>) => {
+  const ask = async <Op extends keyof Answers>(
+    document: vscode.TextDocument,
+    request: { op: Op; offset?: number },
+  ): Promise<Answers[Op] | undefined> => {
     const found = await projectOf(document);
     if ("error" in found) {
       output.error(found.error);
@@ -37,7 +40,7 @@ export async function startEngine(
       settings: found.settings,
       base: found.base,
       file: document.uri.path,
-    });
+    } as Request) as Answers[Op] | Failure;
     if (answer !== null && "error" in answer) {
       output.error(answer.error);
       return undefined;
@@ -229,7 +232,15 @@ export async function startEngine(
 
 const FORMAT = "source.format.sqlty";
 
-const WHOLE_FILE: Record<string, [string, string]> = {
+type Answers = {
+  analyze: Analysis;
+  format: { formatted: string };
+  complete: Completions | null;
+  hover: Hover | null;
+  signature: Signatures | null;
+};
+
+const WHOLE_FILE: Record<string, [string, "fixed" | "formatted" | "rewritten" | "stripped"]> = {
   "source.fixAll.sqlty": ["sqlty: fix all", "fixed"],
   [FORMAT]: ["sqlty: format", "formatted"],
   "source.rewrite.sqlty": ["sqlty: rewrite", "rewritten"],
@@ -291,6 +302,5 @@ function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnos
 
 export async function loadEngine(extension: vscode.Uri): Promise<Engine> {
   const wasm = vscode.Uri.joinPath(extension, "dist", "sqlty_wasm.wasm");
-  const ask = await load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);
-  return (request) => ask(request as Request);
+  return load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);
 }

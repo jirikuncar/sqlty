@@ -24,7 +24,7 @@ import os
 import sys
 from collections.abc import Buffer
 from encodings.utf_8 import StreamReader as _Utf8StreamReader
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
 from sqlty._decode import decode
 
@@ -49,17 +49,23 @@ class IncrementalDecoder(codecs.BufferedIncrementalDecoder):
             return "", 0
 
 
+class _Readable(Protocol):
+    def read(self, size: int = ..., /) -> bytes: ...
+    def seek(self, offset: int, whence: int, /) -> object: ...
+    def close(self) -> object: ...
+
+
 class StreamReader(_Utf8StreamReader):
     """The ``sqlty`` codec's stream reader: it transforms the module on first read.
 
     Decode is deferred to support better error messages.
     """
 
-    _stream: Any = None
+    _stream: _Readable
     _decoded: bool = False
 
     @property
-    def stream(self) -> Any:
+    def stream(self) -> _Readable:
         """The transformed module, decoded on first access."""
         if not self._decoded:
             text, _ = decode(self._stream.read())
@@ -68,7 +74,7 @@ class StreamReader(_Utf8StreamReader):
         return self._stream
 
     @stream.setter
-    def stream(self, stream: Any) -> None:
+    def stream(self, stream: _Readable) -> None:
         """Replace the source, to be decoded again on next access."""
         self._stream = stream
         self._decoded = False
