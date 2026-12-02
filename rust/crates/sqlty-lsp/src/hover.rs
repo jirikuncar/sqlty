@@ -5,8 +5,8 @@ use sqlty_python::locate::{self, Queries};
 use sqlty_python::rewriter::ImportStyle;
 
 use crate::completion::moved;
+use crate::session::Document;
 use crate::text::LineIndex;
-use crate::Document;
 
 pub(crate) fn hover(
     document: &Document,

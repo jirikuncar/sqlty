@@ -10,8 +10,9 @@ use sqlty_sql::analyzer::{statement_ranges, SchemaData};
 use sqlty_sql::highlight::{highlight, Highlight};
 
 use crate::completion::moved;
+use crate::model::CompletionContext;
+use crate::session::Document;
 use crate::text::LineIndex;
-use crate::{CompletionContext, Document};
 
 const TYPES: [&str; 14] = [
     "keyword",

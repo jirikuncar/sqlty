@@ -27,6 +27,8 @@ sqlty-lsp = [
     "",
     "worker",
     ["actions", "completion", "definition", "hover", "signature", "highlight"],
+    "session",
+    "model",
     ["text", "uri"],
 ]
 sqlty-sql = [
