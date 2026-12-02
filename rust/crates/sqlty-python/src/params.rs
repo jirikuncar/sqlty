@@ -262,13 +262,9 @@ impl Module {
             .filter(|statement| is_import(source, &scan.tokens[statement.clone()], true))
             .last()
             .map_or(0, |statement| end_line(&scan, statement));
-        let mut at = source
-            .split_inclusive('\n')
-            .take(line)
-            .map(str::len)
-            .sum::<usize>();
+        let mut at = scan.lines.start(line + 1, source.len());
         let mut source = source.to_string();
-        if at > 0 && !source[..at].ends_with('\n') {
+        if at > 0 && !source[..at].ends_with(['\n', '\r']) {
             source.insert_str(at, eol);
             at += eol.len();
         }
@@ -330,7 +326,11 @@ pub(crate) fn with_imports(before: &str, source: &str) -> String {
     } else {
         "\n"
     };
-    let mut lines: Vec<String> = source.split_inclusive('\n').map(String::from).collect();
+    let mut lines: Vec<String> = scan
+        .lines
+        .rows(source)
+        .map(|(_, row)| source[row].to_string())
+        .collect();
     for module in missing.into_iter().rev() {
         let line = imports
             .iter()

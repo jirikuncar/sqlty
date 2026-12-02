@@ -168,3 +168,16 @@ fn highlighting_can_be_limited_to_sql_files() {
     assert_eq!(tokens, serde_json::Value::Null);
     client.shutdown();
 }
+
+#[test]
+fn a_token_across_a_bare_carriage_return_is_cut_at_it() {
+    let mut client = Client::start(&json!({}));
+    client.open(
+        "file:///work/q.py",
+        "q = \"\"\"--sql\rSELECT 'abcdefgh\rx' AS n, /* long comment\ry */ 1\"\"\"\r",
+    );
+    let tokens = client.tokens("file:///work/q.py");
+    assert!(tokens.iter().all(|token| token.2 < 64), "{tokens:?}");
+    assert!(tokens.iter().any(|token| token.0 > 0), "{tokens:?}");
+    client.shutdown();
+}

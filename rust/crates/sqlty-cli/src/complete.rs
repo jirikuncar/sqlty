@@ -137,14 +137,13 @@ fn kind(kind: CandidateKind) -> &'static str {
 }
 
 fn offset(text: &str, line: usize, column: usize) -> usize {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let Some(last) = lines.len().checked_sub(1) else {
-        return 0;
-    };
-    let index = line.clamp(1, lines.len()) - 1;
-    let start: usize = lines[..index.min(last)].iter().map(|line| line.len()).sum();
-    let line = lines[index].trim_end_matches(['\n', '\r']);
-    let width: usize = line
+    let lines = sqlty_python::lines::Lines::new(text);
+    let count = lines.line(text.len().saturating_sub(1));
+    let line = line.clamp(1, count);
+    let start = lines.start(line, text.len());
+    let end = lines.start(line + 1, text.len());
+    let width: usize = text[start..end]
+        .trim_end_matches(['\n', '\r'])
         .chars()
         .take(column.saturating_sub(1))
         .map(char::len_utf8)
