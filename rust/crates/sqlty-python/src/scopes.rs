@@ -413,7 +413,8 @@ impl Lines {
     /// The line starts of `source`.
     pub fn new(source: &str) -> Self {
         let bytes = source.as_bytes();
-        let mut starts = vec![0];
+        let mut starts = Vec::with_capacity(4);
+        starts.push(0);
         let mut i = 0;
         while i < bytes.len() {
             match bytes[i] {
