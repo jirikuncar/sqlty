@@ -210,8 +210,6 @@ type Source = {
   schema_files: [string, number][];
   dialect: string;
   settings: Record<string, unknown>;
-  base?: string;
-  file: string;
 };
 
 const WHOLE_FILE: Record<string, [string, "fixed" | "formatted" | "rewritten" | "stripped"]> = {
