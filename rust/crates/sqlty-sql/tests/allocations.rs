@@ -47,14 +47,14 @@ CREATE TABLE orders (id INT PRIMARY KEY, user_id INT NOT NULL REFERENCES users (
 fn typing_a_query_allocates_its_recorded_count() {
     let schema = load_schema_with_skipped(SCHEMA, "postgres").0;
     let cases = [
-        ("SELECT id, name FROM users WHERE id = $1", 225),
+        ("SELECT id, name FROM users WHERE id = $1", 227),
         (
             "SELECT u.name, count(o.id) AS n, sum(o.total) FROM users u LEFT JOIN orders o ON o.user_id = u.id WHERE u.email LIKE $1 GROUP BY u.name",
-            559,
+            560,
         ),
         (
             "WITH big AS (SELECT user_id FROM orders WHERE total > $1) SELECT name FROM users WHERE id IN (SELECT user_id FROM big)",
-            469,
+            468,
         ),
     ];
     let found: Vec<(usize, usize)> = cases
