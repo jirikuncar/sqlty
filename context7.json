@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "SQLTy",
-  "description": "Type checker and linter for raw SQL in Python: row types, query rules and migration checks from your schema, no ORM or database needed",
+  "description": "Type checker and linter for raw SQL in Python, TypeScript and Go: row types, query rules and migration checks from your schema, no ORM or database needed",
   "folders": ["docs", "skills", "examples"],
   "excludeFiles": [
     "AGENTS.md",

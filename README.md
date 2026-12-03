@@ -182,6 +182,9 @@ sqlty one module at a time and back out. New project:
 [Migration](https://sqlty.kuncar.dev/recipes/migration/), starting
 with `pg_dump --schema-only app > schema.sql`.
 
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
+
 ## In the editor
 
 The [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (`jirikuncar.sqlty`, also on

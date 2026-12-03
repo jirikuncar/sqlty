@@ -5,6 +5,9 @@ unknown tables and columns where they are written, and the row type of each quer
 or fixed as its type argument. The [sqlty](https://sqlty.kuncar.dev/) engine runs in
 WebAssembly ([`@sqlty/wasm`](../wasm)).
 
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
+
 ```ts
 const rows = await sql`SELECT id, name, email FROM users WHERE id = ${id}`;
 // eslint --fix:

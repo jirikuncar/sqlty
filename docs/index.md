@@ -1,12 +1,12 @@
 ---
-description: "SQLTy type-checks and lints raw SQL in Python: row types for mypy, Pyright or ty, and rules for wrong joins, unsafe writes and migrations, with no database."
+description: "SQLTy type-checks and lints raw SQL in Python, TypeScript and Go: row types, and rules for wrong joins, unsafe writes and migrations, with no database."
 ---
 
 # SQLTy: type checker and linter for raw SQL { #sqlty .md-visually-hidden }
 
 ![SQLTy](assets/sqlty-wordmark-light.svg#only-light){ width="360" height="111" fetchpriority="high" } ![SQLTy](assets/sqlty-wordmark-dark.svg#only-dark){ width="360" height="111" fetchpriority="high" }
 
-Type-checked and linted raw SQL for Python. sqlty infers the row type of each
+Type-checked and linted raw SQL for Python, TypeScript and Go. sqlty infers the row type of each
 query from its SQL, writes it into your source as `SQL[T]`, and checks that it
 stays correct. Its [lint rules](linting.md) catch what the database accepts and
 types miss: joins that inflate totals, writes without a `WHERE`, tenant queries

@@ -1,6 +1,6 @@
 [project]
 site_name = "SQLTy"
-site_description = "Type checker and linter for raw SQL in Python: row and parameter types, lint rules and migration checks from your schema, with no ORM or database."
+site_description = "Type checker and linter for raw SQL in Python, TypeScript and Go: row and parameter types, lint rules and migration checks from your schema, with no database."
 site_url = "https://sqlty.kuncar.dev/"
 repo_url = "https://github.com/jirikuncar/sqlty"
 repo_name = "jirikuncar/sqlty"
