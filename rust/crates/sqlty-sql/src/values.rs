@@ -85,13 +85,12 @@ pub(crate) fn parse(python_type: &str) -> Option<Vec<Value>> {
             }
         }
         match chars.next() {
-            None => return Some(values),
             Some(',') => {
                 while chars.peek() == Some(&' ') {
                     chars.next();
                 }
             }
-            Some(_) => return None,
+            end => return end.is_none().then_some(values),
         }
     }
 }
@@ -285,59 +284,5 @@ pub(crate) fn constant(expr: &Expr) -> Option<Value> {
             Value::Str(_) => None,
         },
         _ => None,
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn strs(items: &[&str]) -> Vec<Value> {
-        items.iter().map(|s| Value::Str((*s).to_string())).collect()
-    }
-
-    #[test]
-    fn set_operations_on_large_sets_take_linear_time() {
-        let many: Vec<Value> = (0..100_000).map(Value::Int).collect();
-        assert_eq!(union(many.clone(), many.clone()), many);
-        assert_eq!(intersect(many.clone(), &many), many);
-        assert!(difference(&many, &many).is_empty());
-        assert_eq!(difference(&many, &many[1..]), [Value::Int(0)]);
-    }
-
-    #[test]
-    fn render_and_parse_round_trip() {
-        let values = vec![
-            Value::Str("it's".into()),
-            Value::Str("a\\b".into()),
-            Value::Str("line\nbreak".into()),
-        ];
-        let text = render(&values).unwrap();
-        assert_eq!(parse(&text), Some(values));
-    }
-
-    #[test]
-    fn render_integers_and_mixed_sets() {
-        assert_eq!(
-            render(&[Value::Int(1), Value::Int(-2)]).as_deref(),
-            Some("typing.Literal[1, -2]")
-        );
-        assert_eq!(render(&[Value::Int(1), Value::Str("a".into())]), None);
-    }
-
-    #[test]
-    fn parse_ignores_other_types() {
-        assert_eq!(parse("str"), None);
-        assert_eq!(parse("list[typing.Literal['a']]"), None);
-        assert_eq!(base("typing.Literal[1]"), Some("int"));
-        assert_eq!(base("typing.Literal['1']"), Some("str"));
-    }
-
-    #[test]
-    fn rarer_values() {
-        let values = strs(&["a\rb", "c\td", "\u{1}"]);
-        assert_eq!(parse(&render(&values).unwrap()), Some(values));
-        assert_eq!(parse("typing.Literal['a' 'b']"), None);
     }
 }

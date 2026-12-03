@@ -132,3 +132,25 @@ fn work_grows_linearly_with_nested_subqueries() {
 fn work_grows_linearly_with_statements() {
     grows_linearly(|n| "SELECT a.id FROM users a; ".repeat(n) + "SELECT u.id FROM users u");
 }
+
+#[test]
+fn narrowing_a_large_enum_grows_linearly() {
+    let narrowed = |n: usize| {
+        let labels: Vec<String> = (0..n).map(|i| format!("'l{i}'")).collect();
+        let labels = labels.join(", ");
+        let (schema, _) = load_schema_with_skipped(
+            &format!(
+                "CREATE TYPE e AS ENUM ({labels}); CREATE TABLE t (m e NOT NULL, k e NOT NULL);"
+            ),
+            "postgres",
+        );
+        let sql =
+            format!("SELECT m FROM t WHERE m IN ({labels}) AND m <> 'l0' AND (m = 'l1' OR m = k)");
+        best(|| analyze_with_diagnostics(&sql, "postgres", Some(&schema)))
+    };
+    let (small, large) = (narrowed(1024), narrowed(16384));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 1024 labels, {large:?} for 16384"
+    );
+}

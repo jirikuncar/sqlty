@@ -1827,6 +1827,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlty-editor"
+version = "0.10.0"
+dependencies = [
+ "lsp-types",
+ "serde",
+ "serde_json",
+ "sqlty-python",
+ "sqlty-sql",
+]
+
+[[package]]
 name = "sqlty-ffi"
 version = "0.10.0"
 dependencies = [
@@ -1859,6 +1870,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "serde_json",
+ "sqlty-editor",
  "sqlty-python",
  "sqlty-sql",
  "url",
@@ -1927,8 +1939,10 @@ dependencies = [
 name = "sqlty-wasm"
 version = "0.10.0"
 dependencies = [
+ "lsp-types",
  "serde",
  "serde_json",
+ "sqlty-editor",
  "sqlty-format",
  "sqlty-python",
  "sqlty-sql",

@@ -57,7 +57,7 @@ suite("sqlty on the web", () => {
     );
     const labels = list.items
       .filter((item) => item.sortText?.match(/^\d{4}$/))
-      .map((item) => item.label);
+      .map((item) => (item.label as vscode.CompletionItemLabel).label);
     equal(labels.join(", "), "id, name, score");
     const at = document.positionAt(document.getText().indexOf("users") + 1);
     const [hover] = await vscode.commands.executeCommand<vscode.Hover[]>(

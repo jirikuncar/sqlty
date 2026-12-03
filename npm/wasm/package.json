@@ -34,6 +34,7 @@
   "exports": {
     ".": "./index.js",
     "./engine": "./engine.js",
+    "./lsp": "./lsp.js",
     "./sqlty_wasm.wasm": "./sqlty_wasm.wasm",
     "./package.json": "./package.json"
   },
@@ -43,6 +44,8 @@
     "index.d.ts",
     "engine.js",
     "engine.d.ts",
+    "lsp.js",
+    "lsp.d.ts",
     "sqlty_wasm.wasm"
   ],
   "sideEffects": false,

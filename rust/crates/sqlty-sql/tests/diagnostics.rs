@@ -32,6 +32,8 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("postgres", "SELECT id FROM orders WHERE nope = 1 OR nope = 2", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
+    ("postgres", "SELECT id FROM orders WHERE nope = (SELECT (1).x)", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
     ("postgres", "UPDATE states SET status = 'gone', level = 2 WHERE id = 1", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'", "[literal-write] `states.level` is 1, not 2"]),
     ("sqlite", "INSERT INTO states VALUES (1, 'gone', 1)", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "INSERT INTO states (id, status) VALUES (1, 'open') ON CONFLICT (id) DO UPDATE SET status = 'gone', (level) = (2)", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'", "[literal-write] `states.level` is 1, not 2"]),

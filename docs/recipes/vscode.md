@@ -273,9 +273,8 @@ Go to Definition (F12) on a table, view or column of a query string opens the sc
 at the statement that last defined it: the `CREATE TABLE`, or the `ALTER TABLE` that added
 or renamed the column. On an alias or a CTE it goes to where the query names it, and on a
 column of a CTE or a subquery, or an `ORDER BY` or `GROUP BY` alias or position, to the
-select item that gives it. It works
-in the `.sql` files `queries` names too, and needs `sqlty server`: Restricted Mode and VS
-Code for the web have no go to definition.
+select item that gives it. With `sqlty server`, it works in the `.sql` files `queries` names
+too.
 
 ## Highlighting
 
@@ -400,8 +399,9 @@ fix belongs to the migration or the code, depending on which ships first.
 ## Restricted Mode
 
 In Restricted Mode, the extension runs the engine it bundles, compiled to WebAssembly, as on
-[VS Code for the Web](#vs-code-for-the-web): diagnostics with their quick fixes, completion and
-hover in the query strings, with what the web leaves out. When you trust the folder,
+[VS Code for the Web](#vs-code-for-the-web): diagnostics with their quick fixes, completion,
+hover, signature help, go to definition and SQL highlighting in the query strings, with what the
+web leaves out. When you trust the folder,
 `sqlty server` takes over, without a reload.
 
 !!! warning "The server waits for trust"
@@ -415,7 +415,8 @@ hover in the query strings, with what the web leaves out. When you trust the fol
 On [vscode.dev](https://vscode.dev) and [github.dev](https://github.dev), the browser runs
 no processes, so there is no `sqlty server`. The extension runs the engine itself, compiled
 to WebAssembly, as the [playground](../playground.md) does: diagnostics with their quick
-fixes, completion, hover and signature help in the query strings, and SQL highlighting.
+fixes, completion, hover, signature help and go to definition in the query strings, and SQL
+highlighting. Both answer as `sqlty server` does, from the same code.
 
 [Open the examples on github.dev](https://github.dev/jirikuncar/sqlty/blob/main/examples/07_joins/queries.py)
 to try it: install the recommended **SQLTy** extension when VS Code offers it, then open a
