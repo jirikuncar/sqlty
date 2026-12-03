@@ -31,7 +31,7 @@ use lsp_types::{CompletionList, PositionEncodingKind, Uri};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlty_editor::LineIndex;
+use sqlty_lsp::editor::LineIndex;
 use sqlty_python::breaking::breaking;
 use sqlty_python::checker::{query_sites, Diagnostic, SiteKind};
 use sqlty_python::config;
@@ -45,7 +45,7 @@ use sqlty_python::rewriter::{rewrite_source_with, strip_source};
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::rules::{Rule, Severity};
 use sqlty_python::types::symbols::Source;
-use sqlty_python::{check, rows, suppress};
+use sqlty_python::{check, rows};
 use sqlty_sql::analyzer::{
     self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
     param_conflicts, parse, route, row_type, Nullability, RuleRef, Schema, SchemaData,
@@ -125,7 +125,7 @@ struct Request {
     #[serde(default = "schema_files")]
     schema_files: Vec<(String, usize)>,
     #[serde(default)]
-    diagnostics: Vec<sqlty_editor::Diagnostic>,
+    diagnostics: Vec<sqlty_lsp::editor::Diagnostic>,
     #[serde(flatten)]
     asked: Asked,
 }
@@ -228,7 +228,7 @@ pub fn run(request: &str) -> String {
         }
         Op::Project => return project(&request).to_string(),
         Op::Schema => return schema(&request).to_string(),
-        Op::Legend => return json!(sqlty_editor::legend()).to_string(),
+        Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
     };
     let settings = match &request.settings {
         Some(table) => Ok(resolved(table)),
@@ -361,7 +361,7 @@ pub fn run(request: &str) -> String {
         } else {
             locate::complete(&queries, offset, dialect, options.schema, 50)
         } {
-            Some(found) => completed(sqlty_editor::completion(found, &index, false)),
+            Some(found) => completed(sqlty_lsp::editor::completion(found, &index, false)),
             None => Value::Null,
         },
         SourceOp::Hover => json!(if bare {
@@ -369,13 +369,13 @@ pub fn run(request: &str) -> String {
         } else {
             locate::hover(&queries, offset, dialect, options.schema)
         }
-        .map(|found| sqlty_editor::hover(found, &index))),
+        .map(|found| sqlty_lsp::editor::hover(found, &index))),
         SourceOp::Signature => json!(if bare {
             analyzer::signature_help(sql, offset, dialect, options.schema)
         } else {
             locate::signature_help(&queries, offset, dialect, options.schema)
         }
-        .map(|found| sqlty_editor::signature_help(&found))),
+        .map(|found| sqlty_lsp::editor::signature_help(&found))),
         SourceOp::Definition => {
             let schema_sql = Some(request.schema.as_str()).filter(|sql| !sql.is_empty());
             let found = if bare {
@@ -389,7 +389,7 @@ pub fn run(request: &str) -> String {
                 .iter()
                 .map(|(file, start)| (file, schema_units.byte(*start)))
                 .collect();
-            json!(found.and_then(|found| sqlty_editor::location(
+            json!(found.and_then(|found| sqlty_lsp::editor::location(
                 found,
                 &uri,
                 &index,
@@ -398,7 +398,7 @@ pub fn run(request: &str) -> String {
                 &PositionEncodingKind::UTF16,
             )))
         }
-        SourceOp::Tokens => json!(sqlty_editor::tokens(
+        SourceOp::Tokens => json!(sqlty_lsp::editor::tokens(
             queries.highlights(dialect, schema.as_deref()),
             &LineIndex::new(source, &PositionEncodingKind::UTF16)
         )),
@@ -418,8 +418,8 @@ pub fn run(request: &str) -> String {
                 })
                 .collect();
             json!({
-                "diagnostics": found.iter().map(|found| sqlty_editor::diagnostic(found, &uri, &index)).collect::<Vec<_>>(),
-                "actions": found.iter().map(|found| sqlty_editor::quick_fix(found, &uri, None, &index)).collect::<Vec<_>>(),
+                "diagnostics": found.iter().map(|found| sqlty_lsp::editor::diagnostic(found, &uri, &index)).collect::<Vec<_>>(),
+                "actions": found.iter().map(|found| sqlty_lsp::editor::quick_fix(found, &uri, None, &index)).collect::<Vec<_>>(),
             })
         }
         SourceOp::Format => {
@@ -550,31 +550,19 @@ fn checked(
         module: None,
         coerce: &coerce,
     };
-    let lint = |text: &str| {
-        sqlty_format::lint_source(text, dialect, &options.style)
-            .into_iter()
-            .map(|found| check::Lint {
-                message: format!("{}: {}", found.code, found.message),
-                span: found.span,
-                query_start: found.query_start,
-            })
-            .collect()
-    };
-    let run = check::Run {
+    let pipeline = sqlty_format::pipeline::Pipeline {
         settings: &settings,
+        dialect,
         has_schema,
-        lint: &lint,
         helpers: None,
         variants,
     };
     let module = Source::new(source, VERSION).map(Arc::new);
-    let found = check::module(source, module.as_ref(), &run);
-    let ignores = match &module {
-        Some(module) => suppress::ignores(module),
-        None => suppress::unparsed_ignores(source),
-    };
+    let found = sqlty_format::pipeline::check_module(source, module.as_ref(), &pipeline);
+    let found = sqlty_format::pipeline::suppressed(source, module.as_ref(), found, rules);
     let needed = found.needed;
-    suppress::apply(&ignores, found.diagnostics, rules)
+    found
+        .diagnostics
         .into_iter()
         .filter(|reported| {
             !reported
@@ -864,7 +852,11 @@ fn constant_sql_type(python_type: &str) -> Option<&'static str> {
 
 fn completed(list: Value) -> Value {
     let mut list: CompletionList = serde_json::from_value(list).unwrap_or_default();
-    list.items = list.items.into_iter().map(sqlty_editor::resolve).collect();
+    list.items = list
+        .items
+        .into_iter()
+        .map(sqlty_lsp::editor::resolve)
+        .collect();
     json!(list)
 }
 

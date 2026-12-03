@@ -5,10 +5,11 @@ use std::rc::Rc;
 
 use sqlparser::ast::Query;
 
-use super::nullability::Facts;
+use super::facts::Facts;
 use super::query::Analyzer;
 use super::scope::Scope;
-use super::{Column, Inferred};
+use super::Inferred;
+use crate::column::Column;
 use rustc_hash::FxHasher;
 
 pub(super) type SubqueryColumns = Rc<Inferred<Option<Vec<Column>>>>;
@@ -48,6 +49,10 @@ fn digest(query: &Query) -> u64 {
 }
 
 impl SubqueryMemo {
+    pub(super) fn is(&self, other: &SubqueryMemo) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     fn get(&self, key: u64, query: &Query, ctx: &Analyzer<'_>) -> Option<(SubqueryColumns, usize)> {
         let wants_record = ctx.diag.enabled();
         let map = self.0.borrow();

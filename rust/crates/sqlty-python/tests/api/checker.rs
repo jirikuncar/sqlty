@@ -344,3 +344,11 @@ fn a_span_covers_the_escapes_its_text_is_written_with() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(&source[found[0].span.clone()], "nop\\x65");
 }
+
+#[test]
+fn a_bare_carriage_return_ends_a_line() {
+    let source = "import os\rx = 1\rQ = SQL[tuple[str]](\"--sql\\nSELECT 1 AS n\")\r";
+    let found = check_pg(source);
+    let lines: Vec<usize> = found.iter().map(|d| d.line).collect();
+    assert_eq!(lines, [3], "{found:?}");
+}

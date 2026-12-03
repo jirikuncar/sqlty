@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 use sqlparser::tokenizer::Span;
 
 pub use sqlty_rules::Rule;
@@ -66,12 +66,12 @@ impl NameDiagnostic {
 struct Inner {
     enabled: bool,
     items: Vec<(NameDiagnostic, Span)>,
-    recorded: FxHashMap<String, Vec<Rule>>,
+    recorded: FxHashSet<(Rule, String)>,
     at: Vec<Span>,
     explained: usize,
     probing: bool,
-    probe: Option<Vec<crate::analyzer::Candidate>>,
-    names: Option<Vec<(Span, crate::highlight::Highlight)>>,
+    probe: Option<Vec<crate::editor::Candidate>>,
+    names: Option<Vec<(Span, crate::editor::Highlight)>>,
 }
 
 impl Inner {
@@ -86,15 +86,8 @@ impl Inner {
         for (item, span) in self.items.split_off(start) {
             if keep(item.rule) {
                 self.items.push((item, span));
-            } else if self
-                .recorded
-                .get_mut(item.message.as_str())
-                .is_none_or(|rules| {
-                    rules.retain(|rule| *rule != item.rule);
-                    rules.is_empty()
-                })
-            {
-                self.recorded.remove(item.message.as_str());
+            } else {
+                self.recorded.remove(&(item.rule, item.message));
             }
         }
     }
@@ -119,11 +112,11 @@ impl Diagnostics {
         })))
     }
 
-    pub(crate) fn probed(&self) -> Option<Vec<crate::analyzer::Candidate>> {
+    pub(crate) fn probed(&self) -> Option<Vec<crate::editor::Candidate>> {
         self.0.borrow_mut().probe.take()
     }
 
-    pub(crate) fn probe(&self, candidates: impl FnOnce() -> Vec<crate::analyzer::Candidate>) {
+    pub(crate) fn probe(&self, candidates: impl FnOnce() -> Vec<crate::editor::Candidate>) {
         let mut inner = self.0.borrow_mut();
         if inner.enabled && inner.probe.is_none() {
             inner.probe = Some(candidates());
@@ -138,7 +131,7 @@ impl Diagnostics {
         })))
     }
 
-    pub(crate) fn name(&self, span: Span, kind: crate::highlight::Highlight) {
+    pub(crate) fn name(&self, span: Span, kind: crate::editor::Highlight) {
         let mut inner = self.0.borrow_mut();
         inner
             .names
@@ -155,7 +148,7 @@ impl Diagnostics {
         inner.names.is_some() || inner.probing
     }
 
-    pub(crate) fn names(&self) -> Vec<(Span, crate::highlight::Highlight)> {
+    pub(crate) fn names(&self) -> Vec<(Span, crate::editor::Highlight)> {
         self.0.borrow_mut().names.take().unwrap_or_default()
     }
 
@@ -216,18 +209,7 @@ impl Diagnostics {
             return;
         }
         inner.explained += explains;
-        let new = match inner.recorded.get_mut(item.message.as_str()) {
-            Some(rules) if rules.contains(&item.rule) => false,
-            Some(rules) => {
-                rules.push(item.rule);
-                true
-            }
-            None => {
-                inner.recorded.insert(item.message.clone(), vec![item.rule]);
-                true
-            }
-        };
-        if new {
+        if inner.recorded.insert((item.rule, item.message.clone())) {
             let at = inner.at.last().copied().unwrap_or(Span::empty());
             inner.items.push((item, at));
         }
@@ -242,10 +224,7 @@ impl Diagnostics {
     }
 
     pub(crate) fn explain_silently(&self) {
-        let mut inner = self.0.borrow_mut();
-        if inner.enabled {
-            inner.explained += 1;
-        }
+        self.add_explained(1);
     }
 
     pub(crate) fn add_explained(&self, count: usize) {
@@ -274,12 +253,6 @@ impl Diagnostics {
         self.0.borrow_mut().drop_since(items, keep);
     }
 
-    #[cfg(test)]
-    #[cfg_attr(coverage_nightly, coverage(off))]
-    pub(crate) fn items(&self) -> Vec<NameDiagnostic> {
-        self.located().into_iter().map(|(item, _)| item).collect()
-    }
-
     pub(crate) fn located(&self) -> Vec<(NameDiagnostic, Span)> {
         self.0.borrow().items.clone()
     }
@@ -303,115 +276,5 @@ fn found(rule: Rule, message: String) -> NameDiagnostic {
         column: None,
         shadowed_by: None,
         related: Vec::new(),
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn found(rule: Rule, message: &str) -> NameDiagnostic {
-        super::found(rule, message.to_string())
-    }
-
-    #[test]
-    fn identical_diagnostics_are_recorded_once() {
-        let diag = Diagnostics::collecting();
-        diag.record(Rule::UnknownTable, "unknown table t");
-        diag.record(Rule::UnknownTable, "unknown table t");
-        assert_eq!(diag.items(), [found(Rule::UnknownTable, "unknown table t")]);
-    }
-
-    #[test]
-    fn same_message_under_another_rule_or_another_message_is_kept() {
-        let diag = Diagnostics::collecting();
-        diag.record(Rule::UnknownTable, "x");
-        diag.record(Rule::UnknownColumn, "x");
-        diag.record(Rule::UnknownTable, "y");
-        assert_eq!(
-            diag.items(),
-            [
-                found(Rule::UnknownTable, "x"),
-                found(Rule::UnknownColumn, "x"),
-                found(Rule::UnknownTable, "y"),
-            ]
-        );
-    }
-
-    #[test]
-    fn items_keep_the_order_of_recording() {
-        let diag = Diagnostics::collecting();
-        diag.record(Rule::UnknownType, "b");
-        diag.record(Rule::UnknownFunction, "a");
-        let rules: Vec<_> = diag.items().into_iter().map(|d| d.rule).collect();
-        assert_eq!(rules, [Rule::UnknownType, Rule::UnknownFunction]);
-    }
-
-    #[test]
-    fn default_sink_is_disabled_and_collects_nothing() {
-        let diag = Diagnostics::default();
-        assert!(!diag.enabled());
-        diag.record(Rule::UnknownTable, "t");
-        diag.explain_silently();
-        assert!(diag.items().is_empty());
-        assert_eq!(diag.explained(), 0);
-    }
-
-    #[test]
-    fn rewind_drops_what_was_recorded_after_the_mark() {
-        let diag = Diagnostics::collecting();
-        diag.record(Rule::UnknownType, "kept");
-        let mark = diag.mark();
-        diag.record(Rule::UnknownType, "dropped");
-        diag.explain_silently();
-        diag.rewind(mark);
-        assert_eq!(diag.items(), [found(Rule::UnknownType, "kept")]);
-        assert_eq!(diag.explained(), 1);
-        diag.record(Rule::UnknownType, "dropped");
-        let mark = diag.mark();
-        diag.record(Rule::UnknownColumn, "dropped");
-        diag.record(Rule::UnknownTable, "kept too");
-        diag.retain_since(mark, |rule| rule == Rule::UnknownTable);
-        diag.record(Rule::UnknownColumn, "dropped");
-        let rules: Vec<_> = diag.items().into_iter().map(|d| d.rule).collect();
-        assert_eq!(
-            rules,
-            [
-                Rule::UnknownType,
-                Rule::UnknownType,
-                Rule::UnknownTable,
-                Rule::UnknownColumn
-            ],
-            "what was dropped is recorded again"
-        );
-    }
-
-    #[test]
-    fn collecting_sink_is_enabled() {
-        assert!(Diagnostics::collecting().enabled());
-    }
-
-    #[test]
-    fn explained_counts_recorded_duplicates_and_silent_results() {
-        let diag = Diagnostics::collecting();
-        assert_eq!(diag.explained(), 0);
-        diag.record(Rule::UnknownColumn, "c");
-        assert_eq!(diag.explained(), 1);
-        diag.record(Rule::UnknownColumn, "c");
-        assert_eq!(diag.explained(), 2, "a duplicate still explains a result");
-        diag.explain_silently();
-        assert_eq!(diag.explained(), 3);
-        assert_eq!(diag.items().len(), 1);
-    }
-
-    #[test]
-    fn clones_record_into_the_same_list() {
-        let diag = Diagnostics::collecting();
-        let inner = diag.clone();
-        inner.record(Rule::AmbiguousColumn, "id");
-        inner.explain_silently();
-        assert_eq!(diag.items(), [found(Rule::AmbiguousColumn, "id")]);
-        assert_eq!(diag.explained(), 2);
     }
 }

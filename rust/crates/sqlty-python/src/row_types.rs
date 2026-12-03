@@ -20,10 +20,13 @@ use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Column};
 
 use crate::edit::{apply_edits, Edit};
+use crate::header::{has_import, insert_imports};
+use crate::import_lines::Spelling;
 use crate::json_types::MARKER;
 use crate::options::Options;
+pub use crate::options::RowStyle;
 use crate::params::{class_name, is_field, with_imports, Module};
-use crate::rewriter::{has_import, insert_imports, type_modules, Spelling, TYPE_MODULES};
+use crate::rewriter::{type_modules, TYPE_MODULES};
 use crate::scan::Scan;
 use crate::scopes::dotted;
 use crate::types::stdlib::Version;
@@ -56,43 +59,7 @@ const MODEL_METHODS: [&str; 12] = [
 
 static DOTTED: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\b[A-Za-z_][\w.]*\."));
 
-/// The `row-style` setting: what a row of a query is written as.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RowStyle {
-    /// `SQL[tuple[...]]`, the default.
-    #[default]
-    Tuple,
-    /// A `typing.NamedTuple` class.
-    NamedTuple,
-    /// A `typing.TypedDict` class.
-    TypedDict,
-    /// A `@dataclasses.dataclass` class.
-    Dataclass,
-    /// A `pydantic.BaseModel` class.
-    Pydantic,
-}
-
 impl RowStyle {
-    /// The values `row-style` takes.
-    pub const NAMES: [&str; 5] = sqlty_config::ROW_STYLES;
-
-    /// The style a `row-style` value names.
-    pub fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "tuple" => Self::Tuple,
-            "namedtuple" => Self::NamedTuple,
-            "typeddict" => Self::TypedDict,
-            "dataclass" => Self::Dataclass,
-            "pydantic" => Self::Pydantic,
-            _ => return None,
-        })
-    }
-
-    /// The `row-style` value that names this style.
-    pub fn name(self) -> &'static str {
-        Self::NAMES[self as usize]
-    }
-
     fn admits(self, field: &str) -> bool {
         is_field(field)
             && !field.starts_with('_')
@@ -159,7 +126,7 @@ pub fn add_row_types(
     };
     let wrapper = options.style.wrapper_name.as_str();
     let scan = Scan::new(after, "");
-    let spelling = Spelling::of(&scan);
+    let spelling = Spelling::of(scan.source(), scan.imports());
     let mut used = Vec::new();
     let mut edits = refreshed(&source, options, &spelling, &mut used);
     let refreshed: Vec<String> = edits.iter().map(|edit| edit.replacement.clone()).collect();

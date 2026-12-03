@@ -5,8 +5,6 @@
 //! adapter hands to VS Code and Monaco. Engine results carry byte offsets; a [`LineIndex`]
 //! turns them into positions in the encoding the client counts in.
 
-#![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
-
 use std::ops::Range;
 use std::str::FromStr;
 
@@ -87,46 +85,6 @@ pub struct Edit {
     pub end: usize,
     /// The new text.
     pub replacement: String,
-}
-
-impl From<sqlty_python::checker::Diagnostic> for Diagnostic {
-    fn from(found: sqlty_python::checker::Diagnostic) -> Self {
-        Self {
-            rule: found.rule.name().to_string(),
-            message: found.message,
-            severity: found.severity.into(),
-            start: found.span.start,
-            end: found.span.end,
-            fix: found
-                .fix
-                .into_iter()
-                .map(|edit| Edit {
-                    start: edit.range.start,
-                    end: edit.range.end,
-                    replacement: edit.replacement,
-                })
-                .collect(),
-            source: None,
-            related: found
-                .related
-                .into_iter()
-                .map(|related| Related {
-                    start: related.span.start,
-                    end: related.span.end,
-                    message: related.message,
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<sqlty_python::rules::Severity> for Severity {
-    fn from(severity: sqlty_python::rules::Severity) -> Self {
-        match severity {
-            sqlty_python::rules::Severity::Error => Self::Error,
-            _ => Self::Warning,
-        }
-    }
 }
 
 /// `diagnostic` of the buffer `uri`, linked to its rule's page.
@@ -339,7 +297,7 @@ pub fn tokens(
     let mut previous = lsp_types::Position::new(0, 0);
     for (range, kind) in found {
         let mut start = range.start;
-        for line in text[range].split_inclusive('\n') {
+        for line in text[range].split_inclusive(['\n', '\r']) {
             let end = start + line.trim_end_matches(['\n', '\r']).len();
             let (from, to) = (index.position(start), index.position(end));
             start += line.len();

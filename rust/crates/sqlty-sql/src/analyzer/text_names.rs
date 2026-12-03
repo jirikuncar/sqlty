@@ -1,8 +1,14 @@
-use sqlparser::ast::{Expr, Value};
+use sqlparser::ast::{Expr, Ident, Value};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::dialect::SqlDialect;
-use super::names::ident_name;
+
+pub(super) fn ident_name(ident: &Ident) -> String {
+    match ident.quote_style {
+        Some(_) => ident.value.clone(),
+        None => ident.value.to_lowercase(),
+    }
+}
 
 pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> String {
     let mut column = expr;

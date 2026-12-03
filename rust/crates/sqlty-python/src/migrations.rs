@@ -1,9 +1,11 @@
 //! The migration checks of `sqlty breaking` and the schema checks of `sqlty check`, with the
 //! user's severities and suppressions.
 
-use crate::checker::{query_sites, Diagnostic, SiteKind};
+use crate::checker::{query_sites, SiteKind};
+use crate::diagnostic::Diagnostic;
+use crate::lines::Lines;
+use crate::options::ImportStyle;
 use crate::queries::{split, Format};
-use crate::rewriter::{ImportStyle, LineIndex};
 use crate::rules::{Rule, RuleConfig};
 use crate::suppress::{apply_sql, sql_ignores};
 
@@ -84,7 +86,7 @@ fn diagnosed(
     found: Vec<sqlty_sql::migrations::Finding>,
     rules: &RuleConfig,
 ) -> Vec<Diagnostic> {
-    let lines = LineIndex::new(sql);
+    let lines = Lines::new(sql);
     let found: Vec<Diagnostic> = found
         .into_iter()
         .filter(|finding| rules.is_enabled(finding.rule))
@@ -92,7 +94,7 @@ fn diagnosed(
             rule: finding.rule,
             message: finding.message,
             severity: rules.severity(finding.rule),
-            line: lines.line_at(finding.span.start),
+            line: lines.line(finding.span.start),
             span: finding.span,
             fix: Vec::new(),
             related: Vec::new(),
@@ -123,13 +125,13 @@ pub fn queries_of(
             .map(|(line, _, sql)| (format!("{path}:{line}"), sql))
             .collect();
     };
-    let lines = LineIndex::new(text);
+    let lines = Lines::new(text);
     let stem = path.rsplit('/').next().unwrap_or(path);
     split(text, format, stem.strip_suffix(".sql").unwrap_or(stem))
         .into_iter()
         .map(|query| {
             (
-                format!("{path}:{}", lines.line_at(query.body.start)),
+                format!("{path}:{}", lines.line(query.body.start)),
                 query.sql,
             )
         })

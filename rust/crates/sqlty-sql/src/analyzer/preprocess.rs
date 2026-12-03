@@ -11,8 +11,8 @@ use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
+use super::ast::selects_into;
 use super::dialect::SqlDialect;
-use super::dml::selects_into;
 use super::input::{iso_types, parser_input};
 use super::text_names::{line_starts, offset};
 

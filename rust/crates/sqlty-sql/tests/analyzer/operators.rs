@@ -59,10 +59,11 @@ fn arithmetic_type(left: &str, symbol: &str, right: &str, dialect: &str) -> Opti
         .collect::<Vec<_>>()
         .join(", ");
     let schema = SCHEMAS.with_borrow_mut(|schemas| {
-        schemas
-            .entry(dialect.to_string())
-            .or_insert_with(|| load_schema(&format!("CREATE TABLE t ({ddl})"), dialect))
-            .clone()
+        std::sync::Arc::clone(
+            schemas
+                .entry(dialect.to_string())
+                .or_insert_with(|| load_schema(&format!("CREATE TABLE t ({ddl})"), dialect)),
+        )
     });
     analyze_select(
         &format!(

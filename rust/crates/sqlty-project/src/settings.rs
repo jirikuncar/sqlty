@@ -13,8 +13,8 @@ use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
 use toml::{Table, Value};
 
+use crate::files::Shared;
 use crate::flags::{Flags, Loaded};
-use crate::Shared;
 
 /// `max-query-variants` when `preview` is on and it is not set.
 pub const MAX_QUERY_VARIANTS: usize = 64;
@@ -102,6 +102,7 @@ pub struct FileSettings {
 #[derive(Default)]
 pub struct Schemas {
     loaded: Mutex<HashMap<LoadKey, Schema>>,
+    before: Mutex<HashMap<LoadKey, Schema>>,
     warnings: Mutex<(Vec<String>, usize)>,
 }
 
@@ -129,8 +130,8 @@ impl Schemas {
         types: &[(String, String)],
     ) -> Result<Schema, String> {
         let key = (text.to_string(), dialect, types.to_vec());
-        if let Some(found) = self.lock().get(&key) {
-            return Ok(Arc::clone(found));
+        if let Some(found) = self.cached(&key) {
+            return Ok(found);
         }
         let loaded = loaded_schema(text, dialect, types)?;
         Ok(self.store(key, loaded))
@@ -141,7 +142,7 @@ impl Schemas {
         let mut groups: Vec<Group<'_>> = Vec::new();
         for &(text, dialect, types) in wanted {
             let key = (text.to_string(), dialect, types.to_vec());
-            if !seen.insert((text, dialect, types)) || self.lock().contains_key(&key) {
+            if !seen.insert((text, dialect, types)) || self.cached(&key).is_some() {
                 continue;
             }
             match groups
@@ -152,7 +153,7 @@ impl Schemas {
                 None => groups.push((dialect, types, vec![text])),
             }
         }
-        let loaded: Vec<_> = crate::workspace::pool().install(|| {
+        let loaded: Vec<_> = crate::pool::pool().install(|| {
             groups
                 .par_iter()
                 .map(|(dialect, types, texts)| {
@@ -195,6 +196,21 @@ impl Schemas {
         }
         self.lock().insert(key, Arc::clone(&schema));
         schema
+    }
+
+    pub(crate) fn age(&self) {
+        let loaded = std::mem::take(&mut *self.lock());
+        *self.before.lock().unwrap_or_else(PoisonError::into_inner) = loaded;
+    }
+
+    fn cached(&self, key: &LoadKey) -> Option<Schema> {
+        if let Some(found) = self.lock().get(key) {
+            return Some(Arc::clone(found));
+        }
+        let mut before = self.before.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = before.remove(key)?;
+        self.lock().insert(key.clone(), Arc::clone(&found));
+        Some(found)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<LoadKey, Schema>> {

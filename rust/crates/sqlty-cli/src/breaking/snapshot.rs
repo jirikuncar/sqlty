@@ -324,11 +324,11 @@ impl Snapshot {
 
     fn schema(&mut self, index: usize) -> Result<Schema, String> {
         if let Some(schema) = self.loaded.get(&index) {
-            return Ok(schema.clone());
+            return Ok(Arc::clone(schema));
         }
         let (sql, dialect, types) = &self.schemas[index];
         let schema = sqlty_project::load_schema(sql, dialect, types)?;
-        self.loaded.insert(index, schema.clone());
+        self.loaded.insert(index, Arc::clone(&schema));
         Ok(schema)
     }
 

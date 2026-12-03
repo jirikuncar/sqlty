@@ -7,10 +7,10 @@ use sqlty_python::tagged::Tags;
 use sqlty_sql::analyzer::{statement_ranges, SchemaData};
 use sqlty_sql::highlight::{highlight, Highlight};
 
-use sqlty_editor::LineIndex;
-
+use crate::editor::LineIndex;
 use crate::features::moved;
-use crate::{CompletionContext, Document};
+use crate::model::CompletionContext;
+use crate::session::Document;
 
 pub(crate) fn tokens(
     document: &Document,
@@ -40,7 +40,7 @@ pub(crate) fn tokens(
     } else {
         return SemanticTokens::default();
     };
-    sqlty_editor::tokens(found, &index)
+    crate::editor::tokens(found, &index)
 }
 
 fn statements(

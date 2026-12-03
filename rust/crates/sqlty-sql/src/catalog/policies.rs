@@ -6,7 +6,7 @@ use sqlparser::ast::{
 };
 
 use super::names::fold;
-use crate::analyzer::fanout::{conjuncts, strip};
+use crate::analyzer::ast::{conjuncts, strip};
 use crate::analyzer::SqlDialect;
 
 #[derive(Clone, Debug, PartialEq)]

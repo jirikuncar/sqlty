@@ -11,80 +11,17 @@ use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::Expr;
 
-use crate::calls::{definitions, helper, index_functions, parameter_names, rank, Helper, Kind};
-use crate::frozen::{Frozen, Table};
-use crate::module::Import;
+use crate::frozen::Table;
+use crate::helper_defs::{
+    definitions, helper, index_functions, parameter_names, rank, Helper, Kind,
+};
+pub use crate::imports::{imports_of, module_of, Functions, Targets};
 use crate::types::extract::extract_type_definitions;
 use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::stdlib::Version;
 use crate::types::symbols::{Index, ModuleTypes, RowType, Source};
 use crate::types::ty::Ty;
-
-/// Local names bound to imported names `(module, name)`.
-pub type Functions = Frozen<(String, String)>;
-/// What `imports_of` gives: the functions, and the modules by local name.
-pub type Targets = (Functions, Table);
-
-/// The local names `entries` bind to imported functions `(module, name)` and to modules,
-/// which tell what a call of the module `module` reaches in another; relative imports are
-/// left out when `module` is `None`.
-pub fn imports_of(entries: &[Import], module: Option<&str>) -> Targets {
-    let mut functions = Vec::new();
-    let mut modules = Vec::new();
-    let package = module.map_or("", |module| {
-        module.rsplit_once('.').map_or("", |(package, _)| package)
-    });
-    for import in entries {
-        let Some(base) = &import.module else {
-            modules.push((import.local.clone(), import.original.clone()));
-            continue;
-        };
-        let mut base = base.clone();
-        if import.level != 0 {
-            if module.is_none() {
-                continue;
-            }
-            let parts: Vec<&str> = if package.is_empty() {
-                Vec::new()
-            } else {
-                package.split('.').collect()
-            };
-            let up = import.level as usize - 1;
-            if up > parts.len() {
-                continue;
-            }
-            let mut parts: Vec<&str> = parts[..parts.len() - up].to_vec();
-            if !base.is_empty() {
-                parts.push(&base);
-            }
-            base = parts.join(".");
-        }
-        modules.push((
-            import.local.clone(),
-            if base.is_empty() {
-                import.original.clone()
-            } else {
-                format!("{base}.{}", import.original)
-            },
-        ));
-        functions.push((import.local.clone(), (base, import.original.clone())));
-    }
-    (
-        functions.into_iter().collect(),
-        modules.into_iter().collect(),
-    )
-}
-
-/// The module a dotted prefix names, through the modules `modules` binds.
-pub fn module_of(prefix: &str, modules: &Table) -> String {
-    let (head, rest) = prefix.split_once('.').unwrap_or((prefix, ""));
-    match modules.get(head) {
-        Some(module) if rest.is_empty() => module.clone(),
-        Some(module) => format!("{module}.{rest}"),
-        None => prefix.to_string(),
-    }
-}
 
 fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     let (functions, modules) = source.targets();
@@ -114,6 +51,7 @@ pub struct Module {
     name: String,
     version: Version,
     parsed: OnceLock<Option<Arc<Source>>>,
+    imports_as: OnceLock<bool>,
 }
 
 impl Module {
@@ -124,6 +62,7 @@ impl Module {
             name: name.to_string(),
             version,
             parsed: OnceLock::new(),
+            imports_as: OnceLock::new(),
         }
     }
 
@@ -134,6 +73,7 @@ impl Module {
             name: source.module.clone().unwrap_or_default(),
             version: source.version,
             parsed: OnceLock::from(Some(source)),
+            imports_as: OnceLock::new(),
         }
     }
 
@@ -152,6 +92,13 @@ impl Module {
         }
     }
 
+    /// Whether the module imports a name `as` another, which may alias a helper.
+    pub fn imports_as(&self) -> bool {
+        *self
+            .imports_as
+            .get_or_init(|| IMPORT_AS.is_match(&self.text))
+    }
+
     fn parse(&self) -> Option<Source> {
         stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
             Some(Source::new(Arc::clone(&self.text), self.version)?.named(Some(&self.name)))
@@ -166,16 +113,32 @@ static IMPORT_AS: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
     sqlty_sql::regex(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b")
 });
 
+type Sources = HashMap<Arc<str>, Arc<Module>>;
+
 /// The sources of the modules of a checked tree and what is read of them, shared by an
 /// index and its forks.
 pub struct Tree {
     this: Weak<Tree>,
-    sources: HashMap<String, Arc<Module>>,
+    sources: Sources,
     exports: Mutex<HashMap<String, Arc<Functions>>>,
     row_types: Mutex<HashMap<String, Defs>>,
     types: Mutex<HashMap<(String, String), Typed>>,
     names_of: Mutex<HashMap<String, Arc<ModuleTypes>>>,
     reading: Mutex<()>,
+}
+
+impl Tree {
+    fn new(sources: Sources) -> Arc<Tree> {
+        Arc::new_cyclic(|this| Tree {
+            this: Weak::clone(this),
+            sources,
+            exports: Mutex::default(),
+            row_types: Mutex::default(),
+            types: Mutex::default(),
+            names_of: Mutex::default(),
+            reading: Mutex::default(),
+        })
+    }
 }
 
 thread_local! {
@@ -260,7 +223,7 @@ fn escaped(names: &HashSet<String>) -> Vec<String> {
 pub struct Builder {
     modules: HashMap<String, Dict<Helper>>,
     tree: Option<Arc<Tree>>,
-    added: HashMap<String, Arc<Module>>,
+    added: Sources,
     version: Version,
     read: Arc<Mutex<Read>>,
 }
@@ -276,7 +239,7 @@ impl Builder {
         }
     }
 
-    fn sources(&self) -> &HashMap<String, Arc<Module>> {
+    fn sources(&self) -> &Sources {
         self.tree.as_ref().map_or(&self.added, |tree| &tree.sources)
     }
 
@@ -286,7 +249,7 @@ impl Builder {
         if let Some(tree) = self.tree.take() {
             self.added.clone_from(&tree.sources);
         }
-        self.added.insert(module.to_string(), source);
+        self.added.insert(Arc::from(module), source);
         if found.is_empty() {
             return false;
         }
@@ -364,8 +327,8 @@ impl Builder {
         depth: usize,
     ) -> Option<Helper> {
         let module = parts.join(".");
-        let source = match self.sources().get(&module) {
-            Some(known) => known.source()?.clone(),
+        let source = match self.sources().get(module.as_str()) {
+            Some(known) => Arc::clone(known.source()?),
             None => self.module_source(parts, roots)?,
         };
         let wanted: Vec<&str> = [Some(query), row].into_iter().flatten().collect();
@@ -459,10 +422,10 @@ impl Builder {
             let named = alternation(&added);
             let mut renamed = HashSet::new();
             let aliases = |known: &&Arc<Module>| {
-                named
-                    .as_ref()
-                    .is_none_or(|named| named.is_match(&known.text))
-                    && IMPORT_AS.is_match(&known.text)
+                known.imports_as()
+                    && named
+                        .as_ref()
+                        .is_none_or(|named| named.is_match(&known.text))
             };
             let aliasing: Vec<&Arc<Source>> = match rayon::current_thread_index() {
                 Some(_) => self
@@ -494,17 +457,7 @@ impl Builder {
         }
         let pattern = alternation(&names);
         let words = words(&names);
-        let tree = self.tree.unwrap_or_else(|| {
-            Arc::new_cyclic(|this| Tree {
-                this: this.clone(),
-                sources: self.added,
-                exports: Mutex::default(),
-                row_types: Mutex::default(),
-                types: Mutex::default(),
-                names_of: Mutex::default(),
-                reading: Mutex::default(),
-            })
-        });
+        let tree = self.tree.unwrap_or_else(|| Tree::new(self.added));
         Arc::new(HelperIndex {
             modules: self.modules,
             tree,
@@ -522,16 +475,34 @@ impl HelperIndex {
     pub fn fork(&self) -> Builder {
         Builder {
             modules: self.modules.clone(),
-            tree: Some(self.tree.clone()),
+            tree: Some(Arc::clone(&self.tree)),
             added: HashMap::new(),
             version: self.version,
-            read: self.read.clone(),
+            read: Arc::clone(&self.read),
         }
     }
 
     /// The module `module` as it was added.
     pub fn module(&self, module: &str) -> Option<&Arc<Module>> {
         self.tree.sources.get(module)
+    }
+
+    /// The index with the modules `names` read from `source`, for a module whose edit
+    /// defines no helper and aliases none, so only what was read of the modules changes.
+    pub fn replaced(&self, names: &[String], source: &Arc<Module>) -> Arc<HelperIndex> {
+        let mut sources = self.tree.sources.clone();
+        for name in names {
+            sources.insert(Arc::from(name.as_str()), Arc::clone(source));
+        }
+        Arc::new(HelperIndex {
+            modules: self.modules.clone(),
+            tree: Tree::new(sources),
+            version: self.version,
+            read: self.read.clone(),
+            names: self.names.clone(),
+            pattern: self.pattern.clone(),
+            words: self.words.clone(),
+        })
     }
 
     /// The module `module` parsed and kept.
@@ -562,7 +533,7 @@ impl HelperIndex {
 
     /// The types and row types of the modules.
     pub fn types(&self) -> Arc<dyn Index> {
-        self.tree.clone()
+        Arc::<Tree>::clone(&self.tree)
     }
 
     /// The helper `name` (maybe `Class.method`) of `module`, following the names the module
@@ -632,11 +603,11 @@ impl HelperIndex {
 impl Tree {
     fn reexports(&self, module: &str, source: &Source) -> Arc<Functions> {
         if let Some(found) = lock(&self.exports).get(module) {
-            return found.clone();
+            return Arc::clone(found);
         }
         let name = source.module.as_deref().unwrap_or(module);
         let exports = Arc::new(imports_of(&source.entries, Some(name)).0);
-        lock(&self.exports).insert(module.to_string(), exports.clone());
+        lock(&self.exports).insert(module.to_string(), Arc::clone(&exports));
         exports
     }
 
@@ -661,11 +632,11 @@ impl Tree {
             known.unwrap_or_else(|| {
                 let index: Option<Arc<dyn Index>> = self.this.upgrade().map(|this| this as _);
                 let names = Arc::new(ModuleTypes::new(
-                    source.clone(),
+                    Arc::clone(source),
                     index.as_ref(),
                     Some(module),
                 ));
-                lock(&self.names_of).insert(module.to_string(), names.clone());
+                lock(&self.names_of).insert(module.to_string(), Arc::clone(&names));
                 names
             })
         };
@@ -691,7 +662,7 @@ impl Tree {
     }
 
     fn constant(&self, module: &str, name: &str, depth: usize) -> Option<(&Source, &Expr)> {
-        self.value(module, name, crate::compose::constant, depth)
+        self.value(module, name, Source::constant, depth)
     }
 
     fn value<'s>(
@@ -732,7 +703,7 @@ impl Tree {
             Some(module),
         ));
         drop(busy);
-        lock(&self.row_types).insert(module.to_string(), defs.clone());
+        lock(&self.row_types).insert(module.to_string(), Arc::clone(&defs));
         defs
     }
 
@@ -750,7 +721,7 @@ impl Tree {
         let defs = self.definitions(module, source);
         if let Some(info) = defs.get(name) {
             return Some(RowType {
-                info: info.clone(),
+                info: Arc::clone(info),
                 defs,
             });
         }

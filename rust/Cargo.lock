@@ -1817,24 +1817,12 @@ dependencies = [
  "ruff_text_size",
  "sqlty-cli",
  "sqlty-format",
- "sqlty-lsp",
  "sqlty-project",
  "sqlty-python",
  "sqlty-sql",
  "stacker",
  "thiserror",
  "toml",
-]
-
-[[package]]
-name = "sqlty-editor"
-version = "0.10.0"
-dependencies = [
- "lsp-types",
- "serde",
- "serde_json",
- "sqlty-python",
- "sqlty-sql",
 ]
 
 [[package]]
@@ -1869,8 +1857,8 @@ dependencies = [
  "crossbeam-channel",
  "lsp-server",
  "lsp-types",
+ "serde",
  "serde_json",
- "sqlty-editor",
  "sqlty-python",
  "sqlty-sql",
  "url",
@@ -1894,6 +1882,7 @@ name = "sqlty-python"
 version = "0.10.0"
 dependencies = [
  "ignore",
+ "memchr",
  "rayon",
  "recursive",
  "regex",
@@ -1942,8 +1931,8 @@ dependencies = [
  "lsp-types",
  "serde",
  "serde_json",
- "sqlty-editor",
  "sqlty-format",
+ "sqlty-lsp",
  "sqlty-python",
  "sqlty-sql",
  "toml",

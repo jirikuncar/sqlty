@@ -5,9 +5,10 @@ use crate::catalog::fold;
 use crate::MAX_COLUMNS;
 
 use super::dialect::SqlDialect;
-use super::nullability::Nullability;
-use super::query::{Analyzer, Column};
+
+use super::query::Analyzer;
 use super::scope::{join_constraint, relation_name, Scope};
+use crate::column::{Column, Nullability};
 
 impl Analyzer<'_> {
     pub(super) fn merged_star(

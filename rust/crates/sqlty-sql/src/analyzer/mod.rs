@@ -11,8 +11,11 @@ use std::sync::Arc;
 mod aliases;
 mod api;
 mod arguments;
+pub(crate) mod ast;
+mod column_rules;
 mod complete;
 mod ctes;
+mod cursor_lex;
 mod databases;
 mod definition;
 mod dialect;
@@ -21,8 +24,10 @@ mod duplicates;
 mod entities;
 mod explain;
 mod expr;
+mod facts;
 pub(crate) mod fanout;
 mod foreign_keys;
+mod from_clause;
 mod functions;
 mod grouping;
 mod hashing;
@@ -31,7 +36,6 @@ mod inference;
 mod input;
 mod json;
 mod keywords;
-mod literals;
 mod memo;
 mod merged_star;
 mod names;
@@ -65,9 +69,15 @@ mod test_support;
 mod tests;
 mod text_names;
 mod tokens;
+mod type_algebra;
 mod typed;
+mod views;
 mod writes;
 
+pub use crate::column::Column;
+pub use crate::column::Nullability;
+pub use crate::editor::{Candidate, CandidateKind};
+pub use api::analyze_params;
 #[cfg(test)]
 pub(crate) use api::load_schema;
 pub use api::{
@@ -76,8 +86,7 @@ pub use api::{
     load_schemas_on_pool, param_conflicts, parse, parse_error, returns_rows, row_type,
     statement_ranges, Parsed,
 };
-pub(crate) use api::{typed, view_columns};
-pub use complete::{complete, Candidate, CandidateKind, Completions};
+pub use complete::{complete, Completions};
 pub use databases::{
     database_name, route, route_named, unknown_database, unknown_named, Databases, DEFAULT,
 };
@@ -87,26 +96,27 @@ pub use duplicates::duplicate_columns;
 pub use explain::{explain_select, ColumnRules};
 use expr::from_sql_type;
 pub use hover::{hover, Hover};
+pub(crate) use inference::extension_bit;
 #[cfg(test)]
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
-pub(crate) use inference::{extension_bit, Extensions};
 pub(crate) use input::iso_types;
-pub use nullability::Nullability;
-pub use params::{analyze_params, Param};
+pub use params::Param;
 pub(crate) use preprocess::{parse_ddl, parse_function_without_hints, parse_query};
-pub use query::Column;
 pub use signature_help::{signature_help, SignatureHelp};
-pub(crate) use sql_type::canonical_type;
 pub use sql_type::python_types;
+pub(crate) use sql_type::{canonical_type, typed};
 use sql_type::{decimal_type, python_type, ANY, DECIMAL};
 pub use star_expand::expand_star;
 pub use tables::{query_tables, TableRef};
-use typed::Typed;
+use typed::{Inferred, Typed};
+pub(crate) use views::empty;
+#[cfg(test)]
+pub(crate) use views::view_columns;
 
 pub use crate::catalog::{
     deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Join, NameRef,
-    NamedColumn, RelationKind, RelationRef, SchemaColumn, TypeOverrides,
+    NamedColumn, RelationKind, RelationRef, SchemaColumn, SkippedObject, TypeOverrides,
 };
 
 /// A loaded schema, shared so callers can cache it across queries.
@@ -144,10 +154,3 @@ impl SchemaColumn {
         unquoted.unwrap_or_else(|| ident.to_string())
     }
 }
-
-/// `(kind, name)` of a schema table or view that could not be parsed, `("statement", text)`
-/// of a statement that does not parse and would set keys, `NOT NULL`, defaults or a type, or
-/// `("limit", name)` of what the schema's size limits leave unknown.
-pub type SkippedObject = (&'static str, String);
-
-type Inferred<T> = Result<T, std::convert::Infallible>;

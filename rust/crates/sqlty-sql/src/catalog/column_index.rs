@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use super::index::{shape, split, Columns, NameRef, RelationRef};
 use super::{Catalog, SchemaColumn};
-use crate::analyzer::Column;
+use crate::column::Column;
 
 #[derive(Clone, Default)]
 pub(super) struct ColumnNames {
