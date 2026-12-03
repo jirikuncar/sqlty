@@ -1119,7 +1119,7 @@ mod tests {
         );
         assert_eq!(
             c.unique_keys("t").unwrap(),
-            [vec!["a"], vec!["b"], vec!["d"]]
+            [vec!["a"], vec!["b"], vec!["f"], vec!["d"]]
         );
         let c = pg("CREATE TABLE t (a int); CREATE UNIQUE INDEX t_a ON t (a); DROP INDEX t_a;");
         assert!(c.unique_keys("t").unwrap().is_empty());
