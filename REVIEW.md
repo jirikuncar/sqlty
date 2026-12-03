@@ -111,6 +111,9 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
   issue; public docs say what problem the item solves and are never stale
   (`scripts/check_comments.py`).
+- **No `Any`.** A new `Any`/`any`, or a `cast` that hides a type the code could state, is
+  Important unless its row in [adr/0023](adr/0023-explicit-any.md) explains why nothing else
+  fits. Read the row, not just the gate: a reason that names a fixable gap is a finding.
 - **Rust**: no I/O in `sqlty-sql`/`sqlty-python` (host traits instead), no `clone`
   to satisfy the borrow checker where a borrow works, no allocation in hot lookups
   (`rule_dispatch_does_not_allocate`), completion stays sub-linear in the number of

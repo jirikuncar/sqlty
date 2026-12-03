@@ -3,7 +3,7 @@ pub use std::path::{Path, PathBuf};
 pub use std::sync::Arc;
 
 pub use sqlty_python::checker::Diagnostic;
-pub use sqlty_python::options::{Dialect, Options};
+pub use sqlty_python::options::Options;
 pub use sqlty_python::rewriter::ImportStyle;
 pub use sqlty_python::rules::{Rule, RuleConfig, Severity};
 pub use sqlty_python::types::symbols::Source;

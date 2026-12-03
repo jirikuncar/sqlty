@@ -1,6 +1,8 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover, signature help, go to definition and SQL highlighting for Python files, and the
-//! diagnostics, go to definition and highlighting of `.sql` query files.
+//! hover, signature help, go to definition and SQL highlighting for Python files, the
+//! diagnostics, go to definition and highlighting of `.sql` query files, and completion,
+//! hover, signature help, go to definition and highlighting in the tagged templates of
+//! TypeScript and JavaScript files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
 //! owns a [`Workspace`] per project root. The worker checks the newest text of each buffer
@@ -51,7 +53,7 @@ mod worker;
 
 pub use model::{CompletionContext, Diagnostic, Edit, Related, Severity, Workspace};
 pub use session::Settings;
-use session::{Document, Job, Shared};
+use session::{Document, Job, Shared, SCRIPTS};
 
 /// The code action kind of `sqlty check --fix`, run by `editor.codeActionsOnSave`.
 pub const FIX_ALL: &str = "source.fixAll.sqlty";
@@ -116,7 +118,8 @@ where
         hover: settings.hover,
         signature_help: settings.signature_help,
         definition: settings.definition,
-        highlighting: [settings.highlights(false), settings.highlights(true)],
+        highlighting: Arc::new(settings.clone()),
+        tags: Arc::new(sqlty_python::tagged::Tags::new(&settings.tags)),
     };
     let (jobs, queue) = mpsc::channel();
     let (finished, done) = mpsc::channel::<()>();
@@ -159,13 +162,14 @@ impl Shared {
                     return;
                 };
                 let document = params.text_document;
-                if !matches!(document.language_id.as_str(), "python" | "sql") {
+                let language = document.language_id.as_str();
+                if !matches!(language, "python" | "sql") && !SCRIPTS.contains(&language) {
                     return;
                 }
                 self.documents().insert(
                     document.uri.clone(),
                     Document {
-                        python: document.language_id == "python",
+                        language: document.language_id,
                         text: document.text,
                         version: document.version,
                         diagnostics: None,
@@ -233,6 +237,7 @@ impl Shared {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn request(&self, request: Request, jobs: &mpsc::Sender<Job>) {
         match request.method.as_str() {
             CodeActionRequest::METHOD => self.code_action(request, jobs),
@@ -243,9 +248,15 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document_position.text_document.uri)
-                    .filter(|document| self.completion && document.python)
+                    .filter(|document| self.completion && !document.sql())
                     .and_then(|document| {
-                        completion::complete(document, &params, &self.encoding, self.edit_range)
+                        completion::complete(
+                            document,
+                            &self.tags,
+                            &params,
+                            &self.encoding,
+                            self.edit_range,
+                        )
                     });
                 self.send(Response {
                     id: request.id,
@@ -261,7 +272,9 @@ impl Shared {
                     .documents()
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|_| self.definition)
-                    .and_then(|document| definition::definition(document, &params, &self.encoding));
+                    .and_then(|document| {
+                        definition::definition(document, &self.tags, &params, &self.encoding)
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             HoverRequest::METHOD => {
@@ -271,8 +284,10 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document_position_params.text_document.uri)
-                    .filter(|document| self.hover && document.python)
-                    .and_then(|document| hover::hover(document, &params, &self.encoding));
+                    .filter(|document| self.hover && !document.sql())
+                    .and_then(|document| {
+                        hover::hover(document, &self.tags, &params, &self.encoding)
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             SignatureHelpRequest::METHOD => {
@@ -283,9 +298,9 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document_position_params.text_document.uri)
-                    .filter(|document| self.signature_help && document.python)
+                    .filter(|document| self.signature_help && !document.sql())
                     .and_then(|document| {
-                        signature::signature_help(document, &params, &self.encoding)
+                        signature::signature_help(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -298,7 +313,7 @@ impl Shared {
                     .documents()
                     .get(&params.text_document.uri)
                     .filter(|document| self.highlights(document))
-                    .map(|document| highlight::tokens(document, &self.encoding, None));
+                    .map(|document| highlight::tokens(document, &self.tags, &self.encoding, None));
                 self.send(Response::new_ok(request.id, found));
             }
             SemanticTokensRangeRequest::METHOD => {
@@ -312,7 +327,7 @@ impl Shared {
                     .get(&params.text_document.uri)
                     .filter(|document| self.highlights(document))
                     .map(|document| {
-                        highlight::tokens(document, &self.encoding, Some(params.range))
+                        highlight::tokens(document, &self.tags, &self.encoding, Some(params.range))
                     });
                 self.send(Response::new_ok(request.id, found));
             }

@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use sqlty_python::locate::Queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::tagged::Tags;
 use sqlty_sql::analyzer::{statement_ranges, SchemaData};
 use sqlty_sql::highlight::{highlight, Highlight};
 
@@ -41,6 +42,7 @@ pub(crate) fn legend() -> SemanticTokensLegend {
 
 pub(crate) fn tokens(
     document: &Document,
+    tags: &Tags,
     encoding: &PositionEncodingKind,
     within: Option<lsp_types::Range>,
 ) -> SemanticTokens {
@@ -54,11 +56,13 @@ pub(crate) fn tokens(
         .completion
         .as_ref()
         .and_then(|(_, context)| context.schema.as_deref());
-    let found = if document.python {
+    let found = if document.python() {
         let Ok(style) = ImportStyle::parse(style.as_deref()) else {
             return SemanticTokens::default();
         };
         Queries::new(text, &style, &starts).highlights_within(&dialect, schema, within)
+    } else if !document.sql() {
+        Queries::tagged(text, tags, &dialect).highlights_within(&dialect, schema, within)
     } else if document.completion.is_some() {
         statements(text, &dialect, schema, within)
     } else {

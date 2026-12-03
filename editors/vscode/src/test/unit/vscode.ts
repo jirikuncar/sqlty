@@ -250,12 +250,13 @@ export function output(): vscode.LogOutputChannel {
   return channel as unknown as vscode.LogOutputChannel;
 }
 
-type Listener = (...args: any[]) => unknown;
+type Listener = (...args: never[]) => unknown;
 
 const listeners = new Map<string, Set<Listener>>();
 
 export async function fire(name: string, ...args: unknown[]): Promise<void> {
-  await Promise.all([...(listeners.get(name) ?? [])].map((listener) => listener(...args)));
+  const all = [...(listeners.get(name) ?? [])] as ((...args: unknown[]) => unknown)[];
+  await Promise.all(all.map((listener) => listener(...args)));
 }
 
 export const event = (name: string) => (listener: Listener) => {

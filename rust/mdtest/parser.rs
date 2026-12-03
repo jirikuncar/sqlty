@@ -10,9 +10,13 @@ const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|error";
 const PY_KINDS: &str =
     "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows";
 
+const TS_KINDS: &str = "completions|hover|definition|signature|highlighted";
+
 static PY_ASSERTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(\s*)#\s+({PY_KINDS})(\[[^\]]*\])?:(?: (.*))?$")).unwrap()
 });
+static TS_ASSERTION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"^(\s*)//\s+({TS_KINDS}):(?: (.*))?$")).unwrap());
 static SQL_ASSERTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"^(\s*)--\s+({SQL_KINDS}):(?: (.*))?$")).unwrap());
 static TRAILING_ERROR: LazyLock<Regex> =
@@ -265,6 +269,8 @@ fn add_block(
         add_python(section, body, start);
     } else if lang == "sql" {
         add_sql(section, body, start, tags);
+    } else if lang == "ts" {
+        add_ts(section, body, start);
     }
 }
 
@@ -327,6 +333,31 @@ fn add_python(section: &mut Section, body: &[&str], start: usize) {
         migration: false,
         schema: false,
     });
+}
+
+fn add_ts(section: &mut Section, body: &[&str], start: usize) {
+    let mut lines = Vec::new();
+    let mut assertions: Vec<Assertion> = Vec::new();
+    for (offset, text) in body.iter().enumerate() {
+        let md = start + offset;
+        match TS_ASSERTION.captures(text) {
+            Some(found) => {
+                let mut new = assertion(&found[2], found.get(3).map(|v| v.as_str()), md, "//");
+                new.indent = found[1].to_string();
+                append(&mut assertions, new);
+            }
+            None => lines.push((md, (*text).to_string())),
+        }
+    }
+    if !assertions.is_empty() {
+        section.units.push(Unit {
+            lang: "ts",
+            lines,
+            assertions,
+            migration: false,
+            schema: false,
+        });
+    }
 }
 
 fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schema): (bool, bool)) {

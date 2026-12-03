@@ -133,10 +133,10 @@ where
     W: Workspace,
     F: FnMut(&Path, &Settings) -> Result<W, String>,
 {
-    let Some((text, version, python)) = shared
+    let Some((text, version, language)) = shared
         .documents()
         .get(&uri)
-        .map(|d| (d.text.clone(), d.version, d.python))
+        .map(|d| (d.text.clone(), d.version, d.language.clone()))
     else {
         return;
     };
@@ -144,16 +144,21 @@ where
         return;
     };
     let settings = &workspaces.settings;
-    let enabled =
-        settings.definition || (python && settings.completion) || settings.highlights(python);
+    let enabled = settings.definition
+        || (language != "sql" && settings.completion)
+        || settings.highlights(&language);
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };
-    let diagnostics = match workspace.check(&path, &text) {
-        Ok(diagnostics) => diagnostics,
-        Err(message) => {
-            shared.log(format!("sqlty: checking {}: {message}", path.display()));
-            return;
+    let diagnostics = if crate::session::SCRIPTS.contains(&language.as_str()) {
+        Vec::new()
+    } else {
+        match workspace.check(&path, &text) {
+            Ok(diagnostics) => diagnostics,
+            Err(message) => {
+                shared.log(format!("sqlty: checking {}: {message}", path.display()));
+                return;
+            }
         }
     };
     let completion = enabled.then(|| workspace.completion(&path)).flatten();
@@ -203,7 +208,7 @@ where
     let (text, version) = shared
         .documents()
         .get(uri)
-        .filter(|d| d.python)
+        .filter(|d| d.python())
         .map(|d| (d.text.clone(), d.version))?;
     let path = crate::uri::to_path(uri)?;
     let workspace = workspaces.of(&path, shared)?;

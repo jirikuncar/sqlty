@@ -3,7 +3,7 @@ use std::ops::Deref;
 
 use rustc_hash::FxHashMap;
 
-use super::{Catalog, Relation, SchemaColumn};
+use super::{Catalog, Relation, SchemaColumn, TableRelation};
 use crate::column::Column;
 
 pub(crate) struct Lookup<'a> {
@@ -40,11 +40,16 @@ impl<'a> Lookup<'a> {
         self.catalog.source(name).map(|(_, source)| source)
     }
 
-    pub(crate) fn table(&self, name: &str) -> Option<&'a [SchemaColumn]> {
+    fn table_relation(&self, name: &str) -> Option<&'a TableRelation> {
         match self.find(name)? {
-            Relation::Table(table) => Some(&table.columns),
+            Relation::Table(table) => Some(table),
             _ => None,
         }
+    }
+
+    pub(crate) fn table(&self, name: &str) -> Option<&'a [SchemaColumn]> {
+        self.table_relation(name)
+            .map(|table| table.columns.as_slice())
     }
 
     pub(crate) fn column(&self, name: &str, column: &str) -> Option<Option<&'a SchemaColumn>> {
@@ -57,10 +62,8 @@ impl<'a> Lookup<'a> {
     }
 
     pub(crate) fn nonnull_groups(&self, name: &str) -> &'a [Vec<String>] {
-        match self.find(name) {
-            Some(Relation::Table(table)) => &table.nonnull_groups,
-            _ => &[],
-        }
+        let table = self.table_relation(name);
+        table.map_or(&[], |table| &table.nonnull_groups)
     }
 
     pub(crate) fn checks(&self, name: &str) -> &'a [sqlparser::ast::Expr] {

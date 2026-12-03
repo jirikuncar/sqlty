@@ -4,7 +4,8 @@
 [crates]
 sqlty-rules = []
 sqlty-sql = ["sqlty-rules"]
-sqlty-python = ["sqlty-rules", "sqlty-sql"]
+sqlty-config = ["sqlty-rules", "sqlty-sql"]
+sqlty-python = ["sqlty-config", "sqlty-rules", "sqlty-sql"]
 sqlty-format = ["sqlty-python", "sqlty-sql"]
 sqlty-project = ["sqlty-format", "sqlty-python", "sqlty-sql"]
 sqlty-lsp = ["sqlty-python", "sqlty-sql"]
@@ -16,6 +17,7 @@ sqlty-bench = ["sqlty-python", "sqlty-sql"]
 
 [layers]
 sqlty-rules = [""]
+sqlty-config = [""]
 sqlty-format = ["pipeline", ""]
 sqlty-wasm = [""]
 sqlty-ffi = [""]
@@ -139,7 +141,7 @@ sqlty-python = [
     "project",
     "project/walk",
     ["project/route", "project/glob", "project/modules"],
-    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "imports", "chars", "config", "report", "input", "edit"],
+    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "imports", "chars", "config", "report", "input", "edit", "tagged"],
 ]
 
 # Expression and query typing recurse into each other (a subquery inside an expression).

@@ -16,7 +16,8 @@ use crate::model::{CompletionContext, Diagnostic};
 /// What the client configures, from the `initializationOptions` of `initialize`:
 /// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
 /// "hover": {"enable": true}, "signatureHelp": {"enable": true}, "definition": {"enable":
-/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}}`.
+/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}, "typescript":
+/// {"targets": [{"tag": "sql"}]}}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// `sqlty.breaking.against`: the baseline of `sqlty breaking`; `None` checks no baseline.
@@ -36,9 +37,12 @@ pub struct Settings {
     /// `highlighting.enable`: whether to send the SQL of checked strings as semantic
     /// tokens; on unless `false`.
     pub highlighting: bool,
-    /// `highlighting.languages`: the languages of the buffers to send tokens for, among
-    /// `python` and `sql`; `None` for both.
+    /// `highlighting.languages`: the language identifiers of the buffers to send tokens for,
+    /// such as `python`, `sql` and `typescript`; `None` for all.
     pub highlighted: Option<Vec<String>>,
+    /// `typescript.targets`: the `tag` of each target of `@sqlty/eslint-plugin`, whose
+    /// templates are queries in TypeScript and JavaScript buffers; `sql` when not given.
+    pub tags: Vec<String>,
 }
 
 impl Settings {
@@ -74,12 +78,24 @@ impl Settings {
                         .map(str::to_string)
                         .collect()
                 }),
+            tags: options
+                .and_then(|options| options.pointer("/typescript/targets"))
+                .and_then(serde_json::Value::as_array)
+                .map_or_else(
+                    || vec!["sql".to_string()],
+                    |targets| {
+                        targets
+                            .iter()
+                            .filter_map(|target| target.get("tag")?.as_str())
+                            .map(str::to_string)
+                            .collect()
+                    },
+                ),
         }
     }
 
-    /// Whether to send semantic tokens for a Python buffer, or a `.sql` one.
-    pub fn highlights(&self, python: bool) -> bool {
-        let language = if python { "python" } else { "sql" };
+    /// Whether to send semantic tokens for a buffer of the language identifier `language`.
+    pub fn highlights(&self, language: &str) -> bool {
         self.highlighting
             && self
                 .highlighted
@@ -94,10 +110,17 @@ pub(crate) enum Job {
     Reload,
 }
 
+pub(crate) const SCRIPTS: [&str; 4] = [
+    "typescript",
+    "typescriptreact",
+    "javascript",
+    "javascriptreact",
+];
+
 pub(crate) struct Document {
     pub(crate) text: String,
     pub(crate) version: i32,
-    pub(crate) python: bool,
+    pub(crate) language: String,
     pub(crate) diagnostics: Option<(i32, Vec<Diagnostic>)>,
     pub(crate) completion: Option<(String, CompletionContext)>,
 }
@@ -115,12 +138,23 @@ pub(crate) struct Shared {
     pub(crate) hover: bool,
     pub(crate) signature_help: bool,
     pub(crate) definition: bool,
-    pub(crate) highlighting: [bool; 2],
+    pub(crate) highlighting: Arc<Settings>,
+    pub(crate) tags: Arc<sqlty_python::tagged::Tags>,
+}
+
+impl Document {
+    pub(crate) fn python(&self) -> bool {
+        self.language == "python"
+    }
+
+    pub(crate) fn sql(&self) -> bool {
+        self.language == "sql"
+    }
 }
 
 impl Shared {
     pub(crate) fn highlights(&self, document: &Document) -> bool {
-        self.highlighting[usize::from(document.python)]
+        self.highlighting.highlights(&document.language)
     }
 
     pub(crate) fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {

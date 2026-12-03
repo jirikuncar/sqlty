@@ -78,7 +78,7 @@ pub enum Format {
 
 impl Format {
     /// The `query-format` values.
-    pub const NAMES: [&'static str; 5] = ["auto", "aiosql", "sqlc", "pugsql", "file"];
+    pub const NAMES: [&'static str; 5] = sqlty_config::QUERY_FORMATS;
 }
 
 impl FromStr for Format {
@@ -114,7 +114,7 @@ pub enum RowStyle {
 
 impl RowStyle {
     /// The values `row-style` takes.
-    pub const NAMES: [&str; 5] = ["tuple", "namedtuple", "typeddict", "dataclass", "pydantic"];
+    pub const NAMES: [&str; 5] = sqlty_config::ROW_STYLES;
 
     /// The style a `row-style` value names.
     pub fn parse(name: &str) -> Option<Self> {

@@ -101,6 +101,9 @@ checked file names, so checking an untrusted pull request is safe. The allowlist
 - No code comments. A decision the code cannot show goes in [`adr/`](adr/README.md), a hack in
   an issue; public docs say what problem the item solves. `scripts/check_comments.py` lets a
   file's count in `scripts/comment-baseline.txt` only fall ([`delete-comment`](.claude/skills/delete-comment/SKILL.md)).
+- No `Any` in Python or `any` in TypeScript that a type checker reads: use `object`/`unknown`,
+  a `Protocol`, a type parameter or a named `cast`. A site with no alternative gets a row in
+  [adr/0023](adr/0023-explicit-any.md) (`tests/test_explicit_any.py`).
 - Never force-push, `--force-with-lease` included: resolve a rejected push without
   rewriting remote history.
 - Follow the [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions)

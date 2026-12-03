@@ -8,7 +8,7 @@ import sys
 from collections import namedtuple
 from collections.abc import Callable, Mapping
 from functools import cache
-from typing import Any, Protocol, cast, get_origin, is_protocol, is_typeddict
+from typing import Protocol, cast, get_origin, is_protocol, is_typeddict
 
 if sys.version_info >= (3, 15):
     from typing import TypeForm
@@ -19,17 +19,21 @@ from sqlty import SQL, Bound, row_form
 
 __all__ = ["Executor", "execute", "fetch", "fetchrow", "fetchval", "row_builder"]
 
-type Record = Mapping[str, Any]
+type Record = Mapping[str, object]
 
 
 class Executor(Protocol):
     """What runs a query: an ``asyncpg.Connection``, ``Pool`` or pooled connection."""
 
-    async def fetch(self, query: str, *args: Any, timeout: float | None = None) -> list[Any]: ...
+    async def fetch(
+        self, query: str, *args: object, timeout: float | None = None
+    ) -> list[Record]: ...
 
-    async def fetchrow(self, query: str, *args: Any, timeout: float | None = None) -> Any: ...
+    async def fetchrow(
+        self, query: str, *args: object, timeout: float | None = None
+    ) -> Record | None: ...
 
-    async def execute(self, query: str, *args: Any, timeout: float | None = None) -> str: ...
+    async def execute(self, query: str, *args: object, timeout: float | None = None) -> str: ...
 
 
 def row_builder[T](form: TypeForm[T]) -> Callable[[Record], T]:
@@ -50,7 +54,7 @@ def row_builder[T](form: TypeForm[T]) -> Callable[[Record], T]:
     if origin is dict or is_typeddict(form):
         return lambda record: cast(T, dict(record))
     if isinstance(form, type) and issubclass(form, tuple):
-        return lambda record: form(*record.values())
+        return lambda record: cast(Callable[..., T], form)(*record.values())
     if isinstance(form, type) and is_protocol(form):
         return lambda record: cast(T, _namedtuple(tuple(record.keys()))(*record.values()))
     if isinstance(form, type):
@@ -59,13 +63,17 @@ def row_builder[T](form: TypeForm[T]) -> Callable[[Record], T]:
 
 
 @cache
-def _namedtuple(names: tuple[str, ...]) -> Callable[..., tuple[Any, ...]]:
+def _namedtuple(names: tuple[str, ...]) -> Callable[..., tuple[object, ...]]:
     return namedtuple("Row", names, rename=True)  # noqa: PYI024
 
 
-def _unbind(
-    query: SQL[Any] | Bound[Any], args: tuple[Any, ...]
-) -> tuple[SQL[Any], tuple[Any, ...]]:
+def _builder[T](query: SQL[T]) -> Callable[[Record], T]:
+    return row_builder(cast(TypeForm[T], row_form(query, tuple)))
+
+
+def _unbind[T](
+    query: SQL[T] | Bound[T], args: tuple[object, ...]
+) -> tuple[SQL[T], tuple[object, ...]]:
     if not isinstance(query, Bound):
         return query, args
     if not isinstance(query.params, tuple | list):
@@ -74,7 +82,7 @@ def _unbind(
 
 
 async def fetch[T](
-    conn: Executor, query: SQL[T] | Bound[T], *args: Any, timeout: float | None = None
+    conn: Executor, query: SQL[T] | Bound[T], *args: object, timeout: float | None = None
 ) -> list[T]:
     """Run ``query`` and return its rows as ``T``.
 
@@ -85,12 +93,12 @@ async def fetch[T](
         >>> users = await fetch(conn, by_team.bind((7,)))  # doctest: +SKIP
     """
     sql, values = _unbind(query, args)
-    build = row_builder(row_form(sql, tuple))
+    build = _builder(sql)
     return [build(record) for record in await conn.fetch(str(sql), *values, timeout=timeout)]
 
 
 async def fetchrow[T](
-    conn: Executor, query: SQL[T] | Bound[T], *args: Any, timeout: float | None = None
+    conn: Executor, query: SQL[T] | Bound[T], *args: object, timeout: float | None = None
 ) -> T | None:
     """Run ``query`` and return its first row as ``T``, or ``None`` when it returns none.
 
@@ -99,11 +107,14 @@ async def fetchrow[T](
     """
     sql, values = _unbind(query, args)
     record = await conn.fetchrow(str(sql), *values, timeout=timeout)
-    return None if record is None else row_builder(row_form(sql, tuple))(record)
+    return None if record is None else _builder(sql)(record)
 
 
 async def fetchval[T](
-    conn: Executor, query: SQL[tuple[T]] | Bound[tuple[T]], *args: Any, timeout: float | None = None
+    conn: Executor,
+    query: SQL[tuple[T]] | Bound[tuple[T]],
+    *args: object,
+    timeout: float | None = None,
 ) -> T:
     """Return the single column of the first row of ``query``.
 
@@ -122,7 +133,7 @@ async def fetchval[T](
 
 
 async def execute(
-    conn: Executor, query: SQL[Any] | Bound[Any], *args: Any, timeout: float | None = None
+    conn: Executor, query: SQL[object] | Bound[object], *args: object, timeout: float | None = None
 ) -> str:
     """Run ``query`` and return its status, such as ``"DELETE 1"``.
 

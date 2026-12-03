@@ -88,6 +88,7 @@ pub mod scopes;
 pub mod source_types;
 pub(crate) mod sql_marker;
 pub mod suppress;
+pub mod tagged;
 pub(crate) mod template;
 pub mod templates;
 pub(crate) mod tokens;

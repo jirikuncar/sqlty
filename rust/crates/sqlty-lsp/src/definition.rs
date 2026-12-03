@@ -1,20 +1,20 @@
 use lsp_types::{GotoDefinitionParams, GotoDefinitionResponse, Location, PositionEncodingKind};
-use sqlty_python::locate::{self, Queries};
+use sqlty_python::locate;
 use sqlty_python::queries;
-use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::tagged::Tags;
 use sqlty_sql::analyzer::Definition;
 
-use crate::completion::moved;
 use crate::model::CompletionContext;
 use crate::session::Document;
 use crate::text::LineIndex;
 
 pub(crate) fn definition(
     document: &Document,
+    tags: &Tags,
     params: &GotoDefinitionParams,
     encoding: &PositionEncodingKind,
 ) -> Option<GotoDefinitionResponse> {
-    let (checked, context) = document.completion.as_ref()?;
+    let (_, context) = document.completion.as_ref()?;
     let position = &params.text_document_position_params;
     let text = &document.text;
     let index = LineIndex::new(text, encoding);
@@ -26,9 +26,7 @@ pub(crate) fn definition(
             queries::definition(text, format, offset, &context.dialect, schema, schema_sql)
         }
         None => {
-            let style = ImportStyle::parse(context.import_style.as_deref()).ok()?;
-            let starts = moved(&context.helper_starts, checked, text);
-            let queries = Queries::new(text, &style, &starts);
+            let (queries, _) = crate::completion::queries(document, tags)?;
             locate::definition(&queries, offset, &context.dialect, schema, schema_sql)
         }
     }?;
