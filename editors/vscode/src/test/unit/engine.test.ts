@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { beforeEach, test } from "node:test";
 
+import type { AnalyzeRequest, Analysis } from "@sqlty/wasm";
+
 import { loadEngine, startEngine } from "../../engine";
 import {
   calls,
@@ -207,8 +209,9 @@ test("whole-file actions offer only the kinds asked for that change the file", a
 
 test("a panic is an internal-error, and a new instance answers the next request", async () => {
   const engine = await loadEngine(Uri.file(resolve(".")) as never);
+  const analyze = (request: object) => engine(request as AnalyzeRequest) as Analysis;
   const request = { op: "analyze", source: "q = 1", dialect: "postgres" };
-  const crashed = engine({ ...request, panic: "boom" });
+  const crashed = analyze({ ...request, panic: "boom" });
   const [found, ...rest] = crashed.diagnostics;
   assert.deepEqual(rest, []);
   assert.equal(found.rule, "internal-error");
@@ -216,6 +219,6 @@ test("a panic is an internal-error, and a new instance answers the next request"
     found.message,
     /^sqlty crashed checking this file: boom; please report it at https:\/\/github\.com\/jirikuncar\/sqlty\/issues\/new\?template=bug_report\.yml&title=Crash%3A%20boom&output=boom&version=/,
   );
-  assert.equal(engine({ ...request, panic: "again" }).diagnostics[0].rule, "internal-error");
-  assert.deepEqual(engine(request).diagnostics, []);
+  assert.equal(analyze({ ...request, panic: "again" }).diagnostics[0].rule, "internal-error");
+  assert.deepEqual(analyze(request).diagnostics, []);
 });

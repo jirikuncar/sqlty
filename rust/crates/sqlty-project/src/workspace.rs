@@ -24,6 +24,7 @@ use crate::settings::{Directory, FileSettings, Function, Schemas};
 use crate::Shared;
 
 const STACK_RED_ZONE: usize = 2 << 20;
+const SCRIPTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 const STACK_SEGMENT: usize = 16 << 20;
 
 type Configured = Vec<(
@@ -1075,12 +1076,18 @@ impl Workspace {
     }
 
     /// What completion reads of the buffer [`Workspace::check`] last read for `path`.
-    /// A `.sql` file gets it only when the project's `queries` name it.
+    /// A `.sql` file gets it only when the project's `queries` name it; a TypeScript or
+    /// JavaScript file needs no check first.
     pub fn completion(&mut self, path: &Path) -> Option<Completion> {
         let settings = self.settings(path).ok()?;
         let (helper_starts, query_format) = if path.extension().is_some_and(|ext| ext == "sql") {
             self.names_query_file(path, &settings)
                 .then_some((Vec::new(), Some(settings.query_format)))?
+        } else if path
+            .extension()
+            .is_some_and(|ext| SCRIPTS.iter().any(|script| ext == *script))
+        {
+            (Vec::new(), None)
         } else {
             let helpers = self.helpers(&settings);
             let module = self.modules.get(path)?;

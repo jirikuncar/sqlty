@@ -20,9 +20,12 @@ fn main() {
 }
 
 fn embed(dir: &str, name: &str) -> String {
-    let root = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../..")
-        .join(dir);
+    let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = if crate_dir.join(dir).is_dir() {
+        crate_dir.join(dir)
+    } else {
+        crate_dir.join("../../..").join(dir)
+    };
     let root = root
         .canonicalize()
         .unwrap_or_else(|e| panic!("{}: {e}", root.display()));

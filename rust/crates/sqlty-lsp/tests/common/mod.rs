@@ -109,7 +109,11 @@ impl Client {
     }
 
     pub fn open(&self, uri: &str, text: &str) {
-        let document = json!({"uri": uri, "languageId": "python", "version": 1, "text": text});
+        self.open_as(uri, "python", text);
+    }
+
+    pub fn open_as(&self, uri: &str, language: &str, text: &str) {
+        let document = json!({"uri": uri, "languageId": language, "version": 1, "text": text});
         self.notify("textDocument/didOpen", json!({"textDocument": document}));
     }
 

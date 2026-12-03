@@ -34,7 +34,13 @@ export type BreakingRequest = Source & { op: "breaking"; before: string };
  * then the key alone until the answer is `{ need: "schema" }`. A cached key keeps its schema,
  * so a new schema text needs a new key.
  */
-export type QueryRequest = Omit<Source, "source"> & { op: "query"; sql: string; schema_key?: string };
+export type QueryRequest = Omit<Source, "source"> & {
+  op: "query";
+  sql: string;
+  schema_key?: string;
+  /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
+  values?: ({ text: string } | { null: true })[][];
+};
 /** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
 /** Validates the sqlty table of the file `path` holding `source`. */
@@ -129,7 +135,8 @@ export type QueryAnswer = {
   returns_rows: boolean;
   columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null }[];
-  diagnostics: Omit<Diagnostic, "line">[];
+  /** A `param-type-mismatch` names the placeholder of the value as `param`. */
+  diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
 };
 
 export type Completions = {

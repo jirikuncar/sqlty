@@ -477,6 +477,25 @@ fn reads_the_project_without_a_configuration() {
 }
 
 #[test]
+fn a_typescript_file_has_a_completion_context_without_a_check() {
+    let mut workspace = opened(&[
+        (
+            "/repo/sqlty.toml",
+            "schema = \"schema.sql\"\ndialect = \"mysql\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+    ]);
+    let completion = workspace
+        .completion(Path::new("/repo/web/rows.ts"))
+        .expect("completes");
+    assert_eq!(completion.dialect, "mysql");
+    assert!(completion.schema.is_some());
+    assert!(workspace
+        .completion(Path::new("/repo/web/rows.py"))
+        .is_none());
+}
+
+#[test]
 fn writes_the_types_the_settings_ask_for() {
     let mut workspace = opened(&[
         (

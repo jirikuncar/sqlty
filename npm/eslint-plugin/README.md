@@ -48,7 +48,9 @@ A row type can be a type alias or interface of the same file, such as `sql<User[
 imported from another file is not checked.
 
 Interpolations are parameters (`$1`, `$2`, ...). A template that interpolates another
-`sql` fragment or call is skipped.
+`sql` fragment or call is skipped. With type information (`parserOptions.projectService`),
+a literal value, or a `const` bound to one, that the parameter rejects is reported, such as
+`"forty"` for an `integer` or `"lizard"` for an enum without that label.
 
 The drivers differ: `bigint` and `numeric` are strings in both, `interval` is an object in
 node-postgres and a string in postgres.js, `numeric[]` is `number[]` in node-postgres and

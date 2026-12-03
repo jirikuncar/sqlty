@@ -73,8 +73,13 @@ pub unsafe extern "C" fn sqlty_query(
     answer(unsafe { &*project }, request, |workspace, (path, sql)| {
         let settings = workspace.settings(Path::new(path))?;
         let rules = Checker::of(&settings, None).rules;
-        let mut answer =
-            sqlty_wasm::query(sql, settings.dialect, settings.schema.as_deref(), &rules);
+        let mut answer = sqlty_wasm::query(
+            sql,
+            settings.dialect,
+            settings.schema.as_deref(),
+            &rules,
+            &[],
+        );
         answer["warnings"] = json!(workspace.warnings());
         Ok(answer)
     })

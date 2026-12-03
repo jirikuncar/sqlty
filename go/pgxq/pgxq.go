@@ -1,11 +1,13 @@
 // Package pgxq runs sqlty.SQL queries with pgx v5, scanning rows by name into a struct R,
-// or the one column of each row into any other R.
+// or the one column of each row into any other R, time.Time or a sql.Scanner.
 package pgxq
 
 import (
 	"context"
+	"database/sql"
 	"iter"
 	"reflect"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -20,7 +22,9 @@ type Querier interface {
 }
 
 func scan[R any]() pgx.RowToFunc[R] {
-	if reflect.TypeFor[R]().Kind() == reflect.Struct {
+	t := reflect.TypeFor[R]()
+	whole := t == reflect.TypeFor[time.Time]() || reflect.PointerTo(t).Implements(reflect.TypeFor[sql.Scanner]())
+	if t.Kind() == reflect.Struct && !whole {
 		return pgx.RowToStructByName[R]
 	}
 	return pgx.RowTo[R]

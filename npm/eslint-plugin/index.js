@@ -83,6 +83,38 @@ function expand(node, sourceCode, text, kept, seen = new Set()) {
   return written + text.slice(at, node.range[1]);
 }
 
+/**
+ * The values `node` may hold, each as `sent` in `core.js` takes it, by its TypeScript type;
+ * `[]` without type information. A `const` bound to a literal is that literal. A member of no
+ * value the plugin knows, such as `string`, `any` or an object, is left out.
+ */
+function membersOf(node, sourceCode) {
+  const services = sourceCode.parserServices;
+  if (!services?.program) return [];
+  const checker = services.program.getTypeChecker();
+  const bound = node.type === "Identifier" && constant(node, sourceCode);
+  const init = bound && bound.node.id === bound.name ? bound.node.init : undefined;
+  const literal = init && (init.type === "Literal" || (init.type === "UnaryExpression" && init.operator === "-" && init.argument.type === "Literal"));
+  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node));
+  return (type.isUnion() ? type.types : [type]).flatMap((member) => {
+    if (member.isStringLiteral()) return [{ string: member.value }];
+    if (member.isNumberLiteral()) return [{ number: member.value }];
+    if (typeof member.value?.base10Value === "string") return [{ bigint: `${member.value.negative ? "-" : ""}${member.value.base10Value}` }];
+    const name = checker.typeToString(member);
+    if (name === "true" || name === "false") return [{ boolean: name === "true" }];
+    if (name === "null" || name === "undefined") return [{ [name]: true }];
+    return name === "Date" ? [{ date: true }] : [];
+  });
+}
+
+/** The one `const` declaration of the variable `name` refers to, if it is one. */
+function constant(name, sourceCode) {
+  for (let scope = sourceCode.getScope(name); scope; scope = scope.upper) {
+    const defs = scope.set.get(name.name)?.defs;
+    if (defs) return defs.length === 1 && defs[0].type === "Variable" && defs[0].parent.kind === "const" ? defs[0] : undefined;
+  }
+}
+
 /** The source of `sourceCode` with its comments as spaces, so offsets stay. */
 function uncommented(sourceCode) {
   let text = sourceCode.text;
@@ -116,6 +148,7 @@ const checkSql = {
     const { sourceCode } = context;
     const kept = new Set(Object.values(options.overrides?.types ?? {}).flatMap((type) => type.match(/[A-Za-z_$][\w$]*/g) ?? []));
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
+    const judging = options.rules?.["param-type-mismatch"] !== "ignore";
     const targeted = (node) => {
       const name = tagName(node);
       return name && targets.find((target) => target.matches(name));
@@ -133,7 +166,7 @@ const checkSql = {
         const written = node.typeArguments ?? node.typeParameters;
         const template = {
           quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
-          expressions: node.quasi.expressions.map(({ range: [start, end] }) => ({ start, end })),
+          expressions: node.quasi.expressions.map((expression) => ({ start: expression.range[0], end: expression.range[1], members: judging && membersOf(expression, sourceCode) })),
           typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (text ??= uncommented(sourceCode)), kept) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };

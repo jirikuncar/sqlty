@@ -111,7 +111,7 @@ jobs:
               env -u RUSTUP_TOOLCHAIN rustup toolchain install --profile minimal
 
           - name: Install cargo-llvm-cov and cargo-nextest
-            uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+            uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
             with:
               tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
 
@@ -137,6 +137,13 @@ jobs:
         env:
           COVERAGE_BUILD_ONLY: ${{ env.LANE == 'main' && '1' || '' }}
         run: scripts/coverage.sh $CRATES
+
+      - name: Package the crates published to crates.io
+        run: |
+          [ "$LANE" != main ] || exit 0
+          env -u RUSTUP_TOOLCHAIN cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config -p sqlty-python \
+            -p sqlty-format -p sqlty-project -p sqlty-lsp -p sqlty-cli \
+            --manifest-path rust/Cargo.toml --target-dir doc-tests
 
       - wait: doctests
 
@@ -196,7 +203,7 @@ jobs:
 
           - name: Install cargo-llvm-cov and cargo-nextest
             if: env.SKIP != 'true'
-            uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+            uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
             with:
               tool: ${{ matrix.coverage && 'cargo-llvm-cov@0.9.1,' || '' }}nextest@0.9.148
 
@@ -551,7 +558,7 @@ jobs:
 
       # Simulation counts instructions, so a run is stable on a shared runner: the engine
       # is CPU-bound, with no I/O for instruction counting to miss.
-      - uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
+      - uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         if: vars.CODSPEED == 'true'
         with:
           mode: simulation
