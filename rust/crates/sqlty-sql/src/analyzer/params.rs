@@ -287,8 +287,8 @@ pub(super) fn skipped(
     }
     let mut used: Vec<usize> = placeholders
         .iter()
-        .filter_map(|(_, text)| placeholder_number(text))
-        .collect();
+        .map(|(_, text)| placeholder_number(text))
+        .collect::<Option<_>>()?;
     used.sort_unstable();
     used.dedup();
     let mut next = 1;

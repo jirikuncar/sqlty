@@ -660,6 +660,7 @@ pub(super) fn params_of(
 ) -> Option<Vec<Param>> {
     let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
+    let numbered = rewritten.text == sql;
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
         PARSED.with(|count| count.set(count.get() + 1));
@@ -710,7 +711,7 @@ pub(super) fn params_of(
             )
         }
     };
-    if skipped(stmt, placeholders, dialect).is_some() {
+    if numbered && skipped(stmt, placeholders, dialect).is_some() {
         return None;
     }
     Some(params_in(
