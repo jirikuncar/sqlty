@@ -8,9 +8,10 @@ sqlty-config = ["sqlty-rules", "sqlty-sql"]
 sqlty-python = ["sqlty-config", "sqlty-rules", "sqlty-sql"]
 sqlty-format = ["sqlty-python", "sqlty-sql"]
 sqlty-project = ["sqlty-format", "sqlty-python", "sqlty-sql"]
-sqlty-lsp = ["sqlty-python", "sqlty-sql"]
+sqlty-editor = ["sqlty-python", "sqlty-sql"]
+sqlty-lsp = ["sqlty-editor", "sqlty-python", "sqlty-sql"]
 sqlty-cli = ["sqlty-lsp", "sqlty-project", "sqlty-python", "sqlty-rules", "sqlty-sql"]
-sqlty-wasm = ["sqlty-format", "sqlty-python", "sqlty-sql"]
+sqlty-wasm = ["sqlty-editor", "sqlty-format", "sqlty-python", "sqlty-sql"]
 sqlty-ffi = ["sqlty-project", "sqlty-python", "sqlty-wasm"]
 sqlty-ext = ["sqlty-cli", "sqlty-format", "sqlty-project", "sqlty-python", "sqlty-sql"]
 sqlty-bench = ["sqlty-python", "sqlty-sql"]
@@ -19,7 +20,8 @@ sqlty-bench = ["sqlty-python", "sqlty-sql"]
 sqlty-rules = [""]
 sqlty-config = [""]
 sqlty-format = ["pipeline", ""]
-sqlty-wasm = [""]
+sqlty-wasm = ["", "typescript"]
+sqlty-editor = ["", "completion", "text"]
 sqlty-ffi = [""]
 sqlty-bench = [""]
 sqlty-ext = ["", "cli", "config"]
@@ -28,10 +30,10 @@ sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "
 sqlty-lsp = [
     "",
     "worker",
-    ["actions", "completion", "definition", "hover", "signature", "highlight"],
+    ["features", "highlight"],
     "session",
     "model",
-    ["text", "uri"],
+    "uri",
 ]
 sqlty-sql = [
     ["", "highlight", "migrations"],

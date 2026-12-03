@@ -94,5 +94,5 @@ fn checking_a_module_allocates_its_recorded_count() {
     };
     check();
     let found = allocations(check);
-    assert_eq!(found, 715, "allocations of a module check");
+    assert_eq!(found, 723, "allocations of a module check");
 }

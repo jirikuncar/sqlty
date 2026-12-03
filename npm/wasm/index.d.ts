@@ -15,29 +15,42 @@ type Source = {
   /** With `file`, the directory `settings` came from: routes `file` to its database and overrides. */
   base?: string;
   file?: string;
+  /** The URI of the source in Language Server Protocol answers; `untitled:source` by default. */
+  uri?: string;
 };
 
 export type AnalyzeRequest = Source & { op: "analyze" };
 export type FormatRequest = Source & { op: "format" };
 /**
  * `offset` counts UTF-16 code units, as JavaScript strings do. With `sql`, a host that finds
- * the query itself sends it bare: `offset` and the answer's offsets are into `sql`.
+ * the query itself sends it bare: `offset` and the answer's positions are into `sql`.
  */
 type Cursor = (Source | (Omit<Source, "source"> & { sql: string })) & { offset: number };
 export type CompleteRequest = Cursor & { op: "complete" };
 export type HoverRequest = Cursor & { op: "hover" };
 export type SignatureRequest = Cursor & { op: "signature" };
+/** Each of `schema_files` is the URI of a file read into `schema` and the UTF-16 offset it starts at; `untitled:schema.sql` by default. */
+export type DefinitionRequest = Cursor & { op: "definition"; schema_files?: [string, number][] };
+export type TokensRequest = Source & { op: "tokens" };
+/** Turns `diagnostics` that `analyze`, `query` or a host reported into Language Server Protocol ones of `source`. */
+export type DiagnosticsRequest = Pick<Source, "source" | "uri"> & {
+  op: "diagnostics";
+  diagnostics: (Omit<Diagnostic, "line"> & { related?: Related[] })[];
+};
+export type LegendRequest = { op: "legend" };
 /** The diagnostics `source` gets against `schema` but not against `before`, as `sqlty breaking` reports. */
 export type BreakingRequest = Source & { op: "breaking"; before: string };
 /**
  * Types one bare SQL query, for a host in any language: `schema` once with a `schema_key`,
  * then the key alone until the answer is `{ need: "schema" }`. A cached key keeps its schema,
- * so a new schema text needs a new key.
+ * so a new schema text needs a new key. With `typescript`, each column and parameter gets
+ * the TypeScript type `driver` gives its value, `types` (by `table.column` or SQL type) first.
  */
 export type QueryRequest = Omit<Source, "source"> & {
   op: "query";
   sql: string;
   schema_key?: string;
+  typescript?: { driver?: "pg" | "postgres"; types?: Record<string, string> };
   /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
   values?: ({ text: string } | { null: true })[][];
 };
@@ -57,6 +70,10 @@ export type Request =
   | CompleteRequest
   | HoverRequest
   | SignatureRequest
+  | DefinitionRequest
+  | TokensRequest
+  | DiagnosticsRequest
+  | LegendRequest
   | BreakingRequest
   | QueryRequest
   | SeveritiesRequest
@@ -77,7 +94,11 @@ export type Diagnostic = {
   end: number;
   /** The edits of its quick fix, if any. */
   fix: Edit[];
+  /** Other places it is about. */
+  related?: Related[];
 };
+
+export type Related = { start: number; end: number; message: string };
 
 export type Rule = { id: string; reference: string; reasoning: string };
 
@@ -105,13 +126,6 @@ export type Query = {
 export type Analysis = {
   diagnostics: Diagnostic[];
   queries: Query[];
-  /**
-   * SQL tokens to color: start, end, the LSP semantic token type (`keyword`, `function`,
-   * `string`, `number`, `comment`, `operator`, `parameter`, `class` for a table, `interface`
-   * for a view, `namespace` for a schema, `variable` for an alias or CTE, `property` for a
-   * column, `type`) and its modifiers (`declaration`, `defaultLibrary`, `deprecated`).
-   */
-  highlights: [number, number, string, string[]][];
   /** What `sqlty rewrite`, `sqlty strip` and `sqlty check --fix` make of the source. */
   rewritten: string;
   stripped: string;
@@ -133,35 +147,14 @@ export type JsonValue = { shape: JsonShape; nullable: boolean };
 /** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
 export type QueryAnswer = {
   returns_rows: boolean;
-  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null }[] | null;
-  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null }[];
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
+  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
   /** A `param-type-mismatch` names the placeholder of the value as `param`. */
   diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
 };
 
-export type Completions = {
-  start: number;
-  end: number;
-  items: {
-    label: string;
-    kind: "table" | "view" | "cte" | "column" | "join" | "function" | "keyword" | "result" | "value";
-    detail: string;
-    sql_type: string | null;
-    nullable: boolean | null;
-  }[];
-};
-
-/** Markdown about the word at `offset`. */
-export type Hover = { start: number; end: number; contents: string };
-
-/** The overloads of the built-in function whose arguments hold `offset`. */
-export type Signatures = {
-  /** Each `parameters` entry is the `[start, end]` of a parameter in `label`. */
-  signatures: { label: string; url: string; parameters: [number, number][] }[];
-  active_signature: number;
-  /** Past the last parameter, the count of parameters, which Monaco and VS Code highlight none for. */
-  active_parameter: number;
-};
+export type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";
+import type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";
 
 export type ProjectAnswer =
   | { config: Settings; file: string }
@@ -172,9 +165,13 @@ export type ProjectAnswer =
 export type Answer =
   | Analysis
   | { formatted: string }
-  | Completions
+  | CompletionList
   | Hover
-  | Signatures
+  | SignatureHelp
+  | Location
+  | SemanticTokens
+  | SemanticTokensLegend
+  | { diagnostics: LspDiagnostic[]; actions: (CodeAction | null)[] }
   | { diagnostics: Diagnostic[] }
   | QueryAnswer
   | { severities: Record<string, "error" | "warn" | "ignore"> }
@@ -187,9 +184,13 @@ export type Answer =
 export interface Engine {
   (request: AnalyzeRequest): Analysis | Failure;
   (request: FormatRequest): { formatted: string } | Failure;
-  (request: CompleteRequest): Completions | null | Failure;
+  (request: CompleteRequest): CompletionList | null | Failure;
   (request: HoverRequest): Hover | null | Failure;
-  (request: SignatureRequest): Signatures | null | Failure;
+  (request: SignatureRequest): SignatureHelp | null | Failure;
+  (request: DefinitionRequest): Location | null | Failure;
+  (request: TokensRequest): SemanticTokens | Failure;
+  (request: DiagnosticsRequest): { diagnostics: LspDiagnostic[]; actions: (CodeAction | null)[] } | Failure;
+  (request: LegendRequest): SemanticTokensLegend;
   (request: BreakingRequest): { diagnostics: Diagnostic[] } | Failure;
   (request: QueryRequest): QueryAnswer | { need: "schema" } | Failure;
   (request: SeveritiesRequest): { severities: Record<string, "error" | "warn" | "ignore"> } | Failure;

@@ -37,7 +37,6 @@ fn a_crashed_request_reports_an_internal_error_in_place_of_its_answer() {
             "diagnostics": [{"rule": "internal-error", "message": message, "severity": "error",
                 "line": 1, "start": 0, "end": 0, "fix": []}],
             "queries": [],
-            "highlights": [],
             "rewritten": source,
             "stripped": source,
             "fixed": source,

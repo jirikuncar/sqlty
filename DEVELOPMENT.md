@@ -161,7 +161,7 @@ A release publishes the wheels and binaries `main` built from the same inputs (t
 `main` never did.
 
 `sqlty-rules`, `sqlty-sql`, `sqlty-config` and `sqlty-cli` are publishable to crates.io,
-with `sqlty-python`, `sqlty-format`, `sqlty-project` and `sqlty-lsp`, which `sqlty-cli` needs
+with `sqlty-python`, `sqlty-format`, `sqlty-project`, `sqlty-editor` and `sqlty-lsp`, which `sqlty-cli` needs
 and which describe themselves as internal with no stability promise. The `Rust` job runs
 `cargo package` on them, which builds each from its packaged files alone.
 `sqlty-rules/pages` links to `docs/reference/rules` and `sqlty-cli/skills` to `skills`, so
@@ -347,6 +347,7 @@ rust/
     ├── sqlty-format/    # sqlty format: query strings laid out by sqruff
     ├── sqlty-project/   # A project read from disk: settings, helpers, checks
     ├── sqlty-cli/       # Every sqlty command; main.rs is the standalone sqlty executable
+    ├── sqlty-editor/    # Editor features as LSP answers, for sqlty-lsp and sqlty-wasm
     ├── sqlty-lsp/       # The language server of sqlty server
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
