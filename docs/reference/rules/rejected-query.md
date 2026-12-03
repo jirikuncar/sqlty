@@ -15,8 +15,9 @@ Default severity: **error**
 
 Reports a query the database rejects for a reason no other rule names: a
 `CASE`, `COALESCE`, `GREATEST` or `LEAST` whose results have no common type, a
-parameter used where its types have none, a `SELECT *` with no `FROM`, a SQLite
-hex literal that does not fit 64 bits, and `EXTRACT` in SQLite.
+parameter used where its types have none, a `$n` the query skips below its highest,
+a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, and `EXTRACT`
+in SQLite.
 
 ```toml
 [tool.sqlty]
@@ -44,6 +45,8 @@ r = SQL("--sql\nSELECT coalesce(note, id) FROM events")
 t = SQL("--sql\nSELECT note FROM events WHERE id = %(x)s OR day = %(x)s")
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 s = SQL("--sql\nSELECT *")
+# error: [rejected-query] "query skips parameter $2"
+u = SQL("--sql\nSELECT note FROM events WHERE id = $1 AND day > $3")
 ```
 
 A string literal or a parameter takes the type of the other results, so it
@@ -62,16 +65,17 @@ r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s EN
 ## Why is this bad?
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
-`operator does not exist: date = integer`, `SELECT * with no tables specified is not
-valid`. SQLite says `no tables specified`, `hex literal too big` and, for `EXTRACT`,
-`near "FROM": syntax error`. MySQL `No tables used`, DuckDB
-`* expression without FROM clause`. The column has no type to infer.
+`operator does not exist: date = integer`, `could not determine data type of parameter
+$2`, `SELECT * with no tables specified is not valid`. SQLite says `no tables specified`,
+`hex literal too big` and, for `EXTRACT`, `near "FROM": syntax error`. MySQL `No tables
+used`, DuckDB `* expression without FROM clause` and, for a skipped `$n`, `Parameter
+argument/count mismatch`. The column has no type to infer.
 
 ## How to fix
 
-Cast the results to one type (`day::text`), pass a parameter for each type, select the
-columns by name, or spell the number in decimal. In SQLite, read a date part with `strftime`:
-`strftime('%Y', day)`.
+Cast the results to one type (`day::text`), pass a parameter for each type, number the
+parameters from `$1` without gaps, select the columns by name, or spell the number in
+decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`.
 
 ## Configuration
 
@@ -86,4 +90,5 @@ Needs no schema. Results of different types are judged in the `postgres`
 dialect, by PostgreSQL's type categories: numbers, strings, dates and times,
 booleans and intervals. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
-`system.one` table.
+`system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
+sqlite3 binds `NULL` to a skipped `?n`.

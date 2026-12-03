@@ -273,6 +273,33 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
     })
 }
 
+pub(super) fn skipped(placeholders: &[(Location, String)], dialect: SqlDialect) -> Option<String> {
+    if !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
+        return None;
+    }
+    let mut used: Vec<usize> = placeholders
+        .iter()
+        .filter_map(|(_, text)| placeholder_number(text))
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+    let mut ranges = Vec::new();
+    let mut next = 1;
+    for n in used {
+        match n - next {
+            0 => {}
+            1 => ranges.push(format!("${next}")),
+            _ => ranges.push(format!("${next}-${}", n - 1)),
+        }
+        next = n + 1;
+    }
+    match ranges.as_slice() {
+        [] => None,
+        [one] if !one.contains('-') => Some(format!("query skips parameter {one}")),
+        _ => Some(format!("query skips parameters {}", ranges.join(", "))),
+    }
+}
+
 const MAX_PARAMS: usize = u16::MAX as usize;
 
 pub(super) fn placeholder_number(text: &str) -> Option<usize> {

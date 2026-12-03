@@ -77,10 +77,26 @@ SELECT coalesce(j, tx) AS a, CASE WHEN b THEN u ELSE tx END AS c FROM d
 -- columns: c: None (None)
 ```
 
+## Numbered parameters that skip a number
+
+PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
+`$n` is rejected: `could not determine data type of parameter $2`.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "query skips parameter $2"
+a = SQL("--sql\nSELECT i FROM t WHERE tx = $1 AND i > $3")
+# error: [rejected-query] "query skips parameters $1, $3-$5"
+b = SQL("--sql\nSELECT $2::int, $6::int, $2::int")
+c = SQL("--sql\nSELECT $2::int, $1::int")
+```
+
 ## SQLite
 
 Only PostgreSQL judges the types of results: SQLite converts them. `SELECT *` with no `FROM`
-selects no columns. A hex literal is a 64-bit integer, in two's complement.
+selects no columns. A hex literal is a 64-bit integer, in two's complement. sqlite3 binds
+`NULL` to a `?n` the query skips.
 
 ```toml
 [tool.sqlty]
@@ -96,6 +112,7 @@ b = SQL("--sql\nSELECT *")
 # error: [rejected-query] "hex literal too big: 0x1FFFFFFFFFFFFFFFF"
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
 d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
+e = SQL("--sql\nSELECT ?1, ?3")
 ```
 
 ## MySQL
@@ -124,6 +141,10 @@ from sqlty import SQL
 
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 a = SQL("--sql\nSELECT *")
+# error: [rejected-query] "query skips parameter $2"
+b = SQL("--sql\nSELECT $1::int, $3::int")
+# error: [rejected-query] "query skips parameter $2"
+c = SQL("--sql\nSELECT ?1::int, ?3::int")
 ```
 
 ## ClickHouse reads system.one
