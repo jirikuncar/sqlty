@@ -610,11 +610,9 @@ impl Parsed {
     }
 
     fn resolved(&self, schema: &SchemaData) -> Rc<Resolved> {
-        let mut resolved = self.resolved.borrow_mut();
-        match &*resolved {
-            Some((resolved_for, slot)) if resolved_for.is(schema) => Rc::clone(slot),
-            _ => Rc::clone(&resolved.insert((schema.clone(), Rc::default())).1),
-        }
+        let resolved = Rc::<Resolved>::default();
+        *self.resolved.borrow_mut() = Some((schema.clone(), Rc::clone(&resolved)));
+        resolved
     }
 
     pub(super) fn replay(&self, schema: &SchemaData) -> Option<Memo> {
