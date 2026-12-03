@@ -162,6 +162,9 @@ def test_a_lock_change_runs_the_crates_that_lock_what_changed() -> None:
         "python",
         "docs",
         *ENGINE,
+        "sqlty-wasm",
+        "sqlty-ffi",
+        "go",
         "vscode",
         "site",
         "playground",
@@ -194,7 +197,7 @@ def test_a_lock_change_is_read_against_the_base(
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
     lines = ran("HEAD~1")
-    assert lines["crates"].split() == ["sqlty-cli", "sqlty-lsp"]
+    assert lines["crates"].split() == ["sqlty-cli", "sqlty-ffi", "sqlty-lsp", "sqlty-wasm"]
     assert (lines["vscode"], lines["compat"]) == ("true", "false")
     lines = ran("HEAD~2")
     assert lines["crates"].split() == [name for name in CRATES if name != "sqlty-ext"]
