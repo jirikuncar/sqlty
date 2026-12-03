@@ -774,15 +774,24 @@ def _symbol_search(pattern: str, targets: list[str]) -> str | None:
 
 
 def _shell_greps(command: str) -> Iterator[tuple[str, list[str]]]:
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
     try:
-        words = shlex.split(command, posix=True)
+        words = [*lexer, ";"]
     except ValueError:
         return
     segment: list[str] = []
-    for word in [*words, "|"]:
-        if word in ("|", "||", "&&", ";"):
+    redirect = False
+    for word in words:
+        if redirect:
+            redirect = False
+        elif set(word) <= set(";|&()\n"):
             yield from _one_grep(segment)
             segment = []
+        elif set(word) <= set("<>&"):
+            redirect = True
+            if segment and segment[-1].isdigit():
+                segment.pop()
         else:
             segment.append(word)
 

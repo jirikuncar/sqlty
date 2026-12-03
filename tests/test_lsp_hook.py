@@ -35,6 +35,8 @@ def _hook(tool_input: dict[str, str], cache: Path, tool: str = "Bash") -> str | 
     ("Bash", {"command": "grep -rn 'def execute' src/"}),
     ("Bash", {"command": "rg -n analyze_params -C 3 rust/crates"}),
     ("Bash", {"command": "git grep -n 'func Analyze('"}),
+    ("Bash", {"command": "scripts/lsp.py def Bound | head -30; grep -n Bound src/sqlty/drivers/psycopg.py"}),
+    ("Bash", {"command": "cd rust && rg -n 'fn parse' crates 2>/dev/null | head"}),
 ])
 # fmt: on
 def test_a_symbol_search_in_source_is_sent_to_the_language_servers(
