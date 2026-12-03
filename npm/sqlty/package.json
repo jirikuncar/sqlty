@@ -1,7 +1,7 @@
 {
   "name": "@sqlty/cli",
   "version": "0.10.0",
-  "description": "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, no ORM or database needed",
+  "description": "Type checker and linter for raw SQL in Python: row types, query rules and migration checks from your schema, no ORM or database needed",
   "keywords": [
     "sql",
     "raw-sql",

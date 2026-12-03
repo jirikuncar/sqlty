@@ -5,8 +5,8 @@
   </picture>
 </h1>
 
-Type-safe raw SQL for Python: row and parameter types inferred from your SQL and
-schema, no ORM or database needed.
+Type checker and linter for raw SQL in Python: row types, query rules and
+migration checks from your schema, no ORM or database needed.
 
 ```console
 npx @sqlty/cli check

@@ -12,9 +12,12 @@
 
 Your SQL already knows its types. SQLTy tells Python.
 
-Type-safe raw SQL without an ORM or a database connection. sqlty reads row and
-parameter types from your SQL and schema, and checks them on every commit, so a
-migration that changes a column is caught in review, not in production.
+A type checker and linter for raw SQL, with no ORM or database connection. sqlty
+reads row and parameter types from your SQL and schema, and lints each query for
+the mistakes the database accepts: joins that inflate totals, writes without a
+`WHERE`, tenant queries without the tenant filter, migrations that lock tables.
+It checks on every commit, so a migration that changes a column is caught in
+review, not in production.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/jirikuncar/sqlty/main/docs/assets/demo.gif" alt="A terminal session: sqlty rewrite adds the row type to a query, a migration makes email nullable, sqlty check --fix updates the type and mypy reports the line that would crash" width="720">
@@ -35,7 +38,7 @@ the cursor returns ([Drivers](https://sqlty.kuncar.dev/guide/drivers-and-orms/))
 |---|---|
 | SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [Go `sqlty.SQL[R, P]`](https://sqlty.kuncar.dev/recipes/go/) (preview), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
 | Python | 3.14+ for the `sqlty` package; the native executable (Homebrew, `npx @sqlty/cli`) needs no Python and runs `sqlty check` on code for any Python 3; `SQL[T]` annotations need the package |
-| Lint | [over 70 rules](https://sqlty.kuncar.dev/reference/rules/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
+| Lint | [80 rules for database apps](https://sqlty.kuncar.dev/linting/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
 | Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server for Neovim, Vim, Helix and Emacs |
 | Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |
 

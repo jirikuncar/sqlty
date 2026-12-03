@@ -1,15 +1,17 @@
 ---
-description: "SQLTy is a static type checker for raw SQL in Python: it infers row and parameter types from your schema for mypy, Pyright or ty, with no database."
+description: "SQLTy type-checks and lints raw SQL in Python: row types for mypy, Pyright or ty, and rules for wrong joins, unsafe writes and migrations, with no database."
 ---
 
 # SQLTy: type checker and linter for raw SQL { #sqlty .md-visually-hidden }
 
 ![SQLTy](assets/sqlty-wordmark-light.svg#only-light){ width="360" height="111" fetchpriority="high" } ![SQLTy](assets/sqlty-wordmark-dark.svg#only-dark){ width="360" height="111" fetchpriority="high" }
 
-Type-safe raw SQL for Python. sqlty infers the row type of each query from
-its SQL, writes it into your source as `SQL[T]`, and checks that it stays
-correct. Try it in your browser, with nothing to install, in the
-[playground](playground.md).
+Type-checked and linted raw SQL for Python. sqlty infers the row type of each
+query from its SQL, writes it into your source as `SQL[T]`, and checks that it
+stays correct. Its [lint rules](linting.md) catch what the database accepts and
+types miss: joins that inflate totals, writes without a `WHERE`, tenant queries
+without the tenant filter, and migrations that lock tables. Try it in your
+browser, with nothing to install, in the [playground](playground.md).
 
 !!! warning "Beta"
     sqlty is in beta. APIs and configuration may change before 1.0.
@@ -39,7 +41,7 @@ and editors and type checkers now know the row type.
 | Command | What it does |
 |---------|--------------|
 | `sqlty rewrite .` | Wrap `--sql` strings in `SQL[T](...)` with the inferred type |
-| `sqlty check .` | Report drift, row type mismatches, `SELECT *` and unwrapped queries |
+| `sqlty check .` | Lint every query against the schema: drift, row types, risky joins and writes |
 | `sqlty strip .` | Remove the wrappers, back to plain `--sql` strings |
 
 `rewrite` and `strip` only add or remove the wrapper and its import; the
@@ -61,8 +63,9 @@ string itself is never modified. For a file of plain `--sql` strings,
   are rewritten when imported, without a rewrite step.
 - **[Untyped queries](guide/untyped.md).** Mark queries sqlty cannot type as
   `SQL[UNTYPED]`, which type checkers refuse to treat as a concrete row.
-- **[Lint rules](reference/rules.md).** Row type, schema, parameter
-  and query checks, each with a configurable severity.
+- **[SQL linting](linting.md).** 80 rules for database apps: totals a join
+  inflates, writes without a `WHERE`, unscoped tenant queries, schema drift and
+  migration locks, each with a configurable severity.
 - **[Rust engine](reference/engine.md).** SQL parsing, type inference and
   source rewriting in Rust, exposed to Python with PyO3.
 
