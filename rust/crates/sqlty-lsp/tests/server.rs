@@ -157,6 +157,10 @@ impl Workspace for Fake {
         Ok(text.replace("SQL(\"--sql", "\"--sql"))
     }
 
+    fn changed(&mut self) -> bool {
+        self.root.ends_with("kept")
+    }
+
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         let Some(against) = &self.settings.against else {
             return Ok(Vec::new());
@@ -562,7 +566,7 @@ fn a_failed_check_is_logged() {
 }
 
 #[test]
-fn saving_the_config_reloads_the_project() {
+fn saving_the_config_reloads_the_project_unless_it_reads_the_change() {
     for name in ["pyproject.toml", "sqlty.toml", "Cargo.toml"] {
         let mut client = Client::start(&json!({}));
         client.open_checked("file:///work/q.py", "bad\n");
@@ -575,6 +579,24 @@ fn saving_the_config_reloads_the_project() {
         assert_eq!(client.opened.load(Ordering::SeqCst), 2, "{name}");
         client.shutdown();
     }
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///kept/q.py", "bad\n");
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": "file:///kept/schema.sql", "type": 2}]}),
+    );
+    let checked = client.notification("textDocument/publishDiagnostics");
+    assert_eq!(checked["uri"], "file:///kept/q.py");
+    assert_eq!(client.opened.load(Ordering::SeqCst), 1);
+    client.open_checked("file:///work/q.py", "bad\n");
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": "file:///work/schema.sql", "type": 2}]}),
+    );
+    client.notification("textDocument/publishDiagnostics");
+    client.notification("textDocument/publishDiagnostics");
+    assert_eq!(client.opened.load(Ordering::SeqCst), 3);
+    client.shutdown();
 }
 
 #[test]
@@ -1232,6 +1254,9 @@ impl Workspace for Plain {
     }
     fn strip(&mut self, _: &Path, text: &str) -> Result<String, String> {
         Ok(text.to_string())
+    }
+    fn changed(&mut self) -> bool {
+        false
     }
 }
 
