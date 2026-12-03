@@ -3,7 +3,6 @@
 import sys
 from collections.abc import Mapping, Sequence
 from typing import (
-    Any,
     Final,
     LiteralString,
     cast,
@@ -56,7 +55,7 @@ MYPY: Final = False
 if MYPY:
 
     def execute[T](
-        conn: Connection[Any],
+        conn: Connection[object],
         query: SQL[T] | SQLTemplate[T] | Bound[T],
         params: Params | None = None,
     ) -> Cursor[T]:
@@ -66,15 +65,17 @@ else:
 
     @overload
     def execute[T](
-        conn: Connection[Any],
+        conn: Connection[object],
         query: SQL[T, tuple[()]] | SQLTemplate[T] | Bound[T],
         params: None = None,
     ) -> Cursor[T]: ...
 
     @overload
-    def execute[T, P](conn: Connection[Any], query: SQL[T, P], params: P) -> Cursor[T]: ...
+    def execute[T, P](conn: Connection[object], query: SQL[T, P], params: P) -> Cursor[T]: ...
 
-    def execute(conn: Connection[Any], query: Any, params: Any = None) -> Cursor[Any]:
+    def execute[T](
+        conn: Connection[object], query: SQL[T] | SQLTemplate[T] | Bound[T], params: object = None
+    ) -> Cursor[T]:
         """Execute ``query`` on a cursor whose rows are typed as ``T``.
 
         Queries without a runtime row type (see ``sqlty.row_form``) yield tuples. A
@@ -92,7 +93,7 @@ else:
 
 @overload
 def scalar[T](
-    conn: Connection[Any],
+    conn: Connection[object],
     query: SQL[tuple[T]] | SQLTemplate[tuple[T]] | Bound[tuple[T]],
     /,
     params: Params | None = None,
@@ -101,15 +102,21 @@ def scalar[T](
 
 @overload
 def scalar[T](
-    conn: Connection[Any],
-    query: LiteralString | SQL[Any] | SQLTemplate[Any],
+    conn: Connection[object],
+    query: LiteralString | SQL[object] | SQLTemplate[object],
     form: TypeForm[T],
     /,
     params: Params | None = None,
 ) -> T: ...
 
 
-def scalar(conn: Connection[Any], query: Any, /, *args: Any, **kwargs: Any) -> Any:
+def scalar(
+    conn: Connection[object],
+    query: LiteralString | SQL[object] | SQLTemplate[object] | Bound[object],
+    /,
+    *args: object,
+    **kwargs: Params | None,
+) -> object:
     """Return the single column of the first row of ``query``.
 
     The value is typed as ``T`` from ``SQL[tuple[T]]``, or as an explicit
@@ -127,20 +134,23 @@ def scalar(conn: Connection[Any], query: Any, /, *args: Any, **kwargs: Any) -> A
         query, params = query
     elif args and isinstance(args[-1], Sequence | Mapping) and not isinstance(args[-1], str):
         params = args[-1]
+    cursor = conn.cursor(row_factory=tuple_row)
     if isinstance(query, SQLTemplate):
-        query, params = query.template, None
-    row = conn.cursor(row_factory=tuple_row).execute(query, params).fetchone()
+        row = cursor.execute(query.template).fetchone()
+    else:
+        row = cursor.execute(cast(LiteralString, query), params).fetchone()  # type: ignore[redundant-cast]
     if row is None:
         raise LookupError("query returned no rows")
     (value,) = row
     return value
 
 
-def _execute(conn: Connection[Any], query: Any, params: Any) -> Cursor[Any]:
+def _execute[T](
+    conn: Connection[object], query: SQL[T] | SQLTemplate[T] | Bound[T], params: object
+) -> Cursor[T]:
     if isinstance(query, Bound):
         query, params = query
-    form = row_form(query, tuple)
-    cursor = conn.cursor(row_factory=row_factory(form))
+    cursor = conn.cursor(row_factory=row_factory(cast(TypeForm[T], row_form(query, tuple))))
     if isinstance(query, SQLTemplate):
-        return cursor.execute(cast(Any, query.template))
-    return cursor.execute(query, params)
+        return cursor.execute(query.template)
+    return cursor.execute(cast(LiteralString, query), cast(Params | None, params))

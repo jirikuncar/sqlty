@@ -77,8 +77,8 @@ _, err = pgxq.Exec(ctx, conn, users.AddUser, "bob@example.com", nil)
 ```
 
 A query can also be a constant: `var GetUser sqlty.SQL[User, func(email string)] = "..."`.
-`R` may be one value, such as `int64` for `SELECT count(*)`, which `pgxq` scans from the
-only column.
+`R` may be one value, which `pgxq` scans from the only column: `int64` for
+`SELECT count(*)`, `time.Time`, or a `sql.Scanner` such as `pgtype.Numeric`.
 
 `pgxq.Each` yields the rows one at a time, and `QueueAll`, `QueueOne` and `QueueExec` add
 a query to a `pgx.Batch`, scanning its rows when the batch's results are read:

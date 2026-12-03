@@ -2,25 +2,22 @@ use lsp_types::{
     Documentation, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel,
     PositionEncodingKind, SignatureHelp, SignatureHelpParams, SignatureInformation,
 };
-use sqlty_python::locate::{self, Queries};
-use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::locate;
+use sqlty_python::tagged::Tags;
 
-use crate::completion::moved;
+use crate::completion::queries;
 use crate::text::LineIndex;
 use crate::Document;
 
 pub(crate) fn signature_help(
     document: &Document,
+    tags: &Tags,
     params: &SignatureHelpParams,
     encoding: &PositionEncodingKind,
 ) -> Option<SignatureHelp> {
-    let (checked, context) = document.completion.as_ref()?;
-    let text = &document.text;
-    let index = LineIndex::new(text, encoding);
+    let (queries, context) = queries(document, tags)?;
+    let index = LineIndex::new(&document.text, encoding);
     let offset = index.offset(params.text_document_position_params.position);
-    let style = ImportStyle::parse(context.import_style.as_deref()).ok()?;
-    let starts = moved(&context.helper_starts, checked, text);
-    let queries = Queries::new(text, &style, &starts);
     let found = locate::signature_help(
         &queries,
         offset,

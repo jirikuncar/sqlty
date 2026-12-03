@@ -1,0 +1,339 @@
+//! Loading and validating the sqlty table: messages, defaults and the table of each file.
+
+#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+use sqlty_config::*;
+use sqlty_sql::Dialect;
+use toml::{Table, Value};
+
+fn invalid(toml: &str) -> String {
+    validate(toml.parse().unwrap(), "sqlty.toml").unwrap_err().0
+}
+
+#[test]
+fn a_rule_table_gives_its_severity_and_options() {
+    let config = validate(
+        "[rules]\nselect-star = 'error'\nmissing-lock-timeout = { max = '2s' }\n\
+         [rules.unknown-column]\nseverity = 'warn'"
+            .parse()
+            .unwrap(),
+        "sqlty.toml",
+    )
+    .unwrap();
+    assert_eq!(
+        rule_entries(config.table.get("rules")),
+        [
+            ("select-star".to_string(), "error".to_string()),
+            ("missing-lock-timeout.max".to_string(), "2s".to_string()),
+            ("unknown-column".to_string(), "warn".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn deprecated_columns_are_carried_with_the_types() {
+    let table = "[deprecated-columns]\n'users.a' = { use = 'b', remove-after = 'soon' }\n\
+                 'users.c' = {}";
+    let table = validate(table.parse().unwrap(), "sqlty.toml")
+        .unwrap()
+        .table;
+    assert_eq!(
+        deprecated_types(&table),
+        [
+            ("!users.a".to_string(), "b\tsoon".to_string()),
+            ("!users.c".to_string(), "\t".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn tenancy_is_carried_with_the_types() {
+    let table = "[tenancy]\ntable = 'public.orgs'\nexclude = ['a.b', 'c.d']";
+    let table = validate(table.parse().unwrap(), "sqlty.toml")
+        .unwrap()
+        .table;
+    assert_eq!(
+        deprecated_types(&table),
+        [(
+            "&tenancy".to_string(),
+            "public.orgs\ta.b,c.d\t\t".to_string()
+        )]
+    );
+}
+
+#[test]
+fn rules_merge_rule_by_rule() {
+    let merged = |under: &str, over: &str| {
+        let mut under: Table = under.parse().unwrap();
+        merge_rules(&mut under, over.parse().unwrap());
+        rule_entries(Some(&Value::Table(under)))
+    };
+    let entries = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        let pair = |(key, value): &(&str, &str)| (key.to_string(), value.to_string());
+        pairs.iter().map(pair).collect()
+    };
+    let max = "missing-lock-timeout = { max = '1s' }";
+    let error = "missing-lock-timeout = 'error'";
+    let both = [
+        ("missing-lock-timeout.max", "1s"),
+        ("missing-lock-timeout", "error"),
+    ];
+    assert_eq!(merged(max, error), entries(&both));
+    assert_eq!(
+        merged(error, max),
+        entries(&[
+            ("missing-lock-timeout", "error"),
+            ("missing-lock-timeout.max", "1s")
+        ])
+    );
+    assert_eq!(
+        merged(error, "missing-lock-timeout = 'warn'"),
+        entries(&[("missing-lock-timeout", "warn")])
+    );
+    assert_eq!(
+        merged("", max),
+        entries(&[("missing-lock-timeout.max", "1s")])
+    );
+}
+
+#[test]
+fn suggests_like_difflib() {
+    assert_eq!(suggest("dialet", &TOOL_KEYS), " (did you mean 'dialect'?)");
+    assert_eq!(
+        suggest("import_style", &TOOL_KEYS),
+        " (did you mean 'import-style'?)"
+    );
+    assert_eq!(
+        suggest("postgress", &Dialect::NAMES),
+        " (did you mean 'postgres'?)"
+    );
+    assert_eq!(suggest("bogus", &TOOL_KEYS), "");
+    assert_eq!(suggest("abcd", &["bcde"]), " (did you mean 'bcde'?)");
+    assert_eq!(suggest("abcde", &["abcxy"]), " (did you mean 'abcxy'?)");
+    assert_eq!(
+        suggest("abcd", &["abce", "bcde"]),
+        " (did you mean 'bcde'?)"
+    );
+    assert_eq!(suggest("abcd", &["bxyz"]), "");
+    assert_eq!(suggest("", &[""]), " (did you mean ''?)");
+}
+
+#[test]
+fn reports_unknown_keys_rules_and_severities() {
+    assert_eq!(
+        invalid("type-modules = []"),
+        "sqlty.toml: unknown key 'type-modules' in [tool.sqlty]: removed, since `check` \
+             reads row types from source and never imports a module"
+    );
+    assert!(invalid("[rules]\nstale-typ = 'warn'").contains("did you mean 'stale-type'?"));
+    assert!(invalid("[rules]\nstale-type = 'loud'").contains("invalid severity 'loud'"));
+    assert!(invalid("[rules]\nstale-type = 1").contains("invalid severity 1"));
+    assert!(invalid("[rules.missing-lock-timeout]\nmax = 2").contains("invalid max 2"));
+    for (toml, message) in [
+        (
+            "deprecated-columns = 1",
+            "deprecated-columns] must be a table",
+        ),
+        (
+            "[deprecated-columns]\nemail = {}",
+            "'email' must be table.column",
+        ),
+        (
+            "[deprecated-columns]\n'u.e' = 'x'",
+            "'u.e' must be a table of use",
+        ),
+        (
+            "[deprecated-columns]\n'u.e' = { uses = 'f' }",
+            "did you mean 'use'?",
+        ),
+        (
+            "[deprecated-columns]\n'u.e' = { use = 1 }",
+            "'u.e' use must be a string",
+        ),
+        ("tenancy = 'orgs'", "tenancy] must be a table"),
+        ("[tenancy]\ntabel = 'orgs'", "did you mean 'table'?"),
+        ("[tenancy]\ntable = ''", "table must name the tenant table"),
+        (
+            "[tenancy]\nsession-functions = ['']",
+            "session-functions must be a list of function names",
+        ),
+        (
+            "[tenancy]\ntable = 'a,b'",
+            "table must name the tenant table",
+        ),
+        (
+            "[tenancy]\ntable = 'orgs'\ncolumns = ['org']",
+            "columns must be a list of table.column",
+        ),
+        (
+            "[tenancy]\ntable = 'orgs'\nexclude = 'a.b'",
+            "exclude must be a list of table.column",
+        ),
+    ] {
+        assert!(invalid(toml).contains(message), "{toml}");
+    }
+    assert_eq!(
+        invalid("[rules.select-star]\nmax = '2s'"),
+        "sqlty.toml: unknown key 'max' in [tool.sqlty.rules.select-star]; expected one of: severity"
+    );
+    assert!(invalid("[rules.missing-lock-timeout]\nseverity = 1").contains("invalid severity 1"));
+    assert!(invalid("[[overrides]]\nrule = {}").contains("did you mean 'rules'?"));
+    assert!(invalid("[[functions]]\nquery = 'q'").contains("unknown key 'query'"));
+    assert!(invalid("dialect = 'postgress'").contains("did you mean 'postgres'?"));
+    assert!(invalid("dialect = 1").contains("dialect must be a string"));
+    assert!(invalid("extend = []").contains("extend must be a string"));
+    assert!(invalid("schema = 1").contains("schema must be a path"));
+    assert!(invalid("max-query-variants = 0").contains("positive integer"));
+    assert!(invalid("coerce-row-types = \"app.User\"").contains("list of row type names"));
+    assert!(invalid("driver = \"psycopg2\"").contains("must be \"psycopg\" or \"asyncpg\""));
+    for style in ["row-style = \"nope\"", "row-style = 1"] {
+        assert!(invalid(style).contains(
+            "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"
+        ));
+    }
+    assert!(invalid("types = { DATE = 1 }").contains("types must be a table"));
+    assert!(invalid("databases = 1").contains("databases must be a table of tables"));
+    assert!(validate(
+        "types = { DATE = \"list[\" }".parse().unwrap(),
+        "sqlty.toml"
+    )
+    .is_ok());
+    assert!(invalid("[databases.default]").contains("not 'default'"));
+    assert!(invalid("[databases.'a b']").contains("letters, digits"));
+    assert_eq!(
+        invalid("[databases.analytics]\nimport-style = 'import sqlty'"),
+        "sqlty.toml: unknown key 'import-style' in [tool.sqlty.databases.analytics]; \
+         expected one of: dialect, schema, queries, query-format, rules, types, \
+         deprecated-columns, functions, include, exclude"
+    );
+    assert!(invalid("[databases.a]\ninclude = 'x'").contains("include must be a list"));
+    assert!(invalid("[databases.a]\ndialect = 'duck'").starts_with(
+        "sqlty.toml: [tool.sqlty.databases.a] unknown dialect 'duck' (did you mean 'duckdb'?)"
+    ));
+}
+
+#[test]
+fn fills_the_globs_of_each_database() {
+    let config = validate(
+        "[databases.analytics]\ndialect = 'duckdb'\nfunctions = [{ import-path = 'r' }]"
+            .parse()
+            .unwrap(),
+        "sqlty.toml",
+    )
+    .unwrap();
+    let expected: Table = "[databases.analytics]\ndialect = 'duckdb'\ninclude = []\nexclude = []"
+        .parse()
+        .unwrap();
+    assert_eq!(config.table, expected);
+    assert_eq!(config.skipped_functions, ["{ import-path = \"r\" }"]);
+}
+
+#[test]
+fn fills_overrides_and_skips_incomplete_functions() {
+    let config = validate(
+        "functions = ['junk', { import-path = 'db.run' }, { import-path = 'db.ok', query-param = 'q' }]\n\
+             [[overrides]]\ninclude = ['a']"
+            .parse()
+            .unwrap(),
+        "sqlty.toml",
+    )
+    .unwrap();
+    let expected: Table = "functions = [{ import-path = 'db.ok', query-param = 'q' }]\n\
+             [[overrides]]\ninclude = ['a']\nexclude = []\nrules = {}"
+        .parse()
+        .unwrap();
+    assert_eq!(config.table, expected);
+    assert_eq!(
+        config.skipped_functions,
+        ["\"junk\"", "{ import-path = \"db.run\" }"]
+    );
+}
+
+#[test]
+fn loads_the_table_of_each_file() {
+    let load = |data: &str, name| load(data.as_bytes(), name, name, false);
+    let dialect = |config: Option<Config>| {
+        config.unwrap().table["dialect"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        dialect(load("[tool.sqlty]\ndialect = 'mysql'", "pyproject.toml").unwrap()),
+        "mysql"
+    );
+    assert_eq!(
+        dialect(
+            load(
+                "[workspace.metadata.sqlty]\ndialect = 'sqlite'",
+                "Cargo.toml"
+            )
+            .unwrap()
+        ),
+        "sqlite"
+    );
+    assert_eq!(load("[project]\nname = 'x'", "pyproject.toml"), Ok(None));
+    assert_eq!(load("[package]\nmetadata = 1", "Cargo.toml"), Ok(None));
+    assert!(matches!(
+        load("[tool.sqlty", "pyproject.toml"),
+        Err(LoadError::Syntax(_))
+    ));
+    assert!(matches!(
+        sqlty_config::load(b"\xff", "sqlty.toml", "x", true),
+        Err(LoadError::Syntax(_))
+    ));
+    assert_eq!(
+        sqlty_config::load(b"", "Cargo.toml", "Cargo.toml", true)
+            .unwrap_err()
+            .to_string(),
+        "Cargo.toml: no [package.metadata.sqlty] or [workspace.metadata.sqlty] table"
+    );
+}
+
+#[test]
+fn reports_values_of_the_wrong_type() {
+    for (toml, message) in [
+        ("dialet = 'mysql'", "unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?)"),
+        ("preview = 1", "[tool.sqlty] preview must be true or false"),
+        ("query-format = 'sqlcc'", "unknown query-format 'sqlcc' (did you mean 'sqlc'?); expected one of: auto, aiosql, sqlc, pugsql, file"),
+        ("overrides = 1", "[tool.sqlty] overrides must be an array of tables"),
+        ("[[overrides]]\ninclude = 'a'", "[[tool.sqlty.overrides]] include must be a list of glob strings"),
+        ("functions = 1", "[tool.sqlty] functions must be an array of tables"),
+        ("functions = [{ import-path = 1 }]", "[[tool.sqlty.functions]] import-path must be a string"),
+        ("format-command = 'ruff'", "[tool.sqlty] format-command must be a list of strings"),
+        ("exclude = 'a'", "[tool.sqlty] exclude must be a list of glob strings"),
+        ("rules = 1", "[tool.sqlty] rules must be a table of rule = severity"),
+    ] {
+        assert!(invalid(toml).contains(message), "{toml}: {}", invalid(toml));
+    }
+    for name in QUERY_FORMATS.iter().chain(&ROW_STYLES) {
+        let key = if QUERY_FORMATS.contains(name) {
+            "query-format"
+        } else {
+            "row-style"
+        };
+        assert!(validate(format!("{key} = '{name}'").parse().unwrap(), "x").is_ok());
+    }
+    let config = load(
+        b"dialect = 'sqlite'\nformat-command = ['ruff']",
+        "sqlty.toml",
+        "sqlty.toml",
+        true,
+    );
+    assert_eq!(
+        config.unwrap().unwrap().table["dialect"].as_str(),
+        Some("sqlite")
+    );
+}
+
+#[test]
+fn rarer_configs() {
+    assert!(invalid("query-format = 1").contains("query-format must be a string"));
+    let loaded = load(
+        b"[tool]\nsqlty = 1\n",
+        "pyproject.toml",
+        "pyproject.toml",
+        false,
+    );
+    assert!(matches!(loaded, Ok(None)));
+}

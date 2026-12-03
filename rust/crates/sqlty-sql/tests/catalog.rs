@@ -1,5 +1,6 @@
-//! What a loaded schema holds, read through `analyze_select` and `load_schema_with_skipped`:
-//! the columns of tables and views after the statements that change them, in any order.
+//! What a loaded schema holds, read through `analyze_select`, `analyze_with_diagnostics` and
+//! `load_schema_with_skipped`: the columns of tables and views after the statements that
+//! change them, in any order, their keys and the entities they hold, and the system relations.
 
 use sqlty_sql::analyzer::{
     analyze_select, analyze_with_diagnostics, infer_type, load_schema_with_skipped, Column,
@@ -209,7 +210,10 @@ fn functions_return_scalars_sets_and_rows() {
         CREATE FUNCTION many(a int, b text DEFAULT 'x') RETURNS SETOF text LANGUAGE sql AS 'select 1';
         CREATE FUNCTION rows(a int) RETURNS TABLE(id int, name text) LANGUAGE sql AS 'select 1, 2';
         CREATE TABLE t (id int);
-        CREATE FUNCTION of_t() RETURNS SETOF t LANGUAGE sql AS 'select 1';");
+        CREATE FUNCTION of_t() RETURNS SETOF t LANGUAGE sql AS 'select 1';
+        CREATE FUNCTION f(x int) RETURNS int LANGUAGE sql AS 'select 1';
+        CREATE FUNCTION f(x text) RETURNS SETOF int LANGUAGE sql AS 'select 1';
+        CREATE VIEW v AS SELECT id FROM t;");
     let select = |sql: &str| analyze_select(sql, "postgres", Some(&c)).unwrap();
     assert_eq!(
         select("SELECT one()")[0].python_type.as_deref(),
@@ -222,6 +226,8 @@ fn functions_return_scalars_sets_and_rows() {
     );
     assert_eq!(select("SELECT * FROM rows(1)").len(), 2);
     assert_eq!(select("SELECT * FROM of_t()").len(), 1);
+    assert_eq!(select("SELECT f(NULL)")[0].python_type, None);
+    assert_eq!(not_null(&select("SELECT COALESCE(id, id) FROM v")), [false]);
 }
 
 #[test]
@@ -451,4 +457,284 @@ fn a_function_changed_before_a_type_is_resolved_in_the_rebuild() {
 fn a_view_waiting_with_a_table_is_read_after_it() {
     let c = pg("CREATE TABLE a (LIKE nope); CREATE VIEW v AS SELECT 1 AS x FROM nope2;");
     assert_eq!(cols(&c, "v"), ["x:?"]);
+}
+
+fn entities(schema: &Schema, dialect: &str, sql: &str) -> Vec<String> {
+    analyze_with_diagnostics(sql, dialect, Some(schema))
+        .1
+        .into_iter()
+        .filter(|d| d.rule == Rule::EntityMismatch)
+        .map(|d| d.message)
+        .collect()
+}
+
+fn keyed(schema: &Schema, dialect: &str, columns: &[&str]) -> Vec<String> {
+    columns
+        .iter()
+        .filter(|c| {
+            !entities(
+                schema,
+                dialect,
+                &format!("SELECT 1 FROM t, o WHERE t.{c} = o.id"),
+            )
+            .is_empty()
+        })
+        .map(|c| (*c).to_string())
+        .collect()
+}
+
+#[test]
+fn unique_keys_follow_constraints_indexes_and_drops() {
+    let c = pg("CREATE TABLE o (id int PRIMARY KEY);
+        CREATE TABLE t (a int PRIMARY KEY, b int UNIQUE, c int, d int, e int,
+            CONSTRAINT t_cd UNIQUE (c, d));
+        CREATE UNIQUE INDEX t_e ON t (e); CREATE UNIQUE INDEX t_lower ON t (lower(e::text));
+        CREATE UNIQUE INDEX t_partial ON t (c) WHERE d > 0;
+        ALTER TABLE t DROP CONSTRAINT t_cd; ALTER TABLE t ADD UNIQUE (d);
+        ALTER TABLE t RENAME COLUMN e TO f;");
+    assert_eq!(
+        keyed(&c, "postgres", &["a", "b", "c", "d", "f"]),
+        ["a", "b", "d", "f"]
+    );
+    let c = pg("CREATE TABLE o (id int PRIMARY KEY);
+        CREATE TABLE t (a int); CREATE UNIQUE INDEX t_a ON t (a); DROP INDEX t_a;");
+    assert!(keyed(&c, "postgres", &["a"]).is_empty());
+    let c = load(
+        "CREATE TABLE o (id INTEGER PRIMARY KEY); CREATE TABLE u (x TEXT, y TEXT, n INT);
+        CREATE TABLE t (a TEXT, b TEXT, c TEXT, PRIMARY KEY (a, b));",
+        "sqlite",
+    );
+    assert_eq!(keyed(&c, "sqlite", &["a", "b", "c"]), ["a", "b"]);
+    let unproven = |sql: &str| {
+        analyze_with_diagnostics(sql, "sqlite", Some(&c))
+            .1
+            .iter()
+            .any(|d| d.rule == Rule::UnprovenJoin)
+    };
+    assert!(unproven("SELECT SUM(u.n) FROM t JOIN u ON t.a = u.x"));
+    assert!(!unproven(
+        "SELECT SUM(u.n) FROM t JOIN u ON t.a = u.x AND t.b = u.y"
+    ));
+    let c = load(
+        "CREATE TABLE o (id INT PRIMARY KEY); CREATE TABLE t (a INT, b INT, UNIQUE KEY t_a (a));",
+        "mysql",
+    );
+    assert_eq!(keyed(&c, "mysql", &["a", "b"]), ["a"]);
+}
+
+#[test]
+fn entities_follow_foreign_keys_to_a_key() {
+    let c = pg("CREATE TABLE a (id int PRIMARY KEY, note int);
+        CREATE TABLE b (id int PRIMARY KEY REFERENCES a, a_id int REFERENCES a (id));
+        CREATE TABLE c (b_id int REFERENCES b);
+        CREATE TABLE x (id int PRIMARY KEY, y_id int UNIQUE);
+        CREATE TABLE y (id int PRIMARY KEY, x_id int UNIQUE REFERENCES x (y_id));
+        ALTER TABLE x ADD FOREIGN KEY (y_id) REFERENCES y (x_id);");
+    let found = |sql: &str| entities(&c, "postgres", sql);
+    assert_eq!(
+        found("SELECT 1 FROM c, x WHERE c.b_id = x.id"),
+        ["c.b_id holds a keys, x.id holds x keys"]
+    );
+    assert!(found("SELECT 1 FROM b, a WHERE b.a_id = a.id").is_empty());
+    assert!(found("SELECT 1 FROM c, b WHERE c.b_id = b.a_id").is_empty());
+    assert!(
+        found("SELECT 1 FROM a, x WHERE a.note = x.id").is_empty(),
+        "a column outside a key holds no entity"
+    );
+    assert!(
+        found("SELECT 1 FROM x, a WHERE x.y_id = a.id").is_empty(),
+        "a cycle has no root"
+    );
+}
+
+#[test]
+fn a_dropped_named_key_leaves_the_others() {
+    let c = pg("CREATE TABLE p (id int PRIMARY KEY);
+        CREATE TABLE q (id int PRIMARY KEY);
+        CREATE TABLE c (pid int,
+            CONSTRAINT k FOREIGN KEY (pid) REFERENCES p (id),
+            CONSTRAINT k2 FOREIGN KEY (pid) REFERENCES p (id));
+        ALTER TABLE c DROP CONSTRAINT k;
+        CREATE VIEW v AS SELECT id FROM p;
+        CREATE TABLE r (vid int REFERENCES v (id));");
+    let found = |sql: &str| entities(&c, "postgres", sql);
+    assert_eq!(
+        found("SELECT 1 FROM c, q WHERE c.pid = q.id"),
+        ["c.pid holds p keys, q.id holds q keys"]
+    );
+    assert!(found("SELECT 1 FROM v, q WHERE v.id = q.id").is_empty());
+    assert!(found("SELECT 1 FROM r, q WHERE r.vid = q.id").is_empty());
+}
+
+#[test]
+fn unmodelled_system_relations_are_read_as_unknown_columns() {
+    let c = pg("CREATE TABLE pg_orders (id int);");
+    let read = |name: &str| {
+        let sql = format!("SELECT * FROM {name}");
+        let (_, found) = analyze_with_diagnostics(&sql, "postgres", Some(&c));
+        found.first().map(|d| d.rule)
+    };
+    assert_eq!(read("pg_orders"), None);
+    assert_eq!(read("pg_class"), None);
+    assert_eq!(read("pg_trigger"), Some(Rule::UnsupportedSyntax));
+    assert_eq!(
+        read("information_schema.sequences"),
+        Some(Rule::UnsupportedSyntax)
+    );
+    assert_eq!(read("users"), Some(Rule::UnknownTable));
+}
+
+#[test]
+fn common_types_have_the_same_sql_type_in_every_dialect() {
+    let cases = [
+        ("INTEGER", "INT"),
+        ("INT", "INT"),
+        ("INT4", "INT"),
+        ("BIGINT", "BIGINT"),
+        ("SMALLINT", "SMALLINT"),
+        ("TEXT", "TEXT"),
+        ("BOOLEAN", "BOOLEAN"),
+        ("BOOL", "BOOLEAN"),
+        ("UUID", "UUID"),
+        ("DATE", "DATE"),
+        ("BYTEA", "VARBINARY"),
+        ("JSON", "JSON"),
+        ("JSONB", "JSONB"),
+        ("REAL", "FLOAT"),
+        ("DOUBLE PRECISION", "DOUBLE"),
+        ("VARCHAR", "VARCHAR"),
+        ("CHAR", "CHAR"),
+        ("VARCHAR(20)", "VARCHAR(20)"),
+        ("TIMESTAMP", "TIMESTAMP"),
+    ];
+    for dialect in [
+        "postgres",
+        "mysql",
+        "sqlite",
+        "duckdb",
+        "clickhouse",
+        "bigquery",
+    ] {
+        for (sql, expected) in cases {
+            let schema = load(&format!("CREATE TABLE t (a {sql})"), dialect);
+            let typed = columns(&schema, dialect, "t").and_then(|c| c[0].sql_type.clone());
+            let want = match (dialect, sql) {
+                ("mysql", "TIMESTAMP") => Some("TIMESTAMPTZ"),
+                ("mysql", "REAL") => Some("DOUBLE"),
+                _ => Some(expected),
+            };
+            assert_eq!(typed.as_deref(), want, "{sql} in {dialect}");
+        }
+    }
+    for (dialect, array) in [
+        ("postgres", "TEXT[]"),
+        ("sqlite", "TEXT[]"),
+        ("duckdb", "TEXT[]"),
+        ("clickhouse", "Array(String)"),
+        ("bigquery", "ARRAY<STRING>"),
+    ] {
+        let schema = load(&format!("CREATE TABLE t (a {array})"), dialect);
+        let typed = columns(&schema, dialect, "t").and_then(|c| c[0].sql_type.clone());
+        assert_eq!(
+            typed.as_deref(),
+            Some("ARRAY<TEXT>"),
+            "{array} in {dialect}"
+        );
+    }
+}
+
+#[test]
+fn statements_on_one_table_change_it_as_before() {
+    let c = pg("CREATE TABLE t (id int PRIMARY KEY, a int, b int);
+        CREATE TABLE p (id int); CREATE TABLE ch () INHERITS (p);
+        CREATE VIEW v0 AS SELECT * FROM t;
+        CREATE VIEW w AS SELECT id FROM t;
+        CREATE UNIQUE INDEX on_view ON w (id);
+        CREATE TRIGGER on_view BEFORE INSERT ON w FOR EACH ROW EXECUTE FUNCTION f();
+        ALTER TABLE t ADD COLUMN c int;
+        ALTER TABLE t ADD COLUMN c text;
+        ALTER TABLE t ADD COLUMN r int REFERENCES t;
+        ALTER TABLE t ADD CONSTRAINT u UNIQUE (a, b);
+        ALTER TABLE t ADD CONSTRAINT x UNIQUE (lower(b::text));
+        ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES t (id);
+        ALTER TABLE t ADD CONSTRAINT g FOREIGN KEY (b) REFERENCES missing (id);
+        ALTER TABLE t ADD COLUMN m int, ADD CONSTRAINT h FOREIGN KEY (m) REFERENCES t (id);
+        ALTER TABLE t ADD COLUMN n int, ADD CONSTRAINT i FOREIGN KEY (n) REFERENCES missing (id);
+        ALTER TABLE t ADD CONSTRAINT k1 CHECK (b IS NOT NULL);
+        ALTER TABLE t ADD CONSTRAINT k2 CHECK (a > 0);
+        ALTER TABLE t ADD CONSTRAINT k3 CHECK (a IS NOT NULL OR c IS NOT NULL);
+        CREATE TRIGGER g1 BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();
+        DROP TRIGGER g1 ON t;
+        DROP TRIGGER g1 ON t;
+        ALTER TABLE p ADD COLUMN b int;
+        ALTER TABLE ONLY p ADD COLUMN only_p int;
+        ALTER TABLE w ADD COLUMN z int;
+        DROP TABLE ch;
+        CREATE VIEW v1 AS SELECT * FROM t;
+        CREATE VIEW v2 AS SELECT * FROM p;");
+    assert_eq!(
+        cols(&c, "t"),
+        ["id:INT", "a:INT", "b:INT", "c:INT", "r:INT", "m:INT", "n:INT"]
+    );
+    assert_eq!(table(&c, "v0").unwrap().len(), 3);
+    assert_eq!(table(&c, "v1").unwrap().len(), 7);
+    let joins: Vec<_> = c
+        .joins_with_prefix("t", "", 10)
+        .into_iter()
+        .map(|join| (join.table.name, join.pairs))
+        .collect();
+    assert_eq!(
+        joins,
+        [
+            ("t", vec![("id", "r")]),
+            ("t", vec![("id", "a")]),
+            ("t", vec![("id", "m")]),
+            ("t", vec![("r", "id")]),
+            ("t", vec![("a", "id")]),
+            ("t", vec![("m", "id")])
+        ]
+    );
+    let (_, written) =
+        analyze_with_diagnostics("INSERT INTO t (id) VALUES (NULL)", "postgres", Some(&c));
+    assert!(written.iter().any(|d| d.rule == Rule::NullWrite));
+    assert_eq!(
+        not_null(&table(&c, "t").unwrap()),
+        [true, false, false, false, false, false, false]
+    );
+    let coalesced = analyze_select(
+        "SELECT b, COALESCE(a, c), COALESCE(a, n) FROM t",
+        "postgres",
+        Some(&c),
+    )
+    .unwrap();
+    assert_eq!(not_null(&coalesced), [true, true, false]);
+    let unproven = |on: &str| {
+        let sql = format!("SELECT SUM(p.id) FROM p JOIN t ON {on}");
+        let (_, found) = analyze_with_diagnostics(&sql, "postgres", Some(&c));
+        found.iter().any(|d| d.rule == Rule::UnprovenJoin)
+    };
+    assert!(unproven("t.a = p.id"));
+    assert!(!unproven("t.a = p.id AND t.b = p.b"));
+    assert_eq!(cols(&c, "p"), ["id:INT", "b:INT", "only_p:INT"]);
+    assert_eq!(table(&c, "v2").unwrap().len(), 3);
+    assert!(table(&c, "w").is_none() && defines(&c, "w") && !defines(&c, "ch"));
+
+    let c = load(
+        "CREATE TABLE t (id INT, a INT);
+        CREATE TRIGGER g1 BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1;
+        CREATE TRIGGER g2 BEFORE UPDATE ON t FOR EACH ROW SET NEW.a = 1;
+        ALTER TABLE t ADD COLUMN b INT AFTER id;
+        ALTER TABLE t ADD COLUMN c INT AFTER missing;
+        ALTER TABLE t ADD COLUMN d INT FIRST;
+        DROP TRIGGER g1;",
+        "mysql",
+    );
+    let columns = columns(&c, "mysql", "t").unwrap();
+    assert_eq!(spelled(&columns), ["d:INT", "id:INT", "b:INT", "a:INT"]);
+    let returned = |sql: &str| not_null(&analyze_select(sql, "mysql", Some(&c)).unwrap());
+    assert_eq!(returned("INSERT INTO t (a) VALUES (1) RETURNING a"), [true]);
+    assert_eq!(
+        returned("UPDATE t SET a = 1 WHERE id = 1 RETURNING a"),
+        [false]
+    );
 }

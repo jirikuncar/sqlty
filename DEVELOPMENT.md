@@ -160,6 +160,14 @@ A release publishes the wheels and binaries `main` built from the same inputs (t
 `Release` workflow finds them by a hash of those inputs), and builds them only when
 `main` never did.
 
+`sqlty-rules`, `sqlty-sql`, `sqlty-config` and `sqlty-cli` are publishable to crates.io,
+with `sqlty-python`, `sqlty-format`, `sqlty-project` and `sqlty-lsp`, which `sqlty-cli` needs
+and which describe themselves as internal with no stability promise. The `Rust` job runs
+`cargo package` on them, which builds each from its packaged files alone.
+`sqlty-rules/pages` links to `docs/reference/rules` and `sqlty-cli/skills` to `skills`, so
+the packages ship the rule pages and the Agent Skills; a checkout without symlinks, as on
+Windows, builds from the repository's directories instead.
+
 ### Tests against the databases
 
 The queries of the Markdown tests also run on real databases, and the result columns
@@ -330,6 +338,7 @@ rust/
     │   │                # completion, hover), catalog/ (schemas, name index), ddl.rs
     │   └── rules/       # Inference rules (*.inference.toml), compiled by build.rs
     ├── sqlty-rules/     # Lint rule registry, generated from docs/reference/rules/*.md
+    ├── sqlty-config/    # The sqlty table, read and validated without a Python parser
     ├── sqlty-python/    # Python source: ruff parser, rewriter, checker, fixer, row types
     ├── sqlty-format/    # sqlty format: query strings laid out by sqruff
     ├── sqlty-project/   # A project read from disk: settings, helpers, checks

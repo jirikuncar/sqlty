@@ -27,6 +27,10 @@ the issue it fixes. Flag files that should not be in the diff (build output,
 
 ## 2. Read
 
+For each `Any`, `any` or `cast` the diff adds, try the real type (`object`, `unknown`, a
+`Protocol`, a type parameter) and run the type checkers; report the ones that pass
+(REVIEW.md "No `Any`").
+
 Read each changed function whole, with its callers and the other hosts of the same
 behavior (`sqlty-cli`, `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty-ffi` and `go/`, `editors/vscode`). A diff hides the code it did not touch but should have.
 Read the same functions at `$base` too: does the change fit their structure or bend it

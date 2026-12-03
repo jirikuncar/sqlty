@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, final
+from typing import final
 
 from sqlty._lint import Diagnostic
 
@@ -339,8 +339,10 @@ TOOL_KEYS: tuple[str, ...]
 DISCOVERY_KEYS: tuple[str, ...]
 FUNCTION_KEYS: tuple[str, ...]
 
-def validate_config(table: dict[str, Any], source: str) -> tuple[dict[str, Any], list[str]]: ...
+def validate_config(
+    table: dict[str, object], source: str
+) -> tuple[dict[str, object], list[str]]: ...
 def driver_types(driver: str, dialect: str) -> list[tuple[str, str]]: ...
-def find_config(directory: Path) -> tuple[dict[str, Any], list[str], Path] | None: ...
+def find_config(directory: Path) -> tuple[dict[str, object], list[str], Path] | None: ...
 
 DEFAULT_EXCLUDE: list[str]

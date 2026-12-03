@@ -284,11 +284,15 @@ e = SQL[Number]("--sql\nSELECT NULL AS x")
 
 A placeholder echoed into the result can be NULL, since a caller may bind `None`.
 A helper call that passes a value whose type excludes `None` makes it non-null
-for that call; `None`, an optional or an unknown argument keeps it nullable.
+for that call; `None`, an optional or an unknown argument keeps it nullable. The driver
+calls here return tuples, which `tuple-rows` would report.
 
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
+
+[tool.sqlty.rules]
+tuple-rows = "ignore"
 ```
 
 `schema.sql`:

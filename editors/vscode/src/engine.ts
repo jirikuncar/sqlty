@@ -1,4 +1,4 @@
-import { type Request } from "@sqlty/wasm";
+import type { Failure } from "@sqlty/wasm";
 import { load } from "@sqlty/wasm/engine";
 import * as vscode from "vscode";
 
@@ -23,14 +23,16 @@ export async function startEngine(
     }
     return projects.get(key)!;
   };
-  const ask = async (document: vscode.TextDocument, request: Record<string, unknown>) => {
+  const ask = async <T extends object | null>(
+    document: vscode.TextDocument,
+    run: (source: Source) => T | Failure,
+  ): Promise<T | undefined> => {
     const found = await projectOf(document);
     if ("error" in found) {
       output.error(found.error);
       return undefined;
     }
-    const answer = engine({
-      ...request,
+    const answer = run({
       source: document.getText(),
       schema: found.schema,
       dialect: "postgres",
@@ -49,7 +51,7 @@ export async function startEngine(
     if (vscode.languages.match(SELECTOR, document) === 0) {
       return;
     }
-    const answer = await ask(document, { op: "analyze" });
+    const answer = await ask(document, (source) => engine({ ...source, op: "analyze" }));
     diagnostics.set(
       document.uri,
       (answer?.diagnostics ?? []).map((found: Found) => {
@@ -80,7 +82,9 @@ export async function startEngine(
       {
         async provideCompletionItems(document, position) {
           const offset = document.offsetAt(position);
-          const answer = await ask(document, { op: "complete", offset });
+          const answer = await ask(document, (source) =>
+            engine({ ...source, op: "complete", offset }),
+          );
           if (answer == null) {
             return undefined;
           }
@@ -151,10 +155,10 @@ export async function startEngine(
             return [];
           }
           const analyzed = kinds.some((kind) => kind !== FORMAT)
-            ? await ask(document, { op: "analyze" })
+            ? await ask(document, (source) => engine({ ...source, op: "analyze" }))
             : undefined;
           const formatted = kinds.includes(FORMAT)
-            ? await ask(document, { op: "format" })
+            ? await ask(document, (source) => engine({ ...source, op: "format" }))
             : undefined;
           const answers = { ...analyzed, ...formatted };
           const text = document.getText();
@@ -183,7 +187,8 @@ export async function startEngine(
     ),
     vscode.languages.registerHoverProvider(SELECTOR, {
       async provideHover(document, position) {
-        const answer = await ask(document, { op: "hover", offset: document.offsetAt(position) });
+        const offset = document.offsetAt(position);
+        const answer = await ask(document, (source) => engine({ ...source, op: "hover", offset }));
         if (answer == null) {
           return undefined;
         }
@@ -197,10 +202,10 @@ export async function startEngine(
       SELECTOR,
       {
         async provideSignatureHelp(document, position) {
-          const answer = await ask(document, {
-            op: "signature",
-            offset: document.offsetAt(position),
-          });
+          const offset = document.offsetAt(position);
+          const answer = await ask(document, (source) =>
+            engine({ ...source, op: "signature", offset }),
+          );
           if (answer == null) {
             return undefined;
           }
@@ -229,7 +234,16 @@ export async function startEngine(
 
 const FORMAT = "source.format.sqlty";
 
-const WHOLE_FILE: Record<string, [string, string]> = {
+type Source = {
+  source: string;
+  schema: string;
+  dialect: string;
+  settings: Record<string, unknown>;
+  base?: string;
+  file: string;
+};
+
+const WHOLE_FILE: Record<string, [string, "fixed" | "formatted" | "rewritten" | "stripped"]> = {
   "source.fixAll.sqlty": ["sqlty: fix all", "fixed"],
   [FORMAT]: ["sqlty: format", "formatted"],
   "source.rewrite.sqlty": ["sqlty: rewrite", "rewritten"],
@@ -291,6 +305,5 @@ function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnos
 
 export async function loadEngine(extension: vscode.Uri): Promise<Engine> {
   const wasm = vscode.Uri.joinPath(extension, "dist", "sqlty_wasm.wasm");
-  const ask = await load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);
-  return (request) => ask(request as Request);
+  return load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);
 }

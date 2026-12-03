@@ -21,6 +21,8 @@ import { breakingAgainst, checkWorkspace, type Cli, contains, rules } from "./wo
 
 const GLOB = "**/{pyproject.toml,sqlty.toml,Cargo.toml,*.sql}";
 
+const SCRIPTS = ["typescript", "typescriptreact", "javascript", "javascriptreact"];
+
 type Root = {
   folder: vscode.WorkspaceFolder | undefined;
   client?: LanguageClient;
@@ -127,12 +129,14 @@ async function startIn(root: Root): Promise<void> {
     documentSelector: [
       { scheme: "file", language: "python", ...within },
       { scheme: "file", language: "sql", ...within },
+      ...SCRIPTS.map((language) => ({ scheme: "file", language, ...within })),
     ],
     workspaceFolder: root.folder,
     initializationOptions: {
       breaking: settings.breaking,
       completion: settings.completion,
       highlighting: highlighting(settings, server.version),
+      typescript: settings.typescript,
     },
     outputChannel: output,
     synchronize: {
@@ -178,6 +182,7 @@ function readSettings(folder: vscode.WorkspaceFolder | undefined): Settings {
     },
     completion: { enable: config.get<boolean>("completion.enable", true) },
     highlighting: { enable: config.get<boolean>("highlighting.enable", true) },
+    typescript: { targets: config.get("typescript.targets", [{ tag: "sql" }]) },
   };
 }
 

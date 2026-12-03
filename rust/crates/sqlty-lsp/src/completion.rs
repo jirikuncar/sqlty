@@ -6,26 +6,38 @@ use lsp_types::{
 use serde_json::{json, Value};
 use sqlty_python::locate::{self, Queries};
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::tagged::Tags;
 use sqlty_sql::analyzer::{Candidate, CandidateKind};
 
 use crate::text::LineIndex;
-use crate::Document;
+use crate::{CompletionContext, Document};
 
 const LIMIT: usize = 200;
 
+pub(crate) fn queries<'d>(
+    document: &'d Document,
+    tags: &Tags,
+) -> Option<(Queries<'d>, &'d CompletionContext)> {
+    let (checked, context) = document.completion.as_ref()?;
+    let text = &document.text;
+    if !document.python() {
+        return Some((Queries::tagged(text, tags, &context.dialect), context));
+    }
+    let style = ImportStyle::parse(context.import_style.as_deref()).ok()?;
+    let starts = moved(&context.helper_starts, checked, text);
+    Some((Queries::new(text, &style, &starts), context))
+}
+
 pub(crate) fn complete(
     document: &Document,
+    tags: &Tags,
     params: &CompletionParams,
     encoding: &PositionEncodingKind,
     edit_range: bool,
 ) -> Option<Value> {
-    let (checked, context) = document.completion.as_ref()?;
-    let text = &document.text;
-    let index = LineIndex::new(text, encoding);
+    let (queries, context) = queries(document, tags)?;
+    let index = LineIndex::new(&document.text, encoding);
     let offset = index.offset(params.text_document_position.position);
-    let style = ImportStyle::parse(context.import_style.as_deref()).ok()?;
-    let starts = moved(&context.helper_starts, checked, text);
-    let queries = Queries::new(text, &style, &starts);
     let schema = context.schema.as_deref();
     let found = locate::complete(&queries, offset, &context.dialect, schema, LIMIT)?;
     let range = index.range(found.replace.start, found.replace.end);

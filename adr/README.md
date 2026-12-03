@@ -26,3 +26,4 @@ These records hold the decisions the code cannot show: why a limit has its value
 | [0020](0020-playground-browser-behaviour.md) | Playground browser behaviour and its tests | Presentation mode, keyboard handling and popovers work around browser limits; browser tests stub the network and avoid flakes. |
 | [0021](0021-natural-language-queries.md) | Natural-language queries in the playground | The playground's ask feature uses Qwen2.5 Coder models and prompts chosen by `scripts/ask_eval`. |
 | [0022](0022-packaging-release-and-python-api.md) | Packaging, release and the Python API | Package names, build tool versions, release checks and the public Python surface are fixed by what registries and type checkers require. |
+| [0023](0023-explicit-any.md) | Explicit `Any` only where nothing else types it | Type-checked Python and TypeScript spell `Any`/`any` only at the listed sites, each with its reason. |

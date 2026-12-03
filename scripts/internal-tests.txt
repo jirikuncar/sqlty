@@ -5,4 +5,4 @@
 sqlty-cli 3
 sqlty-ext 6
 sqlty-python 40
-sqlty-sql 88
+sqlty-sql 75
