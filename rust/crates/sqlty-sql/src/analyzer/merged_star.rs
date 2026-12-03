@@ -2,7 +2,7 @@ use rustc_hash::FxHashMap;
 use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::fold;
-use crate::MAX_COLUMNS;
+use crate::column::MAX_COLUMNS;
 
 use super::dialect::SqlDialect;
 
