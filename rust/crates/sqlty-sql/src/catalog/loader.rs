@@ -23,8 +23,8 @@ use super::state::{
     RawReturn, RawTable, RawUnique, Rel, Taint, TypeDef, MAX_RETRIED, MAX_SCHEMA_COLUMNS,
     MAX_WRITTEN,
 };
+use crate::column::MAX_COLUMNS;
 use crate::column::{Column, Nullability};
-use crate::MAX_COLUMNS;
 
 impl Loader {
     pub(super) fn change_table(&mut self, key: String, change: impl FnOnce(&mut RawTable)) {
