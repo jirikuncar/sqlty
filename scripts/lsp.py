@@ -33,7 +33,7 @@ IDLE_SECONDS = 4 * 3600
 VERSION = Path(__file__).stat().st_mtime_ns
 TIMEOUT = 300
 MAX_LINES = 120
-HOOK_SECONDS = 20
+HOOK_SECONDS = 5
 HOOK_LINES = 60
 GOPLS = "v0.24.0"
 
@@ -222,7 +222,9 @@ class Server:
                 if line.lower().startswith(b"content-length:"):
                     length = int(line.split(b":")[1])
             if not line:
-                for future in self.pending.values():
+                with self.lock:
+                    pending, self.pending = list(self.pending.values()), {}
+                for future in pending:
                     future.set_exception(RuntimeError(f"{self.lang.name} server exited"))
                 return
             self._handle(json.loads(stream.read(length)))
@@ -667,7 +669,9 @@ def handle(workspace: Workspace, argv: list[str], cwd: str) -> tuple[int, str]:
             "callees": lambda s: _calls(s, "outgoing"),
             "hover": command_hover,
         }[args.command]
-        out = run(symbols) if symbols else [f"no symbol {args.target}"]
+        if not symbols:
+            return 1, "\n".join([f"no symbol {args.target}", *(f"error: {e}" for e in errors)])
+        out = run(symbols)
     return (0 if out else 1), "\n".join([*out, *(f"error: {e}" for e in errors)]).strip()
 
 
@@ -726,7 +730,7 @@ def serve() -> None:
 
 
 def ask(argv: list[str], timeout: float | None = None, spawn: bool = True) -> tuple[int, str]:
-    spawned = not spawn
+    spawned = restart = False
     for _ in range(300):
         try:
             with socket.socket(socket.AF_UNIX) as client:
@@ -739,13 +743,13 @@ def ask(argv: list[str], timeout: float | None = None, spawn: bool = True) -> tu
                 reply = json.loads(b"".join(iter(lambda: client.recv(65536), b"")))
             if reply.get("stopped") and argv != ["stop"]:
                 SOCKET.unlink(missing_ok=True)
-                spawned = False
+                spawned, restart = False, True
                 continue
             return reply["code"], reply["out"]
         except FileNotFoundError, ConnectionRefusedError:
             if argv == ["stop"]:
                 return 0, ""
-            if not spawn:
+            if not (spawn or restart):
                 return 1, ""
             if not spawned:
                 spawned = True
@@ -774,9 +778,9 @@ SYMBOL = re.compile(
     r"(?P<keyword>fn|def|class|struct|enum|trait|impl|type|func|interface|const|static|mod|function)?\s*"
     r"(?:\\s\+|\\s\*)?(?P<name>[A-Za-z_][A-Za-z0-9_]{2,})(?:\\b)?\s*(?:\\\(|\()?$"
 )
-TEXT_ONLY = re.compile(
-    r"\.(md|txt|toml|json|ya?ml|sql|snap|lock|html|css)\b|(^|/)(docs|adr|plans)(/|$)"
-)
+SOURCE_SUFFIXES = {".rs", ".py", ".pyi", ".go", ".ts", ".js", ".mjs"}
+SOURCE_FILTER = re.compile(r"[.{,](rs|py|pyi|go|ts|js|mjs|rust|python)\b")
+NOT_SOURCE = {"docs", "adr", "plans", "target", "node_modules", ".venv", ".git"}
 KEYWORDS = {"fn", "def", "class", "struct", "enum", "trait", "impl", "type", "func", "interface"}
 KEYWORDS |= {
     "const",
@@ -807,19 +811,36 @@ VALUE_OPTIONS = {
 }
 
 
-def _symbol_search(pattern: str, paths: list[str], filters: list[str]) -> tuple[str, str] | None:
-    match = SYMBOL.match(pattern.strip())
-    scope = filters or paths
+def _source(raw: str, cwd: Path) -> bool:
+    if Path(raw).suffix:
+        return Path(raw).suffix in SOURCE_SUFFIXES and _source(str(Path(raw).parent), cwd)
+    path = (cwd / Path(re.split(r"[*?\[{]", raw, maxsplit=1)[0]).expanduser()).resolve()
     if (
-        not match
-        or match["name"] in KEYWORDS
-        or (scope and all(TEXT_ONLY.search(t) for t in scope))
+        not path.is_dir()
+        or not path.is_relative_to(ROOT)
+        or NOT_SOURCE & set(path.relative_to(ROOT).parts)
     ):
+        return False
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", str(path)], cwd=ROOT, capture_output=True
+    )
+    return any(Path(f).suffix in SOURCE_SUFFIXES for f in listed.stdout.decode().split("\0"))
+
+
+def _symbol_search(
+    pattern: str, paths: list[str], filters: list[str], cwd: Path
+) -> tuple[str, str] | None:
+    match = SYMBOL.match(pattern.strip())
+    if not match or match["name"] in KEYWORDS:
+        return None
+    if filters and not any(SOURCE_FILTER.search(f) for f in filters):
+        return None
+    if not any(_source(p, cwd) for p in paths or ["."]):
         return None
     return ("def" if match["keyword"] else "refs"), match["name"]
 
 
-def _shell_greps(command: str) -> Iterator[tuple[str, list[str], list[str]]]:
+def _shell_greps(command: str, cwd: Path) -> Iterator[tuple[str, list[str], list[str], Path]]:
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
@@ -827,13 +848,15 @@ def _shell_greps(command: str) -> Iterator[tuple[str, list[str], list[str]]]:
     except ValueError:
         return
     segment: list[str] = []
-    redirect = False
+    redirect = piped = False
     for word in words:
         if redirect:
             redirect = False
         elif set(word) <= set(";|&()\n"):
-            yield from _one_grep(segment)
-            segment = []
+            if segment[:1] == ["cd"] and len(segment) == 2:
+                cwd = cwd / Path(segment[1]).expanduser()
+            yield from ((*found, cwd) for found in _one_grep(segment, piped))
+            segment, piped = [], word == "|"
         elif set(word) <= set("<>&"):
             redirect = True
             if segment and segment[-1].isdigit():
@@ -842,7 +865,7 @@ def _shell_greps(command: str) -> Iterator[tuple[str, list[str], list[str]]]:
             segment.append(word)
 
 
-def _one_grep(words: list[str]) -> Iterator[tuple[str, list[str], list[str]]]:
+def _one_grep(words: list[str], piped: bool) -> Iterator[tuple[str, list[str], list[str]]]:
     if words[:2] == ["git", "grep"]:
         words, recursive = words[1:], True
     elif words and Path(words[0]).name in GREPS:
@@ -877,19 +900,20 @@ def _one_grep(words: list[str]) -> Iterator[tuple[str, list[str], list[str]]]:
             pattern = word
         else:
             paths.append(word)
-    if pattern and (recursive or paths):
+    if pattern and (paths or (recursive and not piped)):
         yield pattern, paths, filters
 
 
 def hook() -> int:
     event = json.load(sys.stdin)
     tool, given = event.get("tool_name"), event.get("tool_input", {})
+    cwd = Path(event.get("cwd") or os.getcwd())
     if tool == "Grep":
         path = given.get("path") or ""
         filters = [f for f in (given.get("glob"), given.get("type") and f".{given['type']}") if f]
-        searches = [(given.get("pattern", ""), [path] if path else [], filters)]
+        searches = [(given.get("pattern", ""), [path] if path else [], filters, cwd)]
     elif tool == "Bash":
-        searches = list(_shell_greps(given.get("command", "")))
+        searches = list(_shell_greps(given.get("command", ""), cwd))
     else:
         return 0
     lookups = [found for search in searches if (found := _symbol_search(*search))]
@@ -906,6 +930,8 @@ def hook() -> int:
     except OSError:
         code, out = 1, ""
     lines = out.splitlines()
+    if out.startswith("no symbol"):
+        return 0
     if code == 0 and lines:
         shown = "\n".join(lines[:HOOK_LINES])
         more = f"\n... {len(lines) - HOOK_LINES} more lines" if len(lines) > HOOK_LINES else ""

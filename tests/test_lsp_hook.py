@@ -8,11 +8,12 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "lsp.py"
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "lsp.py"
 
 
 def _hook(tool_input: dict[str, str], cache: Path, tool: str = "Bash") -> str | None:
-    event = {"session_id": "s", "tool_name": tool, "tool_input": tool_input}
+    event = {"session_id": "s", "cwd": str(ROOT), "tool_name": tool, "tool_input": tool_input}
     done = subprocess.run(
         [sys.executable, str(SCRIPT), "hook"],
         input=json.dumps(event),
@@ -57,6 +58,11 @@ def test_a_symbol_search_in_source_is_sent_to_the_language_servers(
     ("Bash", {"command": "grep -n analyze_query docs/reference/cli.md"}),
     ("Bash", {"command": "ls rust/crates"}),
     ("Bash", {"command": "grep -n '^func ' go/analyzer/*.go"}),
+    ("Bash", {"command": "cargo test -p sqlty-sql 2>&1 | rg -n panicked"}),
+    ("Bash", {"command": "grep -n panicked /tmp/out.log"}),
+    ("Bash", {"command": "rg -n Statement ~/.cargo/registry/src/"}),
+    ("Bash", {"command": "grep -rn dialect tests/mdtest"}),
+    ("Grep", {"pattern": "Statement", "glob": "*.{md,txt}"}),
     ("Bash", {"command": "grep -rn mdtest rust --include=Cargo.toml"}),
 ])
 # fmt: on
@@ -68,3 +74,8 @@ def test_a_repeated_symbol_search_passes(tmp_path: Path) -> None:
     search = {"command": "rg -n analyze_select rust"}
     assert _hook(search, tmp_path) is not None
     assert _hook(search, tmp_path) is None
+
+
+def test_a_name_no_server_knows_is_not_found() -> None:
+    done = subprocess.run([sys.executable, str(SCRIPT), "def", "path/nowhere.txt:zz"], capture_output=True, text=True)
+    assert done.returncode == 1
