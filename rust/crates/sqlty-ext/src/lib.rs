@@ -228,7 +228,7 @@ fn load_schema(
                     Some(handle) => (
                         other,
                         handle.dialect,
-                        (!handle.absent).then(|| handle.loaded.schema.clone()),
+                        (!handle.absent).then(|| Arc::clone(&handle.loaded.schema)),
                     ),
                     None => (other, dialect, None),
                 })
@@ -260,7 +260,7 @@ fn schema<S: AsRef<str> + Send + Sync + 'static>(
     arg: Option<SchemaArg<S>>,
     dialect: &str,
 ) -> Option<analyzer::Schema> {
-    Some(arg?.loaded(dialect).schema.clone())
+    Some(Arc::clone(&arg?.loaded(dialect).schema))
 }
 
 fn schema_for<S: AsRef<str> + Send + Sync + 'static>(
@@ -1591,7 +1591,7 @@ impl ModuleChecker<'_> {
         module: Option<&str>,
         suppress: bool,
     ) -> ModuleFound {
-        use sqlty_python::{check, rows};
+        use sqlty_python::rows;
         let helpers = self.config.index.as_deref();
         let parsed = parsed_module(source, version, name, helpers);
         let settings = rows::Settings {
@@ -1601,32 +1601,16 @@ impl ModuleChecker<'_> {
             module,
             coerce: &self.config.coerce,
         };
-        let dialect = self.config.dialect;
-        let lint = |text: &str| {
-            sqlty_format::lint_source(text, dialect, &self.options.style)
-                .into_iter()
-                .map(|found| check::Lint {
-                    message: format!("{}: {}", found.code, found.message),
-                    span: found.span,
-                    query_start: found.query_start,
-                })
-                .collect()
-        };
-        let run = check::Run {
+        let pipeline = sqlty_format::pipeline::Pipeline {
             settings: &settings,
+            dialect: self.config.dialect,
             has_schema: self.has_schema,
-            lint: &lint,
             helpers,
             variants: self.config.variants,
         };
-        let mut found = check::module(source, parsed.as_ref(), &run);
+        let mut found = sqlty_format::pipeline::check_module(source, parsed.as_ref(), &pipeline);
         if suppress {
-            let ignores = match &parsed {
-                Some(parsed) => sqlty_python::suppress::ignores(parsed),
-                None => sqlty_python::suppress::unparsed_ignores(source),
-            };
-            found.diagnostics =
-                sqlty_python::suppress::apply(&ignores, found.diagnostics, &self.rules);
+            found = sqlty_format::pipeline::suppressed(source, parsed.as_ref(), found, &self.rules);
         }
         let mut needed: Vec<FieldKey> = found.needed.into_iter().collect();
         needed.sort();

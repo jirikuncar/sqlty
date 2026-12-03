@@ -100,8 +100,16 @@ fn ignored_rules_and_comments_drop_diagnostics() {
     let cr = "SET lock_timeout = '1s';\r-- sqlty: ignore[missing-concurrently]\nSELECT 1;\nCREATE INDEX i ON users (bio);";
     let found = check_migrations(BASELINE, &[cr], &rules(&[]));
     assert_eq!(found[0].len(), 1, "{found:?}");
-    assert_eq!(found[0][0].line, 3, "{found:?}");
+    assert_eq!(found[0][0].line, 4, "{found:?}");
     let block = "SET lock_timeout = '1s';\n-- sqlty: ignore[missing-concurrently]\n/* why */\nCREATE INDEX i\nON users (bio);";
     let found = check_migrations(BASELINE, &[block], &rules(&[("unused-ignore", "error")]));
     assert!(found[0].is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_bare_carriage_return_ends_a_line() {
+    let sql = "SET lock_timeout = '1s';\r\rCREATE INDEX i ON users (bio);\r";
+    let found = check_migrations(BASELINE, &[sql], &rules(&[]));
+    assert_eq!(found[0].len(), 1, "{found:?}");
+    assert_eq!(found[0][0].line, 3, "{found:?}");
 }

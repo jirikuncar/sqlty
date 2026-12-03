@@ -1,8 +1,7 @@
 //! Generic row types with their type arguments applied: `SQL[Row[int]]` for `class Row[T]`.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use regex::Regex;
 use ruff_python_ast::visitor::transformer::{walk_expr, Transformer};
 use ruff_python_ast::Expr;
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -10,16 +9,8 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 use super::info::{Annotation, TypeInfo};
 use super::pydantic::Known;
 use super::symbols::ModuleTypes;
+use crate::chars::opens_word;
 use crate::unparse::unparse;
-
-pub(crate) fn is_word(c: char) -> bool {
-    opens_word(c.encode_utf8(&mut [0; 4]))
-}
-
-fn opens_word(text: &str) -> bool {
-    static WORD: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^[\p{L}\p{N}_]"));
-    WORD.is_match(text)
-}
 
 fn replace_words(text: &str, params: &[String], with: impl Fn(&str) -> String) -> String {
     let boundary = |at: usize| {

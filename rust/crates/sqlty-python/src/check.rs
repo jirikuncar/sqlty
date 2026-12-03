@@ -16,23 +16,22 @@ use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::placeholders::percent_placeholders_in;
 
 use crate::analyses::Analyses;
-use crate::arg_types::Project;
 use crate::calls::{helper_calls_in, is_marked, Call};
-use crate::checker::{self, Diagnostic};
+use crate::chars::is_word;
+use crate::checker;
+use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
-use crate::rewriter::ImportStyle;
-use crate::rows::Reported;
+use crate::options::{may_wrap, ImportStyle};
 use crate::rows::{
-    alias_target, row_queries, row_shape, value_diagnostics, Check, Found, RowQuery, RowShape,
-    Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
-use crate::types::generic::is_word;
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
@@ -149,14 +148,6 @@ fn may_need_lexing(text: &str, wrapper: &str) -> bool {
         sqlty_sql::regex(&format!("(?i)-{gap}-{gap}s{gap}q{gap}l"))
     });
     text.contains(&format!("{wrapper}[")) || text.contains("UNTYPED") || MARKER.is_match(text)
-}
-
-pub(crate) fn may_wrap(text: &str, import_line: &str) -> bool {
-    let name = import_line
-        .trim()
-        .strip_prefix("from sqlty import SQL as ")
-        .map_or("SQL", str::trim);
-    text.contains(name)
 }
 
 fn names_params(text: &str, wrapper: &str) -> bool {
@@ -1428,47 +1419,35 @@ fn named_as_wrapper(calls: Vec<(usize, String)>, wrapper: &str) -> Vec<usize> {
         .collect()
 }
 
-/// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
-/// line.
-pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
-    static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
-        sqlty_sql::regex(
-            r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
-        )
-    });
-    let settings = run.settings;
-    let analyses = Analyses::new(settings.options);
-    let (options, rules) = (settings.options, settings.rules);
-    let facts = ModuleFacts::new(source);
-    let text = &*source.text;
-    let wrapper = options.style.wrapper_name.as_str();
-    let import_line = options.style.import_line.as_str();
-    let scan = std::cell::OnceCell::new();
-    let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
+static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+    sqlty_sql::regex(
+        r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
+    )
+});
 
-    let mut base = Vec::new();
-    if may_need_lexing(text, wrapper) {
-        let any_calls = any_calls_in(&facts, &options.style);
-        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
-        checker::add_fix_imports(scanned(), text, options, &mut base);
-    }
+type TupleRow = (usize, String, &'static str, Span);
 
-    let types = std::cell::OnceCell::new();
-    let types = || -> &dyn crate::arg_types::ArgTypes {
-        types.get_or_init(|| {
-            facts.arg_types(run.helpers.map(|helpers| Project {
-                helpers,
-                module: run.settings.module,
-            }))
+fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
+    tuple_rows
+        .into_iter()
+        .filter_map(|(line, class, driver, span)| {
+            reported(
+                Rule::TupleRows,
+                tuple_rows_message(&class, driver),
+                line,
+                span,
+                run,
+            )
         })
-    };
-    let mut found = helper_calls_in(
-        &facts,
-        run.helpers,
-        run.settings.module,
-        run.variants,
-        &types,
-    );
+        .collect()
+}
+
+fn driver_calls_in<'a, 't>(
+    source: &'a Source,
+    facts: &ModuleFacts<'a>,
+    types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+) -> (Vec<Call<'a>>, Vec<TupleRow>) {
+    let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
     if drivers::may_hold(text) {
@@ -1527,11 +1506,15 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             });
         }
     }
+    (driver_calls, tuple_rows)
+}
+
+fn drop_params_read_by_drivers(found: &mut [Call<'_>], driver_calls: &[Call<'_>]) {
     let by_driver: HashSet<(usize, usize)> = driver_calls
         .iter()
         .filter_map(|call| call.query_span)
         .collect();
-    for call in &mut found {
+    for call in found {
         if call
             .query_span
             .is_some_and(|span| by_driver.contains(&span))
@@ -1539,7 +1522,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             call.params = None;
         }
     }
-    let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
+}
+
+fn split_variants<'a>(found: Vec<Call<'a>>) -> (Vec<Call<'a>>, Vec<Call<'a>>) {
     let (branched, mut found): (Vec<Call<'_>>, Vec<Call<'_>>) =
         found.into_iter().partition(|call| call.variants.len() > 1);
     let variants = branched.iter().flat_map(|call| {
@@ -1558,12 +1543,14 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         })
         .collect();
     found.extend(variants);
-    base.retain(|diagnostic| {
-        !(diagnostic.rule == Rule::StaleRewrite && typed.contains(&diagnostic.line))
-    });
+    (branched, found)
+}
+
+fn push_sqruff(base: &mut Vec<Diagnostic>, source: &Source, run: &Run<'_>) {
+    let rules = run.settings.rules;
     if rules.is_enabled(Rule::Sqruff) {
         let severity = rules.severity(Rule::Sqruff);
-        base.extend((run.lint)(text).into_iter().map(|lint| Diagnostic {
+        base.extend((run.lint)(&source.text).into_iter().map(|lint| Diagnostic {
             rule: Rule::Sqruff,
             message: lint.message,
             severity,
@@ -1573,6 +1560,84 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             related: Vec::new(),
         }));
     }
+}
+
+fn named_rows(found: &[Call<'_>], rows: &[Option<String>], analyses: &Analyses) -> Vec<RowQuery> {
+    found
+        .iter()
+        .filter(|call| call.query.is_some())
+        .zip(rows)
+        .filter_map(|(call, row)| {
+            let (node, row) = (call.row?, row.as_ref().filter(|row| !row.is_empty())?);
+            Some((
+                call.line,
+                row.clone(),
+                analyses.bind(call.query.as_deref(), call.params.as_deref()),
+                (node.start().to_usize(), node.end().to_usize()),
+            ))
+        })
+        .collect()
+}
+
+fn check_module(mut module: Module<'_, '_>) -> Found {
+    module.unchecked_queries();
+    module.check_params();
+    module.declared_params();
+    module.ctx.typeddict_inheritance();
+    module.select_star();
+    module.unparsed();
+    module.names();
+    let bound = module.bound_params();
+    module.ctx.structural(&bound);
+    module.ctx.aliases();
+    module.values();
+    module.ctx.finish()
+}
+
+/// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
+/// line.
+pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
+    let settings = run.settings;
+    let analyses = Analyses::new(settings.options);
+    let (options, rules) = (settings.options, settings.rules);
+    let facts = ModuleFacts::new(source);
+    let text = &*source.text;
+    let wrapper = options.style.wrapper_name.as_str();
+    let import_line = options.style.import_line.as_str();
+    let scan = std::cell::OnceCell::new();
+    let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
+
+    let mut base = Vec::new();
+    if may_need_lexing(text, wrapper) {
+        let any_calls = any_calls_in(&facts, &options.style);
+        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
+        checker::add_fix_imports(scanned(), text, options, &mut base);
+    }
+
+    let types = std::cell::OnceCell::new();
+    let types = || -> &dyn crate::arg_types::ArgTypes {
+        types.get_or_init(|| {
+            facts.arg_types(run.helpers.map(|helpers| Project {
+                helpers,
+                module: run.settings.module,
+            }))
+        })
+    };
+    let mut found = helper_calls_in(
+        &facts,
+        run.helpers,
+        run.settings.module,
+        run.variants,
+        &types,
+    );
+    let (driver_calls, tuple_rows) = driver_calls_in(source, &facts, &types);
+    drop_params_read_by_drivers(&mut found, &driver_calls);
+    let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
+    let (branched, found) = split_variants(found);
+    base.retain(|diagnostic| {
+        !(diagnostic.rule == Rule::StaleRewrite && typed.contains(&diagnostic.line))
+    });
+    push_sqruff(&mut base, source, run);
     let queries: Vec<RowQuery> = if may_wrap(text, import_line) {
         row_queries(scanned())
     } else {
@@ -1592,44 +1657,20 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     if queries.is_empty() && found.is_empty() && driver_calls.is_empty() && declared.is_empty() {
         return out;
     }
-    let tuple_rows: Vec<Reported> = tuple_rows
-        .into_iter()
-        .filter_map(|(line, class, driver, span)| {
-            reported(
-                Rule::TupleRows,
-                tuple_rows_message(&class, driver),
-                line,
-                span,
-                run,
-            )
-        })
-        .collect();
+    let tuple_rows = tuple_rows_reported(tuple_rows, run);
 
     let rows: Vec<Option<String>> = found
         .iter()
         .filter(|call| call.query.is_some())
         .map(|call| call.row.map(|row| unparse(row, text)))
         .collect();
-    let named: Vec<RowQuery> = found
-        .iter()
-        .filter(|call| call.query.is_some())
-        .zip(&rows)
-        .filter_map(|(call, row)| {
-            let (node, row) = (call.row?, row.as_ref().filter(|row| !row.is_empty())?);
-            Some((
-                call.line,
-                row.clone(),
-                analyses.bind(call.query.as_deref(), call.params.as_deref()),
-                (node.start().to_usize(), node.end().to_usize()),
-            ))
-        })
-        .collect();
+    let named = named_rows(&found, &rows, &analyses);
     let names: Vec<String> = declared
         .iter()
         .filter(|call| matches!(call.params, Expr::Name(_) | Expr::Attribute(_)))
         .map(|call| unparse(call.params, text))
         .collect();
-    let mut module = Module {
+    let passes = check_module(Module {
         run,
         ctx: Check::new(source, settings, queries, named, &names, analyses),
         source,
@@ -1639,19 +1680,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         declared,
         rows,
         literals: None,
-    };
-    module.unchecked_queries();
-    module.check_params();
-    module.declared_params();
-    module.ctx.typeddict_inheritance();
-    module.select_star();
-    module.unparsed();
-    module.names();
-    let bound = module.bound_params();
-    module.ctx.structural(&bound);
-    module.ctx.aliases();
-    module.values();
-    let passes = module.ctx.finish();
+    });
     out.diagnostics.extend(passes.diagnostics);
     out.diagnostics.extend(tuple_rows);
     if !branched.is_empty() {

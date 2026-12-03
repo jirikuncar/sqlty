@@ -1,7 +1,6 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use sqlparser::ast::{
     AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
@@ -18,98 +17,24 @@ use crate::values;
 use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
+use super::ast::selects_into;
+use super::column_rules::Explained;
 use super::ctes::CteOrders;
 use super::dialect::SqlDialect;
-use super::dml::{
-    dml_scope, joined_tables, merge_source, returning, selects_into, unmatched_sources,
-};
-use super::explain::Explained;
+use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::is_field_star;
+use super::facts::Facts;
 use super::grouping::grouping_keys;
 use super::json::is_null_literal;
-use super::literals::strip;
 use super::names::{alias_name, column_name, object_name};
-use super::nullability::{Facts, Nullability};
-use super::operators::{common_of, common_type};
 use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
 use super::tenancy::{Carried, TenantSink};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
+use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
-
-pub(super) fn leftmost_select(body: &SetExpr) -> Option<&Select> {
-    match body {
-        SetExpr::Select(select) => Some(select),
-        SetExpr::SetOperation { left, .. } => leftmost_select(left),
-        SetExpr::Query(query) => leftmost_select(&query.body),
-        _ => None,
-    }
-}
-
-/// A result column: name, Python type and SQL type; unknown types are `None`.
-///
-/// `nullability` is kept next to the type, never inside it. Callers decide whether to
-/// spell it (see [`Column::display_type`]); only [`Nullability::Nullable`] makes a type optional.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Column {
-    /// The result column's name, as PostgreSQL names it (`?column?` for an unnamed expression).
-    pub name: String,
-    /// The Python type, e.g. `int` or `list[str]`; `None` when it is not known.
-    pub python_type: Option<String>,
-    /// The canonical SQL type, e.g. `BIGINT`; `None` for a constant or an unknown type.
-    pub sql_type: Option<String>,
-    /// Whether the column can be NULL.
-    pub nullability: Nullability,
-    /// The shape of the JSON value the column holds, when the query spells it out.
-    pub json: Option<JsonShape>,
-    pub(crate) values: Option<Arc<[values::Value]>>,
-    pub(crate) null: bool,
-}
-
-impl Column {
-    pub(crate) fn unknown(name: &str) -> Self {
-        Column {
-            name: name.to_string(),
-            python_type: None,
-            sql_type: None,
-            nullability: Nullability::Unknown,
-            json: None,
-            values: None,
-            null: false,
-        }
-    }
-
-    pub(crate) fn nullable(&self) -> bool {
-        self.nullability == Nullability::Nullable
-    }
-
-    pub(super) fn from_typed(name: String, typed: Typed, nullability: Nullability) -> Self {
-        let values = typed.values.clone();
-        let (python_type, sql_type) = typed.into_strings();
-        Column {
-            name,
-            python_type,
-            sql_type,
-            nullability,
-            json: None,
-            values,
-            null: false,
-        }
-    }
-
-    pub(super) fn typed(&self) -> Typed {
-        Typed::with_values(
-            self.python_type.clone(),
-            self.sql_type.clone(),
-            self.values.clone(),
-        )
-    }
-
-    pub(super) fn is_unknown_star(&self) -> bool {
-        self.name == "*" && self.python_type.is_none()
-    }
-}
+use crate::column::{Column, Nullability};
 
 #[derive(Clone)]
 pub(super) struct Analyzer<'a> {
@@ -755,30 +680,10 @@ impl<'a> Analyzer<'a> {
                     }
                     continue;
                 }
-                SelectItem::UnnamedExpr(expr) => {
-                    let mut column = expr;
-                    while let Expr::Nested(inner) = column {
-                        column = inner;
-                    }
-                    let declared = match column {
-                        Expr::Identifier(ident) if self.dialect == SqlDialect::Sqlite => Some(
-                            self.source_column_name(column, scope)
-                                .unwrap_or_else(|| ident.value.clone()),
-                        ),
-                        Expr::CompoundIdentifier(parts) if self.dialect == SqlDialect::Sqlite => {
-                            self.source_column_name(column, scope)
-                                .or_else(|| parts.last().map(|ident| ident.value.clone()))
-                        }
-                        _ => None,
-                    };
-                    match (declared, &texts) {
-                        (Some(name), _) => (expr, name),
-                        (None, Some(texts)) => {
-                            (expr, text_column_name(expr, texts[index], self.dialect))
-                        }
-                        (None, None) => (expr, column_name(expr)),
-                    }
-                }
+                SelectItem::UnnamedExpr(expr) => (
+                    expr,
+                    self.unnamed_item_name(expr, scope, texts.as_deref(), index),
+                ),
                 SelectItem::ExprWithAlias { expr, alias } => {
                     (expr, alias_name(alias, self.dialect))
                 }
@@ -789,20 +694,7 @@ impl<'a> Analyzer<'a> {
                         .map_or_else(|| column_name(expr), |a| alias_name(a, self.dialect)),
                 ),
                 SelectItem::Wildcard(_) => {
-                    if from.is_some_and(<[_]>::is_empty)
-                        && matches!(
-                            self.dialect,
-                            SqlDialect::Postgres
-                                | SqlDialect::MySql
-                                | SqlDialect::Sqlite
-                                | SqlDialect::Other("duckdb")
-                        )
-                    {
-                        self.diag.record(
-                            Rule::RejectedQuery,
-                            "`SELECT *` with no FROM selects no columns",
-                        );
-                    }
+                    self.warn_empty_star(from);
                     columns.extend(self.star(None, scope, from));
                     if let Some(rules) = &mut rules {
                         rules.resize(columns.len(), (None, None));
@@ -829,64 +721,7 @@ impl<'a> Analyzer<'a> {
                     continue;
                 }
             };
-            let explained = self.diag.explained();
-            let mut typed = self.expr(expr, scope)?;
-            if matches!(values::constant(expr), Some(values::Value::Int(_))) {
-                typed = strip(typed, self.dialect);
-            }
-            let sql_type = typed.sql.clone();
-            let known = typed.is_known();
-            let mut values = typed.values.clone();
-            let (mut python_type, _) = typed.into_strings();
-            let converted = self.converted(expr, sql_type.as_deref());
-            if converted.is_some() {
-                python_type = converted.clone();
-                values = None;
-            }
-            if !known && self.diag.enabled() && self.diag.explained() == explained && !is_wild(expr)
-            {
-                self.diag.record(
-                    Rule::UnsupportedSyntax,
-                    format!("expression `{}` is not typed", shorten(&expr.to_string())),
-                );
-            }
-            if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-                self.check_references(expr, scope);
-            }
-            let mut nullability = self.nullability(expr, scope, facts);
-            if nullability != Nullability::NonNull
-                && !facts.cases.is_empty()
-                && facts
-                    .cases()
-                    .all(|case| self.nullability(expr, scope, &case) == Nullability::NonNull)
-            {
-                nullability = Nullability::NonNull;
-            }
-            if self
-                .json_extract(expr, scope)
-                .is_some_and(|value| value.null)
-            {
-                nullability = Nullability::Nullable;
-            }
-            let json = match converted {
-                Some(_) => None,
-                None => self.column_json(expr, sql_type.as_deref(), scope)?,
-            };
-            let null = is_null_literal(expr)
-                || (sql_type
-                    .as_deref()
-                    .and_then(|ty| self.composite_fields(ty))
-                    .is_none()
-                    && self.always_null(expr, scope, facts));
-            columns.push(Column {
-                name,
-                python_type,
-                sql_type: sql_type.map(|ty| ty.to_string()),
-                nullability,
-                json,
-                values,
-                null,
-            });
+            columns.push(self.typed_column(expr, name, scope, facts)?);
             if let Some(rules) = &mut rules {
                 rules.push(self.column_rules(expr, scope));
             }
@@ -904,6 +739,117 @@ impl<'a> Analyzer<'a> {
             explain.borrow_mut().insert(items.as_ptr() as usize, rules);
         }
         Ok(columns)
+    }
+
+    fn unnamed_item_name(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        texts: Option<&[&str]>,
+        index: usize,
+    ) -> String {
+        let mut column = expr;
+        while let Expr::Nested(inner) = column {
+            column = inner;
+        }
+        let declared = match column {
+            Expr::Identifier(ident) if self.dialect == SqlDialect::Sqlite => Some(
+                self.source_column_name(column, scope)
+                    .unwrap_or_else(|| ident.value.clone()),
+            ),
+            Expr::CompoundIdentifier(parts) if self.dialect == SqlDialect::Sqlite => self
+                .source_column_name(column, scope)
+                .or_else(|| parts.last().map(|ident| ident.value.clone())),
+            _ => None,
+        };
+        match (declared, texts) {
+            (Some(name), _) => name,
+            (None, Some(texts)) => text_column_name(expr, texts[index], self.dialect),
+            (None, None) => column_name(expr),
+        }
+    }
+
+    fn warn_empty_star(&self, from: Option<&[TableWithJoins]>) {
+        if from.is_some_and(<[_]>::is_empty)
+            && matches!(
+                self.dialect,
+                SqlDialect::Postgres
+                    | SqlDialect::MySql
+                    | SqlDialect::Sqlite
+                    | SqlDialect::Other("duckdb")
+            )
+        {
+            self.diag.record(
+                Rule::RejectedQuery,
+                "`SELECT *` with no FROM selects no columns",
+            );
+        }
+    }
+
+    fn typed_column(
+        &self,
+        expr: &Expr,
+        name: String,
+        scope: &Scope,
+        facts: &Facts,
+    ) -> Inferred<Column> {
+        let explained = self.diag.explained();
+        let mut typed = self.expr(expr, scope)?;
+        if matches!(values::constant(expr), Some(values::Value::Int(_))) {
+            typed = strip(typed, self.dialect);
+        }
+        let sql_type = typed.sql.clone();
+        let known = typed.is_known();
+        let mut values = typed.values.clone();
+        let (mut python_type, _) = typed.into_strings();
+        let converted = self.converted(expr, sql_type.as_deref());
+        if converted.is_some() {
+            python_type = converted.clone();
+            values = None;
+        }
+        if !known && self.diag.enabled() && self.diag.explained() == explained && !is_wild(expr) {
+            self.diag.record(
+                Rule::UnsupportedSyntax,
+                format!("expression `{}` is not typed", shorten(&expr.to_string())),
+            );
+        }
+        if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+            self.check_references(expr, scope);
+        }
+        let mut nullability = self.nullability(expr, scope, facts);
+        if nullability != Nullability::NonNull
+            && !facts.cases.is_empty()
+            && facts
+                .cases()
+                .all(|case| self.nullability(expr, scope, &case) == Nullability::NonNull)
+        {
+            nullability = Nullability::NonNull;
+        }
+        if self
+            .json_extract(expr, scope)
+            .is_some_and(|value| value.null)
+        {
+            nullability = Nullability::Nullable;
+        }
+        let json = match converted {
+            Some(_) => None,
+            None => self.column_json(expr, sql_type.as_deref(), scope)?,
+        };
+        let null = is_null_literal(expr)
+            || (sql_type
+                .as_deref()
+                .and_then(|ty| self.composite_fields(ty))
+                .is_none()
+                && self.always_null(expr, scope, facts));
+        Ok(Column {
+            name,
+            python_type,
+            sql_type: sql_type.map(|ty| ty.to_string()),
+            nullability,
+            json,
+            values,
+            null,
+        })
     }
 
     fn field_star(
@@ -1127,34 +1073,5 @@ fn names_result_column(key: &Expr, select: &Select) -> bool {
             _ => false,
         }),
         _ => false,
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use sqlparser::ast::Statement;
-
-    use super::super::test_support::statement;
-    use super::*;
-
-    #[test]
-    fn leftmost_select_descends_into_set_operations() {
-        let name = |sql: &str| {
-            let Statement::Query(query) = statement(sql, SqlDialect::Postgres) else {
-                panic!("not a query");
-            };
-            leftmost_select(&query.body).map(|select| select.projection[0].to_string())
-        };
-        assert_eq!(name("SELECT 1 AS a").as_deref(), Some("1 AS a"));
-        assert_eq!(
-            name("SELECT 1 AS a UNION SELECT 2 AS b").as_deref(),
-            Some("1 AS a")
-        );
-        assert_eq!(
-            name("(SELECT 3 AS c) UNION SELECT 2 AS b").as_deref(),
-            Some("3 AS c")
-        );
-        assert_eq!(name("VALUES (1)"), None);
     }
 }

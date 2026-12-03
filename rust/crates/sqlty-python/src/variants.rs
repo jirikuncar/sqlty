@@ -694,7 +694,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     fn module(&mut self, source: &'a Source) -> Rc<Module<'a>> {
         let key = std::ptr::from_ref(source);
         if let Some(found) = self.modules.get(&key) {
-            return found.clone();
+            return Rc::clone(found);
         }
         let frame = Frame::new(source, Follow::Constants, &[], &[]);
         let mut tests = Tests {
@@ -709,7 +709,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 .filter_map(|(key, count)| (count > 1).then_some(key))
                 .collect(),
             scan: compose::Scan::new(source),
-            marker: crate::calls::marker_names(source).1,
+            marker: crate::helper_defs::marker_names(source).1,
             frame: Rc::new(frame.unwrap_or(Frame {
                 source,
                 body: &[],
@@ -721,7 +721,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 returns_guarded: false,
             })),
         });
-        self.modules.insert(key, module.clone());
+        self.modules.insert(key, Rc::clone(&module));
         module
     }
 
@@ -771,16 +771,17 @@ impl<'a, 'r> Walk<'a, 'r> {
             .iter()
             .filter_map(|path| match path.conds.get(&key) {
                 Some((known, _)) => (*known == outcome).then(|| path.clone()),
-                None => Some(path.assume(&key, outcome, reads.clone())),
+                None => Some(path.assume(&key, outcome, Rc::clone(&reads))),
             })
             .collect()
     }
 
     fn bound_names(&mut self, node: Node<'a>) -> Rc<HashSet<String>> {
-        self.bound
-            .entry(node.id())
-            .or_insert_with(|| Rc::new(Own::of(&[node]).changed_names()))
-            .clone()
+        Rc::clone(
+            self.bound
+                .entry(node.id())
+                .or_insert_with(|| Rc::new(Own::of(&[node]).changed_names())),
+        )
     }
 
     fn touched(&mut self, frame: &Frame<'a>, node: Node<'a>) -> bool {
@@ -1269,8 +1270,8 @@ impl<'a, 'r> Walk<'a, 'r> {
             return Err(Halt::Dynamic);
         }
         let module = self.module(frame.source);
-        if let Some(value) = compose::constant(frame.source, name) {
-            let constants = module.frame.clone();
+        if let Some(value) = frame.source.constant(name) {
+            let constants = Rc::clone(&module.frame);
             return self.values(Operand::Expr(value), path, &constants);
         }
         self.resolved(name, path, frame)
@@ -1294,7 +1295,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     ) -> Walked<'a, Vec<Taken<'a>>> {
         let resolve = self.resolve.ok_or(Halt::Dynamic)?;
         let (source, value) = resolve(frame.source, dotted).ok_or(Halt::Dynamic)?;
-        let constants = self.module(source).frame.clone();
+        let constants = Rc::clone(&self.module(source).frame);
         self.values(Operand::Expr(value), path, &constants)
     }
 
@@ -1453,7 +1454,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         read.sort_unstable();
         let mut entries: Vec<(Path<'a>, Lines, Path<'a>)> =
             vec![(Path::default(), Lines::new(), path.clone())];
-        let constants = self.module(frame.source).frame.clone();
+        let constants = Rc::clone(&self.module(frame.source).frame);
         for name in read {
             let annotation = callee
                 .params

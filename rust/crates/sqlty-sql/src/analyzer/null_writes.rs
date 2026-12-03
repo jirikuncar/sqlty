@@ -1,18 +1,18 @@
-use std::ops::ControlFlow;
-
 use sqlparser::ast::{
-    visit_expressions, Assignment, CastKind, Expr, Merge, MergeAction, MergeClauseKind,
-    MergeInsertExpr, MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr,
-    Spanned, TableWithJoins, Value, Visit,
+    Assignment, CastKind, Expr, Merge, MergeAction, MergeClauseKind, MergeInsertExpr,
+    MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr, Spanned,
+    TableWithJoins, Value,
 };
 
+use super::ast::has_placeholder;
 use super::dialect::SqlDialect;
 use super::dml::{assigned_values, written_rows};
+use super::facts::Facts;
+use super::facts::Learned;
 use super::names::{object_name, table_key};
-use super::narrowing::Learned;
-use super::nullability::{Facts, Nullability};
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::{table_scope, Scope};
+use crate::column::{Column, Nullability};
 use crate::ddl::RowEvents;
 use crate::diagnostics::{NameDiagnostic, Rule};
 
@@ -211,14 +211,4 @@ fn is_null(value: &Expr) -> bool {
         } => is_null(expr),
         _ => false,
     }
-}
-
-pub(super) fn has_placeholder<V: Visit>(value: &V) -> bool {
-    let found = visit_expressions(value, |expr| match expr {
-        Expr::Value(value) if matches!(value.value, Value::Placeholder(_)) => {
-            ControlFlow::Break(())
-        }
-        _ => ControlFlow::Continue(()),
-    });
-    found.is_break()
 }

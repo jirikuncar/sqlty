@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use sqlty_python::check::{self, Lint, Run};
+use sqlty_python::check;
 use sqlty_python::checker::{query_sites, Diagnostic, SiteKind};
 use sqlty_python::index::HelperIndex;
 use sqlty_python::options::ConfigError;
@@ -9,7 +9,7 @@ use sqlty_python::options::Options;
 use sqlty_python::rows::{self, Found};
 use sqlty_python::rules::{Rule, RuleConfig};
 use sqlty_python::types::symbols::{Index, Source};
-use sqlty_python::{fixer, json_types, params, queries, rewriter, row_types, suppress};
+use sqlty_python::{fixer, json_types, params, queries, rewriter, row_types};
 use sqlty_sql::analyzer::{self, SchemaData};
 
 use crate::settings::FileSettings;
@@ -94,30 +94,15 @@ pub fn check_module(
         module,
         coerce: checker.coerce,
     };
-    let lint = |text: &str| {
-        sqlty_format::lint_source(text, checker.dialect, &checker.options.style)
-            .into_iter()
-            .map(|found| Lint {
-                message: format!("{}: {}", found.code, found.message),
-                span: found.span,
-                query_start: found.query_start,
-            })
-            .collect()
-    };
-    let run = Run {
+    let pipeline = sqlty_format::pipeline::Pipeline {
         settings: &settings,
+        dialect: checker.dialect,
         has_schema: checker.has_schema,
-        lint: &lint,
         helpers: checker.helpers,
         variants: checker.variants,
     };
-    let mut found = check::module(text, parsed, &run);
-    let ignores = match parsed {
-        Some(parsed) => suppress::ignores(parsed),
-        None => suppress::unparsed_ignores(text),
-    };
-    found.diagnostics = suppress::apply(&ignores, found.diagnostics, &checker.rules);
-    found
+    let found = sqlty_format::pipeline::check_module(text, parsed, &pipeline);
+    sqlty_format::pipeline::suppressed(text, parsed, found, &checker.rules)
 }
 
 /// What `against` breaks in `text`: the diagnostics it gets with `against` but not with

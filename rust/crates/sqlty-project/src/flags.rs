@@ -5,7 +5,7 @@ use sqlty_python::project::{self, normalized, Discovery, Files, FindError, Listi
 use sqlty_python::rules::Rule;
 use toml::{Table, Value};
 
-use crate::Shared;
+use crate::files::Shared;
 
 /// Which configuration a directory reads.
 #[derive(Clone, Debug, Default)]

@@ -339,7 +339,7 @@ pub fn tokens(
     let mut previous = lsp_types::Position::new(0, 0);
     for (range, kind) in found {
         let mut start = range.start;
-        for line in text[range].split_inclusive('\n') {
+        for line in text[range].split_inclusive(['\n', '\r']) {
             let end = start + line.trim_end_matches(['\n', '\r']).len();
             let (from, to) = (index.position(start), index.position(end));
             start += line.len();

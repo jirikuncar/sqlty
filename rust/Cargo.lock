@@ -1817,7 +1817,6 @@ dependencies = [
  "ruff_text_size",
  "sqlty-cli",
  "sqlty-format",
- "sqlty-lsp",
  "sqlty-project",
  "sqlty-python",
  "sqlty-sql",
@@ -1894,6 +1893,7 @@ name = "sqlty-python"
 version = "0.10.0"
 dependencies = [
  "ignore",
+ "memchr",
  "rayon",
  "recursive",
  "regex",
