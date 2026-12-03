@@ -39,6 +39,7 @@ use lsp_types::{
     TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
+pub mod editor;
 mod features;
 mod highlight;
 mod model;
@@ -329,7 +330,7 @@ impl Shared {
                 let Ok(item) = serde_json::from_value::<CompletionItem>(request.params) else {
                     return self.invalid(request.id, "completion item");
                 };
-                self.send(Response::new_ok(request.id, sqlty_editor::resolve(item)));
+                self.send(Response::new_ok(request.id, editor::resolve(item)));
             }
             _ => self.send(Response::new_err(
                 request.id,
@@ -416,7 +417,7 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
             let options = SemanticTokensOptions {
-                legend: sqlty_editor::legend(),
+                legend: editor::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
                 range: Some(true),
                 ..SemanticTokensOptions::default()
