@@ -120,6 +120,33 @@ fn search_path_and_qualified_names() {
 }
 
 #[test]
+fn a_name_is_folded_and_found_along_the_search_path_at_any_length() {
+    let long = "x".repeat(200);
+    let c = pg(&format!(
+        "CREATE SCHEMA app; SET search_path TO app, public;
+        CREATE TABLE Users (id int); CREATE TABLE \"Mixed\".\"AbΣ\" (id text);
+        CREATE TABLE db.\"Public\".\"Σt\" (id int); CREATE TABLE {long} (id int);"
+    ));
+    assert_eq!(cols(&c, "USERS"), ["id:INT"]);
+    assert_eq!(cols(&c, "app.users"), ["id:INT"]);
+    assert_eq!(cols(&c, "\"Mixed\".\"AbΣ\""), ["id:TEXT"]);
+    assert!(table(&c, "mixed.abσ").is_none());
+    assert_eq!(cols(&c, "\"Public\".\"Σt\""), ["id:INT"]);
+    assert_eq!(cols(&c, &long.to_uppercase()), ["id:INT"]);
+    assert!(table(&c, "missing").is_none());
+    let e = pg("CREATE TYPE État AS ENUM ('a'); CREATE TABLE t (e ÉTAT);");
+    assert_eq!(
+        table(&e, "t").unwrap()[0].python_type.as_deref(),
+        Some("typing.Literal['a']")
+    );
+    let m = load("CREATE TABLE ΣT (id int)", "mysql");
+    assert_eq!(
+        spelled(&columns(&m, "mysql", "σt").unwrap_or_default()),
+        ["id:INT"]
+    );
+}
+
+#[test]
 fn an_ambiguous_bare_name_is_unknown() {
     let c = pg("CREATE TABLE a.t (x int); CREATE TABLE b.t (x text);");
     assert!(table(&c, "t").is_none());
