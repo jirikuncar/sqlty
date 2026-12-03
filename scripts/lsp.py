@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.14"
 # dependencies = []
 # ///
 from __future__ import annotations
@@ -65,8 +65,7 @@ KINDS = (
 )
 
 RUST_SETTINGS = {
-    "cargo": {"buildScripts": {"enable": False}},
-    "procMacro": {"enable": False},
+    "cargo": {"targetDir": True},
     "checkOnSave": False,
     "workspace": {"symbol": {"search": {"kind": "all_symbols", "limit": 256}}},
 }
@@ -701,7 +700,8 @@ def serve() -> None:
 
 
 def call(argv: list[str]) -> int:
-    for attempt in range(300):
+    spawned = False
+    for _ in range(300):
         try:
             with socket.socket(socket.AF_UNIX) as client:
                 client.connect(str(SOCKET))
@@ -712,6 +712,7 @@ def call(argv: list[str]) -> int:
                 reply = json.loads(b"".join(iter(lambda: client.recv(65536), b"")))
             if reply.get("stopped") and argv != ["stop"]:
                 SOCKET.unlink(missing_ok=True)
+                spawned = False
                 continue
             if reply["out"]:
                 print(reply["out"])
@@ -719,7 +720,8 @@ def call(argv: list[str]) -> int:
         except FileNotFoundError, ConnectionRefusedError:
             if argv == ["stop"]:
                 return 0
-            if attempt == 0:
+            if not spawned:
+                spawned = True
                 CACHE.mkdir(parents=True, exist_ok=True)
                 subprocess.Popen(
                     [sys.executable, __file__, "serve"],
