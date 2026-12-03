@@ -21,8 +21,8 @@ ruff_python_ast = "=0.0.23"
 ruff_python_parser = "=0.0.23"
 ruff_text_size = "=0.0.23"
 rusqlite = { version = "0.43", features = ["bundled"] }
-sqlty-project = { path = "../crates/sqlty-project" }
-sqlty-python = { path = "../crates/sqlty-python" }
+sqlty-project = { path = "../crates/sqlty-project", version = "0.10.0" }
+sqlty-python = { path = "../crates/sqlty-python", version = "0.10.0" }
 sqlty-sql = { path = "../crates/sqlty-sql", version = "0.10.0" }
 
 [[test]]
