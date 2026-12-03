@@ -56,6 +56,7 @@ def test_a_symbol_search_in_source_is_sent_to_the_language_servers(
     ("Bash", {"command": "cargo test 2>&1 | grep FAILED"}),
     ("Bash", {"command": "grep -n analyze_query docs/reference/cli.md"}),
     ("Bash", {"command": "ls rust/crates"}),
+    ("Bash", {"command": "grep -rn mdtest rust --include=Cargo.toml"}),
 ])
 # fmt: on
 def test_a_text_search_passes(tool: str, tool_input: dict[str, str], tmp_path: Path) -> None:

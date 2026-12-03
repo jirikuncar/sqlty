@@ -62,9 +62,9 @@ Define success criteria. Loop until verified.
 Look up symbols through the language servers, not grep: `scripts/lsp.py def NAME` prints
 the definition's source (read that, not the whole file), `refs`, `callers`, `callees` and
 `hover` take the same NAME, `find` searches names and `outline FILE` lists a file's symbols.
-NAME narrows as `Owner::name`, `module.name` or `path:line:name`. Grep is for text:
-strings, comments, docs, config keys. A hook turns down the first grep for a bare symbol
-in source and names the command; repeat the search to grep anyway.
+NAME narrows as `Owner::name`, `module.name`, `path:name` or `path:line:name`. Grep is for
+text: strings, comments, docs, config keys. A hook answers the first grep for a symbol in
+source with the servers' `def` or `refs` instead; repeat the search to grep anyway.
 
 ## Check budget
 

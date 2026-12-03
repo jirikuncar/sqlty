@@ -26,13 +26,15 @@ from urllib.parse import quote, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sqlty-lsp"
-SOCKET = (
-    Path(tempfile.gettempdir()) / f"sqlty-lsp-{hashlib.sha1(bytes(ROOT)).hexdigest()[:10]}.sock"
+SOCKET = Path(tempfile.gettempdir()) / (
+    f"sqlty-lsp-{hashlib.sha1(f'{ROOT}:{CACHE}'.encode()).hexdigest()[:10]}.sock"
 )
 IDLE_SECONDS = 4 * 3600
 VERSION = Path(__file__).stat().st_mtime_ns
 TIMEOUT = 300
 MAX_LINES = 120
+HOOK_SECONDS = 20
+HOOK_LINES = 60
 GOPLS = "v0.24.0"
 
 KINDS = (
@@ -446,11 +448,35 @@ def _lookup(server: Server, name: str, qualifier: str) -> list[Symbol]:
 
 
 LOCATION = re.compile(r"^(?P<path>.+?):(?P<line>\d+)(?::(?P<col>\d+|\w+))?$")
+IN_FILE = re.compile(r"^(?P<path>[^:]+\.\w+):(?P<name>[A-Za-z_]\w*)$")
 
 
 def resolve(
     workspace: Workspace, target: str, lang: str | None, cwd: Path
 ) -> tuple[list[Symbol], list[str]]:
+    if match := IN_FILE.match(target):
+        path = (cwd / match["path"]).resolve()
+        language = language_of(path)
+        if language is None:
+            return [], [f"no language server for {target}"]
+        server = workspace.server(language)
+        found = [
+            Symbol(
+                server,
+                path,
+                node["name"],
+                node["kind"],
+                focus["start"]["line"],
+                focus["start"]["character"],
+                node["range"]["start"]["line"],
+                node["range"]["end"]["line"],
+                owner,
+            )
+            for _, owner, node in _walk(_outline(server, path))
+            if node["name"] == match["name"]
+            and (focus := node.get("selectionRange", node["range"]))
+        ]
+        return found, [] if found else [f"no {match['name']} in {show(path)}"]
     if match := LOCATION.match(target):
         path = (cwd / match["path"]).resolve()
         language = language_of(path)
@@ -649,7 +675,7 @@ def parser() -> argparse.ArgumentParser:
     usage = argparse.ArgumentParser(
         prog="scripts/lsp.py",
         description="Look up code through rust-analyzer, pyright, gopls and tsgo. "
-        "TARGET is NAME, Owner::NAME, Owner.NAME, path:line, path:line:col or path:line:NAME.",
+        "TARGET is NAME, Owner::NAME, Owner.NAME, path:NAME, path:line, path:line:col or path:line:NAME.",
     )
     commands = usage.add_subparsers(dest="command", required=True)
     for name, text in (
@@ -699,11 +725,12 @@ def serve() -> None:
         os._exit(0)
 
 
-def call(argv: list[str]) -> int:
-    spawned = False
+def ask(argv: list[str], timeout: float | None = None, spawn: bool = True) -> tuple[int, str]:
+    spawned = not spawn
     for _ in range(300):
         try:
             with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(timeout)
                 client.connect(str(SOCKET))
                 client.sendall(
                     json.dumps({"argv": argv, "cwd": os.getcwd(), "version": VERSION}).encode()
@@ -714,12 +741,12 @@ def call(argv: list[str]) -> int:
                 SOCKET.unlink(missing_ok=True)
                 spawned = False
                 continue
-            if reply["out"]:
-                print(reply["out"])
-            return reply["code"]
+            return reply["code"], reply["out"]
         except FileNotFoundError, ConnectionRefusedError:
             if argv == ["stop"]:
-                return 0
+                return 0, ""
+            if not spawn:
+                return 1, ""
             if not spawned:
                 spawned = True
                 CACHE.mkdir(parents=True, exist_ok=True)
@@ -732,16 +759,19 @@ def call(argv: list[str]) -> int:
                     stderr=(CACHE / "daemon.log").open("ab"),
                 )
             time.sleep(0.1)
-    print(
-        "error: language server daemon did not start, see ~/.cache/sqlty-lsp/daemon.log",
-        file=sys.stderr,
-    )
-    return 1
+    return 1, "error: language server daemon did not start, see ~/.cache/sqlty-lsp/daemon.log"
+
+
+def call(argv: list[str]) -> int:
+    code, out = ask(argv)
+    if out:
+        print(out, file=sys.stderr if code else sys.stdout)
+    return code
 
 
 SYMBOL = re.compile(
     r"^(?:\\b|\^)?\s*(?:(?:pub(?:\([^)]*\))?|async|export|unsafe)\s+)*"
-    r"(?:fn|def|class|struct|enum|trait|impl|type|func|interface|const|static|mod|function)?\s*"
+    r"(?P<keyword>fn|def|class|struct|enum|trait|impl|type|func|interface|const|static|mod|function)?\s*"
     r"(?:\\s\+|\\s\*)?(?P<name>[A-Za-z_][A-Za-z0-9_]{2,})(?:\\b)?\s*(?:\\\(|\()?$"
 )
 TEXT_ONLY = re.compile(
@@ -764,16 +794,15 @@ VALUE_OPTIONS = {
 }
 
 
-def _symbol_search(pattern: str, targets: list[str]) -> str | None:
+def _symbol_search(pattern: str, paths: list[str], filters: list[str]) -> tuple[str, str] | None:
     match = SYMBOL.match(pattern.strip())
-    if not match:
+    scope = filters or paths
+    if not match or (scope and all(TEXT_ONLY.search(t) for t in scope)):
         return None
-    if targets and all(TEXT_ONLY.search(t) for t in targets):
-        return None
-    return match["name"]
+    return ("def" if match["keyword"] else "refs"), match["name"]
 
 
-def _shell_greps(command: str) -> Iterator[tuple[str, list[str]]]:
+def _shell_greps(command: str) -> Iterator[tuple[str, list[str], list[str]]]:
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
@@ -796,22 +825,22 @@ def _shell_greps(command: str) -> Iterator[tuple[str, list[str]]]:
             segment.append(word)
 
 
-def _one_grep(words: list[str]) -> Iterator[tuple[str, list[str]]]:
+def _one_grep(words: list[str]) -> Iterator[tuple[str, list[str], list[str]]]:
     if words[:2] == ["git", "grep"]:
         words, recursive = words[1:], True
     elif words and Path(words[0]).name in GREPS:
         recursive = Path(words[0]).name != "grep" and Path(words[0]).name != "egrep"
     else:
         return
-    pattern, targets, takes = None, [], ""
+    pattern, paths, filters, takes = None, [], [], ""
     for word in words[1:]:
         if takes:
             if takes == "pattern":
                 pattern = word
             elif takes in ("-t", "--type"):
-                targets.append(f".{word}")
+                filters.append(f".{word}")
             elif takes != "skip":
-                targets.append(word)
+                filters.append(word)
             takes = ""
         elif word in ("-e", "--regexp"):
             takes = "pattern"
@@ -822,7 +851,7 @@ def _one_grep(words: list[str]) -> Iterator[tuple[str, list[str]]]:
         elif word.startswith("--") and "=" in word:
             option, value = word.split("=", 1)
             if option in FILE_OPTIONS:
-                targets.append(f".{value}" if option == "--type" else value)
+                filters.append(f".{value}" if option == "--type" else value)
         elif word.startswith("-"):
             recursive = (
                 recursive or bool(re.match(r"^-[a-zA-Z]*[rR]", word)) or word == "--recursive"
@@ -830,50 +859,46 @@ def _one_grep(words: list[str]) -> Iterator[tuple[str, list[str]]]:
         elif pattern is None:
             pattern = word
         else:
-            targets.append(word)
-    if pattern and (recursive or targets):
-        yield pattern, targets
+            paths.append(word)
+    if pattern and (recursive or paths):
+        yield pattern, paths, filters
 
 
 def hook() -> int:
     event = json.load(sys.stdin)
     tool, given = event.get("tool_name"), event.get("tool_input", {})
     if tool == "Grep":
-        targets = [
-            t
-            for t in (
-                given.get("path"),
-                given.get("glob"),
-                given.get("type") and f".{given['type']}",
-            )
-            if t
-        ]
-        searches = [
-            (given.get("pattern", ""), [show(Path(t)) if t.startswith("/") else t for t in targets])
-        ]
+        path = given.get("path") or ""
+        filters = [f for f in (given.get("glob"), given.get("type") and f".{given['type']}") if f]
+        searches = [(given.get("pattern", ""), [path] if path else [], filters)]
     elif tool == "Bash":
         searches = list(_shell_greps(given.get("command", "")))
     else:
         return 0
-    names = [n for pattern, targets in searches if (n := _symbol_search(pattern, targets))]
-    if not names:
-        return 0
+    lookups = [found for search in searches if (found := _symbol_search(*search))]
     seen = CACHE / "hook" / f"{event.get('session_id', 'none')}.json"
     asked = set(json.loads(seen.read_text())) if seen.exists() else set()
-    if set(names) <= asked:
+    fresh = [(command, name) for command, name in lookups if name not in asked]
+    if not fresh:
         return 0
     seen.parent.mkdir(parents=True, exist_ok=True)
-    seen.write_text(json.dumps(sorted(asked | set(names))))
-    name = names[0]
-    reason = (
-        f"Look up `{name}` with the language servers instead of grep (AGENTS.md#code-lookup):\n"
-        f"  scripts/lsp.py def {name}       definition with source\n"
-        f"  scripts/lsp.py refs {name}      references\n"
-        f"  scripts/lsp.py callers {name}   who calls it\n"
-        f"  scripts/lsp.py find {name}      fuzzy symbol search\n"
-        "Narrow with Owner::name, Owner.name or path:line:name. "
-        "If you need text matches (strings, comments, docs), run the same search again."
-    )
+    seen.write_text(json.dumps(sorted(asked | {name for _, name in fresh})))
+    command, name = fresh[0]
+    try:
+        code, out = ask([command, name], timeout=HOOK_SECONDS, spawn=False)
+    except OSError:
+        code, out = 1, ""
+    lines = out.splitlines()
+    if code == 0 and lines:
+        shown = "\n".join(lines[:HOOK_LINES])
+        more = f"\n... {len(lines) - HOOK_LINES} more lines" if len(lines) > HOOK_LINES else ""
+        reason = f"`scripts/lsp.py {command} {name}` answered this symbol search instead of grep:\n{shown}{more}"
+    else:
+        reason = (
+            f"Look up `{name}` with `scripts/lsp.py def|refs|callers {name}` instead of grep"
+            " (AGENTS.md#code-lookup)."
+        )
+    reason += "\nRun the same search again if you need text matches (strings, comments, docs)."
     json.dump(
         {
             "hookSpecificOutput": {
