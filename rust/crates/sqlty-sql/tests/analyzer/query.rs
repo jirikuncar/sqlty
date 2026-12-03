@@ -314,3 +314,94 @@ fn a_star_is_expanded_in_the_leftmost_select_of_a_set_operation() {
     );
     assert_eq!(expand("VALUES (1)"), None);
 }
+
+#[test]
+fn a_scalar_subquery_is_named_by_its_leftmost_select() {
+    let names = |sql: &str| {
+        analyze_select(sql, "postgres", None)
+            .unwrap()
+            .into_iter()
+            .map(|column| column.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names("SELECT (SELECT 1 AS a)"), ["a"]);
+    assert_eq!(names("SELECT (SELECT 1 AS a UNION SELECT 2 AS b)"), ["a"]);
+    assert_eq!(names("SELECT (SELECT 3 AS c UNION (SELECT 2 AS b))"), ["c"]);
+    assert_eq!(names("SELECT (VALUES (1))"), ["values"]);
+}
+
+#[test]
+fn star_expansion_qualifies_each_table_by_its_unquoted_name() {
+    let schema = load_schema(
+        "CREATE TABLE t (id INT, a INT); CREATE TABLE u (id INT, a INT);",
+        "postgres",
+    );
+    let expand = |sql: &str| expand_star(sql, "postgres", Some(&schema));
+    assert_eq!(
+        expand("SELECT * FROM public.t, u").as_deref(),
+        Some("SELECT t.id::INT, t.a::INT, u.id::INT, u.a::INT FROM public.t, u")
+    );
+    assert_eq!(
+        expand("SELECT * FROM t AS x, u").as_deref(),
+        Some("SELECT x.id::INT, x.a::INT, u.id::INT, u.a::INT FROM t AS x, u")
+    );
+    assert_eq!(
+        expand("SELECT * FROM t UNION SELECT * FROM u").as_deref(),
+        Some("SELECT id::INT, a::INT FROM t UNION SELECT * FROM u")
+    );
+    assert_eq!(
+        expand("(SELECT * FROM t) UNION SELECT * FROM u").as_deref(),
+        Some("(SELECT * FROM t) UNION SELECT id::INT, a::INT FROM u")
+    );
+    for sql in [
+        "SELECT * FROM t, (SELECT 1 AS x) s",
+        "SELECT * FROM t, \"u\"",
+        "SELECT * FROM t JOIN u USING (id)",
+        "VALUES (1)",
+    ] {
+        assert_eq!(expand(sql), None, "{sql}");
+    }
+}
+
+#[test]
+fn an_unknown_column_in_an_update_lists_its_joined_tables() {
+    let ddl = "CREATE TABLE t (id INT, a INT); CREATE TABLE u (id INT, a INT);";
+    for (sql, dialect) in [
+        ("UPDATE t SET a = zz FROM u", "postgres"),
+        ("UPDATE t JOIN u ON t.id = u.id SET t.a = zz", "mysql"),
+    ] {
+        let report = report(sql, dialect, Some(ddl));
+        assert!(
+            report.contains("[unknown-column] column `zz` does not exist in `t`, `u`"),
+            "{sql}: {report}"
+        );
+    }
+}
+
+#[test]
+fn a_column_is_named_by_its_text_without_parentheses_or_introducer() {
+    let ddl = "CREATE TABLE t (id INT, a INT, b INT, c INT);";
+    let names = |sql: &str, dialect: &str| {
+        analyze_select(sql, dialect, Some(&load_schema(ddl, dialect)))
+            .unwrap()
+            .into_iter()
+            .map(|column| column.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("SELECT (a + 1), (T.Id) FROM t;", "sqlite"),
+        ["(a + 1)", "id"]
+    );
+    assert_eq!(
+        names("SELECT (t.Id), _utf8mb4'x', (b) FROM t", "mysql"),
+        ["Id", "x", "b"]
+    );
+    assert_eq!(
+        names("DELETE FROM t RETURNING a * 2, (b);", "sqlite"),
+        ["a * 2", "b"]
+    );
+    assert_eq!(
+        names("SELECT DISTINCT a IS DISTINCT FROM b, c FROM t", "mysql"),
+        ["a IS DISTINCT FROM b", "c"]
+    );
+}
