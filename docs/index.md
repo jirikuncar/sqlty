@@ -63,7 +63,7 @@ string itself is never modified. For a file of plain `--sql` strings,
   are rewritten when imported, without a rewrite step.
 - **[Untyped queries](guide/untyped.md).** Mark queries sqlty cannot type as
   `SQL[UNTYPED]`, which type checkers refuse to treat as a concrete row.
-- **[SQL linting](linting.md).** 80 rules for database apps: totals a join
+- **[SQL linting](linting.md).** Over 80 rules for database apps: totals a join
   inflates, writes without a `WHERE`, unscoped tenant queries, schema drift and
   migration locks, each with a configurable severity.
 - **[Rust engine](reference/engine.md).** SQL parsing, type inference and

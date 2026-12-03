@@ -163,7 +163,7 @@ Python 3 version, while `SQL[T]` annotations need the package: `brew install jir
 
 ## Is sqlty a SQL linter?
 
-Yes. Besides types, `sqlty check` has [80 rules](linting.md) for database apps: `select-star`,
+Yes. Besides types, `sqlty check` has [over 80 rules](linting.md) for database apps: `select-star`,
 `unknown-column`, `ambiguous-column`, `duplicate-alias`, `unused-cte`, joins that count
 totals twice, parameter mismatches and migration safety among them. The
 [`sqruff`](reference/rules/sqruff.md) rule adds sqruff's style rules, and

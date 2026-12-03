@@ -165,7 +165,7 @@ Not read: dbt or Jinja templates, and SQL assembled from arbitrary runtime strin
 The native executable (`brew install jirikuncar/sqlty/sqlty`, `npx @sqlty/cli`) needs no \
 Python and runs `sqlty check` on code for any Python 3 version and on `.sql` files; \
 writing `SQL[T]` annotations into code needs the package.
-- **Linting:** 80 rules for database apps, overview at `linting/`: totals a join inflates \
+- **Linting:** over 80 rules for database apps, overview at `linting/`: totals a join inflates \
 (`fanout-aggregate`, `chasm-join`), writes without a `WHERE` (`missing-where`), `NULL` or \
 disallowed values written (`null-write`, `literal-write`), tenant queries without the tenant \
 filter (`tenant-scope`), schema drift (`unknown-column`), `select-star`, parameter checks, \
@@ -237,6 +237,7 @@ the Codex, Cursor and Copilot steps are in \
   "installation/*.md",
   "quickstart.md",
   "motivation.md",
+  "linting.md",
   "migration-safety.md",
   "use-cases.md",
   "faq.md",

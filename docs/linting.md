@@ -11,12 +11,12 @@ tenant table read without the tenant filter. The database accepts all of them.
 `sqlty check` reads your schema and reports them where the query is written, in the
 editor, a pre-commit hook or CI. It runs no query and needs no database.
 
-Types are one part of it. Of the [80 rules](reference/rules.md), these catch
-mistakes that no type checker sees:
+Types are one part of it. sqlty has [over 80 rules](reference/rules.md), and these
+catch mistakes that no type checker sees:
 
 | Mistake | Rules | Default |
 |---------|-------|---------|
-| Totals a join inflates | [`fanout-aggregate`](reference/rules/fanout-aggregate.md), [`chasm-join`](reference/rules/chasm-join.md), [`unproven-join`](reference/rules/unproven-join.md) | warn |
+| Totals a join inflates | [`fanout-aggregate`](reference/rules/fanout-aggregate.md), [`chasm-join`](reference/rules/chasm-join.md), [`unproven-join`](reference/rules/unproven-join.md) | warn, ignore |
 | Joins on the wrong key | [`foreign-key-mismatch`](reference/rules/foreign-key-mismatch.md), [`entity-mismatch`](reference/rules/entity-mismatch.md) | warn, ignore |
 | Grouping the database rejects | [`ungrouped-column`](reference/rules/ungrouped-column.md), [`position-out-of-range`](reference/rules/position-out-of-range.md) | error |
 | Writes that touch every row | [`missing-where`](reference/rules/missing-where.md) | warn |
@@ -66,8 +66,8 @@ reset = SQL[tuple[()]]("--sql\nUPDATE orders SET total = 0")
 signup = SQL[tuple[()]]("--sql\nINSERT INTO users (id, email, status) VALUES (1, NULL, 'active')")
 ```
 
-Each finding names the fix: aggregate the items per order first, compare `status`
-with a value its `CHECK` allows, add the `WHERE`, write an email. A rule's page
+The fixes: aggregate the items per order first, compare `status` with a value
+its `CHECK` allows, add the `WHERE`, write an email. A rule's page
 explains why it matters and when to turn it off, and `sqlty rule NAME` prints it.
 
 ## Where it runs
@@ -77,7 +77,7 @@ explains why it matters and when to turn it off, and `sqlty rule NAME` prints it
 - **CI and pre-commit:** `sqlty check .` exits non-zero on errors
   ([CI and pre-commit](recipes/ci.md)).
 - **Coding agents:** the check needs no database, so an agent can run it in its
-  sandbox and read `--format json` ([agents](recipes/agents.md)).
+  sandbox and read `--output-format json` ([agents](recipes/agents.md)).
 - **TypeScript and Go:** the same rules through the [ESLint plugin](recipes/eslint.md)
   and [`go vet`](recipes/go.md).
 
