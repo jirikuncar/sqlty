@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
-import { compose, cook, jsonType, rowType } from "../docs/assets/playground/core.js";
-import { drivers, eslintOptions, lint as linted, queries as held, settingsOf, tsType } from "../docs/assets/playground/typescript.js";
+import { offsetAt } from "../npm/wasm/lsp.js";
+import { compose, cook, rowType } from "../docs/assets/playground/core.js";
+import { eslintOptions, lint as linted, queries as held, settingsOf } from "../docs/assets/playground/typescript.js";
 
 globalThis.self = globalThis;
 await import("../docs/assets/playground/templates.js");
@@ -146,80 +147,33 @@ test("completion in a template reads its query and maps the replaced word back",
   assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
   const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
   assert.equal(found.items[0].label, "name");
-  assert.deepEqual(query.range(found.start, found.end), [cursor - 2, cursor]);
+  const { start, end } = found.items[0].textEdit.range;
+  assert.deepEqual(query.range(offsetAt(query.sql, start), offsetAt(query.sql, end)), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
   const [empty] = await queries("sql``", "postgres", settingsOf({}).targets);
   assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
 });
 
-test("row types follow the driver, the overrides, transform and fieldTransform", () => {
+test("row types follow transform and fieldTransform", () => {
   const columns = [
-    { name: "user_id", sql_type: "BIGINT", nullable: false },
-    { name: "total", sql_type: "DECIMAL(10, 2)", nullable: true },
-    { name: "two words", sql_type: null, nullable: null },
+    { name: "user_id", typescript: "string" },
+    { name: "total", typescript: "string | null" },
+    { name: "two words", typescript: "unknown" },
   ];
-  assert.equal(
-    rowType(columns, { transform: "{type}[]", fieldTransform: "camel" }, drivers.postgres),
-    '{ userId: string; total: string | null; "two words": unknown }[]',
-  );
-  assert.equal(rowType(columns.slice(0, 1), { fieldTransform: "pascal" }, drivers.pg, { BIGINT: "bigint" }), "{ UserId: bigint }");
-  assert.equal(rowType([{ name: "userId", sql_type: "INT" }], { fieldTransform: "screaming snake" }, drivers.pg), "{ USER_ID: number }");
-  assert.equal(rowType([], {}, drivers.pg), "Record<string, never>");
+  assert.equal(rowType(columns, { transform: "{type}[]", fieldTransform: "camel" }), '{ userId: string; total: string | null; "two words": unknown }[]');
+  assert.equal(rowType(columns.slice(0, 1), { fieldTransform: "pascal" }), "{ UserId: string }");
+  assert.equal(rowType([{ name: "userId", typescript: "number" }], { fieldTransform: "screaming snake" }), "{ USER_ID: number }");
+  assert.equal(rowType([], {}), "Record<string, never>");
 });
 
-test("arrays differ by driver", () => {
-  const cases = [
-    ["ARRAY<DECIMAL>", "number[]", "string[]"],
-    ["ARRAY<MOOD>", "string", "string[]"],
-    ["ARRAY<ARRAY<INT>>", "number[][]", "number[][]"],
-    ["INTERVAL", 'import("postgres-interval").IPostgresInterval', "string"],
-    ["ARRAY<INTERVAL>", 'import("postgres-interval").IPostgresInterval[]', "string[]"],
-  ];
-  for (const [sqlType, pg, postgres] of cases) {
-    assert.equal(tsType(sqlType, drivers.pg), pg, sqlType);
-    assert.equal(tsType(sqlType, drivers.postgres), postgres, sqlType);
-  }
-  assert.equal(tsType("ARRAY<UUID>", drivers.pg, { UUID: "Id | string" }), "(Id | string)[]");
-});
-
-test("a string Literal of the engine is a union of its values", () => {
-  const pet = "typing.Literal['dog', 'cat']";
-  const cases = [
-    ["PET", pet, "'dog' | 'cat'", "'dog' | 'cat'"],
-    ["ARRAY<PET>", `list[${pet}]`, "string", "('dog' | 'cat')[]"],
-    ["ARRAY<TEXT>", `list[${pet}]`, "('dog' | 'cat')[]", "('dog' | 'cat')[]"],
-    ["ARRAY<ARRAY<PET>>", `list[list[${pet}]]`, "string[]", "('dog' | 'cat')[][]"],
-    ["INT", "typing.Literal[1]", "number", "number"],
-    ["TEXT", "typing.Literal[\"it's\"]", "string", "string"],
-    ["TEXT", "typing.Literal['a\\'b']", "string", "string"],
-    ["TEXT", "str", "string", "string"],
-  ];
-  for (const [sqlType, pythonType, pg, postgres] of cases) {
-    assert.equal(tsType(sqlType, drivers.pg, {}, pythonType), pg, sqlType);
-    assert.equal(tsType(sqlType, drivers.postgres, {}, pythonType), postgres, sqlType);
-  }
-});
-
-test("a JSON shape of the engine is its TypeScript type", () => {
-  const value = (shape, nullable = false) => ({ shape, nullable });
-  const shape = {
-    object: [
-      { name: "id", value: value("number"), optional: false },
-      { name: "two words", value: value({ array: value("string", true) }, true), optional: true },
-      { name: "extra", value: value({ map: value("any", true) }), optional: false },
-      { name: "none", value: value("null", true), optional: false },
-      { name: "flag", value: value("boolean"), optional: false },
-    ],
-  };
-  assert.equal(
-    jsonType(shape),
-    '{ id: number; "two words"?: (string | null)[] | null; extra: Record<string, unknown>; none: null; flag: boolean }',
-  );
-  assert.equal(jsonType({ object: [] }), "Record<string, never>");
-  const columns = [{ name: "doc", sql_type: "JSONB", nullable: true, json: { array: value("number") } }];
-  assert.equal(rowType(columns, {}, drivers.pg), "{ doc: number[] | null }");
-  assert.equal(rowType(columns, {}, drivers.pg, { JSONB: "Doc" }), "{ doc: Doc | null }");
+test("the driver and the overrides, by SQL type or table.column, type the row", async () => {
+  const source = "sql`SELECT u.id, u.email, u.scores, m.spent FROM users u, moods m`";
+  const typed = async (more) => (await lint(source, settings(more))).queries[0].type;
+  assert.equal(await typed({ driver: "pg" }), "{ id: string; email: string | null; scores: number[] | null; spent: import(\"postgres-interval\").IPostgresInterval | null }");
+  assert.equal(await typed({}), "{ id: string; email: string | null; scores: string[] | null; spent: string | null }");
+  const overrides = { BIGINT: "bigint", "users.email": "Email", "moods.spent": "Duration" };
+  assert.equal(await typed({ overrides }), "{ id: bigint; email: Email | null; scores: string[] | null; spent: Duration | null }");
 });
 
 test("each target checks the templates of its tag, a /regex/ too", async () => {

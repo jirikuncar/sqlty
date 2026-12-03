@@ -43,13 +43,8 @@ use lsp_types::{
     TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
-mod actions;
-mod completion;
-mod definition;
+mod features;
 mod highlight;
-mod hover;
-mod signature;
-mod text;
 mod uri;
 mod worker;
 
@@ -66,57 +61,7 @@ pub const REWRITE: &str = "source.rewrite.sqlty";
 /// The code action kind of `sqlty strip`.
 pub const STRIP: &str = "source.strip.sqlty";
 
-/// One diagnostic of a buffer, with byte offsets into its text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Diagnostic {
-    /// The lint rule, as in `# sqlty: ignore[rule]`.
-    pub rule: String,
-    /// What is wrong.
-    pub message: String,
-    /// `error` fails `sqlty check`; `warn` does not.
-    pub severity: Severity,
-    /// The first byte of what the diagnostic is about.
-    pub start: usize,
-    /// The byte after the last.
-    pub end: usize,
-    /// The edits of the fix, with the imports they need; empty when none applies.
-    pub fix: Vec<Edit>,
-    /// The check it comes from, when that is not `sqlty check`.
-    pub source: Option<String>,
-    /// Other places of the buffer it is about, sent as `relatedInformation`.
-    pub related: Vec<Related>,
-}
-
-/// A place of the buffer a [`Diagnostic`] points at besides its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Related {
-    /// The first byte.
-    pub start: usize,
-    /// The byte after the last.
-    pub end: usize,
-    /// What is there.
-    pub message: String,
-}
-
-/// How a rule is configured to report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    /// `error`: fails `sqlty check`.
-    Error,
-    /// `warn`: printed, does not fail.
-    Warning,
-}
-
-/// Replace the bytes `start..end` with `replacement`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edit {
-    /// The first byte replaced.
-    pub start: usize,
-    /// The byte after the last replaced.
-    pub end: usize,
-    /// The new text.
-    pub replacement: String,
-}
+pub use sqlty_editor::{Diagnostic, Edit, Related, Severity};
 
 /// What completion, hover, go to definition and highlighting read of a project for a
 /// buffer, as its last check left it: the schema, how the file is read, and where its
@@ -545,7 +490,7 @@ impl Shared {
                     .get(&params.text_document_position.text_document.uri)
                     .filter(|document| self.completion && !document.sql())
                     .and_then(|document| {
-                        completion::complete(
+                        features::complete(
                             document,
                             &self.tags,
                             &params,
@@ -568,7 +513,7 @@ impl Shared {
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|_| self.definition)
                     .and_then(|document| {
-                        definition::definition(document, &self.tags, &params, &self.encoding)
+                        features::definition(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -581,7 +526,7 @@ impl Shared {
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|document| self.hover && !document.sql())
                     .and_then(|document| {
-                        hover::hover(document, &self.tags, &params, &self.encoding)
+                        features::hover(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -595,7 +540,7 @@ impl Shared {
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|document| self.signature_help && !document.sql())
                     .and_then(|document| {
-                        signature::signature_help(document, &self.tags, &params, &self.encoding)
+                        features::signature_help(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -630,7 +575,7 @@ impl Shared {
                 let Ok(item) = serde_json::from_value::<CompletionItem>(request.params) else {
                     return self.invalid(request.id, "completion item");
                 };
-                self.send(Response::new_ok(request.id, completion::resolve(item)));
+                self.send(Response::new_ok(request.id, sqlty_editor::resolve(item)));
             }
             _ => self.send(Response::new_err(
                 request.id,
@@ -669,7 +614,7 @@ impl Shared {
         }
         let actions = if wants(CodeActionKind::QUICKFIX.as_str()) {
             let documents = self.documents();
-            actions::quick_fixes(
+            features::quick_fixes(
                 documents.get(&params.text_document.uri),
                 &params,
                 &self.encoding,
@@ -717,7 +662,7 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
             let options = SemanticTokensOptions {
-                legend: highlight::legend(),
+                legend: sqlty_editor::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
                 range: Some(true),
                 ..SemanticTokensOptions::default()

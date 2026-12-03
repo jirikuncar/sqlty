@@ -21,3 +21,5 @@ toml.workspace = true
 sqlty-sql.workspace = true
 sqlty-python.workspace = true
 sqlty-format.workspace = true
+sqlty-editor.workspace = true
+lsp-types = "0.97.0"
