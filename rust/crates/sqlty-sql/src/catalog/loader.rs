@@ -297,12 +297,12 @@ impl Loader {
     }
 
     pub(super) fn change_table(&mut self, key: String, change: impl FnOnce(&mut RawTable)) {
-        if let Some(Rel::Table(table)) = self.relations.get_mut(&key) {
-            let mut table = std::mem::take(table);
-            self.held = self.held.saturating_sub(table.columns.len());
-            change(&mut table);
-            self.set_relation(key, Some(Rel::Table(table)));
-        }
+        let rel = self.relations.get_mut(&key);
+        let Some(Rel::Table(table)) = rel else { return };
+        let mut table = std::mem::take(table);
+        self.held = self.held.saturating_sub(table.columns.len());
+        change(&mut table);
+        self.set_relation(key, Some(Rel::Table(table)));
     }
 
     pub(super) fn run(&mut self, pending: Vec<Op>) {
