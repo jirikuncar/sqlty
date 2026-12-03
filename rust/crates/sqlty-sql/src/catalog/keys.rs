@@ -1,25 +1,6 @@
 use super::{Catalog, Relation, SchemaColumn, Sorted};
 use crate::column::Column;
 
-#[cfg(test)]
-thread_local! {
-    static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-pub(super) fn visit() {
-    VISITED.with(|count| count.set(count.get() + 1));
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-pub(crate) fn visited(run: impl FnOnce()) -> usize {
-    VISITED.with(|count| count.set(0));
-    run();
-    VISITED.with(std::cell::Cell::get)
-}
-
 /// A name the catalog defines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NameRef<'a> {

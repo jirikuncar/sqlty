@@ -70,7 +70,7 @@ impl Catalog {
                 break;
             }
             #[cfg(test)]
-            super::keys::visit();
+            super::visit();
             #[expect(clippy::expect_used, reason = "a foreign key's child is a table")]
             let table = self
                 .table_at(child)

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-#[cfg(test)]
-use super::keys::visit;
 use super::keys::{shape, split};
+#[cfg(test)]
+use super::visit;
 use super::{Catalog, ColumnNames, Columns, NameIndex, NameRef, ReferencedBy, RelationRef, Sorted};
 
 impl Catalog {

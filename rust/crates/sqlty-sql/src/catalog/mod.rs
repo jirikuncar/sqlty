@@ -16,8 +16,6 @@ mod test_support;
 
 pub use column_index::{ColumnOf, NamedColumn};
 pub use joins::Join;
-#[cfg(test)]
-pub(crate) use keys::visited;
 pub use keys::{Columns, NameRef, RelationKind, RelationRef};
 pub(crate) use lookup::Lookup;
 pub(crate) use names::{fold, folded, lowercase};
@@ -242,6 +240,25 @@ struct Policy {
     using: Option<Expr>,
     with_check: Option<Expr>,
     at: Range<usize>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn visit() {
+    VISITED.with(|count| count.set(count.get() + 1));
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn visited(run: impl FnOnce()) -> usize {
+    VISITED.with(|count| count.set(0));
+    run();
+    VISITED.with(std::cell::Cell::get)
 }
 
 /// What a [`Catalog`] reads, shared between the databases that load one schema.
@@ -528,7 +545,7 @@ impl Catalog {
 
     fn find(&self, name: &str) -> Option<&Relation> {
         #[cfg(test)]
-        keys::visit();
+        visit();
         lookup_key(&self.relations, &self.search_path, self.norm(name))
             .and_then(|key| self.relations.get(key))
     }
@@ -589,14 +606,6 @@ impl Catalog {
             key,
             table.declared_foreign_keys.iter().filter(current).collect(),
         ))
-    }
-
-    pub(crate) fn is_tenant_table(&self, name: &str) -> bool {
-        let tenancy = self.overrides.tenancy.as_ref();
-        tenancy.is_some_and(|t| {
-            self.table_id(name)
-                .is_some_and(|key| Some(key) == self.table_id(&t.table))
-        })
     }
 
     pub(crate) fn unique_keys(&self, name: &str) -> Option<Vec<Vec<&str>>> {

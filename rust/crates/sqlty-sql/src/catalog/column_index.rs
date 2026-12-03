@@ -121,7 +121,7 @@ impl Catalog {
             .into_iter()
             .filter_map(|r| {
                 #[cfg(test)]
-                super::keys::visit();
+                super::visit();
                 let (schema, name) = split(&by_key[r as usize]);
                 if !name.starts_with(prefix.as_str())
                     || !self
@@ -186,7 +186,7 @@ impl Catalog {
                     return found;
                 }
                 #[cfg(test)]
-                super::keys::visit();
+                super::visit();
                 if !name.starts_with(prefix.as_str()) {
                     break;
                 }

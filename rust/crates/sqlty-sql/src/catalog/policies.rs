@@ -393,6 +393,14 @@ impl Catalog {
         found
     }
 
+    pub(crate) fn is_tenant_table(&self, name: &str) -> bool {
+        let tenancy = self.overrides.tenancy.as_ref();
+        tenancy.is_some_and(|t| {
+            self.table_id(name)
+                .is_some_and(|key| Some(key) == self.table_id(&t.table))
+        })
+    }
+
     pub(crate) fn has_tenancy(&self) -> bool {
         !self.tenants().is_empty()
     }
