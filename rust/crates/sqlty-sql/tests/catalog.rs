@@ -990,3 +990,68 @@ fn an_alter_it_cannot_follow_leaves_the_table_and_its_children_unknown() {
     assert!(unknown_shape(&c, "t") && unknown_shape(&c, "c"));
     assert_eq!(skipped, [("table", "t".to_string())]);
 }
+
+fn missing_on_insert(schema: &str, dialect: &str, insert: &str) -> Vec<String> {
+    let (_, diagnostics) = analyze_with_diagnostics(insert, dialect, Some(&load(schema, dialect)));
+    diagnostics
+        .iter()
+        .filter(|d| d.rule == Rule::InsertMissingColumn)
+        .map(|d| d.message.clone())
+        .collect()
+}
+
+#[test]
+fn sqlite_autoincrement_on_a_column_that_is_not_the_rowid_is_a_default() {
+    let insert = "INSERT INTO t (b) VALUES (1)";
+    assert!(missing_on_insert(
+        "CREATE TABLE t (a INT PRIMARY KEY AUTOINCREMENT NOT NULL, b INT)",
+        "sqlite",
+        insert
+    )
+    .is_empty());
+    assert_eq!(
+        missing_on_insert(
+            "CREATE TABLE t (a INT PRIMARY KEY NOT NULL, b INT)",
+            "sqlite",
+            insert
+        ),
+        ["INSERT into `t` leaves out `a`, which is NOT NULL and has no default"]
+    );
+}
+
+#[test]
+fn checks_of_a_column_and_a_repeated_column_narrow_each_other() {
+    let c = pg(
+        "CREATE TABLE t (a INT CHECK (a IN (1, 2)) CHECK (a IN (2, 3)), \
+         a INT CHECK (a IN (2, 4)), b INT, PRIMARY KEY (a, c, (b)))",
+    );
+    let columns = table(&c, "t").unwrap();
+    assert_eq!(spelled(&columns), ["a:INT", "b:INT"]);
+    assert_eq!(
+        infer_type("SELECT a FROM t", "postgres", Some(&c)).as_deref(),
+        Some("tuple[typing.Literal[2]]")
+    );
+    assert_eq!(not_null(&columns), [true, false]);
+}
+
+#[test]
+fn a_count_of_non_nulls_reads_either_way_round() {
+    for (check, alone, together) in [
+        ("0 < num_nonnulls(a, b)", false, true),
+        ("1 <= num_nonnulls(a, b)", false, true),
+        ("1 = num_nonnulls(a, b)", false, true),
+        ("num_nonnulls(a, b) > 0", false, true),
+        ("(b IS NOT NULL) OR (a IS NOT NULL)", false, true),
+        ("num_nulls(a, b) = 0", true, true),
+        ("1 > num_nonnulls(a, b)", false, false),
+        ("1 >= num_nonnulls(a, b)", false, false),
+        ("num_nonnulls(a, b) = a", false, false),
+        ("num_nonnulls(*) = 1", false, false),
+        ("current_date > 0", false, false),
+    ] {
+        let c = pg(&format!("CREATE TABLE t (a INT, b INT, CHECK ({check}))"));
+        let found =
+            analyze_select("SELECT a, COALESCE(a, b) FROM t", "postgres", Some(&c)).unwrap();
+        assert_eq!(not_null(&found), [alone, together], "{check}");
+    }
+}
