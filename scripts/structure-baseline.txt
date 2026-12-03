@@ -49,7 +49,6 @@ sqlty-sql: analyzer/input -> <root>: regex().
 sqlty-sql: analyzer/json -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/json -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/memo -> analyzer/query: analyzer/query/Analyzer#
-sqlty-sql: analyzer/merged_star -> <root>: MAX_COLUMNS.
 sqlty-sql: analyzer/merged_star -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/naming -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/naming -> analyzer/scope: analyzer/scope/Scope#
@@ -64,7 +63,6 @@ sqlty-sql: analyzer/operators -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]param_typed().
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/preprocess -> <root>: regex().
-sqlty-sql: analyzer/query -> <root>: MAX_COLUMNS.
 sqlty-sql: analyzer/query -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/references -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/resolve -> analyzer/expr: analyzer/expr/impl#[`Analyzer<'a>`]builtin_name().
@@ -90,7 +88,6 @@ sqlty-sql: analyzer/resolve -> analyzer/suggest: analyzer/suggest/misspelled().
 sqlty-sql: analyzer/resolve -> analyzer: analyzer/impl#[SchemaColumn]output_name().
 sqlty-sql: analyzer/resolve -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/result_keys -> analyzer/hover: analyzer/hover/AFTER_SELECT.
-sqlty-sql: analyzer/scope -> <root>: MAX_COLUMNS.
 sqlty-sql: analyzer/scope -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/scope -> analyzer/tenancy: analyzer/tenancy/Carried#
 sqlty-sql: analyzer/scope -> analyzer: analyzer/impl#[SchemaColumn]output_name().
@@ -121,10 +118,6 @@ sqlty-sql: catalog -> catalog/policies: catalog/policies/impl#[Policy]session_co
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/Resolved#
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/Resolver#
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/impl#[`Resolver<'a>`]resolve().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]change_table().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]forget_view_values().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]set_relation().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]taint().
 sqlty-sql: catalog/column_index -> catalog/index: catalog/index/Columns#
 sqlty-sql: catalog/column_index -> catalog/index: catalog/index/NameIndex#
 sqlty-sql: catalog/column_index -> catalog/index: catalog/index/NameRef#
@@ -141,6 +134,5 @@ sqlty-sql: catalog/joins -> catalog/index: catalog/index/NameRef#
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/impl#[Catalog]fold_typed().
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/impl#[Catalog]name_ref().
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/split().
-sqlty-sql: catalog/loader -> <root>: MAX_COLUMNS.
 sqlty-sql: catalog/read -> <root>: regex().
 sqlty-sql: ddl -> <root>: regex().
