@@ -1,9 +1,8 @@
 import { load } from "../assets/playground/engine.js";
-import { check as checkTemplate } from "../assets/playground/core.js";
 import { load as loadGo } from "../assets/playground/go.js";
-import { LEVELS, SCHEMA } from "./levels.js";
+import { judge } from "./judge.js";
+import { LEVELS, SCHEMA, SLOT } from "./levels.js";
 
-const SLOT = "▢";
 const STORE = "sqlty-typing-game";
 const LANGUAGES = { python: "Python", typescript: "TypeScript", go: "Go" };
 const KEYWORDS = {
@@ -130,16 +129,10 @@ function slots() {
   return [...view.code.querySelectorAll(".slot")];
 }
 
-function source(level) {
-  const values = slots().map((input) => input.value.trim());
-  let index = 0;
-  return { text: level.code.replaceAll(SLOT, () => values[index++]), values };
-}
-
-async function judge() {
+async function submit() {
   if (solved || current >= LEVELS.length) return;
   const level = LEVELS[current];
-  const { text, values } = source(level);
+  const values = slots().map((input) => input.value.trim());
   if (values.some((value) => !value)) {
     say("Type something into every box first.", "info");
     slots().find((input) => !input.value.trim())?.focus();
@@ -149,7 +142,7 @@ async function judge() {
   say("sqlty is checking...", "info");
   let found;
   try {
-    found = await diagnostics(level, text);
+    found = await diagnostics(level, values);
   } catch (error) {
     goChecker = undefined;
     found = { error: `sqlty did not load: ${error}` };
@@ -164,27 +157,13 @@ async function judge() {
   view.hintButton.disabled = false;
 }
 
-async function diagnostics(level, text) {
+async function diagnostics(level, values) {
   const sqlty = await engine;
-  if (level.language === "python") {
-    const answer = sqlty({ op: "analyze", source: text, schema: SCHEMA, dialect: "postgres" });
-    return answer.error ? answer : answer.diagnostics;
+  if (level.language === "go") {
+    goChecker ??= loadGo();
+    say("Loading the Go checker...", "info");
   }
-  if (level.language === "typescript") return typescript(sqlty, text);
-  goChecker ??= loadGo();
-  say("Loading the Go checker...", "info");
-  const vet = await goChecker;
-  const answer = vet(text, (asked) => sqlty({ op: "query", schema: SCHEMA, dialect: "postgres", source: "", ...asked }));
-  return answer.error ? answer : answer.diagnostics;
-}
-
-function typescript(sqlty, text) {
-  const tag = /sql<([\s\S]*?)\[\]>`([\s\S]*?)`/.exec(text);
-  const result = checkTemplate(
-    { quasis: [{ raw: tag[2], start: 0 }], expressions: [], typeArguments: { inner: `${tag[1]}[]`, start: 0, end: 0 }, tag: { start: 0, end: 0 } },
-    { engine: sqlty, schema: { key: "typing-game", text: () => SCHEMA }, driver: "postgres", target: { tag: "sql", transform: "{type}[]" } },
-  );
-  return result.error ? result : result.problems;
+  return judge(level, values, sqlty, await goChecker);
 }
 
 function win(level) {
@@ -246,7 +225,7 @@ function highlight(text, language) {
   return html.replace(/\u0000(\d+)\u0001/g, (_, index) => tokens[index]);
 }
 
-view.check.addEventListener("click", judge);
+view.check.addEventListener("click", submit);
 view.clue.addEventListener("click", () => {
   view.task.hidden = !view.task.hidden;
   view.clue.setAttribute("aria-expanded", String(!view.task.hidden));
@@ -270,7 +249,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.target.closest?.("button")) return;
   event.preventDefault();
   if (solved) view.next.click();
-  else judge();
+  else submit();
 });
 
 view.schema.innerHTML = highlight(SCHEMA, "sql");

@@ -1,3 +1,5 @@
+export const SLOT = "▢";
+
 export const SCHEMA = `CREATE TABLE users (
   id bigint PRIMARY KEY,
   name text NOT NULL,
@@ -21,7 +23,7 @@ export const LEVELS = [
   {
     language: "python",
     title: "First day: list the users",
-    task: "Type the Python type of the `name` column.",
+    task: "Every user has a name. What type is `name`?",
     code: `${PY}users = SQL[tuple[int, ▢]]("--sql\\nSELECT id, name FROM users")\n`,
     answers: ["str"],
     lesson: "`name` is `text NOT NULL`, so every row holds a `str`. `SQL[T]` keeps the row type next to the query, where mypy, Pyright and ty can see it.",
@@ -29,7 +31,7 @@ export const LEVELS = [
   {
     language: "python",
     title: "Marketing wants a mailing list",
-    task: "`email` has no `NOT NULL`. What can a row hold?",
+    task: "Not every user has given an email. What type is `email`?",
     code: `${PY}contacts = SQL[tuple[str, ▢]]("--sql\\nSELECT name, email FROM users")\n`,
     answers: ["str | None"],
     lesson: "A column without `NOT NULL` can hold NULL, which psycopg returns as `None`. Call `email.lower()` on it and the code fails at run time; with `str | None`, the type checker catches it first.",
@@ -37,7 +39,7 @@ export const LEVELS = [
   {
     language: "python",
     title: "Finance asks who spent what",
-    task: "`orders.total` is `NOT NULL`. Is it still, after this join?",
+    task: "Some users have never ordered. What type is `total` in their rows?",
     code: `${PY}spend = SQL[tuple[str, ▢]]("""--sql
 SELECT u.name, o.total
 FROM users AS u
@@ -48,7 +50,7 @@ LEFT JOIN orders AS o ON o.user_id = u.id""")\n`,
   {
     language: "python",
     title: "A new customer opens the dashboard",
-    task: "What does SUM return for a user with no orders?",
+    task: "A new customer has no orders yet. What does their SUM return?",
     code: `${PY}spent = SQL[tuple[▢]]("""--sql
 SELECT SUM(total) FROM orders WHERE user_id = %(user_id)s""")\n`,
     answers: ["Decimal | None"],
@@ -57,7 +59,7 @@ SELECT SUM(total) FROM orders WHERE user_id = %(user_id)s""")\n`,
   {
     language: "python",
     title: "Support counts a customer's orders",
-    task: "And COUNT, for a user with no orders?",
+    task: "A new customer has no orders yet. What does their COUNT return?",
     code: `${PY}placed = SQL[tuple[▢]]("""--sql
 SELECT COUNT(*) FROM orders WHERE user_id = %(user_id)s""")\n`,
     answers: ["int"],
@@ -66,7 +68,7 @@ SELECT COUNT(*) FROM orders WHERE user_id = %(user_id)s""")\n`,
   {
     language: "python",
     title: "Marketing prints the envelopes",
-    task: "`name` is `NOT NULL`, `email` is not. What is the label?",
+    task: "Each label joins a name and an email. What type is it?",
     code: `${PY}labels = SQL[tuple[▢]]("""--sql
 SELECT name || ' <' || email || '>' FROM users""")\n`,
     answers: ["str | None"],
@@ -83,7 +85,7 @@ SELECT name || ' <' || email || '>' FROM users""")\n`,
   {
     language: "python",
     title: "Growth asks for the latest signup",
-    task: "`created_at` is `NOT NULL`. Is the newest one?",
+    task: "`created_at` is `NOT NULL`. What type is the newest one?",
     code: `${PY}newest = SQL[tuple[▢]]("--sql\\nSELECT MAX(created_at) FROM users")
 `,
     answers: ["datetime | None"],
@@ -92,7 +94,7 @@ SELECT name || ' <' || email || '>' FROM users""")\n`,
   {
     language: "python",
     title: "Support searches by email",
-    task: "The call passes two values. Write the second placeholder.",
+    task: "The call passes `user_id` and `email`, in that order. Write the placeholder for `email`.",
     code: `from datetime import datetime
 from decimal import Decimal
 
@@ -113,7 +115,7 @@ def find(conn: psycopg.Connection, user_id: int, email: str) -> None:
   {
     language: "typescript",
     title: "The admin panel moves to TypeScript",
-    task: "postgres.js reads the `bigint` that COUNT returns. What does it hand you?",
+    task: "COUNT returns a `bigint`. What does postgres.js hand you for it?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
@@ -127,7 +129,7 @@ export const placed = () =>
   {
     language: "typescript",
     title: "The order page loads JSON",
-    task: "`id` is a `bigint` and `total` a `numeric`. What are they inside JSON?",
+    task: "`id` and `total` come back inside `json_build_object`. What types are they?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
@@ -142,7 +144,7 @@ export const cards = () =>
   {
     language: "typescript",
     title: "Packing slips print the notes",
-    task: "This is an inner join. Can `note` be missing?",
+    task: "Each order is joined to its user. What type is `note`?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
@@ -157,7 +159,7 @@ export const notes = () =>
   {
     language: "go",
     title: "The mailer is rewritten in Go",
-    task: "Which Go type can hold a NULL `email`?",
+    task: "Not every user has given an email. Which Go type fits the `Email` field?",
     code: `${GO}type Contact struct {
 	Name  string
 	Email ▢
@@ -171,7 +173,7 @@ var Contacts = sqlty.SQL[Contact, sqlty.NoParams](\`SELECT name, email FROM user
   {
     language: "go",
     title: "The Go dashboard shows spend",
-    task: "Pick a row type for the SUM of a `numeric` column.",
+    task: "The dashboard sums a user's `numeric` totals. Which Go row type fits?",
     code: `${GO}var Spent = sqlty.SQL[▢, func(userID int64)](\`
 	SELECT SUM(total) FROM orders WHERE user_id = $1\`)
 `,
@@ -181,7 +183,7 @@ var Contacts = sqlty.SQL[Contact, sqlty.NoParams](\`SELECT name, email FROM user
   {
     language: "go",
     title: "Go looks a user up by id",
-    task: "Name the parameter and give it a Go type, in a func type.",
+    task: "The query takes one parameter, `$1`, compared with `users.id`. Write its func type.",
     code: `${GO}type User struct {
 	ID   int64
 	Name string

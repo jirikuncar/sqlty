@@ -103,6 +103,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
     "playground": (
         [
             "docs/assets/playground/**",
+            "docs/typing-game/**",
             "npm/wasm/**",
             "npm/eslint-plugin/**",
             "npm/package*.json",
