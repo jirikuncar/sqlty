@@ -170,7 +170,7 @@ test("open in playground shares the file and its project as a link", async () =>
   disposable.dispose();
 
   const failing = registerCommands(
-    host({ engine: async () => () => ({ error: "broken config" }) }),
+    host({ engine: async () => (() => ({ error: "broken config" })) as unknown as Engine }),
   );
   await commands.executeCommand("sqlty.openInPlayground");
   assert.deepEqual(calls.at(-1), ["showErrorMessage", "sqlty: broken config"]);

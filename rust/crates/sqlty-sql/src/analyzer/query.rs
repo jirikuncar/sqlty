@@ -52,15 +52,26 @@ pub(super) struct Analyzer<'a> {
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
-    pub(super) ctes: Option<CteMemo>,
+    pub(super) memo: Option<Memo>,
 }
 
-pub(super) type TypedCtes = Rc<OnceCell<Rc<[TypedCte]>>>;
+#[derive(Default)]
+pub(super) struct Resolved {
+    ctes: OnceCell<(usize, Vec<TypedCte>)>,
+    pub(super) scope: OnceCell<TypedScope>,
+}
+
+pub(super) struct TypedScope {
+    pub(super) select: usize,
+    pub(super) merged: Rc<[String]>,
+    pub(super) virtuals: Option<Virtuals>,
+    pub(super) scope: Scope,
+}
 
 #[derive(Clone)]
-pub(super) enum CteMemo {
-    Record(TypedCtes),
-    Replay(Rc<[TypedCte]>),
+pub(super) enum Memo {
+    Record(Rc<Resolved>),
+    Replay(Rc<Resolved>),
 }
 
 pub(super) struct TypedCte {
@@ -87,7 +98,7 @@ impl<'a> Analyzer<'a> {
             tenant_sink: None,
             param_nulls: Rc::default(),
             numbers: Rc::default(),
-            ctes: None,
+            memo: None,
         }
     }
 
@@ -147,14 +158,19 @@ impl<'a> Analyzer<'a> {
         with: &With,
         mut each: impl FnMut(&Self, &Cte),
     ) -> Inferred<Self> {
+        let at = std::ptr::from_ref(with) as usize;
         let mut inner = self.clone();
-        inner.ctes = None;
-        if let Some(CteMemo::Replay(typed)) = &self.ctes {
+        inner.memo = None;
+        let replayed = match &self.memo {
+            Some(Memo::Replay(typed)) => typed.ctes.get().filter(|(typed_at, _)| *typed_at == at),
+            _ => None,
+        };
+        if let Some((_, typed)) = replayed {
             for (cte, typed) in self
                 .cte_orders
                 .of(with, self.dialect)
                 .into_iter()
-                .zip(typed.iter())
+                .zip(typed)
             {
                 let name = fold(&cte.alias.name, self.dialect);
                 if let Some(seed) = &typed.seed {
@@ -165,6 +181,7 @@ impl<'a> Analyzer<'a> {
                 inner.virtuals.set_key(&name, typed.key.clone());
                 inner.virtuals.set_carried(&name, typed.carried.clone());
             }
+            inner.memo.clone_from(&self.memo);
             return Ok(inner);
         }
         let mut typed = Vec::new();
@@ -184,7 +201,7 @@ impl<'a> Analyzer<'a> {
                         }
                     }
                     rename_columns(&mut seed, &cte.alias, self.dialect);
-                    if let Some(CteMemo::Record(_)) = &self.ctes {
+                    if let Some(Memo::Record(_)) = &self.memo {
                         seeded = Some(seed.clone());
                     }
                     inner.virtuals.insert(name.clone(), seed);
@@ -230,7 +247,7 @@ impl<'a> Analyzer<'a> {
                 .then(|| inner.output_key(&cte.query, &columns))
                 .flatten();
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
-            if let Some(CteMemo::Record(_)) = &self.ctes {
+            if let Some(Memo::Record(_)) = &self.memo {
                 typed.push(TypedCte {
                     seed: seeded,
                     columns: columns.clone(),
@@ -242,9 +259,10 @@ impl<'a> Analyzer<'a> {
             inner.virtuals.set_key(&name, key);
             inner.virtuals.set_carried(&name, carried);
         }
-        if let Some(CteMemo::Record(slot)) = &self.ctes {
-            let _ = slot.set(typed.into());
+        if let Some(Memo::Record(slot)) = &self.memo {
+            let _ = slot.ctes.set((at, typed));
         }
+        inner.memo.clone_from(&self.memo);
         Ok(inner)
     }
 
@@ -332,7 +350,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn select_columns(&self, select: &Select) -> Inferred<Vec<Column>> {
-        let (mut analyzer, scope) = self.scope_of(&select.from)?;
+        let (mut analyzer, scope) = self.select_scope(select)?;
         if analyzer.diag.enabled() {
             let conditions = select
                 .from

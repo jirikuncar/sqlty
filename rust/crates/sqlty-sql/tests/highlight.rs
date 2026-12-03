@@ -475,3 +475,32 @@ fn functions_and_types_the_schema_defines_are_not_built_in() {
         ]
     );
 }
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "test reads the grammars")]
+fn the_vs_code_grammars_color_the_keywords_highlight_does() {
+    let keyword =
+        |word: &str| highlight(word, "postgres", None) == [(0..word.len(), Highlight::Keyword)];
+    for name in ["sql-injection", "sql-injection-multi"] {
+        let path = format!(
+            "{}/../../../editors/vscode/syntaxes/{name}.tmLanguage.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let grammar = std::fs::read_to_string(&path).expect(&path);
+        let (_, rest) = grammar.split_once("(?:ALL|").expect(&path);
+        let (words, _) = rest.split_once(')').expect(&path);
+        let colored: Vec<&str> = std::iter::once("ALL").chain(words.split('|')).collect();
+        let missed: Vec<&str> = colored
+            .iter()
+            .copied()
+            .filter(|word| !keyword(word))
+            .collect();
+        assert!(missed.is_empty(), "{path} colors {missed:?}");
+        let uncolored: Vec<&str> = sqlparser::keywords::ALL_KEYWORDS
+            .iter()
+            .copied()
+            .filter(|word| keyword(word) && !colored.contains(word))
+            .collect();
+        assert!(uncolored.is_empty(), "{path} does not color {uncolored:?}");
+    }
+}

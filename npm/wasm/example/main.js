@@ -3,6 +3,7 @@ import { sql } from "@codemirror/lang-sql";
 import { forceLinting, linter, lintGutter } from "@codemirror/lint";
 import { EditorView, hoverTooltip } from "@codemirror/view";
 import { load } from "@sqlty/wasm";
+import { offsetAt } from "@sqlty/wasm/lsp";
 import wasm from "@sqlty/wasm/sqlty_wasm.wasm?url";
 import { basicSetup } from "codemirror";
 
@@ -24,7 +25,7 @@ SELECT id, nmae, email FROM users WHERE active
 by_id = SQL[tuple[int]]("--sql\\nSELECT name FROM users WHERE id = %(id)s")
 `;
 
-const KINDS = { table: "class", view: "interface", cte: "variable", column: "property" };
+const KINDS = { 3: "function", 5: "property", 9: "variable", 14: "keyword", 15: "keyword", 20: "enum", 22: "class" };
 
 const ask = await load(wasm);
 
@@ -61,10 +62,12 @@ const change = (edit) => ({ from: edit.start, to: edit.end, insert: edit.replace
 
 const complete = (context) => {
   const answer = ask(request(context.state, "complete", { offset: context.pos }));
-  if (!answer || "error" in answer) return null;
+  if (!answer || "error" in answer || !answer.items.length) return null;
+  const { range } = answer.items[0].textEdit;
+  const text = context.state.doc.toString();
   return {
-    from: answer.start,
-    to: answer.end,
+    from: offsetAt(text, range.start),
+    to: offsetAt(text, range.end),
     options: answer.items.map((item, index) => ({
       label: item.label,
       detail: item.detail,
@@ -77,13 +80,14 @@ const complete = (context) => {
 const hover = hoverTooltip((view, pos) => {
   const answer = ask(request(view.state, "hover", { offset: pos }));
   if (!answer || "error" in answer) return null;
+  const text = view.state.doc.toString();
   return {
-    pos: answer.start,
-    end: answer.end,
+    pos: offsetAt(text, answer.range.start),
+    end: offsetAt(text, answer.range.end),
     create() {
       const dom = document.createElement("div");
       dom.className = "hover";
-      dom.textContent = answer.contents.replaceAll("`", "");
+      dom.textContent = answer.contents.value.replaceAll("`", "");
       return { dom };
     },
   };

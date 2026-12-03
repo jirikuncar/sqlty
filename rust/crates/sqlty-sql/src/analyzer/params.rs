@@ -22,7 +22,7 @@ use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
 use super::names::{object_name, table_key};
 
-use super::query::{Analyzer, CteMemo};
+use super::query::{Analyzer, Memo};
 use super::registry::lookup;
 use super::scope::{relations, Scope, Source};
 use super::sql_type::array_element;
@@ -207,7 +207,7 @@ pub(super) struct Read<'a> {
     pub(super) placeholders: &'a [(Location, String)],
     pub(super) numbers: Numbers,
     pub(super) names: Vec<Option<String>>,
-    pub(super) ctes: Option<CteMemo>,
+    pub(super) memo: Option<Memo>,
 }
 
 pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) -> Vec<Param> {
@@ -216,7 +216,7 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
         placeholders,
         numbers,
         names,
-        ctes,
+        memo,
     } = read;
     let mut hints = Hints::default();
     for index in placeholder_indexes(placeholders, &numbers) {
@@ -224,7 +224,7 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
     }
     let mut analyzer = Analyzer::new(schema, dialect);
     analyzer.numbers = Rc::new(numbers);
-    analyzer.ctes = ctes;
+    analyzer.memo = memo;
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()
@@ -421,7 +421,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
-        let (analyzer, scope) = self.scope_reading(&select.from);
+        let (analyzer, scope) = self
+            .select_scope(select)
+            .unwrap_or_else(|never| match never {});
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),

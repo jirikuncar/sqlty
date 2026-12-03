@@ -1,57 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// One diagnostic of a buffer, with byte offsets into its text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Diagnostic {
-    /// The lint rule, as in `# sqlty: ignore[rule]`.
-    pub rule: String,
-    /// What is wrong.
-    pub message: String,
-    /// `error` fails `sqlty check`; `warn` does not.
-    pub severity: Severity,
-    /// The first byte of what the diagnostic is about.
-    pub start: usize,
-    /// The byte after the last.
-    pub end: usize,
-    /// The edits of the fix, with the imports they need; empty when none applies.
-    pub fix: Vec<Edit>,
-    /// The check it comes from, when that is not `sqlty check`.
-    pub source: Option<String>,
-    /// Other places of the buffer it is about, sent as `relatedInformation`.
-    pub related: Vec<Related>,
-}
-
-/// A place of the buffer a [`Diagnostic`] points at besides its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Related {
-    /// The first byte.
-    pub start: usize,
-    /// The byte after the last.
-    pub end: usize,
-    /// What is there.
-    pub message: String,
-}
-
-/// How a rule is configured to report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    /// `error`: fails `sqlty check`.
-    Error,
-    /// `warn`: printed, does not fail.
-    Warning,
-}
-
-/// Replace the bytes `start..end` with `replacement`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edit {
-    /// The first byte replaced.
-    pub start: usize,
-    /// The byte after the last replaced.
-    pub end: usize,
-    /// The new text.
-    pub replacement: String,
-}
+pub use sqlty_editor::{Diagnostic, Edit, Related, Severity};
 
 /// What completion, hover, go to definition and highlighting read of a project for a
 /// buffer, as its last check left it: the schema, how the file is read, and where its

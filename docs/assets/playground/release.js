@@ -1,16 +1,19 @@
 const REGISTRY = "https://registry.npmjs.org/@sqlty/wasm";
 const RELEASE = /^\d+\.\d+\.\d+$/;
+const FIRST = "0.11.0";
+const older = (version) => version.localeCompare(FIRST, "en", { numeric: true }) < 0;
 
 export async function versions() {
   const found = await json(REGISTRY, { headers: { Accept: "application/vnd.npm.install-v1+json" } });
   return Object.values(found.versions)
-    .filter(({ version, deprecated }) => RELEASE.test(version) && !deprecated)
+    .filter(({ version, deprecated }) => RELEASE.test(version) && !deprecated && !older(version))
     .map(({ version }) => version)
     .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
 }
 
 export async function released(version) {
   if (!RELEASE.test(version)) throw new Error(`${version} is not a release`);
+  if (older(version)) throw new Error(`${version} answers in JSON older than ${FIRST}`);
   const { dist } = await json(`${REGISTRY}/${version}`);
   const response = await fetch(dist.tarball);
   if (!response.ok) throw new Error(`${dist.tarball}: ${response.status}`);

@@ -421,6 +421,13 @@ pub(super) struct Virtuals {
 }
 
 impl Virtuals {
+    pub(super) fn with_fresh_memo(&self) -> Self {
+        Self {
+            memo: SubqueryMemo::default(),
+            ..self.clone()
+        }
+    }
+
     pub(super) fn get(&self, table: &str) -> Option<&[Column]> {
         self.tables.get(table).map(|columns| &**columns)
     }

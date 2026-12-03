@@ -31,8 +31,8 @@ function registry(answers) {
   };
 }
 
-test("the releases, newest first, without placeholders and pre-releases", async () => {
-  const listed = ["0.0.0", "0.9.0", "0.10.0", "0.10.1-rc.1", "0.8.2"];
+test("the releases, newest first, without placeholders, pre-releases and older JSON", async () => {
+  const listed = ["0.0.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.12.1-rc.1", "1.0.0"];
   registry({
     [REGISTRY]: {
       versions: Object.fromEntries(
@@ -40,7 +40,7 @@ test("the releases, newest first, without placeholders and pre-releases", async 
       ),
     },
   });
-  assert.deepEqual(await versions(), ["0.10.0", "0.9.0", "0.8.2"]);
+  assert.deepEqual(await versions(), ["1.0.0", "0.12.0", "0.11.0"]);
 });
 
 test("a release is the module of its tarball", async () => {
@@ -60,6 +60,7 @@ test("a missing release or tarball, or no version, is an error", async () => {
   await assert.rejects(released("1.2.3"), { message: `${TARBALL}: 404` });
   await assert.rejects(released("9.9.9"), { message: `${REGISTRY}/9.9.9: 404` });
   await assert.rejects(released("../latest"), { message: "../latest is not a release" });
+  await assert.rejects(released("0.10.0"), { message: "0.10.0 answers in JSON older than 0.11.0" });
 });
 
 test("a file a tar archive lacks", () => {

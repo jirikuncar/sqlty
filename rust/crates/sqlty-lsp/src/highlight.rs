@@ -1,7 +1,4 @@
-use lsp_types::{
-    PositionEncodingKind, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens,
-    SemanticTokensLegend,
-};
+use lsp_types::{PositionEncodingKind, SemanticTokens};
 use std::ops::Range;
 
 use sqlty_python::locate::Queries;
@@ -10,35 +7,11 @@ use sqlty_python::tagged::Tags;
 use sqlty_sql::analyzer::{statement_ranges, SchemaData};
 use sqlty_sql::highlight::{highlight, Highlight};
 
-use crate::completion::moved;
+use sqlty_editor::LineIndex;
+
+use crate::features::moved;
 use crate::model::CompletionContext;
 use crate::session::Document;
-use crate::text::LineIndex;
-
-const TYPES: [&str; 14] = [
-    "keyword",
-    "string",
-    "number",
-    "comment",
-    "operator",
-    "parameter",
-    "function",
-    "class",
-    "interface",
-    "namespace",
-    "variable",
-    "property",
-    "type",
-    "enumMember",
-];
-const MODIFIERS: [&str; 3] = ["declaration", "defaultLibrary", "deprecated"];
-
-pub(crate) fn legend() -> SemanticTokensLegend {
-    SemanticTokensLegend {
-        token_types: TYPES.map(SemanticTokenType::new).to_vec(),
-        token_modifiers: MODIFIERS.map(SemanticTokenModifier::new).to_vec(),
-    }
-}
 
 pub(crate) fn tokens(
     document: &Document,
@@ -68,38 +41,7 @@ pub(crate) fn tokens(
     } else {
         return SemanticTokens::default();
     };
-    let mut data = Vec::new();
-    let mut previous = lsp_types::Position::new(0, 0);
-    for (range, kind) in found {
-        let mut start = range.start;
-        for line in text[range].split_inclusive(['\n', '\r']) {
-            let end = start + line.trim_end_matches(['\n', '\r']).len();
-            let (from, to) = (index.position(start), index.position(end));
-            start += line.len();
-            if from == to {
-                continue;
-            }
-            let delta_line = from.line - previous.line;
-            data.push(SemanticToken {
-                delta_line,
-                delta_start: if delta_line == 0 {
-                    from.character - previous.character
-                } else {
-                    from.character
-                },
-                length: to.character - from.character,
-                token_type: position(&TYPES, kind.token_type()),
-                token_modifiers_bitset: kind.modifiers().iter().fold(0, |bits, modifier| {
-                    bits | 1 << position(&MODIFIERS, modifier)
-                }),
-            });
-            previous = from;
-        }
-    }
-    SemanticTokens {
-        result_id: None,
-        data,
-    }
+    sqlty_editor::tokens(found, &index)
 }
 
 fn statements(
@@ -140,12 +82,4 @@ pub(crate) fn reading(
         ),
         None => (Vec::new(), "postgres".to_string(), None),
     }
-}
-
-fn position(names: &[&str], name: &str) -> u32 {
-    names
-        .iter()
-        .position(|known| *known == name)
-        .and_then(|at| u32::try_from(at).ok())
-        .unwrap_or_default()
 }

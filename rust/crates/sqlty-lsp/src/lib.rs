@@ -39,15 +39,10 @@ use lsp_types::{
     TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
-mod actions;
-mod completion;
-mod definition;
+mod features;
 mod highlight;
-mod hover;
 mod model;
 mod session;
-mod signature;
-mod text;
 mod uri;
 mod worker;
 
@@ -249,7 +244,7 @@ impl Shared {
                     .get(&params.text_document_position.text_document.uri)
                     .filter(|document| self.completion && !document.sql())
                     .and_then(|document| {
-                        completion::complete(
+                        features::complete(
                             document,
                             &self.tags,
                             &params,
@@ -272,7 +267,7 @@ impl Shared {
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|_| self.definition)
                     .and_then(|document| {
-                        definition::definition(document, &self.tags, &params, &self.encoding)
+                        features::definition(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -285,7 +280,7 @@ impl Shared {
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|document| self.hover && !document.sql())
                     .and_then(|document| {
-                        hover::hover(document, &self.tags, &params, &self.encoding)
+                        features::hover(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -299,7 +294,7 @@ impl Shared {
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|document| self.signature_help && !document.sql())
                     .and_then(|document| {
-                        signature::signature_help(document, &self.tags, &params, &self.encoding)
+                        features::signature_help(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -334,7 +329,7 @@ impl Shared {
                 let Ok(item) = serde_json::from_value::<CompletionItem>(request.params) else {
                     return self.invalid(request.id, "completion item");
                 };
-                self.send(Response::new_ok(request.id, completion::resolve(item)));
+                self.send(Response::new_ok(request.id, sqlty_editor::resolve(item)));
             }
             _ => self.send(Response::new_err(
                 request.id,
@@ -373,7 +368,7 @@ impl Shared {
         }
         let actions = if wants(CodeActionKind::QUICKFIX.as_str()) {
             let documents = self.documents();
-            actions::quick_fixes(
+            features::quick_fixes(
                 documents.get(&params.text_document.uri),
                 &params,
                 &self.encoding,
@@ -421,7 +416,7 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
             let options = SemanticTokensOptions {
-                legend: highlight::legend(),
+                legend: sqlty_editor::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
                 range: Some(true),
                 ..SemanticTokensOptions::default()

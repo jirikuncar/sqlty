@@ -37,8 +37,8 @@ src/sqlty/.agents/
 site/
 docs/assets/playground/sqlty_wasm.wasm
 docs/assets/playground/engine.js
+docs/assets/playground/lsp.js
 docs/assets/playground/core.js
-docs/assets/playground/types.js
 docs/assets/playground/sqlty_go.wasm
 go/playground/export/
 npm/wasm/sqlty_wasm.wasm

@@ -1,29 +1,12 @@
 import { load } from "./engine.js";
+import { monaco as adapter, offsetAt } from "./lsp.js";
 import { released, versions } from "./release.js";
 import { decode, encode, MAX_LINK } from "./share.js";
 import { fold, unfold } from "./steps.js";
 import { SOURCE as GO, load as loadGo, queries as goQueries } from "./go.js";
-import { drivers, eslintOptions, lint, queries, settingsOf, tsType } from "./typescript.js";
+import { eslintOptions, lint, queries, settingsOf } from "./typescript.js";
 
 const MONACO = new URL("../vendor/monaco/vs", import.meta.url).href;
-const LEGEND = [
-  "keyword",
-  "string",
-  "number",
-  "comment",
-  "operator",
-  "parameter",
-  "function",
-  "class",
-  "interface",
-  "namespace",
-  "variable",
-  "property",
-  "type",
-  "enumMember",
-];
-const MODIFIERS = ["declaration", "defaultLibrary", "deprecated"];
-
 const SCHEMA = `CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -67,6 +50,9 @@ const TYPESCRIPT = `import postgres from "postgres";
 // @sqlty/eslint-plugin checks the sql tagged templates of TypeScript in ESLint, with no
 // database: "Fix all" writes each row type, as eslint --fix does.
 const sql = postgres();
+
+// overrides in eslint.config.js type a column wherever a query reads it.
+type Email = \`\${string}@\${string}\`;
 
 export const user = (id: number) => sql\`SELECT id, name, email FROM users WHERE id = \${id}\`;
 
@@ -139,6 +125,7 @@ export default [
       "sqlty/check-sql": ["error", {
         schema: "schema.sql",
         driver: "postgres",
+        overrides: { types: { "users.email": "Email" } },
         targets: [{ tag: "sql", transform: "{type}[]" }],
       }],
     },
@@ -229,7 +216,9 @@ async function start(root, signal) {
   let size = SIZES.includes(saved.size) ? saved.size : 13;
   let steps = [];
   let step = 0;
-  let current = { diagnostics: [], queries: [], highlights: [], rewritten: "", stripped: "", fixed: "" };
+  let current = { diagnostics: [], queries: [], rewritten: "", stripped: "", fixed: "" };
+  const lsp = adapter(monaco);
+  const fixes = new Map();
   const refreshed = owned(new monaco.Emitter());
 
   const options = {
@@ -296,6 +285,8 @@ async function start(root, signal) {
       before: models.before.getValue(),
       dialect: dialect.value,
       config: models.config.getValue(),
+      uri: models.python.uri.toString(),
+      schema_files: [[models.schema.uri.toString(), 0]],
     };
   }
 
@@ -388,30 +379,11 @@ async function start(root, signal) {
     }
   }
 
+  const legend = ask({ op: "legend" });
   owned(monaco.languages.registerDocumentSemanticTokensProvider("python", {
     onDidChange: refreshed.event,
-    getLegend: () => ({ tokenTypes: LEGEND, tokenModifiers: MODIFIERS }),
-    provideDocumentSemanticTokens(model) {
-      const data = [];
-      let line = 0;
-      let column = 0;
-      for (const [start, end, kind, modifiers] of current.highlights) {
-        const bits = modifiers.reduce((bits, name) => bits | (1 << MODIFIERS.indexOf(name)), 0);
-        let from = start;
-        for (const piece of model.getValue().slice(start, end).split("\n")) {
-          const at = model.getPositionAt(from);
-          if (piece.length) {
-            const deltaLine = at.lineNumber - 1 - line;
-            data.push(deltaLine, deltaLine ? at.column - 1 : at.column - 1 - column);
-            data.push(piece.length, LEGEND.indexOf(kind), bits);
-            line = at.lineNumber - 1;
-            column = at.column - 1;
-          }
-          from += piece.length + 1;
-        }
-      }
-      return { data: new Uint32Array(data) };
-    },
+    getLegend: () => legend,
+    provideDocumentSemanticTokens: () => ({ data: new Uint32Array(language === "python" ? (ask(request("tokens")).data ?? []) : []) }),
     releaseDocumentSemanticTokens() {},
   }));
 
@@ -428,118 +400,75 @@ async function start(root, signal) {
     const query = held.find((query) => query.at(offset) !== undefined);
     if (!query) return null;
     const found = ask({ ...request(op, query.at(offset)), ...(eslint && { dialect: eslint.dialect, config: eslint.config }), source: "", sql: query.sql });
-    if (found?.start === undefined) return found;
-    const [start, end] = query.range(found.start, found.end);
-    return op === "complete" ? { ...found, start: Math.min(start, offset), end: offset } : { ...found, start, end };
+    const at = (offset) => {
+      const { lineNumber, column } = model.getPositionAt(offset);
+      return { line: lineNumber - 1, character: column - 1 };
+    };
+    const moved = ({ start, end }) => {
+      const [from, to] = query.range(offsetAt(query.sql, start), offsetAt(query.sql, end));
+      return op === "complete" ? { start: at(Math.min(from, offset)), end: at(offset) } : { start: at(from), end: at(to) };
+    };
+    for (const item of found?.items ?? []) item.textEdit.range = moved(item.textEdit.range);
+    if (found?.range && found.uri !== models.schema.uri.toString()) found.range = moved(found.range);
+    return found;
   }
 
   const completions = {
     triggerCharacters: [" ", ".", ","],
     async provideCompletionItems(model, position) {
       const found = await located("complete", model, position);
-      if (!found?.items) return { suggestions: [] };
-      const range = monaco.Range.fromPositions(
-        model.getPositionAt(found.start),
-        model.getPositionAt(found.end),
-      );
-      const kinds = monaco.languages.CompletionItemKind;
-      return {
-        suggestions: found.items.map((item, rank) => {
-          const snippet = item.kind === "keyword" && item.detail;
-          return {
-            label: item.label,
-            kind:
-              { column: kinds.Field, result: kinds.Field, cte: kinds.Module, function: kinds.Function, keyword: kinds.Keyword, value: kinds.EnumMember }[
-                item.kind
-              ] ?? kinds.Struct,
-            detail: snippet ? "clause" : [item.kind, item.sql_type, item.detail].filter(Boolean).join(" "),
-            insertText: snippet || (item.kind === "function" ? `${item.label}(` : item.label),
-            insertTextRules: snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
-            sortText: String(rank).padStart(4, "0"),
-            range,
-          };
-        }),
-      };
+      return found?.items ? lsp.completion(found) : { suggestions: [] };
     },
   };
-  for (const id of ["python", "typescript", "go"]) owned(monaco.languages.registerCompletionItemProvider(id, completions));
-
   const quickFixes = {
     provideCodeActions(model, range, context) {
       const actions = context.markers.flatMap((marker) => {
-        const found = current.diagnostics.find(
-          (diagnostic) =>
-            diagnostic.rule === marker.code &&
-            diagnostic.message === marker.message &&
-            diagnostic.fix.length &&
-            model.getPositionAt(diagnostic.start).lineNumber === marker.startLineNumber &&
-            model.getPositionAt(diagnostic.start).column === marker.startColumn,
-        );
-        if (!found) return [];
-        return [
-          {
-            title: `Fix ${found.rule}`,
-            kind: "quickfix",
-            diagnostics: [marker],
-            isPreferred: true,
-            edit: {
-              edits: found.fix.map((edit) => ({
-                resource: model.uri,
-                versionId: model.getVersionId(),
-                textEdit: {
-                  range: monaco.Range.fromPositions(
-                    model.getPositionAt(edit.start),
-                    model.getPositionAt(edit.end),
-                  ),
-                  text: edit.replacement,
-                },
-              })),
-            },
-          },
-        ];
+        const [, action] =
+          fixes.get(model)?.find(([fixed]) => fixed.startLineNumber === marker.startLineNumber && fixed.startColumn === marker.startColumn && fixed.message === marker.message) ?? [];
+        return action ? [lsp.action(action, model, [marker])] : [];
       });
       return { actions, dispose() {} };
     },
   };
-  for (const id of ["python", "typescript", "go"]) owned(monaco.languages.registerCodeActionProvider(id, quickFixes));
-
   const hovers = {
     async provideHover(model, position) {
       const found = await located("hover", model, position);
-      if (!found?.contents) return null;
-      return {
-        range: monaco.Range.fromPositions(
-          model.getPositionAt(found.start),
-          model.getPositionAt(found.end),
-        ),
-        contents: [{ value: found.contents }],
-      };
+      return found?.contents ? lsp.hover(found) : null;
     },
   };
-  for (const id of ["python", "typescript", "go"]) owned(monaco.languages.registerHoverProvider(id, hovers));
-
   const signatureHelp = {
     signatureHelpTriggerCharacters: ["(", ","],
     signatureHelpRetriggerCharacters: [","],
     async provideSignatureHelp(model, position) {
       const found = await located("signature", model, position);
-      if (!found?.signatures) return null;
-      const signatures = found.signatures.map((signature) => ({
-        label: signature.label,
-        documentation: { value: `[Documentation](${signature.url})` },
-        parameters: signature.parameters.map((label) => ({ label })),
-      }));
-      return {
-        value: {
-          signatures,
-          activeSignature: found.active_signature,
-          activeParameter: found.active_parameter,
-        },
-        dispose() {},
-      };
+      return found?.signatures ? lsp.signatureHelp(found) : null;
     },
   };
-  for (const id of ["python", "typescript", "go"]) owned(monaco.languages.registerSignatureHelpProvider(id, signatureHelp));
+  const definitions = {
+    async provideDefinition(model, position) {
+      const found = await located("definition", model, position);
+      return found?.uri ? lsp.location(found) : null;
+    },
+  };
+  for (const id of ["python", "typescript", "go"]) {
+    owned(monaco.languages.registerCompletionItemProvider(id, completions));
+    owned(monaco.languages.registerCodeActionProvider(id, quickFixes));
+    owned(monaco.languages.registerHoverProvider(id, hovers));
+    owned(monaco.languages.registerSignatureHelpProvider(id, signatureHelp));
+    owned(monaco.languages.registerDefinitionProvider(id, definitions));
+  }
+  owned(
+    monaco.editor.registerEditorOpener({
+      openCodeEditor(_source, resource, selection) {
+        const name = Object.keys(models).find((name) => models[name].uri.toString() === resource.toString());
+        if (!name) return false;
+        open(name);
+        editor.setSelection(selection);
+        editor.revealRangeInCenter(selection);
+        return true;
+      },
+    }),
+  );
 
   function linting() {
     const read = eslintOptions(models.config.getValue());
@@ -559,15 +488,13 @@ async function start(root, signal) {
           engine: ask,
           schema: schema.trim() && { key: `schema.sql@${models.schema.getVersionId()}`, text: () => schema },
         });
-    const driver = drivers[settings.driver ?? "postgres"];
-    const typed = (sqlType, nullable, pythonType) => `${tsType(sqlType, driver, settings.overrides, pythonType)}${nullable ? " | null" : ""}`;
     const queries = found.queries.map((query) => ({
       ...query,
       row_type: query.type,
-      columns: query.columns.map((column) => ({ ...column, type: typed(column.sql_type, column.nullable, column.python_type) })),
-      params: query.params.map((param) => ({ ...param, type: typed(param.sql_type) })),
+      columns: query.columns.map((column) => ({ ...column, type: column.typescript })),
+      params: query.params.map((param) => ({ ...param, type: param.typescript })),
     }));
-    return { ...found, queries, highlights: [], fixed: fixed(source, found.diagnostics) };
+    return { ...found, queries, fixed: fixed(source, found.diagnostics) };
   }
 
   function vetted() {
@@ -579,7 +506,7 @@ async function start(root, signal) {
       columns: query.columns.map((column, index) => ({ ...column, type: query.types[index] || undefined })),
       params: [],
     }));
-    return { ...found, queries, highlights: [], fixed: fixed(models.python.getValue(), found.diagnostics) };
+    return { ...found, queries, fixed: fixed(models.python.getValue(), found.diagnostics) };
   }
 
   let vet;
@@ -657,25 +584,10 @@ async function start(root, signal) {
   }
 
   function marked(model, diagnostics) {
-    monaco.editor.setModelMarkers(
-      model,
-      "sqlty",
-      diagnostics.map((found) => {
-        const start = model.getPositionAt(found.start);
-        const end = model.getPositionAt(found.end);
-        return {
-          startLineNumber: start.lineNumber,
-          startColumn: start.column,
-          endLineNumber: end.lineNumber,
-          endColumn: end.column,
-          message: found.message,
-          code: found.rule,
-          source: "sqlty",
-          severity: found.severity === "error" ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
-          tags: found.rule === "unused-cte" ? [monaco.MarkerTag.Unnecessary] : [],
-        };
-      }),
-    );
+    const answer = ask({ op: "diagnostics", source: model.getValue(), uri: model.uri.toString(), diagnostics });
+    const markers = (answer.diagnostics ?? []).map(lsp.marker);
+    fixes.set(model, markers.map((marker, at) => [marker, answer.actions[at]]));
+    monaco.editor.setModelMarkers(model, "sqlty", markers);
   }
 
   function refreshBreaking(crashed) {
