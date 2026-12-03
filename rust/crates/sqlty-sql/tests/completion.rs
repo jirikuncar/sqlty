@@ -584,3 +584,44 @@ fn functions_and_types() {
         "public.total"
     );
 }
+
+#[test]
+fn foreign_keys_reach_tables_defined_later() {
+    let c = load(
+        "SET search_path = app;
+        CREATE TABLE a (b_id int REFERENCES b, c_id int REFERENCES c (code), gone int REFERENCES gone);
+        CREATE TABLE app.b (id int PRIMARY KEY);
+        CREATE TABLE app.c (code text UNIQUE);",
+        "postgres",
+    );
+    let joins: Vec<_> = c
+        .joins_with_prefix("app.a", "", 10)
+        .into_iter()
+        .map(|j| (j.table.key, j.pairs))
+        .collect();
+    assert_eq!(
+        joins,
+        [
+            ("app.b", vec![("id", "b_id")]),
+            ("app.c", vec![("code", "c_id")]),
+        ]
+    );
+}
+
+#[test]
+fn joins_of_views_unknown_tables_and_dangling_keys() {
+    let c = load(
+        "CREATE TABLE p (id int PRIMARY KEY);
+        CREATE TABLE c (pid int REFERENCES p (id), x int REFERENCES nope (id));
+        CREATE VIEW v AS SELECT id FROM p;",
+        "postgres",
+    );
+    assert!(c.joins_with_prefix("nope", "", 5).is_empty());
+    assert!(c.joins_with_prefix("v", "", 5).is_empty());
+    let tables: Vec<_> = c
+        .joins_with_prefix("p", "", 5)
+        .iter()
+        .map(|j| j.table.name)
+        .collect();
+    assert_eq!(tables, ["c"]);
+}
