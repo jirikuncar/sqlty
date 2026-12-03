@@ -1,5 +1,5 @@
-//! The analysis of a module: its queries, diagnostics, highlights, fixes, formatting,
-//! and the breaking changes a schema change makes.
+//! The analysis of a module: its queries, diagnostics, fixes, formatting, the breaking
+//! changes a schema change makes, and the editor features in Language Server Protocol JSON.
 
 #![expect(clippy::unwrap_used, reason = "a malformed answer fails the test")]
 
@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 use sqlty_wasm::run;
 use std::collections::BTreeSet;
 
+const STRUCT: u64 = 22;
+const MODULE: u64 = 9;
 const SCHEMA: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);";
 
 fn ask(request: &Value) -> Value {
@@ -15,6 +17,29 @@ fn ask(request: &Value) -> Value {
 
 fn analyze(source: &str) -> Value {
     ask(&json!({"op": "analyze", "source": source, "schema": SCHEMA, "dialect": "postgres"}))
+}
+
+fn tokens(source: &str, schema: &str) -> Vec<(u64, u64, u64, String)> {
+    let legend = ask(&json!({"op": "legend"}));
+    let answer = ask(&json!({"op": "tokens", "source": source, "schema": schema}));
+    let (mut line, mut start) = (0, 0);
+    answer["data"]
+        .as_array()
+        .unwrap()
+        .chunks(5)
+        .map(|token| {
+            let delta = token[0].as_u64().unwrap();
+            start = token[1].as_u64().unwrap() + if delta == 0 { start } else { 0 };
+            line += delta;
+            let kind = &legend["tokenTypes"][usize::try_from(token[3].as_u64().unwrap()).unwrap()];
+            (
+                line,
+                start,
+                token[2].as_u64().unwrap(),
+                kind.as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
 }
 
 fn rules_of(source: &str) -> Vec<String> {
@@ -47,21 +72,31 @@ fn analyze_types_each_query_and_its_parameters() {
         answer["rewritten"],
         "from sqlty import SQL\nq = SQL[tuple[int, str | None], tuple[str | None]](\"--sql\\nSELECT id, email FROM users WHERE name = %s\")\n"
     );
-    assert_eq!(answer["highlights"][0], json!([5, 10, "comment", []]));
-    assert_eq!(answer["highlights"][1], json!([12, 18, "keyword", []]));
+    let found = tokens(source, SCHEMA);
+    assert_eq!(found[0], (0, 5, 5, "comment".to_string()));
+    assert_eq!(found[1], (0, 12, 6, "keyword".to_string()));
 }
 
 #[test]
-fn analyze_highlights_a_long_line_in_utf16_units() {
+fn tokens_of_a_long_line_count_utf16_units() {
     let source = format!(
         "é = \"--sql\\nSELECT 'ü', {}\"\n",
         vec!["1"; 50_000].join(", ")
     );
-    let answer = analyze(&source);
-    let highlights = answer["highlights"].as_array().unwrap();
-    assert_eq!(highlights.len(), 3 + 50_000);
-    assert_eq!(highlights[2], json!([19, 22, "string", []]));
-    assert_eq!(highlights[3], json!([24, 25, "number", []]));
+    let found = tokens(&source, "");
+    assert_eq!(found.len(), 3 + 50_000);
+    assert_eq!(found[2], (0, 19, 3, "string".to_string()));
+    assert_eq!(found[3], (0, 24, 1, "number".to_string()));
+}
+
+#[test]
+fn tokens_are_those_of_the_source_when_a_query_is_sent() {
+    let source = "q = \"--sql\\nSELECT id FROM users WHERE id = 1\"\n";
+    let request = json!({"op": "tokens", "source": source, "schema": SCHEMA, "sql": "SELECT 1"});
+    assert_eq!(
+        ask(&request),
+        ask(&json!({"op": "tokens", "source": source, "schema": SCHEMA}))
+    );
 }
 
 #[test]
@@ -98,16 +133,20 @@ fn complete_and_hover_at_a_utf16_offset() {
     let complete = ask(
         &json!({"op": "complete", "source": source, "schema": SCHEMA, "dialect": "postgres", "offset": cursor}),
     );
-    assert_eq!(complete["start"], cursor - 2);
+    assert_eq!(
+        complete["items"][0]["textEdit"]["range"]["start"],
+        json!({"line": 0, "character": cursor - 2})
+    );
     assert_eq!(complete["items"][0]["label"], "name");
+    assert_eq!(complete["items"][0]["detail"], "TEXT NOT NULL");
     let hover = ask(
         &json!({"op": "hover", "source": source, "schema": SCHEMA, "dialect": "postgres", "offset": cursor + 8}),
     );
     assert_eq!(
-        hover["contents"],
+        hover["contents"]["value"],
         "Table `public.users`\n- `id` `INT NOT NULL`\n- `name` `TEXT NOT NULL`\n- `email` `TEXT NULL`"
     );
-    assert_eq!(hover["start"], cursor + 6);
+    assert_eq!(hover["range"]["start"]["character"], cursor + 6);
     signature_help_names_the_active_parameter();
 }
 
@@ -122,16 +161,19 @@ fn signature_help_names_the_active_parameter() {
         json!({
             "signatures": [{
                 "label": "left(string: text, n: integer) -> text",
-                "url": "https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER",
-                "parameters": [[5, 17], [19, 29]],
+                "documentation": {
+                    "kind": "markdown",
+                    "value": "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
+                },
+                "parameters": [{"label": [5, 17]}, {"label": [19, 29]}],
             }],
-            "active_signature": 0,
-            "active_parameter": 1,
+            "activeSignature": 0,
+            "activeParameter": 1,
         })
     );
     let more = "q = \"--sql\\nSELECT left(name, 3, 4)\"";
     let past = ask(&json!({"op": "signature", "source": more, "offset": more.find('4').unwrap()}));
-    assert_eq!(past["active_parameter"], 2);
+    assert_eq!(past["activeParameter"], 2);
     let outside =
         ask(&json!({"op": "signature", "source": source, "dialect": "postgres", "offset": 0}));
     assert_eq!(outside, Value::Null);
@@ -345,16 +387,13 @@ fn an_offset_past_the_end_is_the_end() {
 fn every_highlight_and_candidate_kind_has_a_name() {
     let source = "q = \"--sql\\nWITH c AS (SELECT 1) SELECT 'a', 1 + $1, now() FROM \"";
     let colored = "q = \"--sql\\nWITH c AS (SELECT 1 AS x) SELECT 'a', 1 + $1, now(), u.id::int, c.x FROM public.users u, v, c\"";
-    let answer = ask(&json!({
-        "op": "analyze", "source": colored,
-        "schema": format!("{SCHEMA}\nCREATE VIEW v AS SELECT id FROM users;"), "dialect": "postgres",
-    }));
-    let kinds: BTreeSet<_> = answer["highlights"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|found| found[2].as_str().unwrap())
-        .collect();
+    let kinds: BTreeSet<_> = tokens(
+        colored,
+        &format!("{SCHEMA}\nCREATE VIEW v AS SELECT id FROM users;"),
+    )
+    .into_iter()
+    .map(|(.., kind)| kind)
+    .collect();
     assert_eq!(
         kinds,
         [
@@ -372,6 +411,7 @@ fn every_highlight_and_candidate_kind_has_a_name() {
             "type",
             "variable",
         ]
+        .map(String::from)
         .into()
     );
     let complete = ask(&json!({
@@ -382,42 +422,37 @@ fn every_highlight_and_candidate_kind_has_a_name() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|found| found["kind"].as_str().unwrap())
+        .map(|found| found["kind"].as_u64().unwrap())
         .collect();
-    assert!(
-        ["table", "view", "cte"]
-            .iter()
-            .all(|kind| kinds.contains(kind)),
-        "{kinds:?}"
-    );
+    assert_eq!(kinds, [STRUCT, MODULE].into());
     let source = "q = \"--sql\\nSELECT 1 FROM users JOIN \"";
     let schema =
         format!("{SCHEMA}\nCREATE TABLE posts (id INT, user_id INT REFERENCES users (id));");
     let complete = ask(&json!({
         "op": "complete", "source": source, "offset": source.len() - 1, "schema": schema, "dialect": "postgres",
     }));
-    assert_eq!(complete["items"][0]["kind"], "join");
+    assert_eq!(complete["items"][0]["kind"], STRUCT);
     let source = "q = \"--sql\\nSELECT uppe\"";
     let complete = ask(&json!({
         "op": "complete", "source": source, "offset": source.len() - 1, "dialect": "postgres",
     }));
-    assert_eq!(complete["items"][0]["kind"], "function");
+    assert_eq!(complete["items"][0]["kind"], 3);
     let source = "q = \"--sql\\nSEL\"";
     let complete = ask(&json!({
         "op": "complete", "source": source, "offset": source.len() - 1, "dialect": "postgres",
     }));
-    assert_eq!(complete["items"][0]["kind"], "keyword");
+    assert_eq!(complete["items"][0]["kind"], 15);
     let source = "q = \"--sql\\nSELECT id FROM users ORDER BY \"";
     let complete = ask(&json!({
         "op": "complete", "source": source, "offset": source.len() - 1, "schema": SCHEMA, "dialect": "postgres",
     }));
-    assert_eq!(complete["items"][0]["kind"], "result");
+    assert_eq!(complete["items"][0]["kind"], 5);
     let source = "q = \"--sql\\nSELECT id FROM users WHERE name IN ('\"";
     let complete = ask(&json!({
         "op": "complete", "source": source, "offset": source.len() - 1,
         "schema": "CREATE TABLE users (id INT, name TEXT CHECK (name IN ('ann')));", "dialect": "postgres",
     }));
-    assert_eq!(complete["items"][0]["kind"], "value");
+    assert_eq!(complete["items"][0]["kind"], 20);
 }
 
 #[test]
@@ -468,4 +503,74 @@ fn breaking_without_a_before_schema_reports_every_schema_error() {
     let answer =
         ask(&json!({"op": "breaking", "source": source, "schema": SCHEMA, "dialect": "postgres"}));
     assert_eq!(answer["diagnostics"][0]["rule"], "unknown-column");
+}
+
+#[test]
+fn definition_finds_a_name_in_the_query_or_in_its_schema_file() {
+    let source = "é = \"--sql\\nWITH c AS (SELECT 1) SELECT * FROM c, users\"";
+    let at = |text: &str| source[..source.rfind(text).unwrap()].encode_utf16().count();
+    let schema = format!("CREATE TABLE posts (id INT);\n{SCHEMA}");
+    let definition = |offset: usize| {
+        ask(&json!({
+            "op": "definition", "source": source, "schema": schema, "offset": offset,
+            "uri": "file:///q.py", "schema_files": [["file:///a.sql", 0], ["file:///b.sql", 29]],
+        }))
+    };
+    assert_eq!(
+        definition(at("c,")),
+        json!({"uri": "file:///q.py", "range": {
+            "start": {"line": 0, "character": at("c AS")},
+            "end": {"line": 0, "character": at("c AS") + 1},
+        }})
+    );
+    let users = definition(at("users"));
+    assert_eq!(users["uri"], "file:///b.sql");
+    assert_eq!(users["range"]["start"], json!({"line": 0, "character": 13}));
+    assert_eq!(definition(0), Value::Null);
+    let sql = "WITH c AS (SELECT 1) SELECT * FROM c";
+    let bare = ask(&json!({"op": "definition", "sql": sql, "offset": sql.len() - 1}));
+    assert_eq!(bare["range"]["start"], json!({"line": 0, "character": 5}));
+}
+
+#[test]
+fn diagnostics_become_those_of_the_language_server_with_their_quick_fixes() {
+    let source = "é = SQL[tuple[str]](\"--sql\\nSELECT nme FROM users\")\n";
+    let found = analyze(source)["diagnostics"].clone();
+    let answer = ask(
+        &json!({"op": "diagnostics", "source": source, "diagnostics": found, "uri": "file:///q.py"}),
+    );
+    let range = json!({"start": {"line": 0, "character": 35}, "end": {"line": 0, "character": 38}});
+    assert_eq!(
+        answer["diagnostics"][0],
+        json!({
+            "range": range,
+            "severity": 1,
+            "code": "unknown-column",
+            "codeDescription": {"href": "https://sqlty.kuncar.dev/reference/rules/unknown-column/"},
+            "source": "sqlty",
+            "message": "column `nme` does not exist in `users`; did you mean `name`?",
+        })
+    );
+    assert_eq!(answer["actions"][0]["title"], "Fix unknown-column");
+    assert_eq!(
+        answer["actions"][0]["diagnostics"][0],
+        answer["diagnostics"][0]
+    );
+    assert_eq!(
+        answer["actions"][0]["edit"]["documentChanges"][0]["edits"],
+        json!([{"range": range, "newText": "name"}])
+    );
+    let answer = ask(&json!({"op": "diagnostics", "source": "x", "diagnostics": [
+        {"rule": "unused-cte", "message": "m", "severity": "warn", "start": 0, "end": 1,
+         "related": [{"start": 0, "end": 1, "message": "r"}]},
+    ]}));
+    assert_eq!(
+        answer["diagnostics"][0]["relatedInformation"][0]["message"],
+        "r"
+    );
+    assert_eq!(answer["diagnostics"][0]["tags"], json!([1]));
+    assert_eq!(answer["diagnostics"][0]["severity"], 2);
+    assert_eq!(answer["actions"], json!([null]));
+    let answer = ask(&json!({"op": "diagnostics", "uri": "not a uri"}));
+    assert_eq!(answer, json!({"error": "not a URI: not a uri"}));
 }
