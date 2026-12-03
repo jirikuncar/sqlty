@@ -1043,7 +1043,7 @@ fn open_disk(root: &Path) -> Workspace {
         version: (3, 14),
         extra_roots: Vec::new(),
         force_exclude: false,
-        parse: false,
+        parse: true,
     };
     Workspace::open(&[root.to_path_buf()], Shared(Arc::new(Disk)), options).expect("opens")
 }
@@ -1250,7 +1250,7 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
             Some(text) => fs::write(&path, text).expect("writes"),
             None => fs::remove_file(&path).expect("removes"),
         }
-        workspace.changed(&[path]).expect("reads");
+        workspace.changed().expect("reads");
         let found = |workspace: &mut Workspace| -> Vec<Vec<&'static str>> {
             (workspace.check_all().expect("checks").iter())
                 .map(|found| rules(found))
@@ -1279,6 +1279,10 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
     fs::write(root.join("app/c.py"), b"\xff").expect("writes");
     change(&mut workspace, "app/b.py", Some(unknown));
     change(&mut workspace, "pyproject.toml", Some(excluded));
+    let helper = "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n";
+    fs::write(root.join("app/db.py"), helper).expect("writes");
+    let call = "from app.db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    change(&mut workspace, "app/use.py", Some(call));
     change(&mut workspace, "app/b.py", None);
     fs::remove_dir_all(&root).expect("removes");
     let unknown = vec!["unknown-column"];
@@ -1288,8 +1292,9 @@ fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
             (0, vec![vec!["stale-rewrite"]]),
             (0, vec![unknown.clone()]),
             (1, vec![unknown.clone(), unknown.clone()]),
-            (1, vec![unknown]),
-            (1, vec![]),
+            (1, vec![unknown.clone()]),
+            (1, vec![unknown.clone(), vec![], unknown.clone()]),
+            (1, vec![vec![], unknown]),
         ]
     );
 }
@@ -1315,4 +1320,33 @@ fn an_edit_reads_again_a_configured_function_reexported_from_the_edited_module()
         .check(Path::new("/repo/app/db.py"), moved)
         .expect("checks");
     assert!(workspace.check(usage, call).expect("checks").is_empty());
+}
+
+#[test]
+fn an_edit_reads_a_module_name_two_files_share_as_a_fresh_open_does() {
+    let api = "def run(query: str) -> None: ...\n";
+    let package = "from db import run\n";
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n",
+        ),
+        ("/repo/api.py", api),
+        ("/repo/api/__init__.py", package),
+    ]);
+    let usage = Path::new("/repo/use.py");
+    let call = "from api import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let fresh = rules(&workspace.check(usage, call).expect("checks"));
+    for (path, text) in [("/repo/api/__init__.py", package), ("/repo/api.py", api)] {
+        workspace
+            .check(Path::new(path), &format!("{text}\n"))
+            .expect("checks");
+        assert_eq!(
+            rules(&workspace.check(usage, call).expect("checks")),
+            fresh,
+            "{path}"
+        );
+    }
 }

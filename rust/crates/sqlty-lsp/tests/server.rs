@@ -157,8 +157,8 @@ impl Workspace for Fake {
         Ok(text.replace("SQL(\"--sql", "\"--sql"))
     }
 
-    fn changed(&mut self, paths: &[PathBuf]) -> bool {
-        paths.iter().all(|path| path.ends_with("kept.sql"))
+    fn changed(&mut self) -> bool {
+        self.root.ends_with("kept")
     }
 
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
@@ -580,20 +580,22 @@ fn saving_the_config_reloads_the_project_unless_it_reads_the_change() {
         client.shutdown();
     }
     let mut client = Client::start(&json!({}));
-    client.open_checked("file:///work/q.py", "bad\n");
+    client.open_checked("file:///kept/q.py", "bad\n");
     client.notify(
         "workspace/didChangeWatchedFiles",
-        json!({"changes": [{"uri": "file:///work/kept.sql", "type": 2}]}),
+        json!({"changes": [{"uri": "file:///kept/schema.sql", "type": 2}]}),
     );
     let checked = client.notification("textDocument/publishDiagnostics");
-    assert_eq!(checked["uri"], "file:///work/q.py");
+    assert_eq!(checked["uri"], "file:///kept/q.py");
     assert_eq!(client.opened.load(Ordering::SeqCst), 1);
+    client.open_checked("file:///work/q.py", "bad\n");
     client.notify(
         "workspace/didChangeWatchedFiles",
         json!({"changes": [{"uri": "file:///work/schema.sql", "type": 2}]}),
     );
     client.notification("textDocument/publishDiagnostics");
-    assert_eq!(client.opened.load(Ordering::SeqCst), 2);
+    client.notification("textDocument/publishDiagnostics");
+    assert_eq!(client.opened.load(Ordering::SeqCst), 3);
     client.shutdown();
 }
 
@@ -1253,7 +1255,7 @@ impl Workspace for Plain {
     fn strip(&mut self, _: &Path, text: &str) -> Result<String, String> {
         Ok(text.to_string())
     }
-    fn changed(&mut self, _: &[PathBuf]) -> bool {
+    fn changed(&mut self) -> bool {
         false
     }
 }

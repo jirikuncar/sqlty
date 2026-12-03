@@ -40,7 +40,7 @@ impl Workspace for Project {
         Ok(text.to_string())
     }
 
-    fn changed(&mut self, _: &[PathBuf]) -> bool {
+    fn changed(&mut self) -> bool {
         false
     }
 

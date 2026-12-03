@@ -37,7 +37,7 @@ impl Workspace for Plain {
         Ok(text.to_string())
     }
 
-    fn changed(&mut self, _: &[PathBuf]) -> bool {
+    fn changed(&mut self) -> bool {
         false
     }
 

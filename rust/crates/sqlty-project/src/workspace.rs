@@ -86,6 +86,7 @@ pub struct Workspace {
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
     force_exclude: bool,
+    parse: bool,
 }
 
 /// A schema of a configuration under the paths: one database, and what each of its
@@ -178,6 +179,7 @@ impl Workspace {
             resolved: Mutex::default(),
             configs: Mutex::default(),
             force_exclude,
+            parse,
         };
         workspace.paths = workspace.project_paths(paths)?;
         workspace.roots = workspace
@@ -253,8 +255,19 @@ impl Workspace {
         let module = self.module(path, Arc::from(text), true);
         let _ = self.directory_at(parent(&module.resolved));
         let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
+        let read_as = |index: &HelperIndex, old: &Module| {
+            (old.names.iter()).all(|name| {
+                index
+                    .module(name)
+                    .is_some_and(|read| Arc::ptr_eq(read, &old.source))
+            })
+        };
         let kept = plain(&module)
-            && (self.modules.get(path)).is_some_and(|old| plain(old) && old.names == module.names);
+            && (self.modules.get(path)).is_some_and(|old| {
+                plain(old)
+                    && old.names == module.names
+                    && self.index.as_ref().is_some_and(|index| read_as(index, old))
+            });
         self.configured.clear();
         if kept {
             let (names, source) = (&module.names, &module.source);
@@ -267,45 +280,46 @@ impl Workspace {
         }
     }
 
-    /// Read again what changed on the disk at `paths`, as an editor's file watcher reports
-    /// it, and the modules, which change on the disk unreported: a `.sql` file the settings
-    /// and schemas; any other file, as a configuration, also the set of modules.
-    pub fn changed(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+    /// Read again the configurations, schemas and modules after an editor's file watcher
+    /// reports a change: it watches only some files, and a checkout changes any of them.
+    pub fn changed(&mut self) -> Result<(), String> {
         self.directories.clear();
         self.configs
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
         self.schemas.age();
-        let collected = if paths
-            .iter()
-            .all(|path| path.extension().is_some_and(|ext| ext == "sql"))
-        {
-            let unread = self.unreadable.iter().map(|(path, _)| path.clone());
-            self.order.iter().cloned().chain(unread).collect()
-        } else {
-            self.discovery.forget();
-            self.collect(self.force_exclude)?
-        };
+        self.discovery.forget();
+        let collected = self.collect(self.force_exclude)?;
         let this = &*self;
         let read: Vec<_> = pool().install(|| {
             collected
                 .par_iter()
-                .map(|path| this.decoded(path))
+                .map(|path| {
+                    let text = this.decoded(path)?;
+                    let known = this.modules.get(path);
+                    Ok(known
+                        .is_none_or(|module| *module.text != *text)
+                        .then(|| this.module(path, Arc::from(text), this.parse)))
+                })
                 .collect()
         });
         self.unreadable.clear();
         let mut order = Vec::new();
+        let mut stale = false;
         for (path, read) in collected.into_iter().zip(read) {
             match read {
-                Ok(text) => {
-                    self.update(&path, &text);
+                Ok(Some(module)) => {
+                    let _ = self.directory_at(parent(&module.resolved));
+                    self.modules.insert(path.clone(), module);
+                    stale = true;
                     order.push(path);
                 }
+                Ok(None) => order.push(path),
                 Err(why) => self.unreadable.push((path, why)),
             }
         }
-        if order.len() < self.modules.len() {
+        if stale || order.len() < self.modules.len() {
             let kept: HashSet<&PathBuf> = order.iter().collect();
             self.modules.retain(|path, _| kept.contains(path));
             self.index = None;

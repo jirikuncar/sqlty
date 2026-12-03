@@ -157,9 +157,9 @@ pub trait Workspace {
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
-    /// Read again the files of `paths` that changed on the disk; `false` when the
-    /// workspace must be opened again instead.
-    fn changed(&mut self, paths: &[PathBuf]) -> bool;
+    /// Read again what changed on the disk; `false` when the workspace must be opened
+    /// again instead.
+    fn changed(&mut self) -> bool;
     /// What completion, hover, go to definition and highlighting in the buffer of `path`
     /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
@@ -344,7 +344,7 @@ where
 enum Job {
     Check(Uri),
     Source(lsp_server::RequestId, Uri, Vec<&'static str>),
-    Reload(Vec<PathBuf>),
+    Reload,
 }
 
 const SCRIPTS: [&str; 4] = [
@@ -512,7 +512,7 @@ impl Shared {
                     return;
                 };
                 if is_config(&params.text_document.uri) {
-                    self.reload(jobs, [params.text_document.uri].iter());
+                    self.reload(jobs);
                 }
             }
             DidChangeWatchedFiles::METHOD => {
@@ -521,17 +521,16 @@ impl Shared {
                 else {
                     return;
                 };
-                let changed = params.changes.iter().map(|change| &change.uri);
                 if params.changes.iter().any(|change| is_config(&change.uri)) {
-                    self.reload(jobs, changed);
+                    self.reload(jobs);
                 }
             }
             _ => {}
         }
     }
 
-    fn reload<'u>(&self, jobs: &mpsc::Sender<Job>, changed: impl Iterator<Item = &'u Uri>) {
-        let _ = jobs.send(Job::Reload(changed.filter_map(uri::to_path).collect()));
+    fn reload(&self, jobs: &mpsc::Sender<Job>) {
+        let _ = jobs.send(Job::Reload);
         for uri in self.documents().keys() {
             let _ = jobs.send(Job::Check(uri.clone()));
         }

@@ -112,8 +112,8 @@ impl Workspace for RustWorkspace {
             .collect())
     }
 
-    fn changed(&mut self, paths: &[PathBuf]) -> bool {
-        self.baseline.is_none() && self.workspace.changed(paths).is_ok()
+    fn changed(&mut self) -> bool {
+        self.baseline.is_none() && self.workspace.changed().is_ok()
     }
 
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
