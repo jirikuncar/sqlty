@@ -532,10 +532,9 @@ impl Catalog {
     }
 
     pub(crate) fn foreign_keys(&self, name: &str) -> impl Iterator<Item = &ForeignKey> {
-        let keys = match self.find(name) {
-            Some(Relation::Table(table)) => table.foreign_keys.as_slice(),
-            _ => &[],
-        };
+        let keys = self
+            .table_entry(name)
+            .map_or(&[][..], |(_, table)| &table.foreign_keys);
         keys.iter().filter(|fk| {
             matches!(self.relations.get(fk.table.as_str()), Some(Relation::Table(target)) if !target.row_security)
         })

@@ -226,7 +226,7 @@ fn functions_return_scalars_sets_and_rows() {
     );
     assert_eq!(select("SELECT * FROM rows(1)").len(), 2);
     assert_eq!(select("SELECT * FROM of_t()").len(), 1);
-    assert_eq!(select("SELECT f(1)")[0].python_type, None);
+    assert_eq!(select("SELECT f(NULL)")[0].python_type, None);
     assert_eq!(not_null(&select("SELECT COALESCE(id, id) FROM v")), [false]);
 }
 
@@ -681,17 +681,17 @@ fn statements_on_one_table_change_it_as_before() {
     let joins: Vec<_> = c
         .joins_with_prefix("t", "", 10)
         .into_iter()
-        .map(|join| join.pairs)
+        .map(|join| (join.table.name, join.pairs))
         .collect();
     assert_eq!(
         joins,
         [
-            [("id", "r")],
-            [("id", "a")],
-            [("id", "m")],
-            [("r", "id")],
-            [("a", "id")],
-            [("m", "id")]
+            ("t", vec![("id", "r")]),
+            ("t", vec![("id", "a")]),
+            ("t", vec![("id", "m")]),
+            ("t", vec![("r", "id")]),
+            ("t", vec![("a", "id")]),
+            ("t", vec![("m", "id")])
         ]
     );
     let (_, written) =
@@ -708,9 +708,16 @@ fn statements_on_one_table_change_it_as_before() {
     )
     .unwrap();
     assert_eq!(not_null(&coalesced), [true, true, false]);
+    let unproven = |on: &str| {
+        let sql = format!("SELECT SUM(p.id) FROM p JOIN t ON {on}");
+        let (_, found) = analyze_with_diagnostics(&sql, "postgres", Some(&c));
+        found.iter().any(|d| d.rule == Rule::UnprovenJoin)
+    };
+    assert!(unproven("t.a = p.id"));
+    assert!(!unproven("t.a = p.id AND t.b = p.b"));
     assert_eq!(cols(&c, "p"), ["id:INT", "b:INT", "only_p:INT"]);
     assert_eq!(table(&c, "v2").unwrap().len(), 3);
-    assert!(table(&c, "w").is_none() && !defines(&c, "ch"));
+    assert!(table(&c, "w").is_none() && defines(&c, "w") && !defines(&c, "ch"));
 
     let c = load(
         "CREATE TABLE t (id INT, a INT);
@@ -724,4 +731,10 @@ fn statements_on_one_table_change_it_as_before() {
     );
     let columns = columns(&c, "mysql", "t").unwrap();
     assert_eq!(spelled(&columns), ["d:INT", "id:INT", "b:INT", "a:INT"]);
+    let returned = |sql: &str| not_null(&analyze_select(sql, "mysql", Some(&c)).unwrap());
+    assert_eq!(returned("INSERT INTO t (a) VALUES (1) RETURNING a"), [true]);
+    assert_eq!(
+        returned("UPDATE t SET a = 1 WHERE id = 1 RETURNING a"),
+        [false]
+    );
 }
