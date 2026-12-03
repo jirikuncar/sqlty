@@ -330,6 +330,7 @@ rust/
     │   │                # completion, hover), catalog/ (schemas, name index), ddl.rs
     │   └── rules/       # Inference rules (*.inference.toml), compiled by build.rs
     ├── sqlty-rules/     # Lint rule registry, generated from docs/reference/rules/*.md
+    ├── sqlty-config/    # The sqlty table, read and validated without a Python parser
     ├── sqlty-python/    # Python source: ruff parser, rewriter, checker, fixer, row types
     ├── sqlty-format/    # sqlty format: query strings laid out by sqruff
     ├── sqlty-project/   # A project read from disk: settings, helpers, checks
