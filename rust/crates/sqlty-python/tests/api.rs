@@ -72,3 +72,5 @@ mod types_stdlib;
 mod types_ty;
 #[path = "api/unparse.rs"]
 mod unparse;
+#[path = "api/utf16.rs"]
+mod utf16;
