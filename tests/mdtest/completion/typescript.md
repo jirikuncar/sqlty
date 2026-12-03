@@ -103,10 +103,13 @@ const rows = await sql`SELECT id FROM users WHERE id = ${id} AND na<CURSOR>me = 
 
 ## JSX text
 
-A quote in JSX text ends at the end of its line, so it hides no template after it.
+A quote in JSX text ends at the end of its line, and a closing tag starts no regular
+expression, so neither hides a template after it.
 
 ```ts
 const page = <p>Don't panic</p>;
+const note = <p>Hi</p>; const one = sql`
+SELECT 1`;
 const rows = sql`SELECT na<CURSOR>me FROM users`;
 // hover: Result column `name`: `str` (`TEXT`)
 ```

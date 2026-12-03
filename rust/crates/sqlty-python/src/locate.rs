@@ -42,7 +42,7 @@ pub enum Route {
 }
 
 impl Route {
-    /// `marker`, `wrapper` or `helper`.
+    /// `marker`, `wrapper`, `helper` or `template`.
     pub fn name(self) -> &'static str {
         match self {
             Route::Marker => "marker",

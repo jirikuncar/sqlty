@@ -262,6 +262,7 @@ fn a_template_is_read_as_the_eslint_plugin_sends_it() {
         ),
         Some("\n\t\r\u{8}\u{c}\u{b}\0ABCu{110000}q`${a}|".into())
     );
+    assert_eq!(read(r"sql`\x+1\u+041|`"), Some("x+1u+041|".into()));
     assert_eq!(read("sql`a\\\r\nb|`"), Some("ab|".into()));
     assert_eq!(read("sql`a\\\rb|`"), Some("ab|".into()));
     assert_eq!(read("sql`a\\\u{2028}b|`"), Some("ab|".into()));
@@ -272,6 +273,8 @@ fn a_template_is_read_as_the_eslint_plugin_sends_it() {
     );
     assert_eq!(read("sql`a ${ /}`[/]/.test(b) } |`"), Some("a $1 |".into()));
     assert_eq!(read("sql`a ${b /* } */} |`"), Some("a $1 |".into()));
+    assert_eq!(read("sql`a ${ /\\/}/.test(b) } |`"), Some("a $1 |".into()));
+    assert_eq!(read("sql`a ${ (/}\n) } |`"), Some("a $1 |".into()));
     assert_eq!(
         template("sql`a = ${b} AND |`", &["sql"], "mysql"),
         Some(("a = ? AND |".into(), Route::Template))
@@ -289,6 +292,12 @@ fn a_tag_is_the_whole_name_before_the_template() {
     assert!(!tagged("a.`|`", &["a."]));
     assert!(!tagged("() => `|`", &["sql"]));
     assert!(!tagged("a > b`|`", &["sql"]));
+    assert!(!tagged("f(a.length > `${b}`.length, `|`)", &["a.length"]));
+    assert!(!tagged("a > b; `|`", &["sql"]));
+    assert!(!tagged("{ a > b } `|`", &["sql"]));
+    assert!(!tagged("x<y; a > `|`", &["x"]));
+    assert!(!tagged("x > y >`|`", &["x"]));
+    assert!(tagged("q<{ a: [1]; b: (c) }>`|`", &["q"]));
     assert!(!tagged("sql`a|", &["sql"]));
     assert!(!tagged("x = 'sql`|", &["sql"]));
     assert!(!tagged("x = /sql`|/", &["sql"]));

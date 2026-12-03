@@ -338,8 +338,10 @@ string is colored with up to three `#`.
 
 In TypeScript and JavaScript, the server also completes and hovers the SQL of the tagged
 templates that [`@sqlty/eslint-plugin`](eslint.md) checks, `` sql`...` `` by default: set
-`sqlty.typescript.targets` to the plugin's `targets`, and put the schema in a `sqlty.toml`.
-ESLint reports their diagnostics. Their colors stay those of the TypeScript server, since VS
+`sqlty.typescript.targets` to the plugin's `targets`, and put the schema in a `sqlty.toml`:
+the extension starts in a folder that has one, so a TypeScript project without sqlty never
+looks for a server. ESLint reports their diagnostics. The bundled engine of Restricted Mode
+and VS Code for the Web reads Python only. Their colors stay those of the TypeScript server, since VS
 Code shows one source of semantic tokens per file; the marker above colors a template.
 
 !!! note "Semantic tokens override the grammar"

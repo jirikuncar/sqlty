@@ -60,10 +60,7 @@
   "activationEvents": [
     "onLanguage:python",
     "onLanguage:sql",
-    "onLanguage:typescript",
-    "onLanguage:typescriptreact",
-    "onLanguage:javascript",
-    "onLanguage:javascriptreact"
+    "workspaceContains:**/sqlty.toml"
   ],
   "main": "./dist/extension.js",
   "browser": "./dist/web.js",

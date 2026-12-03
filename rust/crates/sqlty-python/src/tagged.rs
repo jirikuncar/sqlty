@@ -158,7 +158,7 @@ fn starts_regex(bytes: &[u8], at: usize) -> bool {
         .map_or(0, |i| i + 1);
     let keyword = &bytes[word..end];
     end == 0
-        || b"(,=:[!&|?{};+-*%<>~^".contains(&bytes[end - 1])
+        || b"(,=:[!&|?{};+-*%>~^".contains(&bytes[end - 1])
         || [
             &b"return"[..],
             b"typeof",
@@ -194,16 +194,7 @@ fn tag_before(source: &str, backtick: usize) -> &str {
     let bytes = source.as_bytes();
     let mut end = trimmed_end(bytes, backtick);
     if end > 0 && bytes[end - 1] == b'>' && bytes.get(end.wrapping_sub(2)) != Some(&b'=') {
-        let mut depth = 0;
-        let opening = (0..end).rev().find(|&i| {
-            match bytes[i] {
-                b'>' => depth += 1,
-                b'<' => depth -= 1,
-                _ => {}
-            }
-            depth == 0
-        });
-        let Some(opening) = opening else {
+        let Some(opening) = type_arguments_start(bytes, end) else {
             return "";
         };
         end = trimmed_end(bytes, opening);
@@ -218,6 +209,26 @@ fn tag_before(source: &str, backtick: usize) -> &str {
         return "";
     }
     name
+}
+
+fn type_arguments_start(bytes: &[u8], end: usize) -> Option<usize> {
+    let (mut angles, mut nested) = (0usize, 0usize);
+    for i in (0..end).rev() {
+        match bytes[i] {
+            b'>' if i == 0 || bytes[i - 1] != b'=' => angles += 1,
+            b'<' => {
+                angles = angles.checked_sub(1)?;
+                if angles == 0 {
+                    return Some(i);
+                }
+            }
+            b'}' | b')' | b']' => nested += 1,
+            b'{' | b'(' | b'[' => nested = nested.checked_sub(1)?,
+            b';' | b'`' if nested == 0 => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn trimmed_end(bytes: &[u8], end: usize) -> usize {
@@ -272,6 +283,9 @@ fn escaped(raw: &str, at: usize) -> (String, usize) {
         _ => None,
     };
     let code = hex.and_then(|(digits, end)| {
+        if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
         let value = u32::from_str_radix(digits, 16).ok()?;
         Some((char::from_u32(value)?, end))
     });
