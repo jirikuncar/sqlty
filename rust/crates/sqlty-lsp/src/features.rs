@@ -8,12 +8,15 @@ use sqlty_editor::LineIndex;
 use sqlty_python::locate::{self, Queries};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::tagged::Tags;
 
 use crate::{CompletionContext, Document};
 
 const LIMIT: usize = 200;
 
 struct At<'a> {
+    document: &'a Document,
+    tags: &'a Tags,
     context: &'a CompletionContext,
     index: LineIndex<'a>,
     offset: usize,
@@ -24,12 +27,15 @@ struct At<'a> {
 impl<'a> At<'a> {
     fn new(
         document: &'a Document,
+        tags: &'a Tags,
         position: &TextDocumentPositionParams,
         encoding: &PositionEncodingKind,
     ) -> Option<Self> {
         let (checked, context) = document.completion.as_ref()?;
         let index = LineIndex::new(&document.text, encoding);
         Some(Self {
+            document,
+            tags,
             context,
             offset: index.offset(position.position),
             index,
@@ -39,6 +45,13 @@ impl<'a> At<'a> {
     }
 
     fn queries(&self) -> Option<Queries<'_>> {
+        if !self.document.python() {
+            return Some(Queries::tagged(
+                self.index.text(),
+                self.tags,
+                &self.context.dialect,
+            ));
+        }
         Some(Queries::new(
             self.index.text(),
             self.style.as_ref()?,
@@ -49,11 +62,12 @@ impl<'a> At<'a> {
 
 pub(crate) fn complete(
     document: &Document,
+    tags: &Tags,
     params: &CompletionParams,
     encoding: &PositionEncodingKind,
     edit_range: bool,
 ) -> Option<Value> {
-    let at = At::new(document, &params.text_document_position, encoding)?;
+    let at = At::new(document, tags, &params.text_document_position, encoding)?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::complete(&at.queries()?, at.offset, &context.dialect, schema, LIMIT)?;
     Some(sqlty_editor::completion(found, &at.index, edit_range))
@@ -61,10 +75,16 @@ pub(crate) fn complete(
 
 pub(crate) fn hover(
     document: &Document,
+    tags: &Tags,
     params: &HoverParams,
     encoding: &PositionEncodingKind,
 ) -> Option<Hover> {
-    let at = At::new(document, &params.text_document_position_params, encoding)?;
+    let at = At::new(
+        document,
+        tags,
+        &params.text_document_position_params,
+        encoding,
+    )?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::hover(&at.queries()?, at.offset, &context.dialect, schema)?;
     Some(sqlty_editor::hover(found, &at.index))
@@ -72,10 +92,16 @@ pub(crate) fn hover(
 
 pub(crate) fn signature_help(
     document: &Document,
+    tags: &Tags,
     params: &SignatureHelpParams,
     encoding: &PositionEncodingKind,
 ) -> Option<SignatureHelp> {
-    let at = At::new(document, &params.text_document_position_params, encoding)?;
+    let at = At::new(
+        document,
+        tags,
+        &params.text_document_position_params,
+        encoding,
+    )?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::signature_help(&at.queries()?, at.offset, &context.dialect, schema)?;
     Some(sqlty_editor::signature_help(&found))
@@ -83,11 +109,12 @@ pub(crate) fn signature_help(
 
 pub(crate) fn definition(
     document: &Document,
+    tags: &Tags,
     params: &GotoDefinitionParams,
     encoding: &PositionEncodingKind,
 ) -> Option<GotoDefinitionResponse> {
     let position = &params.text_document_position_params;
-    let at = At::new(document, position, encoding)?;
+    let at = At::new(document, tags, position, encoding)?;
     let context = at.context;
     let schema = context.schema.as_deref();
     let schema_sql = context.schema_sql.as_deref();

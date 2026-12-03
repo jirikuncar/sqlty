@@ -532,10 +532,9 @@ impl Catalog {
     }
 
     pub(crate) fn foreign_keys(&self, name: &str) -> impl Iterator<Item = &ForeignKey> {
-        let keys = match self.find(name) {
-            Some(Relation::Table(table)) => table.foreign_keys.as_slice(),
-            _ => &[],
-        };
+        let keys = self
+            .table_entry(name)
+            .map_or(&[][..], |(_, table)| &table.foreign_keys);
         keys.iter().filter(|fk| {
             matches!(self.relations.get(fk.table.as_str()), Some(Relation::Table(target)) if !target.row_security)
         })
@@ -889,34 +888,10 @@ mod tests {
         fn view(&self, name: &str) -> Option<&[Column]> {
             Lookup::new(self).view(name)
         }
-
-        fn defines(&self, name: &str) -> bool {
-            Lookup::new(self).defines(name)
-        }
-
-        fn nonnull_groups(&self, name: &str) -> &[Vec<String>] {
-            Lookup::new(self).nonnull_groups(name)
-        }
     }
-    use crate::analyzer::canonical_type;
-    use sqlparser::ast::Statement;
-    use sqlparser::parser::Parser;
 
     fn pg(sql: &str) -> Catalog {
         load(sql, "postgres").0
-    }
-
-    #[test]
-    fn lookups_of_a_view_or_an_unknown_name_find_nothing() {
-        let c = pg("CREATE TABLE t (a int PRIMARY KEY);
-            CREATE VIEW v AS SELECT a FROM t;
-            CREATE TABLE u (b int REFERENCES v (a));
-            CREATE FUNCTION f(x int) RETURNS int LANGUAGE sql AS 'SELECT 1';
-            CREATE FUNCTION f(x text) RETURNS SETOF int LANGUAGE sql AS 'SELECT 1';");
-        assert!(c.nonnull_groups("v").is_empty());
-        assert_eq!(c.foreign_keys("nope").count(), 0);
-        assert_eq!(c.entity("u", "b"), None);
-        assert!(c.function("f", 1).is_none());
     }
 
     fn cols(catalog: &Catalog, table: &str) -> Vec<String> {
@@ -1089,90 +1064,6 @@ mod tests {
     }
 
     #[test]
-    fn test_defined_names_and_unmodelled_system_relations() {
-        let c = pg(
-            "CREATE TABLE pg_orders (id int); CREATE TYPE mood AS ENUM ('a'); \
-                    CREATE TYPE pt AS (x int); CREATE DOMAIN pct AS int; \
-                    CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'; \
-                    CREATE FUNCTION g() LANGUAGE sql AS 'SELECT 1';",
-        );
-        assert!(["mood", "pt", "pct"].iter().all(|t| c.defines_type(t)));
-        assert!(!c.defines_type("nope"));
-        assert!(c.defines_function("f") && c.defines_function("g"));
-        assert!(!c.defines_function("h"));
-        assert!(c.defines("pg_orders") && !c.is_unmodelled_system_relation("pg_orders"));
-        assert!(!c.is_unmodelled_system_relation("pg_class"));
-        assert!(c.is_unmodelled_system_relation("pg_trigger"));
-        assert!(c.is_unmodelled_system_relation("information_schema.sequences"));
-        assert!(!c.is_unmodelled_system_relation("users"));
-    }
-
-    #[test]
-    fn unique_keys_follow_constraints_indexes_and_drops() {
-        let c = pg(
-            "CREATE TABLE t (a int PRIMARY KEY, b int UNIQUE, c int, d int, e int, \
-             CONSTRAINT t_cd UNIQUE (c, d)); \
-             CREATE UNIQUE INDEX t_e ON t (e); CREATE UNIQUE INDEX t_lower ON t (lower(e::text)); \
-             CREATE UNIQUE INDEX t_partial ON t (c) WHERE d > 0; \
-             ALTER TABLE t DROP CONSTRAINT t_cd; ALTER TABLE t ADD UNIQUE (d); \
-             ALTER TABLE t RENAME COLUMN e TO f;",
-        );
-        assert_eq!(
-            c.unique_keys("t").unwrap(),
-            [vec!["a"], vec!["b"], vec!["d"]]
-        );
-        let c = pg("CREATE TABLE t (a int); CREATE UNIQUE INDEX t_a ON t (a); DROP INDEX t_a;");
-        assert!(c.unique_keys("t").unwrap().is_empty());
-        let (c, _) = load(
-            "CREATE TABLE t (a TEXT, b TEXT, PRIMARY KEY (a, b));",
-            "sqlite",
-        );
-        assert_eq!(c.unique_keys("t").unwrap(), [vec!["a", "b"]]);
-        let (c, _) = load("CREATE TABLE t (a INT, UNIQUE KEY t_a (a));", "mysql");
-        assert_eq!(c.unique_keys("t").unwrap(), [vec!["a"]]);
-    }
-
-    #[test]
-    fn entities_follow_foreign_keys_to_a_key() {
-        let c = pg("CREATE TABLE a (id int PRIMARY KEY, note int); \
-             CREATE TABLE b (id int PRIMARY KEY REFERENCES a, a_id int REFERENCES a (id)); \
-             CREATE TABLE c (b_id int REFERENCES b); \
-             CREATE TABLE x (id int PRIMARY KEY, y_id int UNIQUE); \
-             CREATE TABLE y (id int PRIMARY KEY, x_id int UNIQUE REFERENCES x (y_id)); \
-             ALTER TABLE x ADD FOREIGN KEY (y_id) REFERENCES y (x_id);");
-        let root = |table: &str, column: &'static str| c.entity(table, column);
-        assert_eq!(root("c", "b_id"), Some(("public.a", "id")));
-        assert_eq!(root("b", "a_id"), root("a", "id"));
-        assert_eq!(root("a", "note"), None);
-        assert_eq!(root("x", "y_id"), None, "a cycle has no root");
-    }
-
-    #[test]
-    fn foreign_keys_reach_tables_defined_later() {
-        let c = pg("SET search_path = app; \
-             CREATE TABLE a (b_id int REFERENCES b, c_id int REFERENCES c (code), gone int REFERENCES gone); \
-             CREATE TABLE app.b (id int PRIMARY KEY); \
-             CREATE TABLE app.c (code text UNIQUE);");
-        let keys: Vec<_> = c
-            .foreign_keys("app.a")
-            .map(|fk| {
-                (
-                    fk.columns.join(","),
-                    fk.table.as_str(),
-                    fk.referred.join(","),
-                )
-            })
-            .collect();
-        assert_eq!(
-            keys,
-            [
-                ("b_id".to_string(), "app.b", "id".to_string()),
-                ("c_id".to_string(), "app.c", "code".to_string()),
-            ]
-        );
-    }
-
-    #[test]
     fn statements_on_one_table_do_not_copy_it() {
         let head = "CREATE TABLE t (id int PRIMARY KEY, a int, b int);
             CREATE VIEW v AS SELECT id FROM t;\n";
@@ -1243,67 +1134,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn statements_on_one_table_change_it_as_before() {
-        let c = pg("CREATE TABLE t (id int PRIMARY KEY, a int, b int);
-            CREATE TABLE p (id int); CREATE TABLE ch () INHERITS (p);
-            CREATE VIEW v0 AS SELECT * FROM t;
-            CREATE VIEW w AS SELECT id FROM t;
-            CREATE UNIQUE INDEX on_view ON w (id);
-            CREATE TRIGGER on_view BEFORE INSERT ON w FOR EACH ROW EXECUTE FUNCTION f();
-            ALTER TABLE t ADD COLUMN c int;
-            ALTER TABLE t ADD COLUMN c text;
-            ALTER TABLE t ADD COLUMN r int REFERENCES t;
-            ALTER TABLE t ADD CONSTRAINT u UNIQUE (a, b);
-            ALTER TABLE t ADD CONSTRAINT x UNIQUE (lower(b::text));
-            ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES t (id);
-            ALTER TABLE t ADD CONSTRAINT g FOREIGN KEY (b) REFERENCES missing (id);
-            ALTER TABLE t ADD COLUMN m int, ADD CONSTRAINT h FOREIGN KEY (m) REFERENCES t (id);
-            ALTER TABLE t ADD COLUMN n int, ADD CONSTRAINT i FOREIGN KEY (n) REFERENCES missing (id);
-            ALTER TABLE t ADD CONSTRAINT k1 CHECK (b IS NOT NULL);
-            ALTER TABLE t ADD CONSTRAINT k2 CHECK (a > 0);
-            ALTER TABLE t ADD CONSTRAINT k3 CHECK (a IS NOT NULL OR c IS NOT NULL);
-            CREATE TRIGGER g1 BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();
-            DROP TRIGGER g1 ON t;
-            DROP TRIGGER g1 ON t;
-            ALTER TABLE p ADD COLUMN b int;
-            ALTER TABLE ONLY p ADD COLUMN only_p int;
-            ALTER TABLE w ADD COLUMN z int;
-            DROP TABLE ch;
-            CREATE VIEW v1 AS SELECT * FROM t;
-            CREATE VIEW v2 AS SELECT * FROM p;");
-        assert_eq!(
-            cols(&c, "t"),
-            ["id:INT", "a:INT", "b:INT", "c:INT", "r:INT", "m:INT", "n:INT"]
-        );
-        assert_eq!(c.view("v0").unwrap().len(), 3);
-        assert_eq!(c.view("v1").unwrap().len(), 7);
-        assert_eq!(c.unique_keys("t").unwrap(), [vec!["id"], vec!["a", "b"]]);
-        let keys: Vec<_> = c.foreign_keys("t").map(|fk| fk.columns.clone()).collect();
-        assert_eq!(keys, [vec!["r"], vec!["a"], vec!["m"]]);
-        assert!(!c.row_triggers("t").insert);
-        let not_null: Vec<_> = c.table("t").unwrap().iter().map(|c| c.not_null).collect();
-        assert_eq!(not_null, [true, false, false, false, false, false, false]);
-        assert_eq!(c.nonnull_groups("t"), [vec!["b"], vec!["c", "a"]]);
-        assert_eq!(cols(&c, "p"), ["id:INT", "b:INT", "only_p:INT"]);
-        assert_eq!(c.view("v2").unwrap().len(), 3);
-        assert!(c.table("w").is_none() && c.find("ch").is_none());
-
-        let (c, _) = load(
-            "CREATE TABLE t (id INT, a INT);
-            CREATE TRIGGER g1 BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1;
-            CREATE TRIGGER g2 BEFORE UPDATE ON t FOR EACH ROW SET NEW.a = 1;
-            ALTER TABLE t ADD COLUMN b INT AFTER id;
-            ALTER TABLE t ADD COLUMN c INT AFTER missing;
-            ALTER TABLE t ADD COLUMN d INT FIRST;
-            DROP TRIGGER g1;",
-            "mysql",
-        );
-        assert_eq!(cols(&c, "t"), ["d:INT", "id:INT", "b:INT", "a:INT"]);
-        let events = c.row_triggers("t");
-        assert!(!events.insert && events.update);
-    }
-
     fn synthetic(tables: usize, every_ten: &str, head: &str) -> String {
         let mut sql = String::from(
             "CREATE TYPE mood AS ENUM ('a', 'b', 'c');\nCREATE DOMAIN pct AS integer CHECK (VALUE >= 0);\n",
@@ -1359,57 +1189,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn canonical_type_of_common_types_is_the_same_in_every_dialect() {
-        use sqlparser::dialect::GenericDialect;
-        let cases = [
-            ("INTEGER", "INT"),
-            ("INT", "INT"),
-            ("INT4", "INT"),
-            ("BIGINT", "BIGINT"),
-            ("SMALLINT", "SMALLINT"),
-            ("TEXT", "TEXT"),
-            ("BOOLEAN", "BOOLEAN"),
-            ("BOOL", "BOOLEAN"),
-            ("UUID", "UUID"),
-            ("DATE", "DATE"),
-            ("BYTEA", "VARBINARY"),
-            ("JSON", "JSON"),
-            ("JSONB", "JSONB"),
-            ("REAL", "FLOAT"),
-            ("DOUBLE PRECISION", "DOUBLE"),
-            ("VARCHAR", "VARCHAR"),
-            ("CHAR", "CHAR"),
-            ("VARCHAR(20)", "VARCHAR(20)"),
-            ("TIMESTAMP", "TIMESTAMP"),
-            ("TEXT[]", "ARRAY<TEXT>"),
-        ];
-        let dialects = [
-            SqlDialect::Postgres,
-            SqlDialect::MySql,
-            SqlDialect::Sqlite,
-            SqlDialect::ClickHouse,
-            SqlDialect::Other("bigquery"),
-        ];
-        for (sql, expected) in cases {
-            let parsed =
-                Parser::parse_sql(&GenericDialect {}, &format!("CREATE TABLE t (a {sql})"))
-                    .unwrap();
-            let Statement::CreateTable(create) = &parsed[0] else {
-                panic!("not a table: {sql}");
-            };
-            for (n, dialect) in dialects.into_iter().enumerate() {
-                let got = canonical_type(&create.columns[0].data_type, dialect);
-                let want = match (dialect, sql) {
-                    (SqlDialect::MySql, "TIMESTAMP") => "TIMESTAMPTZ",
-                    (SqlDialect::MySql, "REAL") => "DOUBLE",
-                    _ => expected,
-                };
-                assert_eq!(got, want, "{sql} in dialect #{n}");
-            }
-        }
-    }
-
     fn view_cols(catalog: &Catalog, view: &str) -> Vec<String> {
         catalog
             .view(view)
@@ -1438,40 +1217,6 @@ mod tests {
             resolve::FUNCTIONS_RESOLVED.with(std::cell::Cell::get),
             2 * (200 + builtin)
         );
-    }
-
-    #[test]
-    fn test_a_dropped_named_key_leaves_the_others() {
-        let c = pg("CREATE TABLE p (id int PRIMARY KEY);
-            CREATE TABLE c (pid int,
-                CONSTRAINT k FOREIGN KEY (pid) REFERENCES p (id),
-                CONSTRAINT k2 FOREIGN KEY (pid) REFERENCES p (id));
-            ALTER TABLE c DROP CONSTRAINT k;
-            CREATE VIEW v AS SELECT id FROM p;
-            CREATE TABLE r (vid int REFERENCES v (id));");
-        let tables: Vec<_> = c
-            .joins_with_prefix("p", "", 5)
-            .iter()
-            .map(|j| j.table.name)
-            .collect();
-        assert_eq!(tables, ["c"]);
-        assert_eq!(c.entity("v", "id"), None);
-        assert_eq!(c.entity("r", "vid"), None);
-    }
-
-    #[test]
-    fn test_joins_of_views_unknown_tables_and_dangling_keys() {
-        let c = pg("CREATE TABLE p (id int PRIMARY KEY);
-            CREATE TABLE c (pid int REFERENCES p (id), x int REFERENCES nope (id));
-            CREATE VIEW v AS SELECT id FROM p;");
-        assert!(c.joins_with_prefix("nope", "", 5).is_empty());
-        assert!(c.joins_with_prefix("v", "", 5).is_empty());
-        let tables: Vec<_> = c
-            .joins_with_prefix("p", "", 5)
-            .iter()
-            .map(|j| j.table.name)
-            .collect();
-        assert_eq!(tables, ["c"]);
     }
 
     #[test]

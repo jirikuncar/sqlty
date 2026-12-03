@@ -233,3 +233,74 @@ fn literals_lists_the_strings_of_each_query_in_source_order() {
         ]
     );
 }
+
+fn template(source: &str, tags: &[&str], dialect: &str) -> Option<(String, Route)> {
+    let cursor = source.find('|').expect("a cursor");
+    let source = source.replacen('|', "", 1);
+    let tags = sqlty_python::tagged::Tags::new(tags);
+    let found = Queries::tagged(&source, &tags, dialect).at(cursor)?;
+    let marked = format!(
+        "{}|{}",
+        &found.text[..found.offset],
+        &found.text[found.offset..]
+    );
+    Some((marked, found.route))
+}
+
+#[test]
+fn a_template_is_read_as_the_eslint_plugin_sends_it() {
+    let read = |source: &str| template(source, &["sql"], "postgres").map(|(text, _)| text);
+    assert_eq!(
+        template("sql`SELECT |`", &["sql"], "postgres"),
+        Some(("SELECT |".into(), Route::Template))
+    );
+    assert_eq!(Route::Template.name(), "template");
+    assert_eq!(
+        read(
+            r"sql`\n\t\r\b\f\v\0\x41\u0042\u{43}\u{110000}\q\`\${a}\
+|`"
+        ),
+        Some("\n\t\r\u{8}\u{c}\u{b}\0ABCu{110000}q`${a}|".into())
+    );
+    assert_eq!(read(r"sql`\x+1\u+041|`"), Some("x+1u+041|".into()));
+    assert_eq!(read("sql`a\\\r\nb|`"), Some("ab|".into()));
+    assert_eq!(read("sql`a\\\rb|`"), Some("ab|".into()));
+    assert_eq!(read("sql`a\\\u{2028}b|`"), Some("ab|".into()));
+    assert_eq!(read("sql`a ${ {b: {c}} } |`"), Some("a $1 |".into()));
+    assert_eq!(
+        read("sql`a ${ 'x}' + \"\\\"}\" } |`"),
+        Some("a $1 |".into())
+    );
+    assert_eq!(read("sql`a ${ /}`[/]/.test(b) } |`"), Some("a $1 |".into()));
+    assert_eq!(read("sql`a ${b /* } */} |`"), Some("a $1 |".into()));
+    assert_eq!(read("sql`a ${ /\\/}/.test(b) } |`"), Some("a $1 |".into()));
+    assert_eq!(read("sql`a ${ (/}\n) } |`"), Some("a $1 |".into()));
+    assert_eq!(
+        template("sql`a = ${b} AND |`", &["sql"], "mysql"),
+        Some(("a = ? AND |".into(), Route::Template))
+    );
+}
+
+#[test]
+fn a_tag_is_the_whole_name_before_the_template() {
+    let tagged = |source: &str, tags: &[&str]| template(source, tags, "postgres").is_some();
+    assert!(tagged("this.db.query<Row<A>>`|`", &["this.db.query"]));
+    assert!(tagged("sqlRows`|`", &["/sql[A-Z]\\w*/"]));
+    assert!(!tagged("sqlRows`|`", &["/sql[/"]));
+    assert!(!tagged("xsql`|`", &["sql"]));
+    assert!(!tagged("1.sql`|`", &["1.sql"]));
+    assert!(!tagged("a.`|`", &["a."]));
+    assert!(!tagged("() => `|`", &["sql"]));
+    assert!(!tagged("a > b`|`", &["sql"]));
+    assert!(!tagged("f(a.length > `${b}`.length, `|`)", &["a.length"]));
+    assert!(!tagged("a > b; `|`", &["sql"]));
+    assert!(!tagged("{ a > b } `|`", &["sql"]));
+    assert!(!tagged("x<y; a > `|`", &["x"]));
+    assert!(!tagged("x > y >`|`", &["x"]));
+    assert!(tagged("q<{ a: [1]; b: (c) }>`|`", &["q"]));
+    assert!(!tagged("sql`a|", &["sql"]));
+    assert!(!tagged("x = 'sql`|", &["sql"]));
+    assert!(!tagged("x = /sql`|/", &["sql"]));
+    assert!(!tagged("x = /[/]sql`|", &["sql"]));
+    assert!(!tagged("x = \\`|", &["sql"]));
+}

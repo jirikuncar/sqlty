@@ -105,3 +105,52 @@ c = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, customers c, products p WHER
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 run("SELECT p.name FROM orders o JOIN products p ON p.id = o.customer_id")
 ```
+
+## Renamed key columns
+
+A column renamed by `ALTER TABLE ... RENAME COLUMN` keeps the keys it is part of.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE customers (id INTEGER PRIMARY KEY);
+CREATE TABLE codes (id INTEGER, code INTEGER, pair_a INTEGER, pair_b INTEGER, UNIQUE (pair_a, pair_b));
+CREATE UNIQUE INDEX codes_id ON codes (id);
+ALTER TABLE codes ADD CONSTRAINT codes_code UNIQUE (code);
+ALTER TABLE codes RENAME COLUMN id TO key;
+ALTER TABLE codes RENAME COLUMN code TO label;
+ALTER TABLE codes RENAME COLUMN pair_a TO first;
+```
+
+```python
+from sqlty import SQL
+
+# error: [entity-mismatch] "codes.key holds codes keys, customers.id holds customers keys"
+a = SQL[tuple[int]]("--sql\nSELECT 1 FROM codes k JOIN customers c ON k.key = c.id")
+# error: [entity-mismatch] "codes.label holds codes keys, customers.id holds customers keys"
+b = SQL[tuple[int]]("--sql\nSELECT 1 FROM codes k JOIN customers c ON k.label = c.id")
+# error: [entity-mismatch] "codes.first holds codes keys, customers.id holds customers keys"
+c = SQL[tuple[int]]("--sql\nSELECT 1 FROM codes k JOIN customers c ON k.first = c.id")
+```
+
+## Columns MySQL renames with `CHANGE`
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE customers (id INT PRIMARY KEY);
+CREATE TABLE codes (id INT, code INT, UNIQUE KEY codes_code (code));
+ALTER TABLE codes CHANGE code label INT;
+```
+
+```python
+from sqlty import SQL
+
+# error: [entity-mismatch] "codes.label holds codes keys, customers.id holds customers keys"
+a = SQL[tuple[int]]("-- sql\nSELECT 1 FROM codes k JOIN customers c ON k.label = c.id")
+```

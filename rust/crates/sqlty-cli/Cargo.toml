@@ -2,10 +2,10 @@
 name = "sqlty-cli"
 version.workspace = true
 edition.workspace = true
-description.workspace = true
+description = "The sqlty command line: type-check raw SQL in Python against your schema"
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 rust-version.workspace = true
 
 [[bin]]

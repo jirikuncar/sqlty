@@ -335,6 +335,14 @@ rows, err := db.Query(`--sql
 The `${...}` expressions of a template literal keep the colors of TypeScript. A Rust raw
 string is colored with up to three `#`.
 
+In TypeScript and JavaScript, the server also completes and hovers the SQL of the tagged
+templates that [`@sqlty/eslint-plugin`](eslint.md) checks, `` sql`...` `` by default: set
+`sqlty.typescript.targets` to the plugin's `targets`, and put the schema in a `sqlty.toml`:
+the extension starts in a folder that has one, so a TypeScript project without sqlty never
+looks for a server. ESLint reports their diagnostics. The bundled engine of Restricted Mode
+and VS Code for the Web reads Python only. Their colors stay those of the TypeScript server, since VS
+Code shows one source of semantic tokens per file; the marker above colors a template.
+
 !!! note "Semantic tokens override the grammar"
     A language server that colors strings paints over the SQL. For Rust, set
     `"rust-analyzer.semanticHighlighting.strings.enable": false`. gopls sends no semantic
@@ -385,6 +393,7 @@ fix belongs to the migration or the code, depending on which ships first.
 | `sqlty.breaking.against` | empty | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `sqlty.breaking.direction` | `both` | `both`, `forward` or `backward` |
 | `sqlty.completion.enable` | `true` | Complete table, column and function names in query strings |
+| `sqlty.typescript.targets` | `[{"tag": "sql"}]` | The tagged templates of TypeScript and JavaScript files to complete and hover SQL in, as the `targets` of `@sqlty/eslint-plugin` |
 | `sqlty.trace.server` | `off` | Log the protocol messages in the **sqlty** output channel |
 
 ## Restricted Mode

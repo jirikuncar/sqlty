@@ -101,8 +101,25 @@ func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
 	return types.IsInterface(t) || custom(t)
 }
 
+func scansWhole(t types.Type) bool {
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time" {
+		return true
+	}
+	return scanner(t)
+}
+
 func scans(t types.Type) bool {
 	return hasMethod(types.NewPointer(t), "Scan", 1, 1)
+}
+
+func scanner(t types.Type) bool {
+	if !scans(t) {
+		return false
+	}
+	obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), false, nil, "Scan")
+	m := obj.(*types.Func)
+	in, ok := m.Signature().Params().At(0).Type().Underlying().(*types.Interface)
+	return ok && in.Empty() && types.Identical(m.Signature().Results().At(0).Type(), types.Universe.Lookup("error").Type())
 }
 
 func encodes(t types.Type) bool {

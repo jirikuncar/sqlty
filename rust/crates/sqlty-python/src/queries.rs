@@ -49,7 +49,7 @@ pub enum Format {
 
 impl Format {
     /// The `query-format` values.
-    pub const NAMES: [&'static str; 5] = ["auto", "aiosql", "sqlc", "pugsql", "file"];
+    pub const NAMES: [&'static str; 5] = sqlty_config::QUERY_FORMATS;
 }
 
 impl FromStr for Format {
