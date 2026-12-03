@@ -777,6 +777,19 @@ SYMBOL = re.compile(
 TEXT_ONLY = re.compile(
     r"\.(md|txt|toml|json|ya?ml|sql|snap|lock|html|css)\b|(^|/)(docs|adr|plans)(/|$)"
 )
+KEYWORDS = {"fn", "def", "class", "struct", "enum", "trait", "impl", "type", "func", "interface"}
+KEYWORDS |= {
+    "const",
+    "static",
+    "mod",
+    "function",
+    "pub",
+    "async",
+    "export",
+    "import",
+    "from",
+    "use",
+}
 GREPS = {"grep", "egrep", "rg", "ag"}
 FILE_OPTIONS = {"-g", "--glob", "-t", "--type", "--include", "--iglob"}
 VALUE_OPTIONS = {
@@ -797,7 +810,11 @@ VALUE_OPTIONS = {
 def _symbol_search(pattern: str, paths: list[str], filters: list[str]) -> tuple[str, str] | None:
     match = SYMBOL.match(pattern.strip())
     scope = filters or paths
-    if not match or (scope and all(TEXT_ONLY.search(t) for t in scope)):
+    if (
+        not match
+        or match["name"] in KEYWORDS
+        or (scope and all(TEXT_ONLY.search(t) for t in scope))
+    ):
         return None
     return ("def" if match["keyword"] else "refs"), match["name"]
 
