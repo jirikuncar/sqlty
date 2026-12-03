@@ -250,13 +250,13 @@ pub(super) fn params_of(
     });
     let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
     let owned;
-    let (stmt, placeholders, numbers, names, ctes) = match shared {
+    let (stmt, placeholders, numbers, names, memo) = match shared {
         Some((parsed, numbers)) => (
             parsed.first()?,
             parsed.placeholders(),
             numbers,
             rewritten.names,
-            parsed.replay_ctes(schema),
+            parsed.replay(schema),
         ),
         None => {
             let (stmt, placeholders, names) = read(rewritten).or_else(|| {
@@ -286,7 +286,7 @@ pub(super) fn params_of(
     }
     let mut analyzer = Analyzer::new(schema, dialect);
     analyzer.numbers = Rc::new(numbers);
-    analyzer.ctes = ctes;
+    analyzer.memo = memo;
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()
@@ -517,7 +517,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
-        let (analyzer, scope) = self.scope_reading(&select.from);
+        let (analyzer, scope) = self
+            .select_scope(select)
+            .unwrap_or_else(|never| match never {});
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),
