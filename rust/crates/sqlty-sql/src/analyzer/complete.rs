@@ -38,83 +38,17 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use super::cursor_lex::{
+    ends_item, is_keyword, is_word, lex, string_end, tokens, Tok, COLUMN_CLAUSES, RELATION_CLAUSES,
+};
 use super::keywords::keywords;
-use super::nullability::Nullability;
+
 use super::result_keys::result_keys;
 use super::{parse, SchemaData, SqlDialect};
 use crate::catalog::{ColumnOf, Columns, RelationKind, RelationRef};
+use crate::column::Nullability;
+use crate::editor::{Candidate, CandidateKind, PLACEHOLDER};
 use crate::signatures::Signature;
-
-pub(super) const PLACEHOLDER: &str = "__sqlty_cursor__";
-
-/// What a completion inserts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CandidateKind {
-    /// A schema table.
-    Table,
-    /// A schema view.
-    View,
-    /// A CTE of the query.
-    Cte,
-    /// A column of a relation in scope.
-    Column,
-    /// A table a foreign key links to one in scope, with the `ON` clause that joins them.
-    Join,
-    /// A function: one the schema defines, or a built-in of the dialect.
-    Function,
-    /// A keyword or a clause skeleton, whose detail is the snippet it inserts.
-    Keyword,
-    /// A result column an `ORDER BY` or `GROUP BY` key names by alias or position, whose
-    /// detail is its select item.
-    Result,
-    /// A string the compared or written column holds: an enum label or a `CHECK` constant.
-    Value,
-}
-
-/// One completion.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Candidate {
-    /// What to insert: the name as SQL writes it, quoted when it must be.
-    pub label: String,
-    /// What it is.
-    pub kind: CandidateKind,
-    /// A relation's or a function's schema, the alias or table a column belongs to, a
-    /// built-in function's first overload, or a keyword's snippet in LSP syntax.
-    pub detail: Option<String>,
-    /// A column's SQL type, when known.
-    pub sql_type: Option<String>,
-    /// Whether a column can be NULL, when known.
-    pub nullable: Option<bool>,
-    /// What the schema's `COMMENT` says of a table, view or column.
-    pub description: Option<String>,
-}
-
-impl Candidate {
-    pub(super) fn described(mut self, description: Option<&str>) -> Self {
-        self.description = description.map(str::to_string);
-        self
-    }
-
-    pub(super) fn column(
-        label: &str,
-        source: &str,
-        sql_type: Option<&str>,
-        nullability: Nullability,
-    ) -> Self {
-        Candidate {
-            label: label.to_string(),
-            kind: CandidateKind::Column,
-            detail: (!source.is_empty()).then(|| source.to_string()),
-            sql_type: sql_type.map(str::to_string),
-            nullable: match nullability {
-                Nullability::Nullable => Some(true),
-                Nullability::NonNull => Some(false),
-                Nullability::Unknown => None,
-            },
-            description: None,
-        }
-    }
-}
 
 /// What can be typed at a cursor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -148,7 +82,7 @@ pub fn complete(
 ) -> Completions {
     let (dialect, schema) = super::route(query, dialect, schema);
     let dialect = SqlDialect::from_name(dialect);
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
+    let schema = schema.unwrap_or_else(|| crate::analyzer::empty(dialect));
     let before = match query.get(..cursor).map(tokens) {
         Some(Ok(before)) => before,
         Some(Err(open)) if query[open..].starts_with('\'') => {
@@ -625,29 +559,6 @@ enum Context {
     Column(Option<String>),
 }
 
-pub(super) const RELATION_CLAUSES: [&str; 5] = ["FROM", "JOIN", "UPDATE", "INTO", "TABLE"];
-pub(super) const COLUMN_CLAUSES: [&str; 8] = [
-    "SELECT",
-    "WHERE",
-    "ON",
-    "BY",
-    "HAVING",
-    "SET",
-    "RETURNING",
-    "DISTINCT",
-];
-const OPERATOR_WORDS: [&str; 10] = [
-    "AND", "OR", "NOT", "WHEN", "THEN", "ELSE", "IN", "LIKE", "ILIKE", "BETWEEN",
-];
-
-pub(super) fn ends_item(tok: &Tok) -> bool {
-    let starts = |words: &[&str]| words.iter().any(|w| tok.text.eq_ignore_ascii_case(w));
-    if tok.word {
-        return !starts(&COLUMN_CLAUSES) && !starts(&OPERATOR_WORDS);
-    }
-    matches!(tok.text.as_str(), ")" | "?") || tok.text.starts_with('\'')
-}
-
 fn context(tokens: &[Tok], cursor: usize) -> Option<(Context, Range<usize>)> {
     let prefix = word(tokens, cursor);
     let mut end = tokens.len() - usize::from(!prefix.is_empty());
@@ -915,39 +826,6 @@ fn named_relations<'t>(
     found
 }
 
-pub(super) fn is_keyword(word: &str) -> bool {
-    [
-        "WHERE",
-        "JOIN",
-        "INNER",
-        "LEFT",
-        "RIGHT",
-        "FULL",
-        "CROSS",
-        "ON",
-        "USING",
-        "TABLESAMPLE",
-        "GROUP",
-        "ORDER",
-        "HAVING",
-        "LIMIT",
-        "SET",
-        "RETURNING",
-        "UNION",
-        "NATURAL",
-        "WINDOW",
-        "VALUES",
-        "SELECT",
-        "DEFAULT",
-        "OFFSET",
-        "FETCH",
-        "FOR",
-        "LATERAL",
-    ]
-    .iter()
-    .any(|w| word.eq_ignore_ascii_case(w))
-}
-
 fn written(quoted: &HashMap<String, &str>, source: &str, dialect: SqlDialect) -> String {
     quoted
         .get(source)
@@ -998,17 +876,6 @@ fn after_word<'q>(typed: &str, rest: &'q str) -> &'q str {
     }
 }
 
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '$'
-}
-
-pub(super) struct Tok {
-    pub(super) text: String,
-    pub(super) word: bool,
-    pub(super) span: Range<usize>,
-    pub(super) depth: usize,
-}
-
 fn values(
     query: &str,
     typed: Range<usize>,
@@ -1038,84 +905,6 @@ fn values(
         replace,
         incomplete,
     }
-}
-
-pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
-    tokens(text).ok()
-}
-
-fn string_end(rest: &str) -> Option<usize> {
-    let mut at = 0;
-    loop {
-        at += rest[at..].find('\'')? + 1;
-        if !rest[at..].starts_with('\'') {
-            return Some(at);
-        }
-        at += 1;
-    }
-}
-
-fn tokens(text: &str) -> Result<Vec<Tok>, usize> {
-    let mut tokens = Vec::new();
-    let mut depth = 0usize;
-    let mut chars = text.char_indices().peekable();
-    while let Some((start, c)) = chars.next() {
-        let rest = &text[start..];
-        let skip_to = |end: Option<usize>| end.map(|end| start + end);
-        let end = if c.is_whitespace() {
-            continue;
-        } else if rest.starts_with("--") {
-            skip_to(rest.find('\n').map(|n| n + 1))
-        } else if rest.starts_with("/*") {
-            skip_to(rest.find("*/").map(|n| n + 2))
-        } else if c == '\'' {
-            let end = skip_to(string_end(&rest[1..]).map(|n| n + 1)).ok_or(start)?;
-            tokens.push(Tok {
-                text: text[start..end].to_string(),
-                word: false,
-                span: start..end,
-                depth,
-            });
-            Some(end)
-        } else if c == '"' || c == '`' {
-            let end = rest[1..].find(c).map_or(text.len(), |n| start + n + 2);
-            tokens.push(Tok {
-                text: text[start..end].to_string(),
-                word: true,
-                span: start..end,
-                depth,
-            });
-            Some(end)
-        } else if is_word(c) {
-            let end = rest.find(|c| !is_word(c)).map_or(text.len(), |n| start + n);
-            tokens.push(Tok {
-                text: text[start..end].to_string(),
-                word: true,
-                span: start..end,
-                depth,
-            });
-            Some(end)
-        } else {
-            if c == ')' {
-                depth = depth.saturating_sub(1);
-            }
-            tokens.push(Tok {
-                text: c.to_string(),
-                word: false,
-                span: start..start + c.len_utf8(),
-                depth,
-            });
-            if c == '(' {
-                depth += 1;
-            }
-            Some(start + c.len_utf8())
-        };
-        let end = end.ok_or(start)?;
-        while chars.peek().is_some_and(|&(at, _)| at < end) {
-            chars.next();
-        }
-    }
-    Ok(tokens)
 }
 
 #[cfg(test)]

@@ -12,41 +12,43 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
-use std::collections::HashMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use crossbeam_channel::Sender;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::notification::{
     DidChangeTextDocument, DidChangeWatchedFiles, DidCloseTextDocument, DidOpenTextDocument,
-    DidSaveTextDocument, LogMessage, Notification as _, PublishDiagnostics, ShowMessage,
+    DidSaveTextDocument, Notification as _,
 };
 use lsp_types::request::{
     CodeActionRequest, Completion, GotoDefinition, HoverRequest, Request as _,
     ResolveCompletionItem, SemanticTokensFullRequest, SemanticTokensRangeRequest,
-    SemanticTokensRefresh, SignatureHelpRequest,
+    SignatureHelpRequest,
 };
 use lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
     CompletionItem, CompletionOptions, CompletionParams, DocumentFilter, GotoDefinitionParams,
-    HoverParams, HoverProviderCapability, InitializeParams, LogMessageParams, MessageType, OneOf,
-    PositionEncodingKind, PublishDiagnosticsParams, SemanticTokensFullOptions,
-    SemanticTokensOptions, SemanticTokensParams, SemanticTokensRangeParams,
-    SemanticTokensRegistrationOptions, SemanticTokensServerCapabilities, ServerCapabilities,
-    ServerInfo, ShowMessageParams, SignatureHelpOptions, SignatureHelpParams,
+    HoverParams, HoverProviderCapability, InitializeParams, OneOf, PositionEncodingKind,
+    SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensRangeParams, SemanticTokensRegistrationOptions, SemanticTokensServerCapabilities,
+    ServerCapabilities, ServerInfo, SignatureHelpOptions, SignatureHelpParams,
     StaticRegistrationOptions, TextDocumentRegistrationOptions, TextDocumentSyncCapability,
     TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
 mod features;
 mod highlight;
+mod model;
+mod session;
 mod uri;
 mod worker;
+
+pub use model::{CompletionContext, Diagnostic, Edit, Related, Severity, Workspace};
+pub use session::Settings;
+use session::{Document, Job, Shared, SCRIPTS};
 
 /// The code action kind of `sqlty check --fix`, run by `editor.codeActionsOnSave`.
 pub const FIX_ALL: &str = "source.fixAll.sqlty";
@@ -60,148 +62,6 @@ pub const REWRITE: &str = "source.rewrite.sqlty";
 
 /// The code action kind of `sqlty strip`.
 pub const STRIP: &str = "source.strip.sqlty";
-
-pub use sqlty_editor::{Diagnostic, Edit, Related, Severity};
-
-/// What completion, hover, go to definition and highlighting read of a project for a
-/// buffer, as its last check left it: the schema, how the file is read, and where its
-/// helper calls pass a query.
-#[derive(Clone)]
-pub struct CompletionContext {
-    /// The schema the buffer is checked against, shared: a reload swaps it.
-    pub schema: Option<sqlty_sql::analyzer::Schema>,
-    /// The SQL dialect.
-    pub dialect: String,
-    /// `[tool.sqlty] import-style`, which names the wrapper.
-    pub import_style: Option<String>,
-    /// Byte offsets, in the text last checked, of the string literals helper calls pass
-    /// as their query.
-    pub helper_starts: Vec<usize>,
-    /// The SQL `schema` was loaded from, which go to definition reads names in.
-    pub schema_sql: Option<Arc<str>>,
-    /// Each file of `schema_sql`, and where it starts in it.
-    pub schema_files: Vec<(PathBuf, usize)>,
-    /// How the buffer names its queries, when it is a `.sql` query file; `None` for Python.
-    pub query_format: Option<sqlty_python::queries::Format>,
-}
-
-/// The checks of one project, as `sqlty check ROOT` would run them on its buffers.
-pub trait Workspace {
-    /// Diagnostics of `text`, the buffer of the file `path`.
-    fn check(&mut self, path: &Path, text: &str) -> Result<Vec<Diagnostic>, String>;
-    /// `text` as `sqlty check --fix` would write it.
-    fn fix(&mut self, path: &Path, text: &str) -> Result<String, String>;
-    /// `text` as `sqlty format` would write it.
-    fn format(&mut self, path: &Path, text: &str) -> Result<String, String>;
-    /// `text` as `sqlty rewrite` would write it.
-    fn rewrite(&mut self, path: &Path, text: &str) -> Result<String, String>;
-    /// `text` as `sqlty strip` would write it.
-    fn strip(&mut self, path: &Path, text: &str) -> Result<String, String>;
-    /// Diagnostics by file that do not depend on the buffers: what the baseline's queries
-    /// get against this schema. Asked once, after the workspace loads.
-    fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
-        Ok(Vec::new())
-    }
-    /// Read again what changed on the disk; `false` when the workspace must be opened
-    /// again instead.
-    fn changed(&mut self) -> bool;
-    /// What completion, hover, go to definition and highlighting in the buffer of `path`
-    /// read, after [`Workspace::check`] read it; `None` offers none of them.
-    fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
-        None
-    }
-}
-
-/// What the client configures, from the `initializationOptions` of `initialize`:
-/// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
-/// "hover": {"enable": true}, "signatureHelp": {"enable": true}, "definition": {"enable":
-/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}, "typescript":
-/// {"targets": [{"tag": "sql"}]}}`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Settings {
-    /// `sqlty.breaking.against`: the baseline of `sqlty breaking`; `None` checks no baseline.
-    pub against: Option<String>,
-    /// `sqlty.breaking.direction`: `backward`, `forward` or `both`.
-    pub direction: Option<String>,
-    /// `sqlty.completion.enable`: whether to complete names in queries; on unless `false`.
-    pub completion: bool,
-    /// `hover.enable`: whether to say what a word of a query is; on unless `false`.
-    pub hover: bool,
-    /// `signatureHelp.enable`: whether to show the overloads of a built-in function while
-    /// its arguments are typed; on unless `false`.
-    pub signature_help: bool,
-    /// `definition.enable`: whether to go to where the schema or the query defines a name;
-    /// on unless `false`.
-    pub definition: bool,
-    /// `highlighting.enable`: whether to send the SQL of checked strings as semantic
-    /// tokens; on unless `false`.
-    pub highlighting: bool,
-    /// `highlighting.languages`: the language identifiers of the buffers to send tokens for,
-    /// such as `python`, `sql` and `typescript`; `None` for all.
-    pub highlighted: Option<Vec<String>>,
-    /// `typescript.targets`: the `tag` of each target of `@sqlty/eslint-plugin`, whose
-    /// templates are queries in TypeScript and JavaScript buffers; `sql` when not given.
-    pub tags: Vec<String>,
-}
-
-impl Settings {
-    fn new(options: Option<&serde_json::Value>) -> Self {
-        let text = |pointer: &str| {
-            options
-                .and_then(|options| options.pointer(pointer))
-                .and_then(serde_json::Value::as_str)
-                .filter(|text| !text.is_empty())
-                .map(str::to_string)
-        };
-        let enabled = |pointer: &str| {
-            options
-                .and_then(|options| options.pointer(pointer))
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(true)
-        };
-        Self {
-            against: text("/breaking/against"),
-            direction: text("/breaking/direction"),
-            completion: enabled("/completion/enable"),
-            hover: enabled("/hover/enable"),
-            signature_help: enabled("/signatureHelp/enable"),
-            definition: enabled("/definition/enable"),
-            highlighting: enabled("/highlighting/enable"),
-            highlighted: options
-                .and_then(|options| options.pointer("/highlighting/languages"))
-                .and_then(serde_json::Value::as_array)
-                .map(|languages| {
-                    languages
-                        .iter()
-                        .filter_map(serde_json::Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                }),
-            tags: options
-                .and_then(|options| options.pointer("/typescript/targets"))
-                .and_then(serde_json::Value::as_array)
-                .map_or_else(
-                    || vec!["sql".to_string()],
-                    |targets| {
-                        targets
-                            .iter()
-                            .filter_map(|target| target.get("tag")?.as_str())
-                            .map(str::to_string)
-                            .collect()
-                    },
-                ),
-        }
-    }
-
-    /// Whether to send semantic tokens for a buffer of the language identifier `language`.
-    pub fn highlights(&self, language: &str) -> bool {
-        self.highlighting
-            && self
-                .highlighted
-                .as_ref()
-                .is_none_or(|languages| languages.iter().any(|known| known == language))
-    }
-}
 
 /// Serve on standard input and output, as `sqlty server` does.
 pub fn stdio<W, F>(open: F) -> Result<(), Box<dyn Error + Send + Sync>>
@@ -286,116 +146,7 @@ where
     Ok(())
 }
 
-enum Job {
-    Check(Uri),
-    Source(lsp_server::RequestId, Uri, Vec<&'static str>),
-    Reload,
-}
-
-const SCRIPTS: [&str; 4] = [
-    "typescript",
-    "typescriptreact",
-    "javascript",
-    "javascriptreact",
-];
-
-struct Document {
-    text: String,
-    version: i32,
-    language: String,
-    diagnostics: Option<(i32, Vec<Diagnostic>)>,
-    completion: Option<(String, CompletionContext)>,
-}
-
-#[derive(Clone)]
-struct Shared {
-    documents: Arc<Mutex<HashMap<Uri, Document>>>,
-    background: Arc<Mutex<HashMap<Uri, Vec<lsp_types::Diagnostic>>>>,
-    sender: Arc<RwLock<Option<Sender<Message>>>>,
-    encoding: PositionEncodingKind,
-    refresh: bool,
-    requests: Arc<AtomicI32>,
-    completion: bool,
-    edit_range: bool,
-    hover: bool,
-    signature_help: bool,
-    definition: bool,
-    highlighting: Arc<Settings>,
-    tags: Arc<sqlty_python::tagged::Tags>,
-}
-
-impl Document {
-    fn python(&self) -> bool {
-        self.language == "python"
-    }
-
-    fn sql(&self) -> bool {
-        self.language == "sql"
-    }
-}
-
 impl Shared {
-    fn highlights(&self, document: &Document) -> bool {
-        self.highlighting.highlights(&document.language)
-    }
-
-    fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {
-        self.documents
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn background(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Vec<lsp_types::Diagnostic>>> {
-        self.background
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn send(&self, message: impl Into<Message>) {
-        if let Some(sender) = &*self.sender.read().unwrap_or_else(PoisonError::into_inner) {
-            let _ = sender.send(message.into());
-        }
-    }
-
-    fn close(&self) {
-        *self.sender.write().unwrap_or_else(PoisonError::into_inner) = None;
-    }
-
-    fn message(&self, typ: MessageType, message: String) {
-        self.send(Notification::new(
-            ShowMessage::METHOD.to_string(),
-            ShowMessageParams { typ, message },
-        ));
-    }
-
-    fn log(&self, message: String) {
-        self.send(Notification::new(
-            LogMessage::METHOD.to_string(),
-            LogMessageParams {
-                typ: MessageType::ERROR,
-                message,
-            },
-        ));
-    }
-
-    fn refresh(&self) {
-        if self.refresh {
-            let id = self.requests.fetch_add(1, Ordering::Relaxed);
-            self.send(Request::new(
-                format!("sqlty-{id}").into(),
-                SemanticTokensRefresh::METHOD.to_string(),
-                (),
-            ));
-        }
-    }
-
-    fn publish(&self, uri: Uri, diagnostics: Vec<lsp_types::Diagnostic>, version: Option<i32>) {
-        self.send(Notification::new(
-            PublishDiagnostics::METHOD.to_string(),
-            PublishDiagnosticsParams::new(uri, diagnostics, version),
-        ));
-    }
-
     fn notify(&self, notification: Notification, jobs: &mpsc::Sender<Job>) {
         let params = notification.params;
         match notification.method.as_str() {

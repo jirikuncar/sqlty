@@ -42,7 +42,7 @@ fn union(members: &[&Ty]) -> Ty {
 #[allow(clippy::too_many_lines)]
 fn tables() -> [HashMap<String, Ty>; 3] {
     let b = builtins();
-    let class = |c: &std::sync::Arc<Class>| Ty::Class(c.clone());
+    let class = |c: &std::sync::Arc<Class>| Ty::Class(std::sync::Arc::clone(c));
     #[expect(clippy::expect_used, reason = "the bases are builtins that combine")]
     let stand_in = |name: &str, bases: &[std::sync::Arc<Class>]| {
         Ty::Class(Class::new(name, "pydantic", bases).expect("bases Python can combine"))
@@ -57,8 +57,8 @@ fn tables() -> [HashMap<String, Ty>; 3] {
     let text = union(&[&str, &bytes]);
     let any = Ty::any();
     let json = union(&[
-        &Ty::Generic(b.list.clone(), vec![any.clone()]),
-        &Ty::Generic(b.dict.clone(), vec![str.clone(), any]),
+        &Ty::Generic(std::sync::Arc::clone(&b.list), vec![any.clone()]),
+        &Ty::Generic(std::sync::Arc::clone(&b.dict), vec![str.clone(), any]),
         &str,
         &class(&b.bool),
         &int,

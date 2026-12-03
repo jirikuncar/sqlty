@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use sqlty_sql::analyzer::{parse_error, returns_rows};
 
-use crate::rewriter::marked_query;
+use crate::sql_marker::marked_query;
 use crate::tokens::{field_end, string_end, tokenize, Kind};
 
 static PSYCOPG: LazyLock<Regex> = LazyLock::new(|| {

@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use sqlparser::ast::{CastKind, Expr, Ident, SelectItem, Statement};
 
+use super::ast::leftmost_select;
 use super::dialect::SqlDialect;
 use super::preprocess::parse_first;
-use super::query::leftmost_select;
 use super::{expand_star, SchemaData};
 
 /// A message for each name that several of the result columns `names` share, naming the

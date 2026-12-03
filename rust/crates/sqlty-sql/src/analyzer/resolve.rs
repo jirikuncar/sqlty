@@ -14,15 +14,15 @@ use crate::signatures::{set_returning, signatures};
 
 use super::aliases::Named;
 use super::dialect::SqlDialect;
-use super::literals::value_set;
 use super::names::table_key;
-use super::nullability::{Facts, Nullability};
-use super::query::{Analyzer, Column};
+use super::query::Analyzer;
 use super::scope::{relations, Scope, Source, Table};
 use super::suggest;
+use super::type_algebra::value_set;
 use super::typed::Typed;
 use super::Candidate;
 use super::SchemaColumn;
+use crate::column::{Column, Nullability};
 
 type Taken<'a> = (Option<Span>, Span, FxHashMap<Cow<'a, str>, Span>);
 
@@ -54,7 +54,7 @@ fn sources<'s>(scope: &'s Scope, outer: &'s Scope) -> impl Iterator<Item = &'s S
     scope.iter().chain(outer.iter())
 }
 
-enum ColumnRef<'s, 'c> {
+pub(super) enum ColumnRef<'s, 'c> {
     Virtual { column: &'s Column, local: bool },
     Schema(&'c SchemaColumn),
     System(Typed),
@@ -69,7 +69,7 @@ impl ColumnRef<'_, '_> {
         }
     }
 
-    fn nullability(&self) -> Nullability {
+    pub(super) fn nullability(&self) -> Nullability {
         match self {
             ColumnRef::Virtual { column, .. } => column.nullability,
             ColumnRef::Schema(column) => Nullability::declared(column.not_null),
@@ -82,7 +82,7 @@ pub(super) struct Resolved<'r, 'c> {
     pub(super) reference: Cow<'r, str>,
     pub(super) table: Cow<'r, str>,
     pub(super) column: Cow<'r, str>,
-    found: ColumnRef<'r, 'c>,
+    pub(super) found: ColumnRef<'r, 'c>,
     parts: &'r [Ident],
     ambiguous: bool,
 }
@@ -408,22 +408,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nullability {
-        let (table, column) = (&*resolved.table, &*resolved.column);
-        match &resolved.found {
-            ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => Nullability::NonNull,
-            ColumnRef::Schema(SchemaColumn {
-                not_null: false,
-                generated: Some(expr),
-                ..
-            }) => {
-                let scope = Scope::from(vec![Source::named(table.to_string(), table.to_string())]);
-                self.nullability(expr, &scope, &Facts::default())
-            }
-            found => found.nullability(),
-        }
-    }
-
     pub(super) fn checked_non_null(&self, table: &str, columns: &[&str]) -> bool {
         self.virtual_columns(table).is_none()
             && self
@@ -618,7 +602,7 @@ impl<'a> Analyzer<'a> {
                 .collect(),
             None => all.iter().collect(),
         };
-        if name == super::complete::PLACEHOLDER {
+        if name == crate::editor::PLACEHOLDER {
             return self.diag.probe(|| self.candidate_columns(&candidates));
         }
         let pool: &[&Source] = if candidates.is_empty() { &all } else { &[] };

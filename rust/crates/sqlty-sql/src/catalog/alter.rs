@@ -12,9 +12,9 @@ use super::columns::{
     apply_check, check_narrows, discriminating, mark_primary_key, nonnull_groups, raw_column,
     unique_key,
 };
-use super::loader::{name_check, AlterFail, Loader, RawTable, Rel, Taint, TypeDef, LARGE_ENUM};
 use super::names::{fold, parts};
 use super::policies;
+use super::state::{name_check, AlterFail, Loader, RawTable, Rel, Taint, TypeDef, LARGE_ENUM};
 
 impl Loader {
     pub(super) fn alter_table(&mut self, alter: &AlterTable, path: &[String]) -> bool {

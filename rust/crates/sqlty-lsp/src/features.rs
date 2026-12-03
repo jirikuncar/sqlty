@@ -10,7 +10,8 @@ use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::tagged::Tags;
 
-use crate::{CompletionContext, Document};
+use crate::model::CompletionContext;
+use crate::session::Document;
 
 const LIMIT: usize = 200;
 

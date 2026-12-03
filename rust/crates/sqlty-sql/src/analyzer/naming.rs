@@ -8,12 +8,12 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::complete::{Candidate, CandidateKind, PLACEHOLDER};
 use super::dialect::SqlDialect;
 use super::names::table_key;
 use super::query::Analyzer;
 use super::scope::Scope;
 use crate::catalog::{fold, folded, Lookup};
+use crate::editor::{Candidate, CandidateKind, PLACEHOLDER};
 use crate::highlight::Highlight;
 use crate::values::Value;
 

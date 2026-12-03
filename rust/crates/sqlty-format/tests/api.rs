@@ -5,8 +5,16 @@
     reason = "a test fails on the first unexpected error"
 )]
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use sqlty_format::pipeline::{check_module, suppressed, Pipeline};
 use sqlty_format::{format_source, lint_source};
+use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::rows;
+use sqlty_python::rules::RuleConfig;
+use sqlty_python::types::symbols::Source;
 
 fn style() -> ImportStyle {
     ImportStyle::parse(None).expect("the default style parses")
@@ -117,4 +125,51 @@ fn a_query_whose_fix_moves_more_than_whitespace_stays() {
     assert_eq!(format(placeholder), placeholder);
     let comment = "q = \"\"\"--sql\nselect a -- c\n, b from t\"\"\"\n";
     assert_eq!(format(comment), comment);
+}
+
+fn checked(source: &str, parsed: bool) -> Vec<(String, usize)> {
+    let options = Options::new("postgres", None, None, false).expect("the options parse");
+    let rules =
+        RuleConfig::from_overrides(Some([("sqruff".to_string(), "warn".to_string())].into()))
+            .expect("the rules parse");
+    let coerce = HashSet::new();
+    let settings = rows::Settings {
+        options: &options,
+        rules: &rules,
+        index: None,
+        module: None,
+        coerce: &coerce,
+    };
+    let pipeline = Pipeline {
+        settings: &settings,
+        dialect: "postgres",
+        has_schema: false,
+        helpers: None,
+        variants: None,
+    };
+    let module = parsed
+        .then(|| Source::new(source, (3, 14)).map(Arc::new))
+        .flatten();
+    let found = check_module(source, module.as_ref(), &pipeline);
+    suppressed(source, module.as_ref(), found, &rules)
+        .diagnostics
+        .into_iter()
+        .map(|reported| (reported.diagnostic.message, reported.diagnostic.line))
+        .collect()
+}
+
+#[test]
+fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
+    let source =
+        "q = \"--sql\\nselect a from t t1\"\nr = \"--sql\\nselect a from t t1\"  # sqlty: ignore\n";
+    for parsed in [true, false] {
+        assert_eq!(
+            checked(source, parsed),
+            [(
+                "AL05: Alias 'T1' is never used in SELECT statement.".to_string(),
+                1
+            )],
+            "parsed: {parsed}"
+        );
+    }
 }

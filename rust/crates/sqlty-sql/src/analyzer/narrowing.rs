@@ -1,6 +1,3 @@
-use std::collections::HashSet;
-use std::rc::Rc;
-
 use sqlparser::ast::InTarget;
 use std::ops::ControlFlow;
 
@@ -10,155 +7,22 @@ use sqlparser::ast::{
 };
 
 use super::dialect::SqlDialect;
+use super::facts::{merge, ColumnValues, Facts, Learned};
 use super::functions::{function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::FunctionNullability;
 use super::json::is_null_literal;
-use super::nullability::{rows_pass_where, Facts, Nullability};
+use super::nullability::rows_pass_where;
 use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
 use super::scope::Scope;
 use crate::catalog::{fold, folded};
+use crate::column::Nullability;
 use crate::diagnostics::Rule;
 use crate::values::Value;
 use rustc_hash::FxHashSet;
 
-#[derive(Clone, Default, PartialEq, Eq)]
-pub(super) struct Learned {
-    columns: FxHashSet<(String, String)>,
-    present: FxHashSet<String>,
-    exprs: FxHashSet<ExprKey>,
-    values: Vec<ColumnValues>,
-    null: FxHashSet<(String, String)>,
-}
-
-fn add<T: Clone + PartialEq>(into: &mut Rc<Vec<T>>, learned: impl IntoIterator<Item = T>) {
-    let new: Vec<T> = learned
-        .into_iter()
-        .filter(|item| !into.contains(item))
-        .collect();
-    if !new.is_empty() {
-        Rc::make_mut(into).extend(new);
-    }
-}
-
-fn extend_set<T: Eq + std::hash::Hash, S: std::hash::BuildHasher>(
-    into: &mut HashSet<T, S>,
-    mut other: HashSet<T, S>,
-) {
-    if other.len() > into.len() {
-        std::mem::swap(into, &mut other);
-    }
-    into.extend(other);
-}
-
-pub(super) type ColumnValues = (String, String, Vec<Value>);
-
-pub(super) fn restrict(
-    known: &mut Vec<ColumnValues>,
-    found: impl IntoIterator<Item = ColumnValues>,
-) {
-    for (reference, column, values) in found {
-        match known
-            .iter_mut()
-            .find(|(r, c, _)| *r == reference && *c == column)
-        {
-            Some((_, _, seen)) => *seen = crate::values::intersect(std::mem::take(seen), &values),
-            None => known.push((reference, column, values)),
-        }
-    }
-}
-
-impl Learned {
-    pub(super) fn columns(columns: Vec<(String, String)>) -> Self {
-        Learned {
-            columns: columns.into_iter().collect(),
-            ..Learned::default()
-        }
-    }
-
-    pub(super) fn without(mut self, columns: &[(String, String)]) -> Self {
-        self.columns.retain(|pair| !columns.contains(pair));
-        self.null.retain(|pair| !columns.contains(pair));
-        self.values.retain(|(r, c, _)| {
-            !columns
-                .iter()
-                .any(|(reference, column)| r == reference && c == column)
-        });
-        self.exprs.clear();
-        self
-    }
-
-    pub(super) fn limits_values(&self) -> bool {
-        !self.values.is_empty()
-    }
-
-    fn contradicts(&self) -> bool {
-        self.null.iter().any(|pair| self.columns.contains(pair))
-            || self.values.iter().any(|(r, c, values)| {
-                values.is_empty() && self.columns.contains(&(r.clone(), c.clone()))
-            })
-    }
-
-    fn union(mut self, other: Learned) -> Learned {
-        extend_set(&mut self.columns, other.columns);
-        extend_set(&mut self.present, other.present);
-        extend_set(&mut self.exprs, other.exprs);
-        extend_set(&mut self.null, other.null);
-        restrict(&mut self.values, other.values);
-        self
-    }
-
-    fn intersect(self, other: &Learned) -> Learned {
-        let values = self
-            .values
-            .iter()
-            .filter_map(|(reference, column, values)| {
-                let (_, _, others) = other
-                    .values
-                    .iter()
-                    .find(|(r, c, _)| r == reference && c == column)?;
-                Some((
-                    reference.clone(),
-                    column.clone(),
-                    crate::values::union(values.clone(), others.clone()),
-                ))
-            })
-            .collect();
-        Learned {
-            values,
-            columns: self
-                .columns
-                .into_iter()
-                .filter(|pair| other.columns.contains(pair))
-                .collect(),
-            present: self
-                .present
-                .into_iter()
-                .filter(|reference| other.present.contains(reference))
-                .collect(),
-            exprs: self
-                .exprs
-                .into_iter()
-                .filter(|expr| other.exprs.contains(expr))
-                .collect(),
-            null: self
-                .null
-                .into_iter()
-                .filter(|pair| other.null.contains(pair))
-                .collect(),
-        }
-    }
-}
-
 const MAX_CASES: usize = 32;
-
-pub(super) fn merge(cases: Vec<Learned>) -> Learned {
-    cases
-        .into_iter()
-        .reduce(|all, case| all.intersect(&case))
-        .unwrap_or_default()
-}
 
 fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     if let ([_], [_]) = (left.as_slice(), right.as_slice()) {
@@ -187,61 +51,6 @@ fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
         return vec![merge(cases)];
     }
     cases
-}
-
-impl Facts {
-    pub(super) fn with(&self, learned: Learned) -> Facts {
-        self.clone().and(learned)
-    }
-
-    pub(super) fn and(mut self, learned: Learned) -> Facts {
-        let columns: Vec<(String, String)> = learned
-            .columns
-            .into_iter()
-            .filter(|(r, c)| !self.is_non_null(r, c))
-            .collect();
-        if !columns.is_empty() {
-            let non_null = Rc::make_mut(&mut self.non_null);
-            for (reference, column) in columns {
-                non_null.entry(reference).or_default().insert(column);
-            }
-        }
-        add(&mut self.present, learned.present);
-        let exprs: Vec<ExprKey> = learned
-            .exprs
-            .into_iter()
-            .filter(|expr| !self.non_null_exprs.contains(expr))
-            .collect();
-        if !exprs.is_empty() {
-            Rc::make_mut(&mut self.non_null_exprs).extend(exprs);
-        }
-        if !learned.values.is_empty() {
-            restrict(Rc::make_mut(&mut self.values), learned.values);
-        }
-        add(&mut self.null, learned.null);
-        self
-    }
-
-    pub(super) fn with_cases(&self, mut cases: Vec<Learned>) -> Facts {
-        if cases.len() == 1 {
-            return self.with(cases.remove(0));
-        }
-        let mut facts = self.with(merge(cases.clone()));
-        facts.cases = Rc::new(cases);
-        facts
-    }
-
-    pub(super) fn limits_values(&self) -> bool {
-        !self.values.is_empty()
-    }
-
-    pub(super) fn cases(&self) -> impl Iterator<Item = Facts> + '_ {
-        self.cases.iter().map(|case| {
-            let mut facts = self.with(case.clone());
-            facts.cases = Rc::default();
-            facts
-        })
-    }
 }
 
 pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
@@ -567,7 +376,7 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() || !self.judges_names() {
             return;
         }
-        for term in super::fanout::conjuncts(selection) {
+        for term in super::ast::conjuncts(selection) {
             let (column, constants): (&Expr, Vec<&Expr>) = match term {
                 Expr::BinaryOp {
                     left,
@@ -630,7 +439,7 @@ impl<'a> Analyzer<'a> {
         {
             return None;
         }
-        let kind = super::literals::python_kind(&typed);
+        let kind = super::type_algebra::python_kind(&typed);
         let same = |value: &Value| match value {
             Value::Str(_) => kind == Some("str"),
             Value::Int(_) => kind == Some("int"),
@@ -652,7 +461,7 @@ impl<'a> Analyzer<'a> {
         constants: Vec<Value>,
     ) -> Vec<Value> {
         if self.dialect == SqlDialect::Postgres
-            && sql_type.is_some_and(|sql| super::operators::type_base(sql) == "CHAR")
+            && sql_type.is_some_and(|sql| super::sql_type::type_base(sql) == "CHAR")
         {
             crate::values::unpadded(known, constants)
         } else {

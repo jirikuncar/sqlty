@@ -1,4 +1,5 @@
 use lsp_types::{Position, PositionEncodingKind, Range, TextEdit};
+use sqlty_python::lines::Lines;
 use sqlty_python::utf16::Utf16;
 
 /// Positions of byte offsets in a text, counted in the client's encoding: UTF-8 bytes or
@@ -13,9 +14,7 @@ pub struct LineIndex<'a> {
 impl<'a> LineIndex<'a> {
     /// The lines of `text`.
     pub fn new(text: &'a str, encoding: &PositionEncodingKind) -> Self {
-        let starts = std::iter::once(0)
-            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-            .collect();
+        let starts = Lines::new(text).into_starts();
         Self {
             text,
             starts,

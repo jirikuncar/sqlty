@@ -13,16 +13,19 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use crate::analyses::{Analyses, Analysis};
+pub use crate::diagnostic::{Diagnostic, Related};
 use crate::edit::Edit;
+use crate::header::import_edit;
+use crate::import_lines::{imported_names, Spelling};
 use crate::options::{Dialect, Options};
-use crate::rewriter::{
-    after_marker, decode_escapes, ends_marker_line, extract_string_content, import_edit,
-    imported_names, marked_query, strip_line_break, type_modules, wrapper_imports, wraps,
-    ImportStyle, Spelling,
-};
-use crate::rules::{Rule, RuleConfig, Severity, SQL_RULES};
+use crate::rewriter::{type_modules, wrapper_imports, wraps, ImportStyle};
+use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
-use crate::tokens::{content, query_offset, Call};
+use crate::sql_marker::{
+    after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
+    strip_line_break,
+};
+use crate::wrappers::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
 use std::ops::Range;
 
@@ -76,36 +79,6 @@ fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
 
 pub(crate) const QUOTES: [&str; 4] = ["\"\"\"", "'''", "\"", "'"];
 
-/// One finding of a check: where it points, how loudly it reports and the edits that fix it.
-#[derive(Debug)]
-pub struct Diagnostic {
-    /// The rule that fired.
-    pub rule: Rule,
-    /// What is wrong, for the user.
-    pub message: String,
-    /// How loudly the rule reports, as configured.
-    pub severity: Severity,
-    /// 1-based line of the source the diagnostic points at: where its call or string starts.
-    pub line: usize,
-    /// Byte range of what it is about: the row type, the query's strings, or the call.
-    pub span: Range<usize>,
-    /// The edits `sqlty check --fix` makes for it; empty when it has no fix.
-    pub fix: Vec<Edit>,
-    /// Other places it is about: the tables an ambiguous column is in.
-    pub related: Vec<Related>,
-}
-
-/// A place of the source a [`Diagnostic`] points at besides its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Related {
-    /// What is there, for the user.
-    pub message: String,
-    /// 1-based line of the source it starts on.
-    pub line: usize,
-    /// Its byte range in the source.
-    pub span: Range<usize>,
-}
-
 /// The lexing-pass diagnostics of `source`, without the imports their fixes need; the
 /// `SQL[typing.Any](...)` calls at `any_calls` are not `unchecked-query`.
 pub fn check_source(
@@ -145,8 +118,8 @@ pub(crate) fn check_source_with(
         rules,
         any_calls: sorted(any_calls),
         diagnostics: Vec::new(),
-        spelling: Spelling::of(scan),
-        imported: imported_names(scan),
+        spelling: Spelling::of(scan.source(), scan.imports()),
+        imported: imported_names(scan.imports()),
         analyses,
     };
     if options.dialect == Dialect::MySql {
@@ -207,7 +180,7 @@ struct At {
 
 impl At {
     fn new(scan: &Scan, span: Range<usize>) -> Self {
-        Self::at_line(scan.lines.line_at(span.start), span)
+        Self::at_line(scan.lines.line(span.start), span)
     }
 
     fn at_line(line: usize, span: Range<usize>) -> Self {
@@ -372,7 +345,7 @@ impl Checker<'_> {
 
     fn wrapped_call(&mut self, call: &Call) {
         let scan = self.scan;
-        let line = scan.lines.line_at(call.span.start);
+        let line = scan.lines.line(call.span.start);
         let Some(sql_content) = call.content(scan.source()) else {
             self.unchecked_argument(call, &At::at_line(line, call.span.clone()));
             return;
@@ -471,7 +444,7 @@ impl Checker<'_> {
                     let span = locate(related.span.as_ref()?)?;
                     Some(Related {
                         message: related.message.clone(),
-                        line: self.scan.lines.line_at(span.start),
+                        line: self.scan.lines.line(span.start),
                         span,
                     })
                 })
@@ -844,7 +817,7 @@ pub fn query_sites(
             && !call.is_any(&any_calls)
             && !holds_start(&skipped, &call.span)
         {
-            let line = scan.lines.line_at(call.span.start);
+            let line = scan.lines.line(call.span.start);
             sites.push((line, SiteKind::Skipped(Rule::UncheckedQuery), String::new()));
         }
     }
@@ -881,7 +854,7 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
                 })
             });
             (
-                scan.lines.line_at(call.span.start),
+                scan.lines.line(call.span.start),
                 {
                     let written = call.row_type(source);
                     without_none(written).unwrap_or(written).to_string()

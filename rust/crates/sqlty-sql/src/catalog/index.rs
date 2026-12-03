@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::column_index::ColumnNames;
 use super::joins::ReferencedBy;
 use super::{Catalog, Relation, SchemaColumn};
-use crate::analyzer::Column;
+use crate::column::Column;
 
 #[cfg(test)]
 thread_local! {
