@@ -18,6 +18,7 @@ const settings: Settings = {
   breaking: { against: "", direction: "both" },
   completion: { enable: true },
   highlighting: { enable: true },
+  typescript: { targets: [{ tag: "sql" }] },
 };
 
 function script(name: string, output: string): string {
