@@ -48,6 +48,10 @@ fn digest(query: &Query) -> u64 {
 }
 
 impl SubqueryMemo {
+    pub(super) fn is(&self, other: &SubqueryMemo) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     fn get(&self, key: u64, query: &Query, ctx: &Analyzer<'_>) -> Option<(SubqueryColumns, usize)> {
         let wants_record = ctx.diag.enabled();
         let map = self.0.borrow();
