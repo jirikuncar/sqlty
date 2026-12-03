@@ -126,7 +126,7 @@ async function openInPlayground(host: Host): Promise<void> {
     return;
   }
   const engine = await host.engine();
-  const found = await project(engine, vscode.Uri.joinPath(document.uri, ".."));
+  const found = await project(engine, document.uri);
   if ("error" in found) {
     void vscode.window.showErrorMessage(`sqlty: ${found.error}`);
     return;

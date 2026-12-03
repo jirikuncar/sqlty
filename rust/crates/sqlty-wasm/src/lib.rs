@@ -61,6 +61,7 @@ mod typescript;
 enum Op {
     Config,
     Project,
+    Schema,
     Legend,
     #[serde(untagged)]
     Source(SourceOp),
@@ -110,7 +111,9 @@ struct Request {
     #[serde(default)]
     files: HashMap<String, Option<String>>,
     #[serde(default)]
-    base: Option<String>,
+    entries: Vec<String>,
+    #[serde(default)]
+    listings: HashMap<String, Option<Vec<(String, bool)>>>,
     #[serde(default)]
     file: Option<String>,
     #[serde(default)]
@@ -178,6 +181,12 @@ fn postgres() -> String {
 ///   `{"need": path}` for a file `files` lacks, which the host reads and asks again with;
 ///   `{"warning": message}` for a `pyproject.toml` or `Cargo.toml` that is not TOML, which
 ///   `sqlty check` skips. The host passes the table as `settings`.
+/// - `schema`: the `files` the `schema` `entries` of a table name, as `sqlty check` reads
+///   them (a file, every `.sql` under a directory, or a glob), relative to the directory
+///   `path`, in order and each once; `{"need": path}` for a directory `listings` lacks
+///   (each `[name, is_directory]`, `null` for none), which the host lists and asks again
+///   with. With `file`, the table
+///   is the one that file reads, its database's keys and its overrides' rules applied.
 ///
 /// The editor ops answer as `sqlty server` does, in Language Server Protocol JSON with
 /// UTF-16 positions in the source, or in `sql` when sent: `complete`, `hover`, `signature`
@@ -217,15 +226,12 @@ pub fn run(request: &str) -> String {
                 Err(found) => error(found.to_string()),
             };
         }
-        Op::Project => return project(&request.path, &request.files).to_string(),
+        Op::Project => return project(&request).to_string(),
+        Op::Schema => return schema(&request).to_string(),
         Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
     };
     let settings = match &request.settings {
-        Some(table) => Ok(resolved(&routed(
-            table,
-            request.base.as_ref(),
-            request.file.as_ref(),
-        ))),
+        Some(table) => Ok(resolved(table)),
         None => settings(&request.config),
     };
     let mut settings = match settings {
@@ -909,36 +915,61 @@ mod abi {
     }
 }
 
-fn routed(
-    table: &serde_json::Map<String, Value>,
-    base: Option<&String>,
-    file: Option<&String>,
-) -> serde_json::Map<String, Value> {
-    let (Some(base), Some(file)) = (base, file) else {
-        return table.clone();
-    };
-    let Ok(project) = serde_json::from_value::<toml::Table>(Value::Object(table.clone())) else {
-        return table.clone();
-    };
-    let missing = |_: &Path| Read::Missing;
-    let found = project::route(&project, Path::new(base), Path::new(file), &missing);
-    json!(project::file_table(&project, &found))
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
+impl project::Files for Request {
+    fn read(&self, path: &Path) -> Read {
+        match path.to_str().and_then(|path| self.files.get(path)) {
+            Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),
+            Some(None) => Read::Missing,
+            None => Read::Unread,
+        }
+    }
+
+    fn list(&self, path: &Path) -> project::Listing {
+        let kind = |dir: bool| match dir {
+            true => project::Kind::Dir,
+            false => project::Kind::File,
+        };
+        match path.to_str().and_then(|path| self.listings.get(path)) {
+            Some(Some(entries)) => project::Listing::Entries(
+                entries
+                    .iter()
+                    .map(|(name, dir)| (name.clone(), kind(*dir)))
+                    .collect(),
+            ),
+            Some(None) => project::Listing::Missing,
+            None => project::Listing::Unread,
+        }
+    }
 }
 
-fn project(directory: &str, files: &HashMap<String, Option<String>>) -> Value {
-    let read = |path: &Path| match path.to_str().and_then(|path| files.get(path)) {
-        Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),
-        Some(None) => Read::Missing,
-        None => Read::Unread,
-    };
-    match project::find(Path::new(directory), &read) {
-        Ok(Some(found)) => json!({ "config": found.config.table, "file": found.file }),
+fn schema(request: &Request) -> Value {
+    match project::schema_files(&request.entries, Path::new(&request.path), request) {
+        Ok((files, _)) => json!({ "files": files }),
+        Err(error) => unfound(error),
+    }
+}
+
+fn project(request: &Request) -> Value {
+    match project::find(Path::new(&request.path), request) {
+        Ok(Some(found)) => {
+            let mut table = found.config.table;
+            if let Some(file) = &request.file {
+                let base = found.file.parent().unwrap_or(Path::new(""));
+                let missing = |_: &Path| Read::Missing;
+                let route = project::route(&table, base, Path::new(file), &missing);
+                table = project::file_table(&table, &route);
+            }
+            json!({ "config": table, "file": found.file })
+        }
         Ok(None) => Value::Null,
-        Err(FindError::Need(path)) => json!({ "need": path }),
-        Err(FindError::Syntax(message)) => json!({ "warning": message }),
-        Err(error) => json!({ "error": error.to_string() }),
+        Err(error) => unfound(error),
+    }
+}
+
+fn unfound(error: FindError) -> Value {
+    match error {
+        FindError::Need(path) => json!({ "need": path }),
+        FindError::Syntax(message) => json!({ "warning": message }),
+        error => json!({ "error": error.to_string() }),
     }
 }

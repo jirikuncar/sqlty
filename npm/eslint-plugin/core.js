@@ -202,8 +202,8 @@ const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/
  * Check one template: `quasis` and `expressions` as `compose` takes them, `typeArguments` the
  * source range and `inner` text of its `<...>` if written (`inner` undefined when it cannot be
  * read, which leaves it unjudged), `tag` the source range of its tag.
- * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config`, `driver`,
- * `overrides` and `target`.
+ * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config` (or `project`,
+ * the `sqlty.toml` table the file reads, in its place), `driver`, `overrides` and `target`.
  *
  * The answer has `problems`: offsets into the source, each with its `fix` edits; the row type
  * one (`rule: "row-type"`) also says whether it is `missing`. `columns`, `params` and `type`
@@ -220,6 +220,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     dialect,
     config: settings.config ?? "",
     typescript: { driver: settings.driver, types: settings.overrides },
+    settings: settings.project,
   };
   let asked = request;
   let answer = engine(asked);
