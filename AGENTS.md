@@ -57,6 +57,15 @@ Define success criteria. Loop until verified.
   agent has reviewed the branch with the [`review` skill](.claude/skills/review/SKILL.md),
   given the branch name only.
 
+## Code lookup
+
+Look up symbols through the language servers, not grep: `scripts/lsp.py def NAME` prints
+the definition's source (read that, not the whole file), `refs`, `callers`, `callees` and
+`hover` take the same NAME, `find` searches names and `outline FILE` lists a file's symbols.
+NAME narrows as `Owner::name`, `module.name` or `path:line:name`. Grep is for text:
+strings, comments, docs, config keys. A hook turns down the first grep for a bare symbol
+in source and names the command; repeat the search to grep anyway.
+
 ## Check budget
 
 Performance objectives, blocking in work and review:

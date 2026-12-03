@@ -48,6 +48,7 @@ bench-result.json
 # Claude Code local settings; the instructions and the review skill are shared
 .claude/*
 !.claude/CLAUDE.md
+!.claude/settings.json
 !.claude/rules/
 !.claude/skills/
 .claude/skills/*

@@ -19,6 +19,17 @@ uv run prek install     # run the hooks on every commit, cargo test on every pus
 
 sqlty's engine is the Rust extension `sqlty._core`; nothing works without it.
 
+### Code lookup
+
+`scripts/lsp.py` answers symbol lookups from rust-analyzer (`rust/`), pyright, gopls (`go/`)
+and `tsgo` (`editors/vscode/`), kept warm by one daemon per checkout that exits after 4 idle
+hours (`scripts/lsp.py stop` ends it sooner). It installs a missing server on first use:
+the rust-analyzer `rustup` component, the other servers at the versions `uv.lock`,
+`editors/vscode/package-lock.json` and the script pin, under `~/.cache/sqlty-lsp/`.
+`.claude/settings.json` warms the servers when a Claude Code session starts and steers symbol
+greps to the script. The script exists because Claude Code's own LSP tool does not run in
+cloud sessions.
+
 ### Hooks
 
 Run every hook before each commit:
