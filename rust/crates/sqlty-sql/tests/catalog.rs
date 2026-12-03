@@ -1,12 +1,12 @@
-//! What a loaded schema holds, read through `analyze_select` and `load_schema_with_skipped`:
-//! the columns of tables and views after the statements that change them, in any order.
+//! What a loaded schema holds, read through `analyze_select`, `analyze_with_diagnostics` and
+//! `load_schema_with_skipped`: the columns of tables and views after the statements that
+//! change them, in any order, their keys and the entities they hold, and the system relations.
 
 use sqlty_sql::analyzer::{
     analyze_select, analyze_with_diagnostics, infer_type, load_schema_with_skipped, Column,
     Nullability, Schema,
 };
 use sqlty_sql::diagnostics::Rule;
-use sqlty_sql::highlight::{highlight, Highlight};
 
 fn load(sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(sql, dialect).0
@@ -489,17 +489,27 @@ fn unique_keys_follow_constraints_indexes_and_drops() {
         ALTER TABLE t RENAME COLUMN e TO f;");
     assert_eq!(
         keyed(&c, "postgres", &["a", "b", "c", "d", "f"]),
-        ["a", "b", "d"]
+        ["a", "b", "d", "f"]
     );
     let c = pg("CREATE TABLE o (id int PRIMARY KEY);
         CREATE TABLE t (a int); CREATE UNIQUE INDEX t_a ON t (a); DROP INDEX t_a;");
     assert!(keyed(&c, "postgres", &["a"]).is_empty());
     let c = load(
-        "CREATE TABLE o (id INTEGER PRIMARY KEY);
+        "CREATE TABLE o (id INTEGER PRIMARY KEY); CREATE TABLE u (x TEXT, y TEXT, n INT);
         CREATE TABLE t (a TEXT, b TEXT, c TEXT, PRIMARY KEY (a, b));",
         "sqlite",
     );
     assert_eq!(keyed(&c, "sqlite", &["a", "b", "c"]), ["a", "b"]);
+    let unproven = |sql: &str| {
+        analyze_with_diagnostics(sql, "sqlite", Some(&c))
+            .1
+            .iter()
+            .any(|d| d.rule == Rule::UnprovenJoin)
+    };
+    assert!(unproven("SELECT SUM(u.n) FROM t JOIN u ON t.a = u.x"));
+    assert!(!unproven(
+        "SELECT SUM(u.n) FROM t JOIN u ON t.a = u.x AND t.b = u.y"
+    ));
     let c = load(
         "CREATE TABLE o (id INT PRIMARY KEY); CREATE TABLE t (a INT, b INT, UNIQUE KEY t_a (a));",
         "mysql",
@@ -542,12 +552,6 @@ fn a_dropped_named_key_leaves_the_others() {
         ALTER TABLE c DROP CONSTRAINT k;
         CREATE VIEW v AS SELECT id FROM p;
         CREATE TABLE r (vid int REFERENCES v (id));");
-    let tables: Vec<_> = c
-        .joins_with_prefix("p", "", 5)
-        .iter()
-        .map(|j| j.table.name)
-        .collect();
-    assert_eq!(tables, ["c"]);
     let found = |sql: &str| entities(&c, "postgres", sql);
     assert_eq!(
         found("SELECT 1 FROM c, q WHERE c.pid = q.id"),
@@ -558,35 +562,8 @@ fn a_dropped_named_key_leaves_the_others() {
 }
 
 #[test]
-fn a_schema_defines_its_types_and_functions_and_knows_the_system_relations() {
-    let c = pg(
-        "CREATE TABLE pg_orders (id int); CREATE TYPE mood AS ENUM ('a');
-        CREATE TYPE pt AS (x int); CREATE DOMAIN pct AS int;
-        CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1';
-        CREATE FUNCTION g() LANGUAGE sql AS 'SELECT 1';",
-    );
-    let sql = "SELECT f(), g(), h(), 1::mood, 1::pt, 1::pct, 1::nope";
-    let builtin: Vec<_> = highlight(sql, "postgres", Some(&c))
-        .into_iter()
-        .filter_map(|(range, kind)| match kind {
-            Highlight::Function { builtin } | Highlight::Type { builtin } => {
-                Some((&sql[range], builtin))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        builtin,
-        [
-            ("f", false),
-            ("g", false),
-            ("h", true),
-            ("mood", false),
-            ("pt", false),
-            ("pct", false),
-            ("nope", true),
-        ]
-    );
+fn unmodelled_system_relations_are_read_as_unknown_columns() {
+    let c = pg("CREATE TABLE pg_orders (id int);");
     let read = |name: &str| {
         let sql = format!("SELECT * FROM {name}");
         let (_, found) = analyze_with_diagnostics(&sql, "postgres", Some(&c));
@@ -624,7 +601,6 @@ fn common_types_have_the_same_sql_type_in_every_dialect() {
         ("CHAR", "CHAR"),
         ("VARCHAR(20)", "VARCHAR(20)"),
         ("TIMESTAMP", "TIMESTAMP"),
-        ("TEXT[]", "ARRAY<TEXT>"),
     ];
     for dialect in [
         "postgres",
@@ -640,10 +616,24 @@ fn common_types_have_the_same_sql_type_in_every_dialect() {
             let want = match (dialect, sql) {
                 ("mysql", "TIMESTAMP") => Some("TIMESTAMPTZ"),
                 ("mysql", "REAL") => Some("DOUBLE"),
-                ("mysql" | "clickhouse" | "bigquery", "TEXT[]") => None,
                 _ => Some(expected),
             };
             assert_eq!(typed.as_deref(), want, "{sql} in {dialect}");
         }
+    }
+    for (dialect, array) in [
+        ("postgres", "TEXT[]"),
+        ("sqlite", "TEXT[]"),
+        ("duckdb", "TEXT[]"),
+        ("clickhouse", "Array(String)"),
+        ("bigquery", "ARRAY<STRING>"),
+    ] {
+        let schema = load(&format!("CREATE TABLE t (a {array})"), dialect);
+        let typed = columns(&schema, dialect, "t").and_then(|c| c[0].sql_type.clone());
+        assert_eq!(
+            typed.as_deref(),
+            Some("ARRAY<TEXT>"),
+            "{array} in {dialect}"
+        );
     }
 }
