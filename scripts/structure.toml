@@ -67,7 +67,9 @@ sqlty-sql = [
         "analyzer/scope",
     ],
     ["analyzer/resolve", "analyzer/aliases", "analyzer/naming"],
+    "analyzer/context",
     [
+        "analyzer/sources",
         "analyzer/typed",
         "analyzer/type_algebra",
         "analyzer/facts",
