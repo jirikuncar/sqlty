@@ -159,10 +159,12 @@ fn inherits_partition_and_like_copy_columns() {
         CREATE TABLE base (id int NOT NULL);
         CREATE TABLE part PARTITION OF parent FOR VALUES FROM (1) TO (10);
         CREATE TABLE parent (k int) PARTITION BY RANGE (k);
+        CREATE TABLE named PARTITION OF parent (k NOT NULL) FOR VALUES FROM (10) TO (20);
         CREATE TABLE copy (LIKE base INCLUDING ALL, more text);
         ALTER TABLE parent ADD COLUMN v text;");
     assert_eq!(cols(&c, "child"), ["id:INT", "extra:INT"]);
     assert_eq!(cols(&c, "part"), ["k:INT", "v:TEXT"]);
+    assert_eq!(cols(&c, "named"), ["k:INT", "v:TEXT"]);
     assert_eq!(cols(&c, "copy"), ["id:INT", "more:TEXT"]);
     assert!(not_null(&table(&c, "copy").unwrap())[0]);
 }
@@ -926,4 +928,65 @@ fn statements_waiting_on_others_stop_after_max_written_columns() {
         skipped,
         [("limit", "1 statements waiting on others".to_string())]
     );
+}
+
+fn large_enum(statements: &str) -> Option<Vec<String>> {
+    let labels: Vec<String> = (0..=64).map(|i| format!("'l{i}'")).collect();
+    let labels = labels.join(", ");
+    let create = format!("CREATE TYPE f AS ENUM ({labels}); ALTER TYPE f RENAME TO e;");
+    let statements = statements.replace("{create}", &create);
+    let c = pg(&format!("{create} {statements} CREATE TABLE t (m e);"));
+    let literal = table(&c, "t")?.first()?.python_type.clone()?;
+    let inner = literal.strip_prefix("typing.Literal[")?.strip_suffix(']')?;
+    Some(
+        inner
+            .split(", ")
+            .map(|label| label.trim_matches('\'').to_string())
+            .collect(),
+    )
+}
+
+#[test]
+fn values_added_to_a_large_enum_keep_their_place() {
+    let labels = large_enum(
+        "ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e ADD VALUE 'l3';
+        ALTER TYPE e ADD VALUE 'y' BEFORE 'l0'; ALTER TYPE e ADD VALUE 'z' AFTER 'l1';",
+    )
+    .unwrap();
+    assert_eq!(labels.len(), 68);
+    assert_eq!(labels[..4], ["y", "l0", "l1", "z"]);
+    assert_eq!(labels[67], "x");
+    let renamed = large_enum(
+        "ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e RENAME VALUE 'x' TO 'w'; ALTER TYPE e ADD VALUE 'x';",
+    )
+    .unwrap();
+    assert_eq!(renamed[65..], ["w", "x"]);
+    let unrelated = large_enum(
+        "ALTER TYPE e ADD VALUE 'x'; DROP INDEX ix; DROP SCHEMA s; DROP DOMAIN d;
+        ALTER TYPE e ADD VALUE IF NOT EXISTS 'x';",
+    )
+    .unwrap();
+    assert_eq!(unrelated[65..], ["x"]);
+    for change in [
+        "DROP TYPE e",
+        "DROP DOMAIN e",
+        "DROP SCHEMA public",
+        "ALTER TYPE e SET SCHEMA other",
+    ] {
+        let labels = large_enum(&format!(
+            "ALTER TYPE e ADD VALUE 'x'; {change}; {{create}} ALTER TYPE e ADD VALUE 'x';"
+        ))
+        .unwrap();
+        assert_eq!(labels[65..], ["x"], "{change}");
+    }
+}
+
+#[test]
+fn an_alter_it_cannot_follow_leaves_the_table_and_its_children_unknown() {
+    let (c, skipped) = load_schema_with_skipped(
+        "CREATE TABLE t (a int); CREATE TABLE c () INHERITS (t); ALTER TABLE t SWAP WITH u;",
+        "postgres",
+    );
+    assert!(unknown_shape(&c, "t") && unknown_shape(&c, "c"));
+    assert_eq!(skipped, [("table", "t".to_string())]);
 }
