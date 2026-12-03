@@ -5,7 +5,7 @@ use lsp_types::{
 use serde_json::{json, Value};
 use sqlty_sql::analyzer::{Candidate, CandidateKind, Completions};
 
-use crate::text::LineIndex;
+use super::text::LineIndex;
 
 /// The candidates of [`sqlty_sql::analyzer::complete`] as a completion list, kept in the
 /// engine's order. Each item carries its detail and documentation in `data` for

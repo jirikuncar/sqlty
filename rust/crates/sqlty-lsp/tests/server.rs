@@ -1276,6 +1276,8 @@ fn no_code_actions_without_current_diagnostics_or_a_fix() {
     assert!(client.logged().contains("crash"));
     assert_eq!(client.actions("file:///work/v.py", &json!(null)), json!([]));
     client.open_checked("file:///work/f.py", "bad nofix\n");
+    client.open_checked("file:///work/m.py", "amid\n");
+    assert_eq!(client.actions("file:///work/m.py", &json!(null)), json!([]));
     assert_eq!(client.actions("file:///work/f.py", &fix_all), json!([]));
     assert!(client.logged().ends_with("f.py: cannot fix"));
     client.shutdown();
