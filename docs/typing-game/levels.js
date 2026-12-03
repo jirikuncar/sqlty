@@ -90,6 +90,27 @@ SELECT COALESCE(SUM(total), 0) FROM orders WHERE user_id = %(user_id)s""")\n`,
     lesson: "MAX over no rows is NULL, even for a `NOT NULL` column. psycopg returns a `timestamptz` as a `datetime` with its time zone set.",
   },
   {
+    language: "python",
+    title: "Support searches by email",
+    task: "The call passes two values. Write the second placeholder.",
+    code: `from datetime import datetime
+from decimal import Decimal
+
+import psycopg
+
+from sqlty import SQL
+
+FIND = SQL[tuple[str]]("""--sql
+SELECT name FROM users WHERE id = %s AND email = ▢""")
+
+
+def find(conn: psycopg.Connection, user_id: int, email: str) -> None:
+    conn.execute(FIND, (user_id, email))
+`,
+    answers: ["%s"],
+    lesson: "psycopg reads only `%s` and `%(name)s`, and binds one value to each `%s`, in order. A `$2` or `?` stays plain text, so psycopg counts one placeholder, gets two values and raises before the query runs. sqlty reports it first.",
+  },
+  {
     language: "typescript",
     title: "The admin panel moves to TypeScript",
     task: "postgres.js reads the `bigint` that COUNT returns. What does it hand you?",

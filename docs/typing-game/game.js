@@ -79,7 +79,7 @@ function render() {
   view.task.innerHTML = inline(level.task);
   view.task.hidden = true;
   view.clue.setAttribute("aria-expanded", "false");
-  view.code.replaceChildren(...code(level));
+  code(level);
   view.lesson.hidden = true;
   view.hint.hidden = true;
   view.next.hidden = true;
@@ -109,20 +109,9 @@ function renderProgress() {
 }
 
 function code(level) {
-  const parts = level.code.split(SLOT);
-  const nodes = [];
-  parts.forEach((part, index) => {
-    const span = document.createElement("span");
-    span.innerHTML = highlight(part, level.language);
-    nodes.push(span);
-    if (index === parts.length - 1) return;
-    const input = document.createElement("input");
-    input.className = "slot";
-    input.spellcheck = false;
-    input.autocomplete = "off";
-    input.setAttribute("autocapitalize", "off");
+  view.code.innerHTML = highlight(level.code, level.language).replaceAll(SLOT, '<input class="slot" spellcheck="false" autocomplete="off" autocapitalize="off">');
+  slots().forEach((input, index) => {
     input.setAttribute("aria-label", `Answer ${index + 1}`);
-    input.dataset.slot = index;
     fit(input);
     input.addEventListener("input", () => {
       fit(input);
@@ -130,9 +119,7 @@ function code(level) {
       if (solved) return;
       say("");
     });
-    nodes.push(input);
   });
-  return nodes;
 }
 
 function fit(input) {
