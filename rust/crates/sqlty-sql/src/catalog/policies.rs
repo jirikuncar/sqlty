@@ -1,4 +1,7 @@
 use std::ops::{ControlFlow, Range};
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
 
 use sqlparser::ast::{
     visit_expressions, visit_expressions_mut, AlterPolicy, AlterPolicyOperation, BinaryOperator,
@@ -6,19 +9,9 @@ use sqlparser::ast::{
 };
 
 use super::names::fold;
+use super::{short_name, Catalog, Policy, Relation, Tenancy};
 use crate::analyzer::ast::{conjuncts, strip};
 use crate::analyzer::SqlDialect;
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Policy {
-    name: String,
-    restrictive: bool,
-    command: Option<CreatePolicyCommand>,
-    public: bool,
-    using: Option<Expr>,
-    with_check: Option<Expr>,
-    at: Range<usize>,
-}
 
 #[derive(Clone)]
 pub(super) enum Change {
@@ -258,5 +251,149 @@ fn is_session(expr: &Expr, functions: &[String]) -> bool {
             _ => false,
         },
         _ => false,
+    }
+}
+
+impl Catalog {
+    pub(crate) fn tenant_keys(&self, name: &str) -> Option<&[Vec<String>]> {
+        let key = self.table_id(name)?;
+        self.tenants().get(key).map(Vec::as_slice)
+    }
+
+    fn tenants(&self) -> &FxHashMap<Arc<str>, Vec<Vec<String>>> {
+        self.tenants.get_or_init(|| self.build_tenant_keys())
+    }
+
+    fn build_tenant_keys(&self) -> FxHashMap<Arc<str>, Vec<Vec<String>>> {
+        let mut found = FxHashMap::default();
+        let none = Tenancy::default();
+        let tenancy = self.overrides.tenancy.as_ref().unwrap_or(&none);
+        let tenant = self.table_id(&tenancy.table);
+        let functions = &tenancy.session_functions;
+        for (key, relation) in &self.relations {
+            let Relation::Table(table) = relation else {
+                continue;
+            };
+            if tenant.is_none() && table.policies.is_empty() && tenancy.columns.is_empty() {
+                continue;
+            }
+            let own = short_name(key);
+            let listed = |list: &[String], column: &str| {
+                let column = column.to_lowercase();
+                list.iter()
+                    .any(|listed| listed.split_once('.') == Some((own.as_str(), column.as_str())))
+            };
+            let primary: Vec<String> = table
+                .columns
+                .iter()
+                .filter(|column| column.primary_key)
+                .map(|column| column.name.clone())
+                .collect();
+            let referencing = table
+                .declared_foreign_keys
+                .iter()
+                .filter(|fk| Some(fk.table.as_str()) == tenant)
+                .map(|fk| fk.columns.clone());
+            let is_tenant = Some(&**key) == tenant;
+            let referencing = referencing.filter(|_| !is_tenant);
+            let own_key = (is_tenant && !primary.is_empty()).then_some(primary);
+            let names: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
+            let policed = (table.policies.iter())
+                .flat_map(|policy| policy.session_columns(&names, functions))
+                .map(|column| vec![column.clone()]);
+            let mut keys: Vec<Vec<String>> = own_key
+                .into_iter()
+                .chain(referencing)
+                .chain(policed)
+                .filter(|columns| !columns.iter().any(|c| listed(&tenancy.exclude, c)))
+                .collect();
+            let added = table
+                .columns
+                .iter()
+                .filter(|c| listed(&tenancy.columns, &c.name));
+            keys.extend(added.map(|column| vec![column.name.clone()]));
+            keys.sort();
+            keys.dedup();
+            let enforced = table.row_security
+                && table.force_row_security
+                && enforce(&table.policies, &keys, functions);
+            if !keys.is_empty() && !enforced {
+                found.insert(Arc::clone(key), keys);
+            }
+        }
+        found
+    }
+
+    /// Why each tenant table with row-level security is not scoped by the database, at the
+    /// statement that leaves it so: `tenant-policy` findings, sorted by position. The table's
+    /// queries are judged by `tenant-scope` meanwhile.
+    pub fn tenant_policies(&self) -> Vec<crate::finding::Finding> {
+        use crate::finding::Finding;
+        let functions = self.overrides.tenancy.as_ref();
+        let functions = functions.map_or(&[][..], |tenancy| &tenancy.session_functions);
+        let mut found = Vec::new();
+        for (key, relation) in &self.relations {
+            let (Relation::Table(table), Some(keys)) = (relation, self.tenants().get(key)) else {
+                continue;
+            };
+            if !table.row_security {
+                continue;
+            }
+            let name = short_name(key);
+            let finding = |span, message| Finding {
+                rule: sqlty_rules::Rule::TenantPolicy,
+                message,
+                span,
+            };
+            if !table.force_row_security {
+                found.push(finding(
+                    table.row_security_at.clone(),
+                    format!("`{name}` has row-level security without `FORCE ROW LEVEL SECURITY`, so its owner sees every tenant"),
+                ));
+            }
+            let named: Vec<String> = keys
+                .iter()
+                .map(|key| format!("`{}`", key.join("`, `")))
+                .collect();
+            let named = named.join(" or ");
+            let gaps = gaps(&table.policies, keys, functions);
+            let mut policies: Vec<&Policy> = gaps.iter().map(|gap| gap.policy).collect();
+            policies.sort_by_key(|policy| policy.at().start);
+            policies.dedup_by(|a, b| std::ptr::eq(*a, *b));
+            for policy in policies {
+                let commands = |written: bool| {
+                    let listed: Vec<String> = gaps
+                        .iter()
+                        .filter(|gap| std::ptr::eq(gap.policy, policy) && gap.written == written)
+                        .map(|gap| gap.command.to_string())
+                        .collect();
+                    listed.join(", ")
+                };
+                let (read, written) = (commands(false), commands(true));
+                let message = match (policy.name(), read.is_empty(), written.is_empty()) {
+                    ("", ..) => format!("sqlty can't read this policy on `{name}`, so it counts as letting every tenant's rows through"),
+                    (own, false, true) => format!(
+                        "policy `{own}` on `{name}` does not filter {read} by {named}; compare it to the session in USING"
+                    ),
+                    (own, true, _) => format!(
+                        "policy `{own}` on `{name}` does not check {named} on {written}; compare it to the session in WITH CHECK"
+                    ),
+                    (own, false, false) => {
+                        let clauses = match policy.checks() {
+                            true => "USING and WITH CHECK",
+                            false => "USING",
+                        };
+                        format!("policy `{own}` on `{name}` does not filter {read} or check {written} by {named}; compare it to the session in {clauses}")
+                    }
+                };
+                found.push(finding(policy.at(), message));
+            }
+        }
+        found.sort_by_key(|finding| (finding.span.start, finding.message.clone()));
+        found
+    }
+
+    pub(crate) fn has_tenancy(&self) -> bool {
+        !self.tenants().is_empty()
     }
 }

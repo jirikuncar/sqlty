@@ -14,12 +14,11 @@ use crate::values::{self};
 
 use super::alter::changes_columns;
 use super::columns::{add_values, unique_key};
-use super::index::NameIndex;
 use super::names::{fold, parts};
 use super::policies::Change;
 use super::state::{Commented, Loader, Op, OpKind, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
-use super::{Catalog, SkippedObject};
+use super::{Catalog, NameIndex, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
