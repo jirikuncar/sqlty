@@ -1,6 +1,8 @@
 //! Allocations of one query's typing, counted on this thread, are recorded: a rise is a copy or a
 //! store on the hot path, a fall lowers the record.
 
+#![cfg(not(coverage_nightly))]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

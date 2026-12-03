@@ -648,8 +648,7 @@ fn fix_files(
     host: &mut dyn Host,
     workspace: &mut Workspace,
     files: &[PathBuf],
-    verbose: bool,
-    text_output: bool,
+    announce: Option<fn(&mut dyn Host, &str)>,
 ) -> Result<usize, String> {
     let mut fixed_files = 0;
     for (path, fixed) in files.iter().zip(workspace.fix_all()?) {
@@ -666,11 +665,8 @@ fn fix_files(
         }
         workspace.update(path, &fixed);
         fixed_files += 1;
-        if verbose {
-            match text_output {
-                true => host.out(&format!("Fixed {}\n", path.display())),
-                false => host.err(&format!("Fixed {}\n", path.display())),
-            }
+        if let Some(announce) = announce {
+            announce(host, &format!("Fixed {}\n", path.display()));
         }
     }
     Ok(fixed_files)
@@ -805,13 +801,18 @@ fn check(
     }
     let text_output = args.output_format == OutputFormat::Text;
     let fixed_files = match args.fix {
-        true => fix_files(
-            host,
-            &mut workspace,
-            &files,
-            common.verbose > 0,
-            text_output,
-        )?,
+        true => {
+            let stream: fn(&mut dyn Host, &str) = match text_output {
+                true => |host, text| host.out(text),
+                false => |host, text| host.err(text),
+            };
+            fix_files(
+                host,
+                &mut workspace,
+                &files,
+                (common.verbose > 0).then_some(stream),
+            )?
+        }
         false => 0,
     };
     let mut reports = module_reports(&mut workspace, &files)?;
