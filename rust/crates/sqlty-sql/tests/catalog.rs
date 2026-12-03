@@ -765,3 +765,165 @@ fn statements_on_one_table_change_it_as_before() {
         [false]
     );
 }
+
+const MAX_COLUMNS: usize = 4096;
+const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
+const MAX_RETRIED: usize = 1 << 24;
+const MAX_WRITTEN: usize = 1 << 22;
+
+fn wide(name: &str, width: usize) -> String {
+    let columns: Vec<String> = (0..width).map(|i| format!("c{i} int")).collect();
+    format!("CREATE TABLE {name} ({});\n", columns.join(", "))
+}
+
+fn unknown_shape(schema: &Schema, name: &str) -> bool {
+    table(schema, name).is_none() && defines(schema, name)
+}
+
+#[test]
+fn a_table_wider_than_max_columns_is_unknown() {
+    let sql = wide("ok", MAX_COLUMNS) + &wide("wide", MAX_COLUMNS + 1);
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert_eq!(table(&c, "ok").map(|t| t.len()), Some(MAX_COLUMNS));
+    assert!(unknown_shape(&c, "wide"));
+    assert_eq!(skipped, [("limit", "public.wide".to_string())]);
+}
+
+#[test]
+fn relations_past_the_schema_columns_are_unknown() {
+    let copies = MAX_SCHEMA_COLUMNS / MAX_COLUMNS + 16;
+    let mut sql = wide("big", MAX_COLUMNS) + "CREATE SCHEMA s;\n";
+    for i in 0..copies {
+        sql += &format!("CREATE TABLE s.t{i} (LIKE big);\n");
+    }
+    sql += "CREATE TABLE copy (LIKE big);\nCREATE TABLE child () INHERITS (big);\n";
+    sql += &wide("one", MAX_COLUMNS);
+    sql += "CREATE VIEW v AS SELECT * FROM big;
+        DROP SCHEMA s CASCADE;
+        CREATE TABLE two (a int);
+        CREATE TABLE copy2 (LIKE big);";
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    for name in ["copy", "child", "one", "v"] {
+        assert!(unknown_shape(&c, name), "{name}");
+    }
+    assert_eq!(cols(&c, "two"), ["a:INT"]);
+    assert_eq!(table(&c, "copy2").map(|t| t.len()), Some(MAX_COLUMNS));
+    let (copied, rest) = skipped.split_at(skipped.len() - 4);
+    assert!(copied.iter().all(|(_, name)| name.starts_with("s.t")));
+    assert_eq!(
+        rest,
+        [
+            ("limit", "copy".to_string()),
+            ("limit", "child".to_string()),
+            ("limit", "public.one".to_string()),
+            ("limit", "public.v".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_long_schema_may_hold_as_many_columns_as_it_spells_out() {
+    let copies = MAX_SCHEMA_COLUMNS / MAX_COLUMNS + 16;
+    let last = format!("t{}", copies - 1);
+    let mut sql = wide("big", MAX_COLUMNS);
+    for i in 0..copies {
+        sql += &format!("CREATE TABLE t{i} (LIKE big);\n");
+    }
+    assert!(table(&pg(&sql), &last).is_none());
+    sql += &" ".repeat(2 * MAX_SCHEMA_COLUMNS);
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert!(table(&c, &last).is_some() && skipped.is_empty());
+}
+
+#[test]
+fn a_view_past_the_limits_counts_as_it_is_held() {
+    let copies = MAX_SCHEMA_COLUMNS / MAX_COLUMNS + 32;
+    let mut sql = wide("big", MAX_COLUMNS);
+    for i in 0..copies {
+        sql += &format!("CREATE VIEW f{i} AS SELECT * FROM big;\n");
+    }
+    sql += "CREATE VIEW limited AS SELECT * FROM big;\n";
+    for i in 0..copies {
+        sql += &format!("DROP VIEW f{i};\n");
+    }
+    sql += "DROP TABLE big;\n";
+    sql += &wide("e", MAX_COLUMNS + 1);
+    sql += "ALTER TABLE e RENAME TO limited;";
+    let (c, skipped) = load_schema_with_skipped(&sql, "sqlite");
+    assert!(skipped.contains(&("limit", "public.limited".to_string())));
+    assert!(unknown_shape(&c, "limited"));
+}
+
+#[test]
+fn a_chain_written_backwards_stops_after_max_retried() {
+    let n = 2 * (MAX_RETRIED as f64 / 16.0).sqrt() as usize;
+    let mut sql: String = (0..n)
+        .map(|i| format!("CREATE TABLE t{i} (LIKE t{});\n", i + 1))
+        .collect();
+    sql += &format!("CREATE TABLE t{n} (a int);");
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert_eq!(cols(&c, &format!("t{}", n - 1)), ["a:INT"]);
+    assert!(unknown_shape(&c, "t0"));
+    assert!(skipped.contains(&("table", "t0".to_string())));
+}
+
+fn indexes(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("CREATE UNIQUE INDEX i{i} ON big (c{});\n", i % MAX_COLUMNS))
+        .collect()
+}
+
+fn writes_past_the_limit(sql: impl Fn(usize) -> String) -> String {
+    let mut n = MAX_WRITTEN / MAX_COLUMNS;
+    while n * MAX_COLUMNS <= MAX_WRITTEN + sql(n).len() / 2 {
+        n += 1;
+    }
+    sql(n)
+}
+
+#[test]
+fn loading_stops_after_max_written_columns() {
+    let sql = writes_past_the_limit(|n| {
+        "CREATE TABLE waits (LIKE later);\n".to_string()
+            + &wide("big", MAX_COLUMNS)
+            + &indexes(n - 1)
+            + "CREATE TABLE later (a int);\nCREATE TABLE ignored (a int);"
+    });
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert!(!defines(&c, "later") && !defines(&c, "waits"));
+    assert_eq!(
+        skipped,
+        [
+            ("limit", "CREATE TABLE later (a int) and later".to_string()),
+            ("limit", "1 statements waiting on others".to_string()),
+        ]
+    );
+    let sql = sql.replacen("CREATE TABLE waits (LIKE later);\n", "", 1);
+    assert_eq!(
+        load_schema_with_skipped(&sql, "postgres").1,
+        [("limit", "CREATE TABLE later (a int) and later".to_string())]
+    );
+}
+
+#[test]
+fn statements_waiting_on_others_stop_after_max_written_columns() {
+    let sql = writes_past_the_limit(|n| indexes(n) + &wide("big", MAX_COLUMNS));
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert_eq!(table(&c, "big").map(|t| t.len()), Some(MAX_COLUMNS));
+    assert_eq!(
+        skipped,
+        [("limit", "1 statements waiting on others".to_string())]
+    );
+    let sql = writes_past_the_limit(|n| {
+        wide("big", MAX_COLUMNS)
+            + &indexes(n - 2)
+            + "CREATE VIEW v1 AS SELECT big.* FROM big, missing;
+               CREATE VIEW v2 AS SELECT big.* FROM big, missing;"
+    });
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert!(defines(&c, "v1") && !defines(&c, "v2"));
+    assert_eq!(
+        skipped,
+        [("limit", "1 statements waiting on others".to_string())]
+    );
+}
