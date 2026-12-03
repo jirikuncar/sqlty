@@ -1099,3 +1099,47 @@ fn rarer_create_statements() {
         .iter()
         .all(|d| d.rule != Rule::InsertMissingColumn));
 }
+
+fn python_types(schema: &str, query: &str) -> Vec<Option<String>> {
+    analyze_select(query, "postgres", Some(&pg(schema)))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.python_type)
+        .collect()
+}
+
+#[test]
+fn enum_labels_keep_quotes_backslashes_and_control_characters() {
+    let types = python_types(
+        "CREATE TYPE e AS ENUM ('it''s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\u{1}', 'x');
+        CREATE TABLE t (m e NOT NULL);",
+        "SELECT m FROM t WHERE m <> 'x'",
+    );
+    assert_eq!(
+        types,
+        [Some(
+            r"typing.Literal['it\'s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\x01']".to_string()
+        )]
+    );
+}
+
+#[test]
+fn checks_narrow_integers_and_leave_mixed_values_alone() {
+    let types = python_types(
+        "CREATE TABLE t (
+            a int NOT NULL CHECK (a IN (1, -2)),
+            b text NOT NULL CHECK (b IN ('1', 'x')),
+            c int NOT NULL CHECK (c IN (1, 'a'))
+        );",
+        "SELECT a, a + 1 AS n, b, c FROM t",
+    );
+    assert_eq!(
+        types,
+        [
+            Some("typing.Literal[1, -2]".to_string()),
+            Some("int".to_string()),
+            Some("typing.Literal['1', 'x']".to_string()),
+            Some("int".to_string()),
+        ]
+    );
+}
