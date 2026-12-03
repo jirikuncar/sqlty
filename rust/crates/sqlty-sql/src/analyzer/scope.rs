@@ -4,26 +4,23 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use sqlparser::ast::{
-    DataType, Expr, Join, JoinConstraint, JoinOperator, JsonTableColumn, ObjectName, TableFactor,
-    TableWithJoins, Value, XmlTableColumnOption,
-};
+use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::{fold, FunctionReturn};
 use crate::MAX_COLUMNS;
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
-use super::aliases::{Renamed, Renames};
+use super::aliases::Renames;
 use super::dialect::SqlDialect;
 use super::memo::SubqueryMemo;
-use super::names::{alias_name, object_name, table_key};
-use super::nullability::Nullability;
-use super::query::{rename_columns, Analyzer, Column};
-use super::table_functions::table_args;
+use super::names::{object_name, table_key};
+
+use super::query::Analyzer;
 use super::tenancy::Carried;
 use super::typed::Typed;
-use super::{Inferred, SchemaColumn};
+use super::SchemaColumn;
+use crate::column::{Column, Nullability};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Source {
@@ -234,14 +231,7 @@ pub(super) fn written_at(factor: &TableFactor) -> Span {
         .map_or(Span::empty(), |alias| alias.name.span)
 }
 
-fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
-    match factor {
-        TableFactor::Table { name, .. } => name.0.last()?.as_ident(),
-        _ => None,
-    }
-}
-
-fn derived_table(factor: &TableFactor) -> String {
+pub(super) fn derived_table(factor: &TableFactor) -> String {
     match factor {
         TableFactor::Derived {
             alias: Some(alias), ..
@@ -431,6 +421,13 @@ pub(super) struct Virtuals {
 }
 
 impl Virtuals {
+    pub(super) fn with_fresh_memo(&self) -> Self {
+        Self {
+            memo: SubqueryMemo::default(),
+            ..self.clone()
+        }
+    }
+
     pub(super) fn get(&self, table: &str) -> Option<&[Column]> {
         self.tables.get(table).map(|columns| &**columns)
     }
@@ -523,7 +520,7 @@ impl NameIndex {
     }
 }
 
-fn function_name_of(name: &ObjectName) -> String {
+pub(super) fn function_name_of(name: &ObjectName) -> String {
     name.0
         .last()
         .and_then(|part| part.as_ident())
@@ -622,281 +619,6 @@ impl<'a> Analyzer<'a> {
         let mut inner = self.clone();
         inner.outer = scope.with_outer(&self.outer);
         inner
-    }
-
-    pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
-        self.check_duplicate_names(from);
-        let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(from, analyzer.dialect).into();
-        let mut scope = Scope::new();
-        for factor in relations(from) {
-            let misspelled = analyzer.check_table_function(factor);
-            if let Some((reference, columns)) = analyzer.defined_columns(factor) {
-                let table = format!("({reference})");
-                analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table).at(written_at(factor)));
-                continue;
-            }
-            let builtin = match factor {
-                TableFactor::Table {
-                    name,
-                    alias,
-                    args: Some(args),
-                    with_ordinality,
-                    ..
-                } if analyzer.function_rows(name, args.args.len()).is_none() => {
-                    let function = function_name_of(name);
-                    analyzer
-                        .builtin_rows(&function, &table_args(&args.args), &scope)?
-                        .map(|rows| (function, alias, rows, *with_ordinality))
-                }
-                TableFactor::Function {
-                    name,
-                    args,
-                    alias,
-                    with_ordinality,
-                    ..
-                } if analyzer.function_rows(name, args.len()).is_none() => {
-                    let function = function_name_of(name);
-                    analyzer
-                        .builtin_rows(&function, &table_args(args), &scope)?
-                        .map(|rows| (function, alias, rows, *with_ordinality))
-                }
-                TableFactor::UNNEST {
-                    alias,
-                    array_exprs,
-                    with_ordinality,
-                    ..
-                } => {
-                    let arrays: Vec<&Expr> = array_exprs.iter().collect();
-                    analyzer
-                        .builtin_rows("unnest", &arrays, &scope)?
-                        .map(|rows| ("unnest".to_string(), alias, rows, *with_ordinality))
-                }
-                _ => None,
-            };
-            if let Some((function, alias, rows, ordinality)) = builtin {
-                let columns = rows.named(alias.as_ref(), ordinality, analyzer.dialect);
-                if let Some(alias) = alias {
-                    analyzer.check_alias_count(alias, &columns, Renamed::Function);
-                }
-                let reference = alias
-                    .as_ref()
-                    .map_or(function, |alias| alias.name.value.to_lowercase());
-                let table = format!("({reference})");
-                analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table).at(written_at(factor)));
-                continue;
-            }
-            let schema_function = match factor {
-                TableFactor::Table {
-                    name,
-                    alias,
-                    args: Some(args),
-                    ..
-                } => analyzer
-                    .function_rows(name, args.args.len())
-                    .map(|columns| (name, alias, columns)),
-                TableFactor::Function {
-                    name, args, alias, ..
-                } => analyzer
-                    .function_rows(name, args.len())
-                    .map(|columns| (name, alias, columns)),
-                _ => None,
-            };
-            if let Some((name, alias, mut columns)) = schema_function {
-                if let Some(alias) = alias {
-                    analyzer.check_alias_count(alias, &columns, Renamed::Function);
-                    rename_columns(&mut columns, alias, analyzer.dialect);
-                }
-                let reference = alias.as_ref().map_or_else(
-                    || object_name(name),
-                    |alias| alias.name.value.to_lowercase(),
-                );
-                let table = format!("({reference})");
-                analyzer.virtuals.insert(table.clone(), columns);
-                scope.push(Source::named(reference, table).at(written_at(factor)));
-                continue;
-            }
-            match factor {
-                TableFactor::Table { name, alias, .. } if analyzer.is_virtual(name) => {
-                    let table = table_key(name, self.dialect);
-                    let mut renames = None;
-                    if let (Some(alias), Some(columns)) = (alias, analyzer.virtual_columns(&table))
-                    {
-                        analyzer.check_alias_count(alias, columns, Renamed::Table);
-                        let names = columns.iter().map(|c| c.name.clone());
-                        renames = Renames::new(alias, names, analyzer.dialect);
-                    }
-                    let reference = alias.as_ref().map_or_else(
-                        || object_name(name),
-                        |alias| alias.name.value.to_lowercase(),
-                    );
-                    let source = Source::named(reference, table.into_owned());
-                    scope.push(source.renamed(renames).at(written_at(factor)));
-                }
-                TableFactor::Derived {
-                    subquery, alias, ..
-                } => {
-                    let mut inner = analyzer.clone();
-                    inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
-                    inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
-                    let mut columns = inner
-                        .query_columns(subquery)?
-                        .unwrap_or_else(|| vec![Column::unknown("*")]);
-                    if let Some(alias) = alias {
-                        analyzer.check_alias_count(alias, &columns, Renamed::Derived);
-                        rename_columns(&mut columns, alias, analyzer.dialect);
-                    }
-                    let carried = inner.carried(&columns);
-                    let table = derived_table(factor);
-                    let key = analyzer.output_key(subquery, &columns);
-                    analyzer.virtuals.insert(table.clone(), columns);
-                    analyzer.virtuals.set_key(&table, key);
-                    analyzer.virtuals.set_carried(&table, carried);
-                    let reference = alias
-                        .as_ref()
-                        .map(|alias| alias.name.value.to_lowercase())
-                        .unwrap_or_default();
-                    scope.push(Source::named(reference, table).at(written_at(factor)));
-                }
-                other if misspelled => {
-                    let reference = relation_name(other).unwrap_or_default();
-                    let table = format!("({reference})");
-                    scope.push(Source::named(reference, table));
-                }
-                other => {
-                    let mut source = match other {
-                        TableFactor::Table {
-                            name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => opaque_source(other),
-                        _ => table_source(other, analyzer.dialect),
-                    };
-                    let name = match other {
-                        TableFactor::Table { name, .. } => name.span(),
-                        _ => Span::empty(),
-                    };
-                    let _at = analyzer.diag.at(name);
-                    analyzer.check_table(&source.table, written_name(other));
-                    drop(_at);
-                    if let TableFactor::Table {
-                        alias: Some(alias),
-                        args: None,
-                        ..
-                    } = other
-                    {
-                        analyzer.rename_schema_table(alias, &mut source);
-                    }
-                    scope.push(source);
-                }
-            }
-        }
-        Ok((analyzer, scope))
-    }
-
-    fn json_table_columns(
-        &self,
-        columns: &[JsonTableColumn],
-        present: Nullability,
-        defined: &mut Vec<Column>,
-    ) {
-        for column in columns {
-            match column {
-                JsonTableColumn::Named(column) => defined.push(Column::from_typed(
-                    alias_name(&column.name, self.dialect),
-                    self.cast_typed(&column.r#type),
-                    if column.exists {
-                        present
-                    } else {
-                        Nullability::Nullable
-                    },
-                )),
-                JsonTableColumn::ForOrdinality(name) => defined.push(Column::from_typed(
-                    alias_name(name, self.dialect),
-                    self.cast_typed(&DataType::Int(None)),
-                    present,
-                )),
-                JsonTableColumn::Nested(nested) => {
-                    self.json_table_columns(&nested.columns, Nullability::Nullable, defined);
-                }
-            }
-        }
-    }
-
-    fn defined_columns(&self, factor: &TableFactor) -> Option<(String, Vec<Column>)> {
-        if let TableFactor::JsonTable {
-            columns,
-            alias: Some(alias),
-            ..
-        } = factor
-        {
-            let mut defined = Vec::new();
-            self.json_table_columns(columns, Nullability::NonNull, &mut defined);
-            return Some((alias.name.value.to_lowercase(), defined));
-        }
-        if let TableFactor::XmlTable { columns, alias, .. } = factor {
-            let mut columns: Vec<Column> = columns
-                .iter()
-                .map(|column| match &column.option {
-                    XmlTableColumnOption::NamedInfo {
-                        r#type,
-                        path,
-                        default,
-                        nullable,
-                    } => {
-                        let not_null = !nullable
-                            || [path, default]
-                                .into_iter()
-                                .any(|option| matches!(option, Some(Expr::IsNotNull(_))));
-                        let constant_default = matches!(
-                            default,
-                            Some(Expr::Value(value)) if value.value != Value::Null
-                        );
-                        Column::from_typed(
-                            alias_name(&column.name, self.dialect),
-                            self.cast_typed(r#type),
-                            Nullability::declared(not_null || constant_default),
-                        )
-                    }
-                    XmlTableColumnOption::ForOrdinality => Column::from_typed(
-                        alias_name(&column.name, self.dialect),
-                        self.cast_typed(&DataType::Int(None)),
-                        Nullability::NonNull,
-                    ),
-                })
-                .collect();
-            if let Some(alias) = alias {
-                rename_columns(&mut columns, alias, self.dialect);
-            }
-            return Some((relation_name(factor)?, columns));
-        }
-        let (TableFactor::Table {
-            alias: Some(alias),
-            args: Some(_),
-            ..
-        }
-        | TableFactor::Function {
-            alias: Some(alias), ..
-        }) = factor
-        else {
-            return None;
-        };
-        if alias.columns.is_empty() {
-            return None;
-        }
-        let columns = alias
-            .columns
-            .iter()
-            .map(|column| {
-                let typed = self.cast_typed(column.data_type.as_ref()?);
-                Some(Column::from_typed(
-                    alias_name(&column.name, self.dialect),
-                    typed,
-                    Nullability::Nullable,
-                ))
-            })
-            .collect::<Option<Vec<Column>>>()?;
-        Some((alias.name.value.to_lowercase(), columns))
     }
 
     pub(super) fn star_resolvable(&self, from: &[TableWithJoins], reference: Option<&str>) -> bool {

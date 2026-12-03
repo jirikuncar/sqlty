@@ -120,6 +120,33 @@ fn search_path_and_qualified_names() {
 }
 
 #[test]
+fn a_name_is_folded_and_found_along_the_search_path_at_any_length() {
+    let long = "x".repeat(200);
+    let c = pg(&format!(
+        "CREATE SCHEMA app; SET search_path TO app, public;
+        CREATE TABLE Users (id int); CREATE TABLE \"Mixed\".\"AbΣ\" (id text);
+        CREATE TABLE db.\"Public\".\"Σt\" (id int); CREATE TABLE {long} (id int);"
+    ));
+    assert_eq!(cols(&c, "USERS"), ["id:INT"]);
+    assert_eq!(cols(&c, "app.users"), ["id:INT"]);
+    assert_eq!(cols(&c, "\"Mixed\".\"AbΣ\""), ["id:TEXT"]);
+    assert!(table(&c, "mixed.abσ").is_none());
+    assert_eq!(cols(&c, "\"Public\".\"Σt\""), ["id:INT"]);
+    assert_eq!(cols(&c, &long.to_uppercase()), ["id:INT"]);
+    assert!(table(&c, "missing").is_none());
+    let e = pg("CREATE TYPE État AS ENUM ('a'); CREATE TABLE t (e ÉTAT);");
+    assert_eq!(
+        table(&e, "t").unwrap()[0].python_type.as_deref(),
+        Some("typing.Literal['a']")
+    );
+    let m = load("CREATE TABLE ΣT (id int)", "mysql");
+    assert_eq!(
+        spelled(&columns(&m, "mysql", "σt").unwrap_or_default()),
+        ["id:INT"]
+    );
+}
+
+#[test]
 fn an_ambiguous_bare_name_is_unknown() {
     let c = pg("CREATE TABLE a.t (x int); CREATE TABLE b.t (x text);");
     assert!(table(&c, "t").is_none());
@@ -132,10 +159,12 @@ fn inherits_partition_and_like_copy_columns() {
         CREATE TABLE base (id int NOT NULL);
         CREATE TABLE part PARTITION OF parent FOR VALUES FROM (1) TO (10);
         CREATE TABLE parent (k int) PARTITION BY RANGE (k);
+        CREATE TABLE named PARTITION OF parent (k NOT NULL) FOR VALUES FROM (10) TO (20);
         CREATE TABLE copy (LIKE base INCLUDING ALL, more text);
         ALTER TABLE parent ADD COLUMN v text;");
     assert_eq!(cols(&c, "child"), ["id:INT", "extra:INT"]);
     assert_eq!(cols(&c, "part"), ["k:INT", "v:TEXT"]);
+    assert_eq!(cols(&c, "named"), ["k:INT", "v:TEXT"]);
     assert_eq!(cols(&c, "copy"), ["id:INT", "more:TEXT"]);
     assert!(not_null(&table(&c, "copy").unwrap())[0]);
 }
@@ -736,5 +765,381 @@ fn statements_on_one_table_change_it_as_before() {
     assert_eq!(
         returned("UPDATE t SET a = 1 WHERE id = 1 RETURNING a"),
         [false]
+    );
+}
+
+const MAX_COLUMNS: usize = 4096;
+const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
+const MAX_RETRIED: usize = 1 << 24;
+const MAX_WRITTEN: usize = 1 << 22;
+
+fn wide(name: &str, width: usize) -> String {
+    let columns: Vec<String> = (0..width).map(|i| format!("c{i} int")).collect();
+    format!("CREATE TABLE {name} ({});\n", columns.join(", "))
+}
+
+fn unknown_shape(schema: &Schema, name: &str) -> bool {
+    table(schema, name).is_none() && defines(schema, name)
+}
+
+#[test]
+fn a_table_wider_than_max_columns_is_unknown() {
+    let sql = wide("ok", MAX_COLUMNS) + &wide("wide", MAX_COLUMNS + 1);
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert_eq!(table(&c, "ok").map(|t| t.len()), Some(MAX_COLUMNS));
+    assert!(unknown_shape(&c, "wide"));
+    assert_eq!(skipped, [("limit", "public.wide".to_string())]);
+}
+
+#[test]
+fn relations_past_the_schema_columns_are_unknown() {
+    let copies = MAX_SCHEMA_COLUMNS / MAX_COLUMNS + 16;
+    let mut sql = wide("big", MAX_COLUMNS) + "CREATE SCHEMA s;\n";
+    for i in 0..copies {
+        sql += &format!("CREATE TABLE s.t{i} (LIKE big);\n");
+    }
+    sql += "CREATE TABLE copy (LIKE big);\nCREATE TABLE child () INHERITS (big);\n";
+    sql += &wide("one", MAX_COLUMNS);
+    sql += "CREATE VIEW v AS SELECT * FROM big;
+        DROP SCHEMA s CASCADE;
+        CREATE TABLE two (a int);
+        CREATE TABLE copy2 (LIKE big);";
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    for name in ["copy", "child", "one", "v"] {
+        assert!(unknown_shape(&c, name), "{name}");
+    }
+    assert_eq!(cols(&c, "two"), ["a:INT"]);
+    assert_eq!(table(&c, "copy2").map(|t| t.len()), Some(MAX_COLUMNS));
+    let (copied, rest) = skipped.split_at(skipped.len() - 4);
+    assert!(copied.iter().all(|(_, name)| name.starts_with("s.t")));
+    assert_eq!(
+        rest,
+        [
+            ("limit", "copy".to_string()),
+            ("limit", "child".to_string()),
+            ("limit", "public.one".to_string()),
+            ("limit", "public.v".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_long_schema_may_hold_as_many_columns_as_it_spells_out() {
+    let copies = MAX_SCHEMA_COLUMNS / MAX_COLUMNS + 16;
+    let last = format!("t{}", copies - 1);
+    let mut sql = wide("big", MAX_COLUMNS);
+    for i in 0..copies {
+        sql += &format!("CREATE TABLE t{i} (LIKE big);\n");
+    }
+    assert!(table(&pg(&sql), &last).is_none());
+    sql += &" ".repeat(2 * MAX_SCHEMA_COLUMNS);
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert!(table(&c, &last).is_some() && skipped.is_empty());
+}
+
+#[test]
+fn a_view_past_the_limits_counts_as_it_is_held() {
+    let copies = MAX_SCHEMA_COLUMNS / MAX_COLUMNS + 32;
+    let mut sql = wide("big", MAX_COLUMNS);
+    for i in 0..copies {
+        sql += &format!("CREATE VIEW f{i} AS SELECT * FROM big;\n");
+    }
+    sql += "CREATE VIEW limited AS SELECT * FROM big;\n";
+    for i in 0..copies {
+        sql += &format!("DROP VIEW f{i};\n");
+    }
+    sql += "DROP TABLE big;\n";
+    sql += &wide("e", MAX_COLUMNS + 1);
+    sql += "ALTER TABLE e RENAME TO limited;";
+    let (c, skipped) = load_schema_with_skipped(&sql, "sqlite");
+    assert!(skipped.contains(&("limit", "public.limited".to_string())));
+    assert!(unknown_shape(&c, "limited"));
+}
+
+#[test]
+fn a_chain_written_backwards_stops_after_max_retried() {
+    let n = 2 * (MAX_RETRIED as f64 / 16.0).sqrt() as usize;
+    let mut sql: String = (0..n)
+        .map(|i| format!("CREATE TABLE t{i} (LIKE t{});\n", i + 1))
+        .collect();
+    sql += &format!("CREATE TABLE t{n} (a int);");
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert_eq!(cols(&c, &format!("t{}", n - 1)), ["a:INT"]);
+    assert!(unknown_shape(&c, "t0"));
+    assert!(skipped.contains(&("table", "t0".to_string())));
+}
+
+fn indexes(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("CREATE UNIQUE INDEX i{i} ON big (c{});\n", i % MAX_COLUMNS))
+        .collect()
+}
+
+fn writes_past_the_limit(sql: impl Fn(usize) -> String) -> String {
+    let mut n = MAX_WRITTEN / MAX_COLUMNS;
+    while n * MAX_COLUMNS <= MAX_WRITTEN + sql(n).len() / 2 {
+        n += 1;
+    }
+    sql(n)
+}
+
+#[test]
+fn loading_stops_after_max_written_columns() {
+    let sql = writes_past_the_limit(|n| {
+        "CREATE TABLE waits (LIKE later);\n".to_string()
+            + &wide("big", MAX_COLUMNS)
+            + &indexes(n - 1)
+            + "CREATE TABLE later (a int);\nCREATE TABLE ignored (a int);"
+    });
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert!(!defines(&c, "later") && !defines(&c, "waits"));
+    assert_eq!(
+        skipped,
+        [
+            ("limit", "CREATE TABLE later (a int) and later".to_string()),
+            ("limit", "1 statements waiting on others".to_string()),
+        ]
+    );
+    let sql = sql.replacen("CREATE TABLE waits (LIKE later);\n", "", 1);
+    assert_eq!(
+        load_schema_with_skipped(&sql, "postgres").1,
+        [("limit", "CREATE TABLE later (a int) and later".to_string())]
+    );
+}
+
+#[test]
+fn statements_waiting_on_others_stop_after_max_written_columns() {
+    let sql = writes_past_the_limit(|n| indexes(n) + &wide("big", MAX_COLUMNS));
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert_eq!(table(&c, "big").map(|t| t.len()), Some(MAX_COLUMNS));
+    assert_eq!(
+        skipped,
+        [("limit", "1 statements waiting on others".to_string())]
+    );
+    let sql = writes_past_the_limit(|n| {
+        wide("big", MAX_COLUMNS)
+            + &indexes(n - 2)
+            + "CREATE VIEW v1 AS SELECT big.* FROM big, missing;
+               CREATE VIEW v2 AS SELECT big.* FROM big, missing;"
+    });
+    let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
+    assert!(defines(&c, "v1") && !defines(&c, "v2"));
+    assert_eq!(
+        skipped,
+        [("limit", "1 statements waiting on others".to_string())]
+    );
+}
+
+fn large_enum(statements: &str) -> Option<Vec<String>> {
+    let labels: Vec<String> = (0..=64).map(|i| format!("'l{i}'")).collect();
+    let labels = labels.join(", ");
+    let create = format!("CREATE TYPE f AS ENUM ({labels}); ALTER TYPE f RENAME TO e;");
+    let statements = statements.replace("{create}", &create);
+    let c = pg(&format!("{create} {statements} CREATE TABLE t (m e);"));
+    let literal = table(&c, "t")?.first()?.python_type.clone()?;
+    let inner = literal.strip_prefix("typing.Literal[")?.strip_suffix(']')?;
+    Some(
+        inner
+            .split(", ")
+            .map(|label| label.trim_matches('\'').to_string())
+            .collect(),
+    )
+}
+
+#[test]
+fn values_added_to_a_large_enum_keep_their_place() {
+    let labels = large_enum(
+        "ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e ADD VALUE 'l3';
+        ALTER TYPE e ADD VALUE 'y' BEFORE 'l0'; ALTER TYPE e ADD VALUE 'z' AFTER 'l1';",
+    )
+    .unwrap();
+    assert_eq!(labels.len(), 68);
+    assert_eq!(labels[..4], ["y", "l0", "l1", "z"]);
+    assert_eq!(labels[67], "x");
+    let renamed = large_enum(
+        "ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e RENAME VALUE 'x' TO 'w'; ALTER TYPE e ADD VALUE 'x';",
+    )
+    .unwrap();
+    assert_eq!(renamed[65..], ["w", "x"]);
+    let unrelated = large_enum(
+        "ALTER TYPE e ADD VALUE 'x'; DROP INDEX ix; DROP SCHEMA s; DROP DOMAIN d;
+        ALTER TYPE e ADD VALUE IF NOT EXISTS 'x';",
+    )
+    .unwrap();
+    assert_eq!(unrelated[65..], ["x"]);
+    for change in [
+        "DROP TYPE e",
+        "DROP DOMAIN e",
+        "DROP SCHEMA public",
+        "ALTER TYPE e SET SCHEMA other",
+    ] {
+        let labels = large_enum(&format!(
+            "ALTER TYPE e ADD VALUE 'x'; {change}; {{create}} ALTER TYPE e ADD VALUE 'x';"
+        ))
+        .unwrap();
+        assert_eq!(labels[65..], ["x"], "{change}");
+    }
+}
+
+#[test]
+fn an_alter_it_cannot_follow_leaves_the_table_and_its_children_unknown() {
+    let (c, skipped) = load_schema_with_skipped(
+        "CREATE TABLE t (a int); CREATE TABLE c () INHERITS (t); ALTER TABLE t SWAP WITH u;",
+        "postgres",
+    );
+    assert!(unknown_shape(&c, "t") && unknown_shape(&c, "c"));
+    assert_eq!(skipped, [("table", "t".to_string())]);
+}
+
+fn missing_on_insert(schema: &str, dialect: &str, insert: &str) -> Vec<String> {
+    let (_, diagnostics) = analyze_with_diagnostics(insert, dialect, Some(&load(schema, dialect)));
+    diagnostics
+        .iter()
+        .filter(|d| d.rule == Rule::InsertMissingColumn)
+        .map(|d| d.message.clone())
+        .collect()
+}
+
+#[test]
+fn sqlite_autoincrement_on_a_column_that_is_not_the_rowid_is_a_default() {
+    let insert = "INSERT INTO t (b) VALUES (1)";
+    assert!(missing_on_insert(
+        "CREATE TABLE t (a INT PRIMARY KEY AUTOINCREMENT NOT NULL, b INT)",
+        "sqlite",
+        insert
+    )
+    .is_empty());
+    assert_eq!(
+        missing_on_insert(
+            "CREATE TABLE t (a INT PRIMARY KEY NOT NULL, b INT)",
+            "sqlite",
+            insert
+        ),
+        ["INSERT into `t` leaves out `a`, which is NOT NULL and has no default"]
+    );
+}
+
+#[test]
+fn checks_of_a_column_and_a_repeated_column_narrow_each_other() {
+    let c = pg(
+        "CREATE TABLE t (a INT CHECK (a IN (1, 2)) CHECK (a IN (2, 3)), \
+         a INT CHECK (a IN (2, 4)), b INT, PRIMARY KEY (a, c, (b)))",
+    );
+    let columns = table(&c, "t").unwrap();
+    assert_eq!(spelled(&columns), ["a:INT", "b:INT"]);
+    assert_eq!(
+        infer_type("SELECT a FROM t", "postgres", Some(&c)).as_deref(),
+        Some("tuple[typing.Literal[2]]")
+    );
+    assert_eq!(not_null(&columns), [true, false]);
+}
+
+#[test]
+fn a_count_of_non_nulls_reads_either_way_round() {
+    for (check, alone, together) in [
+        ("0 < num_nonnulls(a, b)", false, true),
+        ("1 <= num_nonnulls(a, b)", false, true),
+        ("1 = num_nonnulls(a, b)", false, true),
+        ("num_nonnulls(a, b) > 0", false, true),
+        ("(b IS NOT NULL) OR (a IS NOT NULL)", false, true),
+        ("num_nulls(a, b) = 0", true, true),
+        ("1 > num_nonnulls(a, b)", false, false),
+        ("1 >= num_nonnulls(a, b)", false, false),
+        ("num_nonnulls(a, b) = a", false, false),
+        ("num_nonnulls(*) = 1", false, false),
+        ("current_date > 0", false, false),
+    ] {
+        let c = pg(&format!("CREATE TABLE t (a INT, b INT, CHECK ({check}))"));
+        let found =
+            analyze_select("SELECT a, COALESCE(a, b) FROM t", "postgres", Some(&c)).unwrap();
+        assert_eq!(not_null(&found), [alone, together], "{check}");
+    }
+}
+
+#[test]
+fn alter_and_drop_read_past_if_exists_only_and_materialized() {
+    let c = pg("CREATE SCHEMA app; CREATE TABLE app.\"Users\" (id int);
+        CREATE TABLE app.t (id int);
+        ALTER TABLE IF EXISTS ONLY app.\"Users\" OWNER TO me;
+        ALTER TABLE IF EXISTS ONLY app.t SET SCHEMA other;
+        CREATE MATERIALIZED VIEW v AS SELECT 1 AS n;
+        DROP MATERIALIZED VIEW IF EXISTS v CASCADE;");
+    assert_eq!(spelled(&table(&c, "app.\"Users\"").unwrap()), ["id:INT"]);
+    assert!(table(&c, "app.t").is_none());
+    assert!(!defines(&c, "v"));
+}
+
+#[test]
+fn rarer_create_statements() {
+    let c = pg("CREATE TABLE parent (k int) PARTITION BY LIST (k);
+        CREATE TABLE p PARTITION OF parent DEFAULT;
+        CREATE OR REPLACE;
+        CREATE SCHEMA s;
+        CREATE FUNCTION IF NOT EXISTS s.f() RETURNS int LANGUAGE sql AS 'select 1';");
+    assert_eq!(cols(&c, "p"), ["k:INT"]);
+    assert_eq!(
+        analyze_select("SELECT s.f()", "postgres", Some(&c)).unwrap()[0].python_type,
+        None
+    );
+    let c = load(
+        "CREATE VIRTUAL TABLE v USING fts5(a(b), c);
+        CREATE TABLE t (a int NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS x BEFORE INSERT ON t FOR EACH ROW BEGIN END;",
+        "sqlite",
+    );
+    assert_eq!(spelled(&columns(&c, "sqlite", "v").unwrap()), ["a:", "c:"]);
+    let c = load(
+        "CREATE TABLE t (a int NOT NULL, b int);
+        CREATE TRIGGER IF NOT EXISTS x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1;",
+        "mysql",
+    );
+    let (_, diagnostics) =
+        analyze_with_diagnostics("INSERT INTO t (b) VALUES (1)", "mysql", Some(&c));
+    assert!(diagnostics
+        .iter()
+        .all(|d| d.rule != Rule::InsertMissingColumn));
+}
+
+fn python_types(schema: &str, query: &str) -> Vec<Option<String>> {
+    analyze_select(query, "postgres", Some(&pg(schema)))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.python_type)
+        .collect()
+}
+
+#[test]
+fn enum_labels_keep_quotes_backslashes_and_control_characters() {
+    let types = python_types(
+        "CREATE TYPE e AS ENUM ('it''s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\u{1}', 'x');
+        CREATE TABLE t (m e NOT NULL);",
+        "SELECT m FROM t WHERE m <> 'x'",
+    );
+    assert_eq!(
+        types,
+        [Some(
+            r"typing.Literal['it\'s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\x01']".to_string()
+        )]
+    );
+}
+
+#[test]
+fn checks_narrow_integers_and_leave_mixed_values_alone() {
+    let types = python_types(
+        "CREATE TABLE t (
+            a int NOT NULL CHECK (a IN (1, -2)),
+            b text NOT NULL CHECK (b IN ('1', 'x')),
+            c int NOT NULL CHECK (c IN (1, 'a'))
+        );",
+        "SELECT a, a + 1 AS n, b, c FROM t",
+    );
+    assert_eq!(
+        types,
+        [
+            Some("typing.Literal[1, -2]".to_string()),
+            Some("int".to_string()),
+            Some("typing.Literal['1', 'x']".to_string()),
+            Some("int".to_string()),
+        ]
     );
 }

@@ -18,10 +18,9 @@ use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
-use crate::{
-    github_annotation, json_diagnostic, pretty, report_unreadable, sarif_log, warn_all, Breaking,
-    Host, Lines, OutputFormat, EXIT_FOUND,
-};
+use crate::args::OutputFormat;
+use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
+use crate::output::{github_annotation, json_diagnostic, pretty, sarif_log, Breaking, Lines};
 
 mod snapshot;
 
@@ -300,10 +299,10 @@ impl Schemas for SchemaFiles {
     fn against(&mut self, _relative: &Path, own: &FileSettings) -> Result<Against, String> {
         let key = (own.dialect, own.types.clone());
         let schema = match self.loaded.get(&key) {
-            Some(schema) => schema.clone(),
+            Some(schema) => Arc::clone(schema),
             None => {
                 let schema = sqlty_project::load_schema(&self.sql, own.dialect, &own.types)?;
-                self.loaded.insert(key, schema.clone());
+                self.loaded.insert(key, Arc::clone(&schema));
                 schema
             }
         };

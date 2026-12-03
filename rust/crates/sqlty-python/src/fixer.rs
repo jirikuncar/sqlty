@@ -6,12 +6,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::checker::check_source;
 use crate::edit::apply_edits;
+use crate::header::{has_import, insert_imports};
+use crate::import_lines::{word_regex, Spelling};
 use crate::index::HelperIndex;
 use crate::options::Options;
-use crate::rewriter::{
-    has_import, insert_imports, suppresses, type_modules, with_wrapper_imports, word_regex,
-    ImportStyle, Spelling, Suppressed,
-};
+use crate::rewriter::{suppresses, type_modules, with_wrapper_imports, ImportStyle, Suppressed};
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
 use crate::suppress;
@@ -142,7 +141,11 @@ fn fix_imports(
     let wrapped: Vec<String> = introduced.iter().map(|ty| format!("[{ty}](")).collect();
     let wrapped: Vec<&str> = wrapped.iter().map(String::as_str).collect();
     missing.extend(
-        Spelling::of(&Scan::new(source.as_str(), &style.wrapper_name)).imports_for(&wrapped),
+        Spelling::of(
+            source.as_str(),
+            Scan::new(source.as_str(), &style.wrapper_name).imports(),
+        )
+        .imports_for(&wrapped),
     );
     if let Some(untyped) = style
         .untyped_import()

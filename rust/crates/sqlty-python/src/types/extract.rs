@@ -10,8 +10,8 @@ use ruff_text_size::Ranged;
 use super::info::{Annotation, Dict, Kind, TypeInfo};
 use super::pydantic::{is_strict_name, Known};
 use super::resolve::{
-    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, TypingAliases,
-    QUALIFIERS,
+    classify, get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver,
+    TypingAliases, QUALIFIERS,
 };
 use super::stdlib::{stdlib_class, Version};
 use super::symbols::{Index, ModuleTypes, Source};
@@ -159,36 +159,6 @@ pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
         }
     }
     Vec::new()
-}
-
-/// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
-/// holds are `TypedDict`s too, and of `models` models; `None` for a class that is no row.
-pub fn classify<'e>(
-    bases: impl IntoIterator<Item = &'e Expr>,
-    aliases: &Aliases,
-    typeddicts: &dyn Fn(&str) -> bool,
-    models: &dyn Fn(&str) -> bool,
-) -> Option<Kind> {
-    for base in bases {
-        let name = get_name(base).map(|name| aliases.get(name).map_or(name, String::as_str));
-        let bare = match base {
-            Expr::Name(name) => Some(name.id.as_str()),
-            _ => None,
-        };
-        if name == Some("TypedDict") || bare.is_some_and(typeddicts) {
-            return Some(Kind::TypedDict);
-        }
-        if name == Some("NamedTuple") {
-            return Some(Kind::NamedTuple);
-        }
-        if name == Some("BaseModel") || bare.is_some_and(models) {
-            return Some(Kind::BaseModel);
-        }
-        if name == Some("Protocol") {
-            return Some(Kind::Protocol);
-        }
-    }
-    None
 }
 
 fn is_dataclass(decorator: &Expr, imports: &Table) -> bool {
@@ -889,8 +859,8 @@ pub fn extract_type_definitions(
     module: Option<&str>,
 ) -> Dict<Arc<TypeInfo>> {
     let aliases = &source.aliases;
-    let text: Arc<str> = source.text.clone();
-    let names = ModuleTypes::new(source.clone(), index, module);
+    let text: Arc<str> = Arc::clone(&source.text);
+    let names = ModuleTypes::new(Arc::clone(source), index, module);
 
     let mut classes: Vec<ClassNode<'_>> = source
         .classes()
@@ -954,9 +924,9 @@ pub fn extract_type_definitions(
     let mut bases: HashMap<String, Arc<TypeInfo>> = HashMap::new();
     for (name, info) in &imported_bases {
         if info.kind == Kind::TypedDict {
-            typeddicts.insert((*name).to_string(), info.clone());
+            typeddicts.insert((*name).to_string(), Arc::clone(info));
         } else {
-            bases.insert((*name).to_string(), info.clone());
+            bases.insert((*name).to_string(), Arc::clone(info));
         }
     }
     let mut imported: HashMap<String, Vec<Arc<TypeInfo>>> = HashMap::new();
@@ -1034,7 +1004,7 @@ pub fn extract_type_definitions(
             allows_extra: kind == Kind::Protocol,
             lax: BTreeSet::new(),
             annotations: Dict::new(),
-            aliases: aliases.clone(),
+            aliases: Arc::clone(aliases),
             module: module.map(str::to_string),
             coerced: None,
             type_params: node.type_params.clone(),
@@ -1072,7 +1042,7 @@ pub fn extract_type_definitions(
                     name,
                     Annotation {
                         expr: unwrap_qualifiers(annotation, aliases).0.clone(),
-                        source: text.clone(),
+                        source: Arc::clone(&text),
                     },
                 );
             }
@@ -1084,7 +1054,7 @@ pub fn extract_type_definitions(
                     .get(p.name.as_str())
                     .is_some_and(|base| Arc::ptr_eq(base, p))
                 {
-                    vec![p.clone()]
+                    vec![Arc::clone(p)]
                 } else {
                     imported.get(&p.name).cloned().unwrap_or_default()
                 }
@@ -1146,9 +1116,9 @@ pub fn extract_type_definitions(
         let info = Arc::new(info);
         imported.insert(info.name.clone(), inherited);
         if kind == Kind::TypedDict {
-            typeddicts.insert(info.name.clone(), info.clone());
+            typeddicts.insert(info.name.clone(), Arc::clone(&info));
         } else {
-            bases.insert(info.name.clone(), info.clone());
+            bases.insert(info.name.clone(), Arc::clone(&info));
         }
         if has_fields {
             result.insert(info.name.clone(), info);

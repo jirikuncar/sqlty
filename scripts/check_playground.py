@@ -488,6 +488,15 @@ def editing(page: Page) -> None:
         assert page.query_selector(".parameter-hints-widget .signature .parameter.active")
     page.keyboard.press("Escape")
 
+    at(page, "FROM users AS u", len("FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.revealDefinition', null)")
+    page.wait_for_selector('[data-file="schema"][aria-selected="true"]')
+    assert (
+        page.evaluate(f"{SOURCE}.getModel().getWordAtPosition({SOURCE}.getPosition())?.word")
+        == "users"
+    )
+    page.click('[data-file="python"]')
+
     at(page, "SELECT nme", len("SELECT "))
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.quickFix', null)")
     page.wait_for_selector("text=Fix unknown-column")
@@ -734,12 +743,12 @@ def typescript(page: Page) -> None:
     page.wait_for_selector("[data-problems] li:has-text('unknown-column')", timeout=60_000)
     assert 'driver: "pg"' in page.evaluate(f"{eslint}.getValue()")
     page.click('[data-tab="types"]')
-    assert "string | null" in page.inner_text("[data-types]")
+    assert "Email | null" in page.inner_text("[data-types]")
     page.click('[data-tab="problems"]')
     page.click("[data-fix]")
     page.wait_for_function(f"{SOURCE}.getValue().includes('SELECT name FROM users')")
     fixed = source(page)
-    assert "sql<{ id: number; name: string; email: string | null }[]>`SELECT id" in fixed, fixed
+    assert "sql<{ id: number; name: string; email: Email | null }[]>`SELECT id" in fixed, fixed
     assert "SELECT name FROM users" in fixed, fixed
     assert (
         "sql<{ id: number; status: 'packed' | 'shipped' | 'delivered'; order_info: { total: number; placed_at: string } }[]>`"

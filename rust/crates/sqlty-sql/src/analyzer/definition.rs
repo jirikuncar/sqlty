@@ -22,11 +22,11 @@
 use std::cmp::Reverse;
 use std::ops::Range;
 
-use super::complete::{
-    complete, is_keyword, lex, CandidateKind, Tok, COLUMN_CLAUSES, RELATION_CLAUSES,
-};
+use super::complete::complete;
+use super::cursor_lex::{is_keyword, lex, Tok, COLUMN_CLAUSES, RELATION_CLAUSES};
 use super::hover::AFTER_SELECT;
 use super::SchemaData;
+use crate::editor::CandidateKind;
 
 const SHOWN: usize = 50;
 
@@ -57,7 +57,7 @@ pub fn definition(
         (Some(schema), Some(routed)) if schema.shares_data(routed) => Some(routed),
         _ => None,
     };
-    let empty = crate::catalog::empty(super::SqlDialect::from_name(routed_dialect));
+    let empty = crate::analyzer::empty(super::SqlDialect::from_name(routed_dialect));
     let tokens = lex(query)?;
     let at = tokens
         .iter()

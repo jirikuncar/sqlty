@@ -4,35 +4,32 @@ use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr,
-    FunctionArguments, JoinConstraint, JoinOperator, Select, SelectItem, SetExpr, SetOperator,
-    SetQuantifier, Statement, TableFactor, TableObject, TableWithJoins, Value,
-};
-use sqlparser::ast::{
     Assignment, AssignmentTarget, Function, Insert, LimitClause, ObjectName, OnConflictAction,
     OnInsert, Query, UpdateTableFromKind, Visit, Visitor,
 };
+use sqlparser::ast::{
+    BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr, FunctionArguments,
+    JoinConstraint, JoinOperator, Select, SelectItem, SetExpr, SetOperator, SetQuantifier,
+    Statement, TableFactor, TableObject, TableWithJoins, Value,
+};
 
 use crate::catalog::fold;
-use crate::placeholders::{self, Rewritten, Styles};
-
-use super::api::Parsed;
+use crate::placeholders::Styles;
 
 use super::dialect::SqlDialect;
-use super::expr::{array_element, from_sql_type};
+use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
-use super::input::parser_input;
-use super::literals::strip;
 use super::names::{object_name, table_key};
-use super::nullability::Nullability;
-use super::operators::{is_text, numeric_rank, operand_type, unmatched};
-use super::preprocess::parse_placeholders;
-use super::query::Analyzer;
+
+use super::query::{Analyzer, Memo};
 use super::registry::lookup;
 use super::scope::{relations, Scope, Source};
+use super::sql_type::array_element;
+use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
 use super::typed::Typed;
 use super::SchemaData;
+use crate::column::Nullability;
 use sqlparser::tokenizer::Location;
 
 /// A query parameter: `$N` in the rewritten query, and what its context says about it.
@@ -205,116 +202,55 @@ impl Hint {
     }
 }
 
-/// The parameters of the first statement of `sql`, in order, with their inferred types.
-/// `None` when the query does not parse.
-///
-/// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
-/// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
-/// not parse otherwise, being also a JSONB operator), `:name` in SQLite and PostgreSQL
-/// (SQLAlchemy's `text()`), `@name` and `$name` in SQLite.
-pub fn analyze_params(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<Param>> {
-    let (dialect, schema) = super::route(sql, dialect, schema);
-    params_of(sql, SqlDialect::from_name(dialect), schema, None)
+pub(super) struct Read<'a> {
+    pub(super) stmt: &'a Statement,
+    pub(super) placeholders: &'a [(Location, String)],
+    pub(super) numbers: Numbers,
+    pub(super) names: Vec<Option<String>>,
+    pub(super) memo: Option<Memo>,
 }
 
-#[cfg(test)]
-thread_local! {
-    pub(super) static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-pub(super) fn params_of(
-    sql: &str,
-    dialect: SqlDialect,
-    schema: Option<&SchemaData>,
-    parsed: Option<&Parsed>,
-) -> Option<Vec<Param>> {
-    let styles = styles(dialect);
-    let rewritten = placeholders::rewrite(sql, styles);
-    let read = |rewritten: Rewritten| {
-        #[cfg(test)]
-        PARSED.with(|count| count.set(count.get() + 1));
-        let input = parser_input(&rewritten.text, dialect);
-        let read = parse_placeholders(input.text(), dialect)?;
-        let stmt = read.stmts.into_iter().next()?;
-        Some((stmt, read.placeholders, rewritten.names))
-    };
-    let shared = parsed.and_then(|parsed| {
-        let numbers = if rewritten.text == sql {
-            Numbers::default()
-        } else if sql.contains("%%") {
-            return None;
-        } else {
-            parsed.numbering(sql, &rewritten.numbered)?
-        };
-        Some((parsed, numbers))
-    });
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(dialect));
-    let owned;
-    let (stmt, placeholders, numbers, names, ctes) = match shared {
-        Some((parsed, numbers)) => (
-            parsed.first()?,
-            parsed.placeholders(),
-            numbers,
-            rewritten.names,
-            parsed.replay_ctes(schema),
-        ),
-        None => {
-            let (stmt, placeholders, names) = read(rewritten).or_else(|| {
-                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
-                    read(placeholders::rewrite(
-                        sql,
-                        Styles {
-                            question_marks: true,
-                            ..styles
-                        },
-                    ))
-                })?
-            })?;
-            owned = (stmt, placeholders);
-            (
-                &owned.0,
-                owned.1.as_slice(),
-                Numbers::default(),
-                names,
-                None,
-            )
-        }
-    };
+pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) -> Vec<Param> {
+    let Read {
+        stmt,
+        placeholders,
+        numbers,
+        names,
+        memo,
+    } = read;
     let mut hints = Hints::default();
     for index in placeholder_indexes(placeholders, &numbers) {
         hints.0.entry(index).or_default();
     }
     let mut analyzer = Analyzer::new(schema, dialect);
     analyzer.numbers = Rc::new(numbers);
-    analyzer.ctes = ctes;
+    analyzer.memo = memo;
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()
         .max(hints.0.keys().next_back().copied().unwrap_or(0));
-    Some(
-        (1..=count)
-            .map(|index| {
-                let hint = hints.0.remove(&index).unwrap_or_default();
-                Param {
-                    index,
-                    name: names.get(index - 1).cloned().flatten(),
-                    python_type: hint.typed.python.map(|ty| ty.to_string()),
-                    sql_type: hint.typed.sql.map(|ty| ty.to_string()),
-                    nullability: hint.nullability,
-                    cast: hint.cast,
-                    untyped_sql_type: hint.untyped.map(str::to_string),
-                    literal: hint
-                        .values
-                        .flatten()
-                        .and_then(|set| crate::values::render(&set)),
-                    conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
-                }
-            })
-            .collect(),
-    )
+    (1..=count)
+        .map(|index| {
+            let hint = hints.0.remove(&index).unwrap_or_default();
+            Param {
+                index,
+                name: names.get(index - 1).cloned().flatten(),
+                python_type: hint.typed.python.map(|ty| ty.to_string()),
+                sql_type: hint.typed.sql.map(|ty| ty.to_string()),
+                nullability: hint.nullability,
+                cast: hint.cast,
+                untyped_sql_type: hint.untyped.map(str::to_string),
+                literal: hint
+                    .values
+                    .flatten()
+                    .and_then(|set| crate::values::render(&set)),
+                conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
+            }
+        })
+        .collect()
 }
 
-fn styles(dialect: SqlDialect) -> Styles {
+pub(super) fn styles(dialect: SqlDialect) -> Styles {
     Styles {
         question_marks: dialect != SqlDialect::Postgres,
         colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
@@ -322,16 +258,6 @@ fn styles(dialect: SqlDialect) -> Styles {
         dollar_numbers: dialect == SqlDialect::Postgres,
         backslash_escapes: dialect == SqlDialect::MySql,
     }
-}
-
-pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
-    let twice = |c| sql.matches(c).nth(1).is_some();
-    let mut named = sql
-        .match_indices('%')
-        .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
-    twice('$') && repeats_number(parsed)
-        || (named.nth(1).is_some() || twice(':'))
-            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
 }
 
 pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
@@ -344,28 +270,6 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
         Some(format!(
             "parameter {label} types {a} and {b} cannot be matched"
         ))
-    })
-}
-
-fn repeats_number(parsed: &Parsed) -> bool {
-    let mut seen = std::collections::HashSet::new();
-    let numbered = |text: &str| {
-        text.strip_prefix('$')?
-            .parse::<usize>()
-            .ok()
-            .filter(|&n| n > 0)
-    };
-    parsed.first().is_some_and(|stmt| {
-        visit_expressions(stmt, |expr| match expr {
-            Expr::Value(value) => match &value.value {
-                Value::Placeholder(text) if numbered(text).is_some_and(|n| !seen.insert(n)) => {
-                    ControlFlow::Break(())
-                }
-                _ => ControlFlow::Continue(()),
-            },
-            _ => ControlFlow::Continue(()),
-        })
-        .is_break()
     })
 }
 
@@ -517,7 +421,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
-        let (analyzer, scope) = self.scope_reading(&select.from);
+        let (analyzer, scope) = self
+            .select_scope(select)
+            .unwrap_or_else(|never| match never {});
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),
@@ -1214,7 +1120,7 @@ impl Visitor for Walker<'_, '_> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
+    use super::super::api::{analyze_params, PARSED};
 
     fn parses(f: impl FnOnce()) -> usize {
         PARSED.with(|count| count.set(0));

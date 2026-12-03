@@ -1,7 +1,10 @@
 use lsp_types::{Position, PositionEncodingKind, Range, TextEdit};
+use sqlty_python::lines::Lines;
 use sqlty_python::utf16::Utf16;
 
-pub(crate) struct LineIndex<'a> {
+/// Positions of byte offsets in a text, counted in the client's encoding: UTF-8 bytes or
+/// UTF-16 code units.
+pub struct LineIndex<'a> {
     text: &'a str,
     starts: Vec<usize>,
     utf8: bool,
@@ -9,10 +12,9 @@ pub(crate) struct LineIndex<'a> {
 }
 
 impl<'a> LineIndex<'a> {
-    pub(crate) fn new(text: &'a str, encoding: &PositionEncodingKind) -> Self {
-        let starts = std::iter::once(0)
-            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-            .collect();
+    /// The lines of `text`.
+    pub fn new(text: &'a str, encoding: &PositionEncodingKind) -> Self {
+        let starts = Lines::new(text).into_starts();
         Self {
             text,
             starts,
@@ -21,7 +23,13 @@ impl<'a> LineIndex<'a> {
         }
     }
 
-    pub(crate) fn position(&self, offset: usize) -> Position {
+    /// The text indexed.
+    pub fn text(&self) -> &'a str {
+        self.text
+    }
+
+    /// The position of the byte `offset`, or of the character boundary before it.
+    pub fn position(&self, offset: usize) -> Position {
         let offset = self.boundary(offset.min(self.text.len()));
         let line = self.starts.partition_point(|&start| start <= offset) - 1;
         let start = self.starts[line];
@@ -33,11 +41,13 @@ impl<'a> LineIndex<'a> {
         Position::new(count(line), count(character))
     }
 
-    pub(crate) fn range(&self, start: usize, end: usize) -> Range {
+    /// The positions of the bytes `start..end`.
+    pub fn range(&self, start: usize, end: usize) -> Range {
         Range::new(self.position(start), self.position(end))
     }
 
-    pub(crate) fn offset(&self, position: Position) -> usize {
+    /// The byte at `position`; past a line's end, the end of that line.
+    pub fn offset(&self, position: Position) -> usize {
         let Some(&start) = self.starts.get(position.line as usize) else {
             return self.text.len();
         };
@@ -67,7 +77,9 @@ impl<'a> LineIndex<'a> {
     }
 }
 
-pub(crate) fn diff(old: &str, new: &str, index: &LineIndex<'_>) -> Option<TextEdit> {
+/// The one edit that turns `old` into `new`, keeping their common prefix and suffix;
+/// `None` when they are equal.
+pub fn diff(old: &str, new: &str, index: &LineIndex<'_>) -> Option<TextEdit> {
     if old == new {
         return None;
     }

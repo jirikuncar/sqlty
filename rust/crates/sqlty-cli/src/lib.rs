@@ -3,65 +3,38 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
+mod args;
 mod breaking;
 mod complete;
+mod host;
 pub mod native;
+mod open;
+mod output;
 pub mod server;
+
+pub use host::{Host, EXIT_ERROR, EXIT_FOUND};
 
 use std::ffi::OsString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use serde::Serialize;
-use sqlty_project::{FileSettings, Flags, Options, Shared, Workspace};
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use sqlty_project::{FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
-use sqlty_python::project::{Discovery, Files, Read};
+use sqlty_python::project::Read;
 use sqlty_python::report;
 use sqlty_python::rules::{Rule, Severity};
-use sqlty_python::types::stdlib::Version;
+
+use crate::args::{Change, CheckArgs, Common, OutputFormat};
+use crate::host::{report_unreadable, warn_all, DOCS_URL};
+use crate::open::{open_workspace, pure};
+use crate::output::{
+    github_annotation, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
+    JsonDiagnostic, Lines,
+};
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
-
-/// `check` reported an error, or `--check`/`--diff` found files to change.
-pub const EXIT_FOUND: i32 = 1;
-/// Bad usage or configuration, a missing path, a file that is not UTF-8, or a crash.
-pub const EXIT_ERROR: i32 = 2;
-
-const DOCS_URL: &str = "https://sqlty.kuncar.dev/";
-
-/// Where the command line runs: its streams, its files and the commands it may start.
-pub trait Host {
-    /// Write to standard output.
-    fn out(&mut self, text: &str);
-    /// Write to standard error.
-    fn err(&mut self, text: &str);
-    /// Report a warning: to Python's `logging` in the package, to standard error otherwise.
-    fn warn(&mut self, message: &str);
-    /// Report an error: to Python's `logging` in the package, to standard error otherwise.
-    fn error(&mut self, message: &str);
-    /// Where commands read sources, configs and schemas, so a host can serve files not on disk.
-    fn files(&self) -> Arc<dyn Files + Send + Sync>;
-    /// Replace the file at `path`, creating its directories; `Err` is the reason shown.
-    fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String>;
-    /// Run `command`; whether it succeeded, and its standard error.
-    fn run(&mut self, command: &[String]) -> Result<(bool, String), String>;
-    /// The current directory, absolute.
-    fn cwd(&self) -> PathBuf;
-    /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
-    fn env(&self, name: &str) -> Option<String>;
-    /// The Python the sources are read as.
-    fn python(&self) -> Version;
-    /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.
-    fn extra_roots(&self) -> Vec<PathBuf>;
-    /// The version `sqlty version` prints and SARIF logs name as the tool's.
-    fn version(&self) -> String;
-    /// Whether the process ends after the command, so freeing its memory only delays the exit.
-    fn exits(&self) -> bool {
-        false
-    }
-}
 
 #[derive(Parser)]
 #[command(
@@ -152,140 +125,6 @@ enum Command {
     Version,
 }
 
-#[derive(Args)]
-struct Common {
-    /// Files or directories (default: .); each file uses its nearest sqlty.toml,
-    /// pyproject.toml or Cargo.toml. A project's config or schema file stands for the whole
-    /// project
-    paths: Vec<PathBuf>,
-    /// SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb
-    ///
-    /// Default: [tool.sqlty] dialect, else postgres
-    #[arg(long, value_name = "DIALECT", value_parser = dialect)]
-    dialect: Option<String>,
-    /// Schema .sql file, directory or glob for every path; repeat for several
-    ///
-    /// Default: [tool.sqlty] schema per project
-    #[arg(long)]
-    schema: Vec<String>,
-    /// Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE
-    ///
-    /// The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or
-    /// [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such
-    /// as sqlty.toml; its relative paths are relative to the current directory
-    #[arg(long, value_name = "PATH", conflicts_with = "isolated")]
-    config_file: Option<PathBuf>,
-    /// Ignore every configuration file; use the defaults and command-line flags
-    #[arg(long)]
-    isolated: bool,
-    /// Override a configuration key with a TOML assignment; repeat for several
-    ///
-    /// For example `-c 'dialect = "mysql"'` or `-c 'rules.select-star = "ignore"'`. Paths
-    /// are relative to the current directory
-    #[arg(short = 'c', long = "config", value_name = "KEY=VALUE")]
-    config: Vec<String>,
-    /// Treat RULE as severity error; repeat for several, the last flag for a rule wins
-    #[arg(long, value_name = "RULE")]
-    error: Vec<String>,
-    /// Treat RULE as severity warn; repeat for several, the last flag for a rule wins
-    #[arg(long, value_name = "RULE")]
-    warn: Vec<String>,
-    /// Treat RULE as severity ignore; repeat for several, the last flag for a rule wins
-    #[arg(long, value_name = "RULE")]
-    ignore: Vec<String>,
-    /// Skip this glob while walking directories, replacing the other excludes
-    ///
-    /// It replaces [tool.sqlty] exclude and the default excludes; repeat for several.
-    /// Relative to the current directory
-    #[arg(long, value_name = "GLOB")]
-    exclude: Option<Vec<String>>,
-    /// Skip this glob in addition to the other excludes
-    ///
-    /// Repeat for several. Relative to the current directory
-    #[arg(long, value_name = "GLOB")]
-    extend_exclude: Vec<String>,
-    /// Apply the excludes to files and directories named on the command line too
-    #[arg(long)]
-    force_exclude: bool,
-    /// Skip the files .gitignore ignores while walking directories
-    ///
-    /// Default: [tool.sqlty] respect-gitignore, else true
-    #[arg(long, overrides_with = "no_respect_gitignore")]
-    respect_gitignore: bool,
-    /// Walk the files .gitignore ignores too
-    #[arg(long, overrides_with = "respect_gitignore")]
-    no_respect_gitignore: bool,
-    /// Print each file that rewrite, strip or check --fix changes
-    ///
-    /// With check, also the types of each named query of a query file
-    #[arg(short, long, action = clap::ArgAction::Count)]
-    verbose: u8,
-    /// Suppress non-error output
-    #[arg(short, long)]
-    quiet: bool,
-}
-
-#[derive(Args)]
-struct Change {
-    /// Do not modify files; print what would change and exit 1 if any file would
-    #[arg(long)]
-    check: bool,
-    /// Print a unified diff instead of modifying files; exit 1 if any file would change
-    #[arg(long)]
-    diff: bool,
-}
-
-#[derive(Args)]
-struct CheckArgs {
-    /// Apply the fixable rules (see `sqlty rule`), write the files, then report what remains
-    #[arg(long)]
-    fix: bool,
-    /// Exit 0 even when an error-severity diagnostic is reported
-    #[arg(long)]
-    exit_zero: bool,
-    /// Exit 0 when no diagnostic has severity error (the default)
-    ///
-    /// Cannot be combined with --error-on-warning
-    #[arg(long)]
-    exit_zero_on_warning: bool,
-    /// Exit 1 when any diagnostic has severity warn
-    ///
-    /// Cannot be combined with --exit-zero or --exit-zero-on-warning
-    #[arg(long)]
-    error_on_warning: bool,
-    /// After the summary, print how many queries were typed, partially typed, unparsed
-    /// and skipped
-    #[arg(long)]
-    statistics: bool,
-    /// Under a type diagnostic, print the inference rule behind each column's type
-    ///
-    /// The rule's id, reference and reasoning, for the type and the nullability
-    #[arg(long)]
-    explain: bool,
-    /// How diagnostics are printed
-    ///
-    /// text: file:line: [rule] message (the default); json: an array of objects with file,
-    /// line, rule, severity, message, the start and end of what it underlines, the fix
-    /// edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code
-    /// scanning. Summaries, --statistics and --explain are text only
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    output_format: OutputFormat,
-    /// Print the files sqlty would check, and exit
-    #[arg(long, conflicts_with = "show_settings")]
-    show_files: bool,
-    /// Print the settings of the first file sqlty would check, and exit
-    #[arg(long)]
-    show_settings: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum OutputFormat {
-    Text,
-    Json,
-    Github,
-    Sarif,
-}
-
 fn show_settings(path: &Path, settings: &FileSettings) -> String {
     let quote = |text: &str| toml::Value::String(text.to_string()).to_string();
     let list = |items: Vec<String>| format!("[{}]", items.join(", "));
@@ -334,18 +173,6 @@ fn show_settings(path: &Path, settings: &FileSettings) -> String {
     let queries = settings.queries.iter().map(|glob| quote(glob)).collect();
     lines.push(format!("queries = {}", list(queries)));
     format!("{}\n", lines.join("\n"))
-}
-
-fn dialect(name: &str) -> Result<String, String> {
-    use sqlty_sql::Dialect;
-    match name.parse::<Dialect>() {
-        Ok(_) => Ok(name.to_lowercase()),
-        Err(_) => Err(format!(
-            "unknown dialect '{name}'{}; expected one of: {}",
-            sqlty_python::config::suggest(name, &Dialect::NAMES),
-            Dialect::NAMES.join(", ")
-        )),
-    }
 }
 
 /// One command of [`reference`]: its name (`sqlty` for the root), usage and options.
@@ -623,114 +450,6 @@ fn skill(
     }
 }
 
-fn pure(path: &Path) -> PathBuf {
-    let pure: PathBuf = path
-        .components()
-        .filter(|component| *component != Component::CurDir)
-        .collect();
-    match pure.as_os_str().is_empty() {
-        true => PathBuf::from("."),
-        false => pure,
-    }
-}
-
-fn workspace(
-    host: &mut dyn Host,
-    common: &Common,
-    severities: Vec<(String, String)>,
-    untyped: Option<String>,
-    parse: bool,
-) -> Result<Workspace, String> {
-    let files = Shared(host.files());
-    let cwd = host.cwd();
-    let config_file = match &common.config_file {
-        Some(file) => Some(file.clone()),
-        None if !common.isolated => host
-            .env("SQLTY_CONFIG_FILE")
-            .filter(|env| !env.is_empty())
-            .map(PathBuf::from),
-        None => None,
-    };
-    let mut flags = Flags::new(
-        &cwd,
-        config_file.as_deref(),
-        common.isolated,
-        &common.config,
-        severities,
-        &files,
-    )?;
-    let inline = flags.take_discovery();
-    if !common.schema.is_empty() {
-        let entries = common
-            .schema
-            .iter()
-            .cloned()
-            .map(toml::Value::String)
-            .collect();
-        flags.schema = Some(toml::Value::Array(entries));
-    }
-    flags.dialect.clone_from(&common.dialect);
-    flags.untyped = untyped;
-    let strings = |value: Option<&toml::Value>| -> Option<Vec<String>> {
-        let items = value?.as_array()?.iter();
-        Some(
-            items
-                .filter_map(|item| item.as_str().map(str::to_string))
-                .collect(),
-        )
-    };
-    let mut discovery = Discovery::new(Box::new(files.clone()), &cwd);
-    if common.isolated {
-        discovery = discovery.isolated();
-    }
-    if let Some(fixed) = flags.fixed_discovery() {
-        discovery = discovery.fixed(fixed);
-    }
-    if let Some(exclude) = common
-        .exclude
-        .clone()
-        .or_else(|| strings(inline.get("exclude")))
-    {
-        discovery = discovery.exclude(&exclude);
-    }
-    let mut extend = strings(inline.get("extend-exclude")).unwrap_or_default();
-    extend.extend(common.extend_exclude.iter().cloned());
-    discovery = discovery.extend_exclude(&extend);
-    let respect = match (common.respect_gitignore, common.no_respect_gitignore) {
-        (true, _) => Some(true),
-        (_, true) => Some(false),
-        _ => inline
-            .get("respect-gitignore")
-            .and_then(toml::Value::as_bool),
-    };
-    if let Some(respect) = respect {
-        discovery = discovery.respect_gitignore(respect);
-    }
-    let mut paths: Vec<PathBuf> = common.paths.iter().map(|path| pure(path)).collect();
-    if paths.is_empty() {
-        paths.push(PathBuf::from("."));
-    }
-    let options = Options {
-        flags,
-        discovery,
-        version: host.python(),
-        extra_roots: host.extra_roots(),
-        force_exclude: common.force_exclude,
-        parse,
-    };
-    let workspace = Workspace::open(&paths, files, options);
-    if let Ok(workspace) = &workspace {
-        warn_all(host, workspace);
-    }
-    workspace
-}
-
-fn warn_all(host: &mut dyn Host, workspace: &Workspace) {
-    for warning in workspace.warnings() {
-        host.warn(&warning);
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Transform {
     Rewrite,
@@ -757,7 +476,7 @@ fn transform(
     kind: Transform,
 ) -> Result<i32, String> {
     let (verb, done, participle) = kind.words();
-    let mut workspace = workspace(host, common, severities, untyped, false)?;
+    let mut workspace = open_workspace(host, common, severities, untyped, false)?;
     report_unreadable(host, &workspace);
     let files = workspace.files().to_vec();
     if files.is_empty() && workspace.unreadable().is_empty() {
@@ -835,12 +554,6 @@ fn transform(
     Ok(if unreadable { EXIT_ERROR } else { 0 })
 }
 
-fn report_unreadable(host: &mut dyn Host, workspace: &Workspace) {
-    for (path, why) in workspace.unreadable() {
-        host.error(&format!("{}: not UTF-8 ({why}); skipped", path.display()));
-    }
-}
-
 fn write_source(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), String> {
     let absolute = host.cwd().join(path);
     let raw = match host.files().read(&absolute) {
@@ -887,12 +600,17 @@ fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool 
     }
 }
 
-fn check(
-    host: &mut dyn Host,
-    common: &Common,
-    args: &CheckArgs,
-    severities: Vec<(String, String)>,
-) -> Result<i32, String> {
+type Report = (PathBuf, Diagnostic, Arc<str>);
+
+fn push_reports(reports: &mut Vec<Report>, path: &Path, found: Vec<Diagnostic>, text: &Arc<str>) {
+    reports.extend(
+        found
+            .into_iter()
+            .map(|diag| (path.to_path_buf(), diag, Arc::clone(text))),
+    );
+}
+
+fn reject_conflicting_exit_flags(args: &CheckArgs) -> Result<(), String> {
     if args.error_on_warning && (args.exit_zero || args.exit_zero_on_warning) {
         let other = if args.exit_zero {
             "--exit-zero"
@@ -901,69 +619,77 @@ fn check(
         };
         return Err(format!("--error-on-warning cannot be used with {other}"));
     }
-    let mut workspace = workspace(host, common, severities, None, true)?;
-    report_unreadable(host, &workspace);
-    let query_files = workspace.query_files()?;
-    warn_all(host, &workspace);
-    let files = workspace.files().to_vec();
-    if args.show_files || args.show_settings {
-        let mut shown: Vec<&PathBuf> = files.iter().chain(&query_files).collect();
-        shown.sort();
-        if args.show_files {
-            for path in shown {
-                host.out(&format!("{}\n", path.display()));
-            }
-        } else if let Some(path) = shown.first() {
-            let settings = workspace.settings(path)?;
-            host.out(&show_settings(path, &settings));
-            warn_all(host, &workspace);
+    Ok(())
+}
+
+fn show_files_or_settings(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    files: &[PathBuf],
+    query_files: &[PathBuf],
+    args: &CheckArgs,
+) -> Result<(), String> {
+    let mut shown: Vec<&PathBuf> = files.iter().chain(query_files).collect();
+    shown.sort();
+    if args.show_files {
+        for path in shown {
+            host.out(&format!("{}\n", path.display()));
         }
-        return Ok(0);
+    } else if let Some(path) = shown.first() {
+        let settings = workspace.settings(path)?;
+        host.out(&show_settings(path, &settings));
+        warn_all(host, workspace);
     }
-    let mut unreadable = !workspace.unreadable().is_empty();
-    let schema_files = workspace.schema_diagnostics()?;
-    if files.is_empty() && query_files.is_empty() && schema_files.is_empty() && !unreadable {
-        if !common.quiet {
-            host.warn("No Python files found");
-        }
-        return Ok(0);
-    }
-    let text_output = args.output_format == OutputFormat::Text;
+    Ok(())
+}
+
+fn fix_files(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    files: &[PathBuf],
+    announce: Option<fn(&mut dyn Host, &str)>,
+) -> Result<usize, String> {
     let mut fixed_files = 0;
-    if args.fix {
-        for (path, fixed) in files.iter().zip(workspace.fix_all()?) {
-            if workspace.text(path) == Some(fixed.as_str()) {
-                continue;
-            }
-            write_source(host, path, &fixed)?;
-            let settings = workspace.settings(path)?;
-            let mut fixed = fixed;
-            if format_command(host, path, &settings.format_command) {
-                let absolute = host.cwd().join(path);
-                let text = Shared(host.files()).text(&absolute);
-                fixed = text.map_or(fixed, |text| text.replace("\r\n", "\n"));
-            }
-            workspace.update(path, &fixed);
-            fixed_files += 1;
-            if common.verbose > 0 {
-                match text_output {
-                    true => host.out(&format!("Fixed {}\n", path.display())),
-                    false => host.err(&format!("Fixed {}\n", path.display())),
-                }
-            }
+    for (path, fixed) in files.iter().zip(workspace.fix_all()?) {
+        if workspace.text(path) == Some(fixed.as_str()) {
+            continue;
+        }
+        write_source(host, path, &fixed)?;
+        let settings = workspace.settings(path)?;
+        let mut fixed = fixed;
+        if format_command(host, path, &settings.format_command) {
+            let absolute = host.cwd().join(path);
+            let text = Shared(host.files()).text(&absolute);
+            fixed = text.map_or(fixed, |text| text.replace("\r\n", "\n"));
+        }
+        workspace.update(path, &fixed);
+        fixed_files += 1;
+        if let Some(announce) = announce {
+            announce(host, &format!("Fixed {}\n", path.display()));
         }
     }
-    let mut reports: Vec<(PathBuf, Diagnostic, Arc<str>)> = Vec::new();
+    Ok(fixed_files)
+}
+
+fn module_reports(workspace: &mut Workspace, files: &[PathBuf]) -> Result<Vec<Report>, String> {
+    let mut reports = Vec::new();
     for (path, found) in files.iter().zip(workspace.check_all()?) {
         let text: Arc<str> = Arc::from(workspace.text(path).unwrap_or(""));
-        reports.extend(
-            found
-                .into_iter()
-                .map(|diag| (path.clone(), diag, Arc::clone(&text))),
-        );
+        push_reports(&mut reports, path, found, &text);
     }
+    Ok(reports)
+}
+
+fn query_file_reports(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    query_files: &[PathBuf],
+    reports: &mut Vec<Report>,
+    show_types: bool,
+) -> Result<(Vec<String>, bool), String> {
     let mut types = Vec::new();
-    for path in &query_files {
+    let mut unreadable = false;
+    for path in query_files {
         let text = match Shared(host.files()).text(&host.cwd().join(path)) {
             Some(text) => text.replace("\r\n", "\n"),
             None => {
@@ -973,30 +699,28 @@ fn check(
             }
         };
         let found = workspace.check_queries(path, &text)?;
-        if common.verbose > 0 && text_output && !common.quiet {
+        if show_types {
             let shown = path.display();
             let found = workspace.query_types(path, &text)?;
             types.extend(found.into_iter().map(|line| format!("{shown}: {line}")));
         }
         let text: Arc<str> = Arc::from(text);
-        reports.extend(
-            found
-                .into_iter()
-                .map(|diag| (path.clone(), diag, Arc::clone(&text))),
-        );
+        push_reports(reports, path, found, &text);
     }
-    for (path, found, text) in schema_files {
-        reports.extend(
-            found
-                .into_iter()
-                .map(|diag| (path.clone(), diag, Arc::clone(&text))),
-        );
-    }
-    warn_all(host, &workspace);
+    Ok((types, unreadable))
+}
+
+fn print_reports(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    args: &CheckArgs,
+    quiet: bool,
+    reports: &[Report],
+) -> Result<(usize, usize, Vec<JsonDiagnostic>), String> {
     let (mut errors, mut warnings) = (0, 0);
     let mut shown = Vec::new();
     let mut lines = std::collections::HashMap::new();
-    for (path, diag, text) in &reports {
+    for (path, diag, text) in reports {
         errors += usize::from(diag.severity == Severity::Error);
         warnings += usize::from(diag.severity == Severity::Warn);
         match args.output_format {
@@ -1007,7 +731,7 @@ fn check(
                 shown.push(json_diagnostic(path, diag, lines));
             }
             OutputFormat::Github => host.out(&format!("{}\n", github_annotation(path, diag))),
-            OutputFormat::Text if !common.quiet => {
+            OutputFormat::Text if !quiet => {
                 let (rule, message) = (diag.rule.name(), &diag.message);
                 host.out(&format!(
                     "{}:{}: [{rule}] {message}\n",
@@ -1031,6 +755,76 @@ fn check(
             OutputFormat::Text => {}
         }
     }
+    Ok((errors, warnings, shown))
+}
+
+fn print_summary(host: &mut dyn Host, fixed_files: usize, errors: usize, warnings: usize) {
+    if fixed_files > 0 {
+        host.out(&format!("Fixed {fixed_files} file(s)\n"));
+    }
+    if errors > 0 || warnings > 0 {
+        let mut parts = Vec::new();
+        if errors > 0 {
+            parts.push(format!("{errors} error(s)"));
+        }
+        if warnings > 0 {
+            parts.push(format!("{warnings} warning(s)"));
+        }
+        host.out(&format!("Found {}\n", parts.join(", ")));
+    }
+}
+
+fn check(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    severities: Vec<(String, String)>,
+) -> Result<i32, String> {
+    reject_conflicting_exit_flags(args)?;
+    let mut workspace = open_workspace(host, common, severities, None, true)?;
+    report_unreadable(host, &workspace);
+    let query_files = workspace.query_files()?;
+    warn_all(host, &workspace);
+    let files = workspace.files().to_vec();
+    if args.show_files || args.show_settings {
+        show_files_or_settings(host, &mut workspace, &files, &query_files, args)?;
+        return Ok(0);
+    }
+    let mut unreadable = !workspace.unreadable().is_empty();
+    let schema_files = workspace.schema_diagnostics()?;
+    if files.is_empty() && query_files.is_empty() && schema_files.is_empty() && !unreadable {
+        if !common.quiet {
+            host.warn("No Python files found");
+        }
+        return Ok(0);
+    }
+    let text_output = args.output_format == OutputFormat::Text;
+    let fixed_files = match args.fix {
+        true => {
+            let stream: fn(&mut dyn Host, &str) = match text_output {
+                true => |host, text| host.out(text),
+                false => |host, text| host.err(text),
+            };
+            fix_files(
+                host,
+                &mut workspace,
+                &files,
+                (common.verbose > 0).then_some(stream),
+            )?
+        }
+        false => 0,
+    };
+    let mut reports = module_reports(&mut workspace, &files)?;
+    let show_types = common.verbose > 0 && text_output && !common.quiet;
+    let (types, unreadable_queries) =
+        query_file_reports(host, &mut workspace, &query_files, &mut reports, show_types)?;
+    unreadable |= unreadable_queries;
+    for (path, found, text) in schema_files {
+        push_reports(&mut reports, &path, found, &text);
+    }
+    warn_all(host, &workspace);
+    let (errors, warnings, shown) =
+        print_reports(host, &mut workspace, args, common.quiet, &reports)?;
     for line in types {
         host.out(&format!("{line}\n"));
     }
@@ -1040,18 +834,8 @@ fn check(
         OutputFormat::Text | OutputFormat::Github => {}
     }
     let text = text_output && !common.quiet;
-    if fixed_files > 0 && text {
-        host.out(&format!("Fixed {fixed_files} file(s)\n"));
-    }
-    if text && (errors > 0 || warnings > 0) {
-        let mut parts = Vec::new();
-        if errors > 0 {
-            parts.push(format!("{errors} error(s)"));
-        }
-        if warnings > 0 {
-            parts.push(format!("{warnings} warning(s)"));
-        }
-        host.out(&format!("Found {}\n", parts.join(", ")));
+    if text {
+        print_summary(host, fixed_files, errors, warnings);
     }
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
@@ -1084,430 +868,3 @@ const EXPLAINED_RULES: [&str; 8] = [
     "redundant-literal",
     "json-shape-mismatch",
 ];
-
-fn statistics(modules: &[std::collections::HashMap<&'static str, usize>]) -> String {
-    let count =
-        |name: &str| -> usize { modules.iter().filter_map(|counts| counts.get(name)).sum() };
-    let skipped: Vec<(&str, usize)> = [
-        Rule::FstringSkipped,
-        Rule::TstringSkipped,
-        Rule::UncheckedQuery,
-        Rule::DynamicQuery,
-    ]
-    .into_iter()
-    .map(|rule| (rule.name(), count(rule.name())))
-    .filter(|(_, n)| *n > 0)
-    .collect();
-    let detail: Vec<String> = skipped
-        .iter()
-        .map(|(rule, n)| format!("{rule}: {n}"))
-        .collect();
-    let mut line = format!(
-        "Queries: {} typed, {} partially typed, {} unparsed, {} skipped",
-        count("typed"),
-        count("partially typed"),
-        count("unparsed"),
-        skipped.iter().map(|(_, n)| n).sum::<usize>()
-    );
-    if !detail.is_empty() {
-        line.push_str(&format!(" ({})", detail.join(", ")));
-    }
-    line
-}
-
-fn unified_diff(path: &str, old: &str, new: &str) -> String {
-    similar::TextDiff::from_lines(old, new)
-        .unified_diff()
-        .header(path, path)
-        .to_string()
-}
-
-const BLOCK: usize = 256;
-
-struct Lines<'a> {
-    text: &'a str,
-    starts: Vec<usize>,
-    chars: Vec<usize>,
-}
-
-impl<'a> Lines<'a> {
-    fn new(text: &'a str) -> Self {
-        let bytes = text.as_bytes();
-        let breaks = line_starts(bytes);
-        let mut chars = Vec::with_capacity(bytes.len() / BLOCK + 1);
-        let mut count = 0;
-        for block in bytes.chunks(BLOCK) {
-            chars.push(count);
-            count += char_starts(block);
-        }
-        chars.push(count);
-        Lines {
-            text,
-            starts: std::iter::once(0).chain(breaks).collect(),
-            chars,
-        }
-    }
-
-    fn position(&self, offset: usize) -> Position {
-        let offset = offset.min(self.text.len());
-        let line = self.starts.partition_point(|&start| start <= offset);
-        let column = self.chars_before(offset) - self.chars_before(self.starts[line - 1]) + 1;
-        Position { line, column }
-    }
-
-    fn chars_before(&self, offset: usize) -> usize {
-        let block = offset / BLOCK;
-        self.chars[block] + char_starts(&self.text.as_bytes()[block * BLOCK..offset])
-    }
-}
-
-fn line_starts(bytes: &[u8]) -> impl Iterator<Item = usize> + '_ {
-    (1..=bytes.len()).filter(|&at| bytes[at - 1] == b'\n')
-}
-
-fn char_starts(bytes: &[u8]) -> usize {
-    bytes.iter().filter(|&&byte| byte & 0xC0 != 0x80).count()
-}
-
-#[derive(Clone, Copy, Serialize)]
-struct Position {
-    line: usize,
-    column: usize,
-}
-
-#[derive(Serialize)]
-struct JsonEdit {
-    start: Position,
-    end: Position,
-    replacement: String,
-}
-
-#[derive(Serialize)]
-struct JsonRelated {
-    message: String,
-    start: Position,
-    end: Position,
-}
-
-#[derive(Serialize)]
-struct JsonDiagnostic {
-    file: String,
-    rule: &'static str,
-    message: String,
-    severity: &'static str,
-    line: usize,
-    start: Position,
-    end: Position,
-    fix: Vec<JsonEdit>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    related: Vec<JsonRelated>,
-    #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    breaking: Option<Breaking>,
-}
-
-#[derive(Clone, Serialize)]
-struct Breaking {
-    direction: &'static str,
-    against: String,
-}
-
-fn json_diagnostic(path: &Path, diag: &Diagnostic, lines: &Lines<'_>) -> JsonDiagnostic {
-    JsonDiagnostic {
-        file: path.display().to_string(),
-        rule: diag.rule.name(),
-        message: diag.message.clone(),
-        severity: diag.severity.as_str(),
-        line: diag.line,
-        start: lines.position(diag.span.start),
-        end: lines.position(diag.span.end),
-        fix: diag
-            .fix
-            .iter()
-            .map(|edit| JsonEdit {
-                start: lines.position(edit.range.start),
-                end: lines.position(edit.range.end),
-                replacement: edit.replacement.clone(),
-            })
-            .collect(),
-        related: diag
-            .related
-            .iter()
-            .map(|related| JsonRelated {
-                message: related.message.clone(),
-                start: lines.position(related.span.start),
-                end: lines.position(related.span.end),
-            })
-            .collect(),
-        breaking: None,
-    }
-}
-
-fn pretty(value: &impl Serialize) -> String {
-    let mut out = String::new();
-    for char in serde_json::to_string_pretty(value)
-        .unwrap_or_default()
-        .chars()
-    {
-        match char.is_ascii() {
-            true => out.push(char),
-            false => {
-                for unit in char.encode_utf16(&mut [0; 2]) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-        }
-    }
-    out.push('\n');
-    out
-}
-
-fn github_annotation(path: &Path, diag: &Diagnostic) -> String {
-    let escape = |text: &str, property: bool| {
-        let text = text
-            .replace('%', "%25")
-            .replace('\r', "%0D")
-            .replace('\n', "%0A");
-        match property {
-            true => text.replace(':', "%3A").replace(',', "%2C"),
-            false => text,
-        }
-    };
-    let level = if diag.severity == Severity::Error {
-        "error"
-    } else {
-        "warning"
-    };
-    let file = escape(&path.display().to_string(), true);
-    let title = escape(&format!("sqlty {}", diag.rule.name()), true);
-    format!(
-        "::{level} file={file},line={},title={title}::{}",
-        diag.line,
-        escape(&diag.message, false)
-    )
-}
-
-fn level(severity: &str) -> &'static str {
-    match severity {
-        "error" => "error",
-        "warn" => "warning",
-        _ => "none",
-    }
-}
-
-fn sarif_log<'a>(version: &'a str, rows: &'a [JsonDiagnostic]) -> SarifLog<'a> {
-    let rules = Rule::ALL
-        .iter()
-        .map(|rule| SarifRule {
-            id: rule.name(),
-            short_description: Text {
-                text: rule.summary().to_string(),
-            },
-            help_uri: format!("{DOCS_URL}reference/rules/{}/", rule.name()),
-            default_configuration: Level {
-                level: level(rule.default_severity().as_str()),
-            },
-        })
-        .collect();
-    SarifLog {
-        schema: "https://json.schemastore.org/sarif-2.1.0.json",
-        version: "2.1.0",
-        runs: [SarifRun {
-            tool: Tool {
-                driver: Driver {
-                    name: "sqlty",
-                    version,
-                    information_uri: DOCS_URL,
-                    rules,
-                },
-            },
-            column_kind: "unicodeCodePoints",
-            results: rows.iter().map(sarif_result).collect(),
-        }],
-    }
-}
-
-fn sarif_result(row: &JsonDiagnostic) -> SarifResult {
-    let uri = match Path::new(&row.file).is_absolute() {
-        true => format!(
-            "file://{}",
-            row.file.replace('%', "%25").replace(' ', "%20")
-        ),
-        false => row.file.replace('\\', "/"),
-    };
-    let artifact = || Artifact { uri: uri.clone() };
-    let fixes = match row.fix.is_empty() {
-        true => Vec::new(),
-        false => vec![SarifFix {
-            artifact_changes: [ArtifactChange {
-                artifact_location: artifact(),
-                replacements: row
-                    .fix
-                    .iter()
-                    .map(|edit| Replacement {
-                        deleted_region: Region::new(edit.start, edit.end),
-                        inserted_content: Text {
-                            text: edit.replacement.clone(),
-                        },
-                    })
-                    .collect(),
-            }],
-        }],
-    };
-    SarifResult {
-        rule_id: row.rule,
-        level: level(row.severity),
-        message: Text {
-            text: row.message.clone(),
-        },
-        locations: [Location {
-            physical_location: PhysicalLocation {
-                artifact_location: artifact(),
-                region: Region::new(row.start, row.end),
-            },
-        }],
-        fixes,
-        related_locations: row
-            .related
-            .iter()
-            .map(|related| RelatedLocation {
-                physical_location: PhysicalLocation {
-                    artifact_location: artifact(),
-                    region: Region::new(related.start, related.end),
-                },
-                message: Text {
-                    text: related.message.clone(),
-                },
-            })
-            .collect(),
-        properties: row.breaking.clone(),
-    }
-}
-
-#[derive(Serialize)]
-struct SarifLog<'a> {
-    #[serde(rename = "$schema")]
-    schema: &'static str,
-    version: &'static str,
-    runs: [SarifRun<'a>; 1],
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SarifRun<'a> {
-    tool: Tool<'a>,
-    column_kind: &'static str,
-    results: Vec<SarifResult>,
-}
-
-#[derive(Serialize)]
-struct Tool<'a> {
-    driver: Driver<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Driver<'a> {
-    name: &'static str,
-    version: &'a str,
-    information_uri: &'static str,
-    rules: Vec<SarifRule>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SarifRule {
-    id: &'static str,
-    short_description: Text,
-    help_uri: String,
-    default_configuration: Level,
-}
-
-#[derive(Serialize)]
-struct Level {
-    level: &'static str,
-}
-
-#[derive(Serialize)]
-struct Text {
-    text: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SarifResult {
-    rule_id: &'static str,
-    level: &'static str,
-    message: Text,
-    locations: [Location; 1],
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    fixes: Vec<SarifFix>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    related_locations: Vec<RelatedLocation>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    properties: Option<Breaking>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RelatedLocation {
-    physical_location: PhysicalLocation,
-    message: Text,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Location {
-    physical_location: PhysicalLocation,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PhysicalLocation {
-    artifact_location: Artifact,
-    region: Region,
-}
-
-#[derive(Serialize)]
-struct Artifact {
-    uri: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Region {
-    start_line: usize,
-    start_column: usize,
-    end_line: usize,
-    end_column: usize,
-}
-
-impl Region {
-    fn new(start: Position, end: Position) -> Self {
-        Self {
-            start_line: start.line,
-            start_column: start.column,
-            end_line: end.line,
-            end_column: end.column,
-        }
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SarifFix {
-    artifact_changes: [ArtifactChange; 1],
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ArtifactChange {
-    artifact_location: Artifact,
-    replacements: Vec<Replacement>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Replacement {
-    deleted_region: Region,
-    inserted_content: Text,
-}

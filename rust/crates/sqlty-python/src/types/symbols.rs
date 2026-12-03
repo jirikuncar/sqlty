@@ -10,14 +10,13 @@ use ruff_python_ast::{
 };
 use ruff_text_size::{Ranged, TextRange};
 
-use super::extract::classify;
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
+use super::resolve::{classify, is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
-use crate::module::Imports;
+use crate::imports::Imports;
 use crate::scopes::Lines;
 
 /// A module read once: its tree and what its imports name.
@@ -32,12 +31,12 @@ pub struct Source {
     /// `ParsedSource.imported_names`.
     pub imports: Table,
     /// Every import, in `ast.walk` order.
-    pub entries: Vec<crate::module::Import>,
+    pub entries: Vec<crate::imports::Import>,
     pub version: Version,
     /// `ParsedSource.module`: the dotted name, `pkg.__init__` for a package.
     pub module: Option<String>,
     pub(crate) targets: std::sync::OnceLock<crate::index::Targets>,
-    pub(crate) constants: std::sync::OnceLock<HashMap<String, crate::compose::Binding>>,
+    constants: std::sync::OnceLock<HashMap<String, Binding>>,
     bound: std::sync::OnceLock<HashMap<String, usize>>,
     globals: std::sync::OnceLock<HashSet<String>>,
     local: std::sync::OnceLock<HashMap<String, Local>>,
@@ -124,14 +123,14 @@ impl Source {
     /// `imports_of` this module: the functions and modules its imports bind.
     pub fn targets(&self) -> &crate::index::Targets {
         self.targets
-            .get_or_init(|| crate::index::imports_of(&self.entries, self.module.as_deref()))
+            .get_or_init(|| crate::imports::imports_of(&self.entries, self.module.as_deref()))
     }
 
     /// [`Self::targets`] as the module `module`, or as its own one without it.
     pub fn targets_in(&self, module: Option<&str>) -> std::borrow::Cow<'_, crate::index::Targets> {
         match module {
             Some(module) if self.module.as_deref() != Some(module) => {
-                std::borrow::Cow::Owned(crate::index::imports_of(&self.entries, Some(module)))
+                std::borrow::Cow::Owned(crate::imports::imports_of(&self.entries, Some(module)))
             }
             _ => std::borrow::Cow::Borrowed(self.targets()),
         }
@@ -646,4 +645,114 @@ fn is_type_checking(test: &Expr) -> bool {
         Expr::Attribute(attr) => attr.attr.as_str() == "TYPE_CHECKING",
         _ => false,
     }
+}
+
+impl Source {
+    /// The value of the one module-level assignment to `name`, which another module may import;
+    /// `None` when the module binds it more than once, or by other than an assignment.
+    pub fn constant(&self, name: &str) -> Option<&Expr> {
+        value(self.body(), self.bindings(), name)
+    }
+
+    fn bindings(&self) -> &HashMap<String, Binding> {
+        self.constants.get_or_init(|| constants(self.body()))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    Value(usize),
+    Import,
+    Other,
+}
+
+fn value<'a>(body: &'a [Stmt], table: &HashMap<String, Binding>, name: &str) -> Option<&'a Expr> {
+    let Some(Binding::Value(at)) = table.get(name) else {
+        return None;
+    };
+    let stmt = body.get(*at)?;
+    match stmt.as_assign_stmt() {
+        Some(node) => Some(&node.value),
+        None => stmt.as_ann_assign_stmt()?.value.as_deref(),
+    }
+}
+
+fn constants(body: &[Stmt]) -> HashMap<String, Binding> {
+    fn bind(found: &mut HashMap<String, Binding>, name: &str, binding: Binding) {
+        let binding = match found.get(name) {
+            None => binding,
+            Some(Binding::Import) if binding == Binding::Import => binding,
+            Some(_) => Binding::Other,
+        };
+        found.insert(name.to_string(), binding);
+    }
+    let mut found = HashMap::new();
+    for (at, stmt) in body.iter().enumerate() {
+        match stmt {
+            Stmt::Assign(node) => {
+                let names: Option<Vec<&str>> = node
+                    .targets
+                    .iter()
+                    .map(|target| Some(target.as_name_expr()?.id.as_str()))
+                    .collect();
+                if let Some(names) = names {
+                    let mut seen: Vec<&str> = Vec::new();
+                    for name in names {
+                        if !seen.contains(&name) {
+                            seen.push(name);
+                        }
+                    }
+                    for name in seen {
+                        bind(&mut found, name, Binding::Value(at));
+                    }
+                }
+            }
+            Stmt::AnnAssign(node) => {
+                if let Expr::Name(target) = node.target.as_ref() {
+                    bind(
+                        &mut found,
+                        target.id.as_str(),
+                        node.value
+                            .as_ref()
+                            .map_or(Binding::Other, |_| Binding::Value(at)),
+                    );
+                }
+            }
+            Stmt::AugAssign(node) => {
+                if let Expr::Name(target) = node.target.as_ref() {
+                    bind(&mut found, target.id.as_str(), Binding::Other);
+                }
+            }
+            Stmt::FunctionDef(node) => bind(&mut found, node.name.as_str(), Binding::Other),
+            Stmt::ClassDef(node) => bind(&mut found, node.name.as_str(), Binding::Other),
+            Stmt::Import(node) => {
+                let mut seen: Vec<&str> = Vec::new();
+                for alias in &node.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                    let head = local.split('.').next().unwrap_or(local);
+                    if !seen.contains(&head) {
+                        seen.push(head);
+                    }
+                }
+                for name in seen {
+                    bind(&mut found, name, Binding::Import);
+                }
+            }
+            Stmt::ImportFrom(node) => {
+                let mut seen: Vec<&str> = Vec::new();
+                for alias in &node.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                    let head = local.split('.').next().unwrap_or(local);
+                    if !seen.contains(&head) {
+                        seen.push(head);
+                    }
+                }
+                for name in seen {
+                    bind(&mut found, name, Binding::Import);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }

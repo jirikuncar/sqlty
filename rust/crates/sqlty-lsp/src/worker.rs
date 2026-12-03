@@ -5,8 +5,11 @@ use std::sync::mpsc::Receiver;
 use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
-use crate::text::{diff, LineIndex};
-use crate::{actions, highlight, Job, Settings, Shared, Workspace, FORMAT, REWRITE, STRIP};
+use sqlty_editor::{diff, LineIndex};
+
+use crate::model::Workspace;
+use crate::session::{Job, Settings, Shared};
+use crate::{highlight, FORMAT, REWRITE, STRIP};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
@@ -117,7 +120,7 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
         let index = LineIndex::new(&text, &shared.encoding);
         let published: Vec<_> = diagnostics
             .iter()
-            .map(|d| actions::diagnostic(d, &uri, &index))
+            .map(|d| sqlty_editor::diagnostic(d, &uri, &index))
             .collect();
         shared.background().insert(uri.clone(), published.clone());
         if !shared.documents().contains_key(&uri) {
@@ -148,7 +151,7 @@ where
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };
-    let diagnostics = if crate::SCRIPTS.contains(&language.as_str()) {
+    let diagnostics = if crate::session::SCRIPTS.contains(&language.as_str()) {
         Vec::new()
     } else {
         match workspace.check(&path, &text) {
@@ -167,7 +170,7 @@ where
     let index = LineIndex::new(&text, &shared.encoding);
     let published = diagnostics
         .iter()
-        .map(|d| actions::diagnostic(d, &uri, &index))
+        .map(|d| sqlty_editor::diagnostic(d, &uri, &index))
         .collect();
     document.diagnostics = Some((version, diagnostics));
     let schema = |document: &crate::Document| {
@@ -223,7 +226,11 @@ where
     Some(CodeAction {
         title: title.to_string(),
         kind: Some(CodeActionKind::from(kind)),
-        edit: Some(actions::versioned(uri, version, vec![OneOf::Left(edit)])),
+        edit: Some(sqlty_editor::versioned(
+            uri,
+            Some(version),
+            vec![OneOf::Left(edit)],
+        )),
         ..CodeAction::default()
     })
 }

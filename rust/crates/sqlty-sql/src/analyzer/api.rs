@@ -3,30 +3,36 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use sqlparser::ast::Statement;
+use std::ops::ControlFlow;
+
+use sqlparser::ast::{visit_expressions, Expr, Statement, Value};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
 use crate::diagnostics::Rule;
 use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::highlight::{Highlight, Offsets};
+use crate::placeholders::{self, Rewritten, Styles};
 
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
-use super::expr::from_sql_type;
 use super::input::{parser_input, Input, PSYCOPG};
-use super::names::alias_name;
 use super::naming;
-use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
-use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
-use super::query::{Analyzer, Column, CteMemo, TypedCtes};
+use super::params::{conflicts, params_in, styles, Numbers, Param, Read};
+use super::preprocess::{
+    parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
+};
+use super::query::{Analyzer, Memo, Resolved};
 use super::star_expand::statement_stars;
+use super::views::{empty, view_columns};
 use super::{Schema, SchemaData, SkippedObject, ANY};
+use crate::column::{Column, Nullability};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
 /// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
 pub fn load_schema_with_skipped(schema_sql: &str, dialect: &str) -> (Schema, Vec<SkippedObject>) {
-    let (catalog, skipped) = crate::catalog::load(schema_sql, dialect);
+    let (catalog, skipped) =
+        crate::catalog::load_with(schema_sql, dialect, Arc::default(), false, view_columns);
     (Arc::new(catalog), skipped)
 }
 
@@ -38,8 +44,13 @@ pub fn load_schema_with_overrides(
     dialect: &str,
     overrides: crate::catalog::TypeOverrides,
 ) -> (Schema, Vec<SkippedObject>) {
-    let (catalog, skipped) =
-        crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), false);
+    let (catalog, skipped) = crate::catalog::load_with(
+        schema_sql,
+        dialect,
+        Arc::new(overrides),
+        false,
+        view_columns,
+    );
     (Arc::new(catalog), skipped)
 }
 
@@ -52,7 +63,7 @@ pub fn load_schema_on_pool(
     overrides: crate::catalog::TypeOverrides,
 ) -> (Schema, Vec<SkippedObject>) {
     let (catalog, skipped) =
-        crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), true);
+        crate::catalog::load_with(schema_sql, dialect, Arc::new(overrides), true, view_columns);
     (Arc::new(catalog), skipped)
 }
 
@@ -76,7 +87,7 @@ pub fn load_schemas_on_pool(
     dialect: &str,
     overrides: crate::catalog::TypeOverrides,
 ) -> Vec<(Schema, Vec<SkippedObject>)> {
-    crate::catalog::load_all(schemas, dialect, Arc::new(overrides))
+    crate::catalog::load_all(schemas, dialect, Arc::new(overrides), view_columns)
         .into_iter()
         .map(|(catalog, skipped)| (Arc::new(catalog), skipped))
         .collect()
@@ -86,36 +97,6 @@ pub fn load_schemas_on_pool(
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(schema_sql, dialect).0
-}
-
-pub(crate) fn view_columns(
-    catalog: &SchemaData,
-    dialect: SqlDialect,
-    view: &sqlparser::ast::CreateView,
-) -> Vec<Column> {
-    let analyzer = Analyzer::new(catalog, dialect);
-    let mut columns = match analyzer.query_columns(&view.query) {
-        Ok(Some(columns)) => columns,
-        _ => vec![Column::unknown("*")],
-    };
-    for (column, name) in columns.iter_mut().zip(&view.columns) {
-        column.name = alias_name(&name.name, dialect);
-    }
-    for column in &mut columns {
-        column.null = false;
-    }
-    columns
-}
-
-pub(crate) fn typed(
-    sql_type: String,
-    python_type: Option<String>,
-    dialect: SqlDialect,
-) -> (Option<String>, Option<String>) {
-    match python_type {
-        Some(python_type) => (Some(python_type), Some(sql_type)),
-        None => from_sql_type(&sql_type, dialect).into_strings(),
-    }
 }
 
 impl Column {
@@ -145,7 +126,7 @@ pub fn composite_columns(name: &str, dialect: &str, schema: &SchemaData) -> Opti
                 Column::from_typed(
                     field.name.clone(),
                     field.typed(dialect),
-                    super::nullability::Nullability::declared(field.not_null),
+                    Nullability::declared(field.not_null),
                 )
             })
             .collect(),
@@ -271,7 +252,7 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
         input,
         stmts,
         placeholders,
-        ctes: RefCell::default(),
+        resolved: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
@@ -283,7 +264,7 @@ pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     placeholders: Vec<(Location, String)>,
-    ctes: RefCell<Option<(SchemaData, TypedCtes)>>,
+    resolved: RefCell<Option<(SchemaData, Rc<Resolved>)>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -423,12 +404,12 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let schema = schema.unwrap_or_else(|| crate::catalog::empty(self.dialect));
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        analyzer.ctes = (analyzer.source.is_none() && self.top_with())
-            .then(|| CteMemo::Record(self.typed_ctes(schema)));
+        analyzer.memo = (analyzer.source.is_none() && self.is_query())
+            .then(|| Memo::Record(self.resolved(schema)));
         let Ok(mut columns) = analyzer.statement_columns(stmt);
         for column in columns.iter_mut().flatten().filter(|column| column.null) {
             column.python_type = Some("None".to_string());
@@ -514,10 +495,8 @@ impl Parsed {
         let Some(stmts) = self.stmts.as_ref().filter(|_| self.as_written) else {
             return Vec::new();
         };
-        let mut analyzer = Analyzer::new(
-            schema.unwrap_or_else(|| crate::catalog::empty(self.dialect)),
-            self.dialect,
-        );
+        let mut analyzer =
+            Analyzer::new(schema.unwrap_or_else(|| empty(self.dialect)), self.dialect);
         analyzer.diag = Diagnostics::naming();
         analyzer.source = text_source(&self.input.source, self.dialect);
         for stmt in stmts {
@@ -609,21 +588,19 @@ impl Parsed {
         Some(stars)
     }
 
-    fn typed_ctes(&self, schema: &SchemaData) -> TypedCtes {
-        let mut ctes = self.ctes.borrow_mut();
-        match &*ctes {
-            Some((typed, slot)) if typed.is(schema) => Rc::clone(slot),
-            _ => Rc::clone(&ctes.insert((schema.clone(), TypedCtes::default())).1),
-        }
+    fn resolved(&self, schema: &SchemaData) -> Rc<Resolved> {
+        let resolved = Rc::<Resolved>::default();
+        *self.resolved.borrow_mut() = Some((schema.clone(), Rc::clone(&resolved)));
+        resolved
     }
 
-    pub(super) fn replay_ctes(&self, schema: &SchemaData) -> Option<CteMemo> {
-        let typed = self.top_with().then(|| self.typed_ctes(schema))?;
-        typed.get().cloned().map(CteMemo::Replay)
+    pub(super) fn replay(&self, schema: &SchemaData) -> Option<Memo> {
+        let (resolved_for, resolved) = self.resolved.borrow_mut().take()?;
+        resolved_for.is(schema).then(|| Memo::Replay(resolved))
     }
 
-    fn top_with(&self) -> bool {
-        matches!(self.first(), Some(Statement::Query(query)) if query.with.is_some())
+    fn is_query(&self) -> bool {
+        matches!(self.first(), Some(Statement::Query(_)))
     }
 
     pub(super) fn placeholders(&self) -> &[(Location, String)] {
@@ -653,4 +630,124 @@ fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())
         .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
+}
+
+/// The parameters of the first statement of `sql`, in order, with their inferred types.
+/// `None` when the query does not parse.
+///
+/// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
+/// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
+/// not parse otherwise, being also a JSONB operator), `:name` in SQLite and PostgreSQL
+/// (SQLAlchemy's `text()`), `@name` and `$name` in SQLite.
+pub fn analyze_params(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<Param>> {
+    let (dialect, schema) = super::route(sql, dialect, schema);
+    params_of(sql, SqlDialect::from_name(dialect), schema, None)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn params_of(
+    sql: &str,
+    dialect: SqlDialect,
+    schema: Option<&SchemaData>,
+    parsed: Option<&Parsed>,
+) -> Option<Vec<Param>> {
+    let styles = styles(dialect);
+    let rewritten = placeholders::rewrite(sql, styles);
+    let read = |rewritten: Rewritten| {
+        #[cfg(test)]
+        PARSED.with(|count| count.set(count.get() + 1));
+        let input = parser_input(&rewritten.text, dialect);
+        let read = parse_placeholders(input.text(), dialect)?;
+        let stmt = read.stmts.into_iter().next()?;
+        Some((stmt, read.placeholders, rewritten.names))
+    };
+    let shared = parsed.and_then(|parsed| {
+        let numbers = if rewritten.text == sql {
+            Numbers::default()
+        } else if sql.contains("%%") {
+            return None;
+        } else {
+            parsed.numbering(sql, &rewritten.numbered)?
+        };
+        Some((parsed, numbers))
+    });
+    let schema = schema.unwrap_or_else(|| empty(dialect));
+    let owned;
+    let (stmt, placeholders, numbers, names, memo) = match shared {
+        Some((parsed, numbers)) => (
+            parsed.first()?,
+            parsed.placeholders(),
+            numbers,
+            rewritten.names,
+            parsed.replay(schema),
+        ),
+        None => {
+            let (stmt, placeholders, names) = read(rewritten).or_else(|| {
+                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+                    read(placeholders::rewrite(
+                        sql,
+                        Styles {
+                            question_marks: true,
+                            ..styles
+                        },
+                    ))
+                })?
+            })?;
+            owned = (stmt, placeholders);
+            (
+                &owned.0,
+                owned.1.as_slice(),
+                Numbers::default(),
+                names,
+                None,
+            )
+        }
+    };
+    Some(params_in(
+        Read {
+            stmt,
+            placeholders,
+            numbers,
+            names,
+            memo,
+        },
+        schema,
+        dialect,
+    ))
+}
+
+pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
+    let twice = |c| sql.matches(c).nth(1).is_some();
+    let mut named = sql
+        .match_indices('%')
+        .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
+    twice('$') && repeats_number(parsed)
+        || (named.nth(1).is_some() || twice(':'))
+            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+}
+
+fn repeats_number(parsed: &Parsed) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let numbered = |text: &str| {
+        text.strip_prefix('$')?
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+    };
+    parsed.first().is_some_and(|stmt| {
+        visit_expressions(stmt, |expr| match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) if numbered(text).is_some_and(|n| !seen.insert(n)) => {
+                    ControlFlow::Break(())
+                }
+                _ => ControlFlow::Continue(()),
+            },
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break()
+    })
 }

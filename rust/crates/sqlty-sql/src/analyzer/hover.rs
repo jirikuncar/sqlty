@@ -23,11 +23,14 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use super::complete::{complete, lex, Candidate, CandidateKind, Tok};
+use super::complete::complete;
+use super::cursor_lex::{lex, Tok};
 use super::result_keys::{result_keys, select_list, SelectList};
 use super::signature_help::unquoted;
-use super::{analyze_select, explain_select, Column, SchemaData, SqlDialect};
+use super::{analyze_select, explain_select, SchemaData, SqlDialect};
 use crate::catalog::Columns;
+use crate::column::Column;
+use crate::editor::{Candidate, CandidateKind};
 use crate::signatures::signatures;
 
 /// What a word of a query is.
@@ -50,7 +53,7 @@ pub fn hover(
     schema: Option<&SchemaData>,
 ) -> Option<Hover> {
     let (dialect, schema) = super::route(query, dialect, schema);
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(SqlDialect::from_name(dialect)));
+    let schema = schema.unwrap_or_else(|| crate::analyzer::empty(SqlDialect::from_name(dialect)));
     let tokens = lex(query)?;
     let at = tokens
         .iter()

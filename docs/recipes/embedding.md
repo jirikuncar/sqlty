@@ -37,16 +37,23 @@ A request takes the module as `source`, the `CREATE TABLE` statements as `schema
 
 | `op` | Also takes | Answers |
 | --- | --- | --- |
-| `analyze` | | `diagnostics`, `queries` (row type, columns and parameters), `highlights`, and the source as `sqlty rewrite`, `strip` and `check --fix` leave it: `rewritten`, `stripped`, `fixed` |
-| `complete` | `offset` | The tables and columns to complete at `offset`, and the range they replace; `null` outside a query |
+| `analyze` | | `diagnostics`, `queries` (row type, columns and parameters), and the source as `sqlty rewrite`, `strip` and `check --fix` leave it: `rewritten`, `stripped`, `fixed` |
+| `complete` | `offset` | A completion list for `offset`; `null` outside a query |
 | `hover` | `offset` | What the word at `offset` is, in Markdown; `null` for nothing |
 | `signature` | `offset` | The overloads of the built-in function whose arguments hold `offset`, with the active one and its parameter; `null` outside a call |
+| `definition` | `offset`, `uri`, `schema_files` | Where the query or the schema defines the name at `offset`; `null` for nothing |
+| `tokens` | | The SQL of the queries as semantic tokens, counted in the `legend` op's answer |
+| `diagnostics` | `diagnostics`, `uri` | The diagnostics `analyze` or `query` reported, with the quick fix of each |
 | `format` | | `formatted`, as `sqlty format` leaves the source |
 | `config` | `path` | The validated sqlty table of the file `path` holding `source` |
 | `project` | `path`, `files` | The configuration `sqlty check` finds for the directory `path`, asking for each file it reads |
 
-Offsets and ranges count UTF-16 code units, as JavaScript strings and most editors
-do. `index.d.ts` types each request and answer.
+Offsets count UTF-16 code units, as JavaScript strings and most editors do. The editor
+ops (`complete`, `hover`, `signature`, `definition`, `tokens`, `diagnostics`) answer the
+JSON of the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/),
+as [`sqlty server`](editors.md) does, with positions in UTF-16 code units. `@sqlty/wasm/lsp`
+turns those answers into VS Code or Monaco objects, and `offsetAt` turns a position back
+into an offset. `index.d.ts` types each request and answer.
 
 ## Type a query
 

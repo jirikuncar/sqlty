@@ -21,7 +21,7 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
     let b = builtins();
     if qualname.contains('.') {
         if let Some(column) = b.column(qualname) {
-            return Some(column.clone());
+            return Some(Arc::clone(column));
         }
     }
     let index = CLASSES
@@ -37,29 +37,28 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
         .unwrap_or_else(PoisonError::into_inner)
         .get(key)
     {
-        return Some(found.clone());
+        return Some(Arc::clone(found));
     }
     let mut bases = Vec::new();
     match code & 7 {
-        1 => bases.push(b.int.clone()),
-        2 => bases.push(b.str.clone()),
-        3 => bases.push(b.dict.clone()),
-        4 => bases.push(b.any.clone()),
-        5 => bases.push(b.list.clone()),
+        1 => bases.push(Arc::clone(&b.int)),
+        2 => bases.push(Arc::clone(&b.str)),
+        3 => bases.push(Arc::clone(&b.dict)),
+        4 => bases.push(Arc::clone(&b.any)),
+        5 => bases.push(Arc::clone(&b.list)),
         _ => {}
     }
     if code & 8 != 0 {
         bases.extend(stdlib_class("enum.Enum", version));
     }
     let class = Class::new(name, module, &bases)?;
-    Some(
+    Some(Arc::clone(
         BUILT
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry(key)
-            .or_insert(class)
-            .clone(),
-    )
+            .or_insert(class),
+    ))
 }
 
 fn available(module: &str, version: Version) -> bool {
