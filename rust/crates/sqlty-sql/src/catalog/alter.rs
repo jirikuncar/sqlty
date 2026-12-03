@@ -392,7 +392,7 @@ pub(super) fn alter_op(
             };
             let old = table.columns.remove(at);
             let mut column = raw_column(&def, dialect);
-            rename_in_foreign_keys(table, &old.name, &column.name);
+            rename_in_keys(table, &old.name, &column.name);
             column.primary_key |= old.primary_key;
             column.not_null |= old.primary_key;
             column.key_position = old.key_position;
@@ -428,7 +428,7 @@ pub(super) fn alter_op(
             Some(at) => {
                 let name = fold(new_column_name, dialect);
                 let old = std::mem::replace(&mut table.columns[at].name, name.clone());
-                rename_in_foreign_keys(table, &old, &name);
+                rename_in_keys(table, &old, &name);
                 table.checks.retain(|check| !reads(check, &old, dialect));
                 policies::rename_column(&mut table.policies, &old, &name, dialect);
                 let column = &mut table.columns[at];
@@ -561,12 +561,12 @@ fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {
     }
 }
 
-fn rename_in_foreign_keys(table: &mut RawTable, old: &str, new: &str) {
-    for fk in &mut table.foreign_keys {
-        for column in &mut fk.key.columns {
-            if column == old {
-                *column = new.to_string();
-            }
+fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {
+    let foreign = table.foreign_keys.iter_mut().map(|fk| &mut fk.key.columns);
+    let unique = table.unique.iter_mut().map(|key| &mut key.columns);
+    for column in foreign.chain(unique).flatten() {
+        if column == old {
+            *column = new.to_string();
         }
     }
 }
