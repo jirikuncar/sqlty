@@ -7,13 +7,13 @@ use sqlparser::ast::{
 };
 
 use super::ast::selects_into;
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::sources::{table_scope, Scope, Source, Table};
 
 use super::facts::Facts;
 use super::facts::Learned;
 use super::names::{object_name, table_key};
-use super::query::Analyzer;
-use super::scope::{table_scope, Scope, Source, Table};
 use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;

@@ -5,6 +5,7 @@ use sqlparser::ast::{
 
 use crate::catalog::FunctionReturn;
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
@@ -12,10 +13,9 @@ use super::functions::{arg_list, function_name, positional_args, Returns};
 use super::grouping::is_aggregate_call;
 use super::names::table_key;
 use super::pg_record_functions::record_columns;
+use super::sources::Scope;
 
 use super::query::rename_columns;
-use super::query::Analyzer;
-use super::scope::Scope;
 use super::Inferred;
 use crate::column::{Column, Nullability};
 

@@ -1,7 +1,3 @@
-use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use sqlparser::ast::{
     AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
     SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
@@ -10,7 +6,7 @@ use sqlparser::ast::{
 
 use sqlparser::tokenizer::Location;
 
-use crate::catalog::{fold, Lookup};
+use crate::catalog::fold;
 use crate::diagnostics::{Diagnostics, Rule};
 use crate::json::JsonShape;
 use crate::values;
@@ -18,8 +14,7 @@ use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
 use super::ast::selects_into;
-use super::column_rules::Explained;
-use super::ctes::CteOrders;
+use super::context::{Analyzer, Memo, TypedCte};
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::is_field_star;
@@ -27,81 +22,14 @@ use super::facts::Facts;
 use super::grouping::grouping_keys;
 use super::json::is_null_literal;
 use super::names::{alias_name, column_name, object_name};
-use super::params::Numbers;
-use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
-use super::tenancy::{Carried, TenantSink};
+use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
-use super::{Inferred, SchemaData};
+use super::Inferred;
 use crate::column::{Column, Nullability};
 
-#[derive(Clone)]
-pub(super) struct Analyzer<'a> {
-    pub(super) schema: Rc<Lookup<'a>>,
-    pub(super) dialect: SqlDialect,
-    pub(super) virtuals: Virtuals,
-    pub(super) diag: Diagnostics,
-    pub(super) outer: Rc<Scope>,
-    pub(super) merged: Rc<[String]>,
-    pub(super) facts: Facts,
-    pub(super) explain: Option<Explained>,
-    pub(super) source: Option<Rc<str>>,
-    pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
-    pub(super) tenant_sink: Option<Rc<TenantSink>>,
-    pub(super) cte_orders: CteOrders,
-    pub(super) param_nulls: Rc<Cell<bool>>,
-    pub(super) numbers: Rc<Numbers>,
-    pub(super) memo: Option<Memo>,
-}
-
-#[derive(Default)]
-pub(super) struct Resolved {
-    ctes: OnceCell<(usize, Vec<TypedCte>)>,
-    pub(super) scope: OnceCell<TypedScope>,
-}
-
-pub(super) struct TypedScope {
-    pub(super) select: usize,
-    pub(super) merged: Rc<[String]>,
-    pub(super) virtuals: Option<Virtuals>,
-    pub(super) scope: Scope,
-}
-
-#[derive(Clone)]
-pub(super) enum Memo {
-    Record(Rc<Resolved>),
-    Replay(Rc<Resolved>),
-}
-
-pub(super) struct TypedCte {
-    seed: Option<Vec<Column>>,
-    columns: Vec<Column>,
-    key: Option<Vec<String>>,
-    carried: Option<Carried>,
-}
-
 impl<'a> Analyzer<'a> {
-    pub(super) fn new(schema: &'a SchemaData, dialect: SqlDialect) -> Self {
-        Analyzer {
-            schema: Rc::new(Lookup::new(schema)),
-            dialect,
-            virtuals: Virtuals::default(),
-            diag: Diagnostics::default(),
-            outer: Rc::default(),
-            merged: Rc::default(),
-            facts: Facts::default(),
-            explain: None,
-            source: None,
-            view_names: Rc::default(),
-            cte_orders: CteOrders::default(),
-            tenant_sink: None,
-            param_nulls: Rc::default(),
-            numbers: Rc::default(),
-            memo: None,
-        }
-    }
-
     pub(super) fn statement_columns(&self, stmt: &Statement) -> Inferred<Option<Vec<Column>>> {
         match stmt {
             Statement::Query(query) if selects_into(&query.body) => Ok(None),

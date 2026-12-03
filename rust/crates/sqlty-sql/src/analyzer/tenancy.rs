@@ -11,14 +11,13 @@ use sqlparser::ast::{
     SetExpr, Spanned, Statement, TableFactor, TableObject, TableWithJoins, Value,
     WildcardAdditionalOptions,
 };
-use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
+use super::context::{Analyzer, Branch, Carried, TenantSink, Unpinned};
 use super::dml::{assigned_names, written_rows};
 use super::grouping::has_aggregate;
 use super::names::{object_name, table_key};
-use super::query::Analyzer;
-use super::scope::{any_merging_join, relation_name, Scope};
+use super::sources::{any_merging_join, relation_name, Scope};
 use crate::column::Column;
 use crate::diagnostics::{Diagnostics, Rule};
 
@@ -28,19 +27,6 @@ type Node = (String, String);
 struct Pins {
     pinned: Vec<Node>,
     arcs: HashMap<Node, Vec<Node>>,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct Carried {
-    pub(super) pinned: Vec<String>,
-    pub(super) unpinned: Vec<Unpinned<(String, String)>>,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct Unpinned<N> {
-    message: String,
-    span: Span,
-    alternatives: Vec<Vec<Vec<N>>>,
 }
 
 impl<N> Unpinned<N> {
@@ -61,17 +47,6 @@ impl<N> Unpinned<N> {
     fn reported(self) -> Unpinned<Node> {
         self.map(|_| (String::new(), String::new()))
     }
-}
-
-pub(super) struct TenantSink {
-    at: HashMap<*const Select, usize>,
-    found: RefCell<Vec<Option<Branch>>>,
-}
-
-struct Branch {
-    width: usize,
-    pinned: Vec<usize>,
-    unpinned: Vec<Unpinned<usize>>,
 }
 
 #[derive(Clone, Copy)]
@@ -265,7 +240,7 @@ impl Analyzer<'_> {
             {
                 return None;
             }
-            for source in Self::star_sources(reference.as_deref(), scope) {
+            for source in scope.star_sources(reference.as_deref()) {
                 let table = source.table.named()?;
                 let names: Vec<String> = match self.virtual_columns(table) {
                     Some(columns) if columns.iter().any(Column::is_unknown_star) => return None,

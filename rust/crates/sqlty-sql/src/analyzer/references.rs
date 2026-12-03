@@ -2,11 +2,11 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{AccessExpr, Expr, FunctionArg, FunctionArguments, Query, Visit, Visitor};
 
+use super::context::Analyzer;
 use super::inference::function_rules;
 use super::memo::Reporting;
 use super::names::table_key;
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use crate::diagnostics::Rule;
 
 impl Analyzer<'_> {
