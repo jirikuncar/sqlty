@@ -138,6 +138,12 @@ jobs:
           COVERAGE_BUILD_ONLY: ${{ env.LANE == 'main' && '1' || '' }}
         run: scripts/coverage.sh $CRATES
 
+      - name: Package the crates published to crates.io
+        run: |
+          [ "$LANE" != main ] || exit 0
+          env -u RUSTUP_TOOLCHAIN cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config \
+            --manifest-path rust/Cargo.toml --target-dir doc-tests
+
       - wait: doctests
 
   test:

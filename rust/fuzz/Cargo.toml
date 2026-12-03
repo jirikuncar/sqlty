@@ -23,7 +23,7 @@ ruff_text_size = "=0.0.23"
 rusqlite = { version = "0.43", features = ["bundled"] }
 sqlty-project = { path = "../crates/sqlty-project" }
 sqlty-python = { path = "../crates/sqlty-python" }
-sqlty-sql = { path = "../crates/sqlty-sql" }
+sqlty-sql = { path = "../crates/sqlty-sql", version = "0.10.0" }
 
 [[test]]
 name = "properties"

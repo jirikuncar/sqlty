@@ -5,7 +5,7 @@ edition.workspace = true
 description = "The sqlty configuration table, read and validated without a Python parser"
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 rust-version.workspace = true
 
 [lints]
