@@ -15,15 +15,56 @@ function read(file, mtimeMs) {
   return text;
 }
 
-/** The schema files of `options`: `key` names their version, `text()` reads them. */
-function schemaOf(options, cwd) {
-  const paths = [options.schema ?? []].flat().map((file) => path.resolve(cwd, file));
-  if (options.migrationsDir) {
-    const dir = path.resolve(cwd, options.migrationsDir);
-    const found = fs.readdirSync(dir, { recursive: true }).filter((name) => name.endsWith(".sql"));
-    paths.push(...found.sort().map((name) => path.join(dir, name)));
+function text(file) {
+  try {
+    return read(file, fs.statSync(file).mtimeMs);
+  } catch {
+    return null;
   }
-  const files = paths.map((file) => [file, fs.statSync(file).mtimeMs]);
+}
+
+/** The `sqlty.toml` (or `pyproject.toml`) settings `file` reads, as `sqlty check` finds and routes them. */
+function projectOf(file) {
+  const files = {};
+  for (;;) {
+    const answer = engine({ op: "project", path: path.dirname(file), files, file });
+    if (answer === null || "warning" in answer) return undefined;
+    if (answer.error) throw new Error(`sqlty: ${answer.error}`);
+    if (!answer.need) return { settings: answer.config, base: path.dirname(answer.file) };
+    files[answer.need] = text(answer.need);
+  }
+}
+
+function listing(directory) {
+  try {
+    return fs.readdirSync(directory, { withFileTypes: true }).map((entry) => [entry.name, entry.isDirectory()]);
+  } catch {
+    return null;
+  }
+}
+
+/** The files `entries` name relative to `cwd`, as `sqlty check` expands them. */
+function sqlFiles(entries, cwd) {
+  const listings = {};
+  for (;;) {
+    const answer = engine({ op: "schema", path: cwd, entries, listings });
+    if (answer.error) throw new Error(`sqlty: ${answer.error}`);
+    if (!answer.need) return answer.files.map((file) => path.resolve(file));
+    listings[answer.need] = listing(answer.need);
+  }
+}
+
+/** The schema files of `options`, else of `project`: `key` names their version, `text()` reads them. */
+function schemaOf(options, cwd, project) {
+  const own = options.schema !== undefined || options.migrationsDir !== undefined;
+  const paths = own
+    ? [options.schema ?? []].flat().map((file) => path.resolve(cwd, file))
+    : sqlFiles([project?.settings.schema ?? []].flat(), project?.base);
+  if (options.migrationsDir) paths.push(...sqlFiles([options.migrationsDir], cwd));
+  const files = [...new Set(paths)].map((file) => {
+    if (!fs.existsSync(file)) throw new Error(`sqlty: Schema file not found: ${file}`);
+    return [file, fs.statSync(file).mtimeMs];
+  });
   return {
     key: files.length ? JSON.stringify(files) : undefined,
     text: () => files.map(([file, mtimeMs]) => read(file, mtimeMs)).join(";\n"),
@@ -156,24 +197,34 @@ const checkSql = {
     const fragment = (node) =>
       (node.type === "TaggedTemplateExpression" && targeted(node.tag)) || (node.type === "CallExpression" && targeted(node.callee));
     let schema;
-    let text;
+    let project;
+    let source;
 
     return {
       TaggedTemplateExpression(node) {
         const target = targeted(node.tag);
         if (!target || node.quasi.expressions.some(fragment)) return;
-        schema ??= schemaOf(options, context.cwd);
+        if (!schema) {
+          const found = projectOf(context.physicalFilename);
+          project = found && {
+            ...found,
+            settings: { ...found.settings, ...(options.dialect && { dialect: options.dialect }), rules: { ...found.settings.rules, ...options.rules } },
+          };
+          schema = schemaOf(options, context.cwd, project);
+        }
         const written = node.typeArguments ?? node.typeParameters;
         const template = {
           quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
           expressions: node.quasi.expressions.map((expression) => ({ start: expression.range[0], end: expression.range[1], members: judging && membersOf(expression, sourceCode) })),
-          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (text ??= uncommented(sourceCode)), kept) },
+          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (source ??= uncommented(sourceCode)), kept) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
         const found = check(template, {
           ...settings,
+          dialect: settings.dialect ?? project?.settings.dialect,
           engine,
           schema,
+          project: project?.settings,
           target: typed ? target : { ...target, skipTypeAnnotations: true },
         });
         if (found.error) throw new Error(`sqlty: ${found.error}`);
