@@ -1,6 +1,8 @@
 //! The language server of `sqlty server`: diagnostics, quick fixes, fix-all, completion,
-//! hover, signature help, go to definition and SQL highlighting for Python files, and the
-//! diagnostics, go to definition and highlighting of `.sql` query files.
+//! hover, signature help, go to definition and SQL highlighting for Python files, the
+//! diagnostics, go to definition and highlighting of `.sql` query files, and completion,
+//! hover, signature help, go to definition and highlighting in the tagged templates of
+//! TypeScript and JavaScript files.
 //!
 //! The protocol runs on the thread that calls [`run`]. Checks run on one worker thread that
 //! owns a [`Workspace`] per project root. The worker checks the newest text of each buffer
@@ -110,7 +112,8 @@ pub trait Workspace {
 /// What the client configures, from the `initializationOptions` of `initialize`:
 /// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
 /// "hover": {"enable": true}, "signatureHelp": {"enable": true}, "definition": {"enable":
-/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}}`.
+/// true}, "highlighting": {"enable": true, "languages": ["python", "sql"]}, "typescript":
+/// {"targets": [{"tag": "sql"}]}}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// `sqlty.breaking.against`: the baseline of `sqlty breaking`; `None` checks no baseline.
@@ -130,9 +133,12 @@ pub struct Settings {
     /// `highlighting.enable`: whether to send the SQL of checked strings as semantic
     /// tokens; on unless `false`.
     pub highlighting: bool,
-    /// `highlighting.languages`: the languages of the buffers to send tokens for, among
-    /// `python` and `sql`; `None` for both.
+    /// `highlighting.languages`: the language identifiers of the buffers to send tokens for,
+    /// such as `python`, `sql` and `typescript`; `None` for all.
     pub highlighted: Option<Vec<String>>,
+    /// `typescript.targets`: the `tag` of each target of `@sqlty/eslint-plugin`, whose
+    /// templates are queries in TypeScript and JavaScript buffers; `sql` when not given.
+    pub tags: Vec<String>,
 }
 
 impl Settings {
@@ -168,12 +174,24 @@ impl Settings {
                         .map(str::to_string)
                         .collect()
                 }),
+            tags: options
+                .and_then(|options| options.pointer("/typescript/targets"))
+                .and_then(serde_json::Value::as_array)
+                .map_or_else(
+                    || vec!["sql".to_string()],
+                    |targets| {
+                        targets
+                            .iter()
+                            .filter_map(|target| target.get("tag")?.as_str())
+                            .map(str::to_string)
+                            .collect()
+                    },
+                ),
         }
     }
 
-    /// Whether to send semantic tokens for a Python buffer, or a `.sql` one.
-    pub fn highlights(&self, python: bool) -> bool {
-        let language = if python { "python" } else { "sql" };
+    /// Whether to send semantic tokens for a buffer of the language identifier `language`.
+    pub fn highlights(&self, language: &str) -> bool {
         self.highlighting
             && self
                 .highlighted
@@ -232,7 +250,8 @@ where
         hover: settings.hover,
         signature_help: settings.signature_help,
         definition: settings.definition,
-        highlighting: [settings.highlights(false), settings.highlights(true)],
+        highlighting: Arc::new(settings.clone()),
+        tags: Arc::new(sqlty_python::tagged::Tags::new(&settings.tags)),
     };
     let (jobs, queue) = mpsc::channel();
     let (finished, done) = mpsc::channel::<()>();
@@ -270,10 +289,17 @@ enum Job {
     Reload,
 }
 
+const SCRIPTS: [&str; 4] = [
+    "typescript",
+    "typescriptreact",
+    "javascript",
+    "javascriptreact",
+];
+
 struct Document {
     text: String,
     version: i32,
-    python: bool,
+    language: String,
     diagnostics: Option<(i32, Vec<Diagnostic>)>,
     completion: Option<(String, CompletionContext)>,
 }
@@ -291,12 +317,23 @@ struct Shared {
     hover: bool,
     signature_help: bool,
     definition: bool,
-    highlighting: [bool; 2],
+    highlighting: Arc<Settings>,
+    tags: Arc<sqlty_python::tagged::Tags>,
+}
+
+impl Document {
+    fn python(&self) -> bool {
+        self.language == "python"
+    }
+
+    fn sql(&self) -> bool {
+        self.language == "sql"
+    }
 }
 
 impl Shared {
     fn highlights(&self, document: &Document) -> bool {
-        self.highlighting[usize::from(document.python)]
+        self.highlighting.highlights(&document.language)
     }
 
     fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {
@@ -366,13 +403,14 @@ impl Shared {
                     return;
                 };
                 let document = params.text_document;
-                if !matches!(document.language_id.as_str(), "python" | "sql") {
+                let language = document.language_id.as_str();
+                if !matches!(language, "python" | "sql") && !SCRIPTS.contains(&language) {
                     return;
                 }
                 self.documents().insert(
                     document.uri.clone(),
                     Document {
-                        python: document.language_id == "python",
+                        language: document.language_id,
                         text: document.text,
                         version: document.version,
                         diagnostics: None,
@@ -450,9 +488,15 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document_position.text_document.uri)
-                    .filter(|document| self.completion && document.python)
+                    .filter(|document| self.completion && !document.sql())
                     .and_then(|document| {
-                        features::complete(document, &params, &self.encoding, self.edit_range)
+                        features::complete(
+                            document,
+                            &self.tags,
+                            &params,
+                            &self.encoding,
+                            self.edit_range,
+                        )
                     });
                 self.send(Response {
                     id: request.id,
@@ -468,7 +512,9 @@ impl Shared {
                     .documents()
                     .get(&params.text_document_position_params.text_document.uri)
                     .filter(|_| self.definition)
-                    .and_then(|document| features::definition(document, &params, &self.encoding));
+                    .and_then(|document| {
+                        features::definition(document, &self.tags, &params, &self.encoding)
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             HoverRequest::METHOD => {
@@ -478,8 +524,10 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document_position_params.text_document.uri)
-                    .filter(|document| self.hover && document.python)
-                    .and_then(|document| features::hover(document, &params, &self.encoding));
+                    .filter(|document| self.hover && !document.sql())
+                    .and_then(|document| {
+                        features::hover(document, &self.tags, &params, &self.encoding)
+                    });
                 self.send(Response::new_ok(request.id, found));
             }
             SignatureHelpRequest::METHOD => {
@@ -490,9 +538,9 @@ impl Shared {
                 let found = self
                     .documents()
                     .get(&params.text_document_position_params.text_document.uri)
-                    .filter(|document| self.signature_help && document.python)
+                    .filter(|document| self.signature_help && !document.sql())
                     .and_then(|document| {
-                        features::signature_help(document, &params, &self.encoding)
+                        features::signature_help(document, &self.tags, &params, &self.encoding)
                     });
                 self.send(Response::new_ok(request.id, found));
             }
@@ -505,7 +553,7 @@ impl Shared {
                     .documents()
                     .get(&params.text_document.uri)
                     .filter(|document| self.highlights(document))
-                    .map(|document| highlight::tokens(document, &self.encoding, None));
+                    .map(|document| highlight::tokens(document, &self.tags, &self.encoding, None));
                 self.send(Response::new_ok(request.id, found));
             }
             SemanticTokensRangeRequest::METHOD => {
@@ -519,7 +567,7 @@ impl Shared {
                     .get(&params.text_document.uri)
                     .filter(|document| self.highlights(document))
                     .map(|document| {
-                        highlight::tokens(document, &self.encoding, Some(params.range))
+                        highlight::tokens(document, &self.tags, &self.encoding, Some(params.range))
                     });
                 self.send(Response::new_ok(request.id, found));
             }

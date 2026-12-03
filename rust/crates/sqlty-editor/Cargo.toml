@@ -2,10 +2,10 @@
 name = "sqlty-editor"
 version.workspace = true
 edition.workspace = true
-description = "Editor features of sqlty as Language Server Protocol answers, for sqlty server and @sqlty/wasm"
+description = "Internal component of the sqlty CLI: editor features as Language Server Protocol answers. No stability promise."
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 rust-version.workspace = true
 
 [lints]

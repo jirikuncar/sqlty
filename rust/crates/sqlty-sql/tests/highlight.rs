@@ -451,3 +451,27 @@ fn an_unterminated_token_ends_the_colors() {
         ]
     );
 }
+
+#[test]
+fn functions_and_types_the_schema_defines_are_not_built_in() {
+    let found = names(
+        "SELECT f(), g(), h(), 1::mood, 1::pt, 1::pct, 1::nope",
+        "CREATE TABLE t (id int); CREATE TYPE mood AS ENUM ('a');
+        CREATE TYPE pt AS (x int); CREATE DOMAIN pct AS int;
+        CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1';
+        CREATE FUNCTION g() LANGUAGE sql AS 'SELECT 1';",
+        "postgres",
+    );
+    assert_eq!(
+        found,
+        [
+            ("f", Highlight::Function { builtin: false }),
+            ("g", Highlight::Function { builtin: false }),
+            ("h", Highlight::Function { builtin: true }),
+            ("mood", Highlight::Type { builtin: false }),
+            ("pt", Highlight::Type { builtin: false }),
+            ("pct", Highlight::Type { builtin: false }),
+            ("nope", Highlight::Type { builtin: true }),
+        ]
+    );
+}

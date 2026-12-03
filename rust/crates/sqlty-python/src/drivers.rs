@@ -73,6 +73,16 @@ fn methods(driver: &str) -> &'static [&'static str] {
     }
 }
 
+const ROWS: [(&str, &str); 7] = [
+    ("psycopg", "execute"),
+    ("sqlite3", "execute"),
+    ("aiosqlite", "execute"),
+    ("aiosqlite", "execute_fetchall"),
+    ("asyncpg", "fetch"),
+    ("asyncpg", "fetchrow"),
+    ("asyncpg", "fetchmany"),
+];
+
 fn any_method(name: &str) -> bool {
     ["psycopg", "aiosqlite", "asyncpg"]
         .iter()
@@ -94,6 +104,9 @@ pub struct DriverCall {
     pub single: Option<String>,
     /// The byte offsets of the argument the query comes from.
     pub query_span: (usize, usize),
+    /// The class a `SQL[Row]` query names as its row type, when the driver method returns
+    /// its own rows (`cursor.execute`, asyncpg's `fetch`) rather than building them as it.
+    pub row_class: Option<String>,
 }
 
 fn class_driver(name: &str) -> Option<&'static str> {
@@ -174,6 +187,7 @@ pub fn find_in<'a>(
         lines: None,
         source,
         found: Vec::new(),
+        row_class: None,
     };
     for &(call, scope) in &scan.calls {
         if wanted(call, helpers) {
@@ -197,10 +211,12 @@ struct Finder<'a, 's> {
     lines: Option<Lines>,
     source: &'s str,
     found: Vec<DriverCall>,
+    row_class: Option<String>,
 }
 
 impl<'a> Finder<'a, '_> {
     fn call(&mut self, call: &'a ExprCall, stack: &[Scope]) {
+        self.row_class = None;
         let chain: Vec<Scope> = std::iter::once(0)
             .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
             .collect();
@@ -243,6 +259,10 @@ impl<'a> Finder<'a, '_> {
         else {
             return;
         };
+        self.row_class = ROWS
+            .contains(&(driver, attr))
+            .then(|| self.row_class(first, &chain))
+            .flatten();
         if driver == "asyncpg" {
             let arg_lists: Vec<&[Expr]> = if matches!(attr, "executemany" | "fetchmany") {
                 let Some(rows) = args
@@ -360,6 +380,7 @@ impl<'a> Finder<'a, '_> {
             driver,
             single,
             query_span: (first.start().to_usize(), first.end().to_usize()),
+            row_class: self.row_class.take(),
         });
     }
 
@@ -589,11 +610,58 @@ impl<'a> Finder<'a, '_> {
         }
     }
 
-    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+    fn row_class(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
+        let wrapped = match first {
+            Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
+            first => first,
+        };
+        let func = wrapped.as_call_expr()?.func.as_subscript_expr()?;
+        if !matches!(dotted(&func.value).as_deref(), Some("SQL" | "sqlty.SQL")) {
+            return None;
+        }
+        let row = match func.slice.as_ref() {
+            Expr::Tuple(tuple) => tuple.elts.first()?,
+            row => row,
+        };
+        let name = dotted(row)?;
+        let mut target = row;
+        let mut seen = HashSet::new();
+        while let Expr::Name(alias) = target {
+            let found = self
+                .alias(alias.id.as_str(), chain)
+                .or_else(|| self.bound(alias.id.as_str(), chain));
+            match found {
+                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_)))
+                    if seen.insert(alias.id.as_str()) =>
+                {
+                    target = value;
+                }
+                _ => break,
+            }
+        }
+        if let Expr::Subscript(sub) = target {
+            target = &sub.value;
+        }
+        let builtin = dotted(target)
+            .is_some_and(|base| matches!(base.as_str(), "tuple" | "dict" | "list" | "object"));
+        let typing = self.types.qualified(target).is_some_and(|qualified| {
+            qualified
+                .strip_prefix("typing.")
+                .or_else(|| qualified.strip_prefix("typing_extensions."))
+                .is_some_and(|name| matches!(name, "Any" | "Tuple" | "Dict" | "Mapping"))
+        });
+        (!builtin && !typing).then_some(name)
+    }
+
+    fn bound(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
         match self.lookup(name, chain)?.as_slice() {
-            [(value, _)] => literal(*value, self.source),
+            [(value, _)] => *value,
             _ => None,
         }
+    }
+
+    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+        literal(self.bound(name, chain), self.source)
     }
 }
 

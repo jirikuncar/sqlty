@@ -2,10 +2,10 @@
 name = "sqlty-python"
 version.workspace = true
 edition.workspace = true
-description = "Python source tokenizing, rewriting and linting for sqlty"
+description = "Internal component of the sqlty CLI: Python source tokenizing, rewriting and linting. No stability promise."
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 rust-version.workspace = true
 
 [lints]
@@ -19,6 +19,7 @@ ruff_unicode_names2.workspace = true
 ruff_text_size.workspace = true
 recursive.workspace = true
 stacker = "0.1"
+sqlty-config.workspace = true
 sqlty-rules.workspace = true
 sqlty-sql.workspace = true
 regex.workspace = true

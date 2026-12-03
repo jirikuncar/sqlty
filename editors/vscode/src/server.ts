@@ -19,6 +19,7 @@ export type Settings = {
   breaking: { against: string; direction: "both" | "forward" | "backward" };
   completion: { enable: boolean };
   highlighting: { enable: boolean };
+  typescript: { targets: { tag: string }[] };
 };
 
 export type Server = {

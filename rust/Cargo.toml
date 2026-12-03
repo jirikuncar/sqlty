@@ -27,14 +27,15 @@ ruff_python_ast = "=0.0.23"
 ruff_python_parser = "=0.0.23"
 ruff_unicode_names2 = "=0.0.23"
 ruff_text_size = "=0.0.23"
-sqlty-rules = { path = "crates/sqlty-rules" }
-sqlty-sql = { path = "crates/sqlty-sql" }
-sqlty-python = { path = "crates/sqlty-python" }
-sqlty-lsp = { path = "crates/sqlty-lsp" }
-sqlty-editor = { path = "crates/sqlty-editor" }
-sqlty-format = { path = "crates/sqlty-format" }
-sqlty-project = { path = "crates/sqlty-project" }
-sqlty-cli = { path = "crates/sqlty-cli" }
+sqlty-rules = { path = "crates/sqlty-rules", version = "0.10.0" }
+sqlty-config = { path = "crates/sqlty-config", version = "0.10.0" }
+sqlty-sql = { path = "crates/sqlty-sql", version = "0.10.0" }
+sqlty-python = { path = "crates/sqlty-python", version = "0.10.0" }
+sqlty-lsp = { path = "crates/sqlty-lsp", version = "0.10.0" }
+sqlty-editor = { path = "crates/sqlty-editor", version = "0.10.0" }
+sqlty-format = { path = "crates/sqlty-format", version = "0.10.0" }
+sqlty-project = { path = "crates/sqlty-project", version = "0.10.0" }
+sqlty-cli = { path = "crates/sqlty-cli", version = "0.10.0" }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

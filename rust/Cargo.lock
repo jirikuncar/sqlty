@@ -1793,6 +1793,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlty-config"
+version = "0.10.0"
+dependencies = [
+ "sqlty-rules",
+ "sqlty-sql",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "sqlty-core"
 version = "0.10.0"
 dependencies = [
@@ -1891,6 +1901,7 @@ dependencies = [
  "ruff_python_parser",
  "ruff_text_size",
  "ruff_unicode_names2",
+ "sqlty-config",
  "sqlty-rules",
  "sqlty-sql",
  "stacker",

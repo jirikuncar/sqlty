@@ -420,7 +420,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 		return
 	}
 	st, ok := r.Underlying().(*types.Struct)
-	if !ok {
+	if !ok || scansWhole(r) {
 		if len(q.Columns) != 1 {
 			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but its row type %s is one value", len(q.Columns), typeName(r))
 			return
