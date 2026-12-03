@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use sqlty_editor::{Diagnostic, Edit, Related, Severity};
+pub use crate::editor::{Diagnostic, Edit, Related, Severity};
 
 /// What completion, hover, go to definition and highlighting read of a project for a
 /// buffer, as its last check left it: the schema, how the file is read, and where its
