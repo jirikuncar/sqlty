@@ -98,7 +98,6 @@ pub(super) fn loose_collation(name: &ObjectName) -> bool {
     )
 }
 
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
     let serial = match &column.data_type {
         DataType::Custom(name, _) => match parts(name, dialect).last().map(String::as_str) {

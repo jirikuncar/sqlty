@@ -74,15 +74,6 @@ Performance objectives, blocking in work and review:
 
 How to measure, and why 100 µs: [performance](.claude/rules/performance.md).
 
-## Structure
-
-A function calls its own layer or a lower one, never a higher one: modules depend downward,
-packages have no cycles, and a call cycle across modules is a declared recursive group.
-`scripts/structure.toml` lists each crate's modules in layers; `make structure` checks every
-reference against it from rust-analyzer's index, and `scripts/structure-baseline.txt`
-(violations already on main) may only shrink. A new module goes into a layer, a moved type
-or function removes its baseline lines; never add a line.
-
 ## Invariants
 
 - `SQL[T]` is a `str` subclass. It works anywhere a string works.

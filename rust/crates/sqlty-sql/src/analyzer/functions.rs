@@ -96,7 +96,6 @@ impl<'a> Analyzer<'a> {
         self.function_type_of(returns, args, &[None, None], scope)
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn function_type_of(
         &self,
         returns: Returns,

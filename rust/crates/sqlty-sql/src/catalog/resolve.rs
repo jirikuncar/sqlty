@@ -409,7 +409,6 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(super) fn column(
         &self,
         name: &str,

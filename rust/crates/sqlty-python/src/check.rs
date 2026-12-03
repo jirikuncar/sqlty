@@ -607,7 +607,6 @@ impl<'a> Module<'a, '_> {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn param_diagnostics(
         &self,
         call: &Call<'_>,
@@ -858,7 +857,6 @@ impl<'a> Module<'a, '_> {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn member_params_diagnostics(
         &self,
         name: &str,

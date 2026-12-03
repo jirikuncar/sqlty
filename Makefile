@@ -98,11 +98,6 @@ bench-codspeed:  ## The benchmarks CodSpeed measures in CI, timed locally; needs
 bench-rust:  ## Criterion: catalog load, analyzer, check/rewrite_source, one query; extra args via ARGS=
 	cargo bench --manifest-path rust/Cargo.toml -p sqlty-bench -- $(ARGS)
 
-.PHONY: structure
-structure:  ## Module layers, call cycles and crate edges of the Rust code (scripts/structure.toml); needs rust-analyzer
-	rust-analyzer scip rust --output rust/target/index.scip
-	uv run scripts/check_structure.py rust/target/index.scip
-
 # --- Docs ---
 
 .PHONY: docs

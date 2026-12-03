@@ -33,7 +33,6 @@ const DUPLICATE_SENSITIVE: [&str; 10] = [
 ];
 
 impl Analyzer<'_> {
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn check_fanout(&self, select: &Select, scope: &Scope) {
         if !self.diag.enabled() || !self.judges_names() || scope.len() < 2 {
             return;

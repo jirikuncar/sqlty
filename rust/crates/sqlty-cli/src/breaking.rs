@@ -202,7 +202,6 @@ pub struct Revision<W> {
 
 impl Revision<Workspace> {
     /// `paths` (relative to `root`) of the checkout at `root`, read with no flags.
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub fn open(
         label: &str,
         root: &Path,
@@ -370,7 +369,6 @@ impl Baseline {
 /// What `against` names, relative to `cwd`: a git revision of the repository at `root`
 /// when no such path exists, else a snapshot, each snapshot of a directory, or schema
 /// files. A revision is read from `paths` (relative to `root`).
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub fn baselines(
     against: &str,
     cwd: &Path,
@@ -706,7 +704,6 @@ pub(crate) fn configured(index: &HelperIndex, settings: &FileSettings) -> Arc<He
 }
 
 /// Runs `sqlty breaking`: [`EXIT_FOUND`] when a finding is an error, else 0.
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     if args.against.is_none() && args.save.is_none() {
         return Err("sqlty breaking needs --against, --save or both".to_string());

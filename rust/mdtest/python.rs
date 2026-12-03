@@ -259,7 +259,6 @@ impl<'s> Run<'s> {
         ImportStyle::parse(self.import_style).map_err(|e| e.to_string())
     }
 
-    #[allow(clippy::too_many_lines, reason = "split it, never grow it")]
     fn compute(&self, unit: &Unit, kind: &str) -> Result<String, String> {
         let text = unit.text();
         let text = text.as_str();

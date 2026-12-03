@@ -1,7 +1,6 @@
 use super::dialect::SqlDialect;
 use super::tokens::{arguments, closing, Edit, Kind, Token};
 
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
     if !matches!(
         dialect,

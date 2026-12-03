@@ -258,7 +258,6 @@ struct Field<'t> {
     field: Option<(&'t str, &'t str, Option<char>)>,
 }
 
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 fn format_parts(text: &str) -> Option<Vec<Field<'_>>> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();

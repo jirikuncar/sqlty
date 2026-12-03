@@ -572,7 +572,6 @@ impl<'a> Analyzer<'a> {
         );
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn explain_unresolved(&self, parts: &[Ident], scope: &Scope) {
         let Some((column, qualifiers)) = parts.split_last().filter(|_| self.diag.enabled()) else {
             return;

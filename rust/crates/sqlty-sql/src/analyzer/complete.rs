@@ -73,7 +73,6 @@ pub struct Completions {
 /// typed by one analysis of the statement before the clause. Then the keywords and clause
 /// skeletons that fit there. In a string compared with a column or written to it, the
 /// strings the column holds, and nothing else; nothing completes in a comment.
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn complete(
     query: &str,
     cursor: usize,
@@ -263,7 +262,6 @@ fn relation_candidate(
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn finish_ranked(
     ranked: Vec<Candidate>,
     candidates: Vec<Candidate>,

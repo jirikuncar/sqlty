@@ -196,7 +196,6 @@ pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
 }
 
 impl<'a> Check<'a> {
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(crate) fn new(
         source: &'a Arc<Source>,
         settings: &'a Settings<'a>,
@@ -677,7 +676,6 @@ struct Structural<'a> {
 }
 
 impl Structural<'_> {
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn diagnostics(
         &self,
         type_name: &str,
@@ -799,7 +797,6 @@ impl Structural<'_> {
         found
     }
 
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn type_mismatch(
         &self,
         type_name: &str,

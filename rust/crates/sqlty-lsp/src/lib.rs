@@ -237,7 +237,6 @@ impl Shared {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn request(&self, request: Request, jobs: &mpsc::Sender<Job>) {
         match request.method.as_str() {
             CodeActionRequest::METHOD => self.code_action(request, jobs),

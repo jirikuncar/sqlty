@@ -26,7 +26,6 @@ fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
 }
 
 impl<'a> Analyzer<'a> {
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();

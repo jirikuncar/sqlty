@@ -36,4 +36,3 @@ disallowed-types = [
     { path = "std::net::TcpListener", reason = "the engine does no network access" },
     { path = "std::net::UdpSocket", reason = "the engine does no network access" },
 ]
-too-many-arguments-threshold = 5

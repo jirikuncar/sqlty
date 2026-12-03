@@ -149,7 +149,6 @@ fn wanted(call: &ExprCall) -> bool {
 /// modules of `helpers`, by line, their arguments typed by `types`, asked only when the
 /// module has some. A query built in a way that is not modelled (see [`compose`]) is left
 /// unchecked.
-#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn helper_calls_in<'a, 't>(
     facts: &ModuleFacts<'a>,
     helpers: Option<&'a HelperIndex>,

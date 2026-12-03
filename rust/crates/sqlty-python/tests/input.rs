@@ -4,7 +4,6 @@
 use sqlty_python::input::rejected;
 
 #[test]
-#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn accepted() {
     let cases = [
         (

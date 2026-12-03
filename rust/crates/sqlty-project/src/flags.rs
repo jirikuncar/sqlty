@@ -54,7 +54,6 @@ pub(crate) struct Loaded {
 impl Flags {
     /// The flags of a command line in `cwd`: `config_file` is loaded, `assignments` (`-c`)
     /// merged and validated, `severities` checked against the rules.
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub fn new(
         cwd: &Path,
         config_file: Option<&Path>,

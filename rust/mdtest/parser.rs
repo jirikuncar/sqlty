@@ -251,7 +251,6 @@ fn closing_fence(lines: &[&str], start: usize, indent: &str, marker: &str) -> Op
     })
 }
 
-#[allow(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn add_block(
     section: &mut Section,
     lang: &str,

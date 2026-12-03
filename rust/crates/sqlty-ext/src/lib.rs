@@ -601,7 +601,6 @@ fn returns_rows(py: Python<'_>, sql: &str, dialect: DialectArg) -> bool {
 ///     ValueError: unsupported import_style
 #[pyfunction]
 #[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, keep_lines = false))]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn rewrite_source(
     py: Python<'_>,
     source: &str,
@@ -628,7 +627,6 @@ fn rewrite_source(
 ///     ValueError: unsupported import_style
 #[pyfunction]
 #[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, closed = false))]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn add_param_types(
     py: Python<'_>,
     source: &str,
@@ -652,7 +650,6 @@ fn add_param_types(
 ///     ValueError: unsupported import_style
 #[pyfunction]
 #[pyo3(signature = (source, *, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn add_json_types(
     py: Python<'_>,
     source: &str,
@@ -1031,7 +1028,6 @@ type SiteTuple = (
 /// not parse.
 #[pyfunction]
 #[pyo3(signature = (source, *, version, index = None, name = None, module = None, variants = None))]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn module_calls(
     py: Python<'_>,
     source: &str,
@@ -1117,7 +1113,6 @@ fn check_source(
 ///     ValueError: unknown `query_format`, or `rules` names an unknown rule or severity
 #[pyfunction]
 #[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, rules = None, query_format = "auto", name = ""))]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check_queries(
     py: Python<'_>,
     source: &str,
@@ -1588,7 +1583,6 @@ struct ModuleChecker<'a> {
 }
 
 impl ModuleChecker<'_> {
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn check(
         &self,
         source: &str,
@@ -1957,7 +1951,6 @@ fn complete_source(
     clippy::needless_pass_by_value,
     reason = "PyO3 extracts a Vec, not a slice"
 )]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn hover_source(
     py: Python<'_>,
     source: &str,
@@ -1992,7 +1985,6 @@ type HighlightOut = (usize, usize, &'static str, Vec<&'static str>);
     clippy::needless_pass_by_value,
     reason = "PyO3 extracts a Vec, not a slice"
 )]
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn highlight_source(
     py: Python<'_>,
     source: &str,

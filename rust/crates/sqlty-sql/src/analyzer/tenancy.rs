@@ -539,7 +539,6 @@ impl Analyzer<'_> {
         self.check_tenant_values(name, &short, &tenant_columns, (&columns, &rows), &column);
     }
 
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn check_tenant_values(
         &self,
         name: &ObjectName,
@@ -581,7 +580,6 @@ impl Analyzer<'_> {
         });
     }
 
-    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn check_tenant_assignments(
         &self,
         name: &ObjectName,

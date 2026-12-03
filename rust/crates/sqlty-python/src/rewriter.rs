@@ -81,7 +81,6 @@ pub(crate) fn type_modules(options: &Options) -> Vec<String> {
         .collect()
 }
 
-#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub(crate) fn with_wrapper_imports(
     result: String,
     scan: &Scan,

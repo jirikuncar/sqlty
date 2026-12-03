@@ -197,7 +197,6 @@ impl<'a> Analyzer<'a> {
         )
     }
 
-    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn expr_typed(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
         let _at = self.diag.enabled().then(|| self.diag.at(name_span(expr)));
         match expr {
