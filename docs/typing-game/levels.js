@@ -65,12 +65,12 @@ SELECT COUNT(*) FROM orders WHERE user_id = %(user_id)s""")\n`,
   },
   {
     language: "python",
-    title: "The dashboard wants a zero",
-    task: "COALESCE replaces the NULL from SUM. What type is left?",
-    code: `${PY}spent = SQL[tuple[▢]]("""--sql
-SELECT COALESCE(SUM(total), 0) FROM orders WHERE user_id = %(user_id)s""")\n`,
-    answers: ["Decimal"],
-    lesson: "COALESCE returns its first argument that is not NULL, and the literal `0` never is. The result stays `numeric`: PostgreSQL converts the `0` to the type of the SUM.",
+    title: "Marketing prints the envelopes",
+    task: "`name` is `NOT NULL`, `email` is not. What is the label?",
+    code: `${PY}labels = SQL[tuple[▢]]("""--sql
+SELECT name || ' <' || email || '>' FROM users""")\n`,
+    answers: ["str | None"],
+    lesson: "`||` returns NULL when either side is NULL, so one missing email blanks the whole label, name included. `concat()` skips NULL arguments and returns a `str`.",
   },
   {
     language: "python",
@@ -126,17 +126,18 @@ export const placed = () =>
   },
   {
     language: "typescript",
-    title: "Finance wants totals in the browser",
-    task: "What does postgres.js hand you for a `numeric(10, 2)`?",
+    title: "The order page loads JSON",
+    task: "`id` is a `bigint` and `total` a `numeric`. What are they inside JSON?",
     code: `import postgres from "postgres";
 
 const sql = postgres();
 
-export const totals = () =>
-  sql<{ id: string; total: ▢ }[]>\`SELECT id, total FROM orders\`;
+export const cards = () =>
+  sql<{ card: { id: ▢; total: ▢ } }[]>\`
+    SELECT json_build_object('id', id, 'total', total) AS card FROM orders\`;
 `,
-    answers: ["string"],
-    lesson: "A JavaScript number cannot hold every decimal value exactly, so postgres.js returns a `numeric` as a string, and no digit is lost.",
+    answers: ["number", "number"],
+    lesson: "Inside JSON, PostgreSQL writes `bigint` and `numeric` as JSON numbers, and postgres.js parses JSON with `JSON.parse`. So both are a `number` here, unlike the strings of plain `bigint` and `numeric` columns, and a very large or precise value can lose digits.",
   },
   {
     language: "typescript",
