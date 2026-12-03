@@ -28,6 +28,7 @@ ruff_python_parser = "=0.0.23"
 ruff_unicode_names2 = "=0.0.23"
 ruff_text_size = "=0.0.23"
 sqlty-rules = { path = "crates/sqlty-rules" }
+sqlty-config = { path = "crates/sqlty-config" }
 sqlty-sql = { path = "crates/sqlty-sql" }
 sqlty-python = { path = "crates/sqlty-python" }
 sqlty-lsp = { path = "crates/sqlty-lsp" }
