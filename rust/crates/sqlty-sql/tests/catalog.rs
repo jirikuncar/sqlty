@@ -1,5 +1,6 @@
-//! What a loaded schema holds, read through `analyze_select` and `load_schema_with_skipped`:
-//! the columns of tables and views after the statements that change them, in any order.
+//! What a loaded schema holds, read through `analyze_select`, `analyze_with_diagnostics` and
+//! `load_schema_with_skipped`: the columns of tables and views after the statements that
+//! change them, in any order, their keys and the entities they hold, and the system relations.
 
 use sqlty_sql::analyzer::{
     analyze_select, analyze_with_diagnostics, infer_type, load_schema_with_skipped, Column,
@@ -451,4 +452,188 @@ fn a_function_changed_before_a_type_is_resolved_in_the_rebuild() {
 fn a_view_waiting_with_a_table_is_read_after_it() {
     let c = pg("CREATE TABLE a (LIKE nope); CREATE VIEW v AS SELECT 1 AS x FROM nope2;");
     assert_eq!(cols(&c, "v"), ["x:?"]);
+}
+
+fn entities(schema: &Schema, dialect: &str, sql: &str) -> Vec<String> {
+    analyze_with_diagnostics(sql, dialect, Some(schema))
+        .1
+        .into_iter()
+        .filter(|d| d.rule == Rule::EntityMismatch)
+        .map(|d| d.message)
+        .collect()
+}
+
+fn keyed(schema: &Schema, dialect: &str, columns: &[&str]) -> Vec<String> {
+    columns
+        .iter()
+        .filter(|c| {
+            !entities(
+                schema,
+                dialect,
+                &format!("SELECT 1 FROM t, o WHERE t.{c} = o.id"),
+            )
+            .is_empty()
+        })
+        .map(|c| (*c).to_string())
+        .collect()
+}
+
+#[test]
+fn unique_keys_follow_constraints_indexes_and_drops() {
+    let c = pg("CREATE TABLE o (id int PRIMARY KEY);
+        CREATE TABLE t (a int PRIMARY KEY, b int UNIQUE, c int, d int, e int,
+            CONSTRAINT t_cd UNIQUE (c, d));
+        CREATE UNIQUE INDEX t_e ON t (e); CREATE UNIQUE INDEX t_lower ON t (lower(e::text));
+        CREATE UNIQUE INDEX t_partial ON t (c) WHERE d > 0;
+        ALTER TABLE t DROP CONSTRAINT t_cd; ALTER TABLE t ADD UNIQUE (d);
+        ALTER TABLE t RENAME COLUMN e TO f;");
+    assert_eq!(
+        keyed(&c, "postgres", &["a", "b", "c", "d", "f"]),
+        ["a", "b", "d", "f"]
+    );
+    let c = pg("CREATE TABLE o (id int PRIMARY KEY);
+        CREATE TABLE t (a int); CREATE UNIQUE INDEX t_a ON t (a); DROP INDEX t_a;");
+    assert!(keyed(&c, "postgres", &["a"]).is_empty());
+    let c = load(
+        "CREATE TABLE o (id INTEGER PRIMARY KEY); CREATE TABLE u (x TEXT, y TEXT, n INT);
+        CREATE TABLE t (a TEXT, b TEXT, c TEXT, PRIMARY KEY (a, b));",
+        "sqlite",
+    );
+    assert_eq!(keyed(&c, "sqlite", &["a", "b", "c"]), ["a", "b"]);
+    let unproven = |sql: &str| {
+        analyze_with_diagnostics(sql, "sqlite", Some(&c))
+            .1
+            .iter()
+            .any(|d| d.rule == Rule::UnprovenJoin)
+    };
+    assert!(unproven("SELECT SUM(u.n) FROM t JOIN u ON t.a = u.x"));
+    assert!(!unproven(
+        "SELECT SUM(u.n) FROM t JOIN u ON t.a = u.x AND t.b = u.y"
+    ));
+    let c = load(
+        "CREATE TABLE o (id INT PRIMARY KEY); CREATE TABLE t (a INT, b INT, UNIQUE KEY t_a (a));",
+        "mysql",
+    );
+    assert_eq!(keyed(&c, "mysql", &["a", "b"]), ["a"]);
+}
+
+#[test]
+fn entities_follow_foreign_keys_to_a_key() {
+    let c = pg("CREATE TABLE a (id int PRIMARY KEY, note int);
+        CREATE TABLE b (id int PRIMARY KEY REFERENCES a, a_id int REFERENCES a (id));
+        CREATE TABLE c (b_id int REFERENCES b);
+        CREATE TABLE x (id int PRIMARY KEY, y_id int UNIQUE);
+        CREATE TABLE y (id int PRIMARY KEY, x_id int UNIQUE REFERENCES x (y_id));
+        ALTER TABLE x ADD FOREIGN KEY (y_id) REFERENCES y (x_id);");
+    let found = |sql: &str| entities(&c, "postgres", sql);
+    assert_eq!(
+        found("SELECT 1 FROM c, x WHERE c.b_id = x.id"),
+        ["c.b_id holds a keys, x.id holds x keys"]
+    );
+    assert!(found("SELECT 1 FROM b, a WHERE b.a_id = a.id").is_empty());
+    assert!(found("SELECT 1 FROM c, b WHERE c.b_id = b.a_id").is_empty());
+    assert!(
+        found("SELECT 1 FROM a, x WHERE a.note = x.id").is_empty(),
+        "a column outside a key holds no entity"
+    );
+    assert!(
+        found("SELECT 1 FROM x, a WHERE x.y_id = a.id").is_empty(),
+        "a cycle has no root"
+    );
+}
+
+#[test]
+fn a_dropped_named_key_leaves_the_others() {
+    let c = pg("CREATE TABLE p (id int PRIMARY KEY);
+        CREATE TABLE q (id int PRIMARY KEY);
+        CREATE TABLE c (pid int,
+            CONSTRAINT k FOREIGN KEY (pid) REFERENCES p (id),
+            CONSTRAINT k2 FOREIGN KEY (pid) REFERENCES p (id));
+        ALTER TABLE c DROP CONSTRAINT k;
+        CREATE VIEW v AS SELECT id FROM p;
+        CREATE TABLE r (vid int REFERENCES v (id));");
+    let found = |sql: &str| entities(&c, "postgres", sql);
+    assert_eq!(
+        found("SELECT 1 FROM c, q WHERE c.pid = q.id"),
+        ["c.pid holds p keys, q.id holds q keys"]
+    );
+    assert!(found("SELECT 1 FROM v, q WHERE v.id = q.id").is_empty());
+    assert!(found("SELECT 1 FROM r, q WHERE r.vid = q.id").is_empty());
+}
+
+#[test]
+fn unmodelled_system_relations_are_read_as_unknown_columns() {
+    let c = pg("CREATE TABLE pg_orders (id int);");
+    let read = |name: &str| {
+        let sql = format!("SELECT * FROM {name}");
+        let (_, found) = analyze_with_diagnostics(&sql, "postgres", Some(&c));
+        found.first().map(|d| d.rule)
+    };
+    assert_eq!(read("pg_orders"), None);
+    assert_eq!(read("pg_class"), None);
+    assert_eq!(read("pg_trigger"), Some(Rule::UnsupportedSyntax));
+    assert_eq!(
+        read("information_schema.sequences"),
+        Some(Rule::UnsupportedSyntax)
+    );
+    assert_eq!(read("users"), Some(Rule::UnknownTable));
+}
+
+#[test]
+fn common_types_have_the_same_sql_type_in_every_dialect() {
+    let cases = [
+        ("INTEGER", "INT"),
+        ("INT", "INT"),
+        ("INT4", "INT"),
+        ("BIGINT", "BIGINT"),
+        ("SMALLINT", "SMALLINT"),
+        ("TEXT", "TEXT"),
+        ("BOOLEAN", "BOOLEAN"),
+        ("BOOL", "BOOLEAN"),
+        ("UUID", "UUID"),
+        ("DATE", "DATE"),
+        ("BYTEA", "VARBINARY"),
+        ("JSON", "JSON"),
+        ("JSONB", "JSONB"),
+        ("REAL", "FLOAT"),
+        ("DOUBLE PRECISION", "DOUBLE"),
+        ("VARCHAR", "VARCHAR"),
+        ("CHAR", "CHAR"),
+        ("VARCHAR(20)", "VARCHAR(20)"),
+        ("TIMESTAMP", "TIMESTAMP"),
+    ];
+    for dialect in [
+        "postgres",
+        "mysql",
+        "sqlite",
+        "duckdb",
+        "clickhouse",
+        "bigquery",
+    ] {
+        for (sql, expected) in cases {
+            let schema = load(&format!("CREATE TABLE t (a {sql})"), dialect);
+            let typed = columns(&schema, dialect, "t").and_then(|c| c[0].sql_type.clone());
+            let want = match (dialect, sql) {
+                ("mysql", "TIMESTAMP") => Some("TIMESTAMPTZ"),
+                ("mysql", "REAL") => Some("DOUBLE"),
+                _ => Some(expected),
+            };
+            assert_eq!(typed.as_deref(), want, "{sql} in {dialect}");
+        }
+    }
+    for (dialect, array) in [
+        ("postgres", "TEXT[]"),
+        ("sqlite", "TEXT[]"),
+        ("duckdb", "TEXT[]"),
+        ("clickhouse", "Array(String)"),
+        ("bigquery", "ARRAY<STRING>"),
+    ] {
+        let schema = load(&format!("CREATE TABLE t (a {array})"), dialect);
+        let typed = columns(&schema, dialect, "t").and_then(|c| c[0].sql_type.clone());
+        assert_eq!(
+            typed.as_deref(),
+            Some("ARRAY<TEXT>"),
+            "{array} in {dialect}"
+        );
+    }
 }
