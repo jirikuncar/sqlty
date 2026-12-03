@@ -92,6 +92,16 @@ b = SQL("--sql\nSELECT $2::int, $6::int, $2::int")
 c = SQL("--sql\nSELECT $2::int, $1::int")
 ```
 
+A `$n` in a function body is the function's argument, and `PREPARE` declares its parameters:
+
+```python
+from sqlty import SQL
+
+# error:
+a = SQL("--sql\nCREATE FUNCTION f(a int, b int) RETURNS int LANGUAGE sql RETURN $2")
+b = SQL("--sql\nPREPARE p(int, int) AS SELECT $2")
+```
+
 ## SQLite
 
 Only PostgreSQL judges the types of results: SQLite converts them. `SELECT *` with no `FROM`

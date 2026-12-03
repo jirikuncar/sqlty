@@ -449,7 +449,7 @@ impl Parsed {
                 });
             }
         }
-        if let Some(message) = skipped(&self.placeholders, self.dialect) {
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
         let mut found = analyzer.diag.located();
@@ -710,7 +710,7 @@ pub(super) fn params_of(
             )
         }
     };
-    if skipped(placeholders, dialect).is_some() {
+    if skipped(stmt, placeholders, dialect).is_some() {
         return None;
     }
     Some(params_in(

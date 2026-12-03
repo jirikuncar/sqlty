@@ -273,8 +273,16 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
     })
 }
 
-pub(super) fn skipped(placeholders: &[(Location, String)], dialect: SqlDialect) -> Option<String> {
-    if !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
+pub(super) fn skipped(
+    stmt: &Statement,
+    placeholders: &[(Location, String)],
+    dialect: SqlDialect,
+) -> Option<String> {
+    let parameterized = matches!(
+        stmt,
+        Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
+    );
+    if !parameterized || !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
         return None;
     }
     let mut used: Vec<usize> = placeholders
@@ -283,20 +291,25 @@ pub(super) fn skipped(placeholders: &[(Location, String)], dialect: SqlDialect) 
         .collect();
     used.sort_unstable();
     used.dedup();
-    let mut ranges = Vec::new();
     let mut next = 1;
+    let mut gaps = Vec::new();
     for n in used {
-        match n - next {
-            0 => {}
-            1 => ranges.push(format!("${next}")),
-            _ => ranges.push(format!("${next}-${}", n - 1)),
+        if n > next {
+            gaps.push((next, n - 1));
         }
         next = n + 1;
     }
-    match ranges.as_slice() {
+    let text = |&(from, to): &(usize, usize)| match from == to {
+        true => format!("${from}"),
+        false => format!("${from}-${to}"),
+    };
+    match gaps.as_slice() {
         [] => None,
-        [one] if !one.contains('-') => Some(format!("query skips parameter {one}")),
-        _ => Some(format!("query skips parameters {}", ranges.join(", "))),
+        [(from, to)] if from == to => Some(format!("query skips parameter ${from}")),
+        _ => {
+            let gaps: Vec<String> = gaps.iter().map(text).collect();
+            Some(format!("query skips parameters {}", gaps.join(", ")))
+        }
     }
 }
 
