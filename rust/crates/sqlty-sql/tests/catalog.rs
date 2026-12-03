@@ -1055,3 +1055,47 @@ fn a_count_of_non_nulls_reads_either_way_round() {
         assert_eq!(not_null(&found), [alone, together], "{check}");
     }
 }
+
+#[test]
+fn alter_and_drop_read_past_if_exists_only_and_materialized() {
+    let c = pg("CREATE SCHEMA app; CREATE TABLE app.\"Users\" (id int);
+        CREATE TABLE app.t (id int);
+        ALTER TABLE IF EXISTS ONLY app.\"Users\" OWNER TO me;
+        ALTER TABLE IF EXISTS ONLY app.t SET SCHEMA other;
+        CREATE MATERIALIZED VIEW v AS SELECT 1 AS n;
+        DROP MATERIALIZED VIEW IF EXISTS v CASCADE;");
+    assert_eq!(spelled(&table(&c, "app.\"Users\"").unwrap()), ["id:INT"]);
+    assert!(table(&c, "app.t").is_none());
+    assert!(!defines(&c, "v"));
+}
+
+#[test]
+fn rarer_create_statements() {
+    let c = pg("CREATE TABLE parent (k int) PARTITION BY LIST (k);
+        CREATE TABLE p PARTITION OF parent DEFAULT;
+        CREATE OR REPLACE;
+        CREATE SCHEMA s;
+        CREATE FUNCTION IF NOT EXISTS s.f() RETURNS int LANGUAGE sql AS 'select 1';");
+    assert_eq!(cols(&c, "p"), ["k:INT"]);
+    assert_eq!(
+        analyze_select("SELECT s.f()", "postgres", Some(&c)).unwrap()[0].python_type,
+        None
+    );
+    let c = load(
+        "CREATE VIRTUAL TABLE v USING fts5(a(b), c);
+        CREATE TABLE t (a int NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS x BEFORE INSERT ON t FOR EACH ROW BEGIN END;",
+        "sqlite",
+    );
+    assert_eq!(spelled(&columns(&c, "sqlite", "v").unwrap()), ["a:", "c:"]);
+    let c = load(
+        "CREATE TABLE t (a int NOT NULL, b int);
+        CREATE TRIGGER IF NOT EXISTS x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1;",
+        "mysql",
+    );
+    let (_, diagnostics) =
+        analyze_with_diagnostics("INSERT INTO t (b) VALUES (1)", "mysql", Some(&c));
+    assert!(diagnostics
+        .iter()
+        .all(|d| d.rule != Rule::InsertMissingColumn));
+}
