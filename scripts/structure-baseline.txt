@@ -121,10 +121,6 @@ sqlty-sql: catalog -> catalog/policies: catalog/policies/impl#[Policy]session_co
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/Resolved#
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/Resolver#
 sqlty-sql: catalog -> catalog/resolve: catalog/resolve/impl#[`Resolver<'a>`]resolve().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]change_table().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]forget_view_values().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]set_relation().
-sqlty-sql: catalog/alter -> catalog/loader: catalog/loader/impl#[Loader]taint().
 sqlty-sql: catalog/column_index -> catalog/index: catalog/index/Columns#
 sqlty-sql: catalog/column_index -> catalog/index: catalog/index/NameIndex#
 sqlty-sql: catalog/column_index -> catalog/index: catalog/index/NameRef#
