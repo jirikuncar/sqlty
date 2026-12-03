@@ -8,10 +8,11 @@ use ruff_python_ast::{
 use ruff_python_parser::parse_expression;
 use ruff_text_size::Ranged;
 
-use crate::arg_types::{ArgTypes, SourceTypes};
+use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
-use crate::module::Imports;
+use crate::imports::Imports;
 use crate::scopes::{Lines, Scan, Scope};
+use crate::source_types::SourceTypes;
 
 /// A t-string as the query and parameter types psycopg receives for it.
 #[derive(Debug, Clone, PartialEq, Eq)]

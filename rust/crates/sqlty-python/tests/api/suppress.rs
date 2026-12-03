@@ -76,10 +76,13 @@ fn sql_comments_suppress_on_their_line() {
     assert_eq!(&text[found[1].span.0..found[1].span.1], "--sqlty:ignore");
     assert!(sql_ignores("SELECT 1", &[]).is_empty());
     let unclosed = sql_ignores("-- sqlty: ignore[x\r-- sqlty: ignore[y]\n", &[]);
-    assert_eq!(lines_and_rules(&unclosed), [(1, None)]);
+    assert_eq!(
+        lines_and_rules(&unclosed),
+        [(1, None), (2, Some(vec!["y"]))]
+    );
 
     let rules = only(&[Rule::SelectStar, Rule::UnusedIgnore]);
-    let kept = apply_sql(&found, vec![diag(Rule::SelectStar, 4, 0..1)], &rules);
+    let kept = apply_sql(&found, vec![diag(Rule::SelectStar, 5, 0..1)], &rules);
     let messages: Vec<_> = kept.iter().map(|found| found.message.as_str()).collect();
     assert_eq!(
         messages,
@@ -129,10 +132,14 @@ fn a_sql_comment_alone_on_its_line_covers_the_next_statement() {
         [(1, 2), (3, 3)]
     );
     assert_eq!(covers("-- sqlty: ignore\rSELECT 1;\nSELECT 2;"), [(1, 2)]);
-    assert_eq!(covers("SELECT 1;\r-- sqlty: ignore\nSELECT 2;"), [(1, 1)]);
+    assert_eq!(covers("SELECT 1;\r-- sqlty: ignore\nSELECT 2;"), [(2, 3)]);
     assert_eq!(
         covers("SELECT 1;\r\r-- sqlty: ignore[a]\nSELECT 2;"),
-        [(1, 1)]
+        [(3, 4)]
+    );
+    assert_eq!(
+        covers("-- name: a\n/* x\ry */\n-- sqlty: ignore[select-star]\nSELECT * FROM users;\n"),
+        [(4, 5)]
     );
     let many = "-- sqlty: ignore\n".repeat(1000) + "SELECT 1;";
     assert!(covers(&many).iter().all(|&(_, covered)| covered == 1001));

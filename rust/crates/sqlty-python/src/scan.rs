@@ -2,10 +2,13 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::Range;
 
-use crate::rewriter::{after_marker, decode_escapes, imports_of, sql_names, Import, LineIndex};
+use crate::import_lines::{imports_of, sql_names, Import};
+use crate::lines::Lines;
 use crate::rules::Rule;
+use crate::sql_marker::{after_marker, decode_escapes};
 use crate::template::template_content;
-use crate::tokens::{content, string_groups, tokenize, wrapper_calls, Call, Calls, Kind, Token};
+use crate::tokens::{tokenize, Kind, Token};
+use crate::wrappers::{content, is_template_token, string_groups, wrapper_calls, Call, Calls};
 
 pub(crate) struct Group {
     /// Indices into [`Scan::tokens`].
@@ -27,7 +30,7 @@ pub(crate) struct Scan<'s> {
     text: Cow<'s, str>,
     pub tokens: Vec<Token>,
     pub calls: Calls,
-    pub lines: LineIndex,
+    pub lines: Lines,
     /// The names sqlty's `SQL` is bound to (see [`sql_names`]).
     pub sql_names: Vec<String>,
     groups: OnceCell<Vec<Group>>,
@@ -45,7 +48,7 @@ impl<'s> Scan<'s> {
             Vec::new()
         };
         let calls = wrapper_calls(&text, &tokens, wrapper, &sql_names);
-        let lines = LineIndex::new(&text);
+        let lines = Lines::new(&text);
         Self {
             text,
             tokens,
@@ -96,7 +99,7 @@ impl<'s> Scan<'s> {
         let concatenated = plus(before) || plus(after);
         Group {
             concatenated,
-            line: self.lines.line_at(start),
+            line: self.lines.line(start),
             enclosing: self
                 .calls
                 .enclosing_index(start, self.tokens[tokens[0]].span.end),
@@ -129,7 +132,7 @@ impl<'s> Scan<'s> {
     pub(crate) fn is_template(&self, group: &[usize]) -> bool {
         group
             .iter()
-            .all(|&i| self.tokens[i].is_template(&self.text))
+            .all(|&i| is_template_token(&self.tokens[i], &self.text))
     }
 
     pub(crate) fn template_blocker(&self, group: &[usize]) -> Option<String> {
@@ -158,13 +161,7 @@ impl<'s> Scan<'s> {
             .calls
             .iter()
             .filter(|call| call.content(&self.text).is_some_and(|text| marked(&text)))
-            .map(|call| {
-                (
-                    self.lines.line_at(call.span.start),
-                    call.strings.clone(),
-                    true,
-                )
-            });
+            .map(|call| (self.lines.line(call.span.start), call.strings.clone(), true));
         groups.chain(calls).collect()
     }
 

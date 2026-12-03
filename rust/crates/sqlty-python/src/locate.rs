@@ -23,8 +23,9 @@ use std::ops::Range;
 use sqlty_sql::analyzer::{self, Completions, Definition, Hover, SchemaData, SignatureHelp};
 use sqlty_sql::highlight::{highlight, Highlight};
 
-use crate::rewriter::{after_marker, escapes, extract_string_content, ImportStyle};
+use crate::options::ImportStyle;
 use crate::scan::Scan;
+use crate::sql_marker::{after_marker, escapes, extract_string_content};
 
 const MARKER: &str = "--sql";
 

@@ -8,7 +8,7 @@ fn rarer_types() {
         module: "m".into(),
         supertype: Ty::Never,
     });
-    assert!(Ty::NewType(new.clone()).same(&Ty::NewType(new)));
+    assert!(Ty::NewType(Arc::clone(&new)).same(&Ty::NewType(new)));
     assert!(Ty::union([]).is_none());
     assert_eq!(
         Ty::literal([Lit::Bool(false)]).repr(),

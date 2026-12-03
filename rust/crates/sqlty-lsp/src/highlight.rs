@@ -9,7 +9,8 @@ use sqlty_sql::highlight::{highlight, Highlight};
 
 use crate::editor::LineIndex;
 use crate::features::moved;
-use crate::{CompletionContext, Document};
+use crate::model::CompletionContext;
+use crate::session::Document;
 
 pub(crate) fn tokens(
     document: &Document,

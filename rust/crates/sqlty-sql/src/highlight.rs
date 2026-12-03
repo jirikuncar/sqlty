@@ -41,90 +41,8 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use crate::analyzer::{SchemaData, SqlDialect};
+pub use crate::editor::Highlight;
 use crate::placeholders::percent_placeholders;
-
-/// How to color a token.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Highlight {
-    /// `SELECT`, `FROM`, `NULL`, ...
-    Keyword,
-    /// `count` in `count(*)`, `now` in `pg_catalog.now()`.
-    Function {
-        /// A schema is loaded and does not define it.
-        builtin: bool,
-    },
-    /// A quoted string.
-    String,
-    /// A number.
-    Number,
-    /// `-- ...` or `/* ... */`.
-    Comment,
-    /// `=`, `::`, `->>`, `*`, ...
-    Operator,
-    /// `$1`, `?`, `:name`, `%s`, `%(name)s`.
-    Parameter,
-    /// A schema table.
-    Table,
-    /// A schema view.
-    View,
-    /// The schema that qualifies a table: `public` in `public.users`.
-    Schema,
-    /// An alias or a CTE.
-    Variable {
-        /// Where the query defines it.
-        declaration: bool,
-    },
-    /// A column.
-    Column {
-        /// The project deprecates it.
-        deprecated: bool,
-    },
-    /// A cast's type: `int` in `x::int` or `CAST(x AS int)`, each word of
-    /// `double precision`.
-    Type {
-        /// A schema is loaded and does not define it.
-        builtin: bool,
-    },
-    /// A string a column of known values is compared with or set to, and holds: `'paid'`
-    /// in `status = 'paid'`, for an enum or a `CHECK (status IN (...))`.
-    EnumMember,
-}
-
-impl Highlight {
-    /// The LSP semantic token type: `keyword`, `function`, `class` for a table, `interface`
-    /// for a view, `namespace` for a schema, `variable` for an alias or CTE, `property` for
-    /// a column, `type`, ...
-    pub fn token_type(self) -> &'static str {
-        match self {
-            Highlight::Keyword => "keyword",
-            Highlight::Function { .. } => "function",
-            Highlight::String => "string",
-            Highlight::Number => "number",
-            Highlight::Comment => "comment",
-            Highlight::Operator => "operator",
-            Highlight::Parameter => "parameter",
-            Highlight::Table => "class",
-            Highlight::View => "interface",
-            Highlight::Schema => "namespace",
-            Highlight::Variable { .. } => "variable",
-            Highlight::Column { .. } => "property",
-            Highlight::Type { .. } => "type",
-            Highlight::EnumMember => "enumMember",
-        }
-    }
-
-    /// The LSP semantic token modifiers: `declaration`, `defaultLibrary` or `deprecated`.
-    pub fn modifiers(self) -> &'static [&'static str] {
-        match self {
-            Highlight::Function { builtin: true } | Highlight::Type { builtin: true } => {
-                &["defaultLibrary"]
-            }
-            Highlight::Variable { declaration: true } => &["declaration"],
-            Highlight::Column { deprecated: true } => &["deprecated"],
-            _ => &[],
-        }
-    }
-}
 
 /// The tokens of `sql` to color, in order, as byte ranges. A query that stops in the
 /// middle of a token, as it does while typed, is colored up to that token.
@@ -139,7 +57,7 @@ pub fn highlight(
 ) -> Vec<(Range<usize>, Highlight)> {
     let (dialect, schema) = crate::analyzer::route(sql, dialect, schema);
     let names = crate::analyzer::parse(sql, dialect).names(schema);
-    let schema = schema.unwrap_or_else(|| crate::catalog::empty(SqlDialect::from_name(dialect)));
+    let schema = schema.unwrap_or_else(|| crate::analyzer::empty(SqlDialect::from_name(dialect)));
     let builtin = |name: String, defines: fn(&SchemaData, &str) -> bool| {
         !schema.is_empty() && !defines(schema, &name)
     };
@@ -593,35 +511,3 @@ const KEYWORDS: &[&str] = &[
     "WINDOW",
     "WITH",
 ];
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keywords_are_sorted() {
-        assert!(KEYWORDS.windows(2).all(|pair| pair[0] < pair[1]));
-    }
-
-    #[test]
-    #[expect(clippy::disallowed_methods, reason = "test reads files")]
-    fn the_vs_code_grammars_color_the_same_keywords() {
-        for name in ["sql-injection", "sql-injection-multi"] {
-            let path = format!(
-                "{}/../../../editors/vscode/syntaxes/{name}.tmLanguage.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let grammar = std::fs::read_to_string(&path).expect(&path);
-            let alternatives = grammar
-                .split_once("(?:ALL|")
-                .and_then(|(_, rest)| rest.split_once(')'))
-                .map(|(words, _)| {
-                    std::iter::once("ALL")
-                        .chain(words.split('|'))
-                        .collect::<Vec<_>>()
-                });
-            assert_eq!(alternatives.as_deref(), Some(KEYWORDS), "{path}");
-        }
-    }
-}

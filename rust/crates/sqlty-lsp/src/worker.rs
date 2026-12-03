@@ -6,7 +6,9 @@ use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
 use crate::editor::{diff, LineIndex};
-use crate::{highlight, Job, Settings, Shared, Workspace, FORMAT, REWRITE, STRIP};
+use crate::model::Workspace;
+use crate::session::{Job, Settings, Shared};
+use crate::{highlight, FORMAT, REWRITE, STRIP};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
@@ -148,7 +150,7 @@ where
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };
-    let diagnostics = if crate::SCRIPTS.contains(&language.as_str()) {
+    let diagnostics = if crate::session::SCRIPTS.contains(&language.as_str()) {
         Vec::new()
     } else {
         match workspace.check(&path, &text) {

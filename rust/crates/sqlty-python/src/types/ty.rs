@@ -31,7 +31,7 @@ impl std::fmt::Debug for Class {
 impl Class {
     /// `type(name, bases, {"__module__": module})`; `None` where that raises `TypeError`.
     pub fn new(name: &str, module: &str, bases: &[Arc<Class>]) -> Option<Arc<Class>> {
-        let object = [builtins().object.clone()];
+        let object = [Arc::clone(&builtins().object)];
         let bases = if bases.is_empty() { &object } else { bases };
         let mut winner: Option<Arc<Class>> = None;
         for (index, base) in bases.iter().enumerate() {
@@ -77,8 +77,8 @@ impl Class {
 fn solid(class: &Arc<Class>) -> Option<Arc<Class>> {
     match &class.layout {
         Layout::Object => None,
-        Layout::Own => Some(class.clone()),
-        Layout::Of(base) => Some(base.clone()),
+        Layout::Own => Some(Arc::clone(class)),
+        Layout::Of(base) => Some(Arc::clone(base)),
     }
 }
 
@@ -86,7 +86,7 @@ fn linearize(bases: &[Arc<Class>]) -> Option<Vec<Arc<Class>>> {
     let mut sequences: Vec<Vec<Arc<Class>>> = bases
         .iter()
         .map(|base| {
-            let mut sequence = vec![base.clone()];
+            let mut sequence = vec![Arc::clone(base)];
             sequence.extend(base.mro.iter().cloned());
             sequence
         })
@@ -103,7 +103,7 @@ fn linearize(bases: &[Arc<Class>]) -> Option<Vec<Arc<Class>>> {
                 .iter()
                 .any(|s| s[1..].iter().any(|c| Arc::ptr_eq(c, candidate)))
         })?;
-        let head = head.clone();
+        let head = Arc::clone(head);
         for sequence in &mut sequences {
             if Arc::ptr_eq(&sequence[0], &head) {
                 sequence.remove(0);
@@ -160,7 +160,7 @@ pub fn builtins() -> &'static Builtins {
         let own = |name: &str, module: &str| Class::real(name, module, true, &[&object]);
         let sealed = |name: &str, bases: &[Arc<Class>]| {
             let mut mro = bases.to_vec();
-            mro.push(object.clone());
+            mro.push(Arc::clone(&object));
             Arc::new(Class {
                 name: name.to_string(),
                 module: "builtins".to_string(),
@@ -302,11 +302,11 @@ impl std::fmt::Debug for Ty {
 
 impl Ty {
     pub fn any() -> Ty {
-        Ty::Class(builtins().any.clone())
+        Ty::Class(Arc::clone(&builtins().any))
     }
 
     pub fn none() -> Ty {
-        Ty::Class(builtins().none.clone())
+        Ty::Class(Arc::clone(&builtins().none))
     }
 
     pub fn is(&self, class: &Arc<Class>) -> bool {
@@ -445,7 +445,7 @@ impl Ty {
             Ty::Union(members) => {
                 Ty::union(members.iter().map(Ty::erase)).unwrap_or_else(|| tp.clone())
             }
-            Ty::Generic(origin, _) => Ty::Class(origin.clone()),
+            Ty::Generic(origin, _) => Ty::Class(Arc::clone(origin)),
             other => other.clone(),
         }
     }
@@ -590,7 +590,7 @@ pub fn consistent(src: Option<&Ty>, dst: Option<&Ty>) -> Option<bool> {
 pub fn column_type(python_type: &str) -> Option<Ty> {
     let b = builtins();
     if python_type.starts_with("list[") {
-        return Some(Ty::Class(b.list.clone()));
+        return Some(Ty::Class(Arc::clone(&b.list)));
     }
     let members: Option<Vec<Ty>> = python_type
         .split(" | ")

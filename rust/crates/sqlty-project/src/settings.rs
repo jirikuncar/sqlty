@@ -13,8 +13,8 @@ use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
 use toml::{Table, Value};
 
+use crate::files::Shared;
 use crate::flags::{Flags, Loaded};
-use crate::Shared;
 
 /// `max-query-variants` when `preview` is on and it is not set.
 pub const MAX_QUERY_VARIANTS: usize = 64;
@@ -152,7 +152,7 @@ impl Schemas {
                 None => groups.push((dialect, types, vec![text])),
             }
         }
-        let loaded: Vec<_> = crate::workspace::pool().install(|| {
+        let loaded: Vec<_> = crate::pool::pool().install(|| {
             groups
                 .par_iter()
                 .map(|(dialect, types, texts)| {

@@ -21,6 +21,9 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
+/// Checking a module with the SQL linter wired in, then applying its ignore comments.
+pub mod pipeline;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;

@@ -2,7 +2,10 @@ use std::borrow::Cow;
 
 use super::dialect::SqlDialect;
 use super::preprocess::quoted_end;
-use super::star_expand::is_word;
+
+pub(super) fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
+}
 
 pub(super) type Edit = (usize, usize, String);
 
