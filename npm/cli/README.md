@@ -18,4 +18,7 @@ npx @sqlty/cli rewrite   # wrap query strings as SQL[T](...) with their row type
 npx @sqlty/cli server    # the language server, for editors
 ```
 
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
+
 Documentation: <https://sqlty.kuncar.dev/>
