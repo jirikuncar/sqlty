@@ -19,7 +19,7 @@ use super::names::alias_name;
 use super::naming;
 use super::params::{conflicts, params_of, repeats_param, Numbers, Param};
 use super::preprocess::{parse_input_renumbered, parse_query, too_deep, Renumbered, MAX_DEPTH};
-use super::query::{Analyzer, Column, CteMemo, TypedCtes};
+use super::query::{Analyzer, Column, Memo, Resolved};
 use super::star_expand::statement_stars;
 use super::{Schema, SchemaData, SkippedObject, ANY};
 
@@ -271,7 +271,7 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
         input,
         stmts,
         placeholders,
-        ctes: RefCell::default(),
+        resolved: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
@@ -283,7 +283,7 @@ pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     placeholders: Vec<(Location, String)>,
-    ctes: RefCell<Option<(SchemaData, TypedCtes)>>,
+    resolved: RefCell<Option<(SchemaData, Rc<Resolved>)>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -427,8 +427,8 @@ impl Parsed {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        analyzer.ctes = (analyzer.source.is_none() && self.top_with())
-            .then(|| CteMemo::Record(self.typed_ctes(schema)));
+        analyzer.memo = (analyzer.source.is_none() && self.is_query())
+            .then(|| Memo::Record(self.resolved(schema)));
         let Ok(mut columns) = analyzer.statement_columns(stmt);
         for column in columns.iter_mut().flatten().filter(|column| column.null) {
             column.python_type = Some("None".to_string());
@@ -609,21 +609,19 @@ impl Parsed {
         Some(stars)
     }
 
-    fn typed_ctes(&self, schema: &SchemaData) -> TypedCtes {
-        let mut ctes = self.ctes.borrow_mut();
-        match &*ctes {
-            Some((typed, slot)) if typed.is(schema) => Rc::clone(slot),
-            _ => Rc::clone(&ctes.insert((schema.clone(), TypedCtes::default())).1),
-        }
+    fn resolved(&self, schema: &SchemaData) -> Rc<Resolved> {
+        let resolved = Rc::<Resolved>::default();
+        *self.resolved.borrow_mut() = Some((schema.clone(), Rc::clone(&resolved)));
+        resolved
     }
 
-    pub(super) fn replay_ctes(&self, schema: &SchemaData) -> Option<CteMemo> {
-        let typed = self.top_with().then(|| self.typed_ctes(schema))?;
-        typed.get().cloned().map(CteMemo::Replay)
+    pub(super) fn replay(&self, schema: &SchemaData) -> Option<Memo> {
+        let (resolved_for, resolved) = self.resolved.borrow_mut().take()?;
+        resolved_for.is(schema).then(|| Memo::Replay(resolved))
     }
 
-    fn top_with(&self) -> bool {
-        matches!(self.first(), Some(Statement::Query(query)) if query.with.is_some())
+    fn is_query(&self) -> bool {
+        matches!(self.first(), Some(Statement::Query(_)))
     }
 
     pub(super) fn placeholders(&self) -> &[(Location, String)] {
