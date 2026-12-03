@@ -1,15 +1,9 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use super::index::{shape, split, Columns, NameRef, RelationRef};
-use super::{Catalog, SchemaColumn};
+use super::keys::{shape, split};
+use super::{Catalog, ColumnNames, Columns, NameRef, RelationRef, SchemaColumn};
 use crate::column::Column;
-
-#[derive(Clone, Default)]
-pub(super) struct ColumnNames {
-    schema: Vec<(u32, u32)>,
-    system: Vec<(u32, u32)>,
-}
 
 impl ColumnNames {
     pub(super) fn new(catalog: &Catalog, keys: &[Arc<str>]) -> Self {
@@ -127,7 +121,7 @@ impl Catalog {
             .into_iter()
             .filter_map(|r| {
                 #[cfg(test)]
-                super::index::visit();
+                super::keys::visit();
                 let (schema, name) = split(&by_key[r as usize]);
                 if !name.starts_with(prefix.as_str())
                     || !self
@@ -192,7 +186,7 @@ impl Catalog {
                     return found;
                 }
                 #[cfg(test)]
-                super::index::visit();
+                super::keys::visit();
                 if !name.starts_with(prefix.as_str()) {
                     break;
                 }

@@ -14,8 +14,8 @@ use crate::values::Value;
 
 use super::columns::RawColumn;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
-use super::policies::{self, Policy};
-use super::{Catalog, ForeignKey, SkippedObject, TypeOverrides};
+use super::policies;
+use super::{Catalog, ForeignKey, Policy, SkippedObject, TypeOverrides};
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct RawTable {

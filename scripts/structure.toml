@@ -84,7 +84,8 @@ sqlty-sql = [
     ["catalog/columns", "catalog/policies", "catalog/state"],
     "catalog/lookup",
     "catalog/index",
-    ["catalog/column_index", "catalog/joins", "catalog/names"],
+    ["catalog/column_index", "catalog/joins"],
+    "catalog/keys",
     "catalog",
     [
         "analyzer/ast",
@@ -93,6 +94,7 @@ sqlty-sql = [
         "finding",
         "analyzer/cursor_lex",
         "analyzer/dialect",
+        "catalog/names",
         "analyzer/sql_type",
         "analyzer/preprocess",
         "analyzer/input",
