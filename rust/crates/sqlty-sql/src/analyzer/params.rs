@@ -16,15 +16,15 @@ use sqlparser::ast::{
 use crate::catalog::fold;
 use crate::placeholders::Styles;
 
+use super::context::{Analyzer, Memo, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
 use super::names::{object_name, table_key};
+use super::sources::{relations, Scope, Source};
 
-use super::query::{Analyzer, Memo};
 use super::registry::lookup;
-use super::scope::{relations, Scope, Source};
 use super::sql_type::array_element;
 use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
 use super::typed::Typed;
@@ -73,8 +73,6 @@ struct Hint {
     conflict: Option<(String, String)>,
     stored: bool,
 }
-
-pub(super) type Numbers = rustc_hash::FxHashMap<Location, usize>;
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);

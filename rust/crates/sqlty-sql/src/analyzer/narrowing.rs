@@ -6,6 +6,7 @@ use sqlparser::ast::{
     Select, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
 };
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::facts::{merge, ColumnValues, Facts, Learned};
 use super::functions::{function_name, positional_args};
@@ -13,9 +14,8 @@ use super::hashing::ExprKey;
 use super::inference::FunctionNullability;
 use super::json::is_null_literal;
 use super::nullability::rows_pass_where;
-use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
-use super::scope::Scope;
+use super::sources::Scope;
 use crate::catalog::{fold, folded};
 use crate::column::Nullability;
 use crate::diagnostics::Rule;

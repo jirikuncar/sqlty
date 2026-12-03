@@ -10,11 +10,11 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
+use super::context::Analyzer;
 use super::functions::function_name;
 use super::grouping::{has_aggregate, is_aggregate_call};
 use super::names::table_key;
-use super::query::Analyzer;
-use super::scope::{join_constraint, Scope};
+use super::sources::{join_constraint, Scope};
 use crate::catalog::fold;
 use crate::column::Column;
 use crate::diagnostics::Rule;
@@ -190,7 +190,8 @@ impl Analyzer<'_> {
     }
 
     fn using_pairs(&self, using: &[Ident], right: &TableFactor, scope: &Scope, graph: &mut Graph) {
-        let Some(right) = super::scope::relation_name(right).and_then(|name| scope.position(&name))
+        let Some(right) =
+            super::sources::relation_name(right).and_then(|name| scope.position(&name))
         else {
             return;
         };

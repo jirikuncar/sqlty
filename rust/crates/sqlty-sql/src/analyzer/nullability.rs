@@ -8,6 +8,7 @@ use sqlparser::ast::{
 };
 
 use super::ast::{conjuncts, has_placeholder};
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::facts::{Facts, Learned, Matched};
@@ -19,10 +20,9 @@ use super::inference::{
 use super::input::{BOUND, PSYCOPG};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
-use super::query::Analyzer;
 use super::registry::{lookup, Behavior};
 use super::resolve::{ColumnRef, Resolved};
-use super::scope::{table_source, Scope, Source};
+use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
 use crate::catalog::{fold, SchemaColumn};
 use crate::column::Nullability;

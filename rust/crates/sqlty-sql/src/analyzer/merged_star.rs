@@ -4,10 +4,10 @@ use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor
 use crate::catalog::fold;
 use crate::MAX_COLUMNS;
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::sources::{join_constraint, relation_name, Scope};
 
-use super::query::Analyzer;
-use super::scope::{join_constraint, relation_name, Scope};
 use crate::column::{Column, Nullability};
 
 impl Analyzer<'_> {
