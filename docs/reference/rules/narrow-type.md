@@ -18,8 +18,8 @@ returns: the SQL type is wider than the annotation. That is a column made
 nullable under `str`, a column added to the query, or a column whose type
 changed.
 
-It also flags a single value, such as `SQL[int]` or `SQL[list[str]]`: a row is a
-tuple, a dict or an instance of a row class, never a bare `int`.
+It also flags a single value, such as `SQL[int]`, `SQL[list[str]]` or `SQL[Decimal]`: a row
+is a tuple, a dict or an instance of a row class, never a bare `int`.
 
 An annotation that admits every row but is wider than it needs to be is
 [`stale-type`](stale-type.md) instead.

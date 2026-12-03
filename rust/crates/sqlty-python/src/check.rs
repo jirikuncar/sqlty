@@ -13,6 +13,7 @@ use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
+use sqlty_sql::placeholders::percent_placeholders_in;
 
 use crate::analyses::Analyses;
 use crate::arg_types::Project;
@@ -256,6 +257,41 @@ fn declared_params<'a>(
     found
 }
 
+fn sets_rows(text: &str) -> bool {
+    text.contains("row_factory") || text.contains("record_class")
+}
+
+fn tuple_rows_message(class: &str, driver: &str) -> String {
+    let (rows, helper) = match driver {
+        "asyncpg" => ("`asyncpg.Record`s", "`sqlty.drivers.asyncpg.fetch`"),
+        "psycopg" => ("tuples", "`sqlty.drivers.psycopg.execute`"),
+        _ => ("tuples", "a `row_factory`"),
+    };
+    format!("{driver} returns {rows} here, not `{class}` rows: run the query with {helper}")
+}
+
+fn reported(
+    rule: Rule,
+    message: String,
+    line: usize,
+    span: Span,
+    run: &Run<'_>,
+) -> Option<Reported> {
+    let rules = run.settings.rules;
+    rules.is_enabled(rule).then(|| Reported {
+        diagnostic: Diagnostic {
+            rule,
+            message,
+            severity: rules.severity(rule),
+            line,
+            span: span.0..span.1,
+            fix: Vec::new(),
+            related: Vec::new(),
+        },
+        redundant: None,
+    })
+}
+
 fn is_any(expr: &Expr, source: &Source) -> bool {
     let quoted;
     let expr = match expr {
@@ -424,7 +460,9 @@ fn same_char(a: &Lit, b: &Lit) -> bool {
     }
 }
 
-fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
+/// Why PostgreSQL rejects `text` as the value of `param`: not one of its enum or `CHECK`
+/// values, or not valid input for its type; `None` when it takes it.
+pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
     let spelled = crate::unparse::repr_str(text);
     let values = param.literal.as_deref().and_then(column_literal_values);
     if let Some(values) = values.filter(|values| values.iter().all(|v| matches!(v, Lit::Str(_)))) {
@@ -616,6 +654,21 @@ impl<'a> Module<'a, '_> {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
+        }
+        if let Some(driver) = percent.filter(|_| {
+            let found =
+                percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
+            let read = if named {
+                dict(found.into_iter().map(|at| (&query[at], ()))).len()
+            } else {
+                found.len()
+            };
+            params.len() > read
+        }) {
+            let message = format!(
+                "query has placeholders other than `%s` and `%(name)s`, which {driver} does not read (`$1`, `?`, `:name`)"
+            );
+            return vec![(Rule::ParamCountMismatch, message)];
         }
         if (named && !args.is_empty() && !by_name) || (positional && by_name && !params.is_empty())
         {
@@ -1417,8 +1470,13 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         &types,
     );
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
+    let mut tuple_rows = Vec::new();
     if drivers::may_hold(text) {
+        let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
+            if let Some(class) = call.row_class.filter(|_| !sets_rows) {
+                tuple_rows.push((call.line, class, call.driver, call.query_span));
+            }
             driver_calls.push(Call {
                 line: call.line,
                 query: Some(call.query),
@@ -1534,6 +1592,18 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     if queries.is_empty() && found.is_empty() && driver_calls.is_empty() && declared.is_empty() {
         return out;
     }
+    let tuple_rows: Vec<Reported> = tuple_rows
+        .into_iter()
+        .filter_map(|(line, class, driver, span)| {
+            reported(
+                Rule::TupleRows,
+                tuple_rows_message(&class, driver),
+                line,
+                span,
+                run,
+            )
+        })
+        .collect();
 
     let rows: Vec<Option<String>> = found
         .iter()
@@ -1583,6 +1653,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     module.values();
     let passes = module.ctx.finish();
     out.diagnostics.extend(passes.diagnostics);
+    out.diagnostics.extend(tuple_rows);
     if !branched.is_empty() {
         out.diagnostics = merge_variants(out.diagnostics, &branched);
     }

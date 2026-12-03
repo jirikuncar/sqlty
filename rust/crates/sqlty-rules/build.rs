@@ -16,8 +16,13 @@ use std::{env, fs};
 mod compile;
 
 fn main() {
-    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../../docs/reference/rules");
+    let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let pages = crate_dir.join("pages");
+    let dir = if pages.is_dir() {
+        pages
+    } else {
+        crate_dir.join("../../../docs/reference/rules")
+    };
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut pages = Vec::new();
     for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {

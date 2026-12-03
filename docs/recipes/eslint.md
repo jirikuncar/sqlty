@@ -95,6 +95,29 @@ type User = { id: number; name: string; email: string | null };
 export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM users WHERE id = ${id}`;
 ```
 
+### Values the parameter cannot take
+
+With type information, each interpolated value is checked against the parameter it fills,
+as `sqlty check` checks Python parameters. Turn it on with `parserOptions.projectService`:
+
+```js
+// eslint.config.js
+{ files: ["**/*.ts"], languageOptions: { parser, parserOptions: { projectService: true } }, plugins: { sqlty }, rules: { "sqlty/check-sql": check } },
+```
+
+```ts
+const age: string = "forty";
+sql`SELECT id FROM person WHERE age > ${age}`;
+//                                      ^^^ parameter 1 is 'forty', which is not valid input for integer
+```
+
+A string, number, `bigint` or boolean literal, a `const` bound to one, a `Date`, `null` and
+`undefined` are read as the driver sends them: against an enum's labels or a
+`CHECK (col IN (...))`, as input for the parameter's type, as JSON for `json`, and `null` for
+a `NOT NULL` column. postgres.js throws on `undefined` and on a `bigint` for `json`. A wide
+`string` or `number`, `any`, `unknown`, an object or an array is not judged, and without
+type information nothing is. Set `param-type-mismatch` in `rules` to change the severity.
+
 ## Options
 
 | Option | |
@@ -139,7 +162,9 @@ by its name.
 
 - PostgreSQL only for now.
 - A template that interpolates another `sql` fragment or call is skipped.
-- The types of interpolated values are not checked against their parameters.
+- An interpolated value is checked only with type information. Date, time and interval text
+  is reported only when it holds no value at all, and postgres.js values of a `boolean`
+  parameter are not checked: postgres.js 3.4 sends any of them as `true` or `false`.
 - A row type imported from another file, a class, an enum, a generic type or an interface
   that extends another or is declared twice is not checked.
 - The playground reads type arguments as written, not the aliases they name.

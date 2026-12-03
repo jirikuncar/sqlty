@@ -77,6 +77,7 @@ pub mod rules;
 pub(crate) mod scan;
 pub mod scopes;
 pub mod suppress;
+pub mod tagged;
 pub(crate) mod template;
 pub mod templates;
 pub(crate) mod tokens;
