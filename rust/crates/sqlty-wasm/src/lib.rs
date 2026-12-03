@@ -580,6 +580,7 @@ fn settings(config: &str) -> Result<Settings, String> {
 
 const VERSION: (u8, u8) = (3, 14);
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn checked(
     source: &str,
     dialect: &str,

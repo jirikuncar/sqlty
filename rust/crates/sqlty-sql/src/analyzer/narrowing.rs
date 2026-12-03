@@ -206,6 +206,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn learn_one(&self, cond: &Expr, truth: bool, scope: &Scope) -> Learned {
         use BinaryOperator::*;
         match cond {

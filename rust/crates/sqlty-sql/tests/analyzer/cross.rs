@@ -755,6 +755,7 @@ fn reads_of_a_deprecated_column_are_reported_writes_are_not() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn tenant_scope_reports_statements_that_do_not_pin_the_tenant_key() {
     let schema = "CREATE TABLE orgs (id SERIAL PRIMARY KEY, parent_id INT REFERENCES orgs, name TEXT);
         CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INT NOT NULL REFERENCES orgs, name TEXT);
@@ -1089,6 +1090,7 @@ fn tenant_scope_reports_statements_that_do_not_pin_the_tenant_key() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn tenant_scope_reads_row_level_security_policies() {
     let rls = |name: &str, policies: &str| {
         format!(

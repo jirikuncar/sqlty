@@ -102,6 +102,7 @@ impl Loader {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn apply(&mut self, op: &Op, force: bool) -> bool {
         if *op.path != self.search_path {
             self.set_search_path(op.path.to_vec());

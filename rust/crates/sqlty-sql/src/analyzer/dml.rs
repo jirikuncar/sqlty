@@ -151,6 +151,7 @@ pub(super) fn dml_scope(stmt: &Statement, dialect: SqlDialect) -> Scope {
 }
 
 impl Analyzer<'_> {
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn written_facts(&self, stmt: &Statement, scope: &Scope) -> Facts {
         let mut quiet = self.clone();
         quiet.diag = Diagnostics::default();
@@ -337,6 +338,7 @@ impl Analyzer<'_> {
         kept.with(Learned::columns(columns))
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn dml_names(&self, stmt: &Statement) {
         if !self.diag.enabled() {
             return;

@@ -293,6 +293,7 @@ impl Loader {
         Some((key, table))
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(super) fn foreign_key(
         &self,
         fk: &ForeignKeyConstraint,

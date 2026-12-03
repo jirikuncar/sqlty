@@ -17,6 +17,7 @@ use super::policies;
 use super::state::{name_check, AlterFail, Loader, RawTable, Rel, Taint, TypeDef, LARGE_ENUM};
 
 impl Loader {
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn alter_table(&mut self, alter: &AlterTable, path: &[String]) -> bool {
         let name = parts(&alter.name, self.dialect);
         if let [op] = alter.operations.as_slice() {
@@ -296,6 +297,8 @@ impl Loader {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub(super) fn alter_op(
     table: &mut RawTable,
     key: &str,

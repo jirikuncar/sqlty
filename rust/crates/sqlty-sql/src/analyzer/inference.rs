@@ -193,6 +193,7 @@ impl FunctionRule {
         self.any.is_some()
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(crate) fn applies(
         &self,
         dialect: SqlDialect,

@@ -158,6 +158,7 @@ pub(crate) fn format_name(format: Format) -> &'static str {
 
 impl Snapshot {
     /// The snapshot at `path`, shown as `shown`, limited to `paths`, named `label`.
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub fn load(
         path: &Path,
         shown: &Path,

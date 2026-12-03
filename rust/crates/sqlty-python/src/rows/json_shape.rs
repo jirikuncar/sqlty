@@ -188,6 +188,7 @@ fn join(path: &str, name: &str) -> String {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check(
     value: &JsonValue,
     node: &Annotation,
@@ -251,6 +252,7 @@ fn scalar_heads(shape: &JsonShape, lax: bool) -> &'static [&'static str] {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check_member(
     shape: &JsonShape,
     built: &str,
@@ -349,6 +351,7 @@ fn mapping_parts(
     })
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn check_row_type(
     fields: &[JsonField],
     info: &TypeInfo,

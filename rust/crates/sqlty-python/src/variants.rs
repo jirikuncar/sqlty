@@ -796,6 +796,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         })
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn block(
         &mut self,
         frame: &Frame<'a>,
@@ -818,6 +819,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     }
 
     #[expect(clippy::expect_used, reason = "a block holding the target stops at it")]
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn enter(
         &mut self,
         frame: &Frame<'a>,
@@ -878,6 +880,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             .expect("a block holding the target stops at it")
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn statement(
         &mut self,
         frame: &Frame<'a>,
@@ -989,6 +992,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         Ok(blocks)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn assign(
         &mut self,
         frame: &Frame<'a>,
@@ -1407,6 +1411,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn returns(
         &mut self,
         function: &'a StmtFunctionDef,
@@ -1621,6 +1626,7 @@ fn strings(pattern: &Pattern, source: &str) -> Option<HashSet<String>> {
 /// `query_variants`: the queries `query`, an argument of the call at `call`, takes on the
 /// paths reaching it; `stack` are the functions and classes around the call, outermost
 /// first. `None` where Python computes something the model of [`compose`] does not.
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub fn query_variants<'a>(
     source: &'a Source,
     stack: &[Scope<'a>],
