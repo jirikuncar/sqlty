@@ -87,10 +87,16 @@ where
     }
 
     fn reload(&mut self, shared: &Shared) {
-        let roots: Vec<PathBuf> = self.loaded.drain().map(|(root, _)| root).collect();
         let stale: Vec<Uri> = shared.background().drain().map(|(uri, _)| uri).collect();
+        let roots: Vec<PathBuf> = self.loaded.keys().cloned().collect();
         for root in roots {
-            self.load(root, shared);
+            let kept = (self.loaded.get_mut(&root))
+                .and_then(|loaded| loaded.as_mut().ok())
+                .is_some_and(Workspace::changed);
+            match self.loaded.get_mut(&root) {
+                Some(Ok(workspace)) if kept => publish_breaking(workspace, shared),
+                _ => self.load(root, shared),
+            }
         }
         for uri in stale {
             let current = shared.background().contains_key(&uri);

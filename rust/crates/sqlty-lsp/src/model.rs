@@ -42,6 +42,9 @@ pub trait Workspace {
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
+    /// Read again what changed on the disk; `false` when the workspace must be opened
+    /// again instead.
+    fn changed(&mut self) -> bool;
     /// What completion, hover, go to definition and highlighting in the buffer of `path`
     /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
