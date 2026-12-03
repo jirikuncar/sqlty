@@ -141,7 +141,8 @@ jobs:
       - name: Package the crates published to crates.io
         run: |
           [ "$LANE" != main ] || exit 0
-          env -u RUSTUP_TOOLCHAIN cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config \
+          env -u RUSTUP_TOOLCHAIN cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config -p sqlty-python \
+            -p sqlty-format -p sqlty-project -p sqlty-lsp -p sqlty-cli \
             --manifest-path rust/Cargo.toml --target-dir doc-tests
 
       - wait: doctests

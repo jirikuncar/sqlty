@@ -160,10 +160,13 @@ A release publishes the wheels and binaries `main` built from the same inputs (t
 `Release` workflow finds them by a hash of those inputs), and builds them only when
 `main` never did.
 
-`sqlty-rules`, `sqlty-sql` and `sqlty-config` are publishable to crates.io: the `Rust` job
-runs `cargo package` on them, which builds each from its packaged files alone.
-`sqlty-rules/pages` links to `docs/reference/rules` so the package ships the rule pages;
-a checkout without symlinks, as on Windows, builds from `docs/reference/rules` instead.
+`sqlty-rules`, `sqlty-sql`, `sqlty-config` and `sqlty-cli` are publishable to crates.io,
+with `sqlty-python`, `sqlty-format`, `sqlty-project` and `sqlty-lsp`, which `sqlty-cli` needs
+and which describe themselves as internal with no stability promise. The `Rust` job runs
+`cargo package` on them, which builds each from its packaged files alone.
+`sqlty-rules/pages` links to `docs/reference/rules` and `sqlty-cli/skills` to `skills`, so
+the packages ship the rule pages and the Agent Skills; a checkout without symlinks, as on
+Windows, builds from the repository's directories instead.
 
 ### Tests against the databases
 
