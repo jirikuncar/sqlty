@@ -26,7 +26,8 @@ def hit(*changed: str) -> set[str]:
 
 # fmt: off
 @pytest.mark.parametrize(("changed", "expected"), [
-    (["README.md"], {"docs", "package", *MDTEST}),
+    (["README.md"], {"docs"}),
+    (["python/README.md"], {"docs", "package", *MDTEST}),
     (["docs/guide/x.md"], {"docs", "site", *FIDELITY, *MDTEST}),
     (["docs/assets/playground/app.js"], {"python", "playground", "site"}),
     (["docs/robots.txt"], {"python", "site"}),
