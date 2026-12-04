@@ -254,9 +254,9 @@ export const ternary = (age) => sql\`SELECT id FROM users \${age ? sql\`WHERE no
     {
       name: "a table.column override wins over its SQL type, through aliases and CTEs, and keeps the column's nullability",
       options: options({ overrides: { types: { "users.email": "Email", "public.users.tags": "Tag[]", TEXT: "Text", BIGINT: "bigint" } } }),
-      code: "sql`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u, (SELECT tags, name FROM users) s`",
+      code: "sql`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u CROSS JOIN (SELECT tags, name FROM users) s`",
       output:
-        "sql<{ e: Email | null; tags: Tag[]; id: bigint; name: Text }>`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u, (SELECT tags, name FROM users) s`",
+        "sql<{ e: Email | null; tags: Tag[]; id: bigint; name: Text }>`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u CROSS JOIN (SELECT tags, name FROM users) s`",
       errors: [{ messageId: "missingTypeAnnotation" }],
     },
     {

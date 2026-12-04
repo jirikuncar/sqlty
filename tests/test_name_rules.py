@@ -3,6 +3,7 @@ from tests._core_views import NAME_RULES, RULES
 DEFAULTS = {
     "missing-where": "warn",
     "nullable-not-in": "warn",
+    "cross-join": "warn",
     "unknown-table": "error",
     "unknown-column": "error",
     "deprecated-column": "warn",

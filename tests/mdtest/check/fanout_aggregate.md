@@ -5,6 +5,7 @@
 schema = "schema.sql"
 
 [tool.sqlty.rules]
+cross-join = "ignore"
 unproven-join = "warn"
 stale-type = "ignore"
 narrow-type = "ignore"

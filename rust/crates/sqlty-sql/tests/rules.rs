@@ -10,6 +10,7 @@ fn sql_rules_list_every_name() {
         [
             "missing-where",
             "nullable-not-in",
+            "cross-join",
             "unknown-table",
             "unknown-column",
             "deprecated-column",

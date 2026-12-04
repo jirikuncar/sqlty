@@ -14,6 +14,7 @@ pub(crate) mod ast;
 mod column_rules;
 mod complete;
 mod context;
+mod cross_join;
 mod ctes;
 mod cursor_lex;
 mod databases;

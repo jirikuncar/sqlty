@@ -91,7 +91,7 @@ impl<'a> Analyzer<'a> {
         !self.schema.is_empty() && self.dialect.checks_names()
     }
 
-    fn knows_table(&self, table: &str) -> bool {
+    pub(super) fn knows_table(&self, table: &str) -> bool {
         self.virtual_columns(table).is_some() || self.schema.table(table).is_some()
     }
 
