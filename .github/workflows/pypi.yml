@@ -565,7 +565,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # Its npm 11.19.1 publishes through trusted publishing (OIDC), which needs 11.5.1.
-          node-version: 24.22.1
+          node-version: 26.14.0
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
@@ -616,7 +616,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           package-manager-cache: false
 
       - name: Build
@@ -654,7 +654,7 @@ jobs:
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
@@ -684,7 +684,7 @@ jobs:
     needs: build-wasm
     runs-on: ubuntu-latest
 
-    # The values the plugin reports, run through node-postgres and postgres.js.
+    # The values the plugin reports, run through node-postgres, postgres.js and mysql2.
     services:
       postgres:
         image: postgres:17
@@ -697,6 +697,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: probe
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -705,7 +717,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           package-manager-cache: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -724,7 +736,8 @@ jobs:
           [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
           npm ci --no-audit --no-fund
           npm test -w @sqlty/eslint-plugin
-          SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres npm run test:drivers -w @sqlty/eslint-plugin
+          SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres SQLTY_MYSQL_DSN=mysql://root@127.0.0.1:3306/probe \
+            npm run test:drivers -w @sqlty/eslint-plugin
           cp ../LICENSE eslint-plugin/
           (cd eslint-plugin && npm pack --dry-run)
 
@@ -753,7 +766,7 @@ jobs:
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
@@ -803,7 +816,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           package-manager-cache: false
 
       # Outside the repository, so the demo resolves the published plugin, not the checkout.
@@ -852,7 +865,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           package-manager-cache: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -962,7 +975,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.source == 'npm'
         with:
-          node-version: 24.22.1
+          node-version: 26.14.0
           package-manager-cache: false
 
       # The Ubuntu images ship Homebrew without putting it on PATH.

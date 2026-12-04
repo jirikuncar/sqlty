@@ -1,7 +1,7 @@
 {
   "name": "sqlty",
-  "displayName": "SQLTy: SQL type checker for Python",
-  "description": "Type-check, complete, highlight and format the SQL in your Python strings against your schema, as you type",
+  "displayName": "SQLTy: SQL type checker and linter for Python",
+  "description": "Type-check, lint, complete, highlight and format the SQL in your Python strings against your schema, as you type",
   "keywords": [
     "sql",
     "python",

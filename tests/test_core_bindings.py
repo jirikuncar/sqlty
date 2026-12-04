@@ -58,6 +58,11 @@ def test_unknown_row_style() -> None:
         _core.add_row_types("", "", row_style="bogus", version=VERSION)
 
 
+def test_unknown_json_types() -> None:
+    with pytest.raises(ValueError, match="json_types must be one of: typing.Any, typing.TypedDict"):
+        _core.add_json_types("", json_types="bogus", version=VERSION)
+
+
 def test_check_queries() -> None:
     found = _core.check_queries(
         "-- name: get-user^\nSELECT nope FROM users", schema_sql="CREATE TABLE users (id INT)"

@@ -24,7 +24,7 @@ def __getattr__(name: str) -> str:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = ["SQL", "UNTYPED", "Bound", "NoParams", "SQLTemplate", "row_form"]
+__all__ = ["JSON", "SQL", "UNTYPED", "Bound", "NoParams", "SQLTemplate", "row_form"]
 
 R_co = TypeVar("R_co", covariant=True)
 P_contra = TypeVar("P_contra", contravariant=True, default=Any)
@@ -58,6 +58,10 @@ class _NoKeys(TypedDict, closed=True):
 
 type NoParams = tuple[()] | _NoKeys
 """Parameters of a query without placeholders, ``SQL[R, NoParams]``: ``()`` or ``{}``."""
+
+
+type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
+"""A decoded JSON value: what a driver returns for a JSON column of unknown shape."""
 
 
 class Bound(NamedTuple, Generic[R_co]):  # noqa: UP046

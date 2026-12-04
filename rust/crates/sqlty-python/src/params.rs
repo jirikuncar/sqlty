@@ -27,12 +27,13 @@ use crate::sql_marker::decode_escapes;
 use crate::tokens::{Kind, Token};
 
 const MARKER: &str = "# sqlty: generated";
-const MODULES: [&str; 7] = [
+const MODULES: [&str; 8] = [
     "dataclasses",
     "datetime",
     "decimal",
     "ipaddress",
     "pydantic",
+    "sqlty",
     "typing",
     "uuid",
 ];

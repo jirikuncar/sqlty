@@ -436,6 +436,17 @@ q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
 ```
 
 
+## A query that skips a `$n` gets none
+
+PostgreSQL rejects the query ([`rejected-query`](../../../docs/reference/rules/rejected-query.md)),
+so no `P` is written.
+
+```python
+q = "--sql\nSELECT name FROM users WHERE name = $1 AND id > $3"
+# rewritten-file: from sqlty import SQL
+# rewritten-file: q = SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE name = $1 AND id > $3")
+```
+
 ## SQLite placeholders
 
 ```toml

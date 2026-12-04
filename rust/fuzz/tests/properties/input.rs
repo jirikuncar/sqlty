@@ -1,7 +1,7 @@
 use std::sync::{LazyLock, Mutex};
 
 use proptest::prelude::*;
-use sqlty_python::input::rejected;
+use sqlty_sql::pg_input::rejected;
 
 use crate::draw::{check, Draw};
 

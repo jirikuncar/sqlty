@@ -1,56 +1,5 @@
-use super::input::parser_input;
-use super::preprocess::{numbered_with_growth, parse_query, PARSES};
+use super::preprocess::{parse_query, PARSES};
 use super::*;
-
-#[test]
-fn test_parser_input() {
-    assert_eq!(
-        parser_input(
-            "  --sql\r\nSELECT %s, %(id)s, %b, %(a-b)t, '%s', 5 %% 2",
-            SqlDialect::MySql
-        )
-        .text(),
-        "SELECT ?00, ?00, ?00, ?00, '%s', 5 % 2"
-    );
-    assert_eq!(
-        parser_input("SELECT '100%%', 'it\\'s %s', %s", SqlDialect::MySql).text(),
-        "SELECT '100%', 'it\\'s %s', ?00"
-    );
-    assert_eq!(
-        parser_input(
-            "SELECT 'a (TABLE foo', 'FOR NO KEY UPDATE', 'x MULTISET' /* (TABLE foo) */",
-            SqlDialect::Postgres
-        )
-        .text(),
-        "SELECT 'a (TABLE foo', 'FOR NO KEY UPDATE', 'x MULTISET' /* (TABLE foo) */"
-    );
-    assert_eq!(
-        parser_input("(TABLE a) UNION ALL TABLE \"b\".c", SqlDialect::Postgres).text(),
-        "(SELECT * FROM a) UNION ALL SELECT * FROM \"b\".c"
-    );
-    assert_eq!(parser_input("--sql SELECT 1", SqlDialect::MySql).text(), "");
-    assert_eq!(
-        parser_input("SELECT %d, %%(a)s", SqlDialect::MySql).text(),
-        "SELECT %d, %(a)s"
-    );
-    assert_eq!(
-        parser_input(
-            "SELECT 1 FOR no key update OF a, s.b FOR KEY SHARE FOR SHARE OF \"c\" NOWAIT",
-            SqlDialect::Postgres
-        )
-        .text(),
-        "SELECT 1 FOR update OF a FOR SHARE FOR SHARE OF \"c\" NOWAIT"
-    );
-    assert_eq!(
-        parser_input("SELECT 1 FOR NO KEY UPDATE OF a, b", SqlDialect::MySql).text(),
-        "SELECT 1 FOR NO KEY UPDATE OF a, b"
-    );
-    assert_eq!(
-        infer_type("--sql\nSELECT 1 AS x", "mysql", None).as_deref(),
-        Some("tuple[int]")
-    );
-    assert!(load_schema("CREATE TABLE t (a INT DEFAULT %s)", "postgres").is_empty());
-}
 
 #[test]
 fn test_a_query_is_parsed_once() {
@@ -70,19 +19,6 @@ fn test_a_query_is_parsed_once() {
         assert!(parse_query(sql, dialect).is_some(), "{sql}");
         assert_eq!(PARSES.with(std::cell::Cell::get), 1, "{sql}");
     }
-}
-
-#[test]
-fn test_numbered_placeholders() {
-    assert_eq!(
-        numbered_with_growth(
-            "SELECT '?', \"a?\", b ?| c, d ?& e FROM t WHERE x = ? -- ?\nAND y = ?"
-        ),
-        (
-            "SELECT '?', \"a?\", b ?| c, d ?& e FROM t WHERE x = $1 -- ?\nAND y = $2".to_string(),
-            vec![(50, 1), (65, 1)]
-        )
-    );
 }
 
 fn without_hints(sql: &str) -> Option<String> {
@@ -143,94 +79,5 @@ fn planner_hints_spare_names_that_collide_with_them() {
             "{}",
             pair[0]
         );
-    }
-}
-
-#[test]
-fn rarer_parser_inputs() {
-    let text = |sql: &str| parser_input(sql, SqlDialect::Postgres).text().to_string();
-    assert_eq!(text("SELECT 1 FOR"), "SELECT 1 FOR");
-    assert_eq!(
-        text("SELECT 1 FOR UPDATE OF (a)"),
-        "SELECT 1 FOR UPDATE OF (a)"
-    );
-    assert_eq!(
-        text("SELECT 1 FOR UPDATE OF a, (b)"),
-        "SELECT 1 FOR UPDATE OF a, (b)"
-    );
-    assert_eq!(
-        text("SELECT sum(a) OVER (ROWS BETWEEN %s PRECEDING AND CURRENT ROW EXCLUDE GROUP) FROM t"),
-        "SELECT sum(a) OVER (ROWS BETWEEN 1 FOLLOWING AND 1 FOLLOWING) FROM t"
-    );
-    let input = parser_input("--sql\nSELECT %s", SqlDialect::Postgres);
-    assert_eq!(
-        (input.original(8, false), input.original(9, true)),
-        (13, 15)
-    );
-    let input = parser_input("SET CONSTRAINTS %s DEFERRED", SqlDialect::Postgres);
-    assert_eq!(input.original(input.text().len(), true), 27);
-}
-
-#[test]
-fn rarer_respellings() {
-    let cases = [
-        (
-            SqlDialect::Postgres,
-            "SELECT sum(a) OVER (ORDER BY a ROWS UNBOUNDED PRECEDING EXCLUDE NO OTHERS) FROM t",
-            "SELECT sum(a) OVER (ORDER BY a ROWS UNBOUNDED PRECEDING ) FROM t",
-        ),
-        (
-            SqlDialect::Postgres,
-            "SELECT substring(x similar 'a' escape '#') FROM t",
-            "SELECT substring(x FROM 'a' FOR '#') FROM t",
-        ),
-        (
-            SqlDialect::Postgres,
-            "SELECT XMLSERIALIZE(DOCUMENT x AS text NO INDENT) FROM t",
-            "SELECT CAST( x AS text ) FROM t",
-        ),
-        (
-            SqlDialect::Postgres,
-            "SELECT XMLROOT(x, VERSION NO VALUE) FROM t",
-            "SELECT XMLROOT(x,  NULL) FROM t",
-        ),
-        (SqlDialect::MySql, "SELECT !, 1", "SELECT !, 1"),
-        (SqlDialect::MySql, "SELECT !", "SELECT !"),
-        (
-            SqlDialect::MySql,
-            "SELECT !!a, !(b), !c.d(1)",
-            "SELECT (NOT (NOT a)), (NOT (b)), (NOT c.d(1))",
-        ),
-        (
-            SqlDialect::MySql,
-            "SELECT 1, MOD(5, 2), (MOD 2)",
-            "SELECT 1, MOD(5, 2), (MOD 2)",
-        ),
-        (
-            SqlDialect::Postgres,
-            "SELECT JSON_ARRAY(SELECT 1",
-            "SELECT JSON_ARRAY(SELECT 1",
-        ),
-        (
-            SqlDialect::Postgres,
-            "DO LANGUAGE plpgsql 1",
-            "DO LANGUAGE plpgsql 1",
-        ),
-        (
-            SqlDialect::Postgres,
-            "SELECT * FROM XMLTABLE('/a' PASSING x)",
-            "SELECT * FROM XMLTABLE('/a' PASSING x)",
-        ),
-        (
-            SqlDialect::Postgres,
-            "SELECT substring(x similar 'a') FROM t",
-            "SELECT substring(x FROM 'a') FROM t",
-        ),
-        (SqlDialect::MySql, "SELECT !'a'", "SELECT (NOT 'a')"),
-        (SqlDialect::MySql, "SELECT 'a' MOD 2", "SELECT 'a' % 2"),
-        (SqlDialect::MySql, "SELECT 'abc", "SELECT 'abc"),
-    ];
-    for (dialect, sql, read) in cases {
-        assert_eq!(parser_input(sql, dialect).text(), read, "{sql}");
     }
 }

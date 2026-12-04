@@ -1,5 +1,5 @@
 use crate::support::*;
-use sqlty_sql::analyzer::analyze_select;
+use sqlty_sql::analyzer::{analyze_params, analyze_select};
 
 const DDL: &str = "CREATE TABLE t (i INT NOT NULL, s SMALLINT, b BIGINT NOT NULL, \
                    n NUMERIC(10, 2) NOT NULL, f DOUBLE PRECISION, txt TEXT, \
@@ -126,4 +126,56 @@ fn extract_types_follow_the_dialect_and_field() {
         .and_then(|columns| columns[0].sql_type.clone());
         assert_eq!(found.as_deref(), expected, "{dialect} {field}");
     }
+}
+
+#[test]
+fn a_function_is_found_by_its_upper_case_name_without_the_schema() {
+    let report = report(
+        "SELECT pg_catalog.Lower(txt) AS a, \"lower\"(txt) AS b FROM t",
+        "postgres",
+        Some("CREATE TABLE t (txt TEXT NOT NULL)"),
+    );
+    assert_eq!(report, "a: str | TEXT | NonNull\nb: str | TEXT | NonNull\n");
+}
+
+#[test]
+fn each_aggregate_list_sets_the_nullability_of_a_group() {
+    let report = report(
+        "SELECT sum(i) AS a, stddev(i) AS b, array_agg(txt) AS c FROM t GROUP BY g",
+        "postgres",
+        Some("CREATE TABLE t (i INT NOT NULL, txt TEXT, g INT NOT NULL)"),
+    );
+    assert_eq!(
+        report,
+        "a: int | BIGINT | NonNull\n\
+         b: decimal.Decimal | DECIMAL | Nullable\n\
+         c: list[str] | ARRAY<TEXT> | NonNull\n"
+    );
+}
+
+#[test]
+fn placeholders_take_the_signature_types_up_to_the_first_named_argument() {
+    let schema = load_schema(
+        "CREATE TABLE t (i INT NOT NULL);
+         CREATE FUNCTION f(a INT, b INT DEFAULT 1) RETURNS INT LANGUAGE sql AS $$ SELECT a $$;",
+        "postgres",
+    );
+    let params = analyze_params(
+        "SELECT split_part(%s, %s, %s), coalesce(i, %s), f(%s, b => %s) FROM t",
+        "postgres",
+        Some(&schema),
+    )
+    .unwrap();
+    let types: Vec<_> = params.iter().map(|p| p.sql_type.as_deref()).collect();
+    assert_eq!(
+        types,
+        [
+            Some("TEXT"),
+            Some("TEXT"),
+            Some("INT"),
+            Some("INT"),
+            Some("INT"),
+            None
+        ]
+    );
 }
