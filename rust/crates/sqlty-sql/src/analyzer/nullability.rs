@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
@@ -574,9 +575,9 @@ impl<'a> Analyzer<'a> {
             Expr::UnaryOp { expr: inner, .. }
             | Expr::IsJson { expr: inner, .. }
             | Expr::IsNormalized { expr: inner, .. } => of(inner),
-            Expr::BinaryOp { left, .. } => match self.json_extract(expr, scope) {
+            Expr::BinaryOp { left, op, right } => match self.json_extract(expr, scope) {
                 Some(value) if !value.missing => of(left),
-                _ => self.binary_nullability(expr, scope, facts),
+                _ => self.binary_nullability((expr, left, op, right), scope, facts),
             },
             Expr::Between {
                 expr: inner,
@@ -838,28 +839,17 @@ impl<'a> Analyzer<'a> {
         Some(known)
     }
 
-    fn binary_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
-        let spine = operator_spine(expr);
-        let first = spine.iter().position(|node| match node {
-            Expr::BinaryOp { op, .. } => self.agreed_rule(op).is_none(),
-            _ => false,
-        });
-        let mut types: Vec<Option<Typed>> = vec![None; spine.len()];
-        if let Some(first) = first {
-            for at in (first + 1..spine.len()).rev() {
-                let below = types.get(at + 1).cloned().flatten();
-                let Ok(typed) = self.operator_typed(spine[at], scope, &|operand| match (
-                    &below,
-                    spine.get(at + 1),
-                ) {
-                    (Some(typed), Some(&child)) if std::ptr::eq(operand, child) => {
-                        Ok(typed.clone())
-                    }
-                    _ => self.expr(operand, scope),
-                });
-                types[at] = Some(typed);
-            }
+    fn binary_nullability(
+        &self,
+        operation: Operation<'_>,
+        scope: &Scope,
+        facts: &Facts,
+    ) -> Nullability {
+        if !matches!(operation.1, Expr::BinaryOp { .. }) {
+            return self.spine_nullability(&[operation], &[OnceCell::new()], 0, scope, facts);
         }
+        let spine = operator_spine(operation);
+        let types = vec![OnceCell::new(); spine.len()];
         self.spine_nullability(&spine, &types, 0, scope, facts)
     }
 
@@ -878,19 +868,53 @@ impl<'a> Analyzer<'a> {
     }
 
     #[recursive::recursive]
+    fn spine_typed(
+        &self,
+        spine: &[Operation<'_>],
+        types: &[OnceCell<Typed>],
+        at: usize,
+        scope: &Scope,
+    ) -> Typed {
+        types[at]
+            .get_or_init(|| {
+                let Ok(typed) = self.operator_typed(spine[at], &|operand| {
+                    Ok(self.operand_typed(spine, types, at, operand, scope))
+                });
+                typed
+            })
+            .clone()
+    }
+
+    fn operand_typed(
+        &self,
+        spine: &[Operation<'_>],
+        types: &[OnceCell<Typed>],
+        at: usize,
+        operand: &Expr,
+        scope: &Scope,
+    ) -> Typed {
+        match spine.get(at + 1) {
+            Some(child) if std::ptr::eq(operand, child.0) => {
+                self.spine_typed(spine, types, at + 1, scope)
+            }
+            _ => {
+                let Ok(typed) = self.expr(operand, scope);
+                typed
+            }
+        }
+    }
+
+    #[recursive::recursive]
     fn spine_nullability(
         &self,
-        spine: &[&Expr],
-        types: &[Option<Typed>],
+        spine: &[Operation<'_>],
+        types: &[OnceCell<Typed>],
         at: usize,
         scope: &Scope,
         facts: &Facts,
     ) -> Nullability {
         use BinaryOperator::*;
-        let node = spine[at];
-        let Expr::BinaryOp { left, op, right } = node else {
-            return self.nullability(node, scope, facts);
-        };
+        let (node, left, op, right) = spine[at];
         if at > 0 {
             if let Some(known) = self.known_nullability(node, facts) {
                 return known;
@@ -903,16 +927,12 @@ impl<'a> Analyzer<'a> {
             }
         }
         let of = |inner: &Expr| match spine.get(at + 1) {
-            Some(&child) if std::ptr::eq(inner, child) => {
+            Some(child) if std::ptr::eq(inner, child.0) => {
                 self.spine_nullability(spine, types, at + 1, scope, facts)
             }
             _ => self.operand_nullability(inner, scope, facts),
         };
-        let typed = |operand: &Expr| match (types.get(at + 1), spine.get(at + 1)) {
-            (Some(Some(typed)), Some(&child)) if std::ptr::eq(operand, child) => Ok(typed.clone()),
-            _ => self.expr(operand, scope),
-        };
-        let (left, right): (&Expr, &Expr) = (left, right);
+        let typed = |operand: &Expr| Ok(self.operand_typed(spine, types, at, operand, scope));
         if self.dialect == SqlDialect::MySql
             && matches!(op, Plus | Minus)
             && [left, right]
@@ -1244,13 +1264,14 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-fn operator_spine(expr: &Expr) -> Vec<&Expr> {
-    let mut spine = vec![expr];
-    while let Some(Expr::BinaryOp { left, .. }) = spine.last() {
-        if !matches!(**left, Expr::BinaryOp { .. }) {
-            break;
-        }
-        spine.push(left);
+type Operation<'e> = (&'e Expr, &'e Expr, &'e BinaryOperator, &'e Expr);
+
+fn operator_spine(top: Operation<'_>) -> Vec<Operation<'_>> {
+    let mut spine = vec![top];
+    let mut node = top.1;
+    while let Expr::BinaryOp { left, op, right } = node {
+        spine.push((node, left, op, right));
+        node = left;
     }
     spine
 }

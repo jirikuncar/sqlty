@@ -139,13 +139,9 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn operator_typed(
         &self,
-        expr: &Expr,
-        scope: &Scope,
+        (expr, left, op, right): (&Expr, &Expr, &BinaryOperator, &Expr),
         typed: OperandTyping<'_>,
     ) -> Inferred<Typed> {
-        let Expr::BinaryOp { left, op, right } = expr else {
-            return self.expr(expr, scope);
-        };
         let _at = self.diag.enabled().then(|| self.diag.at(name_span(expr)));
         let result = self.binary_op_by(left, op, right, typed)?;
         Ok(self.in_dialect(expr, result))
