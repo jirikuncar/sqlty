@@ -352,3 +352,22 @@ fn a_bare_carriage_return_ends_a_line() {
     let lines: Vec<usize> = found.iter().map(|d| d.line).collect();
     assert_eq!(lines, [3], "{found:?}");
 }
+
+#[test]
+fn mysql_markers_are_found_past_comments_and_prefixed_strings() {
+    let source = "# it's \"--sql\nf = f\"--sql\\nx\" + br'--sql\\n\\'\"' + 'it\\'s' + u\"--sql\\nSELECT 1\"\nh = \"--sql\\nSELECT 2\"\n";
+    let diags = check_source(
+        source,
+        "mysql",
+        None,
+        &only(&[Rule::MysqlSqlMarker]),
+        None,
+        false,
+        &[],
+    );
+    let spans: Vec<&str> = of_rule(&diags, Rule::MysqlSqlMarker)
+        .into_iter()
+        .map(|d| &source[d.span.clone()])
+        .collect();
+    assert_eq!(spans, ["u\"--sql\\nSELECT 1\"", "\"--sql\\nSELECT 2\""]);
+}

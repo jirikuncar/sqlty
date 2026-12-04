@@ -75,6 +75,12 @@ fn test_lexing_gaps_keep_statements_apart() {
         "x = 1 if\"(\" else 2\n",
         "def f():\n    return\"(\"\n",
         "x = \"a\\\r\nb(\"\n",
+        "x = f'{x:>{w}}' + f\"{d['(']!r}\" + f\"{{(\"\n",
+        "x = t\"{f'{\"[\"}'}\"\n",
+        "x = f\"\"\"{x  # (\n}\"\"\"\n",
+        "x = f\"\"\"{x:\n}\"\"\"\n",
+        "x = \"\"\"a \" ) '' \"\"\" + '''x'' ' ''' + \"a\\\\\" + 'a\\'('\n",
+        "x = \"a(\n",
     ] {
         let rewritten = rewrite_pg(&format!("{prefix}{query}"));
         assert!(
@@ -480,6 +486,11 @@ fn a_backslash_before_a_crlf_joins_the_lines() {
     let source = "q = \"--sql\\nSELECT 1\\\r\n::INTEGER\"\n";
     let rewritten = rewrite_source(source, "postgres", None, None, false);
     assert!(rewritten.contains("SQL[tuple[int]]("), "{rewritten:?}");
+    let source = "q = \"--sql\\nSELECT 1::INTEGER \" \\\r\n    \"AS n\"\r\n";
+    assert_eq!(
+        rewrite_pg(source),
+        "from sqlty import SQL\r\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER \" \\\r\n    \"AS n\")\r\n"
+    );
 }
 
 #[test]
