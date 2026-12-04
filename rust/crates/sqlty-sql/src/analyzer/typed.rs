@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::sql_type::mapped;
-use super::SqlDialect;
+use super::{SchemaColumn, SqlDialect};
 use crate::column::{Column, Nullability};
 use crate::values::{self, Value};
 
@@ -114,5 +114,38 @@ impl Column {
 impl From<(Option<String>, Option<String>)> for Typed {
     fn from((python, sql): (Option<String>, Option<String>)) -> Self {
         Typed::new(python, sql)
+    }
+}
+
+impl SchemaColumn {
+    pub(super) fn typed(&self, dialect: SqlDialect) -> Typed {
+        match &self.python_type {
+            Some(python_type) => Typed {
+                python: Some(Rc::from(python_type.as_str())),
+                sql: Some(Rc::from(self.sql_type.as_str())),
+                values: self.values.clone(),
+            },
+            None => Typed::of_sql(&self.sql_type, dialect),
+        }
+    }
+
+    pub(super) fn param_typed(&self, dialect: SqlDialect) -> Typed {
+        let mut typed = self.typed(dialect);
+        if typed.values.is_none() {
+            typed.values = self.checked.clone();
+        }
+        typed
+    }
+
+    pub(super) fn output_name(&self) -> String {
+        let ident = self.ident.as_str();
+        let unquoted =
+            [('"', '"'), ('`', '`'), ('[', ']')]
+                .into_iter()
+                .find_map(|(open, close)| {
+                    let inner = ident.strip_prefix(open)?.strip_suffix(close)?;
+                    Some(inner.replace(&format!("{close}{close}"), &close.to_string()))
+                });
+        unquoted.unwrap_or_else(|| ident.to_string())
     }
 }
