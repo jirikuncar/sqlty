@@ -3,6 +3,7 @@ mod column_index;
 mod columns;
 mod index;
 mod joins;
+mod keys;
 mod loader;
 mod lookup;
 mod names;
@@ -14,10 +15,8 @@ mod state;
 mod test_support;
 
 pub use column_index::{ColumnOf, NamedColumn};
-#[cfg(test)]
-pub(crate) use index::visited;
-pub use index::{Columns, NameRef, RelationKind, RelationRef};
 pub use joins::Join;
+pub use keys::{Columns, NameRef, RelationKind, RelationRef};
 pub(crate) use lookup::Lookup;
 pub(crate) use names::{fold, folded, lowercase};
 pub(crate) use read::{load_all, load_with};
@@ -28,15 +27,13 @@ use rustc_hash::FxHashMap;
 use std::ops::Range;
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use sqlparser::ast::{DataType, Expr};
+use sqlparser::ast::{CreatePolicyCommand, Expr};
 
 use crate::analyzer::SqlDialect;
 use crate::ddl::RowEvents;
 
 use crate::column::Column;
-use index::NameIndex;
 use names::lookup_key;
-use resolve::Resolver;
 
 pub(crate) type Typed = (Option<String>, Option<String>);
 
@@ -126,7 +123,7 @@ struct TableRelation {
     row_security: bool,
     force_row_security: bool,
     row_security_at: Range<usize>,
-    policies: Vec<policies::Policy>,
+    policies: Vec<Policy>,
     by_name: Vec<(u32, u32)>,
 }
 
@@ -174,7 +171,7 @@ enum Relation {
 #[derive(Clone, Default)]
 pub struct Catalog {
     data: Arc<CatalogData>,
-    pub(crate) databases: Option<Arc<crate::analyzer::Databases>>,
+    pub(crate) databases: Option<Arc<Databases>>,
 }
 
 impl Catalog {
@@ -183,7 +180,7 @@ impl Catalog {
             && self.databases.as_ref().map(Arc::as_ptr) == other.databases.as_ref().map(Arc::as_ptr)
     }
 
-    pub(crate) fn routed(&self, databases: crate::analyzer::Databases) -> Self {
+    pub(crate) fn routed(&self, databases: Databases) -> Self {
         Self {
             data: Arc::clone(&self.data),
             databases: Some(Arc::new(databases)),
@@ -195,6 +192,28 @@ impl Catalog {
     pub fn shares_data(&self, other: &Catalog) -> bool {
         Arc::ptr_eq(&self.data, &other.data)
     }
+
+    /// The databases this schema routes queries to, when it was loaded with them.
+    pub fn databases(&self) -> Option<&Databases> {
+        self.databases.as_deref()
+    }
+
+    /// This schema, routing queries to `databases`; it shares the tables of `schema`.
+    pub fn with_databases(schema: &Catalog, databases: Databases) -> Arc<Catalog> {
+        Arc::new(schema.routed(databases))
+    }
+}
+
+/// The databases of a project with several: a query whose first line says `sqlty: db=NAME`
+/// is read with that database's dialect and schema.
+#[derive(Default)]
+pub struct Databases {
+    /// The name of the database the schema is.
+    pub name: String,
+    /// Whether the database has no schema: its queries are read without one.
+    pub absent: bool,
+    /// The other databases: name, dialect, and schema unless it has none.
+    pub others: Vec<(String, &'static str, Option<Arc<Catalog>>)>,
 }
 
 impl std::ops::Deref for Catalog {
@@ -209,6 +228,59 @@ impl std::ops::DerefMut for Catalog {
     fn deref_mut(&mut self) -> &mut CatalogData {
         Arc::make_mut(&mut self.data)
     }
+}
+
+#[derive(Clone, Default)]
+struct NameIndex {
+    relations: Sorted,
+    columns: ColumnNames,
+    functions: Sorted,
+    referenced_by: ReferencedBy,
+}
+
+#[derive(Clone, Default)]
+struct Sorted {
+    by_key: Vec<Arc<str>>,
+    by_name: Vec<Arc<str>>,
+}
+
+#[derive(Clone, Default)]
+struct ColumnNames {
+    schema: Vec<(u32, u32)>,
+    system: Vec<(u32, u32)>,
+}
+
+#[derive(Clone, Default)]
+struct ReferencedBy(Vec<(Arc<str>, Arc<str>, usize)>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Policy {
+    name: String,
+    restrictive: bool,
+    command: Option<CreatePolicyCommand>,
+    public: bool,
+    using: Option<Expr>,
+    with_check: Option<Expr>,
+    at: Range<usize>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn visit() {
+    VISITED.with(|count| count.set(count.get() + 1));
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn visited(run: impl FnOnce()) -> usize {
+    VISITED.with(|count| count.set(0));
+    run();
+    VISITED.with(std::cell::Cell::get)
 }
 
 /// What a [`Catalog`] reads, shared between the databases that load one schema.
@@ -495,7 +567,7 @@ impl Catalog {
 
     fn find(&self, name: &str) -> Option<&Relation> {
         #[cfg(test)]
-        index::visit();
+        visit();
         lookup_key(&self.relations, &self.search_path, self.norm(name))
             .and_then(|key| self.relations.get(key))
     }
@@ -556,156 +628,6 @@ impl Catalog {
             key,
             table.declared_foreign_keys.iter().filter(current).collect(),
         ))
-    }
-
-    pub(crate) fn tenant_keys(&self, name: &str) -> Option<&[Vec<String>]> {
-        let key = self.table_id(name)?;
-        self.tenants().get(key).map(Vec::as_slice)
-    }
-
-    fn tenants(&self) -> &FxHashMap<Arc<str>, Vec<Vec<String>>> {
-        self.tenants.get_or_init(|| self.build_tenant_keys())
-    }
-
-    fn build_tenant_keys(&self) -> FxHashMap<Arc<str>, Vec<Vec<String>>> {
-        let mut found = FxHashMap::default();
-        let none = Tenancy::default();
-        let tenancy = self.overrides.tenancy.as_ref().unwrap_or(&none);
-        let tenant = self.table_id(&tenancy.table);
-        let functions = &tenancy.session_functions;
-        for (key, relation) in &self.relations {
-            let Relation::Table(table) = relation else {
-                continue;
-            };
-            if tenant.is_none() && table.policies.is_empty() && tenancy.columns.is_empty() {
-                continue;
-            }
-            let own = short_name(key);
-            let listed = |list: &[String], column: &str| {
-                let column = column.to_lowercase();
-                list.iter()
-                    .any(|listed| listed.split_once('.') == Some((own.as_str(), column.as_str())))
-            };
-            let primary: Vec<String> = table
-                .columns
-                .iter()
-                .filter(|column| column.primary_key)
-                .map(|column| column.name.clone())
-                .collect();
-            let referencing = table
-                .declared_foreign_keys
-                .iter()
-                .filter(|fk| Some(fk.table.as_str()) == tenant)
-                .map(|fk| fk.columns.clone());
-            let is_tenant = Some(&**key) == tenant;
-            let referencing = referencing.filter(|_| !is_tenant);
-            let own_key = (is_tenant && !primary.is_empty()).then_some(primary);
-            let names: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
-            let policed = (table.policies.iter())
-                .flat_map(|policy| policy.session_columns(&names, functions))
-                .map(|column| vec![column.clone()]);
-            let mut keys: Vec<Vec<String>> = own_key
-                .into_iter()
-                .chain(referencing)
-                .chain(policed)
-                .filter(|columns| !columns.iter().any(|c| listed(&tenancy.exclude, c)))
-                .collect();
-            let added = table
-                .columns
-                .iter()
-                .filter(|c| listed(&tenancy.columns, &c.name));
-            keys.extend(added.map(|column| vec![column.name.clone()]));
-            keys.sort();
-            keys.dedup();
-            let enforced = table.row_security
-                && table.force_row_security
-                && policies::enforce(&table.policies, &keys, functions);
-            if !keys.is_empty() && !enforced {
-                found.insert(Arc::clone(key), keys);
-            }
-        }
-        found
-    }
-
-    /// Why each tenant table with row-level security is not scoped by the database, at the
-    /// statement that leaves it so: `tenant-policy` findings, sorted by position. The table's
-    /// queries are judged by `tenant-scope` meanwhile.
-    pub fn tenant_policies(&self) -> Vec<crate::finding::Finding> {
-        use crate::finding::Finding;
-        let functions = self.overrides.tenancy.as_ref();
-        let functions = functions.map_or(&[][..], |tenancy| &tenancy.session_functions);
-        let mut found = Vec::new();
-        for (key, relation) in &self.relations {
-            let (Relation::Table(table), Some(keys)) = (relation, self.tenants().get(key)) else {
-                continue;
-            };
-            if !table.row_security {
-                continue;
-            }
-            let name = short_name(key);
-            let finding = |span, message| Finding {
-                rule: sqlty_rules::Rule::TenantPolicy,
-                message,
-                span,
-            };
-            if !table.force_row_security {
-                found.push(finding(
-                    table.row_security_at.clone(),
-                    format!("`{name}` has row-level security without `FORCE ROW LEVEL SECURITY`, so its owner sees every tenant"),
-                ));
-            }
-            let named: Vec<String> = keys
-                .iter()
-                .map(|key| format!("`{}`", key.join("`, `")))
-                .collect();
-            let named = named.join(" or ");
-            let gaps = policies::gaps(&table.policies, keys, functions);
-            let mut policies: Vec<&policies::Policy> = gaps.iter().map(|gap| gap.policy).collect();
-            policies.sort_by_key(|policy| policy.at().start);
-            policies.dedup_by(|a, b| std::ptr::eq(*a, *b));
-            for policy in policies {
-                let commands = |written: bool| {
-                    let listed: Vec<String> = gaps
-                        .iter()
-                        .filter(|gap| std::ptr::eq(gap.policy, policy) && gap.written == written)
-                        .map(|gap| gap.command.to_string())
-                        .collect();
-                    listed.join(", ")
-                };
-                let (read, written) = (commands(false), commands(true));
-                let message = match (policy.name(), read.is_empty(), written.is_empty()) {
-                    ("", ..) => format!("sqlty can't read this policy on `{name}`, so it counts as letting every tenant's rows through"),
-                    (own, false, true) => format!(
-                        "policy `{own}` on `{name}` does not filter {read} by {named}; compare it to the session in USING"
-                    ),
-                    (own, true, _) => format!(
-                        "policy `{own}` on `{name}` does not check {named} on {written}; compare it to the session in WITH CHECK"
-                    ),
-                    (own, false, false) => {
-                        let clauses = match policy.checks() {
-                            true => "USING and WITH CHECK",
-                            false => "USING",
-                        };
-                        format!("policy `{own}` on `{name}` does not filter {read} or check {written} by {named}; compare it to the session in {clauses}")
-                    }
-                };
-                found.push(finding(policy.at(), message));
-            }
-        }
-        found.sort_by_key(|finding| (finding.span.start, finding.message.clone()));
-        found
-    }
-
-    pub(crate) fn is_tenant_table(&self, name: &str) -> bool {
-        let tenancy = self.overrides.tenancy.as_ref();
-        tenancy.is_some_and(|t| {
-            self.table_id(name)
-                .is_some_and(|key| Some(key) == self.table_id(&t.table))
-        })
-    }
-
-    pub(crate) fn has_tenancy(&self) -> bool {
-        !self.tenants().is_empty()
     }
 
     pub(crate) fn unique_keys(&self, name: &str) -> Option<Vec<Vec<&str>>> {
@@ -841,24 +763,6 @@ impl Catalog {
     /// Whether the schema defines no table or view of its own.
     pub fn is_empty(&self) -> bool {
         self.user_relations == 0
-    }
-
-    fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
-        Resolver {
-            types: &self.types,
-            path: &self.search_path,
-            dialect,
-            overrides: &self.overrides,
-        }
-    }
-
-    pub(crate) fn resolve_type(
-        &self,
-        dt: &DataType,
-        dialect: SqlDialect,
-    ) -> (String, Option<String>, Option<Arc<[crate::values::Value]>>) {
-        let resolved = self.resolver(dialect).resolve(dt);
-        (resolved.sql_type, resolved.python_type, resolved.values)
     }
 }
 

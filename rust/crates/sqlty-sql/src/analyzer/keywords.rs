@@ -248,3 +248,20 @@ fn is_direction(tok: Option<&Tok>) -> bool {
             .any(|w| t.text.eq_ignore_ascii_case(w))
     })
 }
+
+pub(super) const AFTER_SELECT: [&str; 14] = [
+    "FROM",
+    "INTO",
+    "WHERE",
+    "GROUP",
+    "HAVING",
+    "WINDOW",
+    "ORDER",
+    "LIMIT",
+    "OFFSET",
+    "FETCH",
+    "FOR",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+];

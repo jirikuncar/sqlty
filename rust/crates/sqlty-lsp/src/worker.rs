@@ -6,9 +6,10 @@ use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
 use crate::editor::{diff, LineIndex};
+use crate::highlight;
 use crate::model::Workspace;
+use crate::requests::{FORMAT, REWRITE, STRIP};
 use crate::session::{Job, Settings, Shared};
-use crate::{highlight, FORMAT, REWRITE, STRIP};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
