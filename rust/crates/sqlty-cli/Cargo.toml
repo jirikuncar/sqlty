@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
+mimalloc.workspace = true
 rayon = "1.12"
 regex.workspace = true
 serde = { version = "1", features = ["derive"] }
@@ -28,10 +29,6 @@ sqlty-rules.workspace = true
 sqlty-project.workspace = true
 sqlty-sql.workspace = true
 toml.workspace = true
-
-# musl's allocator makes `check` about five times slower on all cores.
-[target.'cfg(target_env = "musl")'.dependencies]
-mimalloc.workspace = true
 
 [dev-dependencies]
 trycmd = "1.2.1"
