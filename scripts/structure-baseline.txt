@@ -1,4 +1,3 @@
-sqlty-cli: <root> -> native: native/main().
 sqlty-cli: breaking/snapshot -> breaking: breaking/Against#
 sqlty-cli: breaking/snapshot -> breaking: breaking/File#
 sqlty-cli: breaking/snapshot -> breaking: breaking/Queries#
@@ -34,10 +33,8 @@ sqlty-sql: analyzer/api -> highlight: highlight/impl#[`Offsets<'s>`]new().
 sqlty-sql: analyzer/api -> highlight: highlight/impl#[`Offsets<'s>`]offset().
 sqlty-sql: analyzer/arguments -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/databases -> <root>: regex().
-sqlty-sql: analyzer/databases -> analyzer/suggest: analyzer/suggest/closest().
 sqlty-sql: analyzer/databases -> analyzer: analyzer/Schema#
 sqlty-sql: analyzer/entities -> analyzer/query: analyzer/query/Analyzer#
-sqlty-sql: analyzer/expr -> analyzer/arguments: analyzer/arguments/impl#[`Analyzer<'_>`]check_arguments().
 sqlty-sql: analyzer/expr -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/expr -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/fanout -> analyzer/query: analyzer/query/Analyzer#
@@ -87,9 +84,6 @@ sqlty-sql: analyzer/resolve -> analyzer/scope: analyzer/scope/impl#[`Analyzer<'a
 sqlty-sql: analyzer/resolve -> analyzer/scope: analyzer/scope/impl#[`Analyzer<'a>`]virtual_column().
 sqlty-sql: analyzer/resolve -> analyzer/scope: analyzer/scope/impl#[`Analyzer<'a>`]virtual_columns().
 sqlty-sql: analyzer/resolve -> analyzer/scope: analyzer/scope/relations().
-sqlty-sql: analyzer/resolve -> analyzer/suggest: analyzer/suggest/closest().
-sqlty-sql: analyzer/resolve -> analyzer/suggest: analyzer/suggest/is_typo().
-sqlty-sql: analyzer/resolve -> analyzer/suggest: analyzer/suggest/misspelled().
 sqlty-sql: analyzer/resolve -> analyzer: analyzer/impl#[SchemaColumn]output_name().
 sqlty-sql: analyzer/resolve -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/result_keys -> analyzer/hover: analyzer/hover/AFTER_SELECT.

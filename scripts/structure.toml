@@ -38,7 +38,7 @@ sqlty-lsp = [
 ]
 sqlty-sql = [
     ["", "highlight", "migrations"],
-    ["analyzer/complete", "analyzer/hover", "analyzer/definition", "analyzer/signature_help", "analyzer/suggest"],
+    ["analyzer/complete", "analyzer/hover", "analyzer/definition", "analyzer/signature_help"],
     ["analyzer/result_keys", "analyzer/keywords"],
     ["analyzer", "analyzer/api", "analyzer/explain", "analyzer/duplicates"],
     ["analyzer/query", "analyzer/dml", "analyzer/params", "analyzer/from_clause", "analyzer/views", "analyzer/column_rules"],
@@ -52,10 +52,10 @@ sqlty-sql = [
         "analyzer/grouping",
         "analyzer/writes",
         "analyzer/ctes",
-        "analyzer/arguments",
     ],
     [
         "analyzer/expr",
+        "analyzer/arguments",
         "analyzer/functions",
         "analyzer/operators",
         "analyzer/nullability",
@@ -110,6 +110,7 @@ sqlty-sql = [
         "placeholders",
         "signatures",
         "pg_input",
+        "analyzer/suggest",
     ],
 ]
 sqlty-python = [
