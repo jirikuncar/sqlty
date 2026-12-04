@@ -556,27 +556,18 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        if let Some(values) = typed.values.as_deref().filter(|_| typed.sql().is_some()) {
-            let strings: Option<Vec<String>> = values
-                .iter()
-                .map(|value| match value {
-                    crate::values::Value::Str(text) => Some(text.clone()),
-                    crate::values::Value::Int(_) => None,
+        let labels = typed
+            .values
+            .iter()
+            .filter(|_| typed.sql().is_some())
+            .flat_map(|values| {
+                values.iter().map(|value| match value {
+                    crate::values::Value::Str(text) => JsonShape::Strings(vec![text.clone()]),
+                    crate::values::Value::Int(number) => JsonShape::Integers(vec![*number]),
                 })
-                .collect();
-            let integers: Option<Vec<i64>> = values
-                .iter()
-                .map(|value| match value {
-                    crate::values::Value::Int(number) => Some(*number),
-                    crate::values::Value::Str(_) => None,
-                })
-                .collect();
-            if let Some(shape) = strings
-                .map(JsonShape::Strings)
-                .or(integers.map(JsonShape::Integers))
-            {
-                return shape;
-            }
+            });
+        if let Some(shape) = labels.reduce(|all, label| all.unify(&label)) {
+            return shape;
         }
         match typed.python() {
             None | Some(ANY) => JsonShape::Any,
