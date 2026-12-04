@@ -302,16 +302,17 @@ mod tests {
             .output()
             .unwrap();
         let metadata = String::from_utf8(metadata.stdout).unwrap();
-        let manifest =
-            regex::Regex::new(r#""manifest_path":"([^"]*[/\\]sqlparser-[0-9.]+[/\\]Cargo\.toml)""#)
-                .unwrap()
-                .captures(&metadata)
-                .unwrap()[1]
-                .replace("\\\\", "\\");
-        let source = std::fs::read_to_string(
-            std::path::Path::new(&manifest).with_file_name("src/dialect/mysql.rs"),
-        )
-        .unwrap();
+        let source = regex::Regex::new(r#""manifest_path":"([^"]*)""#)
+            .unwrap()
+            .captures_iter(&metadata)
+            .find_map(|c| {
+                let manifest = c[1].replace("\\\\", "\\");
+                std::fs::read_to_string(
+                    std::path::Path::new(&manifest).with_file_name("src/dialect/mysql.rs"),
+                )
+                .ok()
+            })
+            .unwrap();
         let start = source.find("impl Dialect for MySqlDialect {").unwrap();
         let block = &source[start..start + source[start..].find("\n}\n").unwrap()];
         let overridden: Vec<&str> = regex::Regex::new(r"(?m)^    fn (\w+)")
