@@ -11,7 +11,9 @@ use sqlty_python::rules::RuleConfig;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Schema};
 
-use super::{configured, index_of, Against, File, Queries, Revision, Schemas};
+use super::revision::{
+    configured, index_of, parents, Against, File, Queries, Revision, Schemas, Types,
+};
 
 const FORMAT: u64 = 1;
 
@@ -19,7 +21,7 @@ const FORMAT: u64 = 1;
 pub struct Snapshot {
     /// How findings name it.
     pub label: String,
-    schemas: Vec<(Arc<str>, &'static str, super::Types)>,
+    schemas: Vec<(Arc<str>, &'static str, Types)>,
     directories: HashMap<String, Option<usize>>,
     databases: Option<HashMap<String, HashMap<String, usize>>>,
     files: Vec<File>,
@@ -81,7 +83,7 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
     }
     let mut directories: BTreeSet<PathBuf> = BTreeSet::from([PathBuf::from(".")]);
     for file in &files {
-        directories.extend(super::parents(&file.relative).map(Path::to_path_buf));
+        directories.extend(parents(&file.relative).map(Path::to_path_buf));
     }
     let mut by_directory = Map::new();
     let mut databases = Map::new();
@@ -341,7 +343,7 @@ impl Snapshot {
                 .iter()
                 .position(|(text, ..)| Arc::ptr_eq(text, sql));
         }
-        super::parents(relative)
+        parents(relative)
             .find_map(|directory| self.directories.get(&posix(directory)))
             .copied()
             .flatten()
@@ -419,7 +421,7 @@ impl Schemas for Snapshot {
                 false => Ok(Against::none(own)),
             };
         };
-        let named = super::parents(&probe).find_map(|at| databases.get(&posix(at)));
+        let named = parents(&probe).find_map(|at| databases.get(&posix(at)));
         let index = named.and_then(|named| named.get(name)).copied();
         self.against_schema(index, own)
     }

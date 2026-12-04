@@ -2,8 +2,8 @@ use std::sync::{Arc, LazyLock};
 
 use crate::column::Column;
 
+use super::context::Analyzer;
 use super::names::alias_name;
-use super::query::Analyzer;
 use super::{SchemaData, SqlDialect};
 
 pub(crate) fn empty(dialect: SqlDialect) -> &'static SchemaData {

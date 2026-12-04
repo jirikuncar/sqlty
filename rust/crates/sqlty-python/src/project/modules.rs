@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
-use super::{normalized, Files, Listing};
+use super::files::{normalized, Files, Listing};
 
 /// What the host's files tell of packages, each directory asked once.
 pub struct Packages {
