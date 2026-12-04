@@ -1,4 +1,4 @@
-use super::query::Analyzer;
+use super::context::Analyzer;
 use crate::diagnostics::Rule;
 
 impl<'s> Analyzer<'s> {

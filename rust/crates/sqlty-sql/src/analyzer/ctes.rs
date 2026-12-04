@@ -1,6 +1,4 @@
-use std::cell::RefCell;
 use std::ops::ControlFlow;
-use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
@@ -8,16 +6,9 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::context::{CteOrders, Order};
 use super::dialect::SqlDialect;
 use crate::catalog::fold;
-
-#[derive(Clone, Default)]
-pub(super) struct CteOrders(Rc<RefCell<FxHashMap<usize, Order>>>);
-
-struct Order {
-    names: Vec<String>,
-    order: Vec<usize>,
-}
 
 impl CteOrders {
     pub(super) fn of<'w>(&self, with: &'w With, dialect: SqlDialect) -> Vec<&'w Cte> {

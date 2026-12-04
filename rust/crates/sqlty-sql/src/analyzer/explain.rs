@@ -2,13 +2,12 @@ use std::rc::Rc;
 
 use sqlparser::ast::{Query, SelectItem, SetExpr, Statement};
 
-use super::column_rules::Explained;
+use super::context::{Analyzer, Explained};
 use super::dialect::SqlDialect;
 use super::dml::returning;
 use super::inference::RuleRef;
 use super::input::parser_input;
 use super::preprocess::parse_input;
-use super::query::Analyzer;
 use super::SchemaData;
 
 /// The rules of a result column: the one that gave its type and the one that gave its
