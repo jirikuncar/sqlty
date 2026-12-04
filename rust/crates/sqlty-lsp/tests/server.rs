@@ -966,12 +966,11 @@ fn requests_before_the_project_loads_are_answered_once_it_does() {
         client.connection.sender.send(request.into()).unwrap();
     }
     client.notify("textDocument/didClose", json!({"textDocument": closed}));
-    std::thread::sleep(Duration::from_millis(50));
-    LOADED.store(true, Ordering::SeqCst);
     let mut answers = Vec::new();
     while answers.len() < 3 {
         if let Message::Response(response) = client.receive() {
             answers.push((response.id, response.response_result.unwrap()));
+            LOADED.store(true, Ordering::SeqCst);
         }
     }
     assert_eq!(answers[0], (RequestId::from(900), Value::Null));
@@ -1197,7 +1196,7 @@ fn semantic_tokens_color_the_sql_of_checked_strings() {
             (2, 0, 6, keyword),
             (2, 7, 1, number),
         ],
-        "in UTF-16 units, before the first check"
+        "in UTF-16 units"
     );
     assert_eq!(client.tokens("file:///nowhere/q.py"), Value::Null);
     client.notification("textDocument/publishDiagnostics");

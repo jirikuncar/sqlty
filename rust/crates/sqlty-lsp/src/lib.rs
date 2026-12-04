@@ -8,7 +8,8 @@
 //! owns a [`Workspace`] per project root. The worker checks the newest text of each buffer
 //! and publishes the result only while that text is current. Completion is answered on the
 //! protocol thread from what the buffer's last check left (see [`CompletionContext`]), never
-//! behind a check; so are hover, signature help and semantic tokens.
+//! behind a check; so are hover, signature help and semantic tokens. Only a request before
+//! the buffer's first check waits for it, as the worker loads the project.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
