@@ -41,8 +41,10 @@ mod merged_star;
 mod names;
 mod naming;
 mod narrowing;
+mod not_in;
 mod null_writes;
 mod nullability;
+mod operand_types;
 mod operators;
 mod params;
 mod pg_record_functions;
@@ -61,9 +63,6 @@ mod suggest;
 mod table_functions;
 mod tables;
 mod tenancy;
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod test_support;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;

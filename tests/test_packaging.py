@@ -241,6 +241,25 @@ def test_every_package_has_its_own_readme_and_keywords(manifest: str) -> None:
     assert len(package["keywords"]) <= 30
 
 
+@pytest.mark.parametrize(
+    "readme",
+    [
+        "README.md",
+        "npm/sqlty/README.md",
+        "npm/cli/README.md",
+        "npm/eslint-plugin/README.md",
+        "npm/wasm/README.md",
+        "editors/vscode/README.md",
+        "go/README.md",
+    ],
+)
+def test_every_published_readme_links_every_language(readme: str) -> None:
+    text = (ROOT / readme).read_text()
+
+    for language in ("python", "typescript", "go"):
+        assert f"https://sqlty.kuncar.dev/installation/{language}/" in text
+
+
 def test_eslint_plugin_has_the_keywords_eslint_asks_for() -> None:
     package = json.loads((ROOT / "npm/eslint-plugin/package.json").read_text())
 

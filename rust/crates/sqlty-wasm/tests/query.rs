@@ -267,6 +267,81 @@ fn query_answers_typescript_types_by_driver() {
 }
 
 #[test]
+fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
+    let mysql = "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind ENUM('a', 'b') NOT NULL, j JSON NOT NULL, t TIME NOT NULL, y YEAR NOT NULL, bits BIT(3) NOT NULL);";
+    let sqlite = "CREATE TABLE t (flag BOOLEAN NOT NULL, big BIGINT NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), j JSON NOT NULL, x, y YEAR NOT NULL, bits BIT NOT NULL);";
+    let cases = [
+        (
+            "mysql",
+            mysql,
+            "SELECT flag, big, d, at, raw, kind, j, t, JSON_OBJECT('n', 1) AS o, y, bits FROM t",
+            [
+                "number",
+                "number",
+                "string",
+                "Date",
+                "Buffer",
+                "'a' | 'b'",
+                "unknown",
+                "string",
+                "{ n: number }",
+                "number",
+                "Buffer",
+            ],
+        ),
+        (
+            "sqlite",
+            sqlite,
+            "SELECT flag, big, d, at, raw, kind, j, x, json_object('n', 1) AS o, y, bits FROM t",
+            [
+                "number",
+                "number",
+                "number",
+                "string",
+                "Buffer",
+                "'a' | 'b'",
+                "string",
+                "unknown | null",
+                "string",
+                "number",
+                "string",
+            ],
+        ),
+    ];
+    for (dialect, schema, sql, expected) in cases {
+        let request = json!({"op": "query", "sql": sql, "schema": schema, "dialect": dialect, "typescript": {}});
+        let answer = ask(&request);
+        let found: Vec<_> = answer["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| column["typescript"].clone())
+            .collect();
+        assert_eq!(found, expected, "{dialect}");
+    }
+}
+
+#[test]
+fn query_rejects_a_typescript_driver_of_another_dialect() {
+    let cases = [
+        (
+            "mysql",
+            "pg",
+            "driver \"pg\" does not fit dialect \"mysql\"; use \"mysql2\"",
+        ),
+        (
+            "postgres",
+            "better-sqlite3",
+            "driver \"better-sqlite3\" does not fit dialect \"postgres\"; use \"postgres\"",
+        ),
+    ];
+    for (dialect, driver, error) in cases {
+        let request = json!({"op": "query", "sql": "SELECT 1", "dialect": dialect, "typescript": {"driver": driver}});
+        assert_eq!(ask(&request), json!({"error": error}));
+    }
+}
+
+#[test]
 fn query_answers_json_the_query_builds_as_its_typescript_type() {
     let sql = "SELECT json_build_object('id', id, 'two words', ARRAY[email], 'none', NULL) AS j, \
                jsonb_object_agg(name, email) AS m, '{}'::json AS o, json_agg(email) AS e FROM users GROUP BY id";
@@ -292,6 +367,37 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
     assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
     let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
     assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
+}
+
+#[test]
+fn query_answers_enum_labels_inside_json_as_typescript_literals() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat', 'it''s'); \
+                  CREATE TABLE pet (species species NOT NULL, legs INT CHECK (legs IN (2, 4)), \
+                  kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "SELECT to_json(pet) AS pet, json_agg(legs) AS legs, \
+               json_build_object('kind', kind) AS kind FROM pet GROUP BY pet.*, kind";
+    let request = json!({"op": "query", "sql": sql, "schema": schema, "typescript": {"types": {}}});
+    let answer = ask(&request);
+    let typed: Vec<Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| column["typescript"].clone())
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            json!(
+                "{ species: 'dog' | 'cat' | \"it's\"; legs: 2 | 4 | null; kind: 'a' | 'b' | null }"
+            ),
+            json!("(2 | 4 | null)[]"),
+            json!("{ kind: 'a' | 'b' | null }"),
+        ]
+    );
+    assert_eq!(
+        answer["columns"][2]["json"]["object"][0]["value"]["shape"],
+        json!({"strings": ["a", "b"]})
+    );
 }
 
 #[test]

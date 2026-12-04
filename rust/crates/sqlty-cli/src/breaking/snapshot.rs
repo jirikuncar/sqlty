@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use sqlty_project::{FileSettings, Function, Workspace};
 use sqlty_python::index::HelperIndex;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::queries::Format;
 use sqlty_python::row_types::RowStyle;
 use sqlty_python::rules::RuleConfig;
@@ -250,7 +251,7 @@ impl Snapshot {
                 types,
                 import_style: text_of(entry, "import_style").map(str::to_string),
                 untyped: entry.get("untyped").and_then(Value::as_bool) == Some(true),
-                json_typed_dicts: false,
+                json_types: JsonTypes::Any,
                 row_style: RowStyle::Tuple,
                 param_types: true,
                 closed_params: false,

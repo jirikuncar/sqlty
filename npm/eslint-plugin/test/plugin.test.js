@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
@@ -34,4 +37,71 @@ test("--fix settles on a row type that names an override type", async () => {
     assert.deepEqual(result.messages, [], declared);
     assert.equal(result.output, `${declared}\nexport const a = () => sql<{ pet: Doc[] }>\`SELECT to_json(pets) AS pet FROM pets\`;`);
   }
+});
+
+test("sqlty.toml gives the schema and rules when the options do not", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  fs.mkdirSync(path.join(root, "db/migrations"), { recursive: true });
+  fs.mkdirSync(path.join(root, "src"));
+  fs.writeFileSync(path.join(root, "db/migrations/1.sql"), "CREATE TABLE users (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "db/migrations/2.sql"), "ALTER TABLE users ADD COLUMN name TEXT;");
+  fs.writeFileSync(path.join(root, "db/extra.sql"), "CREATE TABLE pets (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "sqlty.toml"), 'schema = ["db/migrations", "db/*.sql"]\n\n[rules]\nunknown-table = "ignore"\n');
+  const lint = async (options) => {
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", options] } },
+    });
+    const source = "sql<{ name: string | null }>`SELECT name FROM users`; sql<{ nme: unknown }>`SELECT nme FROM pets`; sql<{ x: unknown }>`SELECT x FROM nowhere`;";
+    const [result] = await eslint.lintText(source, { filePath: path.join(root, "src/queries.ts") });
+    return result.messages.map(({ message }) => message);
+  };
+  assert.deepEqual(await lint({}), ["column `nme` does not exist in `pets` [unknown-column]"]);
+  assert.deepEqual(await lint({ rules: { "unknown-column": "ignore", "unknown-table": "error" } }), ["table `nowhere` is not defined in the schema [unknown-table]"]);
+});
+
+test("a file reads the schema, dialect and rules of its database and overrides, under the ESLint options", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  fs.mkdirSync(path.join(root, "db"));
+  fs.mkdirSync(path.join(root, "src/events"), { recursive: true });
+  fs.writeFileSync(path.join(root, "db/a.sql"), "CREATE TABLE users (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "db/b.sql"), "CREATE TABLE events (n INT NOT NULL);");
+  const config = ['schema = "db/a.sql"', "", "[databases.events]", 'dialect = "mysql"', 'schema = "db/b.sql"', 'include = ["src/events"]', "", "[[overrides]]", 'include = ["src"]', 'rules = { unknown-table = "ignore" }'];
+  fs.writeFileSync(path.join(root, "sqlty.toml"), config.join("\n"));
+  const lint = async (file, options = {}) => {
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", options] } },
+    });
+    const source = "sql<{ n: number }>`SELECT n FROM events WHERE n = ${1}`; sql<{ x: unknown }>`SELECT x FROM nowhere`;";
+    const [result] = await eslint.lintText(source, { filePath: path.join(root, file) });
+    return result.messages.map(({ message }) => message);
+  };
+  assert.deepEqual(await lint("src/events/q.ts"), []);
+  assert.deepEqual(await lint("src/q.ts", { rules: { "unknown-table": "error" } }), [
+    "table `events` is not defined in the schema [unknown-table]",
+    "table `nowhere` is not defined in the schema [unknown-table]",
+  ]);
+  fs.writeFileSync(path.join(root, "sqlty.toml"), 'schema = ["db/a.sql", "db/gone.sql"]');
+  await assert.rejects(lint("src/q.ts"), /Schema file not found: .*gone\.sql/);
+});
+
+test("the driver follows the dialect, and one of another dialect is a configuration error", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  const schema = path.join(dir, "schema.sql");
+  fs.writeFileSync(schema, "CREATE TABLE person (big BIGINT NOT NULL, active BOOLEAN NOT NULL, born DATETIME NOT NULL);");
+  const lint = async (options) => {
+    const eslint = new ESLint({
+      cwd: dir,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", { schema, ...options }] } },
+    });
+    const [result] = await eslint.lintText("sql`SELECT big, active, born FROM person`;", { filePath: path.join(dir, "q.ts") });
+    return result.messages.map(({ message }) => message);
+  };
+  assert.deepEqual(await lint({ dialect: "mysql" }), ["Query is missing its row type: { big: number; active: number; born: Date }"]);
+  assert.deepEqual(await lint({ dialect: "sqlite", driver: "better-sqlite3" }), ["Query is missing its row type: { big: number; active: number; born: string }"]);
+  await assert.rejects(lint({ dialect: "mysql", driver: "postgres" }), /sqlty: driver "postgres" does not fit dialect "mysql"; use "mysql2"/);
 });

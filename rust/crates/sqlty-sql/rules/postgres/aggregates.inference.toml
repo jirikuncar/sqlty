@@ -133,6 +133,24 @@ reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Tab
 reasoning = "The documentation gives the function an `integer` result. It never returns NULL, even for NULL arguments."
 
 [[function]]
+id = "postgres.aggregate.json-agg"
+functions = ["JSON_AGG", "JSON_OBJECT_AGG"]
+dialects = ["postgres"]
+type = "JSON"
+nullability = "aggregate"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+reasoning = "The documentation gives each of these a `json` result."
+
+[[function]]
+id = "postgres.aggregate.jsonb-agg"
+functions = ["JSONB_AGG", "JSONB_OBJECT_AGG"]
+dialects = ["postgres"]
+type = "JSONB"
+nullability = "aggregate"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+reasoning = "The documentation gives each of these a `jsonb` result."
+
+[[function]]
 id = "postgres.aggregate.json"
 functions = ["JSON_ARRAYAGG", "JSON_OBJECTAGG"]
 dialects = ["postgres"]

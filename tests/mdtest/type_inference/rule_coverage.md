@@ -289,15 +289,15 @@ SELECT
     row_number() OVER () AS window_bigint,
     ntile(NULL::integer) OVER () AS window_int
 -- rules: aggregate_bigint: common.aggregate.bigint / common.aggregate.bigint
--- rules: aggregate_json: common.aggregate.json / common.aggregate.json
--- rules: aggregate_jsonb: common.aggregate.jsonb / common.aggregate.jsonb
+-- rules: aggregate_json: postgres.aggregate.json-agg / postgres.aggregate.json-agg
+-- rules: aggregate_jsonb: postgres.aggregate.jsonb-agg / postgres.aggregate.jsonb-agg
 -- rules: aggregate_text: common.aggregate.text / common.aggregate.text
 -- rules: conditional_common: common.conditional.common / common.conditional.common
 -- rules: datetime_date: common.datetime.date / common.datetime.date
 -- rules: datetime_timestamptz: common.datetime.timestamptz / common.datetime.timestamptz
 -- rules: datetime_timetz: common.datetime.timetz / common.datetime.timetz
--- rules: json_json: common.json.json-non-null / common.json.json-non-null
--- rules: json_jsonb: common.json.jsonb-non-null / common.json.jsonb-non-null
+-- rules: json_json: postgres.json.build-object / postgres.json.build-object
+-- rules: json_jsonb: postgres.json.jsonb-build-object / postgres.json.jsonb-build-object
 -- rules: string_int: common.string.int / common.string.int
 -- rules: string_text: common.string.text-non-null / common.string.text-non-null
 -- rules: window_bigint: common.window.bigint / common.window.bigint
@@ -519,8 +519,8 @@ SELECT
     to_jsonb(row(42, 'Fred said "Hi."'::text)) AS json_jsonb,
     replace('abcdefabcdef', 'cd', 'XX') AS string_text,
     nth_value(NULL::int4, NULL::integer) OVER () AS window_value_nullable
--- rules: json_json: common.json.json / common.json.json
--- rules: json_jsonb: common.json.jsonb / common.json.jsonb
+-- rules: json_json: postgres.json.to-json / postgres.json.to-json
+-- rules: json_jsonb: postgres.json.to-jsonb / postgres.json.to-jsonb
 -- rules: string_text: common.string.text / common.string.text
 -- rules: window_value_nullable: common.window.value-nullable / common.window.value-nullable
 
@@ -1135,6 +1135,10 @@ SELECT avg(i) AS avg_numbers, avg(tm) AS avg_temporal, avg(d) AS avg_date, sum(b
 -- columns: avg_date: datetime.datetime | None (TIMESTAMP)
 -- columns: sum_integers: int | None (INT128)
 -- columns: concat: list[int] (ARRAY<INT>)
+
+SELECT to_json(i) AS json FROM t
+-- rules: json: duckdb.json.to-json / duckdb.json.to-json
+-- columns: json: typing.Any (JSON)
 
 SELECT date_part('year', ts) AS year, date_part('epoch', ts) AS epoch FROM t
 -- rules: year: duckdb.datetime.date-part / duckdb.datetime.date-part

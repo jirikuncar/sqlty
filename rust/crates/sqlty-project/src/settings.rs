@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rayon::prelude::*;
 
 use sqlty_python::config;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::project::{self, Discovery, Files, Matched, Route, Router};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
@@ -70,8 +71,8 @@ pub struct FileSettings {
     pub import_style: Option<String>,
     /// `untyped = "sentinel"`.
     pub untyped: bool,
-    /// `json-types = "typing.TypedDict"`.
-    pub json_typed_dicts: bool,
+    /// `json-types`.
+    pub json_types: JsonTypes,
     /// `param-types`, on unless set to `false`.
     pub param_types: bool,
     /// `row-style`.
@@ -102,6 +103,7 @@ pub struct FileSettings {
 #[derive(Default)]
 pub struct Schemas {
     loaded: Mutex<HashMap<LoadKey, Schema>>,
+    before: Mutex<HashMap<LoadKey, Schema>>,
     warnings: Mutex<(Vec<String>, usize)>,
 }
 
@@ -129,8 +131,8 @@ impl Schemas {
         types: &[(String, String)],
     ) -> Result<Schema, String> {
         let key = (text.to_string(), dialect, types.to_vec());
-        if let Some(found) = self.lock().get(&key) {
-            return Ok(Arc::clone(found));
+        if let Some(found) = self.cached(&key) {
+            return Ok(found);
         }
         let loaded = loaded_schema(text, dialect, types)?;
         Ok(self.store(key, loaded))
@@ -141,7 +143,7 @@ impl Schemas {
         let mut groups: Vec<Group<'_>> = Vec::new();
         for &(text, dialect, types) in wanted {
             let key = (text.to_string(), dialect, types.to_vec());
-            if !seen.insert((text, dialect, types)) || self.lock().contains_key(&key) {
+            if !seen.insert((text, dialect, types)) || self.cached(&key).is_some() {
                 continue;
             }
             match groups
@@ -195,6 +197,21 @@ impl Schemas {
         }
         self.lock().insert(key, Arc::clone(&schema));
         schema
+    }
+
+    pub(crate) fn age(&self) {
+        let loaded = std::mem::take(&mut *self.lock());
+        *self.before.lock().unwrap_or_else(PoisonError::into_inner) = loaded;
+    }
+
+    fn cached(&self, key: &LoadKey) -> Option<Schema> {
+        if let Some(found) = self.lock().get(key) {
+            return Some(Arc::clone(found));
+        }
+        let mut before = self.before.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = before.remove(key)?;
+        self.lock().insert(key.clone(), Arc::clone(&found));
+        Some(found)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<LoadKey, Schema>> {
@@ -561,15 +578,11 @@ fn settings(
             ))
         }
     };
-    let json_typed_dicts = match choice("json-types").unwrap_or("typing.Any") {
-        "typing.Any" => false,
-        "typing.TypedDict" => true,
-        _ => {
-            return Err(format!(
-                "{}: json-types must be 'typing.Any' or 'typing.TypedDict'",
-                origin("json-types")
-            ))
-        }
+    let Some(json_types) = JsonTypes::parse(choice("json-types").unwrap_or("typing.Any")) else {
+        return Err(format!(
+            "{}: json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'",
+            origin("json-types")
+        ));
     };
     let import_style = text("import-style").map(str::to_string);
     if let Err(error) = ImportStyle::parse(import_style.as_deref()) {
@@ -596,7 +609,7 @@ fn settings(
         types: Vec::new(),
         import_style,
         untyped,
-        json_typed_dicts,
+        json_types,
         row_style: text("row-style")
             .and_then(RowStyle::parse)
             .unwrap_or_default(),
