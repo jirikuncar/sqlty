@@ -123,3 +123,20 @@ def find(
     # error: [column-type-mismatch] "tuple[str] item 0 is str but query column 'n' infers int (variant: line 63)"
     return fetch_all("SELECT " + column + " FROM foos", tuple[str])
 ```
+
+## A variant equal to a marked operand is checked
+
+The lexer reads a marked string by itself, not an operand of `+`, so a variant that is
+only the operand is checked with the others.
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(flag: bool) -> list[tuple[int]]:
+    cond: LiteralString = "T 1" if flag else ""
+    # error: [unparsed-query] "found: SELEC at Line: 1, Column: 1 (variant: line 7)"
+    return fetch_all("--sql\nSELEC" + cond, tuple[int])
+```

@@ -423,6 +423,50 @@ fits = SQL[Row]("--sql\nSELECT coalesce(jsonb_agg(id::TEXT), '[]') AS ids, jsonb
 wrong = SQL[Row]("--sql\nSELECT coalesce(jsonb_agg(jsonb_build_array(id)), '[]') AS ids, jsonb_build_object('id', 1) AS doc FROM orders")
 ```
 
+## Enum labels
+
+A labelled value is a string or an integer: it fits `str`, `int` or a `Literal`, whose
+values are not compared with the labels.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE species AS ENUM ('dog', 'cat');
+CREATE TABLE pet (id INTEGER PRIMARY KEY, species species NOT NULL, legs INTEGER NOT NULL CHECK (legs IN (2, 4)));
+```
+
+```python
+from typing import Literal, TypedDict
+
+from sqlty import SQL
+
+
+class Pet(TypedDict):
+    species: Literal["dog", "cat"]
+    legs: Literal[2, 4]
+
+
+class Loose(TypedDict):
+    species: str
+    legs: int
+
+
+class Wrong(TypedDict):
+    species: str
+    legs: str
+
+
+class Row(TypedDict):
+    pet: Pet
+    loose: Loose
+    wrong: Wrong
+
+
+# error: [json-shape-mismatch] "Row.wrong is Wrong but query column 'wrong' builds JSON that does not fit: wrong.legs is str but the query builds an integer"
+q = SQL[Row]("""--sql
+SELECT jsonb_build_object('species', species, 'legs', legs) AS pet, jsonb_build_object('species', species, 'legs', legs) AS loose, jsonb_build_object('species', species, 'legs', legs) AS wrong FROM pet""")
+```
+
 ## Configuring the rule
 
 ```toml

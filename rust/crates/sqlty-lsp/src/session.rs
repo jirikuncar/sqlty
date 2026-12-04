@@ -123,6 +123,7 @@ pub(crate) struct Document {
     pub(crate) language: String,
     pub(crate) diagnostics: Option<(i32, Vec<Diagnostic>)>,
     pub(crate) completion: Option<(String, CompletionContext)>,
+    pub(crate) waiting: Option<Vec<Request>>,
 }
 
 #[derive(Clone)]

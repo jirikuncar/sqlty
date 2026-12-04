@@ -43,7 +43,9 @@ fn never_null(shape: &JsonShape) -> bool {
         | JsonShape::Boolean
         | JsonShape::Integer
         | JsonShape::Number
-        | JsonShape::String => true,
+        | JsonShape::String
+        | JsonShape::Strings(_)
+        | JsonShape::Integers(_) => true,
     }
 }
 

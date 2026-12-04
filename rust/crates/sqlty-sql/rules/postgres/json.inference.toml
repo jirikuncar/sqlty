@@ -150,6 +150,42 @@ reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Opera
 reasoning = "The documentation gives each of these an `integer` result."
 
 [[function]]
+id = "postgres.json.to-json"
+function = "TO_JSON"
+dialects = ["postgres"]
+type = "JSON"
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
+reasoning = "The documentation gives the function a `json` result."
+
+[[function]]
+id = "postgres.json.build-object"
+function = "JSON_BUILD_OBJECT"
+dialects = ["postgres"]
+type = "JSON"
+nullability = "non-null"
+reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
+reasoning = "The documentation gives the function a `json` result. It never returns NULL, even for NULL arguments."
+
+[[function]]
+id = "postgres.json.to-jsonb"
+function = "TO_JSONB"
+dialects = ["postgres"]
+type = "JSONB"
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
+reasoning = "The documentation gives the function a `jsonb` result."
+
+[[function]]
+id = "postgres.json.jsonb-build-object"
+function = "JSONB_BUILD_OBJECT"
+dialects = ["postgres"]
+type = "JSONB"
+nullability = "non-null"
+reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
+reasoning = "The documentation gives the function a `jsonb` result. It never returns NULL, even for NULL arguments."
+
+[[function]]
 id = "postgres.json.json"
 functions = ["ROW_TO_JSON", "JSON_STRIP_NULLS", "JSON_ARRAY_ELEMENTS", "JSON", "JSON_SCALAR", "ARRAY_TO_JSON"]
 dialects = ["postgres"]

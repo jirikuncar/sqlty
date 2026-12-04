@@ -8,7 +8,8 @@
 //! owns a [`Workspace`] per project root. The worker checks the newest text of each buffer
 //! and publishes the result only while that text is current. Completion is answered on the
 //! protocol thread from what the buffer's last check left (see [`CompletionContext`]), never
-//! behind a check; so are hover, signature help and semantic tokens.
+//! behind a check; so are hover, signature help and semantic tokens. Only a request before
+//! the buffer's first check waits for it, as the worker loads the project.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
@@ -39,6 +40,7 @@ use lsp_types::{
     TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
 };
 
+pub mod editor;
 mod features;
 mod highlight;
 mod model;
@@ -169,6 +171,7 @@ impl Shared {
                         version: document.version,
                         diagnostics: None,
                         completion: None,
+                        waiting: Some(Vec::new()),
                     },
                 );
                 let _ = jobs.send(Job::Check(document.uri));
@@ -196,7 +199,11 @@ impl Shared {
                     return;
                 };
                 let uri = params.text_document.uri;
-                if self.documents().remove(&uri).is_some() {
+                let removed = self.documents().remove(&uri);
+                if let Some(document) = removed {
+                    for request in document.waiting.into_iter().flatten() {
+                        self.read(request);
+                    }
                     let background = self.background().get(&uri).cloned();
                     self.publish(uri, background.unwrap_or_default(), None);
                 }
@@ -233,8 +240,28 @@ impl Shared {
     }
 
     fn request(&self, request: Request, jobs: &mpsc::Sender<Job>) {
+        if request.method == CodeActionRequest::METHOD {
+            return self.code_action(request, jobs);
+        }
+        let uri = request
+            .params
+            .pointer("/textDocument/uri")
+            .and_then(|uri| serde_json::from_value::<Uri>(uri.clone()).ok());
+        let mut documents = self.documents();
+        let waiting = uri
+            .and_then(|uri| documents.get_mut(&uri))
+            .and_then(|document| document.waiting.as_mut());
+        match waiting {
+            Some(waiting) => waiting.push(request),
+            None => {
+                drop(documents);
+                self.read(request);
+            }
+        }
+    }
+
+    pub(crate) fn read(&self, request: Request) {
         match request.method.as_str() {
-            CodeActionRequest::METHOD => self.code_action(request, jobs),
             Completion::METHOD => {
                 let Ok(params) = serde_json::from_value::<CompletionParams>(request.params) else {
                     return self.invalid(request.id, "completion");
@@ -329,7 +356,7 @@ impl Shared {
                 let Ok(item) = serde_json::from_value::<CompletionItem>(request.params) else {
                     return self.invalid(request.id, "completion item");
                 };
-                self.send(Response::new_ok(request.id, sqlty_editor::resolve(item)));
+                self.send(Response::new_ok(request.id, editor::resolve(item)));
             }
             _ => self.send(Response::new_err(
                 request.id,
@@ -416,7 +443,7 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
         })),
         semantic_tokens_provider: settings.highlighting.then(|| {
             let options = SemanticTokensOptions {
-                legend: sqlty_editor::legend(),
+                legend: editor::legend(),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
                 range: Some(true),
                 ..SemanticTokensOptions::default()
