@@ -3,14 +3,15 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use sqlparser::ast::Query;
+use sqlparser::ast::{Expr, Query};
 
 use super::facts::Facts;
 use super::query::Analyzer;
 use super::scope::Scope;
+use super::typed::Typed;
 use super::Inferred;
 use crate::column::Column;
-use rustc_hash::FxHasher;
+use rustc_hash::{FxHashMap, FxHasher};
 
 pub(super) type SubqueryColumns = Rc<Inferred<Option<Vec<Column>>>>;
 
@@ -106,4 +107,55 @@ impl<'a> Analyzer<'a> {
 pub(super) fn first_column(columns: &SubqueryColumns) -> Inferred<Option<&Column>> {
     let columns = (**columns).as_ref().unwrap_or_else(|never| match *never {});
     Ok(columns.as_ref().and_then(|columns| columns.first()))
+}
+
+type OperatorKey = (*const Expr, *const Scope);
+type OperatorEntry = (*const Expr, *const Expr, Typed);
+
+#[derive(Default)]
+pub(super) struct OperatorMemo(RefCell<Option<FxHashMap<OperatorKey, OperatorEntry>>>);
+
+impl Clone for OperatorMemo {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl OperatorMemo {
+    pub(super) fn during<T>(&self, run: impl FnOnce() -> T) -> T {
+        if self.0.borrow().is_some() {
+            return run();
+        }
+        *self.0.borrow_mut() = Some(FxHashMap::default());
+        let result = run();
+        *self.0.borrow_mut() = None;
+        result
+    }
+
+    pub(super) fn typed(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        run: impl FnOnce() -> Inferred<Typed>,
+    ) -> Inferred<Typed> {
+        let Expr::BinaryOp { left, right, .. } = expr else {
+            return run();
+        };
+        let key = (std::ptr::from_ref(expr), std::ptr::from_ref(scope));
+        let children = (std::ptr::from_ref(&**left), std::ptr::from_ref(&**right));
+        if let Some(map) = self.0.borrow().as_ref() {
+            if let Some((l, r, typed)) = map.get(&key) {
+                if (*l, *r) == children {
+                    return Ok(typed.clone());
+                }
+            }
+        } else {
+            return run();
+        }
+        let typed = run()?;
+        if let Some(map) = self.0.borrow_mut().as_mut() {
+            map.insert(key, (children.0, children.1, typed.clone()));
+        }
+        Ok(typed)
+    }
 }

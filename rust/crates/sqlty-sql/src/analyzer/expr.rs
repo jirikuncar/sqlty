@@ -184,7 +184,9 @@ impl<'a> Analyzer<'a> {
 
     #[recursive::recursive]
     pub(super) fn expr(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
-        let typed = self.expr_typed(expr, scope)?;
+        let typed = self
+            .operators
+            .typed(expr, scope, || self.expr_typed(expr, scope))?;
         Ok(
             if self.dialect == SqlDialect::ClickHouse
                 && typed.sql() == Some("BOOLEAN")

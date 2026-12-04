@@ -26,6 +26,7 @@ use super::expr::is_field_star;
 use super::facts::Facts;
 use super::grouping::grouping_keys;
 use super::json::is_null_literal;
+use super::memo::OperatorMemo;
 use super::names::{alias_name, column_name, object_name};
 use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
@@ -53,6 +54,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
     pub(super) memo: Option<Memo>,
+    pub(super) operators: OperatorMemo,
 }
 
 #[derive(Default)]
@@ -104,6 +106,7 @@ impl<'a> Analyzer<'a> {
             param_nulls: Rc::default(),
             numbers,
             memo: None,
+            operators: OperatorMemo::default(),
         }
     }
 

@@ -501,8 +501,13 @@ impl<'a> Analyzer<'a> {
         fold(&Ident::with_quote('"', name), self.dialect)
     }
 
-    #[recursive::recursive]
     pub(super) fn nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+        self.operators
+            .during(|| self.nullability_of(expr, scope, facts))
+    }
+
+    #[recursive::recursive]
+    fn nullability_of(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         if !facts.non_null_exprs.is_empty() || !facts.rolled_up_exprs.is_empty() {
             let key = ExprKey::of(expr);
             let known = if facts.non_null_exprs.contains(&key) {
