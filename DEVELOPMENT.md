@@ -56,7 +56,7 @@ only when they or `skills/` change.
 | Layer | Location | What it tests |
 |-------|----------|---------------|
 | **Unit** | `tests/test_*.py` | Invariants over the mdtest corpus, bindings, fuzzing, docs |
-| **mdtest** | `tests/mdtest/`, `docs/`, `README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](.claude/rules/mdtest.md)), run by each crate's `tests/mdtest.rs` |
+| **mdtest** | `tests/mdtest/`, `docs/`, `python/README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](.claude/rules/mdtest.md)), run by each crate's `tests/mdtest.rs` |
 | **E2E** | `tests/e2e/` | CLI in a subprocess, with `inline-snapshot` |
 | **Rust** | `rust/crates/*/` | Engine, CLI (`trycmd`), language server |
 
@@ -133,7 +133,7 @@ built extension (free-threaded Python, the database tests, the benchmarks and th
 package) are packages of their own, each owning the files it reads: a change to
 `tests/test_cli.py` runs none of them. So is `docs`, the Markdown of the guides: a
 change to it alone runs the tests that read them and the Markdown tests of `docs/` and
-`README.md`, not the Python matrix.
+`python/README.md`, not the Python matrix.
 The Docs, VS Code extension and Compatibility workflows have no `paths:` filter: their
 first job runs the same script and gates the rest on its `site`, `vscode` or `compat`
 output, so one list says what each reads.

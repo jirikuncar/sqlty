@@ -2,6 +2,7 @@
 paths:
   - "docs/**"
   - "README.md"
+  - "python/README.md"
   - "src/sqlty/**/*.py"
   - "rust/crates/sqlty-cli/src/**"
   - "scripts/generate_docs.py"

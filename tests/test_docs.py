@@ -229,6 +229,17 @@ def test_readme_playground_links_are_current() -> None:
     assert set(linked) <= current
 
 
+def test_every_recipe_is_in_llms_txt() -> None:
+    sections = tomllib.loads((ROOT / "zensical.toml").read_text())["project"]["plugins"]["llmstxt"][
+        "sections"
+    ]
+    listed = {
+        p if isinstance(p, str) else next(iter(p)) for pages in sections.values() for p in pages
+    }
+    recipes = {f"recipes/{page.name}" for page in (ROOT / "docs" / "recipes").glob("*.md")}
+    assert recipes <= listed
+
+
 def test_config_key_docs_cover_every_key() -> None:
     docs = _script("generate_docs")
     assert list(docs.KEY_DOCS) == [*_core.TOOL_KEYS, *_core.DISCOVERY_KEYS]
