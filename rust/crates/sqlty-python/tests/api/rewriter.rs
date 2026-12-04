@@ -535,3 +535,115 @@ fn a_query_is_read_with_its_escapes_decoded() {
         assert!(!typed(content), "{content}");
     }
 }
+
+#[test]
+fn a_file_may_end_inside_an_fstring_or_start_indented() {
+    let q = "\"--sql\\nSELECT 1::INTEGER AS n\"";
+    for tail in ["x = f\"{a", "x = f\"{a:x"] {
+        assert_eq!(
+            rewrite_pg(&format!("q = {q}\n{tail}")),
+            format!("from sqlty import SQL\nq = SQL[tuple[int]]({q})\n{tail}")
+        );
+    }
+    assert_eq!(
+        rewrite_pg(&format!(" \"\"\"doc\"\"\"\nq = {q}\n")),
+        format!("from sqlty import SQL\n \"\"\"doc\"\"\"\nq = SQL[tuple[int]]({q})\n")
+    );
+}
+
+#[test]
+fn a_wrapper_call_ends_at_its_own_closing_parenthesis() {
+    let q = "\"--sql\\nSELECT 1::INTEGER AS n\"";
+    let source = format!("a, b = SQL[T](f(\"(\", (1))), mod.SQL[tuple[int]]({q})\n");
+    assert_eq!(rewrite_pg(&source), source);
+    assert_eq!(strip_source(&source, None), source);
+    let source = format!("a = SQL[A]({q})\nb = SQL[B](SQL[C]({q}))\n");
+    assert_eq!(rewrite_pg(&source), source);
+    assert_eq!(
+        strip_source(&source, None),
+        format!("a = {q}\nb = SQL[B]({q})\n")
+    );
+    for source in ["q = SQL[tuple[int]]()\n", "r = SQL[T](x)\n"] {
+        assert_eq!(strip_source(source, None), source);
+    }
+    let source = format!("SQL[A({q})\n");
+    assert_eq!(
+        rewrite_pg(&source),
+        format!("from sqlty import SQL\nSQL[A(SQL[tuple[int]]({q}))\n")
+    );
+}
+
+#[test]
+fn strip_keeps_the_parentheses_a_query_needs() {
+    let (select, rest) = ("\"--sql\\nSELECT 1::INTEGER \"", "\"AS n\"");
+    for (source, stripped) in [
+        (
+            format!("q = SQL[tuple[int]]({select}{rest},)\n"),
+            format!("q = {select}{rest}\n"),
+        ),
+        (
+            format!("q = SQL[tuple[int]]({select} {rest})\n"),
+            format!("q = {select} {rest}\n"),
+        ),
+        (
+            format!("q = SQL[tuple[int]]({select} \\\n {rest})\n"),
+            format!("q = {select} \\\n {rest}\n"),
+        ),
+        (
+            format!("q = SQL[tuple[int]]({select}\n {rest})\n"),
+            format!("q = ({select}\n {rest})\n"),
+        ),
+        (
+            format!("q = (SQL[tuple[int]]({select}\n {rest}))\n"),
+            format!("q = ({select}\n {rest})\n"),
+        ),
+        (
+            format!("q = (SQL[tuple[int]](  # c\n{select}{rest}))\n"),
+            format!("q = ((  # c\n{select}{rest}))\n"),
+        ),
+        (
+            format!("q = SQL[tuple[int]]({select}{rest},  # c\n)\n"),
+            format!("q = ({select}{rest}  # c\n)\n"),
+        ),
+        (
+            format!("if\"(\": pass\nq = SQL[tuple[int]](\n {select}\n {rest}\n)\n"),
+            format!("if\"(\": pass\nq = (\n {select}\n {rest}\n)\n"),
+        ),
+        (
+            format!("q = SQL[tuple[int]]({select}  # c\n  'AS n'  # e\n)\n"),
+            format!("q = ({select}  # c\n  'AS n'  # e\n)\n"),
+        ),
+    ] {
+        assert_eq!(strip_source(&source, None), stripped, "{source}");
+    }
+}
+
+#[test]
+fn strings_join_into_one_query_until_their_logical_line_ends() {
+    let q = "\"--sql\\nSELECT 1::INTEGER AS n\"";
+    let wrapped = "SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS n\")";
+    let source = format!(
+        "a = ({q}  # c\n \"\")\nb = {q}\n\"w\"\nx = f\"{{\"(\"}}\"\nq = {q}\n\"\"\"doc\"\"\"\n"
+    );
+    assert_eq!(
+        rewrite_pg(&source),
+        format!("from sqlty import SQL\na = (SQL[tuple[int]]({q}  # c\n \"\"))\nb = {wrapped}\n\"w\"\nx = f\"{{\"(\"}}\"\nq = {wrapped}\n\"\"\"doc\"\"\"\n")
+    );
+    let (select, rest) = ("\"--sql\\nSELECT 1::INTEGER \"", "\"AS n\"");
+    for (before, after) in [
+        ("x = (\ndef f(): pass\nq = (", ")\n"),
+        ("x = (a\n@ b, ", ")\n"),
+        ("x = {", "}\n"),
+        ("f(g(), ", ")\n"),
+    ] {
+        assert_eq!(
+            rewrite_pg(&format!("{before}{select}\n{rest}{after}")),
+            format!("from sqlty import SQL\n{before}SQL[tuple[int]]({select}\n{rest}){after}"),
+        );
+    }
+    let source = format!("x = ({q}\n{q}\n");
+    assert_eq!(
+        rewrite_pg(&source),
+        format!("from sqlty import SQL\nx = ({wrapped}\n{wrapped}\n")
+    );
+}
