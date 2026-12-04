@@ -2,9 +2,9 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{BinaryOperator, Expr, InTarget, Query, Value, Visit, Visitor};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use super::sql_type::type_base;
 use super::type_algebra::{is_arithmetic, numeric_rank, operand_type, python_kind};
 use super::typed::Typed;

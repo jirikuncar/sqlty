@@ -153,7 +153,7 @@ argument `k`, counting from 0:
 | `@random` | `DOUBLE`; `random(min, max)` gives the type of the bounds |
 | `@date-part(k)` | DuckDB `date_part`: `DOUBLE` for the literal part `epoch` or `julian` at `k`, else `BIGINT` |
 
-A computed result is a variant of `Returns` (`analyzer/functions.rs`), listed in
+A computed result is a variant of `Returns` (`analyzer/inference.rs`), listed in
 `FUNCTION_RESULTS` (`compile.rs`). Add one there when no SQL type fits: the rule still
 carries the reference and reasoning.
 

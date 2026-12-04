@@ -11,10 +11,10 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
+use super::context::Analyzer;
 use super::entities::Side;
 use super::fanout::join_conditions;
-use super::query::Analyzer;
-use super::scope::{relation_name, Scope};
+use super::sources::{relation_name, Scope};
 use crate::catalog::ForeignKey;
 use crate::diagnostics::{Diagnostics, Rule};
 

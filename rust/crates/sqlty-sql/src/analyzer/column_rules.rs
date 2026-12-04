@@ -1,17 +1,11 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use sqlparser::ast::{BinaryOperator, Expr};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::positional_args;
 use super::inference::RuleRef;
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use super::type_algebra::mysql_date_add;
-
-pub(super) type Explained = Rc<RefCell<HashMap<usize, Vec<(Option<RuleRef>, Option<RuleRef>)>>>>;
 
 impl Analyzer<'_> {
     pub(super) fn column_rules(

@@ -6,9 +6,9 @@ use sqlparser::ast::{
 };
 
 use super::ast::conjuncts;
+use super::context::Analyzer;
 use super::grouping::has_aggregate;
-use super::query::Analyzer;
-use super::scope::{written_at, Scope, Table};
+use super::sources::{written_at, Scope, Table};
 use crate::diagnostics::{NameDiagnostic, Rule};
 
 impl Analyzer<'_> {
@@ -124,7 +124,7 @@ impl<'q> Joined<'q> {
                 JoinOperator::CrossJoin(_)
                 | JoinOperator::CrossApply
                 | JoinOperator::OuterApply => true,
-                operator => match super::scope::join_constraint(join) {
+                operator => match super::sources::join_constraint(join) {
                     Some(JoinConstraint::On(on)) => {
                         self.conditions.push(on);
                         false

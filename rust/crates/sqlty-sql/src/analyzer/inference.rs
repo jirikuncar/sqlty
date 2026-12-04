@@ -1,7 +1,6 @@
 use sqlparser::ast::{BinaryOperator, UnaryOperator};
 
 use super::dialect::SqlDialect;
-use super::functions::Returns;
 use super::sql_type::type_base;
 use crate::catalog::Extensions;
 
@@ -124,6 +123,33 @@ impl BinaryRule {
     ) -> bool {
         self.in_dialect(dialect, extensions) && admits(self.left, left) && admits(self.right, right)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Returns {
+    Void,
+    Arg(usize),
+    Same(usize),
+    Elem(usize),
+    ArrayOf(usize),
+    FirstKnown,
+    Branches(usize),
+    StrToDate(usize),
+    DatePart(usize),
+    Bound,
+    Mean,
+    Real,
+    Scaled,
+    Trunc(usize),
+    DateAdd,
+    TimestampAdd,
+    Integral,
+    AtZone(usize),
+    Series,
+    Text(usize),
+    Random,
+    Range(usize),
+    Multirange(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

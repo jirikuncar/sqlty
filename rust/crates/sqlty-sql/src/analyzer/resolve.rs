@@ -12,11 +12,10 @@ use crate::diagnostics::{NameDiagnostic, Related, Rule};
 use crate::highlight::Highlight;
 use crate::signatures::{set_returning, signatures};
 
-use super::aliases::Named;
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::names::table_key;
-use super::query::Analyzer;
-use super::scope::{relations, Scope, Source, Table};
+use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
 use super::type_algebra::value_set;
 use super::typed::Typed;
@@ -90,14 +89,6 @@ pub(super) struct Resolved<'r, 'c> {
 impl<'a> Analyzer<'a> {
     pub(super) fn judges_names(&self) -> bool {
         !self.schema.is_empty() && self.dialect.checks_names()
-    }
-
-    pub(super) fn same_column(&self, name: &str, column: &str) -> bool {
-        if self.dialect == SqlDialect::Postgres {
-            name == column
-        } else {
-            name.to_lowercase() == column
-        }
     }
 
     pub(super) fn knows_table(&self, table: &str) -> bool {
@@ -843,7 +834,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let reference = reference.map(str::to_lowercase);
-        let tables = Self::star_tables(reference.as_deref(), scope);
+        let tables = scope.star_tables(reference.as_deref());
         for table in tables.iter().filter_map(Table::named) {
             if self.virtuals.contains_key(table) {
                 continue;
@@ -876,7 +867,8 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn explain_view_star(&self, reference: Option<&str>, scope: &Scope) {
         let reference = reference.map(str::to_lowercase);
-        let views: Vec<String> = Self::star_tables(reference.as_deref(), scope)
+        let views: Vec<String> = scope
+            .star_tables(reference.as_deref())
             .iter()
             .filter_map(Table::named)
             .filter(|table| {
@@ -901,7 +893,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let reference = reference.map(str::to_lowercase);
-        let tables = Self::star_tables(reference.as_deref(), scope);
+        let tables = scope.star_tables(reference.as_deref());
         if let Some(description) = tables.iter().find_map(Table::opaque_description) {
             return self.diag.record(
                 Rule::UnsupportedSyntax,

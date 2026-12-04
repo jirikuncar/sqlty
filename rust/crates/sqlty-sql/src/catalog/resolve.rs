@@ -10,12 +10,11 @@ use crate::ddl::RowEvents;
 use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
-use super::index::NameIndex;
 use super::names::{lookup_key, type_key};
 use super::state::{u32_range, Loader, RawFunction, RawReturn, Rel, TypeDef};
 use super::{
-    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, Relation, SchemaColumn,
-    Source, TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
+    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, NameIndex, Relation,
+    SchemaColumn, Source, TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
 };
 
 type Keyed<T> = FxHashMap<Arc<str>, T>;
@@ -188,12 +187,6 @@ impl Loader {
         (functions, unknown)
     }
 
-    pub(super) fn refresh_function(&mut self, key: String) {
-        if self.cache.is_some() {
-            self.stale_functions.insert(key);
-        }
-    }
-
     fn resolve_stale_relations(&mut self) {
         let stale = std::mem::take(&mut self.stale_relations);
         if let Some(cache) = self.cache.as_mut() {
@@ -303,6 +296,26 @@ impl Loader {
                 user
             }
         })
+    }
+}
+
+impl Catalog {
+    fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
+        Resolver {
+            types: &self.types,
+            path: &self.search_path,
+            dialect,
+            overrides: &self.overrides,
+        }
+    }
+
+    pub(crate) fn resolve_type(
+        &self,
+        dt: &DataType,
+        dialect: SqlDialect,
+    ) -> (String, Option<String>, Option<Arc<[Value]>>) {
+        let resolved = self.resolver(dialect).resolve(dt);
+        (resolved.sql_type, resolved.python_type, resolved.values)
     }
 }
 
