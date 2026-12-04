@@ -14,15 +14,15 @@ use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::highlight::{Highlight, Offsets};
 use crate::placeholders::{self, Rewritten, Styles};
 
+use super::context::{Analyzer, Memo, Numbers, Resolved};
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_in, skipped, styles, Numbers, Param, Read};
+use super::params::{conflicts, params_in, skipped, styles, Param, Read};
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
 };
-use super::query::{Analyzer, Memo, Resolved};
 use super::star_expand::statement_stars;
 use super::views::{empty, view_columns};
 use super::{Schema, SchemaData, SkippedObject, ANY};

@@ -24,7 +24,7 @@ sqlty-ffi = [""]
 sqlty-bench = [""]
 sqlty-ext = ["", "cli", "config"]
 sqlty-project = ["", "workspace", "module", "settings", "flags", ["files", "pool"]]
-sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "complete"], "open", ["args", "output"], "host"]
+sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "complete"], "breaking/revision", "open", ["args", "output"], "host"]
 sqlty-lsp = [
     "",
     "worker",
@@ -70,7 +70,9 @@ sqlty-sql = [
         "analyzer/operand_types",
     ],
     ["analyzer/resolve", "analyzer/aliases", "analyzer/naming"],
+    "analyzer/context",
     [
+        "analyzer/sources",
         "analyzer/typed",
         "analyzer/type_algebra",
         "analyzer/facts",
@@ -87,7 +89,8 @@ sqlty-sql = [
     ["catalog/columns", "catalog/policies", "catalog/state"],
     "catalog/lookup",
     "catalog/index",
-    ["catalog/column_index", "catalog/joins", "catalog/names"],
+    ["catalog/column_index", "catalog/joins"],
+    "catalog/keys",
     "catalog",
     [
         "analyzer/ast",
@@ -96,6 +99,8 @@ sqlty-sql = [
         "finding",
         "analyzer/cursor_lex",
         "analyzer/dialect",
+        "catalog/names",
+        "pattern",
         "analyzer/sql_type",
         "analyzer/preprocess",
         "analyzer/input",
@@ -147,6 +152,7 @@ sqlty-python = [
     "project",
     "project/walk",
     ["project/route", "project/glob", "project/modules"],
+    "project/files",
     ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "imports", "chars", "config", "report", "edit", "tagged"],
 ]
 

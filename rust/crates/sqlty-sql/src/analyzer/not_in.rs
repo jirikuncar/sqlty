@@ -4,9 +4,9 @@ use sqlparser::ast::{
 };
 
 use super::ast::has_placeholder;
+use super::context::Analyzer;
 use super::memo::Reporting;
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use crate::column::Nullability;
 use crate::diagnostics::{NameDiagnostic, Rule};
 

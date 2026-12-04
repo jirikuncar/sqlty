@@ -6,12 +6,12 @@ use sqlparser::ast::{
     Visit, Visitor,
 };
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{function_name, positional_args};
 use super::names::object_name;
-use super::query::Analyzer;
 use super::registry::lookup;
-use super::scope::{any_merging_join, Scope, Source};
+use super::sources::{any_merging_join, Scope, Source};
 use crate::catalog::{fold, SchemaColumn};
 use crate::diagnostics::Rule;
 
@@ -121,7 +121,7 @@ impl Analyzer<'_> {
     fn check_star(&self, grouped: &Grouped, reference: Option<&str>, scope: &Scope) {
         for Source {
             reference, table, ..
-        } in Self::star_sources(reference, scope)
+        } in scope.star_sources(reference)
         {
             let Some(table) = table.named() else {
                 continue;

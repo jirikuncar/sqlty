@@ -8,13 +8,13 @@ use crate::diagnostics::Rule;
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, extract_type, positional_args, Returns};
 use super::inference::{extension_name, function_rules, FunctionType};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
 use super::type_algebra::{
