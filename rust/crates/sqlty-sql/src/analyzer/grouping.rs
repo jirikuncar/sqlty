@@ -3,14 +3,13 @@ use std::ops::ControlFlow;
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
     Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, TableWithJoins,
-    Visit, Visitor,
+    UnaryOperator, Value, Visit, Visitor,
 };
 
 use super::dialect::SqlDialect;
-use super::functions::{function_name, positional_args};
+use super::functions::is_aggregate_call;
 use super::names::object_name;
 use super::query::Analyzer;
-use super::registry::lookup;
 use super::scope::{any_merging_join, Scope, Source};
 use crate::catalog::{fold, SchemaColumn};
 use crate::diagnostics::Rule;
@@ -45,7 +44,7 @@ impl Analyzer<'_> {
         });
         if !wildcard
             && keys.iter().any(|key| {
-                super::query::position(key, self.dialect).is_some_and(|n| {
+                position(key, self.dialect).is_some_and(|n| {
                     !usize::try_from(n).is_ok_and(|n| (1..=select.projection.len()).contains(&n))
                 })
             })
@@ -54,7 +53,7 @@ impl Analyzer<'_> {
         }
         let mut grouped = Grouped::default();
         for key in &keys {
-            match super::query::position(key, self.dialect) {
+            match position(key, self.dialect) {
                 Some(n) => {
                     let item = usize::try_from(n)
                         .ok()
@@ -276,19 +275,6 @@ impl Visitor for Ungrouped<'_, '_> {
     }
 }
 
-pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
-    let Expr::Function(func) = expr else {
-        return false;
-    };
-    let name = function_name(func);
-    let scalar_min_max =
-        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
-    func.over.is_none()
-        && !scalar_min_max
-        && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
-}
-
 pub(super) fn has_aggregate(expr: &Expr) -> bool {
     struct Find {
         queries: usize,
@@ -324,4 +310,24 @@ pub(super) fn grouping_keys(keys: &[Expr]) -> Vec<&Expr> {
             key => vec![key],
         })
         .collect()
+}
+
+pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
+    match key {
+        Expr::Value(value) => match &value.value {
+            Value::Number(n, _) if dialect == SqlDialect::Other("duckdb") => n.parse().ok(),
+            Value::Number(n, _) => n.parse::<i32>().ok().map(i64::from),
+            _ => None,
+        },
+        Expr::Nested(expr) => position(expr, dialect),
+        Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr,
+        } => position(expr, dialect).map(|n| -n),
+        Expr::UnaryOp {
+            op: UnaryOperator::Plus,
+            expr,
+        } if dialect == SqlDialect::Sqlite => position(expr, dialect),
+        _ => None,
+    }
 }

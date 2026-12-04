@@ -5,7 +5,7 @@ use std::rc::Rc;
 use sqlparser::ast::{
     AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
     SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
-    TableAlias, TableWithJoins, UnaryOperator, Value, With,
+    TableWithJoins, Value, With,
 };
 
 use sqlparser::tokenizer::Location;
@@ -24,9 +24,9 @@ use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::is_field_star;
 use super::facts::Facts;
-use super::grouping::grouping_keys;
+use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
-use super::names::{alias_name, column_name, object_name};
+use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Numbers;
 use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
 use super::tenancy::{Carried, TenantSink};
@@ -991,36 +991,10 @@ fn set_operators<'b>(
     }
 }
 
-pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
-    match key {
-        Expr::Value(value) => match &value.value {
-            Value::Number(n, _) if dialect == SqlDialect::Other("duckdb") => n.parse().ok(),
-            Value::Number(n, _) => n.parse::<i32>().ok().map(i64::from),
-            _ => None,
-        },
-        Expr::Nested(expr) => position(expr, dialect),
-        Expr::UnaryOp {
-            op: UnaryOperator::Minus,
-            expr,
-        } => position(expr, dialect).map(|n| -n),
-        Expr::UnaryOp {
-            op: UnaryOperator::Plus,
-            expr,
-        } if dialect == SqlDialect::Sqlite => position(expr, dialect),
-        _ => None,
-    }
-}
-
 fn plural(count: usize, noun: &str) -> String {
     match count {
         1 => format!("1 {noun}"),
         _ => format!("{count} {noun}s"),
-    }
-}
-
-pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect: SqlDialect) {
-    for (column, name) in columns.iter_mut().zip(&alias.columns) {
-        column.name = alias_name(&name.name, dialect);
     }
 }
 

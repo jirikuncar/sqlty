@@ -9,8 +9,8 @@ use sqlparser::tokenizer::Span;
 use crate::column::{Column, Nullability};
 
 use super::aliases::{Renamed, Renames};
-use super::names::{alias_name, object_name, table_key};
-use super::query::{rename_columns, Analyzer, Memo, TypedScope};
+use super::names::{alias_name, object_name, rename_columns, table_key};
+use super::query::{Analyzer, Memo, TypedScope};
 use super::scope::{
     derived_table, function_name_of, merged_columns, opaque_source, relation_name, relations,
     table_source, written_at, Scope, Source,
