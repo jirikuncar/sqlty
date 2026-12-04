@@ -228,7 +228,8 @@ def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: boo
     r"""Wrap each ``--sql`` string in ``SQL[T](...)``, ``T`` the row type it infers.
 
     With ``json_types="typing.TypedDict"``, a JSON column of known shape gets a generated
-    ``TypedDict`` instead of ``typing.Any``. With ``row_style``, a module-level query only
+    ``TypedDict`` instead of ``typing.Any``; ``"sqlty.JSON"`` also types PostgreSQL JSON of
+    unknown shape ``sqlty.JSON``. With ``row_style``, a module-level query only
     ``sqlty.drivers`` helpers run gets a generated row class instead of ``tuple[...]``. With
     ``param_types``, each ``SQL[R]`` call gets the
     type of its parameters, ``SQL[R, P]``: a ``tuple``, or a generated ``TypedDict`` for named
@@ -569,9 +570,10 @@ def _index(settings: Settings) -> ModuleIndex | None:
 
 
 def _typed(source: str, original: str, settings: Settings) -> str:
-    if settings.json_types == "typing.TypedDict" and source != original:
+    if source != original:
         source = _add_json_types(
             source,
+            json_types=settings.json_types,
             version=sys.version_info[:2],
             dialect=settings.dialect,
             schema_sql=settings.schema_sql,

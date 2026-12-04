@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rayon::prelude::*;
 
 use sqlty_python::config;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::project::{self, Discovery, Files, Matched, Route, Router};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
@@ -70,8 +71,8 @@ pub struct FileSettings {
     pub import_style: Option<String>,
     /// `untyped = "sentinel"`.
     pub untyped: bool,
-    /// `json-types = "typing.TypedDict"`.
-    pub json_typed_dicts: bool,
+    /// `json-types`.
+    pub json_types: JsonTypes,
     /// `param-types`, on unless set to `false`.
     pub param_types: bool,
     /// `row-style`.
@@ -577,15 +578,11 @@ fn settings(
             ))
         }
     };
-    let json_typed_dicts = match choice("json-types").unwrap_or("typing.Any") {
-        "typing.Any" => false,
-        "typing.TypedDict" => true,
-        _ => {
-            return Err(format!(
-                "{}: json-types must be 'typing.Any' or 'typing.TypedDict'",
-                origin("json-types")
-            ))
-        }
+    let Some(json_types) = JsonTypes::parse(choice("json-types").unwrap_or("typing.Any")) else {
+        return Err(format!(
+            "{}: json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'",
+            origin("json-types")
+        ));
     };
     let import_style = text("import-style").map(str::to_string);
     if let Err(error) = ImportStyle::parse(import_style.as_deref()) {
@@ -612,7 +609,7 @@ fn settings(
         types: Vec::new(),
         import_style,
         untyped,
-        json_typed_dicts,
+        json_types,
         row_style: text("row-style")
             .and_then(RowStyle::parse)
             .unwrap_or_default(),
