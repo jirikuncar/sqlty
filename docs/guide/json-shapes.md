@@ -135,8 +135,10 @@ followed too.
 | `x -> 'key'`, `x -> 0`, `x #> '{a,b}'` | the member of `x`'s shape |
 
 Scalars follow the SQL type: integers are `integer`, `numeric` and floats `number`,
-`boolean` is `boolean`, and text, dates, UUIDs and enums are `string`. Arrays are arrays,
-and a composite type is an object of its fields. An aggregate over the optional side of an
+`boolean` is `boolean`, and text, dates and UUIDs are `string`. An enum, or a column a
+`CHECK (... IN (...))` limits, keeps its values: `"dog" | "cat"`, which a generated
+`TypedDict` types `typing.Literal['dog', 'cat']`. Arrays are arrays, and a composite type is
+an object of its fields. An aggregate over the optional side of an
 outer join has nullable members.
 
 ```sql

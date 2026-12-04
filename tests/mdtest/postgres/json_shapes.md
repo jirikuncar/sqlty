@@ -265,3 +265,51 @@ SELECT prefs FROM users
 SELECT prefs, prefs || '{}'::jsonb AS merged, jsonb_set(prefs, '{a}', '1') AS updated FROM users
 -- json: None
 ```
+
+## Enum labels and CHECK values
+
+A column of an enum type, or one a `CHECK (... IN (...))` limits, keeps its values inside the
+JSON built from it, as it does as a plain column: `"dog" | "cat"`.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE species AS ENUM ('dog', 'cat');
+CREATE TABLE pet (
+    id INTEGER PRIMARY KEY,
+    species species NOT NULL,
+    kind TEXT CHECK (kind IN ('a', 'b')),
+    legs INTEGER NOT NULL CHECK (legs IN (2, 4))
+);
+```
+
+```sql
+SELECT to_json(pet) AS pet FROM pet
+-- json: pet: {id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+
+SELECT to_jsonb(p) AS pet, row_to_json(p) AS row FROM pet p
+-- json: pet: {id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+-- json: row: {id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+
+SELECT json_build_object('species', species, 'kind', kind, 'legs', legs) AS pet FROM pet
+-- json: pet: {species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+
+SELECT jsonb_build_object('species', species) AS pet FROM pet
+-- json: pet: {species: "dog" | "cat"}
+
+SELECT json_agg(pet) AS pets, jsonb_agg(species) AS species FROM pet
+-- json: pets: [{id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}]
+-- json: species: ["dog" | "cat"]
+
+-- A literal is a string, and unrelated values widen
+SELECT jsonb_build_object('species', 'dog') AS pet FROM pet
+-- json: pet: {species: string}
+
+SELECT jsonb_build_array(species, 'x') AS a, jsonb_build_array(species, species) AS b FROM pet
+-- json: a: [string]
+-- json: b: ["dog" | "cat"]
+
+-- A WHERE narrows the labels as it does a column
+SELECT jsonb_build_object('kind', kind) AS pet FROM pet WHERE kind = 'a'
+-- json: pet: {kind: "a"}
+```

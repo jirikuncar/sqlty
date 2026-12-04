@@ -47,6 +47,30 @@ r = "--sql\nSELECT jsonb_build_object('id', id) AS item FROM users UNION ALL SEL
 # rewritten-file: r = SQL[tuple[Item]]("--sql\nSELECT jsonb_build_object('id', id) AS item FROM users UNION ALL SELECT jsonb_build_object('id', id, 'email', email) FROM users")
 ```
 
+## Enum labels and CHECK values
+
+`schema.sql`:
+
+```sql
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+CREATE TABLE moods (mood mood NOT NULL, tier INT CHECK (tier IN (1, 2)));
+```
+
+```python
+q = "--sql\nSELECT jsonb_build_object('mood', mood, 'tier', tier) AS doc FROM moods"
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Doc(typing.TypedDict):
+# rewritten-file:     mood: typing.Literal['sad', 'ok']
+# rewritten-file:     tier: typing.Literal[1, 2] | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: q = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('mood', mood, 'tier', tier) AS doc FROM moods")
+```
+
 ## Keys that are not names
 
 ```python

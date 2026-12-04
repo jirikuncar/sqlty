@@ -191,6 +191,14 @@ fn render(shape: &JsonShape) -> String {
         JsonShape::Integer => "integer".into(),
         JsonShape::Number => "number".into(),
         JsonShape::String => "string".into(),
+        JsonShape::Strings(labels) => {
+            let labels: Vec<String> = labels.iter().map(|label| format!("{label:?}")).collect();
+            labels.join(" | ")
+        }
+        JsonShape::Integers(labels) => {
+            let labels: Vec<String> = labels.iter().map(i64::to_string).collect();
+            labels.join(" | ")
+        }
         JsonShape::Array(item) => format!("[{}]", value(item)),
         JsonShape::Map(item) => format!("{{[key]: {}}}", value(item)),
         JsonShape::Object(fields) => {

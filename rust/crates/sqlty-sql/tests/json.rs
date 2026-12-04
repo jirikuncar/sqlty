@@ -153,3 +153,48 @@ fn to_json_spells_nested_shapes() {
         r#"{"object":[{"name":"tags","value":{"shape":{"array":{"shape":"string","nullable":true}},"nullable":false},"optional":true}]}"#
     );
 }
+
+#[test]
+fn labels_merge_and_widen_to_their_scalar() {
+    let strings =
+        |labels: &[&str]| JsonShape::Strings(labels.iter().map(ToString::to_string).collect());
+    assert_eq!(
+        strings(&["a", "b"]).unify(&strings(&["b", "c"])),
+        strings(&["a", "b", "c"])
+    );
+    assert_eq!(strings(&["a"]).unify(&JsonShape::String), JsonShape::String);
+    assert_eq!(JsonShape::String.unify(&strings(&["a"])), JsonShape::String);
+    assert_eq!(strings(&["a"]).unify(&JsonShape::Integer), JsonShape::Any);
+    assert_eq!(
+        JsonShape::Integers(vec![1]).unify(&JsonShape::Integers(vec![2])),
+        JsonShape::Integers(vec![1, 2])
+    );
+    assert_eq!(
+        JsonShape::Integers(vec![1]).unify(&JsonShape::Number),
+        JsonShape::Number
+    );
+    assert_eq!(
+        JsonShape::Number.unify(&JsonShape::Integers(vec![1])),
+        JsonShape::Number
+    );
+    assert_eq!(
+        strings(&["a"]).unify(&JsonShape::Integers(vec![1])),
+        JsonShape::Any
+    );
+}
+
+#[test]
+fn to_json_spells_labels() {
+    let shape = JsonShape::Object(vec![
+        field(
+            "s",
+            JsonShape::Strings(vec!["a\"".into(), "b".into()]),
+            false,
+        ),
+        field("i", JsonShape::Integers(vec![1, -2]), false),
+    ]);
+    assert_eq!(
+        shape.to_json(),
+        r#"{"object":[{"name":"s","value":{"shape":{"strings":["a\"","b"]},"nullable":false},"optional":false},{"name":"i","value":{"shape":{"integers":[1,-2]},"nullable":false},"optional":false}]}"#
+    );
+}
