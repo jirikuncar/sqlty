@@ -10,7 +10,7 @@ use sqlparser::ast::{
 use sqlparser::ast::{
     BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr, FunctionArguments,
     JoinConstraint, JoinOperator, Select, SelectItem, SetExpr, SetOperator, SetQuantifier,
-    Statement, TableFactor, TableObject, TableWithJoins, Value,
+    Statement, TableFactor, TableObject, TableWithJoins, UnaryOperator, Value,
 };
 
 use crate::catalog::fold;
@@ -389,6 +389,7 @@ impl<'a> Analyzer<'a> {
                     _ => None,
                 };
                 if let Some(selection) = &update.selection {
+                    analyzer.hint_condition(selection, out);
                     analyzer.walk_params(selection, &scope, out);
                 }
                 analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
@@ -400,6 +401,7 @@ impl<'a> Analyzer<'a> {
                 from.extend(delete.using.iter().flatten().cloned());
                 let (analyzer, scope) = self.scope_reading(&from);
                 if let Some(selection) = &delete.selection {
+                    analyzer.hint_condition(selection, out);
                     analyzer.walk_params(selection, &scope, out);
                 }
                 if let Some(limit) = &delete.limit {
@@ -484,6 +486,7 @@ impl<'a> Analyzer<'a> {
         }
         for join in select.from.iter().flat_map(|table| &table.joins) {
             if let Some(JoinConstraint::On(on)) = join_on(&join.join_operator) {
+                analyzer.hint_condition(on, out);
                 analyzer.walk_params(on, &scope, out);
             }
         }
@@ -494,6 +497,7 @@ impl<'a> Analyzer<'a> {
         }
         let filters = [&select.selection, &select.having, &select.qualify];
         for expr in filters.into_iter().flatten() {
+            analyzer.hint_condition(expr, out);
             analyzer.walk_params(expr, &scope, out);
         }
     }
@@ -548,6 +552,7 @@ impl<'a> Analyzer<'a> {
                 if let OnConflictAction::DoUpdate(update) = &conflict.action {
                     self.params_assignments(&update.assignments, Some(&table), &scope, out);
                     if let Some(selection) = &update.selection {
+                        self.hint_condition(selection, out);
                         self.walk_params(selection, &scope, out);
                     }
                 }
@@ -697,6 +702,12 @@ impl<'a> Analyzer<'a> {
             col.param_typed(self.dialect),
             Nullability::declared(col.not_null),
         );
+    }
+
+    fn hint_condition(&self, expr: &Expr, out: &mut Hints) {
+        if let (SqlDialect::Postgres, Some(index)) = (self.dialect, self.param_index(expr)) {
+            out.add(index, self.param_typed("BOOLEAN"), Nullability::Unknown);
+        }
     }
 
     fn hint_int(&self, expr: &Expr, out: &mut Hints) {
@@ -902,6 +913,18 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::And | BinaryOperator::Or,
+                right,
+            } => {
+                self.hint_condition(left, out);
+                self.hint_condition(right, out);
+            }
+            Expr::UnaryOp {
+                op: UnaryOperator::Not,
+                expr,
+            } => self.hint_condition(expr, out),
             Expr::BinaryOp { left, op, right } if self.dialect == SqlDialect::Postgres => {
                 self.hint_operand(left, op, right, true, scope, out);
                 self.hint_operand(right, op, left, false, scope, out);
@@ -931,6 +954,10 @@ impl<'a> Analyzer<'a> {
                     for when in conditions {
                         self.hint_pair(&when.condition, operand, false, scope, out);
                         self.hint_pair(operand, &when.condition, false, scope, out);
+                    }
+                } else {
+                    for when in conditions {
+                        self.hint_condition(&when.condition, out);
                     }
                 }
             }
@@ -1009,6 +1036,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn function_params(&self, function: &Function, scope: &Scope, out: &mut Hints) {
+        if let Some(filter) = &function.filter {
+            self.hint_condition(filter, out);
+        }
         if let FunctionArguments::List(list) = &function.args {
             self.call_params(&function.name, &list.args, scope, out);
         }
