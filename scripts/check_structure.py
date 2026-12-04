@@ -200,7 +200,7 @@ def collect(root: str, documents: list[Document]) -> Facts:
             if TEST_MODULE.search(module) or "cfg(test)" in attributes(text, start):
                 tested.add(occ.symbol)
             else:
-                home[occ.symbol] = (crate, module)
+                home[occ.symbol] = (crate, module or file_module(doc.path))
     for doc in documents:
         if not production(doc.path):
             continue
