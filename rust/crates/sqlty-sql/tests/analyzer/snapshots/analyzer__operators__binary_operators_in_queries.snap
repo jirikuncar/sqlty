@@ -47,7 +47,7 @@ c: None | ? | Nullable
 
 SELECT i + txt AS a FROM t
 a: ? | ? | Nullable
-[unsupported-syntax] expression `i + txt` is not typed
+[rejected-query] operator does not exist: INT + TEXT
 
 SELECT 2 ^ 3 AS a, 7 & 3 AS b, 1 << 2 AS c, -i AS d, +n AS e, ~i AS f FROM t
 a: float | DOUBLE | NonNull

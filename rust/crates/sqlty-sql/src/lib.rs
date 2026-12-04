@@ -45,6 +45,7 @@ pub mod highlight;
 pub mod json;
 pub mod migrations;
 mod pattern;
+pub mod pg_input;
 pub mod placeholders;
 pub mod signatures;
 pub(crate) mod values;

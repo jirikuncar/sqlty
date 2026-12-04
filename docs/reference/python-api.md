@@ -7,7 +7,7 @@ description: "Reference for the sqlty Python API: SQL[T], UNTYPED and t-string t
 ## `sqlty`
 
 ```python
-from sqlty import SQL, UNTYPED, SQLTemplate, row_form, sqlty
+from sqlty import JSON, SQL, UNTYPED, SQLTemplate, row_form, sqlty
 ```
 
 ### `SQL[T]`
@@ -54,6 +54,18 @@ tuple[int]
 A [PEP 661](https://peps.python.org/pep-0661/) sentinel used as the row type
 of a query sqlty could not type: `SQL[UNTYPED]`. Type checkers reject using
 its rows as a concrete type. See [Untyped queries](../guide/untyped.md).
+
+### `JSON`
+
+```python
+type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
+```
+
+A decoded JSON value, what psycopg returns for a `json` or `jsonb` column. Unlike
+`typing.Any`, the type checker makes you narrow it before use, and it admits `None`: a
+`NOT NULL` `jsonb` column can still hold the JSON `null`. [`json-types =
+"sqlty.JSON"`](configuration.md#json-types) makes `rewrite` write it. See
+[JSON of unknown shape](../guide/json-shapes.md#json-of-unknown-shape).
 
 ### `row_form(query[, default])`
 

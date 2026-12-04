@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{visit_expressions, Expr, Statement, Value};
+use sqlparser::ast::{visit_expressions, Expr, SetExpr, Statement, Value};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
@@ -19,7 +19,7 @@ use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_in, styles, Param, Read};
+use super::params::{conflicts, params_in, skipped, styles, Param, Read};
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
 };
@@ -308,6 +308,41 @@ impl Parsed {
         }
     }
 
+    /// Whether the query is a write without `RETURNING` or a schema change, which the
+    /// database runs without a result set: no driver can fetch rows from it. Not the
+    /// negation of [`Parsed::returns_rows`]: both are false for `SHOW`, `BEGIN` and SQL
+    /// that does not parse.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::parse;
+    ///
+    /// assert!(parse("DELETE FROM t", "postgres").returns_no_rows());
+    /// assert!(!parse("DELETE FROM t RETURNING id", "postgres").returns_no_rows());
+    /// assert!(!parse("SHOW search_path", "postgres").returns_no_rows());
+    /// ```
+    pub fn returns_no_rows(&self) -> bool {
+        use Statement::*;
+        self.first().is_some_and(|stmt| match stmt {
+            Insert(_) | Update(_) | Delete(_) | Merge(_) => !statement_returns_rows(stmt),
+            Query(query) => {
+                matches!(
+                    query.body.as_ref(),
+                    SetExpr::Insert(_)
+                        | SetExpr::Update(_)
+                        | SetExpr::Delete(_)
+                        | SetExpr::Merge(_)
+                ) && !statement_returns_rows(stmt)
+            }
+            CreateTable(_)
+            | CreateIndex(_)
+            | CreateView(_)
+            | AlterTable(_)
+            | Drop { .. }
+            | Truncate(_) => true,
+            _ => false,
+        })
+    }
+
     /// [`analyze_select`] of the query, against `schema` as [`route`](super::route) chose it.
     ///
     /// ```
@@ -448,6 +483,9 @@ impl Parsed {
                     related: Vec::new(),
                 });
             }
+        }
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
+            analyzer.diag.record(Rule::RejectedQuery, message);
         }
         let mut found = analyzer.diag.located();
         let spans: Vec<Span> = found
@@ -633,7 +671,7 @@ fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
 }
 
 /// The parameters of the first statement of `sql`, in order, with their inferred types.
-/// `None` when the query does not parse.
+/// `None` when the query does not parse, or skips a `$n` number PostgreSQL and DuckDB reject.
 ///
 /// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
 /// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
@@ -657,6 +695,7 @@ pub(super) fn params_of(
 ) -> Option<Vec<Param>> {
     let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
+    let numbered = rewritten.text == sql;
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
         PARSED.with(|count| count.set(count.get() + 1));
@@ -707,6 +746,9 @@ pub(super) fn params_of(
             )
         }
     };
+    if numbered && skipped(stmt, placeholders, dialect).is_some() {
+        return None;
+    }
     Some(params_in(
         Read {
             stmt,

@@ -336,3 +336,19 @@ for a row with no neighbours.
 SELECT sum(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) AS a FROM events
 -- columns: a: int | None (INT)
 ```
+
+## PostgreSQL's JSON functions are unknown
+
+SQLite has `json_group_array` and `json_object`, not `json_agg` or `json_build_object`:
+it rejects them with `no such function: json_agg`.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-function] "function `json_agg` is not known to sqlty, so its result is untyped"
+a = SQL("--sql\nSELECT json_agg(ratio) AS x FROM events")
+# error: [unknown-function] "function `jsonb_object_agg` is not known to sqlty, so its result is untyped"
+b = SQL("--sql\nSELECT jsonb_object_agg(name, ratio) AS x FROM events")
+# error: [unknown-function] "function `to_json` is not known to sqlty, so its result is untyped"
+c = SQL("--sql\nSELECT to_json(name) AS x FROM events")
+```

@@ -25,7 +25,7 @@ use crate::sql_marker::{after_marker, is_sqlty_managed, marked_query, strip_line
 use sqlty_sql::analyzer::{infer_type, returns_rows, route, SchemaData};
 
 pub(crate) const TYPE_MODULES: [&str; 5] = ["datetime", "uuid", "decimal", "ipaddress", "typing"];
-const GENERATED_MODULES: [&str; 2] = ["dataclasses", "pydantic"];
+const GENERATED_MODULES: [&str; 3] = ["dataclasses", "pydantic", "sqlty"];
 
 /// `source` with each `"--sql\n..."` string wrapped as `SQL[T]("--sql\n...")`, `T` the row
 /// type of its query, and the imports of `SQL` and of the modules `T` names added at the top.
