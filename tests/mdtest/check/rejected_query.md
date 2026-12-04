@@ -144,6 +144,22 @@ d = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('a', 'x', 'maybe'),
 e = SQL("--sql\nUPDATE users SET born = 'x' WHERE id = 1")
 ```
 
+A time or a lone number is not a date: PostgreSQL needs a year, a month and a day.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "`'12:30'` is not valid input for PostgreSQL `date`"
+# error: [rejected-query] "`'1.5'` is not valid input for PostgreSQL `date`"
+a = SQL("--sql\nSELECT id FROM users WHERE born = '12:30' OR born = '1.5'")
+# error: [rejected-query] "`'12:30'` is not valid input for PostgreSQL `date`"
+b = SQL("--sql\nSELECT id FROM users WHERE born IN ('12:30')")
+# error: [rejected-query] "`'12'` is not valid input for PostgreSQL `date`"
+c = SQL("--sql\nINSERT INTO users (id, name, active, born) VALUES (1, 'x', true, '12')")
+# error: [rejected-query] "`'2026'` is not valid input for PostgreSQL `date`"
+d = SQL("--sql\nUPDATE users SET born = '2026' WHERE id = 1")
+```
+
 Special values and valid text are accepted, and so is arithmetic with a date, time or
 interval, where a string literal can be an interval. An `IN` list that mixes strings with
 numbers takes their common type, and so does a multi-row `VALUES` with `ORDER BY`, `LIMIT` or
@@ -157,6 +173,7 @@ b = SQL("--sql\nSELECT id FROM users WHERE tm = 'allballs' AND iv = '1 day' AND 
 c = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('1.5', 'x', 'yes'), (1.5, 'y', 'no') LIMIT 2")
 d = SQL("--sql\nUPDATE users SET born = 'today', id = '2' WHERE id = 1")
 e = SQL("--sql\nSELECT id FROM users WHERE born - '2020-01-01' > 0 AND tm + '.' > tm AND iv + '2 hours' > iv")
+f = SQL("--sql\nSELECT id FROM users WHERE born IN ('20261204', '2026-12-04 10:00', 'J2451187', '1999.008')")
 # error:
 ```
 
