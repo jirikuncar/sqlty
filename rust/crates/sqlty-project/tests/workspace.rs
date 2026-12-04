@@ -537,7 +537,7 @@ fn writes_no_parameter_types_when_turned_off() {
 #[test]
 fn reports_invalid_settings() {
     for (config, error) in [
-        ("json-types = \"nope\"", "json-types must be 'typing.Any' or 'typing.TypedDict'"),
+        ("json-types = \"nope\"", "json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'"),
         ("import-style = \"nope\"", "Unsupported import-style: 'nope'"),
         ("row-style = \"nope\"", "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"),
         ("schema = \"schema.sql\"\ntypes = { \"(\" = \"int\" }", "[tool.sqlty.types]: "),

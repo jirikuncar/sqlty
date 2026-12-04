@@ -44,6 +44,7 @@ mod config;
 
 use sqlty_python::checker;
 use sqlty_python::fixer;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::locate;
 use sqlty_python::params;
 use sqlty_python::queries;
@@ -644,29 +645,37 @@ fn add_param_types(
     })
 }
 
-/// `source` with the `typing.Any` row items of JSON columns of known shape typed, a
-/// `TypedDict` per object below a `# sqlty: generated` line after the imports.
+/// `source` with the `typing.Any` row items of JSON columns typed as `json_types` says: a
+/// `TypedDict` per object of known shape below a `# sqlty: generated` line after the
+/// imports, and with `"sqlty.JSON"`, `sqlty.JSON` for JSON of unknown shape.
 ///
 /// Raises:
-///     ValueError: unsupported import_style
+///     ValueError: unsupported import_style or json_types
 #[pyfunction]
-#[pyo3(signature = (source, *, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
+#[pyo3(signature = (source, *, json_types, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
 fn add_json_types(
     py: Python<'_>,
     source: &str,
+    json_types: &str,
     version: (u8, u8),
     dialect: DialectArg,
     schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
-) -> Result<String, Error> {
+) -> PyResult<String> {
+    let json_types = JsonTypes::parse(json_types).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "json_types must be one of: {}",
+            JsonTypes::NAMES.join(", ")
+        ))
+    })?;
     let dialect = dialect.0;
-    detach(py, || {
+    Ok(detach(py, || {
         let schema = schema(schema_sql, dialect);
         let options = Options::new(dialect, schema.as_deref(), import_style, false)?;
-        Ok(sqlty_python::json_types::add_json_types(
-            source, &options, version,
+        Ok::<_, Error>(sqlty_python::json_types::add_json_types(
+            source, &options, json_types, version,
         ))
-    })
+    })?)
 }
 
 /// `rewritten`, the `rewrite` or `check --fix` of `source`, with the queries it wrapped

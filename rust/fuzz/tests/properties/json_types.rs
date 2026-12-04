@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use proptest::prelude::*;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::options::Options;
 use sqlty_sql::analyzer::Schema;
 
@@ -90,9 +91,13 @@ fn module(d: &mut Draw<'_>) -> String {
 fn json_types_are_written_once() {
     let options = Options::new("postgres", Some(&SCHEMA), None, false).expect("a known dialect");
     check(module, |source| {
-        let write = |text: &str| sqlty_python::json_types::add_json_types(text, &options, VERSION);
-        let written = write(&source);
-        prop_assert_eq!(write(&written), written.clone(), "{}", written);
+        for json_types in [JsonTypes::TypedDict, JsonTypes::Json] {
+            let write = |text: &str| {
+                sqlty_python::json_types::add_json_types(text, &options, json_types, VERSION)
+            };
+            let written = write(&source);
+            prop_assert_eq!(write(&written), written.clone(), "{}", written);
+        }
         Ok(())
     });
 }

@@ -1,10 +1,10 @@
-//! `TypedDict`s for JSON columns: what `json-types = "typing.TypedDict"` writes into a
-//! module.
+//! What `json-types` writes into a module for JSON columns.
 //!
-//! `rewrite` types a JSON column `typing.Any`. Where the engine knows the shape of the
-//! JSON a query builds, the `typing.Any` items of a `SQL[tuple[...]]` annotation become
-//! nested types, with a `TypedDict` per object. Each class is written after the imports,
-//! below a `# sqlty: generated` line, and `strip` removes them again.
+//! `rewrite` types a JSON column `typing.Any`. With `"typing.TypedDict"` or `"sqlty.JSON"`,
+//! where the engine knows the shape of the JSON a query builds, the `typing.Any` items of a
+//! `SQL[tuple[...]]` annotation become nested types, with a `TypedDict` per object. Each
+//! class is written after the imports, below a `# sqlty: generated` line, and `strip` removes
+//! them again. With `"sqlty.JSON"`, JSON of unknown shape that psycopg decodes is `sqlty.JSON`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -15,8 +15,10 @@ use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
+use sqlty_sql::Dialect;
 
 use crate::options::Options;
+use crate::params::with_imports;
 use crate::scopes::Scan;
 use crate::types::extract::class_start;
 use crate::types::stdlib::Version;
@@ -27,19 +29,66 @@ use crate::unparse::{repr_str, unparse};
 pub const MARKER: &str = "# sqlty: generated";
 const ANY: &str = "typing.Any";
 
+/// How `rewrite` types a JSON column: the `json-types` setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JsonTypes {
+    /// `typing.Any`, the default.
+    #[default]
+    Any,
+    /// A generated `TypedDict` for an object of known shape, `typing.Any` for the rest.
+    TypedDict,
+    /// As `TypedDict`, with `sqlty.JSON` for JSON of unknown shape.
+    Json,
+}
+
+impl JsonTypes {
+    /// The values `json-types` takes.
+    pub const NAMES: [&str; 3] = ["typing.Any", "typing.TypedDict", "sqlty.JSON"];
+
+    /// The choice a `json-types` value names.
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "typing.Any" => Self::Any,
+            "typing.TypedDict" => Self::TypedDict,
+            "sqlty.JSON" => Self::Json,
+            _ => return None,
+        })
+    }
+}
+
 fn is_any(item: &Expr, text: &str) -> bool {
     matches!(unparse(item, text).as_str(), ANY | "Any")
 }
 
-/// `text` with the `typing.Any` row items of JSON columns of known shape typed; unchanged
-/// when it does not parse.
-pub fn add_json_types(text: &str, options: &Options<'_>, version: Version) -> String {
+fn json_name(options: &Options<'_>) -> String {
+    match options.style.wrapper_name.rsplit_once('.') {
+        Some((module, _)) => format!("{module}.JSON"),
+        None => "sqlty.JSON".to_string(),
+    }
+}
+
+/// `text` with the `typing.Any` row items of JSON columns typed as `json_types` says;
+/// unchanged when it does not parse.
+pub fn add_json_types(
+    text: &str,
+    options: &Options<'_>,
+    json_types: JsonTypes,
+    version: Version,
+) -> String {
+    if json_types == JsonTypes::Any {
+        return text.to_string();
+    }
     let Some(source) = Source::new(text, version) else {
         return text.to_string();
     };
+    let unknown = match json_types {
+        JsonTypes::Json => json_name(options),
+        _ => ANY.to_string(),
+    };
+    let decodes = json_types == JsonTypes::Json && options.dialect == Dialect::Postgres;
     let wrapper = options.style.wrapper_name.as_str();
     let scan = Scan::new(source.body());
-    let mut module = Module::new(&source);
+    let mut module = Module::new(&source, &unknown);
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for &(call, _) in &scan.calls {
         let (Expr::Subscript(func), Some(Expr::StringLiteral(query))) =
@@ -72,14 +121,18 @@ pub fn add_json_types(text: &str, options: &Options<'_>, version: Version) -> St
             continue;
         }
         for (item, column) in items.into_iter().zip(columns) {
-            let Some(shape) = column.json.filter(|shape| *shape != JsonShape::Any) else {
-                continue;
-            };
             if !is_any(item, text) {
                 continue;
             }
-            let value = JsonValue::new(shape, column.nullability == Nullability::Nullable);
-            let written = module.type_of(&value, &pascal(&column.name));
+            let is_json = matches!(column.sql_type.as_deref(), Some("JSON" | "JSONB"));
+            let nullable = column.nullability == Nullability::Nullable;
+            let written = match column.json.filter(|shape| *shape != JsonShape::Any) {
+                Some(shape) => {
+                    module.type_of(&JsonValue::new(shape, nullable), &pascal(&column.name))
+                }
+                None if decodes && is_json => unknown.clone(),
+                None => continue,
+            };
             edits.push((item.start().to_usize(), item.end().to_usize(), written));
         }
     }
@@ -91,18 +144,39 @@ pub fn add_json_types(text: &str, options: &Options<'_>, version: Version) -> St
     for (start, end, written) in edits.into_iter().rev() {
         edited.replace_range(start..end, &written);
     }
-    module.with_classes(edited)
+    let edited = module.with_classes(edited);
+    if json_types == JsonTypes::Json {
+        return with_imports(text, &without_typing_import(edited));
+    }
+    edited
+}
+
+fn without_typing_import(text: String) -> String {
+    if text.contains("typing.") {
+        return text;
+    }
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        if line.trim_end() == "import typing" {
+            let mut kept = text.clone();
+            kept.replace_range(at..at + line.len(), "");
+            return kept;
+        }
+        at += line.len();
+    }
+    text
 }
 
 struct Module<'a> {
     source: &'a Source,
+    unknown: &'a str,
     taken: HashSet<String>,
     existing: HashMap<String, &'a Stmt>,
     new: Vec<(String, String)>,
 }
 
 impl<'a> Module<'a> {
-    fn new(source: &'a Source) -> Self {
+    fn new(source: &'a Source, unknown: &'a str) -> Self {
         let text = &*source.text;
         let lines = &source.lines;
         let generated = |line: usize| {
@@ -140,6 +214,7 @@ impl<'a> Module<'a> {
         }
         Module {
             source,
+            unknown,
             taken,
             existing,
             new: Vec::new(),
@@ -153,7 +228,7 @@ impl<'a> Module<'a> {
             JsonShape::String => "str".to_string(),
             JsonShape::Boolean => "bool".to_string(),
             JsonShape::Null => "None".to_string(),
-            JsonShape::Any | JsonShape::Never => ANY.to_string(),
+            JsonShape::Any | JsonShape::Never => self.unknown.to_string(),
             JsonShape::Array(item) => {
                 format!("list[{}]", self.type_of(item, &format!("{name}Item")))
             }
@@ -162,7 +237,7 @@ impl<'a> Module<'a> {
             }
             JsonShape::Object(fields) => self.typed_dict(fields, name),
         };
-        if value.nullable && written != "None" {
+        if value.nullable && written != "None" && (written != self.unknown || written == ANY) {
             format!("{written} | None")
         } else {
             written

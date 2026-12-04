@@ -203,3 +203,50 @@ reported until you update or delete the class and run `rewrite` again.
 
 Why opt in: a generated class is new code in your module, and a field typed `typing.Any`
 needs nothing. Turn it on where the JSON reaches typed code, such as an API response model.
+
+## JSON of unknown shape
+
+A JSON column read from a table, `->`, `#>` and `jsonb_array_elements()` have no shape
+sqlty can read, and `typing.Any` lets code use their value without a check. With
+`json-types = "sqlty.JSON"`, `rewrite` types them [`sqlty.JSON`](../reference/python-api.md#json)
+instead, the value psycopg decodes, and generates `TypedDict`s as `"typing.TypedDict"` does.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+json-types = "sqlty.JSON"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE events (id SERIAL PRIMARY KEY, data JSONB NOT NULL, meta JSON);
+```
+
+```python
+q = "--sql\nSELECT id, data, meta FROM events"
+# rewritten-file: import sqlty
+# rewritten-file: from sqlty import SQL
+# rewritten-file: q = SQL[tuple[int, sqlty.JSON, sqlty.JSON]]("--sql\nSELECT id, data, meta FROM events")
+```
+
+`sqlty.JSON` admits `None`, so `meta` gets no `| None`, and neither does `data`: a
+`NOT NULL` `jsonb` column can hold the JSON `null`, and `data->'missing'` is `None`. Code
+narrows the value before use:
+
+```python ignore
+from sqlty import JSON
+
+
+def tags(data: JSON) -> list[str]:
+    match data:
+        case {"tags": list(items)}:
+            return [item for item in items if isinstance(item, str)]
+        case _:
+            return []
+```
+
+`->>` returns text, so it stays `str`, and with
+[`driver = "asyncpg"`](../reference/configuration.md#driver), which returns JSON as text,
+so does a JSON column. On SQLite, MySQL and DuckDB a JSON column of unknown shape stays
+`typing.Any`. A hand-written `typing.Any` is never reported.
