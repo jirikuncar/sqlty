@@ -136,17 +136,20 @@ export function cook(raw) {
 /**
  * The SQL of a template, its interpolations as `$1`, `$2`, ... (`?` in MySQL), and `range`,
  * the source range of a range of it. `quasis` are its texts as written, each with the source
- * offset of its start, and `expressions` the source ranges of its interpolations. A range in
- * an interpolation's placeholder is all of the interpolation. `at` is the offset into the SQL
- * of a source offset in a text, `undefined` elsewhere.
+ * offset of its start, or `pieces` of them where a fragment was spliced in, and `expressions`
+ * the source ranges of its interpolations. A range in an interpolation's placeholder is all of
+ * the interpolation. `at` is the offset into the SQL of a source offset in a text, `undefined`
+ * elsewhere.
  */
 export function compose(quasis, expressions, dialect = "postgres") {
   let sql = "";
   const segments = [];
-  quasis.forEach(({ raw, start }, i) => {
-    const { text, units } = cook(raw);
-    segments.push({ at: sql.length, length: text.length, start, units });
-    sql += text;
+  quasis.forEach((quasi, i) => {
+    for (const { raw, start } of quasi.pieces ?? [quasi]) {
+      const { text, units } = cook(raw);
+      segments.push({ at: sql.length, length: text.length, start, units });
+      sql += text;
+    }
     const expression = expressions[i];
     if (expression) {
       const placeholder = dialect === "mysql" ? "?" : `$${i + 1}`;

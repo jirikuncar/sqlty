@@ -76,6 +76,28 @@ tester.run("check-sql", rule, {
       options: options({ targets: [{ tag: "/db\\.(one|many)/" }] }),
       code: "db.one<{ id: string }>`SELECT id FROM users WHERE name = ${name}`",
     },
+    {
+      name: "fragments compose with the query they are spliced into, directly, through a const, an arrow or ?:",
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `const cond = sql\`WHERE id > \${1}\`;
+const olderThan = (x) => sql\`AND id > \${x}\`;
+export const direct = () => sql\`SELECT id FROM users \${sql\`WHERE id > \${1}\`}\`;
+export const viaConst = () => sql\`SELECT id FROM users \${cond}\`;
+export const ternary = (id) => sql\`SELECT id FROM users \${id ? sql\`WHERE id = \${id}\` : sql\`\`}\`;
+export const partial = (filter) => sql\`SELECT * FROM users WHERE name IS NOT NULL \${filter ? olderThan(50) : sql\`\`}\`;`,
+    },
+    {
+      name: "a const holding a ?: of fragments, branches with one test taken together, and a recursive arrow",
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `export const local = (id) => { const filter = id ? sql\`WHERE id > \${id}\` : sql\`\`; return sql\`SELECT id FROM users \${filter}\`; };
+export const same = (id) => sql\`SELECT id FROM users \${id ? sql\`WHERE id > \${id}\` : sql\`\`} \${id ? sql\`AND id > 0\` : sql\`\`}\`;
+const build = (n) => (n > 0 ? build(n - 1) : sql\`SELECT 1\`);`,
+    },
+    {
+      name: "a fragment whose SQL is not known skips the query",
+      options: options(),
+      code: "declare const where: any; sql`SELECT * FROM ${sql(table)} ${sql`WHERE nope = 1`}`; sql`SELECT nope FROM users ${a ? sql(b) : sql``}`",
+    },
   ],
   invalid: [
     {
@@ -189,6 +211,24 @@ tester.run("check-sql", rule, {
       errors: [{ messageId: "incorrectTypeAnnotation" }],
     },
     {
+      name: "the query fragments compose is checked once per branch, its problems once",
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `const cond = sql\`WHERE age > \${1}\`;
+export const viaConst = () => sql\`SELECT id FROM persn \${cond}\`;
+export const ternary = (age) => sql\`SELECT id FROM users \${age ? sql\`WHERE nope > \${age}\` : sql\`\`}\`;`,
+      errors: [
+        { message: "table `persn` is not defined in the schema [unknown-table]", line: 2 },
+        { message: "column `nope` does not exist in `users` [unknown-column]", line: 3 },
+      ],
+    },
+    {
+      name: "branches that agree on the row type get it, branches that do not get none",
+      options: options(),
+      code: "export const a = (id) => sql`SELECT id FROM users ${id ? sql`WHERE id = ${id}` : sql``}`; export const b = (n) => sql`SELECT ${n ? sql`id` : sql`name`} FROM users`;",
+      output: "export const a = (id) => sql<{ id: string }>`SELECT id FROM users ${id ? sql`WHERE id = ${id}` : sql``}`; export const b = (n) => sql`SELECT ${n ? sql`id` : sql`name`} FROM users`;",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
       name: "JSON built in the query is its shape, dates as strings",
       options: options(),
       code: "sql`SELECT json_build_object('id', id, 'email', email, 'at', created_at) AS j, json_agg(name) AS names FROM users GROUP BY id`",
@@ -284,6 +324,14 @@ typed.run("check-sql with type information", rule, {
         sql\`SELECT id FROM users WHERE id = \${id} AND id = \${n} AND name = \${s} AND name = \${true} AND email = \${maybe} AND id = \${big}\`;
         sql\`INSERT INTO pets (id, kind, size) VALUES (\${1}, \${"cat" as "cat" | "dog"}, \${null})\`;
         sql\`SELECT id FROM users WHERE id = \${"x"}::int\`;`,
+    },
+    {
+      name: "a fragment known only by its type, and more combinations than are checked, skip the query",
+      filename: file,
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `interface PendingQuery<T> { rows: T } declare const sql: any; declare const where: PendingQuery<unknown>; declare const f: boolean;
+        sql\`SELECT nope FROM users \${where}\`;
+        sql\`SELECT nope FROM users \${f ? sql\`\` : sql\`\`} \${!f ? sql\`\` : sql\`\`} \${f && f ? sql\`\` : sql\`\`} \${f || f ? sql\`\` : sql\`\`} \${(f) ? sql\`\` : sql\`\`}\`;`,
     },
     {
       name: "an ignored rule",

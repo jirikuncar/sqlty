@@ -166,7 +166,11 @@ by its name.
 ## Limits
 
 - PostgreSQL only for now.
-- A template that interpolates another `sql` fragment or call is skipped.
+- A `sql` fragment is spliced into the query that interpolates it when the file shows its SQL:
+  directly, through a `const`, a `const` arrow function or a branch of `?:`, up to 16
+  combinations. A query that interpolates a `sql(...)` helper, a fragment held anywhere else,
+  or more combinations, is skipped. The playground still skips any query that interpolates a
+  fragment.
 - An interpolated value is checked only with type information. Date, time and interval text
   is reported only when it holds no value at all, and postgres.js values of a `boolean`
   parameter are not checked: postgres.js 3.4 sends any of them as `true` or `false`.

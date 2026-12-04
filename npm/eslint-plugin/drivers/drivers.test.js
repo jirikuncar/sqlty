@@ -153,3 +153,55 @@ test("the plugin reports what node-postgres and postgres.js reject, and only tha
     await teardown.end();
   }
 });
+
+test("the plugin reports what fragments postgres.js composes break, and only that", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sqlty-fragments-"));
+  const file = join(dir, "schema.sql");
+  writeFileSync(file, "CREATE TABLE person (id INT PRIMARY KEY, age INT NOT NULL);");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const code = (table) => `const olderThan = (x: number) => sql\`AND age > \${x}\`;
+const cond = sql\`WHERE age > \${1}\`;
+export const direct = () => sql\`SELECT id FROM ${table} \${sql\`WHERE age > \${1}\`}\`;
+export const viaConst = () => sql\`SELECT id FROM ${table} \${cond}\`;
+export const ternary = (age?: number) => sql\`SELECT id FROM ${table} \${age ? sql\`WHERE age > \${age}\` : sql\`\`}\`;
+export const partial = (on: boolean) => sql\`SELECT id FROM ${table} WHERE id IS NOT NULL \${on ? olderThan(50) : sql\`\`}\`;`;
+  const lint = (table) =>
+    new Linter().verify(
+      `declare const sql: any;\n${code(table)}`,
+      {
+        files: ["**/*.ts"],
+        languageOptions: { parser },
+        plugins: { sqlty: plugin },
+        rules: { "sqlty/check-sql": ["error", { schema: file, targets: [{ tag: "sql", skipTypeAnnotations: true }] }] },
+      },
+      fixtures + "file.ts",
+    );
+  assert.deepEqual(lint("person"), []);
+  assert.deepEqual(
+    lint("persn").map((message) => [message.line, message.message]),
+    [2, 3, 4, 5].map((line) => [line + 2, "table `persn` is not defined in the schema; did you mean `person`? [unknown-table]"]),
+  );
+
+  const setup = new pg.Client({ connectionString: dsn });
+  await setup.connect();
+  await setup.query("DROP SCHEMA IF EXISTS eslint_fragments CASCADE; CREATE SCHEMA eslint_fragments; CREATE TABLE eslint_fragments.person (id INT PRIMARY KEY, age INT NOT NULL)");
+  await setup.end();
+  const sql = postgres(dsn, { connection: { options: "-c search_path=eslint_fragments" }, onnotice: () => {}, max: 1 });
+  try {
+    const olderThan = (x) => sql`AND age > ${x}`;
+    const cond = sql`WHERE age > ${1}`;
+    for (const age of [undefined, 3]) {
+      await sql`SELECT id FROM person ${sql`WHERE age > ${1}`}`;
+      await sql`SELECT id FROM person ${cond}`;
+      await sql`SELECT id FROM person ${age ? sql`WHERE age > ${age}` : sql``}`;
+      await sql`SELECT id FROM person WHERE id IS NOT NULL ${age ? olderThan(50) : sql``}`;
+      await assert.rejects(sql`SELECT id FROM persn ${age ? sql`WHERE age > ${age}` : sql``}`, /relation "persn" does not exist/);
+    }
+  } finally {
+    await sql.end();
+    const teardown = new pg.Client({ connectionString: dsn });
+    await teardown.connect();
+    await teardown.query("DROP SCHEMA eslint_fragments CASCADE");
+    await teardown.end();
+  }
+});
