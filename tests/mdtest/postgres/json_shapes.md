@@ -233,6 +233,10 @@ FROM users
 SELECT jsonb_build_object('a', id) ->> 'a' AS a FROM users
 -- json: None
 -- columns: a: str | None (TEXT)
+
+-- A key the shape lists keeps a comparison on it NOT NULL.
+SELECT jsonb_build_object('a', id) -> 'a' = '1'::jsonb AS eq FROM users
+-- columns: eq: bool (BOOLEAN)
 ```
 
 ## Merging shapes
