@@ -19,7 +19,7 @@ use crate::header::import_edit;
 use crate::import_lines::{imported_names, Spelling};
 use crate::options::{Dialect, Options};
 use crate::rewriter::{type_modules, wrapper_imports, wraps, ImportStyle};
-use crate::rules::{Rule, RuleConfig, SQL_RULES};
+use crate::rules::{Group, Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::sql_marker::{
     after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
@@ -504,7 +504,11 @@ impl Checker<'_> {
         let (_, schema) = route(query, self.options.dialect.name(), self.options.schema);
         let has_schema = schema.is_some_and(|schema| !schema.is_empty());
         let analysis = self.analysis(query);
-        if let Some(diagnostic) = analysis.diagnostics.first() {
+        let cause = analysis
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.rule.group() != Group::Query);
+        if let Some(diagnostic) = cause {
             let hint = match diagnostic.rule {
                 Rule::UnknownFunction => "; cast its result, or declare the function in the schema",
                 Rule::UnknownType => "; declare the type in the schema",

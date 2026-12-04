@@ -14,6 +14,7 @@ mod arguments;
 pub(crate) mod ast;
 mod column_rules;
 mod complete;
+mod cross_join;
 mod ctes;
 mod cursor_lex;
 mod databases;

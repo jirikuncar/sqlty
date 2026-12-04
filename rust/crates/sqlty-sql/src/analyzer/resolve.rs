@@ -100,7 +100,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn knows_table(&self, table: &str) -> bool {
+    pub(super) fn knows_table(&self, table: &str) -> bool {
         self.virtual_columns(table).is_some() || self.schema.table(table).is_some()
     }
 

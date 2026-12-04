@@ -10,6 +10,7 @@ total: decimal.Decimal | DECIMAL(10, 2) | Nullable
 SELECT o.total, u.note FROM orders o, users u
 total: decimal.Decimal | DECIMAL(10, 2) | Nullable
 note: str | TEXT | Nullable
+[cross-join] `u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 SELECT name FROM user_names
 name: str | TEXT | NonNull

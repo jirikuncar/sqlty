@@ -322,7 +322,7 @@ fn name_diagnostics_name_their_table_and_column() {
 fn unknown_names_are_reported() {
     assert_eq!(rules("SELECT nope FROM a"), ["unknown-column"]);
     assert_eq!(rules("SELECT x.id FROM a"), ["unknown-table"]);
-    assert_eq!(rules("SELECT id FROM a, b"), ["ambiguous-column"]);
+    assert_eq!(rules("SELECT id FROM a CROSS JOIN b"), ["ambiguous-column"]);
     assert_eq!(rules("SELECT id FROM missing"), ["unknown-table"]);
     assert_eq!(rules("SELECT frob(n) FROM a"), ["unknown-function"]);
     assert_eq!(rules("SELECT n::mood FROM a"), ["unknown-type"]);
@@ -377,11 +377,11 @@ fn name_diagnostics_underline_the_name() {
         [("unknown-column", Some("\"nopé\""))]
     );
     assert_eq!(
-        underlined("SELECT id FROM a, b"),
+        underlined("SELECT id FROM a CROSS JOIN b"),
         [("ambiguous-column", Some("id"))]
     );
     assert_eq!(
-        underlined("SELECT id\nFROM a JOIN missing ON true"),
+        underlined("SELECT id\nFROM a CROSS JOIN missing"),
         [("unknown-table", Some("missing"))]
     );
     assert_eq!(
@@ -410,7 +410,7 @@ fn name_diagnostics_underline_the_name() {
 
 #[test]
 fn name_rules_need_a_schema() {
-    let found = analyze_with_diagnostics("SELECT nope, id FROM a, b", "postgres", None).1;
+    let found = analyze_with_diagnostics("SELECT nope, id FROM a CROSS JOIN b", "postgres", None).1;
     assert!(found.is_empty(), "{found:?}");
 }
 

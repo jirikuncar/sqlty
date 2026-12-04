@@ -50,6 +50,7 @@ impl Analyzer<'_> {
                     | Rule::ColumnAliasCount
                     | Rule::RejectedQuery
                     | Rule::NullableNotIn
+                    | Rule::CrossJoin
             )
         });
     }
