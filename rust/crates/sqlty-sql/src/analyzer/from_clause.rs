@@ -10,8 +10,7 @@ use crate::column::{Column, Nullability};
 
 use super::aliases::Renamed;
 use super::context::{Analyzer, Memo, TypedScope};
-use super::names::{alias_name, object_name, table_key};
-use super::query::rename_columns;
+use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::sources::{
     derived_table, function_name_of, merged_columns, opaque_source, relation_name, relations,
     table_source, written_at, Renames, Scope, Source,

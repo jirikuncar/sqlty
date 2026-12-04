@@ -9,6 +9,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
 use super::inference::{function_rules, operand, FunctionRule, Returns};
+use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
     common_of, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type, strip,
@@ -417,4 +418,17 @@ fn valueless(expr: &Expr) -> bool {
         Expr::Value(value) => matches!(value.value, Value::Null),
         _ => false,
     }
+}
+
+pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
+    let Expr::Function(func) = expr else {
+        return false;
+    };
+    let name = function_name(func);
+    let scalar_min_max =
+        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
+    func.over.is_none()
+        && !scalar_min_max
+        && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
+            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
 }

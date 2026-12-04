@@ -9,14 +9,12 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
-use super::functions::{arg_list, function_name, positional_args};
-use super::grouping::is_aggregate_call;
+use super::functions::{arg_list, function_name, is_aggregate_call, positional_args};
 use super::inference::Returns;
-use super::names::table_key;
+use super::names::{rename_columns, table_key};
 use super::pg_record_functions::record_columns;
 use super::sources::Scope;
 
-use super::query::rename_columns;
 use super::Inferred;
 use crate::column::{Column, Nullability};
 
