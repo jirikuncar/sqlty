@@ -17,6 +17,7 @@ use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
 use sqlty_sql::Dialect;
 
+use crate::header::lines_in_strings;
 use crate::options::Options;
 use crate::params::with_imports;
 use crate::scopes::Scan;
@@ -81,11 +82,11 @@ pub fn add_json_types(
     let Some(source) = Source::new(text, version) else {
         return text.to_string();
     };
-    let unknown = match json_types {
-        JsonTypes::Json => json_name(options),
-        _ => ANY.to_string(),
-    };
     let decodes = json_types == JsonTypes::Json && options.dialect == Dialect::Postgres;
+    let unknown = match decodes {
+        true => json_name(options),
+        false => ANY.to_string(),
+    };
     let wrapper = options.style.wrapper_name.as_str();
     let scan = Scan::new(source.body());
     let mut module = Module::new(&source, &unknown);
@@ -145,7 +146,7 @@ pub fn add_json_types(
         edited.replace_range(start..end, &written);
     }
     let edited = module.with_classes(edited);
-    if json_types == JsonTypes::Json {
+    if decodes {
         return with_imports(text, &without_typing_import(edited));
     }
     edited
@@ -156,8 +157,8 @@ fn without_typing_import(text: String) -> String {
         return text;
     }
     let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        if line.trim_end() == "import typing" {
+    for (line, quoted) in lines_in_strings(&text) {
+        if !quoted && line.trim_end() == "import typing" {
             let mut kept = text.clone();
             kept.replace_range(at..at + line.len(), "");
             return kept;
@@ -237,7 +238,8 @@ impl<'a> Module<'a> {
             }
             JsonShape::Object(fields) => self.typed_dict(fields, name),
         };
-        if value.nullable && written != "None" && (written != self.unknown || written == ANY) {
+        let admits_none = written == "None" || (written == self.unknown && written != ANY);
+        if value.nullable && !admits_none {
             format!("{written} | None")
         } else {
             written

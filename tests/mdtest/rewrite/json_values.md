@@ -50,6 +50,21 @@ q = "--sql\nSELECT jsonb_build_object('id', id, 'data', data, 'meta', meta, 'emp
 # rewritten-file: q = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('id', id, 'data', data, 'meta', meta, 'empty', '[]'::jsonb) AS doc FROM events")
 ```
 
+## An `import typing` line in a string is kept
+
+```python
+"""
+import typing
+"""
+q = "--sql\nSELECT data FROM events"
+# rewritten-file: """
+# rewritten-file: import typing
+# rewritten-file: """
+# rewritten-file: import sqlty
+# rewritten-file: from sqlty import SQL
+# rewritten-file: q = SQL[tuple[sqlty.JSON]]("--sql\nSELECT data FROM events")
+```
+
 ## The module import style
 
 ```toml
@@ -114,6 +129,8 @@ q = "--sql\nSELECT data, meta FROM events"
 
 Only PostgreSQL drivers decode JSON; the others return it as text.
 
+### SQLite
+
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
@@ -126,4 +143,28 @@ q = "--sql\nSELECT data FROM events"
 # rewritten-file: import typing
 # rewritten-file: from sqlty import SQL
 # rewritten-file: q = SQL[tuple[typing.Any]]("--sql\nSELECT data FROM events")
+```
+
+### MySQL
+
+```toml
+[tool.sqlty]
+json-types = "sqlty.JSON"
+schema = "schema.sql"
+dialect = "mysql"
+```
+
+```python
+q = "--sql\nSELECT JSON_OBJECT('id', id, 'data', data) AS doc FROM events"
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Doc(typing.TypedDict):
+# rewritten-file:     id: int
+# rewritten-file:     data: typing.Any
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: q = SQL[tuple[Doc]]("--sql\nSELECT JSON_OBJECT('id', id, 'data', data) AS doc FROM events")
 ```
