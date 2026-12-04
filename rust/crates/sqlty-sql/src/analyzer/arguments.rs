@@ -7,9 +7,9 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::{Span, Token, Tokenizer};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::names::table_key;
-use super::query::Analyzer;
 use crate::diagnostics::Rule;
 use crate::signatures::{signatures, Signature};
 

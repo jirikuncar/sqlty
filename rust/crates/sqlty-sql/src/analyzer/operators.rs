@@ -1,10 +1,10 @@
 use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::inference::{binary_rules, operand, prefix_rules, BinaryRule, Operand, RuleType};
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use super::type_algebra::{
     common_type, is_arithmetic, mysql_date_add, mysql_numeric_rank, numeric_rank, operand_type,
     rule_type, sqlite_numeric_rank, strip, NUMERIC_RANKS,
