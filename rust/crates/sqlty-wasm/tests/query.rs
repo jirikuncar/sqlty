@@ -268,13 +268,13 @@ fn query_answers_typescript_types_by_driver() {
 
 #[test]
 fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
-    let mysql = "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind ENUM('a', 'b') NOT NULL, j JSON NOT NULL, t TIME NOT NULL);";
-    let sqlite = "CREATE TABLE t (flag BOOLEAN NOT NULL, big BIGINT NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), j JSON NOT NULL, x);";
+    let mysql = "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind ENUM('a', 'b') NOT NULL, j JSON NOT NULL, t TIME NOT NULL, y YEAR NOT NULL, bits BIT(3) NOT NULL);";
+    let sqlite = "CREATE TABLE t (flag BOOLEAN NOT NULL, big BIGINT NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), j JSON NOT NULL, x, y YEAR NOT NULL, bits BIT NOT NULL);";
     let cases = [
         (
             "mysql",
             mysql,
-            "SELECT flag, big, d, at, raw, kind, j, t, JSON_OBJECT('n', 1) AS o FROM t",
+            "SELECT flag, big, d, at, raw, kind, j, t, JSON_OBJECT('n', 1) AS o, y, bits FROM t",
             [
                 "number",
                 "number",
@@ -285,12 +285,14 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
                 "unknown",
                 "string",
                 "{ n: number }",
+                "number",
+                "Buffer",
             ],
         ),
         (
             "sqlite",
             sqlite,
-            "SELECT flag, big, d, at, raw, kind, j, x, json_object('n', 1) AS o FROM t",
+            "SELECT flag, big, d, at, raw, kind, j, x, json_object('n', 1) AS o, y, bits FROM t",
             [
                 "number",
                 "number",
@@ -300,6 +302,8 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
                 "'a' | 'b'",
                 "string",
                 "unknown | null",
+                "string",
+                "number",
                 "string",
             ],
         ),

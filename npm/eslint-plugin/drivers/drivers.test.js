@@ -269,16 +269,16 @@ test("the row types the plugin writes for mysql2 and better-sqlite3 hold the val
 
   const sqliteSchema = `CREATE TABLE person (
   id INTEGER PRIMARY KEY, first_name TEXT NOT NULL, age INTEGER, score REAL, active BOOLEAN NOT NULL,
-  born DATETIME, day DATE, balance DECIMAL(10, 2), raw BLOB, code VARCHAR(10), doc JSON, big BIGINT
+  born DATETIME, day DATE, balance DECIMAL(10, 2), raw BLOB, code VARCHAR(10), doc JSON, big BIGINT, y YEAR, bits BIT
 );`;
-  const sqliteQuery = "SELECT id, first_name, age, score, active, born, day, balance, raw, code, doc, big, json_object('n', id) AS o, COUNT(*) OVER () AS total FROM person";
+  const sqliteQuery = "SELECT id, first_name, age, score, active, born, day, balance, raw, code, doc, big, y, bits, json_object('n', id) AS o, COUNT(*) OVER () AS total FROM person";
   const dir = mkdtempSync(join(tmpdir(), "sqlty-sqlite-"));
   const db = new Database(join(dir, "probe.db"));
   try {
     db.exec(sqliteSchema);
     db.exec(`INSERT INTO person VALUES
-      (1, 'Ada', 36, 1.5, TRUE, '2024-01-02 03:04:05', '2024-01-02', 1.5, x'01', 'c', '{"a": 1}', 9007199254740993),
-      (2, 'Bob', NULL, NULL, FALSE, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`);
+      (1, 'Ada', 36, 1.5, TRUE, '2024-01-02 03:04:05', '2024-01-02', 1.5, x'01', 'c', '{"a": 1}', 9007199254740993, 2024, 'b101'),
+      (2, 'Bob', NULL, NULL, FALSE, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`);
     const types = rowTypes("sqlite", sqliteSchema, sqliteQuery);
     assert.deepEqual(mismatches(types, db.prepare(sqliteQuery).all()), []);
   } finally {

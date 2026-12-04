@@ -164,15 +164,16 @@ returns by default:
 | `int`, `bigint`, `tinyint(1)`, `boolean`, `year`, `float`, `double` | `number` | `number` |
 | `decimal` | `string` | `number` |
 | `date`, `datetime`, `timestamp` | `Date` | `string` |
-| `time`, `set` | `string` | `string` |
+| `time`, `set`, `text` | `string` | `string` |
 | an enum, a `text` column with a `CHECK (col IN (...))` | `'a' \| 'b'` | `'a' \| 'b'` |
 | `json` | `unknown` | `string` |
 | JSON the query builds (`JSON_OBJECT`, `json_object`) | its shape | `string` |
-| `blob`, `binary`, `bit` | `Buffer` | `Buffer` |
+| `blob`, `binary` | `Buffer` | `Buffer` |
+| `bit` | `Buffer` | `string` |
 | a column with no declared type | | `unknown` |
 
 A `bigint` past `Number.MAX_SAFE_INTEGER` loses precision in both, as the drivers return
-it; with better-sqlite3's `safeIntegers()`, set `{ "BIGINT": "bigint" }` in `overrides.types`.
+it.
 
 `overrides.types` changes one, such as `bigint` for a postgres.js client created with
 `types: { bigint: postgres.BigInt }`. A `table.column` key, such as `"person.address": "Address"`

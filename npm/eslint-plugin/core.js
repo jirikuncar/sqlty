@@ -218,7 +218,7 @@ const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/
 export function check({ quasis, expressions, typeArguments, tag }, settings) {
   const { engine, schema, target = {} } = settings;
   const dialect = settings.dialect ?? "postgres";
-  const driver = settings.driver ?? DRIVERS[dialect] ?? "postgres";
+  const driver = settings.driver ?? DRIVERS[dialect.toLowerCase()] ?? "postgres";
   const { sql, range } = compose(quasis, expressions, dialect);
   const request = {
     op: "query",

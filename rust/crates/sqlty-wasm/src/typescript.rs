@@ -89,7 +89,7 @@ impl Types<'_> {
         let json = column
             .json
             .as_ref()
-            .filter(|shape| **shape != JsonShape::Any && self.driver != Driver::BetterSqlite3);
+            .filter(|shape| **shape != JsonShape::Any);
         let ts = match (python.and_then(|python| python.strip_prefix(COLUMN)), json) {
             (Some(ts), _) => ts.to_string(),
             (None, Some(shape)) if !sql.is_some_and(|sql| self.types.contains_key(sql)) => {
@@ -115,7 +115,12 @@ impl Types<'_> {
             .strip_prefix("ARRAY<")
             .and_then(|e| e.strip_suffix('>'))
         else {
-            return narrowed(self.scalar(name).unwrap_or("string"), python);
+            let ts = match self.driver {
+                Driver::BetterSqlite3 if name == "JSON" => "string",
+                Driver::BetterSqlite3 => better_sqlite3(python),
+                _ => self.scalar(name).unwrap_or("string"),
+            };
+            return narrowed(ts, python);
         };
         let inner = unsized_name(element);
         let item = python.and_then(|p| p.strip_prefix("list[")?.strip_suffix(']'));
@@ -136,7 +141,7 @@ impl Types<'_> {
         match self.driver {
             Driver::Pg | Driver::Postgres => self.postgres(name),
             Driver::Mysql2 => mysql2(name),
-            Driver::BetterSqlite3 => Some(better_sqlite3(name)),
+            Driver::BetterSqlite3 => None,
         }
     }
 
@@ -178,19 +183,12 @@ fn mysql2(name: &str) -> Option<&'static str> {
     })
 }
 
-fn better_sqlite3(name: &str) -> &'static str {
-    match name {
-        "" => "unknown",
-        _ if name.contains("INT") => "number",
-        _ if ["CHAR", "CLOB", "TEXT"]
-            .iter()
-            .any(|text| name.contains(text)) =>
-        {
-            "string"
-        }
-        _ if name.contains("BLOB") || name.contains("BINARY") => "Buffer",
-        "REAL" | "FLOAT" | "DOUBLE" | "DECIMAL" | "NUMERIC" | "BOOLEAN" => "number",
-        _ => "string",
+fn better_sqlite3(python: Option<&str>) -> &'static str {
+    match python {
+        Some("int" | "float") => "number",
+        Some("bytes") => "Buffer",
+        Some(python) if python == "str" || python.starts_with("typing.Literal[") => "string",
+        _ => "unknown",
     }
 }
 

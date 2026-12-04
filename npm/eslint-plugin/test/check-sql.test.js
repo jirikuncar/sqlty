@@ -11,6 +11,7 @@ RuleTester.itOnly = it.only;
 
 const schema = fileURLToPath(new URL("./fixtures/schema.sql", import.meta.url));
 const empty = fileURLToPath(new URL("./fixtures/empty.sql", import.meta.url));
+const plain = fileURLToPath(new URL("./fixtures/plain.sql", import.meta.url));
 const tester = new RuleTester({ languageOptions: { parser } });
 const rule = plugin.rules["check-sql"];
 const options = (more = {}) => [{ schema, ...more }];
@@ -385,5 +386,13 @@ sql\`INSERT INTO pets (id, kind) VALUES (\${gone}, \${new Date()})\`;`,
         { message: "parameter 2 is '2024-01-02T03:04:05.000+00:00', not one of 'cat', 'dog', 'hamster' [param-type-mismatch]" },
       ],
     },
+    ...["mysql", "SQLite"].map((dialect) => ({
+      name: `${dialect}: only null is judged`,
+      filename: file,
+      options: [{ schema: plain, dialect, targets: [{ tag: "sql", skipTypeAnnotations: true }] }],
+      code: `declare const sql: any; declare const gone: number | undefined;
+sql\`INSERT INTO t (id, n) VALUES (\${null}, \${"forty"}), (1, \${gone})\`;`,
+      errors: [{ message: "parameter 1 is not nullable, got null [param-type-mismatch]" }],
+    })),
   ],
 });
