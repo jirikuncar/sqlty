@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use super::index::split;
-use super::{Catalog, NameRef, Relation};
+use super::keys::split;
+use super::{Catalog, NameRef, ReferencedBy, Relation};
 
 /// A table a foreign key links to another: joined, `pairs` of `(its column, the other
 /// table's column)` are equal.
@@ -12,9 +12,6 @@ pub struct Join<'a> {
     /// Its columns, each with the column of the other table it equals.
     pub pairs: Vec<(&'a str, &'a str)>,
 }
-
-#[derive(Clone, Default)]
-pub(super) struct ReferencedBy(Vec<(Arc<str>, Arc<str>, usize)>);
 
 impl ReferencedBy {
     pub(super) fn new(catalog: &Catalog) -> Self {
@@ -73,7 +70,7 @@ impl Catalog {
                 break;
             }
             #[cfg(test)]
-            super::index::visit();
+            super::visit();
             #[expect(clippy::expect_used, reason = "a foreign key's child is a table")]
             let table = self
                 .table_at(child)
