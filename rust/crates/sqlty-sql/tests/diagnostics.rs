@@ -2,6 +2,7 @@
 //! each column, its parameters and inference rules, and what a schema defines or skips.
 
 use sqlty_sql::analyzer::{self, Schema};
+use sqlty_sql::diagnostics::Rule;
 
 const SCHEMA: &str = "
 CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers, note TEXT);
@@ -712,7 +713,10 @@ fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
     let schema = schema("postgres");
     let fixed = |sql: &str| {
         let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
-        let found = &found[0];
+        let found = found
+            .iter()
+            .find(|found| found.rule == Rule::NullableNotIn)
+            .expect("reported");
         let span = found.span.clone().expect("a span");
         found
             .replacement
@@ -723,10 +727,26 @@ fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
         fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label = 'a')").as_deref(),
         Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t WHERE (t.label = 'a') AND t.order_id = o.id)")
     );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, customers c WHERE NOT t.label = c.name)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t, customers c WHERE (NOT t.label = c.name) AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t CROSS JOIN customers c)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t CROSS JOIN customers c WHERE t.order_id = o.id)")
+    );
     for unfixed in [
         "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags)",
         "SELECT id FROM orders o WHERE o.note NOT IN (SELECT 'x' || order_id FROM tags)",
         "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags UNION SELECT NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label IS NOT NULL OR t.label IS NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders x ON x.note = t.label)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t ORDER BY 1)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT DISTINCT t.order_id FROM tags t)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t GROUP BY t.order_id)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, LATERAL (SELECT 1) l)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT o.note)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT t.label FROM tags t)",
     ] {
         assert_eq!(fixed(unfixed), None, "{unfixed}");
     }

@@ -43,9 +43,12 @@ f = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_i
 
 ## Fix
 
-`--fix` rewrites a qualified `x NOT IN (SELECT y FROM ...)` into `NOT EXISTS`, keeping the
-subquery's `WHERE`. A left side the subquery could capture, an unqualified one or a
-subquery with `GROUP BY`, `DISTINCT`, `LIMIT` or a computed column is reported without a fix:
+`--fix` rewrites a qualified, non-null `x NOT IN (SELECT y FROM ...)` into `NOT EXISTS`,
+keeping the subquery's `WHERE`. It is reported without a fix where the rewrite could change
+the rows or the SQL: a left side that can be NULL (`NULL NOT IN` filters the row out, `NOT
+EXISTS` keeps it), one the subquery could capture or that is unqualified, a subquery with
+`GROUP BY`, `DISTINCT`, `LIMIT` or a computed column, and one ending on a token sqlty does
+not locate, such as `IS NULL`, a parenthesis or a join condition:
 
 ```python
 from sqlty import SQL
@@ -55,6 +58,10 @@ b = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT user_id FROM orders
 c = SQL("--sql\nSELECT id FROM users WHERE users.id NOT IN (SELECT user_id FROM orders JOIN users ON users.id = orders.id)")
 d = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT DISTINCT user_id FROM orders)")
 e = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_id FROM orders)")
+f = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o WHERE o.user_id IS NOT NULL OR o.total IS NULL)")
+g = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o WHERE (o.total > 1))")
+h = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o JOIN users x ON x.id = o.id)")
+i = SQL("--sql\nSELECT id FROM orders o WHERE o.user_id NOT IN (SELECT x.user_id FROM orders x)")
 # fixed: from sqlty import SQL
 # fixed:
 # fixed: a = SQL("--sql\nSELECT id FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE (o.total > 1) AND o.user_id = u.id)")
@@ -62,6 +69,10 @@ e = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_i
 # fixed: c = SQL("--sql\nSELECT id FROM users WHERE users.id NOT IN (SELECT user_id FROM orders JOIN users ON users.id = orders.id)")
 # fixed: d = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT DISTINCT user_id FROM orders)")
 # fixed: e = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_id FROM orders)")
+# fixed: f = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o WHERE o.user_id IS NOT NULL OR o.total IS NULL)")
+# fixed: g = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o WHERE (o.total > 1))")
+# fixed: h = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o JOIN users x ON x.id = o.id)")
+# fixed: i = SQL("--sql\nSELECT id FROM orders o WHERE o.user_id NOT IN (SELECT x.user_id FROM orders x)")
 ```
 
 ## Not reported
