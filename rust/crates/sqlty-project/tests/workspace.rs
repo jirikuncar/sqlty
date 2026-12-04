@@ -406,6 +406,31 @@ fn queries_of_another_dialect_are_counted_and_typed() {
 }
 
 #[test]
+fn types_a_sqlc_slice_as_a_list_of_the_compared_column() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\ndialect = \"mysql\"\nschema = \"schema.sql\"\n",
+        ),
+        (
+            "/repo/schema.sql",
+            "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL);",
+        ),
+    ]);
+    let sql = "-- name: ListUsers :many\nSELECT id FROM users WHERE id IN (sqlc.slice(ids));\n\n-- name: Named :many\nSELECT id FROM users WHERE id IN (sqlc.slice('ids')) AND name = @name;\n\n-- name: Misplaced :one\nSELECT id FROM users WHERE id = sqlc.slice(id);\n";
+    assert_eq!(
+        workspace
+            .query_types(Path::new("queries.sql"), sql)
+            .expect("types"),
+        [
+            "ListUsers(ids: list[int]) -> tuple[int]",
+            "Named(ids: list[int], name: str) -> tuple[int]",
+            "Misplaced(id: int) -> tuple[int]",
+        ]
+    );
+}
+
+#[test]
 fn warns_once_about_what_the_schemas_do_not_read() {
     let workspace = opened(&[
         (

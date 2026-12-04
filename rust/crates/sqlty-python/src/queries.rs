@@ -12,8 +12,9 @@
 //! A query runs from the line after its header to the next header; text before the first
 //! header is no query.
 //!
-//! The engine reads `:name` and `$1`. sqlc's `@name`, `sqlc.arg(name)` and `sqlc.narg(name)`,
-//! and aiosql's `:obj.attr`, are rewritten to `:name` and `:obj_attr` in [`NamedQuery::sql`],
+//! The engine reads `:name` and `$1`. sqlc's `@name`, `sqlc.arg(name)`, `sqlc.narg(name)` and
+//! `sqlc.slice(name)`, and aiosql's `:obj.attr`, are rewritten to `:name` and `:obj_attr` in
+//! [`NamedQuery::sql`],
 //! and sqlc's `sqlc.embed(t)` to the row of `t`, padded with spaces so a diagnostic's span
 //! stays where it is in the file.
 
@@ -47,13 +48,29 @@ pub struct NamedQuery {
     /// Each sqlc `sqlc.embed(t)`, rewritten to `t.*`: `(range of t.* in sql, range of t in
     /// the body)`.
     pub embeds: Vec<(Range<usize>, Range<usize>)>,
+    /// Each sqlc `sqlc.slice(name)`: its name, its range in the body and whether it is the
+    /// list of an `IN (...)`, the one place sqlc allows it.
+    pub slices: Vec<Slice>,
 }
 
-/// The rewritten SQL of a named query, its aiosql renames and its sqlc embeds.
+/// A sqlc `sqlc.slice(name)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slice {
+    /// The parameter it names.
+    pub name: String,
+    /// Its range in the body of its query.
+    pub span: Range<usize>,
+    /// Whether it is the list of an `IN (...)`, where it is a list parameter.
+    pub in_list: bool,
+}
+
+/// The rewritten SQL of a named query, its aiosql renames, its sqlc embeds and its sqlc
+/// slices.
 pub type Rewritten = (
     String,
     Vec<(String, String)>,
     Vec<(Range<usize>, Range<usize>)>,
+    Vec<Slice>,
 );
 
 static NAME_HEADER: LazyLock<Regex> =
@@ -61,7 +78,7 @@ static NAME_HEADER: LazyLock<Regex> =
 
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     sqlty_sql::regex(
-        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.n?arg\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
+        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.(?P<call>n?arg|slice)\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
     )
 });
 
@@ -112,6 +129,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
                 sql: source.to_string(),
                 renames: Vec::new(),
                 embeds: Vec::new(),
+                slices: Vec::new(),
             }]
         }
     };
@@ -121,13 +139,14 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
         .map(|(i, (header, name))| {
             let end = headers.get(i + 1).map_or(source.len(), |next| next.0.start);
             let body = (header.end + 1).min(end)..end;
-            let (sql, renames, embeds) = placeholders(&source[body.clone()], format);
+            let (sql, renames, embeds, slices) = placeholders(&source[body.clone()], format);
             NamedQuery {
                 name: name.clone(),
                 body,
                 sql,
                 renames,
                 embeds,
+                slices,
             }
         })
         .collect()
@@ -169,7 +188,7 @@ pub fn definition(
 }
 
 /// `sql` with sqlc's or aiosql's placeholders rewritten to `:name` and `sqlc.embed(t)` to
-/// `t.*`, each padded to its length, with the aiosql renames and the embeds.
+/// `t.*`, each padded to its length, with the aiosql renames, the embeds and the slices.
 ///
 /// ```
 /// use sqlty_python::queries::{placeholders, Format};
@@ -183,6 +202,7 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
     let mut out = String::with_capacity(sql.len());
     let mut renames: Vec<(String, String)> = Vec::new();
     let mut embeds = Vec::new();
+    let mut slices = Vec::new();
     let mut last = 0;
     for found in PLACEHOLDER.captures_iter(sql) {
         let whole = found.get(0).map_or(0..0, |m| m.range());
@@ -192,7 +212,19 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
             found.name("obj"),
             found.name("attr"),
         ) {
-            (Format::Sqlc, Some(name), _, _) => (":", name.as_str().to_string()),
+            (Format::Sqlc, Some(name), _, _) => {
+                if found
+                    .name("call")
+                    .is_some_and(|call| call.as_str() == "slice")
+                {
+                    slices.push(Slice {
+                        name: name.as_str().to_string(),
+                        span: whole.clone(),
+                        in_list: in_list(&sql[..whole.start], &sql[whole.end..]),
+                    });
+                }
+                (":", name.as_str().to_string())
+            }
             (Format::Sqlc, None, None, None) => match found.name("embed") {
                 Some(table) => {
                     let start = out.len() + whole.start - last;
@@ -221,7 +253,18 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
         last = whole.end;
     }
     out.push_str(&sql[last..]);
-    (out, renames, embeds)
+    (out, renames, embeds, slices)
+}
+
+fn in_list(before: &str, after: &str) -> bool {
+    let Some(before) = before.trim_end().strip_suffix('(') else {
+        return false;
+    };
+    let before = before.trim_end();
+    let keyword = before.len().checked_sub(2).and_then(|at| before.get(at..));
+    keyword.is_some_and(|word| word.eq_ignore_ascii_case("in"))
+        && !before[..before.len() - 2].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        && after.trim_start().starts_with(')')
 }
 
 fn detect(source: &str) -> Format {
@@ -333,6 +376,21 @@ pub fn check_queries(
                 star_finding(stars, &body[statement.clone()], schema.is_some())
             {
                 report(rule, message, at.clone(), Vec::new());
+            }
+            for slice in &query.slices {
+                if !slice.in_list && statement.contains(&slice.span.start) {
+                    let span =
+                        query.body.start + slice.span.start..query.body.start + slice.span.end;
+                    report(
+                        Rule::UnsupportedSyntax,
+                        format!(
+                            "`{}` is only read as the list of `IN (...)`, as sqlc allows it",
+                            &source[span.clone()]
+                        ),
+                        span,
+                        Vec::new(),
+                    );
+                }
             }
             if !names {
                 continue;

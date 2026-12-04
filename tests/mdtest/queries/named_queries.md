@@ -82,6 +82,23 @@ SELECT id FROM users WHERE email = sqlc.arg(user_email) AND name = @user_name;
 SELECT id FROM users WHERE name = sqlc.narg('name') OR '@x' = name;
 ```
 
+`sqlc.slice(name)` is the list of an `IN (...)`, the one place sqlc allows it, and is
+reported anywhere else:
+
+```sql
+-- name: ListUsers :many
+-- error:
+SELECT id FROM users WHERE id IN (sqlc.slice(ids)) OR id NOT IN ( sqlc.slice('ids') );
+
+-- name: OneUser :one
+-- error: [unsupported-syntax] "`sqlc.slice(id)` is only read as the list of `IN (...)`, as sqlc allows it"
+SELECT id FROM users WHERE id = sqlc.slice(id);
+
+-- name: SomeUsers :many
+-- error: [unsupported-syntax] "`sqlc.slice(ids)` is only read as the list of `IN (...)`"
+SELECT id FROM users WHERE id IN (1, sqlc.slice(ids));
+```
+
 `sqlc.embed(t)` names a table or alias of the `FROM` clause, not a column, and is not a
 `SELECT *`:
 
