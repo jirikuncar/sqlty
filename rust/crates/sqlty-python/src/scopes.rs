@@ -88,6 +88,8 @@ pub struct Scan<'a> {
     pub templates: Vec<(&'a ExprTString, Scope)>,
     /// Every string literal, f-string and t-string, and whether it is an operand of a `+`.
     pub strings: Vec<(&'a Expr, bool)>,
+    /// What each `for` loop and comprehension iterates over.
+    pub iterated: Vec<&'a Expr>,
 }
 
 impl<'a> Scan<'a> {
@@ -109,6 +111,7 @@ impl<'a> Scan<'a> {
                 calls: Vec::new(),
                 templates: Vec::new(),
                 strings: Vec::new(),
+                iterated: Vec::new(),
             },
         };
         walker.visit_body(body);
@@ -266,7 +269,10 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     .iter()
                     .map(|alias| alias.asname.as_ref().unwrap_or(&alias.name).as_str()),
             ),
-            Stmt::For(node) => self.scan.bind_unknown(stored(&node.target)),
+            Stmt::For(node) => {
+                self.scan.iterated.push(&node.iter);
+                self.scan.bind_unknown(stored(&node.target));
+            }
             Stmt::With(node) => self.scan.bind_unknown(
                 node.items
                     .iter()
@@ -339,6 +345,18 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.operands.insert(op.right.start().to_usize());
             }
             Expr::StringLiteral(_) | Expr::FString(_) => self.string(expr),
+            Expr::ListComp(ast::ExprListComp { generators, .. })
+            | Expr::SetComp(ast::ExprSetComp { generators, .. })
+            | Expr::Generator(ast::ExprGenerator { generators, .. }) => {
+                self.scan
+                    .iterated
+                    .extend(generators.iter().map(|g| &g.iter));
+            }
+            Expr::DictComp(ast::ExprDictComp { generators, .. }) => {
+                self.scan
+                    .iterated
+                    .extend(generators.iter().map(|g| &g.iter));
+            }
             _ => {}
         }
         walk_expr(self, expr);
