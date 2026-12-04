@@ -17,6 +17,7 @@ own referenced column, all of them against one row (one alias) of the referenced
 schema = "schema.sql"
 
 [tool.sqlty.rules]
+cross-join = "ignore"
 stale-type = "ignore"
 narrow-type = "ignore"
 ```

@@ -6,6 +6,7 @@ Queries the analyzer reads rarely: the columns they return and the name rules `c
 
 ```toml
 [tool.sqlty.rules]
+cross-join = "ignore"
 entity-mismatch = "warn"
 stale-rewrite = "ignore"
 mysql-sql-marker = "ignore"

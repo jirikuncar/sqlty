@@ -8,6 +8,7 @@ column of the select list, on the integer.
 schema = "schema.sql"
 
 [tool.sqlty.rules]
+cross-join = "ignore"
 select-star = "ignore"
 stale-rewrite = "ignore"
 ```
