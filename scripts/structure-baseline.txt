@@ -32,7 +32,6 @@ sqlty-sql: analyzer/api -> highlight: highlight/Offsets#
 sqlty-sql: analyzer/api -> highlight: highlight/impl#[`Offsets<'s>`]new().
 sqlty-sql: analyzer/api -> highlight: highlight/impl#[`Offsets<'s>`]offset().
 sqlty-sql: analyzer/arguments -> analyzer/query: analyzer/query/Analyzer#
-sqlty-sql: analyzer/databases -> <root>: regex().
 sqlty-sql: analyzer/databases -> analyzer/suggest: analyzer/suggest/closest().
 sqlty-sql: analyzer/databases -> analyzer: analyzer/Schema#
 sqlty-sql: analyzer/entities -> analyzer/query: analyzer/query/Analyzer#
@@ -45,7 +44,6 @@ sqlty-sql: analyzer/functions -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/grouping -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/grouping -> analyzer/query: analyzer/query/position().
 sqlty-sql: analyzer/inference -> analyzer/functions: analyzer/functions/Returns#
-sqlty-sql: analyzer/input -> <root>: regex().
 sqlty-sql: analyzer/json -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/json -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/memo -> analyzer/query: analyzer/query/Analyzer#
@@ -63,7 +61,6 @@ sqlty-sql: analyzer/nullability -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/operators -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]param_typed().
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]typed().
-sqlty-sql: analyzer/preprocess -> <root>: regex().
 sqlty-sql: analyzer/query -> <root>: MAX_COLUMNS.
 sqlty-sql: analyzer/query -> analyzer: analyzer/impl#[SchemaColumn]typed().
 sqlty-sql: analyzer/references -> analyzer/query: analyzer/query/Analyzer#
@@ -95,7 +92,6 @@ sqlty-sql: analyzer/scope -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/scope -> analyzer/tenancy: analyzer/tenancy/Carried#
 sqlty-sql: analyzer/scope -> analyzer: analyzer/impl#[SchemaColumn]output_name().
 sqlty-sql: analyzer/scope -> analyzer: analyzer/impl#[SchemaColumn]typed().
-sqlty-sql: analyzer/star_expand -> <root>: regex().
 sqlty-sql: analyzer/star_expand -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/star_expand -> analyzer/query: analyzer/query/impl#[`Analyzer<'a>`]new().
 sqlty-sql: analyzer/table_functions -> analyzer/grouping: analyzer/grouping/is_aggregate_call().
@@ -106,7 +102,6 @@ sqlty-sql: analyzer/tenancy -> analyzer/dml: analyzer/dml/assigned_names().
 sqlty-sql: analyzer/tenancy -> analyzer/dml: analyzer/dml/impl#[`Analyzer<'_>`]listed().
 sqlty-sql: analyzer/tenancy -> analyzer/dml: analyzer/dml/written_rows().
 sqlty-sql: analyzer/tenancy -> analyzer/query: analyzer/query/Analyzer#
-sqlty-sql: catalog -> <root>: regex().
 sqlty-sql: catalog -> analyzer/databases: analyzer/databases/Databases#
 sqlty-sql: catalog -> catalog/index: catalog/index/NameIndex#
 sqlty-sql: catalog -> catalog/names: catalog/names/lookup_key().
@@ -142,5 +137,3 @@ sqlty-sql: catalog/joins -> catalog/index: catalog/index/impl#[Catalog]fold_type
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/impl#[Catalog]name_ref().
 sqlty-sql: catalog/joins -> catalog/index: catalog/index/split().
 sqlty-sql: catalog/loader -> <root>: MAX_COLUMNS.
-sqlty-sql: catalog/read -> <root>: regex().
-sqlty-sql: ddl -> <root>: regex().

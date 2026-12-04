@@ -93,6 +93,7 @@ sqlty-sql = [
         "finding",
         "analyzer/cursor_lex",
         "analyzer/dialect",
+        "pattern",
         "analyzer/sql_type",
         "analyzer/preprocess",
         "analyzer/input",
