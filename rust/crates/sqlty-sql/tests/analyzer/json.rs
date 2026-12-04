@@ -127,3 +127,33 @@ fn mysql_json_object_is_an_object() {
             .map(sqlty_sql::json::JsonShape::to_json)
     );
 }
+
+#[test]
+fn json_functions_type_only_in_dialects_that_have_them() {
+    let dialects = ["postgres", "mysql", "sqlite", "duckdb"].map(|name| {
+        let dialect: sqlty_sql::Dialect = name.parse().unwrap();
+        (name, dialect)
+    });
+    let mut names: Vec<&str> = dialects
+        .iter()
+        .flat_map(|&(_, dialect)| sqlty_sql::signatures::with_prefix(dialect, ""))
+        .map(|overloads| overloads[0].name)
+        .filter(|name| name.contains("json"))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    for (name, dialect) in &dialects[1..] {
+        let leaked: Vec<&str> = names
+            .iter()
+            .filter(|function| sqlty_sql::signatures::signatures(*dialect, function).is_empty())
+            .filter(|function| {
+                let sql = format!("SELECT {function}('[1]', '[1]') AS x");
+                analyze_select(&sql, name, None).unwrap()[0]
+                    .sql_type
+                    .is_some()
+            })
+            .copied()
+            .collect();
+        assert_eq!(leaked, Vec::<&str>::new(), "{name}");
+    }
+}
