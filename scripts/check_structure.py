@@ -4,7 +4,8 @@ Reads the SCIP index rust-analyzer writes and scripts/structure.toml, which list
 crate's modules in layers from top to bottom. A module may use its own layer and the
 layers below; a use of a higher layer is a violation. A call cycle across modules is a
 violation unless a declared recursive group holds it. Violations already on main live in
-scripts/structure-baseline.txt and may only go: a run removes the fixed ones.
+scripts/structure-baseline.txt and a run removes the fixed ones. A change may write new
+ones into it only while it fixes TRADE times as many.
 
     rust-analyzer scip rust --output rust/target/index.scip
     uv run scripts/check_structure.py rust/target/index.scip
@@ -24,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "scripts" / "structure.toml"
 BASELINE = ROOT / "scripts" / "structure-baseline.txt"
+TRADE = 3
 
 DEFINITION = 1
 MODULE_KIND = 29
@@ -348,6 +350,19 @@ def main_baseline() -> set[str] | None:
     return set(shown.stdout.splitlines()) if shown.returncode == 0 else None
 
 
+def ratchet(found: set[str], baseline: set[str], on_main: set[str] | None) -> list[str]:
+    problems = [f"new: {line}" for line in sorted(found - baseline)]
+    if on_main is None:
+        return problems
+    added, fixed = baseline - on_main, on_main - found
+    if len(fixed) < TRADE * len(added):
+        problems.append(
+            f"{len(added)} lines added to {BASELINE.relative_to(ROOT)} need "
+            f"{TRADE * len(added)} fixed, {len(fixed)} are"
+        )
+    return problems
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print(__doc__)
@@ -359,9 +374,7 @@ def main(argv: list[str]) -> int:
     if not BASELINE.exists():
         BASELINE.write_text("".join(f"{line}\n" for line in sorted(found)))
     baseline = set(BASELINE.read_text().splitlines())
-    on_main = main_baseline()
-    ceiling = baseline if on_main is None else baseline & on_main
-    problems += [f"new: {line}" for line in sorted(found - ceiling)]
+    problems += ratchet(found, baseline, main_baseline())
     kept = sorted(found & baseline)
     if kept != sorted(baseline):
         BASELINE.write_text("".join(f"{line}\n" for line in kept))

@@ -148,7 +148,7 @@ jobs:
       - wait: doctests
 
   # Module layers, call cycles and crate edges (scripts/structure.toml), from the index
-  # rust-analyzer writes; known violations may only go (scripts/structure-baseline.txt).
+  # rust-analyzer writes; known violations shrink (scripts/structure-baseline.txt).
   structure:
     name: Structure
     needs: changes

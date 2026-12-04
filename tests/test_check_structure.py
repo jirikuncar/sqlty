@@ -122,6 +122,16 @@ def test_peers_may_use_each_other_and_unlisted_modules_fail(tmp_path: Path) -> N
     assert problems == ["sqlty-x: module `<root>` is in no layer of scripts/structure.toml"]
 
 
+def test_a_change_adds_baseline_lines_only_for_three_times_as_many_fixed() -> None:
+    on_main = {f"old {n}" for n in range(6)}
+    trade = {"new"} | {f"old {n}" for n in range(4)}
+    assert check_structure.ratchet(trade - {"old 3"}, trade, on_main) == []
+    assert check_structure.ratchet(trade, trade, on_main) == [
+        "1 lines added to scripts/structure-baseline.txt need 3 fixed, 2 are"
+    ]
+    assert check_structure.ratchet(trade, on_main, on_main) == ["new: new"]
+
+
 def test_every_crate_depends_only_on_the_crates_it_lists() -> None:
     assert check_structure.crate_edges(tomllib.loads(check_structure.CONFIG.read_text())) == []
 

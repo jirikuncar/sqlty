@@ -135,8 +135,9 @@ rule, reading the code before and after.
   `bool` parameter? Name the variant, type or function it stands in for.
 - **Abstraction and place.** Each changed function stays at one level of abstraction; its
   name and module still fit what it now does. A use of a higher layer (AGENTS.md
-  "Structure"), a new line in `scripts/structure-baseline.txt` or a module moved to a
-  lower layer of `scripts/structure.toml` to make the gate pass is Important.
+  "Structure"), a new line in `scripts/structure-baseline.txt` that does not leave the
+  layers cleaner (the gate already demands three fixed per line added), or a module moved
+  to a lower layer of `scripts/structure.toml` to make the gate pass is Important.
 - **Unmeasured cost.** A new per-item field, allocation, clone, regex compile or lock on a
   check path without before/after CPU and RSS. "Should be cheap" is not a number.
 - **Wrong scope.** Work per query that could run once per file or schema, a cache keyed by
