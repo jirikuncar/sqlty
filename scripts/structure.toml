@@ -50,6 +50,7 @@ sqlty-sql = [
         "analyzer/entities",
         "analyzer/null_writes",
         "analyzer/grouping",
+        "analyzer/cross_join",
         "analyzer/writes",
         "analyzer/ctes",
     ],

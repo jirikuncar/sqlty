@@ -32,6 +32,7 @@ sqlty-sql: analyzer/api -> highlight: highlight/Offsets#
 sqlty-sql: analyzer/api -> highlight: highlight/impl#[`Offsets<'s>`]new().
 sqlty-sql: analyzer/api -> highlight: highlight/impl#[`Offsets<'s>`]offset().
 sqlty-sql: analyzer/arguments -> analyzer/query: analyzer/query/Analyzer#
+sqlty-sql: analyzer/cross_join -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/databases -> <root>: regex().
 sqlty-sql: analyzer/databases -> analyzer: analyzer/Schema#
 sqlty-sql: analyzer/entities -> analyzer/query: analyzer/query/Analyzer#
