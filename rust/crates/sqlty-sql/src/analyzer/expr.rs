@@ -13,6 +13,7 @@ use super::functions::{arg_list, extract_type, positional_args, Returns};
 use super::inference::{extension_name, function_rules, FunctionType};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
+use super::operators::OperandTyping;
 use super::query::Analyzer;
 use super::scope::Scope;
 use super::sql_type::is_unmapped_builtin;
@@ -185,16 +186,32 @@ impl<'a> Analyzer<'a> {
     #[recursive::recursive]
     pub(super) fn expr(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
         let typed = self.expr_typed(expr, scope)?;
-        Ok(
-            if self.dialect == SqlDialect::ClickHouse
-                && typed.sql() == Some("BOOLEAN")
-                && clickhouse_uint8(expr)
-            {
-                from_sql_type("UTINYINT", self.dialect)
-            } else {
-                typed
-            },
-        )
+        Ok(self.in_dialect(expr, typed))
+    }
+
+    pub(super) fn operator_typed(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        typed: OperandTyping<'_>,
+    ) -> Inferred<Typed> {
+        let Expr::BinaryOp { left, op, right } = expr else {
+            return self.expr(expr, scope);
+        };
+        let _at = self.diag.enabled().then(|| self.diag.at(name_span(expr)));
+        let result = self.binary_op_by(left, op, right, typed)?;
+        Ok(self.in_dialect(expr, result))
+    }
+
+    fn in_dialect(&self, expr: &Expr, typed: Typed) -> Typed {
+        if self.dialect == SqlDialect::ClickHouse
+            && typed.sql() == Some("BOOLEAN")
+            && clickhouse_uint8(expr)
+        {
+            from_sql_type("UTINYINT", self.dialect)
+        } else {
+            typed
+        }
     }
 
     fn expr_typed(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
