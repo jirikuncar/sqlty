@@ -8,6 +8,7 @@ fn rejects_what_ast_rejects() {
         "x = 'a\0'\n",
         "x = '\\ud800'\n",
         "x = '\\U0000DFFF'\n",
+        "x = 1 \\",
         "'doc'\nfrom __future__ import braces\n",
         "from __future__ import barry_as_FLUFL\n",
         &format!("x = {}1{}", "(".repeat(201), ")".repeat(201)),
@@ -57,4 +58,17 @@ fn deep_nesting_does_not_overflow() {
     ] {
         assert!(module(&source).is_none());
     }
+}
+
+#[test]
+fn blocks_nest_up_to_a_hundred_levels() {
+    let nested = |levels: usize| {
+        let mut source: String = (0..levels)
+            .map(|n| format!("{}if x:\n", " ".repeat(n)))
+            .collect();
+        source.push_str(&format!("{}pass\n", " ".repeat(levels)));
+        module(&source).is_some()
+    };
+    assert!(nested(99));
+    assert!(!nested(100));
 }
