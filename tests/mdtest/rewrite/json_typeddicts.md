@@ -62,6 +62,25 @@ q = "--sql\nSELECT jsonb_build_object('first-name', name, 'class', 1) AS doc FRO
 # rewritten-file: q = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('first-name', name, 'class', 1) AS doc FROM users")
 ```
 
+## A whole row spelled `o.*`
+
+```python
+q = "--sql\nSELECT u.id, json_agg(o.*) AS orders FROM users u JOIN users o ON o.id = u.id GROUP BY u.id"
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class OrdersItem(typing.TypedDict):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:     email: str | None
+# rewritten-file:     prefs: typing.Any | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: q = SQL[tuple[int, list[OrdersItem]]]("--sql\nSELECT u.id, json_agg(o.*) AS orders FROM users u JOIN users o ON o.id = u.id GROUP BY u.id")
+```
+
 ## A JSON column with no shape stays Any
 
 ```python

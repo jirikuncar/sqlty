@@ -129,7 +129,7 @@ followed too.
 | `jsonb_build_array(x, y)` | array of the common shape of its items |
 | `jsonb_agg(x)`, `json_agg(x)` | array of `x`, nullable if `x` can be NULL |
 | `jsonb_object_agg(k, v)` | map of `v` |
-| `to_jsonb(x)`, `row_to_json(t)` | the JSON of `x`; of a table row, an object of its columns |
+| `to_jsonb(x)`, `row_to_json(t)` | the JSON of `x`; of a table row (`t` or `t.*`), an object of its columns |
 | `'[]'::jsonb`, `'{"a": 1}'::jsonb` | the shape of the literal; `[]` has no element yet |
 | `coalesce(a, b)`, `CASE`, `UNION` | `a` and `b` unified: members only some branches build are optional |
 | `x -> 'key'`, `x -> 0`, `x #> '{a,b}'` | the member of `x`'s shape |

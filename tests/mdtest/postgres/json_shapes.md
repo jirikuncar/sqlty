@@ -129,6 +129,13 @@ FROM users u LEFT JOIN orders o ON o.user_id = u.id
 -- json: b: [{total: number}]
 -- json: c: [{total: number}]
 -- json: unguarded: [{total: number | null}]
+
+-- A whole row, spelled `o` or `o.*`, is null-extended the same way.
+SELECT u.id, json_agg(o) AS a, json_agg(o.*) AS b, jsonb_agg(o.*) AS c
+FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id
+-- json: a: [{id: integer | null, user_id: integer | null, total: number | null, note: string | null} | null]
+-- json: b: [{id: integer | null, user_id: integer | null, total: number | null, note: string | null} | null]
+-- json: c: [{id: integer | null, user_id: integer | null, total: number | null, note: string | null} | null]
 ```
 
 ## Literals and coalesce
@@ -165,6 +172,20 @@ SELECT to_jsonb(name) AS name, to_jsonb(tags) AS tags, to_jsonb(home) AS home, t
 -- `row_to_json` is the same as `to_jsonb` of a row.
 SELECT row_to_json(o) AS doc FROM orders o
 -- json: doc: {id: integer, user_id: integer, total: number, note: string | null}
+
+-- `o.*` is the row `o`.
+SELECT row_to_json(o.*) AS a, to_json(o.*) AS b, to_jsonb(o.*) AS c FROM orders o
+-- json: a: {id: integer, user_id: integer, total: number, note: string | null}
+-- json: b: {id: integer, user_id: integer, total: number, note: string | null}
+-- json: c: {id: integer, user_id: integer, total: number, note: string | null}
+
+-- `o.*` is the row even where `o` also names a column.
+SELECT to_jsonb(id.*) AS a FROM orders id
+-- json: a: {id: integer, user_id: integer, total: number, note: string | null}
+
+-- `schema.table.*` is not read.
+SELECT row_to_json(public.orders.*) AS b FROM orders
+-- json: None
 
 -- jsonb_object_agg is a map
 SELECT jsonb_object_agg(name, id) AS ids, jsonb_object_agg(name, jsonb_build_object('bio', bio)) AS bios FROM users
