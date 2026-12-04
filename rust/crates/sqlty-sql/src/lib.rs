@@ -44,6 +44,7 @@ pub(crate) mod finding;
 pub mod highlight;
 pub mod json;
 pub mod migrations;
+pub mod pg_input;
 pub mod placeholders;
 pub mod signatures;
 pub(crate) mod values;

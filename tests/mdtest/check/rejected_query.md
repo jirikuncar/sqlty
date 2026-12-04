@@ -102,6 +102,8 @@ c = SQL("--sql\nSELECT id FROM users WHERE active = 1")
 d = SQL("--sql\nSELECT id FROM users WHERE name = 5")
 # error: [rejected-query] "operator does not exist: ARRAY<TEXT> = TEXT"
 e = SQL("--sql\nSELECT id FROM users WHERE tags = name")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
+# error: [rejected-query] "`'b'` is not valid input for PostgreSQL `integer`"
 f = SQL("--sql\nSELECT id FROM users WHERE id IN ('a', 'b')")
 # error: [rejected-query] "operator does not exist: INT + TEXT"
 g = SQL("--sql\nSELECT id + name AS x FROM users")
@@ -109,15 +111,53 @@ g = SQL("--sql\nSELECT id + name AS x FROM users")
 h = SQL("--sql\nSELECT id FROM users WHERE id BETWEEN 1 AND name")
 # error: [rejected-query] "operator does not exist: INT = TEXT"
 i = SQL("--sql\nSELECT u1.id FROM users u1 JOIN users u2 ON u1.id = u2.name")
-# error: [rejected-query] "`'abc'` is not valid input for type UUID"
-# error: [rejected-query] "`'maybe'` is not valid input for type BOOLEAN"
-# error: [rejected-query] "`'x'` is not valid input for type DECIMAL"
+# error: [rejected-query] "`'abc'` is not valid input for PostgreSQL `uuid`"
+# error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `numeric`"
 j = SQL("--sql\nSELECT id FROM users WHERE u = 'abc' OR active = 'maybe' OR n = 'x'")
 # error: [rejected-query] "operator does not exist: DATE < INTERVAL"
 # error: [rejected-query] "operator does not exist: DATE = TIME"
 l = SQL("--sql\nSELECT id FROM users WHERE born = tm OR born < iv")
 # error: [rejected-query] "operator does not exist: TEXT - TEXT"
 k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE name - name = 'a'")
+```
+
+Dates, times and intervals are checked against PostgreSQL's input syntax, its special values
+such as `'infinity'` and `'today'` accepted, and so are both bounds of `BETWEEN` and the values
+written by `INSERT ... VALUES` and `UPDATE ... SET`:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "`'2026-13-45'` is not valid input for PostgreSQL `date`"
+# error: [rejected-query] "`'yesterday-ish'` is not valid input for PostgreSQL `date`"
+a = SQL("--sql\nSELECT id FROM users WHERE born = '2026-13-45' OR born = 'yesterday-ish'")
+# error: [rejected-query] "`'25:00'` is not valid input for PostgreSQL `time`"
+# error: [rejected-query] "`'forever'` is not valid input for PostgreSQL `interval`"
+b = SQL("--sql\nSELECT id FROM users WHERE tm < '25:00' OR iv > 'forever'")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
+c = SQL("--sql\nSELECT id FROM users WHERE born BETWEEN '2020-01-01' AND 'x'")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
+# error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
+d = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('a', 'x', 'maybe'), (1, 'y', true)")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
+e = SQL("--sql\nUPDATE users SET born = 'x' WHERE id = 1")
+```
+
+Special values and valid text are accepted, and so is arithmetic with a date, time or
+interval, where a string literal can be an interval. An `IN` list that mixes strings with
+numbers takes their common type, and so does a multi-row `VALUES` with `ORDER BY`, `LIMIT` or
+`WITH`, so their strings are not checked against the column:
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT id FROM users WHERE born IN ('infinity', '-infinity', 'epoch', 'today utc', '2024-02-29')")
+b = SQL("--sql\nSELECT id FROM users WHERE tm = 'allballs' AND iv = '1 day' AND id IN ('1', 1.5)")
+c = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('1.5', 'x', 'yes'), (1.5, 'y', 'no') LIMIT 2")
+d = SQL("--sql\nUPDATE users SET born = 'today', id = '2' WHERE id = 1")
+e = SQL("--sql\nSELECT id FROM users WHERE born - '2020-01-01' > 0 AND tm + '.' > tm AND iv + '2 hours' > iv")
+# error:
 ```
 
 Numbers promote, dates and timestamps compare, `time` casts to `interval`, a date plus an
