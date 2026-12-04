@@ -44,16 +44,12 @@ pub(crate) mod finding;
 pub mod highlight;
 pub mod json;
 pub mod migrations;
+mod pattern;
 pub mod placeholders;
 pub mod signatures;
 pub(crate) mod values;
 
-pub(crate) const MAX_COLUMNS: usize = 4096;
-
-/// A regex written in the source, with at most short names escaped into it: an invalid one
-/// is a bug.
 #[doc(hidden)]
-#[expect(clippy::expect_used, reason = "patterns are written in the source")]
-pub fn regex(pattern: &str) -> regex::Regex {
-    regex::Regex::new(pattern).expect("a valid pattern")
-}
+pub use pattern::regex;
+
+pub(crate) const MAX_COLUMNS: usize = 4096;
