@@ -21,10 +21,7 @@ impl Analyzer<'_> {
         let message = match target {
             InTarget::Subquery(subquery) if !has_placeholder(subquery.as_ref()) => {
                 let columns = self.subquery_columns(subquery, scope, Reporting::Silent);
-                let Ok(Some(columns)) = &*columns else {
-                    return;
-                };
-                let [column] = columns.as_slice() else {
+                let Ok(Some([column])) = columns.as_ref().as_ref().map(Option::as_deref) else {
                     return;
                 };
                 if column.nullability != Nullability::Nullable {
