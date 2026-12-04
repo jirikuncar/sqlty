@@ -12,6 +12,7 @@ use super::dialect::SqlDialect;
 use super::names::table_key;
 use super::query::Analyzer;
 use super::scope::Scope;
+use super::SchemaColumn;
 use crate::catalog::{fold, folded, Lookup};
 use crate::editor::{Candidate, CandidateKind, PLACEHOLDER};
 use crate::highlight::Highlight;
@@ -235,5 +236,19 @@ impl Visitor for Names<'_, '_> {
             .map(|ident| (ident.span, Highlight::Column { deprecated: false }));
         self.found.extend(known);
         ControlFlow::Continue(())
+    }
+}
+
+impl SchemaColumn {
+    pub(super) fn output_name(&self) -> String {
+        let ident = self.ident.as_str();
+        let unquoted =
+            [('"', '"'), ('`', '`'), ('[', ']')]
+                .into_iter()
+                .find_map(|(open, close)| {
+                    let inner = ident.strip_prefix(open)?.strip_suffix(close)?;
+                    Some(inner.replace(&format!("{close}{close}"), &close.to_string()))
+                });
+        unquoted.unwrap_or_else(|| ident.to_string())
     }
 }

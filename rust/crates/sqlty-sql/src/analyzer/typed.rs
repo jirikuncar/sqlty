@@ -136,16 +136,4 @@ impl SchemaColumn {
         }
         typed
     }
-
-    pub(super) fn output_name(&self) -> String {
-        let ident = self.ident.as_str();
-        let unquoted =
-            [('"', '"'), ('`', '`'), ('[', ']')]
-                .into_iter()
-                .find_map(|(open, close)| {
-                    let inner = ident.strip_prefix(open)?.strip_suffix(close)?;
-                    Some(inner.replace(&format!("{close}{close}"), &close.to_string()))
-                });
-        unquoted.unwrap_or_else(|| ident.to_string())
-    }
 }
