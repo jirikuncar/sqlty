@@ -1426,6 +1426,21 @@ static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 type TupleRow = (usize, String, &'static str, Span);
+type NoRows = (usize, &'static str, String, Span);
+
+fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .into_iter()
+        .filter(|(_, _, query, _)| analyses.of(query).parsed.returns_no_rows())
+        .filter_map(|(line, method, _, span)| {
+            let message = match method {
+                "iteration" => "iterates the rows of a statement that returns none".to_string(),
+                method => format!("`{method}` reads rows from a statement that returns none"),
+            };
+            reported(Rule::RowTypeWithoutRows, message, line, span, run)
+        })
+        .collect()
+}
 
 fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
     tuple_rows
@@ -1446,15 +1461,19 @@ fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
-) -> (Vec<Call<'a>>, Vec<TupleRow>) {
+) -> (Vec<Call<'a>>, Vec<TupleRow>, Vec<NoRows>) {
     let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
+    let mut no_rows = Vec::new();
     if drivers::may_hold(text) {
         let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
             if let Some(class) = call.row_class.filter(|_| !sets_rows) {
                 tuple_rows.push((call.line, class, call.driver, call.query_span));
+            }
+            if let Some(method) = call.reads_rows {
+                no_rows.push((call.line, method, call.query.clone(), call.query_span));
             }
             driver_calls.push(Call {
                 line: call.line,
@@ -1506,7 +1525,7 @@ fn driver_calls_in<'a, 't>(
             });
         }
     }
-    (driver_calls, tuple_rows)
+    (driver_calls, tuple_rows, no_rows)
 }
 
 fn drop_params_read_by_drivers(found: &mut [Call<'_>], driver_calls: &[Call<'_>]) {
@@ -1630,7 +1649,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         run.variants,
         &types,
     );
-    let (driver_calls, tuple_rows) = driver_calls_in(source, &facts, &types);
+    let (driver_calls, tuple_rows, no_rows) = driver_calls_in(source, &facts, &types);
     drop_params_read_by_drivers(&mut found, &driver_calls);
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
     let (branched, found) = split_variants(found);
@@ -1657,7 +1676,10 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     if queries.is_empty() && found.is_empty() && driver_calls.is_empty() && declared.is_empty() {
         return out;
     }
-    let tuple_rows = tuple_rows_reported(tuple_rows, run);
+    let mut tuple_rows = tuple_rows_reported(tuple_rows, run);
+    if run.settings.rules.is_enabled(Rule::RowTypeWithoutRows) {
+        tuple_rows.extend(no_rows_reported(no_rows, &analyses, run));
+    }
 
     let rows: Vec<Option<String>> = found
         .iter()

@@ -3,7 +3,7 @@ order: 356
 group: "rewrite"
 severity: "error"
 fixable: true
-summary: "SQL[R] on a statement that returns no rows"
+summary: "Row type or row read on a statement that returns no rows"
 origin: "Python"
 ---
 
@@ -40,10 +40,40 @@ copy = SQL[tuple[int] | None]("--sql\nWITH n AS (SELECT 'a' AS name) INSERT INTO
 added = SQL[tuple[int]]("--sql\nINSERT INTO users (name) VALUES (%s) RETURNING id")
 ```
 
+A driver call that reads rows from such a statement is reported too, without a fix: `fetchone`,
+`fetchall` or `fetchmany` chained on `execute`, a `for` loop or comprehension over it,
+asyncpg's `fetch`, `fetchrow`, `fetchval` and `fetchmany`, aiosqlite's
+`execute_fetchall`, and the `scalar` helpers of `sqlty.drivers`. `execute` alone, and
+`rowcount`, are fine:
+
+```python
+import asyncpg
+import psycopg
+
+from sqlty import SQL
+
+conn = psycopg.connect("")
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+row = conn.execute("--sql\nINSERT INTO users (name) VALUES (%s)", ("a",)).fetchone()
+# error: [row-type-without-rows] "iterates the rows of a statement that returns none"
+for gone in conn.execute("--sql\nDELETE FROM users WHERE id = %s", (1,)):
+    pass
+added = conn.execute("--sql\nINSERT INTO users (name) VALUES (%s)", ("a",)).rowcount
+new = conn.execute(SQL[tuple[int]]("--sql\nINSERT INTO users (name) VALUES (%s) RETURNING id"), ("a",)).fetchone()
+
+
+async def main() -> None:
+    pg = await asyncpg.connect("")
+    # error: [row-type-without-rows] "`fetch` reads rows from a statement that returns none"
+    await pg.fetch("--sql\nDELETE FROM users WHERE id = $1", 1)
+    await pg.execute("--sql\nDELETE FROM users WHERE id = $1", 1)
+```
+
 ## Why is this bad?
 
 `R` promises rows that never come. psycopg's `fetchone()` raises `ProgrammingError: the
-last operation didn't produce records`, and `cursor.description` is `None`.
+last operation didn't produce records`, and `cursor.description` is `None`. sqlite3 and
+asyncpg return no rows, so the code reading them is dead.
 
 ## Fix
 
@@ -61,4 +91,5 @@ named = SQL[tuple[int], tuple[str]]("--sql\nINSERT INTO users (name) VALUES (%s)
 # fixed: named = SQL[None, tuple[str]]("--sql\nINSERT INTO users (name) VALUES (%s)")
 ```
 
-Add `RETURNING` instead to read what the statement wrote.
+Add `RETURNING` instead to read what the statement wrote. A cursor executed on one line and
+fetched on another is not followed.
