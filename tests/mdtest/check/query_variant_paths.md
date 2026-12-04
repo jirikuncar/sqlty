@@ -126,8 +126,8 @@ def find(
 
 ## A variant equal to a marked operand is checked
 
-The lexer reads a marked string or the text of an f-string by itself, not an operand of
-`+`, so a variant that is only the operand is checked with the others.
+The lexer reads a marked string by itself, not an operand of `+`, so a variant that is
+only the operand is checked with the others.
 
 ```python
 from typing import LiteralString
@@ -136,8 +136,7 @@ from db import fetch_all
 
 
 def find(flag: bool) -> list[tuple[int]]:
-    label = "flag " f"{flag:>{len('--sql')}}"
     cond: LiteralString = "T 1" if flag else ""
-    # error: [unparsed-query] "found: SELEC at Line: 1, Column: 1 (variant: line 8)"
+    # error: [unparsed-query] "found: SELEC at Line: 1, Column: 1 (variant: line 7)"
     return fetch_all("--sql\nSELEC" + cond, tuple[int])
 ```

@@ -1,3 +1,4 @@
+use crate::common::Source;
 use ruff_python_ast::Expr;
 use ruff_python_parser::parse_module;
 use sqlty_python::arg_types::ArgTypes;
@@ -37,9 +38,9 @@ fn lines_end_at_newline_carriage_return_or_both() {
 
 #[test]
 fn a_function_binds_imports_and_loop_targets_untyped() {
-    let text = "import os\ndef f(a: int, z: int):\n    import os.path, json as a\n    \
-                for (b, *c), d.e in []:\n        pass\n    g: int = 1\n    h(a, b, c, g, z)\n";
-    let source = sqlty_python::types::symbols::Source::new(text, (3, 14)).unwrap();
+    let text = "os: int = 1\nd: int = 1\ndef f(a: int, z: int):\n    import os.path, json as a\n    \
+                for (b, *c), d.e in []:\n        pass\n    g: int = 1\n    h(a, b, c, os, d, g, z)\n";
+    let source = Source::new(text, (3, 14)).unwrap();
     let facts = sqlty_python::facts::ModuleFacts::new(&source);
     let types = facts.arg_types(None);
     let (call, scope) = facts.scan().calls[0];
@@ -50,5 +51,8 @@ fn a_function_binds_imports_and_loop_targets_untyped() {
         .map(|arg| types.arg_type(arg, facts.scan().stack(scope)))
         .collect();
     let int = Some("int".to_string());
-    assert_eq!(found, [None, None, None, int.clone(), int]);
+    assert_eq!(
+        found,
+        [None, None, None, None, int.clone(), int.clone(), int]
+    );
 }
