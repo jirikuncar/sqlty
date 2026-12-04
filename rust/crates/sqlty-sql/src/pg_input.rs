@@ -1,7 +1,8 @@
 //! Text PostgreSQL rejects as the input of a type, as its input functions (`int4in`,
 //! `numeric_in`, `float8in`, `boolin`, `uuid_in`, `date_in`, ...) read it. Each check
 //! accepts at least what the server does: date, time and interval text is rejected only
-//! when it cannot hold a value at all, or is an ISO date or time out of range.
+//! when it cannot hold a value at all, or is an ISO date or time out of range, and a date
+//! when it is a time or a number with no year, month and day in any `DateStyle`.
 
 use std::str::FromStr;
 
@@ -20,7 +21,7 @@ pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
         "DOUBLE" => ("double precision", float::<f64>(text)),
         "BOOLEAN" => ("boolean", boolean(text)),
         "UUID" => ("uuid", uuid(text)),
-        "DATE" => ("date", datetime(text, date)),
+        "DATE" => ("date", datetime(text, date_only)),
         "TIME" => ("time", datetime(text, time)),
         "TIMETZ" => ("time with time zone", datetime(text, |_| None)),
         "TIMESTAMP" => ("timestamp", datetime(text, timestamp)),
@@ -275,6 +276,30 @@ fn date(text: &str) -> Option<bool> {
         _ => return Some(false),
     };
     Some((1..=days).contains(&day))
+}
+
+fn date_only(text: &str) -> Option<bool> {
+    if time_or_lone_number(text) {
+        return Some(false);
+    }
+    date(text)
+}
+
+fn time_or_lone_number(text: &str) -> bool {
+    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if all_digits(text) {
+        return text.len() <= 5;
+    }
+    if let Some((hour, rest)) = text.split_once(':') {
+        return all_digits(hour)
+            && hour.len() <= 2
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.'));
+    }
+    text.split_once('.').is_some_and(|(whole, fraction)| {
+        all_digits(whole) && all_digits(fraction) && fraction.len() != 3
+    })
 }
 
 fn time(text: &str) -> Option<bool> {
