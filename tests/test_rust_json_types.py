@@ -7,14 +7,20 @@ import pytest
 from sqlty._core import add_json_types as rust_json_types
 
 VERSION = sys.version_info[:2]
+JSON_TYPES = "typing.TypedDict"
 SCHEMA = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, tags JSONB, born DATE NOT NULL);"
 
 
 def same(source: str, **options: str) -> str:
-    written = rust_json_types(source, version=VERSION, schema_sql=SCHEMA, **options)
-    assert rust_json_types(written, version=VERSION, schema_sql=SCHEMA, **options) == written, (
-        written
+    written = rust_json_types(
+        source, json_types=JSON_TYPES, version=VERSION, schema_sql=SCHEMA, **options
     )
+    assert (
+        rust_json_types(
+            written, json_types=JSON_TYPES, version=VERSION, schema_sql=SCHEMA, **options
+        )
+        == written
+    ), written
     return written
 
 
@@ -89,5 +95,5 @@ def test_classes_are_named_in_source_order() -> None:
     inner = query("SELECT jsonb_build_object('a', 1) AS doc")
     outer = query("SELECT jsonb_build_object('b', 1) AS doc")
     source = f"import typing\nfrom sqlty import SQL\ndef f():\n    return {inner}\nq = {outer}\n"
-    written = rust_json_types(source, version=VERSION)
+    written = rust_json_types(source, json_types=JSON_TYPES, version=VERSION)
     assert "return SQL[tuple[Doc]]" in written and "q = SQL[tuple[Doc2]]" in written

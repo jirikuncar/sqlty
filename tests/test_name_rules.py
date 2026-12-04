@@ -2,6 +2,7 @@ from tests._core_views import NAME_RULES, RULES
 
 DEFAULTS = {
     "missing-where": "warn",
+    "nullable-not-in": "warn",
     "unknown-table": "error",
     "unknown-column": "error",
     "deprecated-column": "warn",

@@ -163,7 +163,7 @@ def test_threads_do_not_change_the_output(tmp_path, monkeypatch, capsys, command
         ({"Cargo.toml": '[package.metadata.sqlty]\nuntyped = "nope"\n'}, ["check", "."], ["Cargo.toml: untyped must be 'skip' or 'sentinel'"]),
         ({"pyproject.toml": '[tool.sqlty]\nrespect-gitignore = "no"\n'}, ["check", "."], ["respect-gitignore must be true or false"]),
         ({"pyproject.toml": '[tool.sqlty]\nformat-command = "ruff format"\n'}, ["check", "."], ["format-command must be a list of strings"]),
-        ({"pyproject.toml": '[tool.sqlty]\njson-types = "pydantic"\n'}, ["rewrite", "."], ["json-types must be 'typing.Any' or 'typing.TypedDict'"]),
+        ({"pyproject.toml": '[tool.sqlty]\njson-types = "pydantic"\n'}, ["rewrite", "."], ["json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'"]),
         ({"pyproject.toml": '[tool.sqlty]\nquery-format = "aiosq"\n'}, ["check", "."], ["unknown query-format 'aiosq' (did you mean 'aiosql'?)"]),
     ],
     ids=["untyped", "import-style", "unknown-key", "unknown-rule", "severity", "snake-case-key", "sqlty-toml", "cargo-toml", "gitignore", "format-command", "json-types", "query-format"],

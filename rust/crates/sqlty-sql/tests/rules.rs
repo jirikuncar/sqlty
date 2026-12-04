@@ -9,6 +9,7 @@ fn sql_rules_list_every_name() {
         names,
         [
             "missing-where",
+            "nullable-not-in",
             "unknown-table",
             "unknown-column",
             "deprecated-column",

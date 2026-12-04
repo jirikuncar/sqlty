@@ -124,8 +124,8 @@ type information nothing is. Set `param-type-mismatch` in `rules` to change the 
 |--------|-|
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
-| `dialect` | `postgres` (default) |
-| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) |
+| `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect sqlty knows, such as `duckdb`, gets the PostgreSQL row types |
+| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/)) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)) for `sqlite`; the dialect's by default, and one of another dialect is a configuration error |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
 | `overrides.types` | the TypeScript type of a SQL type or a `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
@@ -133,6 +133,11 @@ type information nothing is. Set `param-type-mismatch` in `rules` to change the 
 
 The options follow [SafeQL](https://safeql.dev/api/)'s, which asks a running
 PostgreSQL to type the same templates.
+
+A repository that also checks Python configures sqlty once: the plugin reads the
+`sqlty.toml` or `pyproject.toml` that `sqlty check` finds for each file, its `schema`,
+`dialect` and `rules` included. The ESLint options win: `schema` or `migrationsDir`
+replaces the configured schema, and `rules` the severities it names.
 
 ## Drivers
 
@@ -151,6 +156,25 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 | JSON the query builds (`json_build_object`, `json_agg`, `to_json(row)`) | its shape, such as `{ id: number; at: string }` | the same |
 | `bytea` | `Buffer` | `Buffer` |
 
+With `dialect: "mysql"` or `"sqlite"`, the row type is what mysql2 3 or better-sqlite3 13
+returns by default:
+
+| SQL type | mysql2 3 | better-sqlite3 13 |
+|----------|----------|-------------------|
+| `int`, `bigint`, `tinyint(1)`, `boolean`, `year`, `float`, `double` | `number` | `number` |
+| `decimal` | `string` | `number` |
+| `date`, `datetime`, `timestamp` | `Date` | `string` |
+| `time`, `set`, `text` | `string` | `string` |
+| an enum, a `text` column with a `CHECK (col IN (...))` | `'a' \| 'b'` | `'a' \| 'b'` |
+| `json` | `unknown` | `string` |
+| JSON the query builds (`JSON_OBJECT`, `json_object`) | its shape | `string` |
+| `blob`, `binary` | `Buffer` | `Buffer` |
+| `bit` | `Buffer` | `string` |
+| a column with no declared type | | `unknown` |
+
+A `bigint` past `Number.MAX_SAFE_INTEGER` loses precision in both, as the drivers return
+it.
+
 `overrides.types` changes one, such as `bigint` for a postgres.js client created with
 `types: { bigint: postgres.BigInt }`. A `table.column` key, such as `"person.address": "Address"`
 for a `jsonb` column of a known shape, types that column wherever a query reads it, through
@@ -160,8 +184,12 @@ by its name.
 
 ## Limits
 
-- PostgreSQL only for now.
-- A template that interpolates another `sql` fragment or call is skipped.
+- With mysql2 and better-sqlite3, an interpolated value is checked only for `null`.
+- A `sql` fragment is spliced into the query that interpolates it when the file shows its SQL:
+  directly, through a `const`, a `const` arrow function or a branch of `?:`, up to 16
+  combinations. A query that interpolates a `sql(...)` helper, a fragment held anywhere else,
+  or more combinations, is skipped. The playground still skips any query that interpolates a
+  fragment.
 - An interpolated value is checked only with type information. Date, time and interval text
   is reported only when it holds no value at all, and postgres.js values of a `boolean`
   parameter are not checked: postgres.js 3.4 sends any of them as `true` or `false`.

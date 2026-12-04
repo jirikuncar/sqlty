@@ -35,7 +35,7 @@ only the schema and the parsed query: no connection, no execution.
 - A `*` item before the hovered one makes the index of its result column unknown, so it
   falls back to the name. DML statements (`INSERT ... SELECT`, `RETURNING`) get names only.
 - `locate::hover` maps the word back to the source; the server answers from the buffer's
-  last check, as completion does, never behind a check.
+  last check, as completion does, never behind a check but the buffer's first.
 - VS Code shows the hovers of every provider together, so the extension needs no switch;
   `initializationOptions.hover.enable = false` turns it off for other clients.
 - Not covered: functions and operators (stage 2 adds their signatures), parameters, and

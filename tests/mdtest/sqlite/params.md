@@ -25,6 +25,10 @@ SELECT id FROM users WHERE name = ? AND age > ?
 -- params: 1: str (TEXT)
 -- params: 2: int (INT)
 
+-- SQLite reads any value as a condition, so `WHERE ?` takes any type.
+SELECT id FROM users WHERE ? AND age > 1
+-- params: 1: None (None)
+
 -- Numbered question marks name the parameter.
 SELECT id FROM users WHERE age > ?2 AND name = ?1
 -- params: 1: str (TEXT)

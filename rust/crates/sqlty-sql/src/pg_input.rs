@@ -240,8 +240,8 @@ fn datetime(text: &str, iso: fn(&str) -> Option<bool>) -> bool {
     }
     if !text.bytes().any(|b| b.is_ascii_digit()) {
         return text
-            .split(|c: char| !c.is_ascii_alphabetic())
-            .any(|word| special(word, &SPECIAL));
+            .split(|c: char| !c.is_ascii_alphabetic() && !matches!(c, '-' | '.' | '/'))
+            .any(|word| special(word.trim_start_matches(['+', '-']), &SPECIAL));
     }
     iso(text).unwrap_or(true)
 }
@@ -297,7 +297,9 @@ fn time(text: &str) -> Option<bool> {
 fn timestamp(text: &str) -> Option<bool> {
     match text.get(10..11) {
         None => date(text),
-        Some(" " | "T") => Some(date(&text[..10])? && time(&text[11..])?),
+        Some(" " | "T") if !text[11..].bytes().any(|b| b.is_ascii_alphabetic()) => {
+            Some(date(&text[..10])? && time(&text[11..])?)
+        }
         Some(_) => None,
     }
 }

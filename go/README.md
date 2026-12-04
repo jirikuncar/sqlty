@@ -31,5 +31,8 @@ make go-test      # the analyzer's tests
 In GitHub Actions, `uses: jirikuncar/sqlty/go@vX.Y.Z` installs `sqlty-vet` and runs it
 under `go vet`.
 
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
+
 Guide: [Go (go vet and golangci-lint)](https://sqlty.kuncar.dev/recipes/go/). Releases are
 tagged `go/vX.Y.Z`, as Go requires of a module in a subdirectory.

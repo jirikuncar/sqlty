@@ -1,11 +1,15 @@
 use std::rc::Rc;
 
-use sqlparser::ast::{BinaryOperator, DataType, Expr, UnaryOperator, Value};
+use sqlparser::ast::helpers::attached_token::AttachedToken;
+use sqlparser::ast::{
+    BinaryOperator, DataType, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, UnaryOperator,
+    Value,
+};
 
 use crate::json::{JsonField, JsonShape, JsonValue};
 
 use super::dialect::SqlDialect;
-use super::functions::positional_args;
+use super::functions::{arg_list, positional_args};
 use super::memo::{first_column, Reporting};
 use super::names::object_name;
 
@@ -21,6 +25,15 @@ const MAX_DEPTH: usize = 8;
 
 fn is_json_type(data_type: &DataType) -> bool {
     matches!(data_type, DataType::JSON | DataType::JSONB)
+}
+
+fn star_row(args: &FunctionArguments) -> Option<Expr> {
+    match arg_list(args) {
+        [FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(name))] => Some(
+            Expr::QualifiedWildcard(name.clone(), AttachedToken::empty()),
+        ),
+        _ => None,
+    }
 }
 
 fn string_literal(expr: &Expr) -> Option<&str> {
@@ -230,7 +243,11 @@ impl<'a> Analyzer<'a> {
             }
             Expr::Function(func) if func.over.is_none() => {
                 let name = self.builtin_name(&func.name);
-                let args = positional_args(&func.args);
+                let row = star_row(&func.args);
+                let args = match &row {
+                    Some(row) => vec![row],
+                    None => positional_args(&func.args),
+                };
                 match &func.filter {
                     Some(filter) => {
                         let mut inner = self.clone();
@@ -467,11 +484,17 @@ impl<'a> Analyzer<'a> {
     }
 
     fn whole_row(&self, expr: &Expr, scope: &Scope) -> Option<(String, JsonValue)> {
-        let Expr::Identifier(ident) = expr else {
-            return None;
+        let reference = match expr {
+            Expr::Identifier(ident) if self.locate_column(expr, scope).is_none() => {
+                ident.value.to_lowercase()
+            }
+            Expr::QualifiedWildcard(name, _) => match name.0.as_slice() {
+                [part] => part.as_ident()?.value.to_lowercase(),
+                _ => return None,
+            },
+            _ => return None,
         };
-        let reference = ident.value.to_lowercase();
-        if !scope.reads(&reference) || self.locate_column(expr, scope).is_some() {
+        if !scope.reads(&reference) {
             return None;
         }
         let columns = self.star_columns(Some(&reference), scope)?;
@@ -532,6 +555,19 @@ impl<'a> Analyzer<'a> {
                         .collect(),
                 );
             }
+        }
+        let labels = typed
+            .values
+            .iter()
+            .filter(|_| typed.sql().is_some())
+            .flat_map(|values| {
+                values.iter().map(|value| match value {
+                    crate::values::Value::Str(text) => JsonShape::Strings(vec![text.clone()]),
+                    crate::values::Value::Int(number) => JsonShape::Integers(vec![*number]),
+                })
+            });
+        if let Some(shape) = labels.reduce(|all, label| all.unify(&label)) {
+            return shape;
         }
         match typed.python() {
             None | Some(ANY) => JsonShape::Any,
