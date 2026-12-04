@@ -1,5 +1,5 @@
 //! The configuration of a directory, found as `sqlty check` finds it: the nearest of
-//! [`CONFIG_FILES`] with a sqlty table, on top of the file its `extend` names.
+//! [`CONFIG_FILES`](crate::config::CONFIG_FILES) with a sqlty table, on top of the file its `extend` names.
 //!
 //! The engine reads no file: [`Files`] is the host's. A host that reads lazily, such as
 //! the playground, answers [`Read::Unread`], gets [`FindError::Need`] with the path, reads it
