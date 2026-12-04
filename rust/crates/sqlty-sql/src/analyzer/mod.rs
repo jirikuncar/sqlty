@@ -41,6 +41,7 @@ mod merged_star;
 mod names;
 mod naming;
 mod narrowing;
+mod not_in;
 mod null_writes;
 mod nullability;
 mod operand_types;
