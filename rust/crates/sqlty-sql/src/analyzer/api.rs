@@ -18,7 +18,7 @@ use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_in, styles, Numbers, Param, Read};
+use super::params::{conflicts, params_in, skipped, styles, Numbers, Param, Read};
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
 };
@@ -449,6 +449,9 @@ impl Parsed {
                 });
             }
         }
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
+            analyzer.diag.record(Rule::RejectedQuery, message);
+        }
         let mut found = analyzer.diag.located();
         let spans: Vec<Span> = found
             .iter()
@@ -633,7 +636,7 @@ fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
 }
 
 /// The parameters of the first statement of `sql`, in order, with their inferred types.
-/// `None` when the query does not parse.
+/// `None` when the query does not parse, or skips a `$n` number PostgreSQL and DuckDB reject.
 ///
 /// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
 /// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
@@ -657,6 +660,7 @@ pub(super) fn params_of(
 ) -> Option<Vec<Param>> {
     let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
+    let numbered = rewritten.text == sql;
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
         PARSED.with(|count| count.set(count.get() + 1));
@@ -707,6 +711,9 @@ pub(super) fn params_of(
             )
         }
     };
+    if numbered && skipped(stmt, placeholders, dialect).is_some() {
+        return None;
+    }
     Some(params_in(
         Read {
             stmt,

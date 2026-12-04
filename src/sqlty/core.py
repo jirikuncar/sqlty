@@ -178,7 +178,9 @@ class ParamInfo(NamedTuple):
 def analyze_params(
     sql: str, *, dialect: str = "postgres", schema_sql: str | Schema | None = None
 ) -> list[ParamInfo] | None:
-    """Parameters of a query with the type each takes from its context, or ``None`` when it doesn't parse.
+    """Parameters of a query with the type each takes from its context, or ``None``.
+
+    ``None`` when the query doesn't parse, or skips a ``$n`` that PostgreSQL and DuckDB reject.
 
     Placeholders are ``%s``, ``%(name)s``, ``$1``, ``?`` and ``:name`` (``?`` outside
     PostgreSQL, ``:name`` in SQLite). A parameter takes its type from the column it is

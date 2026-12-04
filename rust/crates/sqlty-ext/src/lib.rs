@@ -467,7 +467,8 @@ fn analyze_columns(
 /// 1-based; `name` is set for named placeholders. `nullable` is False when the parameter is
 /// stored in a `NOT NULL` column, True for a nullable one, None when not known. `cast` is
 /// True when the type is that of an explicit cast, which accepts any value. Types are
-/// None when the context does not say. Returns None when the query doesn't parse.
+/// None when the context does not say. Returns None when the query doesn't parse, or skips
+/// a `$n` that PostgreSQL and DuckDB reject.
 #[pyfunction]
 #[pyo3(signature = (sql, *, dialect = DialectArg::POSTGRES, schema_sql = None))]
 fn analyze_params(

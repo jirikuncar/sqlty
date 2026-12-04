@@ -273,6 +273,46 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
     })
 }
 
+pub(super) fn skipped(
+    stmt: &Statement,
+    placeholders: &[(Location, String)],
+    dialect: SqlDialect,
+) -> Option<String> {
+    let parameterized = matches!(
+        stmt,
+        Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
+    );
+    if !parameterized || !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
+        return None;
+    }
+    let mut used: Vec<usize> = placeholders
+        .iter()
+        .map(|(_, text)| placeholder_number(text))
+        .collect::<Option<_>>()?;
+    used.sort_unstable();
+    used.dedup();
+    let mut next = 1;
+    let mut gaps = Vec::new();
+    for n in used {
+        if n > next {
+            gaps.push((next, n - 1));
+        }
+        next = n + 1;
+    }
+    let text = |&(from, to): &(usize, usize)| match from == to {
+        true => format!("${from}"),
+        false => format!("${from}-${to}"),
+    };
+    match gaps.as_slice() {
+        [] => None,
+        [(from, to)] if from == to => Some(format!("query skips parameter ${from}")),
+        _ => {
+            let gaps: Vec<String> = gaps.iter().map(text).collect();
+            Some(format!("query skips parameters {}", gaps.join(", ")))
+        }
+    }
+}
+
 const MAX_PARAMS: usize = u16::MAX as usize;
 
 pub(super) fn placeholder_number(text: &str) -> Option<usize> {
