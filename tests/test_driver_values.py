@@ -214,6 +214,7 @@ PARAM_TEXTS = [
     "allballs", "now", "today", "yesterday", "epoch", "infinity", "January 8, 99 BC",
     "not a date", "Japan", "1 day 2 hours ago", "@ 1 minute", "P1Y2M", "PT", ".", "forever",
     "30:00.5", "yesterday-ish", "today-utc", "today utc", "today America/Port-au-Prince",
+    "today.", "infinity/", "2025-02-29 BC",
     "abcé",
 ]
 # fmt: on
@@ -248,19 +249,19 @@ def test_reported_text_counts() -> None:
         name: len(reported_texts(sql_type)) for name, sql_type in PARAM_TYPES.items()
     } == snapshot(
         {
-            "smallint": 62,
-            "integer": 61,
-            "bigint": 60,
-            "numeric": 50,
-            "real": 53,
-            "double precision": 53,
-            "boolean": 63,
-            "uuid": 67,
-            "date": 22,
-            "time": 22,
-            "timetz": 20,
-            "timestamp": 23,
-            "timestamptz": 23,
+            "smallint": 65,
+            "integer": 64,
+            "bigint": 63,
+            "numeric": 53,
+            "real": 56,
+            "double precision": 56,
+            "boolean": 66,
+            "uuid": 70,
+            "date": 24,
+            "time": 24,
+            "timetz": 22,
+            "timestamp": 25,
+            "timestamptz": 25,
             "interval": 25,
         }
     )

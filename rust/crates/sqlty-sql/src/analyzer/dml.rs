@@ -398,7 +398,11 @@ impl Analyzer<'_> {
                         let mut rows = Vec::new();
                         written_rows(&source.body, &mut rows);
                         if let SetExpr::Values(values) = source.body.as_ref() {
-                            self.check_inserted_input(name, &listed, &values.rows);
+                            let alone = source.with.is_none()
+                                && source.order_by.is_none()
+                                && source.limit_clause.is_none()
+                                && source.fetch.is_none();
+                            self.check_inserted_input(name, &listed, &values.rows, alone);
                         }
                         for row in rows {
                             for (column, value) in listed.iter().zip(row) {
@@ -607,13 +611,14 @@ impl Analyzer<'_> {
         table: &ObjectName,
         listed: &[Option<String>],
         rows: &[Parens<Vec<Expr>>],
+        alone: bool,
     ) {
         for (at, column) in listed.iter().enumerate() {
-            let texts: Option<Vec<&str>> = rows
-                .iter()
-                .map(|row| row.get(at).and_then(untyped_string))
-                .collect();
-            for text in texts.unwrap_or_default() {
+            let texts = rows.iter().map(|row| row.get(at).and_then(untyped_string));
+            if !alone && texts.clone().any(|text| text.is_none()) {
+                continue;
+            }
+            for text in texts.flatten() {
                 if self.check_written_input(table, column.as_deref(), text) {
                     break;
                 }

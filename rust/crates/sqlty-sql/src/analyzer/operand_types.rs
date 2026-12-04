@@ -120,6 +120,15 @@ impl Analyzer<'_> {
         }
         let (l, r) = (type_name(left.1), type_name(right.1));
         for (sql, (other, _)) in [(l, right), (r, left)] {
+            let temporal = sql.and_then(category).is_some_and(|category| {
+                matches!(
+                    category,
+                    Category::Date | Category::Time | Category::Interval
+                )
+            });
+            if is_arithmetic(op) && temporal {
+                continue;
+            }
             if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
                 if self.check_input(sql, text) {
                     return;
@@ -139,8 +148,10 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
-        let Some(name) = rejected(sql, text).filter(|_| self.dialect == SqlDialect::Postgres)
-        else {
+        if self.dialect != SqlDialect::Postgres {
+            return false;
+        }
+        let Some(name) = rejected(sql, text) else {
             return false;
         };
         let message = format!("`'{text}'` is not valid input for PostgreSQL `{name}`");

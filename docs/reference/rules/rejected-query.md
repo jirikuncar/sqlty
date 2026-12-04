@@ -96,12 +96,12 @@ An error by default: the database rejects such SQL. Lower or turn it off:
 rejected-query = "warn"
 ```
 
-Needs no schema. Results of different types are judged in the `postgres`
-dialect, by PostgreSQL's type categories: numbers, strings, dates and times,
-booleans and intervals. Operators are judged in the `postgres` dialect too, for numbers,
-strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a time, an
-interval or JSON is not judged, nor is a string literal compared with a date or listed in an
-`IN` of several items. MySQL and SQLite convert
+Needs no schema, except for the values `INSERT` and `UPDATE` write. Results of different types
+are judged in the `postgres` dialect, by PostgreSQL's type categories: numbers, strings, dates
+and times, booleans and intervals. Operators are judged in the `postgres` dialect too, for
+numbers, strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a
+time, an interval or JSON is not judged, nor is a string literal in an `IN` list that also
+holds other values. MySQL and SQLite convert
 operands, so they report nothing. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:

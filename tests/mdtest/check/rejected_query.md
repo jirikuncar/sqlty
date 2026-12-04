@@ -139,22 +139,24 @@ b = SQL("--sql\nSELECT id FROM users WHERE tm < '25:00' OR iv > 'forever'")
 c = SQL("--sql\nSELECT id FROM users WHERE born BETWEEN '2020-01-01' AND 'x'")
 # error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
 # error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
-d = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('a', 'x', 'maybe')")
+d = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('a', 'x', 'maybe'), (1, 'y', true)")
 # error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
 e = SQL("--sql\nUPDATE users SET born = 'x' WHERE id = 1")
 ```
 
-Special values and valid text are accepted. An `IN` list or multi-row `VALUES` column that
-mixes strings with numbers takes their common type, so its strings are not checked against
-the column:
+Special values and valid text are accepted, and so is arithmetic with a date, time or
+interval, where a string literal can be an interval. An `IN` list that mixes strings with
+numbers takes their common type, and so does a multi-row `VALUES` with `ORDER BY`, `LIMIT` or
+`WITH`, so their strings are not checked against the column:
 
 ```python
 from sqlty import SQL
 
 a = SQL("--sql\nSELECT id FROM users WHERE born IN ('infinity', '-infinity', 'epoch', 'today utc', '2024-02-29')")
 b = SQL("--sql\nSELECT id FROM users WHERE tm = 'allballs' AND iv = '1 day' AND id IN ('1', 1.5)")
-c = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('1', 'x', 'yes'), (1.5, 'y', 'no')")
+c = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('1.5', 'x', 'yes'), (1.5, 'y', 'no') LIMIT 2")
 d = SQL("--sql\nUPDATE users SET born = 'today', id = '2' WHERE id = 1")
+e = SQL("--sql\nSELECT id FROM users WHERE born - '2020-01-01' > 0 AND tm + '.' > tm AND iv + '2 hours' > iv")
 # error:
 ```
 
