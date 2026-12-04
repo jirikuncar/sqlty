@@ -3,18 +3,19 @@ use std::collections::HashSet;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Expr, FromTable, Ident, Merge, MergeAction, MergeClauseKind,
     ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Parens, Query, SelectItem,
-    SetExpr, SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
+    SetExpr, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
 };
 
 use super::ast::selects_into;
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::sources::{table_scope, Scope, Source, Table};
+use super::writes::{assigned_values, written_rows};
 
 use super::facts::Facts;
 use super::facts::Learned;
 use super::names::{object_name, table_key};
 use super::operand_types::untyped_string;
-use super::query::Analyzer;
-use super::scope::{table_scope, Scope, Source, Table};
 use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;
@@ -580,23 +581,6 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn listed(&self, table: &ObjectName, columns: &[ObjectName]) -> Vec<Option<String>> {
-        if columns.is_empty() {
-            let table = self.schema.table(&table_key(table, self.dialect));
-            let visible = table.into_iter().flatten().filter(|c| !c.invisible);
-            return visible.map(|column| Some(column.name.clone())).collect();
-        }
-        columns
-            .iter()
-            .map(|column| self.target_name(column))
-            .collect()
-    }
-
-    pub(super) fn target_name(&self, column: &ObjectName) -> Option<String> {
-        let ident = column.0.last().and_then(|part| part.as_ident())?;
-        Some(fold(ident, self.dialect))
-    }
-
     fn check_assigned_values(&self, table: &ObjectName, assignments: &[Assignment]) {
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
@@ -732,34 +716,6 @@ fn idents(name: &ObjectName) -> Option<Vec<Ident>> {
     name.0.iter().map(|part| part.as_ident().cloned()).collect()
 }
 
-pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
-    assignments
-        .iter()
-        .filter_map(|assignment| match &assignment.target {
-            AssignmentTarget::ColumnName(column) => Some(object_name(column)),
-            AssignmentTarget::Tuple(_) => None,
-        })
-        .collect()
-}
-
-pub(super) fn assigned_values(
-    assignments: &[Assignment],
-) -> impl Iterator<Item = (&ObjectName, &Expr)> {
-    assignments.iter().flat_map(|assignment| {
-        let targets = match &assignment.target {
-            AssignmentTarget::ColumnName(column) => std::slice::from_ref(column),
-            AssignmentTarget::Tuple(columns) => columns.as_slice(),
-        };
-        let values = match &assignment.value {
-            Expr::Tuple(values) => values.iter().collect(),
-            Expr::Nested(value) => vec![value.as_ref()],
-            value => vec![value],
-        };
-        let matched = targets.len() == values.len();
-        targets.iter().zip(values).filter(move |_| matched)
-    })
-}
-
 fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
     assignments
         .iter()
@@ -768,33 +724,4 @@ fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
             AssignmentTarget::Tuple(columns) => columns.clone(),
         })
         .collect()
-}
-
-pub(super) fn written_rows<'q>(body: &'q SetExpr, into: &mut Vec<Vec<&'q Expr>>) {
-    match body {
-        SetExpr::Values(values) => into.extend(values.rows.iter().map(|row| row.iter().collect())),
-        SetExpr::SetOperation {
-            op, left, right, ..
-        } => {
-            written_rows(left, into);
-            if *op == SetOperator::Union {
-                written_rows(right, into);
-            }
-        }
-        SetExpr::Query(query) => written_rows(&query.body, into),
-        body => {
-            let items: Option<Vec<&Expr>> = body
-                .as_select()
-                .into_iter()
-                .flat_map(|select| &select.projection)
-                .map(|item| match item {
-                    SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
-                        Some(expr)
-                    }
-                    _ => None,
-                })
-                .collect();
-            into.extend(items);
-        }
-    }
 }

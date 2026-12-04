@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use toml::{Table, Value};
 
+use super::files::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
 use super::glob::{self, Excludes, Globs, Segment};
-use super::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
 
 /// The globs `exclude` has when the configuration does not set it.
 pub const DEFAULT_EXCLUDE: [&str; 25] = [
@@ -154,7 +154,7 @@ impl Discovery {
         Ok(found)
     }
 
-    /// [`find`](super::find) of the absolute normalized `directory`, each directory read
+    /// [`find`](super::files::find) of the absolute normalized `directory`, each directory read
     /// once; a file the host has not read yet is asked for again.
     pub fn find(&self, directory: &Path) -> Result<Option<Arc<Found>>, FindError> {
         if let Some(found) = self.state().found.get(directory) {

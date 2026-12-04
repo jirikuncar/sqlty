@@ -7,15 +7,15 @@ use sqlparser::ast::{
     ForeignKeyConstraint, Ident, ObjectName, Statement, Visit, Visitor,
 };
 
-use crate::analyzer::SqlDialect;
-use crate::column::Column;
+use crate::analyzer::{typed, SqlDialect};
+use crate::column::{Column, MAX_COLUMNS};
 use crate::ddl::{Like, RowEvents, RowTrigger};
-use crate::values::Value;
+use crate::values::{self, Value};
 
 use super::columns::RawColumn;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
-use super::policies::{self, Policy};
-use super::{Catalog, ForeignKey, SkippedObject, TypeOverrides};
+use super::policies;
+use super::{Catalog, ForeignKey, Policy, SkippedObject, TypeOverrides};
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct RawTable {
@@ -377,6 +377,142 @@ impl Loader {
         }
         found
     }
+
+    pub(super) fn change_table(&mut self, key: String, change: impl FnOnce(&mut RawTable)) {
+        let rel = self.relations.get_mut(&key);
+        let Some(Rel::Table(table)) = rel else { return };
+        let mut table = std::mem::take(table);
+        self.held = self.held.saturating_sub(table.columns.len());
+        change(&mut table);
+        self.set_relation(key, Some(Rel::Table(table)));
+    }
+
+    pub(super) fn forget_view_values(&mut self) {
+        self.cache = None;
+        let dialect = self.dialect;
+        for rel in self.relations.values_mut() {
+            let Rel::View(columns) = rel else { continue };
+            for column in columns {
+                forget_values(column, dialect);
+            }
+        }
+    }
+
+    pub(super) fn set_relation(&mut self, key: String, rel: Option<Rel>) {
+        match rel {
+            Some(mut rel) => {
+                if let Rel::Table(table) = &mut rel {
+                    let at = u32_range(&self.at);
+                    for column in table.columns.iter_mut().filter(|c| c.at.end == 0) {
+                        column.at = at.clone();
+                    }
+                }
+                let rel = self.within_limits(&key, rel);
+                self.relations.insert(key.clone(), rel);
+            }
+            None => {
+                self.held = self
+                    .held
+                    .saturating_sub(self.relations.get(&key).map_or(0, Rel::width));
+                self.relations.remove(&key);
+                self.defined.remove(&key);
+            }
+        }
+        if self.cache.is_none() {
+            return;
+        }
+        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+        let readers: Vec<String> = [key.as_str(), bare]
+            .iter()
+            .filter_map(|name| self.returned_by.get(*name))
+            .flatten()
+            .cloned()
+            .collect();
+        for reader in readers {
+            self.refresh_function(reader);
+        }
+        self.stale_relations.insert(key);
+    }
+
+    fn within_limits(&mut self, key: &str, rel: Rel) -> Rel {
+        self.held = self
+            .held
+            .saturating_sub(self.relations.get(key).map_or(0, Rel::width));
+        let rel = if self.too_wide(rel.width()) {
+            self.skipped.push(("limit", key.to_string()));
+            match rel {
+                Rel::Table(_) => Rel::Table(RawTable {
+                    unknown: true,
+                    ..RawTable::default()
+                }),
+                Rel::View(_) => Rel::View(vec![Column::unknown("*")]),
+            }
+        } else {
+            rel
+        };
+        self.held += rel.width();
+        self.written += rel.width();
+        rel
+    }
+
+    pub(super) fn too_wide(&self, width: usize) -> bool {
+        width > MAX_COLUMNS || self.held + width > MAX_SCHEMA_COLUMNS + self.allowance
+    }
+
+    pub(super) fn taint(&mut self, what: Taint, name: &[String], path: &[String]) -> bool {
+        match what {
+            Taint::Relation => match self.lookup(&self.relations, name, path) {
+                Some(key) => {
+                    let parents = match self.relations.get(&key) {
+                        Some(Rel::Table(table)) => table.parents.clone(),
+                        _ => Vec::new(),
+                    };
+                    self.skipped.push(("table", name.join(".")));
+                    for name in std::iter::once(key.clone()).chain(self.descendants(&key)) {
+                        self.set_relation(
+                            name,
+                            Some(Rel::Table(RawTable {
+                                unknown: true,
+                                parents: parents.clone(),
+                                ..RawTable::default()
+                            })),
+                        );
+                    }
+                    true
+                }
+                None => false,
+            },
+            Taint::Type => match self.lookup(&self.types, name, path) {
+                Some(key) => {
+                    self.cache = None;
+                    self.skipped.push(("type", name.join(".")));
+                    self.enum_labels.remove(&key);
+                    self.types.insert(key, TypeDef::Unknown);
+                    true
+                }
+                None => false,
+            },
+            Taint::Function => {
+                let key = self.lookup(&self.functions, name, path).or_else(|| {
+                    name.last()
+                        .map(|last| format!("{}.{last}", self.default_schema(path)))
+                });
+                if let Some(key) = key {
+                    self.skipped.push(("function", name.join(".")));
+                    self.functions.entry(key.clone()).or_default();
+                    self.unknown_functions.insert(key.clone());
+                    self.refresh_function(key);
+                }
+                true
+            }
+        }
+    }
+
+    pub(super) fn refresh_function(&mut self, key: String) {
+        if self.cache.is_some() {
+            self.stale_functions.insert(key);
+        }
+    }
 }
 
 pub(super) fn primary_key(table: &RawTable) -> Vec<String> {
@@ -444,5 +580,19 @@ impl Visitor for ColumnsRead<'_> {
             _ => {}
         }
         ControlFlow::Continue(())
+    }
+}
+
+pub(super) fn forget_values(column: &mut Column, dialect: SqlDialect) {
+    let (Some(python), Some(sql)) = (&column.python_type, &column.sql_type) else {
+        return;
+    };
+    let name = sql.split(['(', '<']).next().unwrap_or_default().trim();
+    let checkable = matches!(
+        name,
+        "TEXT" | "VARCHAR" | "SMALLINT" | "INT" | "BIGINT" | "TINYINT" | "MEDIUMINT"
+    );
+    if checkable && values::parse(python).is_some() {
+        column.python_type = typed(sql.clone(), None, dialect).0;
     }
 }

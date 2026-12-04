@@ -61,7 +61,7 @@ jobs:
         run: |
           go=$(curl -fsS 'https://go.dev/dl/?mode=json' | jq -re '.[0].version')
           echo "go=$go" >> "$GITHUB_OUTPUT"
-          key=$({ git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE README.md go pyproject.toml \
+          key=$({ git ls-tree -r HEAD -- .github/workflows/pypi.yml LICENSE go pyproject.toml python \
             rust rust-toolchain.toml scripts/build_sqlty_vet.sh scripts/check_sqlty_vet.sh scripts/stage_skills.sh skills src
             echo "${go%.*}"; } | git hash-object --stdin)
           echo "key=$key" >> "$GITHUB_OUTPUT"

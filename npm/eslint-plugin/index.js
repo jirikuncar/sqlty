@@ -198,6 +198,7 @@ const checkSql = {
       incorrectTypeAnnotation: "Row type does not match the query: expected {{type}}",
       apply: "Replace with `{{replacement}}`",
       annotate: "Annotate the row type {{type}}",
+      remove: "Remove the row type",
     },
   },
   create(context) {
@@ -336,6 +337,12 @@ const checkSql = {
         for (const problem of found.problems) {
           const loc = { start: sourceCode.getLocFromIndex(problem.start), end: sourceCode.getLocFromIndex(problem.end) };
           const fixes = problem.fix.map((edit) => (fixer) => fixer.replaceTextRange([edit.start, edit.end], edit.replacement));
+          if (problem.rule === "row-type-without-rows") {
+            const remove = { messageId: "remove", fix: fixes[0] };
+            const fixed = options.enforceType === "suggest" ? { suggest: [remove] } : { fix: fixes[0] };
+            context.report({ loc, messageId: "sql", data: { message: problem.message, rule: problem.rule }, ...fixed });
+            continue;
+          }
           if (problem.rule !== "row-type" || !found.type) {
             const suggest = problem.fix.map((edit, i) => ({ messageId: "apply", data: { replacement: edit.replacement }, fix: fixes[i] }));
             context.report({ loc, messageId: "sql", data: { message: problem.message, rule: problem.rule }, suggest });

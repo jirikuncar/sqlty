@@ -24,7 +24,7 @@ use std::ops::Range;
 
 use super::complete::complete;
 use super::cursor_lex::{is_keyword, lex, Tok, COLUMN_CLAUSES, RELATION_CLAUSES};
-use super::hover::AFTER_SELECT;
+use super::keywords::AFTER_SELECT;
 use super::SchemaData;
 use crate::editor::CandidateKind;
 

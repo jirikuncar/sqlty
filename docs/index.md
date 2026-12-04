@@ -6,11 +6,12 @@ description: "SQLTy type-checks and lints raw SQL in Python, TypeScript and Go: 
 
 ![SQLTy](assets/sqlty-wordmark-light.svg#only-light){ width="360" height="111" fetchpriority="high" } ![SQLTy](assets/sqlty-wordmark-dark.svg#only-dark){ width="360" height="111" fetchpriority="high" }
 
-Type-checked and linted raw SQL for Python, TypeScript and Go. sqlty infers the row type of each
-query from its SQL, writes it into your source as `SQL[T]`, and checks that it
-stays correct. Its [lint rules](linting.md) catch what the database accepts and
-types miss: joins that inflate totals, writes without a `WHERE`, tenant queries
-without the tenant filter, and migrations that lock tables. Try it in your
+Type-checked and linted raw SQL for Python, TypeScript and Go, with no database.
+`sqlty check` reads your schema and checks each query where it is written. Its
+[lint rules](linting.md) catch what the database accepts and types miss: joins that
+inflate totals, writes without a `WHERE`, tenant queries without the tenant filter,
+and migrations that lock tables. In Python, `sqlty rewrite` can also write each
+query's row type into your source as `SQL[T]`, and `check` keeps it correct. Try it in your
 browser, with nothing to install, in the [playground](playground.md).
 
 !!! warning "Beta"

@@ -245,6 +245,7 @@ def test_every_package_has_its_own_readme_and_keywords(manifest: str) -> None:
     "readme",
     [
         "README.md",
+        "python/README.md",
         "npm/sqlty/README.md",
         "npm/cli/README.md",
         "npm/eslint-plugin/README.md",
@@ -258,6 +259,14 @@ def test_every_published_readme_links_every_language(readme: str) -> None:
 
     for language in ("python", "typescript", "go"):
         assert f"https://sqlty.kuncar.dev/installation/{language}/" in text
+
+
+def test_pypi_readme_is_for_python() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    readme = (ROOT / project["readme"]).read_text()
+
+    assert "uvx sqlty check" in readme
+    assert readme != (ROOT / "README.md").read_text()
 
 
 def test_eslint_plugin_has_the_keywords_eslint_asks_for() -> None:

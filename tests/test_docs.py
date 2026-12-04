@@ -222,11 +222,22 @@ def test_playground_link_of_a_rule_example() -> None:
 
 def test_readme_playground_links_are_current() -> None:
     links = _script("playground_links")
-    text = (ROOT / "README.md").read_text()
+    text = (ROOT / "python" / "README.md").read_text()
     current = {links.encode(session) for session in filter(None, links.examples(text))}
     linked = re.findall(r"https://sqlty\.kuncar\.dev/playground/#([\w-]+)", text)
     assert linked
     assert set(linked) <= current
+
+
+def test_every_recipe_is_in_llms_txt() -> None:
+    sections = tomllib.loads((ROOT / "zensical.toml").read_text())["project"]["plugins"]["llmstxt"][
+        "sections"
+    ]
+    listed = {
+        p if isinstance(p, str) else next(iter(p)) for pages in sections.values() for p in pages
+    }
+    recipes = {f"recipes/{page.name}" for page in (ROOT / "docs" / "recipes").glob("*.md")}
+    assert recipes <= listed
 
 
 def test_config_key_docs_cover_every_key() -> None:
