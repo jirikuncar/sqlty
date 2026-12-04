@@ -295,6 +295,37 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
 }
 
 #[test]
+fn query_answers_enum_labels_inside_json_as_typescript_literals() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat', 'it''s'); \
+                  CREATE TABLE pet (species species NOT NULL, legs INT CHECK (legs IN (2, 4)), \
+                  kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "SELECT to_json(pet) AS pet, json_agg(legs) AS legs, \
+               json_build_object('kind', kind) AS kind FROM pet GROUP BY pet.*, kind";
+    let request = json!({"op": "query", "sql": sql, "schema": schema, "typescript": {"types": {}}});
+    let answer = ask(&request);
+    let typed: Vec<Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| column["typescript"].clone())
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            json!(
+                "{ species: 'dog' | 'cat' | \"it's\"; legs: 2 | 4 | null; kind: 'a' | 'b' | null }"
+            ),
+            json!("(2 | 4 | null)[]"),
+            json!("{ kind: 'a' | 'b' | null }"),
+        ]
+    );
+    assert_eq!(
+        answer["columns"][2]["json"]["object"][0]["value"]["shape"],
+        json!({"strings": ["a", "b"]})
+    );
+}
+
+#[test]
 fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
     let schema =
         "CREATE TABLE person (id BIGINT PRIMARY KEY, address JSONB, profile JSONB NOT NULL);";

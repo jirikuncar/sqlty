@@ -227,6 +227,14 @@ impl<'a> Module<'a> {
             JsonShape::Integer => "int".to_string(),
             JsonShape::Number => "float".to_string(),
             JsonShape::String => "str".to_string(),
+            JsonShape::Strings(labels) => {
+                let labels: Vec<String> = labels.iter().map(|label| repr_str(label)).collect();
+                format!("typing.Literal[{}]", labels.join(", "))
+            }
+            JsonShape::Integers(labels) => {
+                let labels: Vec<String> = labels.iter().map(i64::to_string).collect();
+                format!("typing.Literal[{}]", labels.join(", "))
+            }
             JsonShape::Boolean => "bool".to_string(),
             JsonShape::Null => "None".to_string(),
             JsonShape::Any | JsonShape::Never => self.unknown.to_string(),

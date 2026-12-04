@@ -556,6 +556,19 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
+        let labels = typed
+            .values
+            .iter()
+            .filter(|_| typed.sql().is_some())
+            .flat_map(|values| {
+                values.iter().map(|value| match value {
+                    crate::values::Value::Str(text) => JsonShape::Strings(vec![text.clone()]),
+                    crate::values::Value::Int(number) => JsonShape::Integers(vec![*number]),
+                })
+            });
+        if let Some(shape) = labels.reduce(|all, label| all.unify(&label)) {
+            return shape;
+        }
         match typed.python() {
             None | Some(ANY) => JsonShape::Any,
             Some("bool") => JsonShape::Boolean,
