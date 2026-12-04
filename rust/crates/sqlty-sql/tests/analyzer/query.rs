@@ -1,5 +1,8 @@
 use crate::support::*;
-use sqlty_sql::analyzer::{analyze_select, analyze_with_diagnostics, expand_star, Column};
+use sqlty_sql::analyzer::{
+    analyze_params, analyze_select, analyze_with_diagnostics, expand_star,
+    load_schema_with_skipped, parse_error, Column,
+};
 
 const DDL: &str = "CREATE TABLE a (id INT NOT NULL, label TEXT, score NUMERIC(5, 2) NOT NULL); \
                    CREATE TABLE b (id BIGINT, label VARCHAR(20) NOT NULL, score DOUBLE PRECISION); \
@@ -404,4 +407,252 @@ fn a_column_is_named_by_its_text_without_parentheses_or_introducer() {
         names("SELECT DISTINCT a IS DISTINCT FROM b, c FROM t", "mysql"),
         ["a IS DISTINCT FROM b", "c"]
     );
+}
+
+fn read(sql: &str, dialect: &str) -> Result<Vec<String>, String> {
+    let schema = load_schema(
+        "CREATE TABLE t (a INT, b INT, data JSONB, x XML); CREATE TABLE foo (id INT); \
+         CREATE TABLE c (id INT)",
+        dialect,
+    );
+    match analyze_select(sql, dialect, Some(&schema)) {
+        Some(columns) => Ok(columns
+            .into_iter()
+            .map(|column| {
+                format!(
+                    "{}: {}",
+                    column.name,
+                    column.python_type.as_deref().unwrap_or("?")
+                )
+            })
+            .collect()),
+        None => Err(parse_error(sql, dialect).unwrap_or_default()),
+    }
+}
+
+fn unknown_spans<'q>(sql: &'q str, dialect: &str) -> Vec<&'q str> {
+    let schema = load_schema("CREATE TABLE t (a INT, b INT, data JSONB)", dialect);
+    let (_, diagnostics) = analyze_with_diagnostics(sql, dialect, Some(&schema));
+    diagnostics
+        .into_iter()
+        .map(|diagnostic| &sql[diagnostic.span.unwrap()])
+        .collect()
+}
+
+#[test]
+fn driver_placeholders_and_escaped_percents_read_as_written() {
+    assert_eq!(
+        read(
+            "  --sql\r\nSELECT %s, %(id)s, %b, %(a-b)t, '%s', 5 %% 2",
+            "mysql"
+        ),
+        Ok(vec![
+            "?00: ?".into(),
+            "?00: ?".into(),
+            "?00: ?".into(),
+            "?00: ?".into(),
+            "%s: typing.Literal['%s']".into(),
+            "5 % 2: int".into(),
+        ])
+    );
+    assert_eq!(
+        read("SELECT '100%%', 'it\\'s %s', %s", "mysql"),
+        Ok(vec![
+            "100%: typing.Literal['100%']".into(),
+            "it's %s: typing.Literal['it\\'s %s']".into(),
+            "?00: ?".into(),
+        ])
+    );
+    let names = |sql| {
+        analyze_params(sql, "mysql", None)
+            .unwrap()
+            .into_iter()
+            .map(|param| param.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("SELECT %s, %(id)s, %b, %(a-b)t, '%s', 5 %% 2"),
+        [None, Some("id".into()), None]
+    );
+    assert_eq!(
+        read("SELECT %d, %%(a)s", "mysql"),
+        Err("Expected: an expression, found: % at Line: 1, Column: 8".into())
+    );
+    assert_eq!(read("--sql SELECT 1", "mysql"), Err(String::new()));
+    assert_eq!(
+        read("--sql\nSELECT 1 AS x", "mysql"),
+        Ok(vec!["x: int".into()])
+    );
+    let (schema, skipped) =
+        load_schema_with_skipped("CREATE TABLE t (a INT DEFAULT %s)", "postgres");
+    assert_eq!(skipped, [("table", "t".to_string())]);
+    assert!(schema.is_empty());
+}
+
+#[test]
+fn postgres_only_spellings_are_read_outside_literals_and_comments() {
+    assert_eq!(
+        read(
+            "SELECT 'a (TABLE foo', 'FOR NO KEY UPDATE', 'x MULTISET' /* (TABLE foo) */",
+            "postgres"
+        ),
+        Ok(vec![
+            "?column?: typing.Literal['a (TABLE foo']".into(),
+            "?column?: typing.Literal['FOR NO KEY UPDATE']".into(),
+            "?column?: typing.Literal['x MULTISET']".into(),
+        ])
+    );
+    assert_eq!(
+        read("(TABLE foo) UNION ALL TABLE \"c\"", "postgres"),
+        Ok(vec!["id: int".into()])
+    );
+    assert_eq!(
+        read(
+            "SELECT 1 FROM t AS a, foo, c FOR no key update OF a, public.foo \
+             FOR KEY SHARE FOR SHARE OF \"c\" NOWAIT",
+            "postgres"
+        ),
+        Ok(vec!["?column?: int".into()])
+    );
+    assert_eq!(
+        read("SELECT 1 FOR NO KEY UPDATE OF a, b", "mysql"),
+        Err("Expected: end of statement, found: NO at Line: 1, Column: 14".into())
+    );
+    assert_eq!(
+        read("SELECT 1 FOR", "postgres"),
+        Ok(vec!["for: int".into()])
+    );
+    for sql in [
+        "SELECT 1 FOR UPDATE OF (a)",
+        "SELECT 1 FOR UPDATE OF a, (b)",
+    ] {
+        assert_eq!(
+            read(sql, "postgres"),
+            Err("Expected: end of statement, found: UPDATE at Line: 1, Column: 14".into()),
+            "{sql}"
+        );
+    }
+    assert_eq!(
+        read(
+            "SELECT sum(a) OVER (ROWS BETWEEN %s PRECEDING AND CURRENT ROW EXCLUDE GROUP) FROM t",
+            "postgres"
+        ),
+        Ok(vec!["sum: int".into()])
+    );
+    assert_eq!(
+        read("SET CONSTRAINTS %s DEFERRED", "postgres"),
+        Err("Expected: equals sign or TO, found: $00 at Line: 1, Column: 17".into())
+    );
+}
+
+#[test]
+fn question_mark_placeholders_are_numbered_outside_operators_and_comments() {
+    let sql = "SELECT data ?| '{a}', data ?& '{b}' FROM t WHERE a = ? -- ?\nAND nope = ?";
+    let types = analyze_params(sql, "postgres", None)
+        .unwrap()
+        .into_iter()
+        .map(|param| param.index)
+        .collect::<Vec<_>>();
+    assert_eq!(types, [1, 2]);
+    assert_eq!(read(sql, "postgres").unwrap().len(), 2);
+    assert_eq!(unknown_spans(sql, "postgres"), ["nope"]);
+}
+
+#[test]
+fn a_span_points_into_the_query_as_written() {
+    assert_eq!(
+        unknown_spans("--sql\nSELECT %s, nope FROM t", "postgres"),
+        ["nope"]
+    );
+    assert_eq!(
+        unknown_spans("SELECT %(id)s, %s, nope FROM t", "mysql"),
+        ["nope"]
+    );
+    assert_eq!(
+        unknown_spans("SELECT 5 %% 2, nope FROM t", "postgres"),
+        ["nope"]
+    );
+}
+
+#[test]
+fn rarer_spellings_read_as_their_standard_form() {
+    for (dialect, sql, read_as) in [
+        (
+            "postgres",
+            "SELECT sum(a) OVER (ORDER BY a ROWS UNBOUNDED PRECEDING EXCLUDE NO OTHERS) FROM t",
+            Ok(vec!["sum: int".to_string()]),
+        ),
+        (
+            "postgres",
+            "SELECT substring('x' similar 'a' escape '#')",
+            Ok(vec!["substring: str".into()]),
+        ),
+        (
+            "postgres",
+            "SELECT substring('x' similar 'a')",
+            Ok(vec!["substring: str".into()]),
+        ),
+        (
+            "postgres",
+            "SELECT XMLSERIALIZE(DOCUMENT x AS text NO INDENT) FROM t",
+            Ok(vec!["x: str".into()]),
+        ),
+        (
+            "postgres",
+            "SELECT XMLROOT(x, VERSION NO VALUE) FROM t",
+            Ok(vec!["xmlroot: str".into()]),
+        ),
+        (
+            "mysql",
+            "SELECT !!a, !(b), !t.a FROM t",
+            Ok(vec![
+                "!!a: bool".into(),
+                "!(b): bool".into(),
+                "!t.a: bool".into(),
+            ]),
+        ),
+        ("mysql", "SELECT !'a'", Ok(vec!["!'a': bool".into()])),
+        (
+            "mysql",
+            "SELECT 'a' MOD 2",
+            Ok(vec!["'a' MOD 2: float".into()]),
+        ),
+        (
+            "mysql",
+            "SELECT !, 1",
+            Err("Expected: an expression, found: ! at Line: 1, Column: 8".into()),
+        ),
+        (
+            "mysql",
+            "SELECT !",
+            Err("Expected: an expression, found: ! at Line: 1, Column: 8".into()),
+        ),
+        (
+            "mysql",
+            "SELECT 1, MOD(5, 2), (MOD 2)",
+            Err("Expected: ), found: 2 at Line: 1, Column: 27".into()),
+        ),
+        (
+            "mysql",
+            "SELECT 'abc",
+            Err("Unterminated string literal at Line: 1, Column: 8".into()),
+        ),
+        (
+            "postgres",
+            "SELECT JSON_ARRAY(SELECT 1",
+            Err("Expected: ), found: 1 at Line: 1, Column: 26".into()),
+        ),
+        (
+            "postgres",
+            "DO LANGUAGE plpgsql 1",
+            Err("Expected: an SQL statement, found: DO at Line: 1, Column: 1".into()),
+        ),
+        (
+            "postgres",
+            "SELECT * FROM XMLTABLE('/a' PASSING x)",
+            Err("Expected: COLUMNS, found: ) at Line: 1, Column: 38".into()),
+        ),
+    ] {
+        assert_eq!(read(sql, dialect), read_as, "{sql}");
+    }
 }
