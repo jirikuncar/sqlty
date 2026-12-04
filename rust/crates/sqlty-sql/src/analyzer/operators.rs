@@ -29,10 +29,9 @@ impl Analyzer<'_> {
             }
         }
         let (rule, operands) = self.binary_lookup(left, op, right, scope)?;
-        if rule.is_none_or(|rule| rule.result == RuleType::Unknown) && is_arithmetic(op) {
-            if let Some((l, r)) = &operands {
-                self.check_operands((left, l), op, (right, r));
-            }
+        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown);
+        if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
+            self.check_operands((left, l), op, (right, r));
         }
         let Some(rule) = rule else {
             return Ok(Typed::UNKNOWN);
