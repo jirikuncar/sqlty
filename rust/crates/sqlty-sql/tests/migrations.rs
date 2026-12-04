@@ -256,6 +256,7 @@ fn truncate_takes_a_strong_lock() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn builds_and_rewrites_wait_for_a_lock_that_blocks_writes() {
     let baseline = format!(
         "{USERS}\nCREATE MATERIALIZED VIEW mv AS SELECT 1;\nCREATE TABLE events (at timestamptz) PARTITION BY RANGE (at);"
@@ -609,6 +610,7 @@ fn hash_and_expression_keys_are_never_proven() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn a_transaction_holds_its_locks_until_it_ends() {
     use Rule::*;
     for (migration, expected) in [
@@ -806,6 +808,7 @@ fn builds_and_rewrites_hold_their_locks_until_the_transaction_ends() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn a_table_keeps_a_replica_identity() {
     use Rule::*;
     let against = "CREATE TABLE a (id int PRIMARY KEY, u int NOT NULL UNIQUE);

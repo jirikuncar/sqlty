@@ -78,7 +78,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
+    needs: [changes, rust, structure, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -146,6 +146,37 @@ jobs:
             --manifest-path rust/Cargo.toml --target-dir doc-tests
 
       - wait: doctests
+
+  # Module layers, call cycles and crate edges (scripts/structure.toml), from the index
+  # rust-analyzer writes; known violations shrink (scripts/structure-baseline.txt).
+  structure:
+    name: Structure
+    needs: changes
+    if: needs.changes.outputs.crates != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install Rust with rust-analyzer
+        run: |
+          rustup toolchain install
+          rustup component add rust-analyzer
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          key: structure
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check the structure
+        run: |
+          rust-analyzer scip rust --output rust/target/index.scip
+          python3 scripts/check_structure.py rust/target/index.scip
+          git diff --exit-code scripts/structure-baseline.txt
 
   test:
     name: Test Python ${{ matrix.python-version }}

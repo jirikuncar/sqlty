@@ -427,6 +427,7 @@ fn is_clause(word: &str) -> bool {
         .any(|w| word.eq_ignore_ascii_case(w))
 }
 
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 fn items(tokens: &[Tok]) -> Vec<Item> {
     let closes = closes(tokens);
     let mut found = Vec::new();

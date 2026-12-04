@@ -467,6 +467,7 @@ impl Transform {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn transform(
     host: &mut dyn Host,
     common: &Common,

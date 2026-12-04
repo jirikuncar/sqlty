@@ -239,6 +239,7 @@ pub struct Directory {
 }
 
 impl Directory {
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(crate) fn new(
         config: Loaded,
         flags: &Flags,
@@ -550,6 +551,7 @@ fn strings(table: &Table, key: &str) -> Vec<String> {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 fn settings(
     table: &Table,
     label: &str,

@@ -264,6 +264,7 @@ impl Builder {
     /// a helper taking its query as `query` and its row type as `row`, see
     /// `[[tool.sqlty.functions]]`. Its definition is read from an indexed module, or from
     /// the first of `roots` holding it.
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub fn register(
         &mut self,
         import_path: &str,
@@ -317,6 +318,7 @@ impl Builder {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn definition(
         &self,
         parts: &[&str],
@@ -498,7 +500,7 @@ impl HelperIndex {
             modules: self.modules.clone(),
             tree: Tree::new(sources),
             version: self.version,
-            read: self.read.clone(),
+            read: Arc::clone(&self.read),
             names: self.names.clone(),
             pattern: self.pattern.clone(),
             words: self.words.clone(),

@@ -123,6 +123,7 @@ impl Sorted {
         Sorted { by_key, by_name }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn matching(
         &self,
         prefix: &str,

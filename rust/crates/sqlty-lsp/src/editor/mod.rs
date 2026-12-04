@@ -226,6 +226,7 @@ pub fn signature_help(found: &analyzer::SignatureHelp) -> SignatureHelp {
 
 /// Where [`analyzer::definition`] points: in the buffer `uri`, or in the schema `sql`
 /// that the `files` were read into, each with the byte it starts at.
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub fn location<F>(
     found: analyzer::Definition,
     uri: &Uri,

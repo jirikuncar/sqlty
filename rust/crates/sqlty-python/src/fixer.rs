@@ -37,6 +37,7 @@ const MAX_PASSES: usize = 8;
 /// [`fix_source`] of a module, leaving alone what its `# sqlty: ignore` comments suppress
 /// and the strings of helper calls (see [`suppress::suppressed`]). `parsed` is `source`
 /// parsed, `None` where it does not parse.
+#[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
 pub fn fix_module(
     source: &str,
     parsed: Option<&Source>,

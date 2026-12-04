@@ -4,6 +4,7 @@
 use sqlty_sql::pg_input::rejected;
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn accepted() {
     let cases = [
         (

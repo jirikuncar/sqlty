@@ -50,6 +50,7 @@ use crate::placeholders::percent_placeholders;
 /// Names are colored by what they resolve to in the query and `schema`, as `sqlty check`
 /// reads them: one parse and one analysis of each statement. A query that does not
 /// parse keeps the colors its tokens give: keywords, functions and cast types.
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn highlight(
     sql: &str,
     dialect: &str,

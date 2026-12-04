@@ -207,6 +207,7 @@ struct Finder<'a, 's> {
 }
 
 impl<'a> Finder<'a, '_> {
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn call(&mut self, call: &'a ExprCall, stack: &[Scope]) {
         self.row_class = None;
         let range = (call.start().to_usize(), call.end().to_usize());
@@ -365,6 +366,7 @@ impl<'a> Finder<'a, '_> {
         self.push(call, first, query, params, driver, single);
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn push(
         &mut self,
         call: &ExprCall,

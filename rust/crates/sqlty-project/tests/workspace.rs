@@ -661,7 +661,53 @@ const COMMAND: &[(&str, &[u8])] = &[
     ("/repo/skip/s.py", b"q = \"--sql\\nSELECT nope FROM users\"\n"),
 ];
 
+struct Counted {
+    tree: Tree,
+    reads: std::sync::Mutex<BTreeMap<PathBuf, usize>>,
+}
+
+impl Files for Counted {
+    fn read(&self, path: &Path) -> Read {
+        *self
+            .reads
+            .lock()
+            .expect("not poisoned")
+            .entry(path.to_path_buf())
+            .or_default() += 1;
+        self.tree.read(path)
+    }
+
+    fn list(&self, path: &Path) -> Listing {
+        self.tree.list(path)
+    }
+}
+
 #[test]
+fn a_check_reads_no_file_twice_but_pyproject_toml() {
+    let counted = Arc::new(Counted {
+        tree: Tree(
+            COMMAND
+                .iter()
+                .map(|(path, data)| (PathBuf::from(path), *data))
+                .collect(),
+        ),
+        reads: std::sync::Mutex::default(),
+    });
+    let files = Shared(Arc::clone(&counted) as Arc<dyn Files + Send + Sync>);
+    let flags = flags(&files, None, &[]);
+    let mut workspace = command(&files, &["app"], flags).expect("opens");
+    workspace.check_all().expect("checks");
+    let reads = counted.reads.lock().expect("not poisoned");
+    let twice: Vec<_> = reads
+        .iter()
+        .filter(|(_, count)| **count > 1)
+        .map(|(path, count)| format!("{} {count}", path.display()))
+        .collect();
+    assert_eq!(twice, ["/repo/pyproject.toml 2"]);
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn reads_the_paths_of_a_command_line() {
     let files = tree(COMMAND);
     let flags = flags(&files, None, &[]);

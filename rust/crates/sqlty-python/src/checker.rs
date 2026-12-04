@@ -212,6 +212,7 @@ impl Checker<'_> {
         self.report_related(rule, message, at, fix, Vec::new());
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn report_related(
         &mut self,
         rule: Rule,
@@ -540,6 +541,7 @@ impl Checker<'_> {
         unqualify(&self.spelling.respell(row_type), &self.imported)
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let written = call.row_type(self.scan.source());
         let annotated = without_none(written).unwrap_or(written);
@@ -1356,6 +1358,7 @@ mod tests {
     use crate::analyses::ANALYZED;
     use sqlty_sql::analyzer::SchemaData;
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     fn check_source(
         source: &str,
         dialect: &str,

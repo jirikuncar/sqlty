@@ -158,6 +158,7 @@ pub fn load(
 
 /// Check a sqlty table: unknown keys, rules and severities (with the closest name
 /// suggested) and values of the wrong type are errors.
+#[expect(clippy::too_many_lines, reason = "split it, never grow it")]
 pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig> {
     let fail = |message: String| Err(InvalidConfig(format!("{source}: {message}")));
     let named = |message: String| InvalidConfig(format!("{source}: {message}"));

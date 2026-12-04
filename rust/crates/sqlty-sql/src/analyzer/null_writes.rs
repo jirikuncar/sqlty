@@ -59,6 +59,7 @@ impl Analyzer<'_> {
         Learned::columns(listed.iter().zip(non_null).filter_map(excluded).collect())
     }
 
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub(super) fn check_assigned_nulls(
         &self,
         table: &ObjectName,

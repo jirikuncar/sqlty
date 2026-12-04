@@ -101,6 +101,7 @@ pub struct Revision<W> {
 
 impl Revision<Workspace> {
     /// `paths` (relative to `root`) of the checkout at `root`, read with no flags.
+    #[expect(clippy::too_many_arguments, reason = "split it, never grow it")]
     pub fn open(
         label: &str,
         root: &Path,

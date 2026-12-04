@@ -113,6 +113,7 @@ impl Analyzer<'_> {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(super) fn builtin_rows(
         &self,
         name: &str,

@@ -49,6 +49,7 @@ impl Shared {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split it, never grow it")]
     pub(crate) fn read(&self, request: Request) {
         match request.method.as_str() {
             Completion::METHOD => {
