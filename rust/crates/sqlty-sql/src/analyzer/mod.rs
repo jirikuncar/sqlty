@@ -43,6 +43,7 @@ mod naming;
 mod narrowing;
 mod null_writes;
 mod nullability;
+mod operand_types;
 mod operators;
 mod params;
 mod pg_record_functions;

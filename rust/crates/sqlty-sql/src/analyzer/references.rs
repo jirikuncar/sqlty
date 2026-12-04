@@ -48,6 +48,7 @@ impl Analyzer<'_> {
                     | Rule::SetColumnCount
                     | Rule::PositionOutOfRange
                     | Rule::ColumnAliasCount
+                    | Rule::RejectedQuery
             )
         });
     }
@@ -138,6 +139,7 @@ impl Visitor for References<'_, '_> {
         }
         if self.depth == 0 {
             self.analyzer.name_compared_members(expr, self.scope);
+            self.analyzer.check_operator(expr, self.scope);
         }
         ControlFlow::Continue(())
     }

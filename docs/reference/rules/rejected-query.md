@@ -15,6 +15,8 @@ Default severity: **error**
 
 Reports a query the database rejects for a reason no other rule names: a
 `CASE`, `COALESCE`, `GREATEST` or `LEAST` whose results have no common type, a
+comparison, `IN`, `BETWEEN` or arithmetic operator with no operator for its operand types or
+a string literal that is not valid input for the type it is compared with, a
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, and `EXTRACT`
 in SQLite.
@@ -47,6 +49,10 @@ t = SQL("--sql\nSELECT note FROM events WHERE id = %(x)s OR day = %(x)s")
 s = SQL("--sql\nSELECT *")
 # error: [rejected-query] "query skips parameter $2"
 u = SQL("--sql\nSELECT note FROM events WHERE id = $1 AND day > $3")
+# error: [rejected-query] "operator does not exist: DATE > INT"
+v = SQL("--sql\nSELECT note FROM events WHERE day > 5")
+# error: [rejected-query] "`'a'` is not valid input for type INT"
+w = SQL("--sql\nSELECT note FROM events WHERE id = 'a'")
 ```
 
 A string literal or a parameter takes the type of the other results, so it
@@ -73,7 +79,7 @@ argument/count mismatch`. The column has no type to infer.
 
 ## How to fix
 
-Cast the results to one type (`day::text`), pass a parameter for each type, number the
+Cast the results or operands to one type (`day::text`), pass a parameter for each type, number the
 parameters from `$1` without gaps, select the columns by name, or spell the number in
 decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`.
 
@@ -88,7 +94,11 @@ rejected-query = "warn"
 
 Needs no schema. Results of different types are judged in the `postgres`
 dialect, by PostgreSQL's type categories: numbers, strings, dates and times,
-booleans and intervals. `SELECT *` with no `FROM` is judged in the
+booleans and intervals. Operators are judged in the `postgres` dialect too, for numbers,
+strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a time, an
+interval or JSON is not judged, nor is a string literal compared with a date or listed in an
+`IN` of several items. MySQL and SQLite convert
+operands, so they report nothing. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`.

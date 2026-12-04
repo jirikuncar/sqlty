@@ -295,6 +295,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM orders, LATERAL generate_series(1, id) g", &[]),
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
+    ("postgres", "SELECT ARRAY[o.id] = o.note, o.id / o.note, o.id = '1.5', o.note = 1, o.id::numeric = 'nan', o.id::numeric = '-1.5e3', o.id::numeric = 'x', TRUE = 'of', TRUE = '', TRUE = 1, gen_random_uuid() = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '{}'::jsonb = 1 FROM orders o", &["[rejected-query] operator does not exist: ARRAY<INT> = TEXT", "[rejected-query] operator does not exist: INT / TEXT", "[rejected-query] `'1.5'` is not valid input for type INT", "[rejected-query] operator does not exist: TEXT = INT", "[rejected-query] `'x'` is not valid input for type DECIMAL", "[rejected-query] `''` is not valid input for type BOOLEAN", "[rejected-query] operator does not exist: BOOLEAN = INT", "[rejected-query] operator does not exist: JSONB = INT"]),
     ("generic", "WITH RECURSIVE r AS (TABLE orders UNION ALL SELECT * FROM r) SELECT * FROM r", &["[unsupported-syntax] a TABLE query is not typed"]),
     ("duckdb", "SELECT id FROM orders ORDER BY ALL", &[]),
     ("postgres", "SELECT 1 UNION (WITH c AS (SELECT 2) SELECT * FROM c)", &[]),
