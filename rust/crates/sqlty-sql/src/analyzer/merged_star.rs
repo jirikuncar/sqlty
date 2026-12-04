@@ -2,13 +2,12 @@ use rustc_hash::FxHashMap;
 use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::fold;
-use crate::column::MAX_COLUMNS;
 
 use super::dialect::SqlDialect;
 
 use super::query::Analyzer;
 use super::scope::{join_constraint, relation_name, Scope};
-use crate::column::{Column, Nullability};
+use crate::column::{Column, Nullability, MAX_COLUMNS};
 
 impl Analyzer<'_> {
     pub(super) fn merged_star(

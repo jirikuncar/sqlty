@@ -11,7 +11,6 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Location;
 
 use crate::catalog::{fold, Lookup};
-use crate::column::MAX_COLUMNS;
 use crate::diagnostics::{Diagnostics, Rule};
 use crate::json::JsonShape;
 use crate::values;
@@ -34,7 +33,7 @@ use super::text_names::{item_texts, line_starts, offset, returning_start, text_c
 use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
 use super::{Inferred, SchemaData};
-use crate::column::{Column, Nullability};
+use crate::column::{Column, Nullability, MAX_COLUMNS};
 
 #[derive(Clone)]
 pub(super) struct Analyzer<'a> {

@@ -7,7 +7,6 @@ use rustc_hash::FxHashMap;
 use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::{fold, FunctionReturn};
-use crate::column::MAX_COLUMNS;
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
@@ -20,7 +19,7 @@ use super::query::Analyzer;
 use super::tenancy::Carried;
 use super::typed::Typed;
 use super::SchemaColumn;
-use crate::column::{Column, Nullability};
+use crate::column::{Column, Nullability, MAX_COLUMNS};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Source {

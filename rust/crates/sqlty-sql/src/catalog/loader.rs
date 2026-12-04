@@ -22,8 +22,7 @@ use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
     RawFunction, RawReturn, RawTable, RawUnique, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
-use crate::column::Nullability;
-use crate::column::MAX_COLUMNS;
+use crate::column::{Nullability, MAX_COLUMNS};
 
 impl Loader {
     pub(super) fn run(&mut self, pending: Vec<Op>) {
