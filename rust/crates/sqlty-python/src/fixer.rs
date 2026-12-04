@@ -16,7 +16,7 @@ use crate::scan::Scan;
 use crate::suppress;
 use crate::types::symbols::Source;
 
-const FIXABLE: [Rule; 12] = [
+const FIXABLE: [Rule; 13] = [
     Rule::InlineSqlComment,
     Rule::MysqlSqlMarker,
     Rule::StaleRewrite,
@@ -29,6 +29,7 @@ const FIXABLE: [Rule; 12] = [
     Rule::UnknownColumn,
     Rule::UnknownTable,
     Rule::UnknownFunction,
+    Rule::NullableNotIn,
 ];
 
 const MAX_PASSES: usize = 8;

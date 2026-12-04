@@ -37,6 +37,31 @@ c = SQL("--sql\nDELETE FROM users WHERE id NOT IN (SELECT o.user_id FROM orders 
 d = SQL("--sql\nSELECT name FROM users WHERE EXISTS (SELECT 1 FROM orders o WHERE users.id NOT IN (SELECT user_id FROM orders))")
 # error: [nullable-not-in] "`NOT IN` a list holding NULL is never true: drop the NULL"
 e = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (1, (NULL))")
+# error: [nullable-not-in] "`NOT IN` over a subquery column, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"
+f = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_id FROM orders)")
+```
+
+## Fix
+
+`--fix` rewrites a qualified `x NOT IN (SELECT y FROM ...)` into `NOT EXISTS`, keeping the
+subquery's `WHERE`. A left side the subquery could capture, an unqualified one or a
+subquery with `GROUP BY`, `DISTINCT`, `LIMIT` or a computed column is reported without a fix:
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT o.user_id FROM orders o WHERE o.total > 1)")
+b = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT user_id FROM orders)")
+c = SQL("--sql\nSELECT id FROM users WHERE users.id NOT IN (SELECT user_id FROM orders JOIN users ON users.id = orders.id)")
+d = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT DISTINCT user_id FROM orders)")
+e = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_id FROM orders)")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: a = SQL("--sql\nSELECT id FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE (o.total > 1) AND o.user_id = u.id)")
+# fixed: b = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT user_id FROM orders)")
+# fixed: c = SQL("--sql\nSELECT id FROM users WHERE users.id NOT IN (SELECT user_id FROM orders JOIN users ON users.id = orders.id)")
+# fixed: d = SQL("--sql\nSELECT id FROM users u WHERE u.id NOT IN (SELECT DISTINCT user_id FROM orders)")
+# fixed: e = SQL("--sql\nSELECT id FROM users u WHERE u.name NOT IN (SELECT 'x' || user_id FROM orders)")
 ```
 
 ## Not reported

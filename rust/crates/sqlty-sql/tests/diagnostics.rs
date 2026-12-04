@@ -296,6 +296,7 @@ const CASES: &[Case] = &[
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
+    ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("postgres", "INSERT INTO tags (order_id, label) VALUES ('a', 'x'), ('b', 'y'), ('1', 'z')", &["[rejected-query] `'a'` is not valid input for PostgreSQL `integer`"]),
     ("postgres", "INSERT INTO tags (order_id) VALUES ('1.5'), (1.5) LIMIT 2", &[]),
@@ -704,4 +705,29 @@ fn a_quoted_table_is_fixed_in_its_quotes_and_a_cte_is_suggested() {
         replaced("WITH recent AS (SELECT 1) SELECT 1 FROM recnt", "postgres");
     assert!(message.ends_with("did you mean `recent`?"), "{message}");
     assert_eq!(replacement.as_deref(), Some("recent"));
+}
+
+#[test]
+fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
+    let schema = schema("postgres");
+    let fixed = |sql: &str| {
+        let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
+        let found = &found[0];
+        let span = found.span.clone().expect("a span");
+        found
+            .replacement
+            .as_ref()
+            .map(|with| format!("{}{with}{}", &sql[..span.start], &sql[span.end..]))
+    };
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label = 'a')").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t WHERE (t.label = 'a') AND t.order_id = o.id)")
+    );
+    for unfixed in [
+        "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT 'x' || order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags UNION SELECT NULL)",
+    ] {
+        assert_eq!(fixed(unfixed), None, "{unfixed}");
+    }
 }

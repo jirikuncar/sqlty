@@ -2,7 +2,7 @@
 order: 177
 group: "query"
 severity: "warn"
-fixable: false
+fixable: true
 summary: "NOT IN over a subquery column or list that can hold NULL"
 origin: "SQL"
 ---
@@ -55,7 +55,8 @@ PostgreSQL returns no users, though user 2 has no orders.
 
 ## How to fix
 
-Use `NOT EXISTS`, which ignores NULLs:
+Use `NOT EXISTS`, which ignores NULLs. `sqlty check --fix` writes it for a qualified
+`x NOT IN (SELECT y FROM ...)` the subquery can't capture:
 
 ```sql
 SELECT id FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)
