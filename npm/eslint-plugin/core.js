@@ -13,7 +13,7 @@ export const OPTIONS = {
     schema: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
     migrationsDir: { type: "string" },
     dialect: { type: "string" },
-    driver: { enum: ["pg", "postgres"] },
+    driver: { enum: ["pg", "postgres", "mysql2", "better-sqlite3"] },
     rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
     enforceType: { enum: ["fix", "suggest"] },
     overrides: {
@@ -180,7 +180,8 @@ const AT = "2024-01-02T03:04:05.000Z";
 /**
  * What `driver` sends for the value `member` of a parameter of `sqlType`: `{ text }` as the
  * server reads it, `{ null: true }`, `{ error }` when the driver throws, `undefined` when it
- * is not judged (postgres.js 3.4 sends any value of a `boolean` parameter as `'t'` or `'f'`).
+ * is not judged (postgres.js 3.4 sends any value of a `boolean` parameter as `'t'` or `'f'`;
+ * only `null` is judged for `mysql2` and `better-sqlite3`).
  * A member is `{ string }`, `{ number }`, `{ bigint }`, `{ boolean }`,
  * `{ date: true }`, `{ null: true }` or `{ undefined: true }`.
  */
@@ -188,6 +189,7 @@ export function sent(member, sqlType, driver = "postgres") {
   const type = (sqlType ?? "").replace(/\(.*\)$/, "").trim();
   const [kind, value] = Object.entries(member)[0];
   if (kind === "null" || (kind === "undefined" && driver === "pg")) return { null: true };
+  if (driver !== "pg" && driver !== "postgres") return undefined;
   if (kind === "undefined") return { error: "is undefined, which postgres.js does not send" };
   if (driver === "postgres" && (type === "JSON" || type === "JSONB")) {
     if (kind === "bigint") return { error: `is ${value}n, which postgres.js cannot send as JSON` };
@@ -199,6 +201,7 @@ export function sent(member, sqlType, driver = "postgres") {
   return { text: kind === "date" ? AT : String(value) };
 }
 
+const DRIVERS = { mysql: "mysql2", sqlite: "better-sqlite3" };
 const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/g, '"$1"');
 
 /**
@@ -215,6 +218,7 @@ const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/
 export function check({ quasis, expressions, typeArguments, tag }, settings) {
   const { engine, schema, target = {} } = settings;
   const dialect = settings.dialect ?? "postgres";
+  const driver = settings.driver ?? DRIVERS[dialect] ?? "postgres";
   const { sql, range } = compose(quasis, expressions, dialect);
   const request = {
     op: "query",
@@ -222,7 +226,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     schema_key: schema?.key,
     dialect,
     config: settings.config ?? "",
-    typescript: { driver: settings.driver, types: settings.overrides },
+    typescript: { driver, types: settings.overrides },
     settings: settings.project,
   };
   let asked = request;
@@ -233,7 +237,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     answer = engine(asked);
   }
   if (answer.error) return { sql, error: answer.error, problems: [] };
-  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, asked, settings)].map((found) => {
+  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, asked, { ...settings, driver })].map((found) => {
     const [start, end] = range(found.start, found.end);
     const fix = found.fix.map((edit) => {
       const [from, to] = range(edit.start, edit.end);

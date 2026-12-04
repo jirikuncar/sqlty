@@ -165,7 +165,8 @@ fn postgres() -> String {
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
 ///   language; offsets into `sql`. With `schema_key`, `schema` is sent once, not per query.
-///   With `typescript` (`driver`, `pg` or `postgres`, and `types`, TypeScript types by
+///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
+///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
 ///   value.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
@@ -687,7 +688,11 @@ pub fn query(
     rules: &RuleConfig,
     asked: &Asked,
 ) -> Value {
-    let (typescript, values) = (asked.typescript.as_ref(), &asked.values);
+    let typescript = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
+        Some(Err(error)) => return json!({ "error": error }),
+        found => found.and_then(Result::ok),
+    };
+    let values = &asked.values;
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
     let parsed = parse(sql, routed);
@@ -769,7 +774,7 @@ pub fn query(
                 "nullable": nullable(column.nullability),
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
-            if let Some(typescript) = typescript {
+            if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.column(column, sql_type));
             }
             found
@@ -781,7 +786,7 @@ pub fn query(
                 "sql_type": param.sql_type,
                 "nullable": nullable(param.nullability),
             });
-            if let Some(typescript) = typescript {
+            if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
             found

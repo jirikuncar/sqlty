@@ -41,13 +41,14 @@ export type BreakingRequest = Source & { op: "breaking"; before: string };
  * Types one bare SQL query, for a host in any language: `schema` once with a `schema_key`,
  * then the key alone until the answer is `{ need: "schema" }`. A cached key keeps its schema,
  * so a new schema text needs a new key. With `typescript`, each column and parameter gets
- * the TypeScript type `driver` gives its value, `types` (by `table.column` or SQL type) first.
+ * the TypeScript type `driver` (the dialect's by default) gives its value, `types` (by
+ * `table.column` or SQL type) first. A `driver` of another dialect is an `error`.
  */
 export type QueryRequest = Omit<Source, "source"> & {
   op: "query";
   sql: string;
   schema_key?: string;
-  typescript?: { driver?: "pg" | "postgres"; types?: Record<string, string> };
+  typescript?: { driver?: "pg" | "postgres" | "mysql2" | "better-sqlite3"; types?: Record<string, string> };
   /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
   values?: ({ text: string } | { null: true })[][];
 };

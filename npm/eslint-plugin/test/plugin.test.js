@@ -87,3 +87,21 @@ test("a file reads the schema, dialect and rules of its database and overrides, 
   fs.writeFileSync(path.join(root, "sqlty.toml"), 'schema = ["db/a.sql", "db/gone.sql"]');
   await assert.rejects(lint("src/q.ts"), /Schema file not found: .*gone\.sql/);
 });
+
+test("the driver follows the dialect, and one of another dialect is a configuration error", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  const schema = path.join(dir, "schema.sql");
+  fs.writeFileSync(schema, "CREATE TABLE person (big BIGINT NOT NULL, active BOOLEAN NOT NULL, born DATETIME NOT NULL);");
+  const lint = async (options) => {
+    const eslint = new ESLint({
+      cwd: dir,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", { schema, ...options }] } },
+    });
+    const [result] = await eslint.lintText("sql`SELECT big, active, born FROM person`;", { filePath: path.join(dir, "q.ts") });
+    return result.messages.map(({ message }) => message);
+  };
+  assert.deepEqual(await lint({ dialect: "mysql" }), ["Query is missing its row type: { big: number; active: number; born: Date }"]);
+  assert.deepEqual(await lint({ dialect: "sqlite", driver: "better-sqlite3" }), ["Query is missing its row type: { big: number; active: number; born: string }"]);
+  await assert.rejects(lint({ dialect: "mysql", driver: "postgres" }), /sqlty: driver "postgres" does not fit dialect "mysql"; use "mysql2"/);
+});

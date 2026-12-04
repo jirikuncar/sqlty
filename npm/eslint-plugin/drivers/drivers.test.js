@@ -6,12 +6,16 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { Linter } from "eslint";
 import parser from "@typescript-eslint/parser";
+import Database from "better-sqlite3";
+import mysql from "mysql2/promise";
 import pg from "pg";
 import postgres from "postgres";
 import plugin from "../index.js";
 
 const dsn = process.env.SQLTY_PG_DSN;
 assert.ok(dsn, "SQLTY_PG_DSN names the PostgreSQL server the drivers run against");
+const mysqlDsn = process.env.SQLTY_MYSQL_DSN;
+assert.ok(mysqlDsn, "SQLTY_MYSQL_DSN names the MySQL server mysql2 runs against");
 
 const fixtures = fileURLToPath(new URL("../test/fixtures/", import.meta.url));
 const schemaFile = join(mkdtempSync(join(tmpdir(), "sqlty-drivers-")), "schema.sql");
@@ -203,5 +207,82 @@ export const partial = (on: boolean) => sql\`SELECT id FROM ${table} WHERE id IS
     await teardown.connect();
     await teardown.query("DROP SCHEMA eslint_fragments CASCADE");
     await teardown.end();
+  }
+});
+
+/** The row type the plugin writes for `query` in `dialect`, by column, as TypeScript text. */
+function rowTypes(dialect, schema, query) {
+  const dir = mkdtempSync(join(tmpdir(), "sqlty-rows-"));
+  const file = join(dir, "schema.sql");
+  writeFileSync(file, schema);
+  try {
+    const [found] = new Linter().verify(
+      `declare const sql: any;\nsql\`${query}\`;`,
+      { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", { schema: file, dialect }] } },
+      fixtures + "file.ts",
+    );
+    const members = /^Query is missing its row type: \{ (.*) \}$/.exec(found.message)[1].split(/; (?=\w+: )/);
+    return Object.fromEntries(members.map((member) => /^(\w+): (.*)$/.exec(member).slice(1)));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+
+/** Whether `value` is one of the TypeScript type `type`, a union of the types the plugin writes. */
+function holds(value, type) {
+  return type.split(" | ").some((member) => {
+    if (member === "unknown") return true;
+    if (member === "null") return value === null;
+    if (member === "Date" || member === "Buffer") return value instanceof globalThis[member];
+    if (/^'.*'$/.test(member)) return value === member.slice(1, -1);
+    if (/^\{.*\}$/.test(member)) return typeof value === "object" && value !== null && !Array.isArray(value);
+    return typeof value === member;
+  });
+}
+
+function mismatches(types, rows) {
+  return rows.flatMap((row) => Object.entries(row).filter(([name, value]) => !holds(value, types[name])).map(([name, value]) => `${name}: ${String(value)} is not ${types[name]}`));
+}
+
+test("the row types the plugin writes for mysql2 and better-sqlite3 hold the values they return", async () => {
+  const mysqlSchema = `CREATE TABLE person (
+  id INT AUTO_INCREMENT PRIMARY KEY, first_name VARCHAR(100) NOT NULL, is_active TINYINT(1) NOT NULL,
+  balance DECIMAL(10, 2), big BIGINT, small SMALLINT UNSIGNED, score DOUBLE, born DATETIME, day DATE,
+  at TIMESTAMP NULL, t TIME, y YEAR, kind ENUM('a', 'b') NOT NULL, tags SET('x', 'y'), doc JSON,
+  raw BLOB, bits BIT(3), ok BOOLEAN, notes TEXT
+);`;
+  const mysqlQuery = "SELECT id, first_name, is_active, balance, big, small, score, born, day, at, t, y, kind, tags, doc, raw, bits, ok, notes, JSON_OBJECT('n', id) AS o, COUNT(*) OVER () AS total FROM person";
+  const connection = await mysql.createConnection(mysqlDsn);
+  try {
+    await connection.query("DROP TABLE IF EXISTS person");
+    await connection.query(mysqlSchema);
+    await connection.query(`INSERT INTO person VALUES
+      (DEFAULT, 'Ada', 1, 1.50, 9007199254740993, 7, 1.5, '2024-01-02 03:04:05', '2024-01-02', '2024-01-02 03:04:05', '03:04:05', 2024, 'a', 'x,y', '{"a": 1}', x'01', b'101', TRUE, 'note'),
+      (DEFAULT, 'Bob', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'b', NULL, NULL, NULL, NULL, NULL, NULL)`);
+    const types = rowTypes("mysql", mysqlSchema, mysqlQuery);
+    assert.deepEqual(mismatches(types, (await connection.query(mysqlQuery))[0]), []);
+    assert.deepEqual(mismatches(types, (await connection.execute(mysqlQuery))[0]), []);
+  } finally {
+    await connection.query("DROP TABLE IF EXISTS person");
+    await connection.end();
+  }
+
+  const sqliteSchema = `CREATE TABLE person (
+  id INTEGER PRIMARY KEY, first_name TEXT NOT NULL, age INTEGER, score REAL, active BOOLEAN NOT NULL,
+  born DATETIME, day DATE, balance DECIMAL(10, 2), raw BLOB, code VARCHAR(10), doc JSON, big BIGINT
+);`;
+  const sqliteQuery = "SELECT id, first_name, age, score, active, born, day, balance, raw, code, doc, big, json_object('n', id) AS o, COUNT(*) OVER () AS total FROM person";
+  const dir = mkdtempSync(join(tmpdir(), "sqlty-sqlite-"));
+  const db = new Database(join(dir, "probe.db"));
+  try {
+    db.exec(sqliteSchema);
+    db.exec(`INSERT INTO person VALUES
+      (1, 'Ada', 36, 1.5, TRUE, '2024-01-02 03:04:05', '2024-01-02', 1.5, x'01', 'c', '{"a": 1}', 9007199254740993),
+      (2, 'Bob', NULL, NULL, FALSE, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`);
+    const types = rowTypes("sqlite", sqliteSchema, sqliteQuery);
+    assert.deepEqual(mismatches(types, db.prepare(sqliteQuery).all()), []);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true });
   }
 });

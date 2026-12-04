@@ -40,8 +40,8 @@ export default [
 |--------|-|
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
-| `dialect` | `postgres` (default) |
-| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)): what JavaScript type each SQL type arrives as |
+| `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect sqlty knows, such as `duckdb`, gets the PostgreSQL row types |
+| `driver` | what JavaScript type each SQL type arrives as: `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/), default) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3), default) for `sqlite`; one of another dialect is a configuration error |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
 | `overrides.types` | TypeScript type per SQL type or `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
@@ -67,5 +67,8 @@ The drivers differ: `bigint` and `numeric` are strings in both, `interval` is an
 node-postgres and a string in postgres.js, `numeric[]` is `number[]` in node-postgres and
 `string[]` in postgres.js, and node-postgres leaves arrays of types it does not register (an
 enum's) as their literal text. An enum column is the union of its values, such as
-`'dog' | 'cat'`, as is a `text` column a `CHECK (col IN (...))` limits. JSON the query builds, such as
+`'dog' | 'cat'`, as is a `text` column a `CHECK (col IN (...))` limits. mysql2 returns every
+integer, `BIGINT` too, as a `number`, `TINYINT(1)` included, and `DECIMAL` as a `string`;
+better-sqlite3 returns what SQLite stores, so a `BOOLEAN` is a `number`, a `DATETIME` a
+`string` and JSON its text. JSON the query builds, such as
 `json_build_object('id', id, 'at', created_at)`, is its shape: `{ id: number; at: string }`.

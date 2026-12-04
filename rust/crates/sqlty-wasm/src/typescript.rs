@@ -1,28 +1,61 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use sqlty_sql::analyzer::{Column, Nullability};
+use sqlty_sql::analyzer::{Column, Nullability, SqlDialect};
 use sqlty_sql::json::{JsonShape, JsonValue};
 
 const INTERVAL: &str = "import(\"postgres-interval\").IPostgresInterval";
 pub(crate) const COLUMN: &str = "\u{0}typescript:";
 
 /// The TypeScript types a JavaScript driver gives the values of a row, and the ones a project
-/// sets: a key with a dot is `table.column`, any other a SQL type name.
+/// sets: a key with a dot is `table.column`, any other a SQL type name. The driver follows the
+/// dialect unless set.
 #[derive(Default, Deserialize)]
 pub struct TypeScript {
     #[serde(default)]
-    driver: Driver,
+    driver: Option<Driver>,
     #[serde(default)]
     types: BTreeMap<String, String>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum Driver {
     Pg,
-    #[default]
     Postgres,
+    Mysql2,
+    BetterSqlite3,
+}
+
+impl Driver {
+    fn of(dialect: &str) -> Self {
+        match dialect.parse() {
+            Ok(SqlDialect::MySql) => Self::Mysql2,
+            Ok(SqlDialect::Sqlite) => Self::BetterSqlite3,
+            _ => Self::Postgres,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Pg => "pg",
+            Self::Postgres => "postgres",
+            Self::Mysql2 => "mysql2",
+            Self::BetterSqlite3 => "better-sqlite3",
+        }
+    }
+
+    fn family(self) -> Self {
+        match self {
+            Self::Pg => Self::Postgres,
+            other => other,
+        }
+    }
+}
+
+pub(crate) struct Types<'t> {
+    driver: Driver,
+    types: &'t BTreeMap<String, String>,
 }
 
 impl TypeScript {
@@ -33,12 +66,30 @@ impl TypeScript {
             .map(|(key, ts)| (key.clone(), format!("{COLUMN}{ts}")))
     }
 
+    pub(crate) fn for_dialect(&self, dialect: &str) -> Result<Types<'_>, String> {
+        let fits = Driver::of(dialect);
+        let driver = self.driver.unwrap_or(fits);
+        if driver.family() != fits {
+            return Err(format!(
+                "driver {:?} does not fit dialect {dialect:?}; use {:?}",
+                driver.name(),
+                fits.name()
+            ));
+        }
+        Ok(Types {
+            driver,
+            types: &self.types,
+        })
+    }
+}
+
+impl Types<'_> {
     pub(crate) fn column(&self, column: &Column, sql: Option<&str>) -> String {
         let python = column.python_type.as_deref();
         let json = column
             .json
             .as_ref()
-            .filter(|shape| **shape != JsonShape::Any);
+            .filter(|shape| **shape != JsonShape::Any && self.driver != Driver::BetterSqlite3);
         let ts = match (python.and_then(|python| python.strip_prefix(COLUMN)), json) {
             (Some(ts), _) => ts.to_string(),
             (None, Some(shape)) if !sql.is_some_and(|sql| self.types.contains_key(sql)) => {
@@ -74,14 +125,22 @@ impl TypeScript {
         if let Some(ts) = self.types.get(inner) {
             return format!("{}[]", wrap(ts.clone()));
         }
-        match (&self.driver, self.array(inner)) {
+        match (self.driver, self.array(inner)) {
             (_, Some(ts)) => format!("{}[]", wrap(narrowed(ts, item))),
-            (Driver::Postgres, None) => format!("{}[]", wrap(narrowed("string", item))),
             (Driver::Pg, None) => "string".to_string(),
+            (_, None) => format!("{}[]", wrap(narrowed("string", item))),
         }
     }
 
     fn scalar(&self, name: &str) -> Option<&'static str> {
+        match self.driver {
+            Driver::Pg | Driver::Postgres => self.postgres(name),
+            Driver::Mysql2 => mysql2(name),
+            Driver::BetterSqlite3 => Some(better_sqlite3(name)),
+        }
+    }
+
+    fn postgres(&self, name: &str) -> Option<&'static str> {
         Some(match name {
             "SMALLINT" | "INT" | "INTEGER" | "SERIAL" | "SMALLSERIAL" | "OID" | "REAL"
             | "FLOAT" | "DOUBLE" => "number",
@@ -89,13 +148,13 @@ impl TypeScript {
             "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => "Date",
             "BYTEA" | "VARBINARY" => "Buffer",
             "JSON" | "JSONB" => "unknown",
-            "INTERVAL" if matches!(self.driver, Driver::Pg) => INTERVAL,
+            "INTERVAL" if self.driver == Driver::Pg => INTERVAL,
             _ => return None,
         })
     }
 
     fn array(&self, name: &str) -> Option<&'static str> {
-        if matches!(self.driver, Driver::Postgres) {
+        if self.driver != Driver::Pg {
             return self.scalar(name);
         }
         Some(match name {
@@ -104,6 +163,34 @@ impl TypeScript {
             | "UUID" | "MONEY" | "TIME" | "TIMETZ" | "NUMRANGE" => "string",
             _ => return self.scalar(name),
         })
+    }
+}
+
+fn mysql2(name: &str) -> Option<&'static str> {
+    Some(match name.strip_prefix('U').unwrap_or(name) {
+        "TINYINT" | "SMALLINT" | "MEDIUMINT" | "INT" | "BIGINT" | "YEAR" | "FLOAT" | "DOUBLE"
+        | "BOOLEAN" => "number",
+        "DATE" | "DATETIME" | "TIMESTAMP" | "TIMESTAMPTZ" => "Date",
+        "BLOB" | "BINARY" | "VARBINARY" | "BIT" => "Buffer",
+        "JSON" | "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT"
+        | "MULTILINESTRING" | "MULTIPOLYGON" | "GEOMETRYCOLLECTION" => "unknown",
+        _ => return None,
+    })
+}
+
+fn better_sqlite3(name: &str) -> &'static str {
+    match name {
+        "" => "unknown",
+        _ if name.contains("INT") => "number",
+        _ if ["CHAR", "CLOB", "TEXT"]
+            .iter()
+            .any(|text| name.contains(text)) =>
+        {
+            "string"
+        }
+        _ if name.contains("BLOB") || name.contains("BINARY") => "Buffer",
+        "REAL" | "FLOAT" | "DOUBLE" | "DECIMAL" | "NUMERIC" | "BOOLEAN" => "number",
+        _ => "string",
     }
 }
 
