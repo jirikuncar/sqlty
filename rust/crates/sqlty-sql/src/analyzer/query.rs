@@ -81,15 +81,20 @@ pub(super) struct TypedCte {
     carried: Option<Carried>,
 }
 
+thread_local! {
+    static BLANK: (Rc<Scope>, Rc<[String]>, Rc<Numbers>) = Default::default();
+}
+
 impl<'a> Analyzer<'a> {
     pub(super) fn new(schema: &'a SchemaData, dialect: SqlDialect) -> Self {
+        let (outer, merged, numbers) = BLANK.with(Clone::clone);
         Analyzer {
             schema: Rc::new(Lookup::new(schema)),
             dialect,
             virtuals: Virtuals::default(),
             diag: Diagnostics::default(),
-            outer: Rc::default(),
-            merged: Rc::default(),
+            outer,
+            merged,
             facts: Facts::default(),
             explain: None,
             source: None,
@@ -97,7 +102,7 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
-            numbers: Rc::default(),
+            numbers,
             memo: None,
         }
     }

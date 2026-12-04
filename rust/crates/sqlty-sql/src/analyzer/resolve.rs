@@ -501,7 +501,7 @@ impl<'a> Analyzer<'a> {
         if self.dialect != SqlDialect::Postgres || ident.quote_style.is_some() {
             return None;
         }
-        let name = fold(ident, self.dialect);
+        let name = folded(ident, self.dialect);
         let key = scope.find(&name)?.table.named()?;
         self.schema.table(key).map(|_| key)
     }
@@ -522,7 +522,7 @@ impl<'a> Analyzer<'a> {
             return typed;
         };
         let sql = typed.sql.clone();
-        Typed::of_values(crate::values::intersect(known, allowed), sql).unwrap_or(typed)
+        Typed::of_values(crate::values::intersect(known, allowed).into(), sql).unwrap_or(typed)
     }
 
     fn check_ambiguous(&self, ident: &Ident, scope: &Scope) {
@@ -577,7 +577,7 @@ impl<'a> Analyzer<'a> {
             return;
         };
         let qualifier = qualifiers.last().map(|part| part.value.to_lowercase());
-        let name = fold(column, self.dialect);
+        let name = folded(column, self.dialect);
         let unqualified = qualifier.is_none();
         let all: Vec<&Source> = sources(scope, &self.outer).collect();
         if unqualified && column.quote_style == Some('"') && self.dialect != SqlDialect::Postgres {

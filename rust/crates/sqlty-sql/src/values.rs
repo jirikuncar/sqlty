@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{BinaryOperator, CastKind, Expr, Ident, Value as SqlValue, ValueWithSpan};
@@ -20,18 +22,25 @@ pub(crate) fn render(values: &[Value]) -> Option<String> {
     {
         return None;
     }
-    let items: Vec<String> = values
-        .iter()
-        .map(|value| match value {
-            Value::Str(text) => quote(text),
-            Value::Int(number) => number.to_string(),
-        })
-        .collect();
-    Some(format!("{PREFIX}{}]", items.join(", ")))
+    let mut out = String::with_capacity(64);
+    out.push_str(PREFIX);
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            out.push_str(", ");
+        }
+        match value {
+            Value::Str(text) => quote(&mut out, text),
+            Value::Int(number) => {
+                let _ = write!(out, "{number}");
+            }
+        }
+    }
+    out.push(']');
+    Some(out)
 }
 
-fn quote(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
+fn quote(out: &mut String, text: &str) {
+    out.reserve(text.len() + 2);
     out.push('\'');
     for ch in text.chars() {
         match ch {
@@ -40,12 +49,13 @@ fn quote(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32 & 0xff)),
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02x}", c as u32 & 0xff);
+            }
             c => out.push(c),
         }
     }
     out.push('\'');
-    out
 }
 
 pub(crate) fn parse(python_type: &str) -> Option<Vec<Value>> {

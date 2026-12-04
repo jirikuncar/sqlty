@@ -9,7 +9,7 @@ use crate::values::Value;
 
 pub(super) type Matched = (String, Vec<(String, String)>);
 
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Facts {
     null_extended: Rc<Vec<String>>,
     pub(super) non_null: Rc<FxHashMap<String, FxHashSet<String>>>,
@@ -24,6 +24,30 @@ pub(super) struct Facts {
     pub(super) values: Rc<Vec<ColumnValues>>,
     pub(super) null: Rc<Vec<(String, String)>>,
     pub(super) cases: Rc<Vec<Learned>>,
+}
+
+thread_local! {
+    static NO_FACTS: Facts = Facts {
+        null_extended: Rc::default(),
+        non_null: Rc::default(),
+        present: Rc::default(),
+        matched: Rc::default(),
+        non_null_exprs: Rc::default(),
+        grouped: false,
+        one_group: false,
+        lockstep: false,
+        rolled_up: Rc::default(),
+        rolled_up_exprs: Rc::default(),
+        values: Rc::default(),
+        null: Rc::default(),
+        cases: Rc::default(),
+    };
+}
+
+impl Default for Facts {
+    fn default() -> Self {
+        NO_FACTS.with(Facts::clone)
+    }
 }
 
 impl Facts {

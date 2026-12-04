@@ -411,13 +411,37 @@ pub(super) fn resolve(reference: &str, scope: &Scope) -> Table {
         .map_or(Table::Named(reference), |source| source.table.clone())
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct Virtuals {
     tables: Rc<HashMap<String, Rc<[Column]>>>,
     names: Rc<HashMap<String, Rc<NameIndex>>>,
     keys: Rc<HashMap<String, Vec<String>>>,
     tenancy: Rc<HashMap<String, Rc<Carried>>>,
     pub(super) memo: SubqueryMemo,
+}
+
+type VirtualMaps = (
+    Rc<HashMap<String, Rc<[Column]>>>,
+    Rc<HashMap<String, Rc<NameIndex>>>,
+    Rc<HashMap<String, Vec<String>>>,
+    Rc<HashMap<String, Rc<Carried>>>,
+);
+
+thread_local! {
+    static NO_VIRTUALS: VirtualMaps = VirtualMaps::default();
+}
+
+impl Default for Virtuals {
+    fn default() -> Self {
+        let (tables, names, keys, tenancy) = NO_VIRTUALS.with(VirtualMaps::clone);
+        Virtuals {
+            tables,
+            names,
+            keys,
+            tenancy,
+            memo: SubqueryMemo::default(),
+        }
+    }
 }
 
 impl Virtuals {

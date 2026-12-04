@@ -41,12 +41,12 @@ impl Typed {
         }
     }
 
-    pub(super) fn of_values(set: Vec<Value>, sql: Option<Rc<str>>) -> Option<Self> {
+    pub(super) fn of_values(set: Arc<[Value]>, sql: Option<Rc<str>>) -> Option<Self> {
         let python = values::render(&set)?;
         Some(Typed {
             python: Some(Rc::from(python)),
             sql,
-            values: Some(set.into()),
+            values: Some(set),
         })
     }
 

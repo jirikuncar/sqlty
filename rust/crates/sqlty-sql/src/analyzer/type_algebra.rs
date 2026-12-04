@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use sqlparser::ast::{BinaryOperator, Expr};
 
@@ -11,7 +12,7 @@ use super::typed::Typed;
 use super::DECIMAL;
 
 pub(super) fn constant(value: Lit) -> Typed {
-    Typed::of_values(vec![value], None).unwrap_or(Typed::UNKNOWN)
+    Typed::of_values(Arc::new([value]), None).unwrap_or(Typed::UNKNOWN)
 }
 
 pub(super) fn value_set(typed: &Typed) -> Option<Vec<Lit>> {
@@ -57,7 +58,7 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
         let all = values::union(a, b);
         let enum_type = plain.python.is_none() && plain.sql.is_some();
         if enum_type || all.len() <= values::MAX_VALUES {
-            if let Some(typed) = Typed::of_values(all, plain.sql.clone()) {
+            if let Some(typed) = Typed::of_values(all.into(), plain.sql.clone()) {
                 return Some(Some(typed));
             }
         }
