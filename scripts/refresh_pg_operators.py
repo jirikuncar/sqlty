@@ -41,7 +41,18 @@ VALUES = [
 OPERATORS = ["=", "<", "+", "-", "*", "/"]
 LITERALS = [
     (value, text)
-    for value in ["1::INT", "1::BIGINT", "TRUE", "GEN_RANDOM_UUID()", "CURRENT_DATE", "1::NUMERIC"]
+    for value in [
+        "1::INT",
+        "1::BIGINT",
+        "TRUE",
+        "GEN_RANDOM_UUID()",
+        "CURRENT_DATE",
+        "1::NUMERIC",
+        "LOCALTIME",
+        "LOCALTIMESTAMP",
+        "NOW()",
+        "'1 day'::INTERVAL",
+    ]
     for text in [
         "1",
         " +2 ",
@@ -56,6 +67,21 @@ LITERALS = [
         "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
         "{a0eebc999c0b4ef8bb6d6bb9bd380a11}",
         "abc",
+        "2026-02-28",
+        "2026-02-29",
+        "2026-13-45",
+        "2026-01-01 10:30:00",
+        "12:30",
+        "25:00",
+        "infinity",
+        "-infinity",
+        "epoch",
+        "now",
+        "today utc",
+        "yesterday-ish",
+        "allballs",
+        "1 day",
+        "P1D",
     ]
 ]
 
@@ -68,6 +94,8 @@ def queries() -> list[str]:
     ]
     found += [f"SELECT {value} = '{text}'" for value, text in LITERALS]
     found += [f"SELECT {value} IN ('{text}')" for value, text in LITERALS]
+    found += [f"SELECT {value} IN ('{text}', '{text}')" for value, text in LITERALS]
+    found += [f"SELECT {value} BETWEEN '{text}' AND '{text}'" for value, text in LITERALS]
     found += [
         f"SELECT {left} BETWEEN {right} AND {right}"
         for left, right in itertools.product(VALUES, repeat=2)

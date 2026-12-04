@@ -9,6 +9,7 @@ use super::sql_type::type_base;
 use super::type_algebra::{is_arithmetic, numeric_rank, operand_type, python_kind};
 use super::typed::Typed;
 use crate::diagnostics::Rule;
+use crate::pg_input::rejected;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Category {
@@ -92,7 +93,7 @@ impl Visitor for UnknownFinder<'_> {
     }
 }
 
-fn untyped_string(expr: &Expr) -> Option<&str> {
+pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Nested(inner) => untyped_string(inner),
         Expr::Value(value) => match &value.value {
@@ -100,40 +101,6 @@ fn untyped_string(expr: &Expr) -> Option<&str> {
             _ => None,
         },
         _ => None,
-    }
-}
-
-fn parses_as(sql: &str, text: &str) -> bool {
-    let text = text.trim();
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    match sql {
-        "SMALLINT" | "INT" | "BIGINT" => {
-            unsigned.bytes().any(|b| b.is_ascii_digit())
-                && unsigned
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        }
-        "DECIMAL" | "NUMERIC" | "REAL" | "FLOAT" | "DOUBLE" => {
-            let word = unsigned.to_ascii_lowercase();
-            matches!(word.as_str(), "nan" | "inf" | "infinity")
-                || unsigned.bytes().any(|b| b.is_ascii_digit())
-                    && unsigned.bytes().all(|b| {
-                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'+' | b'-')
-                    })
-        }
-        "BOOLEAN" => {
-            let word = text.to_ascii_lowercase();
-            !word.is_empty()
-                && ["true", "false", "yes", "no", "on", "off", "1", "0"]
-                    .iter()
-                    .any(|full| full.starts_with(&word))
-        }
-        "UUID" => {
-            let hex = text.trim_start_matches('{').trim_end_matches('}');
-            hex.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-                && hex.bytes().filter(u8::is_ascii_hexdigit).count() == 32
-        }
-        _ => true,
     }
 }
 
@@ -153,13 +120,10 @@ impl Analyzer<'_> {
         }
         let (l, r) = (type_name(left.1), type_name(right.1));
         for (sql, (other, _)) in [(l, right), (r, left)] {
-            let (Some(sql), Some(text)) = (sql.map(type_base), untyped_string(other)) else {
-                continue;
-            };
-            if !parses_as(sql, text) {
-                let message = format!("`'{text}'` is not valid input for type {sql}");
-                self.diag.record(Rule::RejectedQuery, message);
-                return;
+            if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
+                if self.check_input(sql, text) {
+                    return;
+                }
             }
         }
         let (Some(l), Some(r)) = (l, r) else {
@@ -172,6 +136,16 @@ impl Analyzer<'_> {
             let message = format!("operator does not exist: {l} {op} {r}");
             self.diag.record(Rule::RejectedQuery, message);
         }
+    }
+
+    pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
+        let Some(name) = rejected(sql, text).filter(|_| self.dialect == SqlDialect::Postgres)
+        else {
+            return false;
+        };
+        let message = format!("`'{text}'` is not valid input for PostgreSQL `{name}`");
+        self.diag.record(Rule::RejectedQuery, message);
+        true
     }
 
     pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope) {
@@ -195,7 +169,8 @@ impl Analyzer<'_> {
                 target: InTarget::List(list),
                 ..
             } => {
-                let common = list.len() > 1;
+                let common =
+                    list.len() > 1 && !list.iter().all(|item| untyped_string(item).is_some());
                 for item in list {
                     if !(common
                         && (untyped_string(expr).is_some() || untyped_string(item).is_some()))

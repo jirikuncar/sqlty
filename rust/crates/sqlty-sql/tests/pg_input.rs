@@ -1,7 +1,7 @@
 //! Text PostgreSQL rejects for a type, as `tests/test_driver_values.py` checks it against a
 //! server: every rejected case here is one the server rejects too.
 
-use sqlty_python::input::rejected;
+use sqlty_sql::pg_input::rejected;
 
 #[test]
 fn accepted() {
@@ -94,7 +94,15 @@ fn accepted() {
                 "2026-11-26X",
             ],
         ),
-        ("TIMESTAMPTZ", &["-infinity", "2026-11-26 07:00 UTC"]),
+        (
+            "TIMESTAMPTZ",
+            &[
+                "-infinity",
+                "2026-11-26 07:00 UTC",
+                "today utc",
+                "today America/Port-au-Prince",
+            ],
+        ),
         (
             "INTERVAL",
             &["1 day 2 hours ago", "PT", ".", "infinity", "@ 1 minute"],
@@ -174,6 +182,10 @@ fn rejected_texts() {
                 "2026-02-29",
                 "2026-13-01",
                 "2026-04-31",
+                "yesterday-ish",
+                "today-utc",
+                "today.",
+                "infinity/",
             ],
         ),
         (
