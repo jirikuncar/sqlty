@@ -11,7 +11,7 @@ use sqlparser::tokenizer::{Location, Span};
 
 use crate::diagnostics::Rule;
 use crate::diagnostics::{Diagnostics, NameDiagnostic};
-use crate::highlight::{Highlight, Offsets};
+use crate::highlight::Highlight;
 use crate::placeholders::{self, Rewritten, Styles};
 
 use super::context::{Analyzer, Memo, Numbers, Resolved};
@@ -24,6 +24,7 @@ use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
 };
 use super::star_expand::statement_stars;
+use super::text_names::Offsets;
 use super::views::{empty, view_columns};
 use super::{Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nullability};

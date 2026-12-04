@@ -130,6 +130,41 @@ pub(super) fn line_starts(source: &str) -> Vec<usize> {
         .collect()
 }
 
+pub(crate) struct Offsets<'s> {
+    sql: &'s str,
+    lines: Vec<usize>,
+    line: usize,
+    column: usize,
+    at: usize,
+}
+
+impl<'s> Offsets<'s> {
+    pub(crate) fn new(sql: &'s str) -> Self {
+        Offsets {
+            sql,
+            lines: line_starts(sql),
+            line: 0,
+            column: 0,
+            at: 0,
+        }
+    }
+
+    pub(crate) fn offset(&mut self, location: Location) -> Option<usize> {
+        let line = usize::try_from(location.line).ok()?.checked_sub(1)?;
+        let column = usize::try_from(location.column).ok()?.checked_sub(1)?;
+        let start = *self.lines.get(line)?;
+        if line != self.line || column < self.column {
+            (self.line, self.column, self.at) = (line, 0, start);
+        }
+        let Some((ahead, _)) = self.sql[self.at..].char_indices().nth(column - self.column) else {
+            return Some(self.sql.len());
+        };
+        self.column = column;
+        self.at += ahead;
+        Some(self.at)
+    }
+}
+
 fn is_word(token: &Token, words: &[&str]) -> bool {
     matches!(token, Token::Word(word) if word.quote_style.is_none()
         && words.iter().any(|w| word.value.eq_ignore_ascii_case(w)))
