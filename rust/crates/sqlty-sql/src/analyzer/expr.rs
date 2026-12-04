@@ -10,8 +10,8 @@ use sqlparser::tokenizer::Span;
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{arg_list, extract_type, positional_args, Returns};
-use super::inference::{extension_name, function_rules, FunctionType};
+use super::functions::{arg_list, extract_type, positional_args};
+use super::inference::{extension_name, function_rules, FunctionType, Returns};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::sources::Scope;

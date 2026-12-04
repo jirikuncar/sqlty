@@ -8,7 +8,7 @@ use sqlparser::ast::{
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule};
+use super::inference::{function_rules, operand, FunctionRule, Returns};
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
     common_of, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type, strip,
@@ -16,33 +16,6 @@ use super::type_algebra::{
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Returns {
-    Void,
-    Arg(usize),
-    Same(usize),
-    Elem(usize),
-    ArrayOf(usize),
-    FirstKnown,
-    Branches(usize),
-    StrToDate(usize),
-    DatePart(usize),
-    Bound,
-    Mean,
-    Real,
-    Scaled,
-    Trunc(usize),
-    DateAdd,
-    TimestampAdd,
-    Integral,
-    AtZone(usize),
-    Series,
-    Text(usize),
-    Random,
-    Range(usize),
-    Multirange(usize),
-}
 
 use Returns::{Arg, Elem};
 
