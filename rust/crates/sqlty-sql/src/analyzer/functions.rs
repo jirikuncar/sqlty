@@ -7,7 +7,7 @@ use sqlparser::ast::{
 
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule};
+use super::inference::{function_rules, operand, FunctionRule, Returns};
 use super::query::Analyzer;
 use super::scope::{resolve, Scope};
 use super::type_algebra::{
@@ -16,33 +16,6 @@ use super::type_algebra::{
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Returns {
-    Void,
-    Arg(usize),
-    Same(usize),
-    Elem(usize),
-    ArrayOf(usize),
-    FirstKnown,
-    Branches(usize),
-    StrToDate(usize),
-    DatePart(usize),
-    Bound,
-    Mean,
-    Real,
-    Scaled,
-    Trunc(usize),
-    DateAdd,
-    TimestampAdd,
-    Integral,
-    AtZone(usize),
-    Series,
-    Text(usize),
-    Random,
-    Range(usize),
-    Multirange(usize),
-}
 
 use Returns::{Arg, Elem};
 

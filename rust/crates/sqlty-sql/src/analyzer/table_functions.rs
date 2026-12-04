@@ -8,8 +8,9 @@ use crate::catalog::FunctionReturn;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
-use super::functions::{arg_list, function_name, positional_args, Returns};
+use super::functions::{arg_list, function_name, positional_args};
 use super::grouping::is_aggregate_call;
+use super::inference::Returns;
 use super::names::table_key;
 use super::pg_record_functions::record_columns;
 
