@@ -371,3 +371,58 @@ fn mysql_markers_are_found_past_comments_and_prefixed_strings() {
         .collect();
     assert_eq!(spans, ["u\"--sql\\nSELECT 1\"", "\"--sql\\nSELECT 2\""]);
 }
+
+#[test]
+fn the_row_type_is_the_first_type_argument_of_the_wrapper() {
+    let q = "\"--sql\\nSELECT 1::INTEGER AS n\"";
+    for source in [
+        format!("q = SQL[tuple[str]]({q})\n"),
+        format!("q = SQL[\n    tuple[str],\n]({q})\n"),
+        format!("q = SQL[tuple[str], tuple[int, str]]({q})\n"),
+    ] {
+        let diags = check_pg(&source);
+        let narrow = of_rule(&diags, Rule::NarrowType);
+        assert_eq!(&source[narrow[0].span.clone()], "tuple[str]", "{source}");
+        assert_eq!(
+            narrow[0].message,
+            "SQL[tuple[str]] should be SQL[tuple[int]]"
+        );
+    }
+    let source = format!("b = SQL[B](SQL[C]({q}))\n");
+    let diags = check_pg(&source);
+    assert_eq!(
+        of_rule(&diags, Rule::UncheckedQuery)[0].span,
+        4..source.len() - 1
+    );
+}
+
+#[test]
+fn a_name_in_a_template_query_is_reported_on_the_whole_literal() {
+    let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
+        "CREATE TABLE users (id INTEGER);",
+        "postgres",
+    );
+    let check = |source: &str| {
+        let diags = check_source(
+            source,
+            "postgres",
+            Some(&schema),
+            &RuleConfig::default(),
+            None,
+            false,
+            &[],
+        );
+        of_rule(&diags, Rule::UnknownColumn)
+            .iter()
+            .map(|d| source[d.span.clone()].to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        check("q = SQLTemplate[tuple[int]](t\"--sql\\nSELECT nope FROM users\")\n"),
+        ["t\"--sql\\nSELECT nope FROM users\""]
+    );
+    assert_eq!(
+        check("q = SQL[tuple[int]](\"--sql\\nSELECT nope \" \"FROM users\")\n"),
+        ["nope"]
+    );
+}
