@@ -4,7 +4,7 @@ paths:
   - "tests/_mdtest/**"
   - "rust/mdtest/**"
   - "docs/**/*.md"
-  - "README.md"
+  - "python/README.md"
 ---
 
 # Markdown tests (mdtest)
@@ -12,7 +12,7 @@ paths:
 Every new feature, bug fix, or behavior change **must** have an mdtest. The
 format follows [ty's mdtest](https://github.com/astral-sh/ruff/blob/main/crates/ty_test/README.md);
 the plugin is `tests/_mdtest/`, and `mdtest_paths` in `pyproject.toml` lists
-the collected files: `tests/mdtest/` (specification), `docs/` and `README.md`
+the collected files: `tests/mdtest/` (specification), `docs/` and `python/README.md`
 (user docs, also the Zensical site; `docs/reference/rules/` has one page per lint rule, also
 printed by `sqlty rule NAME`). Every test runs through `sqlty.core`.
 

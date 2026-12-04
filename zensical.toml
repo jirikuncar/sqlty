@@ -239,13 +239,21 @@ the Codex, Cursor and Copilot steps are in \
   "motivation.md",
   "linting.md",
   "migration-safety.md",
+  "recipes/agents.md",
   "use-cases.md",
   "faq.md",
 ]
 "Guide" = ["guide/*.md"]
 "Comparisons" = ["alternatives.md", "vs-*.md"]
 "Optional" = [
-  "recipes/*.md",
+  "recipes/alembic.md",
+  "recipes/ci.md",
+  "recipes/editors.md",
+  "recipes/embedding.md",
+  "recipes/eslint.md",
+  "recipes/go.md",
+  "recipes/migration.md",
+  "recipes/vscode.md",
   "reference/python-api.md",
   "reference/engine.md",
   "playground.md",
