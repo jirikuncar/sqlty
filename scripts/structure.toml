@@ -143,6 +143,7 @@ sqlty-python = [
     "project",
     "project/walk",
     ["project/route", "project/glob", "project/modules"],
+    "project/files",
     ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "imports", "chars", "config", "report", "input", "edit", "tagged"],
 ]
 
