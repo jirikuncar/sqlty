@@ -28,7 +28,13 @@ impl Analyzer<'_> {
                 return Ok(from_sql_type(typed, self.dialect));
             }
         }
-        let Some((rule, operands)) = self.binary_rule(left, op, right, scope)? else {
+        let (rule, operands) = self.binary_lookup(left, op, right, scope)?;
+        if rule.is_none_or(|rule| rule.result == RuleType::Unknown) && is_arithmetic(op) {
+            if let Some((l, r)) = &operands {
+                self.check_operands((left, l), op, (right, r));
+            }
+        }
+        let Some(rule) = rule else {
             return Ok(Typed::UNKNOWN);
         };
         let reads = !matches!(
@@ -139,9 +145,20 @@ impl Analyzer<'_> {
         right: &Expr,
         scope: &Scope,
     ) -> Inferred<Option<RuleMatch>> {
+        let (rule, operands) = self.binary_lookup(left, op, right, scope)?;
+        Ok(rule.map(|rule| (rule, operands)))
+    }
+
+    fn binary_lookup(
+        &self,
+        left: &Expr,
+        op: &BinaryOperator,
+        right: &Expr,
+        scope: &Scope,
+    ) -> Inferred<Lookup> {
         let rules = binary_rules(op);
         if rules.is_empty() {
-            return Ok(None);
+            return Ok((None, None));
         }
         let reads_left = rules.iter().any(BinaryRule::reads_left);
         let reads_right = rules.iter().any(BinaryRule::reads_right);
@@ -151,7 +168,7 @@ impl Analyzer<'_> {
             let found = rules
                 .iter()
                 .find(|rule| rule.applies(self.dialect, self.schema.extensions(), l, r));
-            return Ok(found.map(|rule| (rule, Some(typed.clone()))));
+            return Ok((found, Some(typed)));
         }
         let side = |read: bool, expr: &Expr| -> Inferred<Option<Typed>> {
             read.then(|| self.expr(expr, scope)).transpose()
@@ -164,11 +181,12 @@ impl Analyzer<'_> {
         let found = rules
             .iter()
             .find(|rule| rule.applies(self.dialect, self.schema.extensions(), l, r));
-        Ok(found.map(|rule| (rule, None)))
+        Ok((found, None))
     }
 }
 
 type RuleMatch = (&'static BinaryRule, Option<(Typed, Typed)>);
+type Lookup = (Option<&'static BinaryRule>, Option<(Typed, Typed)>);
 
 fn rule_operand(typed: &Typed) -> Option<Operand> {
     operand(typed.sql().or_else(|| rule_type(typed)))
