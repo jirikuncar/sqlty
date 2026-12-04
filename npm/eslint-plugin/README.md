@@ -53,8 +53,13 @@ dialect and rules when the options do not.
 A row type can be a type alias or interface of the same file, such as `sql<User[]>`; one
 imported from another file is not checked.
 
-Interpolations are parameters (`$1`, `$2`, ...). A template that interpolates another
-`sql` fragment or call is skipped. With type information (`parserOptions.projectService`),
+Interpolations are parameters (`$1`, `$2`, ...). A `sql` fragment interpolated into a query
+(directly, through a `const`, a `const` arrow function or a branch of `?:`), as in postgres.js
+[partial queries](https://github.com/porsager/postgres#partial-queries), is spliced in, and
+the query is checked once per combination of branches, up to 16; the fragment is not checked
+on its own. The row type is written when every combination has the same one. A template that
+interpolates a `sql(...)` helper, or a fragment whose SQL the file does not show (by type
+information, a `PendingQuery` or `Helper`), is skipped. With type information (`parserOptions.projectService`),
 a literal value, or a `const` bound to one, that the parameter rejects is reported, such as
 `"forty"` for an `integer` or `"lizard"` for an enum without that label.
 

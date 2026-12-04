@@ -95,7 +95,7 @@ function declaration(name, sourceCode) {
  * out, except the names in `kept`, comments blanked; `undefined` when it names a type this
  * file does not spell out, such as an import.
  */
-function expand(node, sourceCode, text, kept, seen = new Set()) {
+function expandType(node, sourceCode, text, kept, seen = new Set()) {
   if (node.type === "TSQualifiedName") return undefined;
   if (node.type === "TSTypeReference" && !node.typeArguments && node.typeName.type === "Identifier" && !kept.has(node.typeName.name)) {
     const declared = declaration(node.typeName, sourceCode);
@@ -105,7 +105,7 @@ function expand(node, sourceCode, text, kept, seen = new Set()) {
       const plain = declared.type === "TSInterfaceDeclaration" && !declared.extends?.length && !declared.typeParameters;
       if (!alias && !plain) return undefined;
       const body = alias ? declared.typeAnnotation : declared.body;
-      const inner = expand(body, sourceCode, text, kept, new Set(seen).add(declared));
+      const inner = expandType(body, sourceCode, text, kept, new Set(seen).add(declared));
       const grouped = node.parent.type === "TSArrayType" && /^TS(Union|Intersection)Type$/.test(body.type);
       return grouped && inner !== undefined ? `(${inner})` : inner;
     }
@@ -116,7 +116,7 @@ function expand(node, sourceCode, text, kept, seen = new Set()) {
   let written = "";
   let at = node.range[0];
   for (const child of children) {
-    const inner = expand(child, sourceCode, text, kept, seen);
+    const inner = expandType(child, sourceCode, text, kept, seen);
     if (inner === undefined) return undefined;
     written += text.slice(at, child.range[0]) + inner;
     at = child.range[1];
@@ -154,6 +154,23 @@ function constant(name, sourceCode) {
     const defs = scope.set.get(name.name)?.defs;
     if (defs) return defs.length === 1 && defs[0].type === "Variable" && defs[0].parent.kind === "const" ? defs[0] : undefined;
   }
+}
+
+const FRAGMENT_TYPES = new Set(["PendingQuery", "Helper", "Fragment"]);
+const MAX_VARIANTS = 16;
+
+/** Whether type information says `node` holds a postgres.js fragment or helper. */
+function fragmentTyped(node, sourceCode) {
+  const services = sourceCode.parserServices;
+  if (!services?.program) return false;
+  const type = services.program.getTypeChecker().getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node));
+  return (type.isUnion() ? type.types : [type]).some((member) => FRAGMENT_TYPES.has((member.aliasSymbol ?? member.getSymbol())?.getName()));
+}
+
+/** What the one `const` declaration of `name` binds it to. */
+function constInit(name, sourceCode) {
+  const bound = constant(name, sourceCode);
+  return bound && bound.node.id === bound.name ? bound.node.init : undefined;
 }
 
 /** The source of `sourceCode` with its comments as spaces, so offsets stay. */
@@ -194,8 +211,85 @@ const checkSql = {
       const name = tagName(node);
       return name && targets.find((target) => target.matches(name));
     };
-    const fragment = (node) =>
-      (node.type === "TaggedTemplateExpression" && targeted(node.tag)) || (node.type === "CallExpression" && targeted(node.callee));
+    const isTemplate = (node) => node?.type === "TaggedTemplateExpression" && targeted(node.tag);
+
+    /**
+     * The fragments `node` may be, each `{ tokens, choices }`: `{ text: true, raw, start }`
+     * texts and value expressions, and the branch each `?:` test it went through took. `[node]`
+     * alone for a value, `null` for a fragment whose SQL is not known.
+     */
+    const alternatives = (node, depth) => {
+      if (depth > 8) return null;
+      const value = [{ tokens: [node], choices: {} }];
+      const spliceable = (found) => (found?.some(({ tokens }) => tokens.some((token) => token.text)) ? found : found && value);
+      if (isTemplate(node)) return expand(node, depth + 1);
+      if (node.type === "ConditionalExpression") {
+        const test = sourceCode.getText(node.test);
+        const branch = (side, taken) =>
+          alternatives(side, depth + 1)?.flatMap(({ tokens, choices }) => (choices[test] === !taken ? [] : [{ tokens, choices: { ...choices, [test]: taken } }]));
+        const [yes, no] = [branch(node.consequent, true), branch(node.alternate, false)];
+        return yes && no && spliceable([...yes, ...no]);
+      }
+      if (node.type === "Identifier") {
+        const init = constInit(node, sourceCode);
+        if (init) return spliceable(alternatives(init, depth + 1));
+      }
+      if (node.type === "CallExpression") {
+        if (targeted(node.callee)) return null;
+        const init = node.callee.type === "Identifier" ? constInit(node.callee, sourceCode) : undefined;
+        if (init?.type === "ArrowFunctionExpression" && init.body.type !== "BlockStatement") return spliceable(alternatives(init.body, depth + 1));
+      }
+      return fragmentTyped(node, sourceCode) ? null : value;
+    };
+
+    /**
+     * The texts and values of `template` with each fragment it interpolates spliced in, one
+     * `{ tokens, choices }` per combination whose `?:` tests agree; `null` past `MAX_VARIANTS`
+     * or for a fragment whose SQL is not known.
+     */
+    const expand = (template, depth) => {
+      const { quasis, expressions } = template.quasi;
+      const piece = (i) => ({ text: true, raw: quasis[i].value.raw, start: quasis[i].range[0] + 1 });
+      let variants = [{ tokens: [piece(0)], choices: {} }];
+      for (const [i, expression] of expressions.entries()) {
+        const options = alternatives(expression, depth);
+        if (!options || variants.length * options.length > MAX_VARIANTS) return null;
+        variants = variants.flatMap((variant) =>
+          options
+            .filter(({ choices }) => Object.entries(choices).every(([test, taken]) => variant.choices[test] !== !taken))
+            .map((option) => ({ tokens: [...variant.tokens, ...option.tokens, piece(i + 1)], choices: { ...variant.choices, ...option.choices } })),
+        );
+      }
+      return variants;
+    };
+
+    /** Whether `node` is only ever spliced into another target template: directly, through `?:`, a `const` or a `const` arrow function. */
+    const spliced = (node, seen = new Set()) => {
+      const parent = node.parent;
+      if (seen.has(parent)) return false;
+      seen.add(parent);
+      if (parent.type === "ConditionalExpression" && parent.test !== node) return spliced(parent, seen);
+      if (parent.type === "TemplateLiteral") return isTemplate(parent.parent);
+      if ((parent.type === "CallExpression" && parent.callee === node) || (parent.type === "ArrowFunctionExpression" && parent.body === node)) return spliced(parent, seen);
+      if (parent.type !== "VariableDeclarator" || parent.init !== node || parent.id.type !== "Identifier" || parent.parent.kind !== "const") return false;
+      const uses = sourceCode.getDeclaredVariables(parent)[0]?.references.filter((reference) => !reference.init) ?? [];
+      return uses.length > 0 && uses.every(({ identifier }) => spliced(identifier, seen));
+    };
+
+    /** The template of `variant`, as `check` takes it: each run of texts one quasi's `pieces`. */
+    const templateOf = (variant) => {
+      const quasis = [{ pieces: [] }];
+      const expressions = [];
+      for (const token of variant.tokens) {
+        if (token.text) {
+          quasis.at(-1).pieces.push(token);
+          continue;
+        }
+        expressions.push({ start: token.range[0], end: token.range[1], members: judging && membersOf(token, sourceCode) });
+        quasis.push({ pieces: [] });
+      }
+      return { quasis, expressions };
+    };
     let schema;
     let project;
     let source;
@@ -203,7 +297,9 @@ const checkSql = {
     return {
       TaggedTemplateExpression(node) {
         const target = targeted(node.tag);
-        if (!target || node.quasi.expressions.some(fragment)) return;
+        if (!target || spliced(node)) return;
+        const variants = expand(node, 0);
+        if (!variants) return;
         if (!schema) {
           const found = projectOf(context.physicalFilename);
           project = found && {
@@ -213,21 +309,30 @@ const checkSql = {
           schema = schemaOf(options, context.cwd, project);
         }
         const written = node.typeArguments ?? node.typeParameters;
-        const template = {
-          quasis: node.quasi.quasis.map((element) => ({ raw: element.value.raw, start: element.range[0] + 1 })),
-          expressions: node.quasi.expressions.map((expression) => ({ start: expression.range[0], end: expression.range[1], members: judging && membersOf(expression, sourceCode) })),
-          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expand(written.params[0], sourceCode, (source ??= uncommented(sourceCode)), kept) },
+        const shared = {
+          typeArguments: written && { start: written.range[0], end: written.range[1], inner: expandType(written.params[0], sourceCode, (source ??= uncommented(sourceCode)), kept) },
           tag: { start: node.tag.range[0], end: node.tag.range[1] },
         };
-        const found = check(template, {
+        const checkSettings = {
           ...settings,
           dialect: settings.dialect ?? project?.settings.dialect,
           engine,
           schema,
           project: project?.settings,
           target: typed ? target : { ...target, skipTypeAnnotations: true },
-        });
-        if (found.error) throw new Error(`sqlty: ${found.error}`);
+        };
+        const checks = variants.map((variant) => check({ ...templateOf(variant), ...shared }, checkSettings));
+        const failed = checks.find((each) => each.error);
+        if (failed) throw new Error(`sqlty: ${failed.error}`);
+        const agreed = new Set(checks.map((each) => each.type)).size === 1;
+        const found = { type: agreed ? checks[0].type : undefined, problems: [] };
+        const seen = new Set();
+        for (const problem of checks.flatMap((each) => each.problems)) {
+          const id = `${problem.rule} ${problem.start} ${problem.end} ${problem.message}`;
+          if (seen.has(id) || (problem.rule === "row-type" && !agreed)) continue;
+          seen.add(id);
+          found.problems.push(problem);
+        }
         for (const problem of found.problems) {
           const loc = { start: sourceCode.getLocFromIndex(problem.start), end: sourceCode.getLocFromIndex(problem.end) };
           const fixes = problem.fix.map((edit) => (fixer) => fixer.replaceTextRange([edit.start, edit.end], edit.replacement));
