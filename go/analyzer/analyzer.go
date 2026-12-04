@@ -308,7 +308,9 @@ func checkQuery(s *scope, lit ast.Expr, sql string, r, p types.Type) {
 		}
 		return
 	}
+	rejected := false
 	for _, d := range q.Diagnostics {
+		rejected = rejected || d.Rule == "rejected-query"
 		reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
 	}
 	if q.ReturnsRows && q.Columns == nil {
@@ -317,7 +319,7 @@ func checkQuery(s *scope, lit ast.Expr, sql string, r, p types.Type) {
 	if _, generic := r.(*types.TypeParam); !generic {
 		checkRow(s, lit, q, r)
 	}
-	if _, generic := p.(*types.TypeParam); !generic {
+	if _, generic := p.(*types.TypeParam); !generic && !rejected {
 		checkParams(pass, lit, q, p)
 	}
 }
