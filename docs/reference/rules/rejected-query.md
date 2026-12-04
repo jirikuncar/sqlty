@@ -16,7 +16,7 @@ Default severity: **error**
 Reports a query the database rejects for a reason no other rule names: a
 `CASE`, `COALESCE`, `GREATEST` or `LEAST` whose results have no common type, a
 comparison, `IN`, `BETWEEN` or arithmetic operator with no operator for its operand types or
-a string literal that is not valid input for the type it is compared with, a
+a string literal that is not valid input for the type it is compared with or written to, a
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, and `EXTRACT`
 in SQLite.
@@ -51,8 +51,12 @@ s = SQL("--sql\nSELECT *")
 u = SQL("--sql\nSELECT note FROM events WHERE id = $1 AND day > $3")
 # error: [rejected-query] "operator does not exist: DATE > INT"
 v = SQL("--sql\nSELECT note FROM events WHERE day > 5")
-# error: [rejected-query] "`'a'` is not valid input for type INT"
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
 w = SQL("--sql\nSELECT note FROM events WHERE id = 'a'")
+# error: [rejected-query] "`'2026-13-45'` is not valid input for PostgreSQL `date`"
+x = SQL("--sql\nSELECT note FROM events WHERE day IN ('2026-01-01', '2026-13-45')")
+# error: [rejected-query] "`'soon'` is not valid input for PostgreSQL `date`"
+y = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, 'soon')")
 ```
 
 A string literal or a parameter takes the type of the other results, so it
@@ -71,7 +75,7 @@ r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s EN
 ## Why is this bad?
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
-`operator does not exist: date = integer`, `could not determine data type of parameter
+`operator does not exist: date = integer`, `invalid input syntax for type date: "soon"`, `could not determine data type of parameter
 $2`, `SELECT * with no tables specified is not valid`. SQLite says `no tables specified`,
 `hex literal too big` and, for `EXTRACT`, `near "FROM": syntax error`. MySQL `No tables
 used`, DuckDB `* expression without FROM clause` and, for a skipped `$n`, `Parameter
@@ -92,12 +96,12 @@ An error by default: the database rejects such SQL. Lower or turn it off:
 rejected-query = "warn"
 ```
 
-Needs no schema. Results of different types are judged in the `postgres`
-dialect, by PostgreSQL's type categories: numbers, strings, dates and times,
-booleans and intervals. Operators are judged in the `postgres` dialect too, for numbers,
-strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a time, an
-interval or JSON is not judged, nor is a string literal compared with a date or listed in an
-`IN` of several items. MySQL and SQLite convert
+Needs no schema, except for the values `INSERT` and `UPDATE` write. Results of different types
+are judged in the `postgres` dialect, by PostgreSQL's type categories: numbers, strings, dates
+and times, booleans and intervals. Operators are judged in the `postgres` dialect too, for
+numbers, strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a
+time, an interval or JSON is not judged, nor is a string literal in an `IN` list that also
+holds other values. MySQL and SQLite convert
 operands, so they report nothing. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:

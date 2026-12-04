@@ -469,7 +469,7 @@ pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
         values.sort();
         return Some(format!("is {spelled}, not one of {}", values.join(", ")));
     }
-    let name = crate::input::rejected(param.sql_type.as_deref()?, text)?;
+    let name = sqlty_sql::pg_input::rejected(param.sql_type.as_deref()?, text)?;
     Some(format!("is {spelled}, which is not valid input for {name}"))
 }
 

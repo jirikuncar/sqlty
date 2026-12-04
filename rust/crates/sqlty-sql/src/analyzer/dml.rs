@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Expr, FromTable, Ident, Merge, MergeAction, MergeClauseKind,
-    ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Query, SelectItem, SetExpr,
-    SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
+    ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Parens, Query, SelectItem,
+    SetExpr, SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
 };
 
 use super::ast::selects_into;
@@ -12,6 +12,7 @@ use super::dialect::SqlDialect;
 use super::facts::Facts;
 use super::facts::Learned;
 use super::names::{object_name, table_key};
+use super::operand_types::untyped_string;
 use super::query::Analyzer;
 use super::scope::{table_scope, Scope, Source, Table};
 use crate::catalog::fold;
@@ -396,6 +397,13 @@ impl Analyzer<'_> {
                         }
                         let mut rows = Vec::new();
                         written_rows(&source.body, &mut rows);
+                        if let SetExpr::Values(values) = source.body.as_ref() {
+                            let alone = source.with.is_none()
+                                && source.order_by.is_none()
+                                && source.limit_clause.is_none()
+                                && source.fetch.is_none();
+                            self.check_inserted_input(name, &listed, &values.rows, alone);
+                        }
                         for row in rows {
                             for (column, value) in listed.iter().zip(row) {
                                 self.check_written_value(name, column.as_deref(), value);
@@ -590,9 +598,42 @@ impl Analyzer<'_> {
     fn check_assigned_values(&self, table: &ObjectName, assignments: &[Assignment]) {
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
+            if let Some(text) = untyped_string(value) {
+                self.check_written_input(table, column.as_deref(), text);
+            }
             self.check_written_value(table, column.as_deref(), value);
             self.name_written_members(table, column.as_deref(), value);
         }
+    }
+
+    fn check_inserted_input(
+        &self,
+        table: &ObjectName,
+        listed: &[Option<String>],
+        rows: &[Parens<Vec<Expr>>],
+        alone: bool,
+    ) {
+        for (at, column) in listed.iter().enumerate() {
+            let texts = rows.iter().map(|row| row.get(at).and_then(untyped_string));
+            if !alone && texts.clone().any(|text| text.is_none()) {
+                continue;
+            }
+            for text in texts.flatten() {
+                if self.check_written_input(table, column.as_deref(), text) {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn check_written_input(&self, table: &ObjectName, column: Option<&str>, text: &str) -> bool {
+        if !self.judges_names() {
+            return false;
+        }
+        let key = table_key(table, self.dialect);
+        column
+            .and_then(|column| self.schema.column(&key, column).flatten())
+            .is_some_and(|column| self.check_input(&column.sql_type, text))
     }
 
     fn check_written_value(&self, table: &ObjectName, column: Option<&str>, value: &Expr) {

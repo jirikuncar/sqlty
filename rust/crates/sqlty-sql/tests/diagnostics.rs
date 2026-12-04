@@ -2,6 +2,7 @@
 //! each column, its parameters and inference rules, and what a schema defines or skips.
 
 use sqlty_sql::analyzer::{self, Schema};
+use sqlty_sql::diagnostics::Rule;
 
 const SCHEMA: &str = "
 CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers, note TEXT);
@@ -80,7 +81,7 @@ const CASES: &[Case] = &[
     ("postgres", "INSERT INTO audited VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET name = NULL", &[]),
     ("postgres", "MERGE INTO audited a USING orders o ON a.id = o.id WHEN MATCHED THEN UPDATE SET name = NULL WHEN NOT MATCHED THEN INSERT VALUES (o.id, NULL)", &[]),
     ("sqlite", "UPDATE customers SET name = NULL WHERE id = 1", &[]),
-    ("sqlite", "WITH a AS (SELECT label FROM c), b AS (SELECT label FROM c), c AS (SELECT label FROM tags) SELECT a.label FROM a, b", &[]),
+    ("sqlite", "WITH a AS (SELECT label FROM c), b AS (SELECT label FROM c), c AS (SELECT label FROM tags) SELECT a.label FROM a CROSS JOIN b", &[]),
     ("sqlite", "WITH a AS (SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM a", &["[unknown-table] table `a` is not defined in the schema"]),
     ("postgres", "UPDATE states SET status = 'shut', level = level, id = 2 WHERE id = 1", &[]),
     ("mysql", "UPDATE states SET status = 'gone' WHERE id = 1", &[]),
@@ -206,7 +207,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY 9) d ON d.order_id = o.id GROUP BY o.id", &["[position-out-of-range] GROUP BY position 9 is not in the select list (2 columns)", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY $1) d ON d.order_id = o.id GROUP BY o.id", &["[ungrouped-column] column `payments.order_id` must appear in GROUP BY or be used in an aggregate function", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT DISTINCT * FROM payments) d ON d.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
-    ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT amount FROM unnest(ARRAY[1]) AS amount) d ON true GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id CROSS JOIN (SELECT amount FROM unnest(ARRAY[1]) AS amount) d GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(d.n) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT COUNT(*) AS n FROM payments) d ON true GROUP BY o.id", &["[fanout-aggregate] SUM(d.n) aggregates d, whose rows repeat once per orders row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (WITH x AS (SELECT 1) SELECT id, amount FROM payments) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row", "[unused-cte] CTE `x` is never read"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT id, amount FROM payments UNION SELECT 1, 2) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
@@ -257,11 +258,11 @@ const CASES: &[Case] = &[
     ("postgres", "UPDATE (SELECT 1) SET x = 1", &[]),
     ("postgres", "SELECT * FROM pg_class c", &[]),
     ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &["[unsupported-syntax] `*` reads aliased join, which sqlty does not read the columns of"]),
-    ("postgres", "SELECT * FROM generate_series(1, 2), unnest(ARRAY[1]), xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
+    ("postgres", "SELECT * FROM generate_series(1, 2) CROSS JOIN unnest(ARRAY[1]) CROSS JOIN xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
     ("postgres", "SELECT * FROM LATERAL (SELECT * FROM nowhere) AS x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &[]),
-    ("postgres", "SELECT * FROM json_array_elements('[1]'), json_each('{}'), jsonb_populate_record(NULL, '{}')", &["[unsupported-syntax] `*` reads table function jsonb_populate_record, which sqlty does not read the columns of"]),
-    ("postgres", "SELECT * FROM order_count(), order_count() AS c", &[]),
+    ("postgres", "SELECT * FROM json_array_elements('[1]') CROSS JOIN json_each('{}') CROSS JOIN jsonb_populate_record(NULL, '{}')", &["[unsupported-syntax] `*` reads table function jsonb_populate_record, which sqlty does not read the columns of"]),
+    ("postgres", "SELECT * FROM order_count() CROSS JOIN order_count() AS c", &[]),
     ("postgres", "SELECT 1 FROM orders o WHERE o.customer_id IN (SELECT id FROM payments UNION SELECT 1)", &[]),
     ("postgres", "SELECT 1 FROM orders o WHERE o.customer_id IN (SELECT o2.id FROM orders o2)", &["[foreign-key-mismatch] orders.customer_id references customers.id, not orders.id", "[entity-mismatch] orders.customer_id holds customers keys, orders.id holds orders keys"]),
     ("postgres", "SELECT g.*, COUNT(*) FROM generate_series(1, 2) g GROUP BY 1", &["[ungrouped-column] column `g.g` must appear in GROUP BY or be used in an aggregate function"]),
@@ -295,7 +296,16 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM orders, LATERAL generate_series(1, id) g", &[]),
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
-    ("postgres", "SELECT ARRAY[o.id] = o.note, o.id / o.note, o.id = '1.5', o.note = 1, o.id::numeric = 'nan', o.id::numeric = '-1.5e3', o.id::numeric = 'x', TRUE = 'of', TRUE = '', TRUE = 1, gen_random_uuid() = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '{}'::jsonb = 1 FROM orders o", &["[rejected-query] operator does not exist: ARRAY<INT> = TEXT", "[rejected-query] operator does not exist: INT / TEXT", "[rejected-query] `'1.5'` is not valid input for type INT", "[rejected-query] operator does not exist: TEXT = INT", "[rejected-query] `'x'` is not valid input for type DECIMAL", "[rejected-query] `''` is not valid input for type BOOLEAN", "[rejected-query] operator does not exist: BOOLEAN = INT", "[rejected-query] operator does not exist: JSONB = INT"]),
+    ("postgres", "SELECT o.id FROM orders o, (VALUES (1)) v (n), (SELECT count(*) AS c FROM tags) t, (VALUES (1), (2)) w (n) WHERE w.n = o.id", &[]),
+    ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b, (SELECT t.label FROM tags t FETCH FIRST 1 ROW ONLY) c, orders o", &[]),
+    ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b", &[]),
+    ("postgres", "SELECT o.id FROM orders o, (SELECT 1 AS n UNION SELECT 2) u", &["[cross-join] `u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
+    ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
+    ("postgres", "INSERT INTO tags (order_id, label) VALUES ('a', 'x'), ('b', 'y'), ('1', 'z')", &["[rejected-query] `'a'` is not valid input for PostgreSQL `integer`"]),
+    ("postgres", "INSERT INTO tags (order_id) VALUES ('1.5'), (1.5) LIMIT 2", &[]),
+    ("postgres", "SELECT ARRAY[o.id] = o.note, o.id / o.note, o.id = '1.5', o.note = 1, o.id::numeric = 'nan', o.id::numeric = '-1.5e3', o.id::numeric = 'x', TRUE = 'of', TRUE = '', TRUE = 1, gen_random_uuid() = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '{}'::jsonb = 1 FROM orders o", &["[rejected-query] operator does not exist: ARRAY<INT> = TEXT", "[rejected-query] operator does not exist: INT / TEXT", "[rejected-query] `'1.5'` is not valid input for PostgreSQL `integer`", "[rejected-query] operator does not exist: TEXT = INT", "[rejected-query] `'x'` is not valid input for PostgreSQL `numeric`", "[rejected-query] `''` is not valid input for PostgreSQL `boolean`", "[rejected-query] operator does not exist: BOOLEAN = INT", "[rejected-query] operator does not exist: JSONB = INT"]),
     ("generic", "WITH RECURSIVE r AS (TABLE orders UNION ALL SELECT * FROM r) SELECT * FROM r", &["[unsupported-syntax] a TABLE query is not typed"]),
     ("duckdb", "SELECT id FROM orders ORDER BY ALL", &[]),
     ("postgres", "SELECT 1 UNION (WITH c AS (SELECT 2) SELECT * FROM c)", &[]),
@@ -700,4 +710,48 @@ fn a_quoted_table_is_fixed_in_its_quotes_and_a_cte_is_suggested() {
         replaced("WITH recent AS (SELECT 1) SELECT 1 FROM recnt", "postgres");
     assert!(message.ends_with("did you mean `recent`?"), "{message}");
     assert_eq!(replacement.as_deref(), Some("recent"));
+}
+
+#[test]
+fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
+    let schema = schema("postgres");
+    let fixed = |sql: &str| {
+        let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
+        let found = found
+            .iter()
+            .find(|found| found.rule == Rule::NullableNotIn)
+            .expect("reported");
+        let span = found.span.clone().expect("a span");
+        found
+            .replacement
+            .as_ref()
+            .map(|with| format!("{}{with}{}", &sql[..span.start], &sql[span.end..]))
+    };
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label = 'a')").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t WHERE (t.label = 'a') AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, customers c WHERE NOT t.label = c.name)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t, customers c WHERE (NOT t.label = c.name) AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t CROSS JOIN customers c)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t CROSS JOIN customers c WHERE t.order_id = o.id)")
+    );
+    for unfixed in [
+        "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT 'x' || order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags UNION SELECT NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label IS NOT NULL OR t.label IS NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders x ON x.note = t.label)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t ORDER BY 1)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT DISTINCT t.order_id FROM tags t)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t GROUP BY t.order_id)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, LATERAL (SELECT 1) l)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT o.note)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT t.label FROM tags t)",
+    ] {
+        assert_eq!(fixed(unfixed), None, "{unfixed}");
+    }
 }

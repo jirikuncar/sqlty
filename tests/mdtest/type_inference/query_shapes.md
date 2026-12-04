@@ -6,6 +6,7 @@ Queries the analyzer reads rarely: the columns they return and the name rules `c
 
 ```toml
 [tool.sqlty.rules]
+cross-join = "ignore"
 entity-mismatch = "warn"
 stale-rewrite = "ignore"
 mysql-sql-marker = "ignore"
@@ -1073,7 +1074,7 @@ q16 = '--sql\nSELECT (SELECT p.name FROM p WHERE ((p.id) = c.pid)) AS x FROM c'
 q17 = '--sql\nSELECT (SELECT p.name FROM p WHERE public.p.id = c.pid) AS x FROM c'
 q18 = '--sql\nSELECT o.n AS x FROM c OUTER APPLY (SELECT count(*) AS n FROM p) o'
 q19 = '--sql\nSELECT o.n AS x FROM c LEFT JOIN (SELECT count(*) AS n FROM p) o ON (TRUE)'
-# error: [rejected-query] "`'a'` is not valid input for type INT"
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
 q20 = "--sql\nSELECT c.id / (1) AS x, c.id / 'a' AS y FROM c"
 q21 = '--sql\nSELECT c.id + 1 AS x FROM c GROUP BY ROLLUP (c.id + 1)'
 q22 = '--sql\nSELECT c.id AS x FROM c WHERE c.id = ANY ((ARRAY[1, 2]))'

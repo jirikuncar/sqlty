@@ -168,7 +168,7 @@ test("row types follow transform and fieldTransform", () => {
 });
 
 test("the driver and the overrides, by SQL type or table.column, type the row", async () => {
-  const source = "sql`SELECT u.id, u.email, u.scores, m.spent FROM users u, moods m`";
+  const source = "sql`SELECT u.id, u.email, u.scores, m.spent FROM users u CROSS JOIN moods m`";
   const typed = async (more) => (await lint(source, settings(more))).queries[0].type;
   assert.equal(await typed({ driver: "pg" }), "{ id: string; email: string | null; scores: number[] | null; spent: import(\"postgres-interval\").IPostgresInterval | null }");
   assert.equal(await typed({}), "{ id: string; email: string | null; scores: string[] | null; spent: string | null }");

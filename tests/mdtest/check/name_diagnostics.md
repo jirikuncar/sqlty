@@ -10,6 +10,9 @@ warnings (see the user guide in `docs/guide/name-diagnostics.md`).
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
+
+[tool.sqlty.rules]
+cross-join = "ignore"
 ```
 
 `schema.sql`:
@@ -905,7 +908,7 @@ from sqlty import SQL
 # error: [unknown-type] "column `a.g` has type `RASTER`, which has no Python type"
 x = SQL[tuple[int, str]]("--sql\nSELECT * FROM a")
 # error: [unknown-type] "column `a.g` has type `RASTER`, which has no Python type"
-y = SQL[tuple[int, str]]("--sql\nSELECT a.* FROM a, generate_series(1, 3) AS g(x)")
+y = SQL[tuple[int, str]]("--sql\nSELECT a.* FROM a CROSS JOIN generate_series(1, 3) AS g(x)")
 # error: [unsupported-syntax] "view column `opaque.day` is not typed by the view's query"
 z = SQL[tuple[int, object]]("--sql\nSELECT * FROM opaque")
 # error: [unknown-function] "table function `st_dump` is not known to sqlty"

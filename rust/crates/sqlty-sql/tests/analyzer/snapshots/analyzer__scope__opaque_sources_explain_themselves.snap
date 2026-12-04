@@ -1,5 +1,6 @@
 ---
 source: crates/sqlty-sql/tests/analyzer/scope.rs
+assertion_line: 70
 expression: "reports(&queries, \"postgres\", Some(DDL))"
 ---
 SELECT * FROM generate_series(1, 3) AS g
@@ -27,6 +28,7 @@ tablename: str | NAME | Nullable
 SELECT a.id, g FROM a, generate_series(1, 3) AS g
 id: int | INT | NonNull
 g: int | INT | NonNull
+[cross-join] `g` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 SELECT * FROM ST_Dump(NULL) AS d
 *: ? | ? | Unknown
