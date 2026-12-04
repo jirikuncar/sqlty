@@ -136,6 +136,30 @@ def test_every_crate_depends_only_on_the_crates_it_lists() -> None:
     assert check_structure.crate_edges(tomllib.loads(check_structure.CONFIG.read_text())) == []
 
 
+def test_a_binary_root_is_its_own_module(tmp_path: Path) -> None:
+    scip = index(
+        tmp_path,
+        {
+            "crates/sqlty-x/src/a.rs": (
+                "fn f() {}\n",
+                [occurrence("a/f().", 0, definition=True, span=(0, 0))],
+                {"a/f().": FUNCTION},
+            ),
+            "crates/sqlty-x/src/main.rs": (
+                "fn main() {\n    a::f();\n}\n",
+                [occurrence("main().", 0, definition=True, span=(0, 2)), occurrence("a/f().", 1)],
+                {"main().": FUNCTION},
+            ),
+        },
+    )
+    root, documents = check_structure.read_index(scip)
+    found, _ = check_structure.violations(
+        check_structure.collect(root, documents),
+        tomllib.loads('[layers]\nsqlty-x = ["main", "a", ""]\n'),
+    )
+    assert found == set()
+
+
 def test_only_the_items_own_attributes_make_it_test_code(tmp_path: Path) -> None:
     scip = index(
         tmp_path,
