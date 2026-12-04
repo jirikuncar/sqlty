@@ -91,5 +91,8 @@ named = SQL[tuple[int], tuple[str]]("--sql\nINSERT INTO users (name) VALUES (%s)
 # fixed: named = SQL[None, tuple[str]]("--sql\nINSERT INTO users (name) VALUES (%s)")
 ```
 
+The ESLint plugin reports a type argument on such a statement, `sql<T>`, and
+`eslint --fix` removes it.
+
 Add `RETURNING` instead to read what the statement wrote. A cursor executed on one line and
 fetched on another is not followed.

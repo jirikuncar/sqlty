@@ -22,6 +22,8 @@ tester.run("check-sql", rule, {
     { options: options(), code: `sql<${user}>\`SELECT id, name, email FROM users\`` },
     { options: options(), code: "sql<{ n: number }>`SELECT 1 AS n`" },
     { options: options(), code: "sql`DELETE FROM users WHERE id = ${id}`" },
+    { options: options(), code: "sql<{ id: string }>`DELETE FROM users WHERE id = ${id} RETURNING id`" },
+    { options: options({ rules: { "row-type-without-rows": "ignore" } }), code: "sql<{ id: string }[]>`DELETE FROM users WHERE id = ${id}`" },
     { options: options(), code: "other`SELECT nope FROM nowhere`" },
     { options: options(), code: "sql`SELECT * FROM ${sql(table)}`" },
     {
@@ -305,6 +307,22 @@ export const ternary = (age) => sql\`SELECT id FROM users \${age ? sql\`WHERE no
       options: options({ targets: [{ tag: "sql", fieldTransform: "camel" }] }),
       code: 'sql<{ wrong: string }>`SELECT created_at, "createdAt" FROM (SELECT created_at, created_at AS "createdAt" FROM users) t`',
       errors: [{ message: "Columns `created_at` and `createdAt` both become the key `createdAt`: alias one [row-type]" }],
+    },
+    {
+      name: "a row type on a statement that returns no rows is removed",
+      options: options(),
+      code: "sql<{ id: string }[]>`DELETE FROM users WHERE id = ${id}`; sql<{ id: string }>`UPDATE users SET name = ${name} WHERE id = ${id}`",
+      output: "sql`DELETE FROM users WHERE id = ${id}`; sql`UPDATE users SET name = ${name} WHERE id = ${id}`",
+      errors: [
+        { message: "the statement returns no rows: remove the row type [row-type-without-rows]", column: 4, endColumn: 22 },
+        { message: "the statement returns no rows: remove the row type [row-type-without-rows]" },
+      ],
+    },
+    {
+      name: "a row type on a statement without rows, as a suggestion",
+      options: options({ enforceType: "suggest", rules: { "row-type-without-rows": "warn" } }),
+      code: "sql<{ id: string }[]>`DELETE FROM users WHERE true`",
+      errors: [{ messageId: "sql", suggestions: [{ messageId: "remove", output: "sql`DELETE FROM users WHERE true`" }] }],
     },
     {
       name: "a rule set to warn",
