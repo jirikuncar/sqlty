@@ -22,8 +22,7 @@ pub(crate) fn render(values: &[Value]) -> Option<String> {
     {
         return None;
     }
-    let mut out = String::with_capacity(64);
-    out.push_str(PREFIX);
+    let mut out = String::from(PREFIX);
     for (index, value) in values.iter().enumerate() {
         if index > 0 {
             out.push_str(", ");

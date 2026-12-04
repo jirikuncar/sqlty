@@ -420,27 +420,19 @@ pub(super) struct Virtuals {
     pub(super) memo: SubqueryMemo,
 }
 
-type VirtualMaps = (
-    Rc<HashMap<String, Rc<[Column]>>>,
-    Rc<HashMap<String, Rc<NameIndex>>>,
-    Rc<HashMap<String, Vec<String>>>,
-    Rc<HashMap<String, Rc<Carried>>>,
-);
-
 thread_local! {
-    static NO_VIRTUALS: VirtualMaps = VirtualMaps::default();
+    static NO_VIRTUALS: Virtuals = Virtuals {
+        tables: Rc::default(),
+        names: Rc::default(),
+        keys: Rc::default(),
+        tenancy: Rc::default(),
+        memo: SubqueryMemo::default(),
+    };
 }
 
 impl Default for Virtuals {
     fn default() -> Self {
-        let (tables, names, keys, tenancy) = NO_VIRTUALS.with(VirtualMaps::clone);
-        Virtuals {
-            tables,
-            names,
-            keys,
-            tenancy,
-            memo: SubqueryMemo::default(),
-        }
+        NO_VIRTUALS.with(Virtuals::with_fresh_memo)
     }
 }
 
