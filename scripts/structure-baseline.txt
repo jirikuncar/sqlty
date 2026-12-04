@@ -1,15 +1,4 @@
 sqlty-cli: <root> -> native: native/main().
-sqlty-cli: breaking/snapshot -> breaking: breaking/Against#
-sqlty-cli: breaking/snapshot -> breaking: breaking/File#
-sqlty-cli: breaking/snapshot -> breaking: breaking/Queries#
-sqlty-cli: breaking/snapshot -> breaking: breaking/Revision#
-sqlty-cli: breaking/snapshot -> breaking: breaking/Schemas#
-sqlty-cli: breaking/snapshot -> breaking: breaking/Types#
-sqlty-cli: breaking/snapshot -> breaking: breaking/configured().
-sqlty-cli: breaking/snapshot -> breaking: breaking/impl#[Against]none().
-sqlty-cli: breaking/snapshot -> breaking: breaking/impl#[`Revision<W>`][Queries]files().
-sqlty-cli: breaking/snapshot -> breaking: breaking/index_of().
-sqlty-cli: breaking/snapshot -> breaking: breaking/parents().
 sqlty-lsp: worker -> <root>: FORMAT.
 sqlty-lsp: worker -> <root>: REWRITE.
 sqlty-lsp: worker -> <root>: STRIP.
