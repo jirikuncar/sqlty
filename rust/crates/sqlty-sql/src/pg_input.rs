@@ -295,12 +295,11 @@ fn time(text: &str) -> Option<bool> {
 }
 
 fn timestamp(text: &str) -> Option<bool> {
-    if text.bytes().skip(11).any(|b| b.is_ascii_alphabetic()) {
-        return None;
-    }
     match text.get(10..11) {
         None => date(text),
-        Some(" " | "T") => Some(date(&text[..10])? && time(&text[11..])?),
+        Some(" " | "T") if !text[11..].bytes().any(|b| b.is_ascii_alphabetic()) => {
+            Some(date(&text[..10])? && time(&text[11..])?)
+        }
         Some(_) => None,
     }
 }

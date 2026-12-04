@@ -63,6 +63,7 @@ fn accepted() {
             "DATE",
             &[
                 "2024-02-29",
+                "2026-01-31",
                 "today",
                 "January 8, 99 BC",
                 "0000-01-01",
@@ -198,7 +199,7 @@ fn rejected_texts() {
         (
             "TIMESTAMP",
             "timestamp",
-            &["2026-11-26 25:00", "2026-02-30T00:00"],
+            &["2026-11-26 25:00", "2026-02-30T00:00", "2026-02-30"],
         ),
         ("TIMESTAMPTZ", "timestamp with time zone", &["forever"]),
         ("INTERVAL", "interval", &["", "forever", "ago"]),
