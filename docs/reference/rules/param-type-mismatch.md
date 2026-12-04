@@ -15,7 +15,8 @@ Default severity: **error**
 
 Checks the arguments a call passes for its query's placeholders against the
 type each placeholder takes from its context: the column it is compared with
-or stored in, a cast, `LIMIT`, an `IN` list, `= ANY(%s)` (a list). It applies
+or stored in, a cast, `LIMIT`, an `IN` list, `= ANY(%s)` (a list), a condition
+(`WHERE %s`, `%s AND ...`, `CASE WHEN %s`: a `bool` in PostgreSQL). It applies
 to calls of a [marked helper](../../guide/helpers.md) whose parameters are spelled
 out: a `params` argument holding a tuple, list or dict literal, `*args`, or
 `**params`.
