@@ -104,10 +104,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "Whether queries of unknown row type are wrapped as `SQL[UNTYPED]`",
     ),
     "json-types": KeyDoc(
-        '`"typing.Any"`, `"typing.TypedDict"`',
+        '`"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"`',
         '`"typing.Any"`',
         "`rewrite`, `check --fix`",
-        "How a JSON column of known shape is typed: `typing.Any`, or a generated `TypedDict`",
+        "How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not",
     ),
     "param-types": KeyDoc(
         "`true`, `false`",

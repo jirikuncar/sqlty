@@ -163,9 +163,9 @@ fn describe(shape: &JsonShape) -> Option<&'static str> {
     match shape {
         JsonShape::Any | JsonShape::Never | JsonShape::Null => None,
         JsonShape::Boolean => Some("a boolean"),
-        JsonShape::Integer => Some("an integer"),
+        JsonShape::Integer | JsonShape::Integers(_) => Some("an integer"),
         JsonShape::Number => Some("a number"),
-        JsonShape::String => Some("a string"),
+        JsonShape::String | JsonShape::Strings(_) => Some("a string"),
         JsonShape::Array(_) => Some("an array"),
         JsonShape::Object(_) => Some("an object"),
         JsonShape::Map(_) => Some("a map"),
@@ -241,6 +241,11 @@ fn mismatch(built: &str, member: &Annotation, path: &str, out: &mut Vec<String>)
 }
 
 fn scalar_heads(shape: &JsonShape, lax: bool) -> &'static [&'static str] {
+    match shape {
+        JsonShape::Strings(_) => return scalar_heads(&JsonShape::String, lax),
+        JsonShape::Integers(_) => return scalar_heads(&JsonShape::Integer, lax),
+        _ => {}
+    }
     match (shape, lax) {
         (JsonShape::String, true) => &["str", "bool", "int", "float", "bytes"],
         (JsonShape::Integer, true) => &["int", "float", "bool"],
