@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{visit_expressions, Expr, Statement, Value};
+use sqlparser::ast::{visit_expressions, Expr, SetExpr, Statement, Value};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Location, Span};
 
@@ -306,6 +306,41 @@ impl Parsed {
             None => true,
             Some(stmts) => stmts.first().is_some_and(statement_returns_rows),
         }
+    }
+
+    /// Whether the query is a write without `RETURNING` or a schema change, which the
+    /// database runs without a result set: no driver can fetch rows from it. Not the
+    /// negation of [`Parsed::returns_rows`]: both are false for `SHOW`, `BEGIN` and SQL
+    /// that does not parse.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::parse;
+    ///
+    /// assert!(parse("DELETE FROM t", "postgres").returns_no_rows());
+    /// assert!(!parse("DELETE FROM t RETURNING id", "postgres").returns_no_rows());
+    /// assert!(!parse("SHOW search_path", "postgres").returns_no_rows());
+    /// ```
+    pub fn returns_no_rows(&self) -> bool {
+        use Statement::*;
+        self.first().is_some_and(|stmt| match stmt {
+            Insert(_) | Update(_) | Delete(_) | Merge(_) => !statement_returns_rows(stmt),
+            Query(query) => {
+                matches!(
+                    query.body.as_ref(),
+                    SetExpr::Insert(_)
+                        | SetExpr::Update(_)
+                        | SetExpr::Delete(_)
+                        | SetExpr::Merge(_)
+                ) && !statement_returns_rows(stmt)
+            }
+            CreateTable(_)
+            | CreateIndex(_)
+            | CreateView(_)
+            | AlterTable(_)
+            | Drop { .. }
+            | Truncate(_) => true,
+            _ => false,
+        })
     }
 
     /// [`analyze_select`] of the query, against `schema` as [`route`](super::route) chose it.

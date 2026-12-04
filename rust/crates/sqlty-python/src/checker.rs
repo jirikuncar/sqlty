@@ -539,7 +539,10 @@ impl Checker<'_> {
     fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let written = call.row_type(self.scan.source());
         let annotated = without_none(written).unwrap_or(written);
-        if annotated != written {
+        let no_rows = self.rules.is_enabled(Rule::RowTypeWithoutRows)
+            && !matches!(annotated, "None" | "tuple[()]")
+            && self.analysis(query).parsed.returns_no_rows();
+        if annotated != written && !no_rows {
             let wrapper = if call.template { "SQLTemplate" } else { "SQL" };
             let source = &self.scan.source()[call.annotation.clone()];
             self.report_fix(
@@ -560,6 +563,26 @@ impl Checker<'_> {
             self.options.style.wrapper_name.clone()
         };
         let untyped_name = self.options.style.untyped_name();
+        if no_rows {
+            let source = self.scan.source();
+            let (fix, edit) = match source[call.annotation.end..].starts_with(',') {
+                true => (
+                    format!("{wrapper}[None, ...]"),
+                    Edit::new(call.annotation.clone(), "None".to_string()),
+                ),
+                false => (
+                    wrapper.clone(),
+                    Edit::new(call.annotation.start - 1..call.open, String::new()),
+                ),
+            };
+            self.report_fix(
+                Rule::RowTypeWithoutRows,
+                format!("{wrapper}[{written}] should be {fix}: the statement returns no rows"),
+                at,
+                vec![edit],
+            );
+            return;
+        }
         if annotated == untyped_name {
             let untyped = format!("{wrapper}[{untyped_name}]");
             let current = self.infer(sql_content).map(|current| self.spell(current));

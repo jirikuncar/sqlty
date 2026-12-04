@@ -16,7 +16,7 @@ use crate::scan::Scan;
 use crate::suppress;
 use crate::types::symbols::Source;
 
-const FIXABLE: [Rule; 11] = [
+const FIXABLE: [Rule; 12] = [
     Rule::InlineSqlComment,
     Rule::MysqlSqlMarker,
     Rule::StaleRewrite,
@@ -24,6 +24,7 @@ const FIXABLE: [Rule; 11] = [
     Rule::StaleType,
     Rule::NarrowType,
     Rule::OptionalRow,
+    Rule::RowTypeWithoutRows,
     Rule::UntypedQuery,
     Rule::UnknownColumn,
     Rule::UnknownTable,
@@ -63,8 +64,8 @@ pub fn fix_module(
 
 /// `source` with the edits of its [`check_source`] diagnostics applied, for the fixable
 /// rules (`inline-sql-comment`, `mysql-sql-marker`, `stale-rewrite`, `select-star`,
-/// `stale-type`, `narrow-type`, `optional-row`, `untyped-query`, `unknown-column`,
-/// `unknown-table` and `unknown-function`), except where a `# sqlty: ignore` comment on the
+/// `stale-type`, `narrow-type`, `optional-row`, `row-type-without-rows`, `untyped-query`,
+/// `unknown-column`, `unknown-table` and `unknown-function`), except where a `# sqlty: ignore` comment on the
 /// line the rule reports (`suppressed`, by line of `source`) suppresses that rule. The
 /// imports the fixes need are added last, so the lines of `suppressed` hold for every pass.
 ///
