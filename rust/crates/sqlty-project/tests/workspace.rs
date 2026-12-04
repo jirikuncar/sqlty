@@ -537,7 +537,7 @@ fn writes_no_parameter_types_when_turned_off() {
 #[test]
 fn reports_invalid_settings() {
     for (config, error) in [
-        ("json-types = \"nope\"", "json-types must be 'typing.Any' or 'typing.TypedDict'"),
+        ("json-types = \"nope\"", "json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'"),
         ("import-style = \"nope\"", "Unsupported import-style: 'nope'"),
         ("row-style = \"nope\"", "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"),
         ("schema = \"schema.sql\"\ntypes = { \"(\" = \"int\" }", "[tool.sqlty.types]: "),
@@ -1043,7 +1043,7 @@ fn open_disk(root: &Path) -> Workspace {
         version: (3, 14),
         extra_roots: Vec::new(),
         force_exclude: false,
-        parse: false,
+        parse: true,
     };
     Workspace::open(&[root.to_path_buf()], Shared(Arc::new(Disk)), options).expect("opens")
 }
@@ -1205,4 +1205,148 @@ fn a_query_file_has_a_completion_context_when_the_project_names_it() {
         Some("CREATE TABLE users (id INT);\nCREATE TABLE orders (id INT);")
     );
     assert!(other.is_none());
+}
+
+#[test]
+fn an_edit_keeps_the_helpers_of_other_modules_until_a_helper_changes() {
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n",
+        ),
+    ]);
+    let (db, other, usage) = (
+        Path::new("/repo/db.py"),
+        Path::new("/repo/other.py"),
+        Path::new("/repo/use.py"),
+    );
+    let call = "from db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let mut check = |path: &Path, text: &str| rules(&workspace.check(path, text).expect("checks"));
+    assert_eq!(check(usage, call), ["unknown-column"]);
+    assert!(check(other, "x = 1\n").is_empty());
+    assert!(check(other, "x = 2\n").is_empty());
+    assert_eq!(check(usage, call), ["unknown-column"]);
+    assert!(check(db, "def run(query: str) -> None: ...\n").is_empty());
+    assert!(check(usage, call).is_empty());
+}
+
+#[test]
+fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
+    let root = disk_project(
+        "changed",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+            ("app/a.py", "q = \"--sql\\nSELECT name FROM users\"\n"),
+        ],
+    );
+    let mut workspace = open_disk(&root);
+    let mut steps = Vec::new();
+    let mut change = |workspace: &mut Workspace, path: &str, text: Option<&str>| {
+        let path = root.join(path);
+        match text {
+            Some(text) => fs::write(&path, text).expect("writes"),
+            None => fs::remove_file(&path).expect("removes"),
+        }
+        workspace.changed().expect("reads");
+        let found = |workspace: &mut Workspace| -> Vec<Vec<&'static str>> {
+            (workspace.check_all().expect("checks").iter())
+                .map(|found| rules(found))
+                .collect()
+        };
+        let mut opened = open_disk(&root);
+        let read = (
+            workspace.files().to_vec(),
+            workspace.unreadable().to_vec(),
+            found(workspace),
+        );
+        let fresh = (
+            opened.files().to_vec(),
+            opened.unreadable().to_vec(),
+            found(&mut opened),
+        );
+        assert_eq!(read, fresh);
+        steps.push((read.1.len(), read.2));
+    };
+    let unknown = "q = \"--sql\\nSELECT nope FROM users\"\n";
+    let names = "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL);";
+    let excluded = "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"app/a.py\"]\n";
+    change(&mut workspace, "schema.sql", Some(names));
+    fs::write(root.join("app/a.py"), unknown).expect("writes");
+    change(&mut workspace, "schema.sql", Some(names));
+    fs::write(root.join("app/c.py"), b"\xff").expect("writes");
+    change(&mut workspace, "app/b.py", Some(unknown));
+    change(&mut workspace, "pyproject.toml", Some(excluded));
+    let helper = "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n";
+    fs::write(root.join("app/db.py"), helper).expect("writes");
+    let call = "from app.db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    change(&mut workspace, "app/use.py", Some(call));
+    change(&mut workspace, "app/b.py", None);
+    fs::remove_dir_all(&root).expect("removes");
+    let unknown = vec!["unknown-column"];
+    assert_eq!(
+        steps,
+        [
+            (0, vec![vec!["stale-rewrite"]]),
+            (0, vec![unknown.clone()]),
+            (1, vec![unknown.clone(), unknown.clone()]),
+            (1, vec![unknown.clone()]),
+            (1, vec![unknown.clone(), vec![], unknown.clone()]),
+            (1, vec![vec![], unknown]),
+        ]
+    );
+}
+
+#[test]
+fn an_edit_reads_again_a_configured_function_reexported_from_the_edited_module() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n\n[[tool.sqlty.functions]]\nimport-path = \"app.api.fetch\"\nquery-param = \"query\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/app/__init__.py", ""),
+        ("/repo/app/api.py", "from app.db import fetch\n"),
+        ("/repo/app/db.py", "def fetch(query: str, other: str = \"\") -> list: ...\n"),
+    ]);
+    let usage = Path::new("/repo/app/use.py");
+    let call = "from app.api import fetch\n\nfetch(\"SELECT nope FROM users\")\n";
+    let found = workspace.check(usage, call).expect("checks");
+    assert_eq!(rules(&found), ["unknown-column"]);
+    let moved = "def fetch(other: str, query: str = \"\") -> list: ...\n";
+    workspace
+        .check(Path::new("/repo/app/db.py"), moved)
+        .expect("checks");
+    assert!(workspace.check(usage, call).expect("checks").is_empty());
+}
+
+#[test]
+fn an_edit_reads_a_module_name_two_files_share_as_a_fresh_open_does() {
+    let api = "def run(query: str) -> None: ...\n";
+    let package = "from db import run\n";
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n",
+        ),
+        ("/repo/api.py", api),
+        ("/repo/api/__init__.py", package),
+    ]);
+    let usage = Path::new("/repo/use.py");
+    let call = "from api import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let fresh = rules(&workspace.check(usage, call).expect("checks"));
+    for (path, text) in [("/repo/api/__init__.py", package), ("/repo/api.py", api)] {
+        workspace
+            .check(Path::new(path), &format!("{text}\n"))
+            .expect("checks");
+        assert_eq!(
+            rules(&workspace.check(usage, call).expect("checks")),
+            fresh,
+            "{path}"
+        );
+    }
 }

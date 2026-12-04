@@ -4,12 +4,12 @@ use lsp_types::{
     SignatureHelpParams, TextDocumentPositionParams,
 };
 use serde_json::Value;
-use sqlty_editor::LineIndex;
 use sqlty_python::locate::{self, Queries};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::tagged::Tags;
 
+use crate::editor::LineIndex;
 use crate::model::CompletionContext;
 use crate::session::Document;
 
@@ -71,7 +71,7 @@ pub(crate) fn complete(
     let at = At::new(document, tags, &params.text_document_position, encoding)?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::complete(&at.queries()?, at.offset, &context.dialect, schema, LIMIT)?;
-    Some(sqlty_editor::completion(found, &at.index, edit_range))
+    Some(crate::editor::completion(found, &at.index, edit_range))
 }
 
 pub(crate) fn hover(
@@ -88,7 +88,7 @@ pub(crate) fn hover(
     )?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::hover(&at.queries()?, at.offset, &context.dialect, schema)?;
-    Some(sqlty_editor::hover(found, &at.index))
+    Some(crate::editor::hover(found, &at.index))
 }
 
 pub(crate) fn signature_help(
@@ -105,7 +105,7 @@ pub(crate) fn signature_help(
     )?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::signature_help(&at.queries()?, at.offset, &context.dialect, schema)?;
-    Some(sqlty_editor::signature_help(&found))
+    Some(crate::editor::signature_help(&found))
 }
 
 pub(crate) fn definition(
@@ -136,7 +136,7 @@ pub(crate) fn definition(
             schema_sql,
         ),
     }?;
-    sqlty_editor::location(
+    crate::editor::location(
         found,
         &position.text_document.uri,
         &at.index,
@@ -170,7 +170,7 @@ pub(crate) fn quick_fixes(
         .iter()
         .filter(|d| d.start <= end && start <= d.end)
         .filter_map(|d| {
-            sqlty_editor::quick_fix(d, &params.text_document.uri, Some(*version), &index)
+            crate::editor::quick_fix(d, &params.text_document.uri, Some(*version), &index)
         })
         .map(CodeActionOrCommand::CodeAction)
         .collect()

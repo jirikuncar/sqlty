@@ -63,6 +63,9 @@ age = fetch_all("SELECT id FROM users WHERE age = %s", (True,), int)
 # error: [param-type-mismatch] "parameter 1 expects bool, got int"
 flag = fetch_all("SELECT id FROM users WHERE (age > 1) = %s", (1,), int)
 ok_flag = fetch_all("SELECT id FROM users WHERE (age > 1) = %s", (False,), int)
+# error: [param-type-mismatch] "parameter 1 expects bool, got int"
+condition = fetch_all("SELECT id FROM users WHERE %s", (1,), int)
+ok_condition = fetch_all("SELECT id FROM users WHERE %s AND age > %s", (True, 1), int)
 
 # error: [column-count-mismatch] "str takes 1 column but query returns 3 columns"
 cast = fetch_all("SELECT %s::text, CAST(%s AS int), %s::text[]", (1, date(2020, 1, 1), (1, 2)), str)

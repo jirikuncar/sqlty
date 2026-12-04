@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use sqlty_editor::{Diagnostic, Edit, Related, Severity};
+pub use crate::editor::{Diagnostic, Edit, Related, Severity};
 
 /// What completion, hover, go to definition and highlighting read of a project for a
 /// buffer, as its last check left it: the schema, how the file is read, and where its
@@ -42,6 +42,9 @@ pub trait Workspace {
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         Ok(Vec::new())
     }
+    /// Read again what changed on the disk; `false` when the workspace must be opened
+    /// again instead.
+    fn changed(&mut self) -> bool;
     /// What completion, hover, go to definition and highlighting in the buffer of `path`
     /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {

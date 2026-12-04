@@ -2,6 +2,7 @@
 //! each column, its parameters and inference rules, and what a schema defines or skips.
 
 use sqlty_sql::analyzer::{self, Schema};
+use sqlty_sql::diagnostics::Rule;
 
 const SCHEMA: &str = "
 CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers, note TEXT);
@@ -44,6 +45,12 @@ const CASES: &[Case] = &[
     ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] parameter 1 types INT and TEXT cannot be matched"]),
     ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] parameter `x` types INT and TEXT cannot be matched"]),
     ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
+    ("postgres", "DELETE FROM states WHERE status = $1 AND id > $3", &["[rejected-query] query skips parameter $2"]),
+    ("postgres", "SELECT $2::int, $6::int, $2::int", &["[rejected-query] query skips parameters $1, $3-$5"]),
+    ("duckdb", "SELECT ?1::int, ?3::int", &["[rejected-query] query skips parameter $2"]),
+    ("sqlite", "SELECT ?1, ?3", &[]),
+    ("postgres", "SELECT %s::int, $3::int", &[]),
+    ("postgres", "PREPARE p(int, int) AS SELECT $2", &[]),
     ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
     ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
     ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
@@ -289,6 +296,12 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM orders, LATERAL generate_series(1, id) g", &[]),
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
+    ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
+    ("postgres", "INSERT INTO tags (order_id, label) VALUES ('a', 'x'), ('b', 'y'), ('1', 'z')", &["[rejected-query] `'a'` is not valid input for PostgreSQL `integer`"]),
+    ("postgres", "INSERT INTO tags (order_id) VALUES ('1.5'), (1.5) LIMIT 2", &[]),
+    ("postgres", "SELECT ARRAY[o.id] = o.note, o.id / o.note, o.id = '1.5', o.note = 1, o.id::numeric = 'nan', o.id::numeric = '-1.5e3', o.id::numeric = 'x', TRUE = 'of', TRUE = '', TRUE = 1, gen_random_uuid() = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '{}'::jsonb = 1 FROM orders o", &["[rejected-query] operator does not exist: ARRAY<INT> = TEXT", "[rejected-query] operator does not exist: INT / TEXT", "[rejected-query] `'1.5'` is not valid input for PostgreSQL `integer`", "[rejected-query] operator does not exist: TEXT = INT", "[rejected-query] `'x'` is not valid input for PostgreSQL `numeric`", "[rejected-query] `''` is not valid input for PostgreSQL `boolean`", "[rejected-query] operator does not exist: BOOLEAN = INT", "[rejected-query] operator does not exist: JSONB = INT"]),
     ("generic", "WITH RECURSIVE r AS (TABLE orders UNION ALL SELECT * FROM r) SELECT * FROM r", &["[unsupported-syntax] a TABLE query is not typed"]),
     ("duckdb", "SELECT id FROM orders ORDER BY ALL", &[]),
     ("postgres", "SELECT 1 UNION (WITH c AS (SELECT 2) SELECT * FROM c)", &[]),
@@ -458,6 +471,8 @@ const PARAMS: &[Case] = &[
     ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
     ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
     ("postgres", "DELETE FROM states WHERE id = $1 OR status || $1 = 'x'", &["1: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE status = $1 AND id > $3", &[]),
+    ("postgres", "SELECT $$%s$$, $2::int", &["1: None (None) Unknown", "2: int (INT) Unknown cast"]),
     ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
     ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
     ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
@@ -691,4 +706,48 @@ fn a_quoted_table_is_fixed_in_its_quotes_and_a_cte_is_suggested() {
         replaced("WITH recent AS (SELECT 1) SELECT 1 FROM recnt", "postgres");
     assert!(message.ends_with("did you mean `recent`?"), "{message}");
     assert_eq!(replacement.as_deref(), Some("recent"));
+}
+
+#[test]
+fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
+    let schema = schema("postgres");
+    let fixed = |sql: &str| {
+        let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
+        let found = found
+            .iter()
+            .find(|found| found.rule == Rule::NullableNotIn)
+            .expect("reported");
+        let span = found.span.clone().expect("a span");
+        found
+            .replacement
+            .as_ref()
+            .map(|with| format!("{}{with}{}", &sql[..span.start], &sql[span.end..]))
+    };
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label = 'a')").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t WHERE (t.label = 'a') AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, customers c WHERE NOT t.label = c.name)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t, customers c WHERE (NOT t.label = c.name) AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t CROSS JOIN customers c)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t CROSS JOIN customers c WHERE t.order_id = o.id)")
+    );
+    for unfixed in [
+        "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT 'x' || order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags UNION SELECT NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label IS NOT NULL OR t.label IS NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders x ON x.note = t.label)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t ORDER BY 1)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT DISTINCT t.order_id FROM tags t)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t GROUP BY t.order_id)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, LATERAL (SELECT 1) l)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT o.note)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT t.label FROM tags t)",
+    ] {
+        assert_eq!(fixed(unfixed), None, "{unfixed}");
+    }
 }

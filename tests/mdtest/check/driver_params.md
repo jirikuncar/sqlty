@@ -516,3 +516,52 @@ def run(conn: psycopg.Connection) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     execute(conn, "SELECT name FROM users WHERE id = %s AND age = %s", (1,))
 ```
+
+## Rows read from a statement that returns none
+
+`row-type-without-rows` reports each way a driver reads rows from an `INSERT`, `UPDATE` or
+`DELETE` without `RETURNING`.
+
+```python
+import aiosqlite
+import asyncpg
+import psycopg
+import sqlite3
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute, scalar
+
+conn = psycopg.connect("")
+q = "--sql\nDELETE FROM users WHERE id = %s"
+# error: [row-type-without-rows] "`fetchall` reads rows from a statement that returns none"
+gone = conn.execute(q, (1,)).fetchall()
+cur = conn.cursor()
+# error: [row-type-without-rows] "`fetchmany` reads rows from a statement that returns none"
+some = cur.execute(q, (1,)).fetchmany(2)
+# error: [row-type-without-rows] "iterates the rows of a statement that returns none"
+ids = [row for row in cur.execute(q, (1,))]
+# error: [row-type-without-rows] "`scalar` reads rows from a statement that returns none"
+one = scalar(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,))
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+first = execute(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,)).fetchone()
+execute(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,))
+count = cur.execute(q, (1,)).rowcount
+
+lite = sqlite3.connect("db")
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+lone = lite.execute("--sql\nUPDATE users SET age = 1 WHERE id = ?", (1,)).fetchone()
+
+async def main() -> None:
+    pg = await asyncpg.connect("")
+    # error: [row-type-without-rows] "`fetchrow` reads rows from a statement that returns none"
+    await pg.fetchrow("--sql\nDELETE FROM users WHERE id = $1", 1)
+    # error: [row-type-without-rows] "`fetchval` reads rows from a statement that returns none"
+    await pg.fetchval("--sql\nDELETE FROM users WHERE id = $1", 1)
+    # error: [row-type-without-rows] "`fetchmany` reads rows from a statement that returns none"
+    await pg.fetchmany("--sql\nDELETE FROM users WHERE id = $1", [(1,), (2,)])
+    await pg.fetchrow(SQL[tuple[int]]("--sql\nDELETE FROM users WHERE id = $1 RETURNING id"), 1)
+    db = await aiosqlite.connect("db")
+    # error: [row-type-without-rows] "`execute_fetchall` reads rows from a statement that returns none"
+    await db.execute_fetchall("--sql\nDELETE FROM users WHERE id = ?", (1,))
+    # error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+    await (await db.execute("--sql\nDELETE FROM users WHERE id = ?", (1,))).fetchone()
+```

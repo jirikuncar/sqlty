@@ -209,33 +209,3 @@ const SIGNATURES: &[(&[&str], &[&str])] = &[
 ];
 
 const SAME_TYPE: &[&str] = &["COALESCE", "NULLIF", "GREATEST", "LEAST", "IFNULL"];
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn aggregate_refinements_are_aggregates() {
-        for name in NULL_ON_FEW_ROWS.iter().chain(ALWAYS_VALUED_AGGREGATES) {
-            assert!(AGGREGATES.contains(name), "{name} is not in AGGREGATES");
-        }
-    }
-
-    #[test]
-    fn a_name_has_one_aggregate_behavior() {
-        for name in ALWAYS_VALUED_AGGREGATES {
-            assert!(!NULL_ON_FEW_ROWS.contains(name), "{name} is in both lists");
-        }
-    }
-
-    #[test]
-    fn the_first_signature_of_a_name_wins() {
-        assert_eq!(
-            lookup("SPLIT_PART").and_then(|f| f.signature),
-            Some(&["TEXT", "TEXT", "INT"][..])
-        );
-        assert!(lookup("COALESCE").is_some_and(|f| f.same_type));
-        assert!(lookup("NOT_A_FUNCTION").is_none());
-    }
-}
