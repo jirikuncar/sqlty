@@ -46,8 +46,21 @@ pub(crate) fn work<W, F>(
             }
         }
         for uri in checks.into_iter().rev() {
-            check(&mut workspaces, shared, uri);
+            let version = shared.documents().get(&uri).map(|d| d.version);
+            check(&mut workspaces, shared, uri.clone());
+            answer_waiting(shared, &uri, version);
         }
+    }
+}
+
+fn answer_waiting(shared: &Shared, uri: &Uri, checked: Option<i32>) {
+    let waiting = shared
+        .documents()
+        .get_mut(uri)
+        .filter(|d| Some(d.version) == checked)
+        .and_then(|d| d.waiting.take());
+    for request in waiting.into_iter().flatten() {
+        shared.read(request);
     }
 }
 

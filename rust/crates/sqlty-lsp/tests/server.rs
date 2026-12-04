@@ -43,6 +43,7 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static RESUME: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSTALL: AtomicBool = AtomicBool::new(false);
+static LOADED: AtomicBool = AtomicBool::new(false);
 
 struct Fake {
     root: PathBuf,
@@ -237,6 +238,9 @@ impl Client {
         let server = std::thread::spawn(move || {
             run(&server, move |root: &Path, settings: &Settings| {
                 count.fetch_add(1, Ordering::SeqCst);
+                while root.ends_with("loading") && !LOADED.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 if root.ends_with("broken") {
                     Err("schema.sql does not exist".to_string())
                 } else {
@@ -939,6 +943,48 @@ fn completion_is_answered_while_a_check_runs() {
 }
 
 #[test]
+fn requests_before_the_project_loads_are_answered_once_it_does() {
+    let folders = json!([{"uri": "file:///loading", "name": "loading"}]);
+    let client = Client::with(&json!({}), &folders, &Value::Null);
+    let uri = "file:///loading/q.py";
+    client.open(uri, "q = \"--sql\\nSELECT u. FROM users u\"\n");
+    client.open("file:///loading/closed.py", "x = 1\n");
+    let closed = json!({"uri": "file:///loading/closed.py"});
+    for (id, method, character) in [
+        (900, "textDocument/hover", 0),
+        (901, "textDocument/completion", 21),
+        (902, "textDocument/hover", 28),
+    ] {
+        let position = json!({"line": 0, "character": character});
+        let document = if id == 900 {
+            closed.clone()
+        } else {
+            json!({"uri": uri})
+        };
+        let params = json!({"textDocument": document, "position": position});
+        let request = Request::new(RequestId::from(id), method.to_string(), params);
+        client.connection.sender.send(request.into()).unwrap();
+    }
+    client.notify("textDocument/didClose", json!({"textDocument": closed}));
+    let mut answers = Vec::new();
+    while answers.len() < 3 {
+        if let Message::Response(response) = client.receive() {
+            answers.push((response.id, response.response_result.unwrap()));
+            LOADED.store(true, Ordering::SeqCst);
+        }
+    }
+    assert_eq!(answers[0], (RequestId::from(900), Value::Null));
+    assert_eq!(answers[1].0, RequestId::from(901));
+    assert_eq!(labels(&answers[1].1), json!(["id", "name"]));
+    assert_eq!(answers[2].0, RequestId::from(902));
+    assert_eq!(
+        answers[2].1["contents"]["value"],
+        "Table `public.users`\n- `id` `INT NOT NULL`\n- `name` `TEXT NULL`"
+    );
+    client.shutdown();
+}
+
+#[test]
 fn a_reload_swaps_the_schema_completion_reads() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT * FROM gen\"\n";
@@ -1150,7 +1196,7 @@ fn semantic_tokens_color_the_sql_of_checked_strings() {
             (2, 0, 6, keyword),
             (2, 7, 1, number),
         ],
-        "in UTF-16 units, before the first check"
+        "in UTF-16 units"
     );
     assert_eq!(client.tokens("file:///nowhere/q.py"), Value::Null);
     client.notification("textDocument/publishDiagnostics");
@@ -1391,7 +1437,7 @@ fn a_check_of_an_older_version_is_dropped() {
         std::thread::sleep(Duration::from_millis(5));
     }
     client.change("file:///work/q.py", 2, "bad warned\n");
-    client.hover("file:///work/q.py", 0, 0);
+    client.hover("file:///nowhere/q.py", 0, 0);
     HOLD.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["version"], 2);
@@ -1411,7 +1457,7 @@ fn a_check_of_a_closed_buffer_is_dropped() {
         "textDocument/didClose",
         json!({"textDocument": {"uri": "file:///work/r.py"}}),
     );
-    client.hover("file:///work/q.py", 0, 0);
+    client.hover("file:///nowhere/q.py", 0, 0);
     RESUME.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["uri"], "file:///work/r.py");
