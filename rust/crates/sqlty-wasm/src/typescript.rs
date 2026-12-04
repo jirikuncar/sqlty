@@ -142,6 +142,22 @@ fn json_type(shape: &JsonShape) -> String {
         JsonShape::Boolean => "boolean".to_string(),
         JsonShape::Integer | JsonShape::Number => "number".to_string(),
         JsonShape::String => "string".to_string(),
+        JsonShape::Strings(labels) => {
+            let labels: Vec<String> = labels
+                .iter()
+                .map(|label| {
+                    match label.contains(['\\', '\'']) || label.chars().any(char::is_control) {
+                        true => serde_json::to_string(label).unwrap_or_default(),
+                        false => format!("'{label}'"),
+                    }
+                })
+                .collect();
+            labels.join(" | ")
+        }
+        JsonShape::Integers(labels) => {
+            let labels: Vec<String> = labels.iter().map(i64::to_string).collect();
+            labels.join(" | ")
+        }
         JsonShape::Array(item) => format!("{}[]", wrap(json_value(item))),
         JsonShape::Map(item) => format!("Record<string, {}>", json_value(item)),
         JsonShape::Object(fields) if fields.is_empty() => "Record<string, never>".to_string(),

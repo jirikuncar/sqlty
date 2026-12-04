@@ -821,6 +821,8 @@ fn json_shape(shape: &JsonShape) -> Value {
         JsonShape::Boolean => json!("boolean"),
         JsonShape::Integer | JsonShape::Number => json!("number"),
         JsonShape::String => json!("string"),
+        JsonShape::Strings(labels) => json!({"strings": labels}),
+        JsonShape::Integers(labels) => json!({"integers": labels}),
         JsonShape::Array(item) => json!({"array": value(item)}),
         JsonShape::Map(item) => json!({"map": value(item)}),
         JsonShape::Object(fields) => json!({"object": fields.iter().map(|field| json!({

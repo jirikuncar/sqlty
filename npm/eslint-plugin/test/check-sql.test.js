@@ -182,6 +182,13 @@ tester.run("check-sql", rule, {
       errors: [{ messageId: "missingTypeAnnotation" }],
     },
     {
+      name: "JSON built from an enum or CHECK column keeps its values",
+      options: options(),
+      code: "sql`SELECT json_build_object('kind', kind, 'size', size) AS pet FROM pets`",
+      output: "sql<{ pet: { kind: 'dog' | 'cat' | 'hamster'; size: 'small' | 'large' | null } }>`SELECT json_build_object('kind', kind, 'size', size) AS pet FROM pets`",
+      errors: [{ messageId: "missingTypeAnnotation" }],
+    },
+    {
       name: "node-postgres leaves an enum array as its text, and overrides replace a union",
       options: options({ driver: "pg", overrides: { types: { PET: "Pet" } } }),
       code: "sql<{ kind: string; likes: string | null }>`SELECT kind, likes FROM pets`",

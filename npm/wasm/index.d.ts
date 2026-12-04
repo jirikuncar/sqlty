@@ -151,6 +151,8 @@ export type JsonShape =
   | "boolean"
   | "number"
   | "string"
+  | { strings: string[] }
+  | { integers: number[] }
   | { array: JsonValue }
   | { map: JsonValue }
   | { object: { name: string; value: JsonValue; optional: boolean }[] };
