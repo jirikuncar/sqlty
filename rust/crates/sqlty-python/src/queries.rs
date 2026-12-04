@@ -195,7 +195,7 @@ pub fn definition(
 ///
 /// let (sql, ..) = placeholders("id = sqlc.arg(id) AND name = @name", Format::Sqlc);
 /// assert_eq!(sql, "id = :id          AND name = :name");
-/// let (sql, renames, _) = placeholders("email = :user.email", Format::Aiosql);
+/// let (sql, renames, ..) = placeholders("email = :user.email", Format::Aiosql);
 /// assert_eq!((sql.as_str(), renames), ("email = :user_email", vec![("user_email".into(), "user.email".into())]));
 /// ```
 pub fn placeholders(sql: &str, format: Format) -> Rewritten {
