@@ -8,8 +8,7 @@ use sqlparser::ast::{
 };
 
 use crate::analyzer::{typed, SqlDialect};
-use crate::column::Column;
-use crate::column::MAX_COLUMNS;
+use crate::column::{Column, MAX_COLUMNS};
 use crate::ddl::{Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
