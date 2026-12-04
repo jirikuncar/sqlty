@@ -251,7 +251,10 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
 pub(super) fn styles(dialect: SqlDialect) -> Styles {
     Styles {
         question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
+        colon_names: matches!(
+            dialect,
+            SqlDialect::Sqlite | SqlDialect::Postgres | SqlDialect::MySql
+        ),
         sigil_names: dialect == SqlDialect::Sqlite,
         dollar_numbers: dialect == SqlDialect::Postgres,
         backslash_escapes: dialect == SqlDialect::MySql,
