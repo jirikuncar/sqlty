@@ -187,12 +187,6 @@ impl Loader {
         (functions, unknown)
     }
 
-    pub(super) fn refresh_function(&mut self, key: String) {
-        if self.cache.is_some() {
-            self.stale_functions.insert(key);
-        }
-    }
-
     fn resolve_stale_relations(&mut self) {
         let stale = std::mem::take(&mut self.stale_relations);
         if let Some(cache) = self.cache.as_mut() {

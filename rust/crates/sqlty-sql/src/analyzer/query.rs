@@ -7,10 +7,10 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Location;
 
 use crate::catalog::fold;
+use crate::column::MAX_COLUMNS;
 use crate::diagnostics::{Diagnostics, Rule};
 use crate::json::JsonShape;
 use crate::values;
-use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
 use super::ast::selects_into;

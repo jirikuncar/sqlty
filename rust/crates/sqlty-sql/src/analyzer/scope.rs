@@ -1,7 +1,7 @@
 use sqlparser::ast::{ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::FunctionReturn;
-use crate::MAX_COLUMNS;
+use crate::column::MAX_COLUMNS;
 
 use super::context::Analyzer;
 use super::names::{object_name, table_key};

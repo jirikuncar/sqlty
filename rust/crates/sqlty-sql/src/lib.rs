@@ -51,5 +51,3 @@ pub(crate) mod values;
 
 #[doc(hidden)]
 pub use pattern::regex;
-
-pub(crate) const MAX_COLUMNS: usize = 4096;
