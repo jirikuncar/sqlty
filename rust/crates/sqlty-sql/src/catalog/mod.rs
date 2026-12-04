@@ -174,7 +174,7 @@ enum Relation {
 #[derive(Clone, Default)]
 pub struct Catalog {
     data: Arc<CatalogData>,
-    pub(crate) databases: Option<Arc<crate::analyzer::Databases>>,
+    pub(crate) databases: Option<Arc<Databases>>,
 }
 
 impl Catalog {
@@ -183,7 +183,7 @@ impl Catalog {
             && self.databases.as_ref().map(Arc::as_ptr) == other.databases.as_ref().map(Arc::as_ptr)
     }
 
-    pub(crate) fn routed(&self, databases: crate::analyzer::Databases) -> Self {
+    pub(crate) fn routed(&self, databases: Databases) -> Self {
         Self {
             data: Arc::clone(&self.data),
             databases: Some(Arc::new(databases)),
@@ -195,6 +195,28 @@ impl Catalog {
     pub fn shares_data(&self, other: &Catalog) -> bool {
         Arc::ptr_eq(&self.data, &other.data)
     }
+
+    /// The databases this schema routes queries to, when it was loaded with them.
+    pub fn databases(&self) -> Option<&Databases> {
+        self.databases.as_deref()
+    }
+
+    /// This schema, routing queries to `databases`; it shares the tables of `schema`.
+    pub fn with_databases(schema: &Catalog, databases: Databases) -> Arc<Catalog> {
+        Arc::new(schema.routed(databases))
+    }
+}
+
+/// The databases of a project with several: a query whose first line says `sqlty: db=NAME`
+/// is read with that database's dialect and schema.
+#[derive(Default)]
+pub struct Databases {
+    /// The name of the database the schema is.
+    pub name: String,
+    /// Whether the database has no schema: its queries are read without one.
+    pub absent: bool,
+    /// The other databases: name, dialect, and schema unless it has none.
+    pub others: Vec<(String, &'static str, Option<Arc<Catalog>>)>,
 }
 
 impl std::ops::Deref for Catalog {
