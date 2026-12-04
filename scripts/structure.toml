@@ -28,6 +28,7 @@ sqlty-cli = ["main", "native", "", "server", "breaking", ["breaking/snapshot", "
 sqlty-lsp = [
     "",
     "worker",
+    "requests",
     ["features", "highlight"],
     "session",
     "model",

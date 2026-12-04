@@ -11,8 +11,8 @@ use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
-use super::functions::function_name;
-use super::grouping::{has_aggregate, is_aggregate_call};
+use super::functions::{function_name, is_aggregate_call};
+use super::grouping::has_aggregate;
 use super::names::table_key;
 use super::sources::{join_constraint, Scope};
 use crate::catalog::fold;

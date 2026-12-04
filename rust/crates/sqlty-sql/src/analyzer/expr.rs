@@ -10,8 +10,8 @@ use sqlparser::tokenizer::Span;
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{arg_list, extract_type, positional_args, Returns};
-use super::inference::{extension_name, function_rules, FunctionType};
+use super::functions::{arg_list, extract_type, positional_args};
+use super::inference::{extension_name, function_rules, FunctionType, Returns};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::sources::Scope;
@@ -114,58 +114,6 @@ impl<'a> Analyzer<'a> {
 
     fn defines_type(&self, data_type: &DataType) -> bool {
         matches!(data_type, DataType::Custom(name, _) if self.schema.defines_type(&table_key(name, self.dialect)))
-    }
-
-    pub(super) fn builtin_name(&self, name: &ObjectName) -> String {
-        let idents: Vec<&Ident> = name.0.iter().filter_map(|part| part.as_ident()).collect();
-        if self.dialect != SqlDialect::Postgres {
-            return match idents.as_slice() {
-                [only] => only.value.to_uppercase(),
-                _ => name.to_string().to_uppercase(),
-            };
-        }
-        let (bare, extension) = match idents.as_slice() {
-            [only] => (only, false),
-            [schema, last] => match fold(schema, self.dialect).as_str() {
-                "pg_catalog" => (last, false),
-                schema if self.schema.has_extension_schema(schema) => (last, true),
-                _ => return name.to_string().to_uppercase(),
-            },
-            _ => return name.to_string().to_uppercase(),
-        };
-        let folded = fold(bare, self.dialect);
-        if extension
-            && !function_rules(&folded.to_uppercase())
-                .iter()
-                .any(|rule| rule.extension != 0)
-        {
-            return name.to_string().to_uppercase();
-        }
-        if folded == folded.to_lowercase() {
-            folded.to_uppercase()
-        } else {
-            format!("\"{folded}\"")
-        }
-    }
-
-    pub(super) fn display_name(&self, name: &ObjectName) -> String {
-        if self.dialect != SqlDialect::Postgres {
-            return name.to_string().to_lowercase();
-        }
-        let parts: Vec<String> = name
-            .0
-            .iter()
-            .filter_map(|part| part.as_ident())
-            .map(|ident| {
-                let folded = fold(ident, self.dialect);
-                if folded == folded.to_lowercase() {
-                    folded
-                } else {
-                    format!("\"{folded}\"")
-                }
-            })
-            .collect();
-        parts.join(".")
     }
 
     fn user_function(&self, name: &ObjectName, args: &FunctionArguments) -> Typed {

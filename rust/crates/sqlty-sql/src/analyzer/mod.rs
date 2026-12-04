@@ -87,9 +87,7 @@ pub use api::{
     statement_ranges, Parsed,
 };
 pub use complete::{complete, Completions};
-pub use databases::{
-    database_name, route, route_named, unknown_database, unknown_named, Databases, DEFAULT,
-};
+pub use databases::{database_name, route, route_named, unknown_database, unknown_named, DEFAULT};
 pub use definition::{definition, Definition};
 pub use dialect::{SqlDialect, UnknownDialect};
 pub use duplicates::duplicate_columns;
@@ -108,14 +106,15 @@ pub(crate) use sql_type::{canonical_type, typed};
 use sql_type::{decimal_type, python_type, ANY, DECIMAL};
 pub use star_expand::expand_star;
 pub use tables::{query_tables, TableRef};
+pub(crate) use text_names::Offsets;
 use typed::Inferred;
 pub(crate) use views::empty;
 #[cfg(test)]
 pub(crate) use views::view_columns;
 
 pub use crate::catalog::{
-    deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Join, NameRef,
-    NamedColumn, RelationKind, RelationRef, SchemaColumn, SkippedObject, TypeOverrides,
+    deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Databases, Join,
+    NameRef, NamedColumn, RelationKind, RelationRef, SchemaColumn, SkippedObject, TypeOverrides,
 };
 
 /// A loaded schema, shared so callers can cache it across queries.
