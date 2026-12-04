@@ -78,6 +78,11 @@ impl Discovery {
         }
     }
 
+    /// Read the configurations and ignore files again, as after they change.
+    pub fn forget(&self) {
+        *self.state() = State::default();
+    }
+
     /// No configuration file at all (`--isolated`).
     pub fn isolated(mut self) -> Self {
         self.isolated = true;

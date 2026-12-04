@@ -5,7 +5,8 @@ description: Add the sqlty ESLint plugin to a TypeScript or JavaScript project, 
 
 # Install sqlty for TypeScript and JavaScript
 
-sqlty checks the `sql` tagged templates of postgres.js and node-postgres through ESLint,
+sqlty checks the `sql` tagged templates of postgres.js, node-postgres, mysql2 and
+better-sqlite3 through ESLint,
 against the `CREATE TABLE` statements of your `.sql` files. It needs no database.
 
 !!! note "Not on npm yet"
@@ -36,7 +37,8 @@ export default [
 ];
 ```
 
-`driver` is `postgres` for postgres.js or `pg` for node-postgres. Every option is in
+`driver` is `postgres` for postgres.js or `pg` for node-postgres. With `dialect: "mysql"` it
+is `mysql2`, with `dialect: "sqlite"` `better-sqlite3`. Every option is in
 [TypeScript and JavaScript (ESLint)](../recipes/eslint.md#options).
 
 ## 3. Check
@@ -75,7 +77,8 @@ its own engine.
 
 ### Which databases does the plugin support?
 
-PostgreSQL only for now, with the row types postgres.js and node-postgres return.
+PostgreSQL, with the row types postgres.js and node-postgres return; MySQL, with mysql2's;
+SQLite, with better-sqlite3's.
 
 ### Can I run the engine without ESLint?
 

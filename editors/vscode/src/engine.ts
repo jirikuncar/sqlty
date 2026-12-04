@@ -19,10 +19,9 @@ export async function startEngine(
 
   const projects = new Map<string, Promise<Project>>();
   const projectOf = (document: vscode.TextDocument): Promise<Project> => {
-    const directory = vscode.Uri.joinPath(document.uri, "..");
-    const key = directory.toString();
+    const key = document.uri.toString();
     if (!projects.has(key)) {
-      projects.set(key, project(engine, directory));
+      projects.set(key, project(engine, document.uri));
     }
     return projects.get(key)!;
   };
@@ -42,8 +41,6 @@ export async function startEngine(
       schema_files: found.schemaFiles,
       dialect: "postgres",
       settings: found.settings,
-      base: found.base,
-      file: document.uri.path,
     });
     if (answer !== null && "error" in answer) {
       output.error(answer.error);
@@ -213,8 +210,6 @@ type Source = {
   schema_files: [string, number][];
   dialect: string;
   settings: Record<string, unknown>;
-  base?: string;
-  file: string;
 };
 
 const WHOLE_FILE: Record<string, [string, "fixed" | "formatted" | "rewritten" | "stripped"]> = {

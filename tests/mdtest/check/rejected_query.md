@@ -77,10 +77,137 @@ SELECT coalesce(j, tx) AS a, CASE WHEN b THEN u ELSE tx END AS c FROM d
 -- columns: c: None (None)
 ```
 
+## Operators with no operator for their operand types
+
+A comparison, `IN`, `BETWEEN` or arithmetic operator needs an operator for its operand
+types: PostgreSQL never converts a number to a string, a boolean or a date. An untyped string
+literal takes the other operand's type, so it must be valid input for it.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, born DATE, active BOOLEAN NOT NULL, tags TEXT[], u UUID, n NUMERIC, tm TIME, iv INTERVAL);
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "operator does not exist: INT = TEXT"
+a = SQL("--sql\nSELECT id FROM users WHERE id = name")
+# error: [rejected-query] "operator does not exist: DATE > INT"
+b = SQL("--sql\nSELECT id FROM users WHERE born > 5")
+# error: [rejected-query] "operator does not exist: BOOLEAN = INT"
+c = SQL("--sql\nSELECT id FROM users WHERE active = 1")
+# error: [rejected-query] "operator does not exist: TEXT = INT"
+d = SQL("--sql\nSELECT id FROM users WHERE name = 5")
+# error: [rejected-query] "operator does not exist: ARRAY<TEXT> = TEXT"
+e = SQL("--sql\nSELECT id FROM users WHERE tags = name")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
+# error: [rejected-query] "`'b'` is not valid input for PostgreSQL `integer`"
+f = SQL("--sql\nSELECT id FROM users WHERE id IN ('a', 'b')")
+# error: [rejected-query] "operator does not exist: INT + TEXT"
+g = SQL("--sql\nSELECT id + name AS x FROM users")
+# error: [rejected-query] "operator does not exist: INT <= TEXT"
+h = SQL("--sql\nSELECT id FROM users WHERE id BETWEEN 1 AND name")
+# error: [rejected-query] "operator does not exist: INT = TEXT"
+i = SQL("--sql\nSELECT u1.id FROM users u1 JOIN users u2 ON u1.id = u2.name")
+# error: [rejected-query] "`'abc'` is not valid input for PostgreSQL `uuid`"
+# error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `numeric`"
+j = SQL("--sql\nSELECT id FROM users WHERE u = 'abc' OR active = 'maybe' OR n = 'x'")
+# error: [rejected-query] "operator does not exist: DATE < INTERVAL"
+# error: [rejected-query] "operator does not exist: DATE = TIME"
+l = SQL("--sql\nSELECT id FROM users WHERE born = tm OR born < iv")
+# error: [rejected-query] "operator does not exist: TEXT - TEXT"
+k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE name - name = 'a'")
+```
+
+Dates, times and intervals are checked against PostgreSQL's input syntax, its special values
+such as `'infinity'` and `'today'` accepted, and so are both bounds of `BETWEEN` and the values
+written by `INSERT ... VALUES` and `UPDATE ... SET`:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "`'2026-13-45'` is not valid input for PostgreSQL `date`"
+# error: [rejected-query] "`'yesterday-ish'` is not valid input for PostgreSQL `date`"
+a = SQL("--sql\nSELECT id FROM users WHERE born = '2026-13-45' OR born = 'yesterday-ish'")
+# error: [rejected-query] "`'25:00'` is not valid input for PostgreSQL `time`"
+# error: [rejected-query] "`'forever'` is not valid input for PostgreSQL `interval`"
+b = SQL("--sql\nSELECT id FROM users WHERE tm < '25:00' OR iv > 'forever'")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
+c = SQL("--sql\nSELECT id FROM users WHERE born BETWEEN '2020-01-01' AND 'x'")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
+# error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
+d = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('a', 'x', 'maybe'), (1, 'y', true)")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
+e = SQL("--sql\nUPDATE users SET born = 'x' WHERE id = 1")
+```
+
+Special values and valid text are accepted, and so is arithmetic with a date, time or
+interval, where a string literal can be an interval. An `IN` list that mixes strings with
+numbers takes their common type, and so does a multi-row `VALUES` with `ORDER BY`, `LIMIT` or
+`WITH`, so their strings are not checked against the column:
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT id FROM users WHERE born IN ('infinity', '-infinity', 'epoch', 'today utc', '2024-02-29')")
+b = SQL("--sql\nSELECT id FROM users WHERE tm = 'allballs' AND iv = '1 day' AND id IN ('1', 1.5)")
+c = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('1.5', 'x', 'yes'), (1.5, 'y', 'no') LIMIT 2")
+d = SQL("--sql\nUPDATE users SET born = 'today', id = '2' WHERE id = 1")
+e = SQL("--sql\nSELECT id FROM users WHERE born - '2020-01-01' > 0 AND tm + '.' > tm AND iv + '2 hours' > iv")
+# error:
+```
+
+Numbers promote, dates and timestamps compare, `time` casts to `interval`, a date plus an
+integer is a date, the items of an `IN` list share one type, and a parameter or `NULL` takes
+the type of the other operand:
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT id FROM users WHERE id = n AND id = '0x1F' AND born > '2020-01-01' AND tm = iv")
+b = SQL("--sql\nSELECT born + 1 AS a, born - born AS b, id * 2.5 AS c FROM users")
+c = SQL("--sql\nSELECT id FROM users WHERE active = 'yes' AND u = '{a0eebc999c0b4ef8bb6d6bb9bd380a11}'")
+d = SQL("--sql\nSELECT id FROM users WHERE id = %s AND born = %s OR %s > born OR NULL > id")
+e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') AND n BETWEEN 1 AND '2.5'")
+# error:
+```
+
+## Numbered parameters that skip a number
+
+PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
+`$n` is rejected: `could not determine data type of parameter $2`.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "query skips parameter $2"
+a = SQL("--sql\nSELECT i FROM t WHERE tx = $1 AND i > $3")
+# error: [rejected-query] "query skips parameters $1, $3-$5"
+b = SQL("--sql\nSELECT $2::int, $6::int, $2::int")
+c = SQL("--sql\nSELECT $2::int, $1::int")
+```
+
+A `$n` in a function body is the function's argument, and `PREPARE` declares its parameters.
+A query that mixes `%s` with `$n` is not judged:
+
+```python
+from sqlty import SQL
+
+# error:
+a = SQL("--sql\nCREATE FUNCTION f(a int, b int) RETURNS int LANGUAGE sql RETURN $2")
+b = SQL("--sql\nPREPARE p(int, int) AS SELECT $2")
+c = SQL("--sql\nSELECT %s::int, $3::int")
+d = SQL("--sql\nSELECT $$%s$$, %s::int")
+```
+
 ## SQLite
 
 Only PostgreSQL judges the types of results: SQLite converts them. `SELECT *` with no `FROM`
-selects no columns. A hex literal is a 64-bit integer, in two's complement.
+selects no columns. A hex literal is a 64-bit integer, in two's complement. sqlite3 binds
+`NULL` to a `?n` the query skips.
 
 ```toml
 [tool.sqlty]
@@ -90,12 +217,13 @@ dialect = "sqlite"
 ```python
 from sqlty import SQL
 
-a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END FROM t")
+a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END, i = tx, i + 'a' FROM t WHERE i = 'a'")
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 b = SQL("--sql\nSELECT *")
 # error: [rejected-query] "hex literal too big: 0x1FFFFFFFFFFFFFFFF"
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
 d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
+e = SQL("--sql\nSELECT ?1, ?3")
 ```
 
 ## MySQL
@@ -110,6 +238,7 @@ from sqlty import SQL
 
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 a = SQL("-- sql\nSELECT *")
+b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a'")
 ```
 
 ## DuckDB
@@ -124,6 +253,10 @@ from sqlty import SQL
 
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 a = SQL("--sql\nSELECT *")
+# error: [rejected-query] "query skips parameter $2"
+b = SQL("--sql\nSELECT $1::int, $3::int")
+# error: [rejected-query] "query skips parameter $2"
+c = SQL("--sql\nSELECT ?1::int, ?3::int")
 ```
 
 ## ClickHouse reads system.one

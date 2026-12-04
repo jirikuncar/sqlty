@@ -85,22 +85,6 @@ reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Tab
 reasoning = "The documentation gives each of these a `double precision` result."
 
 [[function]]
-id = "common.aggregate.json"
-functions = ["JSON_AGG", "JSON_OBJECT_AGG"]
-type = "JSON"
-nullability = "aggregate"
-reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
-reasoning = "The documentation gives each of these a `json` result."
-
-[[function]]
-id = "common.aggregate.jsonb"
-functions = ["JSONB_AGG", "JSONB_OBJECT_AGG"]
-type = "JSONB"
-nullability = "aggregate"
-reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
-reasoning = "The documentation gives each of these a `jsonb` result."
-
-[[function]]
 id = "common.aggregate.text"
 functions = ["STRING_AGG", "GROUP_CONCAT"]
 type = "TEXT"

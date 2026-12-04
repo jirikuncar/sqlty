@@ -40,4 +40,7 @@ The engine checks one module at a time and runs no Python: a helper or a type
 imported from another module is not followed. For a whole project, run the
 [`sqlty` CLI](https://sqlty.kuncar.dev/installation/).
 
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
+
 Documentation: <https://sqlty.kuncar.dev/recipes/embedding/>

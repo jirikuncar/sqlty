@@ -258,8 +258,9 @@ fn typed(text: &str, changed: String, options: &Options<'_>, settings: &FileSett
     );
     let Ok(options) = typing else { return changed };
     let mut changed = changed;
-    if settings.json_typed_dicts && changed != text {
-        changed = json_types::add_json_types(&changed, &options, settings.version);
+    if changed != text {
+        changed =
+            json_types::add_json_types(&changed, &options, settings.json_types, settings.version);
     }
     changed = row_types::add_row_types(
         text,

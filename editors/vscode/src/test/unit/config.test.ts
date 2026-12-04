@@ -23,7 +23,8 @@ function tree(files: Record<string, string>): string {
   return root;
 }
 
-const at = (root: string, path = ".") => project(engine, Uri.file(join(root, path)) as never);
+const at = (root: string, path = ".") =>
+  project(engine, Uri.file(join(root, path, "q.py")) as never);
 
 test("the closest table wins, and a file without one is passed over", async () => {
   const root = tree({
@@ -35,7 +36,6 @@ test("the closest table wins, and a file without one is passed over", async () =
     settings: { dialect: "sqlite" },
     schema: "",
     schemaFiles: [],
-    base: root,
   });
   assert.deepEqual(await at(tree({})), { settings: {}, schema: "", schemaFiles: [] });
 });
@@ -61,7 +61,27 @@ test("schema reads files, directories and globs in order, once each", async () =
       [Uri.file(join(root, "g/1.sql")).toString(), 6],
       [Uri.file(join(root, "g/2.sql")).toString(), 9],
     ],
-    base: root,
+  });
+});
+
+test("a file reads the schema and settings of its database and overrides", async () => {
+  const root = tree({
+    "sqlty.toml":
+      "schema = 'a.sql'\n[databases.events]\ndialect = 'sqlite'\nschema = 'b.sql'\ninclude = ['events']\n" +
+      "[[overrides]]\ninclude = ['events']\nrules = { select-star = 'ignore' }\n",
+    "a.sql": "A",
+    "b.sql": "B",
+  });
+  const found = await at(root, "events");
+  assert.ok(!("error" in found));
+  assert.deepEqual(
+    [found.settings.dialect, found.settings.rules, found.schema],
+    ["sqlite", { "select-star": "ignore" }, "B"],
+  );
+  assert.deepEqual(await at(root), {
+    settings: { schema: "a.sql" },
+    schema: "A",
+    schemaFiles: [[Uri.file(join(root, "a.sql")).toString(), 0]],
   });
 });
 
@@ -82,7 +102,6 @@ test("extend applies a base under the table, rules and types merged, its schema 
     },
     schema: "ONE",
     schemaFiles: [[Uri.file(join(root, "base/one.sql")).toString(), 0]],
-    base: join(root, "app"),
   });
 });
 

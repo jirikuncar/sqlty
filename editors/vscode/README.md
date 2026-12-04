@@ -16,6 +16,9 @@ the engine compiled to WebAssembly: diagnostics, quick fixes, completion, hover 
 checks that read Python row types. The [documentation](https://sqlty.kuncar.dev/recipes/vscode/) covers the setup,
 Restricted Mode, VS Code for the Web and other editors.
 
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
+
 ## Highlighting
 
 A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, function names, strings,
