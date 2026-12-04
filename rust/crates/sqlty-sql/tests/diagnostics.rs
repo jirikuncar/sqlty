@@ -297,6 +297,8 @@ const CASES: &[Case] = &[
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
     ("postgres", "SELECT o.id FROM orders o, (VALUES (1)) v (n), (SELECT count(*) AS c FROM tags) t, (VALUES (1), (2)) w (n) WHERE w.n = o.id", &[]),
+    ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b, (SELECT t.label FROM tags t FETCH FIRST 1 ROW ONLY) c, orders o", &[]),
+    ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b", &[]),
     ("postgres", "SELECT o.id FROM orders o, (SELECT 1 AS n UNION SELECT 2) u", &["[cross-join] `u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
     ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),

@@ -40,13 +40,16 @@ d = SQL("--sql\nSELECT u.id FROM users u LEFT JOIN orders o ON o.user_id = u.id,
 e = SQL("--sql\nSELECT u.id FROM users u WHERE u.id IN (SELECT o.user_id FROM orders o, items i)")
 # error: [cross-join] "`g` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
 f = SQL("--sql\nSELECT u.id FROM users u, generate_series(1, 3) g")
+# error: [cross-join] "`o` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+g = SQL("--sql\nSELECT u.id FROM users u, orders o, (SELECT count(*) AS n FROM items) t")
 ```
 
 ## Not reported
 
 A condition naming both tables, directly or through a third, even under `OR`; `USING`,
-`NATURAL`, `CROSS JOIN`, `LATERAL`, a function of a joined row and a side of one row; and a
-condition with a subquery, which sqlty doesn't place:
+`NATURAL`, `CROSS JOIN`, `LATERAL`, a function of a joined row, which joins the tables before
+it, and a side of one row, a CTE of one included; and a condition with a subquery, which sqlty
+doesn't place:
 
 ```python
 from sqlty import SQL
@@ -60,6 +63,10 @@ f = SQL("--sql\nSELECT u.id FROM users u, jsonb_array_elements(u.data) e")
 g = SQL("--sql\nSELECT u.id FROM users u, (SELECT count(*) AS n FROM orders) t, (SELECT o.id FROM orders o LIMIT 1) l, (VALUES (1)) v (n)")
 h = SQL("--sql\nSELECT u.id FROM users u JOIN (orders o JOIN items i ON i.order_id = o.id) ON o.user_id = u.id")
 i = SQL("--sql\nSELECT u.id FROM users u, orders o WHERE EXISTS (SELECT 1 FROM items i WHERE i.order_id = o.id AND u.id = 1)")
+j = SQL("--sql\nSELECT u.id, i.id FROM users u, items i, jsonb_array_elements(u.data) e WHERE (e.value->>'id')::int = i.id")
+k = SQL("--sql\nSELECT o.id FROM orders o, users u, LATERAL (SELECT i.order_id FROM items i WHERE i.order_id = o.id) x WHERE x.order_id = u.id")
+l = SQL("--sql\nWITH totals AS (SELECT sum(total) AS s FROM orders) SELECT o.id, t.s FROM orders o, totals t")
+m = SQL("--sql\nSELECT u.id FROM users u, (SELECT o.id FROM orders o ORDER BY o.id DESC FETCH FIRST 1 ROW ONLY) l")
 # error:
 ```
 

@@ -27,7 +27,7 @@ q = SQL[tuple[int, int]]("--sql\nSELECT users.id AS u, orders.id AS o FROM users
 A condition in `ON`, `USING`, `NATURAL` or `WHERE` connects the tables it names, directly or
 through others. An explicit `CROSS JOIN`, a `LATERAL` subquery, a function of a joined row
 (`jsonb_array_elements(t.data)`) and a side of one row (an aggregate without `GROUP BY`,
-`VALUES` with one row, `LIMIT 1`) are not reported:
+`VALUES` with one row, `LIMIT 1`, a CTE of one row) are not reported:
 
 ```python
 from sqlty import SQL

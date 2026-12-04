@@ -46,18 +46,26 @@ impl Analyzer<'_> {
                 }
             }
         }
-        for node in std::mem::take(&mut joined.single) {
-            for other in 0..scope.len() {
-                joined.union(node, other);
-            }
-        }
-        let first = joined.find(0);
+        let one_row = |node: usize| {
+            joined.single.contains(&node)
+                || scope[node]
+                    .table
+                    .named()
+                    .and_then(|table| self.virtuals.key(table))
+                    .is_some_and(<[String]>::is_empty)
+        };
+        let many: Vec<usize> = (0..scope.len()).filter(|&node| !one_row(node)).collect();
+        let Some(&first) = many.first() else {
+            return;
+        };
+        let first = joined.find(first);
         let mut reported = Vec::new();
-        for (node, factor) in joined.factors.clone().into_iter().enumerate() {
+        for node in many {
             let root = joined.find(node);
             if root == first || reported.contains(&root) {
                 continue;
             }
+            let factor = joined.factors[node];
             reported.push(root);
             let name = match scope[node].reference.as_str() {
                 "" => "a subquery".to_string(),
@@ -143,8 +151,10 @@ impl<'q> Joined<'q> {
         }
         let node = self.factors.len();
         self.factors.push(factor);
-        if node > 0 && correlated(factor) {
-            self.union(node - 1, node);
+        if correlated(factor) {
+            for earlier in 0..node {
+                self.union(earlier, node);
+            }
         }
         if one_row(factor) {
             self.single.push(node);
@@ -187,7 +197,11 @@ fn one_row(factor: &TableFactor) -> bool {
 }
 
 fn single_row(query: &Query) -> bool {
-    let limited = query.limit_clause.as_ref().is_some_and(|limit| {
+    let fetched = query.fetch.as_ref().is_some_and(|fetch| {
+        matches!(&fetch.quantity, Some(Expr::Value(value)) if value.value.to_string() == "1")
+    });
+    let topped = matches!(query.body.as_ref(), SetExpr::Select(select) if select.top.as_ref().is_some_and(|top| top.to_string().trim() == "TOP 1"));
+    let limited = fetched || topped || query.limit_clause.as_ref().is_some_and(|limit| {
         matches!(limit, sqlparser::ast::LimitClause::LimitOffset { limit: Some(Expr::Value(value)), .. } if value.value.to_string() == "1")
     });
     limited
