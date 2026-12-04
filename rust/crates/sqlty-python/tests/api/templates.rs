@@ -1,3 +1,5 @@
+use crate::common::*;
+use sqlty_python::rewriter::rewrite_source_with;
 use sqlty_python::templates::*;
 
 #[test]
@@ -22,4 +24,24 @@ fn newlines_read_as_ast_reads_them() {
     let found = templates("q = t\"\"\"--sql\r\nSELECT {1}\r\n\"\"\"\r\n").unwrap();
     assert_eq!(found[0].query.as_deref(), Some("--sql\nSELECT %s\n"));
     assert_eq!(found[0].span, (4, 30));
+}
+
+#[test]
+fn a_debug_field_blocks_the_query_and_a_comparison_does_not() {
+    let options = Options {
+        dialect: "postgres".parse().unwrap(),
+        schema: None,
+        style: style_or_default(None),
+        untyped: false,
+    };
+    let rewritten = |field: &str| {
+        let source = format!("q = t\"--sql\\nSELECT {{{field}}}::INTEGER AS n\"\n");
+        rewrite_source_with(&source, &options, false) != source
+    };
+    for field in ["x=", "x = "] {
+        assert!(!rewritten(field), "{field}");
+    }
+    for field in ["a == b", "a <= b", "f(a=1)"] {
+        assert!(rewritten(field), "{field}");
+    }
 }

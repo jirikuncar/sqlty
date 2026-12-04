@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sqlty_lsp::{CompletionContext, Diagnostic, Settings, Workspace};
+use sqlty_lsp::{CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 use sqlty_python::types::stdlib::Version;
 
 use crate::breaking::{self, Direction, Finding, Revision};
@@ -63,11 +63,7 @@ impl RustWorkspace {
 impl Workspace for RustWorkspace {
     fn check(&mut self, path: &Path, text: &str) -> Result<Vec<Diagnostic>, String> {
         let found = self.workspace.check(path, text);
-        let mut found: Vec<Diagnostic> = self
-            .warned(found)?
-            .into_iter()
-            .map(Diagnostic::from)
-            .collect();
+        let mut found: Vec<Diagnostic> = self.warned(found)?.into_iter().map(diagnostic).collect();
         if let Some(baseline) = &mut self.baseline {
             if path.extension().is_none_or(|extension| extension != "sql") {
                 found.extend(baseline.forward(&mut self.workspace, path, text)?);
@@ -114,6 +110,10 @@ impl Workspace for RustWorkspace {
                 (path, found)
             })
             .collect())
+    }
+
+    fn changed(&mut self) -> bool {
+        self.baseline.is_none() && self.workspace.changed().is_ok()
     }
 
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
@@ -225,7 +225,7 @@ impl Baseline {
                 self.version,
             )?;
             found.extend(findings.into_iter().map(|finding| {
-                let mut found = Diagnostic::from(finding.diagnostic);
+                let mut found = diagnostic(finding.diagnostic);
                 found.message = format!("{} (with the schema of {label})", found.message);
                 found.fix = Vec::new();
                 found.source = Some("sqlty breaking (forward)".to_string());
@@ -294,7 +294,7 @@ impl Baseline {
                 Diagnostic {
                     rule: found.rule.name().to_string(),
                     message: format!("{} (in the code of {}{at})", found.message, finding.against),
-                    severity: found.severity.into(),
+                    severity: severity(found.severity),
                     start: if same { found.span.start } else { 0 },
                     end: if same { found.span.end } else { 0 },
                     fix: Vec::new(),
@@ -327,5 +327,41 @@ impl breaking::Queries for Buffer<'_> {
         settings: &sqlty_project::FileSettings,
     ) -> Arc<sqlty_python::index::HelperIndex> {
         self.workspace.helpers(settings)
+    }
+}
+
+fn severity(severity: sqlty_python::rules::Severity) -> Severity {
+    match severity {
+        sqlty_python::rules::Severity::Error => Severity::Error,
+        _ => Severity::Warning,
+    }
+}
+
+fn diagnostic(found: sqlty_python::checker::Diagnostic) -> Diagnostic {
+    Diagnostic {
+        rule: found.rule.name().to_string(),
+        message: found.message,
+        severity: severity(found.severity),
+        start: found.span.start,
+        end: found.span.end,
+        fix: found
+            .fix
+            .into_iter()
+            .map(|edit| Edit {
+                start: edit.range.start,
+                end: edit.range.end,
+                replacement: edit.replacement,
+            })
+            .collect(),
+        source: None,
+        related: found
+            .related
+            .into_iter()
+            .map(|related| Related {
+                start: related.span.start,
+                end: related.span.end,
+                message: related.message,
+            })
+            .collect(),
     }
 }
