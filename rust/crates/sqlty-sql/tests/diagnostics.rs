@@ -295,7 +295,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM orders, LATERAL generate_series(1, id) g", &[]),
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
-    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR id NOT IN (customer_id, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("postgres", "INSERT INTO tags (order_id, label) VALUES ('a', 'x'), ('b', 'y'), ('1', 'z')", &["[rejected-query] `'a'` is not valid input for PostgreSQL `integer`"]),
     ("postgres", "INSERT INTO tags (order_id) VALUES ('1.5'), (1.5) LIMIT 2", &[]),
