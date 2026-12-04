@@ -115,12 +115,7 @@ impl Types<'_> {
             .strip_prefix("ARRAY<")
             .and_then(|e| e.strip_suffix('>'))
         else {
-            let ts = match self.driver {
-                Driver::BetterSqlite3 if name == "JSON" => "string",
-                Driver::BetterSqlite3 => better_sqlite3(python),
-                _ => self.scalar(name).unwrap_or("string"),
-            };
-            return narrowed(ts, python);
+            return narrowed(self.scalar(name, python).unwrap_or("string"), python);
         };
         let inner = unsized_name(element);
         let item = python.and_then(|p| p.strip_prefix("list[")?.strip_suffix(']'));
@@ -130,18 +125,18 @@ impl Types<'_> {
         if let Some(ts) = self.types.get(inner) {
             return format!("{}[]", wrap(ts.clone()));
         }
-        match (self.driver, self.array(inner)) {
+        match (self.driver, self.array(inner, item)) {
             (_, Some(ts)) => format!("{}[]", wrap(narrowed(ts, item))),
             (Driver::Pg, None) => "string".to_string(),
             (_, None) => format!("{}[]", wrap(narrowed("string", item))),
         }
     }
 
-    fn scalar(&self, name: &str) -> Option<&'static str> {
+    fn scalar(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
         match self.driver {
             Driver::Pg | Driver::Postgres => self.postgres(name),
             Driver::Mysql2 => mysql2(name),
-            Driver::BetterSqlite3 => None,
+            Driver::BetterSqlite3 => Some(better_sqlite3(name, python)),
         }
     }
 
@@ -158,15 +153,15 @@ impl Types<'_> {
         })
     }
 
-    fn array(&self, name: &str) -> Option<&'static str> {
+    fn array(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
         if self.driver != Driver::Pg {
-            return self.scalar(name);
+            return self.scalar(name, python);
         }
         Some(match name {
             "NUMERIC" | "DECIMAL" => "number",
             "BIGINT" | "CHAR" | "BPCHAR" | "VARCHAR" | "TEXT" | "MACADDR" | "INET" | "CIDR"
             | "UUID" | "MONEY" | "TIME" | "TIMETZ" | "NUMRANGE" => "string",
-            _ => return self.scalar(name),
+            _ => return self.scalar(name, python),
         })
     }
 }
@@ -183,8 +178,9 @@ fn mysql2(name: &str) -> Option<&'static str> {
     })
 }
 
-fn better_sqlite3(python: Option<&str>) -> &'static str {
+fn better_sqlite3(name: &str, python: Option<&str>) -> &'static str {
     match python {
+        _ if name == "JSON" => "string",
         Some("int" | "float") => "number",
         Some("bytes") => "Buffer",
         Some(python) if python == "str" || python.starts_with("typing.Literal[") => "string",
