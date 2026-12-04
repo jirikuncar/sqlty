@@ -68,6 +68,10 @@ pub enum JsonShape {
     Number,
     /// A JSON string.
     String,
+    /// One of these strings: an enum label or a value a `CHECK` allows.
+    Strings(Vec<String>),
+    /// One of these integers, as a `CHECK` allows.
+    Integers(Vec<i64>),
     /// An array whose elements all have one shape.
     Array(Box<JsonValue>),
     /// An object with known members.
@@ -102,6 +106,12 @@ impl JsonShape {
         match (self, other) {
             (a, b) if a == b => a.clone(),
             (JsonShape::Never, x) | (x, JsonShape::Never) => x.clone(),
+            (JsonShape::Strings(a), JsonShape::Strings(b)) => JsonShape::Strings(merged(a, b)),
+            (JsonShape::Integers(a), JsonShape::Integers(b)) => JsonShape::Integers(merged(a, b)),
+            (JsonShape::Strings(_), b) => JsonShape::String.unify(b),
+            (a, JsonShape::Strings(_)) => a.unify(&JsonShape::String),
+            (JsonShape::Integers(_), b) => JsonShape::Integer.unify(b),
+            (a, JsonShape::Integers(_)) => a.unify(&JsonShape::Integer),
             (JsonShape::Integer, JsonShape::Number) | (JsonShape::Number, JsonShape::Integer) => {
                 JsonShape::Number
             }
@@ -122,7 +132,8 @@ impl JsonShape {
         }
     }
 
-    /// The shape as JSON text, for Python to read: a scalar is its name (`"integer"`), an
+    /// The shape as JSON text, for Python to read: a scalar is its name (`"integer"`), labels
+    /// `{"strings": [str, ...]}` or `{"integers": [int, ...]}`, an
     /// array `{"array": V}`, a map `{"map": V}` and an object `{"object": [F, ...]}`, where
     /// a value `V` is `{"shape": S, "nullable": bool}` and a member `F` is
     /// `{"name": str, "value": V, "optional": bool}`.
@@ -142,6 +153,20 @@ impl JsonShape {
             JsonShape::Integer => out.push_str(&scalar("integer")),
             JsonShape::Number => out.push_str(&scalar("number")),
             JsonShape::String => out.push_str(&scalar("string")),
+            JsonShape::Strings(labels) => {
+                out.push_str("{\"strings\":[");
+                for (i, label) in labels.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_string(out, label);
+                }
+                out.push_str("]}");
+            }
+            JsonShape::Integers(labels) => {
+                let labels: Vec<String> = labels.iter().map(i64::to_string).collect();
+                let _ = write!(out, "{{\"integers\":[{}]}}", labels.join(","));
+            }
             JsonShape::Array(value) => {
                 out.push_str("{\"array\":");
                 value.write(out);
@@ -191,6 +216,12 @@ fn write_string(out: &mut String, text: &str) {
         }
     }
     out.push('"');
+}
+
+fn merged<T: Clone + PartialEq>(a: &[T], b: &[T]) -> Vec<T> {
+    let mut all = a.to_vec();
+    all.extend(b.iter().filter(|label| !a.contains(label)).cloned());
+    all
 }
 
 fn unify_fields(a: &[JsonField], b: &[JsonField]) -> Vec<JsonField> {

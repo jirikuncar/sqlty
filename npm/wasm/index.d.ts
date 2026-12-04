@@ -12,9 +12,6 @@ type Source = {
   config?: string;
   /** A table `config` or `project` answered, in place of `config`. */
   settings?: Settings;
-  /** With `file`, the directory `settings` came from: routes `file` to its database and overrides. */
-  base?: string;
-  file?: string;
   /** The URI of the source in Language Server Protocol answers; `untitled:source` by default. */
   uri?: string;
 };
@@ -44,13 +41,14 @@ export type BreakingRequest = Source & { op: "breaking"; before: string };
  * Types one bare SQL query, for a host in any language: `schema` once with a `schema_key`,
  * then the key alone until the answer is `{ need: "schema" }`. A cached key keeps its schema,
  * so a new schema text needs a new key. With `typescript`, each column and parameter gets
- * the TypeScript type `driver` gives its value, `types` (by `table.column` or SQL type) first.
+ * the TypeScript type `driver` (the dialect's by default) gives its value, `types` (by
+ * `table.column` or SQL type) first. A `driver` of another dialect is an `error`.
  */
 export type QueryRequest = Omit<Source, "source"> & {
   op: "query";
   sql: string;
   schema_key?: string;
-  typescript?: { driver?: "pg" | "postgres"; types?: Record<string, string> };
+  typescript?: { driver?: "pg" | "postgres" | "mysql2" | "better-sqlite3"; types?: Record<string, string> };
   /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
   values?: ({ text: string } | { null: true })[][];
 };
@@ -58,11 +56,25 @@ export type QueryRequest = Omit<Source, "source"> & {
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
 /** Validates the sqlty table of the file `path` holding `source`. */
 export type ConfigRequest = { op: "config"; source: string; path: string; required?: boolean };
-/** Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file). */
+/**
+ * Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file);
+ * with `file`, the table that file reads, its database and overrides applied.
+ */
 export type ProjectRequest = {
   op: "project";
   path: string;
   files: Record<string, string | null>;
+  file?: string;
+};
+/**
+ * Expands the `schema` `entries` of a table, relative to the directory `path`, as `sqlty check` does,
+ * listing directories from `listings` (each entry `[name, isDirectory]`; `null`: no such directory).
+ */
+export type SchemaRequest = {
+  op: "schema";
+  path: string;
+  entries: string[];
+  listings: Record<string, [string, boolean][] | null>;
 };
 export type Request =
   | AnalyzeRequest
@@ -78,7 +90,8 @@ export type Request =
   | QueryRequest
   | SeveritiesRequest
   | ConfigRequest
-  | ProjectRequest;
+  | ProjectRequest
+  | SchemaRequest;
 
 export type Failure = { error: string };
 
@@ -139,6 +152,8 @@ export type JsonShape =
   | "boolean"
   | "number"
   | "string"
+  | { strings: string[] }
+  | { integers: number[] }
   | { array: JsonValue }
   | { map: JsonValue }
   | { object: { name: string; value: JsonValue; optional: boolean }[] };
@@ -162,6 +177,8 @@ export type ProjectAnswer =
   | { warning: string }
   | null;
 
+export type SchemaAnswer = { files: string[] } | { need: string };
+
 export type Answer =
   | Analysis
   | { formatted: string }
@@ -178,6 +195,7 @@ export type Answer =
   | { need: "schema" }
   | { config: Settings }
   | ProjectAnswer
+  | SchemaAnswer
   | null;
 
 /** Answers a request synchronously. */
@@ -196,6 +214,7 @@ export interface Engine {
   (request: SeveritiesRequest): { severities: Record<string, "error" | "warn" | "ignore"> } | Failure;
   (request: ConfigRequest): { config: Settings } | null | Failure;
   (request: ProjectRequest): ProjectAnswer | Failure;
+  (request: SchemaRequest): SchemaAnswer;
   (request: Request): Answer | Failure;
 }
 

@@ -138,15 +138,13 @@ fn settings_resolved_by_the_host_apply_with_their_types() {
 #[test]
 fn settings_of_a_file_take_its_database_and_overrides() {
     let source = "q = \"--sql\\nSELECT d FROM t\"\n";
-    let settings = json!({
-        "rules": {"stale-rewrite": "warn"},
-        "databases": {"lite": {"dialect": "sqlite", "include": ["lite"]}},
-        "overrides": [{"include": ["lite/strict"], "exclude": [], "rules": {"stale-rewrite": "error"}}],
-    });
+    let config = "[rules]\nstale-rewrite = \"warn\"\n\n[databases.lite]\ndialect = \"sqlite\"\ninclude = [\"lite\"]\n\n[[overrides]]\ninclude = [\"lite/strict\"]\nrules = { stale-rewrite = \"error\" }\n";
     let at = |file: &str| {
+        let files = json!({"/w/sqlty.toml": config});
+        let settings = ask(&json!({"op": "project", "path": "/w", "files": files, "file": file}));
         ask(&json!({
             "op": "analyze", "source": source, "schema": "CREATE TABLE t (d DATE NOT NULL);",
-            "dialect": "postgres", "settings": settings, "base": "/w", "file": file,
+            "dialect": "postgres", "settings": settings["config"],
         }))
     };
     assert_eq!(
@@ -159,11 +157,6 @@ fn settings_of_a_file_take_its_database_and_overrides() {
         at("/w/lite/strict/q.py")["diagnostics"][0]["severity"],
         "error"
     );
-    let untoml = ask(&json!({
-        "op": "analyze", "source": source, "schema": "CREATE TABLE t (d DATE NOT NULL);",
-        "dialect": "postgres", "settings": {"import-style": null}, "base": "/w", "file": "/w/q.py",
-    }));
-    assert_eq!(untoml["queries"][0]["row_type"], "tuple[datetime.date]");
 }
 
 #[test]

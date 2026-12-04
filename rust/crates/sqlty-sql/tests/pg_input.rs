@@ -1,7 +1,7 @@
 //! Text PostgreSQL rejects for a type, as `tests/test_driver_values.py` checks it against a
 //! server: every rejected case here is one the server rejects too.
 
-use sqlty_python::input::rejected;
+use sqlty_sql::pg_input::rejected;
 
 #[test]
 #[expect(clippy::too_many_lines, reason = "one table of cases")]
@@ -64,6 +64,7 @@ fn accepted() {
             "DATE",
             &[
                 "2024-02-29",
+                "2026-01-31",
                 "today",
                 "January 8, 99 BC",
                 "0000-01-01",
@@ -93,9 +94,18 @@ fn accepted() {
                 "2026-11-26 24:00",
                 "epoch",
                 "2026-11-26X",
+                "2025-02-29 BC",
             ],
         ),
-        ("TIMESTAMPTZ", &["-infinity", "2026-11-26 07:00 UTC"]),
+        (
+            "TIMESTAMPTZ",
+            &[
+                "-infinity",
+                "2026-11-26 07:00 UTC",
+                "today utc",
+                "today America/Port-au-Prince",
+            ],
+        ),
         (
             "INTERVAL",
             &["1 day 2 hours ago", "PT", ".", "infinity", "@ 1 minute"],
@@ -175,6 +185,10 @@ fn rejected_texts() {
                 "2026-02-29",
                 "2026-13-01",
                 "2026-04-31",
+                "yesterday-ish",
+                "today-utc",
+                "today.",
+                "infinity/",
             ],
         ),
         (
@@ -186,7 +200,7 @@ fn rejected_texts() {
         (
             "TIMESTAMP",
             "timestamp",
-            &["2026-11-26 25:00", "2026-02-30T00:00"],
+            &["2026-11-26 25:00", "2026-02-30T00:00", "2026-02-30"],
         ),
         ("TIMESTAMPTZ", "timestamp with time zone", &["forever"]),
         ("INTERVAL", "interval", &["", "forever", "ago"]),

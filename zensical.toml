@@ -1,6 +1,6 @@
 [project]
 site_name = "SQLTy"
-site_description = "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, checked statically with no ORM or database."
+site_description = "Type checker and linter for raw SQL in Python, TypeScript and Go: row and parameter types, lint rules and migration checks from your schema, with no database."
 site_url = "https://sqlty.kuncar.dev/"
 repo_url = "https://github.com/jirikuncar/sqlty"
 repo_name = "jirikuncar/sqlty"
@@ -21,6 +21,7 @@ nav = [
     ] },
     { "Quickstart" = "quickstart.md" },
     { "Why SQLTy?" = "motivation.md" },
+    { "SQL linting" = "linting.md" },
     { "Migration safety" = "migration-safety.md" },
     { "Use cases" = "use-cases.md" },
     { "FAQ" = "faq.md" },
@@ -164,9 +165,11 @@ Not read: dbt or Jinja templates, and SQL assembled from arbitrary runtime strin
 The native executable (`brew install jirikuncar/sqlty/sqlty`, `npx @sqlty/cli`) needs no \
 Python and runs `sqlty check` on code for any Python 3 version and on `.sql` files; \
 writing `SQL[T]` annotations into code needs the package.
-- **Linting:** over 70 rules, including `select-star`, `unknown-column`, `ambiguous-column`, \
-`duplicate-alias`, `unused-cte`, join fan-out (`fanout-aggregate`, `chasm-join`), parameter \
-checks, and migration safety (locks, table rewrites, backfills). The `sqruff` rule adds \
+- **Linting:** over 80 rules for database apps, overview at `linting/`: totals a join inflates \
+(`fanout-aggregate`, `chasm-join`), writes without a `WHERE` (`missing-where`), `NULL` or \
+disallowed values written (`null-write`, `literal-write`), tenant queries without the tenant \
+filter (`tenant-scope`), schema drift (`unknown-column`), `select-star`, parameter checks, \
+and migration safety (locks, table rewrites, backfills). The `sqruff` rule adds \
 sqruff's style rules, and `sqlty format` lays SQL out with sqruff.
 - **Editors:** the VS Code extension `jirikuncar.sqlty` (Visual Studio Marketplace and \
 Open VSX, so Cursor and VSCodium too) gives diagnostics, quick fixes, completion, hover and \
@@ -234,6 +237,7 @@ the Codex, Cursor and Copilot steps are in \
   "installation/*.md",
   "quickstart.md",
   "motivation.md",
+  "linting.md",
   "migration-safety.md",
   "use-cases.md",
   "faq.md",

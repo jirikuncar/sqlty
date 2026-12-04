@@ -9,6 +9,7 @@ use ruff_python_ast::Expr;
 use ruff_text_size::Ranged;
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::row_types::RowStyle;
@@ -174,7 +175,7 @@ struct Run<'s> {
     schema: Option<Schema>,
     import_style: Option<&'s str>,
     untyped: bool,
-    typed_json: bool,
+    json_types: JsonTypes,
     row_style: RowStyle,
     param_types: bool,
     closed_params: bool,
@@ -216,7 +217,10 @@ impl<'s> Run<'s> {
             schema,
             import_style: section.str_setting("import-style"),
             untyped: section.str_setting("untyped") == Some("sentinel"),
-            typed_json: section.str_setting("json-types") == Some("typing.TypedDict"),
+            json_types: section
+                .str_setting("json-types")
+                .and_then(JsonTypes::parse)
+                .unwrap_or_default(),
             param_types: flag("param-types", true),
             row_style: section
                 .str_setting("row-style")
@@ -407,8 +411,8 @@ impl<'s> Run<'s> {
 
     fn typed(&self, text: &str, mut written: String) -> Result<String, String> {
         let options = self.options(false)?;
-        if self.typed_json && written != text {
-            written = json_types::add_json_types(&written, &options, VERSION);
+        if written != text {
+            written = json_types::add_json_types(&written, &options, self.json_types, VERSION);
         }
         written = row_types::add_row_types(text, &written, &options, self.row_style, VERSION);
         if self.param_types {

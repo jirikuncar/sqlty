@@ -13,6 +13,7 @@ sqlty-cli: breaking/snapshot -> breaking: breaking/parents().
 sqlty-lsp: worker -> <root>: FORMAT.
 sqlty-lsp: worker -> <root>: REWRITE.
 sqlty-lsp: worker -> <root>: STRIP.
+sqlty-lsp: worker -> <root>: impl#[Shared]read().
 sqlty-python: project/modules -> project: project/Files#
 sqlty-python: project/modules -> project: project/Listing#
 sqlty-python: project/modules -> project: project/normalized().
@@ -54,12 +55,14 @@ sqlty-sql: analyzer/merged_star -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/naming -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/naming -> analyzer/scope: analyzer/scope/Scope#
 sqlty-sql: analyzer/narrowing -> analyzer/query: analyzer/query/Analyzer#
+sqlty-sql: analyzer/not_in -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/assigned_values().
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/impl#[`Analyzer<'_>`]listed().
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/impl#[`Analyzer<'_>`]target_name().
 sqlty-sql: analyzer/null_writes -> analyzer/dml: analyzer/dml/written_rows().
 sqlty-sql: analyzer/null_writes -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/nullability -> analyzer/query: analyzer/query/Analyzer#
+sqlty-sql: analyzer/operand_types -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/operators -> analyzer/query: analyzer/query/Analyzer#
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]param_typed().
 sqlty-sql: analyzer/params -> analyzer: analyzer/impl#[SchemaColumn]typed().

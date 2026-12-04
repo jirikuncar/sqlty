@@ -69,3 +69,24 @@ fn a_fork_takes_the_sources_it_was_built_with() {
     let index = fork.build();
     assert!(index.source("a").is_some() && index.source("b").is_some());
 }
+
+#[test]
+fn a_replaced_module_is_read_from_its_new_source() {
+    let a = Arc::new(Module::new(Arc::from("x = 1\n"), "a", (3, 14)));
+    let mut builder = Builder::new((3, 14));
+    builder.add_found("a", a, &Dict::new());
+    builder.add_found(
+        "b",
+        Arc::new(Module::new(Arc::from("y = 1\n"), "b", (3, 14))),
+        &Dict::new(),
+    );
+    let index = builder.build();
+    let edited = Arc::new(Module::new(Arc::from("x = 2\n"), "a", (3, 14)));
+    let replaced = index.replaced(&["a".to_string()], &edited);
+    assert!(Arc::ptr_eq(replaced.module("a").unwrap(), &edited));
+    assert!(Arc::ptr_eq(
+        replaced.module("b").unwrap(),
+        index.module("b").unwrap()
+    ));
+    assert_eq!(replaced.version(), index.version());
+}

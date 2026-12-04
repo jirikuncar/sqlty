@@ -8,10 +8,9 @@ sqlty-config = ["sqlty-rules", "sqlty-sql"]
 sqlty-python = ["sqlty-config", "sqlty-rules", "sqlty-sql"]
 sqlty-format = ["sqlty-python", "sqlty-sql"]
 sqlty-project = ["sqlty-format", "sqlty-python", "sqlty-sql"]
-sqlty-editor = ["sqlty-python", "sqlty-sql"]
-sqlty-lsp = ["sqlty-editor", "sqlty-python", "sqlty-sql"]
+sqlty-lsp = ["sqlty-python", "sqlty-sql"]
 sqlty-cli = ["sqlty-lsp", "sqlty-project", "sqlty-python", "sqlty-rules", "sqlty-sql"]
-sqlty-wasm = ["sqlty-editor", "sqlty-format", "sqlty-python", "sqlty-sql"]
+sqlty-wasm = ["sqlty-format", "sqlty-lsp", "sqlty-python", "sqlty-sql"]
 sqlty-ffi = ["sqlty-project", "sqlty-python", "sqlty-wasm"]
 sqlty-ext = ["sqlty-cli", "sqlty-format", "sqlty-project", "sqlty-python", "sqlty-sql"]
 sqlty-bench = ["sqlty-python", "sqlty-sql"]
@@ -21,7 +20,6 @@ sqlty-rules = [""]
 sqlty-config = [""]
 sqlty-format = ["pipeline", ""]
 sqlty-wasm = ["", "typescript"]
-sqlty-editor = ["", "completion", "text"]
 sqlty-ffi = [""]
 sqlty-bench = [""]
 sqlty-ext = ["", "cli", "config"]
@@ -34,6 +32,9 @@ sqlty-lsp = [
     "session",
     "model",
     "uri",
+    "editor",
+    "editor/completion",
+    "editor/text",
 ]
 sqlty-sql = [
     ["", "highlight", "migrations"],
@@ -65,6 +66,8 @@ sqlty-sql = [
         "analyzer/table_functions",
         "analyzer/merged_star",
         "analyzer/scope",
+        "analyzer/not_in",
+        "analyzer/operand_types",
     ],
     ["analyzer/resolve", "analyzer/aliases", "analyzer/naming"],
     [
@@ -106,6 +109,7 @@ sqlty-sql = [
         "json",
         "placeholders",
         "signatures",
+        "pg_input",
     ],
 ]
 sqlty-python = [
@@ -143,7 +147,7 @@ sqlty-python = [
     "project",
     "project/walk",
     ["project/route", "project/glob", "project/modules"],
-    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "imports", "chars", "config", "report", "input", "edit", "tagged"],
+    ["options", "diagnostic", "rules", "frozen", "unparse", "parse", "utf16", "lines", "imports", "chars", "config", "report", "edit", "tagged"],
 ]
 
 # Expression and query typing recurse into each other (a subquery inside an expression).

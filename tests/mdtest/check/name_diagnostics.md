@@ -88,6 +88,7 @@ q8 = SQL[tuple[int | None]]("--sql\nSELECT u.team_id FROM users u GROUP BY u.tea
 # error: [unknown-table] "`teams` is not a table or alias in the FROM clause"
 q9 = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' RETURNING teams.id")
 # error: [unknown-table] "`teams` is not a table or alias in the FROM clause"
+# error: [row-type-without-rows] "SQL[tuple[int]] should be SQL: the statement returns no rows"
 q10 = SQL[tuple[int]]("--sql\nDELETE FROM users WHERE teams.id = 1")
 
 # The target of `UPDATE`, `DELETE` and `INSERT`, the items of `UPDATE ... FROM` and `DELETE ...

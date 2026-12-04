@@ -353,3 +353,253 @@ fn a_bare_carriage_return_ends_a_line() {
     let lines: Vec<usize> = found.iter().map(|d| d.line).collect();
     assert_eq!(lines, [3], "{found:?}");
 }
+
+#[test]
+fn mysql_markers_are_found_past_comments_and_prefixed_strings() {
+    let source = "# it's \"--sql\nf = f\"--sql\\nx\" + br'--sql\\n\\'\"' + 'it\\'s' + u\"--sql\\nSELECT 1\"\nh = \"--sql\\nSELECT 2\"\n";
+    let diags = check_source(
+        source,
+        "mysql",
+        None,
+        &only(&[Rule::MysqlSqlMarker]),
+        None,
+        false,
+        &[],
+    );
+    let spans: Vec<&str> = of_rule(&diags, Rule::MysqlSqlMarker)
+        .into_iter()
+        .map(|d| &source[d.span.clone()])
+        .collect();
+    assert_eq!(spans, ["u\"--sql\\nSELECT 1\"", "\"--sql\\nSELECT 2\""]);
+}
+
+#[test]
+fn the_row_type_is_the_first_type_argument_of_the_wrapper() {
+    let q = "\"--sql\\nSELECT 1::INTEGER AS n\"";
+    for source in [
+        format!("q = SQL[tuple[str]]({q})\n"),
+        format!("q = SQL[\n    tuple[str],\n]({q})\n"),
+        format!("q = SQL[tuple[str], tuple[int, str]]({q})\n"),
+    ] {
+        let diags = check_pg(&source);
+        let narrow = of_rule(&diags, Rule::NarrowType);
+        assert_eq!(&source[narrow[0].span.clone()], "tuple[str]", "{source}");
+        assert_eq!(
+            narrow[0].message,
+            "SQL[tuple[str]] should be SQL[tuple[int]]"
+        );
+    }
+    let source = format!("b = SQL[B](SQL[C]({q}))\n");
+    let diags = check_pg(&source);
+    assert_eq!(
+        of_rule(&diags, Rule::UncheckedQuery)[0].span,
+        4..source.len() - 1
+    );
+}
+
+#[test]
+fn a_name_in_a_template_query_is_reported_on_the_whole_literal() {
+    let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
+        "CREATE TABLE users (id INTEGER);",
+        "postgres",
+    );
+    let check = |source: &str| {
+        let diags = check_source(
+            source,
+            "postgres",
+            Some(&schema),
+            &RuleConfig::default(),
+            None,
+            false,
+            &[],
+        );
+        of_rule(&diags, Rule::UnknownColumn)
+            .iter()
+            .map(|d| source[d.span.clone()].to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        check("q = SQLTemplate[tuple[int]](t\"--sql\\nSELECT nope FROM users\")\n"),
+        ["t\"--sql\\nSELECT nope FROM users\""]
+    );
+    assert_eq!(
+        check("q = SQL[tuple[int]](\"--sql\\nSELECT nope \" \"FROM users\")\n"),
+        ["nope"]
+    );
+}
+
+fn row_type_findings(source: &str) -> Vec<(Rule, String)> {
+    let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
+        concat!(
+            "CREATE TABLE t (n INT, s TEXT NOT NULL, ns TEXT, l TEXT[] NOT NULL, j JSONB,",
+            " k TEXT NOT NULL CHECK (k IN ('a', 'b')), i INT NOT NULL CHECK (i IN (-1, 2)),",
+            " d TEXT NOT NULL CHECK (d = 'Decimal'), o TEXT CHECK (o IN ('a', 'b')));",
+        ),
+        "postgres",
+    );
+    check_source(
+        source,
+        "postgres",
+        Some(&schema),
+        &RuleConfig::default(),
+        None,
+        false,
+        &[],
+    )
+    .into_iter()
+    .map(|d| (d.rule, d.message))
+    .collect()
+}
+
+#[test]
+fn a_wider_annotation_is_stale_and_a_narrower_one_narrow() {
+    for (annotated, select, rule) in [
+        ("tuple[str | None]", "s", Some(Rule::StaleType)),
+        ("tuple[\"str | None\"]", "ns", None),
+        ("tuple[object, typing.Any]", "n, s", Some(Rule::StaleType)),
+        ("tuple[str, int]", "k, i", None),
+        ("tuple[str]", "ns", Some(Rule::NarrowType)),
+        ("tuple[int]", "n, s", Some(Rule::NarrowType)),
+        ("tuple[int]", "k", Some(Rule::NarrowType)),
+        ("tuple[int, list[str]]", "1::INTEGER, l", None),
+        ("tuple[int, list[str]]", "1::INTEGER, s::TEXT[]", None),
+        (
+            "tuple[str, list[str]]",
+            "1::INTEGER, l",
+            Some(Rule::NarrowType),
+        ),
+        ("tuple[int[str]]", "1::INTEGER", Some(Rule::NarrowType)),
+        (
+            "tuple[int, list[str] | str]",
+            "1::INTEGER, l",
+            Some(Rule::StaleType),
+        ),
+        ("tuple[list[str] | list[int]]", "l", Some(Rule::StaleType)),
+        ("tuple[int]", "1::INTEGER, l", Some(Rule::NarrowType)),
+        ("tuple[dict[str, list[int]], int]", "j, 1::INTEGER", None),
+        ("tuple[list[list[int]]]", "ARRAY[ARRAY[1]]", None),
+        ("tuple[list[int]]", "l", None),
+        ("tuple[set[str]]", "l", Some(Rule::NarrowType)),
+        ("tuple[list[str], dict]", "j, j", None),
+        ("tuple[list[dict[str, int]]]", "ARRAY[j]", None),
+        ("tuple[int].T", "1", Some(Rule::NarrowType)),
+        (
+            "tuple[Decimal, Literal['Decimal'], int]",
+            "1.5::NUMERIC, d, 1",
+            None,
+        ),
+        ("tuple[Decimals]", "1.5::NUMERIC", Some(Rule::NarrowType)),
+    ] {
+        let source = format!(
+            "from decimal import Decimal\nq = SQL[{annotated}](\"--sql\\nSELECT {select} FROM t\")\n"
+        );
+        let rules: Vec<Rule> = row_type_findings(&source)
+            .into_iter()
+            .map(|(rule, _)| rule)
+            .collect();
+        assert_eq!(rules, Vec::from_iter(rule), "{annotated} {select}");
+    }
+}
+
+#[test]
+fn a_literal_annotation_is_read_with_its_escapes_and_optional_row() {
+    for (annotated, select, expected) in [
+        (
+            r"tuple[Literal['\n\r\t\'']]",
+            "k",
+            vec![(
+                Rule::LiteralMismatch,
+                r"SQL[tuple[Literal['\n\r\t\'']]] item 0 is Literal['\n\r\t\''] but its query column can be 'a', 'b'",
+            )],
+        ),
+        (
+            r#"tuple[Decimal, Literal["a\"Decimal"]]"#,
+            "1.5::NUMERIC, d",
+            vec![(
+                Rule::LiteralMismatch,
+                r#"SQL[tuple[Decimal, Literal["a\"Decimal"]]] item 1 is Literal["a\"Decimal"] but its query column can be 'Decimal'"#,
+            )],
+        ),
+        (
+            "Optional[tuple[Literal['a']]]",
+            "k",
+            vec![
+                (
+                    Rule::OptionalRow,
+                    "SQL[Optional[tuple[Literal['a']]]] should be SQL[tuple[Literal['a']]]: a row is never None",
+                ),
+                (
+                    Rule::LiteralMismatch,
+                    "SQL[tuple[Literal['a']]] item 0 is Literal['a'] but its query column can be 'b'",
+                ),
+            ],
+        ),
+        (
+            "tuple[Optional[Literal['a']]]",
+            "o",
+            vec![(
+                Rule::LiteralMismatch,
+                "SQL[tuple[Literal['a'] | None]] item 0 is Literal['a'] | None but its query column can be 'b'",
+            )],
+        ),
+        (
+            "tuple[Literal[1]]",
+            "i",
+            vec![(
+                Rule::LiteralMismatch,
+                "SQL[tuple[Literal[1]]] item 0 is Literal[1] but its query column can be -1, 2",
+            )],
+        ),
+        (
+            "tuple[Literal[1.5]]",
+            "1::INTEGER",
+            vec![(
+                Rule::NarrowType,
+                "SQL[tuple[Literal[1.5]]] should be SQL[tuple[int]]",
+            )],
+        ),
+    ] {
+        let source = format!(
+            "from decimal import Decimal\nq = SQL[{annotated}](\"--sql\\nSELECT {select} FROM t\")\n"
+        );
+        let expected: Vec<(Rule, String)> = expected
+            .into_iter()
+            .map(|(rule, message)| (rule, message.to_string()))
+            .collect();
+        assert_eq!(row_type_findings(&source), expected, "{annotated}");
+    }
+    let unparsed: Vec<Rule> =
+        row_type_findings("q = SQL[tuple[int]](\"--sql\\nSELECT * FROMM t\")\n")
+            .into_iter()
+            .map(|(rule, _)| rule)
+            .collect();
+    assert_eq!(unparsed, [Rule::UnparsedQuery, Rule::SelectStar]);
+    assert_eq!(
+        sqlty_python::checker::select_star_finding("SELECT * FROMM t", "postgres", true)
+            .map(|(rule, _)| rule),
+        Some(Rule::SelectStar)
+    );
+    let raw = row_type_findings("q = SQL[tuple[int]](rt\"--sql\\nSELECT 1\")\n");
+    assert_eq!(
+        raw,
+        [(
+            Rule::TstringSkipped,
+            "t-string with --sql prefix skipped (raw t-strings are not read as queries)"
+                .to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_wrapper_call_is_reported_on_the_line_it_starts() {
+    let source = concat!(
+        "q = SQL[tuple[str]](\"\"\"--sql\n",
+        "SELECT 1\"\"\")\n",
+        "r = SQL[tuple[str]](\n",
+        "    \"-- sql\\nSELECT 2\",\n",
+        ")\n",
+        "s = SQL[tuple[str]](\"plain\")\n",
+    );
+    let lines: Vec<(usize, Rule)> = check_pg(source).iter().map(|d| (d.line, d.rule)).collect();
+    assert_eq!(lines, [(1, Rule::NarrowType), (3, Rule::NarrowType)]);
+}

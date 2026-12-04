@@ -66,7 +66,7 @@ Also Important: code the change adds or grows that makes the next change harder 
   module was checked first, thread count or test order (pytest-randomly, xdist).
 - **Concurrency.** rayon pools, locks and forks: no deadlock after `fork`, no
   default 2 MiB stacks for the parser, nothing that waits on a check from a
-  completion request.
+  completion request, but the first check of a buffer, which it needs to answer at all.
 - **Faster than the database.** SQL inference stays under a database round trip (100 µs
   per query) and Python inference under `ruff check` of the file (AGENTS.md "Check
   budget"); both scale at most linearly: double the input that the change touches (files,

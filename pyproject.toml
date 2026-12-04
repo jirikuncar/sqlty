@@ -1,7 +1,7 @@
 [project]
 name = "sqlty"
 dynamic = ["version"]
-description = "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, no ORM or database needed"
+description = "Type checker and linter for raw SQL in Python: row types, query rules and migration checks from your schema, no ORM or database needed"
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"

@@ -1,0 +1,8 @@
+[[function]]
+id = "duckdb.json.to-json"
+function = "TO_JSON"
+dialects = ["duckdb"]
+type = "JSON"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, JSON Creation Functions (to_json(any))"
+reasoning = "`to_json` gives a `JSON` value, and NULL for a NULL argument."
