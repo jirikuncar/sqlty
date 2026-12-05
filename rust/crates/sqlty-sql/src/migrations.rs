@@ -1980,6 +1980,7 @@ fn keeps_storage(old: &DataType, new: &DataType) -> bool {
             widens(old, new, |(p, s), (q, t)| s == t && q >= p)
         }
         (Some(Storage::Cidr), Some(Storage::Inet)) => true,
+        (Some(Storage::Integer(old)), Some(Storage::Integer(new))) => old == new,
         _ => false,
     }
 }
@@ -2011,6 +2012,7 @@ enum Storage {
     Numeric(Option<(u64, u64)>),
     Cidr,
     Inet,
+    Integer(u8),
 }
 
 impl Storage {
@@ -2025,6 +2027,9 @@ impl Storage {
                 })
             }
             DataType::VarBit(length) | DataType::BitVarying(length) => Storage::Varbit(*length),
+            DataType::SmallInt(_) | DataType::Int2(_) => Storage::Integer(2),
+            DataType::Int(_) | DataType::Integer(_) | DataType::Int4(_) => Storage::Integer(4),
+            DataType::BigInt(_) | DataType::Int8(_) => Storage::Integer(8),
             DataType::Numeric(info) | DataType::Decimal(info) => Storage::Numeric(match *info {
                 ExactNumberInfo::None => None,
                 ExactNumberInfo::Precision(p) => Some((p, 0)),
