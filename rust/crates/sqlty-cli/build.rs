@@ -22,10 +22,14 @@ fn main() {
 }
 
 fn commit() {
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../..");
+    if !root.join(".git").exists() {
+        return;
+    }
     let git = |args: &[&str]| {
         Command::new("git")
             .args(args)
-            .current_dir(env::var("CARGO_MANIFEST_DIR").unwrap())
+            .current_dir(&root)
             .output()
             .ok()
             .filter(|output| output.status.success())
