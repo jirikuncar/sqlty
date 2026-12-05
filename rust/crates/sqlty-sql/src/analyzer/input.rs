@@ -249,7 +249,7 @@ fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
             && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case(name)
     };
     for (i, sigil) in tokens.iter().enumerate().skip(1) {
-        let placeholder = &sql[sigil.start..sigil.end] == ":"
+        let placeholder = matches!(&sql[sigil.start..sigil.end], "$" | "?" | ":")
             && word(i - 1, "IN")
             && tokens
                 .get(i + 1)
