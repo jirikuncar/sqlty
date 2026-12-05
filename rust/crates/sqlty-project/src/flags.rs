@@ -148,7 +148,7 @@ impl Flags {
             true => &self.cwd,
             false => loaded.base.as_ref().unwrap_or(&self.cwd),
         };
-        Ok(Some(base.join(path)))
+        Ok(Some(normalized(&base.join(path))))
     }
 
     /// The path `key` of the configurations of `directories`; an error when they differ.

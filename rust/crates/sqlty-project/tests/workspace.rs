@@ -1446,3 +1446,16 @@ fn reads_each_file_as_the_python_version_of_its_settings() {
     assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
     fs::remove_dir_all(&root).expect("removes");
 }
+
+#[test]
+fn reads_a_path_key_of_the_configuration() {
+    let workspace = opened(&[(
+        "/repo/pyproject.toml",
+        "[tool.sqlty]\nbaseline = \"b.json\"\n",
+    )]);
+    assert_eq!(
+        workspace.configured_path("baseline"),
+        Ok(Some(PathBuf::from("/repo/b.json")))
+    );
+    assert_eq!(project().configured_path("baseline"), Ok(None));
+}
