@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use sqlty_python::config;
 use sqlty_python::project::{self, normalized, Discovery, Files, FindError, Listing};
 use sqlty_python::rules::Rule;
+use sqlty_python::types::stdlib::Version;
 use toml::{Table, Value};
 
 use crate::files::Shared;
@@ -41,6 +42,8 @@ pub struct Flags {
     pub dialect: Option<String>,
     /// `--untyped`.
     pub untyped: Option<String>,
+    /// `--python-version`.
+    pub python_version: Option<Version>,
     /// The current directory, absolute.
     pub cwd: PathBuf,
 }

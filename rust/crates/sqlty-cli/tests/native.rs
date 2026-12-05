@@ -213,6 +213,39 @@ fn breaking_runs_in_the_project() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
+#[test]
+fn reads_sources_as_the_python_version_it_resolves() {
+    let files = [
+        ("pyproject.toml", "[tool.sqlty]\n"),
+        ("app/q.py", ""),
+        (
+            "old/pyproject.toml",
+            "[project]\nrequires-python = \">=3.11,<4\"\n[tool.sqlty]\n",
+        ),
+        ("old/q.py", ""),
+        (".venv/pyvenv.cfg", "version_info = 3.13.1\n"),
+    ];
+    let root = project("python-version", &files);
+    let shown = |args: &[&str]| {
+        let (code, out, err) = sqlty(&root, &[&["check", "--show-settings"], args].concat(), &[]);
+        assert_eq!(code, 0, "{err}");
+        out.lines()
+            .find(|line| line.starts_with("python-version"))
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(shown(&["app"]), "python-version = \"3.13\"  # environment");
+    assert_eq!(
+        shown(&["old"]),
+        "python-version = \"3.11\"  # requires-python"
+    );
+    assert_eq!(
+        shown(&["--python-version", "3.15", "old"]),
+        "python-version = \"3.15\"  # --python-version"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
 const OLD_SCHEMA: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
 const NEW_SCHEMA: &str = "CREATE TABLE users (id INT, handle TEXT);\n";
 const NEW_CODE: &str = "handles = \"--sql\\nSELECT handle FROM users\"\n";

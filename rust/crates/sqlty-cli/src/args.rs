@@ -29,6 +29,13 @@ pub struct Common {
     /// Default: [tool.sqlty] schema per project
     #[arg(long)]
     pub schema: Vec<String>,
+    /// The Python version the sources are read as: which standard-library modules exist,
+    /// and closed TypedDicts from 3.15
+    ///
+    /// Default: [tool.sqlty] python-version, else the lower bound of requires-python, else
+    /// the Python environment's
+    #[arg(long, value_name = "VERSION", value_parser = sqlty_python::config::PYTHON_VERSIONS)]
+    pub python_version: Option<String>,
     /// Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE
     ///
     /// The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or

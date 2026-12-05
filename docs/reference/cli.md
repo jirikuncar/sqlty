@@ -115,6 +115,7 @@ tool such as pre-commit passes file names.
 | `--project DIR` | Check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths sqlty prints |
 | `--dialect DIALECT` | SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb. Default: [tool.sqlty] dialect, else postgres |
 | `--schema SCHEMA` | Schema .sql file, directory or glob for every path; repeat for several. Default: [tool.sqlty] schema per project |
+| `--python-version {3.10,3.11,3.12,3.13,3.14,3.15}` | The Python version the sources are read as: which standard-library modules exist, and closed TypedDicts from 3.15. Default: [tool.sqlty] python-version, else the lower bound of requires-python, else the Python environment's |
 | `--config-file PATH` | Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE. The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such as sqlty.toml; its relative paths are relative to the current directory |
 | `--isolated` | Ignore every configuration file; use the defaults and command-line flags |
 | `-c, --config KEY=VALUE` | Override a configuration key with a TOML assignment; repeat for several. For example `-c 'dialect = "mysql"'` or `-c 'rules.select-star = "ignore"'`. Paths are relative to the current directory |

@@ -101,6 +101,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
 | [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
+| [`python-version`](#python-version) | `"3.10"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
@@ -169,6 +170,22 @@ The entries sit under [`types`](#types), which can replace any of them. Without
 `driver`, every type the mapping names is from the standard library, so a project
 that does not use a driver's classes never gets its import from `rewrite`. Other dialects
 ignore it.
+
+## `python-version`
+
+The Python version sqlty reads your sources as, one of `"3.10"` to `"3.15"`. It decides
+which standard-library modules exist (`annotationlib` from 3.14) and whether generated
+parameter `TypedDict`s are closed (3.15). CLI: `--python-version`, which overrides this
+key. Without either, sqlty takes the lower bound of `requires-python` in the nearest
+`pyproject.toml` that has one, then the version of the Python environment, so a project
+is checked for the oldest Python it supports:
+
+```toml
+[tool.sqlty]
+python-version = "3.12"
+```
+
+`sqlty check --show-settings` prints the version and where it comes from.
 
 ## `schema`
 

@@ -66,6 +66,10 @@ pub(crate) fn open_workspace(
     }
     flags.dialect.clone_from(&common.dialect);
     flags.untyped = untyped;
+    flags.python_version = common
+        .python_version
+        .as_deref()
+        .and_then(sqlty_python::config::python_version);
     let strings = |value: Option<&toml::Value>| -> Option<Vec<String>> {
         let items = value?.as_array()?.iter();
         Some(
@@ -106,9 +110,9 @@ pub(crate) fn open_workspace(
         paths.push(common.project.as_deref().map_or(PathBuf::from("."), pure));
     }
     let options = Options {
+        version: flags.python_version.unwrap_or(host.python()),
         flags,
         discovery,
-        version: host.python(),
         extra_roots: host.extra_roots(),
         force_exclude: common.force_exclude,
         parse,
