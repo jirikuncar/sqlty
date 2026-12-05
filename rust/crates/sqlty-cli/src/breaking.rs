@@ -20,7 +20,9 @@ use sqlty_sql::analyzer::Schema;
 use crate::args::OutputFormat;
 use crate::color::{ColorChoice, Palette};
 use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
-use crate::output::{github_annotation, json_diagnostic, pretty, sarif_log, Breaking, Lines};
+use crate::output::{
+    github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, Breaking, Lines,
+};
 
 mod revision;
 mod snapshot;
@@ -55,8 +57,8 @@ pub struct Args {
     quiet: bool,
     /// How findings are printed: text (the default), json (an array of objects with file,
     /// line, rule, severity, message, direction and against), github (GitHub Actions
-    /// annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code
-    /// scanning). Env: SQLTY_OUTPUT_FORMAT
+    /// annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code
+    /// scanning) or `gitlab` (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub output_format: OutputFormat,
     /// Color text output: auto (the default) colors a terminal, never with NO_COLOR and
@@ -626,7 +628,7 @@ fn report(
         )
     };
     match format {
-        OutputFormat::Json | OutputFormat::Sarif => {
+        OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
             let mut lines = HashMap::new();
             let rows: Vec<_> = findings
                 .iter()
@@ -635,7 +637,7 @@ fn report(
                         .entry(finding.text.as_ptr())
                         .or_insert_with(|| Lines::new(&finding.text));
                     let mut row = json_diagnostic(&finding.path, &finding.diagnostic, lines);
-                    if format == OutputFormat::Sarif {
+                    if format != OutputFormat::Json {
                         row.message = message(finding);
                     }
                     row.breaking = Some(Breaking {
@@ -647,6 +649,7 @@ fn report(
                 .collect();
             match format {
                 OutputFormat::Json => host.out(&pretty(&rows)),
+                OutputFormat::Gitlab => host.out(&pretty(&gitlab_report(host, &rows))),
                 _ => host.out(&pretty(&sarif_log(&host.version(), &rows))),
             }
         }

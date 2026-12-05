@@ -4,7 +4,7 @@ use serde::Serialize;
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::rules::{Rule, Severity};
 
-use crate::host::DOCS_URL;
+use crate::host::{Host, DOCS_URL};
 
 pub(crate) fn statistics(modules: &[std::collections::HashMap<&'static str, usize>]) -> String {
     let count =
@@ -426,4 +426,76 @@ pub(crate) struct ArtifactChange {
 pub(crate) struct Replacement {
     pub(crate) deleted_region: Region,
     pub(crate) inserted_content: Text,
+}
+
+#[derive(Serialize)]
+pub(crate) struct GitlabIssue {
+    description: String,
+    check_name: &'static str,
+    fingerprint: String,
+    severity: &'static str,
+    location: GitlabLocation,
+}
+
+#[derive(Serialize)]
+struct GitlabLocation {
+    path: String,
+    lines: GitlabLines,
+}
+
+#[derive(Serialize)]
+struct GitlabLines {
+    begin: usize,
+}
+
+pub(crate) fn gitlab_report(host: &dyn Host, rows: &[JsonDiagnostic]) -> Vec<GitlabIssue> {
+    let cwd = host.cwd();
+    let root = host
+        .env("CI_PROJECT_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| cwd.clone(), |dir| cwd.join(dir));
+    let mut seen = std::collections::HashMap::new();
+    rows.iter()
+        .map(|row| {
+            let absolute = cwd.join(&row.file);
+            let path = absolute
+                .strip_prefix(&root)
+                .unwrap_or(&absolute)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let key = format!("{path}\0{}\0{}", row.rule, row.message);
+            let repeat: &mut usize = seen.entry(key.clone()).or_default();
+            *repeat += 1;
+            GitlabIssue {
+                description: row.message.clone(),
+                check_name: row.rule,
+                fingerprint: fingerprint(&format!("{key}\0{repeat}")),
+                severity: match row.severity {
+                    "error" => "major",
+                    _ => "minor",
+                },
+                location: GitlabLocation {
+                    path,
+                    lines: GitlabLines { begin: row.line },
+                },
+            }
+        })
+        .collect()
+}
+
+fn fingerprint(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let mix = |seed: u64| {
+        let mut z = hash.wrapping_add(seed);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    };
+    format!(
+        "{:016x}{:016x}",
+        mix(0x9e37_79b9_7f4a_7c15),
+        mix(0x3c6e_f372_fe94_f82a)
+    )
 }

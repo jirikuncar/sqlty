@@ -243,6 +243,29 @@ fn colors_a_breaking_change_and_its_summary() {
 }
 
 #[test]
+fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-gitlab", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--output-format", "gitlab"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    assert_eq!(report[0]["check_name"], "unknown-column");
+    assert_eq!(report[0]["severity"], "major");
+    assert_eq!(report[0]["location"]["path"], "app/q.py");
+    assert!(
+        report[0]["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("(backward: the queries of snapshot.json")),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn reports_a_breaking_change_in_the_format_the_environment_names() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];

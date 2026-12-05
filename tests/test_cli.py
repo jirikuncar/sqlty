@@ -1894,6 +1894,30 @@ def test_check_json_locates_fixes_by_character(tmp_path, monkeypatch, capsys) ->
     ]
 
 
+def test_check_gitlab_output_is_a_code_quality_report(tmp_path, monkeypatch, capsys) -> None:
+    import jsonschema
+
+    (tmp_path / "q.py").write_text(
+        'from sqlty import SQL\nq = SQL[tuple[int]]("--sql\\nSELECT 1.5::REAL")\n'
+        'd = f"--sql\\nSELECT {c}"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CI_PROJECT_DIR", raising=False)
+
+    with pytest.raises(SystemExit):
+        main(["check", "--output-format", "gitlab", "q.py"])
+    report = json.loads(capsys.readouterr().out)
+    schema = json.loads(
+        (Path(__file__).parent / "fixtures" / "gitlab-codeclimate-schema.json").read_text()
+    )
+    for issue in report:
+        jsonschema.validate(issue, schema)
+    assert [(i["check_name"], i["severity"], i["location"]) for i in report] == [
+        ("narrow-type", "major", {"path": "q.py", "lines": {"begin": 2}}),
+        ("fstring-skipped", "minor", {"path": "q.py", "lines": {"begin": 3}}),
+    ]
+
+
 def test_check_sarif_output_is_valid_sarif(tmp_path, monkeypatch, capsys) -> None:
     import jsonschema
 

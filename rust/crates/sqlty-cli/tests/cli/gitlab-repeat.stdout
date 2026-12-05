@@ -1,0 +1,26 @@
+[
+  {
+    "description": "column `nope` does not exist in `users`",
+    "check_name": "unknown-column",
+    "fingerprint": "588739d6ff119bb6e8e4273ce8cc32c8",
+    "severity": "major",
+    "location": {
+      "path": "q.py",
+      "lines": {
+        "begin": 1
+      }
+    }
+  },
+  {
+    "description": "column `nope` does not exist in `users`",
+    "check_name": "unknown-column",
+    "fingerprint": "243eccc7d2319aed05b6b6219e9c6692",
+    "severity": "major",
+    "location": {
+      "path": "q.py",
+      "lines": {
+        "begin": 2
+      }
+    }
+  }
+]
