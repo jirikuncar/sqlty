@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
@@ -15,7 +16,7 @@ use super::facts::{Facts, Learned, Matched};
 use super::functions::{arg_list, function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{
-    binary_rules, function_rules, typed_by_rule, FunctionNullability, RuleNullability,
+    binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
 use super::memo::{first_column, Reporting};
@@ -24,6 +25,7 @@ use super::registry::{lookup, Behavior};
 use super::resolve::{ColumnRef, Resolved};
 use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
+use super::typed::Typed;
 use crate::catalog::{fold, SchemaColumn};
 use crate::column::Nullability;
 
@@ -503,21 +505,8 @@ impl<'a> Analyzer<'a> {
 
     #[recursive::recursive]
     pub(super) fn nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
-        if !facts.non_null_exprs.is_empty() || !facts.rolled_up_exprs.is_empty() {
-            let key = ExprKey::of(expr);
-            let known = if facts.non_null_exprs.contains(&key) {
-                Some(Nullability::NonNull)
-            } else if facts.rolled_up_exprs.contains(&key) {
-                Some(Nullability::Nullable)
-            } else {
-                None
-            };
-            if let Some(known) = known {
-                if has_placeholder(expr) {
-                    self.param_nulls.set(true);
-                }
-                return known;
-            }
+        if let Some(known) = self.known_nullability(expr, facts) {
+            return known;
         }
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
         match expr {
@@ -588,7 +577,7 @@ impl<'a> Analyzer<'a> {
             | Expr::IsNormalized { expr: inner, .. } => of(inner),
             Expr::BinaryOp { left, op, right } => match self.json_extract(expr, scope) {
                 Some(value) if !value.missing => of(left),
-                _ => self.binary_nullability(left, op, right, scope, facts),
+                _ => self.binary_nullability((expr, left, op, right), scope, facts),
             },
             Expr::Between {
                 expr: inner,
@@ -832,16 +821,118 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn known_nullability(&self, expr: &Expr, facts: &Facts) -> Option<Nullability> {
+        if facts.non_null_exprs.is_empty() && facts.rolled_up_exprs.is_empty() {
+            return None;
+        }
+        let key = ExprKey::of(expr);
+        let known = if facts.non_null_exprs.contains(&key) {
+            Nullability::NonNull
+        } else if facts.rolled_up_exprs.contains(&key) {
+            Nullability::Nullable
+        } else {
+            return None;
+        };
+        if has_placeholder(expr) {
+            self.param_nulls.set(true);
+        }
+        Some(known)
+    }
+
     fn binary_nullability(
         &self,
-        left: &Expr,
-        op: &BinaryOperator,
-        right: &Expr,
+        operation: Operation<'_>,
+        scope: &Scope,
+        facts: &Facts,
+    ) -> Nullability {
+        if !matches!(operation.1, Expr::BinaryOp { .. }) {
+            return self.spine_nullability(&[operation], &[OnceCell::new()], 0, scope, facts);
+        }
+        let spine = operator_spine(operation);
+        let types = vec![OnceCell::new(); spine.len()];
+        self.spine_nullability(&spine, &types, 0, scope, facts)
+    }
+
+    fn agreed_rule(&self, op: &BinaryOperator) -> Option<&'static BinaryRule> {
+        let mut rules = binary_rules(op)
+            .iter()
+            .filter(|rule| rule.in_dialect(self.dialect, self.schema.extensions()));
+        rules.next().filter(|first| {
+            let mut last = *first;
+            rules.all(|rule| {
+                last = rule;
+                rule.nullability == first.nullability
+            }) && !last.reads_left()
+                && !last.reads_right()
+        })
+    }
+
+    #[recursive::recursive]
+    fn spine_typed(
+        &self,
+        spine: &[Operation<'_>],
+        types: &[OnceCell<Typed>],
+        at: usize,
+        scope: &Scope,
+    ) -> Typed {
+        types[at]
+            .get_or_init(|| {
+                let Ok(typed) = self.operator_typed(spine[at], &|operand| {
+                    Ok(self.operand_typed(spine, types, at, operand, scope))
+                });
+                typed
+            })
+            .clone()
+    }
+
+    fn operand_typed(
+        &self,
+        spine: &[Operation<'_>],
+        types: &[OnceCell<Typed>],
+        at: usize,
+        operand: &Expr,
+        scope: &Scope,
+    ) -> Typed {
+        match spine.get(at + 1) {
+            Some(child) if std::ptr::eq(operand, child.0) => {
+                self.spine_typed(spine, types, at + 1, scope)
+            }
+            _ => {
+                let Ok(typed) = self.expr(operand, scope);
+                typed
+            }
+        }
+    }
+
+    #[recursive::recursive]
+    fn spine_nullability(
+        &self,
+        spine: &[Operation<'_>],
+        types: &[OnceCell<Typed>],
+        at: usize,
         scope: &Scope,
         facts: &Facts,
     ) -> Nullability {
         use BinaryOperator::*;
-        let of = |inner: &Expr| self.operand_nullability(inner, scope, facts);
+        let (node, left, op, right) = spine[at];
+        if at > 0 {
+            if let Some(known) = self.known_nullability(node, facts) {
+                return known;
+            }
+            if self
+                .json_extract(node, scope)
+                .is_some_and(|value| !value.missing)
+            {
+                return self.nullability(left, scope, facts);
+            }
+        }
+        let of = |inner: &Expr| match spine.get(at + 1) {
+            Some(child) if std::ptr::eq(inner, child.0) => {
+                self.spine_nullability(spine, types, at + 1, scope, facts)
+            }
+            _ => self.operand_nullability(inner, scope, facts),
+        };
+        let typed = |operand: &Expr| Ok(self.operand_typed(spine, types, at, operand, scope));
         if self.dialect == SqlDialect::MySql
             && matches!(op, Plus | Minus)
             && [left, right]
@@ -850,21 +941,10 @@ impl<'a> Analyzer<'a> {
         {
             return Nullability::Nullable;
         }
-        let mut rules = binary_rules(op)
-            .iter()
-            .filter(|rule| rule.in_dialect(self.dialect, self.schema.extensions()));
-        let agreed = rules.next().filter(|first| {
-            let mut last = *first;
-            rules.all(|rule| {
-                last = rule;
-                rule.nullability == first.nullability
-            }) && !last.reads_left()
-                && !last.reads_right()
-        });
-        let found = match agreed {
+        let found = match self.agreed_rule(op) {
             Some(rule) => Some(rule),
             None => self
-                .binary_rule(left, op, right, scope)
+                .binary_rule_by(left, op, right, &typed)
                 .ok()
                 .flatten()
                 .map(|(rule, _)| rule),
@@ -1182,4 +1262,16 @@ impl<'a> Analyzer<'a> {
             },
         }
     }
+}
+
+type Operation<'e> = (&'e Expr, &'e Expr, &'e BinaryOperator, &'e Expr);
+
+fn operator_spine(top: Operation<'_>) -> Vec<Operation<'_>> {
+    let mut spine = vec![top];
+    let mut node = top.1;
+    while let Expr::BinaryOp { left, op, right } = node {
+        spine.push((node, left, op, right));
+        node = left;
+    }
+    spine
 }
