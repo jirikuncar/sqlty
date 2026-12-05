@@ -250,6 +250,8 @@ fn may_respell(sql: &str, token: &Token, dialect: SqlDialect) -> bool {
     }
 }
 
+const KEEPS_TRAILING_SIGN: &str = "~!@#%^&|`?";
+
 const WHOLE: [&str; 7] = ["^@", "?|", "?||", "?&", "?-", "?-|", "?#"];
 
 fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
@@ -269,7 +271,7 @@ fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
     while operator_char(end + 1) && joined(end + 1) {
         end += 1;
     }
-    if !sql[tokens[i].start..tokens[end].end].contains(|c| "~!@#%^&|`?".contains(c)) {
+    if !sql[tokens[i].start..tokens[end].end].contains(|c| KEEPS_TRAILING_SIGN.contains(c)) {
         while end > i && matches!(&sql[tokens[end].start..tokens[end].end], "+" | "-") {
             end -= 1;
         }
