@@ -812,6 +812,26 @@ def test_version_json_names_the_wheel(capsys: pytest.CaptureFixture[str]) -> Non
     assert found["commit_info"].keys() == {"commit_hash", "commit_date"}
 
 
+@pytest.mark.parametrize(
+    ("shell", "values"),
+    [
+        ("bash", True),
+        ("elvish", False),
+        ("fish", True),
+        ("nushell", True),
+        ("powershell", False),
+        ("zsh", True),
+    ],
+)
+def test_shell_completion_covers_commands_and_rules(
+    shell: str, values: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _run(["generate-shell-completion", shell], capsys)
+    assert code == 0
+    assert "check" in out
+    assert ("select-star" in out) == values
+
+
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, _ = _run([], capsys)
     assert code == 0
