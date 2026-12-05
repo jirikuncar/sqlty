@@ -360,11 +360,11 @@ fn output_format_from_env(
     if matches.value_source("output_format") != Some(ValueSource::DefaultValue) {
         return Ok(());
     }
-    *format = OutputFormat::from_str(&value, true).map_err(|_| {
-        Cli::command().error(
+    *format = OutputFormat::from_str(&value, false).map_err(|_| {
+        clap::Error::raw(
             ErrorKind::InvalidValue,
             format!(
-                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif"
+                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif\n"
             ),
         )
     })?;
