@@ -2,14 +2,14 @@ use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, TableWithJoins,
-    UnaryOperator, Value, Visit, Visitor,
+    visit_expressions_mut, Expr, GroupByExpr, Ident, Query, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, TableWithJoins, UnaryOperator, Value, Visit, Visitor,
 };
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::is_aggregate_call;
-use super::names::object_name;
+use super::names::{column_name, object_name};
 use super::query::names_result_column;
 use super::sources::{any_merging_join, Scope, Source};
 use crate::catalog::{fold, SchemaColumn};
@@ -54,21 +54,37 @@ impl Analyzer<'_> {
         let Some(grouped) = self.grouped(select, scope) else {
             return;
         };
-        let selected: FxHashSet<String> = select
-            .projection
-            .iter()
-            .filter_map(|item| match item {
-                SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
-                    Some(expr.to_string())
-                }
-                _ => None,
-            })
-            .collect();
+        let mut selected = FxHashSet::default();
+        let mut outputs = FxHashSet::default();
+        for item in &select.projection {
+            if let SelectItem::UnnamedExpr(expr) = item {
+                outputs.insert(column_name(expr).to_lowercase());
+            }
+            if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
+                selected.insert(self.expression_key(expr, scope));
+            }
+        }
         for key in keys {
-            if !names_result_column(key, select) && !selected.contains(&key.to_string()) {
+            let output = matches!(key, Expr::Identifier(name) if outputs.contains(&name.value.to_lowercase()));
+            if !output
+                && !names_result_column(key, select)
+                && !selected.contains(&self.expression_key(key, scope))
+            {
                 self.check_ungrouped(key, &grouped, scope);
             }
         }
+    }
+
+    fn expression_key(&self, expr: &Expr, scope: &Scope) -> String {
+        let mut key = expr.clone();
+        let _ = visit_expressions_mut(&mut key, |part| {
+            if let Some(found) = self.resolve_reference(part, scope) {
+                let name = Ident::new(format!("{}.{}", found.reference, found.column));
+                *part = Expr::Identifier(name);
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        key.to_string().to_lowercase()
     }
 
     fn check_ungrouped(&self, expr: &Expr, grouped: &Grouped, scope: &Scope) {
@@ -147,7 +163,7 @@ impl Analyzer<'_> {
                                 self.group_item(&mut grouped, item, scope);
                             }
                         }
-                        grouped.expressions.insert(key.to_string());
+                        grouped.expressions.insert(self.expression_key(key, scope));
                     }
                 },
             }
@@ -169,7 +185,7 @@ impl Analyzer<'_> {
                     .insert(found.column.into_owned());
             }
             None => {
-                grouped.expressions.insert(expr.to_string());
+                grouped.expressions.insert(self.expression_key(expr, scope));
             }
         }
     }
@@ -287,7 +303,10 @@ impl Visitor for Ungrouped<'_, '_> {
         }
         let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr))
             || (!self.grouped.expressions.is_empty()
-                && self.grouped.expressions.contains(&expr.to_string()));
+                && self
+                    .grouped
+                    .expressions
+                    .contains(&self.analyzer.expression_key(expr, self.scope)));
         if skip {
             self.skipping.push(expr as *const Expr);
             return ControlFlow::Continue(());

@@ -269,3 +269,19 @@ sqlite = "ok"
 [cases."SELECT count(*) AS n FROM users ORDER BY born"]
 postgres = "column \"users.born\" must appear in the GROUP BY clause or be used in an aggregate function"
 sqlite = "ok"
+
+[cases."SELECT o.id, count(*) AS n FROM users u JOIN orgs o ON o.id = u.org_id GROUP BY o.id ORDER BY id"]
+postgres = "ok"
+sqlite = "ambiguous column name: id"
+
+[cases."SELECT born::text AS b FROM users GROUP BY 1 ORDER BY born"]
+postgres = "column \"users.born\" must appear in the GROUP BY clause or be used in an aggregate function"
+sqlite = "unrecognized token: \":\""
+
+[cases."SELECT born::text FROM users GROUP BY 1 ORDER BY born"]
+postgres = "ok"
+sqlite = "unrecognized token: \":\""
+
+[cases."SELECT lower(u.name) AS l FROM users u GROUP BY 1 HAVING LOWER(name) > 'a' ORDER BY lower(NAME)"]
+postgres = "ok"
+sqlite = "ok"

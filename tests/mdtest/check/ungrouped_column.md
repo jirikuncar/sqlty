@@ -105,7 +105,8 @@ a = SQL[tuple[int | None]]("--sql\nSELECT (SELECT orders.total + count(*) FROM u
 
 `HAVING` and `ORDER BY` run after grouping, so their columns must be grouped too, and a
 `HAVING` alone groups the query into one row. An `ORDER BY` key that names an output column,
-by name, alias or position, or repeats a select-list expression, is that column.
+by name, alias or position, or repeats a select-list expression, is that column; expressions
+match whatever their case or table qualifiers.
 
 ```python
 from sqlty import SQL
@@ -123,6 +124,9 @@ e = SQL[tuple[int]]("--sql\nSELECT user_id FROM orders GROUP BY user_id HAVING u
 f = SQL[tuple[str]]("--sql\nSELECT u.name FROM users u GROUP BY u.id HAVING u.team = 'x' ORDER BY u.team")
 g = SQL[tuple[str, int]]("--sql\nSELECT lower(status) AS s, count(*) AS n FROM orders GROUP BY lower(status) ORDER BY lower(status), s, n, 2, max(total)")
 h = SQL[tuple[int]]("--sql\nSELECT total FROM orders ORDER BY status")
+n1 = SQL[tuple[int, int]]("--sql\nSELECT o.id, count(*) FROM users u JOIN orders o ON o.user_id = u.id GROUP BY o.id ORDER BY id")
+n2 = SQL[tuple[str]]("--sql\nSELECT total::text FROM orders GROUP BY 1 ORDER BY total")
+n3 = SQL[tuple[str, int]]("--sql\nSELECT lower(o.status), count(*) FROM orders o GROUP BY 1 HAVING LOWER(status) > 'a' ORDER BY lower(STATUS)")
 k = SQL[tuple[int, str]]("--sql\nSELECT user_id AS k, lower(status) FROM orders GROUP BY k, 2 HAVING user_id > 1 ORDER BY lower(status), user_id + 1")
 # error: [ungrouped-column] "column `orders.status` must appear in GROUP BY"
 m = SQL[tuple[str]]("--sql\nSELECT lower(status) AS s FROM orders GROUP BY 1 HAVING status > 'a'")

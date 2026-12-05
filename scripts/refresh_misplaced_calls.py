@@ -87,6 +87,10 @@ QUERIES = [
     "SELECT o.id, count(*) AS n FROM orgs o JOIN users u ON u.org_id = o.id GROUP BY o.id ORDER BY o.name",
     "SELECT id FROM users ORDER BY born",
     "SELECT count(*) AS n FROM users ORDER BY born",
+    "SELECT o.id, count(*) AS n FROM users u JOIN orgs o ON o.id = u.org_id GROUP BY o.id ORDER BY id",
+    "SELECT born::text AS b FROM users GROUP BY 1 ORDER BY born",
+    "SELECT born::text FROM users GROUP BY 1 ORDER BY born",
+    "SELECT lower(u.name) AS l FROM users u GROUP BY 1 HAVING LOWER(name) > 'a' ORDER BY lower(NAME)",
 ]
 
 
