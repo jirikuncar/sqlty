@@ -1,6 +1,6 @@
 # Aggregate and window functions where SQL forbids them
 
-> **Status:** stage 1 shipped ([#1896](https://github.com/jirikuncar/sqlty/pull/1896)); stage 2 in review; stage 3 not started.
+> **Status:** stage 1 shipped ([#1896](https://github.com/jirikuncar/sqlty/pull/1896)); stage 2 in review ([#1897](https://github.com/jirikuncar/sqlty/pull/1897)); stage 3 in review.
 
 Issue: [#1868](https://github.com/jirikuncar/sqlty/issues/1868).
 

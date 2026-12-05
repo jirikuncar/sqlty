@@ -1,8 +1,9 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    Expr, Function, FunctionArguments, GroupByExpr, Ident, JoinConstraint, JoinOperator, Query,
-    Select, SelectItem, Spanned, Visit, Visitor,
+    Expr, Function, FunctionArguments, GroupByExpr, Ident, JoinConstraint, JoinOperator,
+    NamedWindowDefinition, NamedWindowExpr, Query, Select, SelectItem, Spanned, Visit, Visitor,
+    WindowSpec, WindowType,
 };
 
 use super::context::Analyzer;
@@ -86,6 +87,44 @@ impl Analyzer<'_> {
                 windows: false,
             };
             check(having, "HAVING", aggregates);
+        }
+    }
+
+    pub(super) fn check_windows(&self, select: &Select, order_by: &[&Expr]) {
+        let parents: Vec<Ident> = window_definitions(select)
+            .filter_map(|(spec, parent)| spec.map_or(parent, |spec| spec.window_name.as_ref()))
+            .cloned()
+            .collect();
+        let database = match self.dialect {
+            SqlDialect::Postgres => "PostgreSQL",
+            SqlDialect::Sqlite => "SQLite",
+            _ => return,
+        };
+        let mut used = Windows::default();
+        let _ = select.projection.visit(&mut used);
+        let _ = select.selection.visit(&mut used);
+        let _ = select.having.visit(&mut used);
+        let _ = order_by.iter().try_for_each(|key| key.visit(&mut used));
+        if self.dialect == SqlDialect::Postgres {
+            used.found.extend(parents);
+        }
+        for name in used.found {
+            let defined = select
+                .named_window
+                .iter()
+                .any(|NamedWindowDefinition(window, _)| {
+                    window.value.eq_ignore_ascii_case(&name.value)
+                });
+            if !defined {
+                let _at = self.diag.at(name.span);
+                self.diag.record(
+                    Rule::RejectedQuery,
+                    format!(
+                        "{database} rejects window `{}`, which no WINDOW clause defines",
+                        name.value
+                    ),
+                );
+            }
         }
     }
 
@@ -270,4 +309,52 @@ impl Visitor for Columns {
         }
         ControlFlow::Continue(())
     }
+}
+
+#[derive(Default)]
+struct Windows {
+    found: Vec<Ident>,
+    queries: usize,
+}
+
+impl Visitor for Windows {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        self.queries += 1;
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        self.queries -= 1;
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if let (
+            0,
+            Expr::Function(Function {
+                over: Some(over), ..
+            }),
+        ) = (self.queries, expr)
+        {
+            match over {
+                WindowType::NamedWindow(name) => self.found.push(name.clone()),
+                WindowType::WindowSpec(spec) => self.found.extend(spec.window_name.clone()),
+            }
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+pub(super) fn window_definitions(
+    select: &Select,
+) -> impl Iterator<Item = (Option<&WindowSpec>, Option<&Ident>)> {
+    select
+        .named_window
+        .iter()
+        .map(|NamedWindowDefinition(_, window)| match window {
+            NamedWindowExpr::WindowSpec(spec) => (Some(spec), None),
+            NamedWindowExpr::NamedWindow(parent) => (None, Some(parent)),
+        })
 }
