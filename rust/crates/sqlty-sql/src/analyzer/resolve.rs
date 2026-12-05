@@ -304,19 +304,20 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn resolves_in(&self, expr: &Expr, scope: &Scope) -> bool {
-        match expr {
-            Expr::Identifier(ident) => {
-                let column = folded(ident, self.dialect);
+    pub(super) fn resolves_in(
+        &self,
+        qualifier: Option<&Ident>,
+        column: &Ident,
+        scope: &Scope,
+    ) -> bool {
+        match qualifier {
+            Some(qualifier) => scope.find(&lowercase(&qualifier.value)).is_some(),
+            None => {
+                let column = folded(column, self.dialect);
                 scope
                     .iter()
                     .any(|source| self.source_column(source, &column).is_some())
             }
-            Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
-                let qualifier = lowercase(&parts[parts.len() - 2].value);
-                scope.find(&qualifier).is_some()
-            }
-            _ => false,
         }
     }
 

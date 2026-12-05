@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    Expr, Function, FunctionArg, FunctionArgExpr, FunctionArgumentClause, FunctionArguments,
-    GroupByExpr, JoinConstraint, JoinOperator, Query, Select, SelectItem, Spanned, Visit, Visitor,
+    Expr, Function, FunctionArguments, GroupByExpr, Ident, JoinConstraint, JoinOperator, Query,
+    Select, SelectItem, Spanned, Visit, Visitor,
 };
 
 use super::context::Analyzer;
@@ -89,11 +89,15 @@ impl Analyzer<'_> {
         }
     }
 
-    fn check_calls(&self, expr: &Expr, scope: &Scope, database: &str, place: &str, allows: Allows) {
-        let _ = expr.visit(&mut Calls::new(|call: &Expr| {
-            let Expr::Function(func) = call else {
-                return false;
-            };
+    fn check_calls(
+        &self,
+        node: &impl Visit,
+        scope: &Scope,
+        database: &str,
+        place: &str,
+        allows: Allows,
+    ) {
+        let _ = node.visit(&mut Calls::new(|call: &Expr, func: &Function| {
             let kind = self.call_kind(call, func);
             match kind {
                 Some(Call::WindowWithoutOver) => {
@@ -120,9 +124,9 @@ impl Analyzer<'_> {
                     );
                 }
                 Some(Call::Aggregate) => {
-                    for (inner, place) in aggregate_parts(func) {
-                        self.check_calls(inner, scope, database, place, NOTHING);
-                    }
+                    self.check_calls(&func.args, scope, database, ARGUMENTS, NOTHING);
+                    self.check_calls(&func.within_group, scope, database, ARGUMENTS, NOTHING);
+                    self.check_calls(&func.filter, scope, database, "FILTER", NOTHING);
                 }
                 Some(Call::Window) | None => {}
             }
@@ -134,7 +138,7 @@ impl Analyzer<'_> {
         let Expr::Identifier(name) = key else {
             return None;
         };
-        if self.resolves_in(key, scope) {
+        if self.resolves_in(None, name, scope) {
             return None;
         }
         select.projection.iter().find_map(|item| match item {
@@ -191,33 +195,8 @@ impl Analyzer<'_> {
             || columns
                 .found
                 .iter()
-                .any(|column| self.resolves_in(column, scope))
+                .any(|(qualifier, column)| self.resolves_in(qualifier.as_ref(), column, scope))
     }
-}
-
-fn aggregate_parts(func: &Function) -> Vec<(&Expr, &'static str)> {
-    let mut parts = Vec::new();
-    if let FunctionArguments::List(list) = &func.args {
-        parts.extend(list.args.iter().filter_map(|arg| match arg {
-            FunctionArg::Unnamed(FunctionArgExpr::Expr(expr))
-            | FunctionArg::Named {
-                arg: FunctionArgExpr::Expr(expr),
-                ..
-            }
-            | FunctionArg::ExprNamed {
-                arg: FunctionArgExpr::Expr(expr),
-                ..
-            } => Some((expr, ARGUMENTS)),
-            _ => None,
-        }));
-        for clause in &list.clauses {
-            if let FunctionArgumentClause::OrderBy(keys) = clause {
-                parts.extend(keys.iter().map(|key| (&key.expr, ARGUMENTS)));
-            }
-        }
-    }
-    parts.extend(func.filter.as_deref().map(|filter| (filter, "FILTER")));
-    parts
 }
 
 struct Calls<F> {
@@ -226,7 +205,7 @@ struct Calls<F> {
     queries: usize,
 }
 
-impl<F: FnMut(&Expr) -> bool> Calls<F> {
+impl<F: FnMut(&Expr, &Function) -> bool> Calls<F> {
     fn new(found: F) -> Self {
         Self {
             found,
@@ -236,7 +215,7 @@ impl<F: FnMut(&Expr) -> bool> Calls<F> {
     }
 }
 
-impl<F: FnMut(&Expr) -> bool> Visitor for Calls<F> {
+impl<F: FnMut(&Expr, &Function) -> bool> Visitor for Calls<F> {
     type Break = ();
 
     fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
@@ -250,12 +229,10 @@ impl<F: FnMut(&Expr) -> bool> Visitor for Calls<F> {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if self.skipping.is_none()
-            && self.queries == 0
-            && matches!(expr, Expr::Function(_))
-            && (self.found)(expr)
-        {
-            self.skipping = Some(expr as *const Expr);
+        if let (None, 0, Expr::Function(func)) = (self.skipping, self.queries, expr) {
+            if (self.found)(expr, func) {
+                self.skipping = Some(expr as *const Expr);
+            }
         }
         ControlFlow::Continue(())
     }
@@ -270,7 +247,7 @@ impl<F: FnMut(&Expr) -> bool> Visitor for Calls<F> {
 
 #[derive(Default)]
 struct Columns {
-    found: Vec<Expr>,
+    found: Vec<(Option<Ident>, Ident)>,
 }
 
 impl Visitor for Columns {
@@ -281,8 +258,15 @@ impl Visitor for Columns {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-            self.found.push(expr.clone());
+        match expr {
+            Expr::Identifier(column) => self.found.push((None, column.clone())),
+            Expr::CompoundIdentifier(parts) => self.found.extend(
+                parts
+                    .windows(2)
+                    .last()
+                    .map(|pair| (Some(pair[0].clone()), pair[1].clone())),
+            ),
+            _ => {}
         }
         ControlFlow::Continue(())
     }
