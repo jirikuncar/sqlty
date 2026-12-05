@@ -1,10 +1,3 @@
-"""Claude Code `PostToolUse` hook: after an edit to a `.sql` or migration file of a sqlty
-project, run `sqlty breaking` against the branch point and hand its findings to the agent.
-
-Silent when sqlty, git or a `[tool.sqlty]` configuration is missing, so it never blocks an
-edit. Reads only the hook event on stdin; runs only `git` and `sqlty`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -44,7 +37,9 @@ def main() -> None:
             text=True,
             timeout=TIMEOUT,
         )
-    except subprocess.TimeoutExpired, OSError:
+    except subprocess.TimeoutExpired:
+        return
+    except OSError:
         return
     if run.returncode not in (0, 1):
         return
@@ -71,7 +66,6 @@ def main() -> None:
 
 
 def project_root(directory: Path) -> Path | None:
-    """The nearest directory whose `sqlty.toml` or `pyproject.toml` configures sqlty."""
     for parent in [directory, *directory.parents]:
         if (parent / "sqlty.toml").is_file():
             return parent
@@ -82,10 +76,6 @@ def project_root(directory: Path) -> Path | None:
 
 
 def installed(root: Path) -> str | None:
-    """The project's own sqlty, as `uv add --dev sqlty` installs it, else the one on `PATH`.
-
-    Only the `.venv` of the project itself: one in a directory above it is not the user's.
-    """
     for script in (root / ".venv" / "bin" / "sqlty", root / ".venv" / "Scripts" / "sqlty.exe"):
         if script.is_file():
             return str(script)
@@ -93,7 +83,6 @@ def installed(root: Path) -> str | None:
 
 
 def baseline(root: Path) -> str | None:
-    """Where the branch left the default branch of `origin`, else `HEAD`."""
 
     def git(*args: str) -> str | None:
         found = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)

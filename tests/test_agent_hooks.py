@@ -1,7 +1,6 @@
-"""The Claude Code plugin hook `hooks/sqlty_breaking.py`, with a stand-in `sqlty` on `PATH`."""
-
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
@@ -26,8 +25,6 @@ FINDING = "migrations/002.sql:1: [missing-lock-timeout] m (migration)"
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    """A committed sqlty project, and a `sqlty` that records its arguments and prints `out`
-    (one finding as JSON unless the test writes one) with the exit code in `rc`."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "sqlty"
@@ -132,7 +129,6 @@ def test_long_output_is_cut(project: Path) -> None:
 
 
 def test_a_failed_run_says_nothing(project: Path) -> None:
-    """Exit code 2 is a usage error, such as a baseline that no longer exists: not a finding."""
     (project.parent / "rc").write_text("2")
     assert hook(project, "migrations/002.sql") == ""
     assert (project.parent / "args").exists()
@@ -178,3 +174,7 @@ def test_a_migrations_directory_above_the_project_does_not_count(tmp_path: Path)
     repo.mkdir(parents=True)
     (repo / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     assert hook(repo, "app/q.py") == ""
+
+
+def test_the_hook_parses_on_python_3_9() -> None:
+    ast.parse(HOOK.read_text(), feature_version=(3, 9))
