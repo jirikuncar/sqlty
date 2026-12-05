@@ -1,6 +1,6 @@
 # Aggregate and window functions where SQL forbids them
 
-> **Status:** stage 1 in review; stages 2 and 3 not started.
+> **Status:** stage 1 shipped ([#1896](https://github.com/jirikuncar/sqlty/pull/1896)); stage 2 in review; stage 3 not started.
 
 Issue: [#1868](https://github.com/jirikuncar/sqlty/issues/1868).
 
@@ -18,7 +18,8 @@ Known gaps: an aggregate of outer columns in a subquery, an aggregate holding a 
 ## Stage 2: `HAVING` and `ORDER BY` of a grouped query
 
 `ungrouped-column` reads `HAVING` and `ORDER BY` as it reads the select list, on
-PostgreSQL. Check: `tests/mdtest/check/ungrouped_column.md`, the fixture.
+PostgreSQL, and `HAVING` alone groups the query. Check: `tests/mdtest/check/ungrouped_column.md`,
+the fixture. Known gap: an ungrouped outer column inside a subquery is not reported.
 
 ## Stage 3: the `WINDOW` clause
 

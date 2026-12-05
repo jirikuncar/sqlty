@@ -338,6 +338,8 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT DISTINCT ON (note) id FROM orders UNION SELECT 1 ORDER BY 1", &[]),
     ("sqlite", "SELECT DISTINCT id FROM orders ORDER BY note", &[]),
     ("duckdb", "SELECT DISTINCT ON (note) id FROM orders ORDER BY id", &[]),
+    ("postgres", "SELECT customer_id FROM orders GROUP BY customer_id HAVING note = 'x' ORDER BY note, customer_id, 1, count(*)", &["[ungrouped-column] column `orders.note` must appear in GROUP BY or be used in an aggregate function"]),
+    ("postgres", "SELECT customer_id, * FROM orders GROUP BY customer_id ORDER BY note", &["[ungrouped-column] column `orders.note` must appear in GROUP BY or be used in an aggregate function", "[ungrouped-column] column `orders.id` must appear in GROUP BY or be used in an aggregate function"]),
     ("postgres", "SELECT id FROM orders WHERE count(*) > 1", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT o.id FROM orders o JOIN payments p ON p.order_id = o.id AND sum(p.amount) > 1", &["[rejected-query] PostgreSQL rejects aggregate functions in JOIN conditions"]),
     ("postgres", "SELECT count(*) AS n FROM orders GROUP BY n", &["[rejected-query] PostgreSQL rejects aggregate functions in GROUP BY"]),
