@@ -72,13 +72,15 @@ pub enum Format {
     Sqlc,
     /// `-- :name get_user :one`.
     Pugsql,
+    /// `/* @name GetUser */`.
+    Pgtyped,
     /// No header: one query, named after the file.
     File,
 }
 
 impl Format {
     /// The `query-format` values.
-    pub const NAMES: [&'static str; 5] = sqlty_config::QUERY_FORMATS;
+    pub const NAMES: [&'static str; 6] = sqlty_config::QUERY_FORMATS;
 }
 
 impl FromStr for Format {
@@ -90,6 +92,7 @@ impl FromStr for Format {
             "aiosql" => Format::Aiosql,
             "sqlc" => Format::Sqlc,
             "pugsql" => Format::Pugsql,
+            "pgtyped" => Format::Pgtyped,
             "file" => Format::File,
             _ => return Err(()),
         })

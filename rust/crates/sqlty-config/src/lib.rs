@@ -59,7 +59,7 @@ pub const TOOL_KEYS: [&str; 22] = [
 pub const ROW_STYLES: [&str; 5] = ["tuple", "namedtuple", "typeddict", "dataclass", "pydantic"];
 
 /// The values `query-format` takes.
-pub const QUERY_FORMATS: [&str; 5] = ["auto", "aiosql", "sqlc", "pugsql", "file"];
+pub const QUERY_FORMATS: [&str; 6] = ["auto", "aiosql", "sqlc", "pugsql", "pgtyped", "file"];
 
 /// Keys of `[tool.sqlty]` that pick the files to process.
 pub const DISCOVERY_KEYS: [&str; 3] = ["exclude", "extend-exclude", "respect-gitignore"];
