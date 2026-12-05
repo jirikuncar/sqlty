@@ -78,7 +78,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
+    needs: [changes, rust, rust-package, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -138,14 +138,32 @@ jobs:
           COVERAGE_BUILD_ONLY: ${{ env.LANE == 'main' && '1' || '' }}
         run: scripts/coverage.sh $CRATES
 
+      - wait: doctests
+
+  rust-package:
+    name: Rust packages
+    needs: changes
+    if: needs.changes.outputs.crates != '' && needs.changes.outputs.lane != 'main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install --profile minimal
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Package the crates published to crates.io
         run: |
-          [ "$LANE" != main ] || exit 0
-          env -u RUSTUP_TOOLCHAIN cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config -p sqlty-python \
-            -p sqlty-format -p sqlty-project -p sqlty-lsp -p sqlty-cli \
-            --manifest-path rust/Cargo.toml --target-dir doc-tests
-
-      - wait: doctests
+          cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config -p sqlty-python \
+            -p sqlty-format -p sqlty-project -p sqlty-lsp -p sqlty-cli --manifest-path rust/Cargo.toml
 
   test:
     name: Test Python ${{ matrix.python-version }}
