@@ -106,6 +106,7 @@ enum Command {
     /// Explain a lint rule (sqlty rule stale-type), or list all rules
     Rule {
         /// Rule name, for example select-star
+        #[arg(value_parser = args::RuleName, hide_possible_values = true)]
         name: Option<String>,
     },
     /// Print an Agent Skill for coding agents, or install them all
@@ -123,12 +124,26 @@ enum Command {
     /// Run the language server on stdin and stdout, for editors (diagnostics and fixes as
     /// you type)
     Server,
+    /// Print a completion script for SHELL: source it in the shell's startup file
+    #[command(hide = true)]
+    GenerateShellCompletion { shell: CompletionShell },
     /// Print version and exit
     Version {
         /// text: sqlty VERSION; json: the version, the commit it is built from and the target
         #[arg(long, value_enum, default_value_t = VersionFormat::Text)]
         output_format: VersionFormat,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CompletionShell {
+    Bash,
+    Elvish,
+    Fish,
+    Nushell,
+    #[value(name = "powershell")]
+    PowerShell,
+    Zsh,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -204,7 +219,7 @@ pub fn reference() -> Vec<Reference> {
     let mut commands = vec![&root];
     commands.extend(
         root.get_subcommands()
-            .filter(|command| command.get_name() != "help"),
+            .filter(|command| command.get_name() != "help" && !command.is_hide_set()),
     );
     commands
         .into_iter()
@@ -232,9 +247,11 @@ pub fn reference() -> Vec<Reference> {
 }
 
 fn invocation(arg: &clap::Arg) -> String {
+    let shown = !arg.is_hide_possible_values_set();
     let possible: Vec<String> = arg
         .get_possible_values()
         .iter()
+        .filter(|_| shown)
         .map(|value| value.get_name().to_string())
         .collect();
     let value = match (possible.is_empty(), arg.get_value_names()) {
@@ -316,6 +333,7 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
             host.out(&format!("{}\n", Cli::command().render_help()));
             Ok(0)
         }
+        Some(Command::GenerateShellCompletion { shell }) => Ok(completion(host, shell)),
         Some(Command::Version { output_format }) => version(host, output_format),
         Some(Command::Rule { name }) => Ok(rule(host, name.as_deref())),
         Some(Command::Skill {
@@ -397,6 +415,24 @@ fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
         .into_iter()
         .map(|(_, rule, severity)| (rule, severity))
         .collect()
+}
+
+fn completion(host: &mut dyn Host, shell: CompletionShell) -> i32 {
+    use clap_complete::{Generator, Shell};
+    let generator: &dyn Generator = match shell {
+        CompletionShell::Bash => &Shell::Bash,
+        CompletionShell::Elvish => &Shell::Elvish,
+        CompletionShell::Fish => &Shell::Fish,
+        CompletionShell::Nushell => &clap_complete_nushell::Nushell,
+        CompletionShell::PowerShell => &Shell::PowerShell,
+        CompletionShell::Zsh => &Shell::Zsh,
+    };
+    let mut command = Cli::command().bin_name("sqlty");
+    command.build();
+    let mut script = Vec::new();
+    generator.generate(&command, &mut script);
+    host.out(&String::from_utf8_lossy(&script));
+    0
 }
 
 fn version(host: &mut dyn Host, format: VersionFormat) -> Result<i32, String> {

@@ -168,3 +168,4 @@ gorm
 scany
 sqlvet
 testcontainers
+Nushell
