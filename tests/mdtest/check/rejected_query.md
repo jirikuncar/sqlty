@@ -192,6 +192,49 @@ e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') A
 # error:
 ```
 
+## Columns set twice and `DISTINCT ON` against `ORDER BY`
+
+PostgreSQL rejects a column named twice in an `INSERT` column list, `column "i" specified more
+than once`, or set twice by `UPDATE` or `ON CONFLICT DO UPDATE`, `multiple assignments to same
+column "i"`. A field of a composite column is not the column, so `p.a` and `q.a` are two
+targets.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects column `i` set more than once | related[32:33]: `i` is first set here"
+a = SQL("--sql\nINSERT INTO t (i, i, b, i) VALUES (1, 2, true, 3)")
+# error: [rejected-query] "PostgreSQL rejects column `i` set more than once"
+b = SQL("--sql\nUPDATE t SET i = i, i = 2 WHERE i = 1")
+# error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
+c = SQL("--sql\nUPDATE t SET (tx, i) = ('a', 1), tx = 'b' WHERE i = 1")
+# error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
+d = SQL("--sql\nINSERT INTO t (i, b) VALUES (1, true) ON CONFLICT (i) DO UPDATE SET tx = 'a', tx = 'b'")
+```
+
+`SELECT DISTINCT ON (...)` with an `ORDER BY` must start the `ORDER BY` with the `DISTINCT ON`
+expressions, in any order: `SELECT DISTINCT ON expressions must match initial ORDER BY
+expressions`. A key is matched by the output column or alias it names, or by its position;
+an expression other than a column is not compared, so a query with one is not judged:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"
+a = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t ORDER BY i")
+# error: [rejected-query] "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"
+b = SQL("--sql\nSELECT DISTINCT ON (tx, i) i FROM t ORDER BY i, d, tx")
+# error: [rejected-query] "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"
+c = SQL("--sql\nSELECT DISTINCT ON (2) i, tx FROM t ORDER BY i")
+c2 = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t ORDER BY tx DESC, i")
+c3 = SQL("--sql\nSELECT DISTINCT ON (tx, i) i FROM t ORDER BY i")
+c4 = SQL("--sql\nSELECT DISTINCT ON (x) i AS x FROM t AS u ORDER BY u.i, 1")
+c5 = SQL("--sql\nSELECT DISTINCT ON (lower(tx)) i FROM t ORDER BY lower(tx), i")
+c6 = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t")
+c7 = SQL("--sql\nSELECT DISTINCT ON (t.d) *, i FROM t ORDER BY 2")
+# error:
+```
+
 ## Numbered parameters that skip a number
 
 PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
@@ -241,6 +284,8 @@ b = SQL("--sql\nSELECT *")
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
 d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
 e = SQL("--sql\nSELECT ?1, ?3")
+f = SQL("--sql\nINSERT INTO t (i, i, b) VALUES (1, 2, true)")
+g = SQL("--sql\nUPDATE t SET i = 1, i = 2 WHERE i = 1")
 ```
 
 ## MySQL

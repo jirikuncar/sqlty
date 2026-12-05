@@ -18,8 +18,9 @@ Reports a query the database rejects for a reason no other rule names: a
 comparison, `IN`, `BETWEEN` or arithmetic operator with no operator for its operand types or
 a string literal that is not valid input for the type it is compared with or written to, a
 parameter used where its types have none, a `$n` the query skips below its highest,
-a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, and `EXTRACT`
-in SQLite.
+a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EXTRACT`
+in SQLite, and in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
+whose expressions do not lead the `ORDER BY`.
 
 ```toml
 [tool.sqlty]
