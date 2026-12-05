@@ -1036,10 +1036,15 @@ impl Workspace {
                                 .map_or(name.clone(), |(_, original)| original.clone()),
                             None => format!("${}", param.index),
                         };
-                        format!(
-                            "{spelled}: {}",
-                            param.python_type.as_deref().unwrap_or("Any")
-                        )
+                        let python_type = param.python_type.as_deref().unwrap_or("Any");
+                        let listed = query
+                            .slices
+                            .iter()
+                            .any(|slice| slice.in_list && param.name.as_ref() == Some(&slice.name));
+                        match listed {
+                            true => format!("{spelled}: list[{python_type}]"),
+                            false => format!("{spelled}: {python_type}"),
+                        }
                     })
                     .collect();
                 let row = row.unwrap_or_else(|| "None".to_string());

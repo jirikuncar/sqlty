@@ -33,7 +33,7 @@ schema = "schema.sql"
 | pyformat | `%(name)s` | psycopg, MySQL drivers |
 | numeric | `$1`, `$2` | asyncpg, PostgreSQL |
 | qmark | `?`, `?1` | sqlite3, MySQL |
-| named | `:name` | sqlite3, SQLAlchemy's `text()` (`dialect = "sqlite"` or `"postgres"`) |
+| named | `:name` | sqlite3, SQLAlchemy's `text()` (`dialect = "sqlite"`, `"postgres"` or `"mysql"`) |
 
 `%%` is a literal `%`. A placeholder inside a string literal or a comment is
 text. `:name` is read as SQLAlchemy reads it: `::int` casts, array slices such as
