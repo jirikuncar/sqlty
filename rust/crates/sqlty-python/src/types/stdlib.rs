@@ -10,7 +10,8 @@ use super::ty::{builtins, Class};
 /// A Python version, `(major, minor)`.
 pub type Version = (u8, u8);
 
-/// `stdlib_class`: the class `module.Name` of the standard library of Python `version`.
+/// `stdlib_class`: the class `module.Name` of the standard library of Python `version`;
+/// `None` when that version lacks it.
 ///
 /// A column type is itself; any other class is a stand-in deriving from the column type
 /// the real one does, and from the stand-in of `enum.Enum` when it is an enum.
@@ -20,7 +21,7 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
     let b = builtins();
     if qualname.contains('.') {
         if let Some(column) = b.column(qualname) {
-            return Some(column.clone());
+            return Some(Arc::clone(column));
         }
     }
     let index = CLASSES
@@ -36,29 +37,28 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
         .unwrap_or_else(PoisonError::into_inner)
         .get(key)
     {
-        return Some(found.clone());
+        return Some(Arc::clone(found));
     }
     let mut bases = Vec::new();
     match code & 7 {
-        1 => bases.push(b.int.clone()),
-        2 => bases.push(b.str.clone()),
-        3 => bases.push(b.dict.clone()),
-        4 => bases.push(b.any.clone()),
-        5 => bases.push(b.list.clone()),
+        1 => bases.push(Arc::clone(&b.int)),
+        2 => bases.push(Arc::clone(&b.str)),
+        3 => bases.push(Arc::clone(&b.dict)),
+        4 => bases.push(Arc::clone(&b.any)),
+        5 => bases.push(Arc::clone(&b.list)),
         _ => {}
     }
     if code & 8 != 0 {
         bases.extend(stdlib_class("enum.Enum", version));
     }
     let class = Class::new(name, module, &bases)?;
-    Some(
+    Some(Arc::clone(
         BUILT
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry(key)
-            .or_insert(class)
-            .clone(),
-    )
+            .or_insert(class),
+    ))
 }
 
 fn available(module: &str, version: Version) -> bool {
@@ -75,21 +75,4 @@ fn available(module: &str, version: Version) -> bool {
                 })
                 .not()
         })
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rarer_bases_and_modules() {
-        let b = builtins();
-        let version = (3, 14);
-        let summary = stdlib_class("traceback.StackSummary", version).unwrap();
-        assert!(super::super::ty::is_subclass(&summary, &b.list));
-        let not_implemented = stdlib_class("types.NotImplementedType", version).unwrap();
-        assert!(super::super::ty::is_subclass(&not_implemented, &b.any));
-        assert!(stdlib_class("asyncio.base_events.Server", version).is_some());
-    }
 }

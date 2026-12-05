@@ -1,0 +1,27 @@
+{% for section in nav.items if section.title == "Compare" %}
+  <nav class="sqlty-compare" aria-label="Comparisons">
+    {% for group in section.children if group.children %}
+      <div>
+        <p>SQLTy vs: {{ group.title }}</p>
+        {% for item in group.children %}
+          <a href="{{ item.url | url }}">{{ item.title }}</a>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    <div>
+      <p>More</p>
+      <a href="{{ section.children[0].url | url }}">All comparisons</a>
+    </div>
+  </nav>
+{% endfor %}
+<div class="md-copyright">
+  {% if config.copyright %}
+    <div class="md-copyright__highlight">
+      {{ config.copyright }}
+    </div>
+  {% endif %}
+  Made with
+  <a href="https://zensical.org/" target="_blank" rel="noopener">
+    Zensical
+  </a>
+</div>

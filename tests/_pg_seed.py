@@ -1,11 +1,3 @@
-"""Rows for the tables of a PostgreSQL schema, to run queries on.
-
-Each table gets rows with NULL in every nullable column, and rows with a value in every
-column, so outer joins, aggregates and nullable columns can produce NULLs. A value is
-the first of a few literals the column's type accepts; a table whose rows the server
-rejects (a CHECK, a foreign key to a table without rows) stays empty.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -52,7 +44,6 @@ def seed(conn: Any) -> None:
                 else f"INSERT INTO {table} DEFAULT VALUES"
             )
             pending.append((sql, [literal for _, _, literal in row]))
-    # A row whose foreign key needs another table's rows is retried after them.
     while pending:
         rejected = []
         for sql, params in pending:
@@ -86,6 +77,7 @@ def _value(conn: Any, type_oid: int, typmod: int, k: int) -> str | None:
         f"[{k},{k + 1})",
         f"({k},{k})",
         "{}",
+        f"SRID=4326;POINT({k} {k})",
         f"v{k}",
     ):
         try:

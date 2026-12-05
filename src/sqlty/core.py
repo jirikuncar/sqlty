@@ -21,6 +21,7 @@ from sqlty._core import (
 )
 from sqlty._core import add_json_types as _add_json_types
 from sqlty._core import add_param_types as _add_param_types
+from sqlty._core import add_row_types as _add_row_types
 from sqlty._core import analyze_params as _analyze_params
 from sqlty._core import analyze_select as _analyze_select
 from sqlty._core import complete_source as _complete_source
@@ -102,8 +103,8 @@ class Settings:
     ``rules`` maps a rule to its severity, as ``[tool.sqlty.rules]``; ``helpers`` indexes
     the project's modules, so calls to their helpers are checked (``HelperIndex``).
     ``query_variants`` is ``max-query-variants`` when ``preview`` is on, else ``None``.
-    ``json_types``, ``param_types`` and ``closed_params`` shape what ``rewrite_source`` and
-    ``fix_source`` write.
+    ``json_types``, ``row_style``, ``param_types`` and ``closed_params`` shape what
+    ``rewrite_source`` and ``fix_source`` write.
 
     Example:
         >>> settings = Settings(dialect="sqlite", rules={"select-star": "error"})
@@ -120,6 +121,7 @@ class Settings:
     query_variants: int | None = None
     coerce_row_types: Collection[str] = ()
     json_types: str = "typing.Any"
+    row_style: str = "tuple"
     param_types: bool = True
     closed_params: bool = False
 
@@ -176,12 +178,14 @@ class ParamInfo(NamedTuple):
 def analyze_params(
     sql: str, *, dialect: str = "postgres", schema_sql: str | Schema | None = None
 ) -> list[ParamInfo] | None:
-    """Parameters of a query with the type each takes from its context, or ``None`` when it doesn't parse.
+    """Parameters of a query with the type each takes from its context, or ``None``.
+
+    ``None`` when the query doesn't parse, or skips a ``$n`` that PostgreSQL and DuckDB reject.
 
     Placeholders are ``%s``, ``%(name)s``, ``$1``, ``?`` and ``:name`` (``?`` outside
     PostgreSQL, ``:name`` in SQLite). A parameter takes its type from the column it is
     compared with or stored in, a cast, ``LIMIT``, ``IN`` lists, function arguments or an
-    array (``= ANY(%s)`` is ``list[T]``). ``number`` is 1-based, in order of appearance; a
+    array (``= ANY(%s)`` and ``IN :name`` are ``list[T]``). ``number`` is 1-based, in order of appearance; a
     named parameter used twice is one.
 
     Example:
@@ -224,7 +228,10 @@ def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: boo
     r"""Wrap each ``--sql`` string in ``SQL[T](...)``, ``T`` the row type it infers.
 
     With ``json_types="typing.TypedDict"``, a JSON column of known shape gets a generated
-    ``TypedDict`` instead of ``typing.Any``. With ``param_types``, each ``SQL[R]`` call gets the
+    ``TypedDict`` instead of ``typing.Any``; ``"sqlty.JSON"`` also types PostgreSQL JSON of
+    unknown shape ``sqlty.JSON``. With ``row_style``, a module-level query only
+    ``sqlty.drivers`` helpers run gets a generated row class instead of ``tuple[...]``. With
+    ``param_types``, each ``SQL[R]`` call gets the
     type of its parameters, ``SQL[R, P]``: a ``tuple``, or a generated ``TypedDict`` for named
     parameters, ``closed=True`` with ``closed_params`` (Python 3.15).
 
@@ -315,7 +322,7 @@ def fix_source(source: str | ParsedSource, settings: Settings = DEFAULT) -> str:
 def check_source(
     source: str | ParsedSource, settings: Settings = DEFAULT, *, row_usage: RowUsage | None = None
 ) -> list[Diagnostic]:
-    """Check Python source for SQL type issues.
+    """The diagnostics ``sqlty check`` reports for ``source``, without importing or running it.
 
     A column that can be NULL infers as ``T | None`` (``narrow-type`` compares against
     that), and ``nullable-mismatch`` reports a row field that does not admit ``None`` for it.
@@ -433,7 +440,6 @@ def breaking_source(
         for d in check_source(parsed, against)
         if (d.get("line"), d["rule"], d["message"]) not in own
         and d["rule"] not in CODE_RULES
-        # An annotation wider than the rows still reads them.
         and d["rule"] not in {"stale-type", "redundant-optional", "redundant-literal"}
     ]
 
@@ -441,9 +447,13 @@ def breaking_source(
 class Completion(NamedTuple):
     """A name that can be typed at the cursor.
 
-    ``kind`` is ``table``, ``view``, ``cte``, ``column``, or ``join`` for a table a
-    foreign key links to one in scope, its ``ON`` clause included; ``detail`` the schema of
-    a relation or the alias (or table) of a column.
+    ``kind`` is ``table``, ``view``, ``cte``, ``column``, ``join`` for a table a
+    foreign key links to one in scope, its ``ON`` clause included, ``function``,
+    ``keyword``, ``result`` for a select item an ``ORDER BY`` or ``GROUP BY`` key names
+    by alias or position, or ``value`` for a string the column a string literal is compared
+    with or written to holds; ``detail`` the schema of a relation or function, the alias (or
+    table) of a column, a built-in function's first overload, a result's select item, or
+    the snippet a clause skeleton inserts (``${1:name}`` is a tab stop, as in LSP).
     """
 
     label: str
@@ -470,7 +480,7 @@ def complete_source(
     *,
     limit: int = 200,
 ) -> Completions | None:
-    r"""The table and column names that complete at 1-based ``line`` and ``column`` of ``source``.
+    r"""The table, column and function names, keywords and column values that complete at 1-based ``line`` and ``column`` of ``source``.
 
     ``column`` counts characters, as ``sqlty check --output-format json`` does. The cursor
     must be in a query ``check`` reads: a ``--sql`` marked string, the argument of
@@ -478,8 +488,9 @@ def complete_source(
     and the module of ``source`` as for ``check_source``); elsewhere the result is ``None``.
     In a query, ``items`` lists the relations (after ``FROM``, ``JOIN``, ``UPDATE``,
     ``INTO``) or the columns of the relations in scope (after ``alias.`` and in
-    ``SELECT``, ``WHERE``, ``ON``, ...) whose name starts with the word before the cursor,
-    at most ``limit``, with ``incomplete`` set when there were more. ``start`` and ``end``
+    ``SELECT``, ``WHERE``, ``ON``, ..., then the functions once a word is typed) whose name
+    starts with the word before the cursor, then the keywords and clause skeletons that fit
+    there, at most ``limit``, with ``incomplete`` set when there were more. ``start`` and ``end``
     are the byte offsets of that word, which a completion replaces.
 
     Example:
@@ -510,22 +521,29 @@ def complete_source(
 class Highlight(NamedTuple):
     """A token to color: the bytes ``start`` to ``end`` of the source.
 
-    ``kind`` is ``keyword``, ``string``, ``number``, ``comment``, ``operator`` or
-    ``parameter``.
+    ``kind`` is an LSP semantic token type: ``keyword``, ``function``, ``string``, ``number``,
+    ``comment``, ``operator``, ``parameter``, ``class`` (a table), ``interface`` (a view),
+    ``namespace`` (a schema), ``variable`` (an alias or CTE), ``property`` (a column) or
+    ``type``. ``modifiers`` are ``declaration``, ``defaultLibrary`` and ``deprecated``.
     """
 
     start: int
     end: int
     kind: str
+    modifiers: tuple[str, ...] = ()
 
 
 def highlight_source(source: str | ParsedSource, settings: Settings = DEFAULT) -> list[Highlight]:
     r"""The SQL tokens to color in the strings ``sqlty check`` reads, in order.
 
-    The strings are those of ``complete_source``; every other string stays a Python string. Names
-    are not colored: a word is a keyword only when it is a reserved word or a clause, so
-    ``name`` and ``status`` stay names. A token written across string literals or escape
-    sequences gets one range per piece. ``sqlty server`` sends these as semantic tokens.
+    The strings are those of ``complete_source``; every other string stays a Python string. A
+    word is a keyword only when it is a reserved word or a clause, so ``name`` and ``status``
+    stay names, and a function only when ``(`` follows it. A name is colored by what it
+    resolves to in the query and ``settings.schema_sql``: a table, view, schema, alias, CTE
+    or column; one that resolves to nothing stays uncolored. A string compared with or written
+    to a column whose enum or ``CHECK`` list holds it is an ``enumMember``. A token written
+    across string literals or escape sequences gets one range per piece. ``sqlty server`` sends these as
+    semantic tokens.
 
     Example:
         >>> source = 'q = "--sql\\nSELECT 1"; x = "SELECT 2"'
@@ -536,10 +554,11 @@ def highlight_source(source: str | ParsedSource, settings: Settings = DEFAULT) -
     found = _highlight_source(
         parsed.text,
         dialect=settings.dialect,
+        schema_sql=settings.schema_sql,
         import_style=settings.import_style,
         helper_starts=_helper_starts(parsed, settings),
     )
-    return [Highlight(*item) for item in found]
+    return [Highlight(start, end, kind, tuple(modifiers)) for start, end, kind, modifiers in found]
 
 
 def _rules(settings: Settings) -> dict[str, str] | None:
@@ -551,10 +570,20 @@ def _index(settings: Settings) -> ModuleIndex | None:
 
 
 def _typed(source: str, original: str, settings: Settings) -> str:
-    """``source`` with the JSON and parameter types ``settings`` asks for."""
-    if settings.json_types == "typing.TypedDict" and source != original:
+    if source != original:
         source = _add_json_types(
             source,
+            json_types=settings.json_types,
+            version=sys.version_info[:2],
+            dialect=settings.dialect,
+            schema_sql=settings.schema_sql,
+            import_style=settings.import_style,
+        )
+    if settings.row_style != "tuple":
+        source = _add_row_types(
+            original,
+            source,
+            row_style=settings.row_style,
             version=sys.version_info[:2],
             dialect=settings.dialect,
             schema_sql=settings.schema_sql,
@@ -572,10 +601,7 @@ def _typed(source: str, original: str, settings: Settings) -> str:
 
 
 def _helper_starts(parsed: ParsedSource, settings: Settings) -> list[int]:
-    """The byte offsets of the string literals helper calls pass as their query."""
-    return [
-        start for _, _, _, start in _helper_sites(parsed, settings.helpers) if start is not None
-    ]
+    return [start for _, _, _, start in helper_sites(parsed, settings.helpers) if start is not None]
 
 
 type _Site = tuple[tuple[int, int] | None, list[str], str | None, int | None]
@@ -584,7 +610,8 @@ it can run that the lexer does not read by their marker, the rule of a call that
 checked, and the byte offset of the string literal it passes as its query."""
 
 
-def _helper_sites(parsed: ParsedSource, helpers: HelperIndex | None) -> list[_Site]:
+def helper_sites(parsed: ParsedSource, helpers: HelperIndex | None) -> list[_Site]:
+    """The helper calls of a module as the engine reads them (``_core.module_calls``)."""
     return _module_calls(
         parsed.text,
         version=sys.version_info[:2],
@@ -613,6 +640,7 @@ __all__ = [
     "expand_star",
     "fix_source",
     "format_source",
+    "helper_sites",
     "highlight_source",
     "infer_type",
     "load_schema",

@@ -15,25 +15,36 @@ schema = "schema.sql"
 CREATE TABLE member (id SERIAL PRIMARY KEY, first_name TEXT NOT NULL);
 ```
 
-## count with GROUP BY or HAVING
-
-Over an empty table the grouped query has no group and the `HAVING` rejects the only row, so
-both subqueries can be NULL, while the plain `count(*)` cannot.
+## Scalar subqueries and EXISTS
 
 ```sql
+-- Over an empty table the grouped query has no group and the `HAVING` rejects the only row,
+-- so both can be NULL, while the plain `count(*)` cannot.
 SELECT (SELECT count(*) FROM member) AS c,
        (SELECT count(*) FROM member GROUP BY id LIMIT 1) AS g,
        (SELECT count(*) FROM member HAVING count(*) > 0) AS h,
        (SELECT max(first_name) FROM member) AS m
 -- inferred: tuple[int, int | None, int | None, str | None]
-```
 
-## EXISTS and arithmetic on an ungrouped count
-
-`EXISTS` is true or false, and `count(*)` over no rows is 0, so `count(*) + 1` is not NULL.
-
-```sql
+-- `EXISTS` is true or false, and `count(*)` over no rows is 0, so `count(*) + 1` is not NULL.
 SELECT EXISTS (SELECT 1 FROM member WHERE false) AS has_any,
        (SELECT count(*)::int + 1 FROM member WHERE false) AS c
 -- inferred: tuple[bool, int]
+
+-- The subqueries of one clause share their outer scope, and a relation added after one
+-- subquery is read by the subqueries after it.
+SELECT g::int AS g, (SELECT g FROM member x LIMIT 1) AS h
+FROM member a, generate_series(1, (SELECT max(x.id) FROM member x WHERE x.id = a.id)) g
+WHERE EXISTS (SELECT 1 FROM member x WHERE x.id = g)
+-- inferred: tuple[int, int | None]
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int, int | None]]("""--sql
+SELECT g::int AS g, (SELECT g FROM member x LIMIT 1) AS h
+FROM member a, generate_series(1, (SELECT max(x.id) FROM member x WHERE x.id = a.id)) g
+WHERE EXISTS (SELECT 1 FROM member x WHERE x.id = g)""")
 ```

@@ -35,7 +35,6 @@ from playwright.sync_api import Browser, BrowserContext, CDPSession, Page, Route
 
 SOURCE = "monaco.editor.getEditors().find((e) => e.getContainerDomNode().matches('[data-source]'))"
 MODEL = "monaco.editor.getModels().find((m) => m.getLanguageId() === '{}')"
-# The theme's repository facts call the GitHub API, which rate limits shared CI runners with 403s.
 GITHUB = json.dumps({"tag_name": "v0.0.0", "stargazers_count": 0, "forks_count": 0})
 
 
@@ -52,8 +51,6 @@ def main() -> None:
         browser = playwright.chromium.launch()
         coverage = Coverage()
         if args.url:
-            # Pages reports a custom domain's page_url as http://, which the browser loads as
-            # https:// (HSTS). A page of its own keeps that load's storage out of the checks.
             resolving = browser.new_page()
             resolving.goto(url)
             url = resolving.url
@@ -138,7 +135,6 @@ def check(page: Page, url: str) -> None:
 
 
 def embedded(page: Page, url: str) -> None:
-    """``?embed`` keeps a shared session with only the editor, the console and Fix all."""
     page.goto(url)
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
     page.evaluate(f"{SOURCE}.setValue('q = \"--sql\\\\nSELECT nme FROM users\"\\n')")
@@ -156,30 +152,37 @@ def embedded(page: Page, url: str) -> None:
 
 
 def example(page: Page, url: str) -> None:
-    """A docs example opens in the playground with its schema, rules and diagnostics."""
     page.goto(url.removesuffix("playground/") + "guide/name-diagnostics/")
     page.click(".sqlty-try >> nth=0")
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
     problems = page.inner_text("[data-problems]")
     assert "unknown-column" in problems, problems
 
-    # Back in the docs and to the playground again, without a full load in between.
+    page.evaluate("window.sqltyLoaded = true")
     page.evaluate(
         "document.querySelector('.md-nav__link[href$=\"/guide/name-diagnostics/\"]').click()"
     )
     page.wait_for_selector(".sqlty-try")
     page.evaluate("document.querySelectorAll('.sqlty-try')[1].click()")
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
+    assert page.evaluate("window.sqltyLoaded"), "the playground reloaded the page"
+    assert page.evaluate("monaco.editor.getEditors().length") == 2
     shared = "import(new URL('../assets/playground/share.js', location.href)).then((m) => m.decode(location.hash.slice(1)))"
     assert page.evaluate(f"{shared}.then((s) => s.source)") == page.evaluate(f"{SOURCE}.getValue()")
 
 
 def offline(page: Page, url: str) -> None:
-    """The service worker of ``scripts/offline.py`` keeps the docs and the playground offline."""
     page.goto(url)
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60_000)
-    cached = "caches.match(new URL('../assets/playground/sqlty_wasm.wasm', location.href))"
-    page.wait_for_function(f"{cached}.then(Boolean)", polling=500, timeout=60_000)
+    worker = page.request.get(f"{url}../sw.js").text()
+    playground = json.loads(re.search(r"^const PLAYGROUND = (.*);$", worker, re.MULTILINE)[1])
+    page.wait_for_function(
+        "(paths) => Promise.all(paths.map((path) => caches.match(new URL(`../${path}`, location.href))))"
+        ".then((hits) => hits.every(Boolean))",
+        arg=playground,
+        polling=500,
+        timeout=60_000,
+    )
     page.context.set_offline(True)
     try:
         page.goto(url + "?steps=../assets/playground/steps.json")
@@ -192,9 +195,6 @@ def offline(page: Page, url: str) -> None:
         page.context.set_offline(False)
 
 
-# Lets a test panic the engine on its next check (`sqltyPanic`) and hold back the instances it
-# starts (`sqltyHeld`, counted in `sqltyStarted`), and records `window.open` instead of opening
-# tabs. `?refuse` makes storage and full screen refuse.
 INIT = """
 const stringify = JSON.stringify;
 JSON.stringify = (value, ...rest) => {
@@ -224,7 +224,6 @@ if (new URLSearchParams(location.search).has("refuse")) {
 }
 """
 
-# wllama with a scripted model: each completion is the next of `window.replies`.
 WLLAMA = """
 export class Wllama {
   setCompat() {}
@@ -236,7 +235,6 @@ export class Wllama {
 
 
 def exercise(browser: Browser, url: str, watch: Callable[[Page], None]) -> None:
-    """Every control of the playground, with what each one shows."""
     context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
     context.add_init_script(INIT)
     context.route("https://api.github.com/**", github)
@@ -257,6 +255,7 @@ def exercise(browser: Browser, url: str, watch: Callable[[Page], None]) -> None:
     page.wait_for_selector("[data-source] .monaco-editor.vs-dark")
 
     files_and_panels(page)
+    schema_problems(page)
     breaking(page)
     editing(page)
     engine_errors(page)
@@ -265,9 +264,13 @@ def exercise(browser: Browser, url: str, watch: Callable[[Page], None]) -> None:
     stepping(page)
     opening(page)
     sharing(page)
+    typescript(page)
+    golang(page)
+    unloaded(context, url, watch)
     resizing(page)
     zoomed(page, url)
     unsupported(context, url, watch)
+    webmcp(context, url, watch)
     asking(page, url)
     assert not errors, errors
 
@@ -276,8 +279,6 @@ REGISTRY = "https://registry.npmjs.org/@sqlty/wasm"
 
 
 def releases(browser: Browser, url: str, coverage: Coverage) -> None:
-    """Version lists the releases on npm, runs the one picked, and falls back to main."""
-    # Routes see no request the service worker answers.
     context = browser.new_context(service_workers="block")
     context.route("https://api.github.com/**", github)
     page = context.new_page()
@@ -331,7 +332,6 @@ def releases(browser: Browser, url: str, coverage: Coverage) -> None:
     assert page.evaluate(options) == ["", "1.2.3"]
 
     def pick(version: str) -> str:
-        """The page Version asks for: a 204 keeps this load, and its counts."""
         asked: list[str] = []
 
         def reload(route: Route) -> None:
@@ -391,8 +391,25 @@ def files_and_panels(page: Page) -> None:
     assert page.evaluate(f"{SOURCE}.getModel().getLanguageId()") == "python"
 
 
+def schema_problems(page: Page) -> None:
+    page.click('[data-file="schema"]')
+    schema = page.evaluate(f"{SOURCE}.getValue()")
+    rls = "ALTER TABLE users ENABLE ROW LEVEL SECURITY;\nCREATE POLICY t ON users USING (id = current_setting('app.id')::int);\n"
+    page.evaluate(f"(text) => {SOURCE}.setValue(text)", schema + rls)
+    page.click('[data-file="python"]')
+    page.wait_for_selector("[data-problems] li:has-text('tenant-policy')")
+    assert "schema.sql:" in page.inner_text("[data-problems] li:has-text('tenant-policy')")
+    page.click('[data-tab="json"]')
+    json = "monaco.editor.getEditors().find((e) => e.getContainerDomNode().matches('[data-json]'))"
+    assert '"schema.sql"' in page.evaluate(f"{json}.getValue()")
+    page.click('[data-tab="problems"]')
+    page.click("[data-problems] li:has-text('tenant-policy') button")
+    assert page.evaluate(f"{SOURCE}.getModel().getLanguageId()") == "sql"
+    page.evaluate(f"(text) => {SOURCE}.setValue(text)", schema)
+    page.click('[data-file="python"]')
+
+
 def breaking(page: Page) -> None:
-    """The Tour's schema without `email` breaks its first query; an empty before.sql compares nothing."""
     page.click('[data-file="schema"]')
     schema = page.evaluate(f"{SOURCE}.getValue()")
     page.evaluate(
@@ -411,7 +428,6 @@ def breaking(page: Page) -> None:
 
 
 def at(page: Page, text: str, offset: int = 0) -> None:
-    """Put the cursor `offset` characters into the first `text` of queries.py."""
     page.evaluate(
         f"""([text, offset]) => {{
             const editor = {SOURCE};
@@ -434,6 +450,26 @@ def editing(page: Page) -> None:
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
     page.wait_for_selector(".monaco-hover-content code")
     page.keyboard.press("Escape")
+
+    for call in ("SUM(", "MAX("):
+        at(page, f"{call}o.", len(call))
+        page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerParameterHints', null)")
+        page.wait_for_function(
+            "(name) => document.querySelector('.parameter-hints-widget .signature')"
+            "?.textContent.startsWith(name)",
+            arg=call.lower(),
+        )
+        assert page.query_selector(".parameter-hints-widget .signature .parameter.active")
+    page.keyboard.press("Escape")
+
+    at(page, "FROM users AS u", len("FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.revealDefinition', null)")
+    page.wait_for_selector('[data-file="schema"][aria-selected="true"]')
+    assert (
+        page.evaluate(f"{SOURCE}.getModel().getWordAtPosition({SOURCE}.getPosition())?.word")
+        == "users"
+    )
+    page.click('[data-file="python"]')
 
     at(page, "SELECT nme", len("SELECT "))
     page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.quickFix', null)")
@@ -508,7 +544,6 @@ def commands(page: Page) -> None:
 
 
 def presenting(page: Page) -> None:
-    # Full screen changes after the click and the key: a late change ends the next presentation.
     settles = (
         "void (window.settled = new Promise((done) => {"
         " for (const name of ['fullscreenchange', 'fullscreenerror'])"
@@ -526,12 +561,8 @@ def presenting(page: Page) -> None:
     page.focus("[data-zoom='1']")
     page.keyboard.press("Control+Shift+F")
     assert page.get_attribute("[data-present]", "aria-pressed") == "true"
-    # Leaving full screen, as Escape does where the page cannot lock it, stops presenting;
-    # some headless browsers refuse full screen and only send the event.
-    page.evaluate(
-        "document.fullscreenElement ? document.exitFullscreen()"
-        " : document.dispatchEvent(new Event('fullscreenchange'))"
-    )
+    page.wait_for_function("document.fullscreenElement")
+    page.evaluate("document.exitFullscreen()")
     page.wait_for_function(
         "!document.querySelector('#sqlty-playground').classList.contains('sqlty-present')"
     )
@@ -624,6 +655,145 @@ def sharing(page: Page) -> None:
     assert "#" not in page.url
 
 
+def typescript(page: Page) -> None:
+    page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    assert page.inner_text('[data-file="python"]') == "queries.ts"
+    assert not page.is_visible('[data-tab="breaking"]')
+    assert page.is_visible("[data-fix]")
+    assert not page.is_visible("[data-ask-open]")
+    assert "Query is missing its row type" in page.inner_text("[data-problems]")
+    assert page.inner_text('[data-file="config"]') == "eslint.config.js"
+    diagnostics = page.evaluate(
+        f"""async () => {{
+          const model = {MODEL.format("typescript")};
+          const worker = await (await monaco.typescript.getTypeScriptWorker())(model.uri);
+          const uri = model.uri.toString();
+          const found = [
+            ...(await worker.getSyntacticDiagnostics(uri)),
+            ...(await worker.getSemanticDiagnostics(uri)),
+          ];
+          return found.map((d) => d.messageText);
+        }}"""
+    )
+    assert diagnostics == [], diagnostics
+    typed = page.evaluate(
+        f"""async () => {{
+          const model = {MODEL.format("typescript")};
+          const worker = await (await monaco.typescript.getTypeScriptWorker())(model.uri);
+          const source = model.getValue();
+          model.setValue(source + "\\nexport const ended: number = sql.end();\\n");
+          const found = await worker.getSemanticDiagnostics(model.uri.toString());
+          model.setValue(source);
+          return found.map((d) => d.messageText);
+        }}"""
+    )
+    assert typed == ["Type 'Promise<void>' is not assignable to type 'number'."], typed
+    page.click('[data-file="python"]')
+    at(page, "SELECT nme", len("SELECT nme"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")
+    page.wait_for_selector(".suggest-widget .monaco-list-row")
+    assert "name" in page.inner_text(".suggest-widget")
+    page.keyboard.press("Escape")
+    at(page, "nme FROM users`", len("nme FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
+    page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
+    page.keyboard.press("Escape")
+    eslint = MODEL.format("javascript")
+    edit = f"(text) => {eslint}.setValue(text)"
+    config = page.evaluate(f"{eslint}.getValue()")
+    page.evaluate(edit, config.replace("check-sql", "check-sql-typo"))
+    page.wait_for_selector("[data-problems]:has-text('does not configure sqlty/check-sql')")
+    page.evaluate(edit, config.replace('driver: "postgres"', "driver: pg"))
+    page.wait_for_selector("[data-problems]:has-text('only literal values are read, not pg')")
+    page.evaluate(edit, config.replace('["error", {', '["off", {'))
+    page.wait_for_selector("[data-problems]:has-text('No problems.')")
+    page.evaluate(edit, config.replace('driver: "postgres"', 'driver: "pg"'))
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    page.wait_for_timeout(500)
+    shared = page.url
+    page.goto("about:blank")
+    page.goto(shared)
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')", timeout=60_000)
+    assert 'driver: "pg"' in page.evaluate(f"{eslint}.getValue()")
+    page.click('[data-tab="types"]')
+    assert "Email | null" in page.inner_text("[data-types]")
+    page.click('[data-tab="problems"]')
+    page.click("[data-fix]")
+    page.wait_for_function(f"{SOURCE}.getValue().includes('SELECT name FROM users')")
+    fixed = source(page)
+    assert "sql<{ id: number; name: string; email: Email | null }[]>`SELECT id" in fixed, fixed
+    assert "SELECT name FROM users" in fixed, fixed
+    assert (
+        "sql<{ id: number; status: 'packed' | 'shipped' | 'delivered'; order_info: { total: number; placed_at: string } }[]>`"
+        in fixed
+    ), fixed
+    encode = "(session) => import(new URL('../assets/playground/share.js', location.href)).then((m) => m.encode(session))"
+    old = page.evaluate(
+        encode, {"language": "typescript", "driver": "pg", "config": "", "source": fixed}
+    )
+    page.evaluate("(hash) => (location.hash = hash)", old)
+    page.wait_for_function(f"{eslint}.getValue().includes('driver: \"pg\"')")
+    assert "transform" not in page.evaluate(f"{eslint}.getValue()")
+    page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
+    page.select_option("[data-example]", label="Tour")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    assert page.inner_text('[data-file="python"]') == "queries.py"
+    assert page.is_visible('[data-tab="breaking"]')
+
+
+def golang(page: Page) -> None:
+    page.select_option("[data-example]", label="Go (go vet)")
+    page.wait_for_selector("[data-problems] li:has-text('nullable-mismatch')", timeout=60_000)
+    assert page.inner_text('[data-file="python"]') == "queries.go"
+    assert not page.is_visible('[data-tab="breaking"]')
+    assert not page.is_visible("[data-ask-open]")
+    problems = page.inner_text("[data-problems]")
+    assert "unknown-column" in problems, problems
+    assert "contact.Email is string: use *string" in problems, problems
+    page.click('[data-tab="types"]')
+    types = page.inner_text("[data-types]")
+    assert "sqlty.SQL[User, func(name string)]" in types, types
+    assert "*string" in types, types
+    page.click('[data-tab="problems"]')
+    at(page, "SELECT nme", len("SELECT nme"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.triggerSuggest', null)")
+    page.wait_for_selector(".suggest-widget .monaco-list-row")
+    assert "name" in page.inner_text(".suggest-widget")
+    page.keyboard.press("Escape")
+    at(page, "nme FROM users`", len("nme FROM u"))
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.showHover', null)")
+    page.wait_for_selector(".monaco-hover-content:has-text('public.users')")
+    page.keyboard.press("Escape")
+    at(page, "`SELECT name, email")
+    page.evaluate(f"{SOURCE}.trigger('test', 'editor.action.quickFix', null)")
+    page.wait_for_selector("text=Fix nullable-mismatch")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("[data-problems]:not(:has-text('contact.Email'))")
+    assert "\tEmail *string\n}\n\nvar contacts" in source(page)
+    page.click("[data-fix]")
+    assert "`SELECT name FROM users`" in source(page)
+    page.wait_for_selector("[data-problems]:not(:has-text('unknown-column'))")
+    page.select_option("[data-example]", label="TypeScript (ESLint plugin)")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    page.select_option("[data-example]", label="Tour")
+    page.wait_for_selector("[data-problems] li:has-text('unknown-column')")
+    assert page.inner_text('[data-file="python"]') == "queries.py"
+    assert page.inner_text('[data-file="config"]') == "sqlty.toml"
+    assert page.is_visible("[data-fix]")
+
+
+def unloaded(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
+    other = context.browser.new_context(service_workers="block").new_page()
+    watch(other)
+    other.route("https://api.github.com/**", github)
+    other.route("**/sqlty_go.wasm", lambda route: route.fulfill(status=404))
+    other.goto(url)
+    other.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
+    other.select_option("[data-example]", label="Go (go vet)")
+    other.wait_for_selector("[data-problems]:has-text('The Go checker did not load')")
+
+
 def resizing(page: Page) -> None:
     box = page.locator("[data-splitter]").bounding_box()
     page.mouse.move(box["x"] + 50, box["y"] + 2)
@@ -663,7 +833,6 @@ def zoomed(page: Page, url: str) -> None:
 
 
 def unsupported(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
-    """A browser wllama cannot run in, here one without OPFS, gets no Ask."""
     other = context.new_page()
     watch(other)
     other.add_init_script("delete StorageManager.prototype.getDirectory")
@@ -673,6 +842,32 @@ def unsupported(context: BrowserContext, url: str, watch: Callable[[Page], None]
         "performance.getEntriesByType('resource').some((r) => r.name.endsWith('/ask.js'))"
     )
     assert not other.is_visible("[data-ask-open]")
+
+
+def webmcp(context: BrowserContext, url: str, watch: Callable[[Page], None]) -> None:
+    other = context.new_page()
+    watch(other)
+    other.add_init_script(
+        "Object.defineProperty(document, 'modelContext', { value: {"
+        " registerTool: async (tool) => { globalThis.tool = tool; } } })"
+    )
+    other.goto(url)
+    other.wait_for_function("globalThis.tool", timeout=60_000)
+    edited = other.evaluate(f"{SOURCE}.getValue()")
+
+    def call(arguments: dict[str, str]) -> Any:
+        return json.loads(other.evaluate("(given) => globalThis.tool.execute(given)", arguments))
+
+    assert "unknown-column" in {found["rule"] for found in call({})["diagnostics"]}
+    given = {
+        "source": 'q = """--sql\nSELECT nope FROM t"""\n',
+        "schema": "CREATE TABLE t (id int);",
+        "dialect": "sqlite",
+    }
+    assert "unknown-column" in {found["rule"] for found in call(given)["diagnostics"]}
+    assert other.evaluate(f"{SOURCE}.getValue()") == edited
+    other.evaluate(f"{MODEL.format('ini')}.setValue('[')")
+    assert "TOML" in call({})["error"]
 
 
 def asking(page: Page, url: str) -> None:
@@ -711,8 +906,6 @@ def asking(page: Page, url: str) -> None:
 
 
 class Coverage:
-    """V8 block coverage of the playground's script, over every page and page load it watches."""
-
     def __init__(self) -> None:
         self.sessions: list[CDPSession] = []
         self.taken: list[list[dict[str, Any]]] = []
@@ -722,7 +915,6 @@ class Coverage:
         session.send("Profiler.enable")
         session.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": True})
         self.sessions.append(session)
-        # The counts of a script go with the last page that holds it.
         goto = page.goto
         page.goto = lambda *args, **kwargs: (self.take(), goto(*args, **kwargs))[1]  # type: ignore[method-assign]
 
@@ -733,7 +925,6 @@ class Coverage:
                     self.taken.append(script["functions"])
 
     def missed(self, source: str) -> tuple[list[int], list[str]]:
-        """The lines whose first character no load ran, and the functions none called."""
         lines = {}
         offset = 0
         for number, line in enumerate(source.splitlines(keepends=True), 1):
@@ -759,8 +950,9 @@ class Coverage:
 
 
 def count(ranges: list[dict[str, int]], at: int) -> int:
-    """How often the innermost range around offset `at` ran."""
     holding = [r for r in ranges if r["startOffset"] <= at < r["endOffset"]]
+    if not holding:
+        return 0
     return min(holding, key=lambda r: r["endOffset"] - r["startOffset"])["count"]
 
 

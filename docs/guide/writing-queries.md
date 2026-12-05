@@ -120,9 +120,12 @@ typed `float`, and reads a `BOOLEAN` as an integer. In PostgreSQL, built-in func
 `greatest`, `unnest` and the advisory locks are typed too. In PostgreSQL, `CASE`,
 `COALESCE`, `GREATEST`, `LEAST`, `VALUES`, `ARRAY[...]` and `UNION` resolve one type
 for their inputs as the server does: string literals and `NULL` take the type of
-the others, and numbers promote, so `COALESCE(int_col, 1.5)` is `numeric`. In the
-other dialects `COALESCE`, `GREATEST` and `LEAST` take the first argument of known
-type, skipping `NULL` and placeholders. Cast the whole expression to type it:
+the others, and numbers promote, so `COALESCE(int_col, 1.5)` is `numeric`. MySQL
+merges the types of `CASE`, `IF`, `COALESCE`, `GREATEST`, `LEAST` and `UNION` inputs as
+the server does: numbers widen, a string literal makes a date a string, and a binary
+string wins, so `COALESCE(date_col, '')` is `str`. In the other dialects `COALESCE`,
+`GREATEST` and `LEAST` take the first argument of known type, skipping `NULL` and
+placeholders. Cast the whole expression to type it:
 
 ```python
 unknown = "--sql\nSELECT COUNT(*), 1, x::INTEGER + 1, name FROM t"
@@ -272,6 +275,10 @@ Per dialect, with the driver each follows and why some types differ, see
 | `ROW(a T, b U)` | `tuple[T, U]` |
 | DuckDB `STRUCT(a T, b U)`, `MAP(K, V)`, `UNION(a T, b U)` | `dict[str, T \| U]`, `dict[K, V]`, `T \| U` |
 | `SERIAL`, `SMALLSERIAL`, `BIGSERIAL` | `int` |
+| `HSTORE` | `dict[str, str \| None]`, as psycopg's `register_hstore` loads it |
+| `LTREE`, `LQUERY`, `LTXTQUERY`, `QUERY_INT` | `str` |
+| `VECTOR`, `HALFVEC`, `SPARSEVEC` | `str`, as psycopg loads them without `pgvector.psycopg.register_vector` |
+| PostGIS `GEOMETRY`, `GEOGRAPHY`, `BOX2D`, `BOX3D` | `str`, as psycopg loads them without `register_shapely` |
 | `ENUM` (MySQL), `CITEXT`, `NAME`, `BPCHAR`, `XML`, `MONEY`, `MACADDR`, `MACADDR8`, `TSVECTOR`, `TSQUERY` | `str` |
 | Arrays: `INT[]`, `INT[3]`, `INT ARRAY`, `INT ARRAY[3]`, `INT MULTISET` | `list[T]` with the element type mapped, `list[list[int]]` for `INT[][]` |
 | `POINT`, `POLYGON` and the other geometric types | `str` (psycopg); `bytes` in MySQL |

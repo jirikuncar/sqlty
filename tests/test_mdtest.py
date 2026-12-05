@@ -1,5 +1,3 @@
-"""The mdtest format itself: parsing rules and ``--update-mdtest``."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -94,6 +92,22 @@ def test_update_once_per_section(tmp_path: Path) -> None:
     assert path.read_text() == EXPECTED
 
 
+def test_update_keeps_bytes_and_line_endings(tmp_path: Path) -> None:
+    source = (
+        "# Bytes\r\n\r\n## CRLF\r\n\r\nA form feed \f and a vertical tab \v.\r\n\r\n```python\r\n"
+        'q = "--sql\\nSELECT name::TEXT FROM users"\r\n'
+        "# decoded: stale\r\n```\r\n"
+    )
+    path = tmp_path / "sample.md"
+    path.write_bytes(source.encode())
+    _run(path, update=True)
+    written = path.read_bytes().decode()
+    assert written == source.replace(
+        "# decoded: stale\r\n",
+        '# decoded: q = SQL[tuple[str]]("--sql\\nSELECT name::TEXT FROM users")\r\n',
+    )
+
+
 def test_failure_report(tmp_path: Path) -> None:
     path = _write(tmp_path, SOURCE)
     reports = []
@@ -138,6 +152,34 @@ def test_units_end_at_their_assertions(tmp_path: Path) -> None:
         ("sql", "SELECT 1"),
         ("sql", "SELECT 2"),
     ]
+
+
+def test_a_sql_block_holds_a_query_per_assertion_run(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "## A\n\n```sql\nSELECT 1\n-- inferred: a\n-- columns: b\n\n-- params: c\n\n"
+        "SELECT 2\n-- inferred: d\n-- error: [e]\nSELECT\n  3\n-- inferred: f\n\n-- inferred: x\n```\n\n"
+        "```sql migration\nSELECT 4;\n-- error: [g]\nSELECT 5;\n```\n",
+    )
+    (section,) = parse(path)
+    assert [(u.code.text, [a.expected for a in u.assertions]) for u in section.units] == [
+        ("SELECT 1", ["a", "b", "c"]),
+        ("SELECT 2", ["d"]),
+        ("SELECT\n  3", ["[e]", "f"]),
+        ("", ["x"]),
+        ("SELECT 4;\nSELECT 5;", ["[g]"]),
+    ]
+
+
+def test_only_a_file_name_labels_a_block(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        "## A\n\n`pkg/db.py`:\n\n```py\nx = 1\n```\n\n`SELECT *`:\n\n"
+        "```sql\nSELECT 1\n-- inferred: x\n```\n",
+    )
+    (section,) = parse(path)
+    assert list(section.files) == ["pkg/db.py"]
+    assert [u.code.text for u in section.units] == ["SELECT 1"]
 
 
 def test_config_and_files_are_inherited(tmp_path: Path) -> None:

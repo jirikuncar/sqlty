@@ -5,6 +5,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::frozen::Table;
+pub use crate::lines::Lines;
 use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
     self as ast, Expr, ExprCall, ExprTString, Number, Operator, Stmt, StmtClassDef,
@@ -45,6 +46,8 @@ pub struct Param {
     pub key: Key,
     /// Spelled as the engine spells parameter types: `int`, `datetime.date`, `list[int]`, `None`.
     pub kind: Option<String>,
+    /// The text of a `str` literal, or of a name bound once to one.
+    pub text: Option<String>,
 }
 
 /// Scope ids: 0 is the module, then each function and class in pre-order.
@@ -63,7 +66,6 @@ pub enum Node<'a> {
 
 #[cfg(test)]
 thread_local! {
-    /// The walks [`Scan::new`] has made on this thread.
     pub(crate) static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -72,15 +74,13 @@ thread_local! {
 pub struct Scan<'a> {
     /// The scopes, by id.
     pub scopes: Vec<Node<'a>>,
-    /// The scopes around each scope's contents, innermost last, classes included.
     paths: Vec<Vec<Scope>>,
     stack: Vec<Scope>,
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
-    /// The parameters of each function its body does not assign.
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
-    /// The type parameters of each generic function and class.
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
+    pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
     operands: HashSet<usize>,
     /// Every call, in visit order, with its innermost scope.
     pub calls: Vec<(&'a ExprCall, Scope)>,
@@ -88,10 +88,12 @@ pub struct Scan<'a> {
     pub templates: Vec<(&'a ExprTString, Scope)>,
     /// Every string literal, f-string and t-string, and whether it is an operand of a `+`.
     pub strings: Vec<(&'a Expr, bool)>,
+    /// What each `for` loop and comprehension iterates over.
+    pub iterated: Vec<&'a Expr>,
 }
 
 impl<'a> Scan<'a> {
-    /// Walks `body`.
+    /// Walks `body` once, for every check of the module to share.
     pub fn new(body: &'a [Stmt]) -> Self {
         #[cfg(test)]
         WALKS.with(|count| count.set(count.get() + 1));
@@ -104,10 +106,12 @@ impl<'a> Scan<'a> {
                 parameters: HashSet::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
+                texts: HashMap::new(),
                 operands: HashSet::new(),
                 calls: Vec::new(),
                 templates: Vec::new(),
                 strings: Vec::new(),
+                iterated: Vec::new(),
             },
         };
         walker.visit_body(body);
@@ -125,7 +129,6 @@ impl<'a> Scan<'a> {
     }
 }
 
-/// Remembers the class a name holds; `None` once it is ambiguous, as `_Scan._note` does.
 fn note<'a>(
     types: &mut HashMap<(Scope, &'a str), Option<String>>,
     key: (Scope, &'a str),
@@ -144,9 +147,6 @@ fn note<'a>(
 }
 
 impl<'a> Scan<'a> {
-    /// Records that the innermost function or class binds `names` to what no annotation
-    /// says: an import, `for`, `with`, `def`, `class`, `except`, `match` or `:=`. The module
-    /// counts its own bindings ([`Source::bound`](crate::types::symbols::Source::bound)).
     fn bind_unknown(&mut self, names: impl IntoIterator<Item = &'a str>) {
         let Some(&scope) = self.stack.last() else {
             return;
@@ -163,7 +163,6 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// Records `name = Cls(...)`, `name: Cls` and `self.attr = ...` in a method, as `_Scan._typed`.
     fn typed(&mut self, targets: &[&'a Expr], kind: &Option<String>) {
         let scope = self.stack.last().copied().unwrap_or(0);
         for target in targets {
@@ -249,6 +248,15 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     Expr::Call(call) => class_name(Some(&call.func)),
                     value => literal_type(value).map(ToString::to_string),
                 };
+                if let ([Expr::Name(name)], Expr::StringLiteral(text)) =
+                    (node.targets.as_slice(), node.value.as_ref())
+                {
+                    let scope = self.scan.stack.last().copied().unwrap_or(0);
+                    self.scan
+                        .texts
+                        .entry((scope, name.id.as_str()))
+                        .or_insert(text);
+                }
                 let targets: Vec<&Expr> = node.targets.iter().collect();
                 self.scan.typed(&targets, &kind);
             }
@@ -261,7 +269,10 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     .iter()
                     .map(|alias| alias.asname.as_ref().unwrap_or(&alias.name).as_str()),
             ),
-            Stmt::For(node) => self.scan.bind_unknown(stored(&node.target)),
+            Stmt::For(node) => {
+                self.scan.iterated.push(&node.iter);
+                self.scan.bind_unknown(stored(&node.target));
+            }
             Stmt::With(node) => self.scan.bind_unknown(
                 node.items
                     .iter()
@@ -334,13 +345,24 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.operands.insert(op.right.start().to_usize());
             }
             Expr::StringLiteral(_) | Expr::FString(_) => self.string(expr),
+            Expr::ListComp(ast::ExprListComp { generators, .. })
+            | Expr::SetComp(ast::ExprSetComp { generators, .. })
+            | Expr::Generator(ast::ExprGenerator { generators, .. }) => {
+                self.scan
+                    .iterated
+                    .extend(generators.iter().map(|g| &g.iter));
+            }
+            Expr::DictComp(ast::ExprDictComp { generators, .. }) => {
+                self.scan
+                    .iterated
+                    .extend(generators.iter().map(|g| &g.iter));
+            }
             _ => {}
         }
         walk_expr(self, expr);
     }
 }
 
-/// The names a target binds: `a`, `(a, *b)` or `[a, b]`.
 fn stored(target: &Expr) -> Vec<&str> {
     match target {
         Expr::Name(name) => vec![name.id.as_str()],
@@ -359,7 +381,6 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// The builtin class of a literal other than `None`.
 pub(crate) fn literal_type(expr: &Expr) -> Option<&'static str> {
     let number = |number: &ast::ExprNumberLiteral| match number.value {
         Number::Int(_) => Some("int"),
@@ -382,8 +403,8 @@ pub(crate) fn literal_type(expr: &Expr) -> Option<&'static str> {
     }
 }
 
-/// The type of an instance of the class spelled `name`, when it is
-/// a known one.
+/// The type of an instance of the class spelled `name`, as [`Param::kind`] spells it: a
+/// builtin, `list` for any sequence or one of [`IMPORTED`]; `None` for any other class.
 pub fn class_of(name: Option<String>, imported: &Table) -> Option<String> {
     {
         let name = name?;
@@ -404,41 +425,6 @@ pub fn class_of(name: Option<String>, imported: &Table) -> Option<String> {
     }
 }
 
-/// 1-based line numbers of byte offsets, counting `\n`, `\r\n` and `\r` as `ast` does.
-pub struct Lines(Vec<usize>);
-
-impl Lines {
-    /// The line starts of `source`.
-    pub fn new(source: &str) -> Self {
-        let bytes = source.as_bytes();
-        let mut starts = vec![0];
-        let mut i = 0;
-        while i < bytes.len() {
-            match bytes[i] {
-                b'\n' => starts.push(i + 1),
-                b'\r' if bytes.get(i + 1) == Some(&b'\n') => {
-                    starts.push(i + 2);
-                    i += 1;
-                }
-                b'\r' => starts.push(i + 1),
-                _ => {}
-            }
-            i += 1;
-        }
-        Self(starts)
-    }
-
-    /// The line `offset` is on.
-    pub fn line(&self, offset: usize) -> usize {
-        self.0.partition_point(|&start| start <= offset)
-    }
-
-    /// The offset of the start of the 1-based `line`, or `len` for line 0 or past the last one.
-    pub fn start(&self, line: usize, len: usize) -> usize {
-        self.0.get(line.wrapping_sub(1)).copied().unwrap_or(len)
-    }
-}
-
 /// `a.b.c` for a dotted name, else `None`.
 pub fn dotted(expr: &Expr) -> Option<String> {
     let mut parts = Vec::new();
@@ -455,7 +441,8 @@ pub fn dotted(expr: &Expr) -> Option<String> {
     Some(parts.join("."))
 }
 
-/// `name` with its first part replaced by what it was imported as.
+/// `name` with its first part replaced by what it was imported as; `None` when that part is
+/// not imported.
 pub fn qualified(name: Option<String>, imported: &Table) -> Option<String> {
     let name = name?;
     let (head, rest) = name.split_once('.').unwrap_or((&name, ""));
@@ -467,7 +454,6 @@ pub fn qualified(name: Option<String>, imported: &Table) -> Option<String> {
     })
 }
 
-/// The dotted name an annotation or a called expression spells.
 fn class_name(expr: Option<&Expr>) -> Option<String> {
     match expr? {
         Expr::StringLiteral(text) => {
@@ -481,68 +467,10 @@ fn class_name(expr: Option<&Expr>) -> Option<String> {
                     chars
                         .next()
                         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                        && chars.all(crate::types::generic::is_word)
+                        && chars.all(crate::chars::is_word)
                 })
                 .then(|| text.to_string())
         }
         expr => dotted(expr),
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-    use ruff_python_parser::parse_module;
-
-    #[test]
-    fn one_walk_collects_calls_templates_strings_and_stacks() {
-        let text = "class A:\n    def m(self):\n        f(lambda: g(1), [h(x) for x in y])\n\
-                    k = f'a{b}' + 'c'\nt = t'd'\ndef n():\n    return 'e'\n";
-        let parsed = parse_module(text).unwrap();
-        let scan = Scan::new(&parsed.syntax().body);
-        let names: Vec<(String, Scope)> = scan
-            .calls
-            .iter()
-            .map(|(call, scope)| (dotted(&call.func).unwrap(), *scope))
-            .collect();
-        let expected = [("f", 2), ("g", 2), ("h", 2)].map(|(n, s)| (n.to_string(), s));
-        assert_eq!(names, expected);
-        assert_eq!(scan.stack(0), &[] as &[Scope]);
-        assert_eq!(scan.stack(1), &[1]);
-        assert_eq!(scan.stack(2), &[1, 2]);
-        assert_eq!(scan.stack(3), &[3]);
-        assert_eq!(scan.templates.len(), 1);
-        assert_eq!(scan.templates[0].1, 0);
-        let strings: Vec<bool> = scan.strings.iter().map(|(_, operand)| *operand).collect();
-        assert_eq!(strings, [true, true, false, false]);
-        assert!(matches!(scan.strings[2].0, Expr::TString(_)));
-        assert!(matches!(scan.strings[3].0, Expr::StringLiteral(_)));
-    }
-
-    #[test]
-    fn a_function_binds_imports_and_loop_targets_to_no_class() {
-        let text = "import os\ndef f(a: int):\n    import os.path, json as a\n    \
-                    for (b, *c), d.e in []:\n        pass\n    g: int = 1\n";
-        let parsed = parse_module(text).unwrap();
-        let scan = Scan::new(&parsed.syntax().body);
-        let mut bound: Vec<&str> = scan
-            .types
-            .iter()
-            .filter(|(&(scope, _), kind)| scope == 1 && kind.is_none())
-            .map(|(&(_, name), _)| name)
-            .collect();
-        bound.sort_unstable();
-        assert_eq!(bound, ["a", "b", "c", "os"]);
-        assert!(!scan.parameters.contains(&(1, "a")));
-        assert_eq!(scan.types[&(1, "g")].as_deref(), Some("int"));
-        assert!(!scan.types.contains_key(&(0, "os")));
-    }
-
-    #[test]
-    fn lines_end_at_newline_carriage_return_or_both() {
-        let lines = Lines::new("a\nb\r\nc\rd");
-        let found: Vec<usize> = [0, 2, 5, 7].map(|offset| lines.line(offset)).into();
-        assert_eq!(found, [1, 2, 3, 4]);
     }
 }

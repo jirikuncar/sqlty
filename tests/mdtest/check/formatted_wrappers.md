@@ -4,29 +4,10 @@ Formatters split long wrappers over three lines. `check` reads them like
 `rewrite` does: as wrapped, and checked as a whole. Diagnostics point at the
 line with the wrapper.
 
-## Current tuple type
+## Wrapped constructors
 
-```python
-from sqlty import SQL
-
-q = SQL[tuple[int, str]](
-    "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
-)
-# error:
-```
-
-## Stale tuple type
-
-```python
-from sqlty import SQL
-
-# error: [narrow-type] "SQL[tuple[int]] should be SQL[tuple[int, str]]"
-q = SQL[tuple[int]](
-    "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
-)
-```
-
-## User type mismatch
+A current type passes, a stale tuple type is reported on the line with the
+wrapper, and so is a user type that mismatches.
 
 ```python
 from typing import TypedDict
@@ -38,8 +19,17 @@ class User(TypedDict):
     id: str
 
 
+current = SQL[tuple[int, str]](
+    "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
+)
+
+# error: [narrow-type] "SQL[tuple[int]] should be SQL[tuple[int, str]]"
+stale = SQL[tuple[int]](
+    "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
+)
+
 # error: [column-type-mismatch] "User.id is str but query column 'id' infers int"
-q = SQL[User](
+mismatch = SQL[User](
     "--sql\nSELECT id::INTEGER FROM users",
 )
 ```

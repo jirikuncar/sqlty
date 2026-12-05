@@ -6,8 +6,8 @@
 Only the text between ``<!-- generated:NAME -->`` and ``<!-- /generated:NAME -->``
 is owned by this script; everything else in the pages is hand-written. The
 sources are ``KEY_DOCS`` / ``FUNCTION_KEY_DOCS`` below, ``DEFAULT_EXCLUDE`` in
-``sqlty._config``, the clap commands of ``sqlty-cli`` (``sqlty._core.cli_reference``) and
-the rule pages' front matter (``sqlty._lint.RULES``).
+``sqlty._core``, the clap commands of ``sqlty-cli`` (``sqlty._core.cli_reference``) and
+the rule pages' front matter (``sqlty._core.rules``).
 ``tests/test_docs.py`` runs the ``--check`` comparison.
 """
 
@@ -41,12 +41,6 @@ BLOCK = re.compile(
 
 
 class KeyDoc(NamedTuple):
-    """Reference documentation of one configuration key.
-
-    ``docs/reference/configuration.md`` renders its tables from these entries
-    (``make generate-docs``); ``tests/test_docs.py`` fails when the page drifts.
-    """
-
     type: str
     default: str
     used_by: str
@@ -62,10 +56,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "SQL dialect of queries and schema",
     ),
     "driver": KeyDoc(
-        '`"psycopg"`',
+        '`"psycopg"`, `"asyncpg"`',
         "none",
         "`rewrite`, `check`",
-        "Driver whose own classes type the columns the default mapping leaves untyped: PostgreSQL ranges",
+        "Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types",
     ),
     "schema": KeyDoc(
         "string or list of strings",
@@ -77,10 +71,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "string or list of strings",
         "none",
         "`check`",
-        "`.sql` files of named queries (aiosql, sqlc, PugSQL), directories or globs, relative to the configuration file",
+        "`.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file",
     ),
     "query-format": KeyDoc(
-        '`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"`',
+        '`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"`',
         '`"auto"`',
         "`check`",
         "How `queries` files name their queries; `auto` reads each file's first header",
@@ -110,16 +104,22 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "Whether queries of unknown row type are wrapped as `SQL[UNTYPED]`",
     ),
     "json-types": KeyDoc(
-        '`"typing.Any"`, `"typing.TypedDict"`',
+        '`"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"`',
         '`"typing.Any"`',
         "`rewrite`, `check --fix`",
-        "How a JSON column of known shape is typed: `typing.Any`, or a generated `TypedDict`",
+        "How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not",
     ),
     "param-types": KeyDoc(
         "`true`, `false`",
         "`true`",
         "`rewrite`, `check --fix`",
         "Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]`",
+    ),
+    "row-style": KeyDoc(
+        '`"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"`',
+        '`"tuple"`',
+        "`rewrite`, `check --fix`",
+        "What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class",
     ),
     "preview": KeyDoc(
         "boolean",
@@ -156,6 +156,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`{}`",
         "`check`",
         "Columns scheduled for removal: `deprecated-column` reports every read",
+    ),
+    "tenancy": KeyDoc(
+        "table of `table`, `exclude`, `columns`, `session-functions`",
+        "none",
+        "`check`",
+        "The tenant table: `tenant-scope` reports queries that do not filter by its key",
     ),
     "format-command": KeyDoc(
         "list of strings",
@@ -242,11 +248,7 @@ def _anchor(key: str) -> str:
 
 
 def config_blocks() -> dict[str, str]:
-    from sqlty._config import (
-        DEFAULT_EXCLUDE,
-        DISCOVERY_KEYS,
-        TOOL_KEYS,
-    )
+    from sqlty._core import DEFAULT_EXCLUDE, DISCOVERY_KEYS, TOOL_KEYS
 
     assert set(KEY_DOCS) == {*TOOL_KEYS, *DISCOVERY_KEYS}, "KEY_DOCS is out of sync with the keys"
     keys = _table(
@@ -280,8 +282,6 @@ def _help(text: str) -> str:
 
 
 def cli_blocks() -> dict[str, str]:
-    """Every option of every command: the ones ``rewrite``, ``strip`` and ``check`` share
-    in one table, listed once for each command that takes them all."""
     from sqlty._core import cli_reference
 
     commands = {name: (usage, dict(options)) for name, usage, options in cli_reference()}
@@ -318,20 +318,20 @@ def _options(options: Iterable[tuple[str, str]]) -> str:
 
 
 def rules_blocks() -> dict[str, str]:
-    from sqlty._lint import RULES
+    from sqlty._core import rules
 
     return {
         "rules": _table(
             ("Rule", "Group", "Default", "Fixable", "Reports"),
             [
                 (
-                    f"[`{r.name}`](rules/{r.name}.md)",
-                    r.group,
-                    r.default_severity.value,
-                    "yes" if r.fixable else "no",
-                    r.description,
+                    f"[`{name}`](rules/{name}.md)",
+                    group,
+                    severity,
+                    "yes" if fixable else "no",
+                    summary,
                 )
-                for r in RULES.values()
+                for name, severity, fixable, summary, group in rules()
             ],
         )
     }
@@ -357,7 +357,6 @@ def render(text: str, blocks: dict[str, str], page: str) -> str:
 
 
 def generate(check: bool = False) -> list[Path]:
-    """Rewrite the pages (or only report the stale ones when ``check``)."""
     stale: list[Path] = []
     for page, blocks in PAGES.items():
         path = REFERENCE / page

@@ -1,6 +1,3 @@
-//! `sqlty` from Python: the commands of `sqlty-cli`, writing to `sys.stdout` and
-//! `sys.stderr` and warning through `logging`.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,7 +8,8 @@ use sqlty_python::types::stdlib::Version;
 
 /// Run `sqlty ARGS...` (`args[0]` is the program); the exit code.
 #[pyfunction]
-pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
+#[pyo3(signature = (args, exits=false))]
+pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>, exits: bool) -> PyResult<i32> {
     let sys = py.import("sys")?;
     let info = sys.getattr("version_info")?;
     let mut host = PyHost {
@@ -21,6 +19,7 @@ pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
         ),
         extra_roots: sys.getattr("path")?.extract()?,
         error: None,
+        exits,
     };
     let code = py.detach(|| sqlty_cli::run(args, &mut host));
     match host.error {
@@ -29,7 +28,6 @@ pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
     }
 }
 
-/// `(name, usage, [(option, help)])` of a command.
 type Reference = (String, String, Vec<(String, String)>);
 
 /// The root and each command of `sqlty`.
@@ -60,6 +58,7 @@ struct PyHost {
     python: Version,
     extra_roots: Vec<PathBuf>,
     error: Option<PyErr>,
+    exits: bool,
 }
 
 impl PyHost {
@@ -140,8 +139,16 @@ impl sqlty_cli::Host for PyHost {
         self.python
     }
 
+    fn exits(&self) -> bool {
+        self.exits
+    }
+
     fn extra_roots(&self) -> Vec<PathBuf> {
         self.extra_roots.clone()
+    }
+
+    fn distribution(&self) -> &'static str {
+        "wheel"
     }
 
     fn version(&self) -> String {

@@ -1,14 +1,10 @@
-//! SQL types as the analyzer reads them: built once from a sqlparser `DataType`, spelled
-//! canonically for `sql_type` (`INTEGER` is `INT`, `INT[]` is `ARRAY<INT>`), and mapped to
-//! the Python type the dialect's usual driver loads.
-//!
-//! A canonical spelling read back (a schema column's type, a rule's result) is parsed into
-//! the same structure, so containers keep their element and field types either way.
-
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
+use rustc_hash::FxHashMap;
 use sqlparser::ast::{ArrayElemTypeDef, DataType, StructField};
 use sqlparser::parser::Parser;
 
@@ -16,37 +12,24 @@ use super::dialect::SqlDialect;
 
 pub(super) const ANY: &str = "typing.Any";
 pub(super) const DECIMAL: &str = "decimal.Decimal";
-/// What psycopg loads `inet` as: an address, or an interface when the value has a prefix.
 const INET: &str = "ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface";
 const CIDR: &str = "ipaddress.IPv4Network | ipaddress.IPv6Network";
 
-/// A SQL type, with the structure of its containers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SqlType {
-    /// A scalar type by its canonical spelling, parameters included: `DECIMAL(10, 2)`.
     Scalar(String),
-    /// `T[]`, `T ARRAY`, `T[3]`; a bare `ARRAY` has no element type.
     Array {
         element: Option<Box<SqlType>>,
         size: Option<u64>,
     },
-    /// `ROW(a INT, b TEXT)` and ClickHouse's `Tuple(...)`: fields in order.
     Row(Vec<(Option<String>, SqlType)>),
-    /// DuckDB's and BigQuery's `STRUCT(a INT, b TEXT)`.
     Struct(Vec<(String, SqlType)>),
-    /// `MAP(K, V)`.
     Map(Box<SqlType>, Box<SqlType>),
-    /// DuckDB's tagged `UNION(a INT, b TEXT)`.
     Union(Vec<(String, SqlType)>),
-    /// `INTERVAL`, with any qualifier (`DAY TO SECOND`) or precision dropped.
     Interval,
-    /// A type sqlparser reads that has no Python type: a table type, a geometric type,
-    /// MySQL's `SET`, ... Spelled as before.
     Unmapped(String),
 }
 
-/// Built-in PostgreSQL types sqlty has no Python type for: ranges and multiranges, which
-/// psycopg loads as its own `Range`.
 const UNMAPPED_BUILTINS: [&str; 12] = [
     "INT4RANGE",
     "INT8RANGE",
@@ -62,8 +45,6 @@ const UNMAPPED_BUILTINS: [&str; 12] = [
     "DATEMULTIRANGE",
 ];
 
-/// Whether `dt` is a type the dialect itself defines that has no Python type: unlike a
-/// name the schema may declare, it is unmapped with or without a schema.
 pub(crate) fn is_unmapped_builtin(dt: &DataType, dialect: SqlDialect) -> bool {
     match SqlType::of(dt, dialect) {
         SqlType::Unmapped(_) => true,
@@ -75,19 +56,15 @@ pub(crate) fn is_unmapped_builtin(dt: &DataType, dialect: SqlDialect) -> bool {
     }
 }
 
-/// Canonical spelling of a SQL type, e.g. `INTEGER` -> `INT`, `INT[]` -> `ARRAY<INT>`.
 pub(crate) fn canonical_type(dt: &DataType, dialect: SqlDialect) -> String {
     SqlType::of(dt, dialect).to_string()
 }
 
-/// Map a canonical SQL type to a Python type string; unknown types are `None`.
-/// `ARRAY<T>` is `list[T]` (bare `list` when `T` is unknown).
 pub(super) fn python_type(sql_type: &str, dialect: SqlDialect) -> Option<String> {
     SqlType::parse(sql_type).python(dialect)
 }
 
 impl SqlType {
-    /// The type `dt` names in `dialect`.
     #[deny(clippy::wildcard_enum_match_arm)]
     pub(crate) fn of(dt: &DataType, dialect: SqlDialect) -> SqlType {
         let of = |dt: &DataType| SqlType::of(dt, dialect);
@@ -133,7 +110,6 @@ impl SqlType {
                     .collect(),
             ),
             DataType::Interval { .. } => SqlType::Interval,
-            // ClickHouse wrappers that change the column, not its values.
             DataType::Nullable(inner) | DataType::LowCardinality(inner) => of(inner),
             DataType::Collate(inner, _) | DataType::Zerofill(inner) => of(inner),
             DataType::Custom(name, args) => {
@@ -253,7 +229,6 @@ impl SqlType {
         }
     }
 
-    /// A canonical spelling read back: the inverse of `Display`.
     pub(crate) fn parse(sql_type: &str) -> SqlType {
         if sql_type == "ARRAY" {
             return SqlType::Array {
@@ -317,11 +292,9 @@ impl SqlType {
         SqlType::Scalar(sql_type.to_string())
     }
 
-    /// The Python type the dialect's usual driver loads values of this type as.
     pub(crate) fn python(&self, dialect: SqlDialect) -> Option<String> {
         let any = |ty: &SqlType| ty.python(dialect).unwrap_or_else(|| ANY.to_string());
         match self {
-            // DuckDB's fixed-size `ARRAY` comes back as a tuple, its `LIST` as a list.
             SqlType::Array {
                 element,
                 size: Some(_),
@@ -358,7 +331,6 @@ impl SqlType {
                 Some(union(members?))
             }
             SqlType::Interval => Some("datetime.timedelta".to_string()),
-            // `parse` reads an unmapped name back as a scalar.
             SqlType::Scalar(name) | SqlType::Unmapped(name) => scalar_python(name, dialect),
         }
     }
@@ -412,9 +384,6 @@ impl fmt::Display for SqlType {
     }
 }
 
-/// A container written as a custom type, as sqlparser reads `ROW(...)`, `STRUCT(...)`,
-/// `MAP(...)` and `UNION(...)` outside the dialects it knows them in: its arguments come as
-/// words, `name TYPE` pairs alternating.
 fn custom(name: &str, args: &[String], dialect: SqlDialect) -> Option<SqlType> {
     let ty = |text: &str| -> Option<SqlType> {
         let parsed = Parser::new(dialect.parser_dialect().as_ref())
@@ -455,7 +424,6 @@ fn field_name(field: &StructField, index: usize) -> String {
         .map_or_else(|| format!("f{}", index + 1), |name| name.value.clone())
 }
 
-/// `parts` joined as a union, each member once, in order.
 fn union(parts: impl IntoIterator<Item = String>) -> String {
     let mut members: Vec<String> = Vec::new();
     for part in parts {
@@ -468,7 +436,6 @@ fn union(parts: impl IntoIterator<Item = String>) -> String {
     members.join(" | ")
 }
 
-/// The members of a Python union outside brackets: `list[int | str] | None` has two.
 fn top_level_members(union: &str) -> Vec<&str> {
     let mut members = Vec::new();
     let (mut depth, mut start) = (0i32, 0);
@@ -487,7 +454,6 @@ fn top_level_members(union: &str) -> Vec<&str> {
     members
 }
 
-/// `text` split at the commas outside parentheses and angle brackets.
 fn split_top_level(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut depth, mut start) = (0i32, 0);
@@ -506,8 +472,6 @@ fn split_top_level(text: &str) -> Vec<&str> {
     parts
 }
 
-/// Mapping from canonical SQL type names to Python type strings; `DECIMAL` types
-/// are mapped by [`decimal_type`] and arrays by [`python_type`].
 static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     HashMap::from([
         ("INT", "int"),
@@ -539,6 +503,18 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
         ("NAME", "str"),
         ("ENUM", "str"),
         ("CITEXT", "str"),
+        ("HSTORE", "dict[str, str | None]"),
+        ("LTREE", "str"),
+        ("LQUERY", "str"),
+        ("LTXTQUERY", "str"),
+        ("QUERY_INT", "str"),
+        ("VECTOR", "str"),
+        ("HALFVEC", "str"),
+        ("SPARSEVEC", "str"),
+        ("GEOMETRY", "str"),
+        ("GEOGRAPHY", "str"),
+        ("BOX2D", "str"),
+        ("BOX3D", "str"),
         ("BPCHAR", "str"),
         ("XML", "str"),
         ("MONEY", "str"),
@@ -587,7 +563,6 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
         ("INTERVAL", "datetime.timedelta"),
         ("JSON", ANY),
         ("JSONB", ANY),
-        // psycopg loads an anonymous record as a tuple (of strings, in text format).
         ("RECORD", "tuple[typing.Any, ...]"),
         ("UUID", "uuid.UUID"),
         ("BYTEA", "bytes"),
@@ -597,11 +572,7 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
     ])
 });
 
-/// The canonical spelling of a scalar type: its name normalized across dialects
-/// (`INTEGER` -> `INT`, `TIMESTAMP WITH TIME ZONE` -> `TIMESTAMPTZ`), parameters kept.
 fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
-    // The common column types, spelled the same in every dialect, skip the
-    // format-and-reparse below.
     let common = match dt {
         DataType::Integer(None) | DataType::Int(None) | DataType::Int4(None) => Some("INT"),
         DataType::BigInt(None) => Some("BIGINT"),
@@ -622,7 +593,6 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
     if let Some(common) = common {
         return common.to_string();
     }
-    // Labels keep their case: they are the values the column holds.
     let labels = |labels: &mut dyn Iterator<Item = &String>| {
         let quoted: Vec<String> = labels
             .map(|label| format!("'{}'", label.replace('\'', "''")))
@@ -658,7 +628,6 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
     };
     let mysql = dialect == SqlDialect::MySql;
     let postgres = dialect == SqlDialect::Postgres;
-    // PostgreSQL's `FLOAT(p)` is `real` up to 24 bits of precision, `double precision` above.
     if postgres && name == "FLOAT" {
         let bits: Option<u32> = args.trim_matches(['(', ')']).parse().ok();
         return if bits.is_some_and(|bits| bits <= 24) {
@@ -669,7 +638,6 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
         .to_string();
     }
     let base = match name {
-        // MySQL's `REAL` is `DOUBLE` unless the `REAL_AS_FLOAT` SQL mode is on.
         "REAL" if mysql => "DOUBLE",
         "BLOB" if mysql => "BLOB",
         "TIMESTAMP WITH TIME ZONE" => "TIMESTAMPTZ",
@@ -725,17 +693,21 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
 }
 
 /// Every Python type a SQL type maps to, one union member at a time (`int`,
-/// `ipaddress.IPv4Address`, ...): what the row-type checks must know.
+/// `ipaddress.IPv4Address`, ...), a generic type whole: what the row-type checks must know.
 pub fn python_types() -> std::collections::BTreeSet<&'static str> {
     SQL_TO_PYTHON_TYPE
         .values()
-        .flat_map(|python| python.split(" | "))
+        .flat_map(|python| {
+            if python.contains('[') {
+                vec![*python]
+            } else {
+                python.split(" | ").collect()
+            }
+        })
         .chain([DECIMAL, "float", "datetime.timedelta", "bytes", "str", ANY])
         .collect()
 }
 
-/// What the dialect's usual drivers load exact decimals as: SQLite and Oracle drivers
-/// return floats, the others `decimal.Decimal`.
 pub(super) fn decimal_type(dialect: SqlDialect) -> &'static str {
     match dialect {
         SqlDialect::Sqlite | SqlDialect::Other("oracle") => "float",
@@ -743,27 +715,35 @@ pub(super) fn decimal_type(dialect: SqlDialect) -> &'static str {
     }
 }
 
-/// The Python type of a scalar type by its canonical spelling; unknown types are `None`.
+const POSTGRES_EXTENSION_TYPES: [&str; 12] = [
+    "HSTORE",
+    "LTREE",
+    "LQUERY",
+    "LTXTQUERY",
+    "QUERY_INT",
+    "VECTOR",
+    "HALFVEC",
+    "SPARSEVEC",
+    "GEOMETRY",
+    "GEOGRAPHY",
+    "BOX2D",
+    "BOX3D",
+];
+
 fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
     let base = sql_type.split(['(', '<']).next().unwrap_or_default().trim();
     match base {
         "DECIMAL" | "UDECIMAL" | "BIGDECIMAL" | "DECFLOAT" => {
             Some(decimal_type(dialect).to_string())
         }
-        // SQLite has no date or boolean storage class: sqlite3 returns the stored text and
-        // integers (https://www.sqlite.org/datatype3.html, 2.1 and 2.2).
         "DATE" | "TIME" | "TIMETZ" | "TIMESTAMP" | "TIMESTAMPTZ" | "DATETIME"
             if dialect == SqlDialect::Sqlite =>
         {
             Some("str".to_string())
         }
         "BOOLEAN" | "BOOL" if dialect == SqlDialect::Sqlite => Some("int".to_string()),
-        // A MySQL `TIME` is a duration, up to 838 hours either way.
         "TIME" if dialect == SqlDialect::MySql => Some("datetime.timedelta".to_string()),
-        // MySQL drivers load `BIT(n)` as bytes, psycopg loads bit strings as text.
         "BIT" | "VARBIT" if dialect == SqlDialect::MySql => Some("bytes".to_string()),
-        // PyMySQL returns a `SET` as its comma-separated text, and spatial values in
-        // MySQL's internal binary format. (`JSON` stays `Any`: text here, parsed by psycopg.)
         "SET" if dialect == SqlDialect::MySql => Some("str".to_string()),
         "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT" | "MULTILINESTRING"
         | "MULTIPOLYGON" | "GEOMETRYCOLLECTION"
@@ -771,30 +751,27 @@ fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
         {
             Some("bytes".to_string())
         }
-        // psycopg has no loader for the geometric types, so it returns their text.
         "POINT" | "LINE" | "LSEG" | "BOX" | "PATH" | "POLYGON" | "CIRCLE"
             if dialect == SqlDialect::Postgres =>
         {
             Some("str".to_string())
         }
-        // sqlite3 returns the stored text: SQLite has no UUID storage class.
         "UUID" if dialect == SqlDialect::Sqlite => Some("str".to_string()),
         "BIT" | "VARBIT" => Some("str".to_string()),
         _ => SQL_TO_PYTHON_TYPE
             .get(base)
+            .filter(|_| {
+                dialect == SqlDialect::Postgres || !POSTGRES_EXTENSION_TYPES.contains(&base)
+            })
             .map(ToString::to_string)
             .or_else(|| (dialect == SqlDialect::Sqlite).then(|| sqlite_affinity(base))?),
     }
 }
 
-/// The Python type of SQLite's type affinity for a type name it has no mapping for, by the
-/// rules of <https://www.sqlite.org/datatype3.html#determination_of_column_affinity>; no
-/// type and `ANY` can hold anything.
 fn sqlite_affinity(name: &str) -> Option<String> {
     let name = name.to_ascii_uppercase();
     let has = |part: &str| name.contains(part);
     Some(
-        // `ANY` holds any value in a STRICT table.
         if name.is_empty() || name == "ANY" {
             return None;
         } else if has("INT") {
@@ -812,6 +789,56 @@ fn sqlite_affinity(name: &str) -> Option<String> {
     )
 }
 
+pub(crate) fn mapped(sql: &str, dialect: SqlDialect) -> (Option<Rc<str>>, Rc<str>) {
+    type Mapped = FxHashMap<Rc<str>, Option<Rc<str>>>;
+    thread_local! {
+        static MAPPED: RefCell<Vec<(SqlDialect, Mapped)>> = const { RefCell::new(Vec::new()) };
+    }
+    MAPPED.with_borrow_mut(|mapped| {
+        let at = match mapped.iter().position(|(seen, _)| *seen == dialect) {
+            Some(at) => at,
+            None => {
+                mapped.push((dialect, Mapped::default()));
+                mapped.len() - 1
+            }
+        };
+        let types = &mut mapped[at].1;
+        if let Some((sql, python)) = types.get_key_value(sql) {
+            return (python.clone(), Rc::clone(sql));
+        }
+        if types.len() >= 4096 {
+            types.clear();
+        }
+        let python: Option<Rc<str>> = python_type(sql, dialect).map(Rc::from);
+        let sql: Rc<str> = Rc::from(sql);
+        types.insert(Rc::clone(&sql), python.clone());
+        (python, sql)
+    })
+}
+
+pub(crate) fn typed(
+    sql_type: String,
+    python_type: Option<String>,
+    dialect: SqlDialect,
+) -> (Option<String>, Option<String>) {
+    match python_type {
+        Some(python_type) => (Some(python_type), Some(sql_type)),
+        None => {
+            let (python, sql) = mapped(&sql_type, dialect);
+            (python.map(|ty| ty.to_string()), Some(sql.to_string()))
+        }
+    }
+}
+
+pub(super) fn array_element(sql_type: &str) -> Option<&str> {
+    let inner = sql_type.strip_prefix("ARRAY<")?;
+    Some(&inner[..inner.rfind('>')?])
+}
+
+pub(super) fn type_base(sql_type: &str) -> &str {
+    sql_type.split(['(', '<']).next().unwrap_or_default().trim()
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod scalar_python_types {
@@ -827,7 +854,6 @@ mod scalar_python_types {
         SqlDialect::Other("generic"),
     ];
 
-    /// The names `scalar_python` matches before `SQL_TO_PYTHON_TYPE`.
     const MATCHED: [&str; 30] = [
         "DECIMAL",
         "UDECIMAL",
@@ -882,12 +908,19 @@ mod scalar_python_types {
         "typing.Any",
     ];
 
-    /// Standard library classes, `tuple[T, ...]`, and unions of distinct members.
     fn well_formed(python: &str) -> bool {
         let members = top_level_members(python);
         if members.len() > 1 {
             let distinct: std::collections::BTreeSet<_> = members.iter().collect();
-            return distinct.len() == members.len() && members.iter().all(|m| well_formed(m));
+            return distinct.len() == members.len()
+                && members.iter().all(|m| *m == "None" || well_formed(m));
+        }
+        if let Some((key, value)) = python
+            .strip_prefix("dict[")
+            .and_then(|rest| rest.strip_suffix(']'))
+            .and_then(|pair| pair.split_once(", "))
+        {
+            return well_formed(key) && well_formed(value);
         }
         python
             .strip_prefix("tuple[")

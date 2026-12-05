@@ -56,11 +56,17 @@ SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres \
 
 With `SQLTY_PG_DSN` set, the test also checks the fixture against the server.
 
+`tests/fixtures/pg_operators.toml` records whether PostgreSQL prepares a comparison,
+arithmetic, `LIKE` or `= ANY(array)` operator for each pair of operand types, and each
+`LIMIT` and `OFFSET`, and `tests/test_pg_operators.py` checks
+that [`rejected-query`](rules/rejected-query.md) reports none it accepts.
+`scripts/refresh_pg_operators.py` regenerates it the same way.
+
 !!! note "Unknown, never a guess"
     A column sqlty can't resolve statically stays untyped. These stay untyped
-    today: a bare `NULL` (`text` in PostgreSQL), arithmetic on an untyped string
-    literal (`'1' + 1` is `integer`), a date minus a string literal, and the
-    `|/` operator.
+    today: the SQL type of a bare `NULL` (`text` in PostgreSQL; its row type is
+    `None`), arithmetic on an untyped string literal (`'1' + 1` is `integer`), a
+    date minus a string literal, and the `|/` operator.
 
 ### Known gaps
 

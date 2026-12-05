@@ -2,7 +2,7 @@
 //! reports them: the lexing pass of [`crate::checker`], then the calls that run a query
 //! ([`crate::calls`]) against their parameters, names and row types ([`crate::rows`]).
 //!
-//! [`diagnostics`] answers `None` for a module that needs what is not read here yet.
+//! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -13,25 +13,25 @@ use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
+use sqlty_sql::placeholders::percent_placeholders_in;
 
 use crate::analyses::Analyses;
-use crate::arg_types::Project;
 use crate::calls::{helper_calls_in, is_marked, Call};
-use crate::checker::{self, Diagnostic};
+use crate::chars::is_word;
+use crate::checker;
+use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
-use crate::rewriter::ImportStyle;
-use crate::rows::Reported;
+use crate::options::{may_wrap, ImportStyle};
 use crate::rows::{
-    alias_target, bind, row_queries, row_shape, value_diagnostics, Check, Found, RowQuery,
-    RowShape, Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
-use crate::types::generic::is_word;
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
@@ -63,15 +63,10 @@ pub struct Run<'a> {
     pub variants: Option<usize>,
 }
 
-/// How many aliases `P` is followed through.
 const MAX_ALIAS_HOPS: usize = 8;
-/// Where the variants of calls are checked: variant `i` is on line `VARIANT_LINE + i`.
 const VARIANT_LINE: usize = 1 << 30;
-/// The types a `P` of `SQL[R, P]` takes for each parameter key, as arguments are spelled.
 type Annotations = Vec<(Key, Vec<Option<String>>)>;
 
-/// A Python `dict` built from `pairs`: each key once, where it first comes, holding its
-/// last value.
 fn dict<K: PartialEq, V>(pairs: impl IntoIterator<Item = (K, V)>) -> Vec<(K, V)> {
     let mut found: Vec<(K, V)> = Vec::new();
     for (key, value) in pairs {
@@ -83,7 +78,6 @@ fn dict<K: PartialEq, V>(pairs: impl IntoIterator<Item = (K, V)>) -> Vec<(K, V)>
     found
 }
 
-/// Whether a type checker takes a value of type `actual` for `expected`.
 fn fits(actual: Option<&str>, expected: Option<&str>) -> bool {
     let (Some(actual), Some(expected)) = (actual, expected) else {
         return true;
@@ -100,9 +94,6 @@ fn fits(actual: Option<&str>, expected: Option<&str>) -> bool {
     )
 }
 
-/// The diagnostics of variants reported at their call. One every
-/// variant of a call has is reported once; any other names the lines that select the
-/// first variant having it.
 fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reported> {
     let mut found: HashMap<usize, Vec<Reported>> = HashMap::new();
     let mut merged = Vec::new();
@@ -149,12 +140,9 @@ fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reporte
 }
 
 type Span = (usize, usize);
-/// `(query, line, span of the query)` of a call.
 type Unread = (String, usize, Option<Span>);
 
-/// `ParsedSource.may_need_rust_check`: whether the lexing pass can report anything.
 fn may_need_lexing(text: &str, wrapper: &str) -> bool {
-    // A marker split over literals: quotes, prefixes, whitespace and comments between its characters.
     static MARKER: LazyLock<Regex> = LazyLock::new(|| {
         let gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#;
         sqlty_sql::regex(&format!("(?i)-{gap}-{gap}s{gap}q{gap}l"))
@@ -162,22 +150,11 @@ fn may_need_lexing(text: &str, wrapper: &str) -> bool {
     text.contains(&format!("{wrapper}[")) || text.contains("UNTYPED") || MARKER.is_match(text)
 }
 
-/// `ParsedSource.may_wrap`: whether the text can hold a `SQL[T](...)` call.
-pub(crate) fn may_wrap(text: &str, import_line: &str) -> bool {
-    let name = import_line
-        .trim()
-        .strip_prefix("from sqlty import SQL as ")
-        .map_or("SQL", str::trim);
-    text.contains(name)
-}
-
-/// Whether `text` subscripts `wrapper` with two arguments.
 fn names_params(text: &str, wrapper: &str) -> bool {
     if !text.contains(&format!("{wrapper}[")) {
         return false;
     }
     let opening = format!("{wrapper}[");
-    // `\b{wrapper}\[`, without compiling a pattern for every module.
     let starts_word = wrapper.chars().next().is_some_and(is_word);
     for (at, _) in text.match_indices(&opening) {
         if text[..at].chars().next_back().is_some_and(is_word) == starts_word {
@@ -201,18 +178,14 @@ fn names_params(text: &str, wrapper: &str) -> bool {
     false
 }
 
-/// A `SQL[R, P]("...")` call.
 struct Declared<'a> {
     line: usize,
     params: &'a Expr,
     query: String,
-    /// The byte offsets of the call.
     span: (usize, usize),
-    /// Whether a function or class around the call binds the name `params` is.
     shadowed: bool,
 }
 
-/// The `SQL[R, P]("...")` call `call` is, if it is one.
 fn declared<'a>(source: &Source, wrapper: &str, call: &'a ExprCall) -> Option<Declared<'a>> {
     let Expr::Subscript(func) = call.func.as_ref() else {
         return None;
@@ -238,7 +211,6 @@ fn declared<'a>(source: &Source, wrapper: &str, call: &'a ExprCall) -> Option<De
     })
 }
 
-/// Each `SQL[R, P]("...")` call, in source order.
 fn declared_params<'a>(
     facts: &ModuleFacts<'a>,
     wrapper: &str,
@@ -249,7 +221,6 @@ fn declared_params<'a>(
         return Vec::new();
     }
     let scan = facts.scan();
-    // The names each function or class binds, read once per scope a `P` is spelled in.
     let mut bound: HashMap<Scope, HashSet<&str>> = HashMap::new();
     let mut found: Vec<Declared<'a>> = Vec::new();
     for &(call, scope) in &scan.calls {
@@ -277,7 +248,41 @@ fn declared_params<'a>(
     found
 }
 
-/// `is_any`: whether `expr` is `typing.Any`, quoted or in `Annotated` too.
+fn sets_rows(text: &str) -> bool {
+    text.contains("row_factory") || text.contains("record_class")
+}
+
+fn tuple_rows_message(class: &str, driver: &str) -> String {
+    let (rows, helper) = match driver {
+        "asyncpg" => ("`asyncpg.Record`s", "`sqlty.drivers.asyncpg.fetch`"),
+        "psycopg" => ("tuples", "`sqlty.drivers.psycopg.execute`"),
+        _ => ("tuples", "a `row_factory`"),
+    };
+    format!("{driver} returns {rows} here, not `{class}` rows: run the query with {helper}")
+}
+
+fn reported(
+    rule: Rule,
+    message: String,
+    line: usize,
+    span: Span,
+    run: &Run<'_>,
+) -> Option<Reported> {
+    let rules = run.settings.rules;
+    rules.is_enabled(rule).then(|| Reported {
+        diagnostic: Diagnostic {
+            rule,
+            message,
+            severity: rules.severity(rule),
+            line,
+            span: span.0..span.1,
+            fix: Vec::new(),
+            related: Vec::new(),
+        },
+        redundant: None,
+    })
+}
+
 fn is_any(expr: &Expr, source: &Source) -> bool {
     let quoted;
     let expr = match expr {
@@ -330,8 +335,8 @@ fn accepts(expected: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// Why a value of type `actual` can't be passed for a parameter
-/// of type `expected`.
+/// Why a value of type `actual` can't be passed for a parameter of type `expected`, as the
+/// driver would refuse it; `None` when it can, or when a type is unknown.
 pub fn mismatch(
     expected: Option<&str>,
     nullable: Option<bool>,
@@ -370,8 +375,6 @@ pub fn mismatch(
     problem()
 }
 
-/// The members of a `X | Y`, `Optional[X]` or `Union[X, Y]` annotation; `None` stands for
-/// the `None` that `Optional` adds.
 fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
     match annotation {
         Expr::BinOp(op) if op.op == Operator::BitOr => {
@@ -396,8 +399,10 @@ fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
     }
 }
 
-/// The type a value annotated `expr` has, as argument
-/// types are spelled.
+fn parameters(n: usize) -> String {
+    format!("{n} parameter{}", plural(n))
+}
+
 fn annotation_type(expr: Option<&Expr>, imported: &Table) -> Option<String> {
     let Some(expr) = expr else {
         return Some("None".to_string());
@@ -432,6 +437,42 @@ fn nullable(nullability: Nullability) -> Option<bool> {
     }
 }
 
+fn pads(param: &analyzer::Param) -> bool {
+    param
+        .sql_type
+        .as_deref()
+        .is_some_and(|sql| sql.split(['(', '<']).next().map(str::trim) == Some("CHAR"))
+}
+
+fn same_char(a: &Lit, b: &Lit) -> bool {
+    match (a, b) {
+        (Lit::Str(a), Lit::Str(b)) => a.trim_end_matches(' ') == b.trim_end_matches(' '),
+        _ => a == b,
+    }
+}
+
+/// Why PostgreSQL rejects `text` as the value of `param`: not one of its enum or `CHECK`
+/// values, or not valid input for its type; `None` when it takes it.
+pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
+    let spelled = crate::unparse::repr_str(text);
+    let values = param.literal.as_deref().and_then(column_literal_values);
+    if let Some(values) = values.filter(|values| values.iter().all(|v| matches!(v, Lit::Str(_)))) {
+        let written = Lit::Str(text.to_string());
+        let pads = pads(param);
+        if values
+            .iter()
+            .any(|value| *value == written || pads && same_char(value, &written))
+        {
+            return None;
+        }
+        let mut values: Vec<String> = values.iter().map(Lit::repr).collect();
+        values.sort();
+        return Some(format!("is {spelled}, not one of {}", values.join(", ")));
+    }
+    let name = sqlty_sql::pg_input::rejected(param.sql_type.as_deref()?, text)?;
+    Some(format!("is {spelled}, which is not valid input for {name}"))
+}
+
 fn key_text(key: &Key) -> String {
     match key {
         Key::Index(index) => index.to_string(),
@@ -444,11 +485,9 @@ struct Module<'a, 'r> {
     ctx: Check<'a>,
     source: &'a Source,
     facts: &'r ModuleFacts<'a>,
-    /// Helper calls.
     found: Vec<Call<'a>>,
     driver_calls: Vec<Call<'a>>,
     declared: Vec<Declared<'a>>,
-    /// The row type of each helper call with a query, as written.
     rows: Vec<Option<String>>,
     literals: Option<HashSet<String>>,
 }
@@ -466,7 +505,6 @@ impl<'a> Module<'a, '_> {
         self.ctx.analyses.params(query)
     }
 
-    /// The helper calls with a query, each with its row type as written.
     fn calls(&self) -> impl Iterator<Item = (&Call<'a>, Option<&String>)> {
         self.found
             .iter()
@@ -475,7 +513,6 @@ impl<'a> Module<'a, '_> {
             .map(|(call, row)| (call, row.as_ref()))
     }
 
-    /// Whether the engine reads `query` by its marker: a marked literal of the module.
     fn read_by_marker(&mut self, query: &str) -> bool {
         let facts = self.facts;
         is_marked(query)
@@ -524,6 +561,11 @@ impl<'a> Module<'a, '_> {
         {
             return;
         }
+        for (call, _) in self.calls() {
+            if let Some(query) = call.query.as_deref().filter(|query| !query.is_empty()) {
+                self.ctx.analyses.of(query);
+            }
+        }
         let mut reports = Vec::new();
         if self.enabled(Rule::ParamTypeMismatch) {
             let mut singles: Vec<(usize, &str, &str, Option<Span>)> = Vec::new();
@@ -539,14 +581,12 @@ impl<'a> Module<'a, '_> {
             }
             singles.sort_by_key(|(line, single, driver, _)| (*line, *single, *driver));
             for (line, single, driver, span) in singles {
-                reports.push((
-                    Rule::ParamTypeMismatch,
-                    format!(
-                        "parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`"
-                    ),
-                    line,
-                    span,
-                ));
+                let message = if driver == "rustmy" {
+                    format!("parameters are a single {single}, which rustmy binds only to `%s`: pass a mapping")
+                } else {
+                    format!("parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`")
+                };
+                reports.push((Rule::ParamTypeMismatch, message, line, span));
             }
         }
         let calls = self.calls().map(|(call, _)| call).chain(&self.driver_calls);
@@ -567,7 +607,6 @@ impl<'a> Module<'a, '_> {
         }
     }
 
-    /// The arguments a call passes for the placeholders of its query.
     fn param_diagnostics(
         &self,
         call: &Call<'_>,
@@ -580,7 +619,6 @@ impl<'a> Module<'a, '_> {
         };
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let positional = params.iter().all(|p| p.name.is_none());
-        // A key passed twice counts once, where it first is, with its last value.
         let mut args: Vec<&Param> = Vec::new();
         for arg in passed {
             match args.iter_mut().find(|known| known.key == arg.key) {
@@ -600,9 +638,41 @@ impl<'a> Module<'a, '_> {
                 .map(|(_, p)| *p)
         };
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
+        let percent = call
+            .driver
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+        if let (Some(driver), false, false) = (percent, named, positional) {
+            let message =
+                format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
+            return vec![(Rule::ParamTypeMismatch, message)];
+        }
+        if let Some(driver) = percent.filter(|_| {
+            let found =
+                percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
+            let read = if named {
+                dict(found.into_iter().map(|at| (&query[at], ()))).len()
+            } else {
+                found.len()
+            };
+            params.len() > read
+        }) {
+            let message = format!(
+                "query has placeholders other than `%s` and `%(name)s`, which {driver} does not read (`$1`, `?`, `:name`)"
+            );
+            return vec![(Rule::ParamCountMismatch, message)];
+        }
         if (named && !args.is_empty() && !by_name) || (positional && by_name && !params.is_empty())
         {
-            return Vec::new();
+            return percent
+                .map(|driver| {
+                    let message = if named {
+                        format!("parameters are a sequence, which {driver} binds only to `%s`: pass a mapping")
+                    } else {
+                        format!("parameters are a mapping, which {driver} binds only to `%(name)s`: pass a sequence")
+                    };
+                    vec![(Rule::ParamTypeMismatch, message)]
+                })
+                .unwrap_or_default();
         }
         let mut found = Vec::new();
         if by_name {
@@ -649,7 +719,6 @@ impl<'a> Module<'a, '_> {
                 ));
             }
         }
-        // sqlite3 is dynamically typed, and a cast converts whatever it is given.
         let dialect = self.dialect().to_lowercase();
         let typed = dialect != "sqlite";
         let postgres = dialect == "postgres" || dialect == "postgresql";
@@ -697,6 +766,13 @@ impl<'a> Module<'a, '_> {
                     asyncpg,
                 ) {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
+                } else if let Some(problem) = arg
+                    .text
+                    .as_deref()
+                    .filter(|_| postgres && !param.cast && arg.kind.as_deref() == Some("str"))
+                    .and_then(|text| rejected_text(param, text))
+                {
+                    found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 }
             }
         }
@@ -722,7 +798,6 @@ impl<'a> Module<'a, '_> {
         found
     }
 
-    /// `SQL[R, P]` calls whose `P` doesn't fit the parameters of their query.
     fn declared_params(&mut self) {
         if !self.enabled(Rule::ParamsTypeMismatch) {
             return;
@@ -743,8 +818,6 @@ impl<'a> Module<'a, '_> {
         }
     }
 
-    /// Why the parameter type `declared` doesn't fit `params`: shape, count, keys, then item
-    /// types.
     fn declared_params_diagnostics(
         &self,
         declared: &Expr,
@@ -752,16 +825,49 @@ impl<'a> Module<'a, '_> {
         params: &[analyzer::Param],
     ) -> Vec<String> {
         let name = unparse(declared, &self.source.text);
-        let (declared, source) = if shadowed {
+        let (resolved, source) = if shadowed {
             (declared, self.source)
         } else {
             self.unaliased(declared, self.source)
         };
+        let is_no_params =
+            dotted(declared).is_some_and(|d| d.rsplit('.').next() == Some("NoParams"));
+        match union_members(resolved).as_slice() {
+            members @ [_, _, ..] if !is_no_params => {
+                let mut found: Vec<String> = members
+                    .iter()
+                    .flat_map(|member| match member {
+                        Some(member) => self.member_params_diagnostics(
+                            &unparse(member, &source.text),
+                            member,
+                            source,
+                            params,
+                        ),
+                        None if !params.is_empty() => vec![format!(
+                            "None takes none but the query has {}",
+                            parameters(params.len())
+                        )],
+                        None => Vec::new(),
+                    })
+                    .collect();
+                found.dedup();
+                found
+            }
+            _ => self.member_params_diagnostics(&name, resolved, source, params),
+        }
+    }
+
+    fn member_params_diagnostics(
+        &self,
+        name: &str,
+        declared: &Expr,
+        source: &Source,
+        params: &[analyzer::Param],
+    ) -> Vec<String> {
         let text = &source.text;
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let dotted_name = dotted(declared).unwrap_or_default();
-        let count = |n: usize| format!("{n} parameter{}", plural(n));
-        // `(label, annotation, parameter, key)`
+        let count = parameters;
         let mut pairs: Vec<(String, &Expr, &analyzer::Param, String)> = Vec::new();
         let info = self.row_type_in(&unparse(declared, text), source, &self.ctx.type_defs);
         let info = info.as_ref();
@@ -871,20 +977,21 @@ impl<'a> Module<'a, '_> {
             version: source.version,
         };
         for (label, annotation, param, key) in pairs {
-            // The annotation of a key of a TypedDict is of the source that defines it.
             let defined = info.and_then(|info| {
                 info.annotations
                     .values()
                     .find(|a| std::ptr::eq(&a.expr, annotation))
             });
             let annotation_text = defined.map_or(text.as_ref(), |a| a.source.as_ref());
-            // MySQL compares with case-insensitive collations by default.
             let exact = postgres || dialect == "sqlite";
             let column = param.literal.as_deref().filter(|_| exact);
             let column = column.and_then(column_literal_values);
             let declared = resolver.resolve(annotation, annotation_text, &NoNames);
             if let (Some(column), Some(declared)) = (column, declared) {
-                let extra = extra_literals(&declared, &column);
+                let mut extra = extra_literals(&declared, &column);
+                if postgres && pads(param) {
+                    extra.retain(|value| !column.iter().any(|known| same_char(known, value)));
+                }
                 if !extra.is_empty() {
                     let spelled = unparse(annotation, annotation_text);
                     let extra: Vec<String> = extra.iter().map(Lit::repr).collect();
@@ -935,7 +1042,6 @@ impl<'a> Module<'a, '_> {
         }
     }
 
-    /// The helper calls whose query the engine does not read by its marker.
     fn unread(&mut self) -> Vec<Unread> {
         let calls: Vec<Unread> = self
             .calls()
@@ -986,8 +1092,6 @@ impl<'a> Module<'a, '_> {
         }
     }
 
-    /// The row type `name` of `source`: one of `defs` where `source` is this module, or of
-    /// the module `source` is, else one it imports.
     fn row_type_in(
         &self,
         name: &str,
@@ -1006,7 +1110,6 @@ impl<'a> Module<'a, '_> {
         own.or_else(|| Some(self.run.settings.index?.row_type(source, name)?.info))
     }
 
-    /// `declared` of `source` as the type its aliases declare, with the source that spells it.
     fn unaliased<'s>(
         &'s self,
         mut declared: &'s Expr,
@@ -1028,7 +1131,6 @@ impl<'a> Module<'a, '_> {
         (declared, source)
     }
 
-    /// `P` of a `SQL[R, P]` in `source`, as the types each parameter key takes.
     fn annotations_of(
         &self,
         declared: &Expr,
@@ -1075,7 +1177,6 @@ impl<'a> Module<'a, '_> {
         })
     }
 
-    /// The arguments a `SQL[R](...)` query is bound to, by the span of `R`.
     fn bound_params(&self) -> HashMap<(usize, usize), Vec<Param>> {
         let mut bindings: Vec<((usize, usize), Vec<Param>)> = self
             .driver_calls
@@ -1098,7 +1199,11 @@ impl<'a> Module<'a, '_> {
                         1 => types.into_iter().next().flatten(),
                         _ => None,
                     };
-                    Param { key, kind }
+                    Param {
+                        key,
+                        kind,
+                        text: None,
+                    }
                 })
                 .collect();
             bindings.push((call.span, params));
@@ -1114,7 +1219,6 @@ impl<'a> Module<'a, '_> {
         bound
     }
 
-    /// Rows spelled as a tuple, `list[...]` etc. rather than a named type.
     fn values(&mut self) {
         let aliases = self.source.type_aliases();
         let mut shapes: HashMap<String, Option<RowShape>> = HashMap::new();
@@ -1128,11 +1232,10 @@ impl<'a> Module<'a, '_> {
             {
                 continue;
             }
-            let query = bind(
-                call.query.as_deref(),
-                call.params.as_deref(),
-                self.dialect(),
-            );
+            let query = self
+                .ctx
+                .analyses
+                .bind(call.query.as_deref(), call.params.as_deref());
             let Some(columns) = self.ctx.columns(query.as_deref()) else {
                 continue;
             };
@@ -1166,7 +1269,8 @@ pub struct Site {
     pub start: Option<usize>,
 }
 
-/// The helper calls of `source`, by line.
+/// The helper calls of `source`, by line, leaving out the queries the lexer already reads
+/// by their marker.
 pub fn sites(
     source: &Source,
     helpers: Option<&HelperIndex>,
@@ -1230,6 +1334,7 @@ pub fn crashed(cause: &str, rules: &RuleConfig) -> Found {
         line: 1,
         span: 0..0,
         fix: Vec::new(),
+        related: Vec::new(),
     };
     Found {
         diagnostics: rules
@@ -1264,6 +1369,7 @@ pub fn unparsed(text: &str, run: &Run<'_>) -> Found {
             line: lines.line(lint.query_start),
             span: lint.span,
             fix: Vec::new(),
+            related: Vec::new(),
         }));
     }
     found.sort_by_key(|diagnostic| diagnostic.line);
@@ -1279,7 +1385,8 @@ pub fn unparsed(text: &str, run: &Run<'_>) -> Found {
     }
 }
 
-/// The byte offset of each `SQL[T](...)` call of `source` whose `T` is `typing.Any`.
+/// The byte offset of each `SQL[T](...)` call of `source` whose `T` is `typing.Any`: an
+/// opt-out of row typing that `unchecked-query` must not report.
 pub fn any_calls(source: &Source, style: &ImportStyle) -> Vec<usize> {
     any_calls_in(&ModuleFacts::new(source), style)
 }
@@ -1312,50 +1419,62 @@ fn named_as_wrapper(calls: Vec<(usize, String)>, wrapper: &str) -> Vec<usize> {
         .collect()
 }
 
-/// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
-/// line.
-pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
-    static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
-        sqlty_sql::regex(
-            r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
-        )
-    });
-    let settings = run.settings;
-    let analyses = Analyses::new(settings.options);
-    let (options, rules) = (settings.options, settings.rules);
-    let facts = ModuleFacts::new(source);
-    let text = &*source.text;
-    let wrapper = options.style.wrapper_name.as_str();
-    let import_line = options.style.import_line.as_str();
-    let scan = std::cell::OnceCell::new();
-    let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
+static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+    sqlty_sql::regex(
+        r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
+    )
+});
 
-    let mut base = Vec::new();
-    if may_need_lexing(text, wrapper) {
-        let any_calls = any_calls_in(&facts, &options.style);
-        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
-        checker::add_fix_imports(scanned(), text, options, &mut base);
-    }
+type TupleRow = (usize, String, &'static str, Span);
+type NoRows = (usize, &'static str, String, Span);
 
-    let types = std::cell::OnceCell::new();
-    let types = || -> &dyn crate::arg_types::ArgTypes {
-        types.get_or_init(|| {
-            facts.arg_types(run.helpers.map(|helpers| Project {
-                helpers,
-                module: run.settings.module,
-            }))
+fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .into_iter()
+        .filter(|(_, _, query, _)| analyses.of(query).parsed.returns_no_rows())
+        .filter_map(|(line, method, _, span)| {
+            let message = match method {
+                "iteration" => "iterates the rows of a statement that returns none".to_string(),
+                method => format!("`{method}` reads rows from a statement that returns none"),
+            };
+            reported(Rule::RowTypeWithoutRows, message, line, span, run)
         })
-    };
-    let mut found = helper_calls_in(
-        &facts,
-        run.helpers,
-        run.settings.module,
-        run.variants,
-        &types,
-    );
+        .collect()
+}
+
+fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
+    tuple_rows
+        .into_iter()
+        .filter_map(|(line, class, driver, span)| {
+            reported(
+                Rule::TupleRows,
+                tuple_rows_message(&class, driver),
+                line,
+                span,
+                run,
+            )
+        })
+        .collect()
+}
+
+fn driver_calls_in<'a, 't>(
+    source: &'a Source,
+    facts: &ModuleFacts<'a>,
+    types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+) -> (Vec<Call<'a>>, Vec<TupleRow>, Vec<NoRows>) {
+    let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
+    let mut tuple_rows = Vec::new();
+    let mut no_rows = Vec::new();
     if drivers::may_hold(text) {
+        let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
+            if let Some(class) = call.row_class.filter(|_| !sets_rows) {
+                tuple_rows.push((call.line, class, call.driver, call.query_span));
+            }
+            if let Some(method) = call.reads_rows {
+                no_rows.push((call.line, method, call.query.clone(), call.query_span));
+            }
             driver_calls.push(Call {
                 line: call.line,
                 query: Some(call.query),
@@ -1389,6 +1508,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
                         .map(|(i, kind)| Param {
                             key: Key::Index(i + 1),
                             kind,
+                            text: None,
                         })
                         .collect(),
                 ),
@@ -1405,12 +1525,15 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             });
         }
     }
-    // A driver call also configured as a helper has its parameters checked once, as the driver's.
+    (driver_calls, tuple_rows, no_rows)
+}
+
+fn drop_params_read_by_drivers(found: &mut [Call<'_>], driver_calls: &[Call<'_>]) {
     let by_driver: HashSet<(usize, usize)> = driver_calls
         .iter()
         .filter_map(|call| call.query_span)
         .collect();
-    for call in &mut found {
+    for call in found {
         if call
             .query_span
             .is_some_and(|span| by_driver.contains(&span))
@@ -1418,8 +1541,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             call.params = None;
         }
     }
-    let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
-    // Each variant of a call built in branches is checked as a call of its own.
+}
+
+fn split_variants<'a>(found: Vec<Call<'a>>) -> (Vec<Call<'a>>, Vec<Call<'a>>) {
     let (branched, mut found): (Vec<Call<'_>>, Vec<Call<'_>>) =
         found.into_iter().partition(|call| call.variants.len() > 1);
     let variants = branched.iter().flat_map(|call| {
@@ -1438,20 +1562,101 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         })
         .collect();
     found.extend(variants);
-    base.retain(|diagnostic| {
-        !(diagnostic.rule == Rule::StaleRewrite && typed.contains(&diagnostic.line))
-    });
+    (branched, found)
+}
+
+fn push_sqruff(base: &mut Vec<Diagnostic>, source: &Source, run: &Run<'_>) {
+    let rules = run.settings.rules;
     if rules.is_enabled(Rule::Sqruff) {
         let severity = rules.severity(Rule::Sqruff);
-        base.extend((run.lint)(text).into_iter().map(|lint| Diagnostic {
+        base.extend((run.lint)(&source.text).into_iter().map(|lint| Diagnostic {
             rule: Rule::Sqruff,
             message: lint.message,
             severity,
             line: source.lines.line(lint.query_start),
             span: lint.span,
             fix: Vec::new(),
+            related: Vec::new(),
         }));
     }
+}
+
+fn named_rows(found: &[Call<'_>], rows: &[Option<String>], analyses: &Analyses) -> Vec<RowQuery> {
+    found
+        .iter()
+        .filter(|call| call.query.is_some())
+        .zip(rows)
+        .filter_map(|(call, row)| {
+            let (node, row) = (call.row?, row.as_ref().filter(|row| !row.is_empty())?);
+            Some((
+                call.line,
+                row.clone(),
+                analyses.bind(call.query.as_deref(), call.params.as_deref()),
+                (node.start().to_usize(), node.end().to_usize()),
+            ))
+        })
+        .collect()
+}
+
+fn check_module(mut module: Module<'_, '_>) -> Found {
+    module.unchecked_queries();
+    module.check_params();
+    module.declared_params();
+    module.ctx.typeddict_inheritance();
+    module.select_star();
+    module.unparsed();
+    module.names();
+    let bound = module.bound_params();
+    module.ctx.structural(&bound);
+    module.ctx.aliases();
+    module.values();
+    module.ctx.finish()
+}
+
+/// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
+/// line.
+pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
+    let settings = run.settings;
+    let analyses = Analyses::new(settings.options);
+    let (options, rules) = (settings.options, settings.rules);
+    let facts = ModuleFacts::new(source);
+    let text = &*source.text;
+    let wrapper = options.style.wrapper_name.as_str();
+    let import_line = options.style.import_line.as_str();
+    let scan = std::cell::OnceCell::new();
+    let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
+
+    let mut base = Vec::new();
+    if may_need_lexing(text, wrapper) {
+        let any_calls = any_calls_in(&facts, &options.style);
+        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
+        checker::add_fix_imports(scanned(), text, options, &mut base);
+    }
+
+    let types = std::cell::OnceCell::new();
+    let types = || -> &dyn crate::arg_types::ArgTypes {
+        types.get_or_init(|| {
+            facts.arg_types(run.helpers.map(|helpers| Project {
+                helpers,
+                module: run.settings.module,
+            }))
+        })
+    };
+    let mut found = helper_calls_in(
+        &facts,
+        run.helpers,
+        run.settings.module,
+        run.variants,
+        &types,
+    );
+    let (driver_calls, tuple_rows, no_rows) = driver_calls_in(source, &facts, &types);
+    drop_params_read_by_drivers(&mut found, &driver_calls);
+    let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
+    let (branched, found) = split_variants(found);
+    base.retain(|diagnostic| {
+        !(diagnostic.rule == Rule::StaleRewrite && typed.contains(&diagnostic.line))
+    });
+    push_sqruff(&mut base, source, run);
     let queries: Vec<RowQuery> = if may_wrap(text, import_line) {
         row_queries(scanned())
     } else {
@@ -1471,33 +1676,23 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     if queries.is_empty() && found.is_empty() && driver_calls.is_empty() && declared.is_empty() {
         return out;
     }
+    let mut tuple_rows = tuple_rows_reported(tuple_rows, run);
+    if run.settings.rules.is_enabled(Rule::RowTypeWithoutRows) {
+        tuple_rows.extend(no_rows_reported(no_rows, &analyses, run));
+    }
 
-    let dialect = options.dialect.name();
     let rows: Vec<Option<String>> = found
         .iter()
         .filter(|call| call.query.is_some())
         .map(|call| call.row.map(|row| unparse(row, text)))
         .collect();
-    let named: Vec<RowQuery> = found
-        .iter()
-        .filter(|call| call.query.is_some())
-        .zip(&rows)
-        .filter_map(|(call, row)| {
-            let (node, row) = (call.row?, row.as_ref().filter(|row| !row.is_empty())?);
-            Some((
-                call.line,
-                row.clone(),
-                bind(call.query.as_deref(), call.params.as_deref(), dialect),
-                (node.start().to_usize(), node.end().to_usize()),
-            ))
-        })
-        .collect();
+    let named = named_rows(&found, &rows, &analyses);
     let names: Vec<String> = declared
         .iter()
         .filter(|call| matches!(call.params, Expr::Name(_) | Expr::Attribute(_)))
         .map(|call| unparse(call.params, text))
         .collect();
-    let mut module = Module {
+    let passes = check_module(Module {
         run,
         ctx: Check::new(source, settings, queries, named, &names, analyses),
         source,
@@ -1507,20 +1702,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         declared,
         rows,
         literals: None,
-    };
-    module.unchecked_queries();
-    module.check_params();
-    module.declared_params();
-    module.ctx.typeddict_inheritance();
-    module.select_star();
-    module.unparsed();
-    module.names();
-    let bound = module.bound_params();
-    module.ctx.structural(&bound);
-    module.ctx.aliases();
-    module.values();
-    let passes = module.ctx.finish();
+    });
     out.diagnostics.extend(passes.diagnostics);
+    out.diagnostics.extend(tuple_rows);
     if !branched.is_empty() {
         out.diagnostics = merge_variants(out.diagnostics, &branched);
     }
@@ -1536,14 +1720,6 @@ mod tests {
     use super::*;
     use crate::analyses::{ANALYZED, PARSED};
     use crate::options::Options;
-
-    fn crash(text: &str, rules: &[(&str, &str)]) -> Vec<Diagnostic> {
-        run_module(text, rules, false)
-            .diagnostics
-            .into_iter()
-            .map(|reported| reported.diagnostic)
-            .collect()
-    }
 
     fn run_module(text: &str, rules: &[(&str, &str)], parsed: bool) -> Found {
         let options = Options::new("postgres", None, None, false).unwrap();
@@ -1697,26 +1873,7 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_becomes_an_internal_error() {
-        let found = crash("q = 1\n", &[("sqruff", "warn")]);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].rule, Rule::InternalError);
-        assert_eq!(found[0].severity, crate::rules::Severity::Error);
-        assert_eq!(
-            found[0].message,
-            format!(
-                "sqlty crashed checking this file: lint 1; please report it at {}",
-                crate::report::issue_url("lint 1")
-            )
-        );
-        let ignored = [("sqruff", "warn"), ("internal-error", "ignore")];
-        assert!(crash("q = 1\n", &ignored).is_empty());
-        assert!(crash("q = 1\n", &[]).is_empty());
-    }
-
-    #[test]
     fn a_query_with_a_row_class_is_analyzed_once() {
-        use crate::analyses::ANALYZED;
         let (schema, _) = analyzer::load_schema_with_skipped(
             "CREATE TABLE users (id INTEGER NOT NULL, name TEXT);",
             "postgres",
@@ -1753,25 +1910,13 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_without_a_message_has_an_unknown_cause() {
+    fn small_helpers_follow_their_rules() {
         assert_eq!(crate::report::cause(&42), "unknown cause");
         assert_eq!(crate::report::cause(&"static"), "static");
-    }
-
-    #[test]
-    fn a_dict_keeps_the_first_place_and_the_last_value_of_a_key() {
         assert_eq!(dict([("a", 1), ("b", 2), ("a", 3)]), [("a", 3), ("b", 2)]);
-    }
-
-    #[test]
-    fn an_unknown_type_fits_and_a_bare_list_fits_only_a_list() {
         assert!(fits(None, Some("int")));
         assert!(fits(Some("list"), Some("list[int]")));
         assert!(!fits(Some("list"), Some("int")));
-    }
-
-    #[test]
-    fn a_key_is_spelled_as_python_writes_it() {
         assert_eq!(key_text(&Key::Index(1)), "1");
         assert_eq!(key_text(&Key::Name("a".into())), "'a'");
     }

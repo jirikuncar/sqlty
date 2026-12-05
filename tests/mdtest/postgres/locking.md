@@ -25,30 +25,22 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## FOR NO KEY UPDATE
+## Lock strengths
+
+The strength does not change the row type.
 
 ```sql
 SELECT id, name FROM users WHERE id = %(id)s FOR NO KEY UPDATE
 -- inferred: tuple[int, str]
-```
 
-## FOR KEY SHARE
-
-```sql
 SELECT id FROM users WHERE id = %(id)s FOR KEY SHARE
 -- inferred: tuple[int]
-```
 
-## FOR UPDATE OF several tables
-
-```sql
+-- `OF` names the tables to lock.
 SELECT u.id, o.status FROM users u JOIN orders o ON o.user_id = u.id FOR UPDATE OF u, o
 -- inferred: tuple[int, str | None]
-```
 
-## Empty target list locks rows without returning columns
-
-```sql
+-- An empty target list locks rows without returning columns.
 SELECT FROM users WHERE id = %(id)s FOR UPDATE
 -- inferred: tuple[()]
 ```

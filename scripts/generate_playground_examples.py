@@ -1,13 +1,3 @@
-"""Write ``docs/assets/playground/examples.json``: the projects of ``examples/`` as
-playground sessions, for its Examples select.
-
-    uv run python scripts/generate_playground_examples.py
-
-Each numbered project gives its ``README.md`` title, ``queries.py``, ``schema.sql`` and the
-``[tool.sqlty]`` keys the playground reads (``dialect``, ``driver``, ``import-style``,
-``param-types``, ``rules``, ``types``) as a ``sqlty.toml``. ``make playground`` runs it; the output is not committed.
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,7 +40,6 @@ def main() -> None:
 
 
 def _key(key: str) -> str:
-    """``key`` as a TOML key: bare when it can be, quoted otherwise (``"events.duration"``)."""
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
 
 

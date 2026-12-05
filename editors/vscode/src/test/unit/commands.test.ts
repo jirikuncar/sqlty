@@ -23,11 +23,8 @@ import {
   window,
 } from "./vscode";
 
-/** The engine answering `config` with `settings` and nothing else. */
-const engine =
-  (settings: Record<string, unknown> | null): Engine =>
-  () =>
-    settings === null ? null : { config: settings };
+const engine = (settings: Record<string, unknown> | null): Engine =>
+  (() => (settings === null ? null : { config: settings })) as unknown as Engine;
 
 function host(overrides: Partial<Host> = {}): Host {
   return {
@@ -173,7 +170,7 @@ test("open in playground shares the file and its project as a link", async () =>
   disposable.dispose();
 
   const failing = registerCommands(
-    host({ engine: async () => () => ({ error: "broken config" }) }),
+    host({ engine: async () => (() => ({ error: "broken config" })) as unknown as Engine }),
   );
   await commands.executeCommand("sqlty.openInPlayground");
   assert.deepEqual(calls.at(-1), ["showErrorMessage", "sqlty: broken config"]);

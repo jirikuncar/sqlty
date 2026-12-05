@@ -16,6 +16,7 @@
 //! - [`config`]: the `[tool.sqlty]` table, loaded and validated for every host.
 //! - [`options`]: the settings every entry point shares.
 //! - [`params`]: [`params::add_param_types`] writes the `P` of `SQL[R, P]`.
+//! - [`row_types`]: [`row_types::add_row_types`] writes the named row classes of `row-style`.
 //! - [`module`]: [`module::facts`] reads what a module imports and calls.
 //! - [`queries`]: [`queries::check_queries`] checks the named queries of a `.sql` file.
 //! - [`migrations`]: [`migrations::check_migrations`] checks what new migration statements lock.
@@ -43,21 +44,30 @@ pub mod arg_types;
 pub mod breaking;
 #[allow(missing_docs)]
 pub mod calls;
+pub(crate) mod chars;
 #[allow(missing_docs)]
 pub mod check;
 pub mod checker;
 #[allow(missing_docs)]
 pub mod compose;
 pub mod config;
+#[allow(missing_docs)]
+pub mod diagnostic;
 pub mod drivers;
 pub mod edit;
 pub mod facts;
 pub mod fixer;
 pub mod frozen;
+pub(crate) mod header;
+#[allow(missing_docs)]
+pub(crate) mod helper_defs;
 pub mod helpers;
+pub(crate) mod import_lines;
+pub(crate) mod imports;
 #[allow(missing_docs)]
 pub mod index;
 pub mod json_types;
+pub mod lines;
 pub mod locate;
 pub mod migrations;
 pub mod module;
@@ -68,12 +78,16 @@ pub mod project;
 pub mod queries;
 pub mod report;
 pub mod rewriter;
+pub mod row_types;
 #[allow(missing_docs)]
 pub mod rows;
 pub mod rules;
 pub(crate) mod scan;
 pub mod scopes;
+pub mod source_types;
+pub(crate) mod sql_marker;
 pub mod suppress;
+pub mod tagged;
 pub(crate) mod template;
 pub mod templates;
 pub(crate) mod tokens;
@@ -82,3 +96,4 @@ pub mod types;
 pub mod unparse;
 pub mod utf16;
 pub mod variants;
+pub(crate) mod wrappers;

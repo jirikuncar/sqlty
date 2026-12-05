@@ -1,0 +1,27 @@
+---
+source: crates/sqlty-sql/tests/analyzer/resolve.rs
+expression: "reports(&queries, \"postgres\", Some(DDL))"
+---
+SELECT name FROM users
+name: str | TEXT | NonNull
+
+SELECT name, total FROM users JOIN orders ON users.id = orders.user_id
+name: str | TEXT | NonNull
+total: decimal.Decimal | DECIMAL(10, 2) | Nullable
+
+SELECT users.id, orders.id AS oid FROM users, orders
+id: int | INT | NonNull
+oid: int | INT | NonNull
+[cross-join] `orders` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
+
+SELECT u.name, o.note FROM users u JOIN orders o ON true
+name: str | TEXT | NonNull
+note: str | TEXT | NonNull
+[cross-join] `o` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
+
+SELECT NAME FROM users
+name: str | TEXT | NonNull
+
+SELECT users.name FROM users AS u
+name: ? | ? | Unknown
+[unknown-table] `users` is not a table or alias in the FROM clause; did you mean `u`?

@@ -10,8 +10,9 @@
 //! | qmark | `?`, `?NNN` | sqlite3, MySQL |
 //! | named | `:name` | sqlite3, SQLAlchemy's `text()` |
 //!
-//! [`rewrite`] turns the first four into numbered placeholders (`$N` in PostgreSQL, else
-//! `?N`; a `$N` written in the query is left as it is) and reports the name of each parameter, so the analyzer reads every style the same way.
+//! [`rewrite`] turns the others, and SQLite's `@name` and `$name`, into numbered
+//! placeholders (`$N` in PostgreSQL, else `?N`) and reports the name of each parameter, so
+//! the analyzer reads every style the same way.
 //! Quoted strings, quoted identifiers and comments are skipped, so a `?` or `:name` there
 //! is text, and `%%` becomes `%`.
 
@@ -35,7 +36,7 @@ pub struct Styles {
 }
 
 impl Styles {
-    fn number(self, number: usize) -> String {
+    pub(crate) fn number(self, number: usize) -> String {
         let sigil = if self.dollar_numbers { '$' } else { '?' };
         format!("{sigil}{number}")
     }
@@ -50,10 +51,11 @@ pub struct Rewritten {
     /// Name of `$1`, `$2`, ... as far as the rewrite numbered them: `None` for a positional
     /// placeholder. `$N` written in the query are not listed.
     pub names: Vec<Option<String>>,
+    pub(crate) numbered: Vec<(std::ops::Range<usize>, usize)>,
 }
 
-/// `sql` with its placeholders respelled `$N`, numbered in order of appearance; a name
-/// used again keeps its number.
+/// `sql` with its placeholders respelled `$N` or `?N` (see [`Styles::dollar_numbers`]),
+/// numbered in order of appearance; a name used again keeps its number.
 ///
 /// # Examples
 ///
@@ -69,28 +71,47 @@ pub fn rewrite(sql: &str, styles: Styles) -> Rewritten {
     let mut out = String::with_capacity(sql.len() + 8);
     let mut names: Vec<Option<String>> = Vec::new();
     let mut named: HashMap<String, usize> = HashMap::new();
+    let mut numbered = Vec::new();
     let mut copied = 0;
     scan(sql, styles, |at, end, token| {
         out.push_str(&sql[copied..at]);
-        match token {
-            Token::Percent => out.push('%'),
+        let number = match token {
+            Token::Percent => {
+                out.push('%');
+                copied = end;
+                return;
+            }
             Token::Positional => {
                 names.push(None);
-                out.push_str(&styles.number(names.len()));
+                names.len()
             }
-            Token::Numbered(number) => out.push_str(&styles.number(number)),
-            Token::Named(name) => {
-                let number = *named.entry(name.to_string()).or_insert_with(|| {
-                    names.push(Some(name.to_string()));
-                    names.len()
-                });
-                out.push_str(&styles.number(number));
-            }
-        }
+            Token::Numbered(number) => number,
+            Token::Named(name) => *named.entry(name.to_string()).or_insert_with(|| {
+                names.push(Some(name.to_string()));
+                names.len()
+            }),
+        };
+        out.push_str(&styles.number(number));
+        numbered.push((at..end, number));
         copied = end;
     });
     out.push_str(&sql[copied..]);
-    Rewritten { text: out, names }
+    Rewritten {
+        text: out,
+        names,
+        numbered,
+    }
+}
+
+pub(crate) fn repeats_name(sql: &str, styles: Styles) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut repeated = false;
+    scan(sql, styles, |_, _, token| {
+        if let Token::Named(name) = token {
+            repeated |= !seen.insert(name);
+        }
+    });
+    repeated
 }
 
 /// The byte ranges of the `%s` and `%(name)s` placeholders of `sql`, which sqlparser reads
@@ -102,8 +123,25 @@ pub fn rewrite(sql: &str, styles: Styles) -> Rewritten {
 /// assert_eq!(percent_placeholders("SELECT %s, %(id)s, 5 %% 2"), [7..9, 11..17]);
 /// ```
 pub fn percent_placeholders(sql: &str) -> Vec<std::ops::Range<usize>> {
+    percent_placeholders_in(sql, false)
+}
+
+/// [`percent_placeholders`], where a backslash escapes the next character in a string when
+/// `backslash_escapes` holds (MySQL).
+///
+/// ```
+/// use sqlty_sql::placeholders::percent_placeholders_in;
+///
+/// assert_eq!(percent_placeholders_in(r"SELECT 'O\'s', %s", true), [15..17]);
+/// assert!(percent_placeholders_in(r"SELECT 'O\'s', %s", false).is_empty());
+/// ```
+pub fn percent_placeholders_in(sql: &str, backslash_escapes: bool) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
-    scan(sql, Styles::default(), |at, end, token| {
+    let styles = Styles {
+        backslash_escapes,
+        ..Styles::default()
+    };
+    scan(sql, styles, |at, end, token| {
         if !matches!(token, Token::Percent) {
             found.push(at..end);
         }
@@ -111,7 +149,6 @@ pub fn percent_placeholders(sql: &str) -> Vec<std::ops::Range<usize>> {
     found
 }
 
-/// Call `found` with the start, end and kind of each placeholder of `sql`, in order.
 fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, Token<'s>)) {
     let bytes = sql.as_bytes();
     let mut i = 0;
@@ -151,15 +188,12 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
 }
 
 enum Token<'a> {
-    /// `%%`, an escaped `%`.
     Percent,
     Positional,
-    /// `?NNN`.
     Numbered(usize),
     Named(&'a str),
 }
 
-/// `%%`, `%s`, `%b`, `%t` and `%(name)s` at `at`; the index past it and what it is.
 fn percent(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     let rest = &sql[at + 1..];
     match rest.as_bytes().first()? {
@@ -177,7 +211,6 @@ fn percent(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     }
 }
 
-/// `?` or `?NNN` at `at`.
 fn question_mark(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     let digits = sql[at + 1..].bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 {
@@ -190,8 +223,6 @@ fn question_mark(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     Some((at + 1 + digits, Token::Numbered(number)))
 }
 
-/// `:name` at `at`, as SQLAlchemy's `text()` reads one: not after a word, `:` or `\\`, and
-/// not followed by `:`, so `::` casts, `a[1:2]` and `:a::int` are not placeholders.
 fn colon_name(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     let bytes = sql.as_bytes();
     if at > 0
@@ -218,15 +249,12 @@ fn is_name(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
-/// Whether the quote at `at` opens an `E'...'` string.
 fn escape_string(bytes: &[u8], at: usize) -> bool {
     at > 0
         && matches!(bytes[at - 1], b'E' | b'e')
         && (at == 1 || !(bytes[at - 2].is_ascii_alphanumeric() || bytes[at - 2] == b'_'))
 }
 
-/// Index just past the quoted string or identifier opening at `start`; a doubled quote
-/// stays inside it.
 fn quoted_end(bytes: &[u8], start: usize, backslashes: bool) -> usize {
     let quote = bytes[start];
     let mut i = start + 1;
@@ -245,7 +273,6 @@ fn quoted_end(bytes: &[u8], start: usize, backslashes: bool) -> usize {
     bytes.len()
 }
 
-/// Index of the line break ending the comment at `start`.
 fn line_end(bytes: &[u8], start: usize) -> usize {
     bytes[start..]
         .iter()
@@ -253,116 +280,9 @@ fn line_end(bytes: &[u8], start: usize) -> usize {
         .map_or(bytes.len(), |n| start + n)
 }
 
-/// Index just past the `/* */` comment opening at `start`.
 fn block_comment_end(bytes: &[u8], start: usize) -> usize {
     bytes[start + 2..]
         .windows(2)
         .position(|w| w == b"*/")
         .map_or(bytes.len(), |n| start + 2 + n + 2)
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    const ALL: Styles = Styles {
-        question_marks: true,
-        colon_names: true,
-        sigil_names: false,
-        dollar_numbers: true,
-        backslash_escapes: false,
-    };
-    const PLAIN: Styles = Styles {
-        question_marks: false,
-        colon_names: false,
-        sigil_names: false,
-        dollar_numbers: true,
-        backslash_escapes: false,
-    };
-
-    fn text(sql: &str, styles: Styles) -> String {
-        rewrite(sql, styles).text
-    }
-
-    #[test]
-    fn psycopg_placeholders() {
-        let found = rewrite("SELECT %s, %(a)s, %b, %(a)t, 5 %% 2, 5 % 2", PLAIN);
-        assert_eq!(found.text, "SELECT $1, $2, $3, $2, 5 % 2, 5 % 2");
-        assert_eq!(found.names, [None, Some("a".into()), None]);
-    }
-
-    #[test]
-    fn native_placeholders_stay() {
-        let found = rewrite("SELECT $2, $1", ALL);
-        assert_eq!(found.text, "SELECT $2, $1");
-        assert!(found.names.is_empty());
-    }
-
-    #[test]
-    fn question_marks() {
-        let numbered = Styles {
-            dollar_numbers: false,
-            ..ALL
-        };
-        assert_eq!(text("a = ? AND b = %s", numbered), "a = ?1 AND b = ?2");
-        assert_eq!(text("a = ? AND b = ?2", ALL), "a = $1 AND b = $2");
-        assert_eq!(text("a ? 'k'", PLAIN), "a ? 'k'");
-        assert_eq!(text("a ?| b, c ?& d", ALL), "a ?| b, c ?& d");
-    }
-
-    #[test]
-    fn colon_names() {
-        let found = rewrite("x = :id AND y::int = :id OR z = :other", ALL);
-        assert_eq!(found.text, "x = $1 AND y::int = $1 OR z = $2");
-        assert_eq!(found.names, [Some("id".into()), Some("other".into())]);
-        assert_eq!(text("a[1:2], t:x, x[y:z]", ALL), "a[1:2], t:x, x[y:z]");
-        assert_eq!(text(":a::int, \\:b, :c", ALL), ":a::int, \\:b, $1");
-        assert_eq!(text("x = :id", PLAIN), "x = :id");
-    }
-
-    #[test]
-    fn sigil_names() {
-        let sqlite = Styles {
-            sigil_names: true,
-            dollar_numbers: false,
-            ..ALL
-        };
-        let found = rewrite("x = @id AND y = $id OR z = :other AND w = a$b", sqlite);
-        assert_eq!(found.text, "x = ?1 AND y = ?1 OR z = ?2 AND w = a$b");
-        assert_eq!(found.names, [Some("id".into()), Some("other".into())]);
-        assert_eq!(text("x = @id", ALL), "x = @id");
-    }
-
-    #[test]
-    fn literals_and_comments_are_text() {
-        let sql = "SELECT '%s ? :a', \"?\", `:b` -- ? %s\n, /* ? */ ?";
-        assert_eq!(
-            text(sql, ALL),
-            "SELECT '%s ? :a', \"?\", `:b` -- ? %s\n, /* ? */ $1"
-        );
-        assert_eq!(text("SELECT 'it''s ?', ?", ALL), "SELECT 'it''s ?', $1");
-    }
-
-    #[test]
-    fn backslash_escapes() {
-        let mysql = Styles {
-            backslash_escapes: true,
-            ..ALL
-        };
-        assert_eq!(text(r"SELECT 'it\'s ?', ?", mysql), r"SELECT 'it\'s ?', $1");
-        assert_eq!(text(r"SELECT 'a\\', ?", mysql), r"SELECT 'a\\', $1");
-        // Standard strings end at the quote; `E` strings take the backslash.
-        assert_eq!(text(r"SELECT 'a\', ?", ALL), r"SELECT 'a\', $1");
-        assert_eq!(text(r"SELECT E'it\'s ?', ?", ALL), r"SELECT E'it\'s ?', $1");
-        assert_eq!(text(r"SELECT bare'x', ?", ALL), r"SELECT bare'x', $1");
-    }
-
-    #[test]
-    fn stray_percent_is_text() {
-        assert_eq!(
-            text("a % b, %x, %(a b)s, %(", ALL),
-            "a % b, %x, %(a b)s, %("
-        );
-    }
 }

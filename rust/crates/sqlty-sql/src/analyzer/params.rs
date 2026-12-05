@@ -1,43 +1,36 @@
-//! Query parameters: the type and nullability each placeholder takes from its context.
-//!
-//! A placeholder has no type of its own. It takes one from what it is compared with, the
-//! column an `INSERT` or `UPDATE` stores it in, an explicit cast, a known function
-//! signature, `LIMIT`/`OFFSET`, or the array it is searched in (`= ANY(%s)`). A parameter
-//! used where nothing says what it is stays untyped.
-
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr,
-    FunctionArguments, JoinConstraint, JoinOperator, Select, SelectItem, SetExpr, SetOperator,
-    SetQuantifier, Statement, TableFactor, TableObject, TableWithJoins, Value,
-};
-use sqlparser::ast::{
     Assignment, AssignmentTarget, Function, Insert, LimitClause, ObjectName, OnConflictAction,
     OnInsert, Query, UpdateTableFromKind, Visit, Visitor,
 };
+use sqlparser::ast::{
+    BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr, FunctionArguments,
+    JoinConstraint, JoinOperator, Select, SelectItem, SetExpr, SetOperator, SetQuantifier,
+    Statement, TableFactor, TableObject, TableWithJoins, UnaryOperator, Value,
+};
 
 use crate::catalog::fold;
-use crate::placeholders::{self, Rewritten, Styles};
+use crate::placeholders::Styles;
 
+use super::context::{Analyzer, Memo, Numbers};
 use super::dialect::SqlDialect;
-use super::expr::{array_element, from_sql_type};
+use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
-use super::input::parser_input;
-use super::literals::strip;
 use super::names::{object_name, table_key};
-use super::nullability::Nullability;
-use super::operators::{is_text, numeric_rank, operand_type};
-use super::preprocess::parse;
-use super::query::{rename_columns, Analyzer, Column};
+use super::sources::{relations, Scope, Source};
+
 use super::registry::lookup;
-use super::scope::{relations, Scope, Source};
+use super::sql_type::array_element;
+use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
 use super::typed::Typed;
 use super::SchemaData;
+use crate::column::Nullability;
+use sqlparser::tokenizer::Location;
 
 /// A query parameter: `$N` in the rewritten query, and what its context says about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,25 +58,25 @@ pub struct Param {
     /// The `typing.Literal[...]` of the values the column it is compared with or stored in
     /// holds (an enum, a `CHECK` list), which `python_type` widens to `str` or `int`.
     pub literal: Option<String>,
+    /// The SQL types of two uses PostgreSQL cannot match, which it rejects:
+    /// `id = $1 OR name = $1` is `("INT", "TEXT")`.
+    pub conflict: Option<(String, String)>,
 }
 
-/// What a parameter's uses say about it. The first use that types it wins, and so does the
-/// first that says anything about nullability.
 #[derive(Default)]
 struct Hint {
     typed: Typed,
-    /// The values of the columns it is stored in or compared with by `=` or `IN`, once one
-    /// is; `Some(None)` once another use, or a column without a value set, takes any value.
     values: Option<Option<Vec<crate::values::Value>>>,
     nullability: Nullability,
     cast: bool,
     untyped: Option<&'static str>,
+    conflict: Option<(String, String)>,
+    stored: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
 
-/// `python` with every `Literal[...]` replaced by its `str` or `int` base.
 fn widen(python: &str) -> String {
     if let Some(base) = crate::values::base(python) {
         return base.to_string();
@@ -98,7 +91,6 @@ fn widen(python: &str) -> String {
 }
 
 impl Hints {
-    /// The type of an explicit cast.
     fn add_cast(&mut self, index: usize, typed: Typed) {
         let hint = self.0.entry(index).or_default();
         if hint.typed.python.is_none() && typed.python.is_some() {
@@ -107,8 +99,6 @@ impl Hints {
         }
     }
 
-    /// The type of a parameter shifted by an interval, compared with or stored as `typed`: a
-    /// date or time is an interval to PostgreSQL unless the driver sends the type.
     fn add_shifted(&mut self, index: usize, typed: Typed) {
         if !is_typed(&typed) {
             return;
@@ -132,8 +122,6 @@ impl Hints {
         }
     }
 
-    /// `%s + INTERVAL '1 day'` alone: PostgreSQL makes an untyped parameter an interval,
-    /// but a driver that sends its type (psycopg) may pass any date or time.
     fn add_untyped(&mut self, index: usize, untyped: &'static str) {
         let hint = self.0.entry(index).or_default();
         if hint.typed.python.is_none() {
@@ -141,7 +129,6 @@ impl Hints {
         }
     }
 
-    /// PostgreSQL resolves the parameter as text where nothing types it first.
     fn add_untyped_text(&mut self, index: usize) {
         self.0
             .entry(index)
@@ -150,9 +137,7 @@ impl Hints {
             .get_or_insert("TEXT");
     }
 
-    /// [`Hints::add`] of a parameter stored in, or compared by `=` or `IN` with, a column
-    /// of type `typed`: its value set, unless the column ignores case, joins the others.
-    fn add_column(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+    fn column_values(&mut self, index: usize, typed: &Typed) -> &mut Hint {
         let exact = !typed
             .sql()
             .is_some_and(|sql| sql.eq_ignore_ascii_case("CITEXT"));
@@ -163,7 +148,23 @@ impl Hints {
             (Some(Some(known)), Some(column)) => Some(crate::values::union(known, column.to_vec())),
             _ => None,
         });
+        hint
+    }
+
+    fn add_column(&mut self, index: usize, typed: Typed) {
+        self.column_values(index, &typed).compare(typed);
+    }
+
+    fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
+        let hint = self.column_values(index, &typed);
+        hint.stored |= hint.typed.python.is_none();
         hint.record(typed, nullability);
+    }
+
+    fn add_compared(&mut self, index: usize, typed: Typed) {
+        let hint = self.0.entry(index).or_default();
+        hint.values = Some(None);
+        hint.compare(typed);
     }
 
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
@@ -174,11 +175,9 @@ impl Hints {
 }
 
 impl Hint {
-    /// The first type and the first nullability a use gives win.
     fn record(&mut self, mut typed: Typed, nullability: Nullability) {
         let hint = self;
         if hint.typed.python.is_none() && typed.python.is_some() {
-            // A parameter is compared with a value set, not limited to it: `str`, not `Literal`.
             typed.python = typed.python.map(|python| Rc::from(widen(&python)));
             hint.typed = typed;
         }
@@ -186,126 +185,161 @@ impl Hint {
             hint.nullability = nullability;
         }
     }
-}
 
-/// The parameters of the first statement of `sql`, in order, with their inferred types.
-/// `None` when the query does not parse.
-///
-/// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
-/// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
-/// not parse otherwise, being also a JSONB operator), `:name` in SQLite and PostgreSQL
-/// (SQLAlchemy's `text()`), `@name` and `$name` in SQLite.
-pub fn analyze_params(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Option<Vec<Param>> {
-    let (dialect, schema) = super::route(sql, dialect, schema);
-    params_of(sql, SqlDialect::from_name(dialect), schema, None)
-}
-
-#[cfg(test)]
-thread_local! {
-    pub(super) static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// [`analyze_params`] of `sql` as routed; `parsed` is the first statement of `sql` as
-/// written, which is used instead of parsing when no placeholder needs rewriting.
-pub(super) fn params_of(
-    sql: &str,
-    dialect: SqlDialect,
-    schema: Option<&SchemaData>,
-    parsed: Option<&Statement>,
-) -> Option<Vec<Param>> {
-    let styles = Styles {
-        question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
-        sigil_names: dialect == SqlDialect::Sqlite,
-        dollar_numbers: dialect == SqlDialect::Postgres,
-        backslash_escapes: dialect == SqlDialect::MySql,
-    };
-    let rewritten = placeholders::rewrite(sql, styles);
-    let read = |rewritten: Rewritten| {
-        #[cfg(test)]
-        PARSED.with(|count| count.set(count.get() + 1));
-        let input = parser_input(&rewritten.text, dialect);
-        let stmt = parse(input.text(), dialect)?.into_iter().next()?;
-        Some((stmt, rewritten.names))
-    };
-    let (owned, names);
-    let stmt = match parsed.filter(|_| rewritten.text == sql) {
-        Some(stmt) => {
-            names = rewritten.names;
-            stmt
+    fn compare(&mut self, typed: Typed) {
+        if self.typed.python.is_some() && self.conflict.is_none() && !self.stored {
+            let types = [self.typed.clone(), typed.clone()];
+            let cast = |a: &str, b: &str| {
+                a.starts_with("TIME") && !a.starts_with("TIMES") && b == "INTERVAL"
+            };
+            self.conflict = unmatched(&types)
+                .filter(|&(a, b)| !cast(a, b) && !cast(b, a))
+                .map(|(a, b)| (a.to_string(), b.to_string()));
         }
-        None => {
-            (owned, names) = read(rewritten).or_else(|| {
-                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
-                    read(placeholders::rewrite(
-                        sql,
-                        Styles {
-                            question_marks: true,
-                            ..styles
-                        },
-                    ))
-                })?
-            })?;
-            &owned
-        }
-    };
-    let analyzer = Analyzer::new(
-        schema.unwrap_or_else(|| crate::catalog::empty(dialect)),
-        dialect,
-    );
+        self.record(typed, Nullability::Unknown);
+    }
+}
+
+pub(super) struct Read<'a> {
+    pub(super) stmt: &'a Statement,
+    pub(super) placeholders: &'a [(Location, String)],
+    pub(super) numbers: Numbers,
+    pub(super) names: Vec<Option<String>>,
+    pub(super) memo: Option<Memo>,
+}
+
+pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) -> Vec<Param> {
+    let Read {
+        stmt,
+        placeholders,
+        numbers,
+        names,
+        memo,
+    } = read;
     let mut hints = Hints::default();
-    let _ = visit_expressions(stmt, |expr| {
-        if let Some(index) = placeholder_index(expr) {
-            hints.0.entry(index).or_default();
-        }
-        ControlFlow::<()>::Continue(())
-    });
+    for index in placeholder_indexes(placeholders, &numbers) {
+        hints.0.entry(index).or_default();
+    }
+    let mut analyzer = Analyzer::new(schema, dialect);
+    analyzer.numbers = Rc::new(numbers);
+    analyzer.memo = memo;
     analyzer.statement_params(stmt, &mut hints);
     let count = names
         .len()
         .max(hints.0.keys().next_back().copied().unwrap_or(0));
-    Some(
-        (1..=count)
-            .map(|index| {
-                let hint = hints.0.remove(&index).unwrap_or_default();
-                Param {
-                    index,
-                    name: names.get(index - 1).cloned().flatten(),
-                    python_type: hint.typed.python.map(|ty| ty.to_string()),
-                    sql_type: hint.typed.sql.map(|ty| ty.to_string()),
-                    nullability: hint.nullability,
-                    cast: hint.cast,
-                    untyped_sql_type: hint.untyped.map(str::to_string),
-                    literal: hint
-                        .values
-                        .flatten()
-                        .and_then(|set| crate::values::render(&set)),
-                }
-            })
-            .collect(),
-    )
+    (1..=count)
+        .map(|index| {
+            let hint = hints.0.remove(&index).unwrap_or_default();
+            Param {
+                index,
+                name: names.get(index - 1).cloned().flatten(),
+                python_type: hint.typed.python.map(|ty| ty.to_string()),
+                sql_type: hint.typed.sql.map(|ty| ty.to_string()),
+                nullability: hint.nullability,
+                cast: hint.cast,
+                untyped_sql_type: hint.untyped.map(str::to_string),
+                literal: hint
+                    .values
+                    .flatten()
+                    .and_then(|set| crate::values::render(&set)),
+                conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
+            }
+        })
+        .collect()
 }
 
-/// The most parameters a query can bind: PostgreSQL's wire protocol counts them in 16 bits.
-const MAX_PARAMS: usize = u16::MAX as usize;
-
-/// The number of a `$N` placeholder, looking through parentheses.
-fn placeholder_index(expr: &Expr) -> Option<usize> {
-    match expr {
-        Expr::Value(value) => match &value.value {
-            Value::Placeholder(text) => text
-                .strip_prefix(['$', '?'])?
-                .parse()
-                .ok()
-                .filter(|n| (1..=MAX_PARAMS).contains(n)),
-            _ => None,
-        },
-        Expr::Nested(inner) => placeholder_index(inner),
-        _ => None,
+pub(super) fn styles(dialect: SqlDialect) -> Styles {
+    Styles {
+        question_marks: dialect != SqlDialect::Postgres,
+        colon_names: matches!(
+            dialect,
+            SqlDialect::Sqlite | SqlDialect::Postgres | SqlDialect::MySql
+        ),
+        sigil_names: dialect == SqlDialect::Sqlite,
+        dollar_numbers: dialect == SqlDialect::Postgres,
+        backslash_escapes: dialect == SqlDialect::MySql,
     }
 }
 
-/// The column an assignment stores in; empty, and so matching none, when it is no identifier.
+pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
+    params.iter().filter_map(|param| {
+        let (a, b) = param.conflict.as_ref()?;
+        let label = match &param.name {
+            Some(name) => format!("`{name}`"),
+            None => param.index.to_string(),
+        };
+        Some(format!(
+            "parameter {label} types {a} and {b} cannot be matched"
+        ))
+    })
+}
+
+pub(super) fn skipped(
+    stmt: &Statement,
+    placeholders: &[(Location, String)],
+    dialect: SqlDialect,
+) -> Option<String> {
+    let parameterized = matches!(
+        stmt,
+        Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
+    );
+    if !parameterized || !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
+        return None;
+    }
+    let mut used: Vec<usize> = placeholders
+        .iter()
+        .map(|(_, text)| placeholder_number(text))
+        .collect::<Option<_>>()?;
+    used.sort_unstable();
+    used.dedup();
+    let mut next = 1;
+    let mut gaps = Vec::new();
+    for n in used {
+        if n > next {
+            gaps.push((next, n - 1));
+        }
+        next = n + 1;
+    }
+    let text = |&(from, to): &(usize, usize)| match from == to {
+        true => format!("${from}"),
+        false => format!("${from}-${to}"),
+    };
+    match gaps.as_slice() {
+        [] => None,
+        [(from, to)] if from == to => Some(format!("query skips parameter ${from}")),
+        _ => {
+            let gaps: Vec<String> = gaps.iter().map(text).collect();
+            Some(format!("query skips parameters {}", gaps.join(", ")))
+        }
+    }
+}
+
+const MAX_PARAMS: usize = u16::MAX as usize;
+
+pub(super) fn placeholder_number(text: &str) -> Option<usize> {
+    text.strip_prefix(['$', '?'])?
+        .parse()
+        .ok()
+        .filter(|n| (1..=MAX_PARAMS).contains(n))
+}
+
+fn number_of(numbers: &Numbers, at: Location, text: &str) -> Option<usize> {
+    match numbers.get(&at) {
+        Some(&n) => Some(n).filter(|n| (1..=MAX_PARAMS).contains(n)),
+        None => placeholder_number(text),
+    }
+}
+
+fn placeholder_indexes(placeholders: &[(Location, String)], numbers: &Numbers) -> Vec<usize> {
+    let mut found: Vec<usize> = placeholders
+        .iter()
+        .filter_map(|(at, text)| number_of(numbers, *at, text))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 fn target_column(name: &ObjectName, dialect: SqlDialect) -> String {
     name.0
         .last()
@@ -317,13 +351,23 @@ fn is_typed(typed: &Typed) -> bool {
     typed.python.is_some()
 }
 
-/// The comparisons whose operands share a type.
 fn is_comparison(op: &BinaryOperator) -> bool {
     use BinaryOperator::*;
     matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq | Spaceship)
 }
 
 impl<'a> Analyzer<'a> {
+    fn param_index(&self, expr: &Expr) -> Option<usize> {
+        match expr {
+            Expr::Value(value) => match &value.value {
+                Value::Placeholder(text) => number_of(&self.numbers, value.span.start, text),
+                _ => None,
+            },
+            Expr::Nested(inner) => self.param_index(inner),
+            _ => None,
+        }
+    }
+
     fn param_typed(&self, sql_type: &str) -> Typed {
         from_sql_type(sql_type, self.dialect)
     }
@@ -345,10 +389,11 @@ impl<'a> Analyzer<'a> {
                     TableFactor::Table { name, .. } => Some(table_key(name, self.dialect)),
                     _ => None,
                 };
-                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
                 if let Some(selection) = &update.selection {
+                    analyzer.hint_condition(selection, out);
                     analyzer.walk_params(selection, &scope, out);
                 }
+                analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
             }
             Statement::Delete(delete) => {
                 let (FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables)) =
@@ -357,6 +402,7 @@ impl<'a> Analyzer<'a> {
                 from.extend(delete.using.iter().flatten().cloned());
                 let (analyzer, scope) = self.scope_reading(&from);
                 if let Some(selection) = &delete.selection {
+                    analyzer.hint_condition(selection, out);
                     analyzer.walk_params(selection, &scope, out);
                 }
                 if let Some(limit) = &delete.limit {
@@ -372,21 +418,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_query(&self, query: &Query, out: &mut Hints) {
-        let mut analyzer = self.clone();
-        if let Some(with) = &query.with {
-            for cte in &with.cte_tables {
-                analyzer.params_query(&cte.query, out);
-                let mut columns = analyzer
-                    .query_columns(&cte.query)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| vec![Column::unknown("*")]);
-                rename_columns(&mut columns, &cte.alias, self.dialect);
-                analyzer
-                    .virtuals
-                    .insert(fold(&cte.alias.name, self.dialect), columns);
-            }
-        }
+        let analyzer = match &query.with {
+            Some(with) => self
+                .with_ctes(with, |inner, cte| inner.params_query(&cte.query, out))
+                .unwrap_or_else(|never| match never {}),
+            None => self.clone(),
+        };
         analyzer.params_body(&query.body, out);
         match &query.limit_clause {
             Some(LimitClause::LimitOffset { limit, offset, .. }) => {
@@ -427,11 +464,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
-        let (analyzer, scope) = self.scope_reading(&select.from);
+        let (analyzer, scope) = self
+            .select_scope(select)
+            .unwrap_or_else(|never| match never {});
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),
-                // A function in FROM: `generate_series(1, $1)`.
                 TableFactor::Table {
                     name,
                     args: Some(args),
@@ -449,6 +487,7 @@ impl<'a> Analyzer<'a> {
         }
         for join in select.from.iter().flat_map(|table| &table.joins) {
             if let Some(JoinConstraint::On(on)) = join_on(&join.join_operator) {
+                analyzer.hint_condition(on, out);
                 analyzer.walk_params(on, &scope, out);
             }
         }
@@ -459,6 +498,7 @@ impl<'a> Analyzer<'a> {
         }
         let filters = [&select.selection, &select.having, &select.qualify];
         for expr in filters.into_iter().flatten() {
+            analyzer.hint_condition(expr, out);
             analyzer.walk_params(expr, &scope, out);
         }
     }
@@ -468,7 +508,10 @@ impl<'a> Analyzer<'a> {
             return;
         };
         let table = table_key(name, self.dialect);
-        let scope = vec![Source::named(object_name(name), table.clone())];
+        let scope = Scope::from(vec![Source::named(
+            object_name(name),
+            table.clone().into_owned(),
+        )]);
         let targets: Vec<String> = if insert.columns.is_empty() {
             self.schema
                 .table(&table)
@@ -495,7 +538,6 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 (with, body) => {
-                    // PostgreSQL resolves `WITH ... VALUES ($1)` as text before it sees the target.
                     let text = with.is_some() && matches!(body, SetExpr::Values(_));
                     self.hint_rows(body, &table, &targets, text, out);
                     self.params_query(source, out);
@@ -511,6 +553,7 @@ impl<'a> Analyzer<'a> {
                 if let OnConflictAction::DoUpdate(update) = &conflict.action {
                     self.params_assignments(&update.assignments, Some(&table), &scope, out);
                     if let Some(selection) = &update.selection {
+                        self.hint_condition(selection, out);
                         self.walk_params(selection, &scope, out);
                     }
                 }
@@ -519,7 +562,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `SET column = value`: a placeholder value takes the column's type and nullability.
     fn params_assignments(
         &self,
         assignments: &[Assignment],
@@ -534,7 +576,6 @@ impl<'a> Analyzer<'a> {
                         let column = target_column(name, self.dialect);
                         self.hint_stored(&assignment.value, table, &column, scope, out);
                     }
-                    // `SET (a, b) = ($1, $2)` or `= (SELECT $1, $2)`.
                     AssignmentTarget::Tuple(names) => {
                         let targets: Vec<String> = names
                             .iter()
@@ -567,10 +608,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The rows `body` gives are stored in the `targets` columns of the schema `table`, by
-    /// position: a bare placeholder takes its column's type and nullability. Past a `*`, the
-    /// columns a value lands in are unknown. `text`: PostgreSQL resolves an untyped placeholder
-    /// here as text before it sees the target, as in a set operation or a sub-SELECT.
     fn hint_rows(
         &self,
         body: &SetExpr,
@@ -604,7 +641,6 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
-            // Only `UNION` stores the rows of both sides, and `BY NAME` matches them by name.
             SetExpr::SetOperation {
                 op,
                 set_quantifier,
@@ -627,13 +663,11 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// A bare placeholder stored in a column PostgreSQL can't assign text to is text to a
-    /// driver that sends it untyped (asyncpg).
     fn hint_untyped_text(&self, value: &Expr, table: &str, column: &str, out: &mut Hints) {
         if self.dialect != SqlDialect::Postgres {
             return;
         }
-        let Some(index) = placeholder_index(value) else {
+        let Some(index) = self.param_index(value) else {
             return;
         };
         if let Some(col) = self
@@ -648,10 +682,8 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// `value` is stored in `column` of the schema `table`: a placeholder takes the column's
-    /// type and nullability, and so does one shifted by an interval, as in a comparison.
     fn hint_stored(&self, value: &Expr, table: &str, column: &str, scope: &Scope, out: &mut Hints) {
-        if let Some(index) = placeholder_index(value) {
+        if let Some(index) = self.param_index(value) {
             return self.hint_column(table, column, index, out);
         }
         let Some(index) = self.shifted_placeholder(value, scope) else {
@@ -662,26 +694,29 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Parameter `index` is stored in `column` of the schema `table`.
     fn hint_column(&self, table: &str, column: &str, index: usize, out: &mut Hints) {
         let Some(col) = self.schema.column(table, column).flatten() else {
             return;
         };
-        out.add_column(
+        out.add_stored(
             index,
-            col.typed(self.dialect),
+            col.param_typed(self.dialect),
             Nullability::declared(col.not_null),
         );
     }
 
-    /// `LIMIT`, `OFFSET` and `FETCH` take integers.
+    fn hint_condition(&self, expr: &Expr, out: &mut Hints) {
+        if let (SqlDialect::Postgres, Some(index)) = (self.dialect, self.param_index(expr)) {
+            out.add(index, self.param_typed("BOOLEAN"), Nullability::Unknown);
+        }
+    }
+
     fn hint_int(&self, expr: &Expr, out: &mut Hints) {
-        if let Some(index) = placeholder_index(expr) {
+        if let Some(index) = self.param_index(expr) {
             out.add(index, self.param_typed("BIGINT"), Nullability::Unknown);
         }
     }
 
-    /// Visit `expr` and everything in it with `scope`; its subqueries get their own scopes.
     fn walk_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
         let mut walker = Walker {
             analyzer: self,
@@ -692,8 +727,6 @@ impl<'a> Analyzer<'a> {
         let _ = expr.visit(&mut walker);
     }
 
-    /// Parameter `placeholder` meets `other`: it takes the type of `other`, and its values
-    /// when `equal` (`=`, `IN`) and `other` is a column.
     fn hint_pair(
         &self,
         placeholder: &Expr,
@@ -702,25 +735,26 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         out: &mut Hints,
     ) {
-        let Some(index) = placeholder_index(placeholder) else {
+        let Some(index) = self.param_index(placeholder) else {
             return;
         };
-        if placeholder_index(other).is_some() {
+        if self.param_index(other).is_some() {
             return;
         }
-        let Ok(typed) = self.expr(other, scope);
+        let Ok(mut typed) = self.expr(other, scope);
         if !is_typed(&typed) {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-            out.add_column(index, typed, Nullability::Unknown);
+            if typed.values.is_none() && typed.sql().is_some_and(|sql| sql.starts_with("CHAR")) {
+                typed.values = self.checked_values(other, scope);
+            }
+            out.add_column(index, typed);
         } else {
-            out.add(index, typed, Nullability::Unknown);
+            out.add_compared(index, typed);
         }
     }
 
-    /// `%s - INTERVAL '1 day'` compared with a date or time `other`: alone, the parameter
-    /// is an interval, but a driver that sends its type (psycopg) makes it what `other` is.
     fn hint_shifted(&self, shifted: &Expr, other: &Expr, scope: &Scope, out: &mut Hints) {
         let Some(index) = self.shifted_placeholder(shifted, scope) else {
             return;
@@ -729,8 +763,6 @@ impl<'a> Analyzer<'a> {
         out.add_shifted(index, typed);
     }
 
-    /// The placeholder of `%s + INTERVAL '1 day'`, `%s - INTERVAL '1 day'` or
-    /// `INTERVAL '1 day' + %s`.
     fn shifted_placeholder(&self, shifted: &Expr, scope: &Scope) -> Option<usize> {
         let mut shifted = shifted;
         while let Expr::Nested(inner) = shifted {
@@ -739,7 +771,7 @@ impl<'a> Analyzer<'a> {
         let Expr::BinaryOp { left, op, right } = shifted else {
             return None;
         };
-        let (index, interval) = match (op, placeholder_index(left), placeholder_index(right)) {
+        let (index, interval) = match (op, self.param_index(left), self.param_index(right)) {
             (BinaryOperator::Plus | BinaryOperator::Minus, Some(index), None) => (index, right),
             (BinaryOperator::Plus, None, Some(index)) => (index, left),
             _ => return None,
@@ -749,9 +781,6 @@ impl<'a> Analyzer<'a> {
             .then_some(index)
     }
 
-    /// A parameter searched with `= ANY(%s)` is an array of what the other side is.
-    /// `expr LIKE pattern`: text, or an array of patterns for PostgreSQL's `LIKE ANY ($1)`
-    /// and `LIKE ALL($1)`; Snowflake's `LIKE ANY ($1, ...)` lists them.
     fn hint_like(&self, expr: &Expr, pattern: &Expr, any: bool, out: &mut Hints) {
         let patterns = match pattern {
             Expr::Nested(inner) if any && self.dialect == SqlDialect::Postgres => Some(&**inner),
@@ -762,7 +791,7 @@ impl<'a> Analyzer<'a> {
         match (patterns, pattern) {
             (Some(Expr::Array(array)), _) => texts.extend(&array.elem),
             (Some(array), _) => {
-                if let Some(index) = placeholder_index(array) {
+                if let Some(index) = self.param_index(array) {
                     let text = self.param_typed("TEXT");
                     let typed = Typed::new(
                         text.python.map(|python| format!("list[{python}]")),
@@ -775,14 +804,14 @@ impl<'a> Analyzer<'a> {
             (None, _) => texts.push(pattern),
         }
         for operand in texts {
-            if let Some(index) = placeholder_index(operand) {
+            if let Some(index) = self.param_index(operand) {
                 out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
             }
         }
     }
 
     fn hint_array(&self, array: &Expr, element: &Expr, scope: &Scope, out: &mut Hints) {
-        let Some(index) = placeholder_index(array) else {
+        let Some(index) = self.param_index(array) else {
             return;
         };
         if let Ok(Typed {
@@ -799,8 +828,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Parameter `placeholder` is the operand of `op` next to `other` (on its right when
-    /// `left` is false): the type PostgreSQL gives it.
     fn hint_operand(
         &self,
         placeholder: &Expr,
@@ -811,15 +838,15 @@ impl<'a> Analyzer<'a> {
         out: &mut Hints,
     ) {
         use BinaryOperator::*;
-        let (Some(index), None) = (placeholder_index(placeholder), placeholder_index(other)) else {
+        let (Some(index), None) = (self.param_index(placeholder), self.param_index(other)) else {
             return;
         };
         let Ok(typed) = self.expr(other, scope);
         let other_type = operand_type(&typed);
-        let other = operand(other_type);
+        let other = operand(typed.sql().or(other_type));
         let ruled = binary_rules(op)
             .iter()
-            .find_map(|rule| rule.parameter(self.dialect, left, other));
+            .find_map(|rule| rule.parameter(self.dialect, self.schema.extensions(), left, other));
         if let Some(sql_type) = ruled {
             return out.add(index, self.param_typed(sql_type), Nullability::Unknown);
         }
@@ -875,7 +902,7 @@ impl<'a> Analyzer<'a> {
                         self.hint_pair(element, left, false, scope, out);
                     }
                 }
-                if let Some(index) = placeholder_index(left) {
+                if let Some(index) = self.param_index(left) {
                     if let Ok(Typed { sql: Some(sql), .. }) = self.expr(right, scope) {
                         if let Some(element) = array_element(&sql) {
                             out.add(
@@ -887,12 +914,24 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::And | BinaryOperator::Or,
+                right,
+            } => {
+                self.hint_condition(left, out);
+                self.hint_condition(right, out);
+            }
+            Expr::UnaryOp {
+                op: UnaryOperator::Not,
+                expr,
+            } => self.hint_condition(expr, out),
             Expr::BinaryOp { left, op, right } if self.dialect == SqlDialect::Postgres => {
                 self.hint_operand(left, op, right, true, scope, out);
                 self.hint_operand(right, op, left, false, scope, out);
             }
             Expr::AtTimeZone { time_zone, .. } => {
-                if let Some(index) = placeholder_index(time_zone) {
+                if let Some(index) = self.param_index(time_zone) {
                     out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
                 }
             }
@@ -916,6 +955,10 @@ impl<'a> Analyzer<'a> {
                     for when in conditions {
                         self.hint_pair(&when.condition, operand, false, scope, out);
                         self.hint_pair(operand, &when.condition, false, scope, out);
+                    }
+                } else {
+                    for when in conditions {
+                        self.hint_condition(&when.condition, out);
                     }
                 }
             }
@@ -947,7 +990,7 @@ impl<'a> Analyzer<'a> {
                 target: InTarget::Subquery(subquery),
                 ..
             } => {
-                if let Some(index) = placeholder_index(expr) {
+                if let Some(index) = self.param_index(expr) {
                     let columns = self.correlated(scope).query_columns(subquery);
                     let columns = columns.unwrap_or_else(|never| match never {});
                     if let Some([column]) = columns.as_deref() {
@@ -966,7 +1009,7 @@ impl<'a> Analyzer<'a> {
             } => self.hint_like(expr, pattern, *any, out),
             Expr::SimilarTo { expr, pattern, .. } => self.hint_like(expr, pattern, false, out),
             Expr::Cast { expr: inner, .. } => {
-                if let (Some(index), Ok(typed)) = (placeholder_index(inner), self.expr(expr, scope))
+                if let (Some(index), Ok(typed)) = (self.param_index(inner), self.expr(expr, scope))
                 {
                     if is_typed(&typed) {
                         out.add_cast(index, typed);
@@ -980,11 +1023,11 @@ impl<'a> Analyzer<'a> {
                 substring_for,
                 ..
             } => {
-                if let Some(index) = placeholder_index(text) {
+                if let Some(index) = self.param_index(text) {
                     out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
                 }
                 for bound in [substring_from, substring_for].into_iter().flatten() {
-                    if let Some(index) = placeholder_index(bound) {
+                    if let Some(index) = self.param_index(bound) {
                         out.add(index, self.param_typed("INT"), Nullability::Unknown);
                     }
                 }
@@ -994,6 +1037,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn function_params(&self, function: &Function, scope: &Scope, out: &mut Hints) {
+        if let Some(filter) = &function.filter {
+            self.hint_condition(filter, out);
+        }
         if let FunctionArguments::List(list) = &function.args {
             self.call_params(&function.name, &list.args, scope, out);
         }
@@ -1011,7 +1057,6 @@ impl<'a> Analyzer<'a> {
         let name = object_name(name).to_uppercase();
         let info = lookup(&name);
         if name == "GENERATE_SERIES" {
-            // The bounds share a type; the step of a time series is an interval.
             if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
                 self.hint_pair(start, stop, false, scope, out);
                 self.hint_pair(stop, start, false, scope, out);
@@ -1024,7 +1069,7 @@ impl<'a> Analyzer<'a> {
                             )
                         })
                     });
-                    match placeholder_index(step) {
+                    match self.param_index(step) {
                         Some(index) if temporal => {
                             out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
                         }
@@ -1038,18 +1083,19 @@ impl<'a> Analyzer<'a> {
                     self.hint_pair(placeholder, other, false, scope, out);
                 }
             }
-            // A later argument stands in for a NULL one.
             if matches!(name.as_str(), "COALESCE" | "IFNULL") {
                 for arg in args.iter().rev().skip(1).flatten() {
-                    if let Some(index) = placeholder_index(arg) {
+                    if let Some(index) = self.param_index(arg) {
                         out.add(index, Typed::default(), Nullability::Nullable);
                     }
                 }
             }
         } else if let Some(types) = info.and_then(|info| info.signature) {
             for (arg, sql_type) in args.iter().zip(types) {
-                if let (Some(index), false) = (arg.and_then(placeholder_index), sql_type.is_empty())
-                {
+                if let (Some(index), false) = (
+                    arg.and_then(|arg| self.param_index(arg)),
+                    sql_type.is_empty(),
+                ) {
                     out.add(index, self.param_typed(sql_type), Nullability::Unknown);
                 }
             }
@@ -1058,7 +1104,7 @@ impl<'a> Analyzer<'a> {
             .function_args(&table_key(function, self.dialect), args.len())
         {
             for (arg, typed) in args.iter().zip(types) {
-                if let Some(index) = arg.and_then(placeholder_index) {
+                if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
                     let typed: Typed = typed.clone().into();
                     if is_typed(&typed) {
                         out.add(index, typed, Nullability::Unknown);
@@ -1069,13 +1115,10 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// The comparison operators `= ANY(...)` can follow.
 fn is_array_search(op: &BinaryOperator) -> bool {
     is_comparison(op)
 }
 
-/// `x` of `ANY(x)`, `SOME(x)` or `ALL(x)` on the left of an operator, which sqlparser reads as a
-/// call (on the right it is an `AnyOp` or `AllOp`).
 fn any_argument(expr: &Expr) -> Option<&Expr> {
     let Expr::Function(function) = expr else {
         return None;
@@ -1090,7 +1133,6 @@ fn any_argument(expr: &Expr) -> Option<&Expr> {
     }
 }
 
-/// The `ON` condition of a join.
 fn join_on(operator: &JoinOperator) -> Option<&JoinConstraint> {
     use JoinOperator::*;
     match operator {
@@ -1113,13 +1155,10 @@ fn join_on(operator: &JoinOperator) -> Option<&JoinConstraint> {
     }
 }
 
-/// Reads the expressions of one `SELECT` clause with its scope; a subquery is handed back
-/// to the analyzer so its names resolve against its own `FROM`.
 struct Walker<'x, 'a> {
     analyzer: &'x Analyzer<'a>,
     scope: &'x Scope,
     out: &'x mut Hints,
-    /// Subqueries entered; expressions inside one belong to its own walk.
     depth: usize,
 }
 
@@ -1152,437 +1191,7 @@ impl Visitor for Walker<'_, '_> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
-    use crate::analyzer::load_schema;
-
-    const SCHEMA: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, \
-                          age INTEGER, born DATE, tags TEXT[], uid UUID NOT NULL);
-                          CREATE TABLE orders (id INT, user_id INT, total NUMERIC(10, 2));";
-
-    /// The schema without the PostgreSQL-only types, for the other dialects.
-    fn schema_for(dialect: &str) -> String {
-        match dialect {
-            "postgres" => SCHEMA.to_string(),
-            _ => SCHEMA.replace(", tags TEXT[]", "").replace("UUID", "TEXT"),
-        }
-    }
-
-    /// `"index:name:type"`, with `!` for non-null and `?` for nullable.
-    fn params(sql: &str, dialect: &str) -> Vec<String> {
-        let schema = load_schema(&schema_for(dialect), dialect);
-        analyze_params(sql, dialect, Some(&schema))
-            .unwrap_or_else(|| panic!("{sql} does not parse"))
-            .iter()
-            .map(|p| {
-                let mark = match p.nullability {
-                    Nullability::NonNull => "!",
-                    Nullability::Nullable => "?",
-                    Nullability::Unknown => "",
-                };
-                format!("{}{mark}", p.python_type.as_deref().unwrap_or("-"))
-            })
-            .collect()
-    }
-
-    fn pg(sql: &str) -> Vec<String> {
-        params(sql, "postgres")
-    }
-
-    #[test]
-    fn comparisons() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = %s AND name <> %s"),
-            ["int", "str"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE %s < age"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users u WHERE u.born >= $1"),
-            ["datetime.date"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id BETWEEN %s AND %s"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE name LIKE %s"), ["str"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = %s OR id = %s"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE 1 = %s"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE %s = ANY(ARRAY['a', 'b'])"),
-            ["str"]
-        );
-    }
-
-    #[test]
-    fn named_parameters_are_shared() {
-        let schema = load_schema(SCHEMA, "postgres");
-        let found = analyze_params(
-            "SELECT 1 FROM users WHERE id = %(id)s OR age > %(id)s OR name = %(n)s",
-            "postgres",
-            Some(&schema),
-        )
-        .unwrap();
-        let summary: Vec<_> = found
-            .iter()
-            .map(|p| (p.index, p.name.as_deref(), p.python_type.as_deref()))
-            .collect();
-        assert_eq!(
-            summary,
-            [(1, Some("id"), Some("int")), (2, Some("n"), Some("str"))]
-        );
-    }
-
-    #[test]
-    fn lists_and_arrays() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id IN (%s, %s)"),
-            ["int", "int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users WHERE name IN (%s, 'a')"), ["str"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ANY(%s)"), ["list[int]"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ANY($1)"), ["list[int]"]);
-        assert_eq!(pg("SELECT 1 FROM users WHERE %s = ANY(tags)"), ["str"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id IN (SELECT user_id FROM orders WHERE total > %s)"),
-            ["decimal.Decimal"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM orders WHERE user_id IN (SELECT id FROM users WHERE name = %s)"),
-            ["str"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM orders WHERE %s IN (SELECT id FROM users)"),
-            ["int"]
-        );
-    }
-
-    #[test]
-    fn inserts_and_updates() {
-        assert_eq!(
-            pg("INSERT INTO users (id, name, age) VALUES (%s, %s, %s)"),
-            ["int!", "str!", "int?"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users VALUES (%s, %s, %s), (%s, %s, %s)"),
-            ["int!", "str!", "int?", "int!", "str!", "int?"]
-        );
-        assert_eq!(
-            pg("UPDATE users SET name = %s, age = %s WHERE id = %s"),
-            ["str!", "int?", "int"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET name = %s WHERE users.age > %s"),
-            ["int!", "str!", "str!", "int"]
-        );
-        assert_eq!(pg("DELETE FROM users WHERE id = %s LIMIT 1"), ["int"]);
-        assert_eq!(
-            params("INSERT INTO users (id, name) VALUES (?, ?)", "sqlite"),
-            ["int!", "str!"]
-        );
-        assert_eq!(
-            pg("INSERT INTO users (id, name) SELECT id, %s FROM users WHERE age = %s"),
-            ["str!", "int"]
-        );
-    }
-
-    #[test]
-    fn casts_limits_and_functions() {
-        assert_eq!(
-            pg("SELECT %s::int, CAST(%s AS date), %s::text[]"),
-            ["int", "datetime.date", "list[str]"]
-        );
-        assert_eq!(pg("SELECT 1 FROM users LIMIT %s OFFSET %s"), ["int", "int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users OFFSET $1 ROWS FETCH FIRST $2 ROWS ONLY"),
-            ["int", "int"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE lower(name) = lower(%s)"),
-            ["str",]
-        );
-        assert_eq!(pg("SELECT lpad(name, %s, %s) FROM users"), ["int", "str"]);
-        assert_eq!(pg("SELECT coalesce(age, %s) FROM users"), ["int"]);
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE name = %s::text AND age = %s"),
-            ["str", "int"]
-        );
-        assert_eq!(pg("SELECT %s, %s"), ["-", "-"]);
-    }
-
-    #[test]
-    fn scopes() {
-        assert_eq!(
-            pg("SELECT 1 FROM users u JOIN orders o ON o.user_id = u.id AND o.total > %s WHERE u.name = %s"),
-            ["decimal.Decimal", "str"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND u.age > %s)"),
-            ["int"]
-        );
-        assert_eq!(
-            pg("WITH t AS (SELECT id AS k FROM users WHERE name = %s) SELECT 1 FROM t WHERE k = %s"),
-            ["str", "int"]
-        );
-        assert_eq!(
-            pg("SELECT 1 FROM (SELECT age AS a FROM users) s WHERE s.a = %s"),
-            ["int"]
-        );
-        assert_eq!(pg("SELECT 1 FROM nosuch WHERE x = %s"), ["-"]);
-        assert_eq!(
-            pg("SELECT 1 UNION SELECT id FROM users WHERE name = %s"),
-            ["str"]
-        );
-    }
-
-    #[test]
-    fn spellings() {
-        assert_eq!(
-            pg("SELECT 1 FROM users WHERE id = $2 AND name = $1"),
-            ["str", "int"]
-        );
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = ?1", "sqlite"),
-            ["int"]
-        );
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = :id AND name = :n", "sqlite"),
-            ["int", "str"]
-        );
-        assert_eq!(params("SELECT 1 FROM users WHERE id = ?", "mysql"), ["int"]);
-        assert_eq!(
-            params("SELECT 1 FROM users WHERE id = %s", "mysql"),
-            ["int"]
-        );
-        // `?` is a JSONB operator in PostgreSQL unless the query doesn't parse with it.
-        assert_eq!(pg("SELECT 1 FROM users WHERE id = ?"), ["int"]);
-        assert_eq!(
-            pg("SELECT '[]'::jsonb ? 'a' FROM users WHERE id = %s"),
-            ["int"]
-        );
-    }
-
-    #[test]
-    fn no_parameters_and_unparsed() {
-        assert!(pg("SELECT 1").is_empty());
-        let schema = load_schema(SCHEMA, "postgres");
-        assert_eq!(
-            analyze_params("SELEC 1 %s", "postgres", Some(&schema)),
-            None
-        );
-    }
-
-    #[test]
-    fn placeholder_numbers_past_max_params_are_not_parameters() {
-        assert_eq!(
-            params("SELECT ?65535 = id FROM users", "sqlite").len(),
-            65535
-        );
-        assert!(params("SELECT ?99999999999 = id FROM users", "sqlite").is_empty());
-        assert!(pg("SELECT $65536").is_empty());
-    }
-
-    /// Statements and expressions whose placeholders only some code reads.
-    #[test]
-    fn rarer_shapes() {
-        const MORE: &str = "CREATE TABLE things (x mytype, ip INET);
-            CREATE FUNCTION f(x mytype, y INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';";
-        let found = |dialect: &str, sql: &str| -> Vec<String> {
-            let schema = load_schema(&format!("{}{MORE}", schema_for(dialect)), dialect);
-            analyze_params(sql, dialect, Some(&schema))
-                .unwrap()
-                .iter()
-                .map(|p| {
-                    let mark = match p.nullability {
-                        Nullability::NonNull => "!",
-                        Nullability::Nullable => "?",
-                        Nullability::Unknown => "",
-                    };
-                    format!("{}{mark}", p.python_type.as_deref().unwrap_or("-"))
-                })
-                .collect()
-        };
-        let inet = "ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface";
-        for (dialect, sql, expected) in [
-            (
-                "postgres",
-                "UPDATE things SET x = %s + INTERVAL '1 day'",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "UPDATE users SET age = %s + INTERVAL '1 day'",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "SELECT 1 FROM users WHERE born = $1 AND born < $1 + INTERVAL '1 day'",
-                vec!["datetime.date"],
-            ),
-            (
-                "postgres",
-                "UPDATE users SET name = $1, age = $1",
-                vec!["str!"],
-            ),
-            (
-                "mysql",
-                "UPDATE (SELECT * FROM users) u SET u.name = %s",
-                vec!["-"],
-            ),
-            ("postgres", "SET search_path = %s", vec!["-"]),
-            ("postgres", "SELECT 1 FROM nope WHERE a = %s", vec!["-"]),
-            (
-                "mysql",
-                "SELECT 1 FROM users LIMIT %s, %s",
-                vec!["int", "int"],
-            ),
-            (
-                "postgres",
-                "(SELECT 1 FROM users WHERE id = %s)",
-                vec!["int"],
-            ),
-            ("postgres", "TABLE users", vec![]),
-            (
-                "postgres",
-                "SELECT * FROM generate_series(1, stop => %s)",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users (id) VALUES (%s, %s)",
-                vec!["int!", "-"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users SELECT *, %s FROM users",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users (id) SELECT %s, %s",
-                vec!["int!", "-"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users (id) SELECT 1 UNION SELECT %s",
-                vec!["int!"],
-            ),
-            ("postgres", "INSERT INTO users DEFAULT VALUES", vec![]),
-            ("mysql", "INSERT INTO users SET name = %s", vec!["str!"]),
-            (
-                "mysql",
-                "INSERT INTO users (id) VALUES (1) ON DUPLICATE KEY UPDATE name = %s",
-                vec!["str!"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET name = %s",
-                vec!["str!"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users (id) VALUES (1) ON CONFLICT DO NOTHING",
-                vec![],
-            ),
-            (
-                "postgres",
-                "UPDATE users SET (name, age) = (%s, %s)",
-                vec!["str!", "int?"],
-            ),
-            (
-                "postgres",
-                "UPDATE users SET (name, age) = f(%s)",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "INSERT INTO users (id) SELECT %s UNION TABLE users",
-                vec!["int!"],
-            ),
-            // Only PostgreSQL and MySQL queries read `TABLE name` as `SELECT * FROM name`.
-            (
-                "sqlite",
-                "INSERT INTO users (id) SELECT ? UNION TABLE users",
-                vec!["int!"],
-            ),
-            (
-                "postgres",
-                "UPDATE users SET nope = %s + INTERVAL '1 day'",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "SELECT tags || %s FROM users",
-                vec!["list[str]"],
-            ),
-            (
-                "postgres",
-                "SELECT ip <<= %s, ip >>= %s, ip << %s FROM things",
-                vec![inet, inet, inet],
-            ),
-            (
-                "postgres",
-                "SELECT 1 FROM users WHERE id = SOME(%s)",
-                vec!["list[int]"],
-            ),
-            (
-                "mysql",
-                "SELECT 1 FROM users WHERE id = ANY(%s)",
-                vec!["list[int]"],
-            ),
-            (
-                "sqlite",
-                "SELECT 1 FROM users WHERE id = ANY(%s)",
-                vec!["list[int]"],
-            ),
-            (
-                "postgres",
-                "SELECT 1 FROM users WHERE %s = ANY(name)",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "SELECT born AT TIME ZONE 'UTC' FROM users",
-                vec![],
-            ),
-            (
-                "postgres",
-                "SELECT CASE age WHEN %s THEN 1 END FROM users",
-                vec!["int"],
-            ),
-            (
-                "postgres",
-                "SELECT 1 FROM users WHERE %s IN (SELECT id, name FROM users)",
-                vec!["-"],
-            ),
-            (
-                "postgres",
-                "SELECT 1 FROM users WHERE %s IN (SELECT x FROM things)",
-                vec!["-"],
-            ),
-            ("postgres", "SELECT %s::unknowntype", vec!["-"]),
-            (
-                "postgres",
-                "SELECT SUBSTRING(%s FROM 1 FOR %s)",
-                vec!["str", "int"],
-            ),
-            (
-                "postgres",
-                "SELECT generate_series(%s::date, %s::date, %s)",
-                vec!["datetime.date", "datetime.date", "datetime.timedelta"],
-            ),
-            ("postgres", "SELECT generate_series(1, 10, %s)", vec!["int"]),
-            (
-                "postgres",
-                "SELECT generate_series(%s::timestamp, %s::timestamp, '1 day')",
-                vec!["datetime.datetime", "datetime.datetime"],
-            ),
-            ("postgres", "SELECT f(%s, %s)", vec!["-", "int"]),
-        ] {
-            assert_eq!(found(dialect, sql), expected, "{sql}");
-        }
-    }
+    use super::super::api::{analyze_params, PARSED};
 
     fn parses(f: impl FnOnce()) -> usize {
         PARSED.with(|count| count.set(0));
@@ -1607,20 +1216,53 @@ mod tests {
     }
 
     #[test]
-    fn a_rewritten_query_is_parsed_for_its_parameters() {
-        for (dialect, sql) in [
-            ("postgres", "SELECT %s::int"),
-            ("postgres", "SELECT %(name)s::int"),
-            ("postgres", "SELECT :name"),
-            ("postgres", "SELECT data ? 'a' FROM t WHERE x = ?"),
-            ("mysql", "SELECT ?"),
-            ("sqlite", "SELECT ?"),
-            ("sqlite", "SELECT :name"),
-            ("sqlite", "SELECT @name"),
+    fn a_rewritten_query_shares_the_tree_when_it_can() {
+        for (dialect, sql, reparses) in [
+            ("postgres", "SELECT %s::int", 0),
+            ("postgres", "--sql\nSELECT %(name)s::int, %s, %(name)s", 0),
+            (
+                "postgres",
+                "SELECT * FROM t WHERE a = %(a)s AND b IN (%s, %s) LIMIT %s",
+                0,
+            ),
+            (
+                "postgres",
+                "INSERT INTO t (a, b) VALUES (%s, %s), (%s, %s)",
+                0,
+            ),
+            ("postgres", "SELECT :name::int, :name", 0),
+            (
+                "postgres",
+                "SELECT '%s', %s FROM t FOR NO KEY UPDATE OF t, u",
+                0,
+            ),
+            ("postgres", "SELECT data ? 'a', %s FROM t", 0),
+            ("postgres", "SELECT 5 %% 2, %s", 1),
+            ("postgres", "SELECT $$%s$$, %s", 1),
+            ("postgres", "SELECT 1 WHERE id = %sabc", 1),
+            ("mysql", "SELECT ?, ?", 0),
+            ("mysql", "SELECT %s,\n %(a)s", 0),
+            ("sqlite", "SELECT ?2, ?", 0),
+            ("sqlite", "SELECT ?, %s", 0),
+            ("sqlite", "SELECT :name, @name", 0),
+            ("sqlite", "SELECT 'é', ? || 'ü', ?", 0),
         ] {
             let parsed = crate::analyzer::parse(sql, dialect);
-            let count = parses(|| drop(parsed.params(sql, None)));
-            assert!(count >= 1, "{dialect}: {sql}");
+            let mut shared = None;
+            assert_eq!(
+                parses(|| shared = parsed.params(sql, None)),
+                reparses,
+                "{dialect}: {sql}"
+            );
+            assert_eq!(
+                shared,
+                analyze_params(sql, dialect, None),
+                "{dialect}: {sql}"
+            );
+            assert!(
+                shared.is_some_and(|params| !params.is_empty()),
+                "{dialect}: {sql}"
+            );
         }
     }
 
@@ -1638,81 +1280,5 @@ mod tests {
             parses(|| drop(analyze_params("SELEC ?", "postgres", None))),
             2
         );
-    }
-
-    #[test]
-    fn parsed_params_equal_analyze_params() {
-        const QUERIES: &[&str] = &[
-            "",
-            "SELEC 1 %s",
-            "SELECT 1",
-            "SELECT $1",
-            "SELECT $2::int, $1",
-            "SELECT %s::int",
-            "SELECT %(a)s, %(b)s, %(a)s",
-            "SELECT * FROM users WHERE id = %s",
-            "SELECT * FROM users WHERE id = $1 AND name = $2",
-            "SELECT * FROM users WHERE name = :name AND age > @age",
-            "SELECT * FROM users WHERE id = ?",
-            "SELECT * FROM users WHERE id IN (%s, %s)",
-            "SELECT * FROM users WHERE tags @> %s",
-            "SELECT * FROM users WHERE data ? 'a'",
-            "SELECT * FROM users WHERE data ? 'a' AND id = ?",
-            "SELECT * FROM users LIMIT %s OFFSET %s",
-            "SELECT * FROM users WHERE born + INTERVAL '1 day' > %s",
-            "SELECT %s + INTERVAL '1 day'",
-            "SELECT SUBSTRING(%s FROM 1 FOR %s)",
-            "SELECT generate_series(1, 10, %s)",
-            "SELECT f(%s, %s)",
-            "SELECT 1 FROM users WHERE %s IN (SELECT x FROM things)",
-            "INSERT INTO users (id, name) VALUES (%s, %s)",
-            "INSERT INTO users (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = $3",
-            "UPDATE users SET name = %s WHERE id = %s",
-            "UPDATE users SET name = :n WHERE id = :i",
-            "DELETE FROM users WHERE id = %s LIMIT 1",
-            "WITH c AS (SELECT id FROM users WHERE id = %s) SELECT * FROM c",
-            "SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id WHERE o.total > %s",
-            "CREATE TABLE t (a INT)",
-        ];
-        for dialect in ["postgres", "mysql", "sqlite"] {
-            let schema = load_schema(&schema_for(dialect), dialect);
-            for sql in QUERIES {
-                let parsed = crate::analyzer::parse(sql, dialect);
-                for schema in [None, Some(&*schema)] {
-                    assert_eq!(
-                        parsed.params(sql, schema),
-                        analyze_params(sql, dialect, schema),
-                        "{dialect}: {sql}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn parsed_params_follow_the_database_a_query_names() {
-        use crate::analyzer::{route, Databases};
-        let other = load_schema("CREATE TABLE events (n INTEGER NOT NULL)", "sqlite");
-        let schema = SchemaData::with_databases(
-            load_schema(&schema_for("postgres"), "postgres"),
-            Databases {
-                name: "default".to_string(),
-                absent: false,
-                others: vec![("other".to_string(), "sqlite", Some(other))],
-            },
-        );
-        let schema = schema.as_deref();
-        for sql in [
-            "-- sqlty: db=other\nSELECT n FROM events WHERE n = ?",
-            "-- sqlty: db=other\nSELECT $1::int",
-            "-- sqlty: db=missing\nSELECT id FROM users WHERE id = %s",
-        ] {
-            let (routed, routed_schema) = route(sql, "postgres", schema);
-            assert_eq!(
-                crate::analyzer::parse(sql, routed).params(sql, routed_schema),
-                analyze_params(sql, "postgres", schema),
-                "{sql}"
-            );
-        }
     }
 }

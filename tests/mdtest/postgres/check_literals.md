@@ -2,7 +2,8 @@
 
 A column limited by `CHECK (col IN (...))`, `CHECK (col = 'a' OR col = 'b')` or
 `CHECK (col = ANY (ARRAY[...]))` is a `typing.Literal` of the listed values when it is a
-text or integer column. So is a column of a domain with such a `CHECK (VALUE IN (...))`.
+text or integer column, or a `CHAR(n)` column whose values are all `n` characters long.
+So is a column of a domain with such a `CHECK (VALUE IN (...))`.
 The SQL type stays the column's own. A `CHECK` that is not a plain list of constants
 gives no values, and neither does a list of more than 32.
 
@@ -32,6 +33,13 @@ SELECT status, priority, channel, note FROM orders
 -- columns: priority: typing.Literal[1, 2, 3] | None (INT)
 -- columns: channel: typing.Literal['web', 'app'] | None (VARCHAR(10))
 -- columns: note: str | None (TEXT)
+```
+
+The rewrite writes the literals into the row type.
+
+```python
+q = "--sql\nSELECT status, priority, note FROM orders"
+# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid', 'refunded'], typing.Literal[1, 2, 3] | None, str | None]]("--sql\nSELECT status, priority, note FROM orders")
 ```
 
 ## ANY (ARRAY[...]), with the casts pg_dump writes
@@ -137,6 +145,29 @@ SELECT code, n, s FROM t
 -- columns: s: str | None (TEXT)
 ```
 
+## CHAR(n) values as long as n
+
+A `CHAR(n)` value of `n` characters comes back as it was written, so a flag column is a
+`Literal` of its values. `CHARACTER` without a length is `CHAR(1)`.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE person (
+    id INTEGER PRIMARY KEY,
+    has_pets CHAR(1) NOT NULL CHECK (has_pets IN ('Y', 'N')),
+    grade CHARACTER CHECK (grade = 'A' OR grade = 'B'),
+    code CHAR(2) CHECK (code IN ('ab', 'c'))
+);
+```
+
+```sql
+SELECT has_pets, grade, code FROM person
+-- columns: has_pets: typing.Literal['Y', 'N'] (CHAR(1))
+-- columns: grade: typing.Literal['A', 'B'] | None (CHAR)
+-- columns: code: str | None (CHAR(2))
+```
+
 ## More than 32 values
 
 `schema.sql`:
@@ -229,20 +260,123 @@ SELECT a, b, d, e FROM t
 
 ## DROP CONSTRAINT
 
-Constraints are not followed by name, so dropping one forgets the values of the table's
-columns.
+A constraint is followed by its name: the one written after `CONSTRAINT`, or the one
+PostgreSQL gives it, `<table>_<column>_check` for a `CHECK` that reads one column and
+`<table>_check` otherwise, with `1`, `2`, ... after a name already taken. Dropping it forgets
+its values and keeps the others'.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    id INTEGER PRIMARY KEY,
+    c TEXT CHECK (c IN ('x', 'y')) CHECK (c IN ('y', 'z')),
+    e TEXT CHECK (e IN ('z')),
+    f TEXT CONSTRAINT f_values CHECK (f IN ('a')),
+    g TEXT CHECK (g IN ('b')),
+    h TEXT UNIQUE,
+    CHECK (id > 0 OR c = 'y')
+);
+ALTER TABLE t ADD CHECK (g IN ('b', 'c'));
+ALTER TABLE t DROP CONSTRAINT t_c_check1;
+ALTER TABLE t DROP CONSTRAINT f_values;
+ALTER TABLE t DROP CONSTRAINT t_g_check;
+ALTER TABLE t DROP CONSTRAINT t_check;
+ALTER TABLE t DROP CONSTRAINT t_h_key;
+```
+
+```sql
+SELECT c, e, f, g FROM t
+-- columns: c: typing.Literal['x', 'y'] | None (TEXT)
+-- columns: e: typing.Literal['z'] | None (TEXT)
+-- columns: f: str | None (TEXT)
+-- columns: g: typing.Literal['b', 'c'] | None (TEXT)
+```
+
+### When the name is not known
+
+A constraint dropped where sqlty cannot tell the names, as after a column changed, still
+forgets the values of every column.
 
 `schema.sql`:
 
 ```sql
 CREATE TABLE t (id INTEGER PRIMARY KEY, c TEXT CHECK (c IN ('x')), e TEXT CHECK (e IN ('z')));
+ALTER TABLE t ADD COLUMN d TEXT;
 ALTER TABLE t DROP CONSTRAINT t_c_check;
 ```
 
 ```sql
 SELECT c, e FROM t
+-- columns: c: None (None)
+-- columns: e: None (None)
+```
+
+So does one on a table that inherits its columns, one after a `CHECK ... NOT VALID`, which
+also takes a name, one after a `CHECK` written before a column, which PostgreSQL names in
+the order written, and one on a table with a name longer than PostgreSQL's 63 bytes, which
+PostgreSQL shortens.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE parent (id INTEGER PRIMARY KEY);
+CREATE TABLE child (c TEXT CHECK (c IN ('x')), e TEXT CHECK (e IN ('z'))) INHERITS (parent);
+ALTER TABLE child DROP CONSTRAINT child_c_check;
+CREATE TABLE n (c TEXT CHECK (c IN ('x')), e TEXT CHECK (e IN ('z')));
+ALTER TABLE n ADD CHECK (c <> 'y') NOT VALID;
+ALTER TABLE n DROP CONSTRAINT n_c_check;
+CREATE TABLE o (CHECK (c IN ('x', 'y')), c TEXT CHECK (c IN ('y')), e TEXT CHECK (e IN ('z')));
+ALTER TABLE o DROP CONSTRAINT o_c_check;
+CREATE TABLE a_table_whose_name_is_long (
+    a_column_whose_name_is_long_too_and_more TEXT CHECK (a_column_whose_name_is_long_too_and_more IN ('x')),
+    e TEXT CHECK (e IN ('z'))
+);
+ALTER TABLE a_table_whose_name_is_long DROP CONSTRAINT a_table_whose_name_is_long_e_check;
+```
+
+```sql
+SELECT c, e FROM child
 -- columns: c: str | None (TEXT)
 -- columns: e: str | None (TEXT)
+
+SELECT c, e FROM n
+-- columns: c: str | None (TEXT)
+-- columns: e: str | None (TEXT)
+
+SELECT c, e FROM o
+-- columns: c: str | None (TEXT)
+-- columns: e: str | None (TEXT)
+
+SELECT a_column_whose_name_is_long_too_and_more AS c, e FROM a_table_whose_name_is_long
+-- columns: c: str | None (TEXT)
+-- columns: e: str | None (TEXT)
+```
+
+### MySQL
+
+MySQL names a `CHECK` `<table>_chk_<n>`; its values are not tracked, and a dropped one
+still forgets the table's non-null groups.
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    id INT PRIMARY KEY, kind VARCHAR(4) NOT NULL, a INT, b INT,
+    CHECK ((kind = 'a' AND a IS NOT NULL) OR (kind = 'b' AND b IS NOT NULL))
+);
+ALTER TABLE t DROP CONSTRAINT t_chk_1;
+```
+
+```sql
+SELECT a FROM t WHERE kind = 'a'
+-- columns: a: int | None (INT)
 ```
 
 ## ALTER DOMAIN
@@ -275,9 +409,7 @@ CREATE VIEW order_status AS SELECT id, status, 'order' AS kind FROM orders;
 SELECT status, kind FROM order_status
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 -- columns: kind: typing.Literal['order'] (None)
-```
 
-```sql
 WITH o AS (SELECT status FROM orders) SELECT status FROM (SELECT status FROM o) t
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
 ```
@@ -294,40 +426,28 @@ CREATE TABLE refunds (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK (status
 ```sql
 SELECT status FROM orders UNION SELECT status FROM refunds
 -- columns: status: typing.Literal['pending', 'paid', 'refunded'] (TEXT)
-```
 
-A constant joins the values; a column of unknown values widens them.
-
-```sql
+-- A constant joins the values; a column of unknown values widens them.
 SELECT status FROM orders UNION ALL SELECT 'cancelled'
 -- columns: status: typing.Literal['pending', 'paid', 'cancelled'] (TEXT)
-```
 
-```sql
 SELECT status FROM orders UNION ALL SELECT name::TEXT FROM (SELECT 'x' AS name) t
 -- columns: status: str (TEXT)
-```
 
-```sql
 SELECT COALESCE(status, 'none') AS a, CASE WHEN id > 1 THEN status ELSE 'first' END AS b,
        CASE WHEN id > 1 THEN status ELSE name END AS c
 FROM (SELECT o.id, o.status, 'n'::TEXT AS name FROM orders o) t
 -- columns: a: typing.Literal['pending', 'paid', 'none'] (TEXT)
 -- columns: b: typing.Literal['pending', 'paid', 'first'] (TEXT)
 -- columns: c: str (TEXT)
-```
 
-A function of the column gives the plain type.
-
-```sql
+-- A function of the column gives the plain type.
 SELECT upper(status) AS up, status || '!' AS bang, lower(status)::TEXT AS low
 FROM orders
 -- columns: up: str (TEXT)
 -- columns: bang: str (TEXT)
 -- columns: low: str (TEXT)
-```
 
-```sql
 SELECT MAX(status) AS biggest FROM orders
 -- columns: biggest: typing.Literal['pending', 'paid'] | None (TEXT)
 ```
@@ -347,30 +467,10 @@ CREATE TABLE people (id INTEGER PRIMARY KEY, mood mood NOT NULL, other mood);
 ```sql
 SELECT mood FROM people UNION SELECT other FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] | None (MOOD)
-```
 
-```sql
 SELECT mood, CASE WHEN id > 1 THEN mood ELSE 'sad' END AS m FROM people
 -- columns: mood: typing.Literal['sad', 'ok', 'happy'] (MOOD)
 -- columns: m: typing.Literal['sad', 'ok', 'happy'] (MOOD)
-```
-
-## Rewrite
-
-```python
-q = "--sql\nSELECT status, priority, note FROM orders"
-# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid', 'refunded'], typing.Literal[1, 2, 3] | None, str | None]]("--sql\nSELECT status, priority, note FROM orders")
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'refunded')),
-    priority INTEGER CHECK (priority IN (1, 2, 3)),
-    note TEXT
-);
 ```
 
 ## Collations and citext
@@ -442,9 +542,7 @@ SELECT s, m, kind FROM v
 -- columns: s: str | None (TEXT)
 -- columns: m: typing.Literal['sad', 'ok'] | None (MOOD)
 -- columns: kind: typing.Literal['k'] (None)
-```
 
-```sql
 SELECT s FROM w
 -- columns: s: str | None (TEXT)
 ```

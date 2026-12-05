@@ -1,5 +1,3 @@
-//! One check at a time, the newest buffer first.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -7,8 +5,11 @@ use std::sync::mpsc::Receiver;
 use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
-use crate::text::{diff, LineIndex};
-use crate::{actions, highlight, Job, Settings, Shared, Workspace, FORMAT, REWRITE, STRIP};
+use crate::editor::{diff, LineIndex};
+use crate::highlight;
+use crate::model::Workspace;
+use crate::requests::{FORMAT, REWRITE, STRIP};
+use crate::session::{Job, Settings, Shared};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
@@ -27,7 +28,6 @@ pub(crate) fn work<W, F>(
         loaded: HashMap::new(),
     };
     while let Ok(first) = queue.recv() {
-        // Jobs that arrived during the last check: the last edit of a buffer is checked once.
         let mut checks: Vec<Uri> = Vec::new();
         for job in std::iter::once(first).chain(queue.try_iter()) {
             match job {
@@ -47,8 +47,21 @@ pub(crate) fn work<W, F>(
             }
         }
         for uri in checks.into_iter().rev() {
-            check(&mut workspaces, shared, uri);
+            let version = shared.documents().get(&uri).map(|d| d.version);
+            check(&mut workspaces, shared, uri.clone());
+            answer_waiting(shared, &uri, version);
         }
+    }
+}
+
+fn answer_waiting(shared: &Shared, uri: &Uri, checked: Option<i32>) {
+    let waiting = shared
+        .documents()
+        .get_mut(uri)
+        .filter(|d| Some(d.version) == checked)
+        .and_then(|d| d.waiting.take());
+    for request in waiting.into_iter().flatten() {
+        shared.read(request);
     }
 }
 
@@ -56,7 +69,6 @@ struct Workspaces<'a, W, F> {
     open: F,
     roots: &'a [PathBuf],
     settings: &'a Settings,
-    /// By project root; an error is shown once, when the root is first loaded.
     loaded: HashMap<PathBuf, Result<W, String>>,
 }
 
@@ -79,7 +91,6 @@ where
         self.loaded.get_mut(&root)?.as_mut().ok()
     }
 
-    /// Open the workspace of `root` and publish what it finds in files that are not open.
     fn load(&mut self, root: PathBuf, shared: &Shared) {
         let mut loaded = (self.open)(&root, self.settings);
         match &mut loaded {
@@ -89,12 +100,17 @@ where
         self.loaded.insert(root, loaded);
     }
 
-    /// Open every loaded workspace again: its settings or schema changed.
     fn reload(&mut self, shared: &Shared) {
-        let roots: Vec<PathBuf> = self.loaded.drain().map(|(root, _)| root).collect();
         let stale: Vec<Uri> = shared.background().drain().map(|(uri, _)| uri).collect();
+        let roots: Vec<PathBuf> = self.loaded.keys().cloned().collect();
         for root in roots {
-            self.load(root, shared);
+            let kept = (self.loaded.get_mut(&root))
+                .and_then(|loaded| loaded.as_mut().ok())
+                .is_some_and(Workspace::changed);
+            match self.loaded.get_mut(&root) {
+                Some(Ok(workspace)) if kept => publish_breaking(workspace, shared),
+                _ => self.load(root, shared),
+            }
         }
         for uri in stale {
             let current = shared.background().contains_key(&uri);
@@ -105,8 +121,6 @@ where
     }
 }
 
-/// Publish [`Workspace::breaking`] for the files that are not open; an open file's checks
-/// include its own.
 fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
     let found = match workspace.breaking() {
         Ok(found) => found,
@@ -125,7 +139,7 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
         let index = LineIndex::new(&text, &shared.encoding);
         let published: Vec<_> = diagnostics
             .iter()
-            .map(|d| actions::diagnostic(d, &index))
+            .map(|d| crate::editor::diagnostic(d, &uri, &index))
             .collect();
         shared.background().insert(uri.clone(), published.clone());
         if !shared.documents().contains_key(&uri) {
@@ -139,25 +153,32 @@ where
     W: Workspace,
     F: FnMut(&Path, &Settings) -> Result<W, String>,
 {
-    let Some((text, version, python)) = shared
+    let Some((text, version, language)) = shared
         .documents()
         .get(&uri)
-        .map(|d| (d.text.clone(), d.version, d.python))
+        .map(|d| (d.text.clone(), d.version, d.language.clone()))
     else {
         return;
     };
     let Some(path) = crate::uri::to_path(&uri) else {
         return;
     };
-    let enabled = python && (workspaces.settings.completion || workspaces.settings.highlighting);
+    let settings = &workspaces.settings;
+    let enabled = settings.definition
+        || (language != "sql" && settings.completion)
+        || settings.highlights(&language);
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };
-    let diagnostics = match workspace.check(&path, &text) {
-        Ok(diagnostics) => diagnostics,
-        Err(message) => {
-            shared.log(format!("sqlty: checking {}: {message}", path.display()));
-            return;
+    let diagnostics = if crate::session::SCRIPTS.contains(&language.as_str()) {
+        Vec::new()
+    } else {
+        match workspace.check(&path, &text) {
+            Ok(diagnostics) => diagnostics,
+            Err(message) => {
+                shared.log(format!("sqlty: checking {}: {message}", path.display()));
+                return;
+            }
         }
     };
     let completion = enabled.then(|| workspace.completion(&path)).flatten();
@@ -168,12 +189,25 @@ where
     let index = LineIndex::new(&text, &shared.encoding);
     let published = diagnostics
         .iter()
-        .map(|d| actions::diagnostic(d, &index))
+        .map(|d| crate::editor::diagnostic(d, &uri, &index))
         .collect();
     document.diagnostics = Some((version, diagnostics));
-    let before = highlight::reading(document.completion.as_ref(), &text);
+    let schema = |document: &crate::Document| {
+        document
+            .completion
+            .as_ref()
+            .and_then(|(_, context)| context.schema.as_ref().map(std::sync::Arc::as_ptr))
+    };
+    let before = (
+        highlight::reading(document.completion.as_ref(), &text),
+        schema(document),
+    );
     document.completion = completion.map(|context| (text.clone(), context));
-    let unchanged = before == highlight::reading(document.completion.as_ref(), &text);
+    let unchanged = before
+        == (
+            highlight::reading(document.completion.as_ref(), &text),
+            schema(document),
+        );
     drop(documents);
     shared.publish(uri, published, Some(version));
     if !unchanged {
@@ -181,8 +215,6 @@ where
     }
 }
 
-/// The edit of `kind`, [`FIX_ALL`](crate::FIX_ALL), [`FORMAT`], [`REWRITE`] or [`STRIP`], to the
-/// whole buffer; `None` when it changes nothing.
 fn source_action<W, F>(
     workspaces: &mut Workspaces<'_, W, F>,
     shared: &Shared,
@@ -196,7 +228,7 @@ where
     let (text, version) = shared
         .documents()
         .get(uri)
-        .filter(|d| d.python)
+        .filter(|d| d.python())
         .map(|d| (d.text.clone(), d.version))?;
     let path = crate::uri::to_path(uri)?;
     let workspace = workspaces.of(&path, shared)?;
@@ -213,7 +245,11 @@ where
     Some(CodeAction {
         title: title.to_string(),
         kind: Some(CodeActionKind::from(kind)),
-        edit: Some(actions::versioned(uri, version, vec![OneOf::Left(edit)])),
+        edit: Some(crate::editor::versioned(
+            uri,
+            Some(version),
+            vec![OneOf::Left(edit)],
+        )),
         ..CodeAction::default()
     })
 }

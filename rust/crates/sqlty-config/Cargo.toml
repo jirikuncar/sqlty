@@ -1,0 +1,18 @@
+[package]
+name = "sqlty-config"
+version.workspace = true
+edition.workspace = true
+description = "The sqlty configuration table, read and validated without a Python parser"
+license.workspace = true
+repository.workspace = true
+publish = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sqlty-rules.workspace = true
+sqlty-sql.workspace = true
+thiserror.workspace = true
+toml.workspace = true

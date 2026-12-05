@@ -1,20 +1,12 @@
-"""Each pytest-xdist worker gets its own PostgreSQL database, so tests that reset it
-(``test_pg_describe`` drops every schema) run in parallel."""
-
 from __future__ import annotations
 
-import contextlib
 import os
+from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 WORKER = os.environ.get("PYTEST_XDIST_WORKER")
-
-# Coverage must not depend on what Hypothesis happens to generate.
-with contextlib.suppress(ImportError):
-    from hypothesis import Phase, settings
-
-    settings.register_profile("coverage", phases=[Phase.explicit])
 
 
 def _worker_database(dsn: str, *, create: bool) -> str:
@@ -41,3 +33,20 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_unconfigure(config: pytest.Config) -> None:
     if WORKER and (dsn := os.environ.get("SQLTY_PG_SERVER_DSN")):
         _worker_database(dsn, create=False)
+
+
+@pytest.fixture(scope="session")
+def mysql_connect_args() -> dict[str, Any]:
+    dsn = os.environ.get("SQLTY_MYSQL_DSN")
+    if not dsn:
+        pytest.skip("SQLTY_MYSQL_DSN not set")
+    url = urlparse(dsn)
+    return {
+        "host": url.hostname or "localhost",
+        "port": url.port or 3306,
+        "user": url.username or "root",
+        "password": url.password or "",
+        "database": url.path.lstrip("/"),
+        "autocommit": True,
+        **{key: values[0] for key, values in parse_qs(url.query).items()},
+    }

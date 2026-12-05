@@ -1,15 +1,14 @@
-"""Row type fields naming types imported from other checked modules (#160)."""
-
 from __future__ import annotations
 
 import ast
 import contextlib
 import sys
+from collections import Counter
 
 import pytest
 
-from sqlty._cli import main
 from sqlty.core import HelperIndex, ParsedSource, Settings, check_source
+from tests._core_views import main
 
 SCHEMA = """\
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL);
@@ -179,9 +178,6 @@ def test_without_index_unresolved_names_are_not_reported():
 
 
 def test_cross_module_resolution_parses_each_module_once(project, capsys, monkeypatch):
-    import ast
-    from collections import Counter
-
     parses: Counter[str] = Counter()
     real = ast.parse
 

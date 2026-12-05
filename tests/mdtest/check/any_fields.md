@@ -12,116 +12,91 @@ runtime or read from source (when an import is unavailable).
 dialect = "postgres"
 ```
 
-## NamedTuple fields typed `Any` and `int | Any`
+## Annotation forms
 
-```python
-from typing import Any, NamedTuple
-from sqlty import SQL
-
-class Row(NamedTuple):
-    id: int | Any
-    name: str
-
-class Row2(NamedTuple):
-    id: Any
-    name: str
-
-a = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-b = SQL[Row2]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## `Any` fields without runtime resolution
-
-```python
-import not_installed
-from typing import Any, NamedTuple, Optional, Union
-from sqlty import SQL
-
-class Row(NamedTuple):
-    id: int | Any
-    name: Any
-    score: Optional[Union[str, Any]]
-
-q = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT, score::FLOAT FROM users")
-# error:
-```
-
-## Union containing the column type
+Each accepted column fits its field, whether the annotations are resolved
+or only read from source (an import is unavailable). A union containing the column type
+accepts it, and `int` columns fit `float` fields. `extra_items=Any` accepts any extra column.
+A `bool` field can't hold every `INTEGER` value, and a union without the column type
+does not fit either.
 
 ```python
 from dataclasses import dataclass
+import typing
+import typing as t
+from typing import Annotated, Any, NamedTuple, Optional, Union
+from typing import Any as A
+from typing import TypedDict
 from sqlty import SQL
 
+class Ok(NamedTuple):
+    a: Any
+    b: int | Any
+    c: Optional[Union[str, Any]]
+    d: int | str
+    e: float
+    f: typing.Any
+    g: t.Any
+    h: A
+    i: Annotated[int, "id"]
+
+ok = SQL[Ok]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
+
 @dataclass
-class Row:
+class IdUnion:
     id: int | str
 
-q = SQL[Row]("--sql\nSELECT id::INTEGER FROM users")
-# error:
-```
-
-## `int` columns fit `float` fields
-
-```python
-from dataclasses import dataclass
-from sqlty import SQL
-
 @dataclass
-class Row:
+class Ratio:
     ratio: float
 
-q = SQL[Row]("--sql\nSELECT ratio::INTEGER FROM users")
-# error:
+id_union = SQL[IdUnion]("--sql\nSELECT id::INTEGER FROM users")
+ratio = SQL[Ratio]("--sql\nSELECT ratio::INTEGER FROM users")
+
+class Metrics(TypedDict, extra_items=Any):
+    day: str
+
+metrics = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT, views::INTEGER FROM stats")
+
+class Row(NamedTuple):
+    x: str | bytes
+    y: bool
+
+# error: [column-type-mismatch] "Row.x is str | bytes but query column 'x' infers int"
+# error: [column-type-mismatch] "Row.y is bool but query column 'y' infers int"
+q = SQL[Row]("--sql\nSELECT x::INTEGER, y::INTEGER FROM users")
 ```
 
-## Qualified and aliased `Any` without runtime resolution
+The same fields read from source:
 
 ```python
 import not_installed
 import typing
 import typing as t
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple, Optional, Union
 from typing import Any as A
 from sqlty import SQL
 
-class Row(NamedTuple):
-    id: typing.Any
-    name: t.Any
-    score: A
-    views: Annotated[int, "count"]
+class Ok(NamedTuple):
+    a: Any
+    b: int | Any
+    c: Optional[Union[str, Any]]
+    d: int | str
+    e: float
+    f: typing.Any
+    g: t.Any
+    h: A
+    i: Annotated[int, "id"]
 
-q = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT, score::FLOAT, views::INTEGER FROM users")
-# error:
-```
-
-## Narrower fields mismatch
-
-A `bool` field can't hold every `INTEGER` value.
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
+ok = SQL[Ok]("--sql\nSELECT a::TEXT, b::INTEGER, c::FLOAT, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
 
 class Row(NamedTuple):
-    flag: bool
+    x: str | bytes
+    y: bool
 
-# error: [column-type-mismatch] "Row.flag is bool but query column 'flag' infers int"
-q = SQL[Row]("--sql\nSELECT flag::INTEGER FROM users")
-```
-
-## Narrower fields mismatch without runtime resolution
-
-```python
-import not_installed
-from typing import NamedTuple
-from sqlty import SQL
-
-class Row(NamedTuple):
-    flag: bool
-
-# error: [column-type-mismatch] "Row.flag is bool but query column 'flag' infers int"
-q = SQL[Row]("--sql\nSELECT flag::INTEGER FROM users")
+# error: [column-type-mismatch] "Row.x is str | bytes but query column 'x' infers int"
+# error: [column-type-mismatch] "Row.y is bool but query column 'y' infers int"
+q = SQL[Row]("--sql\nSELECT x::INTEGER, y::INTEGER FROM users")
 ```
 
 ## Union without the column type still mismatches
@@ -136,108 +111,4 @@ class Row(TypedDict):
 
 # error: [column-type-mismatch] "Row.id is str | bytes but query column 'id' infers int"
 q = SQL[Row]("--sql\nSELECT id::INTEGER FROM users")
-```
-
-## `extra_items=Any` accepts any extra column
-
-```python
-from typing import Any, TypedDict
-from sqlty import SQL
-
-class Metrics(TypedDict, extra_items=Any):
-    day: str
-
-q = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT, views::INTEGER FROM stats")
-# error:
-```
-
-## Every annotation form
-
-Each `INTEGER` column fits these fields, whether the annotations are resolved
-at runtime or only read from source.
-
-### Accepted, resolved at runtime
-
-```python
-import typing
-import typing as t
-from typing import Annotated, Any, NamedTuple, Optional, Union
-from typing import Any as A
-from sqlty import SQL
-
-class Row(NamedTuple):
-    a: Any
-    b: int | Any
-    c: Optional[Union[str, Any]]
-    d: int | str
-    e: float
-    f: typing.Any
-    g: t.Any
-    h: A
-    i: Annotated[int, "id"]
-
-q = SQL[Row]("--sql\nSELECT a::INTEGER, b::INTEGER, c::INTEGER, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
-# error:
-```
-
-### Accepted, read from source
-
-```python
-import not_installed
-import typing
-import typing as t
-from typing import Annotated, Any, NamedTuple, Optional, Union
-from typing import Any as A
-from sqlty import SQL
-
-class Row(NamedTuple):
-    a: Any
-    b: int | Any
-    c: Optional[Union[str, Any]]
-    d: int | str
-    e: float
-    f: typing.Any
-    g: t.Any
-    h: A
-    i: Annotated[int, "id"]
-
-q = SQL[Row]("--sql\nSELECT a::INTEGER, b::INTEGER, c::INTEGER, d::INTEGER, e::INTEGER, f::INTEGER, g::INTEGER, h::INTEGER, i::INTEGER FROM users")
-# error:
-```
-
-### Rejected, resolved at runtime
-
-```python
-import typing
-import typing as t
-from typing import Annotated, Any, NamedTuple, Optional, Union
-from typing import Any as A
-from sqlty import SQL
-
-class Row(NamedTuple):
-    x: str | bytes
-    y: bool
-
-# error: [column-type-mismatch] "Row.x is str | bytes but query column 'x' infers int"
-# error: [column-type-mismatch] "Row.y is bool but query column 'y' infers int"
-q = SQL[Row]("--sql\nSELECT x::INTEGER, y::INTEGER FROM users")
-```
-
-### Rejected, read from source
-
-```python
-import not_installed
-import typing
-import typing as t
-from typing import Annotated, Any, NamedTuple, Optional, Union
-from typing import Any as A
-from sqlty import SQL
-
-class Row(NamedTuple):
-    x: str | bytes
-    y: bool
-
-# error: [column-type-mismatch] "Row.x is str | bytes but query column 'x' infers int"
-# error: [column-type-mismatch] "Row.y is bool but query column 'y' infers int"
-q = SQL[Row]("--sql\nSELECT x::INTEGER, y::INTEGER FROM users")
 ```

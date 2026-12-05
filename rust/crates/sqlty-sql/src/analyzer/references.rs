@@ -1,30 +1,23 @@
-//! Column references outside the result columns, those of `WHERE`, `JOIN ... ON` and
-//! the values and conditions of INSERT, UPDATE and DELETE, and those typing a result
-//! column does not need, as in `x IS NULL` or `x::int`. Only whether each name exists
-//! is checked, of columns and of functions: the types of these columns do not reach the
-//! result.
-
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{AccessExpr, Expr, FunctionArg, FunctionArguments, Query, Visit, Visitor};
+use rustc_hash::FxHashSet;
+use sqlparser::ast::{
+    AccessExpr, Assignment, AssignmentTarget, Expr, FunctionArg, FunctionArguments, Query, Visit,
+    Visitor,
+};
 
+use super::context::Analyzer;
 use super::inference::function_rules;
 use super::memo::Reporting;
 use super::names::table_key;
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use crate::diagnostics::Rule;
 
 impl Analyzer<'_> {
-    /// Resolves every column and function `expr` reads in `scope`, recording only
-    /// `unknown-column`, `unknown-table`, `ambiguous-column` and `unknown-function`. A subquery is
-    /// analyzed in its own scope, correlated with `scope`.
     pub(super) fn check_references(&self, expr: &Expr, scope: &Scope) {
         self.check_references_besides(expr, scope, &[]);
     }
 
-    /// [`Analyzer::check_references`] of a column a statement writes, which reads nothing
-    /// deprecated: a target of a multi-table `UPDATE`, or `EXCLUDED`, the row an upsert writes.
     pub(super) fn check_written(&self, expr: &Expr, scope: &Scope) {
         let mark = self.diag.mark();
         self.check_references(expr, scope);
@@ -32,9 +25,32 @@ impl Analyzer<'_> {
             .retain_since(mark, |rule| rule != Rule::DeprecatedColumn);
     }
 
-    /// [`Analyzer::check_references`], reading a bare name among `aliases` as the result
-    /// column it names, as SQLite does in `WHERE` and MySQL in `GROUP BY` and `ORDER BY`.
+    pub(super) fn check_assigned(&self, assignment: &Assignment, scope: &Scope) {
+        let (AssignmentTarget::Tuple(columns), Expr::Subquery(query)) =
+            (&assignment.target, &assignment.value)
+        else {
+            return self.check_references(&assignment.value, scope);
+        };
+        self.check_row_subquery(query, columns.len(), scope);
+        self.check_references_in(
+            &assignment.value,
+            scope,
+            &[],
+            FxHashSet::from_iter([std::ptr::from_ref(query.as_ref())]),
+        );
+    }
+
     pub(super) fn check_references_besides(&self, expr: &Expr, scope: &Scope, aliases: &[&str]) {
+        self.check_references_in(expr, scope, aliases, FxHashSet::default());
+    }
+
+    fn check_references_in(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        aliases: &[&str],
+        rows: FxHashSet<*const Query>,
+    ) {
         if !self.diag.enabled() {
             return;
         }
@@ -44,6 +60,7 @@ impl Analyzer<'_> {
             aliases,
             depth: 0,
             not_columns: Vec::new(),
+            rows,
         };
         let mark = self.diag.mark();
         let _ = expr.visit(&mut visitor);
@@ -57,6 +74,13 @@ impl Analyzer<'_> {
                     | Rule::ForeignKeyMismatch
                     | Rule::EntityMismatch
                     | Rule::DeprecatedColumn
+                    | Rule::TenantScope
+                    | Rule::SetColumnCount
+                    | Rule::PositionOutOfRange
+                    | Rule::ColumnAliasCount
+                    | Rule::RejectedQuery
+                    | Rule::NullableNotIn
+                    | Rule::CrossJoin
             )
         });
     }
@@ -65,13 +89,10 @@ impl Analyzer<'_> {
 struct References<'a, 's> {
     analyzer: &'a Analyzer<'s>,
     scope: &'a Scope,
-    /// Result column aliases a bare name may refer to.
     aliases: &'a [&'a str],
-    /// How many subqueries deep the visit is; only the outermost names are resolved here.
     depth: usize,
-    /// Names that are not columns: named arguments, as in `make_interval(days => 3)`, and
-    /// fields, as in `(p).x`.
     not_columns: Vec<*const Expr>,
+    rows: FxHashSet<*const Query>,
 }
 
 impl Visitor for References<'_, '_> {
@@ -121,7 +142,12 @@ impl Visitor for References<'_, '_> {
         }
         if let (Expr::Function(function), 0) = (expr, self.depth) {
             let analyzer = self.analyzer;
-            let unknown = function_rules(&analyzer.builtin_name(&function.name)).is_empty()
+            let unknown = !function_rules(&analyzer.builtin_name(&function.name))
+                .iter()
+                .any(|rule| {
+                    rule.extension == 0
+                        || rule.available(analyzer.dialect, analyzer.schema.extensions())
+                })
                 && !analyzer.schema.is_empty()
                 && !analyzer
                     .schema
@@ -132,7 +158,6 @@ impl Visitor for References<'_, '_> {
         }
         let column = match expr {
             Expr::Identifier(ident) => {
-                // `DEFAULT` in `VALUES` and `SET` is a keyword, not a column.
                 (ident.quote_style.is_some() || !ident.value.eq_ignore_ascii_case("default"))
                     && !self
                         .aliases
@@ -144,6 +169,13 @@ impl Visitor for References<'_, '_> {
         };
         if self.depth == 0 && column {
             let _ = self.analyzer.expr(expr, self.scope);
+        }
+        if self.depth == 0 {
+            self.analyzer.name_compared_members(expr, self.scope);
+            self.analyzer.check_operator(expr, self.scope);
+            self.analyzer.check_not_in(expr, self.scope);
+            self.analyzer
+                .check_subquery_width(expr, self.scope, &mut self.rows);
         }
         ControlFlow::Continue(())
     }

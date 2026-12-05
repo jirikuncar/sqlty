@@ -27,8 +27,14 @@ the issue it fixes. Flag files that should not be in the diff (build output,
 
 ## 2. Read
 
+For each `Any`, `any` or `cast` the diff adds, try the real type (`object`, `unknown`, a
+`Protocol`, a type parameter) and run the type checkers; report the ones that pass
+(REVIEW.md "No `Any`").
+
 Read each changed function whole, with its callers and the other hosts of the same
-behavior (`sqlty-cli`, `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `editors/vscode`). A diff hides the code it did not touch but should have.
+behavior (`sqlty-cli`, `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty-ffi` and `go/`, `editors/vscode`). A diff hides the code it did not touch but should have.
+Read the same functions at `$base` too: does the change fit their structure or bend it
+(REVIEW.md "Maintainability")?
 
 ## 3. Try to break it
 
@@ -44,7 +50,9 @@ uv run sqlty check <dir>                                  # end to end
 
 For a change on a check path, run `make bench-ci` (the SQL and Python inference
 budgets) and time the input it touches at 1x, 2x, ... 32x: the time may at most double
-per step (AGENTS.md "Check budget").
+per step (AGENTS.md "Check budget"). A new field, allocation or clone on a check path
+gets `make bench-ab` (CPU and RSS against the merge base), even when the author did not
+claim a speedup.
 Put scratch inputs in a temp dir, never in the repo. Run only affected tests; the
 author runs the full suite and coverage. Check the claims in commit messages and
 the PR body (numbers, "identical output", "no behavior change") against what you

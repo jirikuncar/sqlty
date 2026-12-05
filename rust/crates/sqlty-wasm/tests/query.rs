@@ -1,0 +1,522 @@
+//! The `query` op: one query typed and checked, as the ESLint plugin asks.
+
+#![expect(clippy::expect_used, reason = "a bad answer fails the test")]
+
+use serde_json::{json, Value};
+use sqlty_wasm::run;
+
+const SCHEMA: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);";
+
+fn ask(request: &Value) -> Value {
+    serde_json::from_str(&run(&request.to_string())).expect("JSON")
+}
+
+#[test]
+fn query_types_bare_sql_and_its_parameters() {
+    let sql = "SELECT id, email FROM users WHERE name = $1";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    assert_eq!(
+        answer,
+        json!({
+            "returns_rows": true,
+            "columns": [
+                {"name": "id", "sql_type": "INT", "python_type": "int", "nullable": false, "json": null},
+                {"name": "email", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null},
+            ],
+            "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null}],
+            "diagnostics": [],
+        })
+    );
+}
+
+#[test]
+fn query_reports_a_parameter_used_as_two_types() {
+    let sql = "SELECT id FROM users WHERE id = $1 OR name = $1";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let found = &answer["diagnostics"][0];
+    assert_eq!(found["rule"], "rejected-query");
+    assert_eq!(
+        found["message"],
+        "parameter 1 types INT and TEXT cannot be matched"
+    );
+}
+
+#[test]
+fn query_answers_the_labels_of_an_enum_column_as_its_python_type() {
+    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL);";
+    let answer = ask(&json!({"op": "query", "sql": "SELECT m FROM t", "schema": schema}));
+    assert_eq!(answer["columns"][0]["sql_type"], "MOOD");
+    assert_eq!(
+        answer["columns"][0]["python_type"],
+        "typing.Literal['sad', 'ok']"
+    );
+}
+
+#[test]
+fn query_reports_unknown_names_in_utf16_units() {
+    let sql = "SELECT 'é', nme FROM users";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let found = &answer["diagnostics"][0];
+    assert_eq!(found["rule"], "unknown-column");
+    assert_eq!((&found["start"], &found["end"]), (&json!(12), &json!(15)));
+    assert_eq!(found["fix"][0]["replacement"], "name");
+}
+
+#[test]
+fn query_reports_what_does_not_parse_unless_ignored() {
+    let sql = "SELEC 1";
+    let answer = ask(&json!({"op": "query", "sql": sql}));
+    assert_eq!(answer["diagnostics"][0]["rule"], "unparsed-query");
+    assert_eq!(answer["diagnostics"][0]["end"], 7);
+    let config = "[rules]\nunparsed-query = \"ignore\"\n";
+    let answer = ask(&json!({"op": "query", "sql": sql, "config": config}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}
+
+#[test]
+fn query_reports_columns_that_share_a_name() {
+    let sql = "SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let found = &answer["diagnostics"][0];
+    assert_eq!(found["rule"], "duplicate-column");
+    assert_eq!(
+        (&found["start"], &found["end"]),
+        (&json!(0), &json!(sql.len()))
+    );
+}
+
+#[test]
+fn query_of_dml_returns_no_rows() {
+    let answer =
+        ask(&json!({"op": "query", "sql": "DELETE FROM users WHERE id = $1", "schema": SCHEMA}));
+    assert_eq!(answer["returns_rows"], false);
+    assert_eq!(answer["columns"], Value::Null);
+    assert_eq!(answer["params"][0]["sql_type"], "INT");
+}
+
+#[test]
+fn query_gives_constants_their_sql_type() {
+    let sql = "SELECT 1 AS n, 'a' AS s, true AS b, 1.5 AS d, CASE WHEN true THEN 1 ELSE 2 END AS c";
+    let answer = ask(&json!({"op": "query", "sql": sql}));
+    let types: Vec<_> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|c| c["sql_type"].clone())
+        .collect();
+    assert_eq!(types, ["INT", "TEXT", "BOOLEAN", "DECIMAL", "INT"]);
+    let answer =
+        ask(&json!({"op": "query", "sql": "SELECT 1.5 AS f, NULL AS z", "dialect": "clickhouse"}));
+    assert_eq!(answer["columns"][0]["sql_type"], "DOUBLE");
+    assert_eq!(answer["columns"][1]["sql_type"], Value::Null);
+}
+
+#[test]
+fn query_reuses_a_schema_by_its_key() {
+    let sql = "SELECT name FROM users";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema_key": "a"}));
+    assert_eq!(answer, json!({"need": "schema"}));
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema_key": "a", "schema": SCHEMA}));
+    assert_eq!(answer["columns"][0]["sql_type"], "TEXT");
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema_key": "a"}));
+    assert_eq!(answer["columns"][0]["nullable"], false);
+}
+
+#[test]
+fn query_reuses_a_schema_by_its_key_with_typescript_column_types() {
+    let types: serde_json::Map<String, Value> = (0..8)
+        .map(|n| (format!("users.c{n}"), json!(format!("T{n}"))))
+        .collect();
+    let request = json!({"op": "query", "sql": "SELECT name FROM users", "schema_key": "ts", "typescript": {"types": types}});
+    let mut first = request.clone();
+    first["schema"] = json!(SCHEMA);
+    ask(&first);
+    for _ in 0..10 {
+        assert_eq!(ask(&request)["columns"][0]["typescript"], "string");
+    }
+}
+
+#[test]
+fn complete_hover_and_signature_read_bare_sql_in_utf16_units() {
+    let sql = "SELECT '😀', na, left(name, 3) FROM users";
+    let at = |text: &str| {
+        sql[..sql.find(text).expect("in sql")]
+            .encode_utf16()
+            .count()
+    };
+    let complete =
+        ask(&json!({"op": "complete", "sql": sql, "schema": SCHEMA, "offset": at(", left")}));
+    let position = |at: usize| json!({"line": 0, "character": at});
+    assert_eq!(
+        complete["items"][0]["textEdit"]["range"],
+        json!({"start": position(at("na")), "end": position(at(", left"))})
+    );
+    assert_eq!(complete["items"][0]["label"], "name");
+    let hover =
+        ask(&json!({"op": "hover", "sql": sql, "schema": SCHEMA, "offset": at("users") + 1}));
+    assert_eq!(hover["range"]["start"], position(at("users")));
+    let signature =
+        ask(&json!({"op": "signature", "sql": sql, "schema": SCHEMA, "offset": at("3)")}));
+    assert_eq!(signature["activeParameter"], 1);
+}
+
+#[test]
+fn complete_offers_statements_in_an_empty_query() {
+    let complete = ask(&json!({"op": "complete", "sql": "", "offset": 0}));
+    assert_eq!(complete["items"][0]["label"], "SELECT … FROM …");
+}
+
+#[test]
+fn severities_are_those_the_config_sets() {
+    let config = "[rules]\ncolumn-name-mismatch = \"ignore\"\nnullable-mismatch = \"warn\"\n";
+    let answer = ask(&json!({"op": "severities", "config": config}));
+    let severities = &answer["severities"];
+    assert_eq!(severities["column-name-mismatch"], "ignore");
+    assert_eq!(severities["nullable-mismatch"], "warn");
+    assert_eq!(severities["column-count-mismatch"], "error");
+}
+
+#[test]
+fn query_answers_the_shape_of_json_the_query_builds() {
+    let sql = "SELECT json_build_object('id', id, 'email', email) AS j, json_agg(name) AS names, \
+               jsonb_object_agg(name, id) AS ids, '{}'::json AS doc FROM users GROUP BY id";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let shapes: Vec<&Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| &column["json"])
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            &json!({"object": [
+                {"name": "id", "value": {"shape": "number", "nullable": false}, "optional": false},
+                {"name": "email", "value": {"shape": "string", "nullable": true}, "optional": false},
+            ]}),
+            &json!({"array": {"shape": "string", "nullable": false}}),
+            &json!({"map": {"shape": "number", "nullable": false}}),
+            &json!({"object": []}),
+        ]
+    );
+}
+
+#[test]
+fn query_answers_json_literals_as_their_shape() {
+    let sql = "SELECT 'null'::json AS n, 'true'::json AS b, '[]'::json AS e";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let shapes: Vec<&Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| &column["json"])
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            &json!("null"),
+            &json!("boolean"),
+            &json!({"array": {"shape": "any", "nullable": false}}),
+        ]
+    );
+}
+
+#[test]
+fn query_answers_typescript_types_by_driver() {
+    let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TYPE odd AS ENUM ('a\\b', 'it''s'); CREATE TABLE t (m mood NOT NULL, ms mood[] NOT NULL, k TEXT NOT NULL CHECK (k IN ('a', 'b')), ks TEXT[] NOT NULL, d INTERVAL NOT NULL, big BIGINT, n NUMERIC(10, 2) NOT NULL, ns NUMERIC[] NOT NULL, nn INT[][] NOT NULL, at TIMESTAMPTZ NOT NULL, doc JSONB, b BOOLEAN NOT NULL, raw BYTEA NOT NULL, odd odd NOT NULL);";
+    let cases = [
+        ("m", "'sad' | 'ok'", "'sad' | 'ok'"),
+        ("ms", "string", "('sad' | 'ok')[]"),
+        ("k", "'a' | 'b'", "'a' | 'b'"),
+        ("ks", "string[]", "string[]"),
+        (
+            "d",
+            "import(\"postgres-interval\").IPostgresInterval",
+            "string",
+        ),
+        (
+            "ARRAY[d]",
+            "import(\"postgres-interval\").IPostgresInterval[]",
+            "string[]",
+        ),
+        ("big", "string | null", "string | null"),
+        ("n", "string", "string"),
+        ("ns", "number[]", "string[]"),
+        ("nn", "number[][]", "number[][]"),
+        ("at", "Date", "Date"),
+        ("doc", "unknown | null", "unknown | null"),
+        ("1 AS \"two words\"", "number", "number"),
+        ("b", "boolean", "boolean"),
+        ("NULL AS x", "unknown | null", "unknown | null"),
+        ("raw", "Buffer", "Buffer"),
+        ("odd", "string", "string"),
+        ("'null'::json AS j", "null", "null"),
+        ("'true'::json AS j", "boolean", "boolean"),
+    ];
+    for (expression, pg, postgres) in cases {
+        let typed = |driver: &str| {
+            let request = json!({"op": "query", "sql": format!("SELECT {expression} FROM t"), "schema": schema, "typescript": {"driver": driver}});
+            ask(&request)["columns"][0]["typescript"].clone()
+        };
+        assert_eq!(
+            [typed("pg"), typed("postgres")],
+            [json!(pg), json!(postgres)],
+            "{expression}"
+        );
+    }
+}
+
+#[test]
+fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
+    let mysql = "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind ENUM('a', 'b') NOT NULL, j JSON NOT NULL, t TIME NOT NULL, y YEAR NOT NULL, bits BIT(3) NOT NULL);";
+    let sqlite = "CREATE TABLE t (flag BOOLEAN NOT NULL, big BIGINT NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), j JSON NOT NULL, x, y YEAR NOT NULL, bits BIT NOT NULL);";
+    let cases = [
+        (
+            "mysql",
+            mysql,
+            "SELECT flag, big, d, at, raw, kind, j, t, JSON_OBJECT('n', 1) AS o, y, bits FROM t",
+            [
+                "number",
+                "number",
+                "string",
+                "Date",
+                "Buffer",
+                "'a' | 'b'",
+                "unknown",
+                "string",
+                "{ n: number }",
+                "number",
+                "Buffer",
+            ],
+        ),
+        (
+            "sqlite",
+            sqlite,
+            "SELECT flag, big, d, at, raw, kind, j, x, json_object('n', 1) AS o, y, bits FROM t",
+            [
+                "number",
+                "number",
+                "number",
+                "string",
+                "Buffer",
+                "'a' | 'b'",
+                "string",
+                "unknown | null",
+                "string",
+                "number",
+                "string",
+            ],
+        ),
+    ];
+    for (dialect, schema, sql, expected) in cases {
+        let request = json!({"op": "query", "sql": sql, "schema": schema, "dialect": dialect, "typescript": {}});
+        let answer = ask(&request);
+        let found: Vec<_> = answer["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| column["typescript"].clone())
+            .collect();
+        assert_eq!(found, expected, "{dialect}");
+    }
+}
+
+#[test]
+fn query_rejects_a_typescript_driver_of_another_dialect() {
+    let cases = [
+        (
+            "mysql",
+            "pg",
+            "driver \"pg\" does not fit dialect \"mysql\"; use \"mysql2\"",
+        ),
+        (
+            "postgres",
+            "better-sqlite3",
+            "driver \"better-sqlite3\" does not fit dialect \"postgres\"; use \"postgres\"",
+        ),
+    ];
+    for (dialect, driver, error) in cases {
+        let request = json!({"op": "query", "sql": "SELECT 1", "dialect": dialect, "typescript": {"driver": driver}});
+        assert_eq!(ask(&request), json!({"error": error}));
+    }
+}
+
+#[test]
+fn query_answers_json_the_query_builds_as_its_typescript_type() {
+    let sql = "SELECT json_build_object('id', id, 'two words', ARRAY[email], 'none', NULL) AS j, \
+               jsonb_object_agg(name, email) AS m, '{}'::json AS o, json_agg(email) AS e FROM users GROUP BY id";
+    let typed = |types: Value| {
+        let request =
+            json!({"op": "query", "sql": sql, "schema": SCHEMA, "typescript": {"types": types}});
+        let answer = ask(&request);
+        let columns = answer["columns"].as_array().expect("columns").clone();
+        columns
+            .into_iter()
+            .map(|column| column["typescript"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        typed(json!({})),
+        [
+            json!("{ id: number; \"two words\": string[]; none: unknown }"),
+            json!("Record<string, string | null>"),
+            json!("Record<string, never>"),
+            json!("(string | null)[]"),
+        ]
+    );
+    assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
+    let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
+    assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
+}
+
+#[test]
+fn query_answers_enum_labels_inside_json_as_typescript_literals() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat', 'it''s'); \
+                  CREATE TABLE pet (species species NOT NULL, legs INT CHECK (legs IN (2, 4)), \
+                  kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "SELECT to_json(pet) AS pet, json_agg(legs) AS legs, \
+               json_build_object('kind', kind) AS kind FROM pet GROUP BY pet.*, kind";
+    let request = json!({"op": "query", "sql": sql, "schema": schema, "typescript": {"types": {}}});
+    let answer = ask(&request);
+    let typed: Vec<Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| column["typescript"].clone())
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            json!(
+                "{ species: 'dog' | 'cat' | \"it's\"; legs: 2 | 4 | null; kind: 'a' | 'b' | null }"
+            ),
+            json!("(2 | 4 | null)[]"),
+            json!("{ kind: 'a' | 'b' | null }"),
+        ]
+    );
+    assert_eq!(
+        answer["columns"][2]["json"]["object"][0]["value"]["shape"],
+        json!({"strings": ["a", "b"]})
+    );
+}
+
+#[test]
+fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
+    let schema =
+        "CREATE TABLE person (id BIGINT PRIMARY KEY, address JSONB, profile JSONB NOT NULL);";
+    let types = json!({"person.address": "Address", "public.person.profile": "Profile", "BIGINT": "bigint"});
+    let cases = [
+        ("SELECT id, address, profile FROM person", ["bigint", "Address | null", "Profile"]),
+        ("SELECT p.address AS a, p.profile, p.id FROM person p", ["Address | null", "Profile", "bigint"]),
+        ("SELECT * FROM (SELECT address, profile, id FROM person) s", ["Address | null", "Profile", "bigint"]),
+        (
+            "WITH c AS (SELECT address, profile, id FROM person) SELECT address, profile, id FROM c",
+            ["Address | null", "Profile", "bigint"],
+        ),
+        (
+            "SELECT address->'street', jsonb_build_object('a', address), id::TEXT FROM person",
+            ["unknown | null", "{ a: unknown }", "string"],
+        ),
+    ];
+    for (sql, expected) in cases {
+        let request =
+            json!({"op": "query", "sql": sql, "schema": schema, "typescript": {"types": types}});
+        let answer = ask(&request);
+        let typed: Vec<&Value> = answer["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| &column["typescript"])
+            .collect();
+        assert_eq!(
+            typed,
+            expected.map(|ts| json!(ts)).iter().collect::<Vec<_>>(),
+            "{sql}"
+        );
+    }
+    let request = json!({"op": "query", "sql": "SELECT address FROM person", "schema": schema, "typescript": {"types": types}});
+    assert_eq!(ask(&request)["columns"][0]["python_type"], Value::Null);
+    let request = json!({"op": "query", "sql": "SELECT 1 FROM person WHERE id = $1 AND profile = $2", "schema": schema, "typescript": {"types": types}});
+    let params = &ask(&request)["params"];
+    assert_eq!(
+        [&params[0]["typescript"], &params[1]["typescript"]],
+        ["bigint", "unknown"]
+    );
+}
+
+#[test]
+fn query_reports_the_values_a_parameter_rejects() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat');
+        CREATE TABLE pet (age INT NOT NULL, species species NOT NULL, doc JSONB, tags TEXT[], kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "INSERT INTO pet (age, species, doc, tags, kind) VALUES ($1, $2, $3, $4, $5)";
+    let text = |text: &str| json!({"text": text});
+    let messages = |values: Value| {
+        let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema, "values": values}));
+        answer["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|found| {
+                (
+                    found["param"].as_u64().expect("param"),
+                    found["message"].as_str().expect("message").to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        messages(json!([
+            [text("42"), text("forty")],
+            [{"null": true}],
+            [text("{}"), text("dog")],
+            [text("{a}"), text("[1:1]={1}"), text("[1]")],
+            [text("[1]")],
+        ])),
+        [
+            (
+                1,
+                "parameter 1 is 'forty', which is not valid input for integer"
+            ),
+            (2, "parameter 2 is not nullable, got null"),
+            (3, "parameter 3 is 'dog', which is not valid JSON"),
+            (4, "parameter 4 is '[1]', which is no array literal"),
+            (5, "parameter 5 is '[1]', not one of 'a', 'b'"),
+        ]
+        .map(|(param, message)| (param, message.to_string()))
+    );
+    assert_eq!(
+        messages(
+            json!([[text("-7")], [text("cat"), text("lizard")], [text("\"dog\"")], [], [{"null": true}]])
+        ),
+        [(
+            2,
+            "parameter 2 is 'lizard', not one of 'cat', 'dog'".to_string()
+        )]
+    );
+}
+
+#[test]
+fn query_takes_any_value_for_a_cast_parameter() {
+    let sql = "SELECT $1::int";
+    let answer = ask(&json!({"op": "query", "sql": sql, "values": [[{"text": "forty"}]]}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}
+
+#[test]
+fn query_judges_value_text_on_postgres_only_and_unless_ignored() {
+    let schema = "CREATE TABLE t (n INT NOT NULL);";
+    let sql = "INSERT INTO t (n) VALUES (?)";
+    let values = json!([[{"text": "forty"}, {"null": true}]]);
+    let answer = ask(
+        &json!({"op": "query", "sql": sql, "schema": schema, "dialect": "mysql", "values": values}),
+    );
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "parameter 1 is not nullable, got null"
+    );
+    let config = "[rules]\n\"param-type-mismatch\" = \"ignore\"\n";
+    let answer = ask(
+        &json!({"op": "query", "sql": sql, "schema": schema, "dialect": "mysql", "config": config, "values": values}),
+    );
+    assert_eq!(answer["diagnostics"], json!([]));
+}

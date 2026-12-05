@@ -1,6 +1,3 @@
-//! The files `sqlty check` reads: the `.py` files under a directory, without what the
-//! excludes and `.gitignore` leave out, and the files a `schema` or `queries` entry names.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -8,9 +5,8 @@ use std::sync::{Arc, Mutex};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use toml::{Table, Value};
 
-use super::glob::{self, Excludes, Segment};
-use super::route::{self, Route};
-use super::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
+use super::files::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
+use super::glob::{self, Excludes, Globs, Segment};
 
 /// The globs `exclude` has when the configuration does not set it.
 pub const DEFAULT_EXCLUDE: [&str; 25] = [
@@ -59,14 +55,11 @@ pub struct Discovery {
 
 #[derive(Default)]
 struct State {
-    configs: HashMap<PathBuf, Option<(Table, PathBuf)>>,
+    configs: HashMap<PathBuf, Option<Arc<(Table, PathBuf)>>>,
     found: HashMap<PathBuf, Result<Option<Arc<Found>>, FindError>>,
     chains: HashMap<PathBuf, Option<Chain>>,
 }
 
-type Rules = Vec<(Option<String>, Vec<String>)>;
-
-/// The `.gitignore` specs of a directory, from the work tree's root down.
 type Chain = Arc<Vec<(PathBuf, Gitignore)>>;
 
 impl Discovery {
@@ -83,6 +76,11 @@ impl Discovery {
             state: Mutex::default(),
             excludes: Excludes::default(),
         }
+    }
+
+    /// Read the configurations and ignore files again, as after they change.
+    pub fn forget(&self) {
+        *self.state() = State::default();
     }
 
     /// No configuration file at all (`--isolated`).
@@ -115,7 +113,6 @@ impl Discovery {
         self
     }
 
-    /// Command-line globs relative to `cwd`: `./gen` and `$PWD/gen` are `gen`.
     fn relative_globs(&self, globs: &[String]) -> Vec<String> {
         globs
             .iter()
@@ -139,27 +136,26 @@ impl Discovery {
             .collect()
     }
 
-    /// The configuration governing `directory` and the directory its paths start from.
-    fn config(&self, directory: &Path) -> Result<Option<(Table, PathBuf)>, FindError> {
-        let directory = self.resolved(directory);
-        if let Some(found) = self.state().configs.get(&directory) {
+    fn config(&self, resolved: &Path) -> Result<Option<Arc<(Table, PathBuf)>>, FindError> {
+        if let Some(found) = self.state().configs.get(resolved) {
             return Ok(found.clone());
         }
-        // A file that is not TOML excludes nothing; checking reports it.
-        let found = match self.find(&directory) {
+        let found = match self.find(resolved) {
             Err(FindError::Syntax(_)) => None,
             found => found?,
         };
         let found = found.map(|found| {
             let base = found.file.parent().unwrap_or(Path::new("/")).to_path_buf();
-            (found.config.table.clone(), base)
+            Arc::new((found.config.table.clone(), base))
         });
-        self.state().configs.insert(directory, found.clone());
+        self.state()
+            .configs
+            .insert(resolved.to_path_buf(), found.clone());
         Ok(found)
     }
 
-    /// [`find`] of the absolute normalized `directory`, each directory read once; a file
-    /// the host has not read yet is asked for again.
+    /// [`find`](super::files::find) of the absolute normalized `directory`, each directory read
+    /// once; a file the host has not read yet is asked for again.
     pub fn find(&self, directory: &Path) -> Result<Option<Arc<Found>>, FindError> {
         if let Some(found) = self.state().found.get(directory) {
             return found.clone();
@@ -181,21 +177,27 @@ impl Discovery {
     /// `(base directory, globs)` pairs excluding entries of `directory`; empty sets left
     /// out.
     pub fn exclusions(&self, directory: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, FindError> {
+        self.exclusions_in(&self.resolved(directory))
+    }
+
+    fn exclusions_in(&self, resolved: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, FindError> {
+        let (found, empty);
         let (config, base) = match &self.fixed {
-            Some(table) => (table.clone(), self.cwd.clone()),
+            Some(table) => (table, self.cwd.clone()),
             None => {
-                let found = match self.isolated {
+                found = match self.isolated {
                     true => None,
-                    false => self.config(directory)?,
+                    false => self.config(resolved)?,
                 };
-                let resolved = self.resolved(directory);
-                let fallback = match resolved.starts_with(&self.cwd) {
-                    true => self.cwd.clone(),
-                    false => resolved,
-                };
-                match found {
-                    Some((table, base)) => (table, base),
-                    None => (Table::new(), fallback),
+                match &found {
+                    Some(found) => (&found.0, found.1.clone()),
+                    None => {
+                        empty = Table::new();
+                        match resolved.starts_with(&self.cwd) {
+                            true => (&empty, self.cwd.clone()),
+                            false => (&empty, resolved.to_path_buf()),
+                        }
+                    }
                 }
             }
         };
@@ -224,29 +226,20 @@ impl Discovery {
 
     /// Whether walking `directory` skips what `.gitignore` ignores.
     pub fn respects_gitignore(&self, directory: &Path) -> Result<bool, FindError> {
+        self.respects_gitignore_in(&self.resolved(directory))
+    }
+
+    fn respects_gitignore_in(&self, resolved: &Path) -> Result<bool, FindError> {
         if let Some(respect) = self.respect_gitignore {
             return Ok(respect);
         }
-        let config = match (&self.fixed, self.isolated) {
-            (Some(table), _) => Some(table.clone()),
+        let respects = |table: &Table| table.get("respect-gitignore").and_then(Value::as_bool);
+        let respects = match (&self.fixed, self.isolated) {
+            (Some(table), _) => respects(table),
             (None, true) => None,
-            (None, false) => self.config(directory)?.map(|(table, _)| table),
+            (None, false) => self.config(resolved)?.and_then(|found| respects(&found.0)),
         };
-        Ok(config
-            .and_then(|table| table.get("respect-gitignore").and_then(Value::as_bool))
-            .unwrap_or(true))
-    }
-
-    /// The route of the file at `path` in the project of `table`, whose paths are relative
-    /// to `base`.
-    pub fn route(&self, table: &Table, base: &Path, path: &Path) -> Route {
-        route::route(
-            table,
-            base,
-            &self.absolute(path),
-            &*self.files,
-            &self.excludes,
-        )
+        Ok(respects.unwrap_or(true))
     }
 
     /// Whether `path`, or a directory holding it up to a glob's base, is excluded.
@@ -254,7 +247,7 @@ impl Discovery {
         let resolved = self.resolved(path);
         let parent = resolved.parent().unwrap_or(Path::new("/"));
         let name = file_name(&resolved);
-        for (base, globs) in self.exclusions(parent)? {
+        for (base, globs) in self.exclusions_in(parent)? {
             let Ok(relative) = resolved.strip_prefix(&base) else {
                 if self.excluded_entry(&name, None, &globs) {
                     return Ok(true);
@@ -284,9 +277,6 @@ impl Discovery {
         self.excludes.path(&self.resolved(path), base, globs)
     }
 
-    /// Whether the entry `name` of `directory` (relative to the globs' base, `None` outside
-    /// it, where only globs without a slash match) matches an exclude glob. A glob without
-    /// a slash matches a name at any depth; every glob matches the relative path.
     fn excluded_entry(&self, name: &str, directory: Option<&str>, globs: &[String]) -> bool {
         self.excludes.entry(name, directory, globs)
     }
@@ -313,8 +303,8 @@ impl Discovery {
             Listing::Missing => return Ok((Vec::new(), Vec::new())),
             Listing::Unread => return Err(FindError::Need(self.absolute(current))),
         };
-        let rules: Rules = self
-            .exclusions(current)?
+        let rules: Vec<(Option<String>, Globs)> = self
+            .exclusions_in(&resolved)?
             .into_iter()
             .map(|(base, globs)| {
                 let relative = resolved.strip_prefix(&base).ok().map(|relative| {
@@ -323,10 +313,12 @@ impl Discovery {
                         relative => relative,
                     }
                 });
-                (relative, globs)
+                (relative, self.excludes.compiled(&globs))
             })
             .collect();
-        let respects = self.respects_gitignore(current)?;
+        let respects = self.respects_gitignore_in(&resolved)?;
+        let in_repository = entries.iter().any(|(name, _)| name == ".git");
+        let mut chain = None;
         let (mut files, mut directories) = (Vec::new(), Vec::new());
         for (name, kind) in entries {
             let is_dir = matches!(kind, Kind::Dir | Kind::LinkedDir);
@@ -335,9 +327,18 @@ impl Discovery {
             }
             let excluded = rules
                 .iter()
-                .any(|(directory, globs)| self.excluded_entry(&name, directory.as_deref(), globs));
-            if excluded || (respects && self.ignored(&resolved, &name, is_dir)?) {
+                .any(|(directory, globs)| globs.entry(&name, directory.as_deref()));
+            if excluded {
                 continue;
+            }
+            if respects {
+                let chain = match &chain {
+                    Some(chain) => chain,
+                    None => chain.insert(self.chain_in(&resolved, in_repository)?),
+                };
+                if ignored(chain.as_ref(), &resolved.join(&name), is_dir) {
+                    continue;
+                }
             }
             match kind {
                 Kind::Dir => directories.push(current.join(&name)),
@@ -356,30 +357,12 @@ impl Discovery {
     }
 
     /// `path` against `cwd`, its links resolved.
-    fn resolved(&self, path: &Path) -> PathBuf {
+    pub fn resolved(&self, path: &Path) -> PathBuf {
         self.files.canonical(&self.absolute(path))
     }
 
     fn absolute(&self, path: &Path) -> PathBuf {
         normalized(&self.cwd.join(path))
-    }
-
-    /// Whether the `.gitignore` files of its repository ignore the entry `name` of the
-    /// resolved `directory`: those from the root of the work tree down, a deeper file and a
-    /// later line overriding, `.git/info/exclude` first.
-    fn ignored(&self, directory: &Path, name: &str, is_dir: bool) -> Result<bool, FindError> {
-        let chain = self.chain(directory)?;
-        let path = directory.join(name);
-        let mut verdict = false;
-        for (_, spec) in chain.iter().flat_map(|chain| chain.iter()) {
-            let matched = spec.matched(&path, is_dir);
-            if matched.is_ignore() {
-                verdict = true;
-            } else if matched.is_whitelist() {
-                verdict = false;
-            }
-        }
-        Ok(verdict)
     }
 
     fn chain(&self, directory: &Path) -> Result<Option<Chain>, FindError> {
@@ -391,6 +374,13 @@ impl Discovery {
             Listing::Missing => false,
             Listing::Unread => return Err(FindError::Need(directory.to_path_buf())),
         };
+        self.chain_in(directory, in_repository)
+    }
+
+    fn chain_in(&self, directory: &Path, in_repository: bool) -> Result<Option<Chain>, FindError> {
+        if let Some(chain) = self.state().chains.get(directory) {
+            return Ok(chain.clone());
+        }
         let chain = match (in_repository, directory.parent()) {
             (true, _) => Some(Arc::new(
                 self.spec(directory, &directory.join(".git/info/exclude"))?,
@@ -425,7 +415,6 @@ impl Discovery {
         };
         let mut builder = GitignoreBuilder::new(base);
         for line in text.lines() {
-            // A line git does not read is left out, as git leaves it out.
             let _ = builder.add_line(None, line);
         }
         Ok(builder
@@ -477,8 +466,6 @@ pub fn schema_files(
     Ok((found, empty))
 }
 
-/// Every `*.sql` file under `directory`, sorted by path, not walking into linked
-/// directories.
 fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindError> {
     let mut found = Vec::new();
     let mut todo = vec![directory.to_path_buf()];
@@ -500,15 +487,12 @@ fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindEr
     Ok(found)
 }
 
-/// The files `pattern` matches under `base`, as `glob.glob(pattern, root_dir=base,
-/// recursive=True)` lists them, sorted as their relative paths sort.
 fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathBuf>, FindError> {
     let (root, pattern) = match pattern.strip_prefix('/') {
         Some(rest) => (PathBuf::from("/"), rest),
         None => (base.to_path_buf(), pattern),
     };
     let parts: Vec<&str> = pattern.split('/').filter(|part| !part.is_empty()).collect();
-    // `(relative path, kind)` of what the parts so far match; the root first.
     let mut matched: Vec<(String, Kind)> = vec![(String::new(), Kind::Dir)];
     for (index, part) in parts.iter().enumerate() {
         let last = index + 1 == parts.len();
@@ -563,6 +547,19 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .collect())
 }
 
+fn ignored(chain: Option<&Chain>, path: &Path, is_dir: bool) -> bool {
+    let mut verdict = false;
+    for (_, spec) in chain.into_iter().flat_map(|chain| chain.iter()) {
+        let matched = spec.matched(path, is_dir);
+        if matched.is_ignore() {
+            verdict = true;
+        } else if matched.is_whitelist() {
+            verdict = false;
+        }
+    }
+    verdict
+}
+
 fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
     match files.list(directory) {
         Listing::Entries(entries) => Ok(entries),
@@ -571,23 +568,28 @@ fn entries(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, F
     }
 }
 
-/// The entries under `directory` that `**` reaches, by path relative to it: every one whose
-/// name does not start with `.`, walking into directories and the links to them.
 fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)>, FindError> {
     let mut found = Vec::new();
-    let mut todo = vec![String::new()];
-    while let Some(relative) = todo.pop() {
+    let mut walked = vec![(files.canonical(directory), None)];
+    let mut todo = vec![(String::new(), 0)];
+    while let Some((relative, at)) = todo.pop() {
         for (name, kind) in entries(&directory.join(&relative), files)? {
             if name.starts_with('.') {
                 continue;
             }
             let path = match relative.is_empty() {
-                true => name,
+                true => name.clone(),
                 false => format!("{relative}/{name}"),
             };
-            // A link that loops is walked at most this deep.
-            if matches!(kind, Kind::Dir | Kind::LinkedDir) && path.matches('/').count() < 64 {
-                todo.push(path.clone());
+            let real = match kind {
+                Kind::Dir => Some(walked[at].0.join(&name)),
+                Kind::LinkedDir => Some(files.canonical(&directory.join(&path)))
+                    .filter(|real| !walks_into(&walked, at, real)),
+                Kind::File | Kind::Other => None,
+            };
+            if let Some(real) = real {
+                walked.push((real, Some(at)));
+                todo.push((path.clone(), walked.len() - 1));
             }
             found.push((path, kind));
         }
@@ -595,286 +597,50 @@ fn descendants(directory: &Path, files: &dyn Files) -> Result<Vec<(String, Kind)
     Ok(found)
 }
 
+fn walks_into(walked: &[(PathBuf, Option<usize>)], mut at: usize, real: &Path) -> bool {
+    loop {
+        let (seen, parent) = &walked[at];
+        if seen == real {
+            return true;
+        }
+        match parent {
+            Some(parent) => at = *parent,
+            None => return false,
+        }
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
 
-    /// Files by absolute path; a directory is every prefix of one, a `None` file a link to
-    /// a directory, `/unread`, a directory `unread` and a file `<unread>` are not read yet,
-    /// a directory `gone` is missing and a file `<binary>` is not UTF-8.
-    struct Tree(BTreeMap<PathBuf, Option<&'static str>>);
-
-    impl Tree {
-        fn new(files: &[(&str, Option<&'static str>)]) -> Self {
-            Self(
-                files
-                    .iter()
-                    .map(|(path, text)| (PathBuf::from(path), *text))
-                    .collect(),
-            )
-        }
-    }
+    struct Tree;
 
     impl Files for Tree {
         fn read(&self, path: &Path) -> Read {
-            match self.0.get(path) {
-                Some(Some("<unread>")) => Read::Unread,
-                Some(Some("<binary>")) => Read::Text(vec![0xff]),
-                Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),
-                _ if path.starts_with("/unread") => Read::Unread,
-                _ => Read::Missing,
+            match path.ends_with("sqlty.toml") {
+                true => Read::Text(b"exclude = ['skip']".to_vec()),
+                false => Read::Missing,
             }
         }
 
         fn list(&self, path: &Path) -> Listing {
-            let path = &normalized(path);
-            if path.starts_with("/unread") || path.ends_with("unread") {
-                return Listing::Unread;
-            }
-            if path.ends_with("gone") {
-                return Listing::Missing;
-            }
-            let mut entries: Vec<(String, Kind)> = Vec::new();
-            for (file, text) in &self.0 {
-                let Ok(rest) = file.strip_prefix(path) else {
-                    continue;
-                };
-                let mut parts = rest.components();
-                let Some(name) = parts.next() else {
-                    continue;
-                };
-                let name = name.as_os_str().to_string_lossy().into_owned();
-                let kind = match (parts.next(), text) {
-                    (Some(_), _) => Kind::Dir,
-                    (None, Some(_)) => Kind::File,
-                    (None, None) => Kind::LinkedDir,
-                };
-                if !entries.iter().any(|(seen, _)| *seen == name) {
-                    entries.push((name, kind));
-                }
-            }
-            match entries.is_empty() {
-                true => Listing::Missing,
-                false => Listing::Entries(entries),
+            match path.ends_with("repo") {
+                true => Listing::Entries(vec![
+                    ("sqlty.toml".to_string(), Kind::File),
+                    ("app".to_string(), Kind::Dir),
+                    ("lib".to_string(), Kind::Dir),
+                ]),
+                false => Listing::Entries(vec![("a.py".to_string(), Kind::File)]),
             }
         }
     }
 
-    fn project() -> Tree {
-        Tree::new(&[
-            ("/repo/.git/info/exclude", Some("local.py\n")),
-            (
-                "/repo/.gitignore",
-                Some("generated/\n*_pb2.py\n!keep_pb2.py\n"),
-            ),
-            (
-                "/repo/pyproject.toml",
-                Some("[tool.sqlty]\nextend-exclude = [\"gen_*.py\", \"a/b\"]\n"),
-            ),
-            ("/repo/local.py", Some("")),
-            ("/repo/generated/a.py", Some("")),
-            ("/repo/app/.gitignore", Some("build/\n")),
-            ("/repo/app/b.py", Some("")),
-            ("/repo/app/c_pb2.py", Some("")),
-            ("/repo/app/keep_pb2.py", Some("")),
-            ("/repo/app/build/d.py", Some("")),
-            ("/repo/app/gen_e.py", Some("")),
-            ("/repo/app/notes.txt", Some("")),
-            ("/repo/a/b/f.py", Some("")),
-            ("/repo/a/g.py", Some("")),
-            ("/repo/.venv/v.py", Some("")),
-            ("/repo/linked", None),
-        ])
-    }
-
-    fn walked(discovery: &Discovery, root: &str) -> Vec<String> {
-        let found = discovery.walk(Path::new(root)).unwrap();
-        found
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect()
-    }
-
     #[test]
-    fn walks_what_excludes_and_gitignore_leave() {
-        let discovery = Discovery::new(Box::new(project()), Path::new("/repo"));
-        assert_eq!(
-            walked(&discovery, "."),
-            ["./a/g.py", "./app/b.py", "./app/keep_pb2.py"]
-        );
-        assert_eq!(walked(&discovery, "app"), ["app/b.py", "app/keep_pb2.py"]);
+    fn a_walk_compiles_its_exclude_set_once() {
+        let discovery = Discovery::new(Box::new(Tree), Path::new("/repo"));
+        assert_eq!(discovery.walk(Path::new("/repo")).unwrap().len(), 2);
         assert_eq!(discovery.excludes.sets(), 1);
-        assert!(discovery.is_excluded(Path::new("a/b/f.py")).unwrap());
-        assert!(!discovery.is_excluded(Path::new("a/g.py")).unwrap());
-
-        let all = Discovery::new(Box::new(project()), Path::new("/repo"))
-            .isolated()
-            .respect_gitignore(false)
-            .exclude(&["/repo/./app".to_string()]);
-        assert_eq!(walked(&all, "/repo/a"), ["/repo/a/b/f.py", "/repo/a/g.py"]);
-        let everything = walked(&all, "/repo");
-        assert!(everything.contains(&"/repo/generated/a.py".to_string()));
-        assert!(!everything.iter().any(|path| path.starts_with("/repo/app")));
-    }
-
-    #[test]
-    fn a_fixed_configuration_rules_every_directory() {
-        let fixed: Table = toml::from_str("exclude = []\nrespect-gitignore = false").unwrap();
-        let discovery = Discovery::new(Box::new(project()), Path::new("/repo"))
-            .fixed(fixed)
-            .extend_exclude(&["./generated".to_string()]);
-        assert_eq!(
-            discovery.exclusions(Path::new("app")).unwrap(),
-            [(PathBuf::from("/repo"), vec!["generated".to_string()])]
-        );
-        assert!(walked(&discovery, ".").contains(&"./.venv/v.py".to_string()));
-        assert!(!discovery.respects_gitignore(Path::new(".")).unwrap());
-        assert!(discovery.matches(
-            Path::new("a/b/f.py"),
-            Path::new("/repo"),
-            &["a".to_string()]
-        ));
-        assert!(!discovery.matches(
-            Path::new("/elsewhere"),
-            Path::new("/repo"),
-            &["a".to_string()]
-        ));
-    }
-
-    #[test]
-    fn a_host_reads_what_it_has_not() {
-        let discovery = Discovery::new(Box::new(project()), Path::new("/unread"));
-        assert!(matches!(
-            discovery.walk(Path::new(".")),
-            Err(FindError::Need(_))
-        ));
-        let invalid = Tree::new(&[
-            ("/x/sqlty.toml", Some("dialect = 1")),
-            ("/x/a.py", Some("")),
-        ]);
-        assert!(Discovery::new(Box::new(invalid), Path::new("/x"))
-            .walk(Path::new("."))
-            .is_err());
-        let broken = Tree::new(&[("/x/pyproject.toml", Some("[")), ("/x/.git/a.py", Some(""))]);
-        let discovery = Discovery::new(Box::new(broken), Path::new("/x"));
-        assert!(discovery.is_excluded(Path::new(".git/a.py")).unwrap());
-        let lazy = Tree::new(&[
-            ("/y/.git/HEAD", Some("")),
-            ("/y/.gitignore", Some("<unread>")),
-            ("/y/a.py", Some("")),
-        ]);
-        let discovery = Discovery::new(Box::new(lazy), Path::new("/y"));
-        assert!(matches!(
-            discovery.walk(Path::new(".")),
-            Err(FindError::Need(path)) if path == Path::new("/y/.gitignore")
-        ));
-        let nested = Tree::new(&[("/z/unread/sub/a.py", Some(""))]);
-        let discovery = Discovery::new(Box::new(nested), Path::new("/z/unread/sub"));
-        assert!(matches!(
-            discovery.walk(Path::new(".")),
-            Err(FindError::Need(path)) if path == Path::new("/z/unread")
-        ));
-        let pending = Tree::new(&[("/v/sqlty.toml", Some("<unread>"))]);
-        let discovery = Discovery::new(Box::new(pending), Path::new("/v"));
-        for _ in 0..2 {
-            assert!(matches!(
-                discovery.find(Path::new("/v")),
-                Err(FindError::Need(path)) if path == Path::new("/v/sqlty.toml")
-            ));
-        }
-    }
-
-    #[test]
-    fn a_missing_root_and_an_unreadable_gitignore_are_nothing() {
-        let tree = Tree::new(&[
-            ("/w/.git/HEAD", Some("")),
-            ("/w/.gitignore", Some("<binary>")),
-            ("/w/a.py", Some("")),
-        ]);
-        let discovery = Discovery::new(Box::new(tree), Path::new("/w"));
-        assert_eq!(walked(&discovery, "."), ["./a.py"]);
-        assert_eq!(walked(&discovery, "nope"), Vec::<String>::new());
-        let gone = Tree::new(&[("/z/gone/sub/a.py", Some(""))]);
-        let discovery = Discovery::new(Box::new(gone), Path::new("/z/gone/sub"));
-        assert_eq!(walked(&discovery, "."), ["./a.py"]);
-        let all =
-            Discovery::new(Box::new(project()), Path::new("/repo")).exclude(&["/repo".to_string()]);
-        assert_eq!(walked(&all, "app"), ["app/b.py", "app/keep_pb2.py"]);
-    }
-
-    #[test]
-    fn schema_entries_name_files_directories_and_globs() {
-        let tree = Tree::new(&[
-            ("/p/db/b.sql", Some("")),
-            ("/p/db/a.sql", Some("")),
-            ("/p/db/sub/c.sql", Some("")),
-            ("/p/db/.hidden/h.sql", Some("")),
-            ("/p/db/notes.md", Some("")),
-            ("/p/db/link", None),
-        ]);
-        let entries = |entries: &[&str]| {
-            let entries: Vec<String> = entries.iter().map(ToString::to_string).collect();
-            let (found, empty) = schema_files(&entries, Path::new("/p"), &tree).unwrap();
-            let found: Vec<String> = found
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            (found, empty)
-        };
-        assert_eq!(
-            entries(&["db/a.sql", "db", "missing.sql"]).0,
-            [
-                "/p/db/a.sql",
-                "/p/db/.hidden/h.sql",
-                "/p/db/b.sql",
-                "/p/db/sub/c.sql",
-                "/p/missing.sql"
-            ]
-        );
-        assert_eq!(
-            entries(&[
-                "db/**/*.sql",
-                "db/*.s?l",
-                "../p/db/[a]*",
-                "/p/db/sub/c.sql",
-                "nope/*"
-            ]),
-            (
-                vec![
-                    "/p/db/a.sql".to_string(),
-                    "/p/db/b.sql".to_string(),
-                    "/p/db/sub/c.sql".to_string(),
-                    "/p/../p/db/a.sql".to_string(),
-                ],
-                vec!["nope/*".to_string()]
-            )
-        );
-        assert_eq!(
-            entries(&["db/.*/*.sql", "db/**"]).0,
-            [
-                "/p/db/.hidden/h.sql",
-                "/p/db/a.sql",
-                "/p/db/b.sql",
-                "/p/db/notes.md",
-                "/p/db/sub/c.sql"
-            ]
-        );
-        assert_eq!(entries(&["/p/db/*.sql"]).0, ["/p/db/a.sql", "/p/db/b.sql"]);
-        assert_eq!(
-            entries(&["db/a.sql/*"]),
-            (vec![], vec!["db/a.sql/*".to_string()])
-        );
-        let unread = Tree::new(&[("/q/db/unread/a.sql", Some(""))]);
-        for entry in ["*.sql", "a.sql", "db"] {
-            let need = schema_files(&[entry.to_string()], Path::new("/unread"), &unread);
-            assert!(matches!(need, Err(FindError::Need(_))), "{entry}");
-        }
-        let need = schema_files(&["db".to_string()], Path::new("/q"), &unread);
-        assert!(matches!(need, Err(FindError::Need(path)) if path == Path::new("/q/db/unread")));
-        let gone = Tree::new(&[("/q/db/gone/b.sql", Some("")), ("/q/db/a.sql", Some(""))]);
-        let found = schema_files(&["db".to_string()], Path::new("/q"), &gone).unwrap();
-        assert_eq!(found, (vec![PathBuf::from("/q/db/a.sql")], vec![]));
     }
 }

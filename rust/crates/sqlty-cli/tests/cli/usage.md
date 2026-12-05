@@ -1,11 +1,37 @@
 # Version and usage errors
 
 ```console
+$ sqlty
+Type-safe SQL queries for Python.
+
+Usage: sqlty [COMMAND]
+...
+
+$ sqlty --help
+Type-safe SQL queries for Python.
+
+Usage: sqlty [COMMAND]
+...
+
 $ sqlty --version
 sqlty [VERSION]
 
 $ sqlty version
 sqlty [VERSION]
+
+$ sqlty version --output-format json
+{
+  "commit_info": {
+    "commit_date": [..],
+    "commit_hash": [..]
+  },
+  "target": {
+    "arch": [..],
+    "distribution": "native",
+    "os": [..]
+  },
+  "version": "[VERSION]"
+}
 
 $ sqlty lint
 ? 2

@@ -19,13 +19,24 @@ use regex::Regex;
 use sqlty_sql::analyzer::{analyze_params, Nullability, Param};
 
 use crate::edit::{apply_edits, Edit};
+use crate::header::insert_imports;
+use crate::import_lines::Spelling;
 use crate::options::Options;
-use crate::rewriter::decode_escapes;
 use crate::scan::Scan;
+use crate::sql_marker::decode_escapes;
 use crate::tokens::{Kind, Token};
 
 const MARKER: &str = "# sqlty: generated";
-const MODULES: [&str; 5] = ["datetime", "decimal", "ipaddress", "typing", "uuid"];
+const MODULES: [&str; 8] = [
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "ipaddress",
+    "pydantic",
+    "sqlty",
+    "typing",
+    "uuid",
+];
 const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
@@ -33,17 +44,15 @@ const KEYWORDS: [&str; 35] = [
     "with", "yield",
 ];
 
-/// The generated classes of a module, as `strip` removes them: one group between blank lines.
 static GROUP: LazyLock<Regex> = LazyLock::new(|| {
     let block = format!(
-        r"{MARKER}\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)"
+        r"{MARKER}\r?\n(?:(?:@dataclasses\.dataclass\r?\n)?class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)"
     );
     sqlty_sql::regex(&format!(
         r"(?:\r?\n){{2}}{block}(?:(?:\r?\n){{2}}{block})*(?:\r?\n){{2}}"
     ))
 });
 
-/// `source` without the classes generated below `# sqlty: generated` lines.
 pub(crate) fn strip_generated(source: &str) -> Cow<'_, str> {
     match source.contains(MARKER) {
         true => GROUP.replace_all(source, ""),
@@ -70,6 +79,8 @@ pub(crate) fn strip_generated(source: &str) -> Cow<'_, str> {
 pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String {
     let scan = Scan::new(source, &options.style.wrapper_name);
     let mut module = Module::of(&scan, closed);
+    let spelling = Spelling::of(scan.source(), scan.imports());
+    let mut used = Vec::new();
     let mut edits = Vec::new();
     for call in &scan.calls {
         let row_end = source[..call.annotation.end].trim_end().len();
@@ -91,40 +102,51 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
         }
         let types: Vec<(Option<String>, String)> = params
             .iter()
-            .map(|param| (param.name.clone(), param_type(param)))
+            .map(|param| {
+                let text = spelling.respell_noting(param_type(param), &mut used);
+                (param.name.clone(), text)
+            })
             .collect();
         let text = if types.iter().any(|(name, _)| name.is_none()) {
             let items: Vec<&str> = types.iter().map(|(_, text)| text.as_str()).collect();
             format!("tuple[{}]", items.join(", "))
         } else {
-            let name = target(&scan, &call.span).unwrap_or("query");
-            let name = match is_upper(name) {
-                true => pascal(&name.to_lowercase()),
-                false => pascal(name),
-            };
+            let name = class_name(target(&scan, &call.span).unwrap_or("query"));
             let fields = types
                 .into_iter()
                 .map(|(name, text)| (name.unwrap_or_default(), text))
                 .collect::<Vec<_>>();
-            module.named_class(&fields, &format!("{name}Params"))
+            let closed = module.closed;
+            module
+                .named(&format!("{name}Params"), |name| {
+                    class(name, &fields, closed)
+                })
+                .unwrap_or_else(|| "typing.Any".to_string())
         };
         edits.push(Edit::new(row_end..row_end, format!(", {text}")));
     }
     if edits.is_empty() {
         return source.to_string();
     }
-    with_imports(source, &module.with_classes(&apply_edits(source, edits).0))
-}
-
-fn param_type(param: &Param) -> String {
-    match &param.python_type {
-        Some(text) if !param.cast && param.nullability == Nullability::NonNull => text.clone(),
-        Some(text) if !param.cast => format!("{text} | None"),
-        _ => "typing.Any".to_string(),
+    let changed = with_imports(source, &module.with_classes(&apply_edits(source, edits).0));
+    match spelling.imports_of(&used) {
+        imports if imports.is_empty() => changed,
+        imports => insert_imports(&changed, &imports),
     }
 }
 
-/// The name a call is assigned to, `x` of `x = SQL[R](...)` or `x: T = SQL[R](...)`.
+fn param_type(param: &Param) -> String {
+    let text = match (&param.literal, &param.python_type) {
+        (Some(literal), _) => literal,
+        (None, Some(text)) => text,
+        _ => return "typing.Any".to_string(),
+    };
+    match param.nullability {
+        Nullability::NonNull => text.clone(),
+        _ => format!("{text} | None"),
+    }
+}
+
 fn target<'s>(scan: &'s Scan, call: &Range<usize>) -> Option<&'s str> {
     let (source, tokens) = (scan.source(), &scan.tokens);
     let text = |i: usize| &source[tokens[i].span.clone()];
@@ -160,8 +182,7 @@ fn target<'s>(scan: &'s Scan, call: &Range<usize>) -> Option<&'s str> {
     (plain(start) && start + 1 < first && text(start + 1) == ":").then(|| text(start))
 }
 
-/// The top-level names of a module, its generated classes and the ones added so far.
-struct Module {
+pub(crate) struct Module {
     closed: bool,
     taken: Vec<String>,
     existing: Vec<(String, String)>,
@@ -169,7 +190,7 @@ struct Module {
 }
 
 impl Module {
-    fn of(scan: &Scan, closed: bool) -> Self {
+    pub(crate) fn of(scan: &Scan, closed: bool) -> Self {
         let source = scan.source();
         let mut module = Module {
             closed,
@@ -192,34 +213,32 @@ impl Module {
         module
     }
 
-    /// The name of a `TypedDict` class with `fields`, written once per module.
-    fn named_class(&mut self, fields: &[(String, String)], name: &str) -> String {
+    pub(crate) fn named(&mut self, name: &str, code: impl Fn(&str) -> String) -> Option<String> {
         for n in 1..100 {
             let candidate = match n {
                 1 => name.to_string(),
                 n => format!("{name}{n}"),
             };
-            let code = class(&candidate, fields, self.closed);
+            let code = code(&candidate);
             let same = |found: &[(String, String)], text: &str| {
                 found
                     .iter()
                     .any(|(name, code)| *name == candidate && code == text)
             };
             if same(&self.existing, code.trim_end()) || same(&self.new, &code) {
-                return candidate;
+                return Some(candidate);
             }
             let free =
                 |found: &[(String, String)]| found.iter().all(|(name, _)| *name != candidate);
             if !self.taken.contains(&candidate) && free(&self.new) {
                 self.new.push((candidate.clone(), code));
-                return candidate;
+                return Some(candidate);
             }
         }
-        "typing.Any".to_string()
+        None
     }
 
-    /// `source` with the new classes after the imports, or after the generated ones.
-    fn with_classes(&self, source: &str) -> String {
+    pub(crate) fn with_classes(&self, source: &str) -> String {
         if self.new.is_empty() {
             return source.to_string();
         }
@@ -244,13 +263,9 @@ impl Module {
             .filter(|statement| is_import(source, &scan.tokens[statement.clone()], true))
             .last()
             .map_or(0, |statement| end_line(&scan, statement));
-        let mut at = source
-            .split_inclusive('\n')
-            .take(line)
-            .map(str::len)
-            .sum::<usize>();
+        let mut at = scan.lines.start(line + 1, source.len());
         let mut source = source.to_string();
-        if at > 0 && !source[..at].ends_with('\n') {
+        if at > 0 && !source[..at].ends_with(['\n', '\r']) {
             source.insert_str(at, eol);
             at += eol.len();
         }
@@ -262,7 +277,6 @@ impl Module {
     }
 }
 
-/// The statements before the first line of code: the docstring, comments and imports.
 fn head<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     let source = scan.source();
     statements(scan).take_while(move |statement| {
@@ -273,9 +287,7 @@ fn head<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     })
 }
 
-/// `source` with `import M` for each module of [`MODULES`] it lacks and that the new types
-/// name: one it names more often than `before`.
-fn with_imports(before: &str, source: &str) -> String {
+pub(crate) fn with_imports(before: &str, source: &str) -> String {
     static NAMED: LazyLock<Regex> =
         LazyLock::new(|| sqlty_sql::regex(&format!(r"\b(?:{})\.", MODULES.join("|"))));
     let scan = Scan::new(source, "");
@@ -287,7 +299,7 @@ fn with_imports(before: &str, source: &str) -> String {
             let first = tokens
                 .get(1)
                 .map_or("", |token| &source[token.span.clone()]);
-            let start = scan.lines.line_at(tokens[0].span.start);
+            let start = scan.lines.line(tokens[0].span.start);
             (from, first.to_string(), start..end_line(&scan, statement))
         })
         .collect();
@@ -315,7 +327,11 @@ fn with_imports(before: &str, source: &str) -> String {
     } else {
         "\n"
     };
-    let mut lines: Vec<String> = source.split_inclusive('\n').map(String::from).collect();
+    let mut lines: Vec<String> = scan
+        .lines
+        .rows(source)
+        .map(|(_, row)| source[row].to_string())
+        .collect();
     for module in missing.into_iter().rev() {
         let line = imports
             .iter()
@@ -326,7 +342,6 @@ fn with_imports(before: &str, source: &str) -> String {
     lines.concat()
 }
 
-/// Token ranges of the top-level statements, split at line breaks and `;`.
 fn statements<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     let (source, tokens) = (scan.source(), &scan.tokens);
     let at_line_start = |token: &Token| {
@@ -357,13 +372,11 @@ fn statements<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
     })
 }
 
-/// The last line of a statement, 1-based.
 fn end_line(scan: &Scan, statement: Range<usize>) -> usize {
     let span = &scan.tokens[statement.end - 1].span;
-    scan.lines.line_at(span.end - 1)
+    scan.lines.line(span.end - 1)
 }
 
-/// Whether a statement is an import; `future` counts `from __future__ import ...`.
 fn is_import(source: &str, tokens: &[Token], future: bool) -> bool {
     match &source[tokens[0].span.clone()] {
         "import" => true,
@@ -377,7 +390,6 @@ fn is_import(source: &str, tokens: &[Token], future: bool) -> bool {
     }
 }
 
-/// The names a top-level statement binds, as the generated classes must not take them.
 fn names(source: &str, tokens: &[Token]) -> Vec<String> {
     let text = |i: usize| {
         tokens
@@ -405,7 +417,6 @@ fn names(source: &str, tokens: &[Token]) -> Vec<String> {
     }
 }
 
-/// The names `a, b.c as d` binds: the alias, else the name, the first part with `first`.
 fn imported_names(source: &str, tokens: &[Token], first: bool) -> Vec<String> {
     let mut found = Vec::new();
     let words: Vec<&str> = tokens
@@ -425,8 +436,6 @@ fn imported_names(source: &str, tokens: &[Token], first: bool) -> Vec<String> {
     found
 }
 
-/// The statement at the start of `text` with the indented lines of its body, without the
-/// line break that ends it.
 fn block(text: &str) -> String {
     let mut lines = text.split_inclusive('\n');
     let mut found = lines.next().unwrap_or_default().trim_end().to_string();
@@ -438,9 +447,7 @@ fn block(text: &str) -> String {
 }
 
 fn class(name: &str, fields: &[(String, String)], closed: bool) -> String {
-    let identifiers = fields
-        .iter()
-        .all(|(key, _)| is_identifier(key) && !KEYWORDS.contains(&key.as_str()));
+    let identifiers = fields.iter().all(|(key, _)| is_field(key));
     if !fields.is_empty() && identifiers {
         let body: String = fields
             .iter()
@@ -461,13 +468,16 @@ fn class(name: &str, fields: &[(String, String)], closed: bool) -> String {
     )
 }
 
+pub(crate) fn is_field(key: &str) -> bool {
+    is_identifier(key) && !KEYWORDS.contains(&key)
+}
+
 fn is_identifier(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && chars.all(|c| c.is_alphanumeric() || c == '_')
 }
 
-/// A Python `repr` of a string without control characters.
 fn repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
@@ -482,12 +492,17 @@ fn repr(text: &str) -> String {
     format!("{quote}{escaped}{quote}")
 }
 
-/// Whether `text` has a cased character and only upper-case ones, as `str.isupper`.
+pub(crate) fn class_name(target: &str) -> String {
+    match is_upper(target) {
+        true => pascal(&target.to_lowercase()),
+        false => pascal(target),
+    }
+}
+
 fn is_upper(text: &str) -> bool {
     text.chars().any(char::is_uppercase) && !text.chars().any(char::is_lowercase)
 }
 
-/// `order_lines` as `OrderLines`; a name with no letters is `Json`.
 fn pascal(name: &str) -> String {
     let text: String = name
         .split(|c: char| !c.is_ascii_alphanumeric())
@@ -526,7 +541,7 @@ mod tests {
             new: Vec::new(),
             closed: false,
         };
-        assert_eq!(module.named_class(&[], "A"), "typing.Any");
+        assert_eq!(module.named("A", |name| class(name, &[], false)), None);
         module.new.push(("A".into(), code.into()));
         assert_eq!(
             module.with_classes("import typing"),
@@ -538,13 +553,5 @@ mod tests {
             module.with_classes(&generated),
             format!("import typing\n\n\n{MARKER}\nB = typing.TypedDict('B', {{}})\n\n\n{MARKER}\n{code}\n\nx = 1\n")
         );
-    }
-
-    #[test]
-    fn an_annotated_target_names_its_class() {
-        let options = Options::new("postgres", None, None, false).unwrap();
-        let source =
-            "from sqlty import SQL\nq: SQL = SQL[tuple[int]](\"--sql\\nSELECT 1 WHERE %(a)s\")\n";
-        assert!(add_param_types(source, &options, false).contains("SQL[tuple[int], QParams]"));
     }
 }

@@ -9,7 +9,14 @@ suite("sqlty on the web", () => {
     await extension.activate();
     const grammars: { scopeName: string }[] = extension.packageJSON.contributes.grammars;
     const scopes = grammars.map((grammar) => grammar.scopeName).join(", ");
-    if (scopes !== "sqlty.sql.injection, sqlty.sql.injection.multi") {
+    const expected = [
+      "sqlty.sql.injection",
+      "sqlty.sql.injection.multi",
+      "sqlty.sql.injection.template",
+      "sqlty.sql.injection.rust",
+      "sqlty.sql.injection.go",
+    ];
+    if (scopes !== expected.join(", ")) {
       throw new Error(`grammars: ${scopes}`);
     }
   });
@@ -50,7 +57,7 @@ suite("sqlty on the web", () => {
     );
     const labels = list.items
       .filter((item) => item.sortText?.match(/^\d{4}$/))
-      .map((item) => item.label);
+      .map((item) => (item.label as vscode.CompletionItemLabel).label);
     equal(labels.join(", "), "id, name, score");
     const at = document.positionAt(document.getText().indexOf("users") + 1);
     const [hover] = await vscode.commands.executeCommand<vscode.Hover[]>(

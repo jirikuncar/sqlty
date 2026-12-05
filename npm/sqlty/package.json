@@ -1,16 +1,25 @@
 {
-  "name": "sqlty",
-  "version": "0.8.0",
-  "description": "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, no ORM or database needed",
+  "name": "@sqlty/cli",
+  "version": "0.10.0",
+  "description": "Type checker and linter for raw SQL in Python and .sql files: row types, query rules and migration checks from your schema, no ORM or database needed",
   "keywords": [
     "sql",
+    "raw-sql",
     "python",
     "type-checking",
+    "type-safety",
+    "static-analysis",
     "linter",
+    "sql-linter",
+    "cli",
     "language-server",
+    "lsp",
+    "mypy",
+    "pyright",
     "postgresql",
     "sqlite",
-    "mysql"
+    "mysql",
+    "migrations"
   ],
   "homepage": "https://sqlty.kuncar.dev/",
   "bugs": "https://github.com/jirikuncar/sqlty/issues",
@@ -25,17 +34,18 @@
     "sqlty": "bin/sqlty.js"
   },
   "files": [
-    "bin/sqlty.js"
+    "bin/sqlty.js",
+    ".agents/skills"
   ],
   "engines": {
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@sqlty/cli-darwin-arm64": "0.8.0",
-    "@sqlty/cli-darwin-x64": "0.8.0",
-    "@sqlty/cli-linux-arm64": "0.8.0",
-    "@sqlty/cli-linux-x64": "0.8.0",
-    "@sqlty/cli-win32-arm64": "0.8.0",
-    "@sqlty/cli-win32-x64": "0.8.0"
+    "@sqlty/cli-darwin-arm64": "0.10.0",
+    "@sqlty/cli-darwin-x64": "0.10.0",
+    "@sqlty/cli-linux-arm64": "0.10.0",
+    "@sqlty/cli-linux-x64": "0.10.0",
+    "@sqlty/cli-win32-arm64": "0.10.0",
+    "@sqlty/cli-win32-x64": "0.10.0"
   }
 }

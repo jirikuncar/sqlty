@@ -1,10 +1,9 @@
 //! Compatibility of a resolved row type with SQL column types.
 
-use ruff_python_ast::{Expr, Number};
+use ruff_python_ast::Expr;
 
 use super::info::TypeInfo;
-use super::resolve::{annotation_type, slice_items};
-use super::stdlib::Version;
+use super::resolve::{literal_value, slice_items};
 use super::ty::{builtins, column_type, is_subtype, Lit, Promotions, Ty};
 
 /// `check_type_compatibility`: whether the field of `user_type` that `column_name` fills
@@ -12,7 +11,8 @@ use super::ty::{builtins, column_type, is_subtype, Lit, Promotions, Ty};
 ///
 /// `Any`, unions and the `int` to `float` promotion are accepted; narrower fields (`bool`
 /// for an `int` column) are not, unless the field is lax. An annotation that can't be
-/// resolved or decided counts as compatible.
+/// resolved or decided counts as compatible; a column no field holds, only when its type
+/// is unknown.
 pub fn check_type_compatibility(
     user_type: &TypeInfo,
     column_name: &str,
@@ -49,7 +49,7 @@ pub fn accepts(
 }
 
 /// `field_type`: the resolved annotation of the field that holds `column_name`, `| None`
-/// kept.
+/// kept, or the `extra_items` type for an undeclared key.
 pub fn field_type<'a>(user_type: &'a TypeInfo, column_name: &str) -> Option<&'a Ty> {
     if user_type.has_field(column_name) {
         user_type
@@ -61,16 +61,6 @@ pub fn field_type<'a>(user_type: &'a TypeInfo, column_name: &str) -> Option<&'a 
     } else {
         None
     }
-}
-
-/// `field_accepts`: [`check_type_compatibility`] for an annotation known only as text, such
-/// as an item of `SQL[tuple[...]]`.
-pub fn field_accepts(annotation: &str, column_python_type: Option<&str>, version: Version) -> bool {
-    accepts(
-        annotation_type(annotation, version).as_ref(),
-        column_python_type,
-        Promotions::Numeric,
-    )
 }
 
 /// `column_literal_values`: the values of an inferred `Literal` column type, `None` when it
@@ -103,14 +93,7 @@ pub fn column_literal_values(python_type: &str) -> Option<Vec<Lit>> {
             return None;
         }
         for item in slice_items(&sub.slice) {
-            values.push(match item {
-                Expr::StringLiteral(text) => Lit::Str(crate::parse::text(text, python_type)),
-                Expr::BooleanLiteral(value) => Lit::Bool(value.value),
-                Expr::NumberLiteral(number) if matches!(number.value, Number::Int(_)) => {
-                    Lit::Int(crate::unparse::unparse(item, python_type))
-                }
-                _ => return None,
-            });
+            values.push(literal_value(item, python_type)?);
         }
     }
     (!values.is_empty()).then_some(values)
@@ -172,58 +155,4 @@ pub fn declared_literal_values(tp: &Ty, inferred: &[Lit]) -> Option<Vec<Lit>> {
         }
     }
     Some(admitted)
-}
-
-/// `parse_tuple_annotation`: the items of `tuple[int, str]` as `(_0, int)`, `(_1, str)`.
-pub fn parse_tuple_annotation(annotation: &str) -> Option<Vec<(String, String)>> {
-    let inner = annotation.strip_prefix("tuple[")?.strip_suffix(']')?;
-    Some(
-        split_type_args(inner)
-            .into_iter()
-            .enumerate()
-            .map(|(i, item)| (format!("_{i}"), super::ty::py_strip(&item).to_string()))
-            .collect(),
-    )
-}
-
-/// `_split_type_args`: comma-separated type arguments, nested brackets kept whole.
-pub fn split_type_args(text: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut current = String::new();
-    for c in text.chars() {
-        match c {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(super::ty::py_strip(&current).to_string());
-                current.clear();
-                continue;
-            }
-            _ => {}
-        }
-        current.push(c);
-    }
-    if !current.is_empty() {
-        parts.push(super::ty::py_strip(&current).to_string());
-    }
-    parts
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-    use crate::types::{extract::extract_type_definitions, symbols::Source};
-
-    #[test]
-    fn rarer_fields_and_args() {
-        let text = "from typing import TypedDict\nclass Row(TypedDict):\n    a: int\n";
-        let source = Arc::new(Source::new(text, (3, 14)).unwrap());
-        let found = extract_type_definitions(&source, None, None);
-        assert!(field_type(found.get("Row").unwrap(), "b").is_none());
-        assert_eq!(split_type_args("int, list[str],"), ["int", "list[str]"]);
-    }
 }

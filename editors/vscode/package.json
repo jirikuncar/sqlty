@@ -1,7 +1,7 @@
 {
   "name": "sqlty",
-  "displayName": "SQLTy: SQL type checker for Python",
-  "description": "Type-check, complete, highlight and format the SQL in your Python strings against your schema, as you type",
+  "displayName": "SQLTy: SQL type checker and linter for Python",
+  "description": "Type-check, lint, complete, highlight and format the SQL in your Python strings against your schema, as you type",
   "keywords": [
     "sql",
     "python",
@@ -59,14 +59,15 @@
   ],
   "activationEvents": [
     "onLanguage:python",
-    "onLanguage:sql"
+    "onLanguage:sql",
+    "workspaceContains:**/sqlty.toml"
   ],
   "main": "./dist/extension.js",
   "browser": "./dist/web.js",
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, the bundled engine gives diagnostics, completion and hover, as on the web. sqlty server starts once the workspace is trusted, since it comes from the workspace's environment."
+      "description": "In Restricted Mode, the bundled engine gives diagnostics, completion, hover and signature help, as on the web. sqlty server starts once the workspace is trusted, since it comes from the workspace's environment."
     }
   },
   "contributes": {
@@ -117,7 +118,34 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "Complete table and column names in the query strings `sqlty check` checks. Needs sqlty 0.4.0 or newer; off, the server does no completion work."
+          "markdownDescription": "Complete table, column and function names in the query strings `sqlty check` checks. Needs sqlty 0.4.0 or newer; off, the server does no completion work."
+        },
+        "sqlty.highlighting.enable": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Color the statements of `.sql` files by what their names are in the schema. Needs sqlty 0.9.1 or newer; Python, TypeScript and JavaScript files keep the colors of their language server."
+        },
+        "sqlty.typescript.targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag"
+            ]
+          },
+          "default": [
+            {
+              "tag": "sql"
+            }
+          ],
+          "scope": "resource",
+          "markdownDescription": "The `targets` of `@sqlty/eslint-plugin`: the tagged templates of TypeScript and JavaScript files to complete and hover SQL in, such as `[{\"tag\": \"db.query\"}]` or a `/regex/` tag. Other keys are ignored, so the plugin's list can be copied."
         },
         "sqlty.trace.server": {
           "type": "string",
@@ -204,6 +232,39 @@
         "path": "./syntaxes/sql-injection-multi.tmLanguage.json",
         "injectTo": [
           "source.python"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.sql": "sql"
+        }
+      },
+      {
+        "scopeName": "sqlty.sql.injection.template",
+        "path": "./syntaxes/sql-injection-template.tmLanguage.json",
+        "injectTo": [
+          "source.ts",
+          "source.tsx",
+          "source.js",
+          "source.js.jsx"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.sql": "sql"
+        }
+      },
+      {
+        "scopeName": "sqlty.sql.injection.rust",
+        "path": "./syntaxes/sql-injection-rust.tmLanguage.json",
+        "injectTo": [
+          "source.rust"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.sql": "sql"
+        }
+      },
+      {
+        "scopeName": "sqlty.sql.injection.go",
+        "path": "./syntaxes/sql-injection-go.tmLanguage.json",
+        "injectTo": [
+          "source.go"
         ],
         "embeddedLanguages": {
           "meta.embedded.sql": "sql"

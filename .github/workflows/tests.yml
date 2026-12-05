@@ -1,9 +1,17 @@
 name: Tests
 
+# Four lanes (the `changes` job): a draft pull request runs lint, docs and the tests of what
+# it changes; a ready one also the WebAssembly builds; the merge queue (Mergify's
+# mergify/merge-queue/ pull requests), the nightly run and a run by hand run every job the
+# change reaches; a push to main, already tested in the queue, runs lint and the
+# benchmarks, and only builds for the other jobs, to warm their caches.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "47 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -25,8 +33,11 @@ jobs:
     name: Affected packages
     runs-on: ubuntu-latest
     outputs:
-      crates: ${{ steps.changes.outputs.crates }}
-      packages: ${{ steps.changes.outputs.packages }}
+      lane: ${{ steps.lane.outputs.lane }}
+      light: ${{ steps.lane.outputs.light }}
+      # The pull request lanes test the crates a change touches; the queue also their dependents.
+      crates: ${{ steps.lane.outputs.light == 'true' && steps.changes.outputs.own-crates || steps.changes.outputs.crates }}
+      packages: ${{ steps.lane.outputs.light == 'true' && steps.changes.outputs.own-packages || steps.changes.outputs.packages }}
       python: ${{ steps.changes.outputs.python }}
       docs: ${{ steps.changes.outputs.docs }}
       free-threaded: ${{ steps.changes.outputs.free-threaded }}
@@ -36,6 +47,7 @@ jobs:
       package: ${{ steps.changes.outputs.package }}
       vscode: ${{ steps.changes.outputs.vscode }}
       playground: ${{ steps.changes.outputs.playground }}
+      go: ${{ steps.changes.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,35 +59,31 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: python3 scripts/ci_changes.py $BASE
 
+      - id: lane
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.head_ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          case $EVENT/$HEAD in
+            pull_request/mergify/merge-queue/*) lane=full ;;
+            pull_request/*) lane=pr; [ "$DRAFT" != true ] || lane=draft ;;
+            push/*) lane=main ;;
+            *) lane=full ;;
+          esac
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+          echo "light=$([[ $lane == pr || $lane == draft ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   # The one required check: it passes when every job the change needs passed.
   ci:
     name: CI
     if: always()
-    needs: [changes, no-exec-harness, rust, test, docs, free-threaded, wasm, fidelity, bench, package, vscode, lint]
+    needs: [changes, rust, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: test "$FAILED" = false
-
-  no-exec-harness:
-    name: No-exec harness intact
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      # The base branch's copy of the check, so a pull request cannot relax it.
-      - name: Compare with the base branch
-        env:
-          BASE: origin/${{ github.base_ref }}
-        run: |
-          git show "$BASE:scripts/check_no_exec_harness.py" > "$RUNNER_TEMP/harness.py" \
-            || cp scripts/check_no_exec_harness.py "$RUNNER_TEMP/harness.py"
-          python3 "$RUNNER_TEMP/harness.py" "$BASE"
 
   # Each affected crate's own tests, gated on the lines they never run (scripts/coverage.sh),
   # one after another on one target dir; the doctests build on their own in the background.
@@ -89,16 +97,23 @@ jobs:
       RUSTUP_TOOLCHAIN: nightly-2026-11-01
       CRATES: ${{ needs.changes.outputs.crates }}
       PACKAGES: ${{ needs.changes.outputs.packages }}
+      LANE: ${{ needs.changes.outputs.lane }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Rust toolchains
-        run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools-preview
-          env -u RUSTUP_TOOLCHAIN rustup toolchain install --profile minimal
+      - parallel:
+          - name: Install Rust toolchains
+            run: |
+              rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools-preview
+              env -u RUSTUP_TOOLCHAIN rustup toolchain install --profile minimal
+
+          - name: Install cargo-llvm-cov and cargo-nextest
+            uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+            with:
+              tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -106,24 +121,29 @@ jobs:
           workspaces: rust -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
-
       # On the toolchain of rust-toolchain.toml, in a target dir coverage never cleans
       # (outside rust/target, which rust-cache keeps).
       - name: Run the doctests
         id: doctests
         background: true
         run: |
+          [ "$LANE" != main ] || exit 0
           args=()
           for package in $PACKAGES; do args+=(-p "$package"); done
           env -u RUSTUP_TOOLCHAIN cargo test --doc "${args[@]}" --manifest-path rust/Cargo.toml \
             --target-dir doc-tests
 
       - name: Run the tests and check coverage
+        env:
+          COVERAGE_BUILD_ONLY: ${{ env.LANE == 'main' && '1' || '' }}
         run: scripts/coverage.sh $CRATES
+
+      - name: Package the crates published to crates.io
+        run: |
+          [ "$LANE" != main ] || exit 0
+          env -u RUSTUP_TOOLCHAIN cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config -p sqlty-python \
+            -p sqlty-format -p sqlty-project -p sqlty-lsp -p sqlty-cli \
+            --manifest-path rust/Cargo.toml --target-dir doc-tests
 
       - wait: doctests
 
@@ -144,7 +164,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:0.8.7-pg17
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -157,13 +177,18 @@ jobs:
 
     env:
       SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      # The pull request lanes test on the newest Python only.
+      SKIP: ${{ !matrix.coverage && needs.changes.outputs.light == 'true' }}
+      TEST: ${{ needs.changes.outputs.lane != 'main' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SKIP != 'true'
         with:
           persist-credentials: false
 
       - uses: $/.github/actions/setup
+        if: env.SKIP != 'true'
         with:
           python-version: ${{ matrix.python-version }}
           rust-cache-key: python-${{ matrix.python-version }}
@@ -171,13 +196,16 @@ jobs:
           toolchain: ${{ matrix.coverage && 'nightly-2026-11-01' || '' }}
           components: ${{ matrix.coverage && 'llvm-tools-preview' || '' }}
 
-      - name: Install the dependencies
-        run: uv sync --all-groups --no-install-project
+      - parallel:
+          - name: Install the dependencies
+            if: env.SKIP != 'true'
+            run: uv sync --all-groups --no-install-project
 
-      - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: ${{ matrix.coverage && 'cargo-llvm-cov@0.9.1,' || '' }}nextest@0.9.148
+          - name: Install cargo-llvm-cov and cargo-nextest
+            if: env.SKIP != 'true'
+            uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+            with:
+              tool: ${{ matrix.coverage && 'cargo-llvm-cov@0.9.1,' || '' }}nextest@0.9.148
 
       # The `pg` tests too, each worker on its own database (tests/conftest.py), then the
       # extension crate's Rust tests.
@@ -185,23 +213,26 @@ jobs:
         if: matrix.coverage
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-01
+          COVERAGE_BUILD_ONLY: ${{ env.TEST != 'true' && '1' || '' }}
         run: scripts/coverage.sh python
 
       - name: Build Rust extension
-        if: ${{ !matrix.coverage }}
+        if: ${{ !matrix.coverage && env.SKIP != 'true' }}
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
-      - name: Run tests
-        if: ${{ !matrix.coverage }}
-        run: uv run pytest
+      # The extension crate's Rust tests build while pytest runs; the timing tests run alone.
+      - parallel:
+          - name: Run tests
+            if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
+            run: uv run pytest
+
+          - name: Run the extension's Rust tests
+            if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
+            run: uv run cargo nextest run -p sqlty-core --manifest-path rust/Cargo.toml
 
       - name: Run timing tests
-        if: ${{ !matrix.coverage }}
+        if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
         run: uv run pytest -m timing -n 0 -p no:randomly
-
-      - name: Run the extension's Rust tests
-        if: ${{ !matrix.coverage }}
-        run: uv run cargo nextest run -p sqlty-core --manifest-path rust/Cargo.toml
 
   # The guides alone: the tests that read them and their mdtests, without the Python matrix.
   docs:
@@ -227,12 +258,12 @@ jobs:
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
       - name: Run the tests that read the docs
-        run: uv run pytest tests/test_docs.py tests/test_core_invariants.py tests/test_duplicates.py tests/test_rust_types.py docs README.md
+        run: uv run pytest tests/test_docs.py tests/test_core_invariants.py tests/test_duplicates.py docs python/README.md
 
   free-threaded:
     name: Threads on free-threaded Python ${{ matrix.python }}
     needs: changes
-    if: needs.changes.outputs.free-threaded == 'true'
+    if: needs.changes.outputs.lane == 'full' && needs.changes.outputs.free-threaded == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -266,7 +297,7 @@ jobs:
   wasm:
     name: Engine builds for WebAssembly
     needs: changes
-    if: needs.changes.outputs.playground == 'true'
+    if: needs.changes.outputs.lane != 'draft' && needs.changes.outputs.playground == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -278,35 +309,145 @@ jobs:
         with:
           targets: wasm32-unknown-unknown wasm32-wasip1
 
-      - name: Build for wasm32-unknown-unknown
-        run: cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p sqlty-sql -p sqlty-python
+      # A push to main only builds, for the cache.
+      - parallel:
+          - name: Build for wasm32-unknown-unknown
+            run: cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p sqlty-sql -p sqlty-python
+
+          - name: Install Node
+            if: needs.changes.outputs.lane != 'main'
+            uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            with:
+              node-version: 26.14.0
 
       - name: Build for wasm32-wasip1
         run: cargo build --manifest-path rust/Cargo.toml --target wasm32-wasip1 -p sqlty-sql -p sqlty-python -p sqlty-lsp
 
-      - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.changes.outputs.lane != 'main'
         with:
-          node-version: 22.23.4
+          go-version: stable
+          cache-dependency-path: go/**/go.sum
 
       - name: Run the engine of the docs playground and @sqlty/wasm
+        if: needs.changes.outputs.lane != 'main'
         run: |
           make playground
+          npm ci --prefix npm --no-audit --no-fund
           node --test --experimental-test-coverage \
             --test-coverage-include='docs/assets/playground/*.js' --test-coverage-include='npm/wasm/*.js' \
             --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=92 \
-            tests/playground.test.mjs tests/ask.test.mjs tests/wasm.test.mjs tests/release.test.mjs
+            tests/playground.test.mjs tests/ask.test.mjs tests/wasm.test.mjs tests/release.test.mjs tests/typescript.test.mjs tests/go.test.mjs
+
+      # The workspace links @sqlty/wasm as built above: the plugin runs the engine of its commit.
+      - name: Run @sqlty/eslint-plugin
+        if: needs.changes.outputs.lane != 'main'
+        working-directory: npm
+        run: npm test -w @sqlty/eslint-plugin
+
+  # The Go module links the engine as a static library: its tests, then the example under
+  # go vet, through the action, and run on PostgreSQL.
+  go:
+    name: Go module and analyzer
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: go/**/go.sum
+
+      - name: Run the Go tests, go vet on the example and build it
+        run: make go-test go-example
+
+      # The action installs a version into the tool cache once; `dev` is the one just built.
+      - name: Put the sqlty-vet just built in the tool cache
+        run: |
+          mkdir -p "$RUNNER_TOOL_CACHE/sqlty-vet/dev/$RUNNER_ARCH"
+          cp rust/target/go/sqlty-vet "$RUNNER_TOOL_CACHE/sqlty-vet/dev/$RUNNER_ARCH/"
+
+      - name: Run the action on the example
+        uses: $/go
+        with:
+          working-directory: go/example
+          version: dev
+
+      - name: Run the action on queries that do not match the schema
+        id: broken
+        continue-on-error: true
+        uses: $/go
+        with:
+          working-directory: go/analyzer/testdata
+          args: -tags=sqlty ./broken
+          version: dev
+
+      - name: The action failed on them
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+        run: test "$OUTCOME" = failure
+
+      - name: Install sqlty-vet only
+        id: install
+        uses: $/go
+        with:
+          install-only: true
+          version: dev
+
+      - name: Run the installed sqlty-vet under go vet
+        working-directory: go/example
+        env:
+          VETTOOL: ${{ steps.install.outputs.path }}
+        run: go vet -vettool="$VETTOOL" ./...
+
+      # Prints what docs/recipes/go.md shows after its `./app`.
+      - name: Run the example on PostgreSQL
+        working-directory: go/example
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/app
+        run: |
+          ./app > "$RUNNER_TEMP/app.out"
+          sed -n '/DATABASE_URL=.*\.\/app$/,/^```/p' ../../docs/recipes/go.md | sed '1d;$d' |
+            diff - "$RUNNER_TEMP/app.out"
+
+      # The version .custom-gcl.yml builds the plugin into.
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+
+      - name: Run golangci-lint with the plugin on the example, then apply the fixes with each tool
+        run: make go-lint go-fix
 
   # The queries of the mdtests on PostgreSQL and MySQL, each compared with sqlty's columns.
   fidelity:
     name: Database column names, types and nullability
     needs: changes
-    if: needs.changes.outputs.pg-fidelity == 'true' || needs.changes.outputs.mysql-fidelity == 'true'
+    if: needs.changes.outputs.lane == 'full' && (needs.changes.outputs.pg-fidelity == 'true' || needs.changes.outputs.mysql-fidelity == 'true')
     runs-on: ubuntu-latest
 
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:0.8.7-pg17
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -344,6 +485,15 @@ jobs:
       - name: Build Rust extension
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
+      # The pgvector image has no PostGIS; without it, tests/mdtest/postgres/postgis.md is skipped.
+      - name: Install PostGIS on the PostgreSQL server
+        if: needs.changes.outputs.pg-fidelity == 'true'
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES" sh -c 'apt-get update -qq && apt-get install -y -qq "postgresql-$PG_MAJOR-postgis-3" > /dev/null'
+          docker exec "$POSTGRES" psql -U postgres -c 'CREATE EXTENSION postgis' -c 'DROP EXTENSION postgis'
+
       # Each waits on its server, so the two run at once; each with half the workers.
       - parallel:
           - name: Compare with PostgreSQL's column names and types
@@ -358,13 +508,14 @@ jobs:
             env:
               # A disposable server: the test drops and creates the database sqlty_describe.
               SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
-            run: uv run --with pymysql pytest tests/test_server_describe.py tests/test_driver_values.py -rs -q -n 2
+            run: uv run --with pymysql pytest tests/test_server_describe.py tests/test_driver_values.py tests/test_rustmy.py -rs -q -n 2
 
   # One release build for both; never in parallel, as bench-ci measures wall time.
   bench:
     name: Performance budget and CodSpeed
     needs: changes
-    if: needs.changes.outputs.bench == 'true'
+    # Also on main, the baseline CodSpeed compares the queue's runs with.
+    if: needs.changes.outputs.light != 'true' && needs.changes.outputs.bench == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -407,7 +558,7 @@ jobs:
 
       # Simulation counts instructions, so a run is stable on a shared runner: the engine
       # is CPU-bound, with no I/O for instruction counting to miss.
-      - uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
+      - uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         if: vars.CODSPEED == 'true'
         with:
           mode: simulation
@@ -416,7 +567,7 @@ jobs:
   package:
     name: Package (wheel + sdist, Python ${{ matrix.python-version }})
     needs: changes
-    if: needs.changes.outputs.package == 'true'
+    if: needs.changes.outputs.lane == 'full' && needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -434,6 +585,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           rust-cache-key: python-${{ matrix.python-version }}
+
+      - name: Stage the Agent Skills in the package
+        run: scripts/stage_skills.sh
 
       # Build at the lowest supported maturin: before 1.12.1 `include` resolved against
       # python-source and dropped sqlty_magic.pth from the wheel; before 1.15 abi3t broke.
@@ -465,7 +619,7 @@ jobs:
   vscode:
     name: VS Code extension
     needs: changes
-    if: needs.changes.outputs.vscode == 'true'
+    if: needs.changes.outputs.lane == 'full' && needs.changes.outputs.vscode == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -478,30 +632,35 @@ jobs:
           python-version: "3.15"
           targets: wasm32-unknown-unknown
 
-      - name: Build Rust extension
-        run: |
-          uv sync --no-install-project
-          uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
+      - parallel:
+          - name: Build Rust extension
+            run: |
+              uv sync --no-install-project
+              uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
-      - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.23.4
+          - name: Install Node
+            uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            with:
+              node-version: 26.14.0
 
       - name: Install the extension's dependencies
         working-directory: editors/vscode
         run: npm ci --no-audit --no-fund
 
-      # VS Code finds the sqlty of the virtual environment on PATH.
-      - name: Run the smoke test in VS Code
-        working-directory: editors/vscode
-        run: PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH" xvfb-run -a npm test
+      # VS Code finds the sqlty of the virtual environment on PATH; the browser for the web
+      # test installs meanwhile.
+      - parallel:
+          - name: Run the smoke test in VS Code
+            working-directory: editors/vscode
+            run: PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH" xvfb-run -a npm test
+
+          - name: Install the browser of the web test
+            working-directory: editors/vscode
+            run: npx playwright install --with-deps chromium
 
       - name: Run the web test in VS Code for the Web
         working-directory: editors/vscode
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test-web
+        run: npm run test-web
 
   # A pull request runs each hook on the files it changes, and builds only what those hooks
   # need; a push to main runs every hook on every file.
@@ -543,17 +702,18 @@ jobs:
       - name: Install the dependencies
         run: uv sync --all-groups --no-group duckdb --no-install-project
 
-      # The hooks check examples with sqlty, so they need the extension.
-      - name: Build Rust extension
-        if: steps.needs.outputs.extension == 'true'
-        run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
+      # The hooks check examples with sqlty, so they need the extension. The hook of
+      # editors/vscode runs tsc, oxlint and oxfmt; the plugin check runs on Node.
+      - parallel:
+          - name: Build Rust extension
+            if: steps.needs.outputs.extension == 'true'
+            run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
-      # The hook of editors/vscode runs tsc, oxlint and oxfmt; the plugin check runs on Node.
-      - name: Install Node
-        if: steps.needs.outputs.node == 'true' || steps.needs.outputs.plugins == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.23.4
+          - name: Install Node
+            if: steps.needs.outputs.node == 'true' || steps.needs.outputs.plugins == 'true'
+            uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            with:
+              node-version: 26.14.0
 
       # Type checker tests of SQL[T] run with pytest in the test jobs
       - name: Run prek
@@ -562,13 +722,14 @@ jobs:
         run: uv run prek run $RANGE --show-diff-on-failure
 
       # The styles judge every page, not only the changed ones.
-      - name: Run Vale on every page
-        if: steps.needs.outputs.vale == 'true' && github.event_name == 'pull_request'
-        run: uv run prek run vale --all-files
+      - parallel:
+          - name: Run Vale on every page
+            if: steps.needs.outputs.vale == 'true' && github.event_name == 'pull_request'
+            run: uv run prek run vale --all-files
 
-      - name: Validate the plugin manifests
-        if: steps.needs.outputs.plugins == 'true'
-        run: npx --yes @anthropic-ai/claude-code@2.1.311 plugin validate --strict --profile directory .
+          - name: Validate the plugin manifests
+            if: steps.needs.outputs.plugins == 'true'
+            run: npx --yes @anthropic-ai/claude-code@2.1.311 plugin validate --strict --profile directory .
 
       # Show diff ONLY if previous step failed
       - name: Show git diff

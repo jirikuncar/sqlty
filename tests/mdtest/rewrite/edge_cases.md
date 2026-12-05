@@ -1,5 +1,7 @@
 # Rewrite Edge Cases
 
+Which strings `rewrite` wraps, and the quoting and syntax corners where it must leave a string alone.
+
 ## Query with datetime type adds SQL wrapper
 
 ```python
@@ -7,67 +9,52 @@ q = "--sql\nSELECT created_at::TIMESTAMP FROM users"
 # rewritten: q = SQL[tuple[datetime.datetime]]("--sql\nSELECT created_at::TIMESTAMP FROM users")
 ```
 
-## Invalid SQL is not wrapped
+## Left unwrapped
+
+Invalid SQL, an empty string and a bare marker are not wrapped.
 
 ```python
 q = "--sql\nNOT VALID SQL"
 # rewritten: q = "--sql\nNOT VALID SQL"
 ```
 
-## Empty string is not rewritten
-
 ```python
 q = ""
 # rewritten: q = ""
 ```
-
-## Just --sql prefix with no query is not wrapped
 
 ```python
 q = "--sql"
 # rewritten: q = "--sql"
 ```
 
-## UPDATE without RETURNING is not wrapped
+So are statements that return no rows: DML without `RETURNING`, and DDL.
 
 ```python
 q = "--sql\nUPDATE users SET name = 'x'"
 # rewritten: q = "--sql\nUPDATE users SET name = 'x'"
 ```
 
-## INSERT without RETURNING is not wrapped
-
 ```python
 q = "--sql\nINSERT INTO users (name) VALUES ('x')"
 # rewritten: q = "--sql\nINSERT INTO users (name) VALUES ('x')"
 ```
-
-## DELETE without RETURNING is not wrapped
 
 ```python
 q = "--sql\nDELETE FROM users"
 # rewritten: q = "--sql\nDELETE FROM users"
 ```
 
-## DDL is not wrapped
-
 ```python
 q = "--sql\nCREATE TABLE t (id INT)"
 # rewritten: q = "--sql\nCREATE TABLE t (id INT)"
 ```
 
-## DML with RETURNING is wrapped
+With `RETURNING`, DML has rows and is wrapped.
 
 ```python
 q = "--sql\nUPDATE users SET name = 'x' RETURNING id::INTEGER"
 # rewritten: q = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' RETURNING id::INTEGER")
-```
-
-## Multiple queries on separate lines
-
-```python
-q1 = "--sql\nSELECT id::INTEGER FROM users"
-# rewritten: q1 = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
 ## Single-quoted string

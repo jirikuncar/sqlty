@@ -1,6 +1,3 @@
-"""Seed corpus of the `run` target: the Python blocks of the mdtests, the schema of their
-first `sql` block, once per operation, with the cursor in the middle."""
-
 import re
 import sys
 from pathlib import Path

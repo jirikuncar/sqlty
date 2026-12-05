@@ -7,65 +7,44 @@ in every dialect.
 A placeholder in a string literal is text, as the database reads it. Like
 psycopg, sqlty still reads `%%` there as `%`: write `'a%%'` for a literal `%`.
 
-## Positional
+## Placeholder formats and text
+
+Positional:
 
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users WHERE id = %s
 -- inferred: tuple[int, str]
-```
 
-## Named
-
-```sql
+-- Named:
 SELECT id::INTEGER FROM users WHERE id = %(id)s AND name LIKE 'a%%'
 -- inferred: tuple[int]
-```
 
-## Binary and text formats
-
-psycopg 3 also accepts `%b` and `%t`, and any name without `)`.
-
-```sql
+-- psycopg 3 also accepts `%b` and `%t`, and any name without `)`.
 SELECT id::INTEGER FROM users WHERE data = %b AND name = %(user-name)t
 -- inferred: tuple[int]
-```
 
-## Escaped percent
-
-```sql
+-- Escaped percent and cast placeholders
 SELECT 5 %% 2, 'a%%'::TEXT
 -- inferred: tuple[int, str]
-```
 
-## Cast placeholder
-
-```sql
+-- Cast placeholder
 SELECT %s::INTEGER, %s
 -- inferred: None
 ```
-
-## Placeholder text in strings
 
 `%s` in a literal is text, and the literal keeps it.
 
 ```sql
 SELECT $$it's %s$$::TEXT, E'it\'s %s'::TEXT, '%s'::TEXT WHERE x = %s
 -- inferred: tuple[str, str, str]
-```
 
-```sql
 SELECT '%s' AS a, '100%%' AS b
 -- inferred: tuple[typing.Literal['%s'], typing.Literal['100%']]
-```
 
-A placeholder in a comment is not read either.
-
-```sql
+-- A placeholder in a comment is not read either.
 SELECT id::INTEGER FROM users /* %(name)s */ WHERE id = %(id)s -- or %s
 -- inferred: tuple[int]
 ```
-
-## Mixed with `$1`
 
 psycopg rejects a query that mixes `$1` with `%s`; this only shows that the
 parser accepts both.
@@ -75,8 +54,6 @@ SELECT id::INTEGER FROM users WHERE id = %s OR id = $1
 -- inferred: tuple[int]
 ```
 
-## Unknown format
-
 `%d` is not a placeholder, so the query does not parse.
 
 ```sql
@@ -84,7 +61,7 @@ SELECT id::INTEGER FROM users WHERE id = %d
 -- inferred: None
 ```
 
-## DML with RETURNING
+## With the users table
 
 `schema.sql`:
 ```sql
@@ -95,23 +72,15 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 [tool.sqlty]
 schema = "schema.sql"
 ```
+
+A DML statement with `RETURNING` is typed from the table:
 
 ```sql
 INSERT INTO users (id, name) VALUES (%s, %(name)s) RETURNING id, name
 -- inferred: tuple[int, str]
 ```
 
-## Stale type
-
-`schema.sql`:
-```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
+A declared type that does not match is reported:
 
 ```python
 # error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
@@ -150,14 +119,10 @@ written: in PostgreSQL `?` is also a JSONB operator, which keeps its meaning.
 ```sql
 SELECT id::INTEGER FROM users WHERE id = ? AND name = ?
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT id::INTEGER FROM users WHERE tags ? 'admin'
 -- inferred: tuple[int]
-```
 
-```sql
 SELECT id::INTEGER FROM users WHERE tags ?| array['a'] AND id = ?
 -- inferred: tuple[int]
 ```

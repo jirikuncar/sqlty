@@ -9,7 +9,7 @@ Reserve Important for findings that break behavior users rely on:
 
 - Wrong inferred types, or `sqlty check` missing or inventing a diagnostic.
 - `rewrite`/`strip` changing string content, or breaking
-  `strip(rewrite(x)) == x` (see the import-line exception in AGENTS.md).
+  `strip(rewrite(x)) == x` (see the import-line exception in [sql-marker](.claude/rules/sql-marker.md)).
 - Non-idempotent `rewrite`, `strip` or `check --fix`.
 - Rust engine panics reachable from Python input.
 - The magic codec or `sqlty_magic.pth` affecting files without `# coding: sqlty`,
@@ -22,10 +22,12 @@ Reserve Important for findings that break behavior users rely on:
   `ruff check`, or cost that grows faster than linearly with any input size (AGENTS.md
   "Check budget").
 - A guard weakened: coverage gate, no-exec harness, clippy lints, an mdtest
-  assertion removed or loosened, a test skipped, xfailed or deleted to get green.
+  assertion removed or loosened, a test skipped, xfailed or deleted to get green, a count
+  raised in `scripts/comment-baseline.txt`.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
-Style, naming and refactoring suggestions are Nit at most.
+Also Important: code the change adds or grows that makes the next change harder (see
+[Maintainability](#maintainability)). Other style and naming suggestions are Nit at most.
 
 ## Always check
 
@@ -54,7 +56,7 @@ Style, naming and refactoring suggestions are Nit at most.
   (`panic=abort`) traps, so the playground and VS Code web restart the engine. Prefer
   `Option`/`Result` combinators.
 - **Parity.** A behavior change lands in every host that runs it (`sqlty-cli`,
-  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `editors/vscode`, the playground
+  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty-ffi` and `go/`, `editors/vscode`, the playground
   settings it reads). Differences on purpose are listed in the plan, not silent.
 - **CPython parity.** `unparse` and anything that rebuilds Python text matches
   `ast.unparse`/the interpreter, including `LEGACY_FIELD_TEXT` for t-/f-string
@@ -64,7 +66,7 @@ Style, naming and refactoring suggestions are Nit at most.
   module was checked first, thread count or test order (pytest-randomly, xdist).
 - **Concurrency.** rayon pools, locks and forks: no deadlock after `fork`, no
   default 2 MiB stacks for the parser, nothing that waits on a check from a
-  completion request.
+  completion request, but the first check of a buffer, which it needs to answer at all.
 - **Faster than the database.** SQL inference stays under a database round trip (100 µs
   per query) and Python inference under `ruff check` of the file (AGENTS.md "Check
   budget"); both scale at most linearly: double the input that the change touches (files,
@@ -81,18 +83,19 @@ Style, naming and refactoring suggestions are Nit at most.
 ## Tests
 
 - A bug fix comes with a test that fails without it. Name the failing input.
+- Tests call the package's public API ([writing-tests](.claude/rules/writing-tests.md)): a new
+  `#[test]` in `src/` or a test importing a private `sqlty._*` module needs a reason no
+  public call can give.
 - mdtest for behavior, unit tests only for what mdtest cannot express. No duplicate
   sections (`tests/test_duplicates.py`); reuse fixtures and parametrize instead of
   copying setup.
 - 100% coverage: Python `fail_under = 100`, Rust gated on an empty
   `cargo llvm-cov report --show-missing-lines` list (nightly). Cover lines with
-  real tests, not `#[coverage(off)]` (test modules and Debug impls only) or Hypothesis luck (the
-  coverage profile runs explicit examples only). Restructure dead branches: a `?`
-  alone on a line or an unreachable `Err` arm counts as missed.
-- No `pytest.importorskip`, no skips or xfails beyond what AGENTS.md
-  "Writing tests" allows, no wall-time assertions outside
-  `-m timing`. Hypothesis strategies are built once (`functools.cache`), not per
-  example.
+  real tests, not `#[coverage(off)]` (test modules and Debug impls only) or fuzz luck.
+  Restructure dead branches: a `?` alone on a line or an unreachable `Err` arm counts as missed.
+- No `pytest.importorskip`, no skips or xfails beyond what
+  [writing-tests](.claude/rules/writing-tests.md) allows, no wall-time assertions outside
+  `-m timing`.
 - Snapshots (`inline-snapshot`, `make update-mdtest`) are read, not trusted: a
   regenerated expectation must be the right answer.
 
@@ -105,17 +108,38 @@ Style, naming and refactoring suggestions are Nit at most.
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
-- **Comments say why**, briefly. No comments that restate the code, no history
-  ("previously", "now"), no commented-out code.
+- **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
+  issue; public docs say what problem the item solves and are never stale
+  (`scripts/check_comments.py`).
+- **No `Any`.** A new `Any`/`any`, or a `cast` that hides a type the code could state, is
+  Important unless its row in [adr/0023](adr/0023-explicit-any.md) explains why nothing else
+  fits. Read the row, not just the gate: a reason that names a fixable gap is a finding.
 - **Rust**: no I/O in `sqlty-sql`/`sqlty-python` (host traits instead), no `clone`
   to satisfy the borrow checker where a borrow works, no allocation in hot lookups
   (`rule_dispatch_does_not_allocate`), completion stays sub-linear in the number of
-  tables (see AGENTS.md "Completion budget").
+  tables (see `.claude/rules/completion-budget.md`).
 - **Performance claims** and changes on a check path come with numbers from
   `make bench-ci`, `bench-rust` or a script in the PR, against the merge base, same machine, and identical output.
+- **Comparison pages**: a change that adds a feature listed under "What SQLTy is missing",
+  or changes a row, on a `docs/vs-*.md` page updates that page.
 - **Public surface**: new API in `sqlty.core.__all__` and
   `docs/reference/python-api.md`; new config keys in `KEY_DOCS` (`scripts/generate_docs.py`) and the playground
   and VS Code settings; generated docs current (`make generate-docs`).
+
+## Maintainability
+
+Judge the change against AGENTS.md "How to work" and the [performance](.claude/rules/performance.md)
+rule, reading the code before and after.
+
+- **The new branch.** Would the old code have been fine without the added `if`, flag or
+  `bool` parameter? Name the variant, type or function it stands in for.
+- **Abstraction and place.** Each changed function stays at one level of abstraction; its
+  name and module still fit what it now does.
+- **Unmeasured cost.** A new per-item field, allocation, clone, regex compile or lock on a
+  check path without before/after CPU and RSS. "Should be cheap" is not a number.
+- **Wrong scope.** Work per query that could run once per file or schema, a cache keyed by
+  address, an index invalidated by unrelated input (time a mixed input).
+- **Bundled fixes.** A bug found on the way and fixed without its own test.
 
 ## Do not report
 

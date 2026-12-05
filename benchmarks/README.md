@@ -40,8 +40,15 @@ maximum of `--repeats` runs (RSS from `wait4` of that child).
   module of 100 queries; RSS of the server.
 - `lsp_edit`, `lsp_edit_p95`: a full-text change of that module to its diagnostics,
   median and p95 of 20 edits.
-- `lsp_hover`, `lsp_completion`: request to response on a table name, total of 100
-  hovers and 20 completions.
+- `lsp_hover`, `lsp_completion`, `lsp_definition`: request to response on a table name,
+  total of 100 hovers, 20 completions and 100 definitions.
+- `lsp_highlight`: the semantic tokens of that module, total of 20 requests.
+- The `lsp_*` times are the median of 3 servers, since one server's
+  latency varies by up to 60% from run to run on a CI runner; `lsp_open`'s RSS is the largest.
+- On Linux the requests also report `cpu_s`, the server's CPU time over them, and the
+  budget compares that instead of `wall_s`: the round trip adds the client's JSON parsing
+  and thread wake-ups, which read up to 40% apart between GitHub runner types after
+  calibration.
 - `schema_load`: parse the 400-500 table schema through one `analyze_select`.
 - `schema_load_unresolved_alters`: 2000 tables plus 2000 `ALTER TABLE` on tables
   that do not exist.
@@ -71,9 +78,9 @@ uv run python benchmarks/bench_project.py --size ci --exe path/to/sqlty  # a nat
 
 The `bench` job in `.github/workflows/tests.yml` builds the release extension
 and runs `make bench-ci` (about 20 s). It fails when inference is over its budget
-(AGENTS.md "Check budget"): SQL when any query kind's `analyze_select` +
-`analyze_params` is slower than a database round trip (100 µs, scaled by the
-calibration loop over its 20 ms), Python when the `python_us_per_file` mean is over
+(AGENTS.md "Check budget"): SQL when any query kind's `analyze_query` (one parse
+typed for columns and parameters) is slower than a database round trip (100 µs,
+scaled by the calibration loop over its 20 ms), Python when the `python_us_per_file` mean is over
 `ruff_mean`. It also fails when a metric is over its budget in `baseline.json`:
 
 - **Times** are divided by a calibration loop (a fixed pure-Python loop, best of
@@ -83,8 +90,9 @@ calibration loop over its 20 ms), Python when the `python_us_per_file` mean is o
   reviewable file. Its weakness is that a Python loop does not scale exactly
   like Rust code, hence the generous tolerance.
 - **Peak RSS** is compared as is, +25% (`--rss-tolerance`).
-- Times under 5 ms are reported, not budgeted; the per-kind micro timings are
-  budgeted as two sums (`analyze_select`, `analyze_params`).
+- Times under 5 ms are reported, not budgeted. The per-kind micro timings are
+  budgeted only by the round trip above: their calibrated sums read up to 1.5x apart
+  between runner types, the whole tolerance.
 - A run over budget is measured again, up to three runs in all: another job on
   a shared runner can slow one run, and only the last run fails the job.
 - A metric missing from the baseline is reported, not budgeted, and named on
@@ -121,8 +129,8 @@ Commit `baseline.json` with the change that moved the numbers. To add the
 ## CodSpeed
 
 The `bench` job in `.github/workflows/tests.yml` runs `test_benchmarks.py` under
-[CodSpeed](https://codspeed.io) on every push to `main` and every pull request, and
-comments the change per benchmark on the pull request.
+[CodSpeed](https://codspeed.io) on every push to `main` and in the merge queue, and
+comments the change per benchmark on the queue's pull request.
 
 The upload needs the repository enabled on codspeed.io, and the job only measures
 once the repository variable `CODSPEED` is `true`. Until then it runs each benchmark

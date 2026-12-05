@@ -10,7 +10,6 @@ import * as vscode from "vscode";
 import { breakingAgainst, checkWorkspace, rules } from "../../workspace";
 import { calls, diagnostics, output, ui, Uri, workspace } from "./vscode";
 
-/** A `sqlty` that prints `stdout` and exits with `code`. */
 function cli(stdout: string, code = 0): { command: string; args: string[] } {
   const path = join(mkdtempSync(join(tmpdir(), "sqlty-cli-")), "sqlty");
   writeFileSync(path, `#!/bin/sh\ncat <<'EOF'\n${stdout}\nEOF\nexit ${code}\n`);
@@ -52,11 +51,11 @@ test("the workspace check reports files that are not open", async () => {
       start: { line: 3, column: 5 },
       end: { line: 3, column: 9 },
     },
-    { file: "b.py", rule: "r", severity: "warn", message: "o" },
+    { file: "b.py", rule: "unused-cte", severity: "warn", message: "o" },
     { file: "open.py", line: 1, rule: "r", severity: "warn", message: "p" },
   ];
   const collection = diagnostics();
-  await checkWorkspace(cli(JSON.stringify(found), 1), collection, output());
+  await checkWorkspace(() => cli(JSON.stringify(found), 1), collection, output());
   const a = collection.entries.get(Uri.file(join(root, "a.py")).toString())!;
   assert.deepEqual(
     a.map((d) => [d.range.start.line, d.range.start.character, d.range.end.character, d.severity]),
@@ -65,17 +64,16 @@ test("the workspace check reports files that are not open", async () => {
       [2, 4, 8, vscode.DiagnosticSeverity.Error],
     ],
   );
-  assert.equal(
-    collection.entries.get(Uri.file(join(root, "b.py")).toString())![0].range.start.line,
-    0,
-  );
+  const [b] = collection.entries.get(Uri.file(join(root, "b.py")).toString())!;
+  assert.equal(b.range.start.line, 0);
+  assert.deepEqual(b.tags, [vscode.DiagnosticTag.Unnecessary]);
   assert.equal(collection.entries.size, 2);
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
     "sqlty: 3 problem(s) in 2 file(s) outside the open files; see Problems.",
   ]);
 
-  await checkWorkspace(cli("[]"), collection, output());
+  await checkWorkspace(() => cli("[]"), collection, output());
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
     "sqlty: no problems outside the open files.",
@@ -84,25 +82,29 @@ test("the workspace check reports files that are not open", async () => {
 
 test("a check that fails, does not run or is cancelled says so", async () => {
   workspace.workspaceFolders = [{ uri: Uri.file(folder()), name: "root" }];
-  await checkWorkspace(cli("Traceback", 2), diagnostics(), output());
+  await checkWorkspace(() => cli("Traceback", 2), diagnostics(), output());
   assert.deepEqual(calls.slice(1, 2), [
     ["showErrorMessage", "sqlty: checking root failed; see the logs."],
   ]);
 
   calls.length = 0;
-  await checkWorkspace({ command: "/nonexistent/sqlty", args: [] }, diagnostics(), output());
+  await checkWorkspace(
+    () => ({ command: "/nonexistent/sqlty", args: [] }),
+    diagnostics(),
+    output(),
+  );
   assert.equal(calls[0][0], "output.error");
 
   calls.length = 0;
   ui.cancelled = true;
-  await checkWorkspace(cli("[]"), diagnostics(), output());
+  await checkWorkspace(() => cli("[]"), diagnostics(), output());
   ui.cancelled = "kill";
-  await checkWorkspace(cli("[]"), diagnostics(), output());
+  await checkWorkspace(() => cli("[]"), diagnostics(), output());
   assert.deepEqual(calls, []);
 
   workspace.workspaceFolders = undefined;
   ui.cancelled = false;
-  await checkWorkspace(cli("[]"), diagnostics(), output());
+  await checkWorkspace(() => cli("[]"), diagnostics(), output());
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
     "sqlty: no problems outside the open files.",

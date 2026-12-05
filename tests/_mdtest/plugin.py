@@ -1,12 +1,3 @@
-"""pytest plugin: collect Markdown files under ``mdtest_paths`` as tests.
-
-Each section with assertions is an item::
-
-    uv run pytest docs/guide/row-types.md
-    uv run pytest 'tests/mdtest/check/user_types.md::TypedDict - field type mismatch'
-    uv run pytest tests/mdtest --update-mdtest
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -17,9 +8,6 @@ from _pytest._code.code import TerminalRepr, TracebackStyle
 
 from .parser import ParseError, Section, parse
 from .updater import Updater
-
-# sqlty is imported lazily (runner) so coverage, which starts after -p plugins
-# load, sees its module-level lines.
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -33,7 +21,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    # One writer per file: parallel workers would each rewrite it with their sections only.
     if config.getoption("--update-mdtest") and config.pluginmanager.has_plugin("xdist"):
         config.option.numprocesses = 0
         config.option.dist = "no"

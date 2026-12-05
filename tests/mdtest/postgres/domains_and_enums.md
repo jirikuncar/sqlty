@@ -67,6 +67,13 @@ SELECT status FROM orders
 -- columns: status: typing.Literal['pending', 'paid'] (ORDER_STATUS)
 ```
 
+The rewrite imports `typing` for the `Literal`.
+
+```python
+q = "--sql\nSELECT status FROM orders"
+# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid']]]("--sql\nSELECT status FROM orders")
+```
+
 ## Enum labels with quotes, a domain over an enum, and a cast
 
 `schema.sql`:
@@ -114,16 +121,11 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, status order_status NOT NULL, histo
 ```sql
 SELECT history, labels FROM orders
 -- inferred: tuple[list[typing.Literal['pending', 'paid']], list[str] | None]
-```
 
-```sql
 SELECT history[1], labels[1] FROM orders
 -- inferred: tuple[typing.Literal['pending', 'paid'] | None, str | None]
-```
 
-An array a query builds of enum values lists the labels too:
-
-```sql
+-- An array a query builds of enum values lists the labels too:
 SELECT ARRAY[status] AS a, ARRAY(SELECT status FROM orders) AS b, array_agg(status) AS c FROM orders GROUP BY status
 -- columns: a: list[typing.Literal['pending', 'paid']] (ARRAY<ORDER_STATUS>)
 -- columns: b: list[typing.Literal['pending', 'paid']] (ARRAY<ORDER_STATUS>)
@@ -153,18 +155,4 @@ SELECT enum_first(status) AS a, enum_last(NULL::order_status) AS b, enum_range(s
 -- rules: b: postgres.enum.bound / postgres.enum.bound
 -- rules: c: postgres.enum.range / postgres.enum.range
 -- rules: d: postgres.enum.range / postgres.enum.range
-```
-
-## Rewrite imports typing
-
-```python
-q = "--sql\nSELECT status FROM orders"
-# rewritten: q = SQL[tuple[typing.Literal['pending', 'paid']]]("--sql\nSELECT status FROM orders")
-```
-
-`schema.sql`:
-
-```sql
-CREATE TYPE order_status AS ENUM ('pending', 'paid');
-CREATE TABLE orders (id INTEGER PRIMARY KEY, status order_status NOT NULL);
 ```

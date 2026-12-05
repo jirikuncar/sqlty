@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sqlty_lsp::{CompletionContext, Diagnostic, Edit, Settings, Severity, Workspace};
+use sqlty_lsp::{CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace};
 use sqlty_python::types::stdlib::Version;
 
 use crate::breaking::{self, Direction, Finding, Revision};
@@ -112,6 +112,10 @@ impl Workspace for RustWorkspace {
             .collect())
     }
 
+    fn changed(&mut self) -> bool {
+        self.baseline.is_none() && self.workspace.changed().is_ok()
+    }
+
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
         let found = self.workspace.completion(path)?;
         Some(CompletionContext {
@@ -119,16 +123,13 @@ impl Workspace for RustWorkspace {
             dialect: found.dialect.to_string(),
             import_style: found.import_style,
             helper_starts: found.helper_starts,
+            schema_sql: found.schema_sql,
+            schema_files: found.schema_files,
+            query_format: found.query_format,
         })
     }
 }
 
-/// `sqlty.breaking.against` in the editor: `sqlty breaking` for the buffers of a workspace.
-///
-/// The forward check (the buffer's queries against the baseline's schema) runs with every
-/// check. The backward check (the baseline's queries against the workspace's schema) does
-/// not depend on the buffers: it runs once, when the workspace is loaded, which a saved
-/// schema or config does again.
 struct Baseline {
     root: PathBuf,
     repository: PathBuf,
@@ -147,7 +148,6 @@ impl Baseline {
         version: Version,
         extra_roots: &[PathBuf],
     ) -> Result<Self, String> {
-        // Findings are keyed by the editor's paths, which may run through a symlink.
         let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let repository = match breaking::repository(&canonical) {
             Ok(repository) => repository,
@@ -185,7 +185,6 @@ impl Baseline {
         })
     }
 
-    /// What the baseline's schema breaks in the buffer `text` of `path`.
     fn forward(
         &mut self,
         workspace: &mut sqlty_project::Workspace,
@@ -236,7 +235,6 @@ impl Baseline {
         Ok(found)
     }
 
-    /// Check the baseline's queries against the workspace's schema; the files with findings.
     fn check_backward(
         &mut self,
         workspace: &mut sqlty_project::Workspace,
@@ -280,8 +278,6 @@ impl Baseline {
         Ok(paths)
     }
 
-    /// The backward findings of `path`: at their spans while `text` is the baseline's, at
-    /// the top of the file otherwise.
     fn backward_of(&self, path: &Path, text: &str) -> Vec<Diagnostic> {
         let Some(findings) = self.backward.get(path) else {
             return Vec::new();
@@ -303,13 +299,13 @@ impl Baseline {
                     end: if same { found.span.end } else { 0 },
                     fix: Vec::new(),
                     source: Some("sqlty breaking (backward)".to_string()),
+                    related: Vec::new(),
                 }
             })
             .collect()
     }
 }
 
-/// The buffer of one file, as the queries `sqlty breaking` checks forward.
 struct Buffer<'a> {
     file: breaking::File,
     workspace: &'a mut sqlty_project::Workspace,
@@ -358,5 +354,14 @@ fn diagnostic(found: sqlty_python::checker::Diagnostic) -> Diagnostic {
             })
             .collect(),
         source: None,
+        related: found
+            .related
+            .into_iter()
+            .map(|related| Related {
+                start: related.span.start,
+                end: related.span.end,
+                message: related.message,
+            })
+            .collect(),
     }
 }

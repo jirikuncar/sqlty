@@ -1,5 +1,3 @@
-"""Whether a value a driver returned has the Python type sqlty inferred for its column."""
-
 from __future__ import annotations
 
 import datetime
@@ -10,7 +8,10 @@ import typing
 import uuid
 from typing import Any
 
+import asyncpg
+
 _NAMESPACE = {
+    "asyncpg": asyncpg,
     "datetime": datetime,
     "decimal": decimal,
     "ipaddress": ipaddress,
@@ -56,8 +57,10 @@ def _matches(value: object, tp: Any) -> bool:
             and all(_matches(item, arg) for item, arg in zip(value, args, strict=True))
         )
     if tp is float:
-        # The numeric tower: a type checker accepts an `int` where `float` is annotated.
         return isinstance(value, (float, int)) and not isinstance(value, bool)
     if tp is int:
         return isinstance(value, int) and not isinstance(value, bool)
+    if isinstance(origin, type):
+        bounds = [getattr(value, bound, None) for bound in ("lower", "upper")]
+        return isinstance(value, origin) and all(_matches(b, args[0] | None) for b in bounds)
     return isinstance(value, tp)

@@ -27,13 +27,11 @@ from pathlib import Path
 EXPECTED = Path(__file__).parent / "corpus.json"
 
 CORPUS = {
-    # No queries: what sqlty costs on a large codebase that does not use it.
     "django": {
         "url": "https://github.com/django/django",
         "commit": "03b95b8fbab990ebbe399a4676e4ad581fe9acfd",
         "config": 'dialect = "postgres"\n',
     },
-    # sqlc query files over a real migration-built schema.
     "goalert": {
         "url": "https://github.com/target/goalert",
         "commit": "5ed6155988586be91209df15d5cacb6ef8008330",
@@ -43,7 +41,6 @@ CORPUS = {
             'queries = ["*/queries.sql", "*/*/queries.sql"]\n'
         ),
     },
-    # Raw SQL through postgres.py (`db.one`, `db.all`) on an attribute, not a typed name.
     "liberapay": {
         "url": "https://github.com/liberapay/liberapay.com",
         "commit": "cf2592f8fd158be38b525cf259ff875b33d5ac12",
@@ -65,7 +62,6 @@ CORPUS = {
 
 def clone(url: str, commit: str, into: Path) -> None:
     def git(*args: str) -> None:
-        # Git LFS objects (liberapay's fonts) need credentials and are not code.
         env = {**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}
         done = subprocess.run(["git", *args], cwd=into, env=env, capture_output=True, text=True)
         if done.returncode:
@@ -107,7 +103,6 @@ def check(exe: str, root: Path) -> dict:
 
 
 def summary(results: dict, expected: dict) -> str:
-    """A Markdown table of each repository, with the rule counts that changed."""
     lines = [
         "| Repository | Wall (s) | Peak RSS (MB) | Diagnostics | Changed |",
         "|---|--:|--:|--:|---|",

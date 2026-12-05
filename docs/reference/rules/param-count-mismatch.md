@@ -23,14 +23,18 @@ spelled out (a `params` argument holding a tuple, list or dict literal,
 - names of the query (`%(name)s`, `:name`) the call does not pass. A name used
   twice is one parameter. Keys the query does not use are
   [`extra-param`](extra-param.md).
+- a `$1`, `?` or `:name` passed to psycopg or rustmy, which read only `%s` and `%(name)s` and
+  reject the call.
 
 Driver calls are checked too: `execute` and `executemany` (each row) on a
-psycopg, sqlite3 or aiosqlite connection or cursor, `execute_fetchall` and
+psycopg, sqlite3, aiosqlite or rustmy connection or cursor, `execute_fetchall` and
 `execute_insert` on an aiosqlite connection, and `execute`, `fetch`,
 `fetchrow`, `fetchval`, `executemany` and `fetchmany` (each row) on an asyncpg
 connection, when the file binds the receiver to `psycopg.connect(...)`,
 `sqlite3.connect(...)`, `aiosqlite.connect(...)`, `asyncpg.connect(...)`,
-`<connection>.cursor()` or a driver class annotation, and the `execute` and
+`rustmy.connect(...)`, `rustmy.aio.connect(...)`, `rustmy.Pool(...)`,
+`rustmy.aio.create_pool(...)`, `<connection>.cursor()`, `<pool>.acquire()` or a
+driver class annotation, and the `execute` and
 `scalar` helpers of `sqlty.drivers.psycopg`. The query is a literal,
 `SQL[T]("...")` of one, or a name assigned once to one.
 

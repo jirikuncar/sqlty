@@ -1,14 +1,3 @@
-"""Markdown -> test sections.
-
-A heading opens a section; sections with assertions are tests. Setup
-(``toml`` config and labelled files) is inherited by nested sections, code
-never is.
-
-Each code block with assertions is a unit: a ``sql`` block on its own, a
-``python`` block together with the assertion-free python blocks right before
-it (literate setup). Blocks after it are not part of it.
-"""
-
 from __future__ import annotations
 
 import re
@@ -34,7 +23,10 @@ Kind = Literal[
     "decoded",
     "completions",
     "hover",
+    "definition",
+    "signature",
     "highlighted",
+    "rows",
 ]
 SQL_KINDS: tuple[Kind, ...] = (
     "inferred",
@@ -55,10 +47,12 @@ PY_KINDS: tuple[Kind, ...] = (
     "decoded",
     "completions",
     "hover",
+    "definition",
+    "signature",
     "highlighted",
+    "rows",
 )
 DIRECTIVES = frozenset({"skip", "xfail"})
-# Where `# completions:` and `# hover:` ask; removed from the code every assertion reads.
 CURSOR = "<CURSOR>"
 
 _PY_ASSERTION = re.compile(rf"^(\s*)#\s+({'|'.join(PY_KINDS)})(\[[^\]]*\])?:(?: (.*))?$")
@@ -67,7 +61,7 @@ _MISPLACED = re.compile(rf"^\s*#\s+({'|'.join(SQL_KINDS)}):")
 _TRAILING_ERROR = re.compile(r"^(.*?\S)\s+#\s+error(\[[^\]]*\])?:(?: (.*))?$")
 _FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_LABEL = re.compile(r"^`([^`]+)`:\s*$")
+_LABEL = re.compile(r"^`([\w./-]+\.\w+)`:\s*$")
 _DIRECTIVE = re.compile(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$")
 
 
@@ -83,19 +77,17 @@ class ParseError(Exception):
 class Assertion:
     kind: Kind
     expected: str
-    line: int  # md line of the first comment line
-    span: int = 1  # consecutive comment lines merged into ``expected``
+    line: int
+    span: int = 1
     comment: str = "#"
     indent: str = ""
-    target: int | None = None  # ``error``: md line of the code it applies to
-    trailing: bool = False  # ``error`` written at the end of its code line
-    range: str | None = None  # ``error[9:19]``: the columns the diagnostic underlines
+    target: int | None = None
+    trailing: bool = False
+    range: str | None = None
 
 
 @dataclass
 class Code:
-    """Source with assertion comments removed; ``md_lines[i]`` maps line ``i + 1``."""
-
     text: str
     md_lines: list[int]
 
@@ -103,10 +95,10 @@ class Code:
 @dataclass
 class Unit:
     lang: Literal["python", "sql"]
-    lines: list[tuple[int, str]]  # (md line, text), assertion comments removed
+    lines: list[tuple[int, str]]
     assertions: list[Assertion]
-    # A ```` ```sql migration ```` block: a migration run on top of `against.sql`.
     migration: bool = False
+    schema: bool = False
 
     @property
     def code(self) -> Code:
@@ -115,7 +107,6 @@ class Unit:
 
     @property
     def cursor(self) -> tuple[int, int] | None:
-        """The 1-based line and column of the ``<CURSOR>`` marker, which ``code`` leaves out."""
         for line, (_, text) in enumerate(self.lines, 1):
             if (column := text.find(CURSOR)) >= 0:
                 return line, column + 1
@@ -132,7 +123,7 @@ class Section:
     files: dict[str, str] = field(default_factory=dict)
     directives: dict[str, str] = field(default_factory=dict)
     units: list[Unit] = field(default_factory=list)
-    setup: list[tuple[int, str]] = field(default_factory=list)  # python awaiting a unit
+    setup: list[tuple[int, str]] = field(default_factory=list)
 
     @property
     def name(self) -> str:
@@ -140,11 +131,9 @@ class Section:
 
     @property
     def schema_sql(self) -> str | None:
-        """The ``schema`` files, joined in order."""
         return self.joined(self.settings.get("schema", []))
 
     def joined(self, schema: str | list[str]) -> str | None:
-        """The files ``schema`` names, joined in order; ``None`` when it names none."""
         names = [schema] if isinstance(schema, str) else schema
         return "\n".join(self.files[n] for n in names) if names else None
 
@@ -174,8 +163,7 @@ class Section:
 
 
 def parse(path: Path, text: str | None = None) -> list[Section]:
-    """Parse a Markdown file into sections that carry assertions."""
-    lines = (path.read_text() if text is None else text).splitlines()
+    lines = (path.read_text() if text is None else text).removesuffix("\n").split("\n")
     root = Section(path=path, titles=[], level=0, line=0)
     stack = [root]
     sections: list[Section] = []
@@ -257,7 +245,7 @@ def _add_block(
     elif lang == "python":
         _add_python(section, body, start, fail)
     elif lang == "sql":
-        _add_sql(section, body, start, migration="migration" in tags)
+        _add_sql(section, body, start, migration="migration" in tags, schema="schema" in tags)
 
 
 def _add_python(section: Section, body: list[str], start: int, fail: Fail) -> None:
@@ -305,12 +293,25 @@ def _add_python(section: Section, body: list[str], start: int, fail: Fail) -> No
     section.setup = []
 
 
-def _add_sql(section: Section, body: list[str], start: int, *, migration: bool = False) -> None:
+def _add_sql(
+    section: Section, body: list[str], start: int, *, migration: bool = False, schema: bool = False
+) -> None:
     lines: list[tuple[int, str]] = []
     assertions: list[Assertion] = []
     pending: list[Assertion] = []
     for offset, text in enumerate(body):
-        if match := _SQL_ASSERTION.match(text):
+        match = _SQL_ASSERTION.match(text)
+        if not (migration or schema) and any(a.kind != "error" for a in assertions):
+            if not text.strip():
+                continue
+            if (
+                not match
+                or match.group(2) == "error"
+                or _repeats(assertions, match.group(2), start + offset)
+            ):
+                section.units.append(Unit("sql", lines, assertions))
+                lines, assertions = [], []
+        if match:
             indent, kind, value = match.groups()
             assertion = Assertion(
                 cast(Kind, kind),
@@ -329,11 +330,16 @@ def _add_sql(section: Section, body: list[str], start: int, *, migration: bool =
                 pending.clear()
             lines.append((start + offset, text))
     if assertions:
-        section.units.append(Unit("sql", lines, assertions, migration=migration))
+        section.units.append(Unit("sql", lines, assertions, migration=migration, schema=schema))
+
+
+def _repeats(assertions: list[Assertion], kind: str, line: int) -> bool:
+    last = assertions[-1]
+    continues = last.kind == kind and last.line + last.span == line
+    return not continues and any(a.kind == kind for a in assertions)
 
 
 def _append(assertions: list[Assertion], new: Assertion) -> None:
-    """Merge a comment continuing the previous assertion of the same kind."""
     prev = assertions[-1] if assertions else None
     if (
         new.kind != "error"

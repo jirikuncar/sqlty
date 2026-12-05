@@ -1,5 +1,3 @@
-//! What `sqlty.core` answers, called without Python.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -69,6 +67,13 @@ pub fn check_with(
         .collect()
 }
 
+/// `sqlty check --fix` of `source`.
+pub fn fix(source: &str, dialect: &str, schema: &Schema) -> String {
+    let options = Options::new(dialect, Some(schema), None, false).expect("a known dialect");
+    let rules = RuleConfig::from_overrides(None).expect("the default rules");
+    sqlty_python::fixer::fix_source(source, &options, &rules, &Default::default())
+}
+
 /// `core.rewrite_source`: row types, then parameter types.
 pub fn rewrite(source: &str, schema: &Schema, style: Option<&str>) -> String {
     let options =
@@ -84,7 +89,6 @@ pub fn strip(source: &str, style: Option<&str>) -> String {
     )
 }
 
-/// Files held in memory, by absolute path.
 struct Tree(BTreeMap<PathBuf, String>);
 
 impl Files for Tree {

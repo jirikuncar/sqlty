@@ -6,18 +6,17 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
-    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef,
+    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextRange};
 
-use super::extract::classify;
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{is_name, Found, Names, Resolver, TYPING_MODULES};
+use super::resolve::{classify, is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
-use crate::module::Imports;
+use crate::imports::Imports;
 use crate::scopes::Lines;
 
 /// A module read once: its tree and what its imports name.
@@ -28,25 +27,19 @@ pub struct Source {
     pub comments: Vec<TextRange>,
     pub lines: Lines,
     /// `ParsedSource.typing_aliases`.
-    pub aliases: Arc<Table>,
+    pub aliases: Arc<TypingAliases>,
     /// `ParsedSource.imported_names`.
     pub imports: Table,
     /// Every import, in `ast.walk` order.
-    pub entries: Vec<crate::module::Import>,
+    pub entries: Vec<crate::imports::Import>,
     pub version: Version,
     /// `ParsedSource.module`: the dotted name, `pkg.__init__` for a package.
     pub module: Option<String>,
-    /// What the imports bind, for `module`: functions and modules by local name.
     pub(crate) targets: std::sync::OnceLock<crate::index::Targets>,
-    /// See [`crate::compose::constant`].
-    pub(crate) constants: std::sync::OnceLock<HashMap<String, crate::compose::Binding>>,
-    /// See [`bound_names`].
+    constants: std::sync::OnceLock<HashMap<String, Binding>>,
     bound: std::sync::OnceLock<HashMap<String, usize>>,
-    /// The names a `global` statement of a function names.
     globals: std::sync::OnceLock<HashSet<String>>,
-    /// See [`module_types`].
     local: std::sync::OnceLock<HashMap<String, Local>>,
-    /// The classes module-level names hold, see [`crate::arg_types`].
     pub(crate) kinds: std::sync::OnceLock<HashMap<String, Option<String>>>,
 }
 
@@ -73,7 +66,7 @@ impl Source {
         Some(Source {
             lines: Lines::new(&text),
             text,
-            aliases: Arc::new(imports.typing.into_iter().collect()),
+            aliases: Arc::new(TypingAliases::of(&imports.entries)),
             imports: imports.imported,
             entries: imports.entries,
             module: None,
@@ -114,13 +107,12 @@ impl Source {
         self.bound(name) + self.bound("*") + usize::from(globals.contains(name)) > 1
     }
 
-    /// [`module_types`] of the module, once.
     fn local(&self) -> &HashMap<String, Local> {
         self.local
             .get_or_init(|| module_types(self.body(), &self.aliases, &self.imports))
     }
 
-    /// The source as the module `module`.
+    /// The source as the module `module`, so its relative imports resolve from there.
     #[must_use]
     pub fn named(mut self, module: Option<&str>) -> Source {
         self.module = module.map(str::to_string);
@@ -131,14 +123,14 @@ impl Source {
     /// `imports_of` this module: the functions and modules its imports bind.
     pub fn targets(&self) -> &crate::index::Targets {
         self.targets
-            .get_or_init(|| crate::index::imports_of(&self.entries, self.module.as_deref()))
+            .get_or_init(|| crate::imports::imports_of(&self.entries, self.module.as_deref()))
     }
 
     /// [`Self::targets`] as the module `module`, or as its own one without it.
     pub fn targets_in(&self, module: Option<&str>) -> std::borrow::Cow<'_, crate::index::Targets> {
         match module {
             Some(module) if self.module.as_deref() != Some(module) => {
-                std::borrow::Cow::Owned(crate::index::imports_of(&self.entries, Some(module)))
+                std::borrow::Cow::Owned(crate::imports::imports_of(&self.entries, Some(module)))
             }
             _ => std::borrow::Cow::Borrowed(self.targets()),
         }
@@ -180,8 +172,8 @@ impl Source {
         (start + indent, start + content)
     }
 
-    /// `ParsedSource.type_aliases`: the module-level aliases of row types: `type Row = ...`,
-    /// `Row: TypeAlias = ...`, and `Row = tuple[...]` or `Row = OtherRow`.
+    /// The module-level aliases a row type may be named through: `type Row = ...` (not
+    /// generic), `Row: TypeAlias = ...`, and `Row = tuple[...]` or `Row = OtherRow`.
     pub fn type_aliases(&self) -> HashMap<&str, &Expr> {
         let mut aliases = HashMap::new();
         let row = |value: &Expr| match value {
@@ -273,7 +265,6 @@ fn collect_classes<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, &'a
             }
             Stmt::If(node) => {
                 collect_classes(&node.body, depth + 1, out);
-                // `ast` nests each `elif` in the `orelse` of the one before it.
                 for (index, clause) in node.elif_else_clauses.iter().enumerate() {
                     let nested = depth + 1 + index + usize::from(clause.test.is_some());
                     collect_classes(&clause.body, nested, out);
@@ -316,7 +307,6 @@ pub struct RowType {
     pub defs: Arc<Dict<Arc<TypeInfo>>>,
 }
 
-/// Whether `expr` is made of what a type is spelled with: names, subscripts, `|`, constants.
 fn is_type_expr(expr: &Expr) -> bool {
     match expr {
         Expr::Name(_)
@@ -332,13 +322,11 @@ fn is_type_expr(expr: &Expr) -> bool {
         Expr::BinOp(op) => {
             op.op == Operator::BitOr && is_type_expr(&op.left) && is_type_expr(&op.right)
         }
+        Expr::UnaryOp(unary) => unary.op == UnaryOp::USub && unary.operand.is_number_literal_expr(),
         _ => false,
     }
 }
 
-/// `_bound_names`: how often each name is bound by a module-level statement, nested blocks
-/// included; the bodies of functions and classes, and the `else` of `if TYPE_CHECKING`, bind
-/// none. Importing what a name already holds does not bind it again.
 struct Bound<'a> {
     counts: HashMap<&'a str, usize>,
     imported: HashMap<&'a str, String>,
@@ -349,7 +337,6 @@ impl<'a> Bound<'a> {
         *self.counts.entry(name).or_default() += 1;
     }
 
-    /// Binds `name` to what `target` names, `typing_extensions` read as `typing`.
     fn import(&mut self, name: &'a str, target: String) {
         let target = match target.strip_prefix("typing_extensions.") {
             Some(rest) => format!("typing.{rest}"),
@@ -429,7 +416,6 @@ impl<'a> Visitor<'a> for Bound<'a> {
     }
 }
 
-/// The names the `global` statements of the module's functions name.
 #[derive(Default)]
 struct Globals<'a>(Vec<&'a str>);
 
@@ -446,8 +432,6 @@ impl<'a> Visitor<'a> for Globals<'a> {
     fn visit_expr(&mut self, _: &'a Expr) {}
 }
 
-/// How often each name is bound at module level, nested blocks included; `*` counts star
-/// imports.
 pub(crate) fn bound_names(body: &[Stmt]) -> HashMap<&str, usize> {
     let mut bound = Bound {
         counts: HashMap::new(),
@@ -459,8 +443,7 @@ pub(crate) fn bound_names(body: &[Stmt]) -> HashMap<&str, usize> {
 
 const PYDANTIC_HOOKS: [&str; 2] = ["__get_pydantic_core_schema__", "__get_validators__"];
 
-/// `_plain_class`: whether a class is known by its bases alone.
-fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
+fn plain_class(node: &StmtClassDef, aliases: &TypingAliases) -> bool {
     node.decorator_list.is_empty()
         && node
             .arguments
@@ -469,7 +452,6 @@ fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
         && node.type_params.is_none()
         && classify(
             node.bases(),
-            node.decorator_list.iter().map(|d| &d.expression),
             aliases,
             &|_| false,
             &|_| false,
@@ -480,7 +462,6 @@ fn plain_class(node: &StmtClassDef, aliases: &Table) -> bool {
         )
 }
 
-/// The statement of a module-level name a type can go through.
 #[derive(Clone, Copy)]
 enum Local {
     Alias(usize),
@@ -488,9 +469,7 @@ enum Local {
     Class(usize),
 }
 
-/// `_module_types`: the aliases, `NewType`s and plain classes of a module, by name; a name
-/// bound more than once, or a generic `type X[T] = ...`, is left out.
-fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<String, Local> {
+fn module_types(body: &[Stmt], aliases: &TypingAliases, imports: &Table) -> HashMap<String, Local> {
     let mut found: HashMap<String, Local> = HashMap::new();
     for (index, stmt) in body.iter().enumerate() {
         if let Some((name, _)) = type_alias(stmt, aliases) {
@@ -505,7 +484,6 @@ fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<Stri
     let once = |name: &str| bound.get(name) == Some(&1);
     for (index, stmt) in body.iter().enumerate() {
         if let Some((name, _)) = newtype_assignment(stmt, aliases) {
-            // A `NewType` defined, or imported and bound again, is not `typing.NewType`.
             let called = stmt
                 .as_assign_stmt()
                 .and_then(|node| crate::scopes::dotted(&node.value.as_call_expr()?.func));
@@ -524,8 +502,7 @@ fn module_types(body: &[Stmt], aliases: &Table, imports: &Table) -> HashMap<Stri
     found
 }
 
-/// `X = T` with `T` a type expression, `X: TypeAlias = T` or `type X = T`: `X` and `T`.
-fn type_alias<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)> {
+fn type_alias<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
     let (target, value): (&Expr, &Expr) = match stmt {
         Stmt::Assign(node) if node.targets.len() == 1 && is_type_expr(&node.value) => {
             (&node.targets[0], &node.value)
@@ -539,8 +516,7 @@ fn type_alias<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)
     Some((target.as_name_expr()?.id.as_str(), value))
 }
 
-/// `X = NewType("X", T)` with `T` a type expression: `X` and `T`.
-fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &'a Expr)> {
+fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
     let Stmt::Assign(node) = stmt else {
         return None;
     };
@@ -568,7 +544,6 @@ fn newtype_assignment<'a>(stmt: &'a Stmt, aliases: &Table) -> Option<(&'a str, &
 /// it is unknown.
 pub struct ModuleTypes<S = Arc<Source>> {
     pub source: S,
-    /// Weak: the index keeps the types of its modules.
     index: Option<Weak<dyn Index>>,
     module: String,
     built: Mutex<HashMap<String, Option<Ty>>>,
@@ -594,8 +569,6 @@ impl<S: std::ops::Deref<Target = Source>> ModuleTypes<S> {
         self.source.local().contains_key(name)
     }
 
-    /// The type built for `name`, once; `None` while it is built, so one that refers to
-    /// itself is unknown.
     fn build(&self, name: &str, build: impl FnOnce() -> Option<Ty>) -> Option<Ty> {
         let lock = || self.built.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = lock().get(name) {
@@ -650,7 +623,6 @@ impl<S: std::ops::Deref<Target = Source>> Names for ModuleTypes<S> {
                 Some(Found::Alias(value, text))
             }
             None => {
-                // An import the module binds again names something else.
                 if self.source.bound(name.split('.').next().unwrap_or(name)) > 1 {
                     return None;
                 }
@@ -667,11 +639,120 @@ impl<S: std::ops::Deref<Target = Source>> Names for ModuleTypes<S> {
     }
 }
 
-/// `TYPE_CHECKING`, or an attribute of that name.
 fn is_type_checking(test: &Expr) -> bool {
     match test {
         Expr::Name(name) => name.id.as_str() == "TYPE_CHECKING",
         Expr::Attribute(attr) => attr.attr.as_str() == "TYPE_CHECKING",
         _ => false,
     }
+}
+
+impl Source {
+    /// The value of the one module-level assignment to `name`, which another module may import;
+    /// `None` when the module binds it more than once, or by other than an assignment.
+    pub fn constant(&self, name: &str) -> Option<&Expr> {
+        value(self.body(), self.bindings(), name)
+    }
+
+    fn bindings(&self) -> &HashMap<String, Binding> {
+        self.constants.get_or_init(|| constants(self.body()))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    Value(usize),
+    Import,
+    Other,
+}
+
+fn value<'a>(body: &'a [Stmt], table: &HashMap<String, Binding>, name: &str) -> Option<&'a Expr> {
+    let Some(Binding::Value(at)) = table.get(name) else {
+        return None;
+    };
+    let stmt = body.get(*at)?;
+    match stmt.as_assign_stmt() {
+        Some(node) => Some(&node.value),
+        None => stmt.as_ann_assign_stmt()?.value.as_deref(),
+    }
+}
+
+fn constants(body: &[Stmt]) -> HashMap<String, Binding> {
+    fn bind(found: &mut HashMap<String, Binding>, name: &str, binding: Binding) {
+        let binding = match found.get(name) {
+            None => binding,
+            Some(Binding::Import) if binding == Binding::Import => binding,
+            Some(_) => Binding::Other,
+        };
+        found.insert(name.to_string(), binding);
+    }
+    let mut found = HashMap::new();
+    for (at, stmt) in body.iter().enumerate() {
+        match stmt {
+            Stmt::Assign(node) => {
+                let names: Option<Vec<&str>> = node
+                    .targets
+                    .iter()
+                    .map(|target| Some(target.as_name_expr()?.id.as_str()))
+                    .collect();
+                if let Some(names) = names {
+                    let mut seen: Vec<&str> = Vec::new();
+                    for name in names {
+                        if !seen.contains(&name) {
+                            seen.push(name);
+                        }
+                    }
+                    for name in seen {
+                        bind(&mut found, name, Binding::Value(at));
+                    }
+                }
+            }
+            Stmt::AnnAssign(node) => {
+                if let Expr::Name(target) = node.target.as_ref() {
+                    bind(
+                        &mut found,
+                        target.id.as_str(),
+                        node.value
+                            .as_ref()
+                            .map_or(Binding::Other, |_| Binding::Value(at)),
+                    );
+                }
+            }
+            Stmt::AugAssign(node) => {
+                if let Expr::Name(target) = node.target.as_ref() {
+                    bind(&mut found, target.id.as_str(), Binding::Other);
+                }
+            }
+            Stmt::FunctionDef(node) => bind(&mut found, node.name.as_str(), Binding::Other),
+            Stmt::ClassDef(node) => bind(&mut found, node.name.as_str(), Binding::Other),
+            Stmt::Import(node) => {
+                let mut seen: Vec<&str> = Vec::new();
+                for alias in &node.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                    let head = local.split('.').next().unwrap_or(local);
+                    if !seen.contains(&head) {
+                        seen.push(head);
+                    }
+                }
+                for name in seen {
+                    bind(&mut found, name, Binding::Import);
+                }
+            }
+            Stmt::ImportFrom(node) => {
+                let mut seen: Vec<&str> = Vec::new();
+                for alias in &node.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                    let head = local.split('.').next().unwrap_or(local);
+                    if !seen.contains(&head) {
+                        seen.push(head);
+                    }
+                }
+                for name in seen {
+                    bind(&mut found, name, Binding::Import);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }

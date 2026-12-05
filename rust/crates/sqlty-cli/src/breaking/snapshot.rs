@@ -1,10 +1,3 @@
-//! Snapshots for `sqlty breaking`: what `--save` writes and `--against` reads.
-//!
-//! A snapshot holds what checking a revision needs, so a release is a baseline without its
-//! git history: its Python files and `.sql` query files, the settings each is checked
-//! with, and the schemas they name. A file the snapshot lacks takes the schema of its
-//! nearest directory.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,12 +5,16 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use sqlty_project::{FileSettings, Function, Workspace};
 use sqlty_python::index::HelperIndex;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::queries::Format;
+use sqlty_python::row_types::RowStyle;
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Schema};
 
-use super::{configured, index_of, Against, File, Queries, Revision, Schemas};
+use super::revision::{
+    configured, index_of, parents, Against, File, Queries, Revision, Schemas, Types,
+};
 
 const FORMAT: u64 = 1;
 
@@ -25,13 +22,10 @@ const FORMAT: u64 = 1;
 pub struct Snapshot {
     /// How findings name it.
     pub label: String,
-    schemas: Vec<(Arc<str>, &'static str, super::Types)>,
+    schemas: Vec<(Arc<str>, &'static str, Types)>,
     directories: HashMap<String, Option<usize>>,
-    /// The schema of each database of the configuration of each directory; `None` in a
-    /// snapshot saved before they were recorded.
     databases: Option<HashMap<String, HashMap<String, usize>>>,
     files: Vec<File>,
-    /// The index in `files` of each relative path.
     paths: HashMap<PathBuf, usize>,
     loaded: HashMap<usize, Schema>,
     index: Option<Arc<HelperIndex>>,
@@ -90,7 +84,7 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
     }
     let mut directories: BTreeSet<PathBuf> = BTreeSet::from([PathBuf::from(".")]);
     for file in &files {
-        directories.extend(super::parents(&file.relative).map(Path::to_path_buf));
+        directories.extend(parents(&file.relative).map(Path::to_path_buf));
     }
     let mut by_directory = Map::new();
     let mut databases = Map::new();
@@ -126,7 +120,6 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
         "databases": databases,
         "files": files,
     });
-    // A `Value` always serializes: its keys are strings.
     Ok(serde_json::to_string_pretty(&data).unwrap_or_default() + "\n")
 }
 
@@ -162,6 +155,7 @@ pub(crate) fn format_name(format: Format) -> &'static str {
         Format::Aiosql => "aiosql",
         Format::Sqlc => "sqlc",
         Format::Pugsql => "pugsql",
+        Format::Pgtyped => "pgtyped",
         Format::File => "file",
     }
 }
@@ -256,10 +250,12 @@ impl Snapshot {
                 schema: schema.map(|at| snapshot.schema(at)).transpose()?,
                 schema_sql,
                 schema_files: Vec::new(),
+                schema_starts: Vec::new(),
                 types,
                 import_style: text_of(entry, "import_style").map(str::to_string),
                 untyped: entry.get("untyped").and_then(Value::as_bool) == Some(true),
-                json_typed_dicts: false,
+                json_types: JsonTypes::Any,
+                row_style: RowStyle::Tuple,
                 param_types: true,
                 closed_params: false,
                 rules,
@@ -332,15 +328,14 @@ impl Snapshot {
 
     fn schema(&mut self, index: usize) -> Result<Schema, String> {
         if let Some(schema) = self.loaded.get(&index) {
-            return Ok(schema.clone());
+            return Ok(Arc::clone(schema));
         }
         let (sql, dialect, types) = &self.schemas[index];
         let schema = sqlty_project::load_schema(sql, dialect, types)?;
-        self.loaded.insert(index, schema.clone());
+        self.loaded.insert(index, Arc::clone(&schema));
         Ok(schema)
     }
 
-    /// The schema index of the file `relative`, or of its nearest directory.
     fn schema_index(&self, relative: &Path) -> Option<usize> {
         if let Some(file) = self.paths.get(relative).map(|&at| &self.files[at]) {
             let sql = file.settings.schema_sql.as_ref()?;
@@ -349,7 +344,7 @@ impl Snapshot {
                 .iter()
                 .position(|(text, ..)| Arc::ptr_eq(text, sql));
         }
-        super::parents(relative)
+        parents(relative)
             .find_map(|directory| self.directories.get(&posix(directory)))
             .copied()
             .flatten()
@@ -360,13 +355,11 @@ fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-/// The index `value` holds, when below `count`.
 fn position(value: &Value, count: usize) -> Option<usize> {
     let at = usize::try_from(value.as_u64()?).ok()?;
     (at < count).then_some(at)
 }
 
-/// A JSON object of strings as pairs; anything else is none.
 fn pairs(value: Option<&Value>) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = value
         .and_then(Value::as_object)
@@ -393,8 +386,6 @@ impl Queries for Snapshot {
             .collect())
     }
 
-    /// A snapshot keeps the checked files, not the directories they were read from: its
-    /// `functions` are found among them only.
     fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = match &self.index {
             Some(index) => Arc::clone(index),
@@ -418,9 +409,6 @@ impl Schemas for Snapshot {
         self.against_schema(index, own)
     }
 
-    /// The schema the snapshot recorded for the database `name` of the configuration of
-    /// `directory`, or of the nearest directory it recorded above. A snapshot saved
-    /// before databases were recorded knows the project's own only, as its directory's.
     fn database(
         &mut self,
         directory: &Path,
@@ -434,14 +422,13 @@ impl Schemas for Snapshot {
                 false => Ok(Against::none(own)),
             };
         };
-        let named = super::parents(&probe).find_map(|at| databases.get(&posix(at)));
+        let named = parents(&probe).find_map(|at| databases.get(&posix(at)));
         let index = named.and_then(|named| named.get(name)).copied();
         self.against_schema(index, own)
     }
 }
 
 impl Snapshot {
-    /// The baseline of the schema at `index`, none without one.
     fn against_schema(
         &mut self,
         index: Option<usize>,

@@ -1,6 +1,3 @@
-//! The SQL assertions (`-- columns:`, `-- inferred:`, ...) through the analyzer's public API,
-//! for sqlty-sql and for the `driver` sections sqlty-python runs.
-
 use super::parser::{Section, Unit};
 use sqlty_sql::analyzer::{self, Databases, Nullability, Schema, TypeOverrides};
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -113,6 +110,25 @@ pub fn types(section: &Section, defaults: Vec<(String, String)>) -> Vec<(String,
             part("remove-after"),
         ));
     }
+    if let Some(tenancy) = section.setting("tenancy").and_then(toml::Value::as_table) {
+        let list = |key: &str| -> Vec<&str> {
+            let listed = tenancy.get(key).and_then(toml::Value::as_array);
+            listed
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+                .collect()
+        };
+        types.push(analyzer::tenancy_type(
+            tenancy
+                .get("table")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default(),
+            &list("exclude"),
+            &list("columns"),
+            &list("session-functions"),
+        ));
+    }
     types
 }
 
@@ -153,10 +169,11 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
         absent: sql.is_none(),
         others,
     };
-    Ok(analyzer::SchemaData::with_databases(schema, databases))
+    Ok(Some(analyzer::SchemaData::with_databases(
+        &schema, databases,
+    )))
 }
 
-/// A JSON shape as `sqlty._json_shape.render` writes it.
 fn render(shape: &JsonShape) -> String {
     let value = |value: &JsonValue| {
         let text = render(&value.shape);
@@ -174,6 +191,14 @@ fn render(shape: &JsonShape) -> String {
         JsonShape::Integer => "integer".into(),
         JsonShape::Number => "number".into(),
         JsonShape::String => "string".into(),
+        JsonShape::Strings(labels) => {
+            let labels: Vec<String> = labels.iter().map(|label| format!("{label:?}")).collect();
+            labels.join(" | ")
+        }
+        JsonShape::Integers(labels) => {
+            let labels: Vec<String> = labels.iter().map(i64::to_string).collect();
+            labels.join(" | ")
+        }
         JsonShape::Array(item) => format!("[{}]", value(item)),
         JsonShape::Map(item) => format!("{{[key]: {}}}", value(item)),
         JsonShape::Object(fields) => {

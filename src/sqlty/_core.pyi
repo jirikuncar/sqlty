@@ -1,8 +1,6 @@
-"""Type stubs for the Rust extension module (sqlty._core)."""
-
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, final
+from typing import final
 
 from sqlty._lint import Diagnostic
 
@@ -52,6 +50,15 @@ def analyze_params(
     dialect: str = "postgres",
     schema_sql: str | Schema | None = None,
 ) -> list[tuple[int, str | None, str | None, str | None, bool | None, bool, str | None]] | None: ...
+def analyze_query(
+    sql: str,
+    *,
+    dialect: str = "postgres",
+    schema_sql: str | Schema | None = None,
+) -> tuple[
+    list[tuple[str, str | None, str | None]] | None,
+    list[tuple[int, str | None, str | None, str | None, bool | None, bool, str | None]] | None,
+]: ...
 def name_rules() -> list[str]: ...
 def rules() -> list[tuple[str, str, bool, str, str]]: ...
 def python_types() -> list[str]: ...
@@ -164,9 +171,6 @@ def unparse_expression(source: str) -> str | None: ...
 def type_definitions(
     source: str, module: str | None, version: tuple[int, int]
 ) -> list[str] | None: ...
-def type_relations(
-    source: str, version: tuple[int, int], columns: list[str | None]
-) -> list[str] | None: ...
 def row_diagnostics(
     source: str,
     *,
@@ -270,6 +274,17 @@ def module_calls(
 def add_json_types(
     source: str,
     *,
+    json_types: str,
+    version: tuple[int, int],
+    dialect: str = "postgres",
+    schema_sql: str | Schema | None = None,
+    import_style: str | None = None,
+) -> str: ...
+def add_row_types(
+    source: str,
+    rewritten: str,
+    *,
+    row_style: str,
     version: tuple[int, int],
     dialect: str = "postgres",
     schema_sql: str | Schema | None = None,
@@ -307,19 +322,14 @@ def highlight_source(
     source: str,
     *,
     dialect: str = "postgres",
+    schema_sql: str | Schema | None = None,
     import_style: str | None = None,
     helper_starts: list[int] = ...,
-) -> list[tuple[int, int, str]]: ...
+) -> list[tuple[int, int, str, list[str]]]: ...
 def skills() -> list[tuple[str, str]]: ...
-def cli(args: list[str]) -> int:
-    """Run ``sqlty ARGS...`` (``args[0]`` is the program); the exit code."""
-
-def write_profile() -> None:
-    """Write the coverage profile of an instrumented build; ``os._exit`` skips it."""
-
-def cli_reference() -> list[tuple[str, str, list[tuple[str, str]]]]:
-    """``(name, usage, [(option, help)])`` of the root and each command of ``sqlty``."""
-
+def cli(args: list[str], exits: bool = False) -> int: ...
+def write_profile() -> None: ...
+def cli_reference() -> list[tuple[str, str, list[tuple[str, str]]]]: ...
 def schema_skipped_objects(
     schema_sql: str | Schema, *, dialect: str = "postgres"
 ) -> list[tuple[str, str]]: ...
@@ -330,8 +340,10 @@ TOOL_KEYS: tuple[str, ...]
 DISCOVERY_KEYS: tuple[str, ...]
 FUNCTION_KEYS: tuple[str, ...]
 
-def validate_config(table: dict[str, Any], source: str) -> tuple[dict[str, Any], list[str]]: ...
+def validate_config(
+    table: dict[str, object], source: str
+) -> tuple[dict[str, object], list[str]]: ...
 def driver_types(driver: str, dialect: str) -> list[tuple[str, str]]: ...
-def find_config(directory: Path) -> tuple[dict[str, Any], list[str], Path] | None: ...
+def find_config(directory: Path) -> tuple[dict[str, object], list[str], Path] | None: ...
 
 DEFAULT_EXCLUDE: list[str]

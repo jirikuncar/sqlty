@@ -1,7 +1,3 @@
-// A playground session in the URL hash: its JSON, deflated, as base64url. No DOM, so
-// tests/playground.test.mjs runs it too.
-
-// Most browsers and chat apps keep links up to this length.
 export const MAX_LINK = 8000;
 
 export async function encode(session) {
@@ -13,7 +9,6 @@ export async function encode(session) {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-// The session of a hash `encode` made, or null for any other.
 export async function decode(hash) {
   try {
     const binary = atob(hash.replaceAll("-", "+").replaceAll("_", "/"));

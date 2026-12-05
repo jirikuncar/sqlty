@@ -6,9 +6,10 @@
 
 The release workflow runs it on every supported platform once the packages are out.
 ``pypi`` installs the wheel for each interpreter given (``--only-binary``: a platform
-without a wheel fails instead of building the sdist), ``npm`` the ``@sqlty/cli-*`` package
-of this platform and ``@sqlty/wasm``, and ``homebrew`` the formula of the tap. Each
-installed ``sqlty`` runs ``version``, ``rewrite`` and ``check`` on a small module.
+without a wheel fails instead of building the sdist), ``npm`` ``@sqlty/cli`` (with the
+``@sqlty/cli-*`` package of this platform) and ``@sqlty/wasm``, and ``homebrew`` the
+``sqlty`` and ``sqlty-vet`` formulae of the tap. Each installed ``sqlty`` runs ``version``,
+``rewrite`` and ``check`` on a small module.
 """
 
 from __future__ import annotations
@@ -48,7 +49,6 @@ WINDOWS = os.name == "nt"
 
 
 def shown(args: tuple[str | Path, ...]) -> str:
-    """The command as the log shows it: a script given inline as its first line."""
     return " ".join(
         str(arg).strip().splitlines()[0] + " ..." if "\n" in str(arg) else str(arg) for arg in args
     )
@@ -65,7 +65,6 @@ def run(*args: str | Path, cwd: Path | None = None) -> str:
 
 
 def install(*args: str | Path, cwd: Path | None = None) -> None:
-    """Run an install until the registry serves the release."""
     for attempt in range(1, ATTEMPTS + 1):
         print("$", shown(args), flush=True)
         done = subprocess.run(
@@ -84,7 +83,6 @@ def install(*args: str | Path, cwd: Path | None = None) -> None:
 
 
 def tool(name: str) -> str:
-    """The path of a command: a list of arguments finds no `.cmd` on Windows otherwise."""
     found = shutil.which(name)
     if found is None:
         sys.exit(f"{name} is not on PATH")
@@ -92,7 +90,6 @@ def tool(name: str) -> str:
 
 
 def smoke(sqlty: Path, version: str, work: Path) -> None:
-    """``sqlty`` reports ``version``, rewrites a query and checks the result."""
     found = run(sqlty, "version").strip()
     if found != f"sqlty {version}":
         sys.exit(f"{sqlty} version: {found}")
@@ -125,10 +122,13 @@ def npm(version: str, work: Path) -> None:
     (work / "package.json").write_text("{}\n")
     install(
         tool("npm"), "install", "--no-audit", "--no-fund",
-        f"{package}@{version}", f"@sqlty/wasm@{version}", cwd=work,
+        f"@sqlty/cli@{version}", f"@sqlty/wasm@{version}", cwd=work,
     )  # fmt: skip
     executable = "sqlty.exe" if platform.startswith("win32") else "sqlty"
     smoke(work / "node_modules" / package / "bin" / executable, version, work)
+    found = run(node, work / "node_modules/@sqlty/cli/bin/sqlty.js", "version").strip()
+    if found != f"sqlty {version}":
+        sys.exit(f"@sqlty/cli/bin/sqlty.js version: {found}")
     script = WASM
     for name, value in (("VERSION", version), ("QUERY", QUERY), ("REWRITTEN", REWRITTEN)):
         script = script.replace(name, json.dumps(value))
@@ -138,12 +138,11 @@ def npm(version: str, work: Path) -> None:
 def homebrew(version: str, work: Path) -> None:
     brew = tool("brew")
     run(brew, "tap", TAP)
-    # Recent Homebrew loads the formulae of a third-party tap only once it is trusted.
     if subprocess.run([brew, "trust", "--help"], capture_output=True).returncode == 0:
         run(brew, "trust", TAP)
-    # The formula downloads its tarball from npm, whose CDN can lag the upload.
-    install(brew, "install", f"{TAP}/sqlty")
-    run(brew, "test", f"{TAP}/sqlty")
+    for formula in ("sqlty", "sqlty-vet"):
+        install(brew, "install", f"{TAP}/{formula}")
+        run(brew, "test", f"{TAP}/{formula}")
     smoke(Path(run(brew, "--prefix").strip()) / "bin" / "sqlty", version, work)
 
 

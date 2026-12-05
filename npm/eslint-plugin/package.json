@@ -1,0 +1,64 @@
+{
+  "name": "@sqlty/eslint-plugin",
+  "version": "0.10.0",
+  "description": "Type-check SQL in TypeScript tagged templates against your schema, with no database",
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "eslint-plugin",
+    "sql",
+    "raw-sql",
+    "typescript",
+    "javascript",
+    "tagged-template",
+    "type-checking",
+    "type-safety",
+    "static-analysis",
+    "linter",
+    "sql-linter",
+    "postgresql",
+    "postgres",
+    "pg",
+    "node-postgres"
+  ],
+  "homepage": "https://sqlty.kuncar.dev/",
+  "bugs": "https://github.com/jirikuncar/sqlty/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jirikuncar/sqlty.git",
+    "directory": "npm/eslint-plugin"
+  },
+  "license": "MIT",
+  "author": "Jiri Kuncar",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "core.js"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:drivers": "node --test drivers/*.test.js"
+  },
+  "dependencies": {
+    "@sqlty/wasm": "0.10.0"
+  },
+  "peerDependencies": {
+    "eslint": ">=9"
+  },
+  "devDependencies": {
+    "@typescript-eslint/parser": "8.74.0",
+    "better-sqlite3": "13.2.0",
+    "eslint": "10.15.0",
+    "mysql2": "3.26.1",
+    "pg": "8.23.1",
+    "postgres": "4.2.0",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

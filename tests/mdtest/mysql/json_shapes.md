@@ -22,17 +22,29 @@ schema = "schema.sql"
 ```sql
 SELECT JSON_OBJECT('id', id, 'name', name, 'active', active, 'flag', TRUE, 'born', born, 'score', score) AS doc FROM users
 -- json: doc: {id: integer, name: string | null, active: integer, flag: boolean, born: string | null, score: number}
-```
 
-```sql
 SELECT JSON_ARRAY(id, score) AS pair FROM users
 -- json: pair: [number]
-```
 
-```sql
 SELECT JSON_ARRAYAGG(JSON_OBJECT('id', id, 'name', name)) AS items, JSON_OBJECTAGG(id, score) AS scores FROM users
 -- json: items: [{id: integer, name: string | null}]
 -- json: scores: {[key]: number}
+```
+
+## PostgreSQL's JSON functions are unknown
+
+MySQL has `JSON_ARRAYAGG` and `JSON_OBJECT`, not `json_agg` or `json_build_object`:
+MySQL and MariaDB reject them with `FUNCTION db.json_agg does not exist`.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-function] "function `json_agg` is not known to sqlty, so its result is untyped"
+a = SQL("-- sql\nSELECT json_agg(id) AS x FROM users")
+# error: [unknown-function] "function `json_build_object` is not known to sqlty, so its result is untyped"
+b = SQL("-- sql\nSELECT json_build_object('id', id) AS x FROM users")
+# error: [unknown-function] "function `to_jsonb` is not known to sqlty, so its result is untyped"
+c = SQL("-- sql\nSELECT to_jsonb(id) AS x FROM users")
 ```
 
 ## json-shape-mismatch

@@ -1,6 +1,7 @@
-//! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a receiver the file shows is a
-//! psycopg, sqlite3, aiosqlite or asyncpg connection or cursor, and the
-//! `sqlty.drivers.psycopg` helpers.
+//! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a
+//! receiver the file shows is a psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or
+//! cursor, and the `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and
+//! `sqlty.drivers.rustmy` helpers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,10 +11,11 @@ use ruff_python_ast::visitor::{
 use ruff_python_ast::{Comprehension, ExceptHandler, Expr, ExprCall, ExprContext, Stmt};
 use ruff_text_size::Ranged;
 
-use crate::arg_types::{ArgTypes, SourceTypes};
+use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
 use crate::scopes::{dotted, is_scalar, Lines, Node, Scan, Scope};
 pub use crate::scopes::{Key, Param};
+use sqlty_sql::placeholders::percent_placeholders;
 
 const CONNECTIONS: [(&str, &str); 13] = [
     ("psycopg.connect", "psycopg"),
@@ -30,16 +32,30 @@ const CONNECTIONS: [(&str, &str); 13] = [
     ("asyncpg.create_pool", "asyncpg"),
     ("asyncpg.Pool", "asyncpg"),
 ];
+const RUSTMY: [&str; 8] = [
+    "Connection",
+    "Pool",
+    "Cursor",
+    "DictCursor",
+    "SSCursor",
+    "SSDictCursor",
+    "PreparedCursor",
+    "PreparedDictCursor",
+];
 const CURSORS: [(&str, &str); 4] = [
     ("psycopg.Cursor", "psycopg"),
     ("psycopg.AsyncCursor", "psycopg"),
     ("sqlite3.Cursor", "sqlite3"),
     ("aiosqlite.Cursor", "aiosqlite"),
 ];
-const BUNDLED_MODULE: &str = "sqlty.drivers.psycopg.";
+const BUNDLED: [(&str, &str); 2] = [
+    ("sqlty.drivers.psycopg.", "psycopg"),
+    ("sqlty.drivers.rustmy.", "rustmy"),
+];
+const BUNDLED_ASYNCPG: &str = "sqlty.drivers.asyncpg.";
 fn methods(driver: &str) -> &'static [&'static str] {
     match driver {
-        "psycopg" | "sqlite3" => &["execute", "executemany"],
+        "psycopg" | "sqlite3" | "rustmy" => &["execute", "executemany"],
         "aiosqlite" => &[
             "execute",
             "executemany",
@@ -57,6 +73,16 @@ fn methods(driver: &str) -> &'static [&'static str] {
     }
 }
 
+const ROWS: [(&str, &str); 7] = [
+    ("psycopg", "execute"),
+    ("sqlite3", "execute"),
+    ("aiosqlite", "execute"),
+    ("aiosqlite", "execute_fetchall"),
+    ("asyncpg", "fetch"),
+    ("asyncpg", "fetchrow"),
+    ("asyncpg", "fetchmany"),
+];
+
 fn any_method(name: &str) -> bool {
     ["psycopg", "aiosqlite", "asyncpg"]
         .iter()
@@ -72,17 +98,40 @@ pub struct DriverCall {
     pub query: String,
     /// The arguments for the placeholders, empty when none are passed, `None` when not spelled out.
     pub params: Option<Vec<Param>>,
-    /// `psycopg`, `sqlite3`, `aiosqlite` or `asyncpg`.
+    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg` or `rustmy`.
     pub driver: &'static str,
     /// The type of a single value passed where the driver takes a sequence or mapping.
     pub single: Option<String>,
     /// The byte offsets of the argument the query comes from.
     pub query_span: (usize, usize),
+    /// The class a `SQL[Row]` query names as its row type, when the driver method returns
+    /// its own rows (`cursor.execute`, asyncpg's `fetch`) rather than building them as it.
+    pub row_class: Option<String>,
+    /// The method that reads the result's rows: the call itself (asyncpg's `fetch`, the
+    /// `scalar` helpers) or one chained on it (`execute(...).fetchone()`, iterating it).
+    pub reads_rows: Option<&'static str>,
+}
+
+fn class_driver(name: &str) -> Option<&'static str> {
+    if let Some((_, driver)) = CONNECTIONS
+        .iter()
+        .chain(&CURSORS)
+        .find(|(known, _)| *known == name)
+    {
+        return Some(driver);
+    }
+    let name = name.strip_prefix("rustmy.")?;
+    let name = name.strip_prefix("aio.").unwrap_or(name);
+    let name = ["connections.", "cursors.", "pool."]
+        .iter()
+        .find_map(|module| name.strip_prefix(module))
+        .unwrap_or(name);
+    RUSTMY.contains(&name).then_some("rustmy")
 }
 
 /// Whether `text` can hold a driver call at all, checked before parsing.
 pub fn may_hold(text: &str) -> bool {
-    ["psycopg", "sqlite3", "aiosqlite", "asyncpg"]
+    ["psycopg", "sqlite3", "aiosqlite", "asyncpg", "rustmy"]
         .iter()
         .any(|driver| text.contains(driver))
         && ["execute", "fetch", "scalar"]
@@ -90,22 +139,6 @@ pub fn may_hold(text: &str) -> bool {
             .any(|method| text.contains(method))
 }
 
-/// The driver calls of `body`, in source order.
-///
-/// `imported` is `ParsedSource.imported_names` as `(local, dotted)` pairs, first binding first.
-pub fn find(source: &str, body: &[Stmt], imported: &Table) -> Vec<DriverCall> {
-    let scan = Scan::new(body);
-    find_in(
-        source,
-        body,
-        imported,
-        &scan,
-        &SourceTypes::imports_only(imported, &scan),
-    )
-}
-
-/// Whether `call` can be a driver call: a method of a name, or any call when the module
-/// imports the bundled helpers.
 fn wanted(call: &ExprCall, helpers: bool) -> bool {
     match call.func.as_ref() {
         Expr::Attribute(attr) => {
@@ -126,17 +159,25 @@ pub fn find_in<'a>(
 ) -> Vec<DriverCall> {
     let helpers = imported.values().any(|name| {
         let dotted = format!("{name}.");
-        dotted.starts_with(BUNDLED_MODULE) || BUNDLED_MODULE.starts_with(&dotted)
+        BUNDLED
+            .iter()
+            .map(|(module, _)| *module)
+            .chain([BUNDLED_ASYNCPG])
+            .any(|module| dotted.starts_with(module) || module.starts_with(&dotted))
     });
     let mut finder = Finder {
         scan,
         types,
         body,
         bindings: HashMap::new(),
+        aliases: HashMap::new(),
         resolving: HashSet::new(),
         lines: None,
         source,
         found: Vec::new(),
+        row_class: None,
+        reads_rows: None,
+        chained: chained(scan),
     };
     for &(call, scope) in &scan.calls {
         if wanted(call, helpers) {
@@ -155,21 +196,39 @@ struct Finder<'a, 's> {
     types: &'s dyn ArgTypes,
     body: &'a [Stmt],
     bindings: HashMap<Scope, HashMap<&'a str, Vec<Binding<'a>>>>,
+    aliases: HashMap<Scope, HashMap<&'a str, &'a Expr>>,
     resolving: HashSet<(Scope, String)>,
     lines: Option<Lines>,
     source: &'s str,
     found: Vec<DriverCall>,
+    row_class: Option<String>,
+    reads_rows: Option<&'static str>,
+    chained: HashMap<(usize, usize), &'static str>,
 }
 
 impl<'a> Finder<'a, '_> {
     fn call(&mut self, call: &'a ExprCall, stack: &[Scope]) {
+        self.row_class = None;
+        let range = (call.start().to_usize(), call.end().to_usize());
+        self.reads_rows = self.chained.get(&range).copied();
         let chain: Vec<Scope> = std::iter::once(0)
             .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
             .collect();
-        if let Some(bundled) = self.bundled(call) {
+        if let Some((driver, bundled)) = self.bundled(call, stack) {
             for (first, arg) in bundled {
                 let query = self.query_of(first, &chain);
-                self.calls(call, first, arg, "psycopg", query, stack, false);
+                self.calls(call, first, arg, driver, query, stack, false);
+            }
+            return;
+        }
+        if let Some((first, items)) = self.bundled_asyncpg(call) {
+            if let Some(query) = self.query_of(first, &chain) {
+                let params = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
+                    .collect();
+                self.push(call, first, query, Some(params), "asyncpg", None);
             }
             return;
         }
@@ -194,6 +253,18 @@ impl<'a> Finder<'a, '_> {
         else {
             return;
         };
+        self.row_class = ROWS
+            .contains(&(driver, attr))
+            .then(|| self.row_class(first, &chain))
+            .flatten();
+        let read = match driver {
+            "asyncpg" => ["fetch", "fetchrow", "fetchval", "fetchmany"].as_slice(),
+            "aiosqlite" => &["execute_fetchall"],
+            _ => &[],
+        };
+        if let Some(read) = read.iter().find(|read| **read == attr) {
+            self.reads_rows.get_or_insert(read);
+        }
         if driver == "asyncpg" {
             let arg_lists: Vec<&[Expr]> = if matches!(attr, "executemany" | "fetchmany") {
                 let Some(rows) = args
@@ -214,19 +285,17 @@ impl<'a> Finder<'a, '_> {
                 let params = items
                     .iter()
                     .enumerate()
-                    .map(|(i, item)| Param {
-                        key: Key::Index(i + 1),
-                        kind: self.types.arg_type(item, stack),
-                    })
+                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
                 self.push(call, first, query.clone(), Some(params), driver, None);
             }
             return;
         }
-        let name = if driver == "psycopg" {
-            "params"
-        } else {
-            "parameters"
+        let name = match driver {
+            "psycopg" => "params",
+            "rustmy" if attr == "executemany" => "seq_of_args",
+            "rustmy" => "args",
+            _ => "parameters",
         };
         let mut arg = args.get(1);
         if arg.is_none() {
@@ -273,14 +342,19 @@ impl<'a> Finder<'a, '_> {
         let Some(query) = query else {
             return;
         };
-        let params = match arg {
+        let mut params = match arg {
             None => Some(Vec::new()),
+            Some(Expr::NoneLiteral(_)) if driver == "rustmy" && !many => Some(Vec::new()),
             Some(arg) => self.types.literal_params(arg, stack),
         };
-        let kind = match (arg, &params) {
+        let mut kind = match (arg, &params) {
             (Some(arg), None) => self.types.arg_type(arg, stack),
             _ => None,
         };
+        if driver == "rustmy" && kind.as_deref().is_some_and(is_scalar) && !has_named(&query) {
+            kind = None;
+            params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
+        }
         let sequence = matches!(driver, "sqlite3" | "aiosqlite");
         let single = kind.filter(|kind| {
             is_scalar(kind) && !(sequence && matches!(kind.as_str(), "str" | "bytes"))
@@ -308,6 +382,8 @@ impl<'a> Finder<'a, '_> {
             driver,
             single,
             query_span: (first.start().to_usize(), first.end().to_usize()),
+            row_class: self.row_class.take(),
+            reads_rows: self.reads_rows.take(),
         });
     }
 
@@ -318,32 +394,68 @@ impl<'a> Finder<'a, '_> {
             .line(offset)
     }
 
-    /// The query and parameters of a call to a `sqlty.drivers.psycopg` helper.
-    fn bundled(&self, call: &'a ExprCall) -> Option<Vec<(&'a Expr, Option<&'a Expr>)>> {
+    #[allow(clippy::type_complexity)]
+    fn bundled(
+        &mut self,
+        call: &'a ExprCall,
+        stack: &[Scope],
+    ) -> Option<(&'static str, Vec<(&'a Expr, Option<&'a Expr>)>)> {
         let name = self.types.qualified(&call.func)?;
-        let scalar = match name.strip_prefix(BUNDLED_MODULE)? {
-            "execute" => false,
-            "scalar" => true,
+        let (helper, driver) = BUNDLED
+            .iter()
+            .find_map(|(module, driver)| Some((name.strip_prefix(module)?, *driver)))?;
+        let scalar = match (helper, driver) {
+            ("execute", _) | ("execute_async", "rustmy") => false,
+            ("scalar", _) | ("scalar_async", "rustmy") => true,
             _ => return None,
         };
+        if scalar {
+            self.reads_rows.get_or_insert("scalar");
+        }
         let args = &call.arguments.args;
         let params = keyword(call, "params");
         if args.len() < 2
             || args.iter().any(|arg| matches!(arg, Expr::Starred(_)))
             || (params.is_none() && call.arguments.keywords.iter().any(|k| k.arg.is_none()))
         {
-            return Some(Vec::new());
+            return Some((driver, Vec::new()));
         }
         let mut rest = &args[2..];
-        if scalar && rest.len() == 1 {
+        if scalar
+            && rest.len() == 1
+            && !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_))
+            && !self.binds_lone_value(driver, &rest[0], stack)
+        {
             if matches!(rest[0], Expr::Name(_)) && params.is_none() {
-                return Some(Vec::new());
+                return Some((driver, Vec::new()));
             }
-            if !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_)) {
-                rest = &[];
-            }
+            rest = &[];
         }
-        Some(vec![(&args[1], rest.last().or(params))])
+        Some((driver, vec![(&args[1], rest.last().or(params))]))
+    }
+
+    fn binds_lone_value(&self, driver: &str, arg: &'a Expr, stack: &[Scope]) -> bool {
+        driver == "rustmy"
+            && self
+                .types
+                .arg_type(arg, stack)
+                .is_some_and(|kind| is_scalar(&kind))
+    }
+
+    fn bundled_asyncpg(&mut self, call: &'a ExprCall) -> Option<(&'a Expr, &'a [Expr])> {
+        let name = self.types.qualified(&call.func)?;
+        let method = name.strip_prefix(BUNDLED_ASYNCPG)?;
+        let args = &call.arguments.args;
+        let read = ["fetch", "fetchrow", "fetchval"]
+            .into_iter()
+            .find(|read| *read == method);
+        if let Some(read) = read {
+            self.reads_rows.get_or_insert(read);
+        }
+        (matches!(method, "execute" | "fetch" | "fetchrow" | "fetchval")
+            && args.len() >= 2
+            && !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
+        .then(|| (&args[1], &args[2..]))
     }
 
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
@@ -382,8 +494,18 @@ impl<'a> Finder<'a, '_> {
                 }
             }
             self.bindings.insert(scope, binder.names);
+            self.aliases.insert(scope, binder.aliases);
         }
         &self.bindings[&scope]
+    }
+
+    fn alias(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
+        for &scope in chain.iter().rev() {
+            if let Some(found) = self.of(scope).get(name) {
+                return (found.len() == 1).then(|| self.aliases[&scope].get(name).copied())?;
+            }
+        }
+        None
     }
 
     fn lookup(&mut self, name: &str, chain: &[Scope]) -> Option<Vec<Binding<'a>>> {
@@ -395,7 +517,6 @@ impl<'a> Finder<'a, '_> {
         None
     }
 
-    /// The driver of the connection or cursor `name` is, when every binding agrees.
     fn driver(&mut self, name: &str, chain: &[Scope]) -> Option<&'static str> {
         let key = (*chain.last()?, name.to_string());
         if self.resolving.contains(&key) {
@@ -415,13 +536,13 @@ impl<'a> Finder<'a, '_> {
         }
     }
 
-    /// The qualified class the annotation `expr` names, through the aliases and `NewType`s
-    /// of `chain` that bind it once: `psycopg.Connection` for `Conn` after
-    /// `Conn = psycopg.Connection` or `Conn = NewType("Conn", psycopg.Connection)`.
     fn class_of(&mut self, expr: &'a Expr, chain: &[Scope]) -> Option<String> {
         let mut expr = expr;
         let mut seen = HashSet::new();
         loop {
+            if let Expr::Subscript(sub) = expr {
+                expr = &sub.value;
+            }
             let Expr::Name(name) = expr else {
                 return self.types.qualified(expr);
             };
@@ -439,6 +560,10 @@ impl<'a> Finder<'a, '_> {
                 {
                     value
                 }
+                Some(&[(None, None)]) => match self.alias(name, chain) {
+                    Some(value) => value,
+                    None => return self.types.qualified(expr),
+                },
                 _ => return self.types.qualified(expr),
             };
             expr = match value {
@@ -450,7 +575,7 @@ impl<'a> Finder<'a, '_> {
                 {
                     call.arguments.args.get(1)?
                 }
-                Expr::Name(_) | Expr::Attribute(_) => value,
+                Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_) => value,
                 _ => return None,
             };
         }
@@ -463,14 +588,12 @@ impl<'a> Finder<'a, '_> {
         chain: &[Scope],
     ) -> Option<&'static str> {
         if let Some(annotation) = annotation {
-            if let Some(name) = self.class_of(annotation, chain) {
-                if let Some((_, driver)) = CONNECTIONS
-                    .iter()
-                    .chain(&CURSORS)
-                    .find(|(known, _)| *known == name)
-                {
-                    return Some(driver);
-                }
+            if let Some(driver) = self
+                .class_of(annotation, chain)
+                .as_deref()
+                .and_then(class_driver)
+            {
+                return Some(driver);
             }
         }
         let mut value = value?;
@@ -484,23 +607,114 @@ impl<'a> Finder<'a, '_> {
             if let Some((_, driver)) = CONNECTIONS.iter().find(|(known, _)| *known == name) {
                 return Some(driver);
             }
+            if let Some(driver) = rustmy_connect(&name) {
+                return Some(driver);
+            }
         }
         match call.func.as_ref() {
-            Expr::Attribute(attr) if attr.attr.as_str() == "cursor" => match attr.value.as_ref() {
-                Expr::Name(base) => self.driver(base.id.as_str(), chain),
-                _ => None,
-            },
+            Expr::Attribute(attr) if matches!(attr.attr.as_str(), "cursor" | "acquire") => {
+                match attr.value.as_ref() {
+                    Expr::Name(base) => self.driver(base.id.as_str(), chain),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
 
-    /// The query literal `name` is bound to, when it has exactly one binding.
-    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+    fn row_class(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
+        let wrapped = match first {
+            Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
+            first => first,
+        };
+        let func = wrapped.as_call_expr()?.func.as_subscript_expr()?;
+        if !matches!(dotted(&func.value).as_deref(), Some("SQL" | "sqlty.SQL")) {
+            return None;
+        }
+        let row = match func.slice.as_ref() {
+            Expr::Tuple(tuple) => tuple.elts.first()?,
+            row => row,
+        };
+        let name = dotted(row)?;
+        let mut target = row;
+        let mut seen = HashSet::new();
+        while let Expr::Name(alias) = target {
+            let found = self
+                .alias(alias.id.as_str(), chain)
+                .or_else(|| self.bound(alias.id.as_str(), chain));
+            match found {
+                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_)))
+                    if seen.insert(alias.id.as_str()) =>
+                {
+                    target = value;
+                }
+                _ => break,
+            }
+        }
+        if let Expr::Subscript(sub) = target {
+            target = &sub.value;
+        }
+        let builtin = dotted(target)
+            .is_some_and(|base| matches!(base.as_str(), "tuple" | "dict" | "list" | "object"));
+        let typing = self.types.qualified(target).is_some_and(|qualified| {
+            qualified
+                .strip_prefix("typing.")
+                .or_else(|| qualified.strip_prefix("typing_extensions."))
+                .is_some_and(|name| matches!(name, "Any" | "Tuple" | "Dict" | "Mapping"))
+        });
+        (!builtin && !typing).then_some(name)
+    }
+
+    fn bound(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
         match self.lookup(name, chain)?.as_slice() {
-            [(value, _)] => literal(*value, self.source),
+            [(value, _)] => *value,
             _ => None,
         }
     }
+
+    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+        literal(self.bound(name, chain), self.source)
+    }
+}
+
+const READS: [&str; 3] = ["fetchone", "fetchall", "fetchmany"];
+
+fn chained(scan: &Scan<'_>) -> HashMap<(usize, usize), &'static str> {
+    let mut found: HashMap<(usize, usize), &'static str> = scan
+        .calls
+        .iter()
+        .filter_map(|(call, _)| {
+            let method = call.func.as_attribute_expr()?;
+            let read = READS
+                .into_iter()
+                .find(|read| *read == method.attr.as_str())?;
+            Some((innermost_call(&method.value)?, read))
+        })
+        .collect();
+    for inner in scan.iterated.iter().filter_map(|iter| innermost_call(iter)) {
+        found.entry(inner).or_insert("iteration");
+    }
+    found
+}
+
+fn innermost_call(expr: &Expr) -> Option<(usize, usize)> {
+    match expr {
+        Expr::Call(call) => Some((call.start().to_usize(), call.end().to_usize())),
+        Expr::Await(awaited) => innermost_call(&awaited.value),
+        _ => None,
+    }
+}
+
+fn rustmy_connect(name: &str) -> Option<&'static str> {
+    let call = name.strip_prefix("rustmy.")?;
+    let call = call.strip_prefix("aio.").unwrap_or(call);
+    let call = ["connections.", "pool."]
+        .iter()
+        .find_map(|module| call.strip_prefix(module))
+        .unwrap_or(call);
+    matches!(call, "connect" | "create_pool")
+        .then_some("rustmy")
+        .or_else(|| class_driver(name))
 }
 
 fn keyword<'a>(call: &'a ExprCall, name: &str) -> Option<&'a Expr> {
@@ -511,7 +725,6 @@ fn keyword<'a>(call: &'a ExprCall, name: &str) -> Option<&'a Expr> {
         .map(|k| &k.value)
 }
 
-/// The text of a string literal, possibly wrapped as `SQL[T]("...")`.
 fn literal(expr: Option<&Expr>, source: &str) -> Option<String> {
     match expr? {
         Expr::Call(call) if call.arguments.args.len() == 1 => match call.func.as_ref() {
@@ -527,11 +740,10 @@ fn literal(expr: Option<&Expr>, source: &str) -> Option<String> {
     }
 }
 
-/// What names a scope binds, as `_Scopes._of` reads them: `(value, annotation)`, both
-/// `None` when unknown.
 #[derive(Default)]
 struct Binder<'a> {
     names: HashMap<&'a str, Vec<Binding<'a>>>,
+    aliases: HashMap<&'a str, &'a Expr>,
 }
 
 impl<'a> Binder<'a> {
@@ -591,6 +803,12 @@ impl<'a> Visitor<'a> for Binder<'a> {
                     }
                 }
             }
+            Stmt::TypeAlias(node) => {
+                self.bind(&node.name, (None, None));
+                let name = node.name.as_name_expr().map(|name| name.id.as_str());
+                self.aliases
+                    .extend(name.map(|name| (name, node.value.as_ref())));
+            }
             Stmt::For(node) => self.bind(&node.target, (None, None)),
             Stmt::AugAssign(node) => self.bind(&node.target, (None, None)),
             Stmt::Import(node) => {
@@ -639,7 +857,6 @@ impl<'a> Visitor<'a> for Binder<'a> {
     }
 }
 
-/// The names a target stores to.
 struct Stores<'a>(Vec<&'a str>);
 
 impl<'a> Visitor<'a> for Stores<'a> {
@@ -654,7 +871,6 @@ impl<'a> Visitor<'a> for Stores<'a> {
     }
 }
 
-/// The items of a list or tuple literal.
 fn elements(expr: &Expr) -> Option<&[Expr]> {
     match expr {
         Expr::List(list) => Some(&list.elts),
@@ -663,71 +879,8 @@ fn elements(expr: &Expr) -> Option<&[Expr]> {
     }
 }
 
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-    use crate::module::facts;
-
-    fn calls(source: &str) -> Vec<DriverCall> {
-        facts(source).unwrap().driver_calls
-    }
-
-    #[test]
-    fn sqlite_tuple() {
-        let found =
-            calls("import sqlite3\nconn = sqlite3.connect('db')\nconn.execute('SELECT ?', (1,))\n");
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].line, 3);
-        assert_eq!(
-            found[0].params,
-            Some(vec![Param {
-                key: Key::Index(1),
-                kind: Some("int".into())
-            }])
-        );
-    }
-
-    #[test]
-    fn cursor_of_awaited_connection() {
-        let found = calls(
-            "import psycopg\nasync def f():\n    conn = await psycopg.AsyncConnection.connect('')\n    cur = conn.cursor()\n    q = 'SELECT %(a)s'\n    await cur.execute(q, {'a': -1.5})\n",
-        );
-        assert_eq!(found[0].driver, "psycopg");
-        assert_eq!(found[0].query, "SELECT %(a)s");
-        assert_eq!(
-            found[0].params,
-            Some(vec![Param {
-                key: Key::Name("a".into()),
-                kind: Some("float".into())
-            }])
-        );
-    }
-
-    #[test]
-    fn annotations_through_aliases_and_newtypes() {
-        let header = "import psycopg\nfrom typing import NewType, TypeAlias\n";
-        let receiver = |aliases: &str| {
-            let source =
-                format!("{header}{aliases}\ndef f(c: C):\n    c.execute('SELECT %s', (1,))\n");
-            calls(&source).first().map(|call| call.driver)
-        };
-        assert_eq!(
-            receiver("B = psycopg.Connection\nC = NewType('C', B)"),
-            Some("psycopg")
-        );
-        assert_eq!(receiver("C: TypeAlias = psycopg.Cursor"), Some("psycopg"));
-        assert_eq!(receiver("C = D\nD = C"), None);
-        assert_eq!(receiver("C = NewType('C')"), None);
-        assert_eq!(receiver("C = psycopg.Connection | None"), None);
-        assert_eq!(receiver("C: object = psycopg.Connection"), None);
-    }
-
-    #[test]
-    fn rebound_receiver_is_unknown() {
-        assert!(calls(
-            "import sqlite3\nc = sqlite3.connect('')\nfor c in x: pass\nc.execute('SELECT 1')\n"
-        )
-        .is_empty());
-    }
+fn has_named(sql: &str) -> bool {
+    percent_placeholders(sql)
+        .into_iter()
+        .any(|range| sql[range].starts_with("%("))
 }

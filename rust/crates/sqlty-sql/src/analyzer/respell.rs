@@ -1,19 +1,6 @@
-//! PostgreSQL, MySQL and SQLite syntax sqlparser does not read, respelled as the closest syntax
-//! it does and typed the same: a window frame's `EXCLUDE` and postfix `ISNULL` in PostgreSQL
-//! and SQLite, MySQL's `!x`, infix `MOD`, `SOUNDS LIKE`, `INTERVAL(n, n1, ...)`, `LOCK IN
-//! SHARE MODE`, its `CHAR(n USING charset)` and the comma-separated tables of its `UPDATE`, and
-//! `BETWEEN SYMMETRIC`, `AT LOCAL`, `COLLATION FOR`, `substring(x similar p escape e)`, the
-//! SQL/JSON clauses after a path, `json_array(SELECT ...)`, the XML functions' keywords and the
-//! order of XMLTABLE's column options, PostgreSQL's `(composite).*`, as the field `"*"` the
-//! analyzer expands, and its `SET CONSTRAINTS` and `DO` statements, as statements that return
-//! no rows, and SQLite's integers spelled `0X1F` or `0x_1F`. [`super::input::parser_input`]
-//! runs it on every query, deciding from the tokens alone: each edit is of syntax sqlparser
-//! rejects.
-
 use super::dialect::SqlDialect;
 use super::tokens::{arguments, closing, Edit, Kind, Token};
 
-/// The edits that respell the syntax sqlparser rejects in `sql`, whose `tokens` they are.
 pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
     if !matches!(
         dialect,
@@ -47,6 +34,9 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
                 edits.push((start, end, integer));
             }
         }
+        if !may_respell(sql, &tokens[i], dialect) {
+            continue;
+        }
         if dialect != SqlDialect::MySql
             && word(i, "EXCLUDE")
             && (word(i + 1, "GROUP")
@@ -59,8 +49,6 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
             } else {
                 i + 2
             };
-            // Without the current row or its peers a frame may be empty, as one that only
-            // follows the row may be; `TIES` and `NO OTHERS` keep the current row.
             let frame = (0..i)
                 .rev()
                 .take_while(|&j| !matches!(tokens[j].kind, Kind::Open | Kind::Close))
@@ -73,6 +61,11 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
                 )),
                 _ => edits.push((tokens[i].start, tokens[last].end, String::new())),
             }
+        } else if let Some(edit) = (dialect == SqlDialect::Postgres && is(i, Kind::Other))
+            .then(|| split_operator(sql, tokens, i))
+            .flatten()
+        {
+            edits.push(edit);
         } else if dialect == SqlDialect::Postgres
             && is(i, Kind::Close)
             && symbol(i + 1, ".")
@@ -193,7 +186,6 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
         {
             edits.push((tokens[i].start, tokens[i].end, "`INTERVAL`".to_string()));
         } else if dialect == SqlDialect::MySql && bang(sql, tokens, i) {
-            // `!` binds tighter than any infix operator: `!a + 1` is `(NOT a) + 1`.
             if let Some(end) = operand_end(sql, tokens, i + 1) {
                 edits.push((tokens[i].start, tokens[i].end, "(NOT ".to_string()));
                 edits.push((tokens[end].end, tokens[end].end, ")".to_string()));
@@ -213,8 +205,91 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
     }
 }
 
-/// SQLite's `0X1F` or `0x_1F`, which sqlparser reads as `0 AS X1F` or `0 AS x_1F`, as the
-/// `0x1F` that [`super::preprocess`] types as an integer. `None` when it already is.
+const STARTS: &[&str] = &[
+    "AT",
+    "BETWEEN",
+    "CHAR",
+    "COLLATION",
+    "EXCLUDE",
+    "INTERVAL",
+    "ISNULL",
+    "JSON_ARRAY",
+    "JSON_EXISTS",
+    "JSON_QUERY",
+    "JSON_VALUE",
+    "LOCK",
+    "MOD",
+    "SOUNDS",
+    "SUBSTRING",
+    "UPDATE",
+    "XMLATTRIBUTES",
+    "XMLELEMENT",
+    "XMLEXISTS",
+    "XMLPARSE",
+    "XMLPI",
+    "XMLROOT",
+    "XMLSERIALIZE",
+    "XMLTABLE",
+];
+
+fn may_respell(sql: &str, token: &Token, dialect: SqlDialect) -> bool {
+    let text = &sql[token.start..token.end];
+    match token.kind {
+        Kind::Word => STARTS
+            .iter()
+            .any(|start| start.len() == text.len() && start.eq_ignore_ascii_case(text)),
+        Kind::Close => dialect == SqlDialect::Postgres,
+        Kind::Other => match dialect {
+            SqlDialect::MySql => text == "!",
+            SqlDialect::Postgres => {
+                text == "^" || text == "?" || (text == "<" && sql[token.end..].starts_with('+'))
+            }
+            _ => false,
+        },
+        Kind::Open | Kind::Comma => false,
+    }
+}
+
+const KEEPS_TRAILING_SIGN: &str = "~!@#%^&|`?";
+
+const WHOLE: [&str; 7] = ["^@", "?|", "?||", "?&", "?-", "?-|", "?#"];
+
+fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
+    let operator_char = |j: usize| {
+        tokens.get(j).is_some_and(|t| {
+            t.kind == Kind::Other
+                && t.end == t.start + 1
+                && b"+-*/<>=~!@#%^&|`?".contains(&sql.as_bytes()[t.start])
+                && !is_placeholder(&sql[t.start..])
+        })
+    };
+    let joined = |j: usize| tokens[j].start == tokens[j - 1].end;
+    if i > 0 && joined(i) && operator_char(i - 1) {
+        return None;
+    }
+    let mut end = i;
+    while operator_char(end + 1) && joined(end + 1) {
+        end += 1;
+    }
+    if !sql[tokens[i].start..tokens[end].end].contains(|c| KEEPS_TRAILING_SIGN.contains(c)) {
+        while end > i && matches!(&sql[tokens[end].start..tokens[end].end], "+" | "-") {
+            end -= 1;
+        }
+    }
+    let operator = &sql[tokens[i].start..tokens[end].end];
+    (end > i && !WHOLE.contains(&operator)).then(|| {
+        (
+            tokens[i].start,
+            tokens[end].end,
+            format!(" OPERATOR(\"{operator}\") "),
+        )
+    })
+}
+
+fn is_placeholder(text: &str) -> bool {
+    matches!(text.as_bytes(), [b'%', b's' | b'b' | b't' | b'(', ..])
+}
+
 fn prefixed_integer(text: &str, dialect: SqlDialect) -> Option<String> {
     if dialect != SqlDialect::Sqlite || !matches!(text.as_bytes(), [b'0', b'x' | b'X', _, ..]) {
         return None;
@@ -225,8 +300,6 @@ fn prefixed_integer(text: &str, dialect: SqlDialect) -> Option<String> {
         .then_some(integer)
 }
 
-/// `SET CONSTRAINTS ... DEFERRED` or `IMMEDIATE` starting at token `i`, as a `SET`: neither
-/// returns rows.
 fn set_constraints(sql: &str, tokens: &[Token], i: usize) -> Option<(usize, usize, String)> {
     let word = |j: usize, name: &str| {
         tokens
@@ -251,8 +324,6 @@ fn set_constraints(sql: &str, tokens: &[Token], i: usize) -> Option<(usize, usiz
     })
 }
 
-/// PostgreSQL's `DO [LANGUAGE name] code [LANGUAGE name]` starting at token `i`, an anonymous
-/// code block, as a statement that returns no rows; the code is not read.
 fn do_block(sql: &str, tokens: &[Token], i: usize) -> Option<(usize, usize, String)> {
     let word = |j: usize, name: &str| {
         tokens
@@ -279,7 +350,6 @@ fn do_block(sql: &str, tokens: &[Token], i: usize) -> Option<(usize, usize, Stri
     Some((tokens[i].start, tokens[last].end, "RESET ALL".to_string()))
 }
 
-/// Whether `token` can end an operand, so a `MOD` after it is MySQL's infix operator.
 fn ends_operand(sql: &str, token: &Token) -> bool {
     const KEYWORDS: [&str; 20] = [
         "SELECT",
@@ -312,9 +382,6 @@ fn ends_operand(sql: &str, token: &Token) -> bool {
     }
 }
 
-/// The clauses after the path of `JSON_EXISTS`, `JSON_QUERY` or `JSON_VALUE`, whose
-/// parenthesis is token `open`, dropped but for `RETURNING type`. `UNKNOWN ON ERROR` makes
-/// `JSON_EXISTS` nullable, so that call is left alone.
 fn json_clauses(
     sql: &str,
     tokens: &[Token],
@@ -358,7 +425,6 @@ fn json_clauses(
     ))
 }
 
-/// The commas between the tables of the `UPDATE` at token `update`, as cross joins.
 fn update_tables(sql: &str, tokens: &[Token], update: usize) -> Vec<(usize, usize, String)> {
     let mut depth = 0;
     let mut commas = Vec::new();
@@ -380,8 +446,6 @@ fn update_tables(sql: &str, tokens: &[Token], update: usize) -> Vec<(usize, usiz
     Vec::new()
 }
 
-/// The options of XMLTABLE's columns in the order sqlparser reads them, `PATH`, `DEFAULT`
-/// then `NOT NULL`, where PostgreSQL takes any order; a bare `NULL` is the default.
 fn xmltable_options(sql: &str, tokens: &[Token], open: usize) -> Vec<(usize, usize, String)> {
     let word = |j: usize, name: &str| {
         let token = &tokens[j];
@@ -433,14 +497,11 @@ fn xmltable_options(sql: &str, tokens: &[Token], open: usize) -> Vec<(usize, usi
     edits
 }
 
-/// Whether token `i` is MySQL's prefix `!`, not the start of `!=`.
 fn bang(sql: &str, tokens: &[Token], i: usize) -> bool {
     let text = |j: usize| tokens.get(j).map(|t| &sql[t.start..t.end]);
     text(i) == Some("!") && !(text(i + 1) == Some("=") && tokens[i + 1].start == tokens[i].end)
 }
 
-/// The last token of the operand starting at token `j`: a name, number or string (dotted
-/// parts included), a call, a parenthesized expression, or another `!` and its operand.
 fn operand_end(sql: &str, tokens: &[Token], j: usize) -> Option<usize> {
     let token = tokens.get(j)?;
     let text = |k: usize| tokens.get(k).map(|t| &sql[t.start..t.end]);

@@ -1,5 +1,3 @@
-// The part of the `vscode` API the extension uses, for unit tests under plain node: files are
-// real, the UI is whatever a test sets on `ui`, and every call it makes is in `calls`.
 import { readdirSync, readFileSync, statSync, globSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -8,12 +6,10 @@ import { URI, Utils } from "vscode-uri";
 
 export const calls: [string, ...unknown[]][] = [];
 
-/** What the user answers: each prompt returns what its function does. */
 export const ui = {
   quickPick: (items: unknown[]): unknown => items[0],
   inputBox: (): string | undefined => undefined,
   openDialog: (): Uri[] | undefined => undefined,
-  /** `"kill"` also stops a running process. */
   cancelled: false as boolean | "kill",
 };
 
@@ -72,8 +68,28 @@ export enum DiagnosticSeverity {
   Warning = 1,
 }
 
+export enum DiagnosticTag {
+  Unnecessary = 1,
+}
+
+export class Location {
+  constructor(
+    readonly uri: Uri,
+    readonly range: Range,
+  ) {}
+}
+
+export class DiagnosticRelatedInformation {
+  constructor(
+    readonly location: Location,
+    readonly message: string,
+  ) {}
+}
+
 export class Diagnostic {
   source?: string;
+  tags?: DiagnosticTag[];
+  relatedInformation?: DiagnosticRelatedInformation[];
   code?: string | number | { value: string | number; target: Uri };
   constructor(
     readonly range: Range,
@@ -122,19 +138,27 @@ export class Disposable {
 }
 
 export enum CompletionItemKind {
+  Function = 2,
   Field = 4,
-  Variable = 5,
-  Class = 6,
-  Interface = 7,
+  Module = 8,
+  Keyword = 13,
   Snippet = 14,
+  EnumMember = 19,
+  Struct = 21,
+}
+
+export class SnippetString {
+  constructor(readonly value: string) {}
 }
 
 export class CompletionItem {
   detail?: string;
+  documentation?: MarkdownString;
+  insertText?: string | SnippetString;
   range?: Range;
   sortText?: string;
   constructor(
-    readonly label: string,
+    readonly label: string | { label: string; description?: string },
     readonly kind?: CompletionItemKind,
   ) {}
 }
@@ -155,6 +179,7 @@ export class CodeActionKind {
 
 export class CodeAction {
   diagnostics?: Diagnostic[];
+  isPreferred?: boolean;
   edit?: WorkspaceEdit;
   constructor(
     readonly title: string,
@@ -180,7 +205,35 @@ export class Hover {
   ) {}
 }
 
-/** A Python file holding `text`, as the editor has it open. */
+export class ParameterInformation {
+  constructor(readonly label: [number, number]) {}
+}
+
+export class SignatureInformation {
+  parameters: ParameterInformation[] = [];
+  constructor(
+    readonly label: string,
+    readonly documentation: MarkdownString,
+  ) {}
+}
+
+export class SignatureHelp {
+  signatures: SignatureInformation[] = [];
+  activeSignature = 0;
+  activeParameter = 0;
+}
+
+export class SemanticTokensLegend {
+  constructor(
+    readonly tokenTypes: string[],
+    readonly tokenModifiers: string[],
+  ) {}
+}
+
+export class SemanticTokens {
+  constructor(readonly data: Uint32Array) {}
+}
+
 export function document(path: string, text: string, languageId = "python") {
   const lines = text.split("\n");
   return {
@@ -230,13 +283,13 @@ export function output(): vscode.LogOutputChannel {
   return channel as unknown as vscode.LogOutputChannel;
 }
 
-type Listener = (...args: any[]) => unknown;
+type Listener = (...args: never[]) => unknown;
 
 const listeners = new Map<string, Set<Listener>>();
 
-/** Calls the listeners of the event `name` with `args`. */
 export async function fire(name: string, ...args: unknown[]): Promise<void> {
-  await Promise.all([...(listeners.get(name) ?? [])].map((listener) => listener(...args)));
+  const all = [...(listeners.get(name) ?? [])] as ((...args: unknown[]) => unknown)[];
+  await Promise.all(all.map((listener) => listener(...args)));
 }
 
 export const event = (name: string) => (listener: Listener) => {
@@ -245,15 +298,20 @@ export const event = (name: string) => (listener: Listener) => {
   return new Disposable(() => set.delete(listener));
 };
 
-/** The providers registered, by kind: completion, codeActions (in order) and hover. */
-export const providers: Record<string, any[]> = { completion: [], codeActions: [], hover: [] };
+export const providers: Record<string, any[]> = {
+  completion: [],
+  codeActions: [],
+  hover: [],
+  signature: [],
+  definition: [],
+  tokens: [],
+};
 
 const provide = (kind: string) => (_selector: unknown, provider: unknown) => {
   providers[kind].push(provider);
   return new Disposable(() => providers[kind].splice(providers[kind].indexOf(provider), 1));
 };
 
-/** The settings, by `section.key`. */
 export const settings = new Map<string, unknown>();
 const commands_ = new Map<string, (...args: unknown[]) => unknown>();
 
@@ -275,16 +333,18 @@ export const workspace = {
     globSync(pattern.pattern, { cwd: pattern.base.fsPath }).map((path) =>
       Uri.file(join(pattern.base.fsPath, path)),
     ),
-  getConfiguration: (section: string) => ({
+  getConfiguration: (section: string, scope?: Uri) => ({
     get: <T>(key: string, fallback: T): T =>
-      (settings.get(`${section}.${key}`) as T | undefined) ?? fallback,
+      (settings.get(`${scope?.fsPath}:${section}.${key}`) as T | undefined) ??
+      (settings.get(`${section}.${key}`) as T | undefined) ??
+      fallback,
     update: async (key: string, value: unknown, target: ConfigurationTarget) => {
       calls.push(["configuration.update", `${section}.${key}`, value, target]);
       settings.set(`${section}.${key}`, value);
     },
   }),
   applyEdit: async (edit: unknown) => calls.push(["workspace.applyEdit", edit]),
-  createFileSystemWatcher: (pattern: string) => ({
+  createFileSystemWatcher: (pattern: string | RelativePattern) => ({
     onDidChange: event(`watcher.change ${pattern}`),
     onDidCreate: event(`watcher.create ${pattern}`),
     onDidDelete: event(`watcher.delete ${pattern}`),
@@ -349,6 +409,9 @@ export const languages = {
   registerCompletionItemProvider: provide("completion"),
   registerCodeActionsProvider: provide("codeActions"),
   registerHoverProvider: provide("hover"),
+  registerSignatureHelpProvider: provide("signature"),
+  registerDefinitionProvider: provide("definition"),
+  registerDocumentSemanticTokensProvider: provide("tokens"),
   getDiagnostics(uri?: Uri): unknown {
     return uri === undefined
       ? this.diagnostics
@@ -369,7 +432,6 @@ export const extensions = {
 
 export const version = "1.0.0";
 
-/** The path of `uri` from `base`, as a test compares them. */
 export function under(base: string, uri: Uri): string {
   return relative(base, uri.fsPath);
 }

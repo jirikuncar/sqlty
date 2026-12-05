@@ -7,21 +7,21 @@
 pub mod json_shape;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock};
-
-use regex::Regex;
+use std::sync::Arc;
 
 use ruff_python_ast::{Expr, Operator};
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::JsonShape;
 
 use crate::analyses::Analyses;
-use crate::checker::{wrapped_queries, Diagnostic};
-use crate::frozen::Table;
+use crate::checker::{
+    unchecked_form, unchecked_message, without_none, wrapped_queries, Diagnostic,
+};
+pub use crate::diagnostic::{FieldKey, Found, Reported};
 use crate::options::Options;
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
-use crate::scopes::{Key, Param};
+use crate::scopes::Param;
 use crate::types::compat::{
     accepts, check_type_compatibility, column_literal_values, declared_literal_values,
     extra_literals, field_type, set_member,
@@ -30,6 +30,7 @@ use crate::types::extract::extract_type_definitions;
 use crate::types::generic::specialize;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
+use crate::types::resolve::TypingAliases;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{Index, ModuleTypes, Source};
 use crate::types::ty::{builtins, Lit, Promotions, Ty};
@@ -62,36 +63,19 @@ impl From<analyzer::Column> for RowColumn {
     }
 }
 
+impl RowColumn {
+    fn only_null(&self) -> bool {
+        self.nullable == Some(true) && self.python_type.as_deref() == Some("None")
+    }
+}
+
 type Finding = (Rule, String);
-
-/// `(module, row type, field)`.
-pub type FieldKey = (Option<String>, String, String);
-
-/// A diagnostic, and the field a `redundant-optional` one is about.
-///
-/// `redundant-optional` is a question about a row type, not a query: a field is redundant
-/// only when no query that loads the type can return NULL for it, so a run drops the
-/// reports whose field another query needs `| None` for (see [`Found::needed`]).
-#[derive(Debug)]
-pub struct Reported {
-    pub diagnostic: Diagnostic,
-    pub redundant: Option<FieldKey>,
-}
-
-/// What [`check`] found in a module.
-#[derive(Debug, Default)]
-pub struct Found {
-    /// The diagnostics, by line.
-    pub diagnostics: Vec<Reported>,
-    /// The fields some query of the module needs `| None` for.
-    pub needed: HashSet<FieldKey>,
-}
 
 /// What a module is checked with.
 pub struct Settings<'a> {
     pub options: &'a Options<'a>,
     pub rules: &'a RuleConfig,
-    /// The modules of the checked paths.
+    /// The modules of the checked paths, where a row type imported from one is resolved.
     pub index: Option<&'a Arc<dyn Index>>,
     /// The dotted name of the module.
     pub module: Option<&'a str>,
@@ -105,21 +89,16 @@ pub(crate) struct Check<'a> {
     pub(crate) source: &'a Arc<Source>,
     pub(crate) settings: &'a Settings<'a>,
     pub(crate) type_defs: Dict<Arc<TypeInfo>>,
-    /// The row types of the module itself, as extracted.
     pub(crate) own_defs: Dict<Arc<TypeInfo>>,
-    /// The row types of the module an imported row type comes from, by local name.
     imported_defs: HashMap<String, Arc<Dict<Arc<TypeInfo>>>>,
-    /// The queries whose row type is an alias of a tuple or scalar type.
     aliased: Vec<(RowQuery, &'a Expr)>,
-    /// The queries whose row type is a class.
     pub(crate) user_queries: Vec<RowQuery>,
+    dicts: Vec<RowQuery>,
     found: Found,
-    /// The analysis of each query, shared with the module's other checks.
     pub(crate) analyses: Analyses<'a>,
 }
 
 impl Check<'_> {
-    /// Report at `line`, underlining `span`, else the line itself.
     pub(crate) fn report(
         &mut self,
         rule: Rule,
@@ -139,6 +118,7 @@ impl Check<'_> {
                 line,
                 span: start..end,
                 fix: Vec::new(),
+                related: Vec::new(),
             },
             redundant: None,
         });
@@ -146,13 +126,12 @@ impl Check<'_> {
     }
 
     pub(crate) fn columns(&self, query: Option<&str>) -> Option<Vec<RowColumn>> {
-        let analysis = self.analyses.of(query?);
+        let analysis = self.analyses.of_bound(query?);
         let columns = analysis.columns.as_ref()?;
         let columns: Vec<RowColumn> = columns.iter().cloned().map(RowColumn::from).collect();
         (!columns.is_empty()).then_some(columns)
     }
 
-    /// The fields of the composite type `sql_type` as columns; `None` when it is not one.
     fn composite(&self, sql_type: &str) -> Option<Vec<RowColumn>> {
         let options = self.settings.options;
         let fields =
@@ -160,7 +139,6 @@ impl Check<'_> {
         Some(fields.into_iter().map(RowColumn::from).collect())
     }
 
-    /// Add `Row[int]` to the row types when `Row` is a generic class of this source.
     fn specialize(&mut self, name: &str) {
         let Some(parsed) = crate::parse::expression(name) else {
             return;
@@ -174,7 +152,6 @@ impl Check<'_> {
         let Some(info) = self.type_defs.get(class.id.as_str()) else {
             return;
         };
-        // The class of this source on the line of `info`, which may be another module's.
         let source = self.source;
         let Some(node) = source.classes().into_iter().find(|node| {
             source.line(crate::types::extract::class_start(node, &source.text)) == info.lineno
@@ -183,7 +160,7 @@ impl Check<'_> {
         };
         let params = crate::types::extract::type_params(node, source);
         let names = ModuleTypes::new(
-            self.source.clone(),
+            Arc::clone(self.source),
             self.settings.index,
             self.settings.module,
         );
@@ -195,7 +172,7 @@ impl Check<'_> {
 
 /// The diagnostics of the row types `source` names in `SQL[Row](...)` calls.
 pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
-    if !crate::check::may_wrap(&source.text, &settings.options.style.import_line) {
+    if !crate::options::may_wrap(&source.text, &settings.options.style.import_line) {
         return Found::default();
     }
     let scan = Scan::new(&*source.text, &settings.options.style.wrapper_name);
@@ -211,7 +188,6 @@ pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
     ctx.finish()
 }
 
-/// The `SQL[Row](...)` calls of `source` whose row type is not spelled as a tuple.
 pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
     wrapped_queries(scan)
         .into_iter()
@@ -220,8 +196,6 @@ pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
 }
 
 impl<'a> Check<'a> {
-    /// `_Check.__init__`: the row types of the `queries` (`SQL[Row](...)` calls) and of the
-    /// calls that name a row (`named`); `params` are the names of the `P` of `SQL[R, P]`.
     pub(crate) fn new(
         source: &'a Arc<Source>,
         settings: &'a Settings<'a>,
@@ -243,6 +217,7 @@ impl<'a> Check<'a> {
             imported_defs: HashMap::new(),
             aliased: Vec::new(),
             user_queries: Vec::new(),
+            dicts: Vec::new(),
             found: Found::default(),
             analyses,
         };
@@ -286,7 +261,6 @@ impl<'a> Check<'a> {
             ctx.type_defs.insert(name, Arc::new(info));
         }
 
-        // A row type named through an alias (`type Row = User`) is checked as what it names.
         let aliases = source.type_aliases();
         let mut resolved: Vec<RowQuery> = Vec::new();
         for (line, name, query, span) in queries {
@@ -299,7 +273,7 @@ impl<'a> Check<'a> {
                 }
                 Some(target) => {
                     let base = unparse(target, &source.text);
-                    if ctx.type_defs.contains(&base) {
+                    if is_dict(&base) || ctx.type_defs.contains(&base) {
                         resolved.push((line, base, query, span));
                     } else {
                         ctx.aliased.push(((line, name, query, span), target));
@@ -307,6 +281,9 @@ impl<'a> Check<'a> {
                 }
             }
         }
+        let (dicts, resolved): (Vec<RowQuery>, Vec<RowQuery>) =
+            resolved.into_iter().partition(|query| is_dict(&query.1));
+        ctx.dicts = dicts;
         ctx.user_queries = resolved
             .into_iter()
             .filter(|query| ctx.type_defs.contains(&query.1))
@@ -314,7 +291,6 @@ impl<'a> Check<'a> {
         ctx
     }
 
-    /// The diagnostics, by line.
     pub(crate) fn finish(mut self) -> Found {
         self.found
             .diagnostics
@@ -328,11 +304,15 @@ impl<'a> Check<'a> {
         self.user_queries = queries;
     }
 
-    /// `bound` are the arguments a query is bound to, by the span of its row type.
     pub(crate) fn structural(&mut self, bound: &HashMap<(usize, usize), Vec<Param>>) {
         let queries = std::mem::take(&mut self.user_queries);
         check_structural(self, &queries, bound);
         self.user_queries = queries;
+        for (line, _, query, span) in std::mem::take(&mut self.dicts) {
+            if let Some(columns) = self.columns(query.as_deref()) {
+                duplicate_columns(self, &columns, query.as_deref(), (line, span));
+            }
+        }
     }
 
     pub(crate) fn aliases(&mut self) {
@@ -342,49 +322,6 @@ impl<'a> Check<'a> {
     }
 }
 
-/// `query` with the placeholders bound to values that are not `None` respelled
-/// as ones the engine reads as never NULL: `$0`, or `?0` outside PostgreSQL.
-pub(crate) fn bind(query: Option<&str>, params: Option<&[Param]>, dialect: &str) -> Option<String> {
-    static PLACEHOLDER: LazyLock<Regex> =
-        LazyLock::new(|| sqlty_sql::regex(r"%%|%\((?P<name>[^)]+)\)s|%s"));
-    let query = query?;
-    let non_null: HashSet<&Key> = params
-        .unwrap_or_default()
-        .iter()
-        .filter(|param| param.kind.as_deref().is_some_and(|kind| kind != "None"))
-        .map(|param| &param.key)
-        .collect();
-    if non_null.is_empty() {
-        return Some(query.to_string());
-    }
-    let dialect = dialect.to_lowercase();
-    let marker = if dialect == "postgres" || dialect == "postgresql" {
-        "$0"
-    } else {
-        "?0"
-    };
-    let mut position = 0;
-    let bound = PLACEHOLDER.replace_all(query, |found: &regex::Captures<'_>| {
-        if &found[0] == "%%" {
-            return found[0].to_string();
-        }
-        let key = match found.name("name") {
-            Some(name) => Key::Name(name.as_str().to_string()),
-            None => {
-                position += 1;
-                Key::Index(position)
-            }
-        };
-        if non_null.contains(&key) {
-            marker.to_string()
-        } else {
-            found[0].to_string()
-        }
-    });
-    Some(bound.into_owned())
-}
-
-/// What the alias `name` stands for, through aliases of aliases.
 pub(crate) fn alias_target<'a>(
     name: &str,
     aliases: &HashMap<&str, &'a Expr>,
@@ -406,7 +343,6 @@ fn check_typeddict_inheritance(ctx: &mut Check<'_>, user_queries: &[RowQuery]) {
     if !ctx.settings.rules.is_enabled(Rule::TypeddictInheritance) {
         return;
     }
-    // The named types and their same-source TypedDict bases, bases first, each once.
     fn visit<'d>(
         name: &'d str,
         defs: &'d Dict<Arc<TypeInfo>>,
@@ -419,14 +355,13 @@ fn check_typeddict_inheritance(ctx: &mut Check<'_>, user_queries: &[RowQuery]) {
         let Some(info) = defs.get(name) else {
             return;
         };
-        // A class that redefines its own base (`class Row(Row)`) names itself.
         if !active.insert(name) {
             return;
         }
         for base in &info.bases {
             visit(base, defs, seen, active);
         }
-        seen.insert(name, info.clone());
+        seen.insert(name, Arc::clone(info));
     }
     let mut seen = Dict::new();
     let mut active = HashSet::new();
@@ -447,25 +382,26 @@ fn check_typeddict_inheritance(ctx: &mut Check<'_>, user_queries: &[RowQuery]) {
     }
 }
 
-/// Rows named by a type defined in this source (or an imported one).
 fn check_structural(
     ctx: &mut Check<'_>,
     user_queries: &[RowQuery],
     bound: &HashMap<(usize, usize), Vec<Param>>,
 ) {
     for (line, name, query, span) in user_queries {
-        let dialect = ctx.settings.options.dialect.name();
         let query = match bound.get(span) {
-            Some(params) if !params.is_empty() => bind(query.as_deref(), Some(params), dialect),
+            Some(params) if !params.is_empty() => ctx.analyses.bind(query.as_deref(), Some(params)),
             _ => query.clone(),
         };
-        let (Some(columns), Some(info)) = (
+        let (Some(mut columns), Some(info)) = (
             ctx.columns(query.as_deref()),
             ctx.type_defs.get(name).cloned(),
         ) else {
             continue;
         };
-        // A field this query can fill with NULL needs `| None`, whatever other queries do.
+        if info.kind != Kind::NamedTuple {
+            duplicate_columns(ctx, &columns, query.as_deref(), (*line, *span));
+            keep_last(&mut columns);
+        }
         for (index, column) in columns.iter().enumerate() {
             let field = if info.kind == Kind::NamedTuple {
                 info.fields.get(index).map(|(field, _)| field.as_str())
@@ -504,10 +440,64 @@ fn check_structural(
     }
 }
 
-/// Rows named by a module-level alias of a tuple or scalar type (`type Row = tuple[int, str]`).
+fn is_dict(row_type: &str) -> bool {
+    let head = row_type.split('[').next().unwrap_or_default();
+    let head = head.rsplit_once('.').map_or(head, |(_, name)| name);
+    json_shape::MAPPINGS.contains(&head)
+}
+
+fn duplicate_columns(
+    ctx: &mut Check<'_>,
+    columns: &[RowColumn],
+    query: Option<&str>,
+    (line, span): (usize, (usize, usize)),
+) {
+    if !ctx.settings.rules.is_enabled(Rule::DuplicateColumn) {
+        return;
+    }
+    let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
+    let options = ctx.settings.options;
+    let found = analyzer::duplicate_columns(
+        &names,
+        query.unwrap_or_default(),
+        options.dialect.name(),
+        options.schema,
+    );
+    for message in found {
+        ctx.report(Rule::DuplicateColumn, message, line, Some(span));
+    }
+}
+
+fn keep_last(columns: &mut Vec<RowColumn>) {
+    let last: HashMap<&str, usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| (column.name.as_str(), index))
+        .collect();
+    if last.len() == columns.len() {
+        return;
+    }
+    let kept: Vec<bool> = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| last[column.name.as_str()] == index)
+        .collect();
+    let mut index = 0;
+    columns.retain(|_| {
+        index += 1;
+        kept[index - 1]
+    });
+}
+
 fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
+        let written = unparse(target, &ctx.source.text);
+        if let Some(form) = unchecked_form(without_none(&written).unwrap_or(&written)) {
+            let message = unchecked_message(name, form);
+            ctx.report(Rule::UncheckedRowType, message, *line, Some(*span));
+            continue;
+        }
         let Some(columns) = ctx.columns(query.as_deref()) else {
             continue;
         };
@@ -521,10 +511,6 @@ fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
     }
 }
 
-/// `nullable-mismatch` and `redundant-optional` for one field and its column.
-///
-/// `label` reads `<field>` or `<row> item <i>`. A column of unknown nullability, or an
-/// annotation that can't be resolved, is never reported.
 fn nullability_diagnostics(
     label: &str,
     declared: Option<&Ty>,
@@ -552,10 +538,6 @@ fn nullability_diagnostics(
     Vec::new()
 }
 
-/// `literal-mismatch` and `redundant-literal` for one field and its column.
-///
-/// Reported only when the annotation is made of `Literal` members (and `None`) and the
-/// column's values are known.
 fn literal_diagnostics(
     label: &str,
     declared: Option<&Ty>,
@@ -600,7 +582,6 @@ fn literal_diagnostics(
     Vec::new()
 }
 
-/// Nullability and value-set diagnostics for one field and its column.
 fn field_diagnostics(
     label: &str,
     declared: Option<&Ty>,
@@ -613,13 +594,11 @@ fn field_diagnostics(
     found
 }
 
-/// `json-shape-mismatch` for one field and a JSON column of known shape.
 fn json_diagnostics(
     label: &str,
     annotation: Option<&Annotation>,
     column: &RowColumn,
-    defs: &Dict<Arc<TypeInfo>>,
-    aliases: &Table,
+    ctx: &json_shape::Context<'_>,
     rules: &RuleConfig,
 ) -> Vec<Finding> {
     let (Some(shape), Some(annotation)) = (&column.json, annotation) else {
@@ -628,7 +607,7 @@ fn json_diagnostics(
     if !rules.is_enabled(Rule::JsonShapeMismatch) {
         return Vec::new();
     }
-    let problems = json_shape::json_problems(shape, annotation, defs, aliases, &column.name);
+    let problems = json_shape::json_problems(shape, annotation, ctx, &column.name);
     if problems.is_empty() {
         return Vec::new();
     }
@@ -643,7 +622,6 @@ fn json_diagnostics(
     )]
 }
 
-/// The row type an annotation names, through `X | None` and `Optional[X]`.
 fn row_type_of<'d>(
     annotation: Option<&Annotation>,
     defs: &'d Dict<Arc<TypeInfo>>,
@@ -698,13 +676,6 @@ struct Structural<'a> {
 }
 
 impl Structural<'_> {
-    /// A user type against the columns of `source` (`query`, or a composite type).
-    ///
-    /// `TypedDict`s, dataclasses and Pydantic models match columns to fields by name, as
-    /// `dict_row` and `class_row` pass them: fields with a default (`NotRequired` keys) may
-    /// be absent, and a column without a field is a violation, unless a Pydantic model
-    /// allows it or `extra_items` admits it. `NamedTuple`s match by position. A reported
-    /// count mismatch suppresses the per-column checks.
     fn diagnostics(
         &self,
         type_name: &str,
@@ -836,7 +807,10 @@ impl Structural<'_> {
         item: &str,
     ) -> Vec<Finding> {
         let python_type = column.python_type.as_deref().filter(|tp| !tp.is_empty());
-        if python_type.is_some() && !check_type_compatibility(info, field, python_type) {
+        if !column.only_null()
+            && python_type.is_some()
+            && !check_type_compatibility(info, field, python_type)
+        {
             let declared = info
                 .fields
                 .iter()
@@ -874,8 +848,11 @@ impl Structural<'_> {
             &label,
             annotation,
             column,
-            self.defs,
-            &info.aliases,
+            &json_shape::Context {
+                defs: self.defs,
+                aliases: &info.aliases,
+                lax: info.kind == Kind::BaseModel && info.lax.contains(field),
+            },
             self.rules,
         ));
         let nested = column
@@ -892,19 +869,13 @@ impl Structural<'_> {
     }
 }
 
-/// The row type of a query that is not a class: what each column must be.
 pub(crate) struct RowShape {
     text: String,
     is_tuple: bool,
-    /// `(label, resolved type, annotation)` of each column.
     targets: Vec<(String, Option<Ty>, Annotation)>,
-    aliases: Arc<Table>,
+    aliases: Arc<TypingAliases>,
 }
 
-/// What each column of the row type `text` must be; `None` when unchecked.
-///
-/// A scalar type takes one column, `tuple[A, B]` one column per item. Other row types (an
-/// unknown class, `dict`, `tuple[int, ...]`) are not checked.
 pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowShape> {
     let b = builtins();
     let resolver = Resolver {
@@ -916,7 +887,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
     let resolve = |expr: &Expr| resolver.resolve(expr, &source.text, &NoNames);
     let annotation = |expr: &Expr| Annotation {
         expr: expr.clone(),
-        source: source.text.clone(),
+        source: Arc::clone(&source.text),
     };
     if let Expr::Subscript(sub) = row {
         if resolve(&sub.value).is_some_and(|tp| tp.is(&b.tuple)) {
@@ -940,7 +911,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
                 text: text.to_string(),
                 is_tuple: true,
                 targets,
-                aliases: source.aliases.clone(),
+                aliases: Arc::clone(&source.aliases),
             });
         }
     }
@@ -952,7 +923,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
         Ty::Generic(_, args) => !args.is_empty(),
         Ty::Literal(values) => !values.is_empty(),
         Ty::Union(_) => true,
-        Ty::Never | Ty::Class(_) | Ty::NewType(_) => false,
+        Ty::Never | Ty::Class(_) | Ty::NewType(_) | Ty::Ellipsis => false,
     };
     if container || has_args {
         return None;
@@ -965,11 +936,10 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
             Some(resolved),
             annotation(row),
         )],
-        aliases: source.aliases.clone(),
+        aliases: Arc::clone(&source.aliases),
     })
 }
 
-/// A tuple or scalar row type against the query columns.
 pub(crate) fn value_diagnostics(
     shape: Option<&RowShape>,
     columns: &[RowColumn],
@@ -1005,8 +975,11 @@ pub(crate) fn value_diagnostics(
             &item,
             Some(node),
             column,
-            defs,
-            &shape.aliases,
+            &json_shape::Context {
+                defs,
+                aliases: &shape.aliases,
+                lax: false,
+            },
             rules,
         ));
         let (Some(resolved), Some(python_type)) = (
@@ -1015,7 +988,7 @@ pub(crate) fn value_diagnostics(
         ) else {
             continue;
         };
-        if accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
+        if column.only_null() || accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
             found.extend(field_diagnostics(
                 &item,
                 Some(resolved),

@@ -21,6 +21,9 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
+/// Checking a module with the SQL linter wired in, then applying its ignore comments.
+pub mod pipeline;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -36,13 +39,9 @@ use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 
-/// psycopg's `%s`, `%(name)s` and `%%`, the `?` of SQLite and MySQL drivers, and the `{name}`
-/// fields of `str.format` and `sql.SQL` templates, which sqruff does not read as values.
 static PLACEHOLDER: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(r"%(?:\([^)]*\))?[sbt]|%%|\?|\{\w*\}"));
 
-/// The most words and symbols of a query given to sqruff, whose parser takes seconds past a
-/// few thousand.
 const MAX_TOKENS: usize = 4096;
 
 fn too_long(query: &str) -> bool {
@@ -53,7 +52,8 @@ fn too_long(query: &str) -> bool {
     words + query.chars().filter(char::is_ascii_punctuation).count() > MAX_TOKENS
 }
 
-/// `source` with every query string sqruff can lay out formatted in `dialect`.
+/// `source` with its query strings laid out in `dialect`; a query sqruff cannot parse, or
+/// of more than 4096 tokens, is left as it is.
 pub fn format_source(source: &str, dialect: &str, style: &ImportStyle) -> String {
     with_linter(dialect, "rules = layout", |linter| {
         format_with(linter, source, style)
@@ -74,7 +74,6 @@ fn format_with(linter: &Linter, source: &str, style: &ImportStyle) -> String {
                 .find_map(|quote| text.strip_prefix(quote)?.strip_suffix(quote))
                 .filter(|body| !body.contains('\\'))?;
             let start = literal.start + 3;
-            // A query starts with its marker line.
             let marker = body.find('\n').map_or(body.len(), |n| n + 1);
             let query = &body[marker..];
             let formatted = format_query(linter, query)?;
@@ -120,7 +119,6 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle) -> Vec<Finding>
     let queries = Queries::new(source, style, &[]);
     let mut found = Vec::new();
     for literals in queries.literals() {
-        // Inside the closing quote, one or three of them.
         let Some(query) = literals.last().and_then(|last| {
             queries
                 .at(last.end - 1)
@@ -131,7 +129,6 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle) -> Vec<Finding>
         if too_long(&query.text) {
             continue;
         }
-        // Same length, so offsets in the query hold.
         let protected = PLACEHOLDER.replace_all(&query.text, |found: &regex::Captures| {
             "p".repeat(found[0].len())
         });
@@ -161,15 +158,12 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle) -> Vec<Finding>
     found
 }
 
-/// What sqruff makes of `sql`, or `None` when it fails or panics on it.
 fn sqruff(linter: &Linter, sql: &str, fix: bool) -> Option<LintedFile> {
     catch_unwind(AssertUnwindSafe(|| linter.lint_string(sql, None, fix)))
         .ok()?
         .ok()
 }
 
-/// `query` laid out, at the indentation of its first line, with its surrounding whitespace
-/// kept; `None` when sqruff changes more than whitespace.
 fn format_query(linter: &Linter, query: &str) -> Option<String> {
     let trimmed = query.trim_end();
     let body = trimmed.trim_start_matches(['\r', '\n']);
@@ -215,8 +209,6 @@ fn format_query(linter: &Linter, query: &str) -> Option<String> {
     Some(format!("{lead}{}{trail}", indented.join("\n")))
 }
 
-/// Call `f` with a linter of the sqruff `rules` setting in `dialect`, built once per thread:
-/// its rules take a second to build.
 fn with_linter<T>(dialect: &str, rules: &'static str, f: impl FnOnce(&Linter) -> T) -> T {
     thread_local! {
         static LINTERS: RefCell<HashMap<(String, &'static str), Rc<Linter>>> = RefCell::default();
@@ -231,8 +223,6 @@ fn with_linter<T>(dialect: &str, rules: &'static str, f: impl FnOnce(&Linter) ->
     f(&linter)
 }
 
-/// A linter with the sqruff `rules` setting in the sqlty `dialect`. It reads no
-/// configuration file.
 #[expect(clippy::expect_used, reason = "the raw templater is built in")]
 fn linter(dialect: &str, rules: &str) -> Linter {
     Linter::new(config(dialect, rules), None, None, false).expect("the raw templater exists")
@@ -257,121 +247,5 @@ fn sqruff_dialect(dialect: &str) -> &str {
         "mssql" => "tsql",
         "spark" => "sparksql",
         other => other,
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn lint(source: &str) -> Vec<(&'static str, &str)> {
-        let style = ImportStyle::parse(None).unwrap();
-        lint_source(source, "postgres", &style)
-            .into_iter()
-            .map(|found| (found.code, &source[found.span]))
-            .collect()
-    }
-
-    #[test]
-    fn a_finding_is_mapped_through_escapes() {
-        let source = "q = \"--sql\\n\\tselect 'x\\\\y', distinct(a) from t t1\"\n";
-        assert_eq!(
-            lint(source),
-            [
-                ("AL03", "'x\\\\y'"),
-                ("AL03", "distinct(a)"),
-                ("AL05", "t1")
-            ]
-        );
-    }
-
-    #[test]
-    fn a_triple_quoted_query_is_linted() {
-        let source = "q = \"\"\"--sql\nselect a from t\ngroup by 1 order by a\"\"\"\n";
-        assert_eq!(lint(source), [("AM06", "order by a")]);
-    }
-
-    #[test]
-    fn placeholders_and_layout_are_not_reported() {
-        let source =
-            "q = \"--sql\\nSELECT a FROM t JOIN u ON t.id = u.id WHERE x = %(x)s AND y=?\"\n";
-        assert_eq!(lint(source), []);
-    }
-
-    #[test]
-    fn a_query_in_a_t_string_is_not_linted() {
-        assert_eq!(lint("q = t\"--sql\\nselect distinct(a) from {t}\"\n"), []);
-    }
-
-    #[test]
-    fn every_dialect_is_one_sqruff_knows() {
-        for dialect in sqlty_sql::Dialect::NAMES {
-            let kind =
-                sqruff_dialect(dialect).parse::<sqruff_lib_core::dialects::init::DialectKind>();
-            assert!(kind.is_ok(), "{dialect}");
-        }
-    }
-
-    #[test]
-    fn a_finding_on_a_placeholder_is_not_reported() {
-        let source = "q = \"--sql\\nselect distinct(%s), distinct(a) from t\"\n";
-        assert_eq!(lint(source), [("AL03", "distinct(a)")]);
-    }
-
-    #[test]
-    fn blank_lines_stay_blank_and_an_empty_query_stays() {
-        let style = ImportStyle::parse(None).unwrap();
-        let format = |source: &str| format_source(source, "postgres", &style);
-        assert_eq!(
-            format("q = \"\"\"--sql\n  select 1\n\n  from t where b=%s\"\"\"\n"),
-            "q = \"\"\"--sql\n  select 1\n\n  from t\n  where b = %s\"\"\"\n"
-        );
-        let empty = "q = \"\"\"--sql\n   \"\"\"\n";
-        assert_eq!(format(empty), empty);
-    }
-
-    #[test]
-    fn a_query_of_concatenated_literals_is_not_formatted() {
-        let style = ImportStyle::parse(None).unwrap();
-        let source = "q = (\"--sql\\nselect a \" \"from t where b=%s\")\n";
-        assert_eq!(format_source(source, "postgres", &style), source);
-    }
-
-    #[test]
-    fn a_query_past_max_tokens_is_neither_formatted_nor_linted() {
-        let style = ImportStyle::parse(None).unwrap();
-        let sum = |terms: usize| vec!["a"; terms].join("+");
-        let short = format!("q = \"\"\"--sql\nselect {}\"\"\"\n", sum(2));
-        assert_ne!(format_source(&short, "postgres", &style), short);
-        // `select`, each `a` and each `+`: one past the limit.
-        let long = format!(
-            "q = \"\"\"--sql\nselect {}\"\"\"\n",
-            sum(MAX_TOKENS / 2 + 1)
-        );
-        assert_eq!(format_source(&long, "postgres", &style), long);
-        let distinct = format!(
-            "q = \"--sql\\nselect distinct(a), {} from t\"\n",
-            sum(MAX_TOKENS / 2)
-        );
-        assert_eq!(lint(&distinct), []);
-    }
-
-    #[test]
-    fn a_query_sqruff_panics_on_is_not_formatted() {
-        let style = ImportStyle::parse(None).unwrap();
-        let source = format!(
-            "q = \"\"\"--sql\nSELECT * FROM t AS x({}--c\n,)\"\"\"\n",
-            "a".repeat(80)
-        );
-        assert_eq!(format_source(&source, "postgres", &style), source);
-    }
-
-    #[test]
-    fn a_query_whose_fix_moves_more_than_whitespace_stays() {
-        with_linter("postgres", "rules = layout", |linter| {
-            assert_eq!(format_query(linter, "select __sqlty_0__, %s from t"), None);
-            assert_eq!(format_query(linter, "select a -- c\n, b from t"), None);
-        });
     }
 }

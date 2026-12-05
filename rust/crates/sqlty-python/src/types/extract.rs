@@ -10,7 +10,8 @@ use ruff_text_size::Ranged;
 use super::info::{Annotation, Dict, Kind, TypeInfo};
 use super::pydantic::{is_strict_name, Known};
 use super::resolve::{
-    get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver, QUALIFIERS,
+    classify, get_name, is_name, qualname, slice_items, unwrap_qualifiers, Names, Resolver,
+    TypingAliases, QUALIFIERS,
 };
 use super::stdlib::{stdlib_class, Version};
 use super::symbols::{Index, ModuleTypes, Source};
@@ -18,7 +19,7 @@ use super::ty::{consistent, is_subclass, is_subtype, Promotions, Ty};
 use crate::frozen::Table;
 use crate::unparse::unparse;
 
-type Aliases = Table;
+type Aliases = TypingAliases;
 
 /// A statement of a class body that says something of its fields.
 pub enum Item<'a> {
@@ -79,7 +80,6 @@ impl<'a> ClassNode<'a> {
             .map(|(_, value)| *value)
     }
 
-    /// `_base_names`: the bases spelled as bare names.
     fn base_names(&self) -> impl Iterator<Item = &'a str> + '_ {
         self.bases.iter().filter_map(|base| match base {
             Expr::Name(name) => Some(name.id.as_str()),
@@ -99,12 +99,10 @@ impl<'a> ClassNode<'a> {
     }
 }
 
-/// Where `ast` puts a class: at `class`, after its decorators.
 pub(crate) fn class_start(node: &StmtClassDef, source: &str) -> ruff_text_size::TextSize {
     if node.decorator_list.is_empty() {
         return node.start();
     }
-    // `class` and the name may be lines apart: `class \\\n    Row:`.
     let before = source[..node.name.start().to_usize()]
         .trim_end_matches(|c: char| c.is_whitespace() || c == '\\');
     let keyword = before.len().saturating_sub("class".len());
@@ -137,7 +135,6 @@ fn item(stmt: &Stmt) -> Option<Item<'_>> {
     }
 }
 
-/// `_type_params`: `T` of `class Row[T]`, or of a `Generic[T]` base.
 pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
     if let Some(params) = node.type_params.as_deref() {
         return params
@@ -164,42 +161,16 @@ pub(crate) fn type_params(node: &StmtClassDef, source: &Source) -> Vec<String> {
     Vec::new()
 }
 
-/// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
-/// holds are `TypedDict`s too, and of `models` models.
-pub fn classify<'e>(
-    bases: impl IntoIterator<Item = &'e Expr>,
-    decorators: impl IntoIterator<Item = &'e Expr>,
-    aliases: &Aliases,
-    typeddicts: &dyn Fn(&str) -> bool,
-    models: &dyn Fn(&str) -> bool,
-) -> Option<Kind> {
-    for base in bases {
-        let name = get_name(base).map(|name| aliases.get(name).map_or(name, String::as_str));
-        let bare = match base {
-            Expr::Name(name) => Some(name.id.as_str()),
-            _ => None,
-        };
-        if name == Some("TypedDict") || bare.is_some_and(typeddicts) {
-            return Some(Kind::TypedDict);
-        }
-        if name == Some("NamedTuple") {
-            return Some(Kind::NamedTuple);
-        }
-        if name == Some("BaseModel") || bare.is_some_and(models) {
-            return Some(Kind::BaseModel);
-        }
-        if name == Some("Protocol") {
-            return Some(Kind::Protocol);
-        }
-    }
-    decorators
-        .into_iter()
-        .any(|decorator| get_name(decorator) == Some("dataclass"))
-        .then_some(Kind::Dataclass)
+fn is_dataclass(decorator: &Expr, imports: &Table) -> bool {
+    let callee = match decorator {
+        Expr::Call(call) => &call.func,
+        other => other,
+    };
+    get_name(callee) == Some("dataclass")
+        || qualname(callee, Some(imports))
+            .is_some_and(|name| name.rsplit('.').next() == Some("dataclass"))
 }
 
-/// `_functional_classes`: `R = TypedDict("R", {...})` and `N = NamedTuple("N", [(...)])` at
-/// module level, as classes at the line of their assignment.
 fn functional_classes<'a>(source: &'a Source) -> Vec<ClassNode<'a>> {
     let mut classes = Vec::new();
     for stmt in source.body() {
@@ -291,8 +262,6 @@ fn is_field_call(expr: &Expr) -> bool {
     matches!(expr, Expr::Call(call) if matches!(get_name(&call.func), Some("field" | "Field")))
 }
 
-/// `_takes_column`: whether a class-body annotation is a constructor argument, which a
-/// column fills.
 fn takes_column(
     name: &str,
     annotation: &Expr,
@@ -325,7 +294,6 @@ fn takes_column(
         }))
 }
 
-/// `_has_default`: whether a dataclass / Pydantic field assigned `value` has a default.
 fn has_default(value: Option<&Expr>) -> bool {
     let Some(value) = value else {
         return false;
@@ -348,7 +316,6 @@ fn has_default(value: Option<&Expr>) -> bool {
     }
 }
 
-/// `_field_calls`: the `Field(...)` / `field(...)` calls in the `Annotated` metadata.
 fn field_calls<'e>(mut annotation: &'e Expr, aliases: &Aliases) -> Vec<&'e Expr> {
     let mut calls = Vec::new();
     while let Expr::Subscript(sub) = annotation {
@@ -383,7 +350,6 @@ pub fn normalize_type_str(text: &str) -> String {
     super::ty::py_strip(&text).to_string()
 }
 
-/// `_extract_fields_from_ast`: the annotated fields as `(name, type)` and the required names.
 fn own_fields(
     node: &ClassNode<'_>,
     source: &Source,
@@ -420,8 +386,6 @@ fn own_fields(
 
 type Options<'a> = Dict<&'a Expr>;
 
-/// `_config_options`: the Pydantic config of a class: `model_config` /
-/// `__pydantic_config__ = ConfigDict(...)` / `{...}`, `class Config` or `config`.
 fn config_options<'a>(
     node: &ClassNode<'a>,
     config: Option<&'a Expr>,
@@ -478,7 +442,6 @@ fn is_config_name(name: &str) -> bool {
     matches!(name, "model_config" | "__pydantic_config__")
 }
 
-/// `_pydantic_config`: the config of a Pydantic model or `pydantic.dataclasses.dataclass`.
 fn pydantic_config<'a>(node: &ClassNode<'a>, kind: Kind, source: &Source) -> Option<Options<'a>> {
     if kind == Kind::BaseModel {
         return Some(config_options(node, None, source));
@@ -501,7 +464,6 @@ fn pydantic_config<'a>(node: &ClassNode<'a>, kind: Kind, source: &Source) -> Opt
     None
 }
 
-/// `_strict`: `strict` set by `Field(strict=...)` or `Strict(...)`.
 fn strict(call: &Expr) -> Option<bool> {
     let Expr::Call(call) = call else {
         return None;
@@ -531,8 +493,6 @@ fn strict(call: &Expr) -> Option<bool> {
     }
 }
 
-/// `_lax_fields`: the fields of a Pydantic row that are not strict, by `config`, `Field`,
-/// `Strict()` or `Strict*` types.
 fn lax_fields(node: &ClassNode<'_>, config: &Options<'_>, source: &Source) -> BTreeSet<String> {
     let aliases = &source.aliases;
     let model = is_const_true(config.get("strict").copied());
@@ -582,8 +542,6 @@ fn lax_fields(node: &ClassNode<'_>, config: &Options<'_>, source: &Source) -> BT
     lax
 }
 
-/// `_allows_extra`: whether a Pydantic model keeps undeclared columns: `extra="allow"`, or a
-/// config not read from source.
 fn allows_extra(node: &ClassNode<'_>, options: &Options<'_>, models: &HashSet<&str>) -> bool {
     if let Some(extra) = options.get("extra") {
         let value = match extra {
@@ -634,7 +592,6 @@ fn allows_extra(node: &ClassNode<'_>, options: &Options<'_>, models: &HashSet<&s
     false
 }
 
-/// `_set_pydantic_names`: the validation aliases and the `extra` setting of a model.
 fn set_pydantic_names(info: &mut TypeInfo, nodes: &[&ClassNode<'_>], source: &Source) {
     let mut options: Options<'_> = Dict::new();
     for node in nodes {
@@ -701,9 +658,7 @@ fn set_pydantic_names(info: &mut TypeInfo, nodes: &[&ClassNode<'_>], source: &So
     info.opaque = opaque;
 }
 
-/// `closed` / `extra_items` as written in a `TypedDict` header.
 struct Openness<'a> {
-    /// `closed=True`, `extra_items=ReadOnly[int]`.
     spelling: String,
     closed: bool,
     extra_items: Option<String>,
@@ -711,8 +666,6 @@ struct Openness<'a> {
     extra_node: Option<&'a Expr>,
 }
 
-/// `_own_openness`: the openness a class header declares; `extra_items=Never` is
-/// `closed=True`.
 fn own_openness<'a>(node: &ClassNode<'a>, source: &Source) -> Option<Openness<'a>> {
     let aliases = &source.aliases;
     if let Some(keyword) = node.keyword("extra_items") {
@@ -756,8 +709,6 @@ fn extra_repr(info: &TypeInfo) -> String {
     }
 }
 
-/// `_header_errors`: PEP 728 violations of a subclass header against its closed /
-/// `extra_items` bases.
 fn header_errors(
     name: &str,
     node: &ClassNode<'_>,
@@ -808,8 +759,6 @@ fn header_errors(
     errors
 }
 
-/// `_key_errors`: PEP 728 violations of the keys `info` has beyond each closed /
-/// `extra_items` base.
 fn key_errors(info: &TypeInfo, parents: &[Arc<TypeInfo>]) -> Vec<String> {
     let mut errors = Vec::new();
     for p in parents.iter().filter(|p| p.keyed()) {
@@ -848,18 +797,16 @@ fn key_errors(info: &TypeInfo, parents: &[Arc<TypeInfo>]) -> Vec<String> {
     errors
 }
 
-/// `_has_enum`: whether `tp` is an `enum.Enum` class, or has one among its arguments.
 fn has_enum(tp: &Ty, version: Version) -> bool {
     match tp {
         Ty::Class(class) => {
             stdlib_class("enum.Enum", version).is_some_and(|e| is_subclass(class, &e))
         }
         Ty::Generic(_, args) | Ty::Union(args) => args.iter().any(|arg| has_enum(arg, version)),
-        Ty::Never | Ty::Literal(_) | Ty::NewType(_) => false,
+        Ty::Never | Ty::Literal(_) | Ty::NewType(_) | Ty::Ellipsis => false,
     }
 }
 
-/// `_ast_key_types`: the types of the fields of a class lineage (bases first).
 fn key_types(
     nodes: &[&ClassNode<'_>],
     resolver: &Resolver<'_>,
@@ -883,7 +830,6 @@ fn without_enums(types: &Dict<Option<Ty>>, version: Version) -> Dict<Option<Ty>>
         .collect()
 }
 
-/// `_lineage`: `node` and its earlier-defined bases among `classes`, bases first.
 fn lineage(
     node: usize,
     all: &[ClassNode<'_>],
@@ -913,8 +859,8 @@ pub fn extract_type_definitions(
     module: Option<&str>,
 ) -> Dict<Arc<TypeInfo>> {
     let aliases = &source.aliases;
-    let text: Arc<str> = source.text.clone();
-    let names = ModuleTypes::new(source.clone(), index, module);
+    let text: Arc<str> = Arc::clone(&source.text);
+    let names = ModuleTypes::new(Arc::clone(source), index, module);
 
     let mut classes: Vec<ClassNode<'_>> = source
         .classes()
@@ -951,11 +897,16 @@ pub fn extract_type_definitions(
     for (position, node) in classes.iter().enumerate() {
         let kind = classify(
             node.bases.iter().copied(),
-            node.decorators.iter().copied(),
             aliases,
             &|name| typeddict_nodes.contains_key(name) || imported_kind(name, Kind::TypedDict),
             &|name| model_nodes.contains_key(name) || imported_kind(name, Kind::BaseModel),
-        );
+        )
+        .or_else(|| {
+            node.decorators
+                .iter()
+                .any(|decorator| is_dataclass(decorator, &source.imports))
+                .then_some(Kind::Dataclass)
+        });
         let Some(kind) = kind else {
             continue;
         };
@@ -970,16 +921,14 @@ pub fn extract_type_definitions(
 
     let mut result: Dict<Arc<TypeInfo>> = Dict::new();
     let mut typeddicts: HashMap<String, Arc<TypeInfo>> = HashMap::new();
-    // Dataclasses and Pydantic models, whose fields their subclasses inherit.
     let mut bases: HashMap<String, Arc<TypeInfo>> = HashMap::new();
     for (name, info) in &imported_bases {
         if info.kind == Kind::TypedDict {
-            typeddicts.insert((*name).to_string(), info.clone());
+            typeddicts.insert((*name).to_string(), Arc::clone(info));
         } else {
-            bases.insert((*name).to_string(), info.clone());
+            bases.insert((*name).to_string(), Arc::clone(info));
         }
     }
-    // The bases from other modules each class inherits, through those defined in the file too.
     let mut imported: HashMap<String, Vec<Arc<TypeInfo>>> = HashMap::new();
     for (position, kind) in recognized {
         let node = &classes[position];
@@ -1052,11 +1001,10 @@ pub fn extract_type_definitions(
             errors: Vec::new(),
             columns: Dict::new(),
             opaque: BTreeSet::new(),
-            // A row that has a Protocol's attributes may have more.
             allows_extra: kind == Kind::Protocol,
             lax: BTreeSet::new(),
             annotations: Dict::new(),
-            aliases: aliases.clone(),
+            aliases: Arc::clone(aliases),
             module: module.map(str::to_string),
             coerced: None,
             type_params: node.type_params.clone(),
@@ -1086,7 +1034,6 @@ pub fn extract_type_definitions(
         let resolver = source.resolver(known_types);
         info.field_types = key_types(&nodes, &resolver, source, &names);
         if pydantic {
-            // Pydantic validates an enum by value: a `str` column fills a `Color` field.
             info.field_types = without_enums(&info.field_types, source.version);
         }
         for n in &nodes {
@@ -1095,7 +1042,7 @@ pub fn extract_type_definitions(
                     name,
                     Annotation {
                         expr: unwrap_qualifiers(annotation, aliases).0.clone(),
-                        source: text.clone(),
+                        source: Arc::clone(&text),
                     },
                 );
             }
@@ -1107,7 +1054,7 @@ pub fn extract_type_definitions(
                     .get(p.name.as_str())
                     .is_some_and(|base| Arc::ptr_eq(base, p))
                 {
-                    vec![p.clone()]
+                    vec![Arc::clone(p)]
                 } else {
                     imported.get(&p.name).cloned().unwrap_or_default()
                 }
@@ -1147,7 +1094,6 @@ pub fn extract_type_definitions(
                     info.errors.push(error);
                 }
             }
-            // A valid header's openness, else the first closed / `extra_items` base's.
             match own.filter(|_| header.is_empty()) {
                 Some(own) => {
                     info.closed = own.closed;
@@ -1170,9 +1116,9 @@ pub fn extract_type_definitions(
         let info = Arc::new(info);
         imported.insert(info.name.clone(), inherited);
         if kind == Kind::TypedDict {
-            typeddicts.insert(info.name.clone(), info.clone());
+            typeddicts.insert(info.name.clone(), Arc::clone(&info));
         } else {
-            bases.insert(info.name.clone(), info.clone());
+            bases.insert(info.name.clone(), Arc::clone(&info));
         }
         if has_fields {
             result.insert(info.name.clone(), info);

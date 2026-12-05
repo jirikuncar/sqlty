@@ -1,15 +1,3 @@
-"""Which CI packages a change affects, with every package that depends on one of them.
-
-Each Rust crate is a package of its own; its workspace dependencies come from its
-Cargo.toml. A file no package owns runs every package, unless it is listed in IGNORED.
-A change to rust/Cargo.lock runs the crates whose dependencies it changes.
-
-    python3 scripts/ci_changes.py [BASE]   # BASE omitted: every package
-
-Writes `crates` (the affected crates' directories, space-separated), `packages` (their
-package names) and one `true`/`false` per other package to $GITHUB_OUTPUT, or prints them.
-"""
-
 from __future__ import annotations
 
 import fnmatch
@@ -22,7 +10,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CRATES = ROOT / "rust" / "crates"
 
-# What every pytest run loads: the package, the configuration and its plugins.
 PYTEST = [
     "src/**",
     "pyproject.toml",
@@ -31,22 +18,15 @@ PYTEST = [
     "tests/_mdtest/**",
     "tests/_no_exec.py",
 ]
-# The Markdown of the guides, at the root and in docs/, and the Vale styles that judge it.
-DOCS = ["docs/**.md", "*.md", ".github/*.md", ".vale.ini", ".vale/**"]
-# The tests of the docs job besides the mdtests of docs/ and README.md: each reads the guides.
+DOCS = ["docs/**.md", "*.md", "python/README.md", ".github/*.md", ".vale.ini", ".vale/**"]
 DOCS_TESTS = [
     "tests/test_docs.py",
     "tests/test_core_invariants.py",
     "tests/test_duplicates.py",
-    "tests/test_rust_types.py",
 ]
-# The Markdown whose queries the database tests run.
 CORPUS = ["tests/mdtest/**", "docs/**.md"]
 
-# Paths a package owns, and the packages it depends on beyond its own crates. Each is an
-# output the jobs of tests.yml, docs.yml, vscode.yml or compat.yml are gated on.
 PACKAGES: dict[str, tuple[list[str], list[str]]] = {
-    # The extension is tested through the Python package, which reads most of the repository.
     "python": (
         [
             "src/**",
@@ -72,8 +52,6 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ],
         ["sqlty-ext"],
     ),
-    # The jobs that build and run the engine itself, each on the files it reads besides the
-    # extension: a change to another test or to the docs alone skips them.
     "free-threaded": ([*PYTEST, "tests/test_threads.py"], ["sqlty-ext"]),
     "pg-fidelity": (
         [
@@ -95,61 +73,61 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             *CORPUS,
             "tests/test_server_describe.py",
             "tests/test_driver_values.py",
+            "tests/test_rustmy.py",
+            "tests/conftest.py",
             "tests/_value_types.py",
             "tests/fixtures/driver_values.toml",
         ],
         ["sqlty-ext"],
     ),
-    # The performance budget and CodSpeed.
     "bench": ([*PYTEST, "benchmarks/**", "Makefile"], ["sqlty-ext"]),
-    # The wheel and sdist, which carry the Agent Skills.
     "package": (
         [
             "src/**",
             "skills/**",
             "pyproject.toml",
             "uv.lock",
-            "README.md",
+            "python/README.md",
             "LICENSE",
             "tests/check_dist.py",
+            "scripts/stage_skills.sh",
             ".github/workflows/pypi.yml",
         ],
         ["sqlty-ext"],
     ),
-    # The guides: the tests that read them (links, rule pages, examples) and their mdtests.
     "docs": ([*DOCS, *PYTEST, *DOCS_TESTS], ["sqlty-ext"]),
-    # The desktop test runs the sqlty of the virtual environment; vscode.yml packages it.
     "vscode": (
         ["editors/vscode/**", "src/sqlty/**", "npm/wasm/**", ".github/workflows/vscode.yml"],
         ["sqlty-wasm", "sqlty-ext"],
     ),
-    # The engine on WebAssembly: the docs playground and @sqlty/wasm, checking each example.
     "playground": (
         [
             "docs/assets/playground/**",
             "npm/wasm/**",
+            "npm/eslint-plugin/**",
+            "npm/package*.json",
             "tests/*.test.mjs",
             "examples/**",
+            "go/**",
             "scripts/generate_playground_examples.py",
             "scripts/vendor_assets.py",
             "Makefile",
         ],
         ["sqlty-wasm", "sqlty-lsp"],
     ),
-    # Workflows of their own (docs.yml, compat.yml), gated on these outputs too.
-    # The site: the docs with the playground, built by zensical and colored by the lexer.
+    "go": (["go/**", "Makefile", "scripts/check_go_fixes.sh"], ["sqlty-ffi"]),
     "site": (
         [
             "docs/**",
             "examples/**",
             "npm/wasm/**",
+            "go/**",
             "overrides/**",
             "zensical.toml",
             "wrangler.jsonc",
             "Makefile",
             "pyproject.toml",
             "uv.lock",
-            # The lexer imports the package's core.
             "src/sqlty/lexer.py",
             "src/sqlty/core.py",
             "src/sqlty/__init__.py",
@@ -165,35 +143,33 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ],
         ["sqlty-wasm", "sqlty-ext"],
     ),
-    # The comparisons with drivers and ORMs, at the versions scripts/compat/ pins.
     "compat": (["scripts/compat/**", ".github/workflows/compat.yml"], []),
 }
 
-# Files outside a crate's directory that its build or tests read.
 CRATE_PATHS = {
     "sqlty-cli": ["skills/**", "docs/reference/rules/**"],
     "sqlty-rules": ["docs/reference/rules/**"],
     "sqlty-sql": ["editors/vscode/syntaxes/**"],
 }
 
-# Files only a crate's tests read: a change runs those tests, not the crates that use it.
-MDTEST = ["rust/mdtest/**", "tests/mdtest/**", "docs/*.md", "README.md", "skills/**"]
+MDTEST = ["rust/mdtest/**", "tests/mdtest/**", "docs/*.md", "python/README.md", "skills/**"]
 TEST_DATA = {"sqlty-sql": MDTEST, "sqlty-python": MDTEST, "sqlty-format": MDTEST}
 
-# A change here runs every package.
 EVERYTHING = [
     ".github/workflows/tests.yml",
     ".github/actions/**",
     "scripts/ci_changes.py",
     "scripts/coverage.sh",
     "scripts/coverage-floors.txt",
+    "scripts/slowest.py",
+    "rust/.config/**",
     "rust/Cargo.toml",
     "rust/clippy.toml",
     "rust-toolchain.toml",
 ]
 
-# Tested by nothing in tests.yml: other workflows own these, or nothing does.
 IGNORED = [
+    "adr/**",
     "plans/**",
     ".claude/**",
     ".github/**",
@@ -203,15 +179,14 @@ IGNORED = [
     "zensical.toml",
     "wrangler.jsonc",
     "context7.json",
+    ".mergify.yml",
     ".gitignore",
-    # The interpreter uv picks locally and the editor's recommendations: CI names its own.
     ".python-version",
     ".vscode/**",
 ]
 
 
 def workspace() -> dict[str, tuple[str, set[str]]]:
-    """Each crate's directory with its package name and the directories of the crates it uses."""
     manifests = {
         path.parent.name: tomllib.loads(path.read_text()) for path in CRATES.glob("*/Cargo.toml")
     }
@@ -229,7 +204,6 @@ def workspace() -> dict[str, tuple[str, set[str]]]:
 
 
 def matches(path: str, patterns: list[str]) -> bool:
-    """Whether `path` matches a pattern; one without a `/` matches files at the root only."""
     return any(
         fnmatch.fnmatchcase(path, pattern) and ("/" in pattern or "/" not in path)
         for pattern in patterns
@@ -237,7 +211,6 @@ def matches(path: str, patterns: list[str]) -> bool:
 
 
 def owners(path: str, crates: set[str]) -> set[str] | None:
-    """The packages that own `path`: empty when ignored, None when nobody does."""
     if matches(path, EVERYTHING):
         return None
     parts = path.split("/")
@@ -254,9 +227,9 @@ def data(path: str) -> set[str]:
     return {name for name, paths in TEST_DATA.items() if matches(path, paths)}
 
 
-def affected(changed: list[str] | None, locked: set[str] | None = None) -> dict[str, bool]:
-    """The packages `changed` reaches; `locked` are the crates a change to rust/Cargo.lock
-    reaches, as `locked_crates` gives them (None: every package)."""
+def affected(
+    changed: list[str] | None, locked: set[str] | None = None, *, dependents: bool = True
+) -> dict[str, bool]:
     graph = {name: deps for name, (_, deps) in workspace().items()}
     graph.update({name: set(deps) for name, (_, deps) in PACKAGES.items()})
     everything = set(graph)
@@ -272,7 +245,7 @@ def affected(changed: list[str] | None, locked: set[str] | None = None) -> dict[
         if found is None:
             return dict.fromkeys(sorted(everything), True)
         hit |= found
-    while grown := {name for name, deps in graph.items() if deps & hit} - hit:
+    while dependents and (grown := {name for name, deps in graph.items() if deps & hit} - hit):
         hit |= grown
     hit |= {name for path in changed for name in data(path)}
     return {name: name in hit for name in sorted(everything)}
@@ -282,12 +255,9 @@ LOCK = "rust/Cargo.lock"
 
 
 def locked_crates(before: str, after: str) -> set[str]:
-    """The directories of the workspace crates whose locked dependencies differ between two
-    texts of Cargo.lock: a package added, removed or at another version or source."""
     old, new = (
         {p["name"]: p for p in tomllib.loads(text).get("package", [])} for text in (before, after)
     )
-    # A lock entry names a dependency as `name` or, when two versions are locked, `name version`.
     uses: dict[str, set[str]] = {}
     for lock in (old, new):
         for name, package in lock.items():
@@ -328,16 +298,18 @@ def main(argv: list[str]) -> None:
         if before.returncode == 0:
             locked = locked_crates(before.stdout, (ROOT / LOCK).read_text())
     result = affected(changed, locked)
-    crates = [
-        (name, package)
-        for name, (package, _) in sorted(workspace().items())
-        # The extension's own tests run with the Python package's.
-        if result[name] and name != "sqlty-ext"
-    ]
-    lines = [
-        f"crates={' '.join(name for name, _ in crates)}",
-        f"packages={' '.join(package for _, package in crates)}",
-    ]
+    own = affected(changed, locked, dependents=False)
+    lines = []
+    for prefix, hit in (("", result), ("own-", own)):
+        crates = [
+            (name, package)
+            for name, (package, _) in sorted(workspace().items())
+            if hit[name] and name != "sqlty-ext"
+        ]
+        lines += [
+            f"{prefix}crates={' '.join(name for name, _ in crates)}",
+            f"{prefix}packages={' '.join(package for _, package in crates)}",
+        ]
     lines += [f"{name}={str(result[name]).lower()}" for name in PACKAGES]
     output = os.environ.get("GITHUB_OUTPUT")
     with open(output, "a") if output else sys.stdout as out:

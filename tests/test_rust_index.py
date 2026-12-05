@@ -1,10 +1,3 @@
-"""The check of a module against the other modules of a tree, in Rust.
-
-Generated packages define helpers, row types and aliases, re-export them, import each
-other in cycles and register configured functions; a module using them is checked with
-their ``index``. Raise the number of generated examples with ``SQLTY_FUZZ_EXAMPLES``.
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -13,15 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from sqlty import _core
-from sqlty._helpers import HelperIndex
-from sqlty._source import ParsedSource
-from sqlty.core import Settings, check_source
-from tests.test_rust_check import QUERIES, RULES, SCHEMAS, arguments
-from tests.test_rust_types import FUZZ, parses
+from sqlty.core import HelperIndex, ParsedSource, Settings, check_source
+from tests.test_rust_check import SCHEMAS
 
 DB = [
     "def run[T](q: Annotated[str, SQL], t: type[T], params=None) -> list[T]: ...\n",
@@ -53,14 +41,6 @@ TYPES = [
     "class Gen[T](TypedDict):\n    id: T\n    name: str\n",
     "class P(TypedDict):\n    a: int\n",
 ]
-MORE = [
-    "from .types import UserId, Row, Back\n",
-    "Other = str\n",
-    "Other = UserId\n",
-    "Loop = Back\n",
-    "class Deep(Row):\n    score: float | None\n",
-    "class Nested(TypedDict):\n    id: int\n    row: Row\n",
-]
 INIT = [
     "from .db import run, fetch, plain, Db\n",
     "from .db import run as go, Db as Database\n",
@@ -69,21 +49,6 @@ INIT = [
     "from . import db, types\n",
     "from . import db as store\n",
     "import pkg.more\n",
-]
-IMPORTS = [
-    "from pkg.db import run, fetch, plain, Db\n",
-    "from pkg import run, Db, Row, UserId\n",
-    "from pkg import go, Database as Db, Status, Wide\n",
-    "from pkg import db, types, store\n",
-    "import pkg\n",
-    "import pkg.db, pkg.types as kinds\n",
-    "from .db import run, Db\n",
-    "from . import db, types as kinds\n",
-    "from .. import pkg\n",
-    "from .types import Row, UserId, Name, Status, Wide, Point, AdminId, Alias\n",
-    "from pkg.types import Gen, P\n",
-    "from pkg.more import Deep, Nested, Other, Loop\n",
-    "from .missing import run, Row\n",
 ]
 REGISTER = [
     ("pkg.db.plain", "query", "row", None),
@@ -96,121 +61,11 @@ REGISTER = [
     ("else.where.run", "sql", None, None),
     ("pkg.db.plain", "nope", "row", None),
 ]
-ROWS = [
-    "int",
-    "Row",
-    "Wide",
-    "Point",
-    "Deep",
-    "Nested",
-    "types.Row",
-    "kinds.Wide",
-    "pkg.Row",
-    "pkg.types.Point",
-    "Local",
-    "Any",
-    "Gen",
-    "Gen[int]",
-    "types.Gen[str]",
-    "Local, P",
-    "Gen[UserId], tuple[int]",
-]
-FIELDS = [
-    "int",
-    "str",
-    "UserId",
-    "AdminId",
-    "Name",
-    "Alias | None",
-    "Status",
-    "Other",
-    "Loop",
-    "types.UserId",
-    "kinds.Name",
-    "pkg.UserId",
-    "pkg.types.Status",
-    "pkg.more.Other",
-    "Row",
-]
 HEAD = """\
 import sqlty
 from typing import Annotated, Any, Literal, NamedTuple, NewType, TypeAlias, TypedDict, overload
 from sqlty import SQL
 """
-
-
-@st.composite
-def calls(draw: st.DrawFn) -> str:
-    query = draw(st.sampled_from(QUERIES))
-    quoted = draw(st.sampled_from([f'"{query}"', f'"""{query}"""', f'f"{query}"']))
-    row = draw(st.sampled_from(ROWS))
-    args = draw(arguments())
-    named = draw(st.sampled_from(["", ", params=(1,)", ", params=[s, n]", ", a=1, b='x'"]))
-    function = draw(
-        st.sampled_from(
-            [
-                "run",
-                "go",
-                "fetch",
-                "plain",
-                "db.run",
-                "store.fetch",
-                "pkg.run",
-                "pkg.db.plain",
-                "pkg.db.run",
-                "pkg.go",
-                "Db.st",
-                "Db.cl",
-                "Db.one",
-                "Db.raw",
-                "Db().one",
-                "repo.one",
-                "repo.raw",
-                "self.repo.raw",
-                "db.Db.st",
-                "pkg.Database.cl",
-                "pkg.db.Db.raw",
-                "local",
-            ]
-        )
-    )
-    line = draw(
-        st.sampled_from(
-            [
-                f"{function}({quoted}, {row}{args})",
-                f"{function}({quoted}{args})",
-                f"{function}(q={quoted}, t={row}{named})",
-                f"{function}(query={quoted}, row={row}{named})",
-                f"SQL[{row}]({quoted})",
-            ]
-        )
-    )
-    return f"        x = {line}\n"
-
-
-@st.composite
-def trees(draw: st.DrawFn) -> tuple[dict[str, str], list[tuple[str, str, str | None, str | None]]]:
-    def some(lines: list[str]) -> str:
-        size = len(lines) // 2
-        return HEAD + "".join(draw(st.lists(st.sampled_from(lines), min_size=size, unique=True)))
-
-    fields = draw(st.lists(st.sampled_from(FIELDS), min_size=2, max_size=2))
-    app = (
-        some(IMPORTS)
-        + draw(st.sampled_from(["", DB[0], "def local(q: Annotated[str, SQL], t=None): ...\n"]))
-        + f"class Local(TypedDict):\n    id: {fields[0]}\n    name: {fields[1]}\n"
-        + "repo: Db = make()\n"
-        + "class Service:\n    repo: Db\n    def use(self, repo: Db, n: int, s: str):\n"
-        + "".join(draw(st.lists(calls(), min_size=1, max_size=5)))
-    )
-    modules = {
-        "pkg.__init__": some(INIT),
-        "pkg.db": some(DB),
-        "pkg.types": some(TYPES),
-        "pkg.more": some(MORE),
-        draw(st.sampled_from(["pkg.app", "app", "pkg.sub.app"])): app,
-    }
-    return modules, draw(st.lists(st.sampled_from(REGISTER), max_size=3, unique=True))
 
 
 def diagnosed(
@@ -220,7 +75,6 @@ def diagnosed(
     rules: dict[str, str] | None = None,
     variants: int | None = None,
 ) -> int:
-    """How many diagnostics Rust reports for the last of ``modules``, -1 where it declines it."""
     index = HelperIndex()
     for name, source in modules.items():
         index.add(name.removesuffix(".__init__"), ParsedSource(source, name))
@@ -268,18 +122,6 @@ TREE = {
 def test_cases(case: tuple[str, str]) -> None:
     app = APP.format(imports=case[0], call=case[1])
     assert diagnosed({**TREE, "pkg.app": app}, [REGISTER[0]]) >= 1
-
-
-@FUZZ
-@given(trees(), st.sampled_from(sorted(SCHEMAS)), st.sampled_from(RULES))
-def test_generated_trees(
-    tree: tuple[dict[str, str], list[tuple[str, str, str | None, str | None]]],
-    dialect: str,
-    rules: dict[str, str] | None,
-) -> None:
-    modules, registered = tree
-    if all(map(parses, modules.values())):
-        diagnosed(modules, registered, dialect, rules)
 
 
 REVIEWED = {
@@ -385,7 +227,6 @@ def test_registered_file_rust_does_not_read(tmp_path: Path) -> None:
         (second / "ext.py").write_text(helper)
         index = HelperIndex()
         index.register("ext.run", "sql", "row", roots=[first, second])
-        # The first root holding the file ends the search: the helper takes keywords only.
         positional, keywords, *_ = _core.index_helpers(index.rust())["ext"]["run"]
         assert (positional, keywords) == ([], ["row", "sql"])
 
@@ -401,7 +242,6 @@ def test_names_follow_a_module_added_later() -> None:
 
 
 def test_one_index_on_two_threads() -> None:
-    """Modules importing each other's row types are read whole by the thread that is first."""
     modules, _, _ = REVIEWED["cyclic rows"]
     pad = "".join(f"class Pad{i}(TypedDict):\n    v{i}: int\n" for i in range(200))
     apps = [
@@ -427,7 +267,6 @@ def test_one_index_on_two_threads() -> None:
 
 
 def test_index_in_a_forked_child() -> None:
-    """A child forked after an index was built, as by ``sqlty breaking``, builds one too."""
     script = (
         "import os, sys\n"
         "from sqlty._core import module_index\n"

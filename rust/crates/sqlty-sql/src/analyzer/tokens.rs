@@ -1,18 +1,14 @@
-//! The tokens of a query that [`super::input`] and [`super::respell`] edit: words,
-//! parentheses, commas and other symbols, with a quoted string or name as one token and
-//! comments skipped, so that no edit lands inside a literal or a comment.
-
 use std::borrow::Cow;
 
 use super::dialect::SqlDialect;
 use super::preprocess::quoted_end;
-use super::star_expand::is_word;
 
-/// Replace `sql[start..end]` with the text.
+pub(super) fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
+}
+
 pub(super) type Edit = (usize, usize, String);
 
-/// `sql` with `edits` made, an edit that overlaps an earlier one dropped; borrowed when
-/// there are none.
 pub(super) fn apply(sql: &str, mut edits: Vec<Edit>) -> Cow<'_, str> {
     if edits.is_empty() {
         return Cow::Borrowed(sql);
@@ -31,7 +27,6 @@ pub(super) fn apply(sql: &str, mut edits: Vec<Edit>) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// The tokens directly inside the parenthesis that opens at token `open`.
 pub(super) fn arguments(tokens: &[Token], open: usize) -> Vec<usize> {
     let mut depth = 0;
     let mut inside = Vec::new();
@@ -47,7 +42,6 @@ pub(super) fn arguments(tokens: &[Token], open: usize) -> Vec<usize> {
     inside
 }
 
-/// The token that closes the parenthesis opening at token `open`.
 pub(super) fn closing(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0;
     tokens.iter().enumerate().skip(open).find_map(|(j, token)| {
@@ -75,7 +69,6 @@ pub(super) struct Token {
     pub(super) end: usize,
 }
 
-/// The `$tag$` that opens a PostgreSQL dollar-quoted string at the start of `sql`.
 pub(super) fn dollar_tag(sql: &str) -> Option<&str> {
     let rest = sql.strip_prefix('$')?;
     let end = rest.find('$')?;
@@ -87,9 +80,6 @@ pub(super) fn dollar_tag(sql: &str) -> Option<&str> {
     valid.then(|| &sql[..end + 2])
 }
 
-/// The words, parentheses, commas and other tokens of `sql`, without whitespace and
-/// comments; a quoted string or name is one `Other` token. A backslash escapes a quote in
-/// MySQL's strings and in PostgreSQL's `E'...'`.
 pub(super) fn tokens(sql: &str, dialect: SqlDialect) -> Vec<Token> {
     let bytes = sql.as_bytes();
     let mut tokens = Vec::new();
@@ -165,7 +155,6 @@ pub(super) fn tokens(sql: &str, dialect: SqlDialect) -> Vec<Token> {
     tokens
 }
 
-/// The end of the string quoted at `start` in which a backslash escapes the next byte.
 fn escaped_end(bytes: &[u8], start: usize) -> usize {
     let quote = bytes[start];
     let mut i = start + 1;

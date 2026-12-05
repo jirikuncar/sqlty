@@ -2,10 +2,10 @@
 name = "sqlty-lsp"
 version.workspace = true
 edition.workspace = true
-description.workspace = true
+description = "Internal component of the sqlty CLI: the language server. No stability promise."
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 rust-version.workspace = true
 
 [lints]
@@ -15,6 +15,7 @@ workspace = true
 lsp-server = "0.10"
 lsp-types = "0.97.0"
 url = "2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 crossbeam-channel = "0.5"
 sqlty-sql.workspace = true

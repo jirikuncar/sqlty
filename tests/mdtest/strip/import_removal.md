@@ -1,5 +1,7 @@
 # Strip Import Removal
 
+When `strip` removes the last wrapper that needs an import, it removes the import line too, and only a top-level one.
+
 ## SQL import is removed when no SQL wrappers remain
 
 ```python
@@ -8,7 +10,7 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 # stripped: q = "--sql\nSELECT 1::INTEGER"
 ```
 
-## Datetime import is removed when no datetime types remain
+## Datetime and UUID imports are removed when no such types remain
 
 ```python
 import datetime
@@ -17,13 +19,22 @@ q = SQL[tuple[datetime.datetime]]("--sql\nSELECT created_at::TIMESTAMP FROM even
 # stripped: q = "--sql\nSELECT created_at::TIMESTAMP FROM events"
 ```
 
-## UUID import is removed when no uuid types remain
-
 ```python
 import uuid
 from sqlty import SQL
 q = SQL[tuple[uuid.UUID]]("--sql\nSELECT user_id::UUID FROM users")
 # stripped: q = "--sql\nSELECT user_id::UUID FROM users"
+```
+
+## A `datetime` class import is removed when only strings name the class
+
+```python
+from datetime import date
+from datetime import datetime
+from sqlty import SQL
+q = SQL[tuple[date | None]]("--sql\nSELECT CAST(now() AS date)")
+# stripped: from datetime import datetime
+# stripped: q = "--sql\nSELECT CAST(now() AS date)"
 ```
 
 ## Indented import-like lines are kept

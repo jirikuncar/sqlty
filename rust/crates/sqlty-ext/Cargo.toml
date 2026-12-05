@@ -22,7 +22,6 @@ sqlty-sql.workspace = true
 sqlty-python.workspace = true
 ruff_python_ast.workspace = true
 ruff_text_size.workspace = true
-sqlty-lsp.workspace = true
 sqlty-format.workspace = true
 sqlty-project.workspace = true
 sqlty-cli.workspace = true

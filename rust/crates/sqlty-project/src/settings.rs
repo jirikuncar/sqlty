@@ -1,27 +1,29 @@
-//! The settings a file is checked with: those of its configuration, of the database of
-//! `[tool.sqlty.databases]` it belongs to and of the overrides that match it.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rayon::prelude::*;
+
 use sqlty_python::config;
-use sqlty_python::project::{self, Discovery, Files, Route};
+use sqlty_python::json_types::JsonTypes;
+use sqlty_python::project::{self, Discovery, Files, Matched, Route, Router};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::row_types::RowStyle;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
 use toml::{Table, Value};
 
+use crate::files::Shared;
 use crate::flags::{Flags, Loaded};
-use crate::Shared;
 
 /// `max-query-variants` when `preview` is on and it is not set.
 pub const MAX_QUERY_VARIANTS: usize = 64;
 
 type LoadKey = (String, &'static str, Vec<(String, String)>);
+type Load<'a> = (&'a str, &'static str, &'a [(String, String)]);
+type Group<'a> = (&'static str, &'a [(String, String)], Vec<&'a str>);
 
-/// A database: its name, settings, schema text and `types`.
 type Named = (
     String,
     FileSettings,
@@ -29,11 +31,11 @@ type Named = (
     Vec<(String, String)>,
 );
 
-/// The schema files a configuration names, read: their paths and their text, joined.
 #[derive(Clone)]
 struct SchemaText {
     text: String,
     files: Vec<PathBuf>,
+    starts: Vec<usize>,
 }
 
 /// A `[[tool.sqlty.functions]]` entry.
@@ -60,21 +62,26 @@ pub struct FileSettings {
     pub schema_sql: Option<Arc<str>>,
     /// The files `schema_sql` was read from, in order.
     pub schema_files: Vec<PathBuf>,
-    /// `types`, with those of `driver`, sorted.
+    /// Where each of `schema_files` starts in `schema_sql`.
+    pub schema_starts: Vec<usize>,
+    /// The column type overrides the schema is loaded with: `types` over those of
+    /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
     /// `import-style`.
     pub import_style: Option<String>,
     /// `untyped = "sentinel"`.
     pub untyped: bool,
-    /// `json-types = "typing.TypedDict"`.
-    pub json_typed_dicts: bool,
+    /// `json-types`.
+    pub json_types: JsonTypes,
     /// `param-types`, on unless set to `false`.
     pub param_types: bool,
+    /// `row-style`.
+    pub row_style: RowStyle,
     /// Whether `requires-python` rules out every Python before 3.15.
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
     pub rules: HashMap<String, String>,
-    /// `max-query-variants`, with `preview`.
+    /// `max-query-variants`, or [`MAX_QUERY_VARIANTS`]; `None` unless `preview` is on.
     pub variants: Option<usize>,
     /// `coerce-row-types`.
     pub coerce: HashSet<String>,
@@ -96,7 +103,7 @@ pub struct FileSettings {
 #[derive(Default)]
 pub struct Schemas {
     loaded: Mutex<HashMap<LoadKey, Schema>>,
-    /// Every warning, and how many [`Schemas::warnings`] has returned.
+    before: Mutex<HashMap<LoadKey, Schema>>,
     warnings: Mutex<(Vec<String>, usize)>,
 }
 
@@ -124,10 +131,51 @@ impl Schemas {
         types: &[(String, String)],
     ) -> Result<Schema, String> {
         let key = (text.to_string(), dialect, types.to_vec());
-        if let Some(found) = self.lock().get(&key) {
-            return Ok(Arc::clone(found));
+        if let Some(found) = self.cached(&key) {
+            return Ok(found);
         }
-        let (schema, skipped) = loaded_schema(text, dialect, types)?;
+        let loaded = loaded_schema(text, dialect, types)?;
+        Ok(self.store(key, loaded))
+    }
+
+    fn prefetch(&self, wanted: &[Load<'_>]) {
+        let mut seen = HashSet::new();
+        let mut groups: Vec<Group<'_>> = Vec::new();
+        for &(text, dialect, types) in wanted {
+            let key = (text.to_string(), dialect, types.to_vec());
+            if !seen.insert((text, dialect, types)) || self.cached(&key).is_some() {
+                continue;
+            }
+            match groups
+                .iter_mut()
+                .find(|(d, t, _)| *d == dialect && *t == types)
+            {
+                Some((_, _, texts)) => texts.push(text),
+                None => groups.push((dialect, types, vec![text])),
+            }
+        }
+        let loaded: Vec<_> = crate::pool::pool().install(|| {
+            groups
+                .par_iter()
+                .map(|(dialect, types, texts)| {
+                    let overrides = TypeOverrides::new(types, dialect).ok()?;
+                    Some(analyzer::load_schemas_on_pool(texts, dialect, overrides))
+                })
+                .collect()
+        });
+        for ((dialect, types, texts), loaded) in groups.into_iter().zip(loaded) {
+            for (text, loaded) in texts.into_iter().zip(loaded.into_iter().flatten()) {
+                self.store((text.to_string(), dialect, types.to_vec()), loaded);
+            }
+        }
+    }
+
+    fn store(
+        &self,
+        key: LoadKey,
+        (schema, skipped): (Schema, Vec<analyzer::SkippedObject>),
+    ) -> Schema {
+        let dialect = key.1;
         if !dialect
             .parse::<sqlty_sql::Dialect>()
             .is_ok_and(sqlty_sql::Dialect::checks_names)
@@ -148,7 +196,22 @@ impl Schemas {
             });
         }
         self.lock().insert(key, Arc::clone(&schema));
-        Ok(schema)
+        schema
+    }
+
+    pub(crate) fn age(&self) {
+        let loaded = std::mem::take(&mut *self.lock());
+        *self.before.lock().unwrap_or_else(PoisonError::into_inner) = loaded;
+    }
+
+    fn cached(&self, key: &LoadKey) -> Option<Schema> {
+        if let Some(found) = self.lock().get(key) {
+            return Some(Arc::clone(found));
+        }
+        let mut before = self.before.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = before.remove(key)?;
+        self.lock().insert(key.clone(), Arc::clone(&found));
+        Some(found)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<LoadKey, Schema>> {
@@ -163,22 +226,19 @@ fn loaded_schema(
 ) -> Result<(Schema, Vec<analyzer::SkippedObject>), String> {
     let overrides = TypeOverrides::new(types, dialect)
         .map_err(|error| format!("[tool.sqlty.types]: {error}"))?;
-    Ok(match overrides.is_empty() {
-        true => analyzer::load_schema_with_skipped(text, dialect),
-        false => analyzer::load_schema_with_overrides(text, dialect, overrides),
-    })
+    Ok(analyzer::load_schema_on_pool(text, dialect, overrides))
 }
 
 /// The settings of the files of one directory: its project's, and those of each database.
 pub struct Directory {
     own: Arc<FileSettings>,
     databases: Vec<(String, Arc<FileSettings>)>,
-    routing: Option<(Table, PathBuf)>,
+    routing: Option<Router>,
+    routed: Mutex<HashMap<Matched, Arc<FileSettings>>>,
     cli_rules: Vec<(String, String)>,
 }
 
 impl Directory {
-    /// The settings of the configuration `loaded`, with the command line's `flags`.
     pub(crate) fn new(
         config: Loaded,
         flags: &Flags,
@@ -187,7 +247,6 @@ impl Directory {
         version: Version,
     ) -> Result<Self, String> {
         let Loaded { table, base, label } = config;
-        let load = loaded_schema;
         let read = |table: &Table| {
             schema_text(&strings(table, "schema"), base.as_deref()?, files, schemas)
         };
@@ -209,15 +268,21 @@ impl Directory {
                 .as_ref()
                 .map(|schema| schemas.load(&schema.text, own.dialect, &own.types))
                 .transpose()?;
-            if let Some(SchemaText { text, files }) = schema_sql {
+            if let Some(SchemaText {
+                text,
+                files,
+                starts,
+            }) = schema_sql
+            {
                 own.schema_sql = Some(Arc::from(text));
                 own.schema_files = files;
+                own.schema_starts = starts;
             }
             return Ok(Self {
-                routing: base
-                    .clone()
+                routing: (base.as_deref())
                     .filter(|_| table.contains_key("overrides"))
-                    .map(|base| (table.clone(), base)),
+                    .map(|base| Router::new(&table, &files.canonical(base))),
+                routed: Mutex::default(),
                 own: Arc::new(own),
                 databases: Vec::new(),
                 cli_rules: flags.rules(),
@@ -249,6 +314,17 @@ impl Directory {
             let types = own_types(&merged, settings.dialect);
             named.push((name.clone(), settings, schema, types));
         }
+        let wanted: Vec<_> = named
+            .iter()
+            .filter_map(|(_, settings, schema, types)| {
+                Some((
+                    schema.as_ref()?.text.as_str(),
+                    settings.dialect,
+                    types.as_slice(),
+                ))
+            })
+            .collect();
+        schemas.prefetch(&wanted);
         let plain: Vec<(String, &'static str, Option<Schema>)> = named
             .iter()
             .map(|(name, settings, schema, types)| {
@@ -260,9 +336,11 @@ impl Directory {
             })
             .collect::<Result<_, String>>()?;
         let mut routed = Vec::new();
-        for (name, mut settings, schema, types) in named {
-            let text = schema.as_ref().map_or("", |schema| schema.text.as_str());
-            let (loaded, _) = load(text, settings.dialect, &types)?;
+        for ((name, mut settings, schema, types), (.., cached)) in named.into_iter().zip(&plain) {
+            let loaded = match cached {
+                Some(cached) => Arc::clone(cached),
+                None => loaded_schema("", settings.dialect, &types)?.0,
+            };
             let others = plain
                 .iter()
                 .filter(|(other, ..)| *other != name)
@@ -273,10 +351,16 @@ impl Directory {
                 absent: schema.is_none(),
                 others,
             };
-            settings.schema = SchemaData::with_databases(loaded, databases);
-            if let Some(SchemaText { text, files }) = schema {
+            settings.schema = Some(SchemaData::with_databases(&loaded, databases));
+            if let Some(SchemaText {
+                text,
+                files,
+                starts,
+            }) = schema
+            {
                 settings.schema_sql = Some(Arc::from(text));
                 settings.schema_files = files;
+                settings.schema_starts = starts;
             }
             settings.types = sorted(types);
             settings.functions.extend(functions.iter().cloned());
@@ -286,12 +370,12 @@ impl Directory {
         Ok(Self {
             own,
             databases: routed,
-            routing: base.map(|base| (table, base)),
+            routing: (base.as_deref()).map(|base| Router::new(&table, &files.canonical(base))),
+            routed: Mutex::default(),
             cli_rules: flags.rules(),
         })
     }
 
-    /// The settings of the project under [`analyzer::DEFAULT`], then of each database.
     pub(crate) fn named(&self) -> impl Iterator<Item = (&str, &Arc<FileSettings>)> {
         std::iter::once((analyzer::DEFAULT, &self.own)).chain(
             self.databases
@@ -300,22 +384,28 @@ impl Directory {
         )
     }
 
-    /// The settings of the file at `path`.
-    pub fn file(&self, path: &Path, discovery: &Discovery) -> Arc<FileSettings> {
-        let Some((table, base)) = &self.routing else {
+    /// The settings of the file at the resolved `path`: one per database and set of
+    /// overrides its files match.
+    pub fn file(&self, path: &Path) -> Arc<FileSettings> {
+        let Some(router) = &self.routing else {
             return Arc::clone(&self.own);
         };
-        let route = discovery.route(table, base, path);
+        let matched = router.matched(path, path);
+        let mut routed = self.routed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = routed.get(&matched) {
+            return Arc::clone(found);
+        }
+        let route = router.route(&matched);
         let settings = route
             .database
             .as_ref()
             .and_then(|name| self.databases.iter().find(|(database, _)| database == name))
             .map_or(&self.own, |(_, settings)| settings);
-        self.overridden(settings, &route)
+        let settings = self.overridden(router, settings, &route);
+        routed.insert(matched, Arc::clone(&settings));
+        settings
     }
 
-    /// `settings` with the rules of the overrides that match the schema file at `path`,
-    /// in the database it is given: a database's `include` does not route a migration.
     pub(crate) fn schema_file(
         &self,
         settings: &Arc<FileSettings>,
@@ -323,20 +413,21 @@ impl Directory {
         discovery: &Discovery,
     ) -> Arc<FileSettings> {
         match &self.routing {
-            Some((table, base)) => self.overridden(settings, &discovery.route(table, base, path)),
+            Some(router) => {
+                let matched = router.matched(path, &discovery.resolved(path));
+                self.overridden(router, settings, &router.route(&matched))
+            }
             None => Arc::clone(settings),
         }
     }
 
-    /// `settings` with the rules of the overrides `route` matched, the command line's on top.
-    fn overridden(&self, settings: &Arc<FileSettings>, route: &Route) -> Arc<FileSettings> {
-        let overrides = self.routing.as_ref().is_some_and(|(table, _)| {
-            table
-                .get("overrides")
-                .and_then(Value::as_array)
-                .is_some_and(|all| !all.is_empty())
-        });
-        if !overrides {
+    fn overridden(
+        &self,
+        router: &Router,
+        settings: &Arc<FileSettings>,
+        route: &Route,
+    ) -> Arc<FileSettings> {
+        if !router.overrides() || (route.rules.is_empty() && self.cli_rules.is_empty()) {
             return Arc::clone(settings);
         }
         let mut rules = settings.rules.clone();
@@ -366,7 +457,8 @@ fn sorted(mut types: Vec<(String, String)>) -> Vec<(String, String)> {
     types
 }
 
-/// The schema `text` defines in `dialect`, with the column types `types` overrides.
+/// The schema `text` defines in `dialect`, with the column types `types` overrides; fails
+/// on an invalid entry of `types`.
 pub fn load_schema(
     text: &str,
     dialect: &'static str,
@@ -375,7 +467,6 @@ pub fn load_schema(
     loaded_schema(text, dialect, types).map(|(schema, _)| schema)
 }
 
-/// `table` with the keys of `database` on top, `rules` and `types` merged.
 fn merged(table: &Table, database: &Table) -> Table {
     let mut merged = table.clone();
     merged.remove("databases");
@@ -408,7 +499,6 @@ fn dialect(table: &Table) -> Option<&'static str> {
         .map(sqlty_sql::Dialect::name)
 }
 
-/// `types`, with the defaults of `driver` under them.
 fn own_types(table: &Table, dialect: &str) -> Vec<(String, String)> {
     let mut types = match table.get("driver").and_then(Value::as_str) {
         Some(driver) if dialect == "postgres" => config::driver_types(driver, dialect),
@@ -460,7 +550,6 @@ fn strings(table: &Table, key: &str) -> Vec<String> {
     }
 }
 
-/// The settings of `table`, whose errors name `label`; no schema yet.
 fn settings(
     table: &Table,
     label: &str,
@@ -489,15 +578,11 @@ fn settings(
             ))
         }
     };
-    let json_typed_dicts = match choice("json-types").unwrap_or("typing.Any") {
-        "typing.Any" => false,
-        "typing.TypedDict" => true,
-        _ => {
-            return Err(format!(
-                "{}: json-types must be 'typing.Any' or 'typing.TypedDict'",
-                origin("json-types")
-            ))
-        }
+    let Some(json_types) = JsonTypes::parse(choice("json-types").unwrap_or("typing.Any")) else {
+        return Err(format!(
+            "{}: json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'",
+            origin("json-types")
+        ));
     };
     let import_style = text("import-style").map(str::to_string);
     if let Err(error) = ImportStyle::parse(import_style.as_deref()) {
@@ -520,10 +605,14 @@ fn settings(
         schema: None,
         schema_sql: None,
         schema_files: Vec::new(),
+        schema_starts: Vec::new(),
         types: Vec::new(),
         import_style,
         untyped,
-        json_typed_dicts,
+        json_types,
+        row_style: text("row-style")
+            .and_then(RowStyle::parse)
+            .unwrap_or_default(),
         param_types: table
             .get("param-types")
             .and_then(Value::as_bool)
@@ -547,7 +636,6 @@ fn settings(
     })
 }
 
-/// The schema files `entries` names relative to `base`, read; `None` when none can be.
 fn schema_text(
     entries: &[String],
     base: &Path,
@@ -558,10 +646,13 @@ fn schema_text(
     for entry in empty {
         schemas.warn(format!("Schema pattern matches no files: {entry}"));
     }
-    let (mut parts, mut read) = (Vec::new(), Vec::new());
+    let (mut parts, mut read, mut starts) = (Vec::new(), Vec::new(), Vec::new());
+    let mut at = 0;
     for path in found {
         match files.text(&path) {
             Some(text) => {
+                starts.push(at);
+                at += text.len() + 1;
                 parts.push(text);
                 read.push(path);
             }
@@ -571,10 +662,10 @@ fn schema_text(
     (!parts.is_empty()).then(|| SchemaText {
         text: parts.join("\n"),
         files: read,
+        starts,
     })
 }
 
-/// A path or list of paths, as `schema` and `queries` hold them.
 pub(crate) fn entries_of(entries: &Value) -> Vec<String> {
     match entries {
         Value::Array(items) => items
@@ -585,8 +676,6 @@ pub(crate) fn entries_of(entries: &Value) -> Vec<String> {
     }
 }
 
-/// Whether the `requires-python` of the nearest `pyproject.toml` holding one, from
-/// `directory` up, rules out every Python before 3.15.
 fn closed_params(directory: &Path, files: &Shared) -> bool {
     let mut current = Some(files.canonical(directory));
     while let Some(folder) = current {
@@ -605,7 +694,6 @@ fn closed_params(directory: &Path, files: &Shared) -> bool {
     false
 }
 
-/// Whether a lower bound of `requires_python` is 3.15 or later.
 fn requires_closed(requires_python: &str) -> bool {
     let bounds = sqlty_sql::regex(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
     let closed = bounds.captures_iter(requires_python).any(|found| {

@@ -1,6 +1,6 @@
 ---
 name: sqlty
-description: Write, type and check raw SQL in Python with sqlty. Use when adding or editing a query in a project that uses sqlty (strings starting with --sql, SQL[T] or SQLTemplate[T] wrappers, a [tool.sqlty] section), when generating Python row types for a query, or when checking that queries still fit a schema migration before deploying. Routes to sqlty-rewrite, sqlty-check, sqlty-breaking, sqlty-ci and sqlty-adopt for each task.
+description: Write, type and check raw SQL in Python with sqlty. Use when adding or editing a query in a project that uses sqlty (strings starting with --sql, SQL[T] or SQLTemplate[T] wrappers, a [tool.sqlty] section), when generating Python row types for a query, when typing raw SQL in Go as sqlty.SQL[R, P], or when checking that queries still fit a schema migration before deploying. Routes to sqlty-rewrite, sqlty-check, sqlty-breaking, sqlty-ci and sqlty-adopt for each task.
 ---
 
 # sqlty
@@ -70,6 +70,25 @@ Never hand-write a guessed `T`: let `rewrite` infer it, then name it (see
 - Types follow the dialect's driver: in SQLite a `DATE` is `str` and a `NUMERIC`
   a `float`. See [Type mapping](https://sqlty.kuncar.dev/reference/types/) before "fixing" a type.
 
+## Go (preview)
+
+In Go, a query is `sqlty.SQL[R, P]` from `github.com/jirikuncar/sqlty/go`: `R` the row
+struct, `P` a func type naming the parameters. `sqlty-vet` checks it under `go vet`,
+reading the same `sqlty.toml` or `[tool.sqlty]`:
+
+```go
+var GetUser = sqlty.SQL[User, func(email string)](`
+	SELECT id, email, name FROM users WHERE email = $1`)
+
+user, err := pgxq.One(ctx, conn, GetUser, "ada@example.com") // user is User
+```
+
+A NULL-able column needs a pointer, `sql.Null*` or `pgtype` field; `sqlty.NoRows` is the `R`
+of a statement without rows and `sqlty.NoParams` the `P` of a query without parameters.
+`brew install jirikuncar/sqlty/sqlty-vet` installs it (Linux and macOS), or `make go-vet`
+builds it from a checkout; run `go vet -vettool=$(which sqlty-vet) ./...`. See
+[Go](https://sqlty.kuncar.dev/recipes/go/).
+
 ## Reference
 
 The documentation is at <https://sqlty.kuncar.dev/>:
@@ -78,5 +97,6 @@ The documentation is at <https://sqlty.kuncar.dev/>:
   [type mapping](https://sqlty.kuncar.dev/reference/types/)
 - [Row types](https://sqlty.kuncar.dev/guide/row-types/)
 - [Parameters](https://sqlty.kuncar.dev/guide/parameters/)
+- [Go](https://sqlty.kuncar.dev/recipes/go/): `sqlty.SQL[R, P]` checked in `go vet`
 - [Schema changes](https://sqlty.kuncar.dev/guide/breaking-changes/)
 - Every rule: `sqlty rule NAME` prints its page; [all rules](https://sqlty.kuncar.dev/reference/rules/)

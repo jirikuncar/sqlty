@@ -31,7 +31,7 @@ queries as you type. It runs in your browser. The engine is compiled to
     </label>
     <span class="sqlty-actions" role="toolbar" aria-label="Actions">
       <button type="button" class="sqlty-button sqlty-button--primary" data-fix>Fix all</button>
-      <button type="button" class="sqlty-button sqlty-menu-button" data-commands popovertarget="sqlty-commands" aria-haspopup="menu">Commands</button>
+      <button type="button" class="sqlty-button sqlty-menu-button" data-python data-commands popovertarget="sqlty-commands" aria-haspopup="menu">Commands</button>
       <span class="sqlty-menu" id="sqlty-commands" role="menu" aria-label="Commands" popover>
         <button type="button" role="menuitem" data-rewrite>Rewrite<small>Wrap queries in SQL[T]</small></button>
         <button type="button" role="menuitem" data-strip>Strip<small>Remove the SQL[T] wrappers</small></button>
@@ -48,9 +48,9 @@ queries as you type. It runs in your browser. The engine is compiled to
     </span>
     <span class="sqlty-status" data-link-status role="status"></span>
   </div>
-  <form class="sqlty-ask" id="sqlty-ask" data-ask popover aria-label="Ask for a query">
-    <input type="text" data-ask-question placeholder="Ask for a query, or put the cursor on a # comment in queries.py" aria-label="Question">
-    <select data-ask-model aria-label="Model"></select>
+  <form class="sqlty-ask" id="sqlty-ask" data-ask popover aria-label="Ask for a query" toolname="sqlty_ask" tooldescription="Fill in a question for a model that runs in the page to answer with a SQL query, checked by sqlty against the schema and added to queries.py. Submitting downloads the chosen model the first time.">
+    <input type="text" name="question" data-ask-question placeholder="Ask for a query, or put the cursor on a # comment in queries.py" aria-label="Question">
+    <select name="model" data-ask-model aria-label="Model"></select>
     <button type="submit" class="sqlty-button sqlty-button--primary">Ask</button>
     <span class="sqlty-status" data-ask-status role="status"></span>
   </form>
@@ -63,7 +63,7 @@ queries as you type. It runs in your browser. The engine is compiled to
   <div class="sqlty-tabs" role="tablist" aria-label="Files">
     <button type="button" role="tab" aria-selected="true" data-file="python">queries.py</button>
     <button type="button" role="tab" aria-selected="false" data-file="schema">schema.sql</button>
-    <button type="button" role="tab" aria-selected="false" data-file="before">before.sql</button>
+    <button type="button" role="tab" aria-selected="false" data-python data-file="before">before.sql</button>
     <button type="button" role="tab" aria-selected="false" data-file="config">sqlty.toml</button>
   </div>
   <div class="sqlty-editor" role="tabpanel" aria-label="Editor" data-source></div>
@@ -72,7 +72,7 @@ queries as you type. It runs in your browser. The engine is compiled to
     <button type="button" role="tab" aria-selected="false" data-tab="notes" hidden>Notes</button>
     <button type="button" role="tab" aria-selected="true" data-tab="problems">Problems</button>
     <button type="button" role="tab" aria-selected="false" data-tab="types">Types</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="breaking">Breaking</button>
+    <button type="button" role="tab" aria-selected="false" data-python data-tab="breaking">Breaking</button>
     <button type="button" role="tab" aria-selected="false" data-tab="json">JSON</button>
   </div>
   <div class="sqlty-console" role="tabpanel" aria-label="Output">
@@ -138,6 +138,7 @@ queries as you type. It runs in your browser. The engine is compiled to
   .sqlty-menu small { font-size: 0.6rem; color: var(--md-default-fg-color--light); }
   .sqlty-menu [role="menuitem"]:hover, .sqlty-menu [role="menuitem"]:focus-visible { outline: none; color: var(--md-accent-fg-color); background-color: var(--md-code-bg-color); }
   [data-ask-open][aria-busy="true"]::after { content: "\2026"; }
+  #sqlty-playground:is([data-language="typescript"], [data-language="go"]) [data-ask-open] { display: none; }
   .sqlty-ask input {
     flex: 1 1 16rem; font: inherit; font-size: 0.7rem; padding: 0.3rem 0.7rem; color: var(--md-default-fg-color);
     background-color: var(--md-code-bg-color); border: 1px solid var(--md-default-fg-color--lighter); border-radius: 0.2rem;
@@ -239,10 +240,10 @@ The file tabs above the editor switch between the files `sqlty check` reads:
 
 | File | What it holds | On your machine |
 |---|---|---|
-| `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion and hover in queries | [`sqlty server`](recipes/vscode.md) |
+| `queries.py` | The Python source: diagnostics under the code with their quick fixes, SQL highlighted in query strings, completion, hover and signature help in queries (`queries.ts` in the TypeScript example: in `sql` templates; `queries.go` in the Go example, as [`go vet`](recipes/go.md) checks it) | [`sqlty server`](recipes/vscode.md) |
 | `schema.sql` | The `CREATE TABLE` statements the queries are typed against | [`schema`](reference/configuration.md#schema) |
 | `before.sql` | The schema before a change to `schema.sql`, empty until you paste one | [`sqlty breaking --against`](guide/breaking-changes.md) |
-| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types` and `deprecated-columns` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select | `sqlty.toml` or `pyproject.toml` |
+| `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select (`eslint.config.js` in the TypeScript example: the literal options of `sqlty/check-sql`, read without running the file; the Go example reads its `rules`) | `sqlty.toml` or `pyproject.toml` |
 
 The console below the editor shows what sqlty makes of them:
 

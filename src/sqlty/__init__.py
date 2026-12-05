@@ -2,7 +2,7 @@
 
 import sys
 from string.templatelib import Template
-from typing import TYPE_CHECKING, Any, NamedTuple, get_args, overload
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, TypeVar, get_args, overload
 
 if sys.version_info >= (3, 15):
     from typing import TypedDict, TypeForm
@@ -12,23 +12,25 @@ else:
 
 
 def __getattr__(name: str) -> str:
-    # ``__version__`` is looked up lazily: importlib.metadata costs ~10 ms to import.
     if name == "__version__":
         import importlib.metadata
 
         try:
             version = importlib.metadata.version(__name__)
         except importlib.metadata.PackageNotFoundError:
-            version = "0.0.0"  # Fallback for development mode
+            version = "0.0.0"
         globals()["__version__"] = version
         return version
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = ["SQL", "UNTYPED", "Bound", "NoParams", "SQLTemplate", "row_form"]
+__all__ = ["JSON", "SQL", "UNTYPED", "Bound", "NoParams", "SQLTemplate", "row_form"]
+
+R_co = TypeVar("R_co", covariant=True)
+P_contra = TypeVar("P_contra", contravariant=True, default=Any)
 
 
-class SQL[R, P = Any](str):
+class SQL(str, Generic[R_co, P_contra]):  # noqa: UP046
     """A query whose rows are ``R`` and whose parameters are ``P``.
 
     ``P`` defaults to ``Any``, so ``SQL[R]`` takes any parameters. A query is typed like a
@@ -43,9 +45,9 @@ class SQL[R, P = Any](str):
 
     if TYPE_CHECKING:
 
-        def __sqlty_row__(self) -> R: ...
+        def __sqlty_row__(self) -> R_co: ...
 
-    def bind(self, params: P, /) -> Bound[R]:
+    def bind(self, params: P_contra, /) -> Bound[R_co]:
         """The query with ``params``, checked against ``P``: ``cursor.execute(*bound)`` runs it."""
         return Bound(self, params)
 
@@ -58,10 +60,14 @@ type NoParams = tuple[()] | _NoKeys
 """Parameters of a query without placeholders, ``SQL[R, NoParams]``: ``()`` or ``{}``."""
 
 
-class Bound[R](NamedTuple):
+type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
+"""A decoded JSON value: what a driver returns for a JSON column of unknown shape."""
+
+
+class Bound(NamedTuple, Generic[R_co]):  # noqa: UP046
     """A query and its parameters, from ``SQL.bind``."""
 
-    query: SQL[R]
+    query: SQL[R_co]
     params: Any
 
 
@@ -111,7 +117,7 @@ def row_form[T, D](query: SQL[T] | SQLTemplate[T], default: D, /) -> TypeForm[T]
 
 
 def row_form(query: object, default: object = _MISSING, /) -> object:
-    """Return the row type ``T`` a ``SQL[T](...)`` instance was built with.
+    """Return the row type ``T`` a ``SQL[T](...)`` or ``SQLTemplate[T](...)`` was built with.
 
     The type is read from ``__orig_class__``, so it exists only for queries
     constructed as ``SQL[T](...)``. Plain strings, annotation-only
