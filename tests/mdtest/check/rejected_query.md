@@ -264,6 +264,46 @@ c7 = SQL("--sql\nSELECT DISTINCT ON (t.d) *, i FROM t ORDER BY 2")
 # error:
 ```
 
+## Aggregate and window functions where SQL forbids them
+
+PostgreSQL computes aggregates after `WHERE`, `JOIN ... ON` and `GROUP BY`, and window functions
+after `HAVING`, so it rejects them there: `aggregate functions are not allowed in WHERE`. An
+aggregate takes neither in its arguments or `FILTER`, and `row_number`, `rank`, `lag` and the
+other window functions need `OVER`. A subquery is its own query, and an aggregate of outer
+columns only belongs to the outer query, so neither is judged. `rank(1) WITHIN GROUP (...)` is
+an aggregate.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+a = SQL("--sql\nSELECT i FROM t WHERE count(*) > 1")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in JOIN conditions"
+b = SQL("--sql\nSELECT t.i FROM t JOIN t AS u ON u.i = t.i AND max(u.i) = 1")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in GROUP BY"
+c = SQL("--sql\nSELECT count(*) FROM t GROUP BY tx || max(i)")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in aggregate arguments"
+d = SQL("--sql\nSELECT max(coalesce(count(*), 0)) FROM t")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in FILTER"
+e = SQL("--sql\nSELECT sum(i) FILTER (WHERE count(*) > 1) FROM t")
+# error: [rejected-query] "PostgreSQL rejects window function `row_number` without OVER"
+f = SQL("--sql\nSELECT row_number() FROM t")
+# error: [rejected-query] "PostgreSQL rejects window functions in WHERE"
+g = SQL("--sql\nSELECT i FROM t WHERE lag(i) OVER () > 1")
+# error: [rejected-query] "PostgreSQL rejects window functions in HAVING"
+h = SQL("--sql\nSELECT tx FROM t GROUP BY tx HAVING count(*) OVER () > 1")
+# error: [rejected-query] "PostgreSQL rejects window functions in aggregate arguments"
+k = SQL("--sql\nSELECT sum(rank() OVER (ORDER BY i)) FROM t")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+m = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t WHERE count(t.i + o.i) > 1)")
+
+n1 = SQL("--sql\nSELECT tx, count(*), sum(count(*)) OVER (), rank() OVER (ORDER BY max(i)) FROM t GROUP BY tx HAVING count(*) > 1")
+n2 = SQL("--sql\nSELECT tx FROM t GROUP BY tx HAVING EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(t.i))")
+n3 = SQL("--sql\nSELECT rank(1) WITHIN GROUP (ORDER BY i), greatest(i, 1) FROM t WHERE greatest(i, 1) > 0 GROUP BY i")
+n4 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT max(i) FROM t) ORDER BY row_number() OVER ()")
+# error:
+```
+
 ## Subqueries with the wrong number of columns
 
 A scalar subquery returns one column; `IN`, `= ANY` and `= ALL` over a subquery, and a row
@@ -347,6 +387,21 @@ s1 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT i, tx FROM t)")
 # error: [rejected-query] "SQLite rejects a subquery of 1 column where 2 are expected"
 s2 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i FROM t LIMIT 1) = (i, tx)")
 s3 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i, tx FROM t LIMIT 1) IN (SELECT i, tx FROM t) AND (i, tx) IS (SELECT i, tx FROM t)")
+```
+
+SQLite rejects an aggregate or window function where PostgreSQL does: `misuse of aggregate
+function count()`. Its `max(a, b)` is a scalar function.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
+m1 = SQL("--sql\nSELECT i FROM t WHERE count(*) > 1")
+# error: [rejected-query] "SQLite rejects window function `ntile` without OVER"
+m2 = SQL("--sql\nSELECT ntile(2) FROM t")
+# error: [rejected-query] "SQLite rejects window functions in GROUP BY"
+m3 = SQL("--sql\nSELECT count(*) FROM t GROUP BY row_number() OVER ()")
+m4 = SQL("--sql\nSELECT max(i, 1), max(i) FROM t WHERE max(i, 1) > 0")
 ```
 
 ## MySQL

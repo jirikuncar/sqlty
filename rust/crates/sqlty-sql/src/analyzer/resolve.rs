@@ -304,6 +304,22 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn resolves_in(&self, expr: &Expr, scope: &Scope) -> bool {
+        match expr {
+            Expr::Identifier(ident) => {
+                let column = folded(ident, self.dialect);
+                scope
+                    .iter()
+                    .any(|source| self.source_column(source, &column).is_some())
+            }
+            Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
+                let qualifier = lowercase(&parts[parts.len() - 2].value);
+                scope.find(&qualifier).is_some()
+            }
+            _ => false,
+        }
+    }
+
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
         let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {

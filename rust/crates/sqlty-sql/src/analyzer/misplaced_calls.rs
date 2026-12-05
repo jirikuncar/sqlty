@@ -1,0 +1,265 @@
+use std::ops::ControlFlow;
+
+use sqlparser::ast::{
+    Expr, Function, FunctionArg, FunctionArgExpr, FunctionArgumentClause, FunctionArguments,
+    GroupByExpr, JoinConstraint, JoinOperator, Query, Select, SelectItem, Spanned, Visit, Visitor,
+};
+
+use super::context::Analyzer;
+use super::dialect::SqlDialect;
+use super::sources::Scope;
+use crate::diagnostics::Rule;
+use crate::signatures::{signatures, Signature};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Call {
+    Aggregate,
+    Window,
+    WindowWithoutOver,
+}
+
+#[derive(Clone, Copy)]
+struct Allows {
+    aggregates: bool,
+    windows: bool,
+}
+
+const ARGUMENTS: &str = "aggregate arguments";
+
+const NOTHING: Allows = Allows {
+    aggregates: false,
+    windows: false,
+};
+
+impl Analyzer<'_> {
+    pub(super) fn check_misplaced_calls(&self, select: &Select, scope: &Scope) {
+        let database = match self.dialect {
+            SqlDialect::Postgres => "PostgreSQL",
+            SqlDialect::Sqlite => "SQLite",
+            _ => return,
+        };
+        let check = |expr: &Expr, place: &str, allows: Allows| {
+            self.check_calls(expr, scope, database, place, allows);
+        };
+        let everything = Allows {
+            aggregates: true,
+            windows: true,
+        };
+        for item in &select.projection {
+            if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
+                check(expr, "the select list", everything);
+            }
+        }
+        if let Some(selection) = &select.selection {
+            check(selection, "WHERE", NOTHING);
+        }
+        for on in select
+            .from
+            .iter()
+            .flat_map(|table| &table.joins)
+            .filter_map(|join| match &join.join_operator {
+                JoinOperator::Join(JoinConstraint::On(on))
+                | JoinOperator::Inner(JoinConstraint::On(on))
+                | JoinOperator::Left(JoinConstraint::On(on))
+                | JoinOperator::LeftOuter(JoinConstraint::On(on))
+                | JoinOperator::Right(JoinConstraint::On(on))
+                | JoinOperator::RightOuter(JoinConstraint::On(on))
+                | JoinOperator::FullOuter(JoinConstraint::On(on)) => Some(on),
+                _ => None,
+            })
+        {
+            check(on, "JOIN conditions", NOTHING);
+        }
+        if let GroupByExpr::Expressions(keys, _) = &select.group_by {
+            for key in keys {
+                check(key, "GROUP BY", NOTHING);
+            }
+        }
+        if let Some(having) = &select.having {
+            let aggregates = Allows {
+                aggregates: true,
+                windows: false,
+            };
+            check(having, "HAVING", aggregates);
+        }
+    }
+
+    fn check_calls(&self, expr: &Expr, scope: &Scope, database: &str, place: &str, allows: Allows) {
+        let _ = expr.visit(&mut Calls::new(|call: &Expr| {
+            let Expr::Function(func) = call else {
+                return false;
+            };
+            let kind = self.call_kind(func);
+            match kind {
+                Some(Call::WindowWithoutOver) => {
+                    self.record_misplaced(
+                        call,
+                        format!(
+                            "{database} rejects window function `{}` without OVER",
+                            func.name
+                        ),
+                    );
+                }
+                Some(Call::Window) if !allows.windows => {
+                    self.record_misplaced(
+                        call,
+                        format!("{database} rejects window functions in {place}"),
+                    );
+                }
+                Some(Call::Aggregate)
+                    if !allows.aggregates && self.aggregates_here(func, scope) =>
+                {
+                    self.record_misplaced(
+                        call,
+                        format!("{database} rejects aggregate functions in {place}"),
+                    );
+                }
+                Some(Call::Aggregate) => {
+                    for (inner, place) in aggregate_parts(func) {
+                        self.check_calls(inner, scope, database, place, NOTHING);
+                    }
+                }
+                Some(Call::Window) | None => {}
+            }
+            kind.is_some()
+        }));
+    }
+
+    fn record_misplaced(&self, call: &Expr, message: String) {
+        let _at = self.diag.at(call.span());
+        self.diag.record(Rule::RejectedQuery, message);
+    }
+
+    fn call_kind(&self, func: &Function) -> Option<Call> {
+        let [name] = func.name.0.as_slice() else {
+            return None;
+        };
+        let name = name.as_ident()?;
+        let count = match &func.args {
+            FunctionArguments::List(list) => list.args.len(),
+            _ => 0,
+        };
+        let pages = || {
+            signatures(self.dialect, &name.value)
+                .iter()
+                .filter(|signature| signature.accepts(count))
+                .map(Signature::page)
+        };
+        let window = pages().next().is_some() && pages().all(|page| page.contains("window"));
+        let aggregate = pages().any(|page| page.contains("agg"));
+        match (&func.over, window, aggregate) {
+            (Some(_), ..) => Some(Call::Window),
+            (None, true, _) if func.within_group.is_empty() => Some(Call::WindowWithoutOver),
+            (None, _, true) => Some(Call::Aggregate),
+            _ => None,
+        }
+    }
+
+    fn aggregates_here(&self, func: &Function, scope: &Scope) -> bool {
+        if self.outer.is_empty() {
+            return true;
+        }
+        let mut columns = Columns::default();
+        if func.visit(&mut columns).is_break() {
+            return false;
+        }
+        columns.found.is_empty()
+            || columns
+                .found
+                .iter()
+                .any(|column| self.resolves_in(column, scope))
+    }
+}
+
+fn aggregate_parts(func: &Function) -> Vec<(&Expr, &'static str)> {
+    let mut parts = Vec::new();
+    if let FunctionArguments::List(list) = &func.args {
+        parts.extend(list.args.iter().filter_map(|arg| match arg {
+            FunctionArg::Unnamed(FunctionArgExpr::Expr(expr))
+            | FunctionArg::Named {
+                arg: FunctionArgExpr::Expr(expr),
+                ..
+            }
+            | FunctionArg::ExprNamed {
+                arg: FunctionArgExpr::Expr(expr),
+                ..
+            } => Some((expr, ARGUMENTS)),
+            _ => None,
+        }));
+        for clause in &list.clauses {
+            if let FunctionArgumentClause::OrderBy(keys) = clause {
+                parts.extend(keys.iter().map(|key| (&key.expr, ARGUMENTS)));
+            }
+        }
+    }
+    parts.extend(func.filter.as_deref().map(|filter| (filter, "FILTER")));
+    parts
+}
+
+struct Calls<F> {
+    found: F,
+    skipping: Option<*const Expr>,
+    queries: usize,
+}
+
+impl<F: FnMut(&Expr) -> bool> Calls<F> {
+    fn new(found: F) -> Self {
+        Self {
+            found,
+            skipping: None,
+            queries: 0,
+        }
+    }
+}
+
+impl<F: FnMut(&Expr) -> bool> Visitor for Calls<F> {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        self.queries += 1;
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        self.queries -= 1;
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if self.skipping.is_none()
+            && self.queries == 0
+            && matches!(expr, Expr::Function(_))
+            && (self.found)(expr)
+        {
+            self.skipping = Some(expr as *const Expr);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if self.skipping == Some(expr as *const Expr) {
+            self.skipping = None;
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+#[derive(Default)]
+struct Columns {
+    found: Vec<Expr>,
+}
+
+impl Visitor for Columns {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        ControlFlow::Break(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+            self.found.push(expr.clone());
+        }
+        ControlFlow::Continue(())
+    }
+}
