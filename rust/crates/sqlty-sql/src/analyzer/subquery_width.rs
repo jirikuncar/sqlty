@@ -1,5 +1,5 @@
 use rustc_hash::FxHashSet;
-use sqlparser::ast::{BinaryOperator, Expr, FunctionArguments, InTarget, Query, Spanned};
+use sqlparser::ast::{BinaryOperator, Expr, Function, FunctionArguments, InTarget, Query, Spanned};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
@@ -149,12 +149,11 @@ fn subquery(expr: &Expr) -> Option<&Query> {
 fn row_width(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Tuple(items) => Some(items.len()),
-        Expr::Function(function) if object_name(&function.name).eq_ignore_ascii_case("row") => {
-            match &function.args {
-                FunctionArguments::List(list) => Some(list.args.len()),
-                _ => None,
-            }
-        }
+        Expr::Function(Function {
+            name,
+            args: FunctionArguments::List(list),
+            ..
+        }) if object_name(name).eq_ignore_ascii_case("row") => Some(list.args.len()),
         Expr::Nested(inner) => row_width(inner),
         _ => None,
     }

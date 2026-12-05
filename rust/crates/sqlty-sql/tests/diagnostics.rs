@@ -314,6 +314,18 @@ const CASES: &[Case] = &[
     ("sqlite", "SELECT * FROM generate_series(1, 3)", &["[unsupported-syntax] `*` reads table function generate_series, which sqlty does not read the columns of"]),
     ("duckdb", "SELECT * FROM range(3)", &["[unsupported-syntax] `*` reads table function range, which sqlty does not read the columns of"]),
     ("postgres", "SELECT all_orders()", &[]),
+    ("postgres", "SELECT (SELECT id, note FROM orders LIMIT 1) AS a", &["[rejected-query] PostgreSQL rejects a subquery of 2 columns where 1 is expected"]),
+    ("postgres", "SELECT id FROM orders WHERE ((id, note)) = (SELECT id FROM orders LIMIT 1)", &["[rejected-query] PostgreSQL rejects a subquery of 1 column where 2 are expected"]),
+    ("postgres", "SELECT id FROM orders WHERE ROW(id, note) IN (SELECT id, note FROM orders) AND id = ANY (SELECT * FROM orders)", &["[rejected-query] PostgreSQL rejects a subquery of 3 columns where 1 is expected"]),
+    ("postgres", "SELECT id FROM orders WHERE ROW(id, note) = ANY (SELECT id, note FROM orders) AND EXISTS (SELECT id, note FROM orders)", &[]),
+    ("postgres", "SELECT id FROM orders WHERE id IN (SELECT * FROM lost)", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE (SELECT id FROM orders LIMIT 1) = (id, note)", &["[rejected-query] SQLite rejects a subquery of 1 column where 2 are expected"]),
+    ("sqlite", "SELECT (SELECT 1, 2) = (SELECT 1, 2), (SELECT 1, 2) IN (SELECT id, note FROM orders)", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE (SELECT 1, 2) IS (SELECT 1)", &["[rejected-query] SQLite rejects a subquery of 1 column where 2 are expected"]),
+    ("mysql", "SELECT id FROM orders WHERE (id, note) <=> (SELECT id, note FROM orders LIMIT 1)", &[]),
+    ("duckdb", "SELECT (SELECT id, note FROM orders LIMIT 1) AS a", &[]),
+    ("duckdb", "UPDATE orders SET (id, note) = (SELECT 1) WHERE id = 1", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE (SELECT * FROM lost) = (SELECT 1, 2)", &[]),
 ];
 
 #[rustfmt::skip]
