@@ -19,7 +19,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::parser::ValueSource;
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use sqlty_project::{FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::project::Read;
@@ -122,7 +124,17 @@ enum Command {
     /// you type)
     Server,
     /// Print version and exit
-    Version,
+    Version {
+        /// text: sqlty VERSION; json: the version, the commit it is built from and the target
+        #[arg(long, value_enum, default_value_t = VersionFormat::Text)]
+        output_format: VersionFormat,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum VersionFormat {
+    Text,
+    Json,
 }
 
 fn show_settings(path: &Path, settings: &FileSettings) -> String {
@@ -278,18 +290,33 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         }
     };
     #[expect(clippy::expect_used, reason = "the matches are of the same command")]
-    let cli = Cli::from_arg_matches(&matches).expect("parsed by its own command");
+    let mut cli = Cli::from_arg_matches(&matches).expect("parsed by its own command");
+    let output_format = match (&mut cli.command, matches.subcommand()) {
+        (Some(Command::Check { check, .. }), Some((_, matches))) => {
+            Some((&mut check.output_format, matches))
+        }
+        (Some(Command::Breaking(args)), Some((_, matches))) => {
+            Some((&mut args.output_format, matches))
+        }
+        _ => None,
+    };
+    if let Some((format, matches)) = output_format {
+        if let Err(error) = output_format_from_env(host, format, matches) {
+            host.err(&error.render().to_string());
+            return error.exit_code();
+        }
+    }
     let severities = matches
         .subcommand()
         .map(|(_, matches)| severities(matches))
         .unwrap_or_default();
     let result = match cli.command {
-        _ if cli.version => version(host),
+        _ if cli.version => version(host, VersionFormat::Text),
         None => {
             host.out(&format!("{}\n", Cli::command().render_help()));
             Ok(0)
         }
-        Some(Command::Version) => version(host),
+        Some(Command::Version { output_format }) => version(host, output_format),
         Some(Command::Rule { name }) => Ok(rule(host, name.as_deref())),
         Some(Command::Skill {
             name,
@@ -329,6 +356,31 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
     })
 }
 
+fn output_format_from_env(
+    host: &dyn Host,
+    format: &mut OutputFormat,
+    matches: &ArgMatches,
+) -> Result<(), clap::Error> {
+    let Some(value) = host
+        .env("SQLTY_OUTPUT_FORMAT")
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
+    };
+    if matches.value_source("output_format") != Some(ValueSource::DefaultValue) {
+        return Ok(());
+    }
+    *format = OutputFormat::from_str(&value, false).map_err(|_| {
+        clap::Error::raw(
+            ErrorKind::InvalidValue,
+            format!(
+                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif\n"
+            ),
+        )
+    })?;
+    Ok(())
+}
+
 fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
     let mut found: Vec<(usize, String, String)> = Vec::new();
     for severity in ["error", "warn", "ignore"] {
@@ -347,9 +399,23 @@ fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-fn version(host: &mut dyn Host) -> Result<i32, String> {
+fn version(host: &mut dyn Host, format: VersionFormat) -> Result<i32, String> {
     let version = host.version();
-    host.out(&format!("sqlty {version}\n"));
+    match format {
+        VersionFormat::Text => host.out(&format!("sqlty {version}\n")),
+        VersionFormat::Json => host.out(&pretty(&serde_json::json!({
+            "version": version,
+            "commit_info": {
+                "commit_hash": option_env!("SQLTY_COMMIT_HASH"),
+                "commit_date": option_env!("SQLTY_COMMIT_DATE"),
+            },
+            "target": {
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "distribution": host.distribution(),
+            },
+        }))),
+    }
     Ok(0)
 }
 

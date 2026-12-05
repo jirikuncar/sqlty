@@ -19,6 +19,9 @@ MISPLACED = (
     "misuse of aggregate",
     "misuse of window function",
     "must appear in the GROUP BY clause",
+    'window "',
+    "no such window",
+    'column "',
 )
 OUTER_AGGREGATE = "an aggregate of outer columns belongs to the outer query"
 KNOWN_GAPS: dict[tuple[str, str], str] = {
@@ -57,7 +60,9 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
 def _reported(query: str, dialect: str) -> list[str]:
     found = _core.check_queries(query, dialect=dialect, schema_sql=SCHEMA)
     return [
-        diag["message"] for diag in found if diag["rule"] in {"rejected-query", "ungrouped-column"}
+        diag["message"]
+        for diag in found
+        if diag["rule"] in {"rejected-query", "ungrouped-column", "unknown-column"}
     ]
 
 

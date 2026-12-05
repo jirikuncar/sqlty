@@ -55,9 +55,9 @@ pub struct Args {
     /// How findings are printed: text (the default), json (an array of objects with file,
     /// line, rule, severity, message, direction and against), github (GitHub Actions
     /// annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code
-    /// scanning)
+    /// scanning). Env: SQLTY_OUTPUT_FORMAT
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    output_format: OutputFormat,
+    pub output_format: OutputFormat,
 }
 
 /// Which revision's queries are checked against which schema.

@@ -53,6 +53,10 @@ impl Host for Crashing {
         Vec::new()
     }
 
+    fn distribution(&self) -> &'static str {
+        "native"
+    }
+
     fn version(&self) -> String {
         panic!("boom")
     }
