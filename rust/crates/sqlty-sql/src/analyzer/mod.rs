@@ -62,6 +62,7 @@ mod signature_help;
 mod sources;
 mod sql_type;
 mod star_expand;
+mod subquery_width;
 mod suggest;
 mod table_functions;
 mod tables;

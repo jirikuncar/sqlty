@@ -1166,6 +1166,7 @@ q78 = '--sql\nSELECT x.* FROM f'
 # error: [unused-cte] "CTE `w` is never read"
 q79 = '--sql\nWITH w AS (SELECT DISTINCT i FROM f) SELECT * FROM (WITH w AS (SELECT i FROM f) SELECT * FROM w) x'
 q80 = '--sql\nSELECT 1 AS x FROM c WHERE c.pid IN (SELECT 1 UNION SELECT 2)'
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
 q81 = '--sql\nSELECT 1 AS x FROM c WHERE c.pid IN (SELECT * FROM p)'
 q82 = '--sql\nSELECT i / (2) AS a, i / NULL AS b FROM f'
 q83 = '--sql\nSELECT 0xffffffffffffffffffffffffffffffffffffffff AS a'
