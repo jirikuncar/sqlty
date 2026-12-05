@@ -1,0 +1,4 @@
+bin.name = "sqlty"
+args = ["check", "--output-format", "text", "--ignore", "stale-rewrite", "app/queries.py"]
+env.add.SQLTY_OUTPUT_FORMAT = "github"
+status.code = 1

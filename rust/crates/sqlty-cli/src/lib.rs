@@ -19,7 +19,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::parser::ValueSource;
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use sqlty_project::{FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::project::Read;
@@ -278,7 +280,22 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         }
     };
     #[expect(clippy::expect_used, reason = "the matches are of the same command")]
-    let cli = Cli::from_arg_matches(&matches).expect("parsed by its own command");
+    let mut cli = Cli::from_arg_matches(&matches).expect("parsed by its own command");
+    let output_format = match (&mut cli.command, matches.subcommand()) {
+        (Some(Command::Check { check, .. }), Some((_, matches))) => {
+            Some((&mut check.output_format, matches))
+        }
+        (Some(Command::Breaking(args)), Some((_, matches))) => {
+            Some((&mut args.output_format, matches))
+        }
+        _ => None,
+    };
+    if let Some((format, matches)) = output_format {
+        if let Err(error) = output_format_from_env(host, format, matches) {
+            host.err(&error.render().to_string());
+            return error.exit_code();
+        }
+    }
     let severities = matches
         .subcommand()
         .map(|(_, matches)| severities(matches))
@@ -327,6 +344,31 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         host.err(&format!("sqlty: error: {error}\n"));
         EXIT_ERROR
     })
+}
+
+fn output_format_from_env(
+    host: &dyn Host,
+    format: &mut OutputFormat,
+    matches: &ArgMatches,
+) -> Result<(), clap::Error> {
+    let Some(value) = host
+        .env("SQLTY_OUTPUT_FORMAT")
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
+    };
+    if matches.value_source("output_format") != Some(ValueSource::DefaultValue) {
+        return Ok(());
+    }
+    *format = OutputFormat::from_str(&value, true).map_err(|_| {
+        Cli::command().error(
+            ErrorKind::InvalidValue,
+            format!(
+                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif"
+            ),
+        )
+    })?;
+    Ok(())
 }
 
 fn severities(matches: &ArgMatches) -> Vec<(String, String)> {

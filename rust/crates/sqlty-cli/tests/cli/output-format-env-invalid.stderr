@@ -1,0 +1,5 @@
+error: invalid value 'yaml' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif
+
+Usage: sqlty [COMMAND]
+
+For more information, try '--help'.
