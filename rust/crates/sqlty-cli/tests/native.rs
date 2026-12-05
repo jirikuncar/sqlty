@@ -418,7 +418,7 @@ fn migrations_are_judged_against_the_schema_of_the_baseline() {
 
 #[test]
 fn a_snapshot_names_the_query_format_of_its_files() {
-    for format in ["auto", "aiosql", "sqlc", "pugsql", "file"] {
+    for format in ["auto", "aiosql", "sqlc", "pugsql", "pgtyped", "file"] {
         let config =
             format!("[tool.sqlty]\nschema = \"schema.sql\"\nquery-format = \"{format}\"\n");
         let root = project(&format!("format-{format}"), &[("schema.sql", NEW_SCHEMA)]);

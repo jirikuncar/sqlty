@@ -6,6 +6,7 @@
 //! | `aiosql` | `-- name: get-user^` (`-` reads as `_`; the suffix is the result shape) |
 //! | `sqlc` | `-- name: GetUser :one` |
 //! | `pugsql` | `-- :name get_user :one` |
+//! | `pgtyped` | `/* @name GetUser */`, with its `@param` expansions |
 //! | `file` | none: the file is one query, named after it |
 //!
 //! `auto` picks the format of each file from its first header, and `file` when it has none.
@@ -16,7 +17,9 @@
 //! `sqlc.slice(name)`, and aiosql's `:obj.attr`, are rewritten to `:name` and `:obj_attr` in
 //! [`NamedQuery::sql`],
 //! and sqlc's `sqlc.embed(t)` to the row of `t`, padded with spaces so a diagnostic's span
-//! stays where it is in the file.
+//! stays where it is in the file. PgTyped's `:x!` reads as `:x`, and `:x` of
+//! `@param x -> (a, b)` or `@param x -> ((a, b)...)` as `(:x_a, :x_b)`: a span in one of these
+//! expansions maps to its `:x`.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -41,9 +44,11 @@ pub struct NamedQuery {
     pub name: String,
     /// Byte range of its SQL in the file, from the line after its header.
     pub body: Range<usize>,
-    /// Its SQL with the placeholders of its format rewritten to `:name`, as long as `body`.
+    /// Its SQL with the placeholders of its format rewritten to `:name`, as long as `body`
+    /// but for its `expansions`.
     pub sql: String,
-    /// `(name in sql, name in the file)` of each rewritten aiosql `:obj.attr`.
+    /// `(name in sql, name in the file)` of each rewritten aiosql `:obj.attr` and PgTyped
+    /// `@param` field.
     pub renames: Vec<(String, String)>,
     /// Each sqlc `sqlc.embed(t)`, rewritten to `t.*`: `(range of t.* in sql, range of t in
     /// the body)`.
@@ -51,6 +56,48 @@ pub struct NamedQuery {
     /// Each sqlc `sqlc.slice(name)`: its name, its range in the body and whether it is the
     /// list of an `IN (...)`, the one place sqlc allows it.
     pub slices: Vec<Slice>,
+    /// Each PgTyped `@param` expansion, in order.
+    pub expansions: Vec<Expansion>,
+}
+
+/// A PgTyped `@param` expansion: its range in [`NamedQuery::sql`] and the range of its `:x`
+/// in the body.
+pub type Expansion = (Range<usize>, Range<usize>);
+
+impl NamedQuery {
+    /// The range of the file that `span`, a range of `sql`, was written at.
+    pub fn file_span(&self, span: Range<usize>) -> Range<usize> {
+        let start = self.body.start;
+        start + self.body_offset(span.start, false)..start + self.body_offset(span.end, true)
+    }
+
+    fn body_offset(&self, at: usize, end: bool) -> usize {
+        let mut shift = 0;
+        for (sql, body) in &self.expansions {
+            if at < sql.start {
+                break;
+            }
+            if at < sql.end {
+                return if end { body.end } else { body.start };
+            }
+            shift = sql.end - body.end;
+        }
+        at - shift
+    }
+
+    fn sql_offset(&self, at: usize) -> usize {
+        let mut shift = 0;
+        for (sql, body) in &self.expansions {
+            if at < body.start {
+                break;
+            }
+            if at < body.end {
+                return sql.start;
+            }
+            shift = sql.end - body.end;
+        }
+        at + shift
+    }
 }
 
 /// A sqlc `sqlc.slice(name)`.
@@ -84,6 +131,20 @@ static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
 
 static PUGSQL_HEADER: LazyLock<Regex> =
     LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*:name[ \t]+([A-Za-z_]\w*)[^\n]*$"));
+
+static PGTYPED_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    sqlty_sql::regex(r"/\*(?:[^*]|\*+[^*/])*?@name[ \t]+([A-Za-z_]\w*)(?:[^*]|\*+[^*/])*\*+/")
+});
+
+static PGTYPED_PARAM: LazyLock<Regex> = LazyLock::new(|| {
+    sqlty_sql::regex(r"@param[ \t]+([A-Za-z_]\w*)[ \t]*->[ \t]*\((\(?)([^()]*)\)")
+});
+
+static PGTYPED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    sqlty_sql::regex(
+        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)(?P<bang>!?)"#,
+    )
+});
 
 /// The named queries of `source`, a `.sql` file called `stem` (without its extension).
 ///
@@ -122,6 +183,18 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
                 )
             })
             .collect(),
+        Format::Pgtyped => PGTYPED_HEADER
+            .captures_iter(source)
+            .map(|found| {
+                let header = found.get(0).map_or(0..0, |m| m.range());
+                let end = if source[header.end..].starts_with('\n') {
+                    header.end
+                } else {
+                    header.end - 1
+                };
+                (header.start..end, found[1].to_string())
+            })
+            .collect(),
         Format::File | Format::Auto => {
             return vec![NamedQuery {
                 name: stem.to_string(),
@@ -130,6 +203,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
                 renames: Vec::new(),
                 embeds: Vec::new(),
                 slices: Vec::new(),
+                expansions: Vec::new(),
             }]
         }
     };
@@ -139,6 +213,19 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
         .map(|(i, (header, name))| {
             let end = headers.get(i + 1).map_or(source.len(), |next| next.0.start);
             let body = (header.end + 1).min(end)..end;
+            if format == Format::Pgtyped {
+                let (sql, renames, expansions) =
+                    pgtyped(&source[body.clone()], &source[header.clone()]);
+                return NamedQuery {
+                    name: name.clone(),
+                    body,
+                    sql,
+                    renames,
+                    embeds: Vec::new(),
+                    slices: Vec::new(),
+                    expansions,
+                };
+            }
             let (sql, renames, embeds, slices) = placeholders(&source[body.clone()], format);
             NamedQuery {
                 name: name.clone(),
@@ -147,6 +234,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
                 renames,
                 embeds,
                 slices,
+                expansions: Vec::new(),
             }
         })
         .collect()
@@ -177,12 +265,10 @@ pub fn definition(
     let query = split(source, format, "")
         .into_iter()
         .find(|query| query.body.contains(&offset) || query.body.end == offset)?;
-    let start = query.body.start;
-    let found = analyzer::definition(&query.sql, offset - start, dialect, schema, schema_sql)?;
+    let at = query.sql_offset(offset - query.body.start);
+    let found = analyzer::definition(&query.sql, at, dialect, schema, schema_sql)?;
     Some(match found {
-        analyzer::Definition::Query(range) => {
-            analyzer::Definition::Query(start + range.start..start + range.end)
-        }
+        analyzer::Definition::Query(range) => analyzer::Definition::Query(query.file_span(range)),
         found => found,
     })
 }
@@ -256,6 +342,68 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
     (out, renames, embeds, slices)
 }
 
+fn pgtyped(sql: &str, header: &str) -> (String, Vec<(String, String)>, Vec<Expansion>) {
+    let fields: Vec<(&str, Vec<&str>)> = PGTYPED_PARAM
+        .captures_iter(header)
+        .filter_map(|found| {
+            let (name, list) = (found.get(1)?.as_str(), found.get(3)?.as_str());
+            let fields: Vec<&str> = list.split(',').map(str::trim).collect();
+            let named = fields.iter().all(|field| {
+                field.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                    && field.chars().all(|c| c.is_alphanumeric() || c == '_')
+            });
+            named.then_some((name, fields))
+        })
+        .collect();
+    let mut out = String::with_capacity(sql.len());
+    let mut renames = Vec::new();
+    let mut expansions = Vec::new();
+    let mut last = 0;
+    for found in PGTYPED_PLACEHOLDER.captures_iter(sql) {
+        let Some(name) = found.name("name") else {
+            continue;
+        };
+        let whole = found.get(0).map_or(0..0, |m| m.range());
+        let bang = !found["bang"].is_empty() && !sql[whole.end..].starts_with('=');
+        let placeholder = if bang {
+            whole.start..whole.end - 1
+        } else {
+            whole.clone()
+        };
+        out.push_str(&sql[last..placeholder.start]);
+        last = placeholder.end;
+        match fields.iter().find(|(param, _)| *param == name.as_str()) {
+            Some((param, fields)) => {
+                let start = out.len();
+                let listed: Vec<String> = fields
+                    .iter()
+                    .map(|field| {
+                        let renamed = format!("{param}_{field}");
+                        if !renames
+                            .iter()
+                            .any(|(known, _): &(String, String)| *known == renamed)
+                        {
+                            renames.push((renamed.clone(), format!("{param}.{field}")));
+                        }
+                        format!(":{renamed}")
+                    })
+                    .collect();
+                out.push('(');
+                out.push_str(&listed.join(", "));
+                out.push(')');
+                expansions.push((start..out.len(), placeholder.clone()));
+            }
+            None => out.push_str(&sql[placeholder.clone()]),
+        }
+        if bang {
+            out.push(' ');
+            last = whole.end;
+        }
+    }
+    out.push_str(&sql[last..]);
+    (out, renames, expansions)
+}
+
 fn in_list(before: &str, after: &str) -> bool {
     let Some(before) = before.trim_end().strip_suffix('(') else {
         return false;
@@ -268,21 +416,25 @@ fn in_list(before: &str, after: &str) -> bool {
 }
 
 fn detect(source: &str) -> Format {
-    let name = NAME_HEADER.captures(source);
-    let pugsql = PUGSQL_HEADER.find(source);
-    match (name, pugsql) {
-        (Some(found), pugsql)
-            if pugsql.is_none_or(|p| found.get(0).is_some_and(|m| m.start() < p.start())) =>
-        {
-            if is_sqlc(&found[2]) {
-                Format::Sqlc
-            } else {
-                Format::Aiosql
-            }
-        }
-        (_, Some(_)) => Format::Pugsql,
-        _ => Format::File,
-    }
+    let name = NAME_HEADER.captures(source).map(|found| {
+        let format = if is_sqlc(&found[2]) {
+            Format::Sqlc
+        } else {
+            Format::Aiosql
+        };
+        (found.get(0).map_or(0, |m| m.start()), format)
+    });
+    let pugsql = PUGSQL_HEADER
+        .find(source)
+        .map(|found| (found.start(), Format::Pugsql));
+    let pgtyped = PGTYPED_HEADER
+        .find(source)
+        .map(|found| (found.start(), Format::Pgtyped));
+    [name, pugsql, pgtyped]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(start, _)| *start)
+        .map_or(Format::File, |(_, format)| format)
 }
 
 fn is_sqlc(rest: &str) -> bool {
@@ -345,7 +497,7 @@ pub fn check_queries(
     for query in split(source, format, stem) {
         let body = query.sql.as_str();
         for statement in statement_ranges(body, dialect) {
-            let at = query.body.start + statement.start..query.body.start + statement.end;
+            let at = query.file_span(statement.clone());
             statements.push(at.clone());
             let parsed = parse(&body[statement.clone()], dialect);
             if let Some(error) = parsed.error() {
@@ -412,7 +564,9 @@ pub fn check_queries(
                         );
                         query.body.start + table.start..query.body.start + table.end
                     }
-                    (None, Some(span)) => at.start + span.start..at.start + span.end,
+                    (None, Some(span)) => {
+                        query.file_span(statement.start + span.start..statement.start + span.end)
+                    }
                     (None, None) => at.clone(),
                 };
                 let related = diagnostic
@@ -420,7 +574,8 @@ pub fn check_queries(
                     .into_iter()
                     .filter_map(|related| {
                         let span = related.span?;
-                        Some((at.start + span.start..at.start + span.end, related.message))
+                        let span = statement.start + span.start..statement.start + span.end;
+                        Some((query.file_span(span), related.message))
                     })
                     .collect();
                 report(diagnostic.rule, message, span, related);

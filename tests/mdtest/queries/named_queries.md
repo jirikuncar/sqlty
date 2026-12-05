@@ -129,6 +129,36 @@ SELECT sqlc.embed(u), u.nme FROM users u;
 SELECT * FROM user WHERE id = :id
 ```
 
+## PgTyped
+
+A `/* @name X */` comment starts a query. `:x!` is parameter `x`, and `:x` of
+`@param x -> (a, b)` or `@param x -> ((a, b)...)` is the list of fields `x.a` and `x.b`:
+
+```sql
+/* @name GetUsers */
+-- error: [unknown-column] "column `nme` does not exist in `users`; did you mean `name`?"
+SELECT id, nme FROM users WHERE id in :ids;
+
+/*
+ * @name InsertUser
+ * @param user -> (name, email)
+ */
+-- error: [unknown-column] "column `idd` does not exist in `users`; did you mean `id`?"
+INSERT INTO users (name, email) VALUES :user RETURNING idd;
+
+/*
+ @name InsertUsers
+ @param users -> ((name, emial)...)
+*/
+-- error: [insert-missing-column] "INSERT into `users` leaves out `email`, which is NOT NULL and has no default"
+-- error: [unknown-column] "column `emial` does not exist in `users`"
+INSERT INTO users (name, emial) VALUES :users;
+
+/* @name ByEmail */
+-- error: [unknown-column] "column `nme` does not exist in `users`; did you mean `name`?"
+SELECT id FROM users WHERE email = :email! AND nme = :name;
+```
+
 ## One query per file
 
 A file without headers is one query, named after the file.

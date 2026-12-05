@@ -71,10 +71,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "string or list of strings",
         "none",
         "`check`",
-        "`.sql` files of named queries (aiosql, sqlc, PugSQL), directories or globs, relative to the configuration file",
+        "`.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file",
     ),
     "query-format": KeyDoc(
-        '`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"`',
+        '`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"`',
         '`"auto"`',
         "`check`",
         "How `queries` files name their queries; `auto` reads each file's first header",
