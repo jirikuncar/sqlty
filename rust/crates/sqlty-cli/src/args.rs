@@ -125,14 +125,18 @@ pub struct CheckArgs {
     pub explain: bool,
     /// How diagnostics are printed
     ///
-    /// text: file:line: [rule] message (the default); json: an array of objects with file,
-    /// line, rule, severity, message, the start and end of what it underlines, the fix
-    /// edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code
-    /// scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    /// concise: file:line: [rule] message (the default; text is an alias); full: concise,
+    /// then the source lines with what it reports underlined, the related locations and the
+    /// fix; json: an array of objects with file, line, rule, severity, message, the start and
+    /// end of what it underlines, the fix edits and the related locations; github: GitHub
+    /// Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a
+    /// GitLab Code Quality report. Summaries, --statistics and --explain are concise and full
+    /// only. Env: SQLTY_OUTPUT_FORMAT
+    #[arg(long, value_enum, default_value_t = OutputFormat::Concise)]
     pub output_format: OutputFormat,
-    /// Color text output: auto (the default) colors a terminal, never with NO_COLOR and
-    /// always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored
+    /// Color concise and full output: auto (the default) colors a terminal, never with
+    /// NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab
+    /// output is never colored
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
     pub color: ColorChoice,
     /// Print the files sqlty would check, and exit
@@ -145,11 +149,20 @@ pub struct CheckArgs {
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
-    Text,
+    #[value(alias = "text")]
+    Concise,
+    Full,
     Json,
     Github,
     Sarif,
     Gitlab,
+}
+
+impl OutputFormat {
+    /// Concise or full: the formats for a reader, with summaries and color.
+    pub fn for_reader(self) -> bool {
+        matches!(self, Self::Concise | Self::Full)
+    }
 }
 
 pub fn dialect(name: &str) -> Result<String, String> {

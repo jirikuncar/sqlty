@@ -305,6 +305,34 @@ fn colors_a_breaking_change_and_its_summary() {
 }
 
 #[test]
+fn shows_the_source_of_a_breaking_change_in_full() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-full", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--output-format", "full"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!(
+        out,
+        "app/q.py:1: [unknown-column] column `handle` does not exist in `users` \
+         (backward: the queries of snapshot.json against the schema of the working tree)\n \
+         --> app/q.py:1:26\n  |\n\
+         1 | handles = \"--sql\\nSELECT handle FROM users\"\n  \
+         |                          ^^^^^^\n\n\
+         Found 1 breaking change(s)\n"
+    );
+    let colored = breaking(&root, &[&args[..], &["--color", "always"]].concat());
+    assert!(
+        colored.1.contains("\x1b[1m\x1b[31m^^^^^^\x1b[0m"),
+        "{}",
+        colored.1
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];

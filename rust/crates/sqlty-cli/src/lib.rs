@@ -7,6 +7,7 @@ mod args;
 mod breaking;
 mod color;
 mod complete;
+mod full;
 mod host;
 pub mod native;
 mod open;
@@ -394,7 +395,7 @@ fn output_format_from_env(
         clap::Error::raw(
             ErrorKind::InvalidValue,
             format!(
-                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif, gitlab\n"
+                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: concise, full, json, github, sarif, gitlab\n"
             ),
         )
     })?;
@@ -835,19 +836,27 @@ fn print_reports(
                 shown.push(json_diagnostic(path, diag, lines));
             }
             OutputFormat::Github => host.out(&format!("{}\n", github_annotation(path, diag))),
-            OutputFormat::Text if !quiet => {
+            format if format.for_reader() && !quiet => {
                 let (rule, message) = (diag.rule.name(), &diag.message);
-                host.out(&format!(
-                    "{} {} {message}\n",
+                let header = format!(
+                    "{} {} {message}",
                     palette.location(path, diag.line),
                     palette.rule(rule, diag.severity)
-                ));
-                for related in &diag.related {
-                    host.out(&format!(
-                        "  {} note: {}\n",
-                        palette.location(path, related.line),
-                        related.message
-                    ));
+                );
+                if format == OutputFormat::Full {
+                    let lines = lines
+                        .entry(text.as_ptr())
+                        .or_insert_with(|| Lines::new(text));
+                    host.out(&full::full(&header, path, diag, lines, palette));
+                } else {
+                    host.out(&format!("{header}\n"));
+                    for related in &diag.related {
+                        host.out(&format!(
+                            "  {} note: {}\n",
+                            palette.location(path, related.line),
+                            related.message
+                        ));
+                    }
                 }
                 if args.explain && EXPLAINED_RULES.contains(&rule) {
                     for line in workspace.explain(path, diag.line)? {
@@ -855,7 +864,7 @@ fn print_reports(
                     }
                 }
             }
-            OutputFormat::Text => {}
+            _ => {}
         }
     }
     Ok((errors, warnings, shown))
@@ -917,7 +926,7 @@ fn check(
         }
         return Ok(0);
     }
-    let text_output = args.output_format == OutputFormat::Text;
+    let text_output = args.output_format.for_reader();
     let fixed_files = match args.fix {
         true => {
             let stream: fn(&mut dyn Host, &str) = match text_output {
@@ -957,7 +966,7 @@ fn check(
         OutputFormat::Json => host.out(&pretty(&shown)),
         OutputFormat::Sarif => host.out(&pretty(&sarif_log(&host.version(), &shown))),
         OutputFormat::Gitlab => host.out(&pretty(&gitlab_report(host, &shown))),
-        OutputFormat::Text | OutputFormat::Github => {}
+        _ => {}
     }
     let text = text_output && !common.quiet;
     if text {
