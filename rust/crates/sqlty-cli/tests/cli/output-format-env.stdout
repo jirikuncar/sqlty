@@ -1,0 +1,3 @@
+::error file=app/queries.py,line=5,title=sqlty unknown-column::column `nope` does not exist in `users`
+::error file=app/queries.py,line=7,title=sqlty narrow-type::SQL[tuple[str]] should be SQL[tuple[int | None]]
+::warning file=app/queries.py,line=11,title=sqlty fstring-skipped::f-string with --sql prefix skipped (f-strings cannot be statically rewritten)

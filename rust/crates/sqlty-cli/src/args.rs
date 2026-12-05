@@ -117,7 +117,7 @@ pub struct CheckArgs {
     /// text: file:line: [rule] message (the default); json: an array of objects with file,
     /// line, rule, severity, message, the start and end of what it underlines, the fix
     /// edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code
-    /// scanning. Summaries, --statistics and --explain are text only
+    /// scanning. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub output_format: OutputFormat,
     /// Print the files sqlty would check, and exit
