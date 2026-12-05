@@ -75,13 +75,18 @@ fn work(sql: &str, schema: &SchemaData) -> [(&'static str, Duration); 6] {
 }
 
 fn grows_linearly(query: impl Fn(usize) -> String) {
+    grows_linearly_from(128, query);
+}
+
+fn grows_linearly_from(parts: usize, query: impl Fn(usize) -> String) {
     let (schema, _) = load_schema_with_skipped(&schema(), "postgres");
-    let small = work(&query(128), &schema);
-    let large = work(&query(2048), &schema);
+    let small = work(&query(parts), &schema);
+    let large = work(&query(parts * 16), &schema);
     for ((name, small), (_, large)) in small.into_iter().zip(large) {
         assert!(
             large < small * 32 + Duration::from_millis(20),
-            "{name}: {small:?} for 128 parts, {large:?} for 2048"
+            "{name}: {small:?} for {parts} parts, {large:?} for {}",
+            parts * 16
         );
     }
 }
@@ -153,4 +158,13 @@ fn narrowing_a_large_enum_grows_linearly() {
         large < small * 32 + Duration::from_millis(20),
         "{small:?} for 1024 labels, {large:?} for 16384"
     );
+}
+
+#[test]
+fn work_grows_linearly_with_operator_chains() {
+    grows_linearly_from(32, |n| {
+        let sum = vec!["u.id"; n].join(" + ");
+        let text = vec!["u.name"; n].join(" || ");
+        format!("SELECT {sum}, {text}, u.id FROM users u")
+    });
 }
