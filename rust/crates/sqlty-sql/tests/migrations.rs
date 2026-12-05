@@ -86,6 +86,16 @@ fn locks_of_each_statement() {
         ("ALTER TABLE users ALTER COLUMN flags TYPE varbit(2)", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN id TYPE numeric", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE INT8 USING id", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING (users.id)", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING CAST(id AS INT8)", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING id::INT", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE SMALLINT USING id::INT2", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING id + 1", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING team_id", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING teams.team_id", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN email TYPE text USING email::varchar(50)", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN unknown TYPE text USING unknown", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN unknown TYPE text", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN odd TYPE text", &[TableRewrite]),
         ("ALTER TABLE users ADD CONSTRAINT fk FOREIGN KEY (team_id) REFERENCES teams (id)", &[ConstraintScan]),
@@ -136,6 +146,14 @@ fn messages_name_the_table_and_the_safe_way() {
             message: "`CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY`".to_string(),
             span: 25..54,
         }]]
+    );
+    let using = check(
+        USERS,
+        &["SET lock_timeout = '2s';\nALTER TABLE users ALTER COLUMN bio TYPE text USING upper(bio);"],
+    );
+    assert_eq!(
+        using[0][0].message,
+        "`USING upper(bio)` on `bio` rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
     );
 }
 
