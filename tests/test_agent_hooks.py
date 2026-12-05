@@ -107,10 +107,16 @@ def test_a_project_without_sqlty_runs_nothing(project: Path) -> None:
     assert not (project.parent / "args").exists()
 
 
-def test_the_manifest_names_the_hook() -> None:
-    manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
-    hooks = json.loads((ROOT / manifest["hooks"]).read_text())["hooks"]["PostToolUse"]
-    assert HOOK.name in hooks[0]["hooks"][0]["command"]
+def test_the_recipe_installs_this_hook() -> None:
+    recipe = (ROOT / "docs" / "recipes" / "agents.md").read_text()
+    assert f"jirikuncar/sqlty/main/hooks/{HOOK.name}" in recipe
+    settings = json.loads(recipe.split("```json\n")[1].split("```")[0])
+    command = settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+    assert f".claude/hooks/{HOOK.name}" in command
+
+
+def test_the_plugin_ships_no_hooks() -> None:
+    assert "hooks" not in json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
 
 
 def test_findings_of_the_edited_file_come_first(project: Path) -> None:

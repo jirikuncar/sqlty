@@ -42,13 +42,44 @@ claude plugin marketplace update sqlty
 claude plugin update sqlty@sqlty
 ```
 
-The plugin also adds a hook. After Claude edits a `.sql` file or a file under
-`migrations/` in a project that configures sqlty, the hook runs
-`sqlty breaking --against` the commit where the branch left `origin`'s default
-branch, or `HEAD`, and gives Claude the findings. It runs the project's `.venv`
-sqlty, or the one on `PATH`, needs `python3` and `git`, and does nothing without
-them. Turn it off with `/plugin disable sqlty@sqlty` or a `disableAllHooks`
-setting.
+### Check migrations after each edit
+
+Claude Code can run `sqlty breaking` after every edit to a `.sql` file or a file
+under `migrations/`, and give Claude the findings before it moves on. The plugin
+doesn't do this for you, since it runs a program after each edit; opt in per
+project. Download the hook:
+
+```bash
+mkdir -p .claude/hooks
+curl -fsSL -o .claude/hooks/sqlty_breaking.py \
+  https://raw.githubusercontent.com/jirikuncar/sqlty/main/hooks/sqlty_breaking.py
+```
+
+and add it to `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/sqlty_breaking.py\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+It checks against the commit where the branch left `origin`'s default branch, or
+`HEAD`. It runs the project's own `.venv` sqlty, or the one on `PATH`, needs
+Python 3.11 or newer and `git`, and does nothing without them or outside a
+project that configures sqlty.
 
 ## Codex
 
