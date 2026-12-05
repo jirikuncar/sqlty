@@ -1375,3 +1375,64 @@ fn an_edit_reads_a_module_name_two_files_share_as_a_fresh_open_does() {
         );
     }
 }
+
+const STDLIB_ROW: &str = "import annotationlib\nfrom typing import TypedDict\nfrom sqlty import SQL\nclass Row(TypedDict):\n    a: annotationlib.Format\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS a\")\n";
+
+#[test]
+fn reads_each_file_as_the_python_version_of_its_settings() {
+    let root = disk_project(
+        "python-version",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\npython-version = \"3.13\"\n",
+            ),
+            ("q.py", STDLIB_ROW),
+        ],
+    );
+    let files = Shared(Arc::new(Disk));
+    let opened = |flags: Flags| {
+        let options = Options {
+            flags,
+            discovery: Discovery::new(Box::new(Disk), &root),
+            version: (3, 14),
+            extra_roots: Vec::new(),
+            force_exclude: false,
+            parse: true,
+        };
+        Workspace::open(std::slice::from_ref(&root), files.clone(), options).expect("opens")
+    };
+    let found = |workspace: &mut Workspace| rules(&workspace.check_all().expect("checks")[0]);
+    let mut workspace = opened(Flags::default());
+    let settings = workspace.settings(&root.join("q.py")).expect("settings");
+    assert_eq!(
+        (settings.version, settings.version_from),
+        ((3, 13), "python-version")
+    );
+    assert!(found(&mut workspace).is_empty());
+    workspace.update(&root.join("q.py"), &format!("{STDLIB_ROW}\n"));
+    assert!(found(&mut workspace).is_empty());
+    fs::write(root.join("q.py"), format!("{STDLIB_ROW}\n\n")).expect("writes");
+    workspace.changed().expect("reads");
+    assert!(found(&mut workspace).is_empty());
+
+    let assigned = ["python-version = \"3.14\"".to_string()];
+    let flags = Flags::new(&root, None, false, &assigned, Vec::new(), &files).expect("flags");
+    let mut workspace = opened(flags);
+    let settings = workspace.settings(&root.join("q.py")).expect("settings");
+    assert_eq!(settings.version_from, "--config");
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+
+    let flags = Flags {
+        python_version: Some((3, 14)),
+        ..Flags::default()
+    };
+    let mut workspace = opened(flags);
+    let settings = workspace.settings(&root.join("q.py")).expect("settings");
+    assert_eq!(
+        (settings.version, settings.version_from),
+        ((3, 14), "--python-version")
+    );
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+    fs::remove_dir_all(&root).expect("removes");
+}
