@@ -213,6 +213,7 @@ e = SQL("--sql\nSELECT i FROM t WHERE (i, tx) NOT IN (SELECT i, tx, b FROM t)")
 # error: [rejected-query] "PostgreSQL rejects a subquery of 1 column where 2 are expected"
 h = SQL("--sql\nUPDATE t SET (i, tx) = (SELECT i FROM t LIMIT 1) WHERE i = 1")
 f = SQL("--sql\nSELECT i FROM t WHERE (i, tx) IN (SELECT i, tx FROM t) AND EXISTS (SELECT i, tx FROM t)")
+j = SQL("--sql\nSELECT i FROM t WHERE ROW(i, tx) = (SELECT i, tx FROM t LIMIT 1)")
 k = SQL("--sql\nUPDATE t SET (i, tx) = (SELECT i, tx FROM t LIMIT 1) WHERE i = 1")
 g = SQL("--sql\nSELECT i FROM t WHERE i = ALL (SELECT i FROM t UNION SELECT i FROM t)")
 ```
@@ -270,6 +271,7 @@ e = SQL("--sql\nSELECT ?1, ?3")
 s1 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT i, tx FROM t)")
 # error: [rejected-query] "SQLite rejects a subquery of 1 column where 2 are expected"
 s2 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i FROM t LIMIT 1) = (i, tx)")
+s3 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i, tx FROM t LIMIT 1) IN (SELECT i, tx FROM t) AND (i, tx) IS (SELECT i, tx FROM t)")
 ```
 
 ## MySQL

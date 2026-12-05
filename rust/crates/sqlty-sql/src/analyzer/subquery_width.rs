@@ -1,8 +1,10 @@
-use sqlparser::ast::{BinaryOperator, Expr, InTarget, Query, Spanned};
+use rustc_hash::FxHashSet;
+use sqlparser::ast::{BinaryOperator, Expr, FunctionArguments, InTarget, Query, Spanned};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::memo::Reporting;
+use super::names::object_name;
 use super::sources::Scope;
 use crate::column::Column;
 use crate::diagnostics::Rule;
@@ -12,7 +14,7 @@ impl Analyzer<'_> {
         &self,
         expr: &Expr,
         scope: &Scope,
-        rows: &mut Vec<*const Query>,
+        rows: &mut FxHashSet<*const Query>,
     ) {
         let Some(database) = database(self.dialect) else {
             return;
@@ -22,35 +24,77 @@ impl Analyzer<'_> {
                 expr: left,
                 target: InTarget::Subquery(query),
                 ..
-            } => {
-                rows.push(std::ptr::from_ref(query.as_ref()));
-                self.check_width(query, width(left), scope, database);
-            }
+            } => self.check_against(query, left, scope, rows, database),
             Expr::AnyOp { left, right, .. } | Expr::AllOp { left, right, .. }
                 if self.dialect != SqlDialect::Sqlite =>
             {
                 if let Some(query) = subquery(right) {
-                    rows.push(std::ptr::from_ref(query));
-                    self.check_width(query, width(left), scope, database);
+                    self.check_against(query, left, scope, rows, database);
                 }
             }
-            Expr::BinaryOp { left, op, right } if is_comparison(op) => {
-                let sides = match self.dialect {
-                    SqlDialect::Postgres => vec![(right, left)],
-                    _ => vec![(left, right), (right, left)],
-                };
-                for (side, other) in sides {
-                    if let (Some(query), Some(wanted @ 2..)) = (subquery(side), row_width(other)) {
-                        rows.push(std::ptr::from_ref(query));
-                        self.check_width(query, wanted, scope, database);
-                    }
-                }
+            Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)
+                if self.dialect != SqlDialect::Postgres =>
+            {
+                self.check_row_operands(left, right, scope, rows, database);
+            }
+            Expr::BinaryOp { left, op, right } if self.compares_rows(op) => {
+                self.check_row_operands(left, right, scope, rows, database);
             }
             Expr::Subquery(query) if !rows.contains(&std::ptr::from_ref(query.as_ref())) => {
                 self.check_width(query, 1, scope, database);
             }
             _ => {}
         }
+    }
+
+    fn check_row_operands(
+        &self,
+        left: &Expr,
+        right: &Expr,
+        scope: &Scope,
+        rows: &mut FxHashSet<*const Query>,
+        database: &str,
+    ) {
+        if let Some(query) = subquery(right) {
+            self.check_against(query, left, scope, rows, database);
+        } else if let (Some(query), false) = (subquery(left), self.dialect == SqlDialect::Postgres)
+        {
+            self.check_against(query, right, scope, rows, database);
+        }
+    }
+
+    fn check_against(
+        &self,
+        query: &Query,
+        other: &Expr,
+        scope: &Scope,
+        rows: &mut FxHashSet<*const Query>,
+        database: &str,
+    ) {
+        let wanted = match (row_width(other), subquery(other)) {
+            (Some(width), _) => Some(width),
+            (None, Some(other)) if self.dialect != SqlDialect::Postgres => {
+                rows.insert(std::ptr::from_ref(other));
+                self.subquery_width(other, scope)
+            }
+            (None, _) => Some(1),
+        };
+        rows.insert(std::ptr::from_ref(query));
+        if let Some(wanted) = wanted {
+            self.check_width(query, wanted, scope, database);
+        }
+    }
+
+    fn subquery_width(&self, query: &Query, scope: &Scope) -> Option<usize> {
+        let columns = self.subquery_columns(query, scope, Reporting::Silent);
+        let columns = columns.as_ref().as_ref().ok()?.as_ref()?;
+        (!columns.iter().any(Column::is_unknown_star)).then_some(columns.len())
+    }
+
+    fn compares_rows(&self, op: &BinaryOperator) -> bool {
+        use BinaryOperator::*;
+        matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
+            || matches!((op, self.dialect), (Spaceship, SqlDialect::MySql))
     }
 
     pub(super) fn check_row_subquery(&self, query: &Query, wanted: usize, scope: &Scope) {
@@ -60,11 +104,10 @@ impl Analyzer<'_> {
     }
 
     fn check_width(&self, query: &Query, wanted: usize, scope: &Scope, database: &str) {
-        let columns = self.subquery_columns(query, scope, Reporting::Silent);
-        let Ok(Some(columns)) = columns.as_ref().as_ref() else {
+        let Some(width) = self.subquery_width(query, scope) else {
             return;
         };
-        if columns.len() == wanted || columns.iter().any(Column::is_unknown_star) {
+        if width == wanted {
             return;
         }
         let _at = self.diag.at(query.span());
@@ -72,7 +115,7 @@ impl Analyzer<'_> {
             Rule::RejectedQuery,
             format!(
                 "{database} rejects a subquery of {} where {wanted} {} expected",
-                plural(columns.len()),
+                plural(width),
                 if wanted == 1 { "is" } else { "are" },
             ),
         );
@@ -106,16 +149,13 @@ fn subquery(expr: &Expr) -> Option<&Query> {
 fn row_width(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Tuple(items) => Some(items.len()),
+        Expr::Function(function) if object_name(&function.name).eq_ignore_ascii_case("row") => {
+            match &function.args {
+                FunctionArguments::List(list) => Some(list.args.len()),
+                _ => None,
+            }
+        }
         Expr::Nested(inner) => row_width(inner),
         _ => None,
     }
-}
-
-fn width(expr: &Expr) -> usize {
-    row_width(expr).unwrap_or(1)
-}
-
-fn is_comparison(op: &BinaryOperator) -> bool {
-    use BinaryOperator::*;
-    matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
 }

@@ -1,5 +1,6 @@
 use std::ops::ControlFlow;
 
+use rustc_hash::FxHashSet;
 use sqlparser::ast::{
     AccessExpr, Assignment, AssignmentTarget, Expr, FunctionArg, FunctionArguments, Query, Visit,
     Visitor,
@@ -35,12 +36,12 @@ impl Analyzer<'_> {
             &assignment.value,
             scope,
             &[],
-            vec![std::ptr::from_ref(query.as_ref())],
+            FxHashSet::from_iter([std::ptr::from_ref(query.as_ref())]),
         );
     }
 
     pub(super) fn check_references_besides(&self, expr: &Expr, scope: &Scope, aliases: &[&str]) {
-        self.check_references_in(expr, scope, aliases, Vec::new());
+        self.check_references_in(expr, scope, aliases, FxHashSet::default());
     }
 
     fn check_references_in(
@@ -48,7 +49,7 @@ impl Analyzer<'_> {
         expr: &Expr,
         scope: &Scope,
         aliases: &[&str],
-        rows: Vec<*const Query>,
+        rows: FxHashSet<*const Query>,
     ) {
         if !self.diag.enabled() {
             return;
@@ -91,7 +92,7 @@ struct References<'a, 's> {
     aliases: &'a [&'a str],
     depth: usize,
     not_columns: Vec<*const Expr>,
-    rows: Vec<*const Query>,
+    rows: FxHashSet<*const Query>,
 }
 
 impl Visitor for References<'_, '_> {
