@@ -200,6 +200,30 @@ SARIF Viewer read the same file.
 `sqlty breaking --output-format sarif` works too, with each finding's `direction` and
 `against` in its `properties`.
 
+## GitLab Code Quality
+
+```yaml
+# .gitlab-ci.yml
+sqlty:
+  image: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+  script:
+    - uv sync
+    - uv run sqlty check --output-format gitlab . > gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+```
+
+`--output-format gitlab` prints a
+[Code Quality report](https://docs.gitlab.com/ci/testing/code_quality/#code-quality-report-format):
+each diagnostic with its message, rule, severity (`major` for an error, `minor` for a
+warning), file and line. GitLab shows the findings in the merge request and its diff.
+Paths are relative to `CI_PROJECT_DIR` when it is set. Each fingerprint stays the same
+across runs while the file, rule and message do, so GitLab tells new findings from fixed
+ones. `artifacts: when: always` uploads the report when `sqlty check` fails the job.
+`sqlty breaking --output-format gitlab` works too.
+
 ## Keeping sources stripped
 
 If you commit plain `--sql` strings and rely on the

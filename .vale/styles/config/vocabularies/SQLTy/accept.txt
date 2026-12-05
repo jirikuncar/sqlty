@@ -1,6 +1,7 @@
 (?i)codec
 (?i)enum
 (?i)enums
+(?i)gitlab
 (?i)inlined
 (?i)nullability
 (?i)nullable

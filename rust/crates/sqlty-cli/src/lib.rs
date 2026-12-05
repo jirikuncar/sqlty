@@ -34,7 +34,7 @@ use crate::color::Palette;
 use crate::host::{report_unreadable, warn_all, DOCS_URL};
 use crate::open::{open_workspace, pure};
 use crate::output::{
-    github_annotation, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
+    github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
     JsonDiagnostic, Lines,
 };
 
@@ -394,7 +394,7 @@ fn output_format_from_env(
         clap::Error::raw(
             ErrorKind::InvalidValue,
             format!(
-                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif\n"
+                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif, gitlab\n"
             ),
         )
     })?;
@@ -828,7 +828,7 @@ fn print_reports(
         errors += usize::from(diag.severity == Severity::Error);
         warnings += usize::from(diag.severity == Severity::Warn);
         match args.output_format {
-            OutputFormat::Json | OutputFormat::Sarif => {
+            OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
                 let lines = lines
                     .entry(text.as_ptr())
                     .or_insert_with(|| Lines::new(text));
@@ -956,6 +956,7 @@ fn check(
     match args.output_format {
         OutputFormat::Json => host.out(&pretty(&shown)),
         OutputFormat::Sarif => host.out(&pretty(&sarif_log(&host.version(), &shown))),
+        OutputFormat::Gitlab => host.out(&pretty(&gitlab_report(host, &shown))),
         OutputFormat::Text | OutputFormat::Github => {}
     }
     let text = text_output && !common.quiet;

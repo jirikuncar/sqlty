@@ -4,7 +4,7 @@ use serde::Serialize;
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::rules::{Rule, Severity};
 
-use crate::host::DOCS_URL;
+use crate::host::{Host, DOCS_URL};
 
 pub(crate) fn statistics(modules: &[std::collections::HashMap<&'static str, usize>]) -> String {
     let count =
@@ -119,6 +119,8 @@ pub(crate) struct JsonDiagnostic {
     pub(crate) related: Vec<JsonRelated>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub(crate) breaking: Option<Breaking>,
+    #[serde(skip)]
+    pub(crate) description: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -155,6 +157,7 @@ pub(crate) fn json_diagnostic(path: &Path, diag: &Diagnostic, lines: &Lines<'_>)
             })
             .collect(),
         breaking: None,
+        description: None,
     }
 }
 
@@ -426,4 +429,84 @@ pub(crate) struct ArtifactChange {
 pub(crate) struct Replacement {
     pub(crate) deleted_region: Region,
     pub(crate) inserted_content: Text,
+}
+
+#[derive(Serialize)]
+pub(crate) struct GitlabIssue {
+    description: String,
+    check_name: &'static str,
+    fingerprint: String,
+    severity: &'static str,
+    location: GitlabLocation,
+}
+
+#[derive(Serialize)]
+struct GitlabLocation {
+    path: String,
+    lines: GitlabLines,
+}
+
+#[derive(Serialize)]
+struct GitlabLines {
+    begin: usize,
+}
+
+pub(crate) fn gitlab_report(host: &dyn Host, rows: &[JsonDiagnostic]) -> Vec<GitlabIssue> {
+    let cwd = host.cwd();
+    let root = host
+        .env("CI_PROJECT_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| cwd.clone(), |dir| cwd.join(dir));
+    let mut seen = std::collections::HashMap::new();
+    rows.iter()
+        .map(|row| {
+            let absolute = normalize(&cwd.join(&row.file));
+            let path = absolute
+                .strip_prefix(normalize(&root))
+                .unwrap_or(&absolute)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let direction = row.breaking.as_ref().map_or("", |found| found.direction);
+            let key = format!("{path}\0{}\0{direction}\0{}", row.rule, row.message);
+            let repeat: &mut usize = seen.entry(key.clone()).or_default();
+            *repeat += 1;
+            GitlabIssue {
+                description: row
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| row.message.clone()),
+                check_name: row.rule,
+                fingerprint: fingerprint(&format!("{key}\0{repeat}")),
+                severity: match row.severity {
+                    "error" => "major",
+                    _ => "minor",
+                },
+                location: GitlabLocation {
+                    path,
+                    lines: GitlabLines { begin: row.line },
+                },
+            }
+        })
+        .collect()
+}
+
+fn normalize(path: &Path) -> std::path::PathBuf {
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn fingerprint(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }

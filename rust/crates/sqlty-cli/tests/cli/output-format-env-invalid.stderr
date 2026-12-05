@@ -1,1 +1,1 @@
-error: invalid value 'yaml' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif
+error: invalid value 'yaml' for SQLTY_OUTPUT_FORMAT; expected one of: text, json, github, sarif, gitlab
