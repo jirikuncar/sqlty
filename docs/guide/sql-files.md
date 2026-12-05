@@ -61,6 +61,7 @@ strings, and so are the placeholders of each format:
 | `sqlc` | `@name`, `sqlc.arg(name)`, `sqlc.narg(name)` | `name` |
 | `sqlc` | `sqlc.slice(name)`, only as the list of `IN (...)` | `name`, a list |
 | `aiosql` | `:user.email` | attribute `email` of `user` |
+| any | `IN :name` | `name`, a list |
 
 Placeholders inside strings and comments are left alone.
 

@@ -84,6 +84,18 @@ SELECT k FROM t WHERE k = %s AND k IN (SELECT a FROM (SELECT age AS a FROM users
 -- params: 3: int (INT)
 ```
 
+`IN :name` is a list parameter, as SQLAlchemy expands it, typed like `= ANY(:name)`:
+
+```sql
+SELECT id FROM users WHERE id IN :ids AND name NOT IN :names
+-- params: ids: list[int] (ARRAY<INT>)
+-- params: names: list[str] (ARRAY<TEXT>)
+
+SELECT id FROM users WHERE id IN (:id, 1) AND id IN (SELECT user_id FROM orders WHERE total > :total)
+-- params: id: int (INT)
+-- params: total: decimal.Decimal (DECIMAL(10, 2))
+```
+
 ## BETWEEN, IN, LIKE and ANY
 
 ```sql

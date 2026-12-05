@@ -185,7 +185,7 @@ def analyze_params(
     Placeholders are ``%s``, ``%(name)s``, ``$1``, ``?`` and ``:name`` (``?`` outside
     PostgreSQL, ``:name`` in SQLite). A parameter takes its type from the column it is
     compared with or stored in, a cast, ``LIMIT``, ``IN`` lists, function arguments or an
-    array (``= ANY(%s)`` is ``list[T]``). ``number`` is 1-based, in order of appearance; a
+    array (``= ANY(%s)`` and ``IN :name`` are ``list[T]``). ``number`` is 1-based, in order of appearance; a
     named parameter used twice is one.
 
     Example:
