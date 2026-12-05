@@ -192,6 +192,31 @@ e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') A
 # error:
 ```
 
+## Subqueries with the wrong number of columns
+
+A scalar subquery returns one column; `IN`, `= ANY` and `= ALL` over a subquery, and a row
+compared with one, take as many columns as their left side:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
+a = SQL("--sql\nSELECT (SELECT i, tx FROM t LIMIT 1) AS a")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
+b = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT i, tx FROM t)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 8 columns where 1 is expected"
+c = SQL("--sql\nSELECT i FROM t WHERE i = ANY (SELECT * FROM t)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 1 column where 2 are expected"
+d = SQL("--sql\nSELECT i FROM t WHERE (i, tx) = (SELECT i FROM t LIMIT 1)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 3 columns where 2 are expected"
+e = SQL("--sql\nSELECT i FROM t WHERE (i, tx) NOT IN (SELECT i, tx, b FROM t)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 1 column where 2 are expected"
+h = SQL("--sql\nUPDATE t SET (i, tx) = (SELECT i FROM t LIMIT 1) WHERE i = 1")
+f = SQL("--sql\nSELECT i FROM t WHERE (i, tx) IN (SELECT i, tx FROM t) AND EXISTS (SELECT i, tx FROM t)")
+k = SQL("--sql\nUPDATE t SET (i, tx) = (SELECT i, tx FROM t LIMIT 1) WHERE i = 1")
+g = SQL("--sql\nSELECT i FROM t WHERE i = ALL (SELECT i FROM t UNION SELECT i FROM t)")
+```
+
 ## Numbered parameters that skip a number
 
 PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
@@ -241,6 +266,10 @@ b = SQL("--sql\nSELECT *")
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
 d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
 e = SQL("--sql\nSELECT ?1, ?3")
+# error: [rejected-query] "SQLite rejects a subquery of 2 columns where 1 is expected"
+s1 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT i, tx FROM t)")
+# error: [rejected-query] "SQLite rejects a subquery of 1 column where 2 are expected"
+s2 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i FROM t LIMIT 1) = (i, tx)")
 ```
 
 ## MySQL
@@ -256,6 +285,10 @@ from sqlty import SQL
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 a = SQL("-- sql\nSELECT *")
 b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a'")
+# error: [rejected-query] "MySQL rejects a subquery of 2 columns where 1 is expected"
+c = SQL("-- sql\nSELECT (SELECT i, tx FROM t LIMIT 1) AS a")
+# error: [rejected-query] "MySQL rejects a subquery of 1 column where 2 are expected"
+d = SQL("-- sql\nSELECT i FROM t WHERE (i, tx) IN (SELECT i FROM t)")
 ```
 
 ## DuckDB

@@ -439,7 +439,8 @@ impl Analyzer<'_> {
                                 table_key(name, self.dialect).into_owned(),
                             ));
                             let check = |expr| analyzer.check_references(expr, &upsert);
-                            update.assignments.iter().for_each(|a| check(&a.value));
+                            let assigned = |a| analyzer.check_assigned(a, &upsert);
+                            update.assignments.iter().for_each(assigned);
                             update.selection.iter().for_each(check);
                             if checked.update {
                                 self.check_assigned_nulls(
@@ -485,7 +486,8 @@ impl Analyzer<'_> {
                         );
                     }
                 }
-                update.assignments.iter().for_each(|a| check(&a.value));
+                let assigned = |a| analyzer.check_assigned(a, &scope);
+                update.assignments.iter().for_each(assigned);
                 update.selection.iter().for_each(check);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
