@@ -80,6 +80,7 @@ nav = [
   { "Recipes" = [
     { "Migration" = "recipes/migration.md" },
     { "CI and pre-commit" = "recipes/ci.md" },
+    { "qlty" = "recipes/qlty.md" },
     { "Alembic" = "recipes/alembic.md" },
     { "Coding agents" = "recipes/agents.md" },
     { "VS Code" = "recipes/vscode.md" },
@@ -253,6 +254,7 @@ the Codex, Cursor and Copilot steps are in \
   "recipes/eslint.md",
   "recipes/go.md",
   "recipes/migration.md",
+  "recipes/qlty.md",
   "recipes/vscode.md",
   "reference/python-api.md",
   "reference/engine.md",
