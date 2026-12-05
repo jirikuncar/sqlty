@@ -17,6 +17,17 @@ pub(crate) fn pure(path: &Path) -> PathBuf {
     }
 }
 
+pub(crate) fn enter_project(host: &mut dyn Host, project: Option<&Path>) -> Result<(), String> {
+    let Some(project) = project else {
+        return Ok(());
+    };
+    if !host.cwd().join(project).is_dir() {
+        return Err(format!("--project {}: not a directory", project.display()));
+    }
+    host.find_environment_from(project);
+    Ok(())
+}
+
 pub(crate) fn open_workspace(
     host: &mut dyn Host,
     common: &Common,
@@ -24,6 +35,7 @@ pub(crate) fn open_workspace(
     untyped: Option<String>,
     parse: bool,
 ) -> Result<Workspace, String> {
+    enter_project(host, common.project.as_deref())?;
     let files = Shared(host.files());
     let cwd = host.cwd();
     let config_file = match &common.config_file {
@@ -91,7 +103,7 @@ pub(crate) fn open_workspace(
     }
     let mut paths: Vec<PathBuf> = common.paths.iter().map(|path| pure(path)).collect();
     if paths.is_empty() {
-        paths.push(PathBuf::from("."));
+        paths.push(common.project.as_deref().map_or(PathBuf::from("."), pure));
     }
     let options = Options {
         flags,

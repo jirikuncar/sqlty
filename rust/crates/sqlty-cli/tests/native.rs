@@ -151,6 +151,68 @@ fn walks_as_the_discovery_flags_say() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
+#[test]
+fn finds_the_python_environment_from_the_project() {
+    let config = (
+        "pkg/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\n\
+         [[tool.sqlty.functions]]\nimport-path = \"dbhelp.fetch\"\nquery-param = \"sql\"\n",
+    );
+    let files = [
+        config,
+        ("pkg/schema.sql", SCHEMA.1),
+        ("pkg/.venv/pyvenv.cfg", "version = 3.13.0\n"),
+        (
+            "pkg/.venv/lib/python3.13/site-packages/dbhelp.py",
+            "def fetch(sql): ...\n",
+        ),
+        (
+            "pkg/app/q.py",
+            "from dbhelp import fetch\nfetch(\"SELECT nope FROM users\")\n",
+        ),
+    ];
+    let root = project("venv", &files);
+    let (code, out, err) = sqlty(&root, &["check", "--project", "pkg"], &[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.starts_with("pkg/app/q.py:2: [unknown-column]"), "{out}");
+    let (code, out, err) = sqlty(&root, &["check", "pkg"], &[]);
+    assert_eq!((code, out.as_str()), (0, ""), "{err}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn breaking_runs_in_the_project() {
+    let config = (
+        "pkg/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\n",
+    );
+    let files = [
+        config,
+        ("pkg/schema.sql", "CREATE TABLE users (id INT, bio TEXT);"),
+        ("pkg/old.sql", "CREATE TABLE users (id INT);"),
+        ("pkg/app/a.py", "q = \"--sql\\nSELECT bio FROM users\"\n"),
+        ("other/b.py", "q = \"--sql\\nSELECT nope FROM users\"\n"),
+    ];
+    let root = project("breaking-project", &files);
+    let args = ["breaking", "--project", "pkg", "--against", "pkg/old.sql"];
+    let (code, out, err) = sqlty(&root, &args, &[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.starts_with("app/a.py:1: "), "{out}");
+    let args = [
+        "breaking",
+        "--project",
+        "missing",
+        "--against",
+        "pkg/old.sql",
+    ];
+    let (code, _, err) = sqlty(&root, &args, &[]);
+    assert_eq!(
+        (code, err.as_str()),
+        (2, "sqlty: error: --project missing: not a directory\n")
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
 const OLD_SCHEMA: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
 const NEW_SCHEMA: &str = "CREATE TABLE users (id INT, handle TEXT);\n";
 const NEW_CODE: &str = "handles = \"--sql\\nSELECT handle FROM users\"\n";

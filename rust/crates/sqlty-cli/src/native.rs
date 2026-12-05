@@ -16,13 +16,14 @@ use crate::host::Host;
 /// Run `sqlty` with the arguments of this process; the exit code.
 pub fn main() -> i32 {
     let args: Vec<OsString> = std::env::args_os().collect();
-    let executable = std::env::current_exe().and_then(std::fs::canonicalize);
+    let executable = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_default();
     let cwd = std::env::current_dir().unwrap_or_default();
-    let environment = Environment::find(&executable.unwrap_or_default(), &cwd, |name| {
-        std::env::var_os(name)
-    });
+    let environment = Environment::find(&executable, &cwd, |name| std::env::var_os(name));
     let mut host = Native {
-        environment: &environment,
+        executable,
+        environment,
     };
     let code = crate::run(args, &mut host);
     let _ = std::io::stdout().flush();
@@ -216,11 +217,12 @@ fn pth_paths(site: &Path) -> Vec<PathBuf> {
     found
 }
 
-struct Native<'a> {
-    environment: &'a Environment,
+struct Native {
+    executable: PathBuf,
+    environment: Environment,
 }
 
-impl Host for Native<'_> {
+impl Host for Native {
     fn out(&mut self, text: &str) {
         let _ = std::io::stdout().lock().write_all(text.as_bytes());
     }
@@ -274,6 +276,12 @@ impl Host for Native<'_> {
 
     fn extra_roots(&self) -> Vec<PathBuf> {
         self.environment.path.clone()
+    }
+
+    fn find_environment_from(&mut self, directory: &Path) {
+        let directory = sqlty_python::project::normalized(&self.cwd().join(directory));
+        self.environment =
+            Environment::find(&self.executable, &directory, |name| std::env::var_os(name));
     }
 
     fn distribution(&self) -> &'static str {

@@ -34,6 +34,13 @@ not exist is an error. Each file uses `[tool.sqlty]` from the
 nearest `pyproject.toml` above it that has one; see
 [Configuration](configuration.md). Command-line flags override it.
 
+`--project DIR` lets a monorepo task runner check one package without `cd`:
+`sqlty check --project packages/api` checks that directory when no path is
+named. The `sqlty` executable installed outside a Python environment (npm,
+Homebrew) looks for the project's `.venv` from it. Paths named on the command
+line, `--config-file`, `-c`, the excludes and the paths sqlty prints stay
+relative to the current directory.
+
 ## Configuration flags
 
 To run sqlty on a project without editing its `pyproject.toml`, pass the
@@ -105,6 +112,7 @@ tool such as pre-commit passes file names.
 | Option | Description |
 |--------|-------------|
 | `PATHS ...` | Files or directories (default: .); each file uses its nearest sqlty.toml, pyproject.toml or Cargo.toml. A project's config or schema file stands for the whole project |
+| `--project DIR` | Check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths sqlty prints |
 | `--dialect DIALECT` | SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb. Default: [tool.sqlty] dialect, else postgres |
 | `--schema SCHEMA` | Schema .sql file, directory or glob for every path; repeat for several. Default: [tool.sqlty] schema per project |
 | `--config-file PATH` | Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE. The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such as sqlty.toml; its relative paths are relative to the current directory |
@@ -306,6 +314,7 @@ sqlty breaking [OPTIONS] [PATHS]...
 | Option | Description |
 |--------|-------------|
 | `PATHS ...` | Files or directories to check, in both revisions (default: current directory) |
+| `--project DIR` | Find the repository from DIR and check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --against and --save stay relative to the current directory |
 | `--against BASELINE` | The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by --save, a directory of snapshots (each checked), or a schema .sql file or directory (forward only, as it has no queries) |
 | `--save PATH` | Write a snapshot of --head (its settings, schema and Python files) to PATH, a baseline for a later --against |
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |

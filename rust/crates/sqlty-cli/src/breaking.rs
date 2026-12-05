@@ -20,6 +20,7 @@ use sqlty_sql::analyzer::Schema;
 use crate::args::OutputFormat;
 use crate::color::{ColorChoice, Palette};
 use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
+use crate::open::enter_project;
 use crate::output::{
     github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, Breaking, Lines,
 };
@@ -36,6 +37,13 @@ pub use snapshot::Snapshot;
 pub struct Args {
     /// Files or directories to check, in both revisions (default: current directory)
     paths: Vec<PathBuf>,
+    /// Find the repository from DIR and check DIR when no path is named; the sqlty
+    /// executable outside a Python environment looks for the project's .venv from DIR
+    ///
+    /// Paths on the command line, --against and --save stay relative to the current
+    /// directory
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
     /// The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by
     /// --save, a directory of snapshots (each checked), or a schema .sql file or directory
     /// (forward only, as it has no queries)
@@ -498,8 +506,13 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     if args.against.is_none() && args.save.is_none() {
         return Err("sqlty breaking needs --against, --save or both".to_string());
     }
+    enter_project(host, args.project.as_deref())?;
     let cwd = host.cwd();
-    let root = repository(&cwd).or_else(|error| {
+    let start = args
+        .project
+        .as_ref()
+        .map_or(cwd.clone(), |project| cwd.join(project));
+    let root = repository(&start).or_else(|error| {
         let revision = args.head.is_some()
             || args
                 .against
@@ -507,11 +520,11 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
                 .is_some_and(|against| !cwd.join(against).exists());
         match revision {
             true => Err(error),
-            false => Ok(std::fs::canonicalize(&cwd).unwrap_or(cwd.clone())),
+            false => Ok(std::fs::canonicalize(&start).unwrap_or(start.clone())),
         }
     })?;
     let named = match args.paths.is_empty() {
-        true => vec![cwd.clone()],
+        true => vec![start],
         false => args.paths.iter().map(|path| cwd.join(path)).collect(),
     };
     let paths = named

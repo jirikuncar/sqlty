@@ -38,6 +38,9 @@ pub trait Host {
     fn python(&self) -> Version;
     /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.
     fn extra_roots(&self) -> Vec<PathBuf>;
+    /// Look for the Python environment from `directory` (`--project`) instead of the
+    /// current directory; a host whose environment is its own interpreter keeps it.
+    fn find_environment_from(&mut self, _directory: &Path) {}
     /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
     /// How sqlty is installed, for `sqlty version`: `native` (the binary) or `wheel` (the package).
