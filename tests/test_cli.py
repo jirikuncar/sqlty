@@ -1839,6 +1839,22 @@ def test_dialect_option_takes_every_dialect(tmp_path, monkeypatch, capsys) -> No
     assert "unknown dialect 'postgress' (did you mean 'postgres'?)" in err
 
 
+def test_check_project_checks_the_directory(tmp_path, monkeypatch, capsys) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (pkg / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);")
+    (pkg / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    (tmp_path / "other.py").write_text('q = "--sql\\nSELECT nope FROM elsewhere"\n')
+    monkeypatch.chdir(tmp_path)
+
+    code, out, _ = _run(["check", "--project", "pkg"], capsys)
+    assert (code, out.splitlines()[0]) == (
+        1,
+        f"{Path('pkg/q.py')}:1: [unknown-column] column `nope` does not exist in `users`",
+    )
+
+
 def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "error"\n'

@@ -279,7 +279,7 @@ impl Host for Native {
     }
 
     fn find_environment_from(&mut self, directory: &Path) {
-        let directory = self.cwd().join(directory);
+        let directory = sqlty_python::project::normalized(&self.cwd().join(directory));
         self.environment =
             Environment::find(&self.executable, &directory, |name| std::env::var_os(name));
     }

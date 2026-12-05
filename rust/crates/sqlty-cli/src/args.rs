@@ -12,8 +12,8 @@ pub struct Common {
     /// pyproject.toml or Cargo.toml. A project's config or schema file stands for the whole
     /// project
     pub paths: Vec<PathBuf>,
-    /// Run as if started in DIR: the paths default to DIR and the Python environment is
-    /// looked for from it
+    /// Check DIR when no path is named; the sqlty executable outside a Python environment
+    /// looks for the project's .venv from DIR
     ///
     /// Paths on the command line, --config-file, -c and the excludes stay relative to the
     /// current directory, and so do the paths sqlty prints

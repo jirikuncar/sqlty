@@ -37,8 +37,8 @@ pub use snapshot::Snapshot;
 pub struct Args {
     /// Files or directories to check, in both revisions (default: current directory)
     paths: Vec<PathBuf>,
-    /// Run as if started in DIR: the repository, the paths and the Python environment are
-    /// looked for from DIR
+    /// Find the repository from DIR and check DIR when no path is named; the sqlty
+    /// executable outside a Python environment looks for the project's .venv from DIR
     ///
     /// Paths on the command line, --against and --save stay relative to the current
     /// directory
