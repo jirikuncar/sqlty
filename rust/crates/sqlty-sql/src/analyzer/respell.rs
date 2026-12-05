@@ -75,13 +75,13 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
     ) {
         return;
     }
-    let respell = Respell {
+    let pass = Respell {
         sql,
         tokens,
         dialect,
     };
     for (i, token) in tokens.iter().enumerate() {
-        let starts_statement = i == 0 || respell.symbol(i - 1, ";");
+        let starts_statement = i == 0 || pass.symbol(i - 1, ";");
         if dialect == SqlDialect::Postgres && starts_statement {
             if let Some(edit) = set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
             {
@@ -95,11 +95,11 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
                     edits.push((token.start, token.end, integer));
                 }
                 if let Some(keyword) = Keyword::of(text) {
-                    respell.keyword(keyword, i, edits);
+                    pass.keyword(keyword, i, edits);
                 }
             }
-            Kind::Other => respell.operator(text, i, edits),
-            Kind::Close => respell.star(i, edits),
+            Kind::Other => pass.operator(text, i, edits),
+            Kind::Close => pass.star(i, edits),
             Kind::Open | Kind::Comma => {}
         }
     }
@@ -130,10 +130,6 @@ impl Respell<'_> {
         ));
     }
 
-    fn insert(&self, at: usize, text: &str, edits: &mut Vec<Edit>) {
-        edits.push((at, at, text.to_string()));
-    }
-
     fn operator(&self, text: &str, i: usize, edits: &mut Vec<Edit>) {
         match self.dialect {
             SqlDialect::Postgres
@@ -146,7 +142,7 @@ impl Respell<'_> {
             SqlDialect::MySql if bang(self.sql, self.tokens, i) => {
                 if let Some(end) = operand_end(self.sql, self.tokens, i + 1) {
                     self.replace(i, i, "(NOT ", edits);
-                    self.insert(self.tokens[end].end, ")", edits);
+                    insert(self.tokens[end].end, ")", edits);
                 }
             }
             _ => {}
@@ -227,11 +223,34 @@ impl Respell<'_> {
             }
             Keyword::JsonArray if call && self.word(i + 2, "SELECT") => {
                 if let Some(close) = closing(tokens, i + 1) {
-                    self.insert(tokens[i + 2].start, "(", edits);
-                    self.insert(tokens[close].start, ")", edits);
+                    insert(tokens[i + 2].start, "(", edits);
+                    insert(tokens[close].start, ")", edits);
                 }
             }
-            _ => {}
+            Keyword::At
+            | Keyword::Between
+            | Keyword::Char
+            | Keyword::Collation
+            | Keyword::Exclude
+            | Keyword::Interval
+            | Keyword::Isnull
+            | Keyword::JsonArray
+            | Keyword::JsonExists
+            | Keyword::JsonQuery
+            | Keyword::JsonValue
+            | Keyword::Lock
+            | Keyword::Mod
+            | Keyword::Sounds
+            | Keyword::Substring
+            | Keyword::Update
+            | Keyword::XmlAttributes
+            | Keyword::XmlElement
+            | Keyword::XmlExists
+            | Keyword::XmlParse
+            | Keyword::XmlPi
+            | Keyword::XmlRoot
+            | Keyword::XmlSerialize
+            | Keyword::XmlTable => {}
         }
     }
 
@@ -336,10 +355,14 @@ impl Respell<'_> {
     fn char_using(&self, i: usize, edits: &mut Vec<Edit>) {
         let arguments = arguments(self.tokens, i + 1);
         if let Some(&using) = arguments.iter().find(|&&j| self.word(j, "USING")) {
-            self.insert(self.tokens[i].start, "CONVERT(", edits);
-            self.insert(self.tokens[using].start, ") ", edits);
+            insert(self.tokens[i].start, "CONVERT(", edits);
+            insert(self.tokens[using].start, ") ", edits);
         }
     }
+}
+
+fn insert(at: usize, text: &str, edits: &mut Vec<Edit>) {
+    edits.push((at, at, text.to_string()));
 }
 
 const KEEPS_TRAILING_SIGN: &str = "~!@#%^&|`?";
