@@ -24,24 +24,42 @@ JSON_VERSION = re.compile(rf'"version": "{VERSION}"')
 PRE_COMMIT_REV = re.compile(rf"rev: v{VERSION}\n")
 PLACES: list[tuple[str, re.Pattern[str], int]] = [
     ("rust/Cargo.toml", re.compile(rf'\[workspace\.package\]\nversion = "{VERSION}"'), 1),
-    # Workspace members are the packages without a `source`.
+    ("rust/Cargo.toml", re.compile(rf'path = "crates/sqlty-[\w-]+", version = "{VERSION}"'), 8),
+    (
+        "rust/fuzz/Cargo.toml",
+        re.compile(rf'path = "\.\./crates/sqlty-[\w-]+", version = "{VERSION}"'),
+        3,
+    ),
     (
         "rust/Cargo.lock",
         re.compile(rf'name = "sqlty[\w-]*"\nversion = "{VERSION}"\n(?!source)'),
-        10,
+        12,
     ),
     (".claude-plugin/plugin.json", JSON_VERSION, 1),
     (".claude-plugin/marketplace.json", JSON_VERSION, 2),
     (".codex-plugin/plugin.json", JSON_VERSION, 1),
     (".cursor-plugin/plugin.json", JSON_VERSION, 1),
     ("docs/recipes/ci.md", PRE_COMMIT_REV, 1),
+    ("docs/recipes/go.md", re.compile(rf"uses: jirikuncar/sqlty/go@v{VERSION}\n"), 2),
+    ("go/action.yml", re.compile(rf"default: {VERSION} # scripts/bump_version.py\n"), 1),
     ("skills/sqlty-ci/SKILL.md", PRE_COMMIT_REV, 1),
-    # The package and the platform packages it depends on.
     ("npm/sqlty/package.json", re.compile(rf'"(?:version|@sqlty/cli-[\w-]+)": "{VERSION}"'), 7),
     ("npm/wasm/package.json", JSON_VERSION, 1),
-    # The extension bundles @sqlty/wasm from npm/wasm.
+    ("npm/eslint-plugin/package.json", re.compile(rf'"(?:version|@sqlty/wasm)": "{VERSION}"'), 2),
+    (
+        "npm/package-lock.json",
+        re.compile(
+            rf'(?:"name": "@sqlty/(?:wasm|eslint-plugin)",\n\s+"version"|"@sqlty/wasm"): "{VERSION}"'
+        ),
+        3,
+    ),
     (
         "editors/vscode/package-lock.json",
+        re.compile(rf'"name": "@sqlty/wasm",\n\s+"version": "{VERSION}"'),
+        1,
+    ),
+    (
+        "npm/wasm/example/package-lock.json",
         re.compile(rf'"name": "@sqlty/wasm",\n\s+"version": "{VERSION}"'),
         1,
     ),
@@ -49,7 +67,6 @@ PLACES: list[tuple[str, re.Pattern[str], int]] = [
 
 
 def current() -> str:
-    """The version in ``rust/Cargo.toml``."""
     path, pattern, _ = PLACES[0]
     found = pattern.search((ROOT / path).read_text())
     assert found is not None, f"{path}: no [workspace.package] version"
@@ -57,7 +74,6 @@ def current() -> str:
 
 
 def bump(version: str, *, write: bool = True) -> list[str]:
-    """Set ``version`` in every place; the places that changed or would change."""
     changed = []
     for path, pattern, count in PLACES:
         text = (ROOT / path).read_text()

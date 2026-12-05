@@ -1,19 +1,15 @@
-//! One lexing pass over a source, shared by check, rewrite, strip and fix.
-//!
-//! [`Scan`] holds what every pass asks of a source: its tokens, the `{wrapper}[T](...)`
-//! calls, the string groups and the line index. Building it is the only place that
-//! tokenizes, so a pass that needs several of these (check needs all of them) lexes once.
-
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::Range;
 
-use crate::rewriter::{after_marker, decode_escapes, imports_of, sql_names, Import, LineIndex};
+use crate::import_lines::{imports_of, sql_names, Import};
+use crate::lines::Lines;
 use crate::rules::Rule;
+use crate::sql_marker::{after_marker, decode_escapes};
 use crate::template::template_content;
-use crate::tokens::{content, string_groups, tokenize, wrapper_calls, Call, Calls, Kind, Token};
+use crate::tokens::{tokenize, Kind, Token};
+use crate::wrappers::{content, is_template_token, string_groups, wrapper_calls, Call, Calls};
 
-/// A string literal, or implicitly concatenated literals, and what the passes ask of it.
 pub(crate) struct Group {
     /// Indices into [`Scan::tokens`].
     pub tokens: Vec<usize>,
@@ -34,7 +30,7 @@ pub(crate) struct Scan<'s> {
     text: Cow<'s, str>,
     pub tokens: Vec<Token>,
     pub calls: Calls,
-    pub lines: LineIndex,
+    pub lines: Lines,
     /// The names sqlty's `SQL` is bound to (see [`sql_names`]).
     pub sql_names: Vec<String>,
     groups: OnceCell<Vec<Group>>,
@@ -42,7 +38,6 @@ pub(crate) struct Scan<'s> {
 }
 
 impl<'s> Scan<'s> {
-    /// Tokenize `source`, finding the calls of `wrapper` (`SQL`, `sqlty.SQL`, ...).
     pub(crate) fn new(source: impl Into<Cow<'s, str>>, wrapper: &str) -> Self {
         let text = source.into();
         let tokens = tokenize(&text);
@@ -53,7 +48,7 @@ impl<'s> Scan<'s> {
             Vec::new()
         };
         let calls = wrapper_calls(&text, &tokens, wrapper, &sql_names);
-        let lines = LineIndex::new(&text);
+        let lines = Lines::new(&text);
         Self {
             text,
             tokens,
@@ -65,7 +60,6 @@ impl<'s> Scan<'s> {
         }
     }
 
-    /// The top-level imports; found on first use.
     pub(crate) fn imports(&self) -> &[Import] {
         self.imports
             .get_or_init(|| imports_of(&self.text, &self.tokens))
@@ -75,12 +69,10 @@ impl<'s> Scan<'s> {
         &self.text
     }
 
-    /// The call `group` sits in, if any.
     pub(crate) fn enclosing_call(&self, group: &Group) -> Option<&Call> {
         group.enclosing.map(|i| &self.calls[i])
     }
 
-    /// The string groups, in source order; found on first use.
     pub(crate) fn groups(&self) -> &[Group] {
         self.groups.get_or_init(|| {
             string_groups(&self.text, &self.tokens)
@@ -107,7 +99,7 @@ impl<'s> Scan<'s> {
         let concatenated = plus(before) || plus(after);
         Group {
             concatenated,
-            line: self.lines.line_at(start),
+            line: self.lines.line(start),
             enclosing: self
                 .calls
                 .enclosing_index(start, self.tokens[tokens[0]].span.end),
@@ -118,7 +110,6 @@ impl<'s> Scan<'s> {
         }
     }
 
-    /// Spans of the literals of `group`.
     pub(crate) fn spans(&self, group: &Group) -> Vec<Range<usize>> {
         group
             .tokens
@@ -127,12 +118,10 @@ impl<'s> Scan<'s> {
             .collect()
     }
 
-    /// The concatenated content of the literals of `group`.
     pub(crate) fn content(&self, group: &Group) -> String {
         content(&self.text, &self.spans(group))
     }
 
-    /// Whether every literal of `group` has no prefix but `u`.
     pub(crate) fn is_plain(&self, group: &Group) -> bool {
         group
             .tokens
@@ -140,15 +129,12 @@ impl<'s> Scan<'s> {
             .all(|&i| self.tokens[i].is_plain(&self.text))
     }
 
-    /// Whether every literal of `group` is a t-string of plain value fields, which is
-    /// checked and rewritten as a `SQLTemplate[T]` (see `tokens::template_content`).
     pub(crate) fn is_template(&self, group: &[usize]) -> bool {
         group
             .iter()
-            .all(|&i| self.tokens[i].is_template(&self.text))
+            .all(|&i| is_template_token(&self.tokens[i], &self.text))
     }
 
-    /// The first field of `group`'s t-strings that keeps it from being read as a query.
     pub(crate) fn template_blocker(&self, group: &[usize]) -> Option<String> {
         group.iter().find_map(|&i| {
             let token = &self.tokens[i];
@@ -159,9 +145,6 @@ impl<'s> Scan<'s> {
         })
     }
 
-    /// The strings `check` reads as a query by their marker, as `(line, literal spans,
-    /// wrapper)`: a marked group outside any wrapper call, or the marked plain argument of a
-    /// `{wrapper}[T](...)` call. In source order of groups, then of calls.
     pub(crate) fn marked_strings(&self) -> Vec<(usize, Vec<Range<usize>>, bool)> {
         let marked = |content: &str| after_marker(&decode_escapes(content)).is_some();
         let groups = self
@@ -178,17 +161,10 @@ impl<'s> Scan<'s> {
             .calls
             .iter()
             .filter(|call| call.content(&self.text).is_some_and(|text| marked(&text)))
-            .map(|call| {
-                (
-                    self.lines.line_at(call.span.start),
-                    call.strings.clone(),
-                    true,
-                )
-            });
+            .map(|call| (self.lines.line(call.span.start), call.strings.clone(), true));
         groups.chain(calls).collect()
     }
 
-    /// Spans of plain string literals (no prefix but `u`), outside comments.
     pub(crate) fn plain_literals(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.tokens
             .iter()
@@ -196,9 +172,6 @@ impl<'s> Scan<'s> {
             .map(|t| (t.span.start, t.span.end))
     }
 
-    /// Why rewrite leaves a string group alone although it holds a `--sql` string:
-    /// `fstring-skipped`, `tstring-skipped` (a t-string a field of which changes the SQL),
-    /// or `unchecked-query` for a raw or bytes part.
     fn skipped_rule(&self, group: &[usize]) -> Option<Rule> {
         let prefixes: String = group
             .iter()
@@ -220,8 +193,6 @@ impl<'s> Scan<'s> {
         })
     }
 
-    /// Whether the string at token `first` is in the pattern of a `case` clause, which
-    /// takes literals and no calls (its `if` guard is an expression).
     pub(crate) fn in_case_pattern(&self, first: usize) -> bool {
         let text = |i: usize| &self.text[self.tokens[i].span.clone()];
         let start = (0..first)
@@ -231,7 +202,6 @@ impl<'s> Scan<'s> {
         if start >= first
             || self.tokens[start].kind != Kind::Name
             || text(start) != "case"
-            // `case = ...`, `case: int = ...`: a name, not the soft keyword.
             || (self.tokens[start + 1].kind == Kind::Op
                 && !matches!(text(start + 1), "(" | "[" | "{" | "-"))
         {
@@ -246,8 +216,6 @@ impl<'s> Scan<'s> {
         })
     }
 
-    /// The span of `group`'s call, and the end of its name, when `group` is the only
-    /// argument of an untyped `SQL(...)` named one of [`Scan::sql_names`].
     pub(crate) fn bare_call(&self, group: &Group) -> Option<(Range<usize>, usize)> {
         let (first, last) = (group.tokens[0], group.tokens[group.tokens.len() - 1]);
         let text = |i: usize| &self.text[self.tokens[i].span.clone()];
@@ -264,8 +232,6 @@ impl<'s> Scan<'s> {
         bare.then(|| (name.start..self.tokens[close].span.end, name.end))
     }
 
-    /// Whether the string at token `first` opens the argument of a call named `SQL`
-    /// or ending in it (`sql.SQL(`, `PgSQL(`): a psycopg query, not for a wrapper.
     pub(crate) fn in_composed_sql(&self, first: usize) -> bool {
         let call = |i: usize| {
             self.tokens[i].kind == Kind::Name

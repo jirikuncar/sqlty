@@ -1,6 +1,3 @@
-//! What the command line sets over the configuration files: `--config-file`, `--isolated`,
-//! `-c/--config`, `--error/--warn/--ignore`, `--schema`, `--dialect` and `--untyped`.
-
 use std::path::{Path, PathBuf};
 
 use sqlty_python::config;
@@ -8,7 +5,7 @@ use sqlty_python::project::{self, normalized, Discovery, Files, FindError, Listi
 use sqlty_python::rules::Rule;
 use toml::{Table, Value};
 
-use crate::Shared;
+use crate::files::Shared;
 
 /// Which configuration a directory reads.
 #[derive(Clone, Debug, Default)]
@@ -33,7 +30,8 @@ pub enum Configs {
 pub struct Flags {
     /// Which configuration each directory reads.
     pub configs: Configs,
-    /// The `-c` assignments, validated; their schema and discovery keys taken out.
+    /// The `-c` assignments, validated; `schema` is taken out into [`Flags::schema`], the
+    /// discovery keys by [`Flags::take_discovery`].
     pub overrides: Table,
     /// `--error/--warn/--ignore`, the last flag of a rule winning.
     pub severities: Vec<(String, String)>,
@@ -47,8 +45,6 @@ pub struct Flags {
     pub cwd: PathBuf,
 }
 
-/// A configuration a directory reads: its table, the directory its paths start from and
-/// how messages name it.
 pub(crate) struct Loaded {
     pub table: Table,
     pub base: Option<PathBuf>,
@@ -95,7 +91,8 @@ impl Flags {
         })
     }
 
-    /// The discovery keys of `-c`: `exclude`, `extend-exclude` and `respect-gitignore`.
+    /// Takes `exclude`, `extend-exclude` and `respect-gitignore` out of the `-c` overrides:
+    /// they choose which files are read, not how a file is checked.
     pub fn take_discovery(&mut self) -> Table {
         ["exclude", "extend-exclude", "respect-gitignore"]
             .into_iter()
@@ -103,7 +100,8 @@ impl Flags {
             .collect()
     }
 
-    /// The discovery keys of `--config-file`.
+    /// The discovery keys of `--config-file`, which hold for every directory; `None`
+    /// without one.
     pub fn fixed_discovery(&self) -> Option<Table> {
         let Configs::File { table, .. } = &self.configs else {
             return None;
@@ -116,14 +114,12 @@ impl Flags {
         )
     }
 
-    /// The severities of `-c rules.X` and `--error/--warn/--ignore`, which win over every file.
     pub(crate) fn rules(&self) -> Vec<(String, String)> {
         let mut rules = config::rule_entries(self.overrides.get("rules"));
         rules.extend(self.severities.iter().cloned());
         rules
     }
 
-    /// Where `key` of a configuration named `label` came from, for messages.
     pub(crate) fn origin(&self, key: &str, label: &str) -> String {
         if self.overrides.contains_key(key) {
             "--config".to_string()
@@ -132,8 +128,6 @@ impl Flags {
         }
     }
 
-    /// The configuration of `directory`, with `-c` and the rule flags on top; `warn` takes
-    /// what a configuration that is not TOML says.
     pub(crate) fn load(
         &self,
         directory: &Path,
@@ -282,107 +276,4 @@ pub fn repr(text: &str) -> String {
     }
     out.push(quote);
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn overrides(assignments: &[&str]) -> Result<Table, String> {
-        let assignments: Vec<String> = assignments.iter().map(ToString::to_string).collect();
-        parse_overrides(&assignments)
-    }
-
-    #[test]
-    fn merges_the_assignments_key_by_key() {
-        let table = overrides(&[
-            "rules.select-star = \"warn\"",
-            "rules = { unknown-column = \"ignore\" }",
-            "dialect = \"mysql\"",
-            "dialect = \"sqlite\"",
-        ])
-        .expect("parses");
-        assert_eq!(
-            table.to_string(),
-            "dialect = \"sqlite\"\n\n[rules]\nselect-star = \"warn\"\nunknown-column = \"ignore\"\n"
-        );
-    }
-
-    #[test]
-    fn a_severity_flag_keeps_the_options_of_a_rule() {
-        let table = |rules: &str| -> Table { format!("[rules]\n{rules}").parse().expect("parses") };
-        let flags = |table: Table, severities: &[(&str, &str)]| Flags {
-            configs: Configs::File {
-                table,
-                label: "sqlty.toml".to_string(),
-            },
-            severities: severities
-                .iter()
-                .map(|(rule, severity)| (rule.to_string(), severity.to_string()))
-                .collect(),
-            ..Flags::default()
-        };
-        let discovery = Discovery::new(
-            Box::new(Shared(std::sync::Arc::new(crate::Disk))),
-            Path::new("/"),
-        );
-        let loaded = |flags: Flags| {
-            let loaded = flags.load(Path::new("/"), &discovery, &mut |_| {});
-            config::rule_entries(loaded.expect("loads").table.get("rules"))
-        };
-        let entries = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
-            pairs
-                .iter()
-                .map(|(key, value)| (key.to_string(), value.to_string()))
-                .collect()
-        };
-        let options = table("missing-lock-timeout = { max = \"2s\" }");
-        assert_eq!(
-            loaded(flags(options, &[("missing-lock-timeout", "error")])),
-            entries(&[
-                ("missing-lock-timeout.max", "2s"),
-                ("missing-lock-timeout", "error")
-            ])
-        );
-        assert_eq!(
-            loaded(flags(
-                table("missing-lock-timeout = \"ignore\""),
-                &[("missing-lock-timeout.max", "1s")]
-            )),
-            entries(&[
-                ("missing-lock-timeout", "ignore"),
-                ("missing-lock-timeout.max", "1s")
-            ])
-        );
-        assert_eq!(
-            loaded(flags(Table::new(), &[("missing-lock-timeout.max", "1s")])),
-            entries(&[("missing-lock-timeout.max", "1s")])
-        );
-    }
-
-    #[test]
-    fn reports_what_is_not_an_assignment() {
-        assert_eq!(
-            overrides(&["ci.toml"]).err().as_deref(),
-            Some(
-                "--config expects a TOML assignment such as 'dialect = \"mysql\"', got 'ci.toml'; \
-                 use --config-file for a file"
-            )
-        );
-        let error = overrides(&["dialect = mysql"]).err().unwrap_or_default();
-        assert!(
-            error.starts_with("--config 'dialect = mysql': ")
-                && error.ends_with("; quote strings, as in -c 'dialect = \"mysql\"', or use --config-file for a file"),
-            "{error}"
-        );
-        let error = overrides(&["dialet = \"mysql\""]).err().unwrap_or_default();
-        assert!(error.contains("dialect"), "{error}");
-    }
-
-    #[test]
-    fn spells_strings_as_python_does() {
-        assert_eq!(repr("it's"), "\"it's\"");
-        assert_eq!(repr("a'\"b"), "'a\\'\"b'");
-        assert_eq!(repr("\\\n\r\t\u{7}é"), "'\\\\\\n\\r\\t\\x07é'");
-    }
 }

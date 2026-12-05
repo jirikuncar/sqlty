@@ -1,12 +1,13 @@
 ---
-description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, quick fixes, completion and hover in Python strings.
+description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover, signatures and definitions.
 ---
 
 # Neovim, Vim, Helix and Emacs
 
 `sqlty server` is a language server on standard input and output. Any LSP client runs it
 for Python files and gets what `sqlty check` reports as you type, the fix of
-`sqlty check --fix` as a quick fix, completion of table and column names, hover, and SQL
+`sqlty check --fix` as a quick fix, completion of table, column and function names and
+keywords, hover, signature help for built-in functions, go to definition, and SQL
 highlighting in the strings `sqlty check` checks.
 
 Add sqlty to the project's environment (`uv add --dev sqlty`) and start the editor from
@@ -45,9 +46,16 @@ vim.api.nvim_create_autocmd("FileType", {
 
 ### Highlighting
 
-The server sends the SQL of each checked string as semantic tokens: keywords, strings,
-numbers, comments, operators and placeholders. Neovim colors them with its default
-`@lsp.type.keyword`, `@lsp.type.string`, ... highlight groups, so a theme needs no change.
+The server sends the SQL of each checked string, and of each statement of a `.sql` file, as
+semantic tokens (a range request reads only the queries it overlaps; in a `.sql` file, names
+resolve against the schema only when `queries` names it): keywords, function
+names, strings, numbers, comments, operators, placeholders and cast types, and each name by
+what it resolves to in the schema: `class` for a table, `interface` for a view, `namespace`
+for a schema, `variable` for an alias or CTE (`declaration` where the query defines it),
+`property` for a column (`deprecated` when the project deprecates it), `enumMember` for a
+string compared with or written to a column whose enum or `CHECK` list holds it. A function or type
+the schema does not define is `defaultLibrary`. Neovim colors them with its default `@lsp.type.keyword`,
+`@lsp.type.property`, ... highlight groups, so a theme needs no change.
 
 ```python
 from typing import Annotated, LiteralString
@@ -69,12 +77,46 @@ plain = "SELECT name FROM users"
 ```
 
 The helper's query is colored because `sqlty check` checks it; `plain` stays a Python
-string. Names are left uncolored: only reserved words and clauses are keywords, so a
-column named `name` or `status` reads as a name.
+string. Only reserved words and clauses are keywords, so a column named `name` or `status`
+reads as a name; without a schema that defines `users`, its names stay uncolored.
 
 !!! note "Semantic tokens need no tree-sitter query"
     A tree-sitter injection reads the source, where `\n` is two characters, so it would
     read `"--sql\nSELECT 1"` as one SQL comment. The server reads the string's value.
+
+### TypeScript and JavaScript
+
+The server also completes, hovers and highlights the SQL of the tagged templates that
+[`@sqlty/eslint-plugin`](eslint.md) checks. Without it, `` sql`SELECT u.` `` offers nothing,
+and a misspelled column shows up only when ESLint runs. Add their file types, and put the
+schema in a `sqlty.toml` next to `package.json`, since a TypeScript project has no
+`pyproject.toml`:
+
+```lua
+vim.lsp.config("sqlty", {
+  cmd = { "sqlty", "server" },
+  filetypes = { "python", "typescript", "typescriptreact", "javascript", "javascriptreact" },
+  root_markers = { "sqlty.toml", "pyproject.toml", ".git" },
+  init_options = { typescript = { targets = { { tag = "sql" }, { tag = "db.query" } } } },
+})
+```
+
+```toml ignore
+# sqlty.toml
+schema = "schema.sql"
+```
+
+`typescript.targets` takes the plugin's `targets`, so its list can be copied; only `tag` is
+read. Each `${...}` is a parameter, `$1`, `$2`, ... as the plugin sends it:
+
+```ts
+const rows = await sql`SELECT u. FROM users u WHERE u.id = ${id}`;
+//                               ^ completes id, name and the other columns of users
+```
+
+ESLint reports the diagnostics; the server sends none for these files, so nothing is
+reported twice. Neovim merges the semantic tokens of every server, so the SQL is colored
+next to the tokens of the TypeScript server.
 
 ### nvim-lint
 
@@ -137,7 +179,10 @@ init_options = {
   breaking = { against = "main", direction = "both" },
   completion = { enable = true },
   hover = { enable = true },
+  signatureHelp = { enable = true },
+  definition = { enable = true },
   highlighting = { enable = true },
+  typescript = { targets = { { tag = "sql" } } },
 }
 ```
 
@@ -145,9 +190,13 @@ init_options = {
 |--------|---------|---------|
 | `breaking.against` | none | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `breaking.direction` | `both` | `both`, `forward` or `backward` |
-| `completion.enable` | `true` | Complete table and column names in query strings |
-| `hover.enable` | `true` | Say what a word of a query string is: a column's type, a table's columns, a result column's inference rule |
+| `completion.enable` | `true` | Complete table, column and function names and keywords in query strings |
+| `hover.enable` | `true` | Say what a word of a query string is: a column's type, a table's columns, a result column's inference rule, and what the schema's `COMMENT` says of it |
+| `signatureHelp.enable` | `true` | Show the overloads of a built-in function while its arguments are typed, the parameter under the cursor highlighted |
+| `definition.enable` | `true` | Go from a table, column or alias of a query to the schema statement or query text that defines it |
 | `highlighting.enable` | `true` | Send the SQL of checked strings as semantic tokens |
+| `highlighting.languages` | all | The language identifiers of the buffers to send semantic tokens for, such as `python`, `sql` and `typescript`: the checked strings of Python files, the statements of `.sql` files, the templates of TypeScript and JavaScript files |
+| `typescript.targets` | `[{ tag = "sql" }]` | The `targets` of `@sqlty/eslint-plugin`: the tags whose templates are queries, a name such as `db.query` or a `/regex/` |
 
 ## Vim
 

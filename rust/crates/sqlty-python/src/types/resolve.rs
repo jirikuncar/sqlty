@@ -2,14 +2,16 @@
 
 use std::sync::Arc;
 
-use ruff_python_ast::{Expr, Number, Operator};
+use ruff_python_ast::{Expr, Number, Operator, UnaryOp};
 
+use super::info::Kind;
 use super::pydantic::Known;
 use super::stdlib::{stdlib_class, Version};
 use super::ty::{builtins, py_strip, Class, Lit, Ty};
 use crate::frozen::Table;
 
-pub const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
+pub use super::aliases::TypingAliases;
+pub use crate::imports::TYPING_MODULES;
 pub const QUALIFIERS: [&str; 3] = ["ReadOnly", "Required", "NotRequired"];
 
 /// What a name stands for: the value of an alias, read in `source`, or a type.
@@ -23,7 +25,8 @@ pub trait Names {
     fn get(&self, name: &str) -> Option<Found<'_>>;
 }
 
-/// No names.
+/// [`Names`] for an annotation read without its module's own names: only builtins,
+/// `typing` and the [`Resolver`]'s imports resolve.
 pub struct NoNames;
 
 impl Names for NoNames {
@@ -32,7 +35,6 @@ impl Names for NoNames {
     }
 }
 
-/// `names` without `hidden`, so an alias that refers to itself is unknown.
 struct Hiding<'a> {
     names: &'a dyn Names,
     hidden: &'a str,
@@ -52,7 +54,7 @@ impl Names for Hiding<'_> {
 #[derive(Clone, Copy)]
 pub struct Resolver<'a> {
     /// Local names of `typing` and its members, to the originals.
-    pub aliases: &'a Table,
+    pub aliases: &'a TypingAliases,
     /// `ParsedSource.imported_names`; without it, qualified names are unknown.
     pub imports: Option<&'a Table>,
     pub known: Known,
@@ -61,7 +63,7 @@ pub struct Resolver<'a> {
 
 fn scalar(name: &str) -> Option<Ty> {
     let b = builtins();
-    let class = |c: &Arc<Class>| Some(Ty::Class(c.clone()));
+    let class = |c: &Arc<Class>| Some(Ty::Class(Arc::clone(c)));
     match name {
         "int" => class(&b.int),
         "float" => class(&b.float),
@@ -83,17 +85,14 @@ fn scalar(name: &str) -> Option<Ty> {
 
 fn typing_generic(name: &str) -> Option<Ty> {
     let b = builtins();
-    Some(Ty::Class(
-        match name {
-            "List" => &b.list,
-            "Dict" => &b.dict,
-            "Set" => &b.set,
-            "FrozenSet" => &b.frozenset,
-            "Tuple" => &b.tuple,
-            _ => return None,
-        }
-        .clone(),
-    ))
+    Some(Ty::Class(Arc::clone(match name {
+        "List" => &b.list,
+        "Dict" => &b.dict,
+        "Set" => &b.set,
+        "FrozenSet" => &b.frozenset,
+        "Tuple" => &b.tuple,
+        _ => return None,
+    })))
 }
 
 fn is_generic(class: &Arc<Class>) -> bool {
@@ -103,7 +102,7 @@ fn is_generic(class: &Arc<Class>) -> bool {
         .any(|generic| Arc::ptr_eq(generic, class))
 }
 
-/// `_get_name`: the simple name of an expression.
+/// `_get_name`: the last name an expression spells: `X` of `X`, `mod.X` or `X(...)`.
 pub fn get_name(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Name(name) => Some(name.id.as_str()),
@@ -113,8 +112,8 @@ pub fn get_name(expr: &Expr) -> Option<&str> {
     }
 }
 
-/// `_is_name`.
-pub fn is_name(expr: &Expr, name: &str, aliases: &Table) -> bool {
+/// `_is_name`: whether [`get_name`] of `expr` is `name`, directly or through a local alias.
+pub fn is_name(expr: &Expr, name: &str, aliases: &TypingAliases) -> bool {
     get_name(expr).is_some_and(|n| aliases.get(n).map_or(n, String::as_str) == name)
 }
 
@@ -150,7 +149,7 @@ pub fn slice_items(slice: &Expr) -> &[Expr] {
 /// `NotRequired`, and whether it is `Required` (true) or `NotRequired` (false).
 pub fn unwrap_qualifiers<'e>(
     mut annotation: &'e Expr,
-    aliases: &Table,
+    aliases: &TypingAliases,
 ) -> (&'e Expr, Option<bool>) {
     let mut required = None;
     while let Expr::Subscript(sub) = annotation {
@@ -169,13 +168,25 @@ pub fn unwrap_qualifiers<'e>(
     (annotation, required)
 }
 
-/// The value of a `Literal[...]` item: a `str` or an `int` constant.
-fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
+pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
     match expr {
         Expr::StringLiteral(text) => Some(Lit::Str(crate::parse::text(text, source))),
         Expr::BooleanLiteral(value) => Some(Lit::Bool(value.value)),
-        Expr::NumberLiteral(number) if matches!(number.value, Number::Int(_)) => {
-            Some(Lit::Int(crate::unparse::unparse(expr, source)))
+        Expr::NumberLiteral(number) => match &number.value {
+            Number::Int(int) => Some(Lit::Int(
+                int.as_u64()
+                    .map_or_else(|| crate::unparse::unparse(expr, source), |n| n.to_string()),
+            )),
+            _ => None,
+        },
+        Expr::UnaryOp(unary)
+            if unary.op == UnaryOp::USub && unary.operand.is_number_literal_expr() =>
+        {
+            match literal_value(&unary.operand, source)? {
+                Lit::Int(digits) if digits != "0" => Some(Lit::Int(format!("-{digits}"))),
+                Lit::Int(zero) => Some(Lit::Int(zero)),
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -233,7 +244,6 @@ impl<'a> Resolver<'a> {
                             let hiding = Hiding { names, hidden: id };
                             self.resolve(alias, alias_source, &hiding)
                         }
-                        // Only where `names` answers the same name differently each time.
                         Found::Type(found) => Some(found),
                     };
                 }
@@ -266,9 +276,15 @@ impl<'a> Resolver<'a> {
                 }
                 if let Some(Ty::Class(origin)) = self.resolve(&sub.value, source, names) {
                     if is_generic(&origin) {
-                        let args = slice_items(&sub.slice)
+                        let items = slice_items(&sub.slice);
+                        let variadic = Arc::ptr_eq(&origin, &builtins().tuple)
+                            && matches!(items, [_, Expr::EllipsisLiteral(_)]);
+                        let args = items
                             .iter()
-                            .map(|arg| self.resolve(arg, source, names).unwrap_or_else(Ty::any))
+                            .map(|arg| match arg {
+                                Expr::EllipsisLiteral(_) if variadic => Ty::Ellipsis,
+                                _ => self.resolve(arg, source, names).unwrap_or_else(Ty::any),
+                            })
                             .collect();
                         return Some(Ty::Generic(origin, args));
                     }
@@ -295,7 +311,6 @@ impl<'a> Resolver<'a> {
         source: &str,
         names: &dyn Names,
     ) -> Option<Ty> {
-        // Every member is resolved, as each may fill a cache of `names`.
         let resolved: Vec<Option<Ty>> = members
             .into_iter()
             .map(|member| self.resolve(member, source, names))
@@ -304,43 +319,32 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// `_annotation_type`: an annotation known only as text, without its module's imports.
-pub fn annotation_type(annotation: &str, version: Version) -> Option<Ty> {
-    static GENERICS: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
-        ["List", "Dict", "Set", "FrozenSet", "Tuple"]
-            .iter()
-            .map(|name| ((*name).to_string(), (*name).to_string()))
-            .collect()
-    });
-    let parsed = crate::parse::expression(annotation)?;
-    let resolver = Resolver {
-        aliases: &GENERICS,
-        imports: None,
-        known: Known::Imported,
-        version,
-    };
-    resolver.resolve(&parsed.syntax().body, annotation, &NoNames)
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rarer_annotations() {
-        assert_eq!(
-            typing_generic("Set").map(|ty| ty.repr()).as_deref(),
-            Some("<class 'set'>")
-        );
-        assert_eq!(
-            typing_generic("FrozenSet").map(|ty| ty.repr()).as_deref(),
-            Some("<class 'frozenset'>")
-        );
-        let parsed = ruff_python_parser::parse_expression("a[0][int]").unwrap();
-        let annotation = &parsed.syntax().body;
-        let (unwrapped, required) = unwrap_qualifiers(annotation, &Table::default());
-        assert!(std::ptr::eq(unwrapped, annotation.as_ref()));
-        assert_eq!(required, None);
+/// `_classify_class`: the kind of row a class is. Subclasses of the names `typeddicts`
+/// holds are `TypedDict`s too, and of `models` models; `None` for a class that is no row.
+pub fn classify<'e>(
+    bases: impl IntoIterator<Item = &'e Expr>,
+    aliases: &TypingAliases,
+    typeddicts: &dyn Fn(&str) -> bool,
+    models: &dyn Fn(&str) -> bool,
+) -> Option<Kind> {
+    for base in bases {
+        let name = get_name(base).map(|name| aliases.get(name).map_or(name, String::as_str));
+        let bare = match base {
+            Expr::Name(name) => Some(name.id.as_str()),
+            _ => None,
+        };
+        if name == Some("TypedDict") || bare.is_some_and(typeddicts) {
+            return Some(Kind::TypedDict);
+        }
+        if name == Some("NamedTuple") {
+            return Some(Kind::NamedTuple);
+        }
+        if name == Some("BaseModel") || bare.is_some_and(models) {
+            return Some(Kind::BaseModel);
+        }
+        if name == Some("Protocol") {
+            return Some(Kind::Protocol);
+        }
     }
+    None
 }

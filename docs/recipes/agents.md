@@ -88,7 +88,21 @@ npx skills add jirikuncar/sqlty
 
 Pass `-a claude-code`, `-a codex`, `-a cursor` and so on to choose the agents.
 
-## PyPI
+## library-skills
+
+The `sqlty` package on PyPI and npm ships its skills at `.agents/skills/`, where
+[library-skills](https://library-skills.io/use/) finds them. Run it in your project
+after installing sqlty:
+
+```bash
+uvx library-skills --claude   # npx library-skills in a Node.js project
+```
+
+It links each skill into `.agents/skills/` and, with `--claude`, `.claude/skills/`, so
+an upgrade of sqlty updates them. `uvx library-skills --check` exits 1 when the links
+no longer match the installed packages: run it in pre-commit after a lock file change.
+
+## `sqlty skill --install`
 
 The installed `sqlty` writes the skills of its own version into the directory
 your agent reads skills from. Run it again after you upgrade sqlty:
@@ -106,8 +120,8 @@ sqlty skill >> AGENTS.md
 
 !!! note "Marketplaces follow the default branch"
     A marketplace install gets the skills of the repository's default branch,
-    which may be ahead of the `sqlty` you have installed. `sqlty skill --install`
-    writes the skills of your installed version. Either way, a skill asks the
+    which may be ahead of the `sqlty` you have installed. library-skills and
+    `sqlty skill --install` use the skills of your installed version. Either way, a skill asks the
     agent to run `sqlty version` and to prefer `--help` when they disagree.
 
 ## Machine-readable diagnostics

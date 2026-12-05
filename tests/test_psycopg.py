@@ -1,13 +1,7 @@
-"""Tests for sqlty.row_form and the psycopg row factory helpers.
-
-Database tests run when ``SQLTY_PG_DSN`` points to a PostgreSQL server.
-"""
-
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple, Protocol, TypedDict
+from typing import Any, Literal
 
 import pytest
 
@@ -17,28 +11,7 @@ from psycopg.rows import dict_row, namedtuple_row, tuple_row  # noqa: E402
 
 from sqlty import SQL, SQLTemplate, row_form  # noqa: E402
 from sqlty.drivers.psycopg import execute, row_factory, scalar  # noqa: E402
-
-
-@dataclass
-class UserDC:
-    id: int
-    name: str
-
-
-class UserNT(NamedTuple):
-    id: int
-    name: str
-
-
-class UserTD(TypedDict):
-    id: int
-    name: str
-
-
-class Named(Protocol):
-    id: int
-    name: str
-
+from tests._rows import Named, UserDC, UserNT, UserTD  # noqa: E402
 
 QUERY = "--sql\nSELECT 1::INTEGER AS id, 'ada'::TEXT AS name"
 
@@ -191,17 +164,17 @@ COMPOSING = (
 
 
 def test_a_composition_reading_another_module_needs_a_helper_index() -> None:
-    from sqlty.core import ParsedSource, _helper_sites
+    from sqlty.core import ParsedSource, helper_sites
 
     source = COMPOSING + 'run(sql.SQL("SELECT {} FROM t").format(cols.COLS))\n'
-    assert _helper_sites(ParsedSource(source), None) == [(None, [], "unchecked-query", None)]
+    assert helper_sites(ParsedSource(source), None) == [(None, [], "unchecked-query", None)]
 
 
 def test_a_composition_nested_too_deep_is_unchecked() -> None:
-    from sqlty.core import ParsedSource, _helper_sites
+    from sqlty.core import ParsedSource, helper_sites
 
     composed = 'sql.SQL("x")'
     for _ in range(65):
         composed = f'sql.SQL("{{}}").format({composed})'
     source = COMPOSING + f"run({composed})\n"
-    assert _helper_sites(ParsedSource(source), None) == [(None, [], "unchecked-query", None)]
+    assert helper_sites(ParsedSource(source), None) == [(None, [], "unchecked-query", None)]

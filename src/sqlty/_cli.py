@@ -1,5 +1,3 @@
-"""``sqlty``: the commands of the Rust CLI, run in this interpreter."""
-
 from __future__ import annotations
 
 import os
@@ -11,20 +9,19 @@ EXIT_ERROR = 2
 
 
 def main(argv: list[str] | None = None) -> None:
-    """CLI entry point."""
     from sqlty._core import cli
 
     hard_exit = argv is None
     args = sys.argv[1:] if argv is None else argv
     try:
-        code = cli(["sqlty", *args])
+        code = cli(["sqlty", *args], exits=hard_exit)
         sys.stdout.flush()
     except BrokenPipeError:
         _discard_stdout()
         code = 1
     except KeyboardInterrupt, SystemExit:
         raise
-    except BaseException as exc:  # a Rust panic is a BaseException
+    except BaseException as exc:
         import traceback
 
         traceback.print_exc()
@@ -41,13 +38,12 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def issue_url(cause: str) -> str:
-    """A new-issue link prefilling the bug report form, as ``sqlty_python::report`` does."""
     import platform
     from urllib.parse import quote, urlencode
 
     from sqlty import __version__
 
-    title = cause.splitlines()[0] if cause else ""
+    title = cause.splitlines()[0]
     fields = {
         "title": f"Crash: {title[:80]}",
         "output": cause[:2000],
@@ -60,15 +56,11 @@ def issue_url(cause: str) -> str:
 
 
 def _discard_stdout() -> None:
-    """Send what is left of stdout to the null device once its reader is gone, as the
-    ``signal`` docs advise, so the interpreter does not fail flushing it at exit."""
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, sys.stdout.fileno())
 
 
 def _hard_exit(code: int) -> NoReturn:
-    """End the process without freeing what the run built, as mypy's ``hard_exit`` does:
-    freeing the index of a large project takes about as long as checking it."""
     from sqlty._core import write_profile
 
     sys.stdout.flush()

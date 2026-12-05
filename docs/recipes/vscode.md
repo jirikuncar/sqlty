@@ -71,6 +71,10 @@ The extension restarts the server when one of these changes, or when you run
 **sqlty: Restart Server**. Saving `sqlty.toml`, `pyproject.toml`, `Cargo.toml` or a `.sql` file reloads the
 project's settings and schema without a restart.
 
+In a multi-root workspace each folder gets its own server, found with that folder's settings
+and interpreter. A folder inside another one shares the outer folder's server, and a file
+outside every folder is not checked.
+
 ## Fix on save
 
 `source.fixAll.sqlty` is `sqlty check --fix` on the file: a stale `SQL[T]` is rewritten,
@@ -134,10 +138,23 @@ Inside a query string, the editor completes table names after `FROM` and `JOIN`,
 columns of the tables in scope after `alias.` and in `SELECT`, `WHERE`, `ON`,
 `GROUP BY` and `ORDER BY`. Each column shows its table or alias, and its type and
 nullability once selected. With nothing typed and several tables in scope, columns come
-qualified, `o.user_id` and `u.id`, so the inserted name is never ambiguous. Typing `.`
+qualified, `o.user_id` and `u.id`, so the inserted name is never ambiguous. Before the
+query has a `FROM`, a typed column name completes from every table that has it, each
+naming its table, so a query can be written columns first; after `FROM`, the tables that
+have the selected columns come first. A column of the tables in scope also matches when the
+typed letters appear in it in order from the start of a word, `uid` for `user_id` and `usd`
+for `used_at`, after those that start with them. Typing `.`
 opens the list. After `JOIN`, the tables a foreign
 key links to one in scope come first, with the `ON` clause that joins them:
-`orders ON orders.user_id = u.id`.
+`orders ON orders.user_id = u.id`. In `ORDER BY` and `GROUP BY`, the aliases and positions
+of the select list come first, and hover on one shows the result column it names. Inside a
+string compared with a column or written to it, such as `status = '`, the enum labels or
+`CHECK` constants the column holds complete, and nothing else. A typed
+word in an expression also completes to the functions the schema defines and the dialect's built-ins, after the columns, and inserts
+`name(`. Last come the keywords and clause skeletons that fit the cursor: the statements in
+an empty query, `DISTINCT` after `SELECT`, `ALL` and `SELECT … FROM …` after `UNION`, and
+after a finished clause the clauses the dialect allows next, such as `WHERE`, `ORDER BY`,
+`RETURNING` or `ON CONFLICT`. A skeleton is a snippet: Tab moves to its next blank.
 
 A string completes exactly when `sqlty check` checks it, by the same rules:
 
@@ -212,7 +229,8 @@ work. It needs sqlty 0.4.0 or newer, and with an older one the output channel sa
 Hover a word of a query string to see what it is. A column shows its SQL type, whether
 it can be NULL and where it comes from; a table or view lists its columns; a word at the
 top level of a select item shows the result column, with the inference rule that typed
-it, as `sqlty check --explain` does:
+it, as `sqlty check --explain` does; a function name before `(` shows the overloads that
+take as many arguments as the call passes, with a link to its documentation:
 
 ```toml
 [tool.sqlty]
@@ -236,11 +254,33 @@ q = "--sql\nSELECT user_id, SUM(total) AS spe<CURSOR>nt FROM orders GROUP BY use
 
 VS Code shows the hovers of every extension together, so sqlty's sits next to Pylance's.
 
+## Signature help
+
+Typing `(` or `,` in a call of a built-in function shows its overloads, with a link to the
+database's documentation, and highlights the parameter the argument binds to. The active
+overload is the first that takes as many arguments as the call has so far:
+
+```python
+q = "--sql\nSELECT left(name, <CURSOR>) FROM users"
+# signature: > left(string: text, **n: integer**) -> text
+```
+
+PostgreSQL's, MySQL's and SQLite's catalogs come from their documentation and DuckDB's from `duckdb_functions()`; MySQL's and SQLite's name parameters without types.
+
+## Go to definition
+
+Go to Definition (F12) on a table, view or column of a query string opens the schema file
+at the statement that last defined it: the `CREATE TABLE`, or the `ALTER TABLE` that added
+or renamed the column. On an alias or a CTE it goes to where the query names it, and on a
+column of a CTE or a subquery, or an `ORDER BY` or `GROUP BY` alias or position, to the
+select item that gives it. With `sqlty server`, it works in the `.sql` files `queries` names
+too.
+
 ## Highlighting
 
-A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, strings, numbers,
-comments, operators and placeholders. Other strings stay Python strings, and so do
-raw strings and bytes:
+A string marked `--sql` or `-- sql` is highlighted as SQL: keywords, function names,
+strings, numbers, comments, operators and placeholders. Other strings stay Python
+strings, and so do raw strings and bytes:
 
 ```python
 q = "--sql\nSELECT name FROM users WHERE id = %(id)s"  # SQL
@@ -274,6 +314,44 @@ grammar sees the text of one string only, so a string checked without a marker s
 a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]`
 function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
 highlighted in its first literal only.
+
+### TypeScript, JavaScript, Rust and Go
+
+The same marker colors SQL in TypeScript and JavaScript template literals, Rust strings and
+raw strings, and Go strings and raw strings. These languages get highlighting only, no
+checks yet:
+
+```rust
+let row = sqlx::query(r#"--sql
+    SELECT id, name FROM users WHERE id = $1
+"#);
+```
+
+```go
+rows, err := db.Query(`--sql
+    SELECT id, name FROM users WHERE id = $1`, id)
+```
+
+The `${...}` expressions of a template literal keep the colors of TypeScript. A Rust raw
+string is colored with up to three `#`.
+
+In TypeScript and JavaScript, the server also completes and hovers the SQL of the tagged
+templates that [`@sqlty/eslint-plugin`](eslint.md) checks, `` sql`...` `` by default: set
+`sqlty.typescript.targets` to the plugin's `targets`, and put the schema in a `sqlty.toml`:
+the extension starts in a folder that has one, so a TypeScript project without sqlty never
+looks for a server. ESLint reports their diagnostics. The bundled engine of Restricted Mode
+and VS Code for the Web reads Python only. Their colors stay those of the TypeScript server, since VS
+Code shows one source of semantic tokens per file; the marker above colors a template.
+
+!!! note "Semantic tokens override the grammar"
+    A language server that colors strings paints over the SQL. For Rust, set
+    `"rust-analyzer.semanticHighlighting.strings.enable": false`. gopls sends no semantic
+    tokens unless `ui.semanticTokens` is on.
+
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
+newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
+CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
+semantic tokens, since VS Code shows one provider per file.
 
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
@@ -314,14 +392,16 @@ fix belongs to the migration or the code, depending on which ships first.
 | `sqlty.interpreter` | `[]` | The interpreter whose `sqlty` runs; empty is the one selected in the Python extension |
 | `sqlty.breaking.against` | empty | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `sqlty.breaking.direction` | `both` | `both`, `forward` or `backward` |
-| `sqlty.completion.enable` | `true` | Complete table and column names in query strings |
+| `sqlty.completion.enable` | `true` | Complete table, column and function names in query strings |
+| `sqlty.typescript.targets` | `[{"tag": "sql"}]` | The tagged templates of TypeScript and JavaScript files to complete and hover SQL in, as the `targets` of `@sqlty/eslint-plugin` |
 | `sqlty.trace.server` | `off` | Log the protocol messages in the **sqlty** output channel |
 
 ## Restricted Mode
 
 In Restricted Mode, the extension runs the engine it bundles, compiled to WebAssembly, as on
-[VS Code for the Web](#vs-code-for-the-web): diagnostics with their quick fixes, completion and
-hover in the query strings, with what the web leaves out. When you trust the folder,
+[VS Code for the Web](#vs-code-for-the-web): diagnostics with their quick fixes, completion,
+hover, signature help, go to definition and SQL highlighting in the query strings, with what the
+web leaves out. When you trust the folder,
 `sqlty server` takes over, without a reload.
 
 !!! warning "The server waits for trust"
@@ -335,7 +415,8 @@ hover in the query strings, with what the web leaves out. When you trust the fol
 On [vscode.dev](https://vscode.dev) and [github.dev](https://github.dev), the browser runs
 no processes, so there is no `sqlty server`. The extension runs the engine itself, compiled
 to WebAssembly, as the [playground](../playground.md) does: diagnostics with their quick
-fixes, completion and hover in the query strings, and SQL highlighting.
+fixes, completion, hover, signature help and go to definition in the query strings, and SQL
+highlighting. Both answer as `sqlty server` does, from the same code.
 
 [Open the examples on github.dev](https://github.dev/jirikuncar/sqlty/blob/main/examples/07_joins/queries.py)
 to try it: install the recommended **SQLTy** extension when VS Code offers it, then open a

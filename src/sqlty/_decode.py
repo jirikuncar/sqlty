@@ -3,7 +3,7 @@ r"""The ``sqlty`` codec's decoder, without registering the codec.
 ``decode`` turns source bytes into text with ``--sql`` strings wrapped as
 ``SQL[T](...)``, as ``sqlty rewrite`` does, and adds the imports they need:
 
-    >>> from sqlty._decode import decode
+    >>> from sqlty.magic import decode
     >>> decode(b'q = "--sql\\nSELECT 1::INTEGER"')[0]
     'from sqlty import SQL; q = SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER")'
 
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import codecs
 import encodings
+import logging
 import re
 from collections.abc import Buffer
 from functools import cache
@@ -35,23 +36,27 @@ _utf_8_codec = encodings.search_function("utf8")
 assert _utf_8_codec is not None, "UTF-8 codec not found"
 utf_8_codec: codecs.CodecInfo = _utf_8_codec
 
-# PEP 263 declaration of this codec on the first or second line.
 _CODING = re.compile(r"\A((?:[^\n]*\n)?[ \t\f]*#[^\n]*?coding[:=][ \t]*)sqlty\b")
 
 
 @cache
 def _import_style() -> str | None:
     try:
-        from sqlty._config import load_config
+        from pathlib import Path
 
-        config, _ = load_config()
-        return config.get("import_style")
+        from sqlty import _core
+
+        found = _core.find_config(Path.cwd().resolve())
+        style = found[0].get("import-style") if found else None
+        return style if isinstance(style, str) else None
+    except _core.ConfigSyntaxError as e:
+        logging.getLogger(__name__).warning("Failed to parse %s", e)
+        return None
     except Exception:
         return None
 
 
 def decode(b: Buffer, errors: str = "strict") -> tuple[str, int]:
-    """Decode UTF-8 ``b``, wrapping ``--sql`` strings; returns ``(text, length)``."""
     source, length = utf_8_codec.decode(b, errors)
     try:
         from sqlty.core import Settings, rewrite_source

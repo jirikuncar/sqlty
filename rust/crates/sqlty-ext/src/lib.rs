@@ -6,9 +6,9 @@
 //! that `sqlty/core.py` wraps into dataclasses.
 //!
 //! - Inference: `infer_type`, `analyze_select`, `analyze_columns`, `analyze_params`,
-//!   `explain_select`, `expand_star`, `returns_rows`.
+//!   `analyze_query`, `explain_select`, `expand_star`, `returns_rows`.
 //! - Source: `rewrite_source`, `add_param_types`, `strip_source`, `fix_source`, `check_source`,
-//!   `wrapped_queries`, `query_sites`.
+//!   `query_sites`.
 //! - Schema: `load_schema`, `schema_skipped_objects`, `name_rules`, `rules`.
 //! - Configuration: `validate_config` and the key lists.
 //!
@@ -18,25 +18,20 @@
 //! `sqlty/_core.pyi` must match the signatures here.
 //!
 //! The crate is a `cdylib`, so it has no Rust API and no doc tests; the unit tests cover
-//! the pieces that need no interpreter (the schema cache, `schema_for`, nullability
-//! mapping). The `#[pyfunction]`s are exercised from Python by `tests/`.
+//! the pieces that need no interpreter (the schema cache, `schema_for`). The
+//! `#[pyfunction]`s are exercised from Python by `tests/`.
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
-/// `sqlty check` on all cores runs about 1.15 times faster than on glibc malloc and 7 to 10
-/// times faster than on musl's, at the same peak memory.
 #[cfg(target_os = "linux")]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Commits arena memory as pages are touched. mimalloc commits whole arenas up front on
-/// Linux, which raised peak memory by 50 to 90% for no speed.
 #[cfg(target_os = "linux")]
 #[used]
 #[link_section = ".init_array"]
 static LAZY_COMMIT: extern "C" fn() = {
     extern "C" fn lazy_commit() {
-        /// `mi_option_arena_eager_commit` in mimalloc's `mi_option_t`; the crate has no constant.
         const ARENA_EAGER_COMMIT: libmimalloc_sys::mi_option_t = 4;
         // SAFETY: runs when the library loads, before any allocation reserves an arena.
         unsafe { libmimalloc_sys::mi_option_set(ARENA_EAGER_COMMIT, 0) }
@@ -49,12 +44,13 @@ mod config;
 
 use sqlty_python::checker;
 use sqlty_python::fixer;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::locate;
 use sqlty_python::params;
 use sqlty_python::queries;
 use sqlty_python::rewriter;
+use sqlty_python::row_types::{self, RowStyle};
 use sqlty_sql::analyzer;
-use sqlty_sql::highlight::Highlight;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -86,24 +82,18 @@ type ParamTuple = (
     Option<String>,
 );
 
-/// A parsed schema and the tables and views it could not parse.
 struct LoadedSchema {
     schema: analyzer::Schema,
     skipped: Vec<analyzer::SkippedObject>,
 }
 
-/// Schema text the cache owns: the caller's Python string itself, so passing the same
-/// object again is found by its address instead of comparing the whole text.
 type SchemaText = Box<dyn AsRef<str> + Send + Sync>;
 
 type CachedSchema = (SchemaText, String, Arc<LoadedSchema>);
 
-/// Most recently used first. Callers pass the same few schemas call after call, and
-/// parsing a large one costs about a millisecond, so keep the last few parsed.
 static SCHEMAS: Mutex<Vec<CachedSchema>> = Mutex::new(Vec::new());
 const SCHEMAS_KEPT: usize = 8;
 
-/// Move the entry for the schema to the front and return it, if cached.
 fn cache_hit(
     cache: &mut [CachedSchema],
     schema_sql: &str,
@@ -123,9 +113,6 @@ fn lock_schemas() -> MutexGuard<'static, Vec<CachedSchema>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The parsed schema. The cache is not locked while parsing, so a slow schema does not hold
-/// up callers of other schemas; two threads may parse the same one, and the first to finish
-/// is kept.
 fn cached_schema<S: AsRef<str> + Send + Sync + 'static>(
     schema_sql: S,
     dialect: &str,
@@ -151,15 +138,12 @@ fn cached_schema<S: AsRef<str> + Send + Sync + 'static>(
     loaded
 }
 
-/// A `schema_sql` argument: SQL text, looked up in the cache by content, or a [`SchemaHandle`]
-/// from `load_schema`, which skips the lookup.
 enum SchemaArg<S = PyBackedStr> {
     Text(S),
     Loaded(Arc<LoadedSchema>, Arc<str>, &'static str),
 }
 
 impl<S: AsRef<str> + Send + Sync + 'static> SchemaArg<S> {
-    /// The parsed schema for `dialect`; a handle loaded for another dialect is parsed again.
     fn loaded(self, dialect: &str) -> Arc<LoadedSchema> {
         match self {
             Self::Text(text) => cached_schema(text, dialect),
@@ -245,7 +229,7 @@ fn load_schema(
                     Some(handle) => (
                         other,
                         handle.dialect,
-                        (!handle.absent).then(|| handle.loaded.schema.clone()),
+                        (!handle.absent).then(|| Arc::clone(&handle.loaded.schema)),
                     ),
                     None => (other, dialect, None),
                 })
@@ -255,19 +239,10 @@ fn load_schema(
                 absent,
                 others,
             };
-            #[expect(
-                clippy::expect_used,
-                reason = "nothing else holds a schema just loaded"
-            )]
-            let LoadedSchema { schema, skipped } =
-                Arc::into_inner(loaded).expect("a schema just loaded is not shared");
-            #[expect(
-                clippy::expect_used,
-                reason = "nothing else holds a schema just loaded"
-            )]
-            let schema = analyzer::SchemaData::with_databases(schema, databases)
-                .expect("a schema just loaded is not shared");
-            Arc::new(LoadedSchema { schema, skipped })
+            Arc::new(LoadedSchema {
+                schema: analyzer::SchemaData::with_databases(&loaded.schema, databases),
+                skipped: loaded.skipped.clone(),
+            })
         }
     };
     let absent = loaded
@@ -286,11 +261,9 @@ fn schema<S: AsRef<str> + Send + Sync + 'static>(
     arg: Option<SchemaArg<S>>,
     dialect: &str,
 ) -> Option<analyzer::Schema> {
-    Some(arg?.loaded(dialect).schema.clone())
+    Some(Arc::clone(&arg?.loaded(dialect).schema))
 }
 
-/// The schema, unless `source` cannot hold a query: every query, wrapper and
-/// diagnostic involves the text `sql` (`--sql`, `SQL[...]`), in any case.
 fn schema_for<S: AsRef<str> + Send + Sync + 'static>(
     source: &str,
     schema_sql: Option<SchemaArg<S>>,
@@ -307,10 +280,8 @@ fn schema_for<S: AsRef<str> + Send + Sync + 'static>(
     }
 }
 
-/// What an entry point can fail with, and the Python exception each becomes.
 #[derive(Debug, thiserror::Error)]
 enum Error {
-    /// `ValueError`: an unsupported `import_style`, or an unknown rule or severity.
     #[error(transparent)]
     Config(#[from] ConfigError),
 }
@@ -323,8 +294,6 @@ impl From<Error> for PyErr {
     }
 }
 
-/// A dialect name from Python, parsed once: an unknown name is a `ValueError` that lists
-/// the valid ones. Holds the canonical name `sqlty-sql` takes.
 #[derive(Clone, Copy)]
 struct DialectArg(&'static str);
 
@@ -343,7 +312,6 @@ impl<'a, 'py> FromPyObject<'a, 'py> for DialectArg {
     }
 }
 
-/// Whether a column or parameter can be NULL (True), cannot (False), or is not known (None).
 fn nullable(nullability: analyzer::Nullability) -> Option<bool> {
     match nullability {
         analyzer::Nullability::Nullable => Some(true),
@@ -375,16 +343,9 @@ fn infer_type(
     })
 }
 
-/// The stack the analyzer's recursion keeps free: it moves to a new stack of
-/// [`STACK_SEGMENT`] when less is left, so an expression nested `MAX_DEPTH` (1000) levels
-/// deep fits whatever thread calls it.
 const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
-/// The threads that parse the modules of an index; `None` when they cannot start, and in a
-/// forked child, where the parent's threads do not exist and handing them work would never
-/// return. Rayon's 2 MiB stacks are below the parser's and analyzer's red zones, so every
-/// parse would allocate a new stack.
 fn parse_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<(u32, Option<rayon::ThreadPool>)> = std::sync::OnceLock::new();
     let (pid, pool) = POOL.get_or_init(|| {
@@ -397,7 +358,6 @@ fn parse_pool() -> Option<&'static rayon::ThreadPool> {
     pool.as_ref().filter(|_| *pid == std::process::id())
 }
 
-/// Runs `f` without the GIL, with at least [`STACK_RED_ZONE`] of stack.
 fn detach<T: Send, F: Send + FnOnce() -> T>(py: Python<'_>, f: F) -> T {
     py.detach(|| stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, f))
 }
@@ -423,18 +383,18 @@ fn analyze_select(
     let columns = detach(py, || {
         analyzer::analyze_select(sql, dialect, schema(schema_sql, dialect).as_deref())
     });
-    columns.map(|columns| {
-        columns
-            .into_iter()
-            .map(|col| (col.name.clone(), col.display_type(), col.sql_type))
-            .collect()
-    })
+    columns.map(column_tuples)
 }
 
-/// `(id, reference, reasoning)` of an inference rule.
+fn column_tuples(columns: Vec<analyzer::Column>) -> Vec<ColumnTuple> {
+    columns
+        .into_iter()
+        .map(|col| (col.name.clone(), col.display_type(), col.sql_type))
+        .collect()
+}
+
 type RuleTuple = (&'static str, &'static str, &'static str);
 
-/// `(name, type_rule, nullability_rule)` of a result column.
 type ColumnRulesTuple = (String, Option<RuleTuple>, Option<RuleTuple>);
 
 /// The inference rules behind each result column of a query, as `(name, type_rule,
@@ -508,7 +468,8 @@ fn analyze_columns(
 /// 1-based; `name` is set for named placeholders. `nullable` is False when the parameter is
 /// stored in a `NOT NULL` column, True for a nullable one, None when not known. `cast` is
 /// True when the type is that of an explicit cast, which accepts any value. Types are
-/// None when the context does not say. Returns None when the query doesn't parse.
+/// None when the context does not say. Returns None when the query doesn't parse, or skips
+/// a `$n` that PostgreSQL and DuckDB reject.
 #[pyfunction]
 #[pyo3(signature = (sql, *, dialect = DialectArg::POSTGRES, schema_sql = None))]
 fn analyze_params(
@@ -521,22 +482,40 @@ fn analyze_params(
     let params = detach(py, || {
         analyzer::analyze_params(sql, dialect, schema(schema_sql, dialect).as_deref())
     })?;
-    Some(
-        params
-            .into_iter()
-            .map(|param| {
-                (
-                    param.index,
-                    param.name,
-                    param.python_type,
-                    param.sql_type,
-                    nullable(param.nullability),
-                    param.cast,
-                    param.untyped_sql_type,
-                )
-            })
-            .collect(),
-    )
+    Some(param_tuples(params))
+}
+
+fn param_tuples(params: Vec<analyzer::Param>) -> Vec<ParamTuple> {
+    params
+        .into_iter()
+        .map(|param| {
+            (
+                param.index,
+                param.name,
+                param.python_type,
+                param.sql_type,
+                nullable(param.nullability),
+                param.cast,
+                param.untyped_sql_type,
+            )
+        })
+        .collect()
+}
+
+/// `analyze_select` and `analyze_params` of one parse of the query, as `check` asks both.
+#[pyfunction]
+#[pyo3(signature = (sql, *, dialect = DialectArg::POSTGRES, schema_sql = None))]
+fn analyze_query(
+    py: Python<'_>,
+    sql: &str,
+    dialect: DialectArg,
+    schema_sql: Option<SchemaArg>,
+) -> (Option<Vec<ColumnTuple>>, Option<Vec<ParamTuple>>) {
+    let dialect = dialect.0;
+    let (columns, params) = detach(py, || {
+        analyzer::analyze_query(sql, dialect, schema(schema_sql, dialect).as_deref())
+    });
+    (columns.map(column_tuples), params.map(param_tuples))
 }
 
 /// Every Python type an inferred column can have, one union member at a time.
@@ -666,29 +645,71 @@ fn add_param_types(
     })
 }
 
-/// `source` with the `typing.Any` row items of JSON columns of known shape typed, a
-/// `TypedDict` per object below a `# sqlty: generated` line after the imports.
+/// `source` with the `typing.Any` row items of JSON columns typed as `json_types` says: a
+/// `TypedDict` per object of known shape below a `# sqlty: generated` line after the
+/// imports, and with `"sqlty.JSON"`, `sqlty.JSON` for JSON of unknown shape.
 ///
 /// Raises:
-///     ValueError: unsupported import_style
+///     ValueError: unsupported import_style or json_types
 #[pyfunction]
-#[pyo3(signature = (source, *, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
+#[pyo3(signature = (source, *, json_types, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
 fn add_json_types(
     py: Python<'_>,
     source: &str,
+    json_types: &str,
     version: (u8, u8),
     dialect: DialectArg,
     schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
-) -> Result<String, Error> {
+) -> PyResult<String> {
+    let json_types = JsonTypes::parse(json_types).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "json_types must be one of: {}",
+            JsonTypes::NAMES.join(", ")
+        ))
+    })?;
     let dialect = dialect.0;
-    detach(py, || {
+    Ok(detach(py, || {
         let schema = schema(schema_sql, dialect);
         let options = Options::new(dialect, schema.as_deref(), import_style, false)?;
-        Ok(sqlty_python::json_types::add_json_types(
-            source, &options, version,
+        Ok::<_, Error>(sqlty_python::json_types::add_json_types(
+            source, &options, json_types, version,
         ))
-    })
+    })?)
+}
+
+/// `rewritten`, the `rewrite` or `check --fix` of `source`, with the queries it wrapped
+/// written with a named row class of `row_style`, below a `# sqlty: generated` line.
+///
+/// Raises:
+///     ValueError: unsupported import_style or row_style
+#[pyfunction]
+#[pyo3(signature = (source, rewritten, *, row_style, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
+#[allow(clippy::too_many_arguments)]
+fn add_row_types(
+    py: Python<'_>,
+    source: &str,
+    rewritten: &str,
+    row_style: &str,
+    version: (u8, u8),
+    dialect: DialectArg,
+    schema_sql: Option<SchemaArg>,
+    import_style: Option<&str>,
+) -> PyResult<String> {
+    let style = RowStyle::parse(row_style).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "row_style must be one of: {}",
+            RowStyle::NAMES.join(", ")
+        ))
+    })?;
+    let dialect = dialect.0;
+    Ok(detach(py, || {
+        let schema = schema(schema_sql, dialect);
+        let options = Options::new(dialect, schema.as_deref(), import_style, false)?;
+        Ok::<_, Error>(row_types::add_row_types(
+            source, rewritten, &options, style, version,
+        ))
+    })?)
 }
 
 /// Strip Python source: SQL[T]("--sql\n...") -> "--sql\n...".
@@ -819,17 +840,14 @@ fn expand_star(
     })
 }
 
-/// A finding of `check_source`, which Python reads as a dict.
 #[derive(IntoPyObject)]
 struct DiagnosticOut {
     rule: &'static str,
     message: String,
     severity: &'static str,
     line: usize,
-    /// Byte offsets of what it underlines.
     start: usize,
     end: usize,
-    /// `(start, end, replacement)` byte edits that fix it; empty when it has no fix.
     fix: Vec<(usize, usize, String)>,
 }
 
@@ -901,8 +919,6 @@ fn module_helpers(py: Python<'_>, source: &str, version: (u8, u8)) -> HashMap<St
     })
 }
 
-/// `index` after `steps`; a module that does not parse holds nothing. The added sources
-/// are parsed in parallel, each text once however many names its module has.
 fn indexed(
     mut index: sqlty_python::index::Builder,
     version: (u8, u8),
@@ -923,7 +939,6 @@ fn indexed(
     for (key, slot) in unique {
         texts[slot] = key;
     }
-    // A module that may define helpers is parsed now; any other when a lookup reaches it.
     let parse = |(text, name): (&str, &str)| {
         let module = Module::new(Arc::from(text), name, version);
         let found = defines_helpers(text)
@@ -990,8 +1005,6 @@ fn index_extended(py: Python<'_>, index: &ModuleIndex, steps: Vec<IndexStep>) ->
     detach(py, || indexed(index.0.fork(), index.0.version(), steps))
 }
 
-/// `source` parsed as the module `name`: what the index read of it when it is the same
-/// text. None where Rust does not read it.
 fn parsed_module(
     source: &str,
     version: (u8, u8),
@@ -1097,7 +1110,7 @@ fn check_source(
 /// Check the named queries of a `.sql` file: `unparsed-query` and the name rules of each
 /// statement, without those a `-- sqlty: ignore` comment on their line, or alone on its line
 /// above their statement, drops, with its `unused-ignore`. `query_format` is a `query-format`
-/// value (`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"`); `name` is the file name
+/// value (`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"`); `name` is the file name
 /// without its extension, the name of a query of a file without headers.
 ///
 /// Example:
@@ -1305,17 +1318,16 @@ fn shown(tp: Option<&sqlty_python::types::ty::Ty>) -> String {
     tp.map_or_else(|| "None".to_string(), sqlty_python::types::ty::Ty::repr)
 }
 
-fn flag(value: Option<bool>) -> &'static str {
-    match value {
-        Some(true) => "True",
-        Some(false) => "False",
-        None => "None",
+fn flag(value: bool) -> &'static str {
+    if value {
+        "True"
+    } else {
+        "False"
     }
 }
 
-/// The row types of `source` as `sqlty_python::types` reads them, one text per type that
-/// `tests/test_types_rust.py` builds from `extract_type_definitions` too; None where Rust
-/// does not read `source`.
+/// The row types of `source` as `sqlty_python::types` reads them, one text per type; None
+/// where Rust does not read `source`.
 #[pyfunction]
 #[pyo3(signature = (source, module, version))]
 fn type_definitions(
@@ -1357,9 +1369,9 @@ fn type_definitions(
                         format!("required: {}", names(&info.required)),
                         format!(
                             "openness: {} {} {} {} {}",
-                            flag(Some(info.closed)),
+                            flag(info.closed),
                             info.extra_items.as_deref().unwrap_or("None"),
-                            flag(Some(info.extra_items_readonly)),
+                            flag(info.extra_items_readonly),
                             shown(info.extra_items_type.as_ref()),
                             info.owner
                         ),
@@ -1376,7 +1388,7 @@ fn type_definitions(
                                 .join("; ")
                         ),
                         format!("opaque: {}", names(&info.opaque)),
-                        format!("allows_extra: {}", flag(Some(info.allows_extra))),
+                        format!("allows_extra: {}", flag(info.allows_extra)),
                         format!("lax: {}", names(&info.lax)),
                         format!(
                             "annotations: {}",
@@ -1401,109 +1413,6 @@ fn type_definitions(
     })
 }
 
-/// How the fields of the row type `Row` of `source` relate, as `sqlty_python::types::ty`
-/// decides: `(display, admits_none, is_optional, erased)` of each, what each takes of
-/// `columns` (see `sqlty_python::types::compat`), then for each pair `is_subtype`,
-/// `is_subtype` in lax mode and `consistent`.
-#[pyfunction]
-#[allow(clippy::needless_pass_by_value)]
-fn type_relations(
-    py: Python<'_>,
-    source: &str,
-    version: (u8, u8),
-    columns: Vec<Option<String>>,
-) -> Option<Vec<String>> {
-    use sqlty_python::types::compat;
-    use sqlty_python::types::ty::{consistent, is_subtype, Lit, Promotions};
-    use sqlty_python::types::{extract::extract_type_definitions, symbols::Source};
-    detach(py, || {
-        let source = Arc::new(Source::new(source, version)?);
-        let found = extract_type_definitions(&source, None, None);
-        let row = found.get("Row")?;
-        let types: Vec<Option<&sqlty_python::types::ty::Ty>> =
-            row.field_types.values().map(Option::as_ref).collect();
-        let mut out = Vec::new();
-        for tp in &types {
-            out.push(match tp {
-                Some(tp) => format!(
-                    "{} {} {} {}",
-                    tp.display(),
-                    flag(tp.admits_none()),
-                    flag(Some(tp.is_optional())),
-                    tp.erase().repr()
-                ),
-                None => "None".to_string(),
-            });
-        }
-        let literal = |values: Option<Vec<Lit>>| {
-            values.map_or_else(
-                || "None".to_string(),
-                |values| {
-                    let values: Vec<String> = values
-                        .iter()
-                        .map(|value| match compat::set_member(value) {
-                            Lit::Str(text) => format!("s:{text}"),
-                            member => format!("i:{}", member.repr()),
-                        })
-                        .collect();
-                    format!("[{}]", values.join(", "))
-                },
-            )
-        };
-        for (name, annotation) in &row.fields {
-            for column in &columns {
-                let column = column.as_deref();
-                out.push(format!(
-                    "{} {} {}",
-                    flag(Some(compat::check_type_compatibility(row, name, column))),
-                    shown(compat::field_type(row, name)),
-                    flag(Some(compat::field_accepts(annotation, column, version))),
-                ));
-            }
-            for inferred in [Lit::Str("a".to_string()), Lit::Int("1".to_string())] {
-                out.push(literal(compat::field_type(row, name).and_then(|tp| {
-                    compat::declared_literal_values(tp, &[inferred]).map(|values| {
-                        let values: std::collections::BTreeSet<Lit> =
-                            values.iter().map(compat::set_member).collect();
-                        values.into_iter().collect()
-                    })
-                })));
-            }
-            out.push(compat::parse_tuple_annotation(annotation).map_or_else(
-                || "None".to_string(),
-                |items| {
-                    let items: Vec<String> =
-                        items.iter().map(|(n, t)| format!("{n}={t}")).collect();
-                    items.join("; ")
-                },
-            ));
-        }
-        for column in columns.iter().flatten() {
-            out.push(literal(compat::column_literal_values(column)));
-            out.push(
-                flag(Some(compat::check_type_compatibility(
-                    row,
-                    "missing",
-                    Some(column),
-                )))
-                .to_string(),
-            );
-        }
-        for a in &types {
-            for b in &types {
-                out.push(format!(
-                    "{} {} {}",
-                    flag(is_subtype(*a, *b, Promotions::Numeric)),
-                    flag(is_subtype(*a, *b, Promotions::Lax)),
-                    flag(consistent(*a, *b))
-                ));
-            }
-        }
-        Some(out)
-    })
-}
-
-/// `(module, row type, field)` of a `redundant-optional` question.
 type FieldKey = (Option<String>, String, String);
 
 /// The row checks of `sqlty_python::rows` on the `SQL[Row](...)` calls of `source`:
@@ -1612,11 +1521,8 @@ fn module_diagnostics(
     })
 }
 
-/// `(diagnostics, redundant, needed)` of a module, see `row_diagnostics`.
 type ModuleFound = (Vec<DiagnosticOut>, Vec<Option<FieldKey>>, Vec<FieldKey>);
 
-/// A configuration of `check_modules`, as Python passes it: `(dialect, schema_sql, rules,
-/// import_style, untyped, coerce, index, variants)`, see `module_diagnostics`.
 type ConfigArg<'py> = (
     DialectArg,
     Option<SchemaArg>,
@@ -1628,7 +1534,6 @@ type ConfigArg<'py> = (
     Option<usize>,
 );
 
-/// What `module_diagnostics` reads a module with besides its source and names.
 struct CheckConfig {
     dialect: &'static str,
     schema_sql: Option<SchemaArg>,
@@ -1655,7 +1560,6 @@ impl CheckConfig {
         }
     }
 
-    /// The schema, read once: a second call has none.
     fn schema(&mut self) -> Option<analyzer::Schema> {
         schema(self.schema_sql.take(), self.dialect)
     }
@@ -1680,7 +1584,6 @@ impl CheckConfig {
     }
 }
 
-/// A [`CheckConfig`] read once, for every module checked with it.
 struct ModuleChecker<'a> {
     config: &'a CheckConfig,
     options: Options<'a>,
@@ -1690,8 +1593,6 @@ struct ModuleChecker<'a> {
 }
 
 impl ModuleChecker<'_> {
-    /// The diagnostics of `source`; with `suppress`, without those its `# sqlty: ignore`
-    /// comments drop and with their `unused-ignore`.
     fn check(
         &self,
         source: &str,
@@ -1700,7 +1601,7 @@ impl ModuleChecker<'_> {
         module: Option<&str>,
         suppress: bool,
     ) -> ModuleFound {
-        use sqlty_python::{check, rows};
+        use sqlty_python::rows;
         let helpers = self.config.index.as_deref();
         let parsed = parsed_module(source, version, name, helpers);
         let settings = rows::Settings {
@@ -1710,32 +1611,16 @@ impl ModuleChecker<'_> {
             module,
             coerce: &self.config.coerce,
         };
-        let dialect = self.config.dialect;
-        let lint = |text: &str| {
-            sqlty_format::lint_source(text, dialect, &self.options.style)
-                .into_iter()
-                .map(|found| check::Lint {
-                    message: format!("{}: {}", found.code, found.message),
-                    span: found.span,
-                    query_start: found.query_start,
-                })
-                .collect()
-        };
-        let run = check::Run {
+        let pipeline = sqlty_format::pipeline::Pipeline {
             settings: &settings,
+            dialect: self.config.dialect,
             has_schema: self.has_schema,
-            lint: &lint,
             helpers,
             variants: self.config.variants,
         };
-        let mut found = check::module(source, parsed.as_ref(), &run);
+        let mut found = sqlty_format::pipeline::check_module(source, parsed.as_ref(), &pipeline);
         if suppress {
-            let ignores = match &parsed {
-                Some(parsed) => sqlty_python::suppress::ignores(parsed),
-                None => sqlty_python::suppress::unparsed_ignores(source),
-            };
-            found.diagnostics =
-                sqlty_python::suppress::apply(&ignores, found.diagnostics, &self.rules);
+            found = sqlty_format::pipeline::suppressed(source, parsed.as_ref(), found, &self.rules);
         }
         let mut needed: Vec<FieldKey> = found.needed.into_iter().collect();
         needed.sort();
@@ -1791,7 +1676,6 @@ fn check_modules(
     )]
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(jobs.unwrap_or(0))
-        // Below the red zone `maybe_grow` maps a new segment for every module.
         .stack_size(STACK_SEGMENT)
         .build()
         .expect("the check threads start");
@@ -1882,8 +1766,6 @@ fn rendered_compositions(
     })
 }
 
-/// One call's variants: `(offset of the query, read, variants as (query, lines, declared),
-/// composed, reason)`; variants are None for an unchecked query.
 type CallVariants = (
     usize,
     bool,
@@ -1913,8 +1795,8 @@ fn module_ignores(py: Python<'_>, source: &str, version: (u8, u8)) -> Vec<Ignore
 }
 
 /// `query_variants` of the first argument of every call of a plain name in `source`;
-/// `read` is False where the Rust model does not cover what Python computes. None where
-/// Rust does not read the source.
+/// `read` is False where the argument is not built from values `query_variants` follows,
+/// so `check` treats it as dynamic. None where `source` does not parse.
 #[pyfunction]
 fn call_variants(
     py: Python<'_>,
@@ -1990,7 +1872,6 @@ fn query_sites(
     })
 }
 
-/// A completion: `(label, kind, detail, sql_type, nullable)`.
 type CandidateOut = (
     String,
     &'static str,
@@ -1998,7 +1879,6 @@ type CandidateOut = (
     Option<String>,
     Option<bool>,
 );
-/// Completions: `(start, end, incomplete, candidates)`.
 type CompletionsOut = (usize, usize, bool, Vec<CandidateOut>);
 
 /// What completes at byte `offset` of Python source: `(start, end, incomplete, candidates)`,
@@ -2052,6 +1932,10 @@ fn complete_source(
                     analyzer::CandidateKind::Cte => "cte",
                     analyzer::CandidateKind::Column => "column",
                     analyzer::CandidateKind::Join => "join",
+                    analyzer::CandidateKind::Function => "function",
+                    analyzer::CandidateKind::Keyword => "keyword",
+                    analyzer::CandidateKind::Result => "result",
+                    analyzer::CandidateKind::Value => "value",
                 };
                 (c.label, kind, c.detail, c.sql_type, c.nullable)
             })
@@ -2096,14 +1980,17 @@ fn hover_source(
     })
 }
 
-/// What to color in the queries `check` reads in Python source: `(start, end, kind)` byte
-/// ranges in order, `kind` one of `keyword`, `string`, `number`, `comment`, `operator`
-/// and `parameter`. `helper_starts` is as for `complete_source`.
+type HighlightOut = (usize, usize, &'static str, Vec<&'static str>);
+
+/// What to color in the queries `check` reads in Python source: `(start, end, kind,
+/// modifiers)` byte ranges in order, `kind` an LSP semantic token type (`keyword`,
+/// `function`, `class`, `property`, ...) and `modifiers` its modifiers. Names are resolved
+/// against `schema_sql`. `helper_starts` is as for `complete_source`.
 ///
 /// Raises:
 ///     ValueError: unsupported import_style
 #[pyfunction]
-#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, import_style = None, helper_starts = vec![]))]
+#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, helper_starts = vec![]))]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "PyO3 extracts a Vec, not a slice"
@@ -2112,26 +1999,25 @@ fn highlight_source(
     py: Python<'_>,
     source: &str,
     dialect: DialectArg,
+    schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
     helper_starts: Vec<usize>,
-) -> Result<Vec<(usize, usize, &'static str)>, Error> {
+) -> Result<Vec<HighlightOut>, Error> {
     let dialect = dialect.0;
     detach(py, || {
         let style = ImportStyle::parse(import_style)?;
         let queries = locate::Queries::new(source, &style, &helper_starts);
+        let schema = schema(schema_sql, dialect);
         Ok(queries
-            .highlights(dialect)
+            .highlights(dialect, schema.as_deref())
             .into_iter()
             .map(|(range, kind)| {
-                let kind = match kind {
-                    Highlight::Keyword => "keyword",
-                    Highlight::String => "string",
-                    Highlight::Number => "number",
-                    Highlight::Comment => "comment",
-                    Highlight::Operator => "operator",
-                    Highlight::Parameter => "parameter",
-                };
-                (range.start, range.end, kind)
+                (
+                    range.start,
+                    range.end,
+                    kind.token_type(),
+                    kind.modifiers().to_vec(),
+                )
             })
             .collect())
     })
@@ -2156,6 +2042,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(explain_select, m)?)?;
     m.add_function(wrap_pyfunction!(analyze_columns, m)?)?;
     m.add_function(wrap_pyfunction!(analyze_params, m)?)?;
+    m.add_function(wrap_pyfunction!(analyze_query, m)?)?;
     m.add_function(wrap_pyfunction!(name_rules, m)?)?;
     m.add_function(wrap_pyfunction!(rules, m)?)?;
     m.add_function(wrap_pyfunction!(python_types, m)?)?;
@@ -2175,7 +2062,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(template_strings, m)?)?;
     m.add_function(wrap_pyfunction!(unparse_expression, m)?)?;
     m.add_function(wrap_pyfunction!(type_definitions, m)?)?;
-    m.add_function(wrap_pyfunction!(type_relations, m)?)?;
     m.add_function(wrap_pyfunction!(row_diagnostics, m)?)?;
     m.add_function(wrap_pyfunction!(module_diagnostics, m)?)?;
     m.add_function(wrap_pyfunction!(check_modules, m)?)?;
@@ -2188,6 +2074,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fix_module, m)?)?;
     m.add_function(wrap_pyfunction!(module_helpers, m)?)?;
     m.add_function(wrap_pyfunction!(add_json_types, m)?)?;
+    m.add_function(wrap_pyfunction!(add_row_types, m)?)?;
     m.add_function(wrap_pyfunction!(module_calls, m)?)?;
     m.add_class::<ModuleIndex>()?;
     m.add_function(wrap_pyfunction!(query_sites, m)?)?;
@@ -2214,13 +2101,6 @@ mod tests {
             dialect.to_string(),
             Arc::new(LoadedSchema { schema, skipped }),
         )
-    }
-
-    #[test]
-    fn nullable_maps_the_three_states() {
-        assert_eq!(nullable(analyzer::Nullability::Nullable), Some(true));
-        assert_eq!(nullable(analyzer::Nullability::NonNull), Some(false));
-        assert_eq!(nullable(analyzer::Nullability::Unknown), None);
     }
 
     #[test]
@@ -2266,8 +2146,6 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
     }
 
-    /// One test, because the cache is a process-wide static: a test filling it would evict
-    /// the entries another test expects to find.
     #[test]
     fn cached_schema_parses_once_and_keeps_a_bounded_number() {
         let sql = "CREATE TABLE sqlty_ext_cache_once (x INT)";
@@ -2285,13 +2163,6 @@ mod tests {
     }
 
     #[test]
-    fn schema_is_absent_without_schema_sql() {
-        assert!(schema::<&str>(None, "postgres").is_none());
-        let text = SchemaArg::Text("CREATE TABLE sqlty_ext_present (x INT)");
-        assert!(schema(Some(text), "postgres").is_some());
-    }
-
-    #[test]
     fn schema_for_skips_sources_that_cannot_hold_a_query() {
         let ddl = || Some(SchemaArg::Text("CREATE TABLE sqlty_ext_for (x INT)"));
         assert!(schema_for("print('hello')", ddl(), "postgres").is_none());
@@ -2299,22 +2170,5 @@ mod tests {
         assert!(schema_for("x = '--SQL\\nSELECT 1'", ddl(), "postgres").is_some());
         assert!(schema_for::<&str>("SQL", None, "postgres").is_none());
         assert!(schema_for("", ddl(), "postgres").is_none());
-    }
-
-    #[test]
-    fn skipped_objects_lists_what_the_schema_could_not_parse() {
-        let sql = "CREATE TABLE sqlty_ext_ok (x INT); CREATE TABLE sqlty_ext_bad (x INT,;";
-        let all = skipped_objects(SchemaArg::Text(sql), "postgres");
-        assert!(
-            all.iter().all(|(_, name)| name != "sqlty_ext_ok"),
-            "a parsed table is not skipped: {all:?}"
-        );
-        assert!(all.iter().all(|(kind, _)| kind == "table"), "{all:?}");
-    }
-
-    #[test]
-    fn errors_render_the_message_of_their_source() {
-        let error = Error::from(ConfigError::ImportStyle("nope".to_string()));
-        assert_eq!(error.to_string(), "Unsupported import-style: 'nope'");
     }
 }

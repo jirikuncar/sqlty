@@ -2,7 +2,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "INTEGER",
@@ -17,7 +17,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "INTEGER",
@@ -32,7 +32,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "INTEGER",
@@ -47,7 +47,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "FLOAT",
@@ -62,7 +62,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "FLOAT",
@@ -77,7 +77,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "FLOAT",
@@ -92,7 +92,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "BOOLEAN",
@@ -107,7 +107,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "BOOL",
@@ -122,7 +122,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "BOOLEAN",
@@ -137,7 +137,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "VARCHAR",
@@ -152,7 +152,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "VARCHAR(255)",
@@ -167,7 +167,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "VARCHAR",
@@ -182,7 +182,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "BYTEA",
@@ -197,7 +197,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "BLOB",
@@ -212,7 +212,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "BLOB",
@@ -227,7 +227,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "NUMERIC(10, 2)",
@@ -242,7 +242,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "NUMERIC(10, 2)",
@@ -257,7 +257,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "NUMERIC(10, 2)",
@@ -272,7 +272,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "TIMESTAMP WITH TIME ZONE",
@@ -287,7 +287,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "DATETIME",
@@ -302,7 +302,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "DATETIME",
@@ -317,7 +317,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "DATE",
@@ -332,7 +332,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "DATE",
@@ -347,7 +347,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "DATE",
@@ -362,7 +362,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "TIME WITHOUT TIME ZONE",
@@ -377,7 +377,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "TIME",
@@ -392,7 +392,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "TIME",
@@ -407,7 +407,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "INTERVAL",
@@ -422,7 +422,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "DATETIME",
@@ -437,7 +437,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "DATETIME",
@@ -452,7 +452,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "postgres",
    "kind": "column",
    "sql": "UUID",
@@ -467,7 +467,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "mysql",
    "kind": "column",
    "sql": "CHAR(32)",
@@ -482,7 +482,7 @@
  {
   "row": {
    "source": "sqlmodel",
-   "version": "0.0.48",
+   "version": "0.0.50",
    "dialect": "sqlite",
    "kind": "column",
    "sql": "CHAR(32)",

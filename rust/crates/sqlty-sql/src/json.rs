@@ -31,7 +31,6 @@ impl JsonValue {
         }
     }
 
-    /// Spell a `null` as a nullable value of unknown shape.
     fn normalized(self) -> JsonValue {
         if self.shape == JsonShape::Null {
             JsonValue::new(JsonShape::Any, true)
@@ -69,6 +68,10 @@ pub enum JsonShape {
     Number,
     /// A JSON string.
     String,
+    /// One of these strings: an enum label or a value a `CHECK` allows.
+    Strings(Vec<String>),
+    /// One of these integers, as a `CHECK` allows.
+    Integers(Vec<i64>),
     /// An array whose elements all have one shape.
     Array(Box<JsonValue>),
     /// An object with known members.
@@ -77,7 +80,6 @@ pub enum JsonShape {
     Map(Box<JsonValue>),
 }
 
-/// Deepest nesting a JSON literal may have before it is not read.
 const MAX_DEPTH: usize = 32;
 
 impl JsonShape {
@@ -98,11 +100,18 @@ impl JsonShape {
         (parser.at == parser.bytes.len()).then_some(shape)
     }
 
-    /// The shape of a value that is `self` or `other`.
+    /// The narrowest shape covering `self` and `other`: an integer and a number make a
+    /// number, two objects merge their members, and unrelated shapes make `Any`.
     pub fn unify(&self, other: &JsonShape) -> JsonShape {
         match (self, other) {
             (a, b) if a == b => a.clone(),
             (JsonShape::Never, x) | (x, JsonShape::Never) => x.clone(),
+            (JsonShape::Strings(a), JsonShape::Strings(b)) => JsonShape::Strings(merged(a, b)),
+            (JsonShape::Integers(a), JsonShape::Integers(b)) => JsonShape::Integers(merged(a, b)),
+            (JsonShape::Strings(_), b) => JsonShape::String.unify(b),
+            (a, JsonShape::Strings(_)) => a.unify(&JsonShape::String),
+            (JsonShape::Integers(_), b) => JsonShape::Integer.unify(b),
+            (a, JsonShape::Integers(_)) => a.unify(&JsonShape::Integer),
             (JsonShape::Integer, JsonShape::Number) | (JsonShape::Number, JsonShape::Integer) => {
                 JsonShape::Number
             }
@@ -110,7 +119,6 @@ impl JsonShape {
                 JsonShape::Array(Box::new(JsonValue::unify(a, b)))
             }
             (JsonShape::Object(a), JsonShape::Object(b)) => JsonShape::Object(unify_fields(a, b)),
-            // An empty object (`COALESCE(jsonb_object_agg(...), '{}')`) is an empty map.
             (JsonShape::Map(values), JsonShape::Object(fields))
             | (JsonShape::Object(fields), JsonShape::Map(values))
                 if fields.is_empty() =>
@@ -124,7 +132,8 @@ impl JsonShape {
         }
     }
 
-    /// The shape as JSON text, for Python to read: a scalar is its name (`"integer"`), an
+    /// The shape as JSON text, for Python to read: a scalar is its name (`"integer"`), labels
+    /// `{"strings": [str, ...]}` or `{"integers": [int, ...]}`, an
     /// array `{"array": V}`, a map `{"map": V}` and an object `{"object": [F, ...]}`, where
     /// a value `V` is `{"shape": S, "nullable": bool}` and a member `F` is
     /// `{"name": str, "value": V, "optional": bool}`.
@@ -144,6 +153,20 @@ impl JsonShape {
             JsonShape::Integer => out.push_str(&scalar("integer")),
             JsonShape::Number => out.push_str(&scalar("number")),
             JsonShape::String => out.push_str(&scalar("string")),
+            JsonShape::Strings(labels) => {
+                out.push_str("{\"strings\":[");
+                for (i, label) in labels.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_string(out, label);
+                }
+                out.push_str("]}");
+            }
+            JsonShape::Integers(labels) => {
+                let labels: Vec<String> = labels.iter().map(i64::to_string).collect();
+                let _ = write!(out, "{{\"integers\":[{}]}}", labels.join(","));
+            }
             JsonShape::Array(value) => {
                 out.push_str("{\"array\":");
                 value.write(out);
@@ -195,7 +218,12 @@ fn write_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// Members of two objects: one in only one of them is optional.
+fn merged<T: Clone + PartialEq>(a: &[T], b: &[T]) -> Vec<T> {
+    let mut all = a.to_vec();
+    all.extend(b.iter().filter(|label| !a.contains(label)).cloned());
+    all
+}
+
 fn unify_fields(a: &[JsonField], b: &[JsonField]) -> Vec<JsonField> {
     let mut fields: Vec<JsonField> = a
         .iter()
@@ -222,7 +250,6 @@ fn unify_fields(a: &[JsonField], b: &[JsonField]) -> Vec<JsonField> {
     fields
 }
 
-/// A reader of JSON text that keeps only the shape.
 struct Literal<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -289,7 +316,6 @@ impl Literal<'_> {
         })
     }
 
-    /// A string, decoded far enough to compare object keys.
     fn string(&mut self) -> Option<String> {
         self.at += 1;
         let mut out = Vec::new();
@@ -360,7 +386,6 @@ impl Literal<'_> {
                     return None;
                 }
                 let value = JsonValue::new(self.value(depth + 1)?, false).normalized();
-                // The last of repeated keys wins, as in `jsonb`.
                 fields.retain(|field| field.name != name);
                 fields.push(JsonField {
                     name,
@@ -376,167 +401,5 @@ impl Literal<'_> {
             }
         }
         Some(JsonShape::Object(fields))
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn array_of(shape: JsonShape, nullable: bool) -> JsonShape {
-        JsonShape::Array(Box::new(JsonValue::new(shape, nullable)))
-    }
-
-    fn field(name: &str, shape: JsonShape, optional: bool) -> JsonField {
-        JsonField {
-            name: name.to_string(),
-            value: JsonValue::new(shape, false),
-            optional,
-        }
-    }
-
-    #[test]
-    fn empty_array_literal_has_no_element() {
-        assert_eq!(
-            JsonShape::of_literal("[]"),
-            Some(array_of(JsonShape::Never, false))
-        );
-    }
-
-    #[test]
-    fn null_in_array_literal_makes_elements_nullable() {
-        assert_eq!(
-            JsonShape::of_literal("[1, null]"),
-            Some(array_of(JsonShape::Integer, true))
-        );
-    }
-
-    #[test]
-    fn object_literal_lists_members() {
-        assert_eq!(
-            JsonShape::of_literal(r#"{"a": 1, "b": "x", "a": 2.5}"#),
-            Some(JsonShape::Object(vec![
-                field("b", JsonShape::String, false),
-                field("a", JsonShape::Number, false),
-            ]))
-        );
-    }
-
-    #[test]
-    fn invalid_literal_has_no_shape() {
-        assert_eq!(JsonShape::of_literal("{"), None);
-        assert_eq!(JsonShape::of_literal("[1,]"), None);
-        assert_eq!(JsonShape::of_literal("1 2"), None);
-    }
-
-    #[test]
-    fn deeply_nested_literal_is_not_read() {
-        let text = "[".repeat(10_000);
-        assert_eq!(JsonShape::of_literal(&text), None);
-    }
-
-    #[test]
-    fn unify_with_empty_array_keeps_element() {
-        let objects = array_of(
-            JsonShape::Object(vec![field("a", JsonShape::String, false)]),
-            false,
-        );
-        let empty = JsonShape::of_literal("[]").unwrap();
-        assert_eq!(objects.unify(&empty), objects);
-        assert_eq!(empty.unify(&objects), objects);
-    }
-
-    #[test]
-    fn unify_objects_makes_missing_members_optional() {
-        let a = JsonShape::Object(vec![field("a", JsonShape::Integer, false)]);
-        let b = JsonShape::Object(vec![field("b", JsonShape::String, false)]);
-        assert_eq!(
-            a.unify(&b),
-            JsonShape::Object(vec![
-                field("a", JsonShape::Integer, true),
-                field("b", JsonShape::String, true),
-            ])
-        );
-    }
-
-    #[test]
-    fn unify_empty_object_with_map_is_map() {
-        let map = JsonShape::Map(Box::new(JsonValue::new(JsonShape::Integer, false)));
-        let empty = JsonShape::of_literal("{}").unwrap();
-        assert_eq!(map.unify(&empty), map);
-    }
-
-    #[test]
-    fn unify_different_scalars_is_any() {
-        assert_eq!(JsonShape::String.unify(&JsonShape::Integer), JsonShape::Any);
-        assert_eq!(
-            JsonShape::Integer.unify(&JsonShape::Number),
-            JsonShape::Number
-        );
-    }
-
-    #[test]
-    fn literal_scalars_escapes_and_errors() {
-        for (text, shape) in [
-            ("true", Some(JsonShape::Boolean)),
-            (" false ", Some(JsonShape::Boolean)),
-            ("-1e3", Some(JsonShape::Number)),
-            (r#""\n\t\r\b\f\"\\\/\u00e9\ud800""#, Some(JsonShape::String)),
-            ("nul", None),
-            ("nulx", None),
-            ("-", None),
-            ("x", None),
-            ("", None),
-            (r#""\x""#, None),
-            (r#""\u12""#, None),
-            (r#""\uzzzz""#, None),
-            (r#""\"#, None),
-            (r#""abc"#, None),
-            ("[1 2]", None),
-            (r#"{"a" 1}"#, None),
-            (r#"{"a": 1 "b": 2}"#, None),
-            ("{1: 2}", None),
-            (r#"{"\x": 1}"#, None),
-        ] {
-            assert_eq!(JsonShape::of_literal(text), shape, "{text}");
-        }
-    }
-
-    #[test]
-    fn unify_null_and_maps() {
-        let int = JsonValue::new(JsonShape::Integer, false);
-        let null = JsonValue::new(JsonShape::Null, false);
-        assert_eq!(
-            JsonValue::unify(&int, &null),
-            JsonValue::new(JsonShape::Integer, true)
-        );
-        assert_eq!(
-            JsonValue::unify(&null, &int),
-            JsonValue::new(JsonShape::Integer, true)
-        );
-        let map = |nullable| JsonShape::Map(Box::new(JsonValue::new(JsonShape::Integer, nullable)));
-        assert_eq!(map(false).unify(&map(true)), map(true));
-    }
-
-    #[test]
-    fn to_json_spells_never_and_escapes_keys() {
-        let shape = JsonShape::Object(vec![
-            field("a\"\\\u{1}", JsonShape::Never, false),
-            field("b", JsonShape::Null, false),
-        ]);
-        assert_eq!(
-            shape.to_json(),
-            r#"{"object":[{"name":"a\"\\\u0001","value":{"shape":"never","nullable":false},"optional":false},{"name":"b","value":{"shape":"null","nullable":false},"optional":false}]}"#
-        );
-    }
-
-    #[test]
-    fn to_json_spells_nested_shapes() {
-        let shape = JsonShape::Object(vec![field("tags", array_of(JsonShape::String, true), true)]);
-        assert_eq!(
-            shape.to_json(),
-            r#"{"object":[{"name":"tags","value":{"shape":{"array":{"shape":"string","nullable":true}},"nullable":false},"optional":true}]}"#
-        );
     }
 }

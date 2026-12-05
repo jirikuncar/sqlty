@@ -1,8 +1,8 @@
 # Fixes
 
 `sqlty check --fix` applies `core.fix_source()`: it wraps unwrapped queries,
-expands `SELECT *` from a schema, and refreshes stale `tuple[...]` and
-`UNTYPED` row types. Rules set to `"ignore"` are not fixed.
+expands `SELECT *` from a schema, refreshes stale `tuple[...]` and
+`UNTYPED` row types, and drops a `| None` from a row type. Rules set to `"ignore"` are not fixed.
 
 ## Stale tuple type is refreshed
 
@@ -205,6 +205,29 @@ WHERE id = 1
 # fixed: """)
 ```
 
+### Star over an alias list uses its names
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users AS u(n)")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: q = SQL[tuple[int | None, str | None]]("--sql\nSELECT n::INT, name::TEXT FROM users AS u(n)")
+```
+
+A star over a list that gives two columns one name is left as it is: its expansion would be
+ambiguous.
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users AS u(name)")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: q = SQL[tuple[int | None, str | None]]("--sql\nSELECT * FROM users AS u(name)")
+```
+
 ### Unwrapped star query is wrapped and expanded
 
 ```python
@@ -346,10 +369,7 @@ t = SQL[tuple[int]]("--sql\nselect  * from users")
 # fixed: t = SQL[tuple[int]]("--sql\nselect  * from users")
 ```
 
-## Star the schema cannot resolve keeps its type
-
-A subquery or CTE has no schema entry, and `USING` merges the joined `id`
-columns, so these stars are not expanded. Their annotations are still fixed.
+## Stars over several tables
 
 ```toml
 [tool.sqlty]
@@ -362,6 +382,11 @@ schema = "schema.sql"
 CREATE TABLE users (id INTEGER, name TEXT);
 CREATE TABLE orders (id INTEGER, user_id INTEGER);
 ```
+
+### Star the schema cannot resolve keeps its type
+
+A subquery or CTE has no schema entry, and `USING` merges the joined `id`
+columns, so these stars are not expanded. Their annotations are still fixed.
 
 ```python
 from sqlty import SQL
@@ -378,23 +403,11 @@ t = SQL[tuple[int, int, str]]("--sql\nSELECT id, * FROM users")
 # fixed: t = SQL[tuple[int | None, int | None, str | None]]("--sql\nSELECT id, id::INT, name::TEXT FROM users")
 ```
 
-## Stars over joins keep their qualifiers
+### Stars over joins keep their qualifiers
 
 `u.*` expands to `u.`-qualified columns, so it stays unambiguous next to the
 joined table. A bare `*` over a join lists every table's columns, each
 qualified by its alias or name.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
-`schema.sql`:
-
-```sql
-CREATE TABLE users (id INTEGER, name TEXT);
-CREATE TABLE orders (id INTEGER, user_id INTEGER);
-```
 
 ```python
 from sqlty import SQL

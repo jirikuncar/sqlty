@@ -1,5 +1,7 @@
 # search_path and schema-qualified names
 
+The `search_path` and the schema of a name decide which table a query reads.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
@@ -20,17 +22,12 @@ CREATE TABLE crm.accounts (id INTEGER, name TEXT);
 ```sql
 SELECT id, balance FROM billing.accounts
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT id, name FROM crm.accounts
 -- inferred: tuple[int | None, str | None]
-```
 
-Without a `search_path` entry that decides, a bare name with two candidates is
-unknown: sqlty does not guess.
-
-```sql
+-- Without a `search_path` entry that decides, a bare name with two candidates is
+-- unknown: sqlty does not guess.
 SELECT id FROM accounts
 -- inferred: None
 ```
@@ -52,9 +49,7 @@ CREATE TABLE crm.accounts (id INTEGER, name TEXT);
 ```sql
 SELECT * FROM accounts
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT * FROM public.accounts
 -- inferred: tuple[int | None]
 ```
@@ -73,9 +68,7 @@ CREATE TABLE accounts (id INTEGER, balance NUMERIC(10, 2));
 ```sql
 SELECT * FROM accounts
 -- inferred: tuple[int | None, decimal.Decimal | None]
-```
 
-```sql
 SELECT * FROM crm.accounts
 -- inferred: tuple[int | None, str | None]
 ```
@@ -110,14 +103,10 @@ CREATE TABLE app.checkins (id INTEGER, mood app.mood);
 ```sql
 SELECT * FROM users
 -- inferred: None
-```
 
-```sql
 SELECT * FROM app.users
 -- inferred: tuple[int | None, str | None]
-```
 
-```sql
 SELECT mood FROM app.checkins
 -- inferred: tuple[typing.Literal['ok', 'bad'] | None]
 ```
@@ -136,9 +125,7 @@ CREATE VIEW a.v AS SELECT ka FROM t;
 ```sql
 SELECT ka, kb FROM t
 -- inferred: tuple[typing.Literal['x', 'y'] | None, typing.Literal['p', 'q'] | None]
-```
 
-```sql
 SELECT ka FROM a.v
 -- inferred: tuple[typing.Literal['x', 'y'] | None]
 ```
@@ -156,4 +143,48 @@ CREATE TABLE a.users (id INTEGER);
 ```sql
 SELECT id FROM b.users
 -- inferred: None
+```
+
+## A view reads its tables under the search_path it was created in
+
+### A view written before its table
+
+A view written before the table it reads waits for it, and is read under the
+`search_path` of its own statement, not under a later one.
+
+`schema.sql`:
+
+```sql
+CREATE VIEW waiting AS SELECT * FROM accounts;
+CREATE TABLE accounts (id INTEGER);
+CREATE SCHEMA crm;
+CREATE TABLE crm.accounts (name TEXT);
+SET search_path TO crm;
+```
+
+```sql
+SELECT * FROM public.waiting
+-- inferred: tuple[int | None]
+```
+
+### A view right after SET search_path
+
+A view right after a `SET search_path` reads the tables of the new path.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE accounts (id INTEGER);
+CREATE TABLE crm.accounts (name TEXT);
+CREATE VIEW before AS SELECT * FROM accounts;
+SET search_path TO crm;
+CREATE VIEW after AS SELECT * FROM accounts;
+```
+
+```sql
+SELECT * FROM public.before
+-- inferred: tuple[int | None]
+
+SELECT * FROM crm.after
+-- inferred: tuple[str | None]
 ```

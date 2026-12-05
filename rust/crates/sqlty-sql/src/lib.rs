@@ -34,24 +34,21 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
 pub mod analyzer;
+pub(crate) mod column;
 pub use analyzer::{SqlDialect as Dialect, UnknownDialect};
 pub(crate) mod catalog;
 pub(crate) mod ddl;
 pub mod diagnostics;
+pub(crate) mod editor;
+pub(crate) mod finding;
 pub mod highlight;
 pub mod json;
 pub mod migrations;
+mod pattern;
+pub mod pg_input;
 pub mod placeholders;
+pub mod signatures;
 pub(crate) mod values;
 
-/// The most columns a table or a result has: MySQL's limit, above PostgreSQL's 1600 and
-/// SQLite's default 2000. A wider one is left untyped rather than analyzed in quadratic time.
-pub(crate) const MAX_COLUMNS: usize = 4096;
-
-/// A regex written in the source, with at most short names escaped into it: an invalid one
-/// is a bug.
 #[doc(hidden)]
-#[expect(clippy::expect_used, reason = "patterns are written in the source")]
-pub fn regex(pattern: &str) -> regex::Regex {
-    regex::Regex::new(pattern).expect("a valid pattern")
-}
+pub use pattern::regex;

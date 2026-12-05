@@ -45,28 +45,18 @@ suite("sqlty", () => {
     const uri = vscode.Uri.joinPath(folder.uri, "complete.py");
     const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document);
-    // `stale-rewrite` of the unwrapped string: the buffer has been checked.
     await diagnostics(uri, (found) => found.length > 0);
 
-    const position = document.positionAt(document.getText().indexOf("u.") + 2);
-    const sqlty = async () => {
-      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
-        "vscode.executeCompletionItemProvider",
-        uri,
-        position,
-        ".",
-      );
-      return list.items.filter((item) => item.sortText?.match(/^\d{4}$/));
-    };
-    let items = await sqlty();
-    for (let tries = 0; items.length === 0 && tries < 50; tries++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      items = await sqlty();
-    }
-    assert.deepEqual(
-      items.map((item) => item.label),
-      ["id", "name", "score"].map((label) => ({ label, description: "u" })),
-    );
+    await assertColumns(document);
+  });
+
+  test("completes the columns of a table in a TypeScript template", async () => {
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const uri = vscode.Uri.joinPath(folder.uri, "complete.ts");
+    const document = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(document);
+
+    await assertColumns(document);
   });
 
   test("offers the closest column as the quick fix of unknown-column", async () => {
@@ -99,10 +89,12 @@ suite("sqlty", () => {
       tokens.filter((token) => token.t.split(" ").includes(scope)).map((token) => token.c);
     const keywords = ["SELECT", "FROM", "WHERE", "SELECT", "AS", "FROM", "SELECT", "FROM", "WHERE"];
     const interpolated = ["SELECT", "FROM", "SELECT", "FROM", "WHERE", "LIMIT"];
-    interpolated.push("SELECT", "FROM", "SELECT", "FROM");
+    interpolated.push("SELECT", "FROM", "SELECT", "FROM", "SELECT", "FROM");
+    interpolated.push("INSERT", "INTO", "SELECT", "CAST", "AS");
     assert.deepEqual(sql("keyword.other.sql"), [...keywords, "SELECT", "FROM", ...interpolated]);
+    assert.deepEqual(sql("support.function.sql"), ["count", "now"]);
     const comments = ["--sql", "-- note", "-- sql", "--sql", "--sql"];
-    comments.push("--sql", "--sql", "--sql", "--sql");
+    comments.push("--sql", "--sql", "--sql", "--sql", "--sql", "--sql");
     assert.deepEqual(sql("comment.line.double-dash.sql"), comments);
     assert.deepEqual(sql("comment.block.sql"), ["/* the", "key */"]);
     assert.deepEqual(sql("string.quoted.single.sql").join(""), "'it''s''{{literal}}'");
@@ -115,7 +107,7 @@ suite("sqlty", () => {
     const expressions = tokens.filter((token) => /\b(user_id|limit)\b/.test(token.c));
     assert.ok(expressions.every((token) => !token.t.includes("keyword.other.sql")));
     assert.deepEqual(sql("variable.parameter.sql"), ["%(id)s", "$1"]);
-    assert.deepEqual(sql("constant.numeric.sql"), ["1"]);
+    assert.deepEqual(sql("constant.numeric.sql"), ["1", "1", "10", "2"]);
     const unmarked = ["SELECT plain", "SELECT raw", "SELECT data", "unmarked_"];
     const outside = tokens.filter(
       (token) =>
@@ -123,6 +115,48 @@ suite("sqlty", () => {
     );
     assert.deepEqual(outside, []);
   });
+
+  const hosts = {
+    ts: {
+      keywords: "SELECT FROM WHERE AND SELECT FROM",
+      escapes: "\\n\\`\\`",
+      expressions: "id id",
+    },
+    js: {
+      keywords: "SELECT FROM WHERE AND SELECT FROM",
+      escapes: "\\n\\`\\`",
+      expressions: "id id",
+    },
+    rs: {
+      keywords: "SELECT FROM WHERE SELECT FROM SELECT FROM",
+      escapes: '\\n\\"\\"',
+      expressions: "",
+    },
+    go: { keywords: "SELECT FROM WHERE SELECT FROM", escapes: '\\n\\"\\"', expressions: "" },
+  };
+  for (const [extension, expected] of Object.entries(hosts)) {
+    test(`highlights the SQL of marked strings in .${extension} files, and no other string`, async () => {
+      const [folder] = vscode.workspace.workspaceFolders ?? [];
+      const uri = vscode.Uri.joinPath(folder.uri, `highlight.${extension}`);
+      const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>(
+        "_workbench.captureSyntaxTokens",
+        uri,
+      );
+      const sql = tokens.filter((token) => token.t.includes("meta.embedded.sql"));
+      const text = (scope: string, separator: string) =>
+        sql
+          .filter((token) => token.t.split(" ").some((name) => name.startsWith(scope)))
+          .map((token) => token.c.trim())
+          .join(separator);
+      assert.equal(text("keyword.other.sql", " "), expected.keywords);
+      assert.equal(text("constant.character.escape.sql", ""), expected.escapes);
+      assert.equal(text("variable.other.readwrite", " "), expected.expressions);
+      assert.deepEqual(
+        sql.filter((token) => /plain|bytes/.test(token.c)),
+        [],
+      );
+    });
+  }
 
   test("wraps and strips the queries of a file from the Command Palette", async () => {
     const [folder] = vscode.workspace.workspaceFolders ?? [];
@@ -156,12 +190,36 @@ suite("sqlty", () => {
   });
 });
 
+async function assertColumns(document: vscode.TextDocument): Promise<void> {
+  const position = document.positionAt(document.getText().indexOf("u.") + 2);
+  const sqlty = async () => {
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+      "vscode.executeCompletionItemProvider",
+      document.uri,
+      position,
+      ".",
+    );
+    return list.items.filter((item) => item.sortText?.match(/^\d{4}$/));
+  };
+  let items = await sqlty();
+  for (let tries = 0; items.length === 0 && tries < 50; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    items = await sqlty();
+  }
+  assert.deepEqual(
+    items.map((item) => item.label),
+    ["id", "name", "score"].map((label) => ({ label, description: "u" })),
+  );
+}
+
 suite("findServer", () => {
   const settings = (path: string[]): Settings => ({
     path,
     interpreter: [],
     breaking: { against: "", direction: "both" },
     completion: { enable: true },
+    highlighting: { enable: true },
+    typescript: { targets: [{ tag: "sql" }] },
   });
 
   test("tells when the server is too old to complete", () => {
@@ -254,7 +312,6 @@ suite("playground", () => {
   });
 });
 
-/** An executable that prints `sqlty <version>` for `--version`, like `sqlty --version`. */
 function fakeSqlty(version: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "sqlty-")), "sqlty");
   writeFileSync(path, `#!/bin/sh\necho "sqlty ${version}"\n`);
@@ -262,7 +319,6 @@ function fakeSqlty(version: string): string {
   return path;
 }
 
-/** The code actions of `kind` at `range`, asked again while VS Code cancels them. */
 async function codeActions(
   uri: vscode.Uri,
   range: vscode.Range,
@@ -282,7 +338,6 @@ async function codeActions(
         throw error;
       }
     }
-    // A provider registered meanwhile cancels the request: it throws, or answers nothing.
     if (actions.some((action) => action.kind?.value.startsWith(kind))) {
       return actions;
     }
@@ -291,7 +346,6 @@ async function codeActions(
   return actions;
 }
 
-/** Run `command` until the text of `document` matches `done`: a cancelled run changes nothing. */
 async function untilText(
   command: string,
   document: vscode.TextDocument,
@@ -303,7 +357,6 @@ async function untilText(
   return document.getText();
 }
 
-/** The diagnostics of `uri` once `done` holds for them. */
 async function diagnostics(
   uri: vscode.Uri,
   done: (found: vscode.Diagnostic[]) => boolean,

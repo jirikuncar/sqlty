@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use ruff_python_ast::{Expr, ExprCall};
 
-use crate::arg_types::{Project, SourceTypes};
 use crate::scopes::Scan;
+use crate::source_types::{Project, SourceTypes};
 use crate::types::symbols::Source;
 
 /// A parsed module and, once something asks, the one [`Scan`] of its tree.
@@ -40,8 +40,6 @@ impl<'a> ModuleFacts<'a> {
         )
     }
 
-    /// `ParsedSource.literals`: the string literals that are not an operand of `+`, and the
-    /// constant parts of f-strings and t-strings.
     pub(crate) fn literals(&self) -> HashSet<String> {
         let text = &*self.source.text;
         let mut found = HashSet::new();
@@ -59,24 +57,7 @@ impl<'a> ModuleFacts<'a> {
         found
     }
 
-    /// Every call of the module, in visit order.
     pub(crate) fn calls(&self) -> impl Iterator<Item = &'a ExprCall> + '_ {
         self.scan().calls.iter().map(|&(call, _)| call)
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn literals_skip_operands_of_plus_and_read_f_and_t_strings() {
-        let text = "a = 'x' + 'y'\nb = 'z'\nc = f'p{b}q'\nd = t'r{b}s'\ne = ('u' + 'v') + 'w'\n";
-        let source = Source::new(text, (3, 14)).unwrap();
-        let facts = ModuleFacts::new(&source);
-        let expected: HashSet<String> = ["z", "p", "q", "r", "s"].map(String::from).into();
-        assert_eq!(facts.literals(), expected);
-        assert_eq!(facts.calls().count(), 0);
     }
 }

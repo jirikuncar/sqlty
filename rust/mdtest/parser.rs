@@ -1,10 +1,3 @@
-//! Markdown to test sections, as `tests/_mdtest/parser.py` reads them.
-//!
-//! A heading opens a section; sections with assertions are tests. Setup (`toml` config
-//! and labelled files) is inherited by nested sections, code never is. Each code block with
-//! assertions is a unit: a `sql` block on its own, a `python` block together with the
-//! assertion-free python blocks right before it.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -15,11 +8,15 @@ pub const CURSOR: &str = "<CURSOR>";
 
 const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|error";
 const PY_KINDS: &str =
-    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|highlighted";
+    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows";
+
+const TS_KINDS: &str = "completions|hover|definition|signature|highlighted";
 
 static PY_ASSERTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(\s*)#\s+({PY_KINDS})(\[[^\]]*\])?:(?: (.*))?$")).unwrap()
 });
+static TS_ASSERTION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"^(\s*)//\s+({TS_KINDS}):(?: (.*))?$")).unwrap());
 static SQL_ASSERTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"^(\s*)--\s+({SQL_KINDS}):(?: (.*))?$")).unwrap());
 static TRAILING_ERROR: LazyLock<Regex> =
@@ -28,7 +25,7 @@ static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*(.*)$").unwrap());
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([^`]+)`:\s*$").unwrap());
+static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^`([\w./-]+\.\w+)`:\s*$").unwrap());
 static DIRECTIVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^<!--\s*mdtest:([\w-]+)(?:\s+(.*?))?\s*-->$").unwrap());
 
@@ -57,6 +54,9 @@ pub struct Unit {
     pub assertions: Vec<Assertion>,
     /// A ```` ```sql migration ```` block: a migration run on top of `against.sql`.
     pub migration: bool,
+    /// A ```` ```sql schema ```` block: the schema itself, whose `-- error:` `sqlty check`
+    /// reports on it.
+    pub schema: bool,
 }
 
 impl Unit {
@@ -103,7 +103,7 @@ impl Section {
         titles.join(" - ")
     }
 
-    /// `[tool.sqlty]`.
+    /// The section's `[tool.sqlty]` table, empty when its config has none.
     pub fn settings(&self) -> &toml::Table {
         static EMPTY: LazyLock<toml::Table> = LazyLock::new(toml::Table::new);
         self.config
@@ -123,6 +123,17 @@ impl Section {
 
     /// The files `schema` names, joined in order; `None` when it names none.
     pub fn joined(&self, schema: Option<&toml::Value>) -> Option<String> {
+        let files = self.named(schema);
+        (!files.is_empty()).then(|| {
+            files
+                .iter()
+                .map(|(_, text)| *text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    }
+
+    fn named<'s>(&'s self, schema: Option<&'s toml::Value>) -> Vec<(&'s str, &'s str)> {
         let names: Vec<&str> = match schema {
             Some(toml::Value::String(name)) => vec![name.as_str()],
             Some(toml::Value::Array(names)) => {
@@ -130,18 +141,20 @@ impl Section {
             }
             _ => Vec::new(),
         };
-        (!names.is_empty()).then(|| {
-            names
-                .iter()
-                .map(|name| self.files[*name].as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        names
+            .into_iter()
+            .map(|name| (name, self.files[name].as_str()))
+            .collect()
     }
 
-    /// The `schema` files, joined in order.
+    /// The files the `schema` setting names, joined in order; `None` when it names none.
     pub fn schema_sql(&self) -> Option<String> {
         self.joined(self.setting("schema"))
+    }
+
+    /// The `schema` files in order, as `(name, text)`.
+    pub fn schema_files(&self) -> Vec<(&str, &str)> {
+        self.named(self.setting("schema"))
     }
 
     fn child(&self, title: &str, level: usize, line: usize) -> Section {
@@ -175,7 +188,6 @@ pub fn parse(path: &Path, text: &str) -> Vec<Section> {
         units: Vec::new(),
         setup: Vec::new(),
     };
-    // Indices into `sections`; 0 is the root.
     let mut sections = vec![root];
     let mut stack = vec![0];
     let mut label: Option<String> = None;
@@ -188,14 +200,14 @@ pub fn parse(path: &Path, text: &str) -> Vec<Section> {
                 .unwrap_or_else(|| panic!("{}:{}: unclosed code block", path.display(), i + 1));
             if indent.is_empty() && !info.split_whitespace().any(|word| word == "ignore") {
                 let section = &mut sections[*stack.last().unwrap()];
-                let migration = info.split_whitespace().any(|word| word == "migration");
+                let tag = |tag: &str| info.split_whitespace().any(|word| word == tag);
                 add_block(
                     section,
                     lang,
                     label.take(),
                     &lines[i + 1..end],
                     i + 2,
-                    migration,
+                    (tag("migration"), tag("schema")),
                 );
             }
             label = None;
@@ -245,7 +257,7 @@ fn add_block(
     label: Option<String>,
     body: &[&str],
     start: usize,
-    migration: bool,
+    tags: (bool, bool),
 ) {
     if let Some(label) = label {
         section.files.insert(label, body.join("\n"));
@@ -255,7 +267,9 @@ fn add_block(
     } else if lang == "python" || lang == "py" {
         add_python(section, body, start);
     } else if lang == "sql" {
-        add_sql(section, body, start, migration);
+        add_sql(section, body, start, tags);
+    } else if lang == "ts" {
+        add_ts(section, body, start);
     }
 }
 
@@ -316,16 +330,60 @@ fn add_python(section: &mut Section, body: &[&str], start: usize) {
         lines: all,
         assertions,
         migration: false,
+        schema: false,
     });
 }
 
-fn add_sql(section: &mut Section, body: &[&str], start: usize, migration: bool) {
+fn add_ts(section: &mut Section, body: &[&str], start: usize) {
+    let mut lines = Vec::new();
+    let mut assertions: Vec<Assertion> = Vec::new();
+    for (offset, text) in body.iter().enumerate() {
+        let md = start + offset;
+        match TS_ASSERTION.captures(text) {
+            Some(found) => {
+                let mut new = assertion(&found[2], found.get(3).map(|v| v.as_str()), md, "//");
+                new.indent = found[1].to_string();
+                append(&mut assertions, new);
+            }
+            None => lines.push((md, (*text).to_string())),
+        }
+    }
+    if !assertions.is_empty() {
+        section.units.push(Unit {
+            lang: "ts",
+            lines,
+            assertions,
+            migration: false,
+            schema: false,
+        });
+    }
+}
+
+fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schema): (bool, bool)) {
     let mut lines = Vec::new();
     let mut assertions: Vec<Assertion> = Vec::new();
     let mut pending: Vec<usize> = Vec::new();
     for (offset, text) in body.iter().enumerate() {
         let md = start + offset;
-        if let Some(found) = SQL_ASSERTION.captures(text) {
+        let found = SQL_ASSERTION.captures(text);
+        if !(migration || schema) && assertions.iter().any(|a| a.kind != "error") {
+            if text.trim().is_empty() {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_none_or(|f| &f[2] == "error" || repeats(&assertions, &f[2], md))
+            {
+                section.units.push(Unit {
+                    lang: "sql",
+                    lines: std::mem::take(&mut lines),
+                    assertions: std::mem::take(&mut assertions),
+                    migration,
+                    schema,
+                });
+            }
+        }
+        if let Some(found) = found {
             let mut new = assertion(&found[2], found.get(3).map(|v| v.as_str()), md, "--");
             new.indent = found[1].to_string();
             if new.kind == "error" {
@@ -347,11 +405,18 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, migration: bool) 
             lines,
             assertions,
             migration,
+            schema,
         });
     }
 }
 
-/// Merges a comment continuing the previous assertion of the same kind.
+fn repeats(assertions: &[Assertion], kind: &str, line: usize) -> bool {
+    let continues = assertions
+        .last()
+        .is_some_and(|last| last.kind == kind && last.line + last.span == line);
+    !continues && assertions.iter().any(|a| a.kind == kind)
+}
+
 fn append(assertions: &mut Vec<Assertion>, new: Assertion) {
     if let Some(prev) = assertions.last_mut() {
         if new.kind != "error" && prev.kind == new.kind && prev.line + prev.span == new.line {
@@ -378,7 +443,7 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
 /// Every Markdown file the suite reads: `mdtest_paths` of `pyproject.toml`.
 pub fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for entry in ["tests/mdtest", "docs", "README.md", "skills"] {
+    for entry in ["tests/mdtest", "docs", "python/README.md", "skills"] {
         walk(&root.join(entry), &mut found);
     }
     found.sort();

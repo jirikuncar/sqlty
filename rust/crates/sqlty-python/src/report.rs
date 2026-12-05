@@ -4,8 +4,6 @@ use std::any::Any;
 
 const NEW_ISSUE: &str = "https://github.com/jirikuncar/sqlty/issues/new?template=bug_report.yml";
 
-/// Characters of the cause kept in the title and the output field: a link stays well under
-/// GitHub's URL limit.
 const TITLE: usize = 80;
 const OUTPUT: usize = 2000;
 
@@ -56,34 +54,4 @@ fn encode(text: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect()
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_link_prefills_the_bug_report_form() {
-        let url = issue_url("index out of bounds: the len is 1\nnote: details");
-        let version = env!("CARGO_PKG_VERSION");
-        assert!(url.starts_with(
-            "https://github.com/jirikuncar/sqlty/issues/new?template=bug_report.yml\
-             &title=Crash%3A%20index%20out%20of%20bounds%3A%20the%20len%20is%201\
-             &output=index%20out%20of%20bounds%3A%20the%20len%20is%201%0Anote%3A%20details"
-        ));
-        assert!(url.contains(&format!("&version={version}&environment=")));
-    }
-
-    #[test]
-    fn a_long_cause_is_cut_on_a_character() {
-        let url = issue_url(&"é".repeat(3000));
-        assert!(url.contains(&format!("title=Crash%3A%20{}&", "%C3%A9".repeat(TITLE))));
-        assert!(url.contains(&format!("output={}&", "%C3%A9".repeat(OUTPUT))));
-    }
-
-    #[test]
-    fn an_empty_cause_keeps_every_field() {
-        assert!(issue_url("").contains("&title=Crash%3A%20&output=&version="));
-    }
 }

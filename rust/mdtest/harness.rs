@@ -1,8 +1,3 @@
-//! Runs the assertions of the mdtest suite a crate owns, every file on its own thread.
-//!
-//! `MDTEST_UPDATE=1` writes the actual values into the Markdown instead of failing, as
-//! `pytest --update-mdtest` does; `MDTEST_FILTER=text` runs only the files whose path holds it.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -32,7 +27,8 @@ pub fn root() -> PathBuf {
         .unwrap()
 }
 
-/// Runs every owned assertion; panics with every failure.
+/// Runs every owned assertion of the files whose path contains `MDTEST_FILTER`; panics
+/// listing every failure, or with `MDTEST_UPDATE` set writes the actual values instead.
 pub fn run(runner: &dyn Runner) {
     let root = root();
     let filter = std::env::var("MDTEST_FILTER").unwrap_or_default();
@@ -202,7 +198,6 @@ fn match_errors(
         .collect()
 }
 
-/// `[rule] "message"`, either part optional; the message is matched as a substring.
 fn matches(assertion: &Assertion, (line, rule, message, columns): &Found) -> bool {
     if assertion.target != Some(*line)
         || assertion
@@ -231,7 +226,6 @@ fn matches(assertion: &Assertion, (line, rule, message, columns): &Found) -> boo
         && want_message.is_none_or(|want| message.contains(want))
 }
 
-/// Rewrites assertion comments in place; edits shift the lines after them.
 struct Updater {
     path: PathBuf,
     edits: Vec<(usize, usize, isize)>,
@@ -302,9 +296,10 @@ impl Updater {
     }
 
     fn lines(&self) -> Vec<String> {
-        std::fs::read_to_string(&self.path)
-            .unwrap()
-            .lines()
+        let text = std::fs::read_to_string(&self.path).unwrap();
+        text.strip_suffix('\n')
+            .unwrap_or(&text)
+            .split('\n')
             .map(str::to_string)
             .collect()
     }
@@ -323,6 +318,14 @@ impl Updater {
         let mut lines = self.lines();
         let at = self.at(start);
         let delta = new.len() as isize - (end - start) as isize;
+        let eol = if lines.iter().any(|line| line.ends_with('\r')) {
+            "\r"
+        } else {
+            ""
+        };
+        let new = new
+            .into_iter()
+            .map(|line| format!("{}{eol}", line.trim_end_matches('\r')));
         lines.splice(at..at + end - start, new);
         std::fs::write(
             &self.path,

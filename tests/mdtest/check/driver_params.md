@@ -18,73 +18,64 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## psycopg cursor and connection
+## psycopg
+
+A cursor, a connection, a signed float, a connection an asyncpg pool lends, `executemany`
+over each row and over a row it cannot read, a query bound to a name or wrapped in `SQL`,
+and a receiver annotated with a driver class are all checked. psycopg takes a sequence or
+a mapping of parameters and raises `TypeError` for a single value. It raises for a mapping of
+`%s` parameters, a sequence of `%(name)s` ones, and a query with both.
 
 ```python
+import asyncpg
 import psycopg
+from decimal import Decimal
+from sqlty import SQL
 
-with psycopg.connect("dbname=x") as conn:
-    with conn.cursor() as cur:
-        cur.execute("SELECT id FROM users WHERE id = %s", (1,))
+# A cursor and a connection.
+with psycopg.connect("dbname=x") as wconn:
+    with wconn.cursor() as wcur:
+        wcur.execute("SELECT id FROM users WHERE id = %s", (1,))
         # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
-        cur.execute("SELECT id FROM users WHERE id = %s", (b"1",))
+        wcur.execute("SELECT id FROM users WHERE id = %s", (b"1",))
         # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
-        cur.execute("SELECT id FROM users WHERE id = %s AND age = %s", (1,))
+        wcur.execute("SELECT id FROM users WHERE id = %s AND age = %s", (1,))
         # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
-        cur.execute("SELECT id FROM users WHERE id = %s")
-        cur.execute("SELECT id FROM users")
+        wcur.execute("SELECT id FROM users WHERE id = %s")
+        wcur.execute("SELECT id FROM users")
         # error: [extra-param] "call passes extra parameter 'id'"
-        cur.execute("SELECT id FROM users", {"id": 1})
+        wcur.execute("SELECT id FROM users", {"id": 1})
     # error: [param-type-mismatch] "parameter 2 is not nullable, got None"
-    conn.execute("INSERT INTO users (id, name) VALUES (%s, %s)", (1, None))
+    wconn.execute("INSERT INTO users (id, name) VALUES (%s, %s)", (1, None))
     # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
-    conn.execute("DELETE FROM users WHERE id = %(id)s", {"id": b"1"})
+    wconn.execute("DELETE FROM users WHERE id = %(id)s", {"id": b"1"})
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
-    conn.execute("DELETE FROM users WHERE id = %s", params=(b"1",))
-```
+    wconn.execute("DELETE FROM users WHERE id = %s", params=(b"1",))
 
-### A signed float
-
-```python
-import psycopg
-
+# A signed float.
 conn = psycopg.connect("dbname=x")
 # error: [param-type-mismatch] "parameter 1 expects str, got float"
 conn.execute("DELETE FROM users WHERE name = %s", (-1.5,))
-```
 
-## executemany checks each row
+# A connection an asyncpg pool lends.
+async def pooled() -> None:
+    pool = await asyncpg.create_pool()
+    async with pool.acquire() as lent:
+        # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
+        await lent.fetch("SELECT id FROM users WHERE id = $1")
 
-```python
-import psycopg
-
-conn = psycopg.connect("dbname=x")
+# executemany checks each row.
 cur = conn.cursor()
 cur.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [(1, "a"), (2, "b")])
-# error:
 cur.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [(1, "a"), (2.5, "b")])
-```
 
-## executemany over a row it cannot read
-
-```python
-import psycopg
-
+# executemany over a row it cannot read.
 def load(cur: psycopg.Cursor, row) -> None:
     cur.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", [row])
     # error: [param-type-mismatch] "parameters are a single int, which psycopg rejects"
     cur.executemany("DELETE FROM users WHERE id = %s", [1, 2])
-```
 
-## A single value is not a sequence of parameters
-
-psycopg takes a sequence or a mapping of parameters, and raises `TypeError` for
-a single value.
-
-```python
-import psycopg
-from decimal import Decimal
-
+# A single value is not a sequence of parameters.
 def find(cur: psycopg.Cursor, user_id: int, name: str) -> None:
     cur.execute("SELECT id FROM users WHERE id = %s", (user_id,))
     cur.execute("SELECT id FROM users", None)
@@ -96,40 +87,52 @@ def find(cur: psycopg.Cursor, user_id: int, name: str) -> None:
     cur.execute("SELECT id FROM users WHERE age = %s", params=Decimal(1))
     # error: [param-type-mismatch] "parameters are a single int, which psycopg rejects"
     cur.executemany("DELETE FROM users WHERE id = %s", [1, 2])
-```
 
-## A query bound to a name or wrapped in SQL
+# `%s` takes a sequence and `%(name)s` a mapping.
+def placeholders(cur: psycopg.Cursor) -> None:
+    # error: [param-type-mismatch] "parameters are a mapping, which psycopg binds only to `%(name)s`: pass a sequence"
+    cur.execute("SELECT id FROM users WHERE id = %s", {"id": 1})
+    # error: [param-type-mismatch] "parameters are a sequence, which psycopg binds only to `%s`: pass a mapping"
+    cur.execute("SELECT id FROM users WHERE id = %(id)s", (1,))
+    # error: [param-type-mismatch] "query mixes `%s` and `%(name)s` placeholders, which psycopg rejects"
+    cur.execute("SELECT id FROM users WHERE id = %s OR name = %(name)s", {"name": "a"})
 
-```python
-import psycopg
-from sqlty import SQL
+# psycopg reads only `%s` and `%(name)s`: `$n` and `?` are no placeholders to it. A `$1` in a
+# string, a `%(name)s` used twice and the `?` JSONB operator are fine.
+def foreign_placeholders(cur: psycopg.Cursor, data: str) -> None:
+    # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which psycopg does not read (`$1`, `?`, `:name`)"
+    cur.execute("SELECT name FROM users WHERE id = %s AND age = $2", (1, 2))
+    # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which psycopg does not read (`$1`, `?`, `:name`)"
+    cur.execute("SELECT name FROM users WHERE id = %s AND age = ?", (1, 2))
+    # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which psycopg does not read (`$1`, `?`, `:name`)"
+    cur.execute("SELECT name FROM users WHERE id = $1", (1,))
+    cur.execute("SELECT name FROM users WHERE id = %s AND name <> '$1'", (1,))
+    cur.execute("SELECT name FROM users WHERE id = %(id)s OR age = %(id)s", {"id": 1})
+    cur.execute("SELECT name FROM users WHERE %s::JSONB ? 'key'", (data,))
 
-conn = psycopg.connect("dbname=x")
+# A query bound to a name or wrapped in SQL.
 QUERY = "DELETE FROM users WHERE id = %s"
 WRAPPED = SQL[tuple[()]]("--sql\nDELETE FROM users WHERE id = %s")
 # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
 conn.execute(QUERY, (b"1",))
 # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
 conn.execute(WRAPPED, (b"1",))
-```
 
-## Annotated receivers
-
-```python
-import psycopg
-
-def remove(cur: psycopg.Cursor, age: bytes) -> None:
+# An annotated receiver.
+def annotated(cur: psycopg.Cursor, age: bytes) -> None:
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     cur.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
-### Through an alias or a `NewType`
+### Annotated through an alias, a `NewType`, a subscript or a `type` alias
 
 A receiver annotated with a name the module binds once to a driver class, or to a
-`NewType` of one, is that driver's.
+`NewType` of one, is that driver's. `Connection[Row]` is a `Connection`, whatever its row
+type, also through a `type` alias or an older alias.
 
 ```python
 from typing import NewType, TypeAlias
+from psycopg import AsyncConnection, Connection, Cursor
 import psycopg
 
 Conn = psycopg.Connection
@@ -146,6 +149,44 @@ def remove(conn: Conn, c2: PgConn, c3: Wrapped, cur: Cur, age: bytes) -> None:
     c3.execute("DELETE FROM users WHERE age = %s", (age,))
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     cur.execute("DELETE FROM users WHERE age = %s", (age,))
+
+type TConn = Connection[tuple[object, ...]]
+type Generic[R] = Connection[R]
+
+async def subscripted(
+    bare: Connection,
+    conn: Connection[tuple[object, ...]],
+    aconn: AsyncConnection[dict[str, object]],
+    cur: Cursor[tuple[int]],
+    aliased: TConn,
+    generic: Generic[tuple[int]],
+    age: bytes,
+) -> None:
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    bare.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    conn.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    await aconn.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    cur.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    aliased.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    generic.execute("SELECT id FROM users WHERE name = %s AND age > %s", ("a",))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    aliased.execute("DELETE FROM users WHERE age = %s", (age,))
+
+OldConn = Connection[tuple[object, ...]]
+Typed: TypeAlias = Connection[tuple[int]]
+
+def older(conn: OldConn, typed: Typed, age: bytes) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    conn.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    typed.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
 #### Not when the name is bound twice
@@ -161,7 +202,28 @@ def remove(conn: Conn, age: bytes) -> None:
     conn.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
+#### A `type` statement is only an annotation
+
+Its value is never evaluated as a query or a connection, and it rebinds the name.
+
+```python
+import psycopg
+
+type Q = "DELETE FROM users WHERE age = %s"
+type conn = psycopg.connect("dbname=x")
+Conn = psycopg.Connection
+type Conn = int
+
+def remove(c: psycopg.Connection, other: Conn, age: bytes) -> None:
+    c.execute(Q, (age,))
+    conn.execute("DELETE FROM users WHERE age = %s", (b"1",))
+    other.execute("DELETE FROM users WHERE age = %s", (age,))
+    # error:
+```
+
 ## Unrecognised receivers and unknown arguments are skipped
+
+A rebound name, a row from a variable and parameters passed as `**kwargs` are skipped too.
 
 ```python
 import psycopg
@@ -174,15 +236,8 @@ conn = psycopg.connect("dbname=x")
 conn.execute("DELETE FROM users WHERE id = %s", params_variable)
 conn.execute("DELETE FROM users WHERE id = %s", (*rest_args,))
 conn.execute(query_variable, (b"1",))
-# error:
-```
+conn.execute("DELETE FROM users WHERE id = %s", **options)
 
-### Rebound names and rows from a variable
-
-```python
-import psycopg
-
-conn = psycopg.connect("dbname=x")
 alias = conn
 alias.execute("DELETE FROM users WHERE id = %s", (b"1",))
 QUERY = "DELETE FROM users WHERE id = %s"
@@ -195,35 +250,30 @@ cur.executemany("INSERT INTO users (id, name) VALUES (%s, %s)", rows)
 conn.execute("DELETE FROM users WHERE id = %s", (b"1",))
 ```
 
-### Parameters passed as `**kwargs`
-
-```python
-import psycopg
-
-conn = psycopg.connect("dbname=x")
-conn.execute("DELETE FROM users WHERE id = %s", **options)
-```
-
 ## asyncpg
+
+`executemany` and `fetchmany` check each row of a list or tuple literal. The
+`sqlty.drivers.asyncpg` helpers pass the arguments after the query as asyncpg does.
+
+psycopg sends a `str` untyped, and the server converts it to the parameter's type.
+asyncpg encodes each argument as its parameter's type instead: it rejects a `str` for
+a number, a date or time, or an array, and takes a `bool` for a number.
 
 ```python
 import asyncpg
 
-async def main() -> None:
+from sqlty import SQL
+from sqlty.drivers.asyncpg import execute, fetch, fetchrow, fetchval
+
+async def methods() -> None:
     conn = await asyncpg.connect("postgres://x")
     await conn.fetch("SELECT id FROM users WHERE id = $1", 1)
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     await conn.fetch("SELECT id FROM users WHERE id = $1", b"1")
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     await conn.execute("DELETE FROM users WHERE id = $1 AND age = $2", 1)
-```
 
-`executemany` and `fetchmany` check each row of a list or tuple literal:
-
-```python
-import asyncpg
-
-async def main(rows: list[tuple[int, str]]) -> None:
+async def many(rows: list[tuple[int, str]]) -> None:
     conn = await asyncpg.connect("postgres://x")
     await conn.executemany("INSERT INTO users (id, name) VALUES ($1, $2)", [(1, "a"), (2, "b")])
     await conn.executemany("INSERT INTO users (id, name) VALUES ($1, $2)", rows)
@@ -233,18 +283,18 @@ async def main(rows: list[tuple[int, str]]) -> None:
     await conn.fetchmany("INSERT INTO users (id, name) VALUES ($1, $2) RETURNING id", [(1,)])
     # error: [param-type-mismatch] "parameter 2 expects str, got int"
     await conn.fetchmany("INSERT INTO users (id, name) VALUES ($1, $2) RETURNING id", args=[[1, 2]])
-```
 
-### asyncpg does not convert text
+async def helpers() -> None:
+    conn = await asyncpg.connect("postgres://x")
+    await fetch(conn, SQL[tuple[int]]("SELECT id FROM users WHERE id = $1"), 1)
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    await fetchrow(conn, SQL[tuple[int]]("SELECT id FROM users WHERE id = $1"), b"1")
+    # error: [param-type-mismatch] "parameter 1 expects int, got str"
+    await fetchval(conn, SQL[tuple[int]]("SELECT id FROM users WHERE id = $1"), "1")
+    # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+    await execute(conn, "DELETE FROM users WHERE id = $1 AND age = $2", 1)
 
-psycopg sends a `str` untyped, and the server converts it to the parameter's type.
-asyncpg encodes each argument as its parameter's type instead: it rejects a `str` for
-a number, a date or time, or an array, and takes a `bool` for a number.
-
-```python
-import asyncpg
-
-async def main() -> None:
+async def text() -> None:
     conn = await asyncpg.connect("postgres://x")
     # error: [param-type-mismatch] "parameter 1 expects int, got str"
     await conn.fetch("SELECT id FROM users WHERE id = $1", "1")
@@ -259,7 +309,8 @@ async def main() -> None:
 PostgreSQL resolves `$1 - INTERVAL '3 months'` before the comparison around it: an
 untyped `$1` becomes an `interval`, and comparing that with a `timestamptz` fails.
 psycopg sends the type of a `datetime`, so the query works there, but asyncpg sends
-parameters untyped. A cast fixes it.
+parameters untyped. A cast fixes it. A shifted parameter stored in a column takes the column's type the same way.
+Alone, it is an `interval` to asyncpg, and any date, time or `timedelta` to psycopg.
 
 `schema.sql`:
 
@@ -273,25 +324,15 @@ import datetime
 import asyncpg
 import psycopg
 
-async def main(now: datetime.datetime) -> None:
+async def shifted(now: datetime.datetime) -> None:
     conn = await asyncpg.connect("postgres://x")
     # error: [param-type-mismatch] "parameter 1 is an `interval` to PostgreSQL, as asyncpg sends it untyped, so it cannot stand for a `timestamptz`: cast it, `$1::timestamptz`"
     await conn.execute("DELETE FROM keys WHERE created_at < $1 - INTERVAL '3 months'", now)
     await conn.execute("DELETE FROM keys WHERE created_at < $1::timestamptz - INTERVAL '3 months'", now)
     with psycopg.connect("dbname=x") as sync:
         sync.execute("DELETE FROM keys WHERE created_at < %s - INTERVAL '3 months'", (now,))
-```
 
-A shifted parameter stored in a column takes the column's type the same way. Alone, it is
-an `interval` to asyncpg, and any date, time or `timedelta` to psycopg.
-
-```python
-import datetime
-
-import asyncpg
-import psycopg
-
-async def main(now: datetime.datetime) -> None:
+async def stored(now: datetime.datetime) -> None:
     conn = await asyncpg.connect("postgres://x")
     # error: [param-type-mismatch] "parameter 1 is an `interval` to PostgreSQL, as asyncpg sends it untyped, so it cannot stand for a `timestamptz`: cast it, `$1::timestamptz`"
     await conn.execute("INSERT INTO keys (id, created_at) VALUES (1, $1 + INTERVAL '1 day')", now)
@@ -364,13 +405,8 @@ def with_other():
 def inner():
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
     conn.execute("DELETE FROM users WHERE id = %s")
-```
 
-### One scope does not leak into another
-
-```python
-import psycopg
-
+# One scope does not leak into another.
 def first():
     conn = psycopg.connect("dbname=x")
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
@@ -379,6 +415,16 @@ def first():
 def second():
     conn = Fake()
     conn.execute("DELETE FROM users WHERE id = %s")
+
+# Type parameters and a name bound through itself.
+def generic[T](x: T) -> None:
+    conn = psycopg.connect("dbname=x")
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
+    conn.execute("DELETE FROM users WHERE id = %s")
+
+def circular():
+    cur = cur.cursor()
+    cur.execute("DELETE FROM users WHERE id = %s")
 ```
 
 ### Rebinding makes a name unknown
@@ -390,21 +436,6 @@ conn = psycopg.connect("dbname=x")
 conn = Fake()
 conn.execute("DELETE FROM users WHERE id = %s")
 # error:
-```
-
-### Type parameters and a name bound through itself
-
-```python
-import psycopg
-
-def generic[T](x: T) -> None:
-    conn = psycopg.connect("dbname=x")
-    # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
-    conn.execute("DELETE FROM users WHERE id = %s")
-
-def circular():
-    cur = cur.cursor()
-    cur.execute("DELETE FROM users WHERE id = %s")
 ```
 
 ## A driver method also configured as a helper
@@ -484,4 +515,53 @@ from sqlty.drivers.psycopg import execute
 def run(conn: psycopg.Connection) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     execute(conn, "SELECT name FROM users WHERE id = %s AND age = %s", (1,))
+```
+
+## Rows read from a statement that returns none
+
+`row-type-without-rows` reports each way a driver reads rows from an `INSERT`, `UPDATE` or
+`DELETE` without `RETURNING`.
+
+```python
+import aiosqlite
+import asyncpg
+import psycopg
+import sqlite3
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute, scalar
+
+conn = psycopg.connect("")
+q = "--sql\nDELETE FROM users WHERE id = %s"
+# error: [row-type-without-rows] "`fetchall` reads rows from a statement that returns none"
+gone = conn.execute(q, (1,)).fetchall()
+cur = conn.cursor()
+# error: [row-type-without-rows] "`fetchmany` reads rows from a statement that returns none"
+some = cur.execute(q, (1,)).fetchmany(2)
+# error: [row-type-without-rows] "iterates the rows of a statement that returns none"
+ids = [row for row in cur.execute(q, (1,))]
+# error: [row-type-without-rows] "`scalar` reads rows from a statement that returns none"
+one = scalar(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,))
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+first = execute(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,)).fetchone()
+execute(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,))
+count = cur.execute(q, (1,)).rowcount
+
+lite = sqlite3.connect("db")
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+lone = lite.execute("--sql\nUPDATE users SET age = 1 WHERE id = ?", (1,)).fetchone()
+
+async def main() -> None:
+    pg = await asyncpg.connect("")
+    # error: [row-type-without-rows] "`fetchrow` reads rows from a statement that returns none"
+    await pg.fetchrow("--sql\nDELETE FROM users WHERE id = $1", 1)
+    # error: [row-type-without-rows] "`fetchval` reads rows from a statement that returns none"
+    await pg.fetchval("--sql\nDELETE FROM users WHERE id = $1", 1)
+    # error: [row-type-without-rows] "`fetchmany` reads rows from a statement that returns none"
+    await pg.fetchmany("--sql\nDELETE FROM users WHERE id = $1", [(1,), (2,)])
+    await pg.fetchrow(SQL[tuple[int]]("--sql\nDELETE FROM users WHERE id = $1 RETURNING id"), 1)
+    db = await aiosqlite.connect("db")
+    # error: [row-type-without-rows] "`execute_fetchall` reads rows from a statement that returns none"
+    await db.execute_fetchall("--sql\nDELETE FROM users WHERE id = ?", (1,))
+    # error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+    await (await db.execute("--sql\nDELETE FROM users WHERE id = ?", (1,))).fetchone()
 ```

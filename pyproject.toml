@@ -1,8 +1,8 @@
 [project]
 name = "sqlty"
 dynamic = ["version"]
-description = "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, no ORM or database needed"
-readme = "README.md"
+description = "Type checker and linter for raw SQL in Python: row types, query rules and migration checks from your schema, no ORM or database needed"
+readme = "python/README.md"
 requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -61,6 +61,7 @@ sqlty = "sqlty.lexer:SQLTyLexer"
 
 [project.optional-dependencies]
 psycopg = ["psycopg>=3.2.12"]
+rustmy = ["rustmy>=1.5.1"]
 
 [build-system]
 requires = ["maturin>=1.15,<2.0"]
@@ -76,8 +77,11 @@ manifest-path = "rust/crates/sqlty-ext/Cargo.toml"
 # The path is relative to the project root (maturin >= 1.12.1): the wheel gets
 # it at the root (python-source prefix stripped), the sdist at src/.
 # The Agent Skills and rule pages are compiled into the extension, so only the sdist needs them.
+# scripts/stage_skills.sh copies the skills to src/sqlty/.agents/skills (gitignored), where
+# library-skills finds them in the installed package; run it before building.
 include = [
     "src/sqlty_magic.pth",
+    "src/sqlty/.agents/skills/**/*",
     { path = "skills/**/*", format = "sdist" },
     { path = "docs/reference/rules/*.md", format = "sdist" },
 ]
@@ -104,13 +108,17 @@ dev = [
     "types-pygments>=2.19",
 ]
 # Only the DuckDB type tests need it, and it has no wheel for every Python.
-duckdb = ["duckdb>=1.4.0"]
+duckdb = [
+    "duckdb>=1.4.0",
+    "pytz>=2026.6",
+]
 psycopg = ["psycopg>=3.2.12"]
 # The aiosqlite calls sqlty checks, run against aiosqlite (tests/test_aiosqlite.py).
 aiosqlite = ["aiosqlite>=0.22.1"]
-fuzz = [
-    "hypothesis>=6.140",
-]
+# The asyncpg values its driver types are checked against (tests/test_driver_values.py).
+asyncpg = ["asyncpg>=0.30.0"]
+# sqlty.drivers.rustmy, the rustmy calls sqlty checks and the values it returns, run with SQLTY_MYSQL_DSN.
+rustmy = ["rustmy>=1.5.1"]
 bench = [
     "pytest-codspeed>=5.0.3",
 ]
@@ -119,8 +127,8 @@ bench = [
 # In parallel and in random order; `make test-timing` runs the `timing` tests alone.
 addopts = ["-p", "tests._mdtest.plugin", "-p", "tests._no_exec", "--cov-report=term-missing", "--cov-report=html", "-v", "-n", "auto", "-m", "not timing"]
 pythonpath = ["."]
-testpaths = ["tests", "docs", "README.md"]
-mdtest_paths = ["tests/mdtest", "docs", "README.md", "skills"]
+testpaths = ["tests", "docs", "python/README.md"]
+mdtest_paths = ["tests/mdtest", "docs", "python/README.md", "skills"]
 markers = [
     "e2e: end-to-end tests (subprocess + inline-snapshot)",
     "slow: slow tests that can be skipped with -m 'not slow'",
@@ -160,6 +168,10 @@ warn_no_return = true
 
 [[tool.mypy.overrides]]
 module = "psycopg.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "asyncpg.*"
 ignore_missing_imports = true
 
 [tool.ty.environment]
@@ -208,5 +220,6 @@ front-matter-title = ""
 # The logo and demo GIF need HTML for light/dark variants, width and centering.
 "README.md" = ["MD033"]
 "npm/*/README.md" = ["MD033"]
+"python/README.md" = ["MD033"]
 # The editors and panels of the playground are HTML that its script fills in.
 "docs/playground.md" = ["MD033"]

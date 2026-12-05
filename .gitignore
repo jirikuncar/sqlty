@@ -30,11 +30,17 @@ rust/target/
 *.dylib
 src/sqlty/_core.cpython-*.so
 src/sqlty/_core.*.pyd
+# The Agent Skills of skills/, staged in the package by scripts/stage_skills.sh
+src/sqlty/.agents/
 
 # Docs build output
 site/
 docs/assets/playground/sqlty_wasm.wasm
 docs/assets/playground/engine.js
+docs/assets/playground/lsp.js
+docs/assets/playground/core.js
+docs/assets/playground/sqlty_go.wasm
+go/playground/export/
 npm/wasm/sqlty_wasm.wasm
 docs/assets/playground/examples.json
 bench-result.json
@@ -42,9 +48,11 @@ bench-result.json
 # Claude Code local settings; the instructions and the review skill are shared
 .claude/*
 !.claude/CLAUDE.md
+!.claude/rules/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/compare/
+!.claude/skills/delete-comment/
 !.claude/skills/fan-out/
 !.claude/skills/fix-ci/
 !.claude/skills/learn/
@@ -59,11 +67,10 @@ bench-result.json
 !.claude/skills/status/
 !.claude/skills/triage/
 
-# Hypothesis example database
-.hypothesis/
 *.snap.new
 docs/assets/vendor/
 
 # Cloudflare deploys (docs-preview.yml)
 /public/
 .wrangler/
+go/example/app

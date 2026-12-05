@@ -48,6 +48,7 @@ CREATE TABLE public.u (y TEXT NOT NULL);
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[int]]("--sql\nSELECT x FROM t")
 b = SQL[tuple[str]]("--sql\nSELECT y FROM u")
 ```
@@ -96,25 +97,15 @@ d = SQL[tuple[int]]('--sql\nSELECT "userId" FROM t')
 e = SQL[tuple[str]]("--sql\nSELECT name FROM t")
 f = SQL[tuple[str]]('--sql\nSELECT "Name" FROM t')
 g = SQL[tuple[int]]('--sql\nSELECT t."userId" FROM t')
-```
 
-### Quoted and unquoted relations are different
-
-```python
-from sqlty import SQL
-
+# Quoted and unquoted relations are different.
 a = SQL[tuple[int]]('--sql\nSELECT id FROM "Users"')
 b = SQL[tuple[str]]("--sql\nSELECT id FROM users")
 c = SQL[tuple[str]]("--sql\nSELECT id FROM USERS")
 # error: [unknown-table] "table `USERS` is not defined in the schema"
 d = SQL[tuple[str]]('--sql\nSELECT id FROM "USERS"')
-```
 
-### Aliases and CTEs
-
-```python
-from sqlty import SQL
-
+# Aliases and CTEs.
 a = SQL[tuple[int]]('--sql\nSELECT s."userId" FROM t AS s')
 b = SQL[tuple[int]]('--sql\nSELECT "userId" FROM (SELECT "userId" FROM t) AS s')
 c = SQL[tuple[int]]('--sql\nWITH "Q" AS (SELECT id FROM t) SELECT id FROM "Q"')
@@ -146,6 +137,9 @@ from sqlty import SQL
 # error: [unknown-column] "column `oid` does not exist in `t`"
 a = SQL[tuple[int]]("--sql\nSELECT oid FROM t")
 b = SQL[tuple[int]]("--sql\nSELECT oid FROM legacy")
+
+# A column the table declares wins over a system column of the same name.
+c = SQL[tuple[str, int]]("--sql\nSELECT t.ctid, t.id FROM t")
 ```
 
 ```sql
@@ -156,14 +150,6 @@ SELECT ctid, xmin, xmax, cmin, cmax, tableoid FROM t
 -- columns: cmin: str (CID)
 -- columns: cmax: str (CID)
 -- columns: tableoid: int (OID)
-```
-
-A column the table declares wins over a system column of the same name.
-
-```python
-from sqlty import SQL
-
-a = SQL[tuple[str, int]]("--sql\nSELECT t.ctid, t.id FROM t")
 ```
 
 ## Schema-qualified built-in functions
@@ -184,6 +170,14 @@ c = SQL[tuple[int]]("--sql\nSELECT pg_catalog.length('abc') AS v")
 d = SQL[tuple[str]]("--sql\nSELECT other.lower('A') AS v")
 # error: [unknown-function] "function `"LOWER"` is not known to sqlty, so its result is untyped"
 e = SQL[tuple[str]]('--sql\nSELECT "LOWER"(id::text) AS v FROM t')
+```
+
+A name with a database as well as a schema is no built-in.
+
+```sql
+SELECT pg_catalog.lower('A') AS a, db.pg_catalog.lower('A') AS b
+-- columns: a: str (TEXT)
+-- columns: b: None (None)
 ```
 
 ## MySQL and SQLite are unchanged
@@ -212,10 +206,11 @@ CREATE TABLE Users (Id INT NOT NULL, `userId` INT NOT NULL);
 ```python
 from sqlty import SQL
 
-a = SQL[tuple[int]]("--sql\nSELECT id FROM users")
-b = SQL[tuple[int]]("--sql\nSELECT ID FROM db.USERS")
-c = SQL[tuple[int]]("--sql\nSELECT `USERID` FROM users")
-d = SQL[tuple[int]]("--sql\nSELECT userid FROM `Users`")
+# error:
+a = SQL[tuple[int]]("-- sql\nSELECT id FROM users")
+b = SQL[tuple[int]]("-- sql\nSELECT ID FROM db.USERS")
+c = SQL[tuple[int]]("-- sql\nSELECT `USERID` FROM users")
+d = SQL[tuple[int]]("-- sql\nSELECT userid FROM `Users`")
 ```
 
 ### sqlite
@@ -239,6 +234,7 @@ CREATE TABLE Users (Id INTEGER NOT NULL, "userId" INTEGER NOT NULL);
 ```python
 from sqlty import SQL
 
+# error:
 a = SQL[tuple[int]]("--sql\nSELECT id FROM users")
 b = SQL[tuple[int]]('--sql\nSELECT "USERID" FROM "USERS"')
 c = SQL[tuple[int]]("--sql\nSELECT USERID FROM main.users")

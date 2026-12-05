@@ -5,67 +5,71 @@
 dialect = "postgres"
 ```
 
-This file tests JSON/JSONB type inference. Currently JSON/JSONB maps to `dict`.
+JSON and JSONB columns are `Any`; extracting a field with `->>` gives nullable text, and a cast picks the Python type.
 
-## JSON column cast
+## Casts and field extraction
 
 ```sql
 SELECT metadata::JSON FROM users
 -- inferred: tuple[typing.Any]
-```
 
-## JSONB column cast
-
-```sql
+-- JSONB column cast
 SELECT metadata::JSONB FROM users
 -- inferred: tuple[typing.Any]
-```
 
-## JSON field extraction with ->> (returns text)
-
-```sql
+-- JSON field extraction with ->> (returns text)
 SELECT id::INTEGER, (data->>'name')::TEXT FROM users
 -- inferred: tuple[int, str | None]
-```
 
-## Nested JSON extraction
-
-```sql
+-- Nested JSON extraction
 SELECT id::INTEGER, (data->'address'->>'city')::TEXT FROM users
 -- inferred: tuple[int, str | None]
-```
 
-## JSON extraction with cast to non-text type
-
-```sql
+-- JSON extraction with cast to non-text type
 SELECT id::INTEGER, (data->>'age')::INTEGER FROM users
 -- inferred: tuple[int, int | None]
 ```
 
-## json_build_object — basic
+## Building JSON
 
 ```sql
+SELECT
+    category::TEXT,
+    jsonb_agg(name)::TEXT
+FROM products
+GROUP BY category
+-- inferred: tuple[str, str]
+
+SELECT
+    json_build_object('id', id, 'name', name)::TEXT
+FROM users
+-- inferred: tuple[str]
+
+SELECT
+    u.id::INTEGER,
+    u.name::TEXT,
+    COALESCE(jsonb_agg(p.title), '[]'::jsonb)::TEXT
+FROM users u
+LEFT JOIN posts p ON u.id = p.user_id
+GROUP BY u.id, u.name
+-- inferred: tuple[int, str, str]
+
+-- json_build_object — basic
 SELECT json_build_object(
     'id', id,
     'name', name
 )::JSON FROM users
 -- inferred: tuple[typing.Any]
-```
 
-## json_build_object — with typed fields
-
-```sql
+-- json_build_object — with typed fields
 SELECT json_build_object(
     'id', id::INTEGER,
     'name', name::TEXT,
     'email', email::TEXT
 )::JSON FROM users
 -- inferred: tuple[typing.Any]
-```
 
-## jsonb_build_object — basic
-
-```sql
+-- jsonb_build_object — basic
 SELECT jsonb_build_object(
     'user_id', u.id,
     'username', u.name,
@@ -75,11 +79,8 @@ FROM users u
 LEFT JOIN orders o ON u.id = o.user_id
 GROUP BY u.id, u.name
 -- inferred: tuple[typing.Any]
-```
 
-## JSON with mixed non-JSON columns
-
-```sql
+-- JSON with mixed non-JSON columns
 SELECT
     u.id::INTEGER,
     u.name::TEXT,
@@ -119,18 +120,14 @@ SELECT JSON_VALUE(body, '$.name') AS name, JSON_VALUE(body, '$.age' RETURNING IN
 -- columns: tags: typing.Any (JSONB)
 -- columns: tags_text: str | None (TEXT)
 -- columns: has_name: bool (BOOLEAN)
-```
 
-```sql
 SELECT raw IS JSON AS valid, id::TEXT IS NOT JSON OBJECT AS not_object, JSON_SCALAR(id) AS scalar, JSON(raw) AS parsed, JSON_SERIALIZE(body::JSON RETURNING BYTEA) AS bytes FROM docs
 -- columns: valid: bool | None (BOOLEAN)
 -- columns: not_object: bool (BOOLEAN)
 -- columns: scalar: typing.Any (JSON)
 -- columns: parsed: typing.Any (JSON)
 -- columns: bytes: bytes (VARBINARY)
-```
 
-```sql
 SELECT JSON_ARRAY(id, raw) AS arr, JSON_ARRAY(id RETURNING JSONB) AS arr_b, JSON_ARRAYAGG(id) AS ids, JSON_OBJECTAGG(raw: id) AS by_raw FROM docs GROUP BY id, raw
 -- columns: arr: typing.Any (JSON)
 -- columns: arr_b: typing.Any (JSONB)

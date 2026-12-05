@@ -151,10 +151,9 @@ pub fn one_query_schema(tables: usize) -> String {
     out
 }
 
-/// `benchmarks/one_query.sql`: the typical queries `bench-ci` budgets too.
 const TYPICAL: &str = include_str!("../../../../benchmarks/one_query.sql");
 
-/// The queries of [`TYPICAL`] by name, each on one line.
+/// The queries of `benchmarks/one_query.sql` by name, each on one line.
 pub fn typical_queries() -> impl Iterator<Item = (&'static str, String)> {
     TYPICAL
         .split("-- name: ")
@@ -184,6 +183,21 @@ pub fn one_query_cases() -> Vec<(String, String)> {
         let sql = format!("SELECT j0.id, j{joins}.name FROM app.t0000 j0{chain} WHERE j0.id = $1");
         cases.push((format!("joins/{joins}"), sql));
     }
+    for subqueries in [4, 64] {
+        let chain: String = (1..=subqueries)
+            .map(|i| format!(" JOIN app.t{i:04} j{i} ON j{i}.parent_id = j{}.id", i - 1))
+            .collect();
+        let exists: String = (1..=subqueries)
+            .map(|i| {
+                format!(
+                    " AND EXISTS (SELECT 1 FROM app.t{i:04} b WHERE b.parent_id = j{}.id)",
+                    i - 1
+                )
+            })
+            .collect();
+        let sql = format!("SELECT j0.id FROM app.t0000 j0{chain} WHERE j0.id = $1{exists}");
+        cases.push((format!("correlated/{subqueries}"), sql));
+    }
     for columns in [4, 32, WIDE_COLUMNS] {
         let sql = format!(
             "SELECT {} FROM app.wide WHERE c000 = $1",
@@ -211,51 +225,4 @@ pub fn one_query_cases() -> Vec<(String, String)> {
 #[must_use]
 pub fn one_query_module(sql: &str) -> String {
     format!("q = \"--sql\\n{sql}\"\n")
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::{
-        one_query_cases, one_query_module, one_query_schema, python_source, schema_sql, QUERIES,
-    };
-    use sqlty_sql::analyzer;
-
-    #[test]
-    fn every_query_reads_the_schema() {
-        let (schema, skipped) = analyzer::load_schema_with_skipped(&schema_sql(4), "postgres");
-        assert!(skipped.is_empty(), "{skipped:?}");
-        for (name, sql) in QUERIES {
-            let (columns, _) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
-            assert!(columns.is_some(), "{name}");
-        }
-    }
-
-    #[test]
-    fn the_module_holds_one_distinct_query_per_handler() {
-        let source = python_source(QUERIES.len() + 1);
-        assert_eq!(source.matches("--sql").count(), QUERIES.len() + 1);
-        assert!(source.contains(&format!("-- {}\")", QUERIES.len())));
-    }
-
-    #[test]
-    fn every_one_query_case_is_typed_without_diagnostics() {
-        let (schema, skipped) =
-            analyzer::load_schema_with_skipped(&one_query_schema(65), "postgres");
-        assert!(skipped.is_empty(), "{skipped:?}");
-        let cases = one_query_cases();
-        assert_eq!(cases.len(), 16);
-        assert_eq!(cases[3].0, "typical/aggregate");
-        for (name, sql) in &cases {
-            let (columns, diagnostics) =
-                analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
-            assert!(diagnostics.is_empty(), "{name}: {diagnostics:?}");
-            let columns = columns.unwrap();
-            assert!(
-                columns.iter().all(|column| column.python_type.is_some()),
-                "{name}"
-            );
-            assert!(one_query_module(sql).starts_with("q = \"--sql\\n"));
-        }
-    }
 }

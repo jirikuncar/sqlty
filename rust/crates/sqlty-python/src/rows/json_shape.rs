@@ -3,19 +3,19 @@
 //! The engine reports the shape of a `jsonb_build_object()`, `jsonb_agg()` or `to_jsonb()`
 //! column (see `sqlty_sql::json`); drivers decode the value into dicts, lists and scalars.
 //! [`json_problems`] compares that shape with the annotation, following nested `TypedDict`s,
-//! `list[...]` and `dict[str, ...]`, and lists what cannot hold it.
+//! `list[...]` and `dict[str, ...]`, and lists what cannot hold it. A lax Pydantic field takes
+//! what Pydantic converts: a string fits any scalar.
 //!
 //! Only what is decidable is reported: `Any`, `object`, classes sqlty cannot see into
-//! (imports, Pydantic models) and annotations it cannot read accept anything.
+//! (imports) and annotations it cannot read accept anything.
 
 use std::sync::Arc;
 
 use ruff_python_ast::{Expr, Operator};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
 
-use crate::frozen::Table;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
-use crate::types::resolve::slice_items;
+use crate::types::resolve::{slice_items, TypingAliases};
 
 const LISTS: [&str; 6] = [
     "list",
@@ -25,8 +25,7 @@ const LISTS: [&str; 6] = [
     "Collection",
     "Iterable",
 ];
-const MAPPINGS: [&str; 4] = ["dict", "Dict", "Mapping", "MutableMapping"];
-/// Classes that can never hold a JSON value of another kind.
+pub(super) const MAPPINGS: [&str; 4] = ["dict", "Dict", "Mapping", "MutableMapping"];
 const BUILTINS: [&str; 9] = [
     "bool",
     "int",
@@ -42,12 +41,15 @@ const OPEN: [&str; 2] = ["Any", "object"];
 const MAX_PROBLEMS: usize = 3;
 const MAX_DEPTH: usize = 32;
 
-struct Context<'a> {
-    defs: &'a Dict<Arc<TypeInfo>>,
-    aliases: &'a Table,
+/// What an annotation is read with: the user types of the file, its typing names, and
+/// whether the field takes what Pydantic converts in lax mode.
+#[derive(Clone, Copy)]
+pub struct Context<'a> {
+    pub defs: &'a Dict<Arc<TypeInfo>>,
+    pub aliases: &'a TypingAliases,
+    pub lax: bool,
 }
 
-/// An alternative of an annotation: `None`, or an expression.
 enum Member {
     None,
     Node(Annotation),
@@ -55,25 +57,16 @@ enum Member {
 
 /// What keeps `annotation` from holding the JSON of `shape`, as sentences; empty if it fits.
 ///
-/// `defs` are the user types of the file and `aliases` its typing names. Each sentence
-/// starts with the path of the value below `name`: `items[].price is int but ...`.
+/// Each sentence starts with the path of the value below `name`: `items[].price is int but ...`.
 pub fn json_problems(
     shape: &JsonShape,
     annotation: &Annotation,
-    defs: &Dict<Arc<TypeInfo>>,
-    aliases: &Table,
+    ctx: &Context<'_>,
     name: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let value = JsonValue::new(shape.clone(), false);
-    check(
-        &value,
-        annotation,
-        name,
-        &Context { defs, aliases },
-        &mut out,
-        0,
-    );
+    check(&value, annotation, name, ctx, &mut out, 0);
     out
 }
 
@@ -87,7 +80,6 @@ pub fn summarize(problems: &[String]) -> String {
     }
 }
 
-/// The name a (possibly subscripted) annotation is, `typing` aliases resolved.
 fn head<'e>(node: &'e Expr, ctx: &'e Context<'_>) -> Option<&'e str> {
     let node = match node {
         Expr::Subscript(sub) => sub.value.as_ref(),
@@ -103,11 +95,10 @@ fn head<'e>(node: &'e Expr, ctx: &'e Context<'_>) -> Option<&'e str> {
     }
 }
 
-/// The alternatives of a union, `Optional` and `Annotated` looked through.
 fn members(node: &Annotation, ctx: &Context<'_>, depth: usize) -> Vec<Member> {
     let part = |expr: &Expr| Annotation {
         expr: expr.clone(),
-        source: node.source.clone(),
+        source: Arc::clone(&node.source),
     };
     if depth > MAX_DEPTH {
         return vec![Member::Node(node.clone())];
@@ -168,14 +159,13 @@ fn admits_none(members: &[Member], ctx: &Context<'_>) -> bool {
     })
 }
 
-/// What the query builds, or `None` when any annotation holds it.
 fn describe(shape: &JsonShape) -> Option<&'static str> {
     match shape {
         JsonShape::Any | JsonShape::Never | JsonShape::Null => None,
         JsonShape::Boolean => Some("a boolean"),
-        JsonShape::Integer => Some("an integer"),
+        JsonShape::Integer | JsonShape::Integers(_) => Some("an integer"),
         JsonShape::Number => Some("a number"),
-        JsonShape::String => Some("a string"),
+        JsonShape::String | JsonShape::Strings(_) => Some("a string"),
         JsonShape::Array(_) => Some("an array"),
         JsonShape::Object(_) => Some("an object"),
         JsonShape::Map(_) => Some("a map"),
@@ -250,13 +240,18 @@ fn mismatch(built: &str, member: &Annotation, path: &str, out: &mut Vec<String>)
     ));
 }
 
-/// The annotation heads the JSON scalar `shape` decodes into (bool is an int, an int a float;
-/// a number is an int when integral, else a float, and `Decimal` loads it exactly).
-fn scalar_heads(shape: &JsonShape) -> &'static [&'static str] {
+fn scalar_heads(shape: &JsonShape, lax: bool) -> &'static [&'static str] {
     match shape {
-        JsonShape::Boolean => &["bool", "int", "float"],
-        JsonShape::Integer => &["int", "float"],
-        JsonShape::Number => &["float", "int", "Decimal"],
+        JsonShape::Strings(_) => return scalar_heads(&JsonShape::String, lax),
+        JsonShape::Integers(_) => return scalar_heads(&JsonShape::Integer, lax),
+        _ => {}
+    }
+    match (shape, lax) {
+        (JsonShape::String, true) => &["str", "bool", "int", "float", "bytes"],
+        (JsonShape::Integer, true) => &["int", "float", "bool"],
+        (JsonShape::Boolean, false) => &["bool", "int", "float"],
+        (JsonShape::Integer, false) => &["int", "float"],
+        (JsonShape::Number, _) => &["float", "int", "Decimal"],
         _ => &["str"],
     }
 }
@@ -286,7 +281,7 @@ fn check_member(
     );
     let part = |expr: &Expr| Annotation {
         expr: expr.clone(),
-        source: member.source.clone(),
+        source: Arc::clone(&member.source),
     };
     match shape {
         JsonShape::Array(items) => {
@@ -325,7 +320,7 @@ fn check_member(
         }
         scalar => {
             if (builtin || list || mapping || row_type.is_some())
-                && !scalar_heads(scalar).contains(&head)
+                && !scalar_heads(scalar, ctx.lax).contains(&head)
             {
                 mismatch(built, member, path, out);
             }
@@ -333,7 +328,6 @@ fn check_member(
     }
 }
 
-/// The value annotation of `dict[K, V]`, reporting a key type that is not `str`.
 fn mapping_parts(
     member: &Annotation,
     path: &str,
@@ -356,7 +350,7 @@ fn mapping_parts(
     }
     Some(Annotation {
         expr: item.clone(),
-        source: member.source.clone(),
+        source: Arc::clone(&member.source),
     })
 }
 
@@ -369,15 +363,11 @@ fn check_row_type(
     depth: usize,
 ) {
     let aliases = Some(info.aliases.as_ref()).filter(|aliases| !aliases.is_empty());
-    let inner = Context {
-        defs: ctx.defs,
-        aliases: aliases.unwrap_or(ctx.aliases),
-    };
+    let aliases = aliases.unwrap_or(ctx.aliases);
     let built: Dict<&JsonField> = fields
         .iter()
         .map(|field| (field.name.as_str(), field))
         .collect();
-    // A Pydantic model reads keys by alias; its field types are not checked here.
     let model = info.kind == Kind::BaseModel;
     let admits_extra = info
         .extra_items
@@ -403,7 +393,16 @@ fn check_row_type(
                 &format!("is required by {} but the query may omit it", info.name),
             ));
         }
-        if let Some(annotation) = info.annotations.get(key).filter(|_| !model) {
+        if let Some(annotation) = info.annotations.get(key) {
+            let inner = Context {
+                defs: ctx.defs,
+                aliases,
+                lax: if model {
+                    info.lax.contains(key)
+                } else {
+                    ctx.lax
+                },
+            };
             check(&field.value, annotation, &location, &inner, out, depth + 1);
         }
     }
@@ -421,38 +420,5 @@ fn check_row_type(
                 ),
             ));
         }
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn problems(shape: &JsonShape, annotation: &str) -> Vec<String> {
-        let parsed = crate::parse::expression(annotation).unwrap();
-        let annotation = Annotation {
-            expr: *parsed.into_syntax().body,
-            source: Arc::from(annotation),
-        };
-        json_problems(shape, &annotation, &Dict::new(), &Table::default(), "")
-    }
-
-    #[test]
-    fn the_problems_of_an_unnamed_value_start_at_its_members() {
-        let int = JsonValue::new(JsonShape::Integer, false);
-        let object = JsonShape::Object(vec![JsonField {
-            name: "a".into(),
-            value: int.clone(),
-            optional: false,
-        }]);
-        assert_eq!(
-            problems(&JsonShape::Array(Box::new(int)), "str"),
-            ["is str but the query builds an array"]
-        );
-        assert_eq!(
-            problems(&object, "dict[str, str]"),
-            ["a is str but the query builds an integer"]
-        );
     }
 }

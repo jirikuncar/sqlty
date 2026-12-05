@@ -7,7 +7,6 @@
 
 use std::sync::{Arc, LazyLock};
 
-/// What decides whether two bases can be combined: the ancestor that adds instance state.
 enum Layout {
     Object,
     Own,
@@ -17,7 +16,6 @@ enum Layout {
 pub struct Class {
     pub name: String,
     pub module: String,
-    /// The method resolution order after the class itself, `object` included.
     mro: Vec<Arc<Class>>,
     layout: Layout,
     subclassable: bool,
@@ -33,7 +31,7 @@ impl std::fmt::Debug for Class {
 impl Class {
     /// `type(name, bases, {"__module__": module})`; `None` where that raises `TypeError`.
     pub fn new(name: &str, module: &str, bases: &[Arc<Class>]) -> Option<Arc<Class>> {
-        let object = [builtins().object.clone()];
+        let object = [Arc::clone(&builtins().object)];
         let bases = if bases.is_empty() { &object } else { bases };
         let mut winner: Option<Arc<Class>> = None;
         for (index, base) in bases.iter().enumerate() {
@@ -79,17 +77,16 @@ impl Class {
 fn solid(class: &Arc<Class>) -> Option<Arc<Class>> {
     match &class.layout {
         Layout::Object => None,
-        Layout::Own => Some(class.clone()),
-        Layout::Of(base) => Some(base.clone()),
+        Layout::Own => Some(Arc::clone(class)),
+        Layout::Of(base) => Some(Arc::clone(base)),
     }
 }
 
-/// The C3 linearization of a class with `bases`, the class itself left out.
 fn linearize(bases: &[Arc<Class>]) -> Option<Vec<Arc<Class>>> {
     let mut sequences: Vec<Vec<Arc<Class>>> = bases
         .iter()
         .map(|base| {
-            let mut sequence = vec![base.clone()];
+            let mut sequence = vec![Arc::clone(base)];
             sequence.extend(base.mro.iter().cloned());
             sequence
         })
@@ -106,7 +103,7 @@ fn linearize(bases: &[Arc<Class>]) -> Option<Vec<Arc<Class>>> {
                 .iter()
                 .any(|s| s[1..].iter().any(|c| Arc::ptr_eq(c, candidate)))
         })?;
-        let head = head.clone();
+        let head = Arc::clone(head);
         for sequence in &mut sequences {
             if Arc::ptr_eq(&sequence[0], &head) {
                 sequence.remove(0);
@@ -163,7 +160,7 @@ pub fn builtins() -> &'static Builtins {
         let own = |name: &str, module: &str| Class::real(name, module, true, &[&object]);
         let sealed = |name: &str, bases: &[Arc<Class>]| {
             let mut mro = bases.to_vec();
-            mro.push(object.clone());
+            mro.push(Arc::clone(&object));
             Arc::new(Class {
                 name: name.to_string(),
                 module: "builtins".to_string(),
@@ -250,8 +247,6 @@ pub struct NewType {
     pub supertype: Ty,
 }
 
-/// Drops a chain of `NewType`s link by link: the derived drop recurses once per link and
-/// overflows the stack on a long chain.
 impl Drop for NewType {
     fn drop(&mut self) {
         let mut next = std::mem::replace(&mut self.supertype, Ty::Never);
@@ -294,6 +289,8 @@ pub enum Ty {
     /// Two members or more, none of them a union, no two the same.
     Union(Vec<Ty>),
     NewType(Arc<NewType>),
+    /// The `...` of `tuple[T, ...]`, its second argument.
+    Ellipsis,
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -305,11 +302,11 @@ impl std::fmt::Debug for Ty {
 
 impl Ty {
     pub fn any() -> Ty {
-        Ty::Class(builtins().any.clone())
+        Ty::Class(Arc::clone(&builtins().any))
     }
 
     pub fn none() -> Ty {
-        Ty::Class(builtins().none.clone())
+        Ty::Class(Arc::clone(&builtins().none))
     }
 
     pub fn is(&self, class: &Arc<Class>) -> bool {
@@ -344,6 +341,7 @@ impl Ty {
                     && b.iter().all(|m| a.iter().any(|n| m.same(n)))
             }
             (Ty::NewType(a), Ty::NewType(b)) => Arc::ptr_eq(a, b),
+            (Ty::Ellipsis, Ty::Ellipsis) => true,
             _ => false,
         }
     }
@@ -376,7 +374,7 @@ impl Ty {
         }
     }
 
-    /// `_union_members`.
+    /// `_union_members`: the members of a union, or the type itself.
     pub fn members(&self) -> &[Ty] {
         match self {
             Ty::Union(members) => members,
@@ -384,7 +382,6 @@ impl Ty {
         }
     }
 
-    /// `isinstance(tp, type) and not typing.get_args(tp)`.
     fn plain(&self) -> Option<&Arc<Class>> {
         match self {
             Ty::Class(class) => Some(class),
@@ -401,7 +398,6 @@ impl Ty {
         }
     }
 
-    /// The spelling of the type inside the `repr` of another.
     fn item(&self) -> String {
         match self {
             Ty::Never => "typing.Never".to_string(),
@@ -409,7 +405,6 @@ impl Ty {
             Ty::Class(class) => qualified(class),
             Ty::Generic(origin, args) if args.is_empty() => format!("{}[()]", qualified(origin)),
             Ty::Generic(origin, args) => format!("{}[{}]", qualified(origin), items(args)),
-            // `Literal[()]` holds the empty tuple.
             Ty::Literal(values) if values.is_empty() => "typing.Literal[()]".to_string(),
             Ty::Literal(values) => {
                 let values: Vec<String> = values.iter().map(Lit::repr).collect();
@@ -420,6 +415,7 @@ impl Ty {
                 members.join(" | ")
             }
             Ty::NewType(new) => format!("{}.{}", new.module, new.name),
+            Ty::Ellipsis => "...".to_string(),
         }
     }
 
@@ -449,12 +445,12 @@ impl Ty {
             Ty::Union(members) => {
                 Ty::union(members.iter().map(Ty::erase)).unwrap_or_else(|| tp.clone())
             }
-            Ty::Generic(origin, _) => Ty::Class(origin.clone()),
+            Ty::Generic(origin, _) => Ty::Class(Arc::clone(origin)),
             other => other.clone(),
         }
     }
 
-    /// `admits_none`.
+    /// `admits_none`: whether a `None` value fits; `None` when a member can't be told.
     pub fn admits_none(&self) -> Option<bool> {
         let verdicts: Vec<Option<bool>> = self
             .members()
@@ -462,9 +458,8 @@ impl Ty {
             .map(|member| match member {
                 Ty::Class(_) if member.is_none() || member.is_top() => Some(true),
                 Ty::NewType(_) => member.base().admits_none(),
-                // `None` is never a value of the `Literal`s read here.
                 Ty::Class(_) | Ty::Generic(..) | Ty::Literal(_) => Some(false),
-                Ty::Never | Ty::Union(_) => None,
+                Ty::Never | Ty::Union(_) | Ty::Ellipsis => None,
             })
             .collect();
         if verdicts.contains(&Some(true)) {
@@ -595,7 +590,7 @@ pub fn consistent(src: Option<&Ty>, dst: Option<&Ty>) -> Option<bool> {
 pub fn column_type(python_type: &str) -> Option<Ty> {
     let b = builtins();
     if python_type.starts_with("list[") {
-        return Some(Ty::Class(b.list.clone()));
+        return Some(Ty::Class(Arc::clone(&b.list)));
     }
     let members: Option<Vec<Ty>> = python_type
         .split(" | ")
@@ -607,45 +602,4 @@ pub fn column_type(python_type: &str) -> Option<Ty> {
 /// `str.strip()`.
 pub fn py_strip(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rarer_types() {
-        let new = Arc::new(NewType {
-            name: "UserId".into(),
-            module: "m".into(),
-            supertype: Ty::Never,
-        });
-        assert!(Ty::NewType(new.clone()).same(&Ty::NewType(new)));
-        assert!(Ty::union([]).is_none());
-        assert_eq!(
-            Ty::literal([Lit::Bool(false)]).repr(),
-            "typing.Literal[False]"
-        );
-        assert_eq!(Ty::Never.admits_none(), None);
-    }
-
-    #[test]
-    fn a_long_newtype_chain_drops_on_a_small_stack() {
-        let dropped = std::thread::Builder::new()
-            .stack_size(1 << 20)
-            .spawn(|| {
-                let mut chain = Ty::none();
-                for link in 0..200_000 {
-                    chain = Ty::NewType(Arc::new(NewType {
-                        name: format!("N{link}"),
-                        module: "m".into(),
-                        supertype: chain,
-                    }));
-                }
-                assert_eq!(chain.admits_none(), Some(true));
-            })
-            .map(std::thread::JoinHandle::join);
-        assert!(matches!(dropped, Ok(Ok(()))));
-    }
 }

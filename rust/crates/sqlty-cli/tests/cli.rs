@@ -9,5 +9,6 @@ fn cli() {
         .env("SQLTY_CONFIG_FILE", "")
         .insert_var("[VERSION]", env!("CARGO_PKG_VERSION"))
         .expect("a new variable")
-        .case("tests/cli/*.md");
+        .case("tests/cli/*.md")
+        .case("tests/cli/*.toml");
 }

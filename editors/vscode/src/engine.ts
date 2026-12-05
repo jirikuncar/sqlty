@@ -1,47 +1,46 @@
-import { type Request } from "@sqlty/wasm";
+import type { Failure } from "@sqlty/wasm";
 import { load } from "@sqlty/wasm/engine";
+import { type CodeAction, type LspDiagnostic, vscode as adapter } from "@sqlty/wasm/lsp";
 import * as vscode from "vscode";
 
 import { type Engine, type Project, project } from "./web/config";
 
 const SELECTOR: vscode.DocumentSelector = { language: "python" };
 
-/**
- * The engine compiled to WebAssembly, run in the extension host instead of `sqlty server`:
- * diagnostics, completion and hover, as the docs playground has them. It runs no process and
- * no code of the workspace, so VS Code for the Web and Restricted Mode get it.
- */
 export async function startEngine(
   extension: vscode.Uri,
   output: vscode.LogOutputChannel,
 ): Promise<vscode.Disposable> {
   const diagnostics = vscode.languages.createDiagnosticCollection("sqlty");
-  const fixes = new WeakMap<vscode.Diagnostic, Edit[]>();
+  const fixes = new WeakMap<vscode.Diagnostic, CodeAction | null>();
   const engine = await loadEngine(extension);
+  const lsp = adapter(vscode);
+  const legend = engine({ op: "legend" });
 
   const projects = new Map<string, Promise<Project>>();
   const projectOf = (document: vscode.TextDocument): Promise<Project> => {
-    const directory = vscode.Uri.joinPath(document.uri, "..");
-    const key = directory.toString();
+    const key = document.uri.toString();
     if (!projects.has(key)) {
-      projects.set(key, project(engine, directory));
+      projects.set(key, project(engine, document.uri));
     }
     return projects.get(key)!;
   };
-  const ask = async (document: vscode.TextDocument, request: Record<string, unknown>) => {
+  const ask = async <T extends object | null>(
+    document: vscode.TextDocument,
+    run: (source: Source) => T | Failure,
+  ): Promise<T | undefined> => {
     const found = await projectOf(document);
     if ("error" in found) {
       output.error(found.error);
       return undefined;
     }
-    const answer = engine({
-      ...request,
+    const answer = run({
       source: document.getText(),
+      uri: document.uri.toString(),
       schema: found.schema,
+      schema_files: found.schemaFiles,
       dialect: "postgres",
       settings: found.settings,
-      base: found.base,
-      file: document.uri.path,
     });
     if (answer !== null && "error" in answer) {
       output.error(answer.error);
@@ -54,12 +53,17 @@ export async function startEngine(
     if (vscode.languages.match(SELECTOR, document) === 0) {
       return;
     }
-    const answer = await ask(document, { op: "analyze" });
+    const analyzed = await ask(document, (source) => engine({ ...source, op: "analyze" }));
+    const answer =
+      analyzed &&
+      (await ask(document, (source) =>
+        engine({ ...source, op: "diagnostics", diagnostics: analyzed.diagnostics }),
+      ));
     diagnostics.set(
       document.uri,
-      (answer?.diagnostics ?? []).map((found: Found) => {
-        const created = diagnostic(document, found);
-        fixes.set(created, found.fix);
+      (answer?.diagnostics ?? []).map((found: LspDiagnostic, at: number) => {
+        const created = lsp.diagnostic(found);
+        fixes.set(created, answer!.actions[at]);
         return created;
       }),
     );
@@ -85,21 +89,10 @@ export async function startEngine(
       {
         async provideCompletionItems(document, position) {
           const offset = document.offsetAt(position);
-          const answer = await ask(document, { op: "complete", offset });
-          if (answer == null) {
-            return undefined;
-          }
-          const range = new vscode.Range(
-            document.positionAt(answer.start),
-            document.positionAt(answer.end),
+          const answer = await ask(document, (source) =>
+            engine({ ...source, op: "complete", offset }),
           );
-          return answer.items.map((item: Candidate, index: number) => {
-            const completion = new vscode.CompletionItem(item.label, KINDS[item.kind]);
-            completion.detail = item.detail;
-            completion.range = range;
-            completion.sortText = String(index).padStart(4, "0");
-            return completion;
-          });
+          return answer == null ? undefined : lsp.completion(answer);
         },
       },
       " ",
@@ -111,24 +104,8 @@ export async function startEngine(
       {
         provideCodeActions(document, _range, context) {
           return context.diagnostics.flatMap((found) => {
-            const edits = fixes.get(found) ?? [];
-            if (edits.length === 0) {
-              return [];
-            }
-            const action = new vscode.CodeAction(
-              `Fix ${(found.code as { value: string }).value}`,
-              vscode.CodeActionKind.QuickFix,
-            );
-            action.diagnostics = [found];
-            action.edit = new vscode.WorkspaceEdit();
-            for (const edit of edits) {
-              const range = new vscode.Range(
-                document.positionAt(edit.start),
-                document.positionAt(edit.end),
-              );
-              action.edit.replace(document.uri, range, edit.replacement);
-            }
-            return [action];
+            const action = fixes.get(found);
+            return action ? [lsp.action(action, document.uri, [found])] : [];
           });
         },
       },
@@ -149,10 +126,10 @@ export async function startEngine(
             return [];
           }
           const analyzed = kinds.some((kind) => kind !== FORMAT)
-            ? await ask(document, { op: "analyze" })
+            ? await ask(document, (source) => engine({ ...source, op: "analyze" }))
             : undefined;
           const formatted = kinds.includes(FORMAT)
-            ? await ask(document, { op: "format" })
+            ? await ask(document, (source) => engine({ ...source, op: "format" }))
             : undefined;
           const answers = { ...analyzed, ...formatted };
           const text = document.getText();
@@ -181,16 +158,44 @@ export async function startEngine(
     ),
     vscode.languages.registerHoverProvider(SELECTOR, {
       async provideHover(document, position) {
-        const answer = await ask(document, { op: "hover", offset: document.offsetAt(position) });
-        if (answer == null) {
-          return undefined;
-        }
-        return new vscode.Hover(
-          new vscode.MarkdownString(answer.contents),
-          new vscode.Range(document.positionAt(answer.start), document.positionAt(answer.end)),
+        const answer = await ask(document, (source) =>
+          engine({ ...source, op: "hover", offset: document.offsetAt(position) }),
         );
+        return answer == null ? undefined : lsp.hover(answer);
       },
     }),
+    vscode.languages.registerSignatureHelpProvider(
+      SELECTOR,
+      {
+        async provideSignatureHelp(document, position) {
+          const offset = document.offsetAt(position);
+          const answer = await ask(document, (source) =>
+            engine({ ...source, op: "signature", offset }),
+          );
+          return answer == null ? undefined : lsp.signatureHelp(answer);
+        },
+      },
+      { triggerCharacters: ["(", ","], retriggerCharacters: [","] },
+    ),
+    vscode.languages.registerDefinitionProvider(SELECTOR, {
+      async provideDefinition(document, position) {
+        const offset = document.offsetAt(position);
+        const answer = await ask(document, (source) =>
+          engine({ ...source, op: "definition", offset }),
+        );
+        return answer == null ? undefined : lsp.location(answer);
+      },
+    }),
+    vscode.languages.registerDocumentSemanticTokensProvider(
+      SELECTOR,
+      {
+        async provideDocumentSemanticTokens(document) {
+          const answer = await ask(document, (source) => engine({ ...source, op: "tokens" }));
+          return answer && new vscode.SemanticTokens(Uint32Array.from(answer.data));
+        },
+      },
+      new vscode.SemanticTokensLegend(legend.tokenTypes, legend.tokenModifiers),
+    ),
   ];
   checkAll();
   return vscode.Disposable.from(...subscriptions);
@@ -198,51 +203,23 @@ export async function startEngine(
 
 const FORMAT = "source.format.sqlty";
 
-/** The whole-file actions of `sqlty server`, as the title and the answer key of the engine. */
-const WHOLE_FILE: Record<string, [string, string]> = {
+type Source = {
+  source: string;
+  uri: string;
+  schema: string;
+  schema_files: [string, number][];
+  dialect: string;
+  settings: Record<string, unknown>;
+};
+
+const WHOLE_FILE: Record<string, [string, "fixed" | "formatted" | "rewritten" | "stripped"]> = {
   "source.fixAll.sqlty": ["sqlty: fix all", "fixed"],
   [FORMAT]: ["sqlty: format", "formatted"],
   "source.rewrite.sqlty": ["sqlty: rewrite", "rewritten"],
   "source.strip.sqlty": ["sqlty: strip", "stripped"],
 };
 
-type Edit = { start: number; end: number; replacement: string };
-type Found = {
-  rule: string;
-  message: string;
-  severity: string;
-  start: number;
-  end: number;
-  fix: Edit[];
-};
-type Candidate = { label: string; kind: string; detail: string };
-
-const KINDS: Record<string, vscode.CompletionItemKind> = {
-  table: vscode.CompletionItemKind.Class,
-  view: vscode.CompletionItemKind.Interface,
-  cte: vscode.CompletionItemKind.Variable,
-  column: vscode.CompletionItemKind.Field,
-  join: vscode.CompletionItemKind.Snippet,
-};
-
-function diagnostic(document: vscode.TextDocument, found: Found): vscode.Diagnostic {
-  const range = new vscode.Range(document.positionAt(found.start), document.positionAt(found.end));
-  const severity =
-    found.severity === "error"
-      ? vscode.DiagnosticSeverity.Error
-      : vscode.DiagnosticSeverity.Warning;
-  const diagnostic = new vscode.Diagnostic(range, found.message, severity);
-  diagnostic.source = "sqlty";
-  diagnostic.code = {
-    value: found.rule,
-    target: vscode.Uri.parse(`https://sqlty.kuncar.dev/reference/rules/${found.rule}/`),
-  };
-  return diagnostic;
-}
-
-/** The engine of `@sqlty/wasm`, from the module the extension bundles. */
 export async function loadEngine(extension: vscode.Uri): Promise<Engine> {
   const wasm = vscode.Uri.joinPath(extension, "dist", "sqlty_wasm.wasm");
-  const ask = await load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);
-  return (request) => ask(request as Request);
+  return load((await vscode.workspace.fs.readFile(wasm)) as BufferSource);
 }

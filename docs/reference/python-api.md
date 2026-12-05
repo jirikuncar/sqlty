@@ -1,5 +1,5 @@
 ---
-description: "Reference for the sqlty Python API: SQL[T], UNTYPED and t-string templates, the psycopg driver helpers, and the sqlty.core analysis functions."
+description: "Reference for the sqlty Python API: SQL[T], UNTYPED and t-string templates, the psycopg and rustmy driver helpers, and the sqlty.core analysis functions."
 ---
 
 # Python API
@@ -7,7 +7,7 @@ description: "Reference for the sqlty Python API: SQL[T], UNTYPED and t-string t
 ## `sqlty`
 
 ```python
-from sqlty import SQL, UNTYPED, SQLTemplate, row_form, sqlty
+from sqlty import JSON, SQL, UNTYPED, SQLTemplate, row_form, sqlty
 ```
 
 ### `SQL[T]`
@@ -54,6 +54,18 @@ tuple[int]
 A [PEP 661](https://peps.python.org/pep-0661/) sentinel used as the row type
 of a query sqlty could not type: `SQL[UNTYPED]`. Type checkers reject using
 its rows as a concrete type. See [Untyped queries](../guide/untyped.md).
+
+### `JSON`
+
+```python
+type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
+```
+
+A decoded JSON value, what psycopg returns for a `json` or `jsonb` column. Unlike
+`typing.Any`, the type checker makes you narrow it before use, and it admits `None`: a
+`NOT NULL` `jsonb` column can still hold the JSON `null`. [`json-types =
+"sqlty.JSON"`](configuration.md#json-types) makes `rewrite` write it. See
+[JSON of unknown shape](../guide/json-shapes.md#json-of-unknown-shape).
 
 ### `row_form(query[, default])`
 
@@ -119,6 +131,84 @@ Returns the only column of the first row, typed from `SQL[tuple[T]]` or from
 `form`. `form` accepts any type expression, including unions and `Literal`,
 and is not checked at runtime. Raises `LookupError` when the query returns no
 rows and `ValueError` when the row has more than one column.
+
+## `sqlty.drivers.asyncpg`
+
+Needs no extra: the helpers take any object with asyncpg's `fetch`, `fetchrow` and
+`execute`, such as an `asyncpg.Connection` or `Pool`. asyncpg takes only an exact `str`
+as a query, so they pass it `str(query)`; passing an `SQL[T]` to asyncpg itself raises
+`TypeError: Expected str, got SQL`.
+
+```python
+from sqlty.drivers.asyncpg import execute, fetch, fetchrow, fetchval, row_builder
+```
+
+### `fetch(conn, query, *args, timeout=None)`
+
+```python
+async def fetch[T](conn: Executor, query: SQL[T] | Bound[T], *args: Any, timeout: float | None = None) -> list[T]: ...
+```
+
+Runs `query` with `args` as `$1`, `$2`, ... and builds each record with
+`row_builder(row_form(query))`, or as a tuple when the query has no runtime row type.
+A `Bound` from `SQL.bind` passes its parameters, a tuple or list, before `args`.
+`conn` is an `Executor`: any object with asyncpg's `fetch`, `fetchrow` and `execute`.
+
+### `fetchrow(conn, query, *args, timeout=None)`
+
+Like `fetch`, for the first row: `T | None`.
+
+### `fetchval(conn, query, *args, timeout=None)`
+
+Returns the only column of the first row, typed from `SQL[tuple[T]]`. Raises
+`LookupError` when the query returns no rows and `ValueError` when the row has more
+than one column.
+
+### `execute(conn, query, *args, timeout=None)`
+
+Returns the status asyncpg returns, such as `"DELETE 1"`.
+
+### `row_builder(form)`
+
+| `form` | Builds a record as |
+|--------|--------------------|
+| `tuple[...]`, `NamedTuple` | its values in order |
+| `TypedDict`, `dict[...]` | `dict(record)` |
+| `Protocol` | a named tuple with every column as an attribute |
+| any other class (dataclass, Pydantic model) | `form(**record)` |
+
+Raises `TypeError` for anything else.
+
+## `sqlty.drivers.rustmy`
+
+Requires `sqlty[rustmy]`. See [rustmy](../guide/rustmy.md).
+
+```python
+from sqlty.drivers.rustmy import execute, execute_async, scalar, scalar_async
+```
+
+### `execute(conn, query, params=None)`
+
+```python
+def execute[T](conn: rustmy.Connection, query: SQL[T], params: Params = None) -> Rows[T]: ...
+async def execute_async[T](conn: rustmy.aio.Connection, query: SQL[T], params: Params = None) -> AsyncRows[T]: ...
+```
+
+Runs `query` on a new cursor, a `DictCursor` when `T` is a `TypedDict`, a `dict` or a
+class other than a `tuple` or `Protocol`, and returns its rows as `T`: `fetchone`,
+`fetchmany`, `fetchall` and iteration, as `Rows[T]` (`AsyncRows[T]`, awaited). `cursor`
+is the rustmy cursor, and the rows close it on `close()` or at the end of a `with`
+(`async with`) block. Both helpers pick `Cursor` or `DictCursor` themselves, whatever
+`cursorclass` the connection was opened with, so the rows are read in full.
+
+### `scalar(conn, query, [form,] params=None)`
+
+```python
+def scalar[T](conn: rustmy.Connection, query: SQL[tuple[T]], /, params: Params = None) -> T: ...
+def scalar[T](conn: rustmy.Connection, query: LiteralString | SQL[Any], form: TypeForm[T], /, params: Params = None) -> T: ...
+```
+
+As `sqlty.drivers.psycopg.scalar`; `scalar_async` takes a `rustmy.aio.Connection`.
 
 ## `sqlty.core`
 
@@ -238,7 +328,7 @@ b'tuple[int]'
     Slice `source.encode()`, not `source`: the two differ once a line holds a
     character outside ASCII.
 
-`complete_source` lists the table and column names that complete at a 1-based
+`complete_source` lists the table, column and function names that complete at a 1-based
 line and column (in characters) of a query string, with the bytes they replace.
 A string is a query exactly when `check_source` checks it: a `--sql` marked string,
 the argument of `SQL[T](...)`, or a string literal passed to a
@@ -257,13 +347,17 @@ b'na'
 ```
 
 `highlight_source` lists the SQL tokens to color in those same strings, as byte ranges.
-`sqlty server` sends them as semantic tokens:
+`sqlty server` sends them as semantic tokens. A name is colored by what it resolves to in
+the schema:
 
 ```pycon
 >>> from sqlty.core import highlight_source
 >>> source = 'q = "--sql\\nSELECT name FROM users WHERE id = %s"'
 >>> [(source[h.start : h.end], h.kind) for h in highlight_source(source)]
 [('--sql', 'comment'), ('SELECT', 'keyword'), ('FROM', 'keyword'), ('WHERE', 'keyword'), ('=', 'operator'), ('%s', 'parameter')]
+>>> settings = Settings(schema_sql="CREATE TABLE users (id INT, name TEXT);")
+>>> [(source[h.start : h.end], h.kind) for h in highlight_source(source, settings)][1:4]
+[('SELECT', 'keyword'), ('name', 'property'), ('FROM', 'keyword')]
 ```
 
 | Function | Returns |
@@ -283,4 +377,5 @@ b'na'
 | `breaking_source(source, settings, *, against_sql)` | The diagnostics `source` gets against `against_sql` but not against `settings.schema_sql`, as `sqlty breaking` reports them |
 | `schema_skipped_objects(schema_sql, *, dialect="postgres")` | `(kind, name)` of schema tables, views and key or type statements that do not parse or pass the size limits |
 | `complete_source(source, line, column, settings=Settings(), *, limit=200)` | `Completions(start, end, incomplete, items)` of `Completion(label, kind, detail, sql_type, nullable)` at the cursor, or `None` outside a checked query |
-| `highlight_source(source, settings=Settings())` | `Highlight(start, end, kind)` per SQL token of the checked queries, `kind` one of `keyword`, `string`, `number`, `comment`, `operator`, `parameter` |
+| `highlight_source(source, settings=Settings())` | `Highlight(start, end, kind, modifiers)` per SQL token of the checked queries, `kind` an LSP semantic token type (`keyword`, `function`, `string`, `number`, `comment`, `operator`, `parameter`, `class`, `interface`, `namespace`, `variable`, `property`, `type`), `modifiers` among `declaration`, `defaultLibrary`, `deprecated` |
+| `helper_sites(parsed, helpers)` | `(lines, queries, rule, start)` per [helper](../guide/helpers.md) call of a `ParsedSource`: its first and last line when its strings need no `SQL[T]`, the queries it can run, the rule of a call that is not checked, and the byte offset of the string it passes as its query; `helpers` is a `HelperIndex` or `None` |

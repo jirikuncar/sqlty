@@ -1,15 +1,3 @@
-"""Nullability of the PostgreSQL mdtests, against rows on a live server.
-
-Runs every query `tests/test_pg_describe.py` runs on seeded rows and writes
-`reports/pg_nullability.md`: the columns sqlty types as non-null that a row has NULL
-in (the test fails on those), and the columns sqlty types as nullable that no row has
-NULL in. The second list is not a defect by itself: the seeded rows may not reach the
-NULL, or sqlty may not prove what the query guarantees.
-
-    SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres \\
-        uv run python scripts/compat/pg_nullability.py
-"""
-
 from __future__ import annotations
 
 import os

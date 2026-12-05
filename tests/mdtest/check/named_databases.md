@@ -40,28 +40,27 @@ cached = "-- sql sqlty:db=cache\nSELECT 1 AS one"
 # rewritten: cached = SQL[tuple[int]]("-- sql sqlty:db=cache\nSELECT 1 AS one")
 ```
 
-## Row types are checked against the named database
+## Diagnostics read against the named database
+
+A row type is checked against the named database, one without a schema reads queries without
+one, and an unknown database is reported with a suggestion.
 
 ```python
 from sqlty import SQL
 
-# error:
 q = SQL[tuple[int]]("--sql sqlty:db=analytics\nSELECT n FROM events")
-# error:
 r = SQL[tuple[str]]("--sql\nSELECT id FROM users")
 # error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
 s = SQL[tuple[str]]("--sql sqlty:db=analytics\nSELECT n FROM events")
 # error: [unknown-table] "table `users` is not defined in the schema"
 t = SQL[tuple[int]]("--sql sqlty:db=analytics\nSELECT id FROM users")
-```
-
-## A database without a schema reads queries without one
-
-```python
-from sqlty import SQL
-
 # error: [select-star-no-schema] "SELECT * used but no schema available"
-q = SQL[tuple[str]]("-- sql sqlty:db=cache\nSELECT * FROM sessions")
+u = SQL[tuple[str]]("-- sql sqlty:db=cache\nSELECT * FROM sessions")
+# error: [unknown-database] "database `analytic` is not configured; did you mean `analytics`?"
+v = SQL[tuple[int]]("--sql sqlty:db=analytic\nSELECT 1::INTEGER")
+# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
+# error: [unknown-database] "database `warehouse` is not configured"
+w = "--sql sqlty:db=warehouse\nSELECT 1::INTEGER"
 ```
 
 ## `SELECT *` expands from the named database
@@ -73,18 +72,6 @@ q = SQL[tuple[int, str | None]]("--sql sqlty:db=analytics\nSELECT * FROM events"
 # fixed: from sqlty import SQL
 # fixed:
 # fixed: q = SQL[tuple[int, str | None]]("--sql sqlty:db=analytics\nSELECT n, name FROM events")
-```
-
-## Unknown database
-
-```python
-from sqlty import SQL
-
-# error: [unknown-database] "database `analytic` is not configured; did you mean `analytics`?"
-q = SQL[tuple[int]]("--sql sqlty:db=analytic\nSELECT 1::INTEGER")
-# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
-# error: [unknown-database] "database `warehouse` is not configured"
-r = "--sql sqlty:db=warehouse\nSELECT 1::INTEGER"
 ```
 
 ## Helpers of a database
@@ -141,4 +128,54 @@ SELECT id FROM users;
 -- name: count_events
 -- error: [unknown-table] "table `events` is not defined in the schema"
 SELECT n FROM events;
+```
+
+## Databases that share a schema
+
+Databases may read the same schema file; each still reads its queries in its own dialect.
+
+```toml
+[tool.sqlty.databases.replica]
+schema = "app.sql"
+
+[tool.sqlty.databases.lite]
+dialect = "sqlite"
+schema = "app.sql"
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[str]]("--sql sqlty:db=replica\nSELECT id FROM users")
+# error: [narrow-type] "SQL[tuple[int]] should be SQL[tuple[str]]"
+r = SQL[tuple[int]]("--sql sqlty:db=lite\nSELECT id FROM users")
+# error: [unknown-table] "table `events` is not defined in the schema"
+s = SQL[tuple[int]]("--sql sqlty:db=replica\nSELECT n FROM events")
+```
+
+## A database whose schema extends another
+
+A database may read another one's schema files and more after them; it sees the tables of
+both, and the other database only its own.
+
+```toml
+[tool.sqlty.databases.reporting]
+schema = ["app.sql", "reports.sql"]
+```
+
+`reports.sql`:
+
+```sql
+CREATE VIEW user_ids AS SELECT id FROM users;
+CREATE TABLE visits (user_id TEXT NOT NULL REFERENCES users (id), n INTEGER NOT NULL);
+```
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[str, int]]("--sql sqlty:db=reporting\nSELECT u.id, v.n FROM user_ids u JOIN visits v ON v.user_id = u.id")
+r = SQL[tuple[str]]("--sql sqlty:db=reporting\nSELECT id FROM users")
+# error: [unknown-table] "table `visits` is not defined in the schema"
+s = SQL[tuple[int]]("--sql\nSELECT n FROM visits")
 ```

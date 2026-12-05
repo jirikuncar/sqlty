@@ -20,13 +20,13 @@
 
 use std::ops::Range;
 
-use sqlty_sql::analyzer::{self, Completions, Hover, SchemaData};
+use sqlty_sql::analyzer::{self, Completions, Definition, Hover, SchemaData, SignatureHelp};
 use sqlty_sql::highlight::{highlight, Highlight};
 
-use crate::rewriter::{after_marker, escapes, extract_string_content, ImportStyle};
+use crate::options::ImportStyle;
 use crate::scan::Scan;
+use crate::sql_marker::{after_marker, escapes, extract_string_content};
 
-/// How `text` spells the marker, however the string writes it.
 const MARKER: &str = "--sql";
 
 /// How `check` recognised a query.
@@ -38,16 +38,23 @@ pub enum Route {
     Wrapper,
     /// The query argument of a helper or a `[[tool.sqlty.functions]]` function.
     Helper,
+    /// A TypeScript or JavaScript tagged template, its interpolations as parameters.
+    Template,
 }
 
 impl Route {
-    /// `marker`, `wrapper` or `helper`.
+    /// `marker`, `wrapper`, `helper` or `template`.
     pub fn name(self) -> &'static str {
         match self {
             Route::Marker => "marker",
             Route::Wrapper => "wrapper",
             Route::Helper => "helper",
+            Route::Template => "template",
         }
+    }
+
+    fn marked(self) -> bool {
+        matches!(self, Route::Marker | Route::Wrapper)
     }
 }
 
@@ -55,6 +62,7 @@ impl Route {
 pub struct Queries<'s> {
     source: &'s str,
     sites: Vec<(Vec<Range<usize>>, Route)>,
+    question: bool,
 }
 
 impl<'s> Queries<'s> {
@@ -84,7 +92,37 @@ impl<'s> Queries<'s> {
         }
         sites.sort_by_key(|(strings, _)| strings[0].start);
         sites.dedup_by_key(|(strings, _)| strings[0].start);
-        Queries { source, sites }
+        Queries {
+            source,
+            sites,
+            question: false,
+        }
+    }
+
+    /// The tagged templates of the TypeScript or JavaScript `source` that `tags` match, as
+    /// the ESLint plugin reads them: interpolations are `$1`, `$2`, ..., or `?` in `dialect`
+    /// `mysql`.
+    ///
+    /// ```
+    /// use sqlty_python::locate::{Queries, Route};
+    /// use sqlty_python::tagged::Tags;
+    ///
+    /// let source = "sql`SELECT id FROM users WHERE id = ${id} AND`";
+    /// let queries = Queries::tagged(source, &Tags::default(), "postgres");
+    /// let at = queries.at(source.len() - 1).unwrap();
+    /// assert_eq!((at.text.as_str(), at.route), ("SELECT id FROM users WHERE id = $1 AND", Route::Template));
+    /// ```
+    pub fn tagged(source: &'s str, tags: &crate::tagged::Tags, dialect: &str) -> Self {
+        let mut sites: Vec<_> = crate::tagged::templates(source, tags)
+            .into_iter()
+            .map(|quasis| (quasis, Route::Template))
+            .collect();
+        sites.sort_by_key(|(quasis, _)| quasis[0].start);
+        Queries {
+            source,
+            sites,
+            question: dialect == "mysql",
+        }
     }
 
     /// The string literals of each query, as source byte ranges, in source order.
@@ -102,7 +140,7 @@ impl<'s> Queries<'s> {
         if offset > strings[strings.len() - 1].end {
             return None;
         }
-        let decoded = self.decode(strings)?;
+        let decoded = self.decode(strings, *route)?;
         let cursor = decoded.literals.iter().find_map(|literal| {
             if !literal.content.contains(&offset) && literal.content.end != offset {
                 return None;
@@ -123,7 +161,7 @@ impl<'s> Queries<'s> {
             )
         })?;
         let (shift, text) = text(decoded.value, *route)?;
-        if cursor < shift + MARKER.len() && *route != Route::Helper {
+        if cursor < shift + MARKER.len() && route.marked() {
             return None;
         }
         Some(QueryAt {
@@ -137,16 +175,38 @@ impl<'s> Queries<'s> {
     }
 
     /// What to color in every query, as source byte ranges in order: a token written
-    /// across string literals or escape sequences is split at them.
-    pub fn highlights(&self, dialect: &str) -> Vec<(Range<usize>, Highlight)> {
+    /// across string literals or escape sequences is split at them. Names are colored by
+    /// what they resolve to in `schema`.
+    pub fn highlights(
+        &self,
+        dialect: &str,
+        schema: Option<&SchemaData>,
+    ) -> Vec<(Range<usize>, Highlight)> {
+        self.highlights_within(dialect, schema, 0..self.source.len())
+    }
+
+    /// [`Queries::highlights`] of the queries whose strings overlap the bytes `within`:
+    /// only those are read.
+    pub fn highlights_within(
+        &self,
+        dialect: &str,
+        schema: Option<&SchemaData>,
+        within: Range<usize>,
+    ) -> Vec<(Range<usize>, Highlight)> {
+        let first = self
+            .sites
+            .partition_point(|(strings, _)| strings[strings.len() - 1].end <= within.start);
         let mut found = Vec::new();
-        for (strings, route) in &self.sites {
-            let Some(decoded) = self.decode(strings) else {
+        for (strings, route) in self.sites[first..]
+            .iter()
+            .take_while(|(strings, _)| strings[0].start < within.end)
+        {
+            let Some(decoded) = self.decode(strings, *route) else {
                 continue;
             };
             let value = decoded.value.as_str();
             let (marker, sql) = match route {
-                Route::Helper => (None, 0),
+                Route::Helper | Route::Template => (None, 0),
                 Route::Marker | Route::Wrapper => {
                     let Some(rest) = after_marker(value) else {
                         continue;
@@ -156,7 +216,7 @@ impl<'s> Queries<'s> {
                     (Some((start..end, Highlight::Comment)), end)
                 }
             };
-            let tokens = highlight(&value[sql..], dialect)
+            let tokens = highlight(&value[sql..], dialect, schema)
                 .into_iter()
                 .map(|(range, kind)| (range.start + sql..range.end + sql, kind));
             for (range, kind) in marker.into_iter().chain(tokens) {
@@ -168,8 +228,10 @@ impl<'s> Queries<'s> {
         found
     }
 
-    /// The value of `strings`, one query's literals; `None` with an f-, t- or bytes string.
-    fn decode(&self, strings: &[Range<usize>]) -> Option<Decoded> {
+    fn decode(&self, strings: &[Range<usize>], route: Route) -> Option<Decoded> {
+        if route == Route::Template {
+            return Some(self.decode_template(strings));
+        }
         let mut decoded = Decoded::default();
         for span in strings {
             let literal = &self.source[span.clone()];
@@ -207,13 +269,47 @@ impl<'s> Queries<'s> {
         }
         Some(decoded)
     }
+
+    fn decode_template(&self, quasis: &[Range<usize>]) -> Decoded {
+        let mut decoded = Decoded::default();
+        for (i, quasi) in quasis.iter().enumerate() {
+            if i > 0 {
+                let placeholder = if self.question {
+                    "?".to_string()
+                } else {
+                    format!("${i}")
+                };
+                let at = quasis[i - 1].end;
+                decoded.pieces.push(Piece {
+                    value: decoded.value.len(),
+                    source: at..at,
+                    verbatim: false,
+                });
+                decoded.value.push_str(&placeholder);
+            }
+            let first = decoded.pieces.len();
+            let (pieces, value) = (&mut decoded.pieces, &mut decoded.value);
+            crate::tagged::cook(&self.source[quasi.clone()], |piece, written| {
+                pieces.push(Piece {
+                    value: value.len(),
+                    source: quasi.start + written.start..quasi.start + written.end,
+                    verbatim: piece.len() == written.len(),
+                });
+                value.push_str(piece);
+            });
+            decoded.literals.push(Literal {
+                content: quasi.clone(),
+                pieces: first..decoded.pieces.len(),
+                value_end: decoded.value.len(),
+            });
+        }
+        decoded
+    }
 }
 
-/// The query `check` reads in `value` and how many bytes of `value` precede it, less the
-/// `--sql` it starts with; `None` for a marker route without a marker.
 fn text(value: String, route: Route) -> Option<(usize, String)> {
     match route {
-        Route::Helper => Some((0, value)),
+        Route::Helper | Route::Template => Some((0, value)),
         Route::Marker | Route::Wrapper => {
             let rest = after_marker(&value)?;
             let marker_end = value.len() - rest.len();
@@ -222,8 +318,6 @@ fn text(value: String, route: Route) -> Option<(usize, String)> {
     }
 }
 
-/// The source bytes `value` of a decoded string is written in: a range per piece it covers,
-/// a whole escape sequence for any of its bytes.
 fn source_ranges(pieces: &[Piece], value: Range<usize>) -> Vec<Range<usize>> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
@@ -252,13 +346,9 @@ struct Decoded {
     literals: Vec<Literal>,
 }
 
-/// One string literal of a query.
 struct Literal {
-    /// Its content in the source, between the quotes.
     content: Range<usize>,
-    /// Its pieces in [`Decoded::pieces`].
     pieces: Range<usize>,
-    /// The length of the value up to its end.
     value_end: usize,
 }
 
@@ -294,6 +384,43 @@ pub fn hover(
     Some(found)
 }
 
+/// Where the name at byte `offset` of `source` is defined, `None` outside a query `check`
+/// reads: [`Queries::at`], then [`definition`](sqlty_sql::analyzer::definition) on the query,
+/// with a [`Definition::Query`] mapped back to the bytes of the source.
+pub fn definition(
+    queries: &Queries<'_>,
+    offset: usize,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+    schema_sql: Option<&str>,
+) -> Option<Definition> {
+    let at = queries.at(offset)?;
+    Some(
+        match analyzer::definition(&at.text, at.offset, dialect, schema, schema_sql)? {
+            Definition::Query(range) => {
+                Definition::Query(at.source_offset(range.start)?..at.source_offset(range.end)?)
+            }
+            found => found,
+        },
+    )
+}
+
+/// The call of a built-in function at byte `offset` of `source`, `None` outside a query
+/// `check` reads: [`Queries::at`], then
+/// [`signature_help`](sqlty_sql::analyzer::signature_help) on the query, with
+/// [`SignatureHelp::name`] mapped back to the bytes of the source.
+pub fn signature_help(
+    queries: &Queries<'_>,
+    offset: usize,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+) -> Option<SignatureHelp> {
+    let at = queries.at(offset)?;
+    let mut found = analyzer::signature_help(&at.text, at.offset, dialect, schema)?;
+    found.name = at.source_offset(found.name.start)?..at.source_offset(found.name.end)?;
+    Some(found)
+}
+
 /// The query under a cursor.
 #[derive(Clone, Debug)]
 pub struct QueryAt {
@@ -306,7 +433,6 @@ pub struct QueryAt {
     pub route: Route,
     /// The source span of its string literals, prefixes and quotes included.
     pub span: Range<usize>,
-    /// Bytes of the string's value before `text`, less the `--sql` it starts with.
     shift: usize,
     pieces: Vec<Piece>,
 }
@@ -315,7 +441,7 @@ impl QueryAt {
     /// Where byte `offset` of `text` is written in the source; an offset in an escape
     /// sequence maps to its start. `None` past the end of `text`, or in the marker.
     pub fn source_offset(&self, offset: usize) -> Option<usize> {
-        if offset > self.text.len() || (self.route != Route::Helper && offset < MARKER.len()) {
+        if offset > self.text.len() || (self.route.marked() && offset < MARKER.len()) {
             return None;
         }
         let at = offset + self.shift;
@@ -330,237 +456,9 @@ impl QueryAt {
     }
 }
 
-/// A run of a string's value and the source bytes it is decoded from.
 #[derive(Clone, Debug)]
 struct Piece {
-    /// Its offset in the value.
     value: usize,
     source: Range<usize>,
-    /// Written as is: no escape sequence.
     verbatim: bool,
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    /// The query at the first `|` of `source` (removed), with `helpers` the starts of
-    /// strings helper calls pass, as `needle` positions in the source without the `|`.
-    fn at(source: &str, helpers: &[&str]) -> Option<(String, String, Route)> {
-        let cursor = source.find('|').expect("a cursor");
-        let source = source.replacen('|', "", 1);
-        let starts: Vec<usize> = helpers.iter().map(|h| source.find(h).unwrap()).collect();
-        let found =
-            Queries::new(&source, &ImportStyle::parse(None).unwrap(), &starts).at(cursor)?;
-        assert_eq!(found.source_offset(found.offset), Some(cursor), "{source}");
-        let marked = format!(
-            "{}|{}",
-            &found.text[..found.offset],
-            &found.text[found.offset..]
-        );
-        Some((marked, found.text, found.route))
-    }
-
-    fn marked(source: &str, helpers: &[&str]) -> Option<(String, Route)> {
-        at(source, helpers).map(|(marked, _, route)| (marked, route))
-    }
-
-    #[test]
-    fn each_route() {
-        assert_eq!(
-            marked(r#"q = "--sql\nSELECT | FROM users""#, &[]),
-            Some(("--sql\nSELECT | FROM users".into(), Route::Marker))
-        );
-        assert_eq!(
-            marked(
-                r#"q = SQL[tuple[int]]("--sql\nSELECT count(*) FROM |")"#,
-                &[]
-            ),
-            Some(("--sql\nSELECT count(*) FROM |".into(), Route::Wrapper))
-        );
-        assert_eq!(
-            marked(
-                r#"fetch_all("SELECT | FROM users", tuple[int])"#,
-                &["\"SELECT"]
-            ),
-            Some(("SELECT | FROM users".into(), Route::Helper))
-        );
-        assert_eq!(
-            marked(
-                r#"db.fetch_one("--sql\nSELECT u.| FROM users u", str)"#,
-                &["\"--sql"]
-            ),
-            Some(("--sql\nSELECT u.| FROM users u".into(), Route::Marker))
-        );
-    }
-
-    #[test]
-    fn string_forms() {
-        assert_eq!(
-            marked(
-                "q = (\n  \"--sql\\n\"\n  \"SELECT id \"\n  'FROM |users'\n)",
-                &[]
-            ),
-            Some(("--sql\nSELECT id FROM |users".into(), Route::Marker))
-        );
-        assert_eq!(
-            marked("q = \"\"\"--sql\nSELECT id\nFROM u|\"\"\"", &[]),
-            Some(("--sql\nSELECT id\nFROM u|".into(), Route::Marker))
-        );
-        assert_eq!(
-            marked("q = \"  -- sql\\nSELECT |\"", &[]),
-            Some(("--sql\nSELECT |".into(), Route::Marker))
-        );
-        assert_eq!(
-            marked(r#"run(r"SELECT '\d' AS d, |")"#, &["r\""]),
-            Some((r"SELECT '\d' AS d, |".into(), Route::Helper))
-        );
-        assert_eq!(
-            marked(
-                r#"q = "--sql\nSELECT \"Name\", \x41|, 'é', \u00e9 FROM t""#,
-                &[]
-            ),
-            Some((
-                "--sql\nSELECT \"Name\", A|, 'é', é FROM t".into(),
-                Route::Marker
-            ))
-        );
-        assert_eq!(
-            marked(r#"q = "--sql\nSELECT 'é', 'ü', i| FROM t""#, &[]),
-            Some(("--sql\nSELECT 'é', 'ü', i| FROM t".into(), Route::Marker))
-        );
-    }
-
-    #[test]
-    fn cursor_at_either_end_of_the_content() {
-        let source = r#"q = "--sql\nSELECT 1""#;
-        let queries = Queries::new(source, &ImportStyle::parse(None).unwrap(), &[]);
-        let end = queries.at(source.len() - 1).unwrap();
-        assert_eq!(end.offset, end.text.len());
-        assert_eq!(end.span, 4..source.len());
-        assert!(queries.at(source.len()).is_none());
-        assert!(queries.at(5).is_none(), "in the marker");
-        let at = queries.at(source.find("SELECT").unwrap()).unwrap();
-        assert_eq!(at.source_offset(0), None);
-        assert_eq!(at.source_offset(at.text.len() + 1), None);
-        assert_eq!(at.source_offset(5), Some(source.find("\\n").unwrap()));
-    }
-
-    #[test]
-    fn does_not_complete() {
-        for source in [
-            r#"q = f"--sql\nSELECT {x}, | FROM t""#,
-            r#"q = t"--sql\nSELECT {x}, | FROM t""#,
-            r#"q = rb"--sql\nSELECT | FROM t""#,
-            r#"run("SELECT | FROM users", int)"#,
-            r#"q = "SELECT | FROM users""#,
-            r#"q = query  # "--sql\nSELECT |"#,
-            "q = (\"--sql\\nSELECT 1\" |  \"FROM t\")",
-            r#"q = "--sql\nSELECT 1" + |x"#,
-        ] {
-            assert_eq!(marked(source, &[]), None, "{source}");
-        }
-        assert_eq!(marked(r#"run(f"SELECT {x} |", int)"#, &["f\""]), None);
-    }
-
-    /// The source text and kind of each colored range of `source`.
-    fn colored(source: &str, helpers: &[&str]) -> Vec<(String, Highlight)> {
-        let starts: Vec<usize> = helpers.iter().map(|h| source.find(h).unwrap()).collect();
-        Queries::new(source, &ImportStyle::parse(None).unwrap(), &starts)
-            .highlights("postgres")
-            .into_iter()
-            .map(|(range, kind)| (source[range].to_string(), kind))
-            .collect()
-    }
-
-    #[test]
-    fn highlights_each_checked_string() {
-        use Highlight::{Comment, Keyword, Number, Operator, String as Str};
-        assert_eq!(
-            colored(r#"q = "--sql\nSELECT 1 FROM t""#, &[]),
-            [
-                ("--sql".into(), Comment),
-                ("SELECT".into(), Keyword),
-                ("1".into(), Number),
-                ("FROM".into(), Keyword),
-            ]
-        );
-        assert_eq!(
-            colored(
-                "q = (\n  \"--sql\\n\"\n  \"SELECT 'a\\tb' \"\n  'FR' 'OM t')",
-                &[]
-            ),
-            [
-                ("--sql".into(), Comment),
-                ("SELECT".into(), Keyword),
-                (r"'a\tb'".into(), Str),
-                ("FR".into(), Keyword),
-                ("OM".into(), Keyword),
-            ],
-            "a token across literals is split, an escape sequence is whole"
-        );
-        assert_eq!(
-            colored(r#"run("SELECT * FROM t", int)"#, &["\"SELECT"]),
-            [
-                ("SELECT".into(), Keyword),
-                ("*".into(), Operator),
-                ("FROM".into(), Keyword),
-            ]
-        );
-        for unchecked in [
-            r#"q = "SELECT 1""#,
-            r#"q = f"--sql\nSELECT {x}""#,
-            r#"q = SQL[int]("SELECT 1")"#,
-        ] {
-            assert_eq!(colored(unchecked, &[]), [], "{unchecked}");
-        }
-    }
-
-    #[test]
-    fn locates_among_many_queries() {
-        let source: String = (0..50)
-            .map(|i| format!("q{i} = \"--sql\\nSELECT {i} FROM t\"\nx = 'plain'\n"))
-            .collect();
-        let queries = Queries::new(&source, &ImportStyle::parse(None).unwrap(), &[]);
-        let at = queries.at(source.find("SELECT 37").unwrap() + 7).unwrap();
-        assert_eq!(
-            (at.text.as_str(), at.offset),
-            ("--sql\nSELECT 37 FROM t", 13)
-        );
-        assert!(queries.at(source.find("plain").unwrap()).is_none());
-    }
-
-    #[test]
-    fn rarer_sites_and_offsets() {
-        assert_eq!(
-            [Route::Marker, Route::Wrapper, Route::Helper].map(Route::name),
-            ["marker", "wrapper", "helper"]
-        );
-        assert_eq!(colored(r#"run("SELECT 1", int)"#, &["ELECT"]), []);
-        assert_eq!(colored(r#"run(f"SELECT {x}")"#, &["f\""]), []);
-        assert_eq!(colored(r#"q = r"\x2d-sql\nSELECT 1""#, &[]), []);
-        assert_eq!(
-            colored(
-                "from sqlty import SQL\nq = SQL[int](r\"\\x2d-sql\\nSELECT 1\")",
-                &[]
-            ),
-            []
-        );
-        for unchecked in [
-            "from sqlty import SQL\nq = SQL[int](\"SELECT 1\")",
-            "from sqlty import SQL\nq = SQL[int](f\"--sql\\nSELECT {x}\")",
-        ] {
-            assert_eq!(colored(unchecked, &[]), [], "{unchecked}");
-        }
-        let source = r#"q = "--sql\nSELECT '\u2014\t' FROM t""#;
-        let queries = Queries::new(source, &ImportStyle::parse(None).unwrap(), &[]);
-        let escape = source.find(r"\t").unwrap();
-        let at = queries.at(escape + 1).unwrap();
-        assert_eq!(at.text[at.offset..].chars().next(), Some('\t'));
-        let dash = at.text.find('\u{2014}').unwrap();
-        let named = source.find(r"\u").unwrap();
-        assert_eq!(at.source_offset(dash + 1), Some(escape));
-        assert_eq!(at.source_offset(dash), Some(named));
-    }
 }

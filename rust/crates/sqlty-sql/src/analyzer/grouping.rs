@@ -1,89 +1,31 @@
-//! `ungrouped-column`: a column a grouped query selects without grouping by it or
-//! aggregating it, which PostgreSQL rejects.
-//!
-//! A column is grouped when a grouping key names it (`GROUP BY 1` and a result alias
-//! name the select item), when a key is the expression it sits in, or when the keys
-//! include its table's whole primary key, PostgreSQL's functional dependency. Columns
-//! of schema tables, CTEs and derived tables are judged.
-
 use std::ops::ControlFlow;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    Expr, GroupByExpr, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, Value, Visit,
-    Visitor,
+    visit_expressions_mut, Expr, GroupByExpr, Ident, Query, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, TableWithJoins, UnaryOperator, Value, Visit, Visitor,
 };
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{function_name, positional_args};
-use super::names::object_name;
-use super::query::Analyzer;
-use super::registry::lookup;
-use super::scope::{any_merging_join, Scope, Source};
+use super::functions::is_aggregate_call;
+use super::names::{column_name, object_name};
+use super::query::names_result_column;
+use super::sources::{any_merging_join, Scope, Source};
 use crate::catalog::{fold, SchemaColumn};
 use crate::diagnostics::Rule;
 
 impl Analyzer<'_> {
-    /// Records `ungrouped-column` for each select item column of a grouped `select`
-    /// that is neither grouped nor aggregated.
     pub(super) fn check_grouping(&self, select: &Select, scope: &Scope) {
-        if !self.diag.enabled() || self.dialect != SqlDialect::Postgres || !self.judges_names() {
-            return;
-        }
-        let GroupByExpr::Expressions(keys, _) = &select.group_by else {
+        let Some(grouped) = self.grouped(select, scope) else {
             return;
         };
-        let items: Vec<&Expr> = select
-            .projection
-            .iter()
-            .filter_map(|item| match item {
-                SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
-                    Some(expr)
-                }
-                _ => None,
-            })
-            .collect();
-        if keys.is_empty() && !items.iter().any(|expr| has_aggregate(expr)) {
-            return;
-        }
-        let keys: Vec<&Expr> = keys
-            .iter()
-            .flat_map(|key| match key {
-                Expr::Rollup(sets) | Expr::Cube(sets) | Expr::GroupingSets(sets) => {
-                    sets.iter().flatten().collect()
-                }
-                Expr::Tuple(exprs) => exprs.iter().collect(),
-                key => vec![key],
-            })
-            .collect();
-        let mut grouped = Grouped::default();
-        for key in &keys {
-            match key {
-                Expr::Value(value) if matches!(value.value, Value::Number(..)) => {
-                    let position = value.value.to_string().parse::<usize>().ok();
-                    if let Some(item) =
-                        position.and_then(|n| select.projection.get(n.wrapping_sub(1)))
-                    {
-                        grouped.items.push(item as *const SelectItem);
-                    }
-                }
-                key => match self.locate_column(key, scope) {
-                    Some((reference, _, column)) => grouped.columns.push((reference, column)),
-                    None => {
-                        if let Expr::Identifier(alias) = key {
-                            grouped.items.extend(select.projection.iter().filter_map(|item| {
-                                matches!(item, SelectItem::ExprWithAlias { alias: a, .. } if a.value.eq_ignore_ascii_case(&alias.value))
-                                    .then_some(item as *const SelectItem)
-                            }));
-                        }
-                        grouped.expressions.push(key.to_string());
-                    }
-                },
-            }
-        }
         for item in &select.projection {
             let star = match item {
-                // A merged column (`JOIN ... USING`) is either table's; not judged.
-                SelectItem::Wildcard(_) if any_merging_join(&select.from) => None,
+                SelectItem::Wildcard(_) if any_merging_join(&select.from) => {
+                    self.check_merged_star(&grouped, &select.from, scope);
+                    continue;
+                }
                 SelectItem::Wildcard(_) => Some(None),
                 SelectItem::QualifiedWildcard(
                     SelectItemQualifiedWildcardKind::ObjectName(name),
@@ -99,28 +41,163 @@ impl Analyzer<'_> {
             else {
                 continue;
             };
-            if grouped.items.contains(&(item as *const SelectItem)) {
-                continue;
+            if !grouped.items.contains(&(item as *const SelectItem)) {
+                self.check_ungrouped(expr, &grouped, scope);
             }
-            let mut visitor = Ungrouped {
-                analyzer: self,
-                scope,
-                grouped: &grouped,
-                skipping: Vec::new(),
-                queries: 0,
-            };
-            let _ = expr.visit(&mut visitor);
+        }
+        if let Some(having) = &select.having {
+            self.check_ungrouped(having, &grouped, scope);
         }
     }
 
-    /// Records `ungrouped-column` for each column `*` or `reference.*` selects that the
-    /// keys don't cover.
+    pub(super) fn check_order_grouping(&self, select: &Select, keys: &[&Expr], scope: &Scope) {
+        let Some(grouped) = self.grouped(select, scope) else {
+            return;
+        };
+        let mut selected = FxHashSet::default();
+        let mut outputs = FxHashSet::default();
+        for item in &select.projection {
+            if let SelectItem::UnnamedExpr(expr) = item {
+                outputs.insert(column_name(expr).to_lowercase());
+            }
+            if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
+                selected.insert(self.expression_key(expr, scope));
+            }
+        }
+        for key in keys {
+            let output = matches!(key, Expr::Identifier(name) if outputs.contains(&name.value.to_lowercase()));
+            if !output
+                && !names_result_column(key, select)
+                && !selected.contains(&self.expression_key(key, scope))
+            {
+                self.check_ungrouped(key, &grouped, scope);
+            }
+        }
+    }
+
+    fn expression_key(&self, expr: &Expr, scope: &Scope) -> String {
+        let mut key = expr.clone();
+        let _ = visit_expressions_mut(&mut key, |part| {
+            if let Some(found) = self.resolve_reference(part, scope) {
+                let name = Ident::new(format!("{}.{}", found.reference, found.column));
+                *part = Expr::Identifier(name);
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        key.to_string().to_lowercase()
+    }
+
+    fn check_ungrouped(&self, expr: &Expr, grouped: &Grouped, scope: &Scope) {
+        let _ = expr.visit(&mut Ungrouped {
+            analyzer: self,
+            scope,
+            grouped,
+            skipping: Vec::new(),
+            queries: 0,
+        });
+    }
+
+    fn grouped(&self, select: &Select, scope: &Scope) -> Option<Grouped> {
+        if !self.diag.enabled() || self.dialect != SqlDialect::Postgres || !self.judges_names() {
+            return None;
+        }
+        let GroupByExpr::Expressions(keys, _) = &select.group_by else {
+            return None;
+        };
+        let items: Vec<&Expr> = select
+            .projection
+            .iter()
+            .filter_map(|item| match item {
+                SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+                    Some(expr)
+                }
+                _ => None,
+            })
+            .collect();
+        if keys.is_empty()
+            && select.having.is_none()
+            && !items.iter().any(|expr| has_aggregate(expr))
+        {
+            return None;
+        }
+        let keys = grouping_keys(keys);
+        let wildcard = select.projection.iter().any(|item| {
+            matches!(
+                item,
+                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
+            )
+        });
+        if !wildcard
+            && keys.iter().any(|key| {
+                position(key, self.dialect).is_some_and(|n| {
+                    !usize::try_from(n).is_ok_and(|n| (1..=select.projection.len()).contains(&n))
+                })
+            })
+        {
+            return None;
+        }
+        let mut grouped = Grouped::default();
+        for key in &keys {
+            match position(key, self.dialect) {
+                Some(n) => {
+                    let item = usize::try_from(n)
+                        .ok()
+                        .and_then(|n| select.projection.get(n.wrapping_sub(1)));
+                    if let Some(item) = item {
+                        self.group_item(&mut grouped, item, scope);
+                    }
+                }
+                None => match self.resolve_reference(key, scope) {
+                    Some(found) => {
+                        grouped
+                            .columns
+                            .entry(found.reference.into_owned())
+                            .or_default()
+                            .insert(found.column.into_owned());
+                    }
+                    None => {
+                        if let Expr::Identifier(alias) = key {
+                            for item in select.projection.iter().filter(|item| {
+                                matches!(item, SelectItem::ExprWithAlias { alias: a, .. } if a.value.eq_ignore_ascii_case(&alias.value))
+                            }) {
+                                self.group_item(&mut grouped, item, scope);
+                            }
+                        }
+                        grouped.expressions.insert(self.expression_key(key, scope));
+                    }
+                },
+            }
+        }
+        Some(grouped)
+    }
+
+    fn group_item(&self, grouped: &mut Grouped, item: &SelectItem, scope: &Scope) {
+        grouped.items.insert(item as *const SelectItem);
+        let (SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }) = item else {
+            return;
+        };
+        match self.resolve_reference(expr, scope) {
+            Some(found) => {
+                grouped
+                    .columns
+                    .entry(found.reference.into_owned())
+                    .or_default()
+                    .insert(found.column.into_owned());
+            }
+            None => {
+                grouped.expressions.insert(self.expression_key(expr, scope));
+            }
+        }
+    }
+
     fn check_star(&self, grouped: &Grouped, reference: Option<&str>, scope: &Scope) {
-        for Source { reference, table } in Self::star_sources(reference, scope) {
+        for Source {
+            reference, table, ..
+        } in scope.star_sources(reference)
+        {
             let Some(table) = table.named() else {
                 continue;
             };
-            // A CTE or derived table has no primary key to group by.
             let names: Vec<&str> = match self.virtual_columns(table) {
                 Some(columns) => columns.iter().map(|column| column.name.as_str()).collect(),
                 None => {
@@ -143,8 +220,27 @@ impl Analyzer<'_> {
         }
     }
 
+    fn check_merged_star(&self, grouped: &Grouped, from: &[TableWithJoins], scope: &Scope) {
+        for (reference, column) in self.merged_star_references(from, scope).unwrap_or_default() {
+            let Some(table) = scope
+                .find(&reference)
+                .and_then(|source| source.table.named())
+            else {
+                continue;
+            };
+            let columns = match self.virtual_columns(table) {
+                Some(_) => &[][..],
+                None => self.schema.table(table).unwrap_or_default(),
+            };
+            if !grouped.covers(&reference, &column)
+                && !Self::groups_primary_key(grouped, &reference, columns)
+            {
+                self.record_ungrouped(&reference, &column);
+            }
+        }
+    }
+
     fn record_ungrouped(&self, reference: &str, column: &str) {
-        // PostgreSQL calls an unaliased subquery `unnamed_subquery`.
         let reference = Some(reference)
             .filter(|reference| !reference.is_empty())
             .unwrap_or("unnamed_subquery");
@@ -156,7 +252,6 @@ impl Analyzer<'_> {
         );
     }
 
-    /// Whether the keys include every primary key column of `columns`, read by `reference`.
     fn groups_primary_key(grouped: &Grouped, reference: &str, columns: &[SchemaColumn]) -> bool {
         let mut key = columns
             .iter()
@@ -169,29 +264,22 @@ impl Analyzer<'_> {
 impl Grouped {
     fn covers(&self, reference: &str, column: &str) -> bool {
         self.columns
-            .iter()
-            .any(|(r, c)| r == reference && c == column)
+            .get(reference)
+            .is_some_and(|columns| columns.contains(column))
     }
 }
 
-/// What the grouping keys of a query cover.
 #[derive(Default)]
 struct Grouped {
-    /// Columns, as `(reference, column)`.
-    columns: Vec<(String, String)>,
-    /// Other key expressions, as SQL text.
-    expressions: Vec<String>,
-    /// Select items a key names by position or alias.
-    items: Vec<*const SelectItem>,
+    columns: FxHashMap<String, FxHashSet<String>>,
+    expressions: FxHashSet<String>,
+    items: FxHashSet<*const SelectItem>,
 }
 
-/// Visits a select item, reporting each column outside aggregates, window functions,
-/// subqueries and grouped expressions that no key covers.
 struct Ungrouped<'a, 's> {
     analyzer: &'a Analyzer<'s>,
     scope: &'a Scope,
     grouped: &'a Grouped,
-    /// The expressions being skipped, outermost first.
     skipping: Vec<*const Expr>,
     queries: usize,
 }
@@ -214,7 +302,11 @@ impl Visitor for Ungrouped<'_, '_> {
             return ControlFlow::Continue(());
         }
         let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr))
-            || self.grouped.expressions.contains(&expr.to_string());
+            || (!self.grouped.expressions.is_empty()
+                && self
+                    .grouped
+                    .expressions
+                    .contains(&self.analyzer.expression_key(expr, self.scope)));
         if skip {
             self.skipping.push(expr as *const Expr);
             return ControlFlow::Continue(());
@@ -222,8 +314,7 @@ impl Visitor for Ungrouped<'_, '_> {
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             return ControlFlow::Continue(());
         }
-        let Some((reference, table, column)) = self.analyzer.locate_column(expr, self.scope) else {
-            // A whole-row reference (`row_to_json(u)`) reads every column.
+        let Some(found) = self.analyzer.resolve_reference(expr, self.scope) else {
             if let (Expr::Identifier(ident), Some(table)) =
                 (expr, self.analyzer.whole_row_table(expr, self.scope))
             {
@@ -235,22 +326,19 @@ impl Visitor for Ungrouped<'_, '_> {
             }
             return ControlFlow::Continue(());
         };
-        // Outer columns of a correlated query are grouped, or not, by their own query.
-        let read = self
-            .scope
-            .iter()
-            .any(|source| source.reference == reference);
-        let columns = match self.analyzer.virtual_columns(&table) {
+        let (reference, table, column) = (&*found.reference, &*found.table, &*found.column);
+        let read = self.scope.reads(reference);
+        let columns = match self.analyzer.virtual_columns(table) {
             Some(_) => Some(&[][..]),
-            None => self.analyzer.schema.table(&table),
+            None => self.analyzer.schema.table(table),
         };
         let Some(columns) = columns.filter(|_| read) else {
             return ControlFlow::Continue(());
         };
-        if !self.grouped.covers(&reference, &column)
-            && !Analyzer::groups_primary_key(self.grouped, &reference, columns)
+        if !self.grouped.covers(reference, column)
+            && !Analyzer::groups_primary_key(self.grouped, reference, columns)
         {
-            self.analyzer.record_ungrouped(&reference, &column);
+            self.analyzer.record_ungrouped(reference, column);
         }
         ControlFlow::Continue(())
     }
@@ -263,22 +351,6 @@ impl Visitor for Ungrouped<'_, '_> {
     }
 }
 
-/// Whether `expr` is a call of an aggregate function, not as a window function.
-pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
-    let Expr::Function(func) = expr else {
-        return false;
-    };
-    let name = function_name(func);
-    let scalar_min_max =
-        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
-    func.over.is_none()
-        && !scalar_min_max
-        && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
-}
-
-/// Whether `expr` calls an aggregate outside a subquery: the query is grouped then, as
-/// one group of all rows.
 pub(super) fn has_aggregate(expr: &Expr) -> bool {
     struct Find {
         queries: usize,
@@ -302,4 +374,36 @@ pub(super) fn has_aggregate(expr: &Expr) -> bool {
         }
     }
     expr.visit(&mut Find { queries: 0 }).is_break()
+}
+
+pub(super) fn grouping_keys(keys: &[Expr]) -> Vec<&Expr> {
+    keys.iter()
+        .flat_map(|key| match key {
+            Expr::Rollup(sets) | Expr::Cube(sets) | Expr::GroupingSets(sets) => {
+                sets.iter().flatten().collect()
+            }
+            Expr::Tuple(exprs) => exprs.iter().collect(),
+            key => vec![key],
+        })
+        .collect()
+}
+
+pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
+    match key {
+        Expr::Value(value) => match &value.value {
+            Value::Number(n, _) if dialect == SqlDialect::Other("duckdb") => n.parse().ok(),
+            Value::Number(n, _) => n.parse::<i32>().ok().map(i64::from),
+            _ => None,
+        },
+        Expr::Nested(expr) => position(expr, dialect),
+        Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr,
+        } => position(expr, dialect).map(|n| -n),
+        Expr::UnaryOp {
+            op: UnaryOperator::Plus,
+            expr,
+        } if dialect == SqlDialect::Sqlite => position(expr, dialect),
+        _ => None,
+    }
 }

@@ -2,7 +2,7 @@
 {% set home = page.is_homepage or page.url in ["", "./", "index.html"] %}
 {% set rule = page.meta.summary if page.meta and page.meta.summary and page.url[:16] == "reference/rules/" else none %}
 {% set heading = page.meta.title if page.meta and page.meta.title else page.title | striptags %}
-{% set title = config.site_name ~ ": type-safe raw SQL for Python" if home else ((heading ~ " rule" if rule else heading) ~ " - " ~ config.site_name if heading else config.site_name) %}
+{% set title = config.site_name ~ ": type checker and linter for raw SQL" if home else ((heading ~ " rule" if rule else heading) ~ " - " ~ config.site_name if heading else config.site_name) %}
 {% set command = "sqlty breaking migration" if rule and page.meta.group == "migration" else "sqlty check" %}
 {% set description = page.meta.description if page.meta and page.meta.description else (heading ~ ": " ~ rule ~ ". " ~ {"error": "A " ~ command ~ " rule that reports an error by default.", "warn": "A " ~ command ~ " rule that warns by default.", "ignore": "A " ~ command ~ " rule, off by default."}[page.meta.severity] if rule else config.site_description) %}
 {% block site_meta %}
@@ -18,7 +18,9 @@
   <style>:root{--md-text-font:"Inter Variable";--md-code-font:"JetBrains Mono Variable"}</style>
 {% endblock %}
 {% block extrahead %}
+  <link rel="ard" href="{{ config.site_url }}ard.json">
   {% set image = config.site_url ~ "assets/social.png" %}
+  {% if page.meta and page.meta.keywords %}<meta name="keywords" content="{{ page.meta.keywords | join(', ') }}">{% endif %}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ config.site_name }}">
   <meta property="og:title" content="{{ title }}">
@@ -60,6 +62,7 @@
         "Reports aggregates a one-to-many join inflates",
         "Reports joins between keys of different tables",
         "Reports schema changes that break deployed code",
+        "Lints writes without WHERE, unscoped tenant queries and blocking migrations",
         "Formats SQL query strings"
       ],
       "operatingSystem": "Linux, macOS, Windows",
@@ -69,7 +72,7 @@
       "license": "https://opensource.org/license/mit",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "keywords": "type-safe SQL, raw SQL, SQL type checker, SQL linter, Python typing, mypy, Pyright, ty, psycopg, PostgreSQL, SQLite, MySQL",
+      "keywords": "type-safe SQL, raw SQL, SQL type checker, SQL linter, SQL best practices, Python typing, mypy, Pyright, ty, psycopg, PostgreSQL, SQLite, MySQL",
       "programmingLanguage": ["Python", "Rust"],
       "author": {
         "@type": "Person",
@@ -152,6 +155,12 @@
   <style>
     [data-md-color-scheme="default"] .md-logo img[src$="#only-dark"],
     [data-md-color-scheme="slate"] .md-logo img[src$="#only-light"] { display: none !important }
+    .md-footer-meta__inner { flex-wrap: wrap }
+    .md-visually-hidden .headerlink { display: none }
+    .sqlty-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 1rem; width: 100%; padding: 1.2rem 0 .4rem; font-size: .7rem }
+    .sqlty-compare p { margin: 0 0 .4rem; font-weight: 700; color: var(--md-footer-fg-color) }
+    .sqlty-compare a { display: block; line-height: 1.8; text-decoration: none; color: var(--md-footer-fg-color--light) }
+    .sqlty-compare a:hover { color: var(--md-footer-fg-color) }
   </style>
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {

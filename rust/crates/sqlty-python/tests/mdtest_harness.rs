@@ -160,11 +160,49 @@ fn failures_name_the_assertion_and_the_diagnostic() {
 }
 
 #[test]
+fn each_query_of_a_sql_block_is_checked_on_its_own() {
+    let path = write(
+        "queries",
+        "## A\n\n```toml\n[tool.sqlty]\ndriver = \"psycopg\"\n```\n\n```sql\nSELECT 1::INTEGER\n-- inferred: tuple[int]\n\nSELECT 'a'::TEXT\n-- inferred: tuple[int]\n```\n",
+    );
+    assert_eq!(
+        run(&path, false),
+        vec![
+            "sample.md:13: `-- inferred:` failed\n  expected: tuple[int]\n  actual:   tuple[str]"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
 fn a_passing_xfail_is_a_failure() {
     let source = "## A\n\n<!-- mdtest:xfail fixed -->\n\n```toml\n[tool.sqlty]\ndriver = \"psycopg\"\n```\n\n```sql\nSELECT 1::INTEGER\n-- inferred: tuple[int]\n```\n\n## B\n\n<!-- mdtest:skip -->\n\n```python\nq = 1\n# stripped: wrong\n```\n";
     let path = write("xfail", source);
     assert_eq!(
         run(&path, false),
         vec!["sample.md:1: `A` passes: drop its mdtest:xfail".to_string()]
+    );
+}
+
+#[test]
+fn update_keeps_the_bytes_of_lines_it_does_not_assert() {
+    let source = "# Bytes\r\n\r\n```python\r\na = \"--sql\\nSELECT \\x31::INTEGER\"\r\n# rewritten: stale\r\nb = \"\u{c}\\1 \u{b}\"\r\n```\r\n";
+    let path = write("bytes", source);
+    run(&path, true);
+    let written = std::fs::read_to_string(&path).unwrap();
+    for kept in [
+        "# Bytes\r\n",
+        "\\x31::INTEGER\"\r\n",
+        "b = \"\u{c}\\1 \u{b}\"\r\n",
+    ] {
+        assert!(written.contains(kept), "{kept:?} not in {written:?}");
+    }
+    assert!(
+        written.contains("# rewritten: a = SQL[tuple[int]]") && !written.contains("stale"),
+        "the stale assertion was not rewritten: {written:?}"
+    );
+    assert!(
+        !written.replace("\r\n", "").contains('\n'),
+        "written lines lost CRLF: {written:?}"
     );
 }

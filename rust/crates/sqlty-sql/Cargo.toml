@@ -5,13 +5,14 @@ edition.workspace = true
 description = "SQL schema parsing and type inference for sqlty"
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 rust-version.workspace = true
 
 [lints]
 workspace = true
 
 [dependencies]
+rayon = "1.12"
 sqlparser.workspace = true
 recursive.workspace = true
 regex.workspace = true
@@ -28,3 +29,7 @@ insta.workspace = true
 # For `tests/inference_compiler.rs`, which tests the build script's compiler.
 serde = { version = "1", features = ["derive"] }
 toml = "1.1"
+
+# For `tests/scaling.rs`, which times the CPU of its thread.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

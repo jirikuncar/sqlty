@@ -1,54 +1,28 @@
-//! Inference rules: the result type and nullability of operators, declared in
-//! `rules/**/*.inference.toml` and compiled into static data by `build.rs`.
-//!
-//! A rule applies to an operator in some dialects (all when it lists none) and to operands
-//! whose SQL types it lists (any when it lists none). Dialect rules are tried before the
-//! ones in `rules/common/`, each in file order, and the first that applies is used. An
-//! operator no rule covers is typed by the analyzer's code, as before rules existed.
-
 use sqlparser::ast::{BinaryOperator, UnaryOperator};
 
 use super::dialect::SqlDialect;
-use super::functions::Returns;
+use super::sql_type::type_base;
+use crate::catalog::Extensions;
 
-/// The result type of a rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuleType {
-    /// A SQL type, such as `TEXT`.
     Sql(&'static str),
-    /// Any value: `typing.Any`, with no SQL type.
     Any,
-    /// Not known: the expression stays untyped.
     Unknown,
-    /// The type of the left operand.
     Left,
-    /// The type of the right operand.
     Right,
-    /// The common type of both operands, as `CASE` and `UNION` unify them.
     Common,
-    /// The wider of two numbers (`SMALLINT` < `INT` < `BIGINT` < `DECIMAL` < `REAL` <
-    /// `DOUBLE`).
     Promote,
-    /// [`RuleType::Promote`], and at least `DECIMAL`: MySQL's `/`.
     PromoteToDecimal,
-    /// The canonical type of the left number's rank: a shift keeps its left operand's type.
     PromoteLeft,
 }
 
-/// How a rule's result can be NULL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuleNullability {
-    /// NULL when an operand is.
     Operands,
-    /// Can be NULL whatever the operands are, such as a JSON member that is missing.
     Nullable,
-    /// Never NULL.
     NonNull,
-    /// `AND` and `OR`: [`RuleNullability::Operands`], the right side read under what the
-    /// left one proves (true for `AND`, not true for `OR`).
     ShortCircuit,
-    /// A division: NULL for a zero divisor, unless the divisor is a number other than zero;
-    /// else [`RuleNullability::Operands`].
     NonzeroDivisor,
 }
 
@@ -77,38 +51,32 @@ impl RuleRef {
     }
 }
 
-/// The documentation a rule cites, per dialect (`reference.postgres` in its file).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct References {
-    /// Every citation, joined with `; `.
     pub(crate) all: &'static str,
     pub(crate) each: &'static [(SqlDialect, &'static str)],
 }
 
-/// An inference rule for a binary operator.
+pub(crate) fn extension_name(bit: u32) -> Option<&'static str> {
+    EXTENSION_NAMES.get(bit.trailing_zeros() as usize).copied()
+}
+
 #[derive(Debug)]
 pub(crate) struct BinaryRule {
-    /// Unique, such as `postgres.json.long-arrow`.
     pub(crate) id: &'static str,
     pub(crate) references: References,
-    /// Why the rule types the operator so, in one sentence.
     pub(crate) reasoning: &'static str,
-    /// The dialects the rule applies to; empty for all.
     dialects: &'static [SqlDialect],
-    /// The SQL types the left operand may have; `None` for any.
     left: Option<u128>,
-    /// The SQL types the right operand may have; `None` for any.
     right: Option<u128>,
     pub(crate) result: RuleType,
     pub(crate) nullability: RuleNullability,
-    /// The SQL type a placeholder on the left gets when the right operand matches.
     left_parameter: Option<&'static str>,
-    /// The SQL type a placeholder on the right gets when the left operand matches.
     right_parameter: Option<&'static str>,
+    extension: u32,
 }
 
 impl BinaryRule {
-    /// The rule as `--explain` shows it.
     pub(crate) fn explained(&self) -> RuleRef {
         RuleRef {
             id: self.id,
@@ -118,11 +86,10 @@ impl BinaryRule {
         }
     }
 
-    /// The SQL type of a placeholder operand (the left one when `left`) whose other
-    /// operand has SQL type `other`, when the rule gives one.
     pub(crate) fn parameter(
         &self,
         dialect: SqlDialect,
+        extensions: Extensions,
         left: bool,
         other: Option<Operand>,
     ) -> Option<&'static str> {
@@ -131,97 +98,99 @@ impl BinaryRule {
         } else {
             (self.right_parameter, self.left)
         };
-        let applies = self.dialects.is_empty() || self.dialects.contains(&dialect);
-        parameter.filter(|_| applies && admits(other_types, other))
+        parameter.filter(|_| self.in_dialect(dialect, extensions) && admits(other_types, other))
     }
 
-    /// Whether the rule applies in `dialect`, whatever the operands.
-    pub(crate) fn in_dialect(&self, dialect: SqlDialect) -> bool {
-        self.dialects.is_empty() || self.dialects.contains(&dialect)
+    pub(crate) fn in_dialect(&self, dialect: SqlDialect, extensions: Extensions) -> bool {
+        (self.dialects.is_empty() || self.dialects.contains(&dialect))
+            && extensions.admit(self.extension)
     }
 
-    /// Whether the rule needs the left operand's type to decide whether it applies.
     pub(crate) fn reads_left(&self) -> bool {
         self.left.is_some()
     }
 
-    /// Whether the rule needs the right operand's type to decide whether it applies.
     pub(crate) fn reads_right(&self) -> bool {
         self.right.is_some()
     }
 
-    /// Whether the rule applies in `dialect` to operands of these SQL types.
     pub(crate) fn applies(
         &self,
         dialect: SqlDialect,
+        extensions: Extensions,
         left: Option<Operand>,
         right: Option<Operand>,
     ) -> bool {
-        (self.dialects.is_empty() || self.dialects.contains(&dialect))
-            && admits(self.left, left)
-            && admits(self.right, right)
+        self.in_dialect(dialect, extensions) && admits(self.left, left) && admits(self.right, right)
     }
 }
 
-/// The result type of a function rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Returns {
+    Void,
+    Arg(usize),
+    Same(usize),
+    Elem(usize),
+    ArrayOf(usize),
+    FirstKnown,
+    Branches(usize),
+    StrToDate(usize),
+    DatePart(usize),
+    Bound,
+    Mean,
+    Real,
+    Scaled,
+    Trunc(usize),
+    DateAdd,
+    TimestampAdd,
+    Integral,
+    AtZone(usize),
+    Series,
+    Text(usize),
+    Random,
+    Range(usize),
+    Multirange(usize),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FunctionType {
-    /// A SQL type, such as `BIGINT`.
     Sql(&'static str),
-    /// Any value, `typing.Any`: SQLite's `json_extract` returns the element's own type.
     Any,
-    /// Not known: the call stays untyped.
     Unknown,
-    /// Typed by the analyzer's code: the rule gives the nullability only.
     Code,
-    /// The type of the argument at this position, values included: `MIN` and `MAX` return
-    /// one of them.
     Argument(usize),
-    /// The first argument's Python type and values under another SQL type.
     ArgumentAs(&'static str),
-    /// A type that follows from the arguments as the analyzer's code computes it.
     Returns(Returns),
 }
 
-/// How a function rule's result can be NULL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FunctionNullability {
-    /// Never NULL, such as `COUNT`.
     NonNull,
-    /// NULL for any arguments, such as a JSON path that matches nothing.
     Nullable,
-    /// An aggregate's: NULL over no rows, unless the group is known to hold one (a plain
-    /// `GROUP BY`), and as its argument is over the rows (`analyzer/nullability.rs`).
     Aggregate,
-    /// NULL when an argument is, such as `lower`.
     Strict,
-    /// NULL only when every argument is: `COALESCE` skips NULLs.
     AllArguments,
-    /// NULL when one of the first k arguments is: `CONCAT_WS` skips NULLs after its separator.
     Leading(usize),
-    /// As `analyzer/nullability.rs` decides from the call: `LAG`'s default, `IF`'s branches.
     Code,
 }
 
-/// An inference rule for a function call, by its first two arguments.
 #[derive(Debug)]
 pub(crate) struct FunctionRule {
     pub(crate) id: &'static str,
     pub(crate) references: References,
     pub(crate) reasoning: &'static str,
     dialects: &'static [SqlDialect],
-    /// The SQL types the first argument may have; `None` for any.
     argument: Option<u128>,
-    /// The SQL types the second argument may have; `None` for any.
     second: Option<u128>,
-    /// The SQL types one argument at least must have; `None` for any arguments.
     any: Option<u128>,
+    any_from: usize,
+    any_to: usize,
     pub(crate) result: FunctionType,
     pub(crate) nullability: FunctionNullability,
+    pub(crate) extension: u32,
 }
 
 impl FunctionRule {
-    /// The rule as `--explain` shows it.
     pub(crate) fn explained(&self) -> RuleRef {
         RuleRef {
             id: self.id,
@@ -231,8 +200,6 @@ impl FunctionRule {
         }
     }
 
-    /// Whether the rule needs the type of the argument at `position` (0 or 1) to decide
-    /// whether it applies, or to give its result.
     pub(crate) fn reads(&self, position: usize) -> bool {
         let predicate = if position == 0 {
             self.argument
@@ -248,52 +215,53 @@ impl FunctionRule {
             || (position == 0 && typed_by_first)
     }
 
-    /// Whether the rule needs the type of every argument to decide whether it applies.
     pub(crate) fn reads_all(&self) -> bool {
         self.any.is_some()
     }
 
-    /// Whether the rule applies in `dialect` to arguments of these SQL types: the first,
-    /// the second, and all of them where [`FunctionRule::reads_all`].
     pub(crate) fn applies(
         &self,
         dialect: SqlDialect,
+        extensions: Extensions,
         argument: Option<Operand>,
         second: Option<Operand>,
         all: &[Option<Operand>],
     ) -> bool {
-        (self.dialects.is_empty() || self.dialects.contains(&dialect))
+        self.available(dialect, extensions)
             && admits(self.argument, argument)
             && admits(self.second, second)
-            && self
-                .any
-                .is_none_or(|_| all.iter().any(|&operand| admits(self.any, operand)))
+            && self.any.is_none_or(|_| {
+                all.iter()
+                    .take(self.any_to)
+                    .skip(self.any_from)
+                    .any(|&operand| admits(self.any, operand))
+            })
     }
 }
 
-/// Whether a rule types every call of the function `name` (upper case) in `dialect`,
-/// whatever its arguments.
-pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect) -> bool {
+impl FunctionRule {
+    pub(crate) fn available(&self, dialect: SqlDialect, extensions: Extensions) -> bool {
+        (self.dialects.is_empty() || self.dialects.contains(&dialect))
+            && extensions.admit(self.extension)
+    }
+}
+
+pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect, extensions: Extensions) -> bool {
     function_rules(name).iter().any(|rule| {
         rule.argument.is_none()
             && rule.second.is_none()
             && rule.any.is_none()
-            && (rule.dialects.is_empty() || rule.dialects.contains(&dialect))
+            && rule.available(dialect, extensions)
     })
 }
 
-/// An operand's SQL type as rules match it: one bit of the types they can name, from
-/// [`operand`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Operand(u128);
 
-/// The [`Operand`] of SQL type `sql`; `None` for an untyped operand.
 pub(crate) fn operand(sql: Option<&str>) -> Option<Operand> {
-    sql.map(|sql| Operand(type_bit(sql)))
+    sql.map(|sql| Operand(type_bit(type_base(sql)) | type_bit(sql)))
 }
 
-/// Whether `operand` satisfies the predicate `types`, a mask of the SQL types it admits;
-/// `@known` admits any typed operand.
 fn admits(types: Option<u128>, operand: Option<Operand>) -> bool {
     types.is_none_or(|types| operand.is_some_and(|Operand(bit)| types & (bit | KNOWN) != 0))
 }
@@ -384,7 +352,6 @@ pub(super) mod tests {
         }
     }
 
-    /// Counts the heap allocations of the current thread while `COUNTING` is set.
     struct CountingAllocator;
 
     thread_local! {
@@ -409,7 +376,6 @@ pub(super) mod tests {
     #[global_allocator]
     static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-    /// The heap allocations of the current thread while `run` runs.
     pub(crate) fn allocations(run: impl FnOnce()) -> usize {
         let before = ALLOCATIONS.with(Cell::get);
         COUNTING.with(|counting| counting.set(true));
@@ -440,11 +406,12 @@ pub(super) mod tests {
                 for rule in binary_rules(op) {
                     matched += usize::from(rule.applies(
                         dialect,
+                        Extensions(1),
                         operand(Some("INT")),
                         operand(Some("JSONB")),
                     ));
                     matched += usize::from(
-                        rule.parameter(dialect, false, operand(Some("JSONB")))
+                        rule.parameter(dialect, Extensions(1), false, operand(Some("JSONB")))
                             .is_some(),
                     );
                 }
@@ -454,6 +421,7 @@ pub(super) mod tests {
             for rule in function_rules(name) {
                 matched += usize::from(rule.applies(
                     SqlDialect::Postgres,
+                    Extensions(1),
                     operand(Some("SMALLINT")),
                     operand(Some("TEXT")),
                     &[],
@@ -464,7 +432,6 @@ pub(super) mod tests {
         assert_eq!(ALLOCATIONS.with(Cell::get), 0);
         assert!(matched > 0);
 
-        // The counter sees an allocation when there is one.
         COUNTING.with(|counting| counting.set(true));
         drop(std::hint::black_box(vec![matched]));
         COUNTING.with(|counting| counting.set(false));
@@ -488,7 +455,7 @@ pub(super) mod tests {
         let first = |dialect: SqlDialect| {
             binary_rules(&BinaryOperator::LongArrow)
                 .iter()
-                .find(|rule| rule.applies(dialect, None, None))
+                .find(|rule| rule.applies(dialect, Extensions::default(), None, None))
                 .map(|rule| rule.id)
         };
         assert_eq!(first(SqlDialect::Sqlite), Some("sqlite.json.long-arrow"));

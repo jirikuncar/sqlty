@@ -1,7 +1,10 @@
 name: Fuzz
 
-# On demand: the property tests of rust/fuzz, the analyzer compared with PostgreSQL among them.
+# Nightly, with Fuzz the engine, and on demand: the property tests of rust/fuzz, the analyzer
+# compared with PostgreSQL and MySQL among them.
 on:
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       examples:
@@ -21,7 +24,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:0.8.7-pg17
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -31,10 +34,23 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: probe
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     env:
       SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
-      SQLTY_FUZZ_EXAMPLES: ${{ inputs.examples }}
+      SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
+      SQLTY_FUZZ_EXAMPLES: ${{ inputs.examples || '2000' }}
       SQLTY_FUZZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
 
     steps:
@@ -48,7 +64,7 @@ jobs:
 
       # Rewritten code runs against this checkout's `sqlty` package, without the extension.
       - name: Install the dependencies
-        run: uv sync --no-install-project --no-dev --extra psycopg
+        run: uv sync --no-install-project --no-dev --extra psycopg --extra rustmy --group asyncpg
 
       - name: Build the property tests
         run: cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties --no-run

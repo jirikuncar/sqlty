@@ -100,22 +100,24 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | Key | Type | Default | Used by | Summary |
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
-| [`driver`](#driver) | `"psycopg"` | none | `rewrite`, `check` | Driver whose own classes type the columns the default mapping leaves untyped: PostgreSQL ranges |
+| [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
-| [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL), directories or globs, relative to the configuration file |
-| [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
+| [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
+| [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
 | [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
 | [`overrides`](#overrides) | array of tables | `[]` | `check` | Rule severities for the files `include` matches and `exclude` does not, on top of `rules` |
 | [`import-style`](#import-style) | string | `"from sqlty import SQL"` | `rewrite`, `strip`, `check`, magic codec | How rewritten code imports and spells the wrapper |
 | [`untyped`](#untyped) | `"skip"`, `"sentinel"` | `"skip"` | `rewrite` | Whether queries of unknown row type are wrapped as `SQL[UNTYPED]` |
-| [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column of known shape is typed: `typing.Any`, or a generated `TypedDict` |
+| [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not |
 | [`param-types`](#param-types) | `true`, `false` | `true` | `rewrite`, `check --fix` | Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]` |
+| [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class |
 | [`preview`](#preview) | boolean | `false` | `check` | Turn on features still in preview: query variants |
 | [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | With `preview`, the most variants of a query built in branches that `check` checks |
 | [`coerce-row-types`](#coerce-row-types) | list of strings | `[]` | `check` | `TypedDict`, `NamedTuple` and dataclass rows, as `module.Name`, the code validates with Pydantic |
 | [`functions`](#functions) | array of tables | `[]` | `check` | Helper functions whose string argument is a query |
 | [`types`](#types) | table of SQL type or `table.column` = Python type | `{}` | `rewrite`, `check` | Python types a converter above the driver gives a SQL type or a column |
 | [`deprecated-columns`](#deprecated-columns) | table of `table.column` = `{ use, remove-after }` | `{}` | `check` | Columns scheduled for removal: `deprecated-column` reports every read |
+| [`tenancy`](#tenancy) | table of `table`, `exclude`, `columns`, `session-functions` | none | `check` | The tenant table: `tenant-scope` reports queries that do not filter by its key |
 | [`format-command`](#format-command) | list of strings | none | `rewrite`, `check --fix` | Formatter run on each file `rewrite` or `check --fix` changes, with the path appended |
 | [`extend`](#extend) | string | none | `rewrite`, `strip`, `check`, magic codec | Another configuration file this one is applied on top of, relative to this file |
 | [`databases`](#databases) | table of tables | `{}` | `rewrite`, `check` | Named databases, each with its own `dialect`, `schema` and the files it applies to |
@@ -133,8 +135,8 @@ SQL dialect for queries and the schema: `"postgres"` (default), `"sqlite"`,
 
 ## `driver`
 
-The driver your code reads rows with, when its own classes type columns that the
-default mapping leaves unknown. `"psycopg"` types PostgreSQL ranges and multiranges as
+The driver your code reads rows with, when it loads PostgreSQL values as its own classes
+or other than the default mapping does. `"psycopg"` types ranges and multiranges as
 psycopg loads them:
 
 | SQL | Python |
@@ -150,9 +152,22 @@ psycopg loads them:
 driver = "psycopg"
 ```
 
+`"asyncpg"` types them as [asyncpg](https://magicstack.github.io/asyncpg/current/usage.html#type-conversion)
+loads them, and its other codecs too:
+
+| SQL | Python |
+|-----|--------|
+| `json`, `jsonb` | `str`, columns and expressions alike (`doc -> 'a'`, `jsonb_build_object(...)`) |
+| `bit`, `varbit` | `asyncpg.BitString` |
+| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | `asyncpg.Point`, `asyncpg.Line`, `asyncpg.LineSegment`, `asyncpg.Box`, `asyncpg.Path`, `asyncpg.Polygon`, `asyncpg.Circle` |
+| `int4range`, ... | `asyncpg.Range[int]`, ... |
+| `int4multirange`, ... | `list[asyncpg.Range[int]]`, ... |
+
+asyncpg also loads `"char"` as `bytes`, which sqlty cannot tell from `char(n)`: annotate it.
+
 The entries sit under [`types`](#types), which can replace any of them. Without
 `driver`, every type the mapping names is from the standard library, so a project
-that does not use psycopg never gets a psycopg import from `rewrite`. Other dialects
+that does not use a driver's classes never gets its import from `rewrite`. Other dialects
 ignore it.
 
 ## `schema`
@@ -185,8 +200,8 @@ queries = ["sql/**/*.sql"]
 ## `query-format`
 
 How the `queries` files name their queries: `"aiosql"` (`-- name: get-user^`),
-`"sqlc"` (`-- name: GetUser :one`), `"pugsql"` (`-- :name get_user :one`) or
-`"file"` (no header: one query per file). `"auto"`, the default, reads each
+`"sqlc"` (`-- name: GetUser :one`), `"pugsql"` (`-- :name get_user :one`),
+`"pgtyped"` (`/* @name GetUser */`) or `"file"` (no header: one query per file). `"auto"`, the default, reads each
 file's first header, and picks `"file"` when it has none.
 
 ## `rules`
@@ -307,7 +322,8 @@ strings. `"sentinel"` wraps them as `SQL[UNTYPED](...)`. CLI:
 `"typing.Any"` (default) types a JSON column `typing.Any`. `"typing.TypedDict"` makes
 `rewrite` and `check --fix` type a JSON column whose shape the query spells out
 with generated `TypedDict`s, written after the imports under a
-`# sqlty: generated` line. `strip` removes them. See
+`# sqlty: generated` line. `strip` removes them. `"sqlty.JSON"` does the same and
+also types PostgreSQL JSON of unknown shape [`sqlty.JSON`](python-api.md#json). See
 [Generated TypedDicts](../guide/json-shapes.md#generated-typeddicts).
 
 ```toml
@@ -334,6 +350,22 @@ Example: [`examples/06_param_types/`](https://github.com/jirikuncar/sqlty/tree/m
     A type checker then rejects calls that psycopg runs: a list for a `tuple`,
     text for another type, a `dict[str, Any]` or extra keys for a `TypedDict`.
     Set `param-types = false` to keep `SQL[R]`.
+
+## `row-style`
+
+`"tuple"` (default) makes `rewrite` and `check --fix` write `SQL[tuple[...]]`. The other
+values write a generated class instead, named after the query's target (`GET_USER` gets
+`GetUserRow`): a `typing.NamedTuple`, a `typing.TypedDict`, a `@dataclasses.dataclass` or a
+`pydantic.BaseModel`. It is written as `json-types` writes its classes, and `strip` removes it.
+See [Generated row classes](../guide/row-types.md#generated-row-classes).
+
+```toml
+[tool.sqlty]
+row-style = "namedtuple"
+```
+
+!!! warning "Rows change at runtime"
+    Only `"namedtuple"` rows can still be indexed and unpacked as tuples.
 
 ## `coerce-row-types`
 
@@ -389,8 +421,9 @@ BOOLEAN = "bool"
 
 A key with a dot is `table.column`; any other is a SQL type name, read in the
 project's dialect (`NUMERIC` covers `DECIMAL(10, 2)`). The type applies to
-schema columns and casts; an expression over a column keeps its type when it
-returns the column's values (`MAX(day)`). See
+every value of that SQL type a query returns: a column, a cast or an expression
+(`MAX(day)`, `doc -> 'a'`). An array takes `ARRAY`'s, or is a list of its elements'
+(`array_agg(price)`), and a column named by `table.column` keeps its own. See
 [Drivers and ORMs](../guide/drivers-and-orms.md#what-to-annotate).
 
 `ARRAY = "list"` types every array column as a list of its element's type, with
@@ -420,6 +453,37 @@ reads one; writing it stays allowed until the migration that drops it.
 | `remove-after` | The date the column goes, shown in the message |
 
 Both are optional. A schema in the key is dropped, as in [`types`](#types).
+
+## `tenancy`
+
+The tenant table of a multi-tenant schema. The
+[`tenant-scope`](rules/tenant-scope.md) rule reports every query that reads, updates
+or deletes rows of a tenant table without filtering by its tenant key.
+
+```toml
+[tool.sqlty.tenancy]
+table = "orgs"
+exclude = ["audit_log.org_id"]
+columns = ["events.org"]
+session-functions = ["auth.uid"]
+```
+
+| Key | Value |
+|-----|-------|
+| `table` | The tenant table |
+| `exclude` | `table.column` keys of data shared across tenants |
+| `columns` | `table.column` tenant ids without a foreign key to `table` |
+| `session-functions` | Functions a PostgreSQL row-level security policy reads the session's tenant from |
+
+The tenant keys are the primary key of `table` and each foreign key to it, less
+those with a column in `exclude`, plus each column of `columns` and each column a
+PostgreSQL policy compares to a session value (see
+[Row-level security](rules/tenant-scope.md#row-level-security)). `table` is looked
+up as a query names it; a schema in an `exclude` or `columns` key is dropped, as in
+[`types`](#types).
+
+[`tenant-policy`](rules/tenant-policy.md) reports, on the schema files, a tenant
+table whose row-level security does not scope every role and command to one tenant.
 
 ## `format-command`
 

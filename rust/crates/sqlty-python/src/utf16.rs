@@ -8,10 +8,9 @@
 ///
 /// let units = Utf16::new("é = '𝄞' + x");
 /// assert_eq!([units.at(2), units.at(10), units.at(15)], [1, 7, 12]);
+/// assert_eq!([units.byte(1), units.byte(7), units.byte(12)], [2, 10, 15]);
 /// ```
 pub struct Utf16 {
-    /// The byte after each non-ASCII character, and the bytes saved up to it: a character
-    /// takes fewer UTF-16 units than UTF-8 bytes.
     saved: Vec<(usize, usize)>,
 }
 
@@ -34,5 +33,13 @@ impl Utf16 {
     pub fn at(&self, byte: usize) -> usize {
         let before = self.saved.partition_point(|&(end, _)| end <= byte);
         byte - before.checked_sub(1).map_or(0, |i| self.saved[i].1)
+    }
+
+    /// The byte offset of the UTF-16 offset `units`, which [`Utf16::at`] gives back.
+    pub fn byte(&self, units: usize) -> usize {
+        let before = self
+            .saved
+            .partition_point(|&(end, total)| end - total <= units);
+        units + before.checked_sub(1).map_or(0, |i| self.saved[i].1)
     }
 }

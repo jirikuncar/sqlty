@@ -51,9 +51,10 @@ A script (`#`) holds several statements, each checked:
 
 ```sql
 -- name: reset#
+-- error: [missing-where] "`DELETE` without `WHERE` removes every row of `post`: add a `WHERE`, or `WHERE true` to mean it"
 -- error: [unknown-table] "table `post` is not defined in the schema"
 DELETE FROM post;
--- error:
+-- error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 DELETE FROM users;
 ```
 
@@ -69,8 +70,6 @@ SELECT id, nme FROM users WHERE id = $1;
 SELECT id, name FROM users ORDER BY name;
 ```
 
-### Placeholders
-
 sqlc's `sqlc.arg(name)`, `sqlc.narg(name)` and `@name` are parameters, not columns:
 
 ```sql
@@ -83,7 +82,22 @@ SELECT id FROM users WHERE email = sqlc.arg(user_email) AND name = @user_name;
 SELECT id FROM users WHERE name = sqlc.narg('name') OR '@x' = name;
 ```
 
-### Embed
+`sqlc.slice(name)` is the list of an `IN (...)`, the one place sqlc allows it, and is
+reported anywhere else:
+
+```sql
+-- name: ListUsers :many
+-- error:
+SELECT id FROM users WHERE id IN (sqlc.slice(ids)) OR id NOT IN ( sqlc.slice('ids') );
+
+-- name: OneUser :one
+-- error: [unsupported-syntax] "`sqlc.slice(id)` is only read as the list of `IN (...)`, as sqlc allows it"
+SELECT id FROM users WHERE id = sqlc.slice(id);
+
+-- name: SomeUsers :many
+-- error: [unsupported-syntax] "`sqlc.slice(ids)` is only read as the list of `IN (...)`"
+SELECT id FROM users WHERE id IN (1, sqlc.slice(ids));
+```
 
 `sqlc.embed(t)` names a table or alias of the `FROM` clause, not a column, and is not a
 `SELECT *`:
@@ -94,7 +108,7 @@ SELECT id FROM users WHERE name = sqlc.narg('name') OR '@x' = name;
 SELECT sqlc.embed(b), sqlc.embed(u), b.id FROM blogs b JOIN users u ON u.id = b.author_id WHERE b.id = $1;
 
 -- name: GetEmail :one
--- error[19:24]: [unknown-table] "`email` in `sqlc.embed(email)` is not a table or alias in the FROM clause"
+-- error: [unknown-table] "`email` in `sqlc.embed(email)` is not a table or alias in the FROM clause"
 SELECT sqlc.embed(email) FROM users;
 
 -- name: GetAlias :one
@@ -102,7 +116,7 @@ SELECT sqlc.embed(email) FROM users;
 SELECT sqlc.embed( uu ) FROM users u;
 
 -- name: GetName :one
--- error[23:26]: [unknown-column] "column `nme` does not exist in `u`"
+-- error: [unknown-column] "column `nme` does not exist in `u`"
 SELECT sqlc.embed(u), u.nme FROM users u;
 ```
 
@@ -115,6 +129,36 @@ SELECT sqlc.embed(u), u.nme FROM users u;
 SELECT * FROM user WHERE id = :id
 ```
 
+## PgTyped
+
+A `/* @name X */` comment starts a query. `:x!` is parameter `x`, and `:x` of
+`@param x -> (a, b)` or `@param x -> ((a, b)...)` is the list of fields `x.a` and `x.b`:
+
+```sql
+/* @name GetUsers */
+-- error: [unknown-column] "column `nme` does not exist in `users`; did you mean `name`?"
+SELECT id, nme FROM users WHERE id in :ids;
+
+/*
+ * @name InsertUser
+ * @param user -> (name, email)
+ */
+-- error: [unknown-column] "column `idd` does not exist in `users`; did you mean `id`?"
+INSERT INTO users (name, email) VALUES :user RETURNING idd;
+
+/*
+ @name InsertUsers
+ @param users -> ((name!, emial)...)
+*/
+-- error: [insert-missing-column] "INSERT into `users` leaves out `email`, which is NOT NULL and has no default"
+-- error: [unknown-column] "column `emial` does not exist in `users`"
+INSERT INTO users (name, emial) VALUES :users;
+
+/* @name ByEmail */
+-- error: [unknown-column] "column `nme` does not exist in `users`; did you mean `name`?"
+SELECT id FROM users WHERE email = :email! AND nme = :name;
+```
+
 ## One query per file
 
 A file without headers is one query, named after the file.
@@ -122,6 +166,14 @@ A file without headers is one query, named after the file.
 ```sql
 -- error: [ambiguous-column] "column reference `id` is ambiguous"
 SELECT id FROM users JOIN blogs ON blogs.author_id = users.id
+```
+
+The tables that have it are related locations:
+
+```sql
+-- error: [ambiguous-column] "| related[+1.6:+1.11]: column `id` is here | related[+1.17:+1.22]: column `id` is here"
+SELECT id
+FROM users JOIN blogs ON blogs.author_id = users.id
 ```
 
 ## `SELECT *`
@@ -144,6 +196,44 @@ SELECT count(*) FROM users;
 -- name: publish<!
 -- error: [select-star] "RETURNING * used — expand to explicit column list"
 INSERT INTO blogs (author_id, title) VALUES (:author_id, :title) RETURNING *;
+```
+
+## Query rules
+
+`IN :name` is a list parameter, as aiosql and PgTyped expand it:
+
+```sql
+-- name: by-ids
+-- error: [unknown-column] "column `nme` does not exist in `users`; did you mean `name`?"
+SELECT id, nme FROM users WHERE id IN :ids;
+
+-- name: by-ids-and-name
+-- error: [unknown-column] "column `nam` does not exist in `users`; did you mean `name`?"
+SELECT id FROM users WHERE id NOT IN :ids AND nam = :name;
+```
+
+The rules that read one query apply as in Python.
+
+```sql
+-- name: names-by-blog
+-- error: [ungrouped-column] "column `u.name` must appear in GROUP BY or be used in an aggregate function"
+SELECT u.name, count(*) FROM users u JOIN blogs b ON b.author_id = u.id GROUP BY b.title;
+
+-- name: pairs
+-- error: [cross-join] "`b` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+SELECT u.name, b.title FROM users u, blogs b;
+
+-- name: lower-two
+-- error: [argument-count-mismatch] "`lower` takes 1 argument, got 2: lower(text) -> text; lower(anyrange) -> anyelement; lower(anymultirange) -> anyelement"
+SELECT lower(name, email) FROM users;
+
+-- name: add-user!
+-- error: [insert-value-count] "INSERT into `users` gives 1 value for 2 columns"
+INSERT INTO users (name, email) VALUES (:name);
+
+-- name: add-nameless!
+-- error: [insert-missing-column] "INSERT into `users` leaves out `name`, which is NOT NULL and has no default"
+INSERT INTO users (email) VALUES (:email);
 ```
 
 ## Parse errors

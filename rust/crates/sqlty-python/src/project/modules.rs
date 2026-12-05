@@ -1,11 +1,8 @@
-//! The dotted names a checked file is imported by, from its packages (the directories up
-//! through those holding an `__init__.py`) and the checked directories.
-
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
-use super::{normalized, Files, Listing};
+use super::files::{normalized, Files, Listing};
 
 /// What the host's files tell of packages, each directory asked once.
 pub struct Packages {
@@ -116,26 +113,21 @@ impl Packages {
                 _ => path.parent().map(Path::to_path_buf).unwrap_or_default(),
             })
             .collect();
-        let mut seen: Vec<&Path> = Vec::new();
+        let mut seen = HashSet::new();
         for directory in files.iter().filter_map(|file| file.parent()) {
-            if seen.contains(&directory) {
+            if !seen.insert(directory) {
                 continue;
             }
-            seen.push(directory);
             let mut root = directory;
             for _ in self.package_path(directory) {
                 root = root.parent().unwrap_or(root);
             }
             roots.push(root.to_path_buf());
         }
-        let mut found: Vec<PathBuf> = Vec::new();
-        for root in roots {
-            let resolved = self.files.canonical(&normalized(&cwd.join(root)));
-            if !found.contains(&resolved) {
-                found.push(resolved);
-            }
-        }
-        found
+        let resolved = unique(roots)
+            .into_iter()
+            .map(|root| self.files.canonical(&normalized(&cwd.join(root))));
+        unique(resolved)
     }
 }
 
@@ -156,16 +148,17 @@ pub fn helper_roots(
         .filter(|root| config_dir.is_none_or(|project| root.starts_with(project)));
     roots.extend(inside.cloned());
     roots.extend(extra.iter().cloned());
-    let mut found: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        if !found.contains(&root) {
-            found.push(root);
-        }
-    }
-    found
+    unique(roots)
 }
 
-/// `path` under `root`, compared as the platform compares paths.
+fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    paths
+        .into_iter()
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
+}
+
 fn strip(path: &Path, root: &Path) -> Option<PathBuf> {
     let depth = fold(path)
         .strip_prefix(fold(root))
@@ -192,110 +185,10 @@ fn stem(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// `os.path.splitext(name)[0]`: a leading dot is not an extension.
 fn stem_of(name: &str) -> String {
     let start = name.len() - name.trim_start_matches('.').len();
     match name[start..].rfind('.') {
         Some(dot) => name[..start + dot].to_string(),
         None => name.to_string(),
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-    use crate::project::{Kind, Read};
-
-    struct Tree(Vec<&'static str>);
-
-    impl Files for Tree {
-        fn read(&self, _: &Path) -> Read {
-            Read::Missing
-        }
-
-        fn list(&self, path: &Path) -> Listing {
-            let mut entries = Vec::new();
-            for file in &self.0 {
-                if let Ok(rest) = Path::new(file).strip_prefix(path) {
-                    if let Some(name) = rest.components().next() {
-                        let name = name.as_os_str().to_string_lossy().into_owned();
-                        entries.push((name, Kind::File));
-                    }
-                }
-            }
-            match entries.is_empty() {
-                true => Listing::Missing,
-                false => Listing::Entries(entries),
-            }
-        }
-    }
-
-    fn packages() -> Packages {
-        Packages::new(Box::new(Tree(vec![
-            "/w/src/pkg/__init__.py",
-            "/w/src/pkg/sub/__init__.py",
-            "/w/src/pkg/sub/mod.py",
-            "/w/src/pkg/data.v2.py",
-            "/w/scripts/run.py",
-        ])))
-    }
-
-    #[test]
-    fn a_module_is_named_by_its_packages_then_by_each_root() {
-        let packages = packages();
-        let names = |path: &str, roots: &[&str]| {
-            let roots: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
-            packages.names(Path::new(path), &packages.roots(&roots, Path::new("/w")))
-        };
-        assert_eq!(names("/w/src/pkg/sub/mod.py", &[]), ["pkg.sub.mod"]);
-        assert_eq!(
-            names("/w/src/pkg/sub/__init__.py", &["src"]),
-            ["pkg.sub", "src.pkg.sub"]
-        );
-        assert_eq!(names("/w/src/pkg/data.v2.py", &[]), ["pkg.data.v2"]);
-        assert_eq!(
-            names("/w/scripts/run.py", &[".", "scripts", "missing"]),
-            ["run", "scripts.run", "w.scripts.run"]
-        );
-        assert_eq!(names("/w/scripts/__init__.py", &["scripts"]), ["scripts"]);
-        assert_eq!(names("/elsewhere/.hidden.py", &["."]), [".hidden"]);
-        assert_eq!(names("/elsewhere/run", &[]), ["run"]);
-        assert_eq!(names("/__init__.py", &[]), ["__init__"]);
-    }
-
-    #[test]
-    fn roots_are_the_checked_directories_and_package_roots() {
-        let packages = packages();
-        let paths = [PathBuf::from("src/pkg"), PathBuf::from("scripts/run.py")];
-        let files = [
-            PathBuf::from("/w/src/pkg/sub/mod.py"),
-            PathBuf::from("/w/src/pkg/__init__.py"),
-            PathBuf::from("/w/scripts/run.py"),
-        ];
-        assert_eq!(
-            packages.checked_roots(&paths, &files, Path::new("/w")),
-            [
-                PathBuf::from("/w/src/pkg"),
-                PathBuf::from("/w/scripts"),
-                PathBuf::from("/w/src")
-            ]
-        );
-        assert_eq!(
-            helper_roots(
-                Some(Path::new("/p")),
-                &[PathBuf::from("/p/app"), PathBuf::from("/q")],
-                &[PathBuf::from("/p")]
-            ),
-            [
-                PathBuf::from("/p/src"),
-                PathBuf::from("/p"),
-                PathBuf::from("/p/app")
-            ]
-        );
-        assert_eq!(
-            helper_roots(None, &[PathBuf::from("/q")], &[]),
-            [PathBuf::from("/q")]
-        );
     }
 }

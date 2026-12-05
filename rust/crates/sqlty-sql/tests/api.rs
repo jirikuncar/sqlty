@@ -68,9 +68,16 @@ fn type_overrides_name_their_modules() {
 #[test]
 fn python_types_are_those_columns_take() {
     let types = analyzer::python_types();
-    for python in ["int", "str", "decimal.Decimal", "typing.Any"] {
+    for python in [
+        "int",
+        "str",
+        "decimal.Decimal",
+        "typing.Any",
+        "dict[str, str | None]",
+    ] {
         assert!(types.contains(python), "{python}");
     }
+    assert!(!types.contains("None]"));
 }
 
 #[test]
@@ -102,6 +109,68 @@ fn result_stars_list_the_stars_that_shape_rows() {
 }
 
 #[test]
+fn duplicate_columns_name_their_projection_items() {
+    let schema = analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (id INT, a INT); CREATE TABLE u (id INT)",
+        "postgres",
+    )
+    .0;
+    let duplicates = |names: &[&str], sql: &str| {
+        analyzer::duplicate_columns(names, sql, "postgres", Some(&schema))
+    };
+    assert!(duplicates(&["id", "a"], "SELECT id, a FROM t").is_empty());
+    assert_eq!(
+        duplicates(&["id", "a", "id"], "SELECT * FROM t JOIN u ON u.id = t.id"),
+        [
+            "columns `t.id` and `u.id` are both named `id`, and a row mapped by name keeps only \
+          the last: alias one, as in `u.id AS u_id`"
+        ],
+    );
+    let suggested = |names: &[&str], sql: &str| {
+        duplicates(names, sql)[0]
+            .rsplit_once(" as in ")
+            .map(|(_, tail)| tail.to_string())
+    };
+    assert_eq!(
+        suggested(&["id", "id"], r#"SELECT t.id, "U".id FROM t, u AS "U""#).as_deref(),
+        Some(r#"`"U".id AS "U_id"`"#)
+    );
+    assert_eq!(
+        suggested(
+            &["id", "id", "u_id"],
+            "SELECT t.id, u.id, t.a AS u_id FROM t, u"
+        )
+        .as_deref(),
+        Some("`u.id AS u_id_2`")
+    );
+    assert_eq!(
+        duplicates(&["id", "id", "id"], "SELECT id, t.id, a AS id FROM t"),
+        ["columns `id`, `t.id` and `a AS id` are all named `id`, and a row mapped by name keeps \
+          only the last: alias one, as in `a AS id_3`"],
+    );
+    assert_eq!(
+        duplicates(
+            &["id", "id"],
+            "INSERT INTO t (id) VALUES (1) RETURNING id, id"
+        ),
+        [
+            "columns 1 and 2 are both named `id`, and a row mapped by name keeps only the last: \
+          alias one, as in `id AS id_2`"
+        ],
+    );
+    assert_eq!(
+        duplicates(
+            &["id", "id"],
+            "WITH s AS (SELECT 1 AS id) SELECT *, id FROM s"
+        ),
+        [
+            "columns 1 and 2 are both named `id`, and a row mapped by name keeps only the last: \
+          alias one, as in `id AS id_2`"
+        ],
+    );
+}
+
+#[test]
 fn expand_star_spells_out_the_columns() {
     let schema = analyzer::load_schema_with_skipped(
         "CREATE TABLE t (a INT NOT NULL, b TEXT); CREATE TABLE u (a INT)",
@@ -113,17 +182,18 @@ fn expand_star_spells_out_the_columns() {
         expand("SELECT coalesce(t.b, 'x') AS c, t.* FROM t"),
         Some("SELECT coalesce(t.b, 'x') AS c, t.a::INT, t.b::TEXT FROM t".to_string())
     );
-    assert_eq!(expand("WITH t AS (SELECT 1 AS z) SELECT * FROM t"), None);
-    assert_eq!(
-        expand("WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c"),
-        None
-    );
-    assert_eq!(expand("WITH c AS (SELECT 1 AS z) SELECT * FROM t, c"), None);
+    for sql in [
+        "WITH t AS (SELECT 1 AS z) SELECT * FROM t",
+        "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
+        "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
+        "DELETE FROM t",
+    ] {
+        assert_eq!(expand(sql), None, "{sql}");
+    }
     assert_eq!(
         expand("SELECT u.* FROM generate_series(1, 2) g, u"),
         Some("SELECT u.a::INT FROM generate_series(1, 2) g, u".to_string())
     );
-    assert_eq!(expand("DELETE FROM t"), None);
     assert_eq!(
         analyzer::expand_star("SELECT * FROM t", "postgres", None),
         None
@@ -160,10 +230,128 @@ fn completions_qualify_columns_of_several_relations() {
         analyzer::complete(&query, cursor, "postgres", Some(&schema), 10)
             .candidates
             .into_iter()
-            .filter(|c| c.detail.is_some())
+            .filter(|c| c.kind == analyzer::CandidateKind::Column)
             .map(|c| c.label)
             .collect()
     };
     assert_eq!(labels("SELECT | FROM t, u"), ["t.a", "u.b"]);
     assert_eq!(labels("SELECT | FROM v, nope WHERE ("), ["a"]);
+    assert_eq!(labels("SELECT | FROM t AS x(c), v AS w(d)"), ["w.d", "x.c"]);
+}
+
+#[test]
+fn a_schema_loads_on_a_pool_as_on_one_thread() {
+    let mut sql = String::from("CREATE VIEW early AS SELECT * FROM t1;\n");
+    for i in 0..1000 {
+        sql += &format!("CREATE TABLE t{i} (id int PRIMARY KEY, parent int REFERENCES t0 (id));\n");
+    }
+    sql += "CREATE TABLE broken (;\nCREATE TABLE late (x int);\n";
+    sql += "CREATE SCHEMA s;\nSET search_path TO s;\nCREATE TABLE inner_t (y text);\nSET search_path TO public;";
+    let read = || {
+        let overrides = TypeOverrides::default();
+        let (schema, skipped) = analyzer::load_schema_on_pool(&sql, "postgres", overrides);
+        let columns = |table: &str| {
+            let sql = format!("SELECT * FROM {table}");
+            let columns = analyzer::analyze_select(&sql, "postgres", Some(&schema));
+            let typed = columns.unwrap_or_default().into_iter();
+            typed
+                .map(|column| format!("{}:{}", column.name, column.sql_type.unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        (
+            skipped,
+            ["public.t999", "public.early", "late", "s.inner_t"].map(columns),
+        )
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .unwrap();
+    let (skipped, tables) = pool.install(read);
+    assert_eq!((skipped.clone(), tables.clone()), read());
+    assert_eq!(skipped, [("table", "broken".to_string())]);
+    assert_eq!(
+        tables,
+        ["id:INT parent:INT", "id:INT parent:INT", "x:INT", "y:TEXT"]
+    );
+}
+
+#[test]
+fn a_parameter_decides_nullability_only_where_it_reaches_a_column() {
+    let schema = analyzer::load_schema_with_skipped(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
+        "postgres",
+    )
+    .0;
+    let decides = |sql: &str| {
+        analyzer::parse(sql, "postgres")
+            .analyze_with_param_nulls(Some(&schema))
+            .2
+    };
+    assert!(!decides("SELECT name FROM users WHERE id = %s"));
+    assert!(!decides(
+        "SELECT name FROM users WHERE coalesce(name, %s) IS NOT NULL"
+    ));
+    assert!(decides("SELECT %s::text AS name"));
+    assert!(decides(
+        "SELECT coalesce(name, %s) FROM users WHERE coalesce(name, %s) IS NOT NULL"
+    ));
+    assert!(decides(
+        "UPDATE users SET name = %s WHERE id = 1 RETURNING name"
+    ));
+}
+
+#[test]
+fn schemas_that_extend_another_load_as_on_their_own() {
+    let base = "CREATE SCHEMA s;\nSET search_path TO s;\nCREATE TABLE a (x int);\nCREATE VIEW v AS SELECT * FROM later;\n";
+    let extended =
+        format!("{base}\nCREATE TABLE later (y text);\nCREATE TABLE b (z int REFERENCES a (x));");
+    let open = "CREATE TABLE m (x int)\n-- open";
+    let merged = format!("{open}\n;CREATE TABLE n (y int);");
+    let quoted = "CREATE TABLE q (x int);\nSELECT $x$ 1;\nSELECT 2;\nSELECT 3;\nSELECT 4;";
+    let requoted = format!("{quoted}\n$x$;\nCREATE TABLE n (y int);");
+    let columns: Vec<String> = (0..=4096).map(|i| format!("c{i} int")).collect();
+    let limited = format!("CREATE TABLE wide ({});", columns.join(", "));
+    let unlimited = format!("{limited}\nCREATE TABLE n (y int);");
+    let schemas = [
+        base, &extended, open, &merged, quoted, &requoted, &limited, &unlimited, "",
+    ];
+    let described = |(schema, skipped): (analyzer::Schema, Vec<analyzer::SkippedObject>)| {
+        let columns = |table: &str| {
+            let sql = format!("SELECT * FROM {table}");
+            let columns = analyzer::analyze_select(&sql, "postgres", Some(&schema));
+            columns
+                .unwrap_or_default()
+                .into_iter()
+                .map(|column| format!("{}:{}", column.name, column.sql_type.unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        (
+            skipped,
+            ["s.a", "s.v", "s.later", "s.b", "m", "n"].map(columns),
+        )
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .unwrap();
+    let together = pool
+        .install(|| analyzer::load_schemas_on_pool(&schemas, "postgres", TypeOverrides::default()));
+    let alone = schemas.map(|schema| {
+        described(analyzer::load_schema_on_pool(
+            schema,
+            "postgres",
+            TypeOverrides::default(),
+        ))
+    });
+    assert_eq!(
+        together.into_iter().map(described).collect::<Vec<_>>(),
+        alone
+    );
+    assert_eq!(alone[1].1[1], "y:TEXT");
+    assert_eq!(alone[3].1[5], "y:INT");
+    assert_eq!(alone[5].1[5], "y:INT");
+    assert_eq!(alone[7].0, [("limit", "public.wide".to_string())]);
 }

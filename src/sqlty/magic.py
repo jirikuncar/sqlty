@@ -24,24 +24,21 @@ import os
 import sys
 from collections.abc import Buffer
 from encodings.utf_8 import StreamReader as _Utf8StreamReader
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
-# Import decode from _decode module to avoid circular imports
 from sqlty._decode import decode
 
-# Re-export decode for backward compatibility
 __all__ = ["decode", "register"]
 
 if TYPE_CHECKING:
     from codecs import CodecInfo
 
-# Get the standard UTF-8 codec
 utf_8_codec = encodings.search_function("utf8")
 assert utf_8_codec is not None, "UTF-8 codec not found"
 
 
 class IncrementalDecoder(codecs.BufferedIncrementalDecoder):
-    """Incremental decoder for the sqlty-magic codec."""
+    """The ``sqlty`` codec's incremental decoder: transforms the module once all of it is read."""
 
     def _buffer_decode(
         self, input: Buffer, errors: str, final: bool
@@ -52,18 +49,24 @@ class IncrementalDecoder(codecs.BufferedIncrementalDecoder):
             return "", 0
 
 
+class _Readable(Protocol):
+    def read(self, size: int = ..., /) -> bytes: ...
+    def seek(self, offset: int, whence: int, /) -> object: ...
+    def close(self) -> object: ...
+
+
 class StreamReader(_Utf8StreamReader):
-    """Stream reader for the sqlty-magic codec.
+    """The ``sqlty`` codec's stream reader: it transforms the module on first read.
 
     Decode is deferred to support better error messages.
     """
 
-    _stream: Any = None
+    _stream: _Readable
     _decoded: bool = False
 
     @property
-    def stream(self) -> Any:
-        """Get the decoded stream."""
+    def stream(self) -> _Readable:
+        """The transformed module, decoded on first access."""
         if not self._decoded:
             text, _ = decode(self._stream.read())
             self._stream = io.BytesIO(text.encode("UTF-8"))
@@ -71,8 +74,8 @@ class StreamReader(_Utf8StreamReader):
         return self._stream
 
     @stream.setter
-    def stream(self, stream: Any) -> None:
-        """Set the stream to decode."""
+    def stream(self, stream: _Readable) -> None:
+        """Replace the source, to be decoded again on next access."""
         self._stream = stream
         self._decoded = False
 
@@ -112,7 +115,6 @@ def main(argv: list[str]) -> int:
     with open(args.filename, "rb") as f:
         text, _ = decode(f.read())
 
-    # Write to stdout buffer if available, otherwise stdout
     stdout_buffer = getattr(sys.stdout, "buffer", None)
     if stdout_buffer is not None:
         stdout_buffer.write(text.encode("UTF-8"))

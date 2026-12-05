@@ -1,5 +1,3 @@
-// Natural language to SQL in the browser (docs/assets/playground/ask.js), with a scripted model
-// and engine: `node --test tests/ask.test.mjs`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

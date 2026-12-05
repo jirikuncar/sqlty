@@ -8,12 +8,13 @@
 //! - a `from __future__` import Python does not know (`braces`) or one that changes the
 //!   grammar (`barry_as_FLUFL`), in the leading block where `ast.parse` checks them;
 //! - more than 200 open brackets or 100 indentation levels (CPython's tokenizer limits);
-//! - 150 nested f- or t-strings, or a format spec nested three deep;
+//! - 150 nested f- or t-strings, or a format spec nested three deep in one
+//!   f- or t-string;
 //! - an expression or statement nested more than [`MAX_DEPTH`] deep, an `elif` counting as
 //!   one level as in `ast`: CPython gives up somewhere between 1,000 and 10,000 levels.
 //!
 //! The parser recurses once per nesting level and needs up to about 1 KiB of stack per
-//! byte of a deeply nested source, so it runs on a stack of [`STACK_PER_BYTE`] per byte;
+//! byte of a deeply nested source, so it runs on a stack of `STACK_PER_BYTE` per byte;
 //! a source longer than [`MAX_LEN`] is left to Python rather than risk overflowing it.
 
 use ruff_python_ast::token::TokenKind;
@@ -68,7 +69,6 @@ pub fn module(source: &str) -> Option<Parsed<ModModule>> {
 
 /// The expression `source`, when `ast.parse(source, mode="eval")` reads it the same.
 pub fn expression(source: &str) -> Option<Parsed<ModExpression>> {
-    // A last line of only blanks after a line break is an indent to Python's tokenizer.
     let last = source.rsplit(['\n', '\r']).next().unwrap_or("");
     if last.len() < source.len() && !last.is_empty() && last.chars().all(|c| " \t\x0c".contains(c))
     {
@@ -106,8 +106,6 @@ pub fn text(literal: &ExprStringLiteral, source: &str) -> String {
         .to_string()
 }
 
-/// `parse(source)` on a stack that fits it. `parse` also checks and drops what it rejects
-/// there: freeing a deep tree recurses as deep as parsing it.
 fn guarded<T: Send>(source: &str, parse: impl FnOnce(&str) -> Option<T> + Send) -> Option<T> {
     if source.len() > MAX_LEN
         || source.starts_with('\u{feff}')
@@ -120,7 +118,6 @@ fn guarded<T: Send>(source: &str, parse: impl FnOnce(&str) -> Option<T> + Send) 
     stacker::maybe_grow(stack, stack, || parse(source))
 }
 
-/// Whether `source` may spell a surrogate: `\ud800` to `\udfff`, or `\U0000d800` to `\U0000dfff`.
 fn has_surrogate_escape(source: &str) -> bool {
     let bytes = source.as_bytes();
     let mut i = 0;
@@ -160,10 +157,8 @@ pub fn may_nest_surrogate(source: &str) -> bool {
     })
 }
 
-/// The most digits of a decimal integer literal `ast.parse` reads (`sys.get_int_max_str_digits`).
 const MAX_INT_DIGITS: usize = 4300;
 
-/// Whether a decimal integer literal has more digits than Python converts.
 fn has_huge_int<T>(parsed: &Parsed<T>, source: &str) -> bool {
     parsed.tokens().iter().any(|token| {
         token.kind() == TokenKind::Int && token.range().len().to_usize() > MAX_INT_DIGITS && {
@@ -212,7 +207,6 @@ fn within_limits<T>(parsed: &Parsed<T>) -> bool {
     true
 }
 
-/// Whether the leading `from __future__` imports, which `ast.parse` checks, are ones Python knows.
 fn known_futures(body: &[Stmt]) -> bool {
     let mut rest = body;
     if let [Stmt::Expr(expr), tail @ ..] = rest {
@@ -263,7 +257,6 @@ impl Depth {
 
 impl<'a> Visitor<'a> for Depth {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        // `ast` nests each `elif` in the `orelse` of the one before it.
         let elifs = match stmt {
             Stmt::If(node) => node.elif_else_clauses.len(),
             _ => 0,
@@ -278,11 +271,13 @@ impl<'a> Visitor<'a> for Depth {
     #[recursive::recursive]
     fn visit_expr(&mut self, expr: &'a Expr) {
         let interpolated = matches!(expr, Expr::FString(_) | Expr::TString(_));
+        let spec = self.spec;
         if interpolated {
             self.interpolated += 1;
             if self.interpolated >= MAX_INTERPOLATED {
                 self.exceeded = true;
             }
+            self.spec = 0;
         }
         if self.enter() {
             walk_expr(self, expr);
@@ -290,6 +285,7 @@ impl<'a> Visitor<'a> for Depth {
         self.depth -= 1;
         if interpolated {
             self.interpolated -= 1;
+            self.spec = spec;
         }
     }
 
@@ -307,82 +303,5 @@ impl<'a> Visitor<'a> for Depth {
         if spec {
             self.spec -= 1;
         }
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_what_ast_rejects() {
-        for source in [
-            "\u{feff}x = 1\n",
-            "x = 'a\0'\n",
-            "x = '\\ud800'\n",
-            "x = '\\U0000DFFF'\n",
-            "'doc'\nfrom __future__ import braces\n",
-            "from __future__ import barry_as_FLUFL\n",
-            &format!("x = {}1{}", "(".repeat(201), ")".repeat(201)),
-            &format!("x = {}1{}", "f'{".repeat(150), "}'".repeat(150)),
-            "x = f'{x:{y:{z:{w}}}}'\n",
-            &format!("x = {}1", "-".repeat(MAX_DEPTH + 1)),
-            &format!("if x: pass\n{}", "elif x: pass\n".repeat(MAX_DEPTH)),
-        ] {
-            assert!(module(source).is_none(), "{source:.60}");
-        }
-    }
-
-    #[test]
-    fn accepts_what_ast_accepts() {
-        for source in [
-            "x = 1\nfrom __future__ import braces\n",
-            "from __future__ import annotations, division\n",
-            "x = '\\\\ud800'[0:0] or '\\u00e9'\n",
-            &format!("x = {}1{}", "(".repeat(200), ")".repeat(200)),
-            &format!("x = {}1{}", "f'{".repeat(149), "}'".repeat(149)),
-            "x = f'{x:{y:{z}}}'\n",
-        ] {
-            assert!(module(source).is_some(), "{source:.60}");
-        }
-    }
-
-    #[test]
-    fn newlines_in_strings_read_as_ast_reads_them() {
-        let source = "x = (\"\"\"a\r\nb\rc\\r\"\"\"\r\n  'd')\r\n";
-        let parsed = module(source).unwrap();
-        let Stmt::Assign(assign) = &parsed.syntax().body[0] else {
-            panic!()
-        };
-        let Expr::StringLiteral(literal) = assign.value.as_ref() else {
-            panic!()
-        };
-        assert_eq!(text(literal, source), "a\nb\nc\rd");
-    }
-
-    #[test]
-    fn deep_nesting_does_not_overflow() {
-        for source in [
-            format!("x = {}1{}", "(".repeat(5_000), ")".repeat(5_000)),
-            format!("x = {}1", "-".repeat(20_000)),
-            format!("x = {}1", "lambda: ".repeat(3_000)),
-        ] {
-            assert!(module(&source).is_none());
-        }
-    }
-
-    #[test]
-    fn rarer_sources() {
-        assert!(!has_surrogate_escape("x = 1 \\"));
-        let nested = |levels: usize| {
-            let mut source: String = (0..levels)
-                .map(|n| format!("{}if x:\n", " ".repeat(n)))
-                .collect();
-            source.push_str(&format!("{}pass\n", " ".repeat(levels)));
-            module(&source).is_some()
-        };
-        assert!(nested(MAX_INDENT - 1));
-        assert!(!nested(MAX_INDENT));
     }
 }

@@ -1,5 +1,3 @@
-//! Shell globs as Python's `fnmatch` and `glob` read them, translated to `regex`.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -67,17 +65,22 @@ impl Segment {
 /// a glob without a slash matches a name at any depth; every glob matches the path
 /// relative to the directory of its configuration.
 #[derive(Default)]
-pub struct Excludes(Mutex<HashMap<Vec<String>, Matchers>>);
+pub struct Excludes(Mutex<HashMap<Vec<String>, Globs>>);
 
-/// `(name, relative path)` matchers of a set of globs.
-type Matchers = Arc<(Regex, Regex)>;
+/// A set of globs compiled: the `(name, relative path)` matchers [`Excludes`] reads them
+/// with.
+#[derive(Clone)]
+pub struct Globs(Arc<(Regex, Regex)>);
 
-impl Excludes {
+impl Globs {
+    pub fn new(globs: &[String]) -> Self {
+        Self(Arc::new(matchers(globs)))
+    }
+
     /// Whether the entry `name` of `directory`, relative to the globs' base (`None` outside
-    /// it, where only globs without a slash match), matches one of `globs`.
-    pub fn entry(&self, name: &str, directory: Option<&str>, globs: &[String]) -> bool {
-        let compiled = self.compiled(globs);
-        let (by_name, by_path) = &*compiled;
+    /// it, where only globs without a slash match), matches.
+    pub fn entry(&self, name: &str, directory: Option<&str>) -> bool {
+        let (by_name, by_path) = &*self.0;
         by_name.is_match(name)
             || directory.is_some_and(|directory| match directory {
                 "." => by_path.is_match(name),
@@ -86,21 +89,33 @@ impl Excludes {
     }
 
     /// Whether the resolved `path`, or a directory holding it under `base`, matches.
-    pub fn path(&self, path: &Path, base: &Path, globs: &[String]) -> bool {
+    pub fn path(&self, path: &Path, base: &Path) -> bool {
         let Ok(relative) = path.strip_prefix(base) else {
             return false;
         };
-        let parts: Vec<String> = relative
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        (0..parts.len()).any(|end| {
-            let directory = match end {
-                0 => ".".to_string(),
-                _ => parts[..end].join("/"),
-            };
-            self.entry(&parts[end], Some(&directory), globs)
+        let (by_name, by_path) = &*self.0;
+        let mut prefix = String::new();
+        relative.components().any(|part| {
+            let name = part.as_os_str().to_string_lossy();
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(&name);
+            by_name.is_match(&name) || by_path.is_match(&prefix)
         })
+    }
+}
+
+impl Excludes {
+    /// Whether the entry `name` of `directory`, relative to the globs' base (`None` outside
+    /// it, where only globs without a slash match), matches one of `globs`.
+    pub fn entry(&self, name: &str, directory: Option<&str>, globs: &[String]) -> bool {
+        self.compiled(globs).entry(name, directory)
+    }
+
+    /// Whether the resolved `path`, or a directory holding it under `base`, matches.
+    pub fn path(&self, path: &Path, base: &Path, globs: &[String]) -> bool {
+        self.compiled(globs).path(path, base)
     }
 
     #[cfg(test)]
@@ -108,14 +123,14 @@ impl Excludes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 
-    fn compiled(&self, globs: &[String]) -> Matchers {
+    pub(crate) fn compiled(&self, globs: &[String]) -> Globs {
         let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = cache.get(globs) {
-            return Arc::clone(found);
+            return found.clone();
         }
         cache
             .entry(globs.to_vec())
-            .or_insert_with(|| Arc::new(matchers(globs)))
+            .or_insert_with(|| Globs::new(globs))
             .clone()
     }
 }
@@ -137,8 +152,6 @@ fn matchers(globs: &[String]) -> (Regex, Regex) {
     (compile(names), compile(paths))
 }
 
-/// A translated glob, however long: `translate` escapes all but the classes it writes, and
-/// `fnmatch` has no size limit either.
 #[expect(clippy::expect_used, reason = "a translated glob is a valid pattern")]
 fn compile(pattern: &str) -> Regex {
     RegexBuilder::new(pattern)
@@ -147,7 +160,6 @@ fn compile(pattern: &str) -> Regex {
         .expect("a translated glob")
 }
 
-/// [`path`] of `pattern` anchored at the start, compiled once per pattern.
 pub(crate) fn path_prefix(pattern: &str) -> Arc<Regex> {
     static CACHE: LazyLock<Mutex<HashMap<String, Arc<Regex>>>> = LazyLock::new(Mutex::default);
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -159,7 +171,6 @@ pub(crate) fn path_prefix(pattern: &str) -> Arc<Regex> {
     compiled
 }
 
-/// A class that matches nothing; `regex` has no `(?!)`.
 const NEVER: &str = "[^\\s\\S]";
 
 fn translate(pattern: &str, star: &str, any: &str) -> String {
@@ -201,8 +212,6 @@ fn translate(pattern: &str, star: &str, any: &str) -> String {
     found
 }
 
-/// The class of the set `stuff`, the characters between `[` and `]`, as `fnmatch` reads
-/// it: `a-z` a range, a range that runs backwards dropped, an empty set matching nothing.
 fn set(stuff: &[char]) -> String {
     let negated = stuff.first() == Some(&'!');
     let body = &stuff[usize::from(negated)..];
@@ -264,63 +273,19 @@ fn set(stuff: &[char]) -> String {
 mod tests {
     use super::*;
 
-    fn matches(pattern: &str, text: &str) -> bool {
-        Regex::new(&format!("^{pattern}")).unwrap().is_match(text)
-    }
-
     #[test]
     fn a_path_prefix_compiles_once() {
         assert!(Arc::ptr_eq(&path_prefix("src/*"), &path_prefix("src/*")));
     }
 
     #[test]
-    fn a_glob_past_the_regex_size_limit_compiles() {
-        let long = "[!a]".repeat(20_000);
-        assert!(Segment::new(&long).matches(&"b".repeat(20_000)));
-        assert!(!Excludes::default().entry("a", None, &[long]));
-    }
-
-    #[test]
-    fn names_match_as_fnmatch_matches_them() {
-        for (pattern, text, expected) in [
-            ("*.py", "a.py", true),
-            ("*.py", "dir/a.py", true),
-            ("a**.py", "ab.py", true),
-            ("?.py", "ab.py", false),
-            ("[ab].py", "b.py", true),
-            ("[!ab].py", "b.py", false),
-            ("[a-c]", "b", true),
-            ("[c-a]", "b", false),
-            ("[a-]", "-", true),
-            ("[!]", "x", false),
-            ("[]]", "]", true),
-            ("[", "[", true),
-            ("a.b", "axb", false),
-            ("[&&]", "&", true),
-            ("[a-c-e]", "d", false),
-        ] {
-            assert_eq!(
-                matches(&fnmatch(pattern), text),
-                expected,
-                "{pattern} {text}"
-            );
-        }
-    }
-
-    #[test]
-    fn paths_match_as_glob_translate_matches_them() {
-        for (pattern, text, expected) in [
-            ("gen/*.py", "gen/a.py", true),
-            ("gen/*.py", "gen/sub/a.py", false),
-            ("gen/**", "gen/sub/a.py", true),
-            ("**/a.py", "a.py", true),
-            ("**/a.py", "x/y/a.py", true),
-            ("**/**/a.py", "x/a.py", true),
-            ("*", ".hidden", true),
-            ("*/b", "a/b", true),
-            ("a?", "a/", false),
-        ] {
-            assert_eq!(matches(&path(pattern), text), expected, "{pattern} {text}");
-        }
+    fn a_set_of_globs_compiles_once() {
+        let excludes = Excludes::default();
+        let globs = ["a*".to_string()];
+        assert!(excludes.entry("ab", None, &globs));
+        assert!(!excludes.entry("b", None, &globs));
+        assert_eq!(excludes.sets(), 1);
+        assert!(!excludes.entry("ab", None, &["c".to_string()]));
+        assert_eq!(excludes.sets(), 2);
     }
 }

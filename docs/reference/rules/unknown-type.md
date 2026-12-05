@@ -31,13 +31,13 @@ unknown-type = "warn"
 `schema.sql`:
 
 ```sql
-CREATE TABLE places (id INTEGER, shape GEOMETRY);
+CREATE TABLE places (id INTEGER, shape RASTER);
 ```
 
 ```python
 from sqlty import SQL
 
-# error: [unknown-type] "column `places.shape` has type `GEOMETRY`"
+# error: [unknown-type] "column `places.shape` has type `RASTER`"
 q = SQL[tuple[int, str]]("--sql\nSELECT id, shape FROM places")
 ```
 

@@ -15,23 +15,30 @@ Default severity: **error**
 
 Checks the arguments a call passes for its query's placeholders against the
 type each placeholder takes from its context: the column it is compared with
-or stored in, a cast, `LIMIT`, an `IN` list, `= ANY(%s)` (a list). It applies
+or stored in, a cast, `LIMIT`, an `IN` list, `= ANY(%s)` (a list), a condition
+(`WHERE %s`, `%s AND ...`, `CASE WHEN %s`: a `bool` in PostgreSQL). It applies
 to calls of a [marked helper](../../guide/helpers.md) whose parameters are spelled
 out: a `params` argument holding a tuple, list or dict literal, `*args`, or
 `**params`.
 
 Driver calls are checked too: `execute` and `executemany` (each row) on a
-psycopg, sqlite3 or aiosqlite connection or cursor, `execute_fetchall` and
+psycopg, sqlite3, aiosqlite or rustmy connection or cursor, `execute_fetchall` and
 `execute_insert` on an aiosqlite connection, and `execute`, `fetch`,
 `fetchrow`, `fetchval`, `executemany` and `fetchmany` (each row) on an asyncpg
 connection, when the file binds the receiver to `psycopg.connect(...)`,
 `sqlite3.connect(...)`, `aiosqlite.connect(...)`, `asyncpg.connect(...)`,
-`<connection>.cursor()` or a driver class annotation, and the `execute` and
+`rustmy.connect(...)`, `rustmy.aio.connect(...)`, `rustmy.Pool(...)`,
+`rustmy.aio.create_pool(...)`, `<connection>.cursor()`, `<pool>.acquire()` or a
+driver class annotation, and the `execute` and
 `scalar` helpers of `sqlty.drivers.psycopg`. The query is a literal,
 `SQL[T]("...")` of one, or a name assigned once to one. A single value passed
 as a driver call's parameters, `execute(query, user_id)`, is reported too: the
 driver raises `TypeError` and wants a sequence, `(user_id,)`. sqlite3 (and so
-aiosqlite) reads a `str` or `bytes` as a sequence, so those are left alone there.
+aiosqlite) reads a `str` or `bytes` as a sequence, so those are left alone there,
+and rustmy binds a single value to the query's one placeholder. psycopg and rustmy
+bind `%s` from a sequence and `%(name)s` from a mapping only, and reject a query
+with both: a mapping for `%s`, a sequence for `%(name)s` or a mixed query is
+reported.
 
 The fields of a `--sql` t-string are checked as well: psycopg sends each
 `{value}` as a parameter. A t-string with a field that changes the SQL, such as
@@ -39,8 +46,14 @@ The fields of a `--sql` t-string are checked as well: psycopg sends each
 
 An argument is judged only where the source states its type: a literal, a
 variable bound to a literal, annotated or assigned a class, a constant imported
-from a checked module, a call of a known class (`date(...)`, `UUID(...)`). An argument of unknown type is never reported, and neither is a
-`str`, which the server coerces to any type. `int`, `float` and `Decimal` are
+from a checked module, a call of a known class (`date(...)`, `UUID(...)`). An argument of unknown type is never reported. A `str` is
+text the server reads as the parameter's type, so on PostgreSQL a `str` literal, or a name
+bound once to one, is checked as the server reads it: text an integer, `numeric`, `real`,
+`double precision`, `boolean`, `uuid`, date, time or `interval` parameter rejects, such as
+`"abc"` for an integer, and a value outside an enum or `CHECK (col IN (...))`. Date, time
+and interval text is reported only when it holds no value at all (`"not a date"`) or is an
+ISO date or time out of range (`"2026-02-30"`). Any other `str` is accepted, as are those
+of MySQL and SQLite. `int`, `float` and `Decimal` are
 interchangeable. On PostgreSQL a `bool` is not a number and an `int` is not a
 `boolean`, since the server has no implicit cast between them; MySQL takes
 either. asyncpg encodes each argument as its parameter's type: it takes a
@@ -48,6 +61,9 @@ either. asyncpg encodes each argument as its parameter's type: it takes a
 anything. `None` is reported only for a parameter stored in a `NOT NULL`
 column. SQLite is dynamically typed: with `dialect = "sqlite"` only `None` is
 checked.
+
+The ESLint plugin checks the values interpolated into a query template, with type
+information: see [TypeScript and JavaScript](../../recipes/eslint.md#values-the-parameter-cannot-take).
 
 ## Why is this bad?
 
@@ -86,6 +102,8 @@ execute("INSERT INTO users (id, name) VALUES (%s, %s)", (1, None))
 execute("DELETE FROM users WHERE id = %(id)s", {"id": b"1"})
 # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
 execute("SELECT name FROM users LIMIT %s", (b"1",))
+# error: [param-type-mismatch] "parameter 1 is 'abc', which is not valid input for integer"
+execute("SELECT name FROM users WHERE id = %s", ("abc",))
 ```
 
 ## Fix

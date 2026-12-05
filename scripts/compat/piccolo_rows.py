@@ -1,7 +1,3 @@
-"""Rows from Piccolo: each column type's SQL per engine (`column_type`), with the
-column's Python type (`value_type`), alone and as the base column of an `Array`, and
-PostgreSQL's identity integers (`generated=Identity(...)`)."""
-
 from __future__ import annotations
 
 import inspect
@@ -38,7 +34,7 @@ def rows() -> Iterator[Row]:
             continue
         try:
             column = cls()
-        except TypeError:  # needs arguments: Array, ForeignKey
+        except TypeError:
             continue
         yield from _rows(piccolo.__VERSION__, column, f"columns.{name}")
         if name not in ("JSON", "JSONB", "Serial", "BigSerial"):
@@ -70,7 +66,7 @@ def _rows(version: str, column: object, provenance: str) -> Iterator[Row]:
 
     for dialect, engine in ENGINES.items():
         ddl = _column_type(column, engine)
-        if isinstance(column, JSON):  # decoded by Piccolo: any JSON value
+        if isinstance(column, JSON):
             python = "typing.Any"
         elif isinstance(column, Array):
             inner = _python(column._get_inner_value_type())

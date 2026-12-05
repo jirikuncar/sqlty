@@ -1,5 +1,3 @@
-"""scripts/ci_changes.py: the packages CI runs for a change."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -17,11 +15,8 @@ spec.loader.exec_module(ci_changes)
 
 CRATES = sorted(p.name for p in (ROOT / "rust" / "crates").iterdir() if p.is_dir())
 EVERYTHING = {*CRATES, *ci_changes.PACKAGES}
-# The crates whose tests run the mdtest suite.
 MDTEST = {"sqlty-sql", "sqlty-python", "sqlty-format"}
-# The database tests, which run the queries of the mdtests and docs.
 FIDELITY = {"pg-fidelity", "mysql-fidelity"}
-# The jobs that build the extension and run it.
 ENGINE = {"free-threaded", *FIDELITY, "bench", "package"}
 
 
@@ -31,10 +26,12 @@ def hit(*changed: str) -> set[str]:
 
 # fmt: off
 @pytest.mark.parametrize(("changed", "expected"), [
-    (["README.md"], {"docs", "package", *MDTEST}),
+    (["README.md"], {"docs"}),
+    (["python/README.md"], {"docs", "package", *MDTEST}),
     (["docs/guide/x.md"], {"docs", "site", *FIDELITY, *MDTEST}),
     (["docs/assets/playground/app.js"], {"python", "playground", "site"}),
     (["docs/robots.txt"], {"python", "site"}),
+    (["go/analyzer/analyzer.go"], {"go", "playground", "site"}),
     (["overrides/main.html", "zensical.toml", ".github/workflows/docs.yml"], {"site"}),
     ([".github/workflows/docs-preview-cleanup.yml"], {"site"}),
     (["src/sqlty/lexer.py"], {"python", "docs", *ENGINE, "vscode", "site"}),
@@ -46,13 +43,14 @@ def hit(*changed: str) -> set[str]:
     (["CONTRIBUTING.md"], {"docs"}),
     ([".vale/styles/config/vocabularies/SQLTy/accept.txt", ".vale.ini"], {"docs"}),
     ([".python-version", ".vscode/extensions.json"], set()),
+    ([".mergify.yml"], set()),
     ([".github/pull_request_template.md"], {"docs"}),
     (["tests/test_docs.py"], {"python", "docs"}),
     (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", *MDTEST}),
     (["npm/wasm/engine.js"], {"playground", "vscode", "site"}),
     (["editors/vscode/src/extension.ts"], {"vscode"}),
     (["src/sqlty/__init__.py"], {"python", "docs", *ENGINE, "vscode", "site"}),
-    (["Makefile"], {"python", "bench", "playground", "site"}),
+    (["Makefile"], {"python", "bench", "playground", "site", "go"}),
     (["tests/test_cli.py"], {"python"}),
     (["tests/test_threads.py"], {"python", "free-threaded"}),
     (["tests/test_pg_describe.py"], {"python", "pg-fidelity"}),
@@ -62,7 +60,8 @@ def hit(*changed: str) -> set[str]:
     (["tests/conftest.py"], {"python", "docs", "free-threaded", *FIDELITY, "bench"}),
     (["benchmarks/synth.py"], {"python", "bench"}),
     (["tests/check_dist.py"], {"python", "package"}),
-    (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "vscode", "playground", "site"}),
+    (["scripts/stage_skills.sh"], {"python", "package"}),
+    (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go"}),
     (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
     (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat"}),
     (["rust/Cargo.lock"], EVERYTHING),
@@ -80,8 +79,6 @@ def test_a_change_runs_its_packages_and_their_dependents(
 
 
 def test_every_tracked_file_has_a_rule() -> None:
-    """A file no package owns runs everything; each must be owned, ignored or listed in
-    EVERYTHING, so a new file is placed on purpose."""
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
     ).stdout.split()
@@ -112,7 +109,14 @@ def test_the_extension_crate_runs_with_the_python_package(
     assert crates == [name for name in CRATES if name != "sqlty-ext"]
     packages = lines.pop("packages").split()
     assert dict(zip(crates, packages, strict=True))["sqlty-sql"] == "sqlty-sql"
+    assert lines.pop("own-crates").split() == crates
+    assert lines.pop("own-packages").split() == packages
     assert lines == dict.fromkeys(ci_changes.PACKAGES, "true")
+
+
+def test_own_crates_leave_out_their_dependents() -> None:
+    own = ci_changes.affected(["rust/crates/sqlty-sql/src/lib.rs"], dependents=False)
+    assert {name for name, hit in own.items() if hit} == {"sqlty-sql"}
 
 
 LOCK = """\
@@ -159,6 +163,9 @@ def test_a_lock_change_runs_the_crates_that_lock_what_changed() -> None:
         "python",
         "docs",
         *ENGINE,
+        "sqlty-wasm",
+        "sqlty-ffi",
+        "go",
         "vscode",
         "site",
         "playground",
@@ -170,17 +177,17 @@ def test_a_lock_change_is_read_against_the_base(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def git(*args: str) -> None:
-        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True, capture_output=True)
 
     lock = tmp_path / "rust" / "Cargo.lock"
     lock.parent.mkdir()
     lock.write_text(LOCK)
     git("init", "-q")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base", "--allow-empty")
+    git("commit", "-qm", "base", "--allow-empty")
     git("add", "-A")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "lock")
+    git("commit", "-qm", "lock")
     lock.write_text(LOCK.replace('"0.1.4"', '"0.1.5"'))
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "bump")
+    git("commit", "-qam", "bump")
     monkeypatch.setattr(ci_changes, "ROOT", tmp_path)
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
@@ -191,16 +198,13 @@ def test_a_lock_change_is_read_against_the_base(
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
     lines = ran("HEAD~1")
-    assert lines["crates"].split() == ["sqlty-cli", "sqlty-lsp"]
+    assert lines["crates"].split() == ["sqlty-cli", "sqlty-ffi", "sqlty-lsp", "sqlty-wasm"]
     assert (lines["vscode"], lines["compat"]) == ("true", "false")
-    # Without the lock at the base, every crate runs.
     lines = ran("HEAD~2")
     assert lines["crates"].split() == [name for name in CRATES if name != "sqlty-ext"]
 
 
 def test_lint_builds_what_the_hooks_of_the_changed_files_need() -> None:
-    """The patterns of the Lint job's `needs` step are the `files` of the hooks of prek.toml
-    that need the extension or Node."""
     import tomllib
 
     import yaml

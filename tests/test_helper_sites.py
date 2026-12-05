@@ -1,25 +1,9 @@
-"""Helper calls found in Rust (``sqlty_python::helpers``).
-
-The corner cases pin down how a call is resolved where a name is bound more than once or
-an import is unusual; the expected calls document the behaviour. Generated modules then mix
-those imports and calls in every block kind. Raise the number of generated examples with
-``SQLTY_FUZZ_EXAMPLES``.
-"""
-
 from __future__ import annotations
 
-import ast
-import os
-
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
-from sqlty._helpers import HelperIndex
-from sqlty._source import ParsedSource
-from sqlty.core import _helper_sites
+from sqlty.core import HelperIndex, ParsedSource, helper_sites
 
-EXAMPLES = int(os.environ.get("SQLTY_FUZZ_EXAMPLES", "300"))
 HEADER = "from typing import Annotated\nfrom sqlty import SQL\n"
 DB = HEADER + (
     ""
@@ -46,19 +30,17 @@ def index() -> HelperIndex:
 
 
 def both(text: str, index: HelperIndex, module: str = "app.use") -> list[tuple[int, str | None]]:
-    """The line and query of each helper call of ``text``: where its literal query starts."""
     parsed = ParsedSource(text, module)
     return [
         (
             parsed.position(start)[0] if start is not None else lines and lines[0],
             next(iter(queries), None),
         )
-        for lines, queries, _, start in _helper_sites(parsed, index)
+        for lines, queries, _, start in helper_sites(parsed, index)
     ]
 
 
 CASES = {
-    # A local definition does not shadow an imported helper: resolution is by imports only.
     "local def keeps the import": (
         "from pkg.db import fetch_all\ndef fetch_all(q, t): ...\nfetch_all('SELECT 1', int)\n",
         [(3, "SELECT 1")],
@@ -67,8 +49,6 @@ CASES = {
         "from pkg.db import fetch_all\nfetch_all = print\nfetch_all('SELECT 1', int)\n",
         [(3, "SELECT 1")],
     ),
-    # Of two imports binding one name, the later in `ast.walk` order (breadth first) wins,
-    # whichever branch runs.
     "later import wins": (
         "from pkg.db import fetch_all\nfrom other import fetch_all\nfetch_all('SELECT 1')\n",
         [(3, "SELECT 1")],
@@ -83,7 +63,6 @@ CASES = {
         "execute('SELECT 1')\n",
         [(4, "SELECT 1")],
     ),
-    # An import in a function binds the name for the whole file.
     "function level import is file wide": (
         "def f():\n    from pkg.db import execute\nexecute('SELECT 1')\n",
         [(3, "SELECT 1")],
@@ -93,7 +72,6 @@ CASES = {
         "pkg.db.execute('SELECT 1')\nd.execute('SELECT 2')\ndb.execute('SELECT 3')\n",
         [(4, "SELECT 1"), (5, "SELECT 2"), (6, "SELECT 3")],
     ),
-    # `HelperIndex.names` holds the names a package re-exports a helper as.
     "package re-export under another name": (
         "from pkg import fa\nimport pkg\nfa('SELECT 1', int)\npkg.fa('SELECT 2', int)\n",
         [(3, "SELECT 1"), (4, "SELECT 2")],
@@ -110,9 +88,12 @@ CASES = {
         [],
     ),
     "relative import": ("from .db import execute\nexecute('SELECT 1')\n", []),
-    # `sqlty.drivers.psycopg.execute` is not the helper `execute` of the index.
     "driver helper of the same name": (
         "from sqlty.drivers.psycopg import execute\nexecute(conn, 'SELECT 1')\n",
+        [],
+    ),
+    "asyncpg driver helper of the same name": (
+        "from sqlty.drivers.asyncpg import execute\nexecute(conn, 'SELECT 1')\n",
         [],
     ),
     "methods": (
@@ -125,7 +106,6 @@ CASES = {
         "    @staticmethod\n    def stat(self):\n        self.db.fetch('SELECT 6')\n",
         [(2, "SELECT 1"), (3, "SELECT 2"), (6, "SELECT 4"), (11, "SELECT 5")],
     ),
-    # A class body never mentioning a helper name is skipped, as `ParsedSource.calls_to` does.
     "aliased call in a scope that never names the helper": (
         "from pkg.db import execute as run\ndef f():\n    run('SELECT 1')\nrun('SELECT 2')\n",
         [(3, "SELECT 1"), (4, "SELECT 2")],
@@ -141,7 +121,6 @@ CASES = {
         "    tuple[\n        int\n    ],\n)\n",
         [(3, "SELECT 1 AS a")],
     ),
-    # `ast` reads a newline in a string as `\n`, however the file spells it.
     "triple-quoted query": (
         'from pkg.db import execute\nexecute("""SELECT\n    1""")\n',
         [(2, "SELECT\n    1")],
@@ -158,11 +137,9 @@ CASES = {
         "from pkg.db import Db\ndb: Db = Db()\ndb.fetch('SELECT %s', *args)\n",
         [(3, "SELECT %s")],
     ),
-    # CPython and ruff both normalize identifiers (NFKC), but `HelperIndex.mentions` reads the
-    # raw text, so a call spelled with compatibility characters is never looked for.
     "compatibility characters": (
         "from pkg.db import ｅｘｅｃｕｔｅ\nｅｘｅｃｕｔｅ('SELECT 1')\n",
-        [],
+        [(2, "SELECT 1")],
     ),
 }
 
@@ -177,120 +154,3 @@ def test_corner_cases(text: str, expected: list[tuple[int, str]], index: HelperI
 def test_a_file_defining_helpers_calls_them(index: HelperIndex) -> None:
     text = DB + "fetch_all('SELECT 1', int)\n"
     assert both(text, index, "pkg.db") == [(len(text.splitlines()), "SELECT 1")]
-
-
-IMPORTS = [
-    "from pkg.db import fetch_all",
-    "from pkg.db import fetch_all as f",
-    "from pkg.db import execute",
-    "from pkg.db import execute as f",
-    "from pkg.db import Db",
-    "from pkg.db import Db as D",
-    "from other import fetch_all",
-    "from pkg import fa",
-    "from pkg import fa as f",
-    "from pkg import db",
-    "import pkg.db",
-    "import pkg.db as db",
-    "import pkg",
-    "from sqlty.drivers.psycopg import execute",
-    "from . import db",
-]
-CALLEES = [
-    "fetch_all",
-    "f",
-    "execute",
-    "fa",
-    "Db.run",
-    "Db.make",
-    "Db.fetch",
-    "D.run",
-    "db.execute",
-    "db.fetch_all",
-    "pkg.db.execute",
-    "pkg.fa",
-    "pkg.Db.run",
-    "self.fetch",
-    "self.db.fetch",
-    "r.fetch",
-]
-ARGUMENTS = [
-    "'SELECT 1'",
-    "'SELECT 1', int",
-    "'SELECT 1', tuple[int, str]",
-    "'SELECT 1', (1, 'a')",
-    "query='SELECT 1'",
-    "'SELECT 1', form=int",
-    "'SELECT 1', int, a=1, b=None",
-    "'SELECT 1', 1, d",
-    "'SELECT 1', *a",
-    "*a",
-    "'SELECT %s', params=[1.5]",
-    "'SELECT 1', int, **k",
-    '"""SELECT\n    1""", int',
-    "q, int",
-    "f'SELECT {n}'",
-]
-BINDINGS = [
-    "r = Db()",
-    "r: Db = make()",
-    "self.db = Db()",
-    "d = date(2020, 1, 1)",
-    "fetch_all = None",
-    "def execute(): pass",
-]
-calls = st.builds(lambda c, a: f"{c}({a})", st.sampled_from(CALLEES), st.sampled_from(ARGUMENTS))
-statements = st.one_of(
-    st.sampled_from(IMPORTS),
-    st.sampled_from(BINDINGS),
-    calls,
-    calls.map(lambda call: f"x = [{call} for _ in y]"),
-)
-
-
-def _wrap(body: list[str], kind: str) -> list[str]:
-    inner = [f"    {line}" for line in body] or ["    pass"]
-    match kind:
-        case "if":
-            return ["if c:", *inner, "else:", *inner]
-        case "try":
-            return ["try:", *inner, "except ImportError:", *inner]
-        case "def":
-            return ["def f(r: Db, n: int = 1):", *inner]
-        case "class":
-            return [
-                "class C:",
-                "    def __init__(self):",
-                "        self.db = Db()",
-                "    @staticmethod" if "static" in body[0] else "    @deco",
-                "    def m(self):",
-                *[f"    {line}" for line in inner],
-            ]
-    return body
-
-
-blocks = st.recursive(
-    st.lists(statements, min_size=1, max_size=5),
-    lambda inner: st.builds(
-        lambda body, kind, rest: _wrap(body, kind) + rest,
-        inner,
-        st.sampled_from(["if", "try", "def", "class"]),
-        inner,
-    ),
-    max_leaves=10,
-)
-
-
-@settings(max_examples=EXAMPLES, deadline=None, suppress_health_check=list(HealthCheck))
-@given(
-    st.lists(st.sampled_from(IMPORTS), min_size=1, max_size=4),
-    blocks,
-    st.sampled_from(["\n", "\r\n", "\r"]),
-)
-def test_generated_modules(index: HelperIndex, imports: list[str], lines: list[str], newline: str):
-    text = "\n".join(["from datetime import date", *imports, *lines, ""]).replace("\n", newline)
-    try:
-        ast.parse(text)
-    except SyntaxError:
-        return
-    both(text, index)

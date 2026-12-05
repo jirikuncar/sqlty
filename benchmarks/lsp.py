@@ -1,18 +1,6 @@
-"""Latency of ``sqlty server`` as an editor sees it, on a generated project.
-
-The server runs in a subprocess and is spoken to over stdio, as VS Code does. Times are
-in seconds:
-
-- ``open``: ``initialize`` to the first diagnostics of an opened module, the wait after
-  an editor starts;
-- ``edit``: a full-text change to diagnostics of that version, median and p95 of
-  ``EDITS`` edits;
-- ``hover`` and ``completion``: request to response on a table name in a query,
-  summed over ``REQUESTS`` of each, so the total is large enough to budget.
-"""
-
 from __future__ import annotations
 
+import glob
 import json
 import math
 import os
@@ -26,9 +14,12 @@ from pathlib import Path
 from typing import Any
 
 EDITS = 20
-# Hover answers in about 0.5 ms: enough requests to stay above the 5 ms budget floor.
-REQUESTS = {"textDocument/hover": 100, "textDocument/completion": 20}
-# A server that stalls is killed, so a hung benchmark fails instead of the CI job timing out.
+REQUESTS = {
+    "textDocument/hover": 100,
+    "textDocument/completion": 20,
+    "textDocument/definition": 100,
+    "textDocument/semanticTokens/full": 20,
+}
 DEADLINE_S = 300
 
 
@@ -85,7 +76,6 @@ class Server:
                 return params["diagnostics"]
 
     def stop(self) -> float:
-        """Shut down; return the peak RSS of the server in MB."""
         self.request("shutdown", None)
         self.send({"method": "exit"})
         _, _, usage = os.wait4(self.process.pid, 0)
@@ -94,14 +84,25 @@ class Server:
         return usage.ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
 
+def cpu_s(pid: int) -> float | None:
+    files = glob.glob(f"/proc/{pid}/task/*/schedstat")
+    if not files:
+        return None
+    return sum(int(Path(f).read_text().split()[0]) for f in files) / 1e9
+
+
 def _position(text: str, needle: str) -> dict[str, int]:
     offset = text.index(needle)
     line = text.count("\n", 0, offset)
     return {"line": line, "character": offset - (text.rfind("\n", 0, offset) + 1)}
 
 
+VSCODE_CAPABILITIES = {
+    "textDocument": {"completion": {"completionList": {"itemDefaults": ["editRange"]}}}
+}
+
+
 def measure(exe: str, root: Path, module: Path, table: str) -> dict[str, dict[str, float]]:
-    """Open ``module`` in a server for ``root``, edit it and query a ``FROM table`` in it."""
     server = Server(exe, root)
     try:
         return _measure(server, root, module, table)
@@ -115,7 +116,7 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
     uri = module.as_uri()
     doc = {"textDocument": {"uri": uri}}
     start = time.perf_counter()
-    server.request("initialize", {"capabilities": {}, "rootUri": root.as_uri()})
+    server.request("initialize", {"capabilities": VSCODE_CAPABILITIES, "rootUri": root.as_uri()})
     server.send({"method": "initialized", "params": {}})
     opened = {"uri": uri, "languageId": "python", "version": 1, "text": text}
     server.send({"method": "textDocument/didOpen", "params": {"textDocument": opened}})
@@ -134,23 +135,41 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
         server.diagnostics(uri, version)
         edits.append(time.perf_counter() - t)
 
-    # Inside the table name, as when the cursor rests on it or a name is typed there.
     position = _position(text, f"FROM {table}")
     position["character"] += len("FROM t")
-    hover, completion = [], []
-    for times, method in ((hover, "textDocument/hover"), (completion, "textDocument/completion")):
-        for _ in range(REQUESTS[method]):
+    times: dict[str, list[float]] = {method: [] for method in REQUESTS}
+    cpu: dict[str, float] = {}
+    for method, count in REQUESTS.items():
+        params = (
+            doc
+            if method.startswith("textDocument/semanticTokens")
+            else {**doc, "position": position}
+        )
+        start_cpu = cpu_s(server.process.pid)
+        for _ in range(count):
             t = time.perf_counter()
-            result = server.request(method, {**doc, "position": position})
-            times.append(time.perf_counter() - t)
+            result = server.request(method, params)
+            times[method].append(time.perf_counter() - t)
             if not result:
                 raise RuntimeError(f"{method} found nothing at {position} of {module}")
+        if start_cpu is not None and (end_cpu := cpu_s(server.process.pid)) is not None:
+            cpu[method] = round(end_cpu - start_cpu, 4)
     rss = server.stop()
     edits.sort()
     return {
         "lsp_open": {"wall_s": round(opening, 4), "rss_mb": round(rss, 1)},
         "lsp_edit": {"wall_s": round(statistics.median(edits), 4)},
         "lsp_edit_p95": {"wall_s": round(edits[math.ceil(len(edits) * 0.95) - 1], 4)},
-        "lsp_hover": {"wall_s": round(sum(hover), 4)},
-        "lsp_completion": {"wall_s": round(sum(completion), 4)},
+        **{
+            name: {
+                "wall_s": round(sum(times[method]), 4),
+                **({"cpu_s": cpu[method]} if method in cpu else {}),
+            }
+            for name, method in [
+                ("lsp_hover", "textDocument/hover"),
+                ("lsp_completion", "textDocument/completion"),
+                ("lsp_definition", "textDocument/definition"),
+                ("lsp_highlight", "textDocument/semanticTokens/full"),
+            ]
+        },
     }

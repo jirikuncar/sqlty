@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import re
 import subprocess
@@ -30,7 +32,6 @@ def git(repo: Path, *args: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """A repository with `bio`, whose working tree replaces it with `handle`."""
     (tmp_path / "app").mkdir()
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\nrules = { stale-rewrite = "ignore" }\n'
@@ -47,8 +48,6 @@ def repo(tmp_path: Path) -> Path:
 
 
 class Server:
-    """``sqlty server`` in a subprocess, spoken to as an editor does."""
-
     def __init__(self, root: Path, *args: str, stderr: int | None = None) -> None:
         self.process = subprocess.Popen(
             [sys.executable, *(args or ("-m", "sqlty", "server"))],
@@ -99,12 +98,10 @@ class Server:
         self.send({"method": "initialized", "params": {}})
 
     def check(self, path: Path, text: str) -> list[dict[str, Any]]:
-        """The diagnostics published for the buffer ``text`` of ``path``."""
         uri = path.as_uri()
         version = self.versions[uri] = self.versions.get(uri, 0) + 1
         if version == 1:
-            document = {"uri": uri, "languageId": "python", "version": 1, "text": text}
-            self.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+            self.open(uri, text)
         else:
             change = {
                 "textDocument": {"uri": uri, "version": version},
@@ -124,12 +121,21 @@ class Server:
             self.notifications.append(self.receive())
 
     def published(self) -> dict[str, list[dict[str, Any]]]:
-        """The diagnostics published so far for files that are not open, by URI."""
         return {
             n["params"]["uri"]: n["params"]["diagnostics"]
             for n in self.notifications
             if n["method"] == "textDocument/publishDiagnostics" and "version" not in n["params"]
         }
+
+    def __enter__(self) -> Server:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        assert self.stop() == 0
+
+    def open(self, uri: str, text: str, language: str = "python") -> None:
+        document = {"uri": uri, "languageId": language, "version": 1, "text": text}
+        self.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
 
     def stop(self) -> int:
         self.request("shutdown", None)
@@ -137,7 +143,6 @@ class Server:
         return self.process.wait(timeout=10)
 
 
-# A baseline sends a workspace through Python; one equal to the schema reports nothing more.
 BASELINES = pytest.mark.parametrize("baseline", [None, "baseline.sql"])
 
 
@@ -162,8 +167,7 @@ def test_buffers_replace_their_files(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INTEGER);\n")
     (tmp_path / "db.py").write_text("")
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.start(tmp_path)
         db, q = tmp_path / "db.py", tmp_path / "q.py"
 
@@ -172,8 +176,6 @@ def test_buffers_replace_their_files(tmp_path: Path) -> None:
         assert rules(server.check(q, CALL + "\n")) == ["unknown-column"]
         server.check(db, HELPER.replace("query: Annotated[str, SQL]", "query: str"))
         assert server.check(q, CALL) == []
-    finally:
-        assert server.stop() == 0
 
 
 def code_action(server: Server, path: Path, kind: str) -> list[str]:
@@ -200,15 +202,12 @@ def test_buffers_are_rewritten_and_stripped_with_project_settings(tmp_path: Path
     (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);\n")
     q = tmp_path / "q.py"
     plain = 'q = """--sql\nselect id,id from users where id=1"""\n'
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.start(tmp_path)
         server.check(q, plain)
 
         [rewritten] = code_action(server, q, "source.rewrite.sqlty")
         [formatted] = code_action(server, q, "source.format.sqlty")
-    finally:
-        assert server.stop() == 0
     assert rewritten.startswith("import sqlty\n")
     assert 'sqlty.SQL[tuple[int, int]]("""--sql' in rewritten
     assert formatted in format_source(plain, Settings(import_style="import sqlty"))
@@ -216,12 +215,9 @@ def test_buffers_are_rewritten_and_stripped_with_project_settings(tmp_path: Path
 
 
 def test_buffers_are_checked_forward_against_the_baseline(repo: Path) -> None:
-    server = Server(repo)
-    try:
+    with Server(repo) as server:
         server.start(repo / "app", {"breaking": {"against": "HEAD"}})
         found = sourced(server.check(repo / "app" / "new.py", NEW_CODE), "forward")
-    finally:
-        assert server.stop() == 0
     assert [(d["code"], d["message"]) for d in found] == [
         ("unknown-column", "column `handle` does not exist in `users` (with the schema of HEAD)")
     ]
@@ -229,13 +225,10 @@ def test_buffers_are_checked_forward_against_the_baseline(repo: Path) -> None:
 
 def test_the_baseline_is_checked_backward_once(repo: Path) -> None:
     old = repo / "app" / "old.py"
-    server = Server(repo)
-    try:
+    with Server(repo) as server:
         server.start(repo / "app", {"breaking": {"against": "HEAD"}})
         same = sourced(server.check(old, OLD_CODE), "backward")
         edited = sourced(server.check(old, "# edited\n" + OLD_CODE), "backward")
-    finally:
-        assert server.stop() == 0
     assert [(d["message"], d["range"]["start"]) for d in same] == [
         (
             "column `bio` does not exist in `users` (in the code of HEAD)",
@@ -251,27 +244,19 @@ def test_the_baseline_is_checked_backward_once(repo: Path) -> None:
 
 
 def test_a_workspace_through_a_symlink(repo: Path, tmp_path: Path) -> None:
-    """Backward findings are keyed by the paths the editor names, not their targets."""
     link = tmp_path / "link"
     link.symlink_to(repo / "app")
-    server = Server(repo)
-    try:
+    with Server(repo) as server:
         server.start(link, {"breaking": {"against": "HEAD"}})
         found = sourced(server.check(link / "old.py", OLD_CODE), "backward")
-    finally:
-        assert server.stop() == 0
     assert [d["code"] for d in found] == ["unknown-column"]
 
 
 def test_a_baseline_file_deleted_from_the_workspace(repo: Path) -> None:
-    """Its backward findings stand at the top of its buffer, as for an edited one."""
     (repo / "app" / "old.py").unlink()
-    server = Server(repo)
-    try:
+    with Server(repo) as server:
         server.start(repo / "app", {"breaking": {"against": "HEAD"}})
         [finding] = sourced(server.check(repo / "app" / "old.py", ""), "backward")
-    finally:
-        assert server.stop() == 0
     assert finding["range"]["start"] == {"line": 0, "character": 0}
     assert finding["message"].endswith("(in the code of HEAD, line 1)")
 
@@ -280,38 +265,48 @@ def test_a_schema_file_baseline_outside_a_repository(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     (tmp_path / "schema.sql").write_text(NEW_SCHEMA)
     (tmp_path / "old.sql").write_text(OLD_SCHEMA)
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.start(tmp_path, {"breaking": {"against": "old.sql"}})
         found = server.check(tmp_path / "q.py", NEW_CODE)
-    finally:
-        assert server.stop() == 0
     assert [d["message"] for d in sourced(found, "forward")] == [
         "column `handle` does not exist in `users` (with the schema of old.sql)"
     ]
     assert server.published() == {}
 
 
-@pytest.mark.parametrize("direction", ["forward", "backward"])
-def test_one_direction(repo: Path, direction: str) -> None:
-    server = Server(repo)
-    try:
+def test_a_changed_schema_file_baseline_is_read_again(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text(NEW_SCHEMA)
+    (tmp_path / "old.sql").write_text(NEW_SCHEMA)
+    with Server(tmp_path) as server:
+        server.start(tmp_path, {"breaking": {"against": "old.sql"}})
+        q = tmp_path / "q.py"
+        assert sourced(server.check(q, NEW_CODE), "forward") == []
+        (tmp_path / "old.sql").write_text(OLD_SCHEMA)
+        changes = [{"uri": (tmp_path / "old.sql").as_uri(), "type": 2}]
+        server.send({"method": "workspace/didChangeWatchedFiles", "params": {"changes": changes}})
+        found = server.check(q, NEW_CODE + "\n")
+    assert [d["message"] for d in sourced(found, "forward")] == [
+        "column `handle` does not exist in `users` (with the schema of old.sql)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("direction", "reported"),
+    [("forward", (1, 0)), ("backward", (0, 1)), ("both", (1, 1)), ("nope", (1, 1))],
+)
+def test_one_direction(repo: Path, direction: str, reported: tuple[int, int]) -> None:
+    with Server(repo) as server:
         server.start(repo, {"breaking": {"against": "HEAD", "direction": direction}})
         found = server.check(repo / "app" / "new.py", NEW_CODE)
-    finally:
-        assert server.stop() == 0
-    forward = sourced(found, "forward")
-    assert (len(forward), len(server.published())) == ((1, 0) if direction == "forward" else (0, 1))
+    assert (len(sourced(found, "forward")), len(server.published())) == reported
 
 
 def test_an_unchanged_schema_is_not_checked_again(repo: Path) -> None:
     (repo / "schema.sql").write_text(OLD_SCHEMA)
-    server = Server(repo)
-    try:
+    with Server(repo) as server:
         server.start(repo / "app", {"breaking": {"against": "HEAD"}})
         found = server.check(repo / "app" / "new.py", NEW_CODE)
-    finally:
-        assert server.stop() == 0
     assert [(d["code"], d.get("source")) for d in found] == [("unknown-column", "sqlty")]
     assert server.published() == {}
 
@@ -327,25 +322,10 @@ def test_a_baseline_outside_git_must_be_a_file(tmp_path: Path, against: str, mes
     if against == "nope":
         git(tmp_path, "init", "-q")
     (tmp_path / "pyproject.toml").write_text("[tool.sqlty]\n")
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.start(tmp_path, {"breaking": {"against": against}})
-        server.send(
-            {
-                "method": "textDocument/didOpen",
-                "params": {
-                    "textDocument": {
-                        "uri": (tmp_path / "q.py").as_uri(),
-                        "languageId": "python",
-                        "version": 1,
-                        "text": "x = 1\n",
-                    }
-                },
-            }
-        )
+        server.open((tmp_path / "q.py").as_uri(), "x = 1\n")
         shown = server.notification("window/showMessage")
-    finally:
-        assert server.stop() == 0
     assert re.search(f"sqlty.breaking.against: {message}", shown["message"]), shown
 
 
@@ -355,16 +335,13 @@ def test_completion_context_of_a_buffer(tmp_path: Path) -> None:
     (tmp_path / "db.py").write_text(HELPER)
     q = tmp_path / "q.py"
     text = 'from db import run\n\nrun("SELECT  FROM users")\nrun(query)\n'
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.start(tmp_path)
         server.check(q, text)
         found = server.request(
             "textDocument/completion",
             {"textDocument": {"uri": q.as_uri()}, "position": {"line": 2, "character": 12}},
         )
-    finally:
-        assert server.stop() == 0
     items = found["items"] if isinstance(found, dict) else found
     assert "id" in [item["label"] for item in items]
 
@@ -375,12 +352,10 @@ def test_server_checks_and_fixes_a_buffer(tmp_path: Path, baseline: str | None) 
     (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INTEGER, score REAL);\n")
     uri = (tmp_path / "q.py").as_uri()
     text = 'from sqlty import SQL\n\nq = SQL[tuple[int]]("--sql\\nSELECT score FROM users")\n'
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.request("initialize", initialize(tmp_path, baseline))
         server.send({"method": "initialized", "params": {}})
-        document = {"uri": uri, "languageId": "python", "version": 1, "text": text}
-        server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+        server.open(uri, text)
         published = server.notification("textDocument/publishDiagnostics")
         [diagnostic] = published["diagnostics"]
         assert diagnostic["code"] == "narrow-type"
@@ -404,8 +379,6 @@ def test_server_checks_and_fixes_a_buffer(tmp_path: Path, baseline: str | None) 
             "range": {"start": {"line": 2, "character": 14}, "end": {"line": 2, "character": 17}},
             "newText": "float | None",
         }
-    finally:
-        assert server.stop() == 0
 
 
 @BASELINES
@@ -413,12 +386,10 @@ def test_server_formats_the_query_strings_of_a_buffer(tmp_path: Path, baseline: 
     (tmp_path / "sqlty.toml").write_text('dialect = "sqlite"\n')
     uri = (tmp_path / "q.py").as_uri()
     text = 'q = """--sql\nselect id,name from users where id=?"""\n'
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.request("initialize", initialize(tmp_path, baseline))
         server.send({"method": "initialized", "params": {}})
-        document = {"uri": uri, "languageId": "python", "version": 1, "text": text}
-        server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+        server.open(uri, text)
         server.notification("textDocument/publishDiagnostics")
 
         start = {"line": 0, "character": 0}
@@ -431,8 +402,6 @@ def test_server_formats_the_query_strings_of_a_buffer(tmp_path: Path, baseline: 
             "range": {"start": {"line": 1, "character": 6}, "end": {"line": 1, "character": 35}},
             "newText": "\n    id,\n    name\nfrom users\nwhere id = ",
         }
-    finally:
-        assert server.stop() == 0
 
 
 @BASELINES
@@ -442,13 +411,11 @@ def test_server_checks_the_query_files_of_a_project(tmp_path: Path, baseline: st
     (tmp_path / "sql").mkdir()
     queries, other = (tmp_path / "sql" / "users.sql").as_uri(), (tmp_path / "schema.sql").as_uri()
     text = "-- name: by-email^\nSELECT id, emial FROM users WHERE email = :email;\n"
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.request("initialize", initialize(tmp_path, baseline))
         server.send({"method": "initialized", "params": {}})
         for uri in (queries, other):
-            document = {"uri": uri, "languageId": "sql", "version": 1, "text": text}
-            server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+            server.open(uri, text, "sql")
             published = server.notification("textDocument/publishDiagnostics")
             assert published["uri"] == uri
             codes = [(d["code"], d["range"]["start"]) for d in published["diagnostics"]]
@@ -462,9 +429,7 @@ def test_server_checks_the_query_files_of_a_project(tmp_path: Path, baseline: st
         tokens = server.request(
             "textDocument/semanticTokens/full", {"textDocument": {"uri": queries}}
         )
-        assert tokens is None
-    finally:
-        assert server.stop() == 0
+        assert tokens["data"], "a query file is colored"
 
 
 @BASELINES
@@ -476,13 +441,11 @@ def test_server_completes_and_highlights_helper_and_marked_queries(
     (tmp_path / "db.py").write_text(HELPER)
     uri = (tmp_path / "q.py").as_uri()
     text = 'from db import run\n\nrun("SELECT u. FROM users u")\nq = "--sql\\nSELECT * FROM us"\n'
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         init = server.request("initialize", initialize(tmp_path, baseline))
         assert init["capabilities"]["completionProvider"]["triggerCharacters"] == ["."]
         server.send({"method": "initialized", "params": {}})
-        document = {"uri": uri, "languageId": "python", "version": 1, "text": text}
-        server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+        server.open(uri, text)
         server.notification("textDocument/publishDiagnostics")
 
         def complete(line: int, character: int) -> Any:
@@ -509,11 +472,8 @@ def test_server_completes_and_highlights_helper_and_marked_queries(
         tokens = server.request("textDocument/semanticTokens/full", {"textDocument": {"uri": uri}})
         data = tokens["data"]
         kinds = [legend[kind] for kind in data[3::5]]
-        # `u. FROM` is `u.FROM` to the tokenizer until the column is typed.
         assert kinds == ["keyword", "comment", "keyword", "operator", "keyword"]
         assert data[:5] == [2, 5, 6, 0, 0], "SELECT of the helper string"
-    finally:
-        assert server.stop() == 0
 
 
 @BASELINES
@@ -521,14 +481,12 @@ def test_server_rewrites_and_strips_a_buffer(tmp_path: Path, baseline: str | Non
     (tmp_path / "sqlty.toml").write_text('schema = "missing.sql"\n')
     uri = (tmp_path / "q.py").as_uri()
     plain = 'q = "--sql\\nSELECT 1"\n'
-    server = Server(tmp_path, stderr=subprocess.PIPE)
-    try:
+    with Server(tmp_path, stderr=subprocess.PIPE) as server:
         server.request("initialize", initialize(tmp_path, baseline))
         server.send({"method": "initialized", "params": {}})
 
         def action(kind: str, text: str) -> str:
-            document = {"uri": uri, "languageId": "python", "version": 1, "text": text}
-            server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+            server.open(uri, text)
             server.notification("textDocument/publishDiagnostics")
             start = {"line": 0, "character": 0}
             here = {"textDocument": {"uri": uri}, "range": {"start": start, "end": start}}
@@ -540,8 +498,6 @@ def test_server_rewrites_and_strips_a_buffer(tmp_path: Path, baseline: str | Non
         rewritten = action("source.rewrite.sqlty", plain)
         assert rewritten == 'from sqlty import SQL\nq = SQL[tuple[int]]("--sql\\nSELECT 1")'
         assert action("source.strip.sqlty", rewritten + "\n") == 'q = "--sql\\nSELECT 1"'
-    finally:
-        assert server.stop() == 0
     assert server.process.stderr is not None
     assert b"Schema file not found" in server.process.stderr.read()
 
@@ -550,27 +506,17 @@ def test_server_rewrites_and_strips_a_buffer(tmp_path: Path, baseline: str | Non
 def test_server_shows_why_a_project_does_not_load(tmp_path: Path, baseline: str | None) -> None:
     (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nuntyped = "nope"\n')
     (tmp_path / "q.py").write_text("x = 1\n")
-    server = Server(tmp_path)
-    try:
+    with Server(tmp_path) as server:
         server.request("initialize", initialize(tmp_path, baseline))
         server.send({"method": "initialized", "params": {}})
-        document = {
-            "uri": (tmp_path / "q.py").as_uri(),
-            "languageId": "python",
-            "version": 1,
-            "text": "x = 1\n",
-        }
-        server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+        server.open((tmp_path / "q.py").as_uri(), "x = 1\n")
         shown = server.notification("window/showMessage")
         assert shown["message"].startswith("sqlty: ")
         assert "untyped must be 'skip' or 'sentinel'" in shown["message"]
-    finally:
-        assert server.stop() == 0
 
 
 def test_server_reports_breaking_changes_against_a_baseline(repo: Path) -> None:
-    server = Server(repo)
-    try:
+    with Server(repo) as server:
         options = {"breaking": {"against": "HEAD", "direction": "both"}}
         server.request(
             "initialize",
@@ -578,8 +524,7 @@ def test_server_reports_breaking_changes_against_a_baseline(repo: Path) -> None:
         )
         server.send({"method": "initialized", "params": {}})
         new = repo / "app" / "new.py"
-        document = {"uri": new.as_uri(), "languageId": "python", "version": 1, "text": NEW_CODE}
-        server.send({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+        server.open(new.as_uri(), NEW_CODE)
 
         old = server.notification("textDocument/publishDiagnostics")
         assert old["uri"] == (repo / "app" / "old.py").as_uri()
@@ -597,8 +542,6 @@ def test_server_reports_breaking_changes_against_a_baseline(repo: Path) -> None:
                 "column `handle` does not exist in `users` (with the schema of HEAD)",
             )
         ]
-    finally:
-        assert server.stop() == 0
     worktrees = subprocess.run(
         ["git", "worktree", "list"], cwd=repo, capture_output=True, text=True
     ).stdout

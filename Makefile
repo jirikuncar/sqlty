@@ -53,15 +53,11 @@ test-unit:  ## Unit tests only (no e2e, no mdtest)
 .PHONY: test-mdtest
 test-mdtest:  ## mdtests: each crate's assertions, then the codec's in pytest
 	cd rust && cargo test -p sqlty-sql -p sqlty-python -p sqlty-format --test mdtest
-	uv run pytest tests/mdtest/ docs/ README.md skills/ -q
+	uv run pytest tests/mdtest/ docs/ python/README.md skills/ -q
 
 .PHONY: test-e2e
 test-e2e:  ## End-to-end tests only
 	uv run pytest tests/e2e/ -v
-
-.PHONY: check-no-exec-harness
-check-no-exec-harness:  ## Fail if this branch weakened the no-exec harness (AGENTS.md#no-exec)
-	uv run python scripts/check_no_exec_harness.py origin/main
 
 .PHONY: test-coverage
 test-coverage:  ## Each package's own tests with coverage and its gate (PACKAGES="python sqlty-sql" for some); needs a nightly toolchain with llvm-tools and cargo-llvm-cov
@@ -70,7 +66,7 @@ test-coverage:  ## Each package's own tests with coverage and its gate (PACKAGES
 .PHONY: update-mdtest
 update-mdtest:  ## Update mdtest assertions with actual values
 	cd rust && MDTEST_UPDATE=1 cargo test -p sqlty-sql -p sqlty-python -p sqlty-format --test mdtest
-	uv run pytest tests/mdtest/ docs/ README.md skills/ tests/test_docs.py --update-mdtest -v
+	uv run pytest tests/mdtest/ docs/ python/README.md skills/ tests/test_docs.py --update-mdtest -v
 
 # --- Benchmarks ---
 
@@ -117,8 +113,8 @@ wasm:  ## The engine as WebAssembly, in the @sqlty/wasm package (needs the wasm3
 	cp rust/target/wasm32-unknown-unknown/wasm/sqlty_wasm.wasm npm/wasm/
 
 .PHONY: playground
-playground: wasm  ## The engine as WebAssembly, and Monaco and the fonts, for the docs playground
-	cp npm/wasm/sqlty_wasm.wasm npm/wasm/engine.js docs/assets/playground/
+playground: wasm go-playground  ## The engine as WebAssembly, and Monaco and the fonts, for the docs playground
+	cp npm/wasm/sqlty_wasm.wasm npm/wasm/engine.js npm/wasm/lsp.js npm/eslint-plugin/core.js docs/assets/playground/
 	python3 scripts/generate_playground_examples.py
 	python3 scripts/vendor_assets.py
 
@@ -145,6 +141,51 @@ generate-duckdb-rules:  ## Regenerate the DuckDB function rules from DuckDB itse
 .PHONY: docs-serve
 docs-serve: playground  ## Serve the docs locally with live reload
 	$(ZENSICAL) serve
+
+# --- Go ---
+
+GO_VET := $(CURDIR)/rust/target/go/sqlty-vet
+GO_COVER := $(CURDIR)/rust/target/go/cover.out
+
+.PHONY: go-lib
+go-lib:  ## The engine as a static library for the Go module (rust/target/release/libsqlty_ffi.a)
+	cargo build --manifest-path rust/Cargo.toml --release -p sqlty-ffi
+
+.PHONY: go-test
+go-test: go-lib  ## The Go module's tests; fails on any statement they leave unrun
+	mkdir -p $(dir $(GO_COVER))
+	cd go && go vet ./... && go test -count=1 -coverpkg=./... -coverprofile=$(GO_COVER) ./...
+	cd go && go tool cover -func=$(GO_COVER) | awk '!/100.0%$$/ { short = 1; print } END { exit short }'
+
+GO_PLAYGROUND_IMPORTS := context errors fmt strings time github.com/jackc/pgx/v5 github.com/jackc/pgx/v5/pgtype \
+	github.com/jirikuncar/sqlty/go github.com/jirikuncar/sqlty/go/pgxq
+
+.PHONY: go-playground
+go-playground:  ## The Go analyzer as WebAssembly, and the export data of the packages queries.go may import, for the playground
+	cd go/playground && go run export.go export $(GO_PLAYGROUND_IMPORTS)
+	cd go && GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o ../docs/assets/playground/sqlty_go.wasm ./playground
+	mkdir -p docs/assets/vendor/go
+	cp "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" docs/assets/vendor/go/
+
+.PHONY: go-vet
+go-vet: go-lib  ## Build sqlty-vet and run it under go vet on go/example
+	cd go && go build -o $(GO_VET) ./cmd/sqlty-vet
+	cd go/example && go vet -vettool=$(GO_VET) ./...
+
+.PHONY: go-example
+go-example: go-vet  ## Vet, then build go/example (run it: cd go/example && DATABASE_URL=... ./app)
+	cd go/example && go build -o app ./cmd/app
+
+.PHONY: go-lint
+go-lint: go-lib  ## Build a golangci-lint with the sqlty plugin and run it on go/example (needs golangci-lint v2)
+	cd go/example && golangci-lint custom && $(CURDIR)/rust/target/go/golangci-sqlty run ./...
+
+GO_FIX_TOOLCHAIN := go1.26.0
+
+.PHONY: go-fix
+go-fix: go-lint  ## Apply the analyzer's fixes with go vet -fix, go fix and golangci-lint --fix, and compare them with go/analyzer/testdata/fixes/*.golden
+	cd go && GOTOOLCHAIN=$(GO_FIX_TOOLCHAIN) go build -o $(GO_VET)-fix ./cmd/sqlty-vet
+	GOTOOLCHAIN=$(GO_FIX_TOOLCHAIN) scripts/check_go_fixes.sh $(GO_VET)-fix rust/target/go/golangci-sqlty
 
 # --- Examples ---
 

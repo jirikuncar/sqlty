@@ -1,0 +1,16 @@
+---
+source: crates/sqlty-sql/tests/analyzer/resolve.rs
+expression: "reports(&queries, \"postgres\", None)"
+---
+SELECT name FROM users
+name: ? | ? | Unknown
+
+SELECT id FROM users, orders
+id: ? | ? | Unknown
+[cross-join] `orders` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
+
+SELECT users.* FROM users
+*: ? | ? | Unknown
+
+SELECT name::TEXT FROM users
+name: str | TEXT | Unknown

@@ -23,8 +23,10 @@ and notebooks, and SQL written by AI assistants. See [Use cases](use-cases.md).
 
 ## When should I not use sqlty?
 
-When the SQL is not a literal: a query built at run time, by string operations
-or a query builder, is not read. When you use an ORM's query API, use the ORM's
+When the SQL is assembled from arbitrary runtime strings, comes from a query
+builder, or is a dbt or Jinja template: none of these is read. A query built from
+literals in `if`/`else` branches is read with
+[query variants](guide/query-variants.md). When you use an ORM's query API, use the ORM's
 typing support instead. sqlty checks statically, so if you need rows validated
 as they arrive, use Pydantic. See
 [When to use something else](motivation.md#when-to-use-something-else).
@@ -126,7 +128,7 @@ to annotate, and [Execute raw SQL](guide/execute-raw-sql.md) shows each driver.
 ## Can I keep queries in `.sql` files?
 
 Yes. Point `queries` in `[tool.sqlty]` at your `.sql` files, and `sqlty check`
-runs the same rules on the named queries that aiosql, PugSQL and sqlc read. See
+runs the same rules on the named queries that aiosql, PugSQL, sqlc and PgTyped read. See
 [Queries in .sql files](guide/sql-files.md).
 
 ## How do I format SQL query strings in Python?
@@ -147,14 +149,31 @@ SQL or maps tables to classes. See [Why SQLTy?](motivation.md).
 asyncpg_typed checks types you declare by hand when asyncpg prepares each query
 on a live PostgreSQL server. sqlty infers the types from casts or a schema and
 checks them statically, with no database, for PostgreSQL, MySQL, SQLite and
-DuckDB, and it also infers nullability. asyncpg_typed types the rows asyncpg
-returns and compares `StrEnum` values with the database; sqlty does neither yet.
-See [asyncpg_typed](motivation.md#asyncpg_typed).
+DuckDB, and it also infers nullability. asyncpg_typed types the rows of asyncpg's
+own methods (sqlty through its `sqlty.drivers.asyncpg` helpers) and compares `StrEnum`
+values with the database, which sqlty doesn't yet.
+See [asyncpg_typed](vs-asyncpg-typed.md).
 
 ## Which Python versions are supported?
 
-Python 3.14 and 3.15. Install with `pip install sqlty` or `uv add sqlty`. See
-[Installation](installation.md).
+The `sqlty` package, with `SQL[T]` and the psycopg helpers, runs on Python 3.14 and
+3.15. The native executable needs no Python and runs `sqlty check` on code for any
+Python 3 version, while `SQL[T]` annotations need the package: `brew install jirikuncar/sqlty/sqlty` or `npx @sqlty/cli check`. See
+[Installation](installation/index.md).
+
+## Is sqlty a SQL linter?
+
+Yes. Besides types, `sqlty check` has [over 80 rules](linting.md) for database apps: `select-star`,
+`unknown-column`, `ambiguous-column`, `duplicate-alias`, `unused-cte`, joins that count
+totals twice, parameter mismatches and migration safety among them. The
+[`sqruff`](reference/rules/sqruff.md) rule adds sqruff's style rules, and
+`sqlty format` lays queries out.
+
+## Does sqlty read SQL outside Python strings?
+
+Yes: named queries in [`.sql` files](guide/sql-files.md), TypeScript and JavaScript
+`sql` templates through the [ESLint plugin](recipes/eslint.md), and migrations with
+[`sqlty breaking`](guide/breaking-changes.md). dbt and Jinja templates are not read.
 
 ## Is there training for sqlty?
 

@@ -23,19 +23,20 @@ reasoning = "`->` on a json value gives json; a missing member gives NULL."
 | Key | Required | Meaning |
 |-----|----------|---------|
 | `id` | yes | Unique name, `<directory>.<topic>.<name>` |
-| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text, or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
+| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text (or reads in `OPERATOR(...)`), or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
 | `dialects` | in a dialect directory | `postgres`, `mysql`, `sqlite`, `clickhouse`, `duckdb`; a rule in `common/` has none and applies to every dialect |
 | `left`, `right` | no | SQL types the operand may have; absent means any operand |
 | `type` | yes | The result: a canonical SQL type (`TEXT`, `JSONB`, ...) or one of the results below |
 | `nullability` | no | One of the nullabilities below; `operands` by default |
 | `shadows` | no | Ids of later rules of the same tier this one takes precedence over where both match |
+| `extension` | no | The PostgreSQL extension that defines the function or operator: the rule applies only to a schema that runs `CREATE EXTENSION` for it (see [Extensions](#extensions)) |
 | `left-parameter`, `right-parameter` | no | The SQL type (`TEXT`, `ARRAY<TEXT>`, ...) a placeholder on that side gets when the other operand matches its own `left` or `right` |
 | `reference.postgres`, `reference.mysql`, `reference.sqlite`, `reference.duckdb`, `reference.clickhouse` | one at least | The documentation of that database the rule follows: product, version, section. `--explain` and hover show the configured dialect's, or all of them for a dialect none documents |
 | `reasoning` | yes | Why, in one sentence |
 
 Operand types are the canonical names the analyzer gives (`INT`, `BIGINT`,
 `DECIMAL`, `TEXT`, `JSONB`, `TIMESTAMPTZ`, ...; see `SQL_TYPES` in
-`compile.rs`), `ARRAY` for any array, or a class: `@integer`, `@numeric`,
+`compile.rs`), `ARRAY` for any array, `ARRAY<INT>` for an integer array (which `ARRAY` also matches), or a class: `@integer`, `@numeric`,
 `@unsigned` (MySQL's unsigned integers), `@text`, `@temporal` (dates, times and
 timestamps), `@json`, `@address` (`INET`, `CIDR`), `@array`, `@binary`, `@range`. A string literal is
 `TEXT`, a number literal `INT`, `DECIMAL` or `DOUBLE`. In arithmetic, a
@@ -101,7 +102,9 @@ argument. `arguments` gives one for each of the first two instead, an empty list
 admitting any: `arguments = [[], ["JSON", "JSONB"]]` matches a JSON second
 argument. `any-argument` matches when at least one argument, at any position, has one of
 its types: `any-argument = ["@binary"]` types MySQL `CONCAT('a', bytes_col)` as a
-binary string. `nullability` is required:
+binary string. `any-positions` limits it to the arguments from a first position to an
+optional last one, counting from 0: `[1, 3]` reads the strings of
+`EXPORT_SET(bits, on, off, separator, number_of_bits)`. `nullability` is required:
 
 | `nullability` | NULL when |
 |---------------|-----------|
@@ -150,7 +153,7 @@ argument `k`, counting from 0:
 | `@random` | `DOUBLE`; `random(min, max)` gives the type of the bounds |
 | `@date-part(k)` | DuckDB `date_part`: `DOUBLE` for the literal part `epoch` or `julian` at `k`, else `BIGINT` |
 
-A computed result is a variant of `Returns` (`analyzer/functions.rs`), listed in
+A computed result is a variant of `Returns` (`analyzer/inference.rs`), listed in
 `FUNCTION_RESULTS` (`compile.rs`). Add one there when no SQL type fits: the rule still
 carries the reference and reasoning.
 
@@ -163,6 +166,34 @@ operator with no matching rule is typed by the analyzer's code
 (`analyzer/operators.rs`, `analyzer/nullability.rs`).
 
 The operands are typed only when a rule of the operator lists operand types.
+
+## Extensions
+
+`rules/postgres/extensions/` types what PostgreSQL extensions add, one file per extension.
+Its rules are tried before the other PostgreSQL rules. A rule with `extension = "hstore"`
+applies once the schema runs `CREATE EXTENSION hstore` (with any `SCHEMA` or `VERSION`),
+until `DROP EXTENSION` or `DROP SCHEMA ... CASCADE` of its schema; a call qualified with
+that schema (`ext.akeys(tags)`) is the extension's function. Without the extension the
+call stays untyped, and `unknown-function` names the `CREATE EXTENSION` it lacks. An
+operator on a type only the extension defines, such as `hstore -> text`, needs no
+`extension`: the operand's type proves it. Neither hides nor conflicts with the rules
+after it, so it needs no `shadows` for them.
+
+```toml
+[[function]]
+id = "postgres.hstore.arrays"
+functions = ["AKEYS", "AVALS", "HSTORE_TO_ARRAY", "SLICE_ARRAY"]
+dialects = ["postgres"]
+extension = "hstore"
+type = "ARRAY<TEXT>"
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (akeys, avals, hstore_to_array → text[])"
+reasoning = "Each returns the keys, values or pairs as a `text[]`, NULL only for a NULL argument."
+```
+
+`PG_EXTENSIONS` in `compile.rs` lists the extensions rules may name. The
+mdtest of each, `tests/mdtest/postgres/<extension>.md`, runs against a live server in
+`tests/test_pg_describe.py`.
 
 ## Dialects that read others' rules
 
@@ -192,6 +223,8 @@ own, or an unknown dialect in `extends`, fails the build.
 - an operator that is not a variant name (`rustc` then checks the variant
   exists: the generated `match` names it as `BinaryOperator::<name> { .. }`);
 - a rule in `common/` with `dialects`, or a dialect rule without them;
+- an `extension` not in `PG_EXTENSIONS`, or on a rule outside
+  `rules/postgres/extensions/` or of another dialect than `postgres`;
 - a rule an earlier rule of the same tier and operator covers entirely: it
   would never apply;
 - a partial overlap with a different result or nullability: operands two rules

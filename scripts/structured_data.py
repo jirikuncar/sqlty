@@ -1,18 +1,3 @@
-"""Add machine-readable metadata to a ``make docs`` build.
-
-    python3 scripts/structured_data.py site
-
-- JSON-LD: ``BreadcrumbList`` on every inner page, ``TechArticle`` on guide and recipe pages,
-  ``FAQPage`` on the FAQ, whose ``h2``s are the questions and the text up to the next one
-  their answers, so the markup always says what the page shows.
-- ``sitemap.xml``: ``lastmod`` of each URL.
-- ``llms.txt``: a note on each link, from the page's description, and the rule pages in a
-  section per rule group.
-
-A page was modified when the last commit changed its source file. A shallow clone doesn't
-know that, so its build gets no dates.
-"""
-
 from __future__ import annotations
 
 import html as markup
@@ -32,7 +17,8 @@ GROUPS = {
     "params": "Parameter rules",
     "migration": "Zero-downtime PostgreSQL migration rules",
 }
-ARTICLES = ("guide/", "recipes/")
+ARTICLES = ("guide/", "recipes/", "vs-", "alternatives/")
+PROBLEMS = {"recipes/eslint/": "what-it-solves"}
 AUTHOR = {"@type": "Person", "name": "Jiri Kuncar", "url": "https://github.com/jirikuncar"}
 
 
@@ -40,11 +26,12 @@ AUTHOR = {"@type": "Person", "name": "Jiri Kuncar", "url": "https://github.com/j
 class Page:
     canonical: str = ""
     description: str = ""
+    keywords: str = ""
     name: str = ""
     source: str = ""
     title: str = ""
     headline: str = ""
-    questions: list[dict[str, str]] = field(default_factory=list)
+    sections: list[dict[str, str]] = field(default_factory=list)
 
 
 class Parser(HTMLParser):
@@ -56,6 +43,7 @@ class Parser(HTMLParser):
         self.title = False
         self.heading = False
         self.permalink = False
+        self.parent = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = dict(attrs)
@@ -64,6 +52,8 @@ class Parser(HTMLParser):
             self.page.canonical = href
         elif tag == "meta" and attr.get("name") == "description":
             self.page.description = attr.get("content") or ""
+        elif tag == "meta" and attr.get("name") == "keywords":
+            self.page.keywords = attr.get("content") or ""
         elif tag == "meta" and attr.get("property") == "og:site_name":
             self.page.name = attr.get("content") or ""
         elif tag == "a" and "/edit/main/docs/" in href:
@@ -76,9 +66,13 @@ class Parser(HTMLParser):
             self.article = True
         elif self.article and tag == "h1":
             self.title = True
-        elif self.article and tag == "h2":
+        elif self.article and tag in ("h2", "h3"):
             self.heading = True
-            self.page.questions.append({"id": attr.get("id") or "", "name": "", "text": ""})
+            anchor = attr.get("id") or ""
+            if tag == "h2":
+                self.parent = anchor
+            section = {"id": anchor, "tag": tag, "parent": self.parent, "name": "", "text": ""}
+            self.page.sections.append(section)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -87,7 +81,7 @@ class Parser(HTMLParser):
             self.article = False
         elif tag == "h1":
             self.title = False
-        elif tag == "h2":
+        elif tag in ("h2", "h3"):
             self.heading = False
         elif tag == "a":
             self.permalink = False
@@ -99,8 +93,8 @@ class Parser(HTMLParser):
             return
         if self.title:
             self.page.title += data
-        elif self.page.questions:
-            self.page.questions[-1]["name" if self.heading else "text"] += data
+        elif self.page.sections:
+            self.page.sections[-1]["name" if self.heading else "text"] += data
 
 
 def parse(html: str) -> Page:
@@ -124,7 +118,6 @@ def git(*args: str) -> str:
 
 
 def modified() -> dict[str, str]:
-    """The ISO 8601 commit time, in UTC, of the last change to each file under ``docs/``."""
     if git("rev-parse", "--is-shallow-repository").strip() != "false":
         print("shallow or no git history: pages get no dates", file=sys.stderr)
         return {}
@@ -138,7 +131,7 @@ def modified() -> dict[str, str]:
     return dates
 
 
-def faq(page: Page) -> dict[str, object]:
+def faq(page: Page, questions: list[dict[str, str]]) -> dict[str, object]:
     return {
         "@context": "https://schema.org",
         "@type": "FAQPage",
@@ -153,9 +146,13 @@ def faq(page: Page) -> dict[str, object]:
                     "url": f"{page.canonical}#{q['id']}",
                 },
             }
-            for q in page.questions
+            for q in questions
         ],
     }
+
+
+def subsections(page: Page, parent: str) -> list[dict[str, str]]:
+    return [s for s in page.sections if s["parent"] == parent != s["id"]]
 
 
 def breadcrumbs(site: Path, url: str, page: Page, home: Page) -> dict[str, object]:
@@ -188,6 +185,8 @@ def article(page: Page, date: str | None, home: Page) -> dict[str, object]:
         "author": AUTHOR,
         "isPartOf": {"@type": "WebSite", "name": home.name, "url": home.canonical},
     }
+    if page.keywords:
+        data["keywords"] = page.keywords
     if date:
         data["dateModified"] = date
     return data
@@ -218,7 +217,11 @@ def json_ld(site: Path, dates: dict[str, str]) -> dict[str, Page]:
         if url.startswith(ARTICLES):
             blocks.append(article(page, dates.get(page.source), home))
         if url == "faq/":
-            blocks.append(faq(page))
+            blocks.append(faq(page, [s for s in page.sections if s["tag"] == "h2"]))
+        if url in PROBLEMS:
+            blocks.append(faq(page, subsections(page, PROBLEMS[url])))
+        if questions := subsections(page, "common-questions"):
+            blocks.append(faq(page, questions))
         path.write_text(embed(html, *blocks))
     return pages
 
@@ -252,7 +255,6 @@ def llms(site: Path, pages: dict[str, Page]) -> None:
 
 
 def group_rules(text: str, root: str) -> str:
-    """Move the rule links into a section per group, in the order of the rules."""
     link = re.compile(
         rf"^- \[[^\]]+\]\(<{re.escape(root)}reference/rules/([\w-]+)/index\.md>\).*\n", re.M
     )

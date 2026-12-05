@@ -16,7 +16,7 @@ dialect = "postgres"
 schema = "schema.sql"
 ```
 
-## Operators and functions
+## Rules by kind of expression
 
 A column gets the rules of its outermost operator or function call.
 
@@ -28,8 +28,6 @@ SELECT qty + 1 AS next, SUM(qty) AS total, COUNT(*) AS n, doc -> 'a' AS a, place
 -- rules: a: postgres.json.arrow-jsonb / postgres.json.arrow-jsonb
 -- rules: due: postgres.datetime.date-days / postgres.datetime.date-days
 ```
-
-## Columns without a rule
 
 A column reference, a cast, a literal and a function no rule covers have none.
 A star expands to columns without rules.
@@ -47,18 +45,13 @@ SELECT id, price::TEXT AS p, 'x' AS x, gcd(id, 6) AS g, * FROM orders
 -- rules: placed: - / -
 ```
 
-## Set operations
-
 A set operation unifies its branches' columns, so no single rule types them.
 
 ```sql
 SELECT qty + 1 AS v FROM orders UNION SELECT 2
 -- rules: v: - / -
-```
 
-## RETURNING
-
-```sql
+-- RETURNING
 UPDATE orders SET qty = qty + 1 RETURNING qty * 2 AS doubled, id
 -- rules: doubled: common.arithmetic.numbers / common.arithmetic.numbers
 -- rules: id: - / -

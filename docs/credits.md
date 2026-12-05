@@ -42,6 +42,7 @@ the Python packages sqlty depends on at runtime:
 | [ignore](https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore) | Reading `.gitignore` files | MIT or Unlicense |
 | [typing_extensions](https://github.com/python/typing_extensions) | Typing features before Python 3.15 | PSF-2.0 |
 | [psycopg](https://www.psycopg.org/psycopg3/) | The optional `sqlty[psycopg]` helpers | LGPL-3.0 |
+| [rustmy](https://github.com/M4RC0Sx/rustmy) | The optional `sqlty[rustmy]` helpers | MIT OR Apache-2.0 |
 
 ## Tools
 
@@ -53,9 +54,9 @@ the Python packages sqlty depends on at runtime:
 | [mypy](https://github.com/python/mypy), [ty](https://github.com/astral-sh/ty), [Pyright](https://github.com/microsoft/pyright) | Type checking sqlty, and checking `SQL[T]` with each | MIT |
 | [prek](https://prek.j178.dev) | Git hooks | MIT |
 | [pytest](https://github.com/pytest-dev/pytest), [pytest-cov](https://github.com/pytest-dev/pytest-cov), [pytest-randomly](https://github.com/pytest-dev/pytest-randomly) | The test suite | MIT |
-| [Hypothesis](https://hypothesis.readthedocs.io) | Fuzzing the analyzer | MPL-2.0 |
 | [inline-snapshot](https://github.com/15r10nk/inline-snapshot) | Python snapshot tests | MIT |
 | [insta](https://insta.rs) | Rust snapshot tests | Apache-2.0 |
+| [proptest](https://github.com/proptest-rs/proptest) | Fuzzing the analyzer | MIT or Apache-2.0 |
 | [Criterion.rs](https://github.com/bheisler/criterion.rs) | Engine benchmarks | MIT or Apache-2.0 |
 | [pytest-codspeed](https://github.com/CodSpeedHQ/pytest-codspeed) | Benchmarks CodSpeed measures on every commit | MIT |
 | [DuckDB](https://duckdb.org) | Checking DuckDB's value types | MIT |

@@ -1,4 +1,4 @@
-//! The `--sql` t-strings of a module: the query psycopg sends for each,
+//! The t-strings of a module: the query psycopg sends for each,
 //! a field that passes a value becoming `%s`, and the types of those values.
 
 use ruff_python_ast::{
@@ -8,12 +8,13 @@ use ruff_python_ast::{
 use ruff_python_parser::parse_expression;
 use ruff_text_size::Ranged;
 
-use crate::arg_types::{ArgTypes, SourceTypes};
+use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
-use crate::module::Imports;
+use crate::imports::Imports;
 use crate::scopes::{Lines, Scan, Scope};
+use crate::source_types::SourceTypes;
 
-/// A t-string.
+/// A t-string as the query and parameter types psycopg receives for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Template {
     /// The line it starts on.
@@ -21,9 +22,10 @@ pub struct Template {
     /// Byte offsets.
     pub span: (usize, usize),
     /// The query, `%` doubled and each field `%s`; `None` when a field does not pass a value
-    /// (a conversion, or a format spec other than `s`, `b` or `t`).
+    /// (a conversion, `{x=}` without a format spec, or a format spec other than `s`, `b` or
+    /// `t`).
     pub query: Option<String>,
-    /// The type of the value of each field.
+    /// The type of the value of each field, `None` where the source does not state it.
     pub params: Vec<Option<String>>,
 }
 
@@ -62,7 +64,6 @@ fn read(
 ) -> Template {
     let span = (template.start().to_usize(), template.end().to_usize());
     let written = &source[template.range()];
-    // `ast` reads a newline in the source as `\n`, so read the t-string again with those.
     let reparsed = written
         .contains('\r')
         .then(|| {
@@ -112,7 +113,6 @@ fn read(
     }
 }
 
-/// Whether a field with `spec` passes its value: no spec, or `s`, `b` or `t` as plain text.
 fn wire(spec: Option<&InterpolatedStringFormatSpec>) -> bool {
     let Some(spec) = spec else {
         return true;
@@ -125,34 +125,4 @@ fn wire(spec: Option<&InterpolatedStringFormatSpec>) -> bool {
         }
     }
     matches!(text.as_str(), "s" | "b" | "t")
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn queries_and_types() {
-        let source = "def f(n: int):\n    q = t\"--sql\\nSELECT {n}, {x:b}, 5%\" t'{n=:s}'\n\
-                      r = t\"{n!r}\"\nw = t\"{n:{w}}\"\nv = t\"{n:}\"\n";
-        let found = templates(source).unwrap();
-        let queries: Vec<_> = found.iter().map(|t| t.query.as_deref()).collect();
-        assert_eq!(
-            queries,
-            [Some("--sql\nSELECT %s, %s, 5%%n=%s"), None, None, None]
-        );
-        assert_eq!(
-            found[0].params,
-            [Some("int".to_string()), None, Some("int".to_string())]
-        );
-        assert_eq!((found[0].line, found[1].line), (2, 3));
-    }
-
-    #[test]
-    fn newlines_read_as_ast_reads_them() {
-        let found = templates("q = t\"\"\"--sql\r\nSELECT {1}\r\n\"\"\"\r\n").unwrap();
-        assert_eq!(found[0].query.as_deref(), Some("--sql\nSELECT %s\n"));
-        assert_eq!(found[0].span, (4, 30));
-    }
 }

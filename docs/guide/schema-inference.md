@@ -81,11 +81,13 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, total NUM
 users = "--sql\nSELECT id, name, nick FROM users"
 left = "--sql\nSELECT u.id, o.id FROM users u LEFT JOIN orders o ON o.user_id = u.id"
 narrowed = "--sql\nSELECT nick FROM users WHERE nick IS NOT NULL"
+missing = "--sql\nSELECT id, nick FROM users WHERE nick IS NULL"
 total = "--sql\nSELECT count(*), max(total) FROM orders"
 # rewritten: import decimal
 # rewritten: users = SQL[tuple[int, str, str | None]]("--sql\nSELECT id, name, nick FROM users")
 # rewritten: left = SQL[tuple[int, int | None]]("--sql\nSELECT u.id, o.id FROM users u LEFT JOIN orders o ON o.user_id = u.id")
 # rewritten: narrowed = SQL[tuple[str]]("--sql\nSELECT nick FROM users WHERE nick IS NOT NULL")
+# rewritten: missing = SQL[tuple[int, None]]("--sql\nSELECT id, nick FROM users WHERE nick IS NULL")
 # rewritten: total = SQL[tuple[int, decimal.Decimal | None]]("--sql\nSELECT count(*), max(total) FROM orders")
 ```
 
@@ -95,7 +97,11 @@ What makes a column nullable or not:
   SQLite a `PRIMARY KEY` column is non-null only if it is `INTEGER`, `NOT NULL`, or in a
   `WITHOUT ROWID` or `STRICT` table. A `CHECK (x IS NOT NULL)` makes `x` non-null too, and
   `CHECK (num_nonnulls(a, b) = 1)` or `CHECK (a IS NOT NULL OR b IS NOT NULL)` makes
-  `COALESCE(a, b)` non-null.
+  `COALESCE(a, b)` non-null. A `CHECK` that ties columns to a discriminator, an `OR` of
+  `AND`s of `kind = 'card'`, `kind IN (...)` and `col IS [NOT] NULL`, narrows them where a
+  `WHERE` or a `CASE` branch picks one of its arms: under `kind = 'card'`, the columns that
+  arm requires are non-null, and those it requires to be NULL are `None`. The same `CHECK` written as `CASE kind WHEN 'card' THEN ...
+  END`, or with `num_nonnulls(a, b) = 1` and `num_nulls(a, b) = 2` in an arm, narrows too.
   A generated column is as nullable as its expression, unless it reads another generated
   column.
 - **Outer joins.** The optional side of `LEFT`, `RIGHT` and `FULL` joins (also nested)
@@ -112,6 +118,11 @@ What makes a column nullable or not:
   `a IS NOT NULL OR b IS NOT NULL`. The right side of `AND`, `OR` and a `CASE` branch is read under what the left side
   established. A non-null column of an outer-joined table in `WHERE` also drops the
   null-extended rows.
+- **Always NULL.** A result column written as `NULL`, or a column a `WHERE` proves NULL
+  (`nick IS NULL`), is `None`. A tuple item must say `None`; a class field may keep
+  `T | None`, since other queries loading the class may return a value. A `*`, a derived
+  table, a view or `CREATE TABLE ... AS` reading such a column keeps its type, and so do a
+  `NOT NULL` column and a composite value.
 - **Expressions.** Operators and most functions are NULL when an argument is.
   `COALESCE` is nullable only if every argument is. `NULLIF`, JSON accessors, array
   subscripts and a `CASE` without `ELSE` can always be NULL. MySQL and SQLite return
@@ -218,11 +229,15 @@ orders = "--sql\nSELECT status, note, CASE WHEN id > 1 THEN 'late' ELSE 'early' 
 A computed value (arithmetic, `upper(col)`, `col || 'x'`, `SUM`) is the plain `str` or
 `int` again, so the values are always a superset of what the query can return. A set of
 more than 32 values is not tracked: the column is the plain type. Not tracked either: a
-`CHECK` in MySQL (before 8.0.16 it is parsed and ignored), `CHAR(n)` columns (the database
-pads them), columns with a collation that may equate strings (`COLLATE NOCASE`, any
-`COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a `CHECK ... NOT VALID`. After
-`ALTER TABLE ... DROP CONSTRAINT` the table's columns, and the text and integer columns of
-the views declared so far, lose their values, as constraints are not followed by name; a MySQL
+`CHECK` in MySQL (before 8.0.16 it is parsed and ignored), the rows of `CHAR(n)` columns
+with a value shorter than `n` (PostgreSQL pads it, but their parameters are checked), columns with a collation that may equate strings
+(`COLLATE NOCASE`, any `COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a
+`CHECK ... NOT VALID`. In PostgreSQL, `ALTER TABLE ... DROP CONSTRAINT` forgets the values
+of the `CHECK` it names, found by the name PostgreSQL gives it, and keeps the others. When
+sqlty cannot tell the name (another dialect, a table that inherits or copies its columns, a
+column changed by an `ALTER TABLE`, a `CHECK ... NOT VALID` added), the table's columns lose
+their values. The text and integer columns of the views declared so far lose theirs on any
+`DROP CONSTRAINT`; a MySQL
 `ALTER TABLE ... MODIFY` or `CHANGE` makes the table unknown, and an `ALTER DOMAIN` that changes a constraint leaves the domain's
 type unknown.
 
@@ -451,6 +466,49 @@ MySQL and SQLite follow `ALTER TABLE` (`ADD`, `DROP` and `RENAME COLUMN`,
 `RENAME TO`, MySQL's `MODIFY` and `CHANGE` with `FIRST` / `AFTER`) and `DROP`
 too; other dialects read `CREATE` statements only. A MySQL `MODIFY` or `CHANGE`
 replaces the whole column definition, `NOT NULL` and `ENUM` labels included.
+
+### Extensions
+
+`CREATE EXTENSION hstore` makes the functions of `hstore` known: `akeys(tags)` is a
+`list[str]`, strict functions are nullable only when an argument is, and a call
+qualified with the extension's schema (`ext.akeys(tags)`) is the same function. Without
+the statement, `unknown-function` names the extension the call needs. `DROP EXTENSION`
+and `DROP SCHEMA ... CASCADE` remove it again. An `hstore` value is
+`dict[str, str | None]`, as psycopg's `register_hstore` loads it, and its operators
+(`->`, `?`, `@>`, `||`, ...) are typed whatever the schema says; `[tool.sqlty.types]`
+changes the Python type (`HSTORE = "str"` without the adapter). `pg_trgm` (`similarity`,
+`%`, `<->`), `fuzzystrmatch` (`levenshtein`, `soundex`, ...) and `pgcrypto` (`crypt`,
+`gen_salt`, `pgp_sym_encrypt`, ...), `ltree` (`subpath`, `nlevel`, `lca`, `@>`, `||`, ...)
+and `intarray` (`icount`, `sort`, `uniq`, `&`, `|`, ...) are known the same way; an
+`ltree`, `lquery`, `ltxtquery` or `query_int` value is a `str`. pgvector (`CREATE EXTENSION
+vector`) brings `l2_distance`, `cosine_distance`, `vector_dims`, ...; a `vector`, `halfvec`
+or `sparsevec` is the `str` psycopg returns (with pgvector-python 0.5's `register_vector`,
+set `VECTOR = "pgvector.Vector"`, `HALFVEC = "pgvector.HalfVector"` and
+`SPARSEVEC = "pgvector.SparseVector"` in `[tool.sqlty.types]`), and `<->`, `<#>`, `<=>` and
+`<+>` give a `float`. PostGIS (`CREATE EXTENSION postgis`) brings `ST_Area`, `ST_Distance`,
+`ST_Intersects`, `ST_Buffer`, `ST_AsText`, `ST_Extent`, ...; a `geometry`, `geography`,
+`box2d` or `box3d` is the `str` psycopg returns (with `register_shapely`, set
+`GEOMETRY = "shapely.geometry.base.BaseGeometry"`), a function with a geography overload
+returns a geography for a geography argument, and `&&`, `~` and `@` give a `bool`, `<->` a
+`float`. Other extensions keep their functions unknown.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE EXTENSION hstore;
+CREATE TABLE items (id INTEGER PRIMARY KEY, tags hstore NOT NULL);
+```
+
+```python
+keys = "--sql\nSELECT akeys(tags), tags -> 'color' FROM items"
+# rewritten: keys = SQL[tuple[list[str], str | None]]("--sql\nSELECT akeys(tags), tags -> 'color' FROM items")
+```
 
 ## Where the schema comes from
 

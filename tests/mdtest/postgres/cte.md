@@ -1,23 +1,22 @@
 # PostgreSQL Common Table Expressions (CTEs)
 
+A CTE is read like a table, whether it is plain, recursive or writable.
+
 ```toml
 [tool.sqlty]
 dialect = "postgres"
 ```
 
-## Simple CTE
+## CTEs
 
 ```sql
+-- A CTE is read like a table, and several can be chained.
 WITH active_users AS (
     SELECT id, name FROM users WHERE active = true
 )
 SELECT id::INTEGER, name::TEXT FROM active_users
 -- inferred: tuple[int, str]
-```
 
-## Multiple CTEs
-
-```sql
 WITH
     active_users AS (
         SELECT id, name FROM users WHERE active = true
@@ -34,11 +33,9 @@ SELECT
 FROM active_users u
 LEFT JOIN user_orders o ON u.id = o.user_id
 -- inferred: tuple[int, str, int]
-```
 
-## WITH RECURSIVE — tree traversal
-
-```sql
+-- WITH RECURSIVE
+-- A tree traversal, and a counter that generates a series.
 WITH RECURSIVE category_tree AS (
     SELECT id, name, parent_id, 0 as depth
     FROM categories
@@ -54,11 +51,7 @@ SELECT id::INTEGER, name::TEXT, depth::INTEGER
 FROM category_tree
 ORDER BY depth, name
 -- inferred: tuple[int, str, int]
-```
 
-## WITH RECURSIVE — generate series equivalent
-
-```sql
 WITH RECURSIVE counter AS (
     SELECT 1::INTEGER as n
     UNION ALL
@@ -66,11 +59,9 @@ WITH RECURSIVE counter AS (
 )
 SELECT n::INTEGER FROM counter
 -- inferred: tuple[int]
-```
 
-## CTE with INSERT RETURNING (writable CTE)
-
-```sql
+-- Writable CTEs
+-- A CTE can be an `INSERT` or `DELETE ... RETURNING`.
 WITH new_user AS (
     INSERT INTO users (name, email)
     VALUES ('Alice', 'alice@example.com')
@@ -78,11 +69,7 @@ WITH new_user AS (
 )
 SELECT id::INTEGER, name::TEXT, email::TEXT FROM new_user
 -- inferred: tuple[int, str, str]
-```
 
-## CTE with DELETE RETURNING (writable CTE)
-
-```sql
 WITH deleted_users AS (
     DELETE FROM users
     WHERE last_login < NOW() - INTERVAL '2 years'
@@ -90,4 +77,30 @@ WITH deleted_users AS (
 )
 SELECT id::INTEGER, name::TEXT, email::TEXT FROM deleted_users
 -- inferred: tuple[int, str, str]
+```
+
+## A CTE nested in a set operation branch
+
+A recursive CTE inside another, or a CTE whose `VALUES` branch is united with a
+`SELECT`, read from a branch of a set operation, unites the branch types once: the
+value set of `VALUES (1)` does not survive into the `int` the union gives.
+
+```sql
+WITH RECURSIVE t(j) AS (
+    WITH RECURSIVE s(i) AS (
+        VALUES (1)
+        UNION ALL
+        SELECT i + 1 FROM s WHERE i < 10
+    )
+    SELECT i FROM s
+    UNION ALL
+    SELECT j + 1 FROM t WHERE j < 10
+)
+SELECT * FROM t
+-- columns: j: int (INT)
+```
+
+```sql
+SELECT 1 AS n UNION ALL (WITH s(i) AS (VALUES (1) UNION ALL SELECT 2) SELECT i FROM s)
+-- columns: n: int (None)
 ```

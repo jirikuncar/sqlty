@@ -1,0 +1,45 @@
+package analyzer_test
+
+import (
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/tools/go/analysis/analysistest"
+
+	"github.com/jirikuncar/sqlty/go/analyzer"
+	"github.com/jirikuncar/sqlty/go/engine"
+)
+
+func TestAnalyzer(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic")
+}
+
+func TestSuggestedFixes(t *testing.T) {
+	analysistest.RunWithSuggestedFixes(t, analysistest.TestData(), analyzer.Analyzer, "./fixes", "./fixes/app", "./fixes/exposed")
+}
+
+func TestABadConfigurationIsAnInternalError(t *testing.T) {
+	dir, err := filepath.Abs("_badconfig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysistest.Run(t, dir, analyzer.Analyzer, "./src")
+}
+
+func TestGoTypeIsTheFirstTypeAColumnScansInto(t *testing.T) {
+	text, bigint, decimal, unknown := "TEXT", "BIGINT", "DECIMAL", "POINT"
+	yes, no := true, false
+	for _, c := range []struct {
+		column engine.Column
+		want   string
+	}{
+		{engine.Column{SQLType: &text, Nullable: &yes}, "*string"},
+		{engine.Column{SQLType: &bigint, Nullable: &no}, "int64"},
+		{engine.Column{SQLType: &decimal, Nullable: &yes}, "pgtype.Numeric"},
+		{engine.Column{SQLType: &unknown}, ""},
+	} {
+		if got := analyzer.GoType(c.column); got != c.want {
+			t.Errorf("GoType(%s) = %q, want %q", *c.column.SQLType, got, c.want)
+		}
+	}
+}

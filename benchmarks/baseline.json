@@ -98,7 +98,11 @@
         "wall_s": 0.2715
       },
       "lsp_completion": {
+        "cpu_s": 0.0155,
         "wall_s": 0.0189
+      },
+      "lsp_definition": {
+        "cpu_s": 0.0139
       },
       "lsp_edit": {
         "wall_s": 0.0636
@@ -106,7 +110,11 @@
       "lsp_edit_p95": {
         "wall_s": 0.065
       },
+      "lsp_highlight": {
+        "cpu_s": 0.109
+      },
       "lsp_hover": {
+        "cpu_s": 0.0148,
         "wall_s": 0.0153
       },
       "lsp_open": {

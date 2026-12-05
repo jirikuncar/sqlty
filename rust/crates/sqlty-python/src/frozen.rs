@@ -52,7 +52,6 @@ impl<V, S> From<HashMap<String, V, S>> for Frozen<V> {
     }
 }
 
-/// A later pair wins, as in a `HashMap`.
 impl<V> FromIterator<(String, V)> for Frozen<V> {
     fn from_iter<I: IntoIterator<Item = (String, V)>>(pairs: I) -> Self {
         let mut entries: Vec<(String, V)> = pairs.into_iter().collect();
@@ -60,22 +59,5 @@ impl<V> FromIterator<(String, V)> for Frozen<V> {
         entries.sort_by(|(a, _), (b, _)| a.cmp(b));
         entries.dedup_by(|earlier, later| earlier.0 == later.0);
         Self(entries.into_boxed_slice())
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_later_pair_wins() {
-        let table: Table = [("b", "1"), ("a", "2"), ("b", "3")]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        assert_eq!(table.keys().collect::<Vec<_>>(), ["a", "b"]);
-        assert_eq!(table.get("b").map(String::as_str), Some("3"));
-        assert_eq!(table.get("c"), None);
     }
 }

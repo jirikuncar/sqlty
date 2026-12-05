@@ -39,6 +39,7 @@ runs only it). Each runs when the files it depends on change:
 | `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
+| `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
@@ -55,7 +56,7 @@ only when they or `skills/` change.
 | Layer | Location | What it tests |
 |-------|----------|---------------|
 | **Unit** | `tests/test_*.py` | Invariants over the mdtest corpus, bindings, fuzzing, docs |
-| **mdtest** | `tests/mdtest/`, `docs/`, `README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](AGENTS.md#markdown-tests-mdtest)), run by each crate's `tests/mdtest.rs` |
+| **mdtest** | `tests/mdtest/`, `docs/`, `python/README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](.claude/rules/mdtest.md)), run by each crate's `tests/mdtest.rs` |
 | **E2E** | `tests/e2e/` | CLI in a subprocess, with `inline-snapshot` |
 | **Rust** | `rust/crates/*/` | Engine, CLI (`trycmd`), language server |
 
@@ -86,7 +87,6 @@ make test-mdtest     # mdtest only
 make test-e2e        # e2e only
 make update-mdtest   # fill in mdtest assertions with actual values
 make test-coverage   # each package's own tests with coverage, and its gate
-make check-no-exec-harness  # the CI check that guards the no-exec harness
 ```
 
 ### Rust tests
@@ -122,8 +122,8 @@ Output backslashes read as `/`, so keep `\n` out of what a case prints.
 Each Rust crate under `rust/crates/` is a package, and so is the Python package
 (`src/sqlty` with the extension crate `sqlty-ext`). On a pull request,
 [`scripts/ci_changes.py`](scripts/ci_changes.py) picks the packages the changed files
-belong to, with every package that depends on one of them, and the Tests workflow runs
-only those; a push to `main` runs all of them. A change to a file no package owns runs
+belong to, with every package that depends on one of them (the crates the change
+touches only, in the pull request lanes below), and the Tests workflow runs only those. A change to a file no package owns runs
 everything, unless the script ignores it, as it does `plans/`; `tests/test_ci_changes.py`
 fails on a tracked file that is neither owned nor ignored, so each new file gets a rule.
 A change to
@@ -133,25 +133,40 @@ built extension (free-threaded Python, the database tests, the benchmarks and th
 package) are packages of their own, each owning the files it reads: a change to
 `tests/test_cli.py` runs none of them. So is `docs`, the Markdown of the guides: a
 change to it alone runs the tests that read them and the Markdown tests of `docs/` and
-`README.md`, not the Python matrix.
+`python/README.md`, not the Python matrix.
 The Docs, VS Code extension and Compatibility workflows have no `paths:` filter: their
 first job runs the same script and gates the rest on its `site`, `vscode` or `compat`
 output, so one list says what each reads.
 The required check is `CI`, which passes when every job the change needed passed.
+Pull requests run a light lane: lint and the Rust gates of the crates the change itself
+touches, the Python tests on the newest Python, the docs job and, once ready for review, the
+WebAssembly builds. The merge queue (its `mergify/merge-queue/` pull requests; `batch_size`
+in `.mergify.yml` keeps them from testing in place), the nightly run and a run by hand add
+every dependent crate and every other job. A push to `main`, tested in the queue already,
+only builds what the light lane builds, so its caches stay warm; the nightly run warms the
+others.
 Jobs that share their setup share a job: one `Rust` job runs the gate of each affected
 crate in a row on one target dir, with the doctests building beside it; the PostgreSQL
 and MySQL comparisons share a job and run at once; the performance budget and CodSpeed
-share a release build. A push to `main` runs 15 jobs.
+share a release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
 package, except the crates in `scripts/coverage-floors.txt`, whose tests may not miss
 more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
-of one package.
+of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
 
 A release publishes the wheels and binaries `main` built from the same inputs (the
 `Release` workflow finds them by a hash of those inputs), and builds them only when
 `main` never did.
+
+`sqlty-rules`, `sqlty-sql`, `sqlty-config` and `sqlty-cli` are publishable to crates.io,
+with `sqlty-python`, `sqlty-format`, `sqlty-project` and `sqlty-lsp`, which `sqlty-cli` needs
+and which describe themselves as internal with no stability promise. The `Rust` job runs
+`cargo package` on them, which builds each from its packaged files alone.
+`sqlty-rules/pages` links to `docs/reference/rules` and `sqlty-cli/skills` to `skills`, so
+the packages ship the rule pages and the Agent Skills; a checkout without symlinks, as on
+Windows, builds from the repository's directories instead.
 
 ### Tests against the databases
 
@@ -193,6 +208,33 @@ database rejects is skipped, with the reason.
 - `newtypes`: chains of `NewType` arguments across modules and packages, spelled every
   way `typing` allows, bind a query as their supertype does, and stay unknown when the
   module binds a name again; Python resolves each.
+- `editor`: random schemas (quoted, schema-qualified, enum columns) and queries (CTEs with
+  column lists, subqueries, set-returning functions, `ORDER BY` aliases) that record what
+  each name is; highlighting, completion, hover, go-to-definition and signature help must
+  find it at every offset, and the same query in a Python string must answer the same.
+- `rules`: queries with one defect each (an `ORDER BY` or `GROUP BY` position out of range,
+  set operation branches of different widths, an alias list wider than its relation, a
+  built-in called with the wrong number of arguments, an unused CTE) report exactly its
+  rule; with `SQLTY_PG_DSN`, PostgreSQL rejects exactly those with a defect it rejects.
+- `input`: with `SQLTY_PG_DSN`, text `param-type-mismatch` rejects for a parameter type,
+  `pg_input_is_valid` rejects too, and for decimal numbers, `boolean` and `uuid` it rejects
+  all the server does.
+- `checks`: generated modules (row types of every kind over a small schema, helper and
+  driver calls, t-strings, `SQL[R, P]`), packages re-exporting helpers and types in
+  cycles, registered helpers and functions binding query parts in every block kind are
+  checked without a panic.
+- `unparse`, `comments`, `facts`, `templates`: Rust's `ast.unparse`, `# sqlty: ignore`
+  comments, module facts (calls, imports, `typing` aliases, `X[Any](...)`) and t-string
+  queries against what Python's `ast`, `tokenize` and `compile` read.
+- `bases`: a class of one to three real bases has a known row type exactly where
+  CPython's `type()` builds it.
+- `compose`: `psycopg.sql` compositions against psycopg rendering them.
+- `fragments`: `rewrite`, `strip` and `check --fix` of tricky fragments keep every
+  string and comment, and the fix is idempotent.
+- `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
+  of nested SQL types are well formed.
+- `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
+  rustmy fetches has the Python type sqlty infers for its column.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \
@@ -201,9 +243,9 @@ SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.v
 
 The server's tables are dropped and recreated, so point it at a scratch
 database. `SQLTY_FUZZ_PYTHON` must import this checkout's `sqlty` dependencies;
-each property prints how many distinct cases it ran (`--nocapture`). In CI, run the `Fuzz`
-workflow by hand (Actions, Fuzz, Run workflow); a failure prints the case it
-shrank to and the `PROPTEST_RNG_SEED` that replays it. The case belongs in an
+each property prints how many distinct cases it ran (`--nocapture`). In CI, the `Fuzz`
+workflow runs every night, or by hand (Actions, Fuzz, Run workflow); a failure prints the
+case it shrank to and the `PROPTEST_RNG_SEED` that replays it. The case belongs in an
 mdtest next to the fix.
 
 `rust/fuzz` feeds every playground request (`analyze`, `complete`, `hover`,
@@ -283,8 +325,7 @@ src/sqlty/
 ├── core.py              # Public API over the Rust engine
 ├── _core.pyi            # Stub for sqlty._core (rust/crates/sqlty-ext/src/lib.rs)
 ├── _cli.py              # `sqlty` entry point: runs the Rust CLI, reports crashes
-├── _config.py           # Configuration from sqlty.toml, pyproject.toml or Cargo.toml
-├── _lint.py             # Lint rules and the Diagnostic type
+├── _lint.py             # The Diagnostic type
 ├── _decode.py           # Magic codec decoder
 ├── magic.py             # Magic codec registration
 ├── lexer.py             # Pygments lexer coloring the SQL in Python strings
@@ -297,20 +338,22 @@ rust/
     │   │                # completion, hover), catalog/ (schemas, name index), ddl.rs
     │   └── rules/       # Inference rules (*.inference.toml), compiled by build.rs
     ├── sqlty-rules/     # Lint rule registry, generated from docs/reference/rules/*.md
+    ├── sqlty-config/    # The sqlty table, read and validated without a Python parser
     ├── sqlty-python/    # Python source: ruff parser, rewriter, checker, fixer, row types
     ├── sqlty-format/    # sqlty format: query strings laid out by sqruff
     ├── sqlty-project/   # A project read from disk: settings, helpers, checks
     ├── sqlty-cli/       # Every sqlty command; main.rs is the standalone sqlty executable
-    ├── sqlty-lsp/       # The language server of sqlty server
+    ├── sqlty-lsp/       # The language server of sqlty server; editor/ answers for sqlty-wasm too
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
+    ├── sqlty-ffi/       # C ABI the Go module links: settings as check reads them, the query op
     └── sqlty-bench/     # Criterion benchmarks (make bench-rust)
 editors/vscode/          # VS Code client of sqlty server; see its README
+go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go vet analyzer
 tests/
 ├── _mdtest/             # mdtest plugin: parser, the codec's `# decoded:`, --update-mdtest
 ├── mdtest/              # The specification, as Markdown tests
-├── e2e/                 # CLI end-to-end tests and their fixtures
-└── type_oracle/         # Python row-type reader, the oracle for the Rust one
+└── e2e/                 # CLI end-to-end tests and their fixtures
 ```
 
 ### Magic codec internals
@@ -372,8 +415,9 @@ make lint-docs      # rumdl and Vale on the docs
   conflict with the house style. Add a project word to
   `.vale/styles/config/vocabularies/SQLTy/accept.txt`.
 
-Add new pages to `nav` in `zensical.toml`. CI builds the site on pull requests
-touching the docs and deploys it to GitHub Pages on push to `main`. One-time
+Add new pages to `nav` in `zensical.toml`. The comparison pages (`docs/vs-*.md`) carry
+the release they were last verified for (`verified`); the release checklist re-verifies
+them. CI builds the site on pull requests touching the docs and deploys it to GitHub Pages on push to `main`. One-time
 setup: in the repository Settings > Pages, set Source to "GitHub Actions";
 otherwise the first deploy fails.
 

@@ -1,11 +1,3 @@
-"""Write the sqlglot rows that match the server as mdtests.
-
-Reads `reports/sqlglot.json` (from `run.py sqlglot` with a server) and writes, per
-dialect, `tests/mdtest/<dialect>/sqlglot_expressions.md`: the rows whose sqlty type
-matched the value the reference driver returned. Fill in the assertions with
-`uv run pytest --update-mdtest tests/mdtest/<dialect>/sqlglot_expressions.md`.
-"""
-
 from __future__ import annotations
 
 import json

@@ -1,41 +1,68 @@
-//! Resolution: raw tables, views and types into the [`Catalog`] the analyzer reads.
-//!
-//! `Loader::build` resolves everything; `schema_column` and `resolve_rel` resolve
-//! one relation when the loader updates the cached catalog in place.
-
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rustc_hash::FxHashMap;
 
 use sqlparser::ast::{visit_expressions, ArrayElemTypeDef, DataType, EnumMember, Expr, Ident};
 
-use crate::analyzer::{canonical_type, typed, SqlDialect};
+use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::RowEvents;
 use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
-use super::index::NameIndex;
-use super::loader::{Loader, RawFunction, RawReturn, Rel, TypeDef};
 use super::names::{lookup_key, type_key};
+use super::state::{u32_range, Loader, RawFunction, RawReturn, Rel, TypeDef};
 use super::{
-    Catalog, Function, FunctionReturn, Relation, SchemaColumn, TableRelation, TypeOverrides,
-    UserType, BUILTIN_SCHEMAS,
+    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, NameIndex, Relation,
+    SchemaColumn, Source, TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
 };
 
-/// A catalog map, by `schema.name`.
 type Keyed<T> = FxHashMap<Arc<str>, T>;
 
 #[cfg(test)]
 thread_local! {
-    /// How many times `Loader::build` ran on this thread; read by the timing test.
     pub(super) static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// How many functions were resolved on this thread.
     pub(super) static FUNCTIONS_RESOLVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl Loader {
-    /// The catalog as it stands now.
+    pub(super) fn sources(&self, catalog: &Catalog) -> FxHashMap<Arc<str>, Source> {
+        let mut found = FxHashMap::default();
+        let defined = self.defined.iter().filter_map(|(key, defined)| {
+            let (shared, _) = catalog.relations.get_key_value(key.as_str())?;
+            Some((shared, defined, self.relations.get(key)?))
+        });
+        for (shared, defined, rel) in defined {
+            let described = defined.comments.as_deref();
+            let (columns, mut comments): (Box<[_]>, Vec<_>) = match rel {
+                Rel::Table(table) => (
+                    table.columns.iter().map(|c| c.at.clone()).collect(),
+                    (0u32..)
+                        .zip(&table.columns)
+                        .filter_map(|(at, c)| Some((at, c.comment()?.into())))
+                        .collect(),
+                ),
+                Rel::View(columns) => (
+                    Box::default(),
+                    (described.iter().flat_map(|d| &d.view_columns))
+                        .filter_map(|(name, text)| {
+                            let at = columns.iter().position(|c| c.name == *name)?;
+                            Some((u32::try_from(at).ok()?, text.clone()))
+                        })
+                        .collect(),
+                ),
+            };
+            comments.sort_unstable_by_key(|(at, _)| *at);
+            let comments = Comments {
+                relation: described.and_then(|d| d.relation.clone()),
+                columns: comments.into(),
+            };
+            let source = Source::new(u32_range(&defined.at), columns, comments);
+            found.insert(Arc::clone(shared), source);
+        }
+        found
+    }
+
     pub(super) fn snapshot(&mut self) -> &Catalog {
         self.resolve_stale_relations();
         if !self.stale_functions.is_empty() {
@@ -99,7 +126,7 @@ impl Loader {
             }
         }
         let (functions, unknown_functions) = self.build_functions(&resolver, &relations);
-        Catalog {
+        let data = CatalogData {
             relations,
             types: user_types,
             composites,
@@ -112,17 +139,30 @@ impl Loader {
                 .map(|key| (Arc::from(key.as_str()), ()))
                 .collect(),
             search_path: path,
+            extensions: Extensions(
+                self.extensions
+                    .keys()
+                    .fold(0, |mask, name| mask | extension_bit(name)),
+            ),
+            extension_schemas: {
+                let mut schemas: Vec<String> = self.extensions.values().cloned().collect();
+                schemas.sort_unstable();
+                schemas.dedup();
+                schemas
+            },
             user_relations,
             postgres: self.postgres,
             overrides: Arc::clone(&self.overrides),
             index: NameIndex::default(),
+            tenants: OnceLock::new(),
+            sources: FxHashMap::default(),
+        };
+        Catalog {
+            data: Arc::new(data),
             databases: None,
         }
     }
 
-    /// The function part of the catalog: overloads of known shape, and the keys of those
-    /// of unknown shape. It reads user types (through `resolver`) and `SETOF table`
-    /// functions read `relations`, so a change to either may need it again.
     pub(super) fn build_functions(
         &self,
         resolver: &Resolver<'_>,
@@ -147,15 +187,6 @@ impl Loader {
         (functions, unknown)
     }
 
-    /// Mark function `key` of the cached catalog stale; the next `snapshot` resolves it
-    /// again once, however often it changed in between.
-    pub(super) fn refresh_function(&mut self, key: String) {
-        if self.cache.is_some() {
-            self.stale_functions.insert(key);
-        }
-    }
-
-    /// Resolve the stale relations of the cached catalog again, or drop them from it.
     fn resolve_stale_relations(&mut self) {
         let stale = std::mem::take(&mut self.stale_relations);
         if let Some(cache) = self.cache.as_mut() {
@@ -190,7 +221,6 @@ impl Loader {
         }
     }
 
-    /// Resolve the stale functions of the cached catalog again, leaving the rest as they are.
     fn rebuild_functions(&mut self) {
         let stale = std::mem::take(&mut self.stale_functions);
         let Some(mut cache) = self.cache.take() else {
@@ -223,8 +253,6 @@ impl Loader {
         self.cache = Some(cache);
     }
 
-    /// The type a domain, enum or composite `key` gives its columns; domains over other
-    /// types resolve through them, up to a fixed depth.
     pub(super) fn resolve_user_type(
         &self,
         key: &str,
@@ -271,10 +299,26 @@ impl Loader {
     }
 }
 
-/// Resolves declared column types against the user types of one catalog.
-///
-/// `build` and the in-place update of a cached catalog share it, so a column resolves
-/// the same either way.
+impl Catalog {
+    fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
+        Resolver {
+            types: &self.types,
+            path: &self.search_path,
+            dialect,
+            overrides: &self.overrides,
+        }
+    }
+
+    pub(crate) fn resolve_type(
+        &self,
+        dt: &DataType,
+        dialect: SqlDialect,
+    ) -> (String, Option<String>, Option<Arc<[Value]>>) {
+        let resolved = self.resolver(dialect).resolve(dt);
+        (resolved.sql_type, resolved.python_type, resolved.values)
+    }
+}
+
 pub(super) struct Resolver<'a> {
     pub(super) types: &'a FxHashMap<String, UserType>,
     pub(super) path: &'a [String],
@@ -282,25 +326,19 @@ pub(super) struct Resolver<'a> {
     pub(super) overrides: &'a TypeOverrides,
 }
 
-/// A declared type as columns show it.
 pub(super) struct Resolved<'a> {
     pub(super) sql_type: String,
     pub(super) python_type: Option<String>,
-    /// The labels of the enum the type is.
     pub(super) allowed_values: Option<&'a Arc<[String]>>,
-    /// The values of a `Literal` `python_type`.
     pub(super) values: Option<Arc<[Value]>>,
 }
 
 impl<'a> Resolver<'a> {
-    /// The user type a lookup name (such as `app.percent`) finds along the search path.
     pub(super) fn user_type(&self, name: &str) -> Option<&'a UserType> {
         let types = self.types;
         lookup_key(types, self.path, name).and_then(|key| types.get(key))
     }
 
-    /// `dt` as SQL and Python types; user types are looked up once.
-    /// The type `dt` declares, with the Python type the project sets for it, if any.
     pub(super) fn resolve(&self, dt: &DataType) -> Resolved<'a> {
         let mut resolved = self.resolve_declared(dt);
         if matches!(dt, DataType::Array(element) if *element != ArrayElemTypeDef::None) {
@@ -336,16 +374,13 @@ impl<'a> Resolver<'a> {
                 _ => String::new(),
             };
             let python = python.or_else(|| typed(sql.clone(), None, dialect).0);
-            // DuckDB's fixed-size `ARRAY` comes back as a tuple (see `SqlType::python`).
             let fixed = !size.is_empty() && dialect == SqlDialect::Other("duckdb");
             let python_type = match self.overrides.for_type("ARRAY") {
-                // A bare container is a converter that decodes the elements too.
                 Some("list") => Some(format!(
                     "list[{}]",
                     python.as_deref().unwrap_or("typing.Any")
                 )),
                 Some(converted) => Some(converted.to_string()),
-                // SQLite has no arrays: sqlite3 returns the stored text, JSON for the ORMs.
                 None if dialect == SqlDialect::Sqlite => Some("str".to_string()),
                 None if fixed => python.map(|ty| format!("tuple[{ty}, ...]")),
                 None => python.map(|ty| format!("list[{ty}]")),
@@ -358,7 +393,6 @@ impl<'a> Resolver<'a> {
             };
         }
         if let (DataType::Enum(members, _), false) = (dt, dialect == SqlDialect::Postgres) {
-            // MySQL `ENUM('a', 'b')`.
             let labels: Vec<String> = members
                 .iter()
                 .map(|member| match member {
@@ -388,7 +422,6 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// A column declared `ty`.
     pub(super) fn column(
         &self,
         name: &str,
@@ -399,16 +432,23 @@ impl<'a> Resolver<'a> {
         checked: Checks<'_>,
     ) -> SchemaColumn {
         let resolved = self.resolve(ty);
+        let overridden = resolved.python_type.is_some();
         let python_type = checked.apply(
             resolved.python_type,
             &resolved.sql_type,
             resolved.allowed_values.is_some(),
         );
+        let values = literal_values(python_type.as_deref());
+        let checked = checked
+            .padded(&resolved.sql_type)
+            .filter(|_| values.is_none() && !overridden)
+            .map(Arc::from);
         SchemaColumn {
             name: name.to_string(),
             ident: ident.to_string(),
             sql_type: resolved.sql_type,
-            values: literal_values(python_type.as_deref()),
+            values,
+            checked,
             python_type,
             not_null,
             has_default,
@@ -421,7 +461,6 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// A raw relation as the catalog holds it.
     pub(super) fn relation(&self, key: &str, rel: &Rel) -> Relation {
         match rel {
             Rel::Table(table) if table.unknown => Relation::Unknown,
@@ -440,9 +479,9 @@ impl<'a> Resolver<'a> {
                                 invisible: c.invisible,
                                 default: c.default.clone(),
                                 generated: c
-                                    .generated
-                                    .clone()
-                                    .filter(|expr| !reads_generated(expr, &table.columns)),
+                                    .generated()
+                                    .filter(|expr| !reads_generated(expr, &table.columns))
+                                    .map(|expr| Box::new(expr.clone())),
                                 ..self.column(
                                     &c.name,
                                     &c.ident,
@@ -455,12 +494,12 @@ impl<'a> Resolver<'a> {
                             if let Some(python) = self.overrides.for_column(key, &c.name) {
                                 column.python_type = Some(python.to_string());
                                 column.values = None;
+                                column.checked = None;
                                 column.allowed_values = None;
                             }
                             column
                         })
                         .collect(),
-                    // A group naming a dropped or renamed column no longer holds.
                     nonnull_groups: table
                         .nonnull_groups
                         .iter()
@@ -471,6 +510,7 @@ impl<'a> Resolver<'a> {
                         })
                         .cloned()
                         .collect(),
+                    checks: table.checks.clone(),
                     row_triggers: table.row_triggers.iter().fold(
                         RowEvents::default(),
                         |all, (_, events)| RowEvents {
@@ -489,7 +529,6 @@ impl<'a> Resolver<'a> {
                         .iter()
                         .map(|fk| fk.key.clone())
                         .collect(),
-                    // A key naming a dropped or renamed column no longer holds.
                     unique: table
                         .unique
                         .iter()
@@ -501,6 +540,9 @@ impl<'a> Resolver<'a> {
                         .map(|key| key.columns.clone())
                         .collect(),
                     row_security: table.row_security,
+                    force_row_security: table.force_row_security,
+                    row_security_at: table.row_security_at.clone(),
+                    policies: table.policies.clone(),
                     by_name: Vec::new(),
                 }
                 .indexed(),
@@ -510,12 +552,11 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// Whether a generated column's expression reads a generated column of `columns`.
 fn reads_generated(expr: &Expr, columns: &[RawColumn]) -> bool {
     let generated = |ident: &Ident| {
         columns
             .iter()
-            .any(|c| c.generated.is_some() && c.name.eq_ignore_ascii_case(&ident.value))
+            .any(|c| c.generated().is_some() && c.name.eq_ignore_ascii_case(&ident.value))
     };
     visit_expressions(expr, |expr| match expr {
         Expr::Identifier(ident) if generated(ident) => ControlFlow::Break(()),
@@ -527,20 +568,15 @@ fn reads_generated(expr: &Expr, columns: &[RawColumn]) -> bool {
     .is_break()
 }
 
-/// The values of a `Literal` Python type, read once when the catalog is built so the
-/// analyzer gets them as data.
 pub(super) fn literal_values(python: Option<&str>) -> Option<Arc<[Value]>> {
     python.and_then(values::parse).map(Arc::from)
 }
 
-/// The labels of an enum as a `typing.Literal`.
 pub(super) fn literal_of(labels: &[String]) -> String {
     let labels: Vec<Value> = labels.iter().cloned().map(Value::Str).collect();
     values::render(&labels).unwrap_or_default()
 }
 
-/// The overloads of one function as the catalog holds them: user types resolve through
-/// `resolver`, and a function returning a table has its rows follow `relations`.
 fn function(
     overloads: &[RawFunction],
     resolver: &Resolver<'_>,
@@ -627,7 +663,6 @@ fn function(
         .collect()
 }
 
-/// A view's output column as a function returning the view's rows lists it.
 fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
     SchemaColumn {
         name: column.name.clone(),
@@ -642,6 +677,7 @@ fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
         foreign_key: false,
         allowed_values: None,
         values: column.values.clone(),
+        checked: None,
         invisible: false,
     }
 }

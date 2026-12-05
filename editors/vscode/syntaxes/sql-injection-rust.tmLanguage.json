@@ -1,0 +1,185 @@
+{
+  "scopeName": "sqlty.sql.injection.rust",
+  "injectionSelector": "L:string.quoted.double.rust",
+  "patterns": [
+    {
+      "include": "#double"
+    },
+    {
+      "include": "#raw"
+    },
+    {
+      "include": "#raw-1"
+    },
+    {
+      "include": "#raw-2"
+    },
+    {
+      "include": "#raw-3"
+    }
+  ],
+  "repository": {
+    "double": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=^\"|[^\\w#\\\\]\")[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=\")",
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|\")|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\")"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\")",
+          "patterns": [
+            {
+              "include": "#escape"
+            }
+          ]
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "raw": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=^r\"|[^\\w]r\")[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=\")",
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|\")|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\")"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\")"
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "raw-1": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=(?:^|[^\\w])r#\")[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=\"#)",
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|\"#)|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\"#)"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\"#)"
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "raw-2": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=(?:^|[^\\w])r##\")[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=\"##)",
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|\"##)|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\"##)"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\"##)"
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "raw-3": {
+      "contentName": "meta.embedded.sql",
+      "begin": "(?<=(?:^|[^\\w])r###\")[ \\t]*(--sql|-- sql(?=[ \\t]*(?:--[^\\\"'`\\\\]*)?(?:\\\\[nr]|$)))",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-dash.sql"
+        }
+      },
+      "end": "(?=\"###)",
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.sql",
+          "begin": "--",
+          "end": "(?=\\\\n|\"###)|$"
+        },
+        {
+          "name": "comment.block.sql",
+          "begin": "/\\*",
+          "end": "\\*/|(?=\"###)"
+        },
+        {
+          "name": "string.quoted.single.sql",
+          "begin": "'",
+          "end": "'|(?=\"###)"
+        },
+        {
+          "include": "sqlty.sql.injection#sql"
+        }
+      ]
+    },
+    "escape": {
+      "name": "constant.character.escape.sql",
+      "match": "\\\\(?:\\r?\\n|.)"
+    }
+  }
+}

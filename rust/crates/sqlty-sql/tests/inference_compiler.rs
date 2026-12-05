@@ -28,8 +28,6 @@ fn error(path: &str, text: &str) -> String {
     compile_one(path, text).expect_err("the rules must not compile")
 }
 
-/// The types of each operand predicate `field` of the generated code, from the comment
-/// beside its mask.
 fn predicates<'a>(code: &'a str, field: &str) -> Vec<&'a str> {
     code.split(&format!("{field}: Some(0x"))
         .skip(1)
@@ -43,7 +41,7 @@ fn a_rule_becomes_data_and_a_match_arm() {
     let code = compile_one("rules/common/a.inference.toml", VALID).unwrap();
     assert!(code.contains(r#"id: "test.long-arrow""#));
     assert_eq!(predicates(&code, "left"), ["JSON | JSONB"]);
-    assert!(code.contains("BinaryOperator::LongArrow { .. } => &BINARY_RULES[0..1]"));
+    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[0..1]"));
 }
 
 #[test]
@@ -66,7 +64,7 @@ fn prefix_operators_get_their_own_match() {
         .replace("left = ", "right = ")
         .replace("nullability = \"nullable\"\n", "");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("UnaryOperator::DoubleAt { .. } => &BINARY_RULES[0..1]"));
+    assert!(code.contains("UnaryOperator::DoubleAt => &BINARY_RULES[0..1]"));
     assert!(!code.contains("BinaryOperator::DoubleAt"));
 }
 
@@ -183,13 +181,11 @@ fn duplicate_ids_are_errors() {
 fn a_later_rule_an_earlier_one_covers_is_an_error() {
     let general = VALID.replace("left = [\"@json\"]\n", "");
     let specific = VALID.replace("test.long-arrow", "test.specific");
-    // Specific before general is fine: the general rule catches the rest.
     let ok = format!(
         "{specific}\n{}",
         general.replace("test.long-arrow", "test.general")
     );
     assert!(compile_one("rules/common/a.inference.toml", &ok).is_ok());
-    // General before specific makes the specific one unreachable.
     let shadowed = format!("{general}\n{specific}");
     let message = error("rules/common/a.inference.toml", &shadowed);
     assert!(
@@ -231,8 +227,8 @@ fn one_rule_can_cover_several_operators() {
         "operators = [\"LongArrow\", \"HashLongArrow\"]",
     );
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("BinaryOperator::HashLongArrow { .. } => &BINARY_RULES[0..1]"));
-    assert!(code.contains("BinaryOperator::LongArrow { .. } => &BINARY_RULES[1..2]"));
+    assert!(code.contains("BinaryOperator::HashLongArrow => &BINARY_RULES[0..1]"));
+    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[1..2]"));
     let both = rule.replace("operators =", "operator = \"Eq\"\noperators =");
     let message = error("rules/common/a.inference.toml", &both);
     assert!(
@@ -325,6 +321,10 @@ fn function_rules_read_the_first_two_arguments() {
             FUNCTION.replace("argument = [\"@integer\"]", "arguments = [[], [], []]"),
             "`arguments` reads the first two arguments only",
         ),
+        (
+            FUNCTION.replace("argument = [\"@integer\"]", "any-positions = [1]"),
+            "`any-positions` is a first and an optional last position",
+        ),
     ];
     for (text, expected) in cases {
         let message = error("rules/common/a.inference.toml", &text);
@@ -344,6 +344,13 @@ fn function_rules_read_any_argument() {
         predicates(&code, "any"),
         ["BINARY | BLOB | BYTEA | VARBINARY"]
     );
+    assert!(
+        code.contains("any_from: 0,\n        any_to: usize::MAX,"),
+        "{code}"
+    );
+    let some = any.replace("any-argument", "any-positions = [1, 3]\nany-argument");
+    let code = compile_one("rules/common/a.inference.toml", &some).unwrap();
+    assert!(code.contains("any_from: 1,\n        any_to: 4,"), "{code}");
     let unconditional = format!(
         "{any}{}",
         FUNCTION
@@ -478,4 +485,61 @@ fn only_a_dialect_without_rules_extends_known_dialects() {
         .contains("extends unknown dialect \"oracle\""));
     let message = extended("[generic]\nextends = []\nreasoning = \"R.\"\n", &[]);
     assert!(message.unwrap_err().contains("must not be empty"));
+}
+
+const EXTENSIONS: &str = "rules/postgres/extensions/a.inference.toml";
+
+fn hstore_rule(id: &str) -> String {
+    VALID.replace("test.long-arrow", id).replace(
+        "operator =",
+        "dialects = [\"postgres\"]\nextension = \"hstore\"\noperator =",
+    )
+}
+
+#[test]
+fn an_extension_rule_records_its_extension() {
+    let code = compile_one(EXTENSIONS, &hstore_rule("test.hstore")).unwrap();
+    assert!(code.contains("extension: 0x1,"), "{code}");
+    assert!(code.contains("\"hstore\" => 0x1,"));
+    assert!(code.contains(r#"EXTENSION_NAMES: &[&str] = &["hstore""#));
+}
+
+#[test]
+fn an_extension_rule_is_a_known_postgres_extension_in_its_directory() {
+    let unknown = hstore_rule("test.x").replace("\"hstore\"", "\"citext\"");
+    assert!(error(EXTENSIONS, &unknown).ends_with("unknown extension \"citext\""));
+    let elsewhere = error("rules/postgres/a.inference.toml", &hstore_rule("test.x"));
+    assert!(
+        elsewhere.ends_with(
+            "a rule of extension \"hstore\" goes in `rules/postgres/extensions/` with `dialects = [\"postgres\"]`"
+        ),
+        "{elsewhere}"
+    );
+    let mysql = hstore_rule("test.x").replace("[\"postgres\"]", "[\"mysql\"]");
+    assert!(error(EXTENSIONS, &mysql).contains("goes in `rules/postgres/extensions/`"));
+}
+
+#[test]
+fn an_extension_rule_neither_hides_nor_conflicts_with_a_dialect_rule() {
+    let general = VALID
+        .replace("left = [\"@json\"]\n", "")
+        .replace("type = \"TEXT\"", "type = \"JSONB\"")
+        .replace("operator =", "dialects = [\"postgres\"]\noperator =");
+    let files = [
+        (
+            EXTENSIONS.to_string(),
+            hstore_rule("test.hstore").replace("left = [\"@json\"]\n", ""),
+        ),
+        ("rules/postgres/a.inference.toml".to_string(), general),
+    ];
+    let code = compile(&files).unwrap();
+    let first = code.find("id: \"test.hstore\"").unwrap();
+    assert!(first < code.find("id: \"test.long-arrow\"").unwrap());
+}
+
+#[test]
+fn an_operator_may_give_an_array() {
+    let rule = VALID.replace("type = \"TEXT\"", "type = \"ARRAY<ARRAY<TEXT>>\"");
+    let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
+    assert!(code.contains(r#"result: RuleType::Sql("ARRAY<ARRAY<TEXT>>")"#));
 }

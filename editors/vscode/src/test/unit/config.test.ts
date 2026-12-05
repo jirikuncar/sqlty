@@ -14,7 +14,6 @@ before(async () => {
   engine = await loadEngine(Uri.file(resolve(".")) as never);
 });
 
-/** A new directory holding `files`, by path relative to it. */
 function tree(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sqlty-config-"));
   for (const [path, text] of Object.entries(files)) {
@@ -24,7 +23,8 @@ function tree(files: Record<string, string>): string {
   return root;
 }
 
-const at = (root: string, path = ".") => project(engine, Uri.file(join(root, path)) as never);
+const at = (root: string, path = ".") =>
+  project(engine, Uri.file(join(root, path, "q.py")) as never);
 
 test("the closest table wins, and a file without one is passed over", async () => {
   const root = tree({
@@ -35,9 +35,9 @@ test("the closest table wins, and a file without one is passed over", async () =
   assert.deepEqual(await at(root, "app/deep"), {
     settings: { dialect: "sqlite" },
     schema: "",
-    base: root,
+    schemaFiles: [],
   });
-  assert.deepEqual(await at(tree({})), { settings: {}, schema: "" });
+  assert.deepEqual(await at(tree({})), { settings: {}, schema: "", schemaFiles: [] });
 });
 
 test("schema reads files, directories and globs in order, once each", async () => {
@@ -54,7 +54,34 @@ test("schema reads files, directories and globs in order, once each", async () =
   assert.deepEqual(await at(root), {
     settings: { schema: ["b.sql", "dir", "g/*", "missing.sql", "b.sql"] },
     schema: "B\nY\nZ\nG1\nG2",
-    base: root,
+    schemaFiles: [
+      [Uri.file(join(root, "b.sql")).toString(), 0],
+      [Uri.file(join(root, "dir/a/y.sql")).toString(), 2],
+      [Uri.file(join(root, "dir/z.sql")).toString(), 4],
+      [Uri.file(join(root, "g/1.sql")).toString(), 6],
+      [Uri.file(join(root, "g/2.sql")).toString(), 9],
+    ],
+  });
+});
+
+test("a file reads the schema and settings of its database and overrides", async () => {
+  const root = tree({
+    "sqlty.toml":
+      "schema = 'a.sql'\n[databases.events]\ndialect = 'sqlite'\nschema = 'b.sql'\ninclude = ['events']\n" +
+      "[[overrides]]\ninclude = ['events']\nrules = { select-star = 'ignore' }\n",
+    "a.sql": "A",
+    "b.sql": "B",
+  });
+  const found = await at(root, "events");
+  assert.ok(!("error" in found));
+  assert.deepEqual(
+    [found.settings.dialect, found.settings.rules, found.schema],
+    ["sqlite", { "select-star": "ignore" }, "B"],
+  );
+  assert.deepEqual(await at(root), {
+    settings: { schema: "a.sql" },
+    schema: "A",
+    schemaFiles: [[Uri.file(join(root, "a.sql")).toString(), 0]],
   });
 });
 
@@ -74,7 +101,7 @@ test("extend applies a base under the table, rules and types merged, its schema 
       types: { x: "int", y: "str" },
     },
     schema: "ONE",
-    base: join(root, "app"),
+    schemaFiles: [[Uri.file(join(root, "base/one.sql")).toString(), 0]],
   });
 });
 
@@ -101,5 +128,5 @@ test("a broken table, a missing, empty or cyclic extend is an error", async () =
 
 test("a pyproject.toml that is not TOML is passed over with no table, as sqlty check does", async () => {
   const root = tree({ "sqlty.toml": "dialect = 'mysql'\n", "app/pyproject.toml": "[tool" });
-  assert.deepEqual(await at(root, "app"), { settings: {}, schema: "" });
+  assert.deepEqual(await at(root, "app"), { settings: {}, schema: "", schemaFiles: [] });
 });

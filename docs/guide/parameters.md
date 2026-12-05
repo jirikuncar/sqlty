@@ -33,7 +33,7 @@ schema = "schema.sql"
 | pyformat | `%(name)s` | psycopg, MySQL drivers |
 | numeric | `$1`, `$2` | asyncpg, PostgreSQL |
 | qmark | `?`, `?1` | sqlite3, MySQL |
-| named | `:name` | sqlite3, SQLAlchemy's `text()` (`dialect = "sqlite"` or `"postgres"`) |
+| named | `:name` | sqlite3, SQLAlchemy's `text()` (`dialect = "sqlite"`, `"postgres"` or `"mysql"`) |
 
 `%%` is a literal `%`. A placeholder inside a string literal or a comment is
 text. `:name` is read as SQLAlchemy reads it: `::int` casts, array slices such as
@@ -56,7 +56,10 @@ only when the query does not parse otherwise.
 
 A `NOT NULL` target column also makes the parameter non-null, and a nullable
 one nullable. Where the context says nothing (a bare `SELECT %s`, an unknown
-table) the parameter stays untyped.
+table) the parameter stays untyped. A named parameter, or `$1`, used more than once
+takes the type of its first typed use; in PostgreSQL a later comparison with another type,
+such as `id = %(x)s OR name = %(x)s`, is reported as
+[`rejected-query`](../reference/rules/rejected-query.md).
 
 `sqlty.core.analyze_params` returns them:
 
@@ -137,19 +140,23 @@ run("DELETE FROM users WHERE age = %(age)s", age=b"1")
 
 `cursor.execute(query, params)`, `executemany` (each row), and
 `connection.execute(...)` are checked on psycopg, sqlite3 and aiosqlite
-receivers, `execute_fetchall` and `execute_insert` on aiosqlite ones, and
+receivers, `cursor.execute` and `executemany` on rustmy ones,
+`execute_fetchall` and `execute_insert` on aiosqlite ones, and
 `execute`, `fetch`, `fetchrow`, `fetchval`, `executemany` and `fetchmany` (each
 row) on asyncpg ones. The receiver must be evident in the file: bound to
 `psycopg.connect(...)`, `sqlite3.connect(...)`, `aiosqlite.connect(...)`,
-`asyncpg.connect(...)`, `<connection>.cursor()` (also as `with ... as name` and
-awaited), or annotated with a driver class, directly or through an alias or a
-`NewType` the file binds once. The `execute` and `scalar` helpers
-of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
+`asyncpg.connect(...)`, `rustmy.connect(...)`, `rustmy.aio.connect(...)`,
+`rustmy.Pool(...)`, `rustmy.aio.create_pool(...)`, `<connection>.cursor()` or
+`<pool>.acquire()` (also as `with ... as name` and
+awaited), or annotated with a driver class, directly or through an alias, a `type`
+statement or a `NewType` the file binds once, with or without a row type
+(`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
 The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
 A call with no parameters is a `param-count-mismatch` when the query has
 placeholders, and a single value passed as the parameters,
 `execute(query, user_id)`, is a `param-type-mismatch`: the driver wants a
-sequence, `(user_id,)`.
+sequence, `(user_id,)`. rustmy is the exception: it binds a single value to the
+query's one placeholder.
 
 ```python
 import sqlite3
@@ -222,7 +229,10 @@ count = "--sql\nSELECT count(*) FROM users"
 - A query without parameters keeps `SQL[R]`. Write `NoParams` yourself to
   accept only `()`, `{}` or nothing.
 - A parameter is `T | None` unless a `NOT NULL` column stores it, and
-  `typing.Any` when its type is unknown or cast (`%s::int` takes anything).
+  `typing.Any` when its type is unknown. A cast parameter (`%s::int`) is the cast type,
+  though `check` accepts any argument for it, which the server converts.
+- A parameter stored in, or compared by `=` or `IN` with, a column of known
+  values (an enum or a `CHECK` list) is a `typing.Literal` of those values.
 
 `rewrite` writes `P` for every `SQL[R]` call that has none, and keeps a `P`
 you wrote. `sqlty check` compares a `P` you wrote with the query
@@ -240,8 +250,20 @@ by_name = SQL[tuple[int], tuple[int, int]]("--sql\nSELECT id FROM users WHERE na
 
 `P` defaults to `Any`, so `SQL[R]` takes any parameters and every `SQL[R]` you
 already have stays valid. A query is typed like a function from `P` to `R`: a
-query that takes `str | None` fits where one that takes `str` is expected, not
-the other way around.
+query that takes `int | None` fits where one that takes `int` is expected, and
+one whose rows are `tuple[str]` fits where `tuple[str | None]` rows are
+expected, not the other way around:
+
+```python
+from sqlty import SQL
+
+
+def names(query: SQL[tuple[str | None], tuple[int]]) -> None: ...
+
+
+names(SQL[tuple[str], tuple[int | None]]("--sql\nSELECT name FROM users WHERE age = %s"))
+# error:
+```
 
 !!! warning "Type checkers become stricter than the driver"
     `P` says what the query needs, not everything psycopg accepts. A type

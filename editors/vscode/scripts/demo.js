@@ -1,11 +1,3 @@
-// Records docs/assets/vscode-demo.gif in openvscode-server with this extension.
-//
-//   npm run package
-//   OPENVSCODE_SERVER=~/openvscode-server-v1.105.1-linux-x64 npm run demo
-//
-// Needs `sqlty` on PATH, Playwright with Chromium, ffmpeg and gifsicle.
-// Writes vscode-demo.mp4 too when DEMO_MP4 is set.
-
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");

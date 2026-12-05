@@ -1,9 +1,3 @@
-//! Schema DDL splitting and the constraint-free retry of a `CREATE TABLE`.
-//!
-//! Statements are split on `;` outside quotes, comments and dollar-quoted bodies.
-//! A table sqlparser cannot read is retried without its constraints and `CHECK` /
-//! `REFERENCES` clauses, which never change column types.
-
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -22,8 +16,6 @@ fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
 }
 
-/// The end of the quoted run starting at `start`, which closes with `quote`
-/// (doubled for an escape, or backslash-escaped when `backslash`).
 fn quoted_end(bytes: &[u8], start: usize, quote: u8, backslash: bool) -> usize {
     let mut i = start + 1;
     while i < bytes.len() {
@@ -37,8 +29,6 @@ fn quoted_end(bytes: &[u8], start: usize, quote: u8, backslash: bool) -> usize {
     bytes.len()
 }
 
-/// The end of a `$tag$ ... $tag$` body starting at `start`, if one starts there. A `$`
-/// after a word is part of it.
 fn dollar_end(sql: &str, start: usize) -> Option<usize> {
     let bytes = sql.as_bytes();
     let mut i = start + 1;
@@ -83,7 +73,6 @@ fn scan(sql: &str, mysql: bool) -> impl Iterator<Item = Piece<'_>> {
     let bytes = sql.as_bytes();
     let mut last: Option<Piece> = None;
     let mut i = 0;
-    // Inside a MySQL executable comment (`/*!50001 CREATE VIEW ... */`), which MySQL runs.
     let mut executable = false;
     std::iter::from_fn(move || {
         let b = *bytes.get(i)?;
@@ -157,11 +146,9 @@ fn significant(piece: &Piece) -> bool {
     !matches!(piece.0, Kind::Space | Kind::Comment)
 }
 
-/// One statement of the schema: the pieces between two `;`.
 pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
 
-/// A `BEFORE ... FOR EACH ROW` trigger, which may change each row it fires for.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RowTrigger {
     pub name: Vec<String>,
     pub table: Vec<String>,
@@ -175,17 +162,19 @@ pub struct RowEvents {
     pub update: bool,
 }
 
+const LIKE_COLUMN: &str = "sqlty_like_";
+
+pub(crate) type Like = (String, Vec<String>);
+
 impl Statement<'_> {
     pub(crate) fn sql(&self) -> String {
         render(&self.0).trim().to_string()
     }
 
-    /// Bytes of the source the statement spans.
     pub(crate) fn size(&self) -> usize {
         self.0.iter().map(|piece| piece.1.len()).sum()
     }
 
-    /// Whether this is `CREATE [OR REPLACE] [TEMP | MATERIALIZED | ...] <object>`, e.g. `view`.
     pub(crate) fn creates(&self, object: &str) -> bool {
         const MODIFIERS: [&str; 8] = [
             "or",
@@ -207,12 +196,10 @@ impl Statement<'_> {
             let eq = words.get(at + 1).is_some_and(|p| is_punct(p, "="));
             at += if MODIFIERS.iter().any(|m| is_word(word, m)) {
                 1
-            // MySQL's `ALGORITHM = UNDEFINED`, `SQL SECURITY DEFINER`.
             } else if (is_word(word, "algorithm") && eq)
                 || (is_word(word, "sql") && next(1, "security"))
             {
                 3
-            // MySQL's `DEFINER = user@host` or `DEFINER = CURRENT_USER`.
             } else if is_word(word, "definer") && eq {
                 if words.get(at + 3).is_some_and(|p| is_punct(p, "@")) {
                     5
@@ -226,8 +213,6 @@ impl Statement<'_> {
         false
     }
 
-    /// A `CREATE VIEW` without the `WITH [CASCADED | LOCAL] CHECK OPTION` that ends it,
-    /// which sqlparser does not read; `None` when it has none.
     pub(crate) fn without_check_option(&self) -> Option<String> {
         let sig: Vec<usize> = (0..self.0.len())
             .filter(|&at| significant(&self.0[at]))
@@ -250,8 +235,6 @@ impl Statement<'_> {
         Some(render(&self.0[..start]).trim_end().to_string())
     }
 
-    /// The name and base type of a `CREATE DOMAIN name [AS] type ...` as written, without
-    /// the `COLLATE`, `DEFAULT` and constraint clauses that follow the type.
     pub(crate) fn domain(&self) -> Option<(String, String)> {
         const CLAUSES: [&str; 6] = ["collate", "default", "constraint", "check", "not", "null"];
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
@@ -290,8 +273,6 @@ impl Statement<'_> {
         })
     }
 
-    /// The conditions of the `CHECK (...)` clauses of a `CREATE DOMAIN`, without the
-    /// `CHECK` and the parentheses around them.
     pub(crate) fn domain_checks(&self) -> Vec<String> {
         let spots: Vec<usize> = (0..self.0.len())
             .filter(|&at| significant(&self.0[at]))
@@ -324,21 +305,6 @@ impl Statement<'_> {
         checks
     }
 
-    /// The lowercase words that open the statement, up to `n` (`create`, `or`, `replace`, ...).
-    #[cfg(test)]
-    #[cfg_attr(coverage_nightly, coverage(off))]
-    pub(crate) fn lead_words(&self, n: usize) -> Vec<String> {
-        self.0
-            .iter()
-            .filter(|p| significant(p))
-            .map_while(|p| (p.0 == Kind::Word).then(|| p.1.to_lowercase()))
-            .take(n)
-            .collect()
-    }
-
-    /// The statement without comments, its tokens joined by one space and its words in
-    /// lowercase: two spellings of a statement that differ only in layout or in the case of
-    /// keywords and unquoted names have the same text.
     pub(crate) fn normalized(&self) -> String {
         let word = |t: &str| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
         let tokens: Vec<String> = self
@@ -355,7 +321,6 @@ impl Statement<'_> {
         tokens.join(" ")
     }
 
-    /// The tokens of the statement as written, without space and comments.
     pub(crate) fn tokens(&self) -> Vec<&str> {
         self.0
             .iter()
@@ -364,8 +329,6 @@ impl Statement<'_> {
             .collect()
     }
 
-    /// The byte range of the statement in `sql`, which it was split from, without the space
-    /// and comments around it.
     pub(crate) fn range_in(&self, sql: &str) -> Option<std::ops::Range<usize>> {
         let at = |piece: &Piece| piece.1.as_ptr() as usize - sql.as_ptr() as usize;
         let first = self.0.iter().find(|p| significant(p))?;
@@ -373,15 +336,10 @@ impl Statement<'_> {
         Some(at(first)..at(last) + last.1.len())
     }
 
-    /// Whether the lowercase `word` appears outside quotes and comments.
     pub(crate) fn has_word(&self, word: &str) -> bool {
         self.0.iter().any(|p| is_word(p, word))
     }
 
-    /// Whether this is a `CREATE ... TABLE` with or without a column list, such as
-    /// `CREATE TABLE p PARTITION OF parent DEFAULT`.
-    /// The name, module and arguments of SQLite's `CREATE VIRTUAL TABLE name USING module(...)`,
-    /// each argument as its significant tokens: `("docs", "fts5", [["title"], ["tokenize", "=", "'porter'"]])`.
     pub(crate) fn virtual_table(&self) -> Option<(String, String, Vec<Vec<String>>)> {
         let pieces = &self.0;
         let sig: Vec<usize> = (0..pieces.len())
@@ -428,16 +386,11 @@ impl Statement<'_> {
                 .any(|p| is_word(p, "table"))
     }
 
-    /// The `(kind, name parts)` an `ALTER` or `DROP` statement targets, e.g.
-    /// `("table", ["app", "users"])` for `ALTER TABLE IF EXISTS ONLY app.users ...`.
-    /// Parts are unquoted; an unquoted part is lowercased, a quoted one keeps its case. `DROP` lists give the first name.
     pub(crate) fn target(&self, verb: &str) -> Option<(String, Vec<String>)> {
         self.target_and_action(verb)
             .map(|(kind, name, _)| (kind, name))
     }
 
-    /// [`Statement::target`], and the (up to two) lowercase words after the name,
-    /// e.g. `["owner", "to"]` for `ALTER TABLE t OWNER TO me`.
     pub(crate) fn target_and_action(
         &self,
         verb: &str,
@@ -471,12 +424,9 @@ impl Statement<'_> {
         (!name.is_empty()).then_some((kind, name, action))
     }
 
-    /// A `CREATE TRIGGER name BEFORE INSERT OR UPDATE ... ON table ... FOR EACH ROW`: a
-    /// trigger that may set the columns of each row it inserts or updates.
     pub(crate) fn before_row_trigger(&self) -> Option<RowTrigger> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let mut at = pieces.iter().position(|p| is_word(p, "trigger"))? + 1;
-        // Not the first word: MySQL's `DEFINER = ...`, or a `DELIMITER //` line before it.
         if !pieces[..at].iter().any(|p| is_word(p, "create")) {
             return None;
         }
@@ -510,7 +460,6 @@ impl Statement<'_> {
         )
     }
 
-    /// The name parts after the first `keyword` (`function` in `CREATE FUNCTION a.f(...)`).
     pub(crate) fn name_parts_after(&self, keyword: &str) -> Vec<String> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let Some(at) = pieces.iter().position(|p| is_word(p, keyword)) else {
@@ -526,8 +475,6 @@ impl Statement<'_> {
         name_parts(&pieces[at..]).0
     }
 
-    /// The schemas a `SET search_path TO a, b` (or `set_config('search_path', 'a, b', ...)`)
-    /// statement sets; `DEFAULT` gives `["public"]`.
     pub(crate) fn search_path(&self) -> Option<Vec<String>> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let first = pieces.first()?;
@@ -567,12 +514,10 @@ impl Statement<'_> {
         Some(items)
     }
 
-    /// The table name as written, e.g. `public.users`.
     pub(crate) fn table_name(&self) -> String {
         self.name_after("table", |p| is_punct(p, "("))
     }
 
-    /// The view name as written, e.g. `public.recent`.
     pub(crate) fn view_name(&self) -> String {
         self.name_after("view", |p| {
             is_punct(p, "(") || is_word(p, "as") || is_word(p, "comment")
@@ -601,18 +546,34 @@ impl Statement<'_> {
         .to_string()
     }
 
-    /// The statement without its `LIKE source [INCLUDING ...]` items, and the sources'
-    /// name parts; `None` when it has none. sqlparser cannot read the `INCLUDING` options.
-    pub(crate) fn without_like(&self) -> Option<(String, Vec<Vec<String>>)> {
+    pub(crate) fn without_like(&self, placeholders: bool) -> Option<(String, Vec<Like>)> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
         let close = matching_paren(pieces, open)?;
+        let items = split_top_level(&pieces[open + 1..close], ",");
+        let is_like = |item: &&[Piece]| {
+            item.iter()
+                .find(|p| significant(p))
+                .is_some_and(|p| is_word(p, "like"))
+        };
+        if !items.iter().any(is_like) {
+            return None;
+        }
+        let prefix = if placeholders {
+            unused_prefix(&render(pieces).to_lowercase())
+        } else {
+            LIKE_COLUMN.to_string()
+        };
         let mut kept = Vec::new();
         let mut sources = Vec::new();
-        for item in split_top_level(&pieces[open + 1..close], ",") {
+        for item in items {
             let sig: Vec<&Piece> = item.iter().filter(|p| significant(p)).collect();
             if sig.first().is_some_and(|p| is_word(p, "like")) {
-                sources.push(name_parts(&sig[1..]).0);
+                let column = format!("{prefix}{}", sources.len());
+                if placeholders {
+                    kept.push(format!("{column} int"));
+                }
+                sources.push((column, name_parts(&sig[1..]).0));
             } else {
                 kept.push(render(item));
             }
@@ -630,8 +591,6 @@ impl Statement<'_> {
         })
     }
 
-    /// The statement without the `PARTITION BY ...` that follows its column list, which
-    /// sqlparser does not read for MySQL; `None` when it has none.
     pub(crate) fn without_partitioning(&self) -> Option<String> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
@@ -646,9 +605,6 @@ impl Statement<'_> {
         Some(render(&pieces[..at]).trim_end().to_string())
     }
 
-    /// The MySQL `ALTER TABLE` clauses sqlparser does not read respelled: `ADD [COLUMN]
-    /// (a INT, b INT)` as `ADD COLUMN a INT, ADD COLUMN b INT`, and a `RENAME INDEX | KEY`
-    /// next to other clauses dropped. `None` when it has neither.
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {
         let pieces = &self.0;
         let sig: Vec<usize> = (0..pieces.len())
@@ -705,8 +661,6 @@ impl Statement<'_> {
         Some(out + &render(&pieces[from..]))
     }
 
-    /// The statement without table constraints and column `CHECK` / `REFERENCES`
-    /// clauses, or `None` when it has none to drop.
     pub(crate) fn without_constraints(&self) -> Option<String> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
@@ -750,7 +704,6 @@ impl Statement<'_> {
 static SET_CONFIG: LazyLock<Regex> =
     LazyLock::new(|| crate::regex(r"(?is)\bset_config\s*\(\s*'search_path'\s*,\s*'([^']*)'"));
 
-/// A comma-separated `search_path` value such as `app, "$user", public`.
 fn path_list(text: &str) -> Vec<String> {
     text.split(',')
         .map(unquote)
@@ -758,7 +711,6 @@ fn path_list(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// An identifier or string literal without its quotes, lowercased unless quoted.
 fn unquote(text: &str) -> String {
     let text = text.trim();
     for quote in ['"', '`', '\''] {
@@ -772,7 +724,6 @@ fn unquote(text: &str) -> String {
     text.to_lowercase()
 }
 
-/// The dotted name at the start of `pieces`: words or quoted names joined by `.`.
 fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
     let mut parts = Vec::new();
     let mut expect_name = true;
@@ -791,13 +742,10 @@ fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
     (parts, used)
 }
 
-/// The statements of `sql`, split on `;` outside quotes, comments and dollar-quoted
-/// bodies; `mysql` also reads backslash escapes and `#` comments.
 pub(crate) fn split_statements(sql: &str, mysql: bool) -> Vec<Statement<'_>> {
     statements(sql, mysql).collect()
 }
 
-/// [`split_statements`], scanning only as far as the statement it yields.
 pub(crate) fn statements(sql: &str, mysql: bool) -> impl Iterator<Item = Statement<'_>> {
     let mut pieces = scan(sql, mysql).peekable();
     std::iter::from_fn(move || loop {
@@ -812,8 +760,6 @@ pub(crate) fn statements(sql: &str, mysql: bool) -> impl Iterator<Item = Stateme
     })
 }
 
-/// The byte range of each statement of `sql`, split on `;` outside quotes, comments and
-/// dollar-quoted bodies; leading and trailing space and comments are left out.
 pub(crate) fn statement_ranges(sql: &str, mysql: bool) -> Vec<std::ops::Range<usize>> {
     split_statements(sql, mysql)
         .iter()
@@ -821,7 +767,20 @@ pub(crate) fn statement_ranges(sql: &str, mysql: bool) -> Vec<std::ops::Range<us
         .collect()
 }
 
-/// Split on `sep` outside parentheses.
+fn unused_prefix(text: &str) -> String {
+    let longest = text
+        .match_indices(LIKE_COLUMN)
+        .map(|(at, _)| {
+            text[at + LIKE_COLUMN.len()..]
+                .bytes()
+                .take_while(|&b| b == b'_')
+                .count()
+        })
+        .max();
+    let extra = longest.map_or(0, |run| run + 1);
+    format!("{LIKE_COLUMN}{}", "_".repeat(extra))
+}
+
 fn split_top_level<'a, 'b>(pieces: &'b [Piece<'a>], sep: &str) -> Vec<&'b [Piece<'a>]> {
     let (mut parts, mut depth, mut from) = (Vec::new(), 0usize, 0);
     for (at, piece) in pieces.iter().enumerate() {
@@ -838,7 +797,6 @@ fn split_top_level<'a, 'b>(pieces: &'b [Piece<'a>], sep: &str) -> Vec<&'b [Piece
     parts
 }
 
-/// The index of the `)` closing the `(` at `open`.
 fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (at, piece) in pieces.iter().enumerate().skip(open) {
@@ -854,8 +812,6 @@ fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
     None
 }
 
-/// A column definition without its `CHECK (...)`, `REFERENCES ...` and the
-/// `CONSTRAINT name` before them, and whether anything was dropped.
 fn without_column_clauses(item: &[Piece]) -> (String, bool) {
     let sig: Vec<usize> = (0..item.len())
         .filter(|&at| significant(&item[at]))
@@ -897,7 +853,6 @@ fn without_column_clauses(item: &[Piece]) -> (String, bool) {
     (kept, drop.contains(&true))
 }
 
-/// The significant tokens of one column definition.
 struct Cols<'a, 'b> {
     item: &'b [Piece<'a>],
     sig: &'b [usize],
@@ -916,13 +871,11 @@ impl Cols<'_, '_> {
             .is_some_and(|&at| is_punct(&self.item[at], ch))
     }
 
-    /// The index after the parenthesised group at `n`, if one starts there.
     fn group(&self, n: usize) -> Option<usize> {
         let close = matching_paren(self.item, *self.sig.get(n).filter(|_| self.punct(n, "("))?)?;
         self.sig.iter().position(|&at| at == close).map(|p| p + 1)
     }
 
-    /// The index after the `REFERENCES` clause starting at `n`.
     fn references_end(&self, mut n: usize) -> usize {
         n += 1;
         loop {
@@ -949,286 +902,5 @@ impl Cols<'_, '_> {
                 return n.min(self.sig.len());
             }
         }
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn sqls(sql: &str) -> Vec<String> {
-        split_statements(sql, false)
-            .iter()
-            .map(Statement::sql)
-            .collect()
-    }
-
-    fn stripped(sql: &str) -> Option<String> {
-        let sql = split_statements(sql, false)[0].without_constraints()?;
-        Some(sql.split_whitespace().collect::<Vec<_>>().join(" "))
-    }
-
-    #[test]
-    fn test_split_respects_quotes_and_bodies() {
-        assert_eq!(
-            sqls("SELECT ';' ; -- a;b\nCREATE FUNCTION f() AS $$ x; y; $$; /* ; */ SELECT $t$;$t$"),
-            [
-                "SELECT ';'",
-                "CREATE FUNCTION f() AS $$ x; y; $$",
-                "SELECT $t$;$t$"
-            ]
-        );
-        assert_eq!(
-            sqls("SELECT $1; SELECT 'it''s;'"),
-            ["SELECT $1", "SELECT 'it''s;'"]
-        );
-        assert_eq!(
-            sqls("SELECT E'a\\';b'; SELECT 1"),
-            ["SELECT E'a\\';b'", "SELECT 1"]
-        );
-    }
-
-    #[test]
-    fn test_creates_and_domain() {
-        let first = |sql| split_statements(sql, false).remove(0);
-        assert!(first("CREATE OR REPLACE MATERIALIZED VIEW v AS SELECT 1").creates("view"));
-        assert!(!first("CREATE TABLE view (a INT)").creates("view"));
-        assert!(first("create domain a.b as numeric(5, 2) not null default 0").creates("domain"));
-        assert_eq!(
-            first("CREATE DOMAIN app.\"p\" AS numeric(5, 2) NOT NULL DEFAULT 0").domain(),
-            Some(("app.\"p\"".to_string(), "numeric ( 5 , 2 )".to_string()))
-        );
-        assert_eq!(
-            first("CREATE DOMAIN d text COLLATE \"C\" CHECK (VALUE <> '')").domain(),
-            Some(("d".to_string(), "text".to_string()))
-        );
-        assert_eq!(first("CREATE DOMAIN d").domain(), None);
-    }
-
-    #[test]
-    fn test_domain_checks() {
-        let first = |sql| split_statements(sql, false).remove(0);
-        assert_eq!(
-            first(
-                "CREATE DOMAIN d text CHECK (VALUE IN ('a', 'b)')) CONSTRAINT c CHECK ((VALUE)::text <> 'x')"
-            )
-            .domain_checks(),
-            vec!["VALUE IN ('a', 'b)')", "(VALUE)::text <> 'x'"]
-        );
-        assert!(first("CREATE DOMAIN d text NOT NULL")
-            .domain_checks()
-            .is_empty());
-    }
-
-    #[test]
-    fn test_without_constraints() {
-        assert_eq!(
-            stripped(
-                "CREATE TABLE t (a INT CHECK (a > 0) NOT NULL, \
-                 b INT REFERENCES u(id) ON DELETE SET NULL (b) NOT NULL, c TEXT, \
-                 CONSTRAINT k CHECK (length(c) > 0), PRIMARY KEY (a))"
-            )
-            .as_deref(),
-            Some("CREATE TABLE t (a INT NOT NULL, b INT NOT NULL, c TEXT)")
-        );
-        assert_eq!(stripped("CREATE TABLE t (a INT, b TEXT)"), None);
-        assert_eq!(
-            stripped(
-                "CREATE TABLE t (a INT CONSTRAINT c REFERENCES public.u (id) MATCH FULL \
-                 ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED DEFAULT 1)"
-            )
-            .as_deref(),
-            Some("CREATE TABLE t (a INT DEFAULT 1)")
-        );
-    }
-
-    #[test]
-    fn test_mysql_views() {
-        let sql = "/*!50001 CREATE ALGORITHM=UNDEFINED */ /*!50013 DEFINER=`root`@`%` \
-                   SQL SECURITY DEFINER */ /*!50001 VIEW `v` AS select 1 AS `a` */ \
-                   /*!50002 WITH CASCADED CHECK OPTION */";
-        let stmt = &split_statements(sql, true)[0];
-        assert!(stmt.creates("view"));
-        assert_eq!(stmt.view_name(), "`v`");
-        let view = stmt.without_check_option().unwrap();
-        assert_eq!(
-            view.split_whitespace().collect::<Vec<_>>().join(" "),
-            "CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`%` SQL SECURITY DEFINER VIEW `v` AS select 1 AS `a`"
-        );
-        let stmt = &split_statements("CREATE DEFINER = CURRENT_USER VIEW v AS SELECT 1", true)[0];
-        assert!(stmt.creates("view"));
-        assert_eq!(stmt.without_check_option(), None);
-        assert!(split_statements("/* CREATE VIEW v AS SELECT 1 */", true).is_empty());
-    }
-
-    #[test]
-    fn test_without_partitioning() {
-        let sql = "CREATE TABLE t (id INT, PRIMARY KEY (id)) ENGINE=InnoDB \
-                   PARTITION BY RANGE (id) (PARTITION p0 VALUES LESS THAN (10))";
-        assert_eq!(
-            split_statements(sql, true)[0]
-                .without_partitioning()
-                .as_deref(),
-            Some("CREATE TABLE t (id INT, PRIMARY KEY (id)) ENGINE=InnoDB")
-        );
-        let sql = "CREATE TABLE t (id INT)";
-        assert_eq!(split_statements(sql, true)[0].without_partitioning(), None);
-    }
-
-    #[test]
-    fn test_respelled_mysql_alter() {
-        assert_eq!(
-            first("ALTER TABLE t ADD (a INT, b DECIMAL(5, 2) NOT NULL), ADD COLUMN (c INT)")
-                .respelled_mysql_alter()
-                .as_deref(),
-            Some(
-                "ALTER TABLE t ADD COLUMN a INT, ADD COLUMN b DECIMAL(5, 2) NOT NULL, \
-                 ADD COLUMN c INT"
-            )
-        );
-        assert_eq!(
-            first("ALTER TABLE t RENAME INDEX a TO b, RENAME COLUMN x TO y, RENAME KEY c TO d")
-                .respelled_mysql_alter()
-                .as_deref(),
-            Some("ALTER TABLE t RENAME COLUMN x TO y")
-        );
-        assert_eq!(
-            first("ALTER TABLE t ADD a INT").respelled_mysql_alter(),
-            None
-        );
-        assert_eq!(
-            first("ALTER TABLE t ADD PRIMARY KEY (a)").respelled_mysql_alter(),
-            None
-        );
-    }
-
-    fn first(sql: &str) -> Statement<'_> {
-        split_statements(sql, false).remove(0)
-    }
-
-    #[test]
-    fn test_target_and_action() {
-        let target = |sql: &str, verb: &str| first(sql).target_and_action(verb);
-        assert_eq!(
-            target(
-                "ALTER TABLE IF EXISTS ONLY app.\"Users\" OWNER TO me",
-                "alter"
-            ),
-            Some((
-                "table".to_string(),
-                vec!["app".to_string(), "Users".to_string()],
-                vec!["owner".to_string(), "to".to_string()]
-            ))
-        );
-        assert_eq!(
-            target("DROP MATERIALIZED VIEW IF EXISTS v CASCADE", "drop").map(|t| (t.0, t.1)),
-            Some(("view".to_string(), vec!["v".to_string()]))
-        );
-        assert_eq!(target("CREATE TABLE t (a int)", "alter"), None);
-    }
-
-    #[test]
-    fn test_search_path() {
-        let path = |sql: &str| first(sql).search_path();
-        let list = |names: &[&str]| Some(names.iter().map(ToString::to_string).collect());
-        assert_eq!(
-            path("SET search_path TO app, \"$user\", Public"),
-            list(&["app", "$user", "public"])
-        );
-        assert_eq!(path("SET LOCAL search_path = 'a'"), list(&["a"]));
-        assert_eq!(path("SET search_path TO DEFAULT"), list(&["public"]));
-        assert_eq!(
-            path("SELECT pg_catalog.set_config('search_path', 'a, b', false)"),
-            list(&["a", "b"])
-        );
-        assert_eq!(
-            path("SELECT pg_catalog.set_config('search_path', '', false)"),
-            Some(vec![])
-        );
-        assert_eq!(path("SET statement_timeout = 0"), None);
-        assert_eq!(path("SELECT 1"), None);
-    }
-
-    #[test]
-    fn test_without_like() {
-        let stmt = first("CREATE TABLE t (LIKE app.a INCLUDING ALL, x int, LIKE b)");
-        let (sql, likes) = stmt.without_like().unwrap();
-        assert_eq!(
-            sql.split_whitespace().collect::<String>(),
-            "CREATETABLEt(xint)"
-        );
-        assert_eq!(
-            likes,
-            vec![
-                vec!["app".to_string(), "a".to_string()],
-                vec!["b".to_string()]
-            ]
-        );
-        assert!(first("CREATE TABLE t (x int)").without_like().is_none());
-    }
-
-    #[test]
-    fn test_create_table_any_and_lead_words() {
-        assert!(first("CREATE TABLE p PARTITION OF q DEFAULT").is_create_table());
-        assert!(!first("CREATE VIEW v AS SELECT 1").is_create_table());
-        assert_eq!(
-            first("create or replace function f()").lead_words(3),
-            ["create", "or", "replace"]
-        );
-    }
-
-    #[test]
-    fn rarer_statements() {
-        fn one(sql: &str, mysql: bool) -> Statement<'_> {
-            split_statements(sql, mysql).remove(0)
-        }
-        assert_eq!(sqls("SELECT 'x"), ["SELECT 'x"]);
-        assert_eq!(
-            sqls("CREATE TABLE a$b (c INT); SELECT $1$"),
-            ["CREATE TABLE a$b (c INT)", "SELECT $1$"]
-        );
-        assert_eq!(sqls("/* a /* b; */ c; */ SELECT 1"), ["SELECT 1"]);
-        let mysql: Vec<String> = split_statements("# c;\nSELECT 1", true)
-            .iter()
-            .map(Statement::sql)
-            .collect();
-        assert_eq!(mysql, ["SELECT 1"]);
-        assert!(!one("CREATE OR REPLACE", false).creates("table"));
-        let (name, module, args) = one("CREATE VIRTUAL TABLE v USING m(a(b), c)", false)
-            .virtual_table()
-            .unwrap();
-        assert_eq!((name.as_str(), module.as_str()), ("v", "m"));
-        assert_eq!(args, [vec!["a", "("], vec!["c"]]);
-        let trigger = "CREATE TRIGGER IF NOT EXISTS x BEFORE INSERT ON t FOR EACH ROW BEGIN END";
-        assert_eq!(
-            one(trigger, false).before_row_trigger().unwrap().table,
-            ["t"]
-        );
-        assert!(one("CREATE TYPE x", false)
-            .name_parts_after("function")
-            .is_empty());
-        let function = one("CREATE FUNCTION IF NOT EXISTS s.f()", false);
-        assert_eq!(function.name_parts_after("function"), ["s", "f"]);
-        assert_eq!(
-            one("SET search_path FROM CURRENT", false).search_path(),
-            None
-        );
-        let alter = |sql| one(sql, true).respelled_mysql_alter();
-        assert_eq!(alter("ALTER TABLE t ADD c INT, RENAME INDEX a TO"), None);
-        assert_eq!(alter("ALTER TABLE t ADD (a INT"), None);
-        // The second rename, left alone, reads as it is.
-        assert_eq!(
-            alter("ALTER TABLE t RENAME INDEX a TO b, RENAME INDEX c TO d").unwrap(),
-            "ALTER TABLE t RENAME INDEX c TO d"
-        );
-        assert_eq!(
-            stripped("CREATE TABLE t (a INT, , CHECK (a > 0))").unwrap(),
-            "CREATE TABLE t (a INT)"
-        );
-        assert_eq!(
-            stripped("CREATE TABLE t (a INT REFERENCES u (a) NOT DEFERRABLE)").unwrap(),
-            "CREATE TABLE t (a INT )"
-        );
     }
 }

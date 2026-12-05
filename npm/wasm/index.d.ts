@@ -8,38 +8,90 @@ type Source = {
   schema?: string;
   /** `postgres` (default), `mysql`, `sqlite`, or another sqlparser-rs dialect. */
   dialect?: string;
-  /** The text of a `sqlty.toml`: `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules` and `types` apply. */
+  /** The text of a `sqlty.toml`: `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` apply. */
   config?: string;
   /** A table `config` or `project` answered, in place of `config`. */
   settings?: Settings;
-  /** With `file`, the directory `settings` came from: routes `file` to its database and overrides. */
-  base?: string;
-  file?: string;
+  /** The URI of the source in Language Server Protocol answers; `untitled:source` by default. */
+  uri?: string;
 };
 
 export type AnalyzeRequest = Source & { op: "analyze" };
 export type FormatRequest = Source & { op: "format" };
-/** `offset` counts UTF-16 code units, as JavaScript strings do. */
-export type CompleteRequest = Source & { op: "complete"; offset: number };
-export type HoverRequest = Source & { op: "hover"; offset: number };
+/**
+ * `offset` counts UTF-16 code units, as JavaScript strings do. With `sql`, a host that finds
+ * the query itself sends it bare: `offset` and the answer's positions are into `sql`.
+ */
+type Cursor = (Source | (Omit<Source, "source"> & { sql: string })) & { offset: number };
+export type CompleteRequest = Cursor & { op: "complete" };
+export type HoverRequest = Cursor & { op: "hover" };
+export type SignatureRequest = Cursor & { op: "signature" };
+/** Each of `schema_files` is the URI of a file read into `schema` and the UTF-16 offset it starts at; `untitled:schema.sql` by default. */
+export type DefinitionRequest = Cursor & { op: "definition"; schema_files?: [string, number][] };
+export type TokensRequest = Source & { op: "tokens" };
+/** Turns `diagnostics` that `analyze`, `query` or a host reported into Language Server Protocol ones of `source`. */
+export type DiagnosticsRequest = Pick<Source, "source" | "uri"> & {
+  op: "diagnostics";
+  diagnostics: (Omit<Diagnostic, "line"> & { related?: Related[] })[];
+};
+export type LegendRequest = { op: "legend" };
 /** The diagnostics `source` gets against `schema` but not against `before`, as `sqlty breaking` reports. */
 export type BreakingRequest = Source & { op: "breaking"; before: string };
+/**
+ * Types one bare SQL query, for a host in any language: `schema` once with a `schema_key`,
+ * then the key alone until the answer is `{ need: "schema" }`. A cached key keeps its schema,
+ * so a new schema text needs a new key. With `typescript`, each column and parameter gets
+ * the TypeScript type `driver` (the dialect's by default) gives its value, `types` (by
+ * `table.column` or SQL type) first. A `driver` of another dialect is an `error`.
+ */
+export type QueryRequest = Omit<Source, "source"> & {
+  op: "query";
+  sql: string;
+  schema_key?: string;
+  typescript?: { driver?: "pg" | "postgres" | "mysql2" | "better-sqlite3"; types?: Record<string, string> };
+  /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
+  values?: ({ text: string } | { null: true })[][];
+};
+/** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
+export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
 /** Validates the sqlty table of the file `path` holding `source`. */
 export type ConfigRequest = { op: "config"; source: string; path: string; required?: boolean };
-/** Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file). */
+/**
+ * Finds the configuration of the directory `path` as `sqlty check` does, reading `files` (`null`: no such file);
+ * with `file`, the table that file reads, its database and overrides applied.
+ */
 export type ProjectRequest = {
   op: "project";
   path: string;
   files: Record<string, string | null>;
+  file?: string;
+};
+/**
+ * Expands the `schema` `entries` of a table, relative to the directory `path`, as `sqlty check` does,
+ * listing directories from `listings` (each entry `[name, isDirectory]`; `null`: no such directory).
+ */
+export type SchemaRequest = {
+  op: "schema";
+  path: string;
+  entries: string[];
+  listings: Record<string, [string, boolean][] | null>;
 };
 export type Request =
   | AnalyzeRequest
   | FormatRequest
   | CompleteRequest
   | HoverRequest
+  | SignatureRequest
+  | DefinitionRequest
+  | TokensRequest
+  | DiagnosticsRequest
+  | LegendRequest
   | BreakingRequest
+  | QueryRequest
+  | SeveritiesRequest
   | ConfigRequest
-  | ProjectRequest;
+  | ProjectRequest
+  | SchemaRequest;
 
 export type Failure = { error: string };
 
@@ -55,7 +107,11 @@ export type Diagnostic = {
   end: number;
   /** The edits of its quick fix, if any. */
   fix: Edit[];
+  /** Other places it is about. */
+  related?: Related[];
 };
+
+export type Related = { start: number; end: number; message: string };
 
 export type Rule = { id: string; reference: string; reasoning: string };
 
@@ -83,28 +139,37 @@ export type Query = {
 export type Analysis = {
   diagnostics: Diagnostic[];
   queries: Query[];
-  /** SQL tokens to color: start, end and `keyword`, `string`, `number`, `comment`, `operator` or `parameter`. */
-  highlights: [number, number, string][];
   /** What `sqlty rewrite`, `sqlty strip` and `sqlty check --fix` make of the source. */
   rewritten: string;
   stripped: string;
   fixed: string;
 };
 
-export type Completions = {
-  start: number;
-  end: number;
-  items: {
-    label: string;
-    kind: "table" | "view" | "cte" | "column" | "join";
-    detail: string;
-    sql_type: string | null;
-    nullable: boolean | null;
-  }[];
+/** The shape of the JSON a query builds, such as `json_build_object('id', id)`: `any` when unknown. */
+export type JsonShape =
+  | "any"
+  | "null"
+  | "boolean"
+  | "number"
+  | "string"
+  | { strings: string[] }
+  | { integers: number[] }
+  | { array: JsonValue }
+  | { map: JsonValue }
+  | { object: { name: string; value: JsonValue; optional: boolean }[] };
+export type JsonValue = { shape: JsonShape; nullable: boolean };
+
+/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
+export type QueryAnswer = {
+  returns_rows: boolean;
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
+  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
+  /** A `param-type-mismatch` names the placeholder of the value as `param`. */
+  diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
 };
 
-/** Markdown about the word at `offset`. */
-export type Hover = { start: number; end: number; contents: string };
+export type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";
+import type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";
 
 export type ProjectAnswer =
   | { config: Settings; file: string }
@@ -112,25 +177,44 @@ export type ProjectAnswer =
   | { warning: string }
   | null;
 
+export type SchemaAnswer = { files: string[] } | { need: string };
+
 export type Answer =
   | Analysis
   | { formatted: string }
-  | Completions
+  | CompletionList
   | Hover
+  | SignatureHelp
+  | Location
+  | SemanticTokens
+  | SemanticTokensLegend
+  | { diagnostics: LspDiagnostic[]; actions: (CodeAction | null)[] }
   | { diagnostics: Diagnostic[] }
+  | QueryAnswer
+  | { severities: Record<string, "error" | "warn" | "ignore"> }
+  | { need: "schema" }
   | { config: Settings }
   | ProjectAnswer
+  | SchemaAnswer
   | null;
 
 /** Answers a request synchronously. */
 export interface Engine {
   (request: AnalyzeRequest): Analysis | Failure;
   (request: FormatRequest): { formatted: string } | Failure;
-  (request: CompleteRequest): Completions | null | Failure;
+  (request: CompleteRequest): CompletionList | null | Failure;
   (request: HoverRequest): Hover | null | Failure;
+  (request: SignatureRequest): SignatureHelp | null | Failure;
+  (request: DefinitionRequest): Location | null | Failure;
+  (request: TokensRequest): SemanticTokens | Failure;
+  (request: DiagnosticsRequest): { diagnostics: LspDiagnostic[]; actions: (CodeAction | null)[] } | Failure;
+  (request: LegendRequest): SemanticTokensLegend;
   (request: BreakingRequest): { diagnostics: Diagnostic[] } | Failure;
+  (request: QueryRequest): QueryAnswer | { need: "schema" } | Failure;
+  (request: SeveritiesRequest): { severities: Record<string, "error" | "warn" | "ignore"> } | Failure;
   (request: ConfigRequest): { config: Settings } | null | Failure;
   (request: ProjectRequest): ProjectAnswer | Failure;
+  (request: SchemaRequest): SchemaAnswer;
   (request: Request): Answer | Failure;
 }
 

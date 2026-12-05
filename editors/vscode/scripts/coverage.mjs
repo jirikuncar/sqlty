@@ -1,6 +1,3 @@
-// The lines of src/ that the test runs execute, against a floor in percent:
-// `node scripts/coverage.mjs FLOOR DIR...`, a NODE_V8_COVERAGE directory per run. Each run
-// is mapped to src/ on its own, then the runs are merged line by line.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
@@ -18,7 +15,6 @@ for (const directory of directories) {
     reporter: ["json"],
     reportsDirectory: output,
     src: [resolve("src")],
-    // The default leaves out test bundles, which run src/ too.
     exclude: ["**/.vscode-test/**"],
     excludeNodeModules: true,
     mergeAsync: true,

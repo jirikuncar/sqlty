@@ -1,36 +1,64 @@
-//! One parse and one analysis of each query of a module, shared by the checks that ask.
-
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use sqlty_sql::analyzer::SchemaData;
-use sqlty_sql::analyzer::{analyze_params, parse, route, row_type, Column, Param, Parsed};
+use sqlty_sql::analyzer::{
+    analyze_params, param_conflicts, parse, route, row_type, Column, Nullability, Param, Parsed,
+};
 use sqlty_sql::diagnostics::NameDiagnostic;
+use sqlty_sql::json::{JsonShape, JsonValue};
+use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
+use crate::scopes::Key;
 
-/// What the checks ask of one query.
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
-    /// The result columns; `None` when the query returns no rows or does not parse.
     pub(crate) columns: Option<Vec<Column>>,
-    /// Why columns are untyped.
     pub(crate) diagnostics: Vec<NameDiagnostic>,
     pub(crate) row_type: Option<String>,
+    param_nulls: bool,
 }
 
-/// What is known of one query: its analysis and its parameters, each found on first ask.
+impl Analysis {
+    fn never_null(&self) -> bool {
+        self.columns.as_ref().is_some_and(|columns| {
+            columns.iter().all(|column| {
+                column.nullability == Nullability::NonNull
+                    && column.json.as_ref().is_none_or(never_null)
+            })
+        })
+    }
+}
+
+fn never_null(shape: &JsonShape) -> bool {
+    let value = |value: &JsonValue| !value.nullable && never_null(&value.shape);
+    match shape {
+        JsonShape::Array(item) | JsonShape::Map(item) => value(item),
+        JsonShape::Object(fields) => fields.iter().all(|field| value(&field.value)),
+        JsonShape::Any
+        | JsonShape::Never
+        | JsonShape::Null
+        | JsonShape::Boolean
+        | JsonShape::Integer
+        | JsonShape::Number
+        | JsonShape::String
+        | JsonShape::Strings(_)
+        | JsonShape::Integers(_) => true,
+    }
+}
+
 #[derive(Default)]
 struct Slot {
     analysis: Option<Rc<Analysis>>,
     params: Option<Option<Vec<Param>>>,
 }
 
-/// The analyses of a module's queries, by their text.
 pub(crate) struct Analyses<'a> {
     options: &'a Options<'a>,
     known: RefCell<HashMap<String, Slot>>,
+    unbound: RefCell<HashMap<String, String>>,
 }
 
 #[cfg(test)]
@@ -44,6 +72,7 @@ impl<'a> Analyses<'a> {
         Self {
             options,
             known: RefCell::default(),
+            unbound: RefCell::default(),
         }
     }
 
@@ -60,23 +89,56 @@ impl<'a> Analyses<'a> {
         ANALYZED.with(|count| count.set(count.get() + 1));
         let (dialect, schema) = self.routed(query);
         let parsed = Rc::new(self.parse(query, dialect));
-        let (columns, diagnostics) = parsed.analyze_with_diagnostics(schema);
+        let (columns, mut diagnostics, param_nulls) = parsed.analyze_with_param_nulls(schema);
+        let params = parsed
+            .repeats_param(query)
+            .then(|| parsed.params(query, schema));
+        if let Some(Some(params)) = &params {
+            diagnostics.extend(param_conflicts(params));
+        }
         let analysis = Rc::new(Analysis {
             row_type: columns.as_deref().and_then(row_type),
             parsed,
             columns,
             diagnostics,
+            param_nulls,
         });
-        self.known
-            .borrow_mut()
-            .entry(query.to_string())
-            .or_default()
-            .analysis = Some(Rc::clone(&analysis));
+        let mut known = self.known.borrow_mut();
+        let slot = known.entry(query.to_string()).or_default();
+        slot.analysis = Some(Rc::clone(&analysis));
+        slot.params = params.or(slot.params.take());
         analysis
     }
 
-    /// The parameters of `query`, found once: the tree of an analyzed query is reused, any
-    /// other is dropped after use.
+    pub(crate) fn bind(
+        &self,
+        query: Option<&str>,
+        params: Option<&[crate::scopes::Param]>,
+    ) -> Option<String> {
+        let bound = bind(query, params, self.options.dialect.name())?;
+        if let Some(query) = query.filter(|query| *query != bound) {
+            let mut unbound = self.unbound.borrow_mut();
+            let origin = unbound.get(query).map_or(query, String::as_str).to_string();
+            unbound.insert(bound.clone(), origin);
+        }
+        Some(bound)
+    }
+
+    pub(crate) fn of_bound(&self, query: &str) -> Rc<Analysis> {
+        let unbound = self.unbound.borrow().get(query).cloned();
+        if let Some(analysis) = unbound
+            .map(|unbound| self.of(&unbound))
+            .filter(|analysis| !analysis.param_nulls || analysis.never_null())
+        {
+            debug_assert_eq!(
+                format!("{:?}", analysis.columns),
+                format!("{:?}", self.of(query).columns)
+            );
+            return analysis;
+        }
+        self.of(query)
+    }
+
     pub(crate) fn params(&self, query: &str) -> Option<Vec<Param>> {
         let analyzed = {
             let known = self.known.borrow();
@@ -107,4 +169,44 @@ impl<'a> Analyses<'a> {
         PARSED.with(|count| count.set(count.get() + 1));
         parse(query, dialect)
     }
+}
+
+fn bind(
+    query: Option<&str>,
+    params: Option<&[crate::scopes::Param]>,
+    dialect: &str,
+) -> Option<String> {
+    let query = query?;
+    let non_null: HashSet<&Key> = params
+        .unwrap_or_default()
+        .iter()
+        .filter(|param| param.kind.as_deref().is_some_and(|kind| kind != "None"))
+        .map(|param| &param.key)
+        .collect();
+    if non_null.is_empty() {
+        return Some(query.to_string());
+    }
+    let dialect = dialect.to_lowercase();
+    let marker = if dialect == "postgres" || dialect == "postgresql" {
+        "$0"
+    } else {
+        "?0"
+    };
+    let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
+    for range in percent_placeholders(query) {
+        let key = match query[range.clone()].strip_prefix("%(") {
+            Some(named) => Key::Name(named[..named.len() - 2].to_string()),
+            None => {
+                position += 1;
+                Key::Index(position)
+            }
+        };
+        if non_null.contains(&key) {
+            bound.push_str(&query[last..range.start]);
+            bound.push_str(marker);
+            last = range.end;
+        }
+    }
+    bound.push_str(&query[last..]);
+    Some(bound)
 }
