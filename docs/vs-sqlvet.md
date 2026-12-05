@@ -27,7 +27,7 @@ parameter types, nullability and call arguments, as a `go vet` analyzer.
 | Row and argument types | No (a TODO in its README) | Yes |
 | Schema | One DDL file | DDL files, directories, migrations |
 | Dialects | PostgreSQL syntax | PostgreSQL |
-| Rules | About 5 | Over 70 |
+| Rules | About 5 | Over 80 |
 
 ## Where SQLTy is stronger
 

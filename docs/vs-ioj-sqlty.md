@@ -26,7 +26,7 @@ reads your schema files and never connects to a database.
 | Approach | Generates Go functions from `.sql` files | Checks inline SQL and `.sql` query files against your types |
 | Needs a database | Yes: `dbUrl`, `PREPARE` | No |
 | Nullability | From the source column only: a LEFT JOIN column came out as `string`, and the run failed with "cannot scan NULL" | Inferred through joins and expressions |
-| Lint rules | None | Over 70 |
+| Lint rules | None | Over 80 |
 | Extras | Watch mode, cursors, bulk inserts, `:ids...` lists | Breaking-change and migration checks, language server |
 
 ## Where SQLTy is stronger

@@ -28,7 +28,7 @@ structs in `go vet`, from the schema files, with no generated code.
 | Dynamic queries | Builder, and mods on generated queries | Not checked |
 | Nullability overrides | `name:type:nullable` annotations | Inferred, no overrides |
 | Cursor, nested rows | `Cursor`, nested to-one/to-many by column prefix | `Each`; embedded structs only |
-| Lint rules | None | Over 70 |
+| Lint rules | None | Over 80 |
 
 ## Where SQLTy is stronger
 

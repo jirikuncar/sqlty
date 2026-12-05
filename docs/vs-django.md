@@ -23,7 +23,7 @@ SQLite, and the report is regenerated weekly.
 |---|---|---|
 | You write | Model querysets | SQL strings |
 | Types | Model fields; querysets are typed through django-stubs | Inferred from `CREATE TABLE` and casts |
-| Raw SQL (`cursor.execute`, `raw()`) | Unchecked, untyped tuples | Checked and typed |
+| Raw SQL (`cursor.execute`, `raw()`) | Unchecked, untyped tuples | Checked; `cursor.execute` rows typed |
 | Schema | Generated from models by migrations | Read from a schema dump |
 | Parameters | `%s` on every backend | Typed from where they sit; Django's `cursor.execute` calls aren't checked yet |
 
