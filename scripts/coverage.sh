@@ -66,28 +66,24 @@ python_package() {
   )
 }
 
-package_name() {
-  sed -n 's/^name = "\(.*\)"/\1/p;T;q' "rust/crates/$1/Cargo.toml"
-}
-
-selected=()
-for package; do
-  [[ $package == python ]] || selected+=(-p "$(package_name "$package")")
-done
+workspace=(--workspace --exclude sqlty-ext)
 
 crate() {
-  [[ -z ${COVERAGE_BUILD_ONLY:-} ]] || return 0
   local package select
-  package=$(package_name "$1")
-  select=(-p "$package")
-  if [[ $runner == nextest ]]; then select=("${selected[@]}" -E "package($package)"); fi
+  package=$(sed -n 's/^name = "\(.*\)"/\1/p;T;q' "rust/crates/$1/Cargo.toml")
+  select=(-p "$package" "${build_only[@]}")
+  if [[ $runner == nextest ]]; then
+    [[ -z ${COVERAGE_BUILD_ONLY:-} ]] || return 0
+    select=("${workspace[@]}" -E "package($package)")
+  fi
   (cd rust && cargo llvm-cov clean --profraw-only && cargo llvm-cov $runner --no-report "${select[@]}")
+  [[ -z ${COVERAGE_BUILD_ONLY:-} ]] || return 0
   report "$1"
   gate "$1"
 }
 
-if [[ -n ${COVERAGE_BUILD_ONLY:-} && ${#selected[@]} -gt 0 ]]; then
-  (cd rust && cargo llvm-cov $runner --no-report "${selected[@]}" "${build_only[@]}")
+if [[ -n ${COVERAGE_BUILD_ONLY:-} && $runner == nextest ]]; then
+  (cd rust && cargo llvm-cov nextest --no-report "${workspace[@]}" "${build_only[@]}")
 fi
 
 for package; do
