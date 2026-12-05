@@ -117,6 +117,13 @@ pub struct CheckArgs {
     /// Apply the fixable rules (see `sqlty rule`), write the files, then report what remains
     #[arg(long)]
     pub fix: bool,
+    /// Add a sqlty: ignore[rule] comment for every diagnostic, then report what remains
+    ///
+    /// A comment goes on the line each diagnostic is reported on, merged into its
+    /// sqlty: ignore[...] comment; a line inside a multi-line string or ended by a
+    /// backslash takes none and stays reported
+    #[arg(long, conflicts_with_all = ["fix", "show_files", "show_settings"])]
+    pub add_ignore: bool,
     /// Exit 0 even when an error-severity diagnostic is reported
     #[arg(long)]
     pub exit_zero: bool,

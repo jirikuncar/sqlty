@@ -16,6 +16,7 @@ pub mod server;
 
 pub use host::{Host, EXIT_ERROR, EXIT_FOUND};
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -735,6 +736,55 @@ fn push_reports(reports: &mut Vec<Report>, path: &Path, found: Vec<Diagnostic>, 
     );
 }
 
+fn add_ignores(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    severities: Vec<(String, String)>,
+) -> Result<(), String> {
+    let mut workspace = open_workspace(host, common, severities, None, true)?;
+    let files = workspace.files().to_vec();
+    let query_files = workspace.query_files()?;
+    let mut reports = module_reports(&mut workspace, &files)?;
+    query_file_reports(host, &mut workspace, &query_files, &mut reports, false)?;
+    for (path, found, text) in workspace.schema_diagnostics()? {
+        push_reports(&mut reports, &path, found, &text);
+    }
+    let mut by_file: BTreeMap<&Path, (&str, BTreeMap<usize, BTreeSet<&str>>)> = BTreeMap::new();
+    for (path, diag, text) in &reports {
+        if matches!(diag.rule, Rule::InternalError | Rule::UnusedIgnore) {
+            continue;
+        }
+        let (_, lines) = by_file.entry(path).or_insert((text, BTreeMap::new()));
+        lines.entry(diag.line).or_default().insert(diag.rule.name());
+    }
+    let (mut added, mut changed) = (0, 0);
+    for (path, (text, lines)) in by_file {
+        let sql = path.extension().is_some_and(|extension| extension == "sql");
+        let text = text.replace("\r\n", "\n");
+        let (written, skipped) = sqlty_python::suppress::add_ignores(&text, &lines, sql);
+        for line in &skipped {
+            host.warn(&format!(
+                "{}:{line}: no ignore comment fits here (the line ends inside a string or \
+                 continues); not suppressed",
+                path.display()
+            ));
+        }
+        if written != text {
+            write_source(host, path, &written)?;
+            added += lines.len() - skipped.len();
+            changed += 1;
+        }
+    }
+    let summary = format!("Added {added} ignore comment(s) in {changed} file(s)\n");
+    match (common.quiet, args.output_format.for_reader()) {
+        (true, _) => {}
+        (false, true) => host.out(&summary),
+        (false, false) => host.err(&summary),
+    }
+    Ok(())
+}
+
 fn reject_conflicting_exit_flags(args: &CheckArgs) -> Result<(), String> {
     if args.error_on_warning && (args.exit_zero || args.exit_zero_on_warning) {
         let other = if args.exit_zero {
@@ -929,6 +979,9 @@ fn check(
     severities: Vec<(String, String)>,
 ) -> Result<i32, String> {
     reject_conflicting_exit_flags(args)?;
+    if args.add_ignore {
+        add_ignores(host, common, args, severities.clone())?;
+    }
     let mut workspace = open_workspace(host, common, severities, None, true)?;
     report_unreadable(host, &workspace);
     let query_files = workspace.query_files()?;
