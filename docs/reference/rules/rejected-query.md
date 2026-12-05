@@ -19,8 +19,10 @@ comparison, `IN`, `BETWEEN` or arithmetic operator with no operator for its oper
 a string literal that is not valid input for the type it is compared with or written to, a
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EXTRACT`
-in SQLite, and in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
-whose expressions do not lead the `ORDER BY`.
+in SQLite, in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
+whose expressions do not lead the `ORDER BY`, and in PostgreSQL, MySQL and SQLite a
+subquery whose number of columns its place does not take: one for a scalar subquery, the
+left side's for `IN`, `= ANY` and a row.
 
 ```toml
 [tool.sqlty]
@@ -103,7 +105,7 @@ and times, booleans and intervals. Operators are judged in the `postgres` dialec
 numbers, strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a
 time, an interval or JSON is not judged, nor is a string literal in an `IN` list that also
 holds other values. MySQL and SQLite convert
-operands, so they report nothing. `SELECT *` with no `FROM` is judged in the
+operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`.
