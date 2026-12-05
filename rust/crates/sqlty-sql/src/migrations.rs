@@ -1658,17 +1658,32 @@ impl Model {
             }
             AlterTableOperation::AlterColumn {
                 column_name,
-                op: AlterColumnOperation::SetDataType { data_type, .. },
+                op:
+                    AlterColumnOperation::SetDataType {
+                        data_type, using, ..
+                    },
             } => {
+                let column = name(column_name);
                 let old = self
                     .types
                     .get(table)
-                    .and_then(|columns| columns.get(&name(column_name)));
-                if !old.is_some_and(|old| keeps_storage(old, data_type)) {
+                    .and_then(|columns| columns.get(&column));
+                let typed = old.is_some_and(|old| keeps_storage(old, data_type));
+                let kept = old.is_some_and(|old| {
+                    using.as_ref().map_or(typed, |using| {
+                        keeps_value(using, &column, old)
+                            .is_some_and(|ty| keeps_storage(ty, data_type))
+                    })
+                });
+                if !kept {
+                    let change = match using {
+                        Some(using) if typed => format!("`USING {using}` on `{column_name}`"),
+                        _ => format!("changing `{column_name}` to {data_type}"),
+                    };
                     report(
                         Rule::TableRewrite,
                         format!(
-                            "changing `{column_name}` to {data_type} rewrites `{written}` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
+                            "{change} rewrites `{written}` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
                         ),
                     );
                 }
@@ -1966,6 +1981,23 @@ fn keeps_storage(old: &DataType, new: &DataType) -> bool {
         }
         (Some(Storage::Cidr), Some(Storage::Inet)) => true,
         _ => false,
+    }
+}
+
+fn keeps_value<'a>(expr: &'a Expr, column: &str, old: &'a DataType) -> Option<&'a DataType> {
+    match expr {
+        Expr::Nested(inner) => keeps_value(inner, column, old),
+        Expr::Identifier(ident) => (name(ident) == column).then_some(old),
+        Expr::CompoundIdentifier(idents) => idents
+            .last()
+            .filter(|ident| name(ident) == column)
+            .map(|_| old),
+        Expr::Cast {
+            expr, data_type, ..
+        } => keeps_value(expr, column, old)
+            .filter(|ty| keeps_storage(ty, data_type))
+            .map(|_| data_type),
+        _ => None,
     }
 }
 

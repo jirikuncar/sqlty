@@ -16,13 +16,14 @@ Default severity: **warn**
 Reports a new statement that rewrites a table that already has rows:
 `ADD COLUMN` with a volatile default (`gen_random_uuid()`, `random()`,
 `clock_timestamp()`, `nextval()`...), a `serial` type, an identity column or a
-stored generated column; `ALTER COLUMN ... TYPE` to a type that needs a rewrite;
+stored generated column; `ALTER COLUMN ... TYPE` to a type that needs a rewrite,
+or with a `USING` expression that computes a new value;
 `SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE`; `VACUUM FULL` and `CLUSTER`.
 
 `against.sql`:
 
 ```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(100), score NUMERIC(5, 2));
+CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(100), score NUMERIC(5, 2), n INTEGER);
 ```
 
 ```sql migration
@@ -46,6 +47,29 @@ SET lock_timeout = '2s';
 ALTER TABLE users ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE users ALTER COLUMN email TYPE TEXT;
 ALTER TABLE users ALTER COLUMN score TYPE NUMERIC(9, 2);
+```
+
+A `USING` expression that computes a new value rewrites the table even when the
+type stays, while one that only reads the column, bare, parenthesised or cast to
+the new type, is judged by the type change alone:
+
+```sql migration
+SET lock_timeout = '2s';
+-- error: [table-rewrite] "`USING n + 1` on `n` rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock"
+ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING n + 1;
+-- error: [table-rewrite] "`USING upper(email)` on `email` rewrites `users`"
+ALTER TABLE users ALTER COLUMN email TYPE VARCHAR(200) USING upper(email);
+-- error: [table-rewrite] "`USING id` on `n` rewrites `users`"
+ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING id;
+```
+
+```sql migration
+SET lock_timeout = '2s';
+-- error:
+ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING n;
+ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING (n);
+ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING n::INTEGER;
+ALTER TABLE users ALTER COLUMN email TYPE TEXT USING email::TEXT;
 ```
 
 ## Why is this bad?
