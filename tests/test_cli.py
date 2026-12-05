@@ -1868,6 +1868,21 @@ def test_check_show_settings_names_the_python_version(tmp_path, monkeypatch, cap
     assert version("--python-version", "3.15") == 'python-version = "3.15"  # --python-version'
 
 
+def test_check_add_ignore_suppresses_the_diagnostics(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);")
+    (tmp_path / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert _run(["check", "--add-ignore", "q.py"], capsys)[:2] == (
+        0,
+        "Added 1 ignore comment(s) in 1 file(s)\n",
+    )
+    assert (tmp_path / "q.py").read_text() == (
+        'q = "--sql\\nSELECT nope FROM users"  # sqlty: ignore[unknown-column]\n'
+    )
+
+
 def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "error"\n'

@@ -141,6 +141,15 @@ q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-ty
 Enable [`unused-ignore`](rules/unused-ignore.md) to report comments that suppress
 nothing, so accepted cases do not outlive their reason.
 
+To adopt sqlty on an existing codebase, `sqlty check --add-ignore` writes the comment for
+every diagnostic it reports, merged into a line's `# sqlty: ignore[...]` (and `-- sqlty:
+ignore[...]` in `.sql` files), so the next `sqlty check` passes and only new problems
+show up. A line that ends inside a string, such as the first line of a triple-quoted
+query, or with a `\` continuation, a line inside a SQL string or comment, and a line whose
+comment is a `# type:` comment take none, and their diagnostics stay reported. It edits
+schema and migration files too: a tool that checksums applied migrations (Flyway, for
+one) sees them change, so commit those edits with care or check the migrations apart.
+
 ## Rule groups
 
 - **Row type** rules compare a [row type](../guide/row-types.md) (`TypedDict`,
