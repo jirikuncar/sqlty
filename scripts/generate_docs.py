@@ -61,6 +61,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types",
     ),
+    "python-version": KeyDoc(
+        '`"3.10"` to `"3.15"`',
+        "lower bound of `requires-python`, else the environment's",
+        "`rewrite`, `check`",
+        "Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15",
+    ),
     "schema": KeyDoc(
         "string or list of strings",
         "none",

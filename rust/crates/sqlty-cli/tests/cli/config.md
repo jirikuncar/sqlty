@@ -40,8 +40,38 @@ $ sqlty check -c 'rules.unknown-column = "loud"' q.py
 ? 2
 sqlty: error: --config: invalid severity 'loud' for rule 'unknown-column' in [tool.sqlty.rules]; expected one of: error, warn, ignore
 
+$ sqlty check --show-settings q.py
+...
+python-version = "3.14"  # requires-python
+...
+
+$ sqlty check --show-settings --python-version 3.10 q.py
+...
+python-version = "3.10"  # --python-version
+...
+
+$ sqlty check --show-settings -c 'python-version = "3.15"' q.py
+...
+python-version = "3.15"  # --config
+...
+closed-params = true
+...
+
+$ sqlty check --python-version 3.9 q.py
+? 2
+error: invalid value '3.9' for '--python-version <VERSION>'
+  [possible values: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15]
+
+  tip: a similar value exists: '3.15'
+
+For more information, try '--help'.
+
+$ sqlty check -c 'python-version = "3.9"' q.py
+? 2
+sqlty: error: --config: [tool.sqlty] python-version must be one of: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15
+
 $ sqlty check bad
 ? 2
-sqlty: error: [CWD]/bad/sqlty.toml: unknown key 'shema' in [tool.sqlty] (did you mean 'schema'?); expected one of: dialect, driver, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, tenancy, format-command, extend, databases, exclude, extend-exclude, respect-gitignore
+sqlty: error: [CWD]/bad/sqlty.toml: unknown key 'shema' in [tool.sqlty] (did you mean 'schema'?); expected one of: dialect, driver, python-version, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, tenancy, format-command, extend, databases, exclude, extend-exclude, respect-gitignore
 
 ```

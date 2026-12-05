@@ -42,6 +42,7 @@ $ sqlty check --show-settings --ignore unknown-column app
 # app/q.py
 ...
 dialect = "postgres"
+python-version = "3.14"  # requires-python
 schema = true
 untyped = "skip"
 param-types = true

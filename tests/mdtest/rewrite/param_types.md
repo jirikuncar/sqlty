@@ -267,6 +267,33 @@ q = "--sql\nSELECT name FROM users WHERE id = %(from)s"
 # rewritten-file: q = SQL[tuple[str], QParams]("--sql\nSELECT name FROM users WHERE id = %(from)s")
 ```
 
+## `python-version` closes them too
+
+`python-version` wins over `requires-python`, so a project can target 3.15 before it drops
+3.14.
+
+```toml
+[project]
+requires-python = ">=3.14"
+
+[tool.sqlty]
+python-version = "3.15"
+```
+
+```python
+by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s"
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class ByIdParams(typing.TypedDict, closed=True):
+# rewritten-file:     id: int | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+```
+
 ## Python 3.14 keeps them open
 
 `typing.TypedDict` takes `closed` from Python 3.15 on.

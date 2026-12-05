@@ -1855,6 +1855,19 @@ def test_check_project_checks_the_directory(tmp_path, monkeypatch, capsys) -> No
     )
 
 
+def test_check_show_settings_names_the_python_version(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\npython-version = "3.12"\n')
+    (tmp_path / "q.py").write_text("")
+    monkeypatch.chdir(tmp_path)
+
+    def version(*flags: str) -> str:
+        out = _run(["check", "--show-settings", *flags, "q.py"], capsys)[1]
+        return next(line for line in out.splitlines() if line.startswith("python-version"))
+
+    assert version() == 'python-version = "3.12"  # python-version'
+    assert version("--python-version", "3.15") == 'python-version = "3.15"  # --python-version'
+
+
 def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "error"\n'

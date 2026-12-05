@@ -47,6 +47,23 @@ impl Module {
     fn parsed(&self) -> Option<Arc<Source>> {
         self.source.load()
     }
+
+    fn read_as(self, version: Version, parse: bool) -> Self {
+        if self.source.version() == version {
+            return self;
+        }
+        let name = self.source.name().to_string();
+        let source = Arc::new(Indexed::new(Arc::clone(&self.text), &name, version));
+        let helpers = (parse && defines_helpers(&self.text))
+            .then(|| source.source().map(|parsed| helpers_of(parsed)))
+            .flatten()
+            .unwrap_or_default();
+        Module {
+            source,
+            helpers,
+            ..self
+        }
+    }
 }
 
 /// How [`Workspace::open`] reads the paths.
@@ -203,7 +220,8 @@ impl Workspace {
         for (path, read) in collected.into_iter().zip(read) {
             match read {
                 Ok(module) => {
-                    workspace.directory_at(parent(&module.resolved))?;
+                    let directory = workspace.directory_at(parent(&module.resolved))?;
+                    let module = module.read_as(directory.version(), parse);
                     workspace.order.push(path.clone());
                     workspace.modules.insert(path, module);
                 }
@@ -252,7 +270,8 @@ impl Workspace {
             return;
         }
         let module = self.module(path, Arc::from(text), true);
-        let _ = self.directory_at(parent(&module.resolved));
+        let version = self.version_at(&module.resolved);
+        let module = module.read_as(version, true);
         let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
         let read_as = |index: &HelperIndex, old: &Module| {
             (old.names.iter()).all(|name| {
@@ -309,7 +328,8 @@ impl Workspace {
         for (path, read) in collected.into_iter().zip(read) {
             match read {
                 Ok(Some(module)) => {
-                    let _ = self.directory_at(parent(&module.resolved));
+                    let version = self.version_at(&module.resolved);
+                    let module = module.read_as(version, self.parse);
                     self.modules.insert(path.clone(), module);
                     stale = true;
                     order.push(path);
@@ -707,6 +727,11 @@ impl Workspace {
         let forked = pool().install(|| forked.build());
         self.configured.insert(key, Arc::clone(&forked));
         forked
+    }
+
+    fn version_at(&mut self, resolved: &Path) -> Version {
+        self.directory_at(parent(resolved))
+            .map_or(self.version, |directory| directory.version())
     }
 
     fn directory(&mut self, path: &Path) -> Result<Arc<Directory>, String> {

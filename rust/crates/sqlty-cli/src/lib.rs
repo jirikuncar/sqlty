@@ -187,6 +187,12 @@ fn show_settings(path: &Path, settings: &FileSettings) -> String {
         lines.push(format!("base = {}", quote(&base.display().to_string())));
     }
     lines.push(format!("dialect = {}", quote(settings.dialect)));
+    let (major, minor) = settings.version;
+    lines.push(format!(
+        "python-version = {}  # {}",
+        quote(&format!("{major}.{minor}")),
+        settings.version_from
+    ));
     lines.push(format!("schema = {}", settings.schema.is_some()));
     if let Some(style) = &settings.import_style {
         lines.push(format!("import-style = {}", quote(style)));
