@@ -40,6 +40,7 @@ mod json;
 mod keywords;
 mod memo;
 mod merged_star;
+mod misplaced_calls;
 mod names;
 mod naming;
 mod narrowing;

@@ -330,6 +330,7 @@ impl<'a> Analyzer<'a> {
                 analyzer.check_references(having, &scope);
             }
             analyzer.check_grouping(select, &scope);
+            analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_cross_join(select, &scope);
             analyzer.check_comparisons(select, &scope);
