@@ -223,6 +223,11 @@ fn reads_sources_as_the_python_version_it_resolves() {
             "[project]\nrequires-python = \">=3.11,<4\"\n[tool.sqlty]\n",
         ),
         ("old/q.py", ""),
+        (
+            "legacy/pyproject.toml",
+            "[project]\nrequires-python = \">=3.8\"\n[tool.sqlty]\n",
+        ),
+        ("legacy/q.py", ""),
         (".venv/pyvenv.cfg", "version_info = 3.13.1\n"),
     ];
     let root = project("python-version", &files);
@@ -240,8 +245,40 @@ fn reads_sources_as_the_python_version_it_resolves() {
         "python-version = \"3.11\"  # requires-python"
     );
     assert_eq!(
+        shown(&["legacy"]),
+        "python-version = \"3.10\"  # requires-python"
+    );
+    assert_eq!(
         shown(&["--python-version", "3.15", "old"]),
         "python-version = \"3.15\"  # --python-version"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn checks_row_types_with_the_standard_library_of_the_python_version() {
+    let row = "import annotationlib\nfrom typing import TypedDict\nfrom sqlty import SQL\n\
+        class Row(TypedDict):\n    a: annotationlib.Format\n\
+        q = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS a\")\n";
+    let files = [
+        (
+            "old/pyproject.toml",
+            "[tool.sqlty]\npython-version = \"3.13\"\n",
+        ),
+        ("old/q.py", row),
+        (
+            "new/pyproject.toml",
+            "[project]\nrequires-python = \">=3.14\"\n[tool.sqlty]\n",
+        ),
+        ("new/q.py", row),
+    ];
+    let root = project("stdlib-version", &files);
+    let (code, out, err) = sqlty(&root, &["check", "old", "new"], &[]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(
+        out,
+        "new/q.py:6: [column-type-mismatch] Row.a is annotationlib.Format but query column 'a' infers int\n\
+         Found 1 error(s)\n"
     );
     std::fs::remove_dir_all(&root).expect("removes");
 }

@@ -99,8 +99,8 @@ pub struct FileSettings {
     /// The Python the sources are read as: `--python-version`, else `python-version`, else
     /// the lower bound of `requires-python`, else the environment's.
     pub version: Version,
-    /// Where [`FileSettings::version`] comes from: `--python-version`, `python-version`,
-    /// `requires-python` or `environment`.
+    /// Where [`FileSettings::version`] comes from: `--python-version`, `--config`,
+    /// `python-version`, `requires-python` or `environment`.
     pub version_from: &'static str,
 }
 
@@ -390,6 +390,11 @@ impl Directory {
         )
     }
 
+    /// The Python version the directory's sources are read as.
+    pub fn version(&self) -> Version {
+        self.own.version
+    }
+
     /// The settings of the file at the resolved `path`: one per database and set of
     /// overrides its files match.
     pub fn file(&self, path: &Path) -> Arc<FileSettings> {
@@ -606,7 +611,10 @@ fn settings(
     let configured = text("python-version").and_then(config::python_version);
     let (explicit, version_from) = match (flags.python_version, configured, requires) {
         (Some(version), _, _) => (Some(version), "--python-version"),
-        (None, Some(version), _) => (Some(version), "python-version"),
+        (None, Some(version), _) => match flags.overrides.contains_key("python-version") {
+            true => (Some(version), "--config"),
+            false => (Some(version), "python-version"),
+        },
         (None, None, Some(version)) => (Some(version), "requires-python"),
         (None, None, None) => (None, "environment"),
     };
@@ -714,4 +722,5 @@ fn lower_bound(requires_python: &str) -> Option<Version> {
         .captures_iter(requires_python)
         .filter_map(|found| Some((found[1].parse().ok()?, found[2].parse().ok()?)))
         .min()
+        .map(|bound: Version| bound.clamp((3, 10), (3, 15)))
 }
