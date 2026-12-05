@@ -1088,3 +1088,53 @@ fn adds_an_ignore_comment_for_every_diagnostic_it_can() {
     assert_eq!(read("app/s.py"), "s = 1  # sqlty: ignore[select-star]\n");
     std::fs::remove_dir_all(&root).expect("removes");
 }
+
+#[test]
+fn reports_only_the_diagnostics_the_baseline_does_not_hold() {
+    let config = (
+        "pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\nbaseline = \"sqlty-baseline.json\"\n",
+    );
+    let bad = "q = \"--sql\\nSELECT nope FROM users\"\n";
+    let root = project("baseline", &[config, SCHEMA, ("app/a.py", &bad.repeat(2))]);
+    let (code, out, err) = sqlty(&root, &["check", "--update-baseline", "-q"], &[]);
+    assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+    let check = |expected: &str| {
+        let (_, out, _) = sqlty(&root, &["check", "--output-format", "concise"], &[]);
+        assert_eq!(out, expected);
+    };
+    write(
+        &root,
+        "app/a.py",
+        &format!("x = 1\n\nif x:\n    {bad}{bad}"),
+    );
+    check("");
+    write(&root, "app/a.py", &format!("{bad}{bad}{bad}"));
+    check(
+        "app/a.py:3: [unknown-column] column `nope` does not exist in `users`\nFound 1 error(s)\n",
+    );
+    write(&root, "app/a.py", bad);
+    check("");
+    write(
+        &root,
+        "app/a.py",
+        &format!("{}  # sqlty: ignore[unknown-column]\n{bad}", bad.trim_end()),
+    );
+    check("");
+    let (code, out, _) = sqlty(&root, &["check", "--update-baseline"], &[]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "Wrote 1 diagnostic(s) to sqlty-baseline.json\n")
+    );
+    write(&root, "app/a.py", &bad.repeat(2));
+    check(
+        "app/a.py:2: [unknown-column] column `nope` does not exist in `users`\nFound 1 error(s)\n",
+    );
+    std::fs::rename(root.join("app/a.py"), root.join("app/b.py")).expect("renames");
+    check(
+        "app/b.py:1: [unknown-column] column `nope` does not exist in `users`\n\
+         app/b.py:2: [unknown-column] column `nope` does not exist in `users`\n\
+         Found 2 error(s)\n",
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}

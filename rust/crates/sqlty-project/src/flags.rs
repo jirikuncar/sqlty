@@ -131,22 +131,48 @@ impl Flags {
         }
     }
 
-    /// The `python` key of the configuration of `directory`, made absolute against the
-    /// directory of the file that sets it (`--config` against the current directory).
-    pub fn python(
+    /// The path `key` (`python`, `baseline`) of the configuration of `directory`, made
+    /// absolute against the directory of the file that sets it (`--config` against the
+    /// current directory).
+    pub fn path(
         &self,
+        key: &str,
         directory: &Path,
         discovery: &Discovery,
     ) -> Result<Option<PathBuf>, String> {
         let loaded = self.load(directory, discovery, &mut |_| {})?;
-        let Some(python) = loaded.table.get("python").and_then(Value::as_str) else {
+        let Some(path) = loaded.table.get(key).and_then(Value::as_str) else {
             return Ok(None);
         };
-        let base = match self.overrides.contains_key("python") {
+        let base = match self.overrides.contains_key(key) {
             true => &self.cwd,
             false => loaded.base.as_ref().unwrap_or(&self.cwd),
         };
-        Ok(Some(base.join(python)))
+        Ok(Some(base.join(path)))
+    }
+
+    /// The path `key` of the configurations of `directories`; an error when they differ.
+    pub fn common_path(
+        &self,
+        key: &str,
+        directories: &[PathBuf],
+        discovery: &Discovery,
+    ) -> Result<Option<PathBuf>, String> {
+        let mut chosen = None;
+        for directory in directories {
+            let found = self.path(key, &normalized(directory), discovery)?;
+            match &chosen {
+                None => chosen = Some(found),
+                Some(known) if *known == found => {}
+                Some(_) => {
+                    return Err(format!(
+                        "the paths configure different {key} values; check them separately \
+                         or pass --{key}"
+                    ))
+                }
+            }
+        }
+        Ok(chosen.flatten())
     }
 
     pub(crate) fn load(

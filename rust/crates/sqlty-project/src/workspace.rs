@@ -234,6 +234,17 @@ impl Workspace {
         Ok(workspace)
     }
 
+    /// The path `key` of the configuration of the paths, absolute; an error when the paths
+    /// configure different ones.
+    pub fn configured_path(&self, key: &str) -> Result<Option<PathBuf>, String> {
+        let directories: Vec<PathBuf> = self
+            .paths
+            .iter()
+            .map(|path| self.flags.cwd.join(path))
+            .collect();
+        self.flags.common_path(key, &directories, &self.discovery)
+    }
+
     /// The Python files read, in the order of the command line.
     pub fn files(&self) -> &[PathBuf] {
         &self.order

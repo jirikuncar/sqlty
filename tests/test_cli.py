@@ -1907,6 +1907,19 @@ def test_check_add_ignore_suppresses_the_diagnostics(tmp_path, monkeypatch, caps
     )
 
 
+def test_check_baseline_hides_the_recorded_diagnostics(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);")
+    (tmp_path / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert _run(["check", "--baseline", "b.json", "--update-baseline", "q.py"], capsys)[:2] == (
+        0,
+        "Wrote 1 diagnostic(s) to b.json\n",
+    )
+    assert _run(["check", "--baseline", "b.json", "q.py"], capsys)[:2] == (0, "")
+
+
 def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "error"\n'

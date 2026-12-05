@@ -127,6 +127,38 @@ database in the same pull request as the migration
 (`pg_dump --schema-only`, `sqlite3 app.db .schema`,
 `mysqldump --no-data`).
 
+## Adopt sqlty with a baseline
+
+To turn on sqlty, or promote a rule to `error`, on a codebase that already has
+diagnostics, record them in a baseline file and fail only on new ones:
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+baseline = "sqlty-baseline.json"
+```
+
+```bash
+$ sqlty check --update-baseline .
+Wrote 42 diagnostic(s) to sqlty-baseline.json
+$ sqlty check .
+```
+
+Commit the file. `sqlty check` then hides the diagnostics it holds and exits 0 unless a
+new one is found; `--baseline PATH` names a file without the config key. An entry holds
+the file, the rule and the shape of the reported range, not its line number, so editing
+the lines above a diagnostic, or changing the indentation of its line, keeps it accepted.
+Identical diagnostics in a file are counted, so a new copy of an accepted one is still
+reported. A renamed file reports its diagnostics again.
+
+Run `sqlty check --update-baseline .` again after fixing some: it replaces the file with
+what is left, sorted, so it merges cleanly between branches. Run it on the whole project,
+as it drops the entries of the files it does not check. An inline `# sqlty: ignore[...]`
+comment wins over the baseline, and the next update drops the entry it makes unused.
+JSON output marks each diagnostic with `baselined`, and SARIF output with
+`baselineState` (`unchanged` or `new`), and both keep the accepted ones. The editor and
+`sqlty server` still show every diagnostic.
+
 ## GitHub Actions
 
 ```yaml

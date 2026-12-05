@@ -142,11 +142,16 @@ fn reads_the_python_key_against_the_file_or_the_current_directory() {
         let assignments: Vec<String> = assignments.iter().map(ToString::to_string).collect();
         let flags =
             Flags::new(&root, None, false, &assignments, Vec::new(), &files).expect("flags");
-        flags.python(&root.join("app"), &discovery).expect("loads")
+        flags
+            .path("python", &root.join("app"), &discovery)
+            .expect("loads")
     };
     assert_eq!(python(&[]), Some(root.join("app/.venv")));
     assert_eq!(python(&["python = \"env\""]), Some(root.join("env")));
     let flags = Flags::new(&root, None, true, &[], Vec::new(), &files).expect("flags");
-    assert_eq!(flags.python(&root.join("app"), &discovery), Ok(None));
+    assert_eq!(
+        flags.path("python", &root.join("app"), &discovery),
+        Ok(None)
+    );
     std::fs::remove_dir_all(&root).expect("removes");
 }

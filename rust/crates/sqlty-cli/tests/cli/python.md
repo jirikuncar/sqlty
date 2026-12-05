@@ -49,7 +49,7 @@ python = "[CWD]/env/bin/python3"  # --config
 
 $ sqlty check app configured
 ? 2
-sqlty: error: the paths name different Python environments (python); check them separately or pass --python
+sqlty: error: the paths configure different python values; check them separately or pass --python
 
 $ sqlty check broken
 ? 2

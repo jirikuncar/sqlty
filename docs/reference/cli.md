@@ -246,6 +246,8 @@ sqlty check [OPTIONS] [PATHS]...
 |--------|-------------|
 | `--fix` | Apply the fixable rules (see `sqlty rule`), write the files, then report what remains |
 | `--add-ignore` | Add a sqlty: ignore[rule] comment for every diagnostic, then report what remains. A comment goes on the line each diagnostic is reported on, merged into its sqlty: ignore[...] comment; a line inside a multi-line string or ended by a backslash takes none and stays reported |
+| `--baseline PATH` | Report only the diagnostics this baseline file does not hold. Relative to the current directory. Default: [tool.sqlty] baseline |
+| `--update-baseline` | Write every diagnostic to the baseline file, replacing it, then check against it |
 | `--exit-zero` | Exit 0 even when an error-severity diagnostic is reported |
 | `--exit-zero-on-warning` | Exit 0 when no diagnostic has severity error (the default). Cannot be combined with --error-on-warning |
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
