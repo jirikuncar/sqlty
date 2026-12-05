@@ -47,7 +47,8 @@ fn placeholders_keep_their_length_and_skip_strings_and_casts() {
         (
             "SELECT u.*            , u.id FROM users u".to_string(),
             Vec::new(),
-            vec![(7..10, 19..20)]
+            vec![(7..10, 19..20)],
+            Vec::new()
         )
     );
     assert_eq!(

@@ -223,7 +223,7 @@ async def rename(pool: aio.Pool, user_id: int, name: str) -> None:
 
 [`text()`](https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.text)
 runs a raw SQL string through SQLAlchemy, with `:name` placeholders and a dict
-of values. sqlty reads `:name` with the `postgres` and `sqlite` dialects:
+of values. sqlty reads `:name` with the `postgres`, `sqlite` and `mysql` dialects:
 
 ```python
 from typing import NamedTuple
