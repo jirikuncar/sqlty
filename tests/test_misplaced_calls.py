@@ -18,6 +18,7 @@ MISPLACED = (
     "requires an OVER clause",
     "misuse of aggregate",
     "misuse of window function",
+    "must appear in the GROUP BY clause",
 )
 OUTER_AGGREGATE = "an aggregate of outer columns belongs to the outer query"
 KNOWN_GAPS: dict[tuple[str, str], str] = {
@@ -42,6 +43,10 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
             "SELECT id FROM users o WHERE EXISTS (SELECT 1 FROM orgs WHERE count((SELECT o.id)) > 1)",
         )
     },
+    (
+        "postgres",
+        "SELECT org_id FROM users GROUP BY org_id ORDER BY (SELECT o.id FROM orgs o WHERE o.name = users.name LIMIT 1)",
+    ): "a subquery's outer columns are grouped, or not, by the outer query",
     **{
         (dialect, "SELECT count(*) AS n FROM users GROUP BY 1"): "a GROUP BY position is not read"
         for dialect in ("postgres", "sqlite")
@@ -51,7 +56,9 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
 
 def _reported(query: str, dialect: str) -> list[str]:
     found = _core.check_queries(query, dialect=dialect, schema_sql=SCHEMA)
-    return [diag["message"] for diag in found if diag["rule"] == "rejected-query"]
+    return [
+        diag["message"] for diag in found if diag["rule"] in {"rejected-query", "ungrouped-column"}
+    ]
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "sqlite"])

@@ -269,6 +269,7 @@ impl<'a> Analyzer<'a> {
         {
             analyzer.check_references_besides(key, &scope, self.aliases_in_keys(&aliases));
         }
+        analyzer.check_order_grouping(select, keys, &scope);
         Ok(())
     }
 
@@ -969,7 +970,7 @@ fn aliases(select: &Select) -> Vec<&str> {
         .collect()
 }
 
-fn names_result_column(key: &Expr, select: &Select) -> bool {
+pub(super) fn names_result_column(key: &Expr, select: &Select) -> bool {
     match key {
         Expr::Value(value) => matches!(value.value, Value::Number(..)),
         Expr::Identifier(ident) => select.projection.iter().any(|item| match item {

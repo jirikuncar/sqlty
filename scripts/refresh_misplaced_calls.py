@@ -74,6 +74,23 @@ QUERIES = [
     "SELECT count(*) AS n FROM users GROUP BY n",
     "SELECT id FROM users o WHERE EXISTS (SELECT 1 FROM orgs WHERE count((SELECT o.id)) > 1)",
     "SELECT id FROM users WHERE json_group_array(id) IS NOT NULL",
+    "SELECT count(*) AS n FROM users HAVING name = 'x'",
+    "SELECT org_id FROM users GROUP BY org_id HAVING name = 'x'",
+    "SELECT org_id FROM users GROUP BY org_id HAVING org_id > 1 AND max(born) IS NOT NULL",
+    "SELECT u.id FROM users u GROUP BY u.id HAVING u.name = 'x'",
+    "SELECT name, count(*) AS n FROM users GROUP BY name ORDER BY born",
+    "SELECT name, count(*) AS n FROM users GROUP BY name ORDER BY lower(name), n, 2, max(born)",
+    "SELECT lower(name) AS l, count(*) AS n FROM users GROUP BY lower(name) ORDER BY lower(name)",
+    "SELECT name AS n FROM users GROUP BY name ORDER BY n",
+    "SELECT org_id FROM users GROUP BY org_id ORDER BY (SELECT max(o.id) FROM orgs o WHERE o.id = users.org_id)",
+    "SELECT org_id FROM users GROUP BY org_id ORDER BY (SELECT o.id FROM orgs o WHERE o.name = users.name LIMIT 1)",
+    "SELECT o.id, count(*) AS n FROM orgs o JOIN users u ON u.org_id = o.id GROUP BY o.id ORDER BY o.name",
+    "SELECT id FROM users ORDER BY born",
+    "SELECT count(*) AS n FROM users ORDER BY born",
+    "SELECT o.id, count(*) AS n FROM users u JOIN orgs o ON o.id = u.org_id GROUP BY o.id ORDER BY id",
+    "SELECT born::text AS b FROM users GROUP BY 1 ORDER BY born",
+    "SELECT born::text FROM users GROUP BY 1 ORDER BY born",
+    "SELECT lower(u.name) AS l FROM users u GROUP BY 1 HAVING LOWER(name) > 'a' ORDER BY lower(NAME)",
 ]
 
 
