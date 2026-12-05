@@ -2,35 +2,35 @@
 
 [[rule]]
 id = "postgres.vector.distance"
-operators = ["LtDashGt", "Spaceship", "Custom:<#>"]
+operators = ["LtDashGt", "Spaceship", "Custom:<#>", "Custom:<+>"]
 dialects = ["postgres"]
 left = ["VECTOR"]
 type = "DOUBLE"
 left-parameter = "VECTOR"
 right-parameter = "VECTOR"
-reference.postgres = "pgvector 0.8 README, Reference, Vector Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance), as l2_distance ( vector, vector ) → double precision"
+reference.postgres = "pgvector 0.8 README, Reference, Vector Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance, <+> taxicab distance), as l2_distance ( vector, vector ) → double precision"
 reasoning = "A distance between two vectors is a `double precision`, NULL only for a NULL operand."
 
 [[rule]]
 id = "postgres.vector.distance-halfvec"
-operators = ["LtDashGt", "Spaceship", "Custom:<#>"]
+operators = ["LtDashGt", "Spaceship", "Custom:<#>", "Custom:<+>"]
 dialects = ["postgres"]
 left = ["HALFVEC"]
 type = "DOUBLE"
 left-parameter = "HALFVEC"
 right-parameter = "HALFVEC"
-reference.postgres = "pgvector 0.8 README, Reference, Halfvec Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance), as l2_distance ( halfvec, halfvec ) → double precision"
+reference.postgres = "pgvector 0.8 README, Reference, Halfvec Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance, <+> taxicab distance), as l2_distance ( halfvec, halfvec ) → double precision"
 reasoning = "A distance between two vectors is a `double precision`, NULL only for a NULL operand."
 
 [[rule]]
 id = "postgres.vector.distance-sparsevec"
-operators = ["LtDashGt", "Spaceship", "Custom:<#>"]
+operators = ["LtDashGt", "Spaceship", "Custom:<#>", "Custom:<+>"]
 dialects = ["postgres"]
 left = ["SPARSEVEC"]
 type = "DOUBLE"
 left-parameter = "SPARSEVEC"
 right-parameter = "SPARSEVEC"
-reference.postgres = "pgvector 0.8 README, Reference, Sparsevec Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance), as l2_distance ( sparsevec, sparsevec ) → double precision"
+reference.postgres = "pgvector 0.8 README, Reference, Sparsevec Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance, <+> taxicab distance), as l2_distance ( sparsevec, sparsevec ) → double precision"
 reasoning = "A distance between two vectors is a `double precision`, NULL only for a NULL operand."
 
 [[rule]]
