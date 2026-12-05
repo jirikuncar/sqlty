@@ -58,11 +58,11 @@ pub struct Args {
     /// How findings are printed: text (the default), json (an array of objects with file,
     /// line, rule, severity, message, direction and against), github (GitHub Actions
     /// annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code
-    /// scanning) or `gitlab` (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT
+    /// scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub output_format: OutputFormat,
     /// Color text output: auto (the default) colors a terminal, never with NO_COLOR and
-    /// always with FORCE_COLOR; always; never. JSON, GitHub and SARIF output is never colored
+    /// always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
     pub color: ColorChoice,
 }
@@ -637,8 +637,10 @@ fn report(
                         .entry(finding.text.as_ptr())
                         .or_insert_with(|| Lines::new(&finding.text));
                     let mut row = json_diagnostic(&finding.path, &finding.diagnostic, lines);
-                    if format != OutputFormat::Json {
-                        row.message = message(finding);
+                    match format {
+                        OutputFormat::Sarif => row.message = message(finding),
+                        OutputFormat::Gitlab => row.description = Some(message(finding)),
+                        _ => {}
                     }
                     row.breaking = Some(Breaking {
                         direction: finding.direction.name(),

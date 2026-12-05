@@ -224,8 +224,8 @@ sqlty check [OPTIONS] [PATHS]...
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
 | `--statistics` | After the summary, print how many queries were typed, partially typed, unparsed and skipped |
 | `--explain` | Under a type diagnostic, print the inference rule behind each column's type. The rule's id, reference and reasoning, for the type and the nullability |
-| `--output-format {text,json,github,sarif,gitlab}` | How diagnostics are printed. text: file:line: [rule] message (the default); json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; `gitlab`: a GitLab Code Quality report. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT |
-| `--color {auto,always,never}` | Color text output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub and SARIF output is never colored |
+| `--output-format {text,json,github,sarif,gitlab}` | How diagnostics are printed. text: file:line: [rule] message (the default); json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT |
+| `--color {auto,always,never}` | Color text output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `--show-files` | Print the files sqlty would check, and exit |
 | `--show-settings` | Print the settings of the first file sqlty would check, and exit |
 <!-- /generated:cli-options-check -->
@@ -311,8 +311,8 @@ sqlty breaking [OPTIONS] [PATHS]...
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |
 | `--direction {backward,forward,both}` | backward: queries of --against on the schema of --head (migrate first); forward: queries of --head on the schema of --against (deploy first) |
 | `-q, --quiet` | Print nothing; only the exit code tells |
-| `--output-format {text,json,github,sarif,gitlab}` | How findings are printed: text (the default), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code scanning) or `gitlab` (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT |
-| `--color {auto,always,never}` | Color text output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub and SARIF output is never colored |
+| `--output-format {text,json,github,sarif,gitlab}` | How findings are printed: text (the default), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT |
+| `--color {auto,always,never}` | Color text output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `-h, --help` | Print help (see a summary with '-h') |
 <!-- /generated:cli-options-breaking -->
 

@@ -253,6 +253,13 @@ fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
     let (code, out, err) = breaking(&root, &args);
     assert_eq!((code, err.as_str()), (1, ""));
     let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    std::fs::rename(root.join("snapshot.json"), root.join("base.json")).expect("renames");
+    let moved = breaking(
+        &root,
+        &["--against", "base.json", "--output-format", "gitlab"],
+    );
+    let moved: serde_json::Value = serde_json::from_str(&moved.1).expect("JSON");
+    assert_eq!(moved[0]["fingerprint"], report[0]["fingerprint"]);
     assert_eq!(report[0]["check_name"], "unknown-column");
     assert_eq!(report[0]["severity"], "major");
     assert_eq!(report[0]["location"]["path"], "app/q.py");

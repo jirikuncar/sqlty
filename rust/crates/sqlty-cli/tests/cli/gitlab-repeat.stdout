@@ -2,7 +2,7 @@
   {
     "description": "column `nope` does not exist in `users`",
     "check_name": "unknown-column",
-    "fingerprint": "588739d6ff119bb6e8e4273ce8cc32c8",
+    "fingerprint": "32779a16759cf1bb",
     "severity": "major",
     "location": {
       "path": "q.py",
@@ -14,7 +14,7 @@
   {
     "description": "column `nope` does not exist in `users`",
     "check_name": "unknown-column",
-    "fingerprint": "243eccc7d2319aed05b6b6219e9c6692",
+    "fingerprint": "32779b16759cf36e",
     "severity": "major",
     "location": {
       "path": "q.py",

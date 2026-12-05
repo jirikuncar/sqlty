@@ -119,6 +119,8 @@ pub(crate) struct JsonDiagnostic {
     pub(crate) related: Vec<JsonRelated>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub(crate) breaking: Option<Breaking>,
+    #[serde(skip)]
+    pub(crate) description: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -155,6 +157,7 @@ pub(crate) fn json_diagnostic(path: &Path, diag: &Diagnostic, lines: &Lines<'_>)
             })
             .collect(),
         breaking: None,
+        description: None,
     }
 }
 
@@ -457,17 +460,21 @@ pub(crate) fn gitlab_report(host: &dyn Host, rows: &[JsonDiagnostic]) -> Vec<Git
     let mut seen = std::collections::HashMap::new();
     rows.iter()
         .map(|row| {
-            let absolute = cwd.join(&row.file);
+            let absolute = normalize(&cwd.join(&row.file));
             let path = absolute
-                .strip_prefix(&root)
+                .strip_prefix(normalize(&root))
                 .unwrap_or(&absolute)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let key = format!("{path}\0{}\0{}", row.rule, row.message);
+            let direction = row.breaking.as_ref().map_or("", |found| found.direction);
+            let key = format!("{path}\0{}\0{direction}\0{}", row.rule, row.message);
             let repeat: &mut usize = seen.entry(key.clone()).or_default();
             *repeat += 1;
             GitlabIssue {
-                description: row.message.clone(),
+                description: row
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| row.message.clone()),
                 check_name: row.rule,
                 fingerprint: fingerprint(&format!("{key}\0{repeat}")),
                 severity: match row.severity {
@@ -483,19 +490,23 @@ pub(crate) fn gitlab_report(host: &dyn Host, rows: &[JsonDiagnostic]) -> Vec<Git
         .collect()
 }
 
+fn normalize(path: &Path) -> std::path::PathBuf {
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 fn fingerprint(text: &str) -> String {
-    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    let mix = |seed: u64| {
-        let mut z = hash.wrapping_add(seed);
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    };
-    format!(
-        "{:016x}{:016x}",
-        mix(0x9e37_79b9_7f4a_7c15),
-        mix(0x3c6e_f372_fe94_f82a)
-    )
+    format!("{hash:016x}")
 }
