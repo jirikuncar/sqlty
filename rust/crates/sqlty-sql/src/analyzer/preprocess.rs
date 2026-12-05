@@ -58,8 +58,9 @@ pub(super) struct Read {
 pub(super) fn parse_placeholders(sql: &str, dialect: SqlDialect) -> Option<Read> {
     #[cfg(test)]
     PARSES.with(|n| n.set(n.get() + 1));
-    let stmts = Parser::parse_sql(dialect.parser_dialect().as_ref(), sql).ok()?;
-    checked(stmts, sql, dialect)
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        checked(parse_sql(dialect, sql).ok()?, sql, dialect)
+    })
 }
 
 fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
@@ -255,7 +256,8 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         .ok()?;
     loop {
         let mut parser = Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens.clone());
-        let stmt = parser.parse_statement().ok()?;
+        let stmt =
+            stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || parser.parse_statement()).ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
             return checked(vec![stmt], &sql, SqlDialect::Postgres).map(|read| read.stmts);
         }
@@ -392,6 +394,18 @@ pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
 
 pub(super) const MAX_DEPTH: usize = 1000;
 
+const PARSE_RED_ZONE: usize = 2 << 20;
+const PARSE_SEGMENT: usize = 8 << 20;
+
+pub(super) fn parse_sql(
+    dialect: SqlDialect,
+    sql: &str,
+) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
+    })
+}
+
 pub(super) enum TooDeep {
     Expressions,
     SetOperations,
@@ -425,9 +439,11 @@ pub(super) fn too_deep(stmts: Vec<Statement>) -> Option<TooDeep> {
         }
     }
     let mut depth = Depth(0);
-    let found = stmts
-        .iter()
-        .find_map(|stmt| stmt.visit(&mut depth).break_value());
+    let found = stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        stmts
+            .iter()
+            .find_map(|stmt| stmt.visit(&mut depth).break_value())
+    });
     discard(stmts);
     found
 }
