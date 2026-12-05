@@ -19,6 +19,20 @@ sqlty [VERSION]
 $ sqlty version
 sqlty [VERSION]
 
+$ sqlty version --output-format json
+{
+  "commit_info": {
+    "commit_date": [..],
+    "commit_hash": [..]
+  },
+  "target": {
+    "arch": [..],
+    "distribution": "native",
+    "os": [..]
+  },
+  "version": "[VERSION]"
+}
+
 $ sqlty lint
 ? 2
 error: unrecognized subcommand 'lint'

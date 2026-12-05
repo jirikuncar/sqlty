@@ -1,5 +1,5 @@
 //! Embeds the Agent Skills of `skills/`, so `sqlty skill` prints those of its own version
-//! wherever sqlty is installed.
+//! wherever sqlty is installed, and the commit it is built from for `sqlty version`.
 
 #![expect(
     clippy::panic,
@@ -9,6 +9,7 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{env, fs};
 
 fn main() {
@@ -17,6 +18,32 @@ fn main() {
         embed("skills", "SKILLS"),
     )
     .unwrap();
+    commit();
+}
+
+fn commit() {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(env::var("CARGO_MANIFEST_DIR").unwrap())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+    };
+    for file in ["HEAD", "logs/HEAD"] {
+        if let Some(path) = git(&["rev-parse", "--path-format=absolute", "--git-path", file]) {
+            if Path::new(path.trim()).exists() {
+                println!("cargo:rerun-if-changed={}", path.trim());
+            }
+        }
+    }
+    if let Some(log) = git(&["log", "-1", "--format=%H %cs"]) {
+        if let Some((hash, date)) = log.trim().split_once(' ') {
+            println!("cargo:rustc-env=SQLTY_COMMIT_HASH={hash}");
+            println!("cargo:rustc-env=SQLTY_COMMIT_DATE={date}");
+        }
+    }
 }
 
 fn embed(dir: &str, name: &str) -> String {

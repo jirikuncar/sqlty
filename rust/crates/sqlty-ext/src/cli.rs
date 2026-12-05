@@ -147,6 +147,10 @@ impl sqlty_cli::Host for PyHost {
         self.extra_roots.clone()
     }
 
+    fn distribution(&self) -> &'static str {
+        "wheel"
+    }
+
     fn version(&self) -> String {
         Python::attach(|py| {
             py.import("sqlty")

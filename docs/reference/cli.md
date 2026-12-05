@@ -382,13 +382,14 @@ Print `sqlty <version>` and exit. `sqlty --version` does the same.
 
 <!-- generated:cli-usage-version -->
 ```text
-sqlty version
+sqlty version [OPTIONS]
 ```
 <!-- /generated:cli-usage-version -->
 
 <!-- generated:cli-options-version -->
 | Option | Description |
 |--------|-------------|
+| `--output-format {text,json}` | text: sqlty VERSION; json: the version, the commit it is built from and the target |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-version -->
 
