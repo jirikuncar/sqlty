@@ -57,6 +57,10 @@ impl Host for Crashing {
         "native"
     }
 
+    fn is_terminal(&self) -> bool {
+        false
+    }
+
     fn version(&self) -> String {
         panic!("boom")
     }

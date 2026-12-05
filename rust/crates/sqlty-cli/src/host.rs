@@ -32,6 +32,8 @@ pub trait Host {
     fn cwd(&self) -> PathBuf;
     /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
     fn env(&self, name: &str) -> Option<String>;
+    /// Whether standard output is a terminal, so `--color auto` colors it.
+    fn is_terminal(&self) -> bool;
     /// The Python the sources are read as.
     fn python(&self) -> Version;
     /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.

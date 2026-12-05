@@ -1795,6 +1795,8 @@ dependencies = [
 name = "sqlty-cli"
 version = "0.10.0"
 dependencies = [
+ "anstyle",
+ "anstyle-query",
  "clap",
  "clap_complete",
  "clap_complete_nushell",

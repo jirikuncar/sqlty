@@ -18,6 +18,7 @@ use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
 use crate::args::OutputFormat;
+use crate::color::{ColorChoice, Palette};
 use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
 use crate::output::{github_annotation, json_diagnostic, pretty, sarif_log, Breaking, Lines};
 
@@ -58,6 +59,10 @@ pub struct Args {
     /// scanning). Env: SQLTY_OUTPUT_FORMAT
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub output_format: OutputFormat,
+    /// Color text output: auto (the default) colors a terminal, never with NO_COLOR and
+    /// always with FORCE_COLOR; always; never. JSON, GitHub and SARIF output is never colored
+    #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
+    pub color: ColorChoice,
 }
 
 /// Which revision's queries are checked against which schema.
@@ -584,7 +589,8 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         }
     }
     if !args.quiet {
-        report(host, &findings, label, args.output_format);
+        let palette = Palette::new(host, args.color);
+        report(host, &findings, label, (args.output_format, palette));
     }
     let error = findings
         .iter()
@@ -592,7 +598,12 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     Ok(if error { EXIT_FOUND } else { 0 })
 }
 
-fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputFormat) {
+fn report(
+    host: &mut dyn Host,
+    findings: &[Finding],
+    head: &str,
+    (format, palette): (OutputFormat, Palette),
+) {
     let message = |finding: &Finding| {
         let title = match finding.direction {
             Direction::Backward => format!(
@@ -661,15 +672,18 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
             for finding in findings {
                 let diagnostic = &finding.diagnostic;
                 host.out(&format!(
-                    "{}:{}: [{}] {}\n",
-                    finding.path.display(),
-                    diagnostic.line,
-                    diagnostic.rule.name(),
+                    "{} {} {}\n",
+                    palette.location(&finding.path, diagnostic.line),
+                    palette.rule(diagnostic.rule.name(), diagnostic.severity),
                     message(finding)
                 ));
             }
             if !findings.is_empty() {
-                host.out(&format!("Found {} breaking change(s)\n", findings.len()));
+                let errors = findings
+                    .iter()
+                    .any(|finding| finding.diagnostic.severity == Severity::Error);
+                let found = format!("Found {} breaking change(s)", findings.len());
+                host.out(&format!("{}\n", palette.summary(&found, errors, !errors)));
             }
         }
     }

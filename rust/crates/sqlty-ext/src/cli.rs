@@ -151,6 +151,15 @@ impl sqlty_cli::Host for PyHost {
         "wheel"
     }
 
+    fn is_terminal(&self) -> bool {
+        Python::attach(|py| {
+            py.import("sys")
+                .and_then(|sys| sys.getattr("stdout")?.call_method0("isatty"))
+                .and_then(|tty| tty.extract())
+                .unwrap_or(false)
+        })
+    }
+
     fn version(&self) -> String {
         Python::attach(|py| {
             py.import("sqlty")

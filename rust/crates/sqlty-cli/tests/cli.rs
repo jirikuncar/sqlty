@@ -7,6 +7,8 @@ fn cli() {
         .register_bin("sqlty", std::path::Path::new(env!("CARGO_BIN_EXE_sqlty")))
         .env("VIRTUAL_ENV", venv)
         .env("SQLTY_CONFIG_FILE", "")
+        .env("FORCE_COLOR", "")
+        .env("NO_COLOR", "")
         .insert_var("[VERSION]", env!("CARGO_PKG_VERSION"))
         .expect("a new variable")
         .case("tests/cli/*.md")
