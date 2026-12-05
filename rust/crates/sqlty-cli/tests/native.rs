@@ -992,3 +992,99 @@ fn fades_an_unused_cte() {
     assert!(published.contains(r#""tags":[1]"#), "{published}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
+
+const IGNORED_CODE: &str = "from sqlty import SQL\n\
+    \n\
+    one = SQL[tuple[str]](\"--sql\\nSELECT id FROM users\")\n\
+    two = SQL[tuple[int]](\"--sql\\nSELECT nope FROM users\")  # sqlty: ignore[unknown-column]\n\
+    three = SQL[tuple[int]](\"--sql\\nSELECT * FROM users\")  # noqa: E501\n\
+    many = SQL[tuple[int]](\"\"\"--sql\n\
+    SELECT nope FROM users\"\"\")\n\
+    long = SQL[tuple[int]](\"--sql\\nSELECT nope \" \\\n    \"FROM users\")\n";
+
+#[test]
+fn adds_an_ignore_comment_for_every_diagnostic_it_can() {
+    let config = (
+        "pyproject.toml",
+        "[tool.sqlty]\nschema = \"db/\"\nqueries = [\"sql/\"]\n\n\
+         [tool.sqlty.rules]\nunused-ignore = \"warn\"\ntenant-scope = \"warn\"\n",
+    );
+    let files = [
+        config,
+        ("db/001.sql", "CREATE TABLE users (id INT NOT NULL);\n"),
+        (
+            "db/002.sql",
+            "ALTER TABLE users ENABLE ROW LEVEL SECURITY;\r\n\
+             CREATE POLICY t ON users USING (id = current_setting('app.user')::int);\r\n",
+        ),
+        (
+            "sql/users.sql",
+            "-- name: broken\nSELECT nope FROM users; -- note\n",
+        ),
+        (
+            "app/q.py",
+            &format!("\u{feff}{}", IGNORED_CODE.replace('\n', "\r\n")),
+        ),
+    ];
+    let root = project("add-ignore", &files);
+    let (code, out, err) = sqlty(&root, &["check", "--add-ignore"], &[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert_eq!(
+        err,
+        "app/q.py:6: no ignore comment fits here (the line ends inside a string or continues); not suppressed\n\
+         app/q.py:8: no ignore comment fits here (the line ends inside a string or continues); not suppressed\n"
+    );
+    assert_eq!(
+        out,
+        "Added 5 ignore comment(s) in 3 file(s)\n\
+         app/q.py:6: [tenant-scope] `users` is read without `users.id = <parameter>`\n\
+         app/q.py:6: [unknown-column] column `nope` does not exist in `users`\n\
+         app/q.py:8: [tenant-scope] `users` is read without `users.id = <parameter>`\n\
+         app/q.py:8: [unknown-column] column `nope` does not exist in `users`\n\
+         Found 2 error(s), 2 warning(s)\n"
+    );
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("reads");
+    let expected = IGNORED_CODE
+        .replace(
+            "FROM users\")\ntwo",
+            "FROM users\")  # sqlty: ignore[narrow-type, tenant-scope]\ntwo",
+        )
+        .replace(
+            "ignore[unknown-column]",
+            "ignore[tenant-scope, unknown-column]",
+        )
+        .replace(
+            "  # noqa",
+            "  # sqlty: ignore[select-star, tenant-scope]  # noqa",
+        );
+    assert_eq!(
+        read("app/q.py"),
+        format!("\u{feff}{}", expected.replace('\n', "\r\n"))
+    );
+    assert_eq!(
+        read("sql/users.sql"),
+        "-- name: broken\nSELECT nope FROM users; -- note  -- sqlty: ignore[tenant-scope, unknown-column]\n"
+    );
+    assert!(read("db/002.sql").starts_with(
+        "ALTER TABLE users ENABLE ROW LEVEL SECURITY;  -- sqlty: ignore[tenant-policy]\r\n"
+    ));
+    let (code, out, _) = sqlty(&root, &["check", "--add-ignore", "-q"], &[]);
+    assert_eq!((code, out.as_str()), (1, ""));
+    assert_eq!(read("sql/users.sql").matches("sqlty: ignore").count(), 1);
+    write(&root, "app/s.py", "s = 1  # sqlty: ignore[select-star]\n");
+    let json = [
+        "check",
+        "--add-ignore",
+        "--output-format",
+        "json",
+        "app/s.py",
+    ];
+    let (code, out, err) = sqlty(&root, &json, &[]);
+    assert_eq!(
+        (code, err.as_str()),
+        (0, "Added 0 ignore comment(s) in 0 file(s)\n")
+    );
+    assert!(out.contains("\"rule\": \"unused-ignore\""), "{out}");
+    assert_eq!(read("app/s.py"), "s = 1  # sqlty: ignore[select-star]\n");
+    std::fs::remove_dir_all(&root).expect("removes");
+}

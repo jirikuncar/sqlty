@@ -224,3 +224,56 @@ fn fixes_skip_suppressed_lines_and_the_strings_of_helper_calls() {
     );
     assert_eq!(found[&3], Some(vec!["stale-rewrite".to_string()]));
 }
+
+fn added(text: &str, lines: &[(usize, &[&'static str])], sql: bool) -> (String, Vec<usize>) {
+    let rules = lines
+        .iter()
+        .map(|(line, names)| (*line, names.iter().copied().collect()))
+        .collect();
+    add_ignores(text, &rules, sql)
+}
+
+#[test]
+fn adds_merges_and_places_ignore_comments() {
+    let text = "a = 1\nb = 2  # sqlty: ignore[x]\nc = 3  # noqa\nd = 4  # sqlty: ignore\ne = \"\"\"\n\"\"\"\nf = 1 + \\\n  2\n";
+    let lines: &[(usize, &[&str])] = &[
+        (1, &["b", "a"]),
+        (2, &["y", "x"]),
+        (3, &["z"]),
+        (4, &["w"]),
+        (5, &["v"]),
+        (7, &["u"]),
+    ];
+    assert_eq!(
+        added(text, lines, false),
+        (
+            "a = 1  # sqlty: ignore[a, b]\nb = 2  # sqlty: ignore[x, y]\nc = 3  # sqlty: ignore[z]  # noqa\nd = 4  # sqlty: ignore\ne = \"\"\"\n\"\"\"\nf = 1 + \\\n  2\n".to_string(),
+            vec![5, 7]
+        )
+    );
+    let sql = "SELECT 1; -- note\nSELECT 2; -- sqlty: ignore[x]\nSELECT 3; -- sqlty: ignore\n";
+    let lines: &[(usize, &[&str])] = &[(1, &["a"]), (2, &["y"]), (3, &["z"])];
+    assert_eq!(
+        added(sql, lines, true),
+        (
+            "SELECT 1; -- note  -- sqlty: ignore[a]\nSELECT 2; -- sqlty: ignore[x, y]\nSELECT 3; -- sqlty: ignore\n".to_string(),
+            vec![]
+        )
+    );
+}
+
+#[test]
+fn leaves_lines_inside_strings_and_type_comments_alone() {
+    let text = "q = f\"\"\"--sql\n{c}\n\"\"\"\nr = 1  # type: ignore[x]\ns = 1  # C:\\tmp\\\n";
+    let lines: &[(usize, &[&str])] = &[(1, &["a"]), (4, &["b"]), (5, &["c"])];
+    assert_eq!(
+        added(text, lines, false),
+        (
+            text.replace("s = 1  # C", "s = 1  # sqlty: ignore[c]  # C"),
+            vec![1, 4]
+        )
+    );
+    let sql = "SELECT 'a\nb';\nCREATE FUNCTION f() AS $$\nSELECT 1\n$$;\n/* x\ny */ SELECT 2;\n";
+    let lines: &[(usize, &[&str])] = &[(1, &["a"]), (3, &["b"]), (6, &["c"])];
+    assert_eq!(added(sql, lines, true), (sql.to_string(), vec![1, 3, 6]));
+}
