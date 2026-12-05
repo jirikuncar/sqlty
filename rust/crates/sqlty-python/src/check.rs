@@ -5,6 +5,7 @@
 //! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock};
@@ -130,7 +131,11 @@ fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reporte
                 one.diagnostic.line = call.line;
                 if !common.contains(&key) && !variant.lines.is_empty() {
                     let lines: Vec<String> = variant.lines.iter().map(usize::to_string).collect();
-                    one.diagnostic.message += &format!(" (variant: line {})", lines.join(", "));
+                    let _ = write!(
+                        one.diagnostic.message,
+                        " (variant: line {})",
+                        lines.join(", ")
+                    );
                 }
                 merged.push(one);
             }
@@ -1067,10 +1072,11 @@ impl<'a> Module<'a, '_> {
                 .find(&query)
                 .filter(|_| error.contains("found: {"))
             {
-                message.push_str(&format!(
+                let _ = write!(
+                    message,
                     "; `{}` is a `.format()` field: fill it with `sql.SQL(...).format(...)`, or pass a value as `%s`",
                     field.as_str()
-                ));
+                );
             }
             self.ctx.report(Rule::UnparsedQuery, message, line, span);
         }

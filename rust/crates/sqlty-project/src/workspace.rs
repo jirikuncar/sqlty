@@ -429,14 +429,13 @@ impl Workspace {
                             .iter()
                             .any(|file| self.files.canonical(file) == resolved);
                     if owned {
-                        path =
-                            base.strip_prefix(&self.flags.cwd)
-                                .map_or(base.clone(), |relative| {
-                                    match relative.as_os_str().is_empty() {
-                                        true => PathBuf::from("."),
-                                        false => relative.to_path_buf(),
-                                    }
-                                });
+                        path = base.strip_prefix(&self.flags.cwd).map_or_else(
+                            |_| base.clone(),
+                            |relative| match relative.as_os_str().is_empty() {
+                                true => PathBuf::from("."),
+                                false => relative.to_path_buf(),
+                            },
+                        );
                     }
                 }
             }
@@ -577,7 +576,7 @@ impl Workspace {
             .map(|(path, diagnostics, text)| {
                 let shown = path
                     .strip_prefix(&cwd)
-                    .map_or(path.clone(), Path::to_path_buf);
+                    .map_or_else(|_| path.clone(), Path::to_path_buf);
                 (shown, diagnostics, text)
             })
             .collect();
@@ -636,7 +635,7 @@ impl Workspace {
                         found.insert(
                             resolved
                                 .strip_prefix(&cwd)
-                                .map_or(file.clone(), Path::to_path_buf),
+                                .map_or_else(|_| file.clone(), Path::to_path_buf),
                         );
                     }
                 }
@@ -1033,7 +1032,7 @@ impl Workspace {
                                 .renames
                                 .iter()
                                 .find(|(renamed, _)| renamed == name)
-                                .map_or(name.clone(), |(_, original)| original.clone()),
+                                .map_or_else(|| name.clone(), |(_, original)| original.clone()),
                             None => format!("${}", param.index),
                         };
                         let python_type = param.python_type.as_deref().unwrap_or("Any");

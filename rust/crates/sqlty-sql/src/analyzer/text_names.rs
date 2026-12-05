@@ -83,7 +83,7 @@ pub(super) fn item_texts(source: &str, start: usize, dialect: SqlDialect) -> Opt
             }),
             _ => None,
         };
-        first = first.or(offset(rest, &lines, token.span.start));
+        first = first.or_else(|| offset(rest, &lines, token.span.start));
         last = Some(offset(rest, &lines, token.span.end)?);
     }
     items.push(&rest[first?..last?]);

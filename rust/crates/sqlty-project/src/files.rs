@@ -89,10 +89,10 @@ impl Shared {
         match self.0.read(path) {
             Read::Text(data) => {
                 let text = String::from_utf8(data).ok()?;
-                Some(
-                    text.strip_prefix('\u{feff}')
-                        .map_or(text.clone(), str::to_string),
-                )
+                Some(match text.strip_prefix('\u{feff}') {
+                    Some(rest) => rest.to_string(),
+                    None => text,
+                })
             }
             Read::Missing | Read::Unread => None,
         }

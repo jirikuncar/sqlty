@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use sqlty_python::config;
@@ -270,7 +271,9 @@ pub fn repr(text: &str) -> String {
                 out.push('\\');
                 out.push(char);
             }
-            char if char.is_control() => out.push_str(&format!("\\x{:02x}", char as u32)),
+            char if char.is_control() => {
+                let _ = write!(out, "\\x{:02x}", char as u32);
+            }
             char => out.push(char),
         }
     }
