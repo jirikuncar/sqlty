@@ -230,6 +230,7 @@ impl<'a> Analyzer<'a> {
                 };
                 if let (SetExpr::Select(select), false) = (body, keys.is_empty()) {
                     self.check_clause_names(select, &keys)?;
+                    self.check_distinct_on(select, &keys);
                 }
                 let columns = self.set_columns(body)?;
                 if let Some(columns) = &columns {

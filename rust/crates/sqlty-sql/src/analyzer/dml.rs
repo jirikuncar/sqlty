@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use rustc_hash::FxHashMap;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Expr, FromTable, Ident, Merge, MergeAction, MergeClauseKind,
     ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Parens, Query, SelectItem,
@@ -19,7 +20,7 @@ use super::operand_types::untyped_string;
 use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;
-use crate::diagnostics::{Diagnostics, Rule};
+use crate::diagnostics::{Diagnostics, Related, Rule};
 
 pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
     match stmt {
@@ -654,7 +655,38 @@ impl Analyzer<'_> {
         );
     }
 
+    fn check_repeated_targets(&self, columns: &[ObjectName]) {
+        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+            return;
+        }
+        let mut seen = FxHashMap::default();
+        let idents = columns
+            .iter()
+            .filter_map(|column| match column.0.as_slice() {
+                [part] => part.as_ident(),
+                _ => None,
+            });
+        for ident in idents {
+            if let Some(first) = seen.insert(fold(ident, self.dialect), ident.span) {
+                let _at = self.diag.at(ident.span);
+                self.diag.record_related(
+                    Rule::RejectedQuery,
+                    format!(
+                        "PostgreSQL rejects column `{}` set more than once",
+                        ident.value
+                    ),
+                    None,
+                    vec![Related::new(
+                        first,
+                        format!("`{}` is first set here", ident.value),
+                    )],
+                );
+            }
+        }
+    }
+
     fn check_target_columns(&self, table: &ObjectName, columns: &[ObjectName]) {
+        self.check_repeated_targets(columns);
         if !self.judges_names() {
             return;
         }

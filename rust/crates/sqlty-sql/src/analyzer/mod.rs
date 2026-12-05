@@ -20,6 +20,7 @@ mod cursor_lex;
 mod databases;
 mod definition;
 mod dialect;
+mod distinct_on;
 mod dml;
 mod duplicates;
 mod entities;
