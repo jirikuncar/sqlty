@@ -146,9 +146,10 @@ every dependent crate and every other job. A push to `main`, tested in the queue
 only builds what the light lane builds, so its caches stay warm; the nightly run warms the
 others.
 Jobs that share their setup share a job: one `Rust` job runs the gate of each affected
-crate in a row on one target dir, with the doctests building beside it; the PostgreSQL
-and MySQL comparisons share a job and run at once; the performance budget and CodSpeed
-share a release build.
+crate in a row on one target dir, with the doctests building beside it (`cargo package`
+gets a job of its own, as it rebuilds the dependencies for each crate); the PostgreSQL and
+MySQL comparisons share a job and run at once; the performance budget and CodSpeed share a
+release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
