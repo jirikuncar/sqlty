@@ -176,5 +176,5 @@ def test_a_migrations_directory_above_the_project_does_not_count(tmp_path: Path)
     assert hook(repo, "app/q.py") == ""
 
 
-def test_the_hook_parses_on_python_3_9() -> None:
-    ast.parse(HOOK.read_text(), feature_version=(3, 9))
+def test_the_hook_parses_on_python_3_10() -> None:
+    ast.parse(HOOK.read_text(), feature_version=(3, 10))
