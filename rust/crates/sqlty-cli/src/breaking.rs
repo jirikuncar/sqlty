@@ -19,6 +19,7 @@ use sqlty_sql::analyzer::Schema;
 
 use crate::args::OutputFormat;
 use crate::color::{ColorChoice, Palette};
+use crate::full::full;
 use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
 use crate::open::enter_project;
 use crate::output::{
@@ -63,14 +64,16 @@ pub struct Args {
     /// Print nothing; only the exit code tells
     #[arg(short, long)]
     quiet: bool,
-    /// How findings are printed: text (the default), json (an array of objects with file,
+    /// How findings are printed: concise (the default; text is an alias), full (concise,
+    /// then the source lines with what it reports underlined), json (an array of objects with file,
     /// line, rule, severity, message, direction and against), github (GitHub Actions
     /// annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code
     /// scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    #[arg(long, value_enum, default_value_t = OutputFormat::Concise)]
     pub output_format: OutputFormat,
-    /// Color text output: auto (the default) colors a terminal, never with NO_COLOR and
-    /// always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored
+    /// Color concise and full output: auto (the default) colors a terminal, never with
+    /// NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab
+    /// output is never colored
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
     pub color: ColorChoice,
 }
@@ -686,15 +689,26 @@ fn report(
                 ));
             }
         }
-        OutputFormat::Text => {
+        OutputFormat::Concise | OutputFormat::Full => {
+            let mut lines = HashMap::new();
             for finding in findings {
                 let diagnostic = &finding.diagnostic;
-                host.out(&format!(
-                    "{} {} {}\n",
+                let header = format!(
+                    "{} {} {}",
                     palette.location(&finding.path, diagnostic.line),
                     palette.rule(diagnostic.rule.name(), diagnostic.severity),
                     message(finding)
-                ));
+                );
+                match format {
+                    OutputFormat::Full => {
+                        let lines = lines
+                            .entry(finding.text.as_ptr())
+                            .or_insert_with(|| Lines::new(&finding.text));
+                        let shown = full(&header, &finding.path, diagnostic, lines, palette);
+                        host.out(&shown);
+                    }
+                    _ => host.out(&format!("{header}\n")),
+                }
             }
             if !findings.is_empty() {
                 let worst = findings

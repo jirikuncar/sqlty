@@ -217,6 +217,22 @@ queries.py:2: [narrow-type] SQL[tuple[int, str]] should be SQL[tuple[int, str, s
 Found 1 error(s)
 ```
 
+`--output-format full` adds the source lines under each diagnostic, with what it
+reports underlined, its related locations and its fix:
+
+```text
+queries.py:2: [narrow-type] SQL[tuple[int, str]] should be SQL[tuple[int, str, str]]
+ --> queries.py:2:9
+  |
+2 | q = SQL[tuple[int, str]]("--sql\nSELECT id, name, email FROM users")
+  |         ^^^^^^^^^^^^^^^
+  = fix:
+2 - q = SQL[tuple[int, str]]("--sql\nSELECT id, name, email FROM users")
+2 + q = SQL[tuple[int, str, str]]("--sql\nSELECT id, name, email FROM users")
+
+Found 1 error(s)
+```
+
 <!-- generated:cli-usage-check -->
 ```text
 sqlty check [OPTIONS] [PATHS]...
@@ -232,8 +248,8 @@ sqlty check [OPTIONS] [PATHS]...
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
 | `--statistics` | After the summary, print how many queries were typed, partially typed, unparsed and skipped |
 | `--explain` | Under a type diagnostic, print the inference rule behind each column's type. The rule's id, reference and reasoning, for the type and the nullability |
-| `--output-format {text,json,github,sarif,gitlab}` | How diagnostics are printed. text: file:line: [rule] message (the default); json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT |
-| `--color {auto,always,never}` | Color text output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
+| `--output-format {concise,full,json,github,sarif,gitlab}` | How diagnostics are printed. concise: file:line: [rule] message (the default; text is an alias); full: concise, then the source lines with what it reports underlined, the related locations and the fix; json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are concise and full only. Env: SQLTY_OUTPUT_FORMAT |
+| `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `--show-files` | Print the files sqlty would check, and exit |
 | `--show-settings` | Print the settings of the first file sqlty would check, and exit |
 <!-- /generated:cli-options-check -->
@@ -320,8 +336,8 @@ sqlty breaking [OPTIONS] [PATHS]...
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |
 | `--direction {backward,forward,both}` | backward: queries of --against on the schema of --head (migrate first); forward: queries of --head on the schema of --against (deploy first) |
 | `-q, --quiet` | Print nothing; only the exit code tells |
-| `--output-format {text,json,github,sarif,gitlab}` | How findings are printed: text (the default), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT |
-| `--color {auto,always,never}` | Color text output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
+| `--output-format {concise,full,json,github,sarif,gitlab}` | How findings are printed: concise (the default; text is an alias), full (concise, then the source lines with what it reports underlined), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT |
+| `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `-h, --help` | Print help (see a summary with '-h') |
 <!-- /generated:cli-options-breaking -->
 
@@ -416,7 +432,7 @@ sqlty version [OPTIONS]
 | Variable | Effect |
 |----------|--------|
 | `SQLTY_CONFIG_FILE` | Default for `--config-file`; ignored with `--isolated` |
-| `SQLTY_OUTPUT_FORMAT` | Default for `--output-format` of `check` and `breaking`: `text`, `json`, `github`, `sarif` or `gitlab`; the flag wins |
+| `SQLTY_OUTPUT_FORMAT` | Default for `--output-format` of `check` and `breaking`: `concise` (or `text`), `full`, `json`, `github`, `sarif` or `gitlab`; the flag wins |
 | `NO_COLOR` | Any non-empty value turns off color for `--color auto`, the default |
-| `FORCE_COLOR` | Any non-empty value colors text output for `--color auto` when standard output is not a terminal; `NO_COLOR` wins |
+| `FORCE_COLOR` | Any non-empty value colors concise and full output for `--color auto` when standard output is not a terminal; `NO_COLOR` wins |
 | `SQLTY_NO_MAGIC` | Any non-empty value (even `0`) stops `sqlty.magic` from registering the magic codec on import |

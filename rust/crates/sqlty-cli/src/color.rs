@@ -27,8 +27,8 @@ impl Palette {
         let terminal =
             || host.is_terminal() && anstyle_query::windows::enable_ansi_colors().unwrap_or(true);
         let on = match (format, choice) {
-            (OutputFormat::Text, ColorChoice::Always) => true,
-            (OutputFormat::Text, ColorChoice::Auto) if !set("NO_COLOR") => {
+            (format, ColorChoice::Always) if format.for_reader() => true,
+            (format, ColorChoice::Auto) if format.for_reader() && !set("NO_COLOR") => {
                 set("FORCE_COLOR") || terminal()
             }
             _ => false,
@@ -58,6 +58,17 @@ impl Palette {
             Style::new().fg_color(Some(color.into())).bold(),
             &format!("[{rule}]"),
         )
+    }
+
+    /// The marks under a source line: the main span's in the severity's color, a related
+    /// one's in blue.
+    pub fn marks(self, text: &str, main: bool, severity: Severity) -> String {
+        let color = match (main, severity) {
+            (false, _) => AnsiColor::Blue,
+            (true, Severity::Error) => AnsiColor::Red,
+            (true, Severity::Warn | Severity::Ignore) => AnsiColor::Yellow,
+        };
+        self.paint(Style::new().fg_color(Some(color.into())).bold(), text)
     }
 
     /// A summary line: red for an error, yellow for a warning, green when `None` was found.

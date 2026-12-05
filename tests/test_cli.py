@@ -1886,6 +1886,16 @@ def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
         "::error file=q.py,line=2,title=sqlty unknown-column::column `nmae` does not exist in `users`\n"
     )
 
+    with pytest.raises(SystemExit):
+        main(["check", "--output-format", "full", "q.py"])
+    assert capsys.readouterr().out.splitlines()[:5] == [
+        "q.py:2: [unknown-column] column `nmae` does not exist in `users`",
+        " --> q.py:2:36",
+        "  |",
+        '2 | q = SQL[tuple[int]]("--sql\\nSELECT nmae FROM users")',
+        "  |                                    ^^^^",
+    ]
+
 
 def test_check_json_locates_fixes_by_character(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "q.py").write_text(

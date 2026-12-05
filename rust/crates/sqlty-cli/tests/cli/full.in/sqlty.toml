@@ -1,0 +1,5 @@
+schema = "db/"
+queries = ["sql/"]
+
+[rules]
+tenant-scope = "ignore"
