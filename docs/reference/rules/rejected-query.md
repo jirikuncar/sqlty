@@ -15,7 +15,8 @@ Default severity: **error**
 
 Reports a query the database rejects for a reason no other rule names: a
 `CASE`, `COALESCE`, `GREATEST` or `LEAST` whose results have no common type, a
-comparison, `IN`, `BETWEEN` or arithmetic operator with no operator for its operand types or
+comparison, `IN`, `BETWEEN`, `LIKE`, `= ANY(array)` or arithmetic operator with no operator
+for its operand types, a `LIMIT` or `OFFSET` that is not a `bigint`, or
 a string literal that is not valid input for the type it is compared with or written to, a
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EXTRACT`

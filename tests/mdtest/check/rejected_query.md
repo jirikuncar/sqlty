@@ -122,6 +122,35 @@ l = SQL("--sql\nSELECT id FROM users WHERE born = tm OR born < iv")
 k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE name - name = 'a'")
 ```
 
+`LIKE` and `ILIKE` take strings on both sides, even an untyped string literal on the left;
+`= ANY(array)` and `= ALL(array)` compare with the array's element type; `LIMIT`, `OFFSET` and
+`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input. A column there
+is rejected for naming a variable, which sqlty does not judge:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "operator does not exist: TEXT LIKE INT"
+a = SQL("--sql\nSELECT id FROM users WHERE name LIKE 5 OR name NOT LIKE 5")
+# error: [rejected-query] "operator does not exist: INT LIKE TEXT"
+b = SQL("--sql\nSELECT id FROM users WHERE id LIKE 'a%'")
+# error: [rejected-query] "operator does not exist: DATE ILIKE TEXT"
+c = SQL("--sql\nSELECT id FROM users WHERE born ILIKE name")
+# error: [rejected-query] "operator does not exist: INT = TEXT"
+d = SQL("--sql\nSELECT id FROM users WHERE id = ANY(ARRAY['a']) OR id = ALL(tags)")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `bigint`"
+e = SQL("--sql\nSELECT id FROM users LIMIT 'a' OFFSET 'a'")
+# error: [rejected-query] "LIMIT takes a bigint, not TEXT"
+f = SQL("--sql\nSELECT id FROM users LIMIT (SELECT name FROM users LIMIT 1)")
+# error: [rejected-query] "OFFSET takes a bigint, not DATE"
+g = SQL("--sql\nSELECT id FROM users OFFSET (SELECT born FROM users LIMIT 1)")
+h = SQL("--sql\nSELECT id FROM users WHERE name LIKE 'a%' AND 'a' ILIKE name AND name LIKE %s")
+i = SQL("--sql\nSELECT id FROM users WHERE name = ANY('{a,b}') AND id = ANY(ARRAY[1, 2]) AND n = ANY(ARRAY[1.5])")
+j = SQL("--sql\nSELECT id FROM users LIMIT '5' OFFSET 1.5")
+k = SQL("--sql\nSELECT id FROM users WHERE name LIKE ANY(ARRAY['a', 'b'])")
+# error:
+```
+
 Dates, times and intervals are checked against PostgreSQL's input syntax, its special values
 such as `'infinity'` and `'today'` accepted, and so are both bounds of `BETWEEN` and the values
 written by `INSERT ... VALUES` and `UPDATE ... SET`:
@@ -310,6 +339,7 @@ b = SQL("--sql\nSELECT *")
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
 d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
 e = SQL("--sql\nSELECT ?1, ?3")
+l = SQL("--sql\nSELECT i FROM t WHERE i LIKE 5 LIMIT 'a'")
 f = SQL("--sql\nINSERT INTO t (i, i, b) VALUES (1, 2, true)")
 g = SQL("--sql\nUPDATE t SET i = 1, i = 2 WHERE i = 1")
 # error: [rejected-query] "SQLite rejects a subquery of 2 columns where 1 is expected"
@@ -331,7 +361,7 @@ from sqlty import SQL
 
 # error: [rejected-query] "`SELECT *` with no FROM selects no columns"
 a = SQL("-- sql\nSELECT *")
-b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a'")
+b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a', i LIKE 5 FROM t LIMIT 'a'")
 # error: [rejected-query] "MySQL rejects a subquery of 2 columns where 1 is expected"
 c = SQL("-- sql\nSELECT (SELECT i, tx FROM t LIMIT 1) AS a")
 # error: [rejected-query] "MySQL rejects a subquery of 1 column where 2 are expected"

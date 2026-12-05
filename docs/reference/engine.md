@@ -56,8 +56,9 @@ SQLTY_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres \
 
 With `SQLTY_PG_DSN` set, the test also checks the fixture against the server.
 
-`tests/fixtures/pg_operators.toml` records whether PostgreSQL prepares a comparison or
-arithmetic operator for each pair of operand types, and `tests/test_pg_operators.py` checks
+`tests/fixtures/pg_operators.toml` records whether PostgreSQL prepares a comparison,
+arithmetic, `LIKE` or `= ANY(array)` operator for each pair of operand types, and each
+`LIMIT` and `OFFSET`, and `tests/test_pg_operators.py` checks
 that [`rejected-query`](rules/rejected-query.md) reports none it accepts.
 `scripts/refresh_pg_operators.py` regenerates it the same way.
 

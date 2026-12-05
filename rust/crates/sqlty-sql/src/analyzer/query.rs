@@ -236,6 +236,7 @@ impl<'a> Analyzer<'a> {
                 if let Some(columns) = &columns {
                     self.check_positions("ORDER BY", keys, columns);
                 }
+                self.check_limit(query, &Scope::new());
                 Ok(columns)
             }
         }
