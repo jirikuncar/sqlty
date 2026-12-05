@@ -1388,6 +1388,10 @@ fn reads_each_file_as_the_python_version_of_its_settings() {
                 "[tool.sqlty]\npython-version = \"3.13\"\n",
             ),
             ("q.py", STDLIB_ROW),
+            (
+                "db.py",
+                "from typing import Annotated\nfrom sqlty import SQL\ndef run(q: Annotated[str, SQL]): ...\n",
+            ),
         ],
     );
     let files = Shared(Arc::new(Disk));
@@ -1402,7 +1406,13 @@ fn reads_each_file_as_the_python_version_of_its_settings() {
         };
         Workspace::open(std::slice::from_ref(&root), files.clone(), options).expect("opens")
     };
-    let found = |workspace: &mut Workspace| rules(&workspace.check_all().expect("checks")[0]);
+    let found = |workspace: &mut Workspace| {
+        let q = workspace
+            .files()
+            .iter()
+            .position(|path| path.ends_with("q.py"));
+        rules(&workspace.check_all().expect("checks")[q.expect("read")])
+    };
     let mut workspace = opened(Flags::default());
     let settings = workspace.settings(&root.join("q.py")).expect("settings");
     assert_eq!(
