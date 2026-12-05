@@ -20,6 +20,7 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let mut edits = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
     placeholders(sql, &tokens, dialect, &mut edits);
+    in_lists(sql, &tokens, &mut edits);
     let mut respelling = Vec::new();
     respell(sql, &tokens, dialect, &mut respelling);
     let respelled = (!respelling.is_empty()).then(|| {
@@ -239,6 +240,31 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     }
     if last > first {
         edits.push((tokens[first].end, tokens[last].end, String::new()));
+    }
+}
+
+fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
+    let word = |j: usize, name: &str| {
+        tokens.get(j).is_some_and(|t| t.kind == Kind::Word)
+            && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case(name)
+    };
+    for (i, sigil) in tokens.iter().enumerate().skip(1) {
+        let placeholder = &sql[sigil.start..sigil.end] == ":"
+            && word(i - 1, "IN")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|name| name.kind == Kind::Word && name.start == sigil.end);
+        if !placeholder {
+            continue;
+        }
+        let negated = i >= 2 && word(i - 2, "NOT");
+        let (start, any) = if negated {
+            (tokens[i - 2].start, "<> ALL(")
+        } else {
+            (tokens[i - 1].start, "= ANY(")
+        };
+        edits.push((start, tokens[i - 1].end, any.to_string()));
+        edits.push((tokens[i + 1].end, tokens[i + 1].end, ")".to_string()));
     }
 }
 

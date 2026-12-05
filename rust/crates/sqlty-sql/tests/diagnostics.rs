@@ -793,3 +793,12 @@ fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
         assert_eq!(fixed(unfixed), None, "{unfixed}");
     }
 }
+
+#[test]
+fn a_column_after_an_in_list_parameter_is_underlined_where_written() {
+    let schema = schema("postgres");
+    let sql = "SELECT id FROM orders WHERE id NOT IN :ids AND totl = :total";
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
+    let span = found[0].span.clone().expect("a span");
+    assert_eq!(&sql[span], "totl");
+}

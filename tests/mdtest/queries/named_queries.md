@@ -170,6 +170,18 @@ INSERT INTO blogs (author_id, title) VALUES (:author_id, :title) RETURNING *;
 
 ## Query rules
 
+`IN :name` is a list parameter, as aiosql and PgTyped expand it:
+
+```sql
+-- name: by-ids
+-- error: [unknown-column] "column `nme` does not exist in `users`; did you mean `name`?"
+SELECT id, nme FROM users WHERE id IN :ids;
+
+-- name: by-ids-and-name
+-- error: [unknown-column] "column `nam` does not exist in `users`; did you mean `name`?"
+SELECT id FROM users WHERE id NOT IN :ids AND nam = :name;
+```
+
 The rules that read one query apply as in Python.
 
 ```sql
