@@ -236,16 +236,7 @@ impl<'a> Analyzer<'a> {
                 if let Some(columns) = &columns {
                     self.check_positions("ORDER BY", keys, columns);
                 }
-                match body {
-                    SetExpr::Select(select) if query.limit_clause.is_some() => {
-                        let mut quiet = self.clone();
-                        quiet.diag = Diagnostics::default();
-                        let (mut analyzer, scope) = quiet.scope_of(&select.from)?;
-                        analyzer.diag = self.diag.clone();
-                        analyzer.check_limit(query, &scope);
-                    }
-                    _ => self.check_limit(query, &Scope::new()),
-                }
+                self.check_limit(query, &Scope::new());
                 Ok(columns)
             }
         }

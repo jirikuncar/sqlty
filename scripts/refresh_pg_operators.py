@@ -86,6 +86,7 @@ LITERALS = [
 ]
 
 
+UNTYPED = ["'a'", "'2026-01-01'", "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'", "'1'"]
 COUNTS = ["5", " 5 ", "1.5", "a", "ALL", "0x10", "9223372036854775808"]
 
 
@@ -113,6 +114,8 @@ def queries() -> list[str]:
         for left, right in itertools.product(VALUES, repeat=2)
         for op in ["= ANY", "< ALL"]
     ]
+    found += [f"SELECT {left} LIKE {right}" for left in UNTYPED for right in VALUES]
+    found += [f"SELECT {left} = ANY(ARRAY[{right}])" for left in VALUES for right in UNTYPED]
     found += [f"SELECT 1 {clause} {value}" for value in VALUES for clause in ["LIMIT", "OFFSET"]]
     found += [f"SELECT 1 LIMIT '{text}'" for text in COUNTS]
     return found

@@ -124,7 +124,8 @@ k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE 
 
 `LIKE` and `ILIKE` take strings on both sides, even an untyped string literal on the left;
 `= ANY(array)` and `= ALL(array)` compare with the array's element type; `LIMIT`, `OFFSET` and
-`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input:
+`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input. A column there
+is rejected for naming a variable, which sqlty does not judge:
 
 ```python
 from sqlty import SQL
@@ -140,7 +141,7 @@ d = SQL("--sql\nSELECT id FROM users WHERE id = ANY(ARRAY['a']) OR id = ALL(tags
 # error: [rejected-query] "`'a'` is not valid input for PostgreSQL `bigint`"
 e = SQL("--sql\nSELECT id FROM users LIMIT 'a' OFFSET 'a'")
 # error: [rejected-query] "LIMIT takes a bigint, not TEXT"
-f = SQL("--sql\nSELECT id FROM users LIMIT name")
+f = SQL("--sql\nSELECT id FROM users LIMIT (SELECT name FROM users LIMIT 1)")
 # error: [rejected-query] "OFFSET takes a bigint, not DATE"
 g = SQL("--sql\nSELECT id FROM users OFFSET (SELECT born FROM users LIMIT 1)")
 h = SQL("--sql\nSELECT id FROM users WHERE name LIKE 'a%' AND 'a' ILIKE name AND name LIKE %s")
