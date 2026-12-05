@@ -3,7 +3,7 @@ use std::path::Path;
 
 use similar::{ChangeTag, TextDiff};
 use sqlty_python::checker::Diagnostic;
-use sqlty_python::edit::apply_edits;
+use sqlty_python::edit::{apply_edits, Edit};
 
 use crate::color::Palette;
 use crate::output::Lines;
@@ -34,7 +34,7 @@ pub(crate) fn full(
         snippet(&mut rows, (":::", path), lines, &related.span, mark);
     }
     if !diagnostic.fix.is_empty() {
-        fix(&mut rows, lines.text, diagnostic);
+        fix(&mut rows, lines, diagnostic);
     }
     let width = rows
         .iter()
@@ -77,10 +77,9 @@ fn snippet(
 ) {
     let start = lines.position(span.start);
     let end = lines.position(span.end);
-    let last = match end.line > start.line && end.column == 1 {
-        true => end.line - 1,
-        false => end.line,
-    };
+    let last = lines
+        .position(span.end.saturating_sub(1).max(span.start))
+        .line;
     rows.push(Row::Arrow(format!(
         "{arrow} {}:{}:{}",
         path.display(),
@@ -122,20 +121,58 @@ fn line_text(lines: &Lines<'_>, line: usize) -> String {
         .replace('\t', " ")
 }
 
-fn fix(rows: &mut Vec<Row>, text: &str, diagnostic: &Diagnostic) {
-    let (fixed, _) = apply_edits(text, diagnostic.fix.clone());
-    let diff = TextDiff::from_lines(text, &fixed);
+fn fix(rows: &mut Vec<Row>, lines: &Lines<'_>, diagnostic: &Diagnostic) {
+    let mut edits = diagnostic.fix.clone();
+    edits.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    let line_start = |offset: usize| lines.starts[lines.position(offset).line - 1];
+    let line_end = |offset: usize| {
+        let line = lines.position(offset).line;
+        lines.starts.get(line).copied().unwrap_or(lines.text.len())
+    };
+    let mut hunks: Vec<(Range<usize>, Vec<Edit>)> = Vec::new();
+    for edit in edits {
+        let (start, end) = (line_start(edit.range.start), line_end(edit.range.end));
+        match hunks.last_mut() {
+            Some((range, joined)) if start < range.end => {
+                range.end = range.end.max(end);
+                joined.push(edit);
+            }
+            _ => hunks.push((start..end, vec![edit])),
+        }
+    }
     rows.push(Row::Fix);
-    for change in diff.iter_all_changes() {
-        let (line, sign) = match (change.tag(), change.old_index(), change.new_index()) {
-            (ChangeTag::Delete, Some(old), _) => (old, '-'),
-            (ChangeTag::Insert, _, Some(new)) => (new, '+'),
-            _ => continue,
-        };
-        let value = change
-            .value()
-            .trim_end_matches(['\n', '\r'])
-            .replace('\t', " ");
-        rows.push(Row::Changed(line + 1, sign, value));
+    let mut shift: isize = 0;
+    for (at, (range, edits)) in hunks.into_iter().enumerate() {
+        if at > 0 {
+            rows.push(Row::Elided);
+        }
+        let old = &lines.text[range.clone()];
+        let local = edits
+            .into_iter()
+            .map(|edit| {
+                Edit::new(
+                    edit.range.start - range.start..edit.range.end - range.start,
+                    edit.replacement,
+                )
+            })
+            .collect();
+        let (new, _) = apply_edits(old, local);
+        let first = lines.position(range.start).line;
+        for change in TextDiff::from_lines(old, &new).iter_all_changes() {
+            let (line, sign) = match change.tag() {
+                ChangeTag::Equal => continue,
+                ChangeTag::Delete => (first + change.old_index().unwrap_or(0), '-'),
+                ChangeTag::Insert => (
+                    first.saturating_add_signed(shift) + change.new_index().unwrap_or(0),
+                    '+',
+                ),
+            };
+            let value = change
+                .value()
+                .trim_end_matches(['\n', '\r'])
+                .replace('\t', " ");
+            rows.push(Row::Changed(line, sign, value));
+        }
+        shift += new.lines().count() as isize - old.lines().count() as isize;
     }
 }

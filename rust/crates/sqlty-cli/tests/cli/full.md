@@ -51,6 +51,17 @@ app/q.py:9: [fstring-skipped] f-string with --sql prefix skipped (f-strings cann
 16 | LIMIT 10"""
    | ^^^^^^^^^^^
 
+app/q.py:17: [narrow-type] SQL[tuple[str]] should be SQL[tuple[datetime.datetime]]
+  --> app/q.py:17:10
+   |
+17 | at = SQL[tuple[str]]("""--sql
+   |          ^^^^^^^^^^
+   = fix:
+ 1 + import datetime
+...
+17 - at = SQL[tuple[str]]("""--sql
+18 + at = SQL[tuple[datetime.datetime]]("""--sql
+
 sql/users.sql:2: [unknown-column] column `nope` does not exist in `users`
  --> sql/users.sql:2:8
   |
@@ -63,7 +74,7 @@ db/002.sql:1: [tenant-policy] `users` has row-level security without `FORCE ROW 
 1 | ALTER TABLE users ENABLE ROW LEVEL SECURITY;
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Found 4 error(s), 2 warning(s)
+Found 5 error(s), 2 warning(s)
 
 $ sqlty check --output-format concise app
 ? 1
@@ -73,7 +84,8 @@ app/q.py:5: [ambiguous-column] column reference `id` is ambiguous: `users`, `ord
   app/q.py:8: note: column `id` is here
 app/q.py:5: [narrow-type] SQL[tuple[str]] should be SQL[tuple[int]]
 app/q.py:9: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
-Found 3 error(s), 1 warning(s)
+app/q.py:17: [narrow-type] SQL[tuple[str]] should be SQL[tuple[datetime.datetime]]
+Found 4 error(s), 1 warning(s)
 
 $ sqlty check --output-format text app
 ? 1
@@ -83,6 +95,7 @@ app/q.py:5: [ambiguous-column] column reference `id` is ambiguous: `users`, `ord
   app/q.py:8: note: column `id` is here
 app/q.py:5: [narrow-type] SQL[tuple[str]] should be SQL[tuple[int]]
 app/q.py:9: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
-Found 3 error(s), 1 warning(s)
+app/q.py:17: [narrow-type] SQL[tuple[str]] should be SQL[tuple[datetime.datetime]]
+Found 4 error(s), 1 warning(s)
 
 ```
