@@ -4,6 +4,8 @@ use clap::builder::{PossibleValue, StringValueParser, TypedValueParser};
 use clap::{Args, ValueEnum};
 use sqlty_rules::Rule;
 
+use crate::color::ColorChoice;
+
 #[derive(Args)]
 pub struct Common {
     /// Files or directories (default: .); each file uses its nearest sqlty.toml,
@@ -122,6 +124,10 @@ pub struct CheckArgs {
     /// scanning. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub output_format: OutputFormat,
+    /// Color text output: auto (the default) colors a terminal, never with NO_COLOR and
+    /// always with FORCE_COLOR; always; never. JSON, GitHub and SARIF output is never colored
+    #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
+    pub color: ColorChoice,
     /// Print the files sqlty would check, and exit
     #[arg(long, conflicts_with = "show_settings")]
     pub show_files: bool,

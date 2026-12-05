@@ -29,6 +29,8 @@ fn sqlty(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, Stri
         .env_remove("SQLTY_OUTPUT_FORMAT")
         .env_remove("VIRTUAL_ENV")
         .env_remove("CONDA_PREFIX")
+        .env_remove("FORCE_COLOR")
+        .env_remove("NO_COLOR")
         .envs(env.iter().copied())
         .output()
         .expect("runs");
@@ -216,6 +218,27 @@ fn reports_a_breaking_change_as_a_github_annotation() {
     assert_eq!((code, err.as_str()), (1, ""));
     assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     assert!(out.contains("column `handle` does not exist"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn colors_a_breaking_change_and_its_summary() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-color", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--color", "always"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(
+        out.starts_with("\x1b[1mapp/q.py:1:\x1b[0m \x1b[1m\x1b[31m[unknown-column]\x1b[0m"),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("\x1b[1m\x1b[31mFound 1 breaking change(s)\x1b[0m\n"),
+        "{out}"
+    );
     std::fs::remove_dir_all(&root).expect("removes");
 }
 

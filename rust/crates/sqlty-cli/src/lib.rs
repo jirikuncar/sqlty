@@ -5,6 +5,7 @@
 
 mod args;
 mod breaking;
+mod color;
 mod complete;
 mod host;
 pub mod native;
@@ -29,6 +30,7 @@ use sqlty_python::report;
 use sqlty_python::rules::{Rule, Severity};
 
 use crate::args::{Change, CheckArgs, Common, OutputFormat};
+use crate::color::Palette;
 use crate::host::{report_unreadable, warn_all, DOCS_URL};
 use crate::open::{open_workspace, pure};
 use crate::output::{
@@ -816,7 +818,7 @@ fn print_reports(
     host: &mut dyn Host,
     workspace: &mut Workspace,
     args: &CheckArgs,
-    quiet: bool,
+    (quiet, palette): (bool, Palette),
     reports: &[Report],
 ) -> Result<(usize, usize, Vec<JsonDiagnostic>), String> {
     let (mut errors, mut warnings) = (0, 0);
@@ -836,15 +838,14 @@ fn print_reports(
             OutputFormat::Text if !quiet => {
                 let (rule, message) = (diag.rule.name(), &diag.message);
                 host.out(&format!(
-                    "{}:{}: [{rule}] {message}\n",
-                    path.display(),
-                    diag.line
+                    "{} {} {message}\n",
+                    palette.location(path, diag.line),
+                    palette.rule(rule, diag.severity)
                 ));
                 for related in &diag.related {
                     host.out(&format!(
-                        "  {}:{}: note: {}\n",
-                        path.display(),
-                        related.line,
+                        "  {} note: {}\n",
+                        palette.location(path, related.line),
                         related.message
                     ));
                 }
@@ -860,9 +861,15 @@ fn print_reports(
     Ok((errors, warnings, shown))
 }
 
-fn print_summary(host: &mut dyn Host, fixed_files: usize, errors: usize, warnings: usize) {
+fn print_summary(
+    host: &mut dyn Host,
+    palette: Palette,
+    fixed_files: usize,
+    (errors, warnings): (usize, usize),
+) {
     if fixed_files > 0 {
-        host.out(&format!("Fixed {fixed_files} file(s)\n"));
+        let fixed = format!("Fixed {fixed_files} file(s)");
+        host.out(&format!("{}\n", palette.summary(&fixed, None)));
     }
     if errors > 0 || warnings > 0 {
         let mut parts = Vec::new();
@@ -872,7 +879,17 @@ fn print_summary(host: &mut dyn Host, fixed_files: usize, errors: usize, warning
         if warnings > 0 {
             parts.push(format!("{warnings} warning(s)"));
         }
-        host.out(&format!("Found {}\n", parts.join(", ")));
+        let found = format!("Found {}", parts.join(", "));
+        host.out(&format!(
+            "{}\n",
+            palette.summary(
+                &found,
+                Some(match errors > 0 {
+                    true => Severity::Error,
+                    false => Severity::Warn,
+                })
+            )
+        ));
     }
 }
 
@@ -916,6 +933,7 @@ fn check(
         }
         false => 0,
     };
+    let palette = Palette::new(host, args.color, args.output_format);
     let mut reports = module_reports(&mut workspace, &files)?;
     let show_types = common.verbose > 0 && text_output && !common.quiet;
     let (types, unreadable_queries) =
@@ -925,8 +943,13 @@ fn check(
         push_reports(&mut reports, &path, found, &text);
     }
     warn_all(host, &workspace);
-    let (errors, warnings, shown) =
-        print_reports(host, &mut workspace, args, common.quiet, &reports)?;
+    let (errors, warnings, shown) = print_reports(
+        host,
+        &mut workspace,
+        args,
+        (common.quiet, palette),
+        &reports,
+    )?;
     for line in types {
         host.out(&format!("{line}\n"));
     }
@@ -937,7 +960,7 @@ fn check(
     }
     let text = text_output && !common.quiet;
     if text {
-        print_summary(host, fixed_files, errors, warnings);
+        print_summary(host, palette, fixed_files, (errors, warnings));
     }
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));

@@ -832,6 +832,26 @@ def test_shell_completion_covers_commands_and_rules(
     assert ("select-star" in out) == values
 
 
+class _Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize(("no_color", "colored"), [("", True), ("1", False)])
+def test_check_colors_a_terminal(
+    tmp_path, monkeypatch, no_color: str, colored: bool
+) -> None:
+    (tmp_path / "q.py").write_text('dynamic = f"--sql\\nSELECT {column} FROM users"\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NO_COLOR", no_color)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+
+    with contextlib.redirect_stdout(_Terminal()) as out:
+        main(["check", "q.py"])
+
+    assert ("\x1b[1mq.py:1:\x1b[0m" in out.getvalue()) == colored
+
+
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, _ = _run([], capsys)
     assert code == 0
