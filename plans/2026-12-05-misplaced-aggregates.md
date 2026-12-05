@@ -12,8 +12,8 @@ in `WHERE`, `GROUP BY`, `HAVING` or `FILTER`, and `row_number`, `rank`, `lag` an
 other window-only functions without `OVER`. Subqueries are their own query. Check:
 `tests/mdtest/check/rejected_query.md`, and `tests/fixtures/misplaced_calls.toml`, which
 records what PostgreSQL and SQLite say of each case (`scripts/refresh_misplaced_calls.py`).
-Known gaps: an aggregate of outer columns in a subquery, and a `GROUP BY` position naming an
-aggregate, are not reported.
+Known gaps: an aggregate of outer columns in a subquery, an aggregate holding a subquery, and a
+`GROUP BY` position naming an aggregate, are not reported.
 
 ## Stage 2: `HAVING` and `ORDER BY` of a grouped query
 

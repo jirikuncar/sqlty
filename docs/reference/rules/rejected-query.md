@@ -23,7 +23,9 @@ a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EX
 in SQLite, in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
 whose expressions do not lead the `ORDER BY`, and in PostgreSQL, MySQL and SQLite a
 subquery whose number of columns its place does not take: one for a scalar subquery, the
-left side's for `IN`, `= ANY` and a row.
+left side's for `IN`, `= ANY` and a row. In PostgreSQL and SQLite it also reports an
+aggregate in `WHERE`, `JOIN ... ON`, `GROUP BY`, `FILTER` or another aggregate, a window
+function there or in `HAVING`, and a window function such as `row_number` without `OVER`.
 
 ```toml
 [tool.sqlty]
@@ -61,6 +63,8 @@ w = SQL("--sql\nSELECT note FROM events WHERE id = 'a'")
 x = SQL("--sql\nSELECT note FROM events WHERE day IN ('2026-01-01', '2026-13-45')")
 # error: [rejected-query] "`'soon'` is not valid input for PostgreSQL `date`"
 y = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, 'soon')")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+z = SQL("--sql\nSELECT note FROM events WHERE count(*) > 1")
 ```
 
 A string literal or a parameter takes the type of the other results, so it
@@ -80,7 +84,7 @@ r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s EN
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
 `operator does not exist: date = integer`, `invalid input syntax for type date: "soon"`, `could not determine data type of parameter
-$2`, `SELECT * with no tables specified is not valid`. SQLite says `no tables specified`,
+$2`, `SELECT * with no tables specified is not valid`, `aggregate functions are not allowed in WHERE`. SQLite says `no tables specified`,
 `hex literal too big` and, for `EXTRACT`, `near "FROM": syntax error`. MySQL `No tables
 used`, DuckDB `* expression without FROM clause` and, for a skipped `$n`, `Parameter
 argument/count mismatch`. The column has no type to infer.
@@ -89,7 +93,9 @@ argument/count mismatch`. The column has no type to infer.
 
 Cast the results or operands to one type (`day::text`), pass a parameter for each type, number the
 parameters from `$1` without gaps, select the columns by name, or spell the number in
-decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`.
+decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`. Filter on an
+aggregate in `HAVING`, on a window function in an outer query, and add `OVER (...)` to a window
+function.
 
 ## Configuration
 
@@ -109,4 +115,6 @@ holds other values. MySQL and SQLite convert
 operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
-sqlite3 binds `NULL` to a skipped `?n`.
+sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the
+`postgres` and `sqlite` dialects; an aggregate in a subquery that reads only outer columns
+belongs to the outer query, and is not judged.

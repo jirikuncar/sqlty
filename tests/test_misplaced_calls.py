@@ -29,12 +29,17 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
         "sqlite",
         "SELECT o.id FROM orgs o GROUP BY o.id HAVING EXISTS (SELECT 1 FROM users u WHERE count(o.id) > 1)",
     ): OUTER_AGGREGATE,
+    (
+        "sqlite",
+        "SELECT o.id FROM orgs o GROUP BY o.id ORDER BY (SELECT u.id FROM users u WHERE u.id = max(o.id) LIMIT 1)",
+    ): OUTER_AGGREGATE,
     **{
         (dialect, query): OUTER_AGGREGATE
         for dialect in ("postgres", "sqlite")
         for query in (
             "SELECT id FROM users u WHERE EXISTS (SELECT 1 FROM orgs o WHERE o.id = max(u.org_id))",
             "SELECT o.id FROM orgs o WHERE o.id IN (SELECT max(u.id) FROM users u GROUP BY u.org_id HAVING count(o.id) > 0)",
+            "SELECT id FROM users o WHERE EXISTS (SELECT 1 FROM orgs WHERE count((SELECT o.id)) > 1)",
         )
     },
     **{

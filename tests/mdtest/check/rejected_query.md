@@ -294,6 +294,8 @@ g = SQL("--sql\nSELECT i FROM t WHERE lag(i) OVER () > 1")
 h = SQL("--sql\nSELECT tx FROM t GROUP BY tx HAVING count(*) OVER () > 1")
 # error: [rejected-query] "PostgreSQL rejects window functions in aggregate arguments"
 k = SQL("--sql\nSELECT sum(rank() OVER (ORDER BY i)) FROM t")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in GROUP BY"
+l = SQL("--sql\nSELECT count(*) AS c FROM t GROUP BY c")
 # error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
 m = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t WHERE count(t.i + o.i) > 1)")
 
@@ -401,7 +403,9 @@ m1 = SQL("--sql\nSELECT i FROM t WHERE count(*) > 1")
 m2 = SQL("--sql\nSELECT ntile(2) FROM t")
 # error: [rejected-query] "SQLite rejects window functions in GROUP BY"
 m3 = SQL("--sql\nSELECT count(*) FROM t GROUP BY row_number() OVER ()")
-m4 = SQL("--sql\nSELECT max(i, 1), max(i) FROM t WHERE max(i, 1) > 0")
+# error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
+m4 = SQL("--sql\nSELECT i FROM t WHERE json_group_array(i) IS NOT NULL")
+m5 = SQL("--sql\nSELECT max(i, 1), max(i), i AS tx FROM t WHERE max(i, 1) > 0 GROUP BY tx")
 ```
 
 ## MySQL

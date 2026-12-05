@@ -201,3 +201,19 @@ sqlite = "near \"SELECT\": syntax error"
 [cases."SELECT o.id FROM orgs o WHERE o.id IN (SELECT max(u.id) FROM users u GROUP BY u.org_id HAVING count(o.id) > 0)"]
 postgres = "aggregate functions are not allowed in WHERE"
 sqlite = "misuse of aggregate: count()"
+
+[cases."SELECT o.id FROM orgs o GROUP BY o.id ORDER BY (SELECT u.id FROM users u WHERE u.id = max(o.id) LIMIT 1)"]
+postgres = "ok"
+sqlite = "misuse of aggregate function max()"
+
+[cases."SELECT count(*) AS n FROM users GROUP BY n"]
+postgres = "aggregate functions are not allowed in GROUP BY"
+sqlite = "aggregate functions are not allowed in the GROUP BY clause"
+
+[cases."SELECT id FROM users o WHERE EXISTS (SELECT 1 FROM orgs WHERE count((SELECT o.id)) > 1)"]
+postgres = "aggregate functions are not allowed in WHERE"
+sqlite = "misuse of aggregate function count()"
+
+[cases."SELECT id FROM users WHERE json_group_array(id) IS NOT NULL"]
+postgres = "function json_group_array(integer) does not exist"
+sqlite = "misuse of aggregate function json_group_array()"

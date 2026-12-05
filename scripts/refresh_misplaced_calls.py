@@ -70,6 +70,10 @@ QUERIES = [
     "SELECT count(*) AS n FROM users GROUP BY 1",
     "SELECT o.id, x.n FROM orgs o, LATERAL (SELECT count(*) AS n FROM users u WHERE u.org_id = o.id) x",
     "SELECT o.id FROM orgs o WHERE o.id IN (SELECT max(u.id) FROM users u GROUP BY u.org_id HAVING count(o.id) > 0)",
+    "SELECT o.id FROM orgs o GROUP BY o.id ORDER BY (SELECT u.id FROM users u WHERE u.id = max(o.id) LIMIT 1)",
+    "SELECT count(*) AS n FROM users GROUP BY n",
+    "SELECT id FROM users o WHERE EXISTS (SELECT 1 FROM orgs WHERE count((SELECT o.id)) > 1)",
+    "SELECT id FROM users WHERE json_group_array(id) IS NOT NULL",
 ]
 
 

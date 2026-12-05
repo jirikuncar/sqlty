@@ -7,9 +7,10 @@ use sqlparser::ast::{
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::functions::is_aggregate_call;
 use super::sources::Scope;
 use crate::diagnostics::Rule;
-use crate::signatures::{signatures, Signature};
+use crate::signatures::signatures;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Call {
@@ -72,7 +73,11 @@ impl Analyzer<'_> {
         }
         if let GroupByExpr::Expressions(keys, _) = &select.group_by {
             for key in keys {
-                check(key, "GROUP BY", NOTHING);
+                check(
+                    self.aliased(key, select, scope).unwrap_or(key),
+                    "GROUP BY",
+                    NOTHING,
+                );
             }
         }
         if let Some(having) = &select.having {
@@ -89,7 +94,7 @@ impl Analyzer<'_> {
             let Expr::Function(func) = call else {
                 return false;
             };
-            let kind = self.call_kind(func);
+            let kind = self.call_kind(call, func);
             match kind {
                 Some(Call::WindowWithoutOver) => {
                     self.record_misplaced(
@@ -125,12 +130,29 @@ impl Analyzer<'_> {
         }));
     }
 
+    fn aliased<'s>(&self, key: &Expr, select: &'s Select, scope: &Scope) -> Option<&'s Expr> {
+        let Expr::Identifier(name) = key else {
+            return None;
+        };
+        if self.resolves_in(key, scope) {
+            return None;
+        }
+        select.projection.iter().find_map(|item| match item {
+            SelectItem::ExprWithAlias { expr, alias }
+                if alias.value.eq_ignore_ascii_case(&name.value) =>
+            {
+                Some(expr)
+            }
+            _ => None,
+        })
+    }
+
     fn record_misplaced(&self, call: &Expr, message: String) {
         let _at = self.diag.at(call.span());
         self.diag.record(Rule::RejectedQuery, message);
     }
 
-    fn call_kind(&self, func: &Function) -> Option<Call> {
+    fn call_kind(&self, call: &Expr, func: &Function) -> Option<Call> {
         let [name] = func.name.0.as_slice() else {
             return None;
         };
@@ -139,14 +161,16 @@ impl Analyzer<'_> {
             FunctionArguments::List(list) => list.args.len(),
             _ => 0,
         };
-        let pages = || {
-            signatures(self.dialect, &name.value)
-                .iter()
-                .filter(|signature| signature.accepts(count))
-                .map(Signature::page)
-        };
-        let window = pages().next().is_some() && pages().all(|page| page.contains("window"));
-        let aggregate = pages().any(|page| page.contains("agg"));
+        let (mut accepted, mut window, mut aggregate) = (false, true, is_aggregate_call(call));
+        for signature in signatures(self.dialect, &name.value) {
+            if signature.accepts(count) {
+                let page = signature.page();
+                accepted = true;
+                window &= page.contains("window");
+                aggregate |= page.contains("agg");
+            }
+        }
+        let (window, aggregate) = (accepted && window, accepted && aggregate);
         match (&func.over, window, aggregate) {
             (Some(_), ..) => Some(Call::Window),
             (None, true, _) if func.within_group.is_empty() => Some(Call::WindowWithoutOver),
