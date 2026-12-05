@@ -2,6 +2,7 @@ use anstyle::{AnsiColor, Style};
 use clap::ValueEnum;
 use sqlty_rules::Severity;
 
+use crate::args::OutputFormat;
 use crate::host::Host;
 
 /// When text output is colored.
@@ -21,17 +22,18 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(host: &dyn Host, choice: ColorChoice) -> Self {
+    pub fn new(host: &dyn Host, choice: ColorChoice, format: OutputFormat) -> Self {
         let set = |name| host.env(name).is_some_and(|value| !value.is_empty());
-        let wanted = match choice {
-            ColorChoice::Always => true,
-            ColorChoice::Never => false,
-            ColorChoice::Auto if set("NO_COLOR") => false,
-            ColorChoice::Auto => set("FORCE_COLOR") || host.is_terminal(),
+        let terminal =
+            || host.is_terminal() && anstyle_query::windows::enable_ansi_colors().unwrap_or(true);
+        let on = match (format, choice) {
+            (OutputFormat::Text, ColorChoice::Always) => true,
+            (OutputFormat::Text, ColorChoice::Auto) if !set("NO_COLOR") => {
+                set("FORCE_COLOR") || terminal()
+            }
+            _ => false,
         };
-        Palette {
-            on: wanted && anstyle_query::windows::enable_ansi_colors().unwrap_or(true),
-        }
+        Palette { on }
     }
 
     fn paint(self, style: Style, text: &str) -> String {
@@ -50,7 +52,7 @@ impl Palette {
     pub fn rule(self, rule: &str, severity: Severity) -> String {
         let color = match severity {
             Severity::Error => AnsiColor::Red,
-            _ => AnsiColor::Yellow,
+            Severity::Warn | Severity::Ignore => AnsiColor::Yellow,
         };
         self.paint(
             Style::new().fg_color(Some(color.into())).bold(),
@@ -58,12 +60,12 @@ impl Palette {
         )
     }
 
-    /// A summary line: red when an error was found, yellow for warnings only, green otherwise.
-    pub fn summary(self, text: &str, errors: bool, warnings: bool) -> String {
-        let color = match (errors, warnings) {
-            (true, _) => AnsiColor::Red,
-            (false, true) => AnsiColor::Yellow,
-            (false, false) => AnsiColor::Green,
+    /// A summary line: red for an error, yellow for a warning, green when `None` was found.
+    pub fn summary(self, text: &str, worst: Option<Severity>) -> String {
+        let color = match worst {
+            Some(Severity::Error) => AnsiColor::Red,
+            Some(Severity::Warn | Severity::Ignore) => AnsiColor::Yellow,
+            None => AnsiColor::Green,
         };
         self.paint(Style::new().fg_color(Some(color.into())).bold(), text)
     }

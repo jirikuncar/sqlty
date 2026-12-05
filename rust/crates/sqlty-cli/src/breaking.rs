@@ -589,7 +589,7 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         }
     }
     if !args.quiet {
-        let palette = Palette::new(host, args.color);
+        let palette = Palette::new(host, args.color, args.output_format);
         report(host, &findings, label, (args.output_format, palette));
     }
     let error = findings
@@ -679,11 +679,12 @@ fn report(
                 ));
             }
             if !findings.is_empty() {
-                let errors = findings
+                let worst = findings
                     .iter()
-                    .any(|finding| finding.diagnostic.severity == Severity::Error);
+                    .map(|finding| finding.diagnostic.severity)
+                    .min_by_key(|severity| *severity != Severity::Error);
                 let found = format!("Found {} breaking change(s)", findings.len());
-                host.out(&format!("{}\n", palette.summary(&found, errors, !errors)));
+                host.out(&format!("{}\n", palette.summary(&found, worst)));
             }
         }
     }

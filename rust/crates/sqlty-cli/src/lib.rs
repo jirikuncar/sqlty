@@ -818,11 +818,10 @@ fn print_reports(
     host: &mut dyn Host,
     workspace: &mut Workspace,
     args: &CheckArgs,
-    quiet: bool,
+    (quiet, palette): (bool, Palette),
     reports: &[Report],
 ) -> Result<(usize, usize, Vec<JsonDiagnostic>), String> {
     let (mut errors, mut warnings) = (0, 0);
-    let palette = Palette::new(host, args.color);
     let mut shown = Vec::new();
     let mut lines = std::collections::HashMap::new();
     for (path, diag, text) in reports {
@@ -870,7 +869,7 @@ fn print_summary(
 ) {
     if fixed_files > 0 {
         let fixed = format!("Fixed {fixed_files} file(s)");
-        host.out(&format!("{}\n", palette.summary(&fixed, false, false)));
+        host.out(&format!("{}\n", palette.summary(&fixed, None)));
     }
     if errors > 0 || warnings > 0 {
         let mut parts = Vec::new();
@@ -883,7 +882,13 @@ fn print_summary(
         let found = format!("Found {}", parts.join(", "));
         host.out(&format!(
             "{}\n",
-            palette.summary(&found, errors > 0, warnings > 0)
+            palette.summary(
+                &found,
+                Some(match errors > 0 {
+                    true => Severity::Error,
+                    false => Severity::Warn,
+                })
+            )
         ));
     }
 }
@@ -928,6 +933,7 @@ fn check(
         }
         false => 0,
     };
+    let palette = Palette::new(host, args.color, args.output_format);
     let mut reports = module_reports(&mut workspace, &files)?;
     let show_types = common.verbose > 0 && text_output && !common.quiet;
     let (types, unreadable_queries) =
@@ -937,8 +943,13 @@ fn check(
         push_reports(&mut reports, &path, found, &text);
     }
     warn_all(host, &workspace);
-    let (errors, warnings, shown) =
-        print_reports(host, &mut workspace, args, common.quiet, &reports)?;
+    let (errors, warnings, shown) = print_reports(
+        host,
+        &mut workspace,
+        args,
+        (common.quiet, palette),
+        &reports,
+    )?;
     for line in types {
         host.out(&format!("{line}\n"));
     }
@@ -949,7 +960,6 @@ fn check(
     }
     let text = text_output && !common.quiet;
     if text {
-        let palette = Palette::new(host, args.color);
         print_summary(host, palette, fixed_files, (errors, warnings));
     }
     if args.statistics && text {
