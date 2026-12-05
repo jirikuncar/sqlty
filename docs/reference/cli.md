@@ -115,6 +115,7 @@ tool such as pre-commit passes file names.
 | `--project DIR` | Check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths sqlty prints |
 | `--dialect DIALECT` | SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb. Default: [tool.sqlty] dialect, else postgres |
 | `--schema SCHEMA` | Schema .sql file, directory or glob for every path; repeat for several. Default: [tool.sqlty] schema per project |
+| `--python PATH` | The Python environment imported helpers, row types and the Python version are read from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a sys.prefix directory (/usr). Default: [tool.sqlty] python, relative to its file, else VIRTUAL_ENV, a Conda environment, the nearest .venv, then python3 from PATH; the wheel uses the interpreter it runs in. Relative to the current directory |
 | `--python-version {3.10,3.11,3.12,3.13,3.14,3.15}` | The Python version the sources are read as: which standard-library modules exist, and closed TypedDicts from 3.15. Default: [tool.sqlty] python-version, else the lower bound of requires-python, else the Python environment's |
 | `--config-file PATH` | Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE. The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such as sqlty.toml; its relative paths are relative to the current directory |
 | `--isolated` | Ignore every configuration file; use the defaults and command-line flags |
@@ -333,6 +334,7 @@ sqlty breaking [OPTIONS] [PATHS]...
 |--------|-------------|
 | `PATHS ...` | Files or directories to check, in both revisions (default: current directory) |
 | `--project DIR` | Find the repository from DIR and check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --against and --save stay relative to the current directory |
+| `--python PATH` | The Python environment both revisions are read with: an interpreter, a virtual environment or a sys.prefix directory, relative to the current directory |
 | `--against BASELINE` | The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by --save, a directory of snapshots (each checked), or a schema .sql file or directory (forward only, as it has no queries) |
 | `--save PATH` | Write a snapshot of --head (its settings, schema and Python files) to PATH, a baseline for a later --against |
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |
@@ -395,13 +397,14 @@ fixes, completion, hover, signature help and go to definition as you type. See [
 
 <!-- generated:cli-usage-server -->
 ```text
-sqlty server
+sqlty server [OPTIONS]
 ```
 <!-- /generated:cli-usage-server -->
 
 <!-- generated:cli-options-server -->
 | Option | Description |
 |--------|-------------|
+| `--python PATH` | The Python environment the sources are read with: an interpreter, a virtual environment or a sys.prefix directory, relative to the current directory |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-server -->
 

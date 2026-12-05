@@ -61,6 +61,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types",
     ),
+    "python": KeyDoc(
+        "path",
+        "discovered",
+        "`rewrite`, `check`",
+        "Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file",
+    ),
     "python-version": KeyDoc(
         '`"3.10"` to `"3.15"`',
         "lower bound of `requires-python`, else the environment's",

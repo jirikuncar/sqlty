@@ -131,6 +131,24 @@ impl Flags {
         }
     }
 
+    /// The `python` key of the configuration of `directory`, made absolute against the
+    /// directory of the file that sets it (`--config` against the current directory).
+    pub fn python(
+        &self,
+        directory: &Path,
+        discovery: &Discovery,
+    ) -> Result<Option<PathBuf>, String> {
+        let loaded = self.load(directory, discovery, &mut |_| {})?;
+        let Some(python) = loaded.table.get("python").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        let base = match self.overrides.contains_key("python") {
+            true => &self.cwd,
+            false => loaded.base.as_ref().unwrap_or(&self.cwd),
+        };
+        Ok(Some(base.join(python)))
+    }
+
     pub(crate) fn load(
         &self,
         directory: &Path,
