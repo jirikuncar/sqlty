@@ -38,6 +38,8 @@ pub trait Host {
     fn extra_roots(&self) -> Vec<PathBuf>;
     /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
+    /// How sqlty is installed, for `sqlty version`: `native` (the binary) or `wheel` (the package).
+    fn distribution(&self) -> &'static str;
     /// Whether the process ends after the command, so freeing its memory only delays the exit.
     fn exits(&self) -> bool {
         false

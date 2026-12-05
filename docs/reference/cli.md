@@ -224,7 +224,7 @@ sqlty check [OPTIONS] [PATHS]...
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
 | `--statistics` | After the summary, print how many queries were typed, partially typed, unparsed and skipped |
 | `--explain` | Under a type diagnostic, print the inference rule behind each column's type. The rule's id, reference and reasoning, for the type and the nullability |
-| `--output-format {text,json,github,sarif}` | How diagnostics are printed. text: file:line: [rule] message (the default); json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning. Summaries, --statistics and --explain are text only |
+| `--output-format {text,json,github,sarif}` | How diagnostics are printed. text: file:line: [rule] message (the default); json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning. Summaries, --statistics and --explain are text only. Env: SQLTY_OUTPUT_FORMAT |
 | `--show-files` | Print the files sqlty would check, and exit |
 | `--show-settings` | Print the settings of the first file sqlty would check, and exit |
 <!-- /generated:cli-options-check -->
@@ -310,7 +310,7 @@ sqlty breaking [OPTIONS] [PATHS]...
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |
 | `--direction {backward,forward,both}` | backward: queries of --against on the schema of --head (migrate first); forward: queries of --head on the schema of --against (deploy first) |
 | `-q, --quiet` | Print nothing; only the exit code tells |
-| `--output-format {text,json,github,sarif}` | How findings are printed: text (the default), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code scanning) |
+| `--output-format {text,json,github,sarif}` | How findings are printed: text (the default), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code scanning). Env: SQLTY_OUTPUT_FORMAT |
 | `-h, --help` | Print help (see a summary with '-h') |
 <!-- /generated:cli-options-breaking -->
 
@@ -378,17 +378,19 @@ sqlty server
 
 ## `sqlty version`
 
-Print `sqlty <version>` and exit. `sqlty --version` does the same.
+Print `sqlty <version>` and exit. `sqlty --version` does the same. `--output-format json` prints
+the version, the commit sqlty is built from and the target, for tools that read them.
 
 <!-- generated:cli-usage-version -->
 ```text
-sqlty version
+sqlty version [OPTIONS]
 ```
 <!-- /generated:cli-usage-version -->
 
 <!-- generated:cli-options-version -->
 | Option | Description |
 |--------|-------------|
+| `--output-format {text,json}` | text: sqlty VERSION; json: the version, the commit it is built from and the target |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-version -->
 
@@ -403,4 +405,5 @@ sqlty version
 | Variable | Effect |
 |----------|--------|
 | `SQLTY_CONFIG_FILE` | Default for `--config-file`; ignored with `--isolated` |
+| `SQLTY_OUTPUT_FORMAT` | Default for `--output-format` of `check` and `breaking`: `text`, `json`, `github` or `sarif`; the flag wins |
 | `SQLTY_NO_MAGIC` | Any non-empty value (even `0`) stops `sqlty.magic` from registering the magic codec on import |

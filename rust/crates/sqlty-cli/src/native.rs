@@ -276,6 +276,10 @@ impl Host for Native<'_> {
         self.environment.path.clone()
     }
 
+    fn distribution(&self) -> &'static str {
+        "native"
+    }
+
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }

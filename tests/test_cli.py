@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import sqlty
 from tests._core_views import RULES, main
 
 
@@ -801,6 +802,14 @@ def test_version_flag_and_command(capsys: pytest.CaptureFixture[str]) -> None:
         code, out, _ = _run(argv, capsys)
         assert code == 0
         assert out.startswith("sqlty ")
+
+
+def test_version_json_names_the_wheel(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = _run(["version", "--output-format", "json"], capsys)
+    assert code == 0
+    found = json.loads(out)
+    assert (found["version"], found["target"]["distribution"]) == (sqlty.__version__, "wheel")
+    assert found["commit_info"].keys() == {"commit_hash", "commit_date"}
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
