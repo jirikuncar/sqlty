@@ -12,7 +12,7 @@ impl Analyzer<'_> {
         let Some(Distinct::On(distinct)) = &select.distinct else {
             return;
         };
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() || order_by.is_empty() {
+        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
             return;
         }
         let Some(wanted) = distinct
@@ -45,11 +45,12 @@ impl Analyzer<'_> {
 
 fn distinct_key(dialect: SqlDialect, key: &Expr, select: &Select) -> Option<String> {
     if let Some(n) = position(key, dialect) {
-        let item = select
-            .projection
-            .get(usize::try_from(n).ok()?.checked_sub(1)?)?;
-        return match item {
-            SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+        let at = usize::try_from(n).ok()?.checked_sub(1)?;
+        let mut items = select.projection.get(..=at)?.iter().rev();
+        return match items.next()? {
+            SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
+                if items.all(|item| !is_star(item)) =>
+            {
                 input_column(dialect, expr)
             }
             _ => None,
@@ -73,6 +74,13 @@ fn distinct_key(dialect: SqlDialect, key: &Expr, select: &Select) -> Option<Stri
         Some(None) => None,
         None => Some(name),
     }
+}
+
+fn is_star(item: &SelectItem) -> bool {
+    matches!(
+        item,
+        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
+    )
 }
 
 fn input_column(dialect: SqlDialect, expr: &Expr) -> Option<String> {

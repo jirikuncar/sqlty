@@ -667,7 +667,8 @@ impl Analyzer<'_> {
                 _ => None,
             });
         for ident in idents {
-            if let Some(first) = seen.insert(fold(ident, self.dialect), ident.span) {
+            let first = *seen.entry(fold(ident, self.dialect)).or_insert(ident.span);
+            if first != ident.span {
                 let _at = self.diag.at(ident.span);
                 self.diag.record_related(
                     Rule::RejectedQuery,

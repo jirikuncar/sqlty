@@ -194,15 +194,16 @@ e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') A
 
 ## Columns set twice and `DISTINCT ON` against `ORDER BY`
 
-PostgreSQL rejects a column named twice in an `INSERT` column list or set twice by `UPDATE`
-or `ON CONFLICT DO UPDATE`: `column "i" specified more than once`. A field of a composite
-column is not the column, so `p.a` and `q.a` are two targets.
+PostgreSQL rejects a column named twice in an `INSERT` column list, `column "i" specified more
+than once`, or set twice by `UPDATE` or `ON CONFLICT DO UPDATE`, `multiple assignments to same
+column "i"`. A field of a composite column is not the column, so `p.a` and `q.a` are two
+targets.
 
 ```python
 from sqlty import SQL
 
 # error: [rejected-query] "PostgreSQL rejects column `i` set more than once | related[32:33]: `i` is first set here"
-a = SQL("--sql\nINSERT INTO t (i, i, b) VALUES (1, 2, true)")
+a = SQL("--sql\nINSERT INTO t (i, i, b, i) VALUES (1, 2, true, 3)")
 # error: [rejected-query] "PostgreSQL rejects column `i` set more than once"
 b = SQL("--sql\nUPDATE t SET i = i, i = 2 WHERE i = 1")
 # error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
@@ -230,6 +231,7 @@ c3 = SQL("--sql\nSELECT DISTINCT ON (tx, i) i FROM t ORDER BY i")
 c4 = SQL("--sql\nSELECT DISTINCT ON (x) i AS x FROM t AS u ORDER BY u.i, 1")
 c5 = SQL("--sql\nSELECT DISTINCT ON (lower(tx)) i FROM t ORDER BY lower(tx), i")
 c6 = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t")
+c7 = SQL("--sql\nSELECT DISTINCT ON (t.d) *, i FROM t ORDER BY 2")
 # error:
 ```
 
