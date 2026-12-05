@@ -163,7 +163,7 @@ A release publishes the wheels and binaries `main` built from the same inputs (t
 
 `sqlty-rules`, `sqlty-sql`, `sqlty-config` and `sqlty-cli` are publishable to crates.io,
 with `sqlty-python`, `sqlty-format`, `sqlty-project` and `sqlty-lsp`, which `sqlty-cli` needs
-and which describe themselves as internal with no stability promise. The `Rust` job runs
+and which describe themselves as internal with no stability promise. The `Rust packages` job runs
 `cargo package` on them, which builds each from its packaged files alone.
 `sqlty-rules/pages` links to `docs/reference/rules` and `sqlty-cli/skills` to `skills`, so
 the packages ship the rule pages and the Agent Skills; a checkout without symlinks, as on
