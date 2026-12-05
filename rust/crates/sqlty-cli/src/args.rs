@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
+use clap::builder::{PossibleValue, StringValueParser, TypedValueParser};
 use clap::{Args, ValueEnum};
+use sqlty_rules::Rule;
 
 #[derive(Args)]
 pub struct Common {
@@ -11,7 +13,7 @@ pub struct Common {
     /// SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb
     ///
     /// Default: [tool.sqlty] dialect, else postgres
-    #[arg(long, value_name = "DIALECT", value_parser = dialect)]
+    #[arg(long, value_name = "DIALECT", value_parser = DialectName, hide_possible_values = true)]
     pub dialect: Option<String>,
     /// Schema .sql file, directory or glob for every path; repeat for several
     ///
@@ -35,13 +37,13 @@ pub struct Common {
     #[arg(short = 'c', long = "config", value_name = "KEY=VALUE")]
     pub config: Vec<String>,
     /// Treat RULE as severity error; repeat for several, the last flag for a rule wins
-    #[arg(long, value_name = "RULE")]
+    #[arg(long, value_name = "RULE", value_parser = RuleName, hide_possible_values = true)]
     pub error: Vec<String>,
     /// Treat RULE as severity warn; repeat for several, the last flag for a rule wins
-    #[arg(long, value_name = "RULE")]
+    #[arg(long, value_name = "RULE", value_parser = RuleName, hide_possible_values = true)]
     pub warn: Vec<String>,
     /// Treat RULE as severity ignore; repeat for several, the last flag for a rule wins
-    #[arg(long, value_name = "RULE")]
+    #[arg(long, value_name = "RULE", value_parser = RuleName, hide_possible_values = true)]
     pub ignore: Vec<String>,
     /// Skip this glob while walking directories, replacing the other excludes
     ///
@@ -145,5 +147,57 @@ pub fn dialect(name: &str) -> Result<String, String> {
             sqlty_python::config::suggest(name, &Dialect::NAMES),
             Dialect::NAMES.join(", ")
         )),
+    }
+}
+
+/// A rule name: any text, with the rules offered to shell completion.
+#[derive(Clone)]
+pub struct RuleName;
+
+impl TypedValueParser for RuleName {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        command: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<String, clap::Error> {
+        StringValueParser::new().parse_ref(command, arg, value)
+    }
+
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        Some(Box::new(
+            Rule::ALL
+                .into_iter()
+                .map(|rule| PossibleValue::new(rule.name())),
+        ))
+    }
+}
+
+/// A dialect name checked by [`dialect`], with the dialects offered to shell completion.
+#[derive(Clone)]
+pub struct DialectName;
+
+impl TypedValueParser for DialectName {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        command: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<String, clap::Error> {
+        StringValueParser::new()
+            .try_map(|name| dialect(&name))
+            .parse_ref(command, arg, value)
+    }
+
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        Some(Box::new(
+            sqlty_sql::Dialect::NAMES
+                .into_iter()
+                .map(PossibleValue::new),
+        ))
     }
 }

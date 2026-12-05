@@ -33,6 +33,22 @@ $ sqlty version --output-format json
   "version": "[VERSION]"
 }
 
+$ sqlty generate-shell-completion fish
+...
+duckdb/t''
+...
+select-star/t''
+...
+
+$ sqlty generate-shell-completion tcsh
+? 2
+error: invalid value 'tcsh' for '<SHELL>'
+  [possible values: bash, elvish, fish, nushell, powershell, zsh]
+
+  tip: a similar value exists: 'zsh'
+
+For more information, try '--help'.
+
 $ sqlty lint
 ? 2
 error: unrecognized subcommand 'lint'
