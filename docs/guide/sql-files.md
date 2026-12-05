@@ -83,8 +83,16 @@ SELECT sqlc.embed(u), sqlc.embed(tm) FROM users u WHERE u.id = $1;
 
 The [name rules](../reference/rules.md#rule-groups) (`unknown-table`,
 `unknown-column`, `ambiguous-column`, ...),
-[`unparsed-query`](../reference/rules/unparsed-query.md) and
-[`select-star`](../reference/rules/select-star.md), with the severities
+[`unparsed-query`](../reference/rules/unparsed-query.md),
+[`select-star`](../reference/rules/select-star.md) and the rules that read one
+query: [`ungrouped-column`](../reference/rules/ungrouped-column.md),
+[`rejected-query`](../reference/rules/rejected-query.md),
+[`argument-count-mismatch`](../reference/rules/argument-count-mismatch.md),
+[`missing-where`](../reference/rules/missing-where.md),
+[`chasm-join`](../reference/rules/chasm-join.md),
+[`cross-join`](../reference/rules/cross-join.md),
+[`insert-missing-column`](../reference/rules/insert-missing-column.md) and
+[`insert-value-count`](../reference/rules/insert-value-count.md), with the severities
 `[tool.sqlty.rules]` and `overrides` give them. A file has no row types, so the
 rules that compare one with the query don't apply.
 

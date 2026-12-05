@@ -31,7 +31,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Types come from | `CREATE TABLE`; optionally a PostgreSQL database for harder queries | `CREATE TABLE`, migrations and casts; never a database |
 | Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`) | PostgreSQL, MySQL, SQLite; DuckDB best effort |
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
-| Lint | `sqlc vet`: rules you write in CEL | Over 70 built-in rules, many with fixes |
+| Lint | `sqlc vet`: rules you write in CEL | Over 80 built-in rules, many with fixes |
 | Breaking changes | `sqlc verify`, against queries pushed to sqlc's hosted service | `sqlty breaking`, against a git revision or a snapshot, locally |
 | Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5; TypeScript and JavaScript templates, as an [ESLint plugin](recipes/eslint.md) |
 | Editor | Generated code is plain Python | Language server, VS Code extension, playground |
@@ -124,7 +124,7 @@ them with pgx v5 through `pgxq`, and supports only PostgreSQL.
 - Code generation: there is no function to call, so you pass the query to your driver.
 - Named row classes for every query: `rewrite` writes one only for a module-level query that
   `sqlty.drivers` helpers alone run ([`row-style`](reference/configuration.md#row-style)); for
-  the others you write the class yourself ([#1354](https://github.com/jirikuncar/sqlty/issues/1354)).
+  the others you write the class yourself.
 - Cardinality: sqlc's `:one`/`:many` is declared, while SQLTy doesn't yet report `fetchone()` on a
   query that returns many rows.
 

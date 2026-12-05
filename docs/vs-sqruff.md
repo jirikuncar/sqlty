@@ -26,7 +26,7 @@ it knows your tables, so it can check column names, types, nullability and param
 | Checks | Style and some correctness (ambiguous references, unused aliases) | Types, nullability, parameters, schema references, migrations |
 | Knows your schema | No | Yes: DDL and migrations |
 | Where SQL lives | `.sql` files | Python strings, `.sql` named-query files |
-| Rules | 78, 55 with fixes | Over 70, one of them `sqruff` (sqruff's core rules, off by default) |
+| Rules | 78, 55 with fixes | Over 80, one of them `sqruff` (sqruff's core rules, off by default) |
 | Dialects | 27 hand-written grammars, including Athena, Databricks, Trino, Teradata | sqlparser-rs dialects; PostgreSQL, MySQL, SQLite tested, others best effort |
 | Templating | Jinja, dbt, SQLMesh, placeholders | Not needed: f-strings and branches read as query variants |
 | Editor | Diagnostics, whole-file formatting, semantic tokens | Diagnostics, quick fixes, completion, hover, signature help, go to definition, schema-aware semantic tokens |

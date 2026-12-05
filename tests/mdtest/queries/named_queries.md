@@ -168,6 +168,32 @@ SELECT count(*) FROM users;
 INSERT INTO blogs (author_id, title) VALUES (:author_id, :title) RETURNING *;
 ```
 
+## Query rules
+
+The rules that read one query apply as in Python.
+
+```sql
+-- name: names-by-blog
+-- error: [ungrouped-column] "column `u.name` must appear in GROUP BY or be used in an aggregate function"
+SELECT u.name, count(*) FROM users u JOIN blogs b ON b.author_id = u.id GROUP BY b.title;
+
+-- name: pairs
+-- error: [cross-join] "`b` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+SELECT u.name, b.title FROM users u, blogs b;
+
+-- name: lower-two
+-- error: [argument-count-mismatch] "`lower` takes 1 argument, got 2: lower(text) -> text; lower(anyrange) -> anyelement; lower(anymultirange) -> anyelement"
+SELECT lower(name, email) FROM users;
+
+-- name: add-user!
+-- error: [insert-value-count] "INSERT into `users` gives 1 value for 2 columns"
+INSERT INTO users (name, email) VALUES (:name);
+
+-- name: add-nameless!
+-- error: [insert-missing-column] "INSERT into `users` leaves out `name`, which is NOT NULL and has no default"
+INSERT INTO users (email) VALUES (:email);
+```
+
 ## Parse errors
 
 ```sql

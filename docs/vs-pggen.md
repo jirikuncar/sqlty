@@ -27,7 +27,7 @@ structs, and `go vet` with the SQLTy analyzer checks them against your schema fi
 | Nullability | Inferred, "rudimentary" by its own README: in a LEFT JOIN query, the `NOT NULL` `u.email` and `COUNT(*) OVER ()` came out as pointers | Inferred: only the joined side and nullable columns are optional |
 | Parameters | A struct once a query has 3 or more | A `func(...)` type; arguments checked at the call |
 | Type overrides | `--go-type` | Not yet |
-| Lint rules | None | Over 70, shared with Python |
+| Lint rules | None | Over 80, shared with Python |
 | Where it runs | `pggen gen` | `go vet`, golangci-lint |
 
 ## Where SQLTy is stronger
