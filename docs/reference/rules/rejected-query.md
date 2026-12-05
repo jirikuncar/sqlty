@@ -19,8 +19,10 @@ comparison, `IN`, `BETWEEN` or arithmetic operator with no operator for its oper
 a string literal that is not valid input for the type it is compared with or written to, a
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EXTRACT`
-in SQLite, and in PostgreSQL, MySQL and SQLite a subquery whose number of columns its place
-does not take: one for a scalar subquery, the left side's for `IN`, `= ANY` and a row.
+in SQLite, in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
+whose expressions do not lead the `ORDER BY`, and in PostgreSQL, MySQL and SQLite a
+subquery whose number of columns its place does not take: one for a scalar subquery, the
+left side's for `IN`, `= ANY` and a row.
 
 ```toml
 [tool.sqlty]
