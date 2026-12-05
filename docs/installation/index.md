@@ -112,8 +112,8 @@ sqlty --help
 
 ## Shell completion
 
-`sqlty generate-shell-completion SHELL` prints a script that completes commands, options,
-rule names and dialects. Homebrew installs the bash, zsh and fish scripts for you. Otherwise
+`sqlty generate-shell-completion SHELL` prints a script that completes commands and
+options, and in bash, zsh, fish and Nushell rule names and dialects too. Homebrew installs the bash, zsh and fish scripts for you. Otherwise
 add the line for your shell to its startup file:
 
 | Shell | Startup file | Line |
@@ -127,7 +127,7 @@ add the line for your shell to its startup file:
 Nushell runs no command at startup, so save the script once and load it from
 `config.nu`:
 
-```bash
+```nu
 sqlty generate-shell-completion nushell | save -f ~/.config/nushell/sqlty.nu
 ```
 

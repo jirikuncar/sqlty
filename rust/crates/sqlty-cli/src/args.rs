@@ -159,11 +159,11 @@ impl TypedValueParser for RuleName {
 
     fn parse_ref(
         &self,
-        _: &clap::Command,
-        _: Option<&clap::Arg>,
+        command: &clap::Command,
+        arg: Option<&clap::Arg>,
         value: &std::ffi::OsStr,
     ) -> Result<String, clap::Error> {
-        Ok(value.to_string_lossy().into_owned())
+        StringValueParser::new().parse_ref(command, arg, value)
     }
 
     fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
