@@ -126,3 +126,27 @@ fn a_severity_flag_keeps_the_options_of_a_rule() {
     );
     std::fs::remove_dir_all(&root).expect("removes");
 }
+
+#[test]
+fn reads_the_python_key_against_the_file_or_the_current_directory() {
+    let root = std::env::temp_dir().join(format!("sqlty-flags-python-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("app")).expect("creates");
+    std::fs::write(
+        root.join("app/pyproject.toml"),
+        "[tool.sqlty]\npython = \".venv\"\n",
+    )
+    .expect("writes");
+    let files = Shared(Arc::new(Disk));
+    let discovery = Discovery::new(Box::new(Disk), &root);
+    let python = |assignments: &[&str]| {
+        let assignments: Vec<String> = assignments.iter().map(ToString::to_string).collect();
+        let flags =
+            Flags::new(&root, None, false, &assignments, Vec::new(), &files).expect("flags");
+        flags.python(&root.join("app"), &discovery).expect("loads")
+    };
+    assert_eq!(python(&[]), Some(root.join("app/.venv")));
+    assert_eq!(python(&["python = \"env\""]), Some(root.join("env")));
+    let flags = Flags::new(&root, None, true, &[], Vec::new(), &files).expect("flags");
+    assert_eq!(flags.python(&root.join("app"), &discovery), Ok(None));
+    std::fs::remove_dir_all(&root).expect("removes");
+}

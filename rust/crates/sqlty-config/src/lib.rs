@@ -30,9 +30,10 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 23] = [
+pub const TOOL_KEYS: [&str; 24] = [
     "dialect",
     "driver",
+    "python",
     "python-version",
     "schema",
     "queries",
@@ -197,7 +198,7 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     {
         return fail("[tool.sqlty] max-query-variants must be a positive integer".into());
     }
-    for key in ["dialect", "import-style", "extend"] {
+    for key in ["dialect", "import-style", "extend", "python"] {
         if table.get(key).is_some_and(|value| !value.is_str()) {
             return fail(format!("[tool.sqlty] {key} must be a string"));
         }

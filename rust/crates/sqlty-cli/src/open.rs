@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use sqlty_project::{Flags, Options, Shared, Workspace};
-use sqlty_python::project::Discovery;
+use sqlty_python::project::{normalized, Discovery};
 
 use crate::args::Common;
 use crate::host::{warn_all, Host};
@@ -108,6 +108,31 @@ pub(crate) fn open_workspace(
     let mut paths: Vec<PathBuf> = common.paths.iter().map(|path| pure(path)).collect();
     if paths.is_empty() {
         paths.push(common.project.as_deref().map_or(PathBuf::from("."), pure));
+    }
+    match &common.python {
+        Some(python) => host.use_environment(python, "--python")?,
+        None => {
+            let mut chosen = None;
+            for path in &paths {
+                let found = flags.python(&normalized(&cwd.join(path)), &discovery)?;
+                match (&chosen, found) {
+                    (None, found) => chosen = Some(found),
+                    (Some(known), found) if *known == found => {}
+                    _ => {
+                        return Err("the paths name different Python environments \
+                                    (python); check them separately or pass --python"
+                            .to_string())
+                    }
+                }
+            }
+            if let Some(python) = chosen.flatten() {
+                let chosen_by = match flags.overrides.contains_key("python") {
+                    true => "--config",
+                    false => "python",
+                };
+                host.use_environment(&python, chosen_by)?;
+            }
+        }
     }
     let options = Options {
         version: flags.python_version.unwrap_or(host.python()),

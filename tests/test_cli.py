@@ -1868,6 +1868,30 @@ def test_check_show_settings_names_the_python_version(tmp_path, monkeypatch, cap
     assert version("--python-version", "3.15") == 'python-version = "3.15"  # --python-version'
 
 
+def test_check_python_reads_another_environment(tmp_path, monkeypatch, capsys) -> None:
+    site = tmp_path / "env" / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    (tmp_path / "env" / "pyvenv.cfg").write_text("version_info = 3.12.4\n")
+    (site / "dbhelp.py").write_text("def fetch(sql): ...\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.sqlty]\nschema = "schema.sql"\n\n'
+        '[[tool.sqlty.functions]]\nimport-path = "dbhelp.fetch"\nquery-param = "sql"\n'
+    )
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);")
+    (tmp_path / "q.py").write_text('from dbhelp import fetch\nfetch("SELECT nope FROM users")\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert _run(["check", "q.py"], capsys)[:2] == (0, "")
+    code, out, _ = _run(["check", "--python", "env", "q.py"], capsys)
+    assert (code, out.splitlines()[0]) == (
+        1,
+        "q.py:2: [unknown-column] column `nope` does not exist in `users`",
+    )
+    settings = _run(["check", "--show-settings", "--python", "env", "q.py"], capsys)[1]
+    assert 'python-version = "3.12"  # environment' in settings
+    assert _run(["check", "--python", "missing", "q.py"], capsys)[0] == 2
+
+
 def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "error"\n'

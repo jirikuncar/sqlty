@@ -29,6 +29,15 @@ pub struct Common {
     /// Default: [tool.sqlty] schema per project
     #[arg(long)]
     pub schema: Vec<String>,
+    /// The Python environment imported helpers, row types and the Python version are read
+    /// from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a
+    /// sys.prefix directory (/usr)
+    ///
+    /// Default: [tool.sqlty] python, relative to its file, else VIRTUAL_ENV, a Conda
+    /// environment, the nearest .venv, then python3 from PATH; the wheel uses the
+    /// interpreter it runs in. Relative to the current directory
+    #[arg(long, value_name = "PATH", visible_alias = "venv")]
+    pub python: Option<PathBuf>,
     /// The Python version the sources are read as: which standard-library modules exist,
     /// and closed TypedDicts from 3.15
     ///

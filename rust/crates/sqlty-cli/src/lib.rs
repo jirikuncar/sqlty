@@ -126,7 +126,12 @@ enum Command {
     },
     /// Run the language server on stdin and stdout, for editors (diagnostics and fixes as
     /// you type)
-    Server,
+    Server {
+        /// The Python environment the sources are read with: an interpreter, a virtual
+        /// environment or a sys.prefix directory, relative to the current directory
+        #[arg(long, value_name = "PATH", visible_alias = "venv")]
+        python: Option<PathBuf>,
+    },
     /// Print a completion script for SHELL: source it in the shell's startup file
     #[command(hide = true)]
     GenerateShellCompletion { shell: CompletionShell },
@@ -155,7 +160,11 @@ enum VersionFormat {
     Json,
 }
 
-fn show_settings(path: &Path, settings: &FileSettings) -> String {
+fn show_settings(
+    path: &Path,
+    settings: &FileSettings,
+    (python, chosen_by): (PathBuf, &str),
+) -> String {
     let quote = |text: &str| toml::Value::String(text.to_string()).to_string();
     let list = |items: Vec<String>| format!("[{}]", items.join(", "));
     let table = |pairs: Vec<(&String, &String)>| {
@@ -187,6 +196,8 @@ fn show_settings(path: &Path, settings: &FileSettings) -> String {
         lines.push(format!("base = {}", quote(&base.display().to_string())));
     }
     lines.push(format!("dialect = {}", quote(settings.dialect)));
+    let python = quote(&python.display().to_string());
+    lines.push(format!("python = {python}  # {chosen_by}"));
     let (major, minor) = settings.version;
     lines.push(format!(
         "python-version = {}  # {}",
@@ -375,7 +386,10 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
             json,
         }) => complete::run(host, &location, common, severities, json),
         Some(Command::Breaking(args)) => breaking::run(host, &args),
-        Some(Command::Server) => server::serve(host.python(), host.extra_roots()).map(|()| 0),
+        Some(Command::Server { python }) => python
+            .map_or(Ok(()), |python| host.use_environment(&python, "--python"))
+            .and_then(|()| server::serve(host.python(), host.extra_roots()))
+            .map(|()| 0),
     };
     result.unwrap_or_else(|error| {
         host.err(&format!("sqlty: error: {error}\n"));
@@ -748,7 +762,7 @@ fn show_files_or_settings(
         }
     } else if let Some(path) = shown.first() {
         let settings = workspace.settings(path)?;
-        host.out(&show_settings(path, &settings));
+        host.out(&show_settings(path, &settings, host.environment()));
         warn_all(host, workspace);
     }
     Ok(())

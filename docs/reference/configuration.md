@@ -101,6 +101,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
 | [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
+| [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
 | [`python-version`](#python-version) | `"3.10"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
@@ -170,6 +171,32 @@ The entries sit under [`types`](#types), which can replace any of them. Without
 `driver`, every type the mapping names is from the standard library, so a project
 that does not use a driver's classes never gets its import from `rewrite`. Other dialects
 ignore it.
+
+## `python`
+
+The Python environment sqlty reads: the modules of
+[`functions`](#functions) are found in its `site-packages`, and its interpreter gives
+the [Python version](#python-version) unless one is set. It is an interpreter
+(`".venv/bin/python3"`), a virtual environment (`".venv"`) or a `sys.prefix` directory
+(`"/usr"`), relative to this file. CLI: `--python PATH` (or `--venv`), relative to the
+current directory, which overrides this key.
+
+Without either, the `sqlty` executable looks for `VIRTUAL_ENV`, a Conda environment, the
+nearest `.venv`, then `python3` on `PATH`, and the Python package uses the interpreter
+it runs in. Set it when a repository has several environments or a CI image keeps its
+environment elsewhere:
+
+```toml
+[tool.sqlty]
+python = "services/api/.venv"
+```
+
+A path that is not an environment is an error, and so are paths whose configurations
+name different environments: check them separately or pass `--python`. sqlty runs the
+interpreter `--python` names when it needs its version, never one this key names, since
+the key may come from the code being checked; it reads the version from `pyvenv.cfg` or
+the `site-packages` path instead. `sqlty breaking` and `sqlty server` take `--python`
+only. `sqlty check --show-settings` prints the interpreter and what chose it.
 
 ## `python-version`
 

@@ -41,6 +41,12 @@ pub trait Host {
     /// Look for the Python environment from `directory` (`--project`) instead of the
     /// current directory; a host whose environment is its own interpreter keeps it.
     fn find_environment_from(&mut self, _directory: &Path) {}
+    /// Read sources as the environment at `path` (`--python`, or `python` in the
+    /// configuration, as `chosen_by` says): an interpreter, a virtual environment or a
+    /// `sys.prefix` directory.
+    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String>;
+    /// The interpreter of the environment the sources are read as, and what chose it.
+    fn environment(&self) -> (PathBuf, &'static str);
     /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
     /// How sqlty is installed, for `sqlty version`: `native` (the binary) or `wheel` (the package).
