@@ -306,6 +306,32 @@ n4 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT max(i) FROM t) ORDER BY row_
 # error:
 ```
 
+## Windows no `WINDOW` clause defines
+
+`OVER w` and `OVER (w ...)` name a window of the query's own `WINDOW` clause: `window "w" does
+not exist`. A subquery is its own query, so it does not see the outer `WINDOW`. PostgreSQL also
+resolves the windows and columns a `WINDOW` definition names, even when no call uses it.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+a = SQL("--sql\nSELECT sum(i) OVER w FROM t")
+# error: [rejected-query] "PostgreSQL rejects window `v`, which no WINDOW clause defines"
+b = SQL("--sql\nSELECT sum(i) OVER (v ORDER BY i) FROM t WINDOW w AS (PARTITION BY tx)")
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+c = SQL("--sql\nSELECT i FROM t WINDOW v AS (w ORDER BY i)")
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+d = SQL("--sql\nSELECT i FROM t ORDER BY sum(i) OVER w")
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+e = SQL("--sql\nSELECT (SELECT sum(i) OVER w FROM t LIMIT 1) FROM t WINDOW w AS (ORDER BY i)")
+# error: [unknown-column] "column `nope` does not exist in `t`"
+f = SQL("--sql\nSELECT i FROM t WINDOW w AS (PARTITION BY nope)")
+
+g = SQL("--sql\nSELECT sum(i) OVER W, sum(i) OVER (w ORDER BY i) FROM t WINDOW w AS (PARTITION BY tx), v AS (w ORDER BY d)")
+# error:
+```
+
 ## Subqueries with the wrong number of columns
 
 A scalar subquery returns one column; `IN`, `= ANY` and `= ALL` over a subquery, and a row
@@ -406,6 +432,9 @@ m3 = SQL("--sql\nSELECT count(*) FROM t GROUP BY row_number() OVER ()")
 # error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
 m4 = SQL("--sql\nSELECT i FROM t WHERE json_group_array(i) IS NOT NULL")
 m5 = SQL("--sql\nSELECT max(i, 1), max(i), i AS tx FROM t WHERE max(i, 1) > 0 GROUP BY tx")
+# error: [rejected-query] "SQLite rejects window `w`, which no WINDOW clause defines"
+m6 = SQL("--sql\nSELECT sum(i) OVER w FROM t")
+m7 = SQL("--sql\nSELECT i FROM t WINDOW v AS (w ORDER BY nope)")
 ```
 
 ## MySQL

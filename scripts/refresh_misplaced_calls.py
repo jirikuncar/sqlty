@@ -91,6 +91,19 @@ QUERIES = [
     "SELECT born::text AS b FROM users GROUP BY 1 ORDER BY born",
     "SELECT born::text FROM users GROUP BY 1 ORDER BY born",
     "SELECT lower(u.name) AS l FROM users u GROUP BY 1 HAVING LOWER(name) > 'a' ORDER BY lower(NAME)",
+    "SELECT sum(id) OVER w AS a FROM users",
+    "SELECT sum(id) OVER w AS a FROM users WINDOW w AS (PARTITION BY org_id)",
+    "SELECT sum(id) OVER (w ORDER BY id) AS a FROM users WINDOW w AS (PARTITION BY org_id)",
+    "SELECT sum(id) OVER (v ORDER BY id) AS a FROM users WINDOW w AS (PARTITION BY org_id)",
+    "SELECT sum(id) OVER W AS a FROM users WINDOW w AS (PARTITION BY org_id)",
+    "SELECT id FROM users WINDOW v AS (w ORDER BY id)",
+    "SELECT id FROM users WINDOW w AS (PARTITION BY org_id), v AS (w ORDER BY id)",
+    "SELECT id FROM users WINDOW w AS (ORDER BY nope)",
+    "SELECT id FROM users WINDOW w AS (PARTITION BY nope)",
+    "SELECT id AS k FROM users WINDOW w AS (ORDER BY k)",
+    "SELECT id FROM users u WHERE EXISTS (SELECT sum(o.id) OVER w FROM orgs o WINDOW w AS (PARTITION BY u.org_id))",
+    "SELECT id FROM users ORDER BY sum(id) OVER w",
+    "SELECT (SELECT sum(o.id) OVER w FROM orgs o LIMIT 1) AS a FROM users WINDOW w AS (ORDER BY id)",
 ]
 
 

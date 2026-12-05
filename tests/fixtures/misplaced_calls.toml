@@ -285,3 +285,55 @@ sqlite = "unrecognized token: \":\""
 [cases."SELECT lower(u.name) AS l FROM users u GROUP BY 1 HAVING LOWER(name) > 'a' ORDER BY lower(NAME)"]
 postgres = "ok"
 sqlite = "ok"
+
+[cases."SELECT sum(id) OVER w AS a FROM users"]
+postgres = "window \"w\" does not exist"
+sqlite = "no such window: w"
+
+[cases."SELECT sum(id) OVER w AS a FROM users WINDOW w AS (PARTITION BY org_id)"]
+postgres = "ok"
+sqlite = "ok"
+
+[cases."SELECT sum(id) OVER (w ORDER BY id) AS a FROM users WINDOW w AS (PARTITION BY org_id)"]
+postgres = "ok"
+sqlite = "ok"
+
+[cases."SELECT sum(id) OVER (v ORDER BY id) AS a FROM users WINDOW w AS (PARTITION BY org_id)"]
+postgres = "window \"v\" does not exist"
+sqlite = "no such window: v"
+
+[cases."SELECT sum(id) OVER W AS a FROM users WINDOW w AS (PARTITION BY org_id)"]
+postgres = "ok"
+sqlite = "ok"
+
+[cases."SELECT id FROM users WINDOW v AS (w ORDER BY id)"]
+postgres = "window \"w\" does not exist"
+sqlite = "ok"
+
+[cases."SELECT id FROM users WINDOW w AS (PARTITION BY org_id), v AS (w ORDER BY id)"]
+postgres = "ok"
+sqlite = "ok"
+
+[cases."SELECT id FROM users WINDOW w AS (ORDER BY nope)"]
+postgres = "column \"nope\" does not exist"
+sqlite = "ok"
+
+[cases."SELECT id FROM users WINDOW w AS (PARTITION BY nope)"]
+postgres = "column \"nope\" does not exist"
+sqlite = "ok"
+
+[cases."SELECT id AS k FROM users WINDOW w AS (ORDER BY k)"]
+postgres = "column \"k\" does not exist"
+sqlite = "ok"
+
+[cases."SELECT id FROM users u WHERE EXISTS (SELECT sum(o.id) OVER w FROM orgs o WINDOW w AS (PARTITION BY u.org_id))"]
+postgres = "ok"
+sqlite = "ok"
+
+[cases."SELECT id FROM users ORDER BY sum(id) OVER w"]
+postgres = "window \"w\" does not exist"
+sqlite = "no such window: w"
+
+[cases."SELECT (SELECT sum(o.id) OVER w FROM orgs o LIMIT 1) AS a FROM users WINDOW w AS (ORDER BY id)"]
+postgres = "window \"w\" does not exist"
+sqlite = "no such window: w"

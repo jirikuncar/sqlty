@@ -25,7 +25,8 @@ whose expressions do not lead the `ORDER BY`, and in PostgreSQL, MySQL and SQLit
 subquery whose number of columns its place does not take: one for a scalar subquery, the
 left side's for `IN`, `= ANY` and a row. In PostgreSQL and SQLite it also reports an
 aggregate in `WHERE`, `JOIN ... ON`, `GROUP BY`, `FILTER` or another aggregate, a window
-function there or in `HAVING`, and a window function such as `row_number` without `OVER`.
+function there or in `HAVING`, a window function such as `row_number` without `OVER`, and an
+`OVER w` whose query has no `WINDOW w`.
 
 ```toml
 [tool.sqlty]
@@ -117,4 +118,5 @@ operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the
 `postgres` and `sqlite` dialects; an aggregate in a subquery that reads only outer columns
-belongs to the outer query, and is not judged.
+belongs to the outer query, and is not judged. PostgreSQL also judges the windows a `WINDOW`
+definition names; SQLite only those a call uses.
