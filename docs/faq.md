@@ -128,7 +128,7 @@ to annotate, and [Execute raw SQL](guide/execute-raw-sql.md) shows each driver.
 ## Can I keep queries in `.sql` files?
 
 Yes. Point `queries` in `[tool.sqlty]` at your `.sql` files, and `sqlty check`
-runs the same rules on the named queries that aiosql, PugSQL and sqlc read. See
+runs the same rules on the named queries that aiosql, PugSQL, sqlc and PgTyped read. See
 [Queries in .sql files](guide/sql-files.md).
 
 ## How do I format SQL query strings in Python?

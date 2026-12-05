@@ -142,7 +142,7 @@ static PGTYPED_PARAM: LazyLock<Regex> = LazyLock::new(|| {
 
 static PGTYPED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     sqlty_sql::regex(
-        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)(?P<bang>!?)"#,
+        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)"#,
     )
 });
 
@@ -347,7 +347,10 @@ fn pgtyped(sql: &str, header: &str) -> (String, Vec<(String, String)>, Vec<Expan
         .captures_iter(header)
         .filter_map(|found| {
             let (name, list) = (found.get(1)?.as_str(), found.get(3)?.as_str());
-            let fields: Vec<&str> = list.split(',').map(str::trim).collect();
+            let fields: Vec<&str> = list
+                .split(',')
+                .map(|field| field.trim().trim_end_matches('!'))
+                .collect();
             let named = fields.iter().all(|field| {
                 field.starts_with(|c: char| c.is_alphabetic() || c == '_')
                     && field.chars().all(|c| c.is_alphanumeric() || c == '_')
@@ -363,13 +366,9 @@ fn pgtyped(sql: &str, header: &str) -> (String, Vec<(String, String)>, Vec<Expan
         let Some(name) = found.name("name") else {
             continue;
         };
-        let whole = found.get(0).map_or(0..0, |m| m.range());
-        let bang = !found["bang"].is_empty() && !sql[whole.end..].starts_with('=');
-        let placeholder = if bang {
-            whole.start..whole.end - 1
-        } else {
-            whole.clone()
-        };
+        let placeholder = found.get(0).map_or(0..0, |m| m.range());
+        let bang =
+            sql[placeholder.end..].starts_with('!') && !sql[placeholder.end..].starts_with("!=");
         out.push_str(&sql[last..placeholder.start]);
         last = placeholder.end;
         match fields.iter().find(|(param, _)| *param == name.as_str()) {
@@ -397,7 +396,7 @@ fn pgtyped(sql: &str, header: &str) -> (String, Vec<(String, String)>, Vec<Expan
         }
         if bang {
             out.push(' ');
-            last = whole.end;
+            last += 1;
         }
     }
     out.push_str(&sql[last..]);

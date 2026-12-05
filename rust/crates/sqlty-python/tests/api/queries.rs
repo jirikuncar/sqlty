@@ -93,8 +93,9 @@ fn rarer_formats_and_checks() {
 
 #[test]
 fn pgtyped_expansions_map_back_to_their_placeholder() {
-    let source = "/**\n * @name AddUser\n * @param user -> (name, id)\n */\nINSERT INTO t AS x (name, id) VALUES :user RETURNING idd, x.id;\n/* @name Other */\nSELECT a FROM t WHERE a != :a! AND a = :b!";
-    let [add, other]: [NamedQuery; 2] = split(source, Format::Auto, "stem").try_into().unwrap();
+    let source = "/**\n * @name AddUser\n * @param user -> (name, id)\n */\nINSERT INTO t AS x (name, id) VALUES :user RETURNING idd, x.id;\n/* @name Other */\nSELECT a FROM t WHERE a != :a! AND a = :b!\n/* @name Pair @param p -> (a!, b) */\nSELECT 1 WHERE :p!= :p!";
+    let [add, other, pair]: [NamedQuery; 3] =
+        split(source, Format::Auto, "stem").try_into().unwrap();
     assert_eq!(add.name, "AddUser");
     assert_eq!(
         add.sql,
@@ -114,7 +115,8 @@ fn pgtyped_expansions_map_back_to_their_placeholder() {
         add.file_span(expansion.start + 1..expansion.start + 3),
         placeholder
     );
-    assert_eq!(other.sql, "SELECT a FROM t WHERE a != :a  AND a = :b ");
+    assert_eq!(other.sql, "SELECT a FROM t WHERE a != :a  AND a = :b \n");
+    assert_eq!(pair.sql, "SELECT 1 WHERE (:p_a, :p_b)!= (:p_a, :p_b) ");
     let (schema, _) =
         analyzer::load_schema_with_skipped("CREATE TABLE t (id INT, name TEXT)", "postgres");
     let options = Options::new("postgres", Some(&schema), None, false).unwrap();

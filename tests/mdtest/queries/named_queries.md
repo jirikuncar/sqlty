@@ -148,7 +148,7 @@ INSERT INTO users (name, email) VALUES :user RETURNING idd;
 
 /*
  @name InsertUsers
- @param users -> ((name, emial)...)
+ @param users -> ((name!, emial)...)
 */
 -- error: [insert-missing-column] "INSERT into `users` leaves out `email`, which is NOT NULL and has no default"
 -- error: [unknown-column] "column `emial` does not exist in `users`"
