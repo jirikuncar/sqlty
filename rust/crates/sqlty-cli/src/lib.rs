@@ -124,7 +124,17 @@ enum Command {
     /// you type)
     Server,
     /// Print version and exit
-    Version,
+    Version {
+        /// text: sqlty VERSION; json: the version, the commit it is built from and the target
+        #[arg(long, value_enum, default_value_t = VersionFormat::Text)]
+        output_format: VersionFormat,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum VersionFormat {
+    Text,
+    Json,
 }
 
 fn show_settings(path: &Path, settings: &FileSettings) -> String {
@@ -301,12 +311,12 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         .map(|(_, matches)| severities(matches))
         .unwrap_or_default();
     let result = match cli.command {
-        _ if cli.version => version(host),
+        _ if cli.version => version(host, VersionFormat::Text),
         None => {
             host.out(&format!("{}\n", Cli::command().render_help()));
             Ok(0)
         }
-        Some(Command::Version) => version(host),
+        Some(Command::Version { output_format }) => version(host, output_format),
         Some(Command::Rule { name }) => Ok(rule(host, name.as_deref())),
         Some(Command::Skill {
             name,
@@ -389,9 +399,23 @@ fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-fn version(host: &mut dyn Host) -> Result<i32, String> {
+fn version(host: &mut dyn Host, format: VersionFormat) -> Result<i32, String> {
     let version = host.version();
-    host.out(&format!("sqlty {version}\n"));
+    match format {
+        VersionFormat::Text => host.out(&format!("sqlty {version}\n")),
+        VersionFormat::Json => host.out(&pretty(&serde_json::json!({
+            "version": version,
+            "commit_info": {
+                "commit_hash": option_env!("SQLTY_COMMIT_HASH"),
+                "commit_date": option_env!("SQLTY_COMMIT_DATE"),
+            },
+            "target": {
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "distribution": host.distribution(),
+            },
+        }))),
+    }
     Ok(0)
 }
 

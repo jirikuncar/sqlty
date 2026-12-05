@@ -378,17 +378,19 @@ sqlty server
 
 ## `sqlty version`
 
-Print `sqlty <version>` and exit. `sqlty --version` does the same.
+Print `sqlty <version>` and exit. `sqlty --version` does the same. `--output-format json` prints
+the version, the commit sqlty is built from and the target, for tools that read them.
 
 <!-- generated:cli-usage-version -->
 ```text
-sqlty version
+sqlty version [OPTIONS]
 ```
 <!-- /generated:cli-usage-version -->
 
 <!-- generated:cli-options-version -->
 | Option | Description |
 |--------|-------------|
+| `--output-format {text,json}` | text: sqlty VERSION; json: the version, the commit it is built from and the target |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-version -->
 
