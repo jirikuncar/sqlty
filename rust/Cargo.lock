@@ -1904,6 +1904,7 @@ dependencies = [
 name = "sqlty-python"
 version = "0.10.0"
 dependencies = [
+ "foldhash",
  "ignore",
  "memchr",
  "rayon",
@@ -1934,6 +1935,7 @@ dependencies = [
 name = "sqlty-sql"
 version = "0.10.0"
 dependencies = [
+ "foldhash",
  "insta",
  "libc",
  "rayon",
