@@ -26,6 +26,7 @@ fn sqlty(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, Stri
         .args(args)
         .current_dir(root)
         .env_remove("SQLTY_CONFIG_FILE")
+        .env_remove("SQLTY_OUTPUT_FORMAT")
         .env_remove("VIRTUAL_ENV")
         .env_remove("CONDA_PREFIX")
         .envs(env.iter().copied())
@@ -215,6 +216,20 @@ fn reports_a_breaking_change_as_a_github_annotation() {
     assert_eq!((code, err.as_str()), (1, ""));
     assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     assert!(out.contains("column `handle` does not exist"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reports_a_breaking_change_in_the_format_the_environment_names() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-env-format", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["breaking", "--against", "snapshot.json"];
+    let (code, out, err) = sqlty(&root, &args, &[("SQLTY_OUTPUT_FORMAT", "github")]);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
