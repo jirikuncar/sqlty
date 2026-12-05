@@ -63,7 +63,7 @@ const CASES: &[Case] = &[
     ("postgres", "WITH RECURSIVE t(id, s) AS (SELECT 1, 'open' UNION ALL SELECT 2, 'shut' UNION ALL SELECT id + 1, s FROM t WHERE s = 'shut' AND id < 9) SELECT id FROM t", &[]),
     ("sqlite", "SELECT id FROM states WHERE status = 'gone' AND level IN ()", &["[unmatched-literal] `states.status` is never 'gone', so this WHERE matches no row"]),
     ("postgres", "UPDATE customers SET name = NULL WHERE id = 1", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
-    ("postgres", "UPDATE customers SET (name, email) = (email, NULL), (name) = (SELECT 'a', 'b') WHERE id = 1", &["[nullable-write] `customers.name` is NOT NULL, but `email` can be NULL"]),
+    ("postgres", "UPDATE customers SET (name, email) = (email, NULL), (name) = (SELECT 'a', 'b') WHERE id = 1", &["[rejected-query] PostgreSQL rejects column `name` set more than once", "[nullable-write] `customers.name` is NOT NULL, but `email` can be NULL"]),
     ("postgres", "UPDATE customers SET name = email WHERE email IS NOT NULL", &[]),
     ("postgres", "INSERT INTO customers (id, name) VALUES (1, (NULL)), (2, $1), (3, 'a')", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
     ("postgres", "INSERT INTO order_items VALUES (1, 2, NULL::NUMERIC)", &["[null-write] `order_items.amount` is NOT NULL, but NULL is written to it"]),
