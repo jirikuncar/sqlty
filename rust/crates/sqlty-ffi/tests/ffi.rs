@@ -225,3 +225,23 @@ fn a_query_answers_the_dialect_it_is_read_in() {
     assert_eq!(routed["dialect"], "sqlite");
     unsafe { sqlty_close(project) };
 }
+
+#[test]
+fn unknown_type_names_go_types() {
+    let (root, project) = open_project(
+        "go-types",
+        &[
+            ("sqlty.toml", "schema = \"app.sql\"\n"),
+            (
+                "app.sql",
+                "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address);",
+            ),
+        ],
+    );
+    let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "column `t.p` has type `ADDRESS`, which has no Go type"
+    );
+    unsafe { sqlty_close(project) };
+}
