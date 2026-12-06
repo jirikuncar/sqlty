@@ -14,6 +14,8 @@ use sqlty_python::types::stdlib::Version;
 
 type Step = (&'static str, Option<&'static str>);
 
+const TOUCHED: &str = "<touched>";
+
 struct Scripted {
     root: PathBuf,
     out: String,
@@ -95,7 +97,9 @@ impl Host for Scripted {
         Ok(Box::new(steps.into_iter().map(move |step| {
             step.iter()
                 .map(|&(path, text)| {
-                    apply(&root, path, text);
+                    if text != Some(TOUCHED) {
+                        apply(&root, path, text);
+                    }
                     root.join(path)
                 })
                 .collect()
@@ -224,6 +228,23 @@ fn an_error_is_reported_and_the_watch_goes_on() {
     let runs: Vec<&str> = watched.out.split("<run>\n").collect();
     assert!(runs[1].contains("sqlty: error:"), "{}", runs[1]);
     assert!(runs[3].contains("[unknown-column]"), "{}", runs[3]);
+}
+
+#[test]
+fn fix_watch_fixes_each_change_and_settles_after_its_own_write() {
+    let mut watched = host(
+        "fix",
+        vec![
+            vec![("app/a.py", Some(UNKNOWN))],
+            vec![("app/a.py", Some(TOUCHED))],
+        ],
+    );
+    let writes = watched.root.join("app/a.py");
+    assert_eq!(check(&mut watched, &["--watch", "--fix"]), EXIT_INTERRUPTED);
+    let runs: Vec<&str> = watched.out.split("<run>\n").collect();
+    assert!(runs[1].contains("Fixed 1"), "{}", runs[1]);
+    assert_eq!(runs[2], "");
+    assert_eq!(fs::read_to_string(writes).expect("reads"), FILES[2].1);
 }
 
 #[test]
