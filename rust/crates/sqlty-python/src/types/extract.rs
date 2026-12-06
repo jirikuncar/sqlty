@@ -830,12 +830,8 @@ fn without_enums(types: &Dict<Option<Ty>>, version: Version) -> Dict<Option<Ty>>
         .collect()
 }
 
-fn str_enums_as_literals(
-    types: &Dict<Option<Ty>>,
-    source: &Source,
-    module: &str,
-) -> Dict<Option<Ty>> {
-    let enums: HashMap<&str, Vec<Lit>> = source
+fn str_enums(source: &Source) -> HashMap<&str, Vec<Lit>> {
+    source
         .body()
         .iter()
         .filter_map(|stmt| {
@@ -844,7 +840,14 @@ fn str_enums_as_literals(
             let values = members.into_iter().map(|(_, value)| Lit::Str(value));
             Some((node.name.as_str(), values.collect()))
         })
-        .collect();
+        .collect()
+}
+
+fn str_enums_as_literals(
+    types: &Dict<Option<Ty>>,
+    enums: &HashMap<&str, Vec<Lit>>,
+    module: &str,
+) -> Dict<Option<Ty>> {
     let literal = |tp: &Ty| match tp {
         Ty::Class(class) if class.module == module => enums
             .get(class.name.as_str())
@@ -929,6 +932,7 @@ pub fn extract_type_definitions(
             .is_some_and(|info| info.kind == kind)
     };
 
+    let enums = std::cell::OnceCell::new();
     let mut recognized: Vec<(usize, Kind)> = Vec::new();
     let mut typeddict_nodes: HashMap<&str, usize> = HashMap::new();
     let mut model_nodes: HashMap<&str, usize> = HashMap::new();
@@ -1076,7 +1080,8 @@ pub fn extract_type_definitions(
             let local = module
                 .filter(|module| !module.is_empty())
                 .unwrap_or("__main__");
-            info.field_types = str_enums_as_literals(&info.field_types, source, local);
+            let enums = enums.get_or_init(|| str_enums(source));
+            info.field_types = str_enums_as_literals(&info.field_types, enums, local);
             info.field_types = without_enums(&info.field_types, source.version);
         }
         for n in &nodes {

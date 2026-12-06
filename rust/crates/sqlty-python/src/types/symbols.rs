@@ -778,13 +778,14 @@ pub fn str_enum_members<'s>(node: &'s StmtClassDef, imported: &Table) -> Option<
             Stmt::Assign(assign) if assign.targets.len() == 1 => {
                 (&assign.targets[0], assign.value.as_ref())
             }
-            Stmt::FunctionDef(def) if def.name.as_str() == "__new__" => return None,
+            Stmt::FunctionDef(def) if matches!(def.name.as_str(), "__new__" | "_missing_") => {
+                return None
+            }
             Stmt::Expr(_) | Stmt::Pass(_) | Stmt::FunctionDef(_) => continue,
             _ => return None,
         };
         match (target, value) {
-            (Expr::Name(name), _) if name.id.starts_with('_') => {}
-            (Expr::Name(name), Expr::StringLiteral(value)) => {
+            (Expr::Name(name), Expr::StringLiteral(value)) if !name.id.starts_with('_') => {
                 members.push((name.id.as_str(), value.value.to_str().to_string()));
             }
             _ => return None,

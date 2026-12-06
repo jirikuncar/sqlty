@@ -133,7 +133,8 @@ Pydantic validates a field typed with a `str` enum by value, so it is compared w
 column's values like a `Literal` of them: a value the class misses fails validation. A
 `TypedDict`, `NamedTuple` or dataclass field keeps its class: the driver returns a `str`
 there, and a psycopg-registered enum maps by member name. Members are read from the class
-body of the module, as for parameters.
+body of the module, as for parameters; a `_missing_` hook accepts other values, so its class
+is not compared.
 
 ```python
 import enum
@@ -157,8 +158,20 @@ class Counted(enum.StrEnum):
     SAD = enum.auto()
 
 
+class Lenient(enum.StrEnum):
+    SAD = "sad"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "Lenient":
+        return cls.SAD
+
+
 class Person(pydantic.BaseModel):
     mood: Mood
+
+
+class Forgiving(pydantic.BaseModel):
+    mood: Lenient
 
 
 class Maybe(pydantic.BaseModel):
@@ -179,6 +192,7 @@ person = SQL[Person]("--sql\nSELECT mood FROM orders")
 maybe = SQL[Maybe]("--sql\nSELECT mood FROM orders")
 covered = SQL[Covered]("--sql\nSELECT mood FROM orders")
 unread = SQL[Unread]("--sql\nSELECT mood FROM orders")
+forgiving = SQL[Forgiving]("--sql\nSELECT mood FROM orders")
 ```
 
 ## redundant-literal
