@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use foldhash::{HashMap, HashMapExt};
 
 use ruff_python_ast::{ExceptHandler, Stmt, StmtImport, StmtImportFrom};
 
