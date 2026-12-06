@@ -43,8 +43,7 @@ type Edit struct {
 }
 
 // Query is what one parse of a query tells: Columns is nil when they are unknown.
-// Dialect is the canonical name of the dialect it is read in, such as mysql; "" from an
-// engine that does not answer it, which reads postgres.
+// Dialect is the canonical name of the dialect it is read in, such as mysql.
 // Warnings are what the configuration and schemas could not read, each once per project.
 type Query struct {
 	ReturnsRows bool         `json:"returns_rows"`

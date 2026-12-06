@@ -44,7 +44,23 @@ func Prepared(ctx context.Context, db *sql.DB, tx *sql.Tx) {
 	_, _ = twice.Exec(1)
 	var held struct{ stmt *sql.Stmt }
 	held.stmt, _ = db.Prepare(string(Count))
-	_, _ = held.stmt.Exec(1) // want "sqlty\\.NoParams takes 0 arguments, 1 given"
+	_, _ = held.stmt.Exec(1)
+	var declared, _ = db.Prepare(string(Count))
+	_, _ = declared.Exec(1) // want "sqlty\\.NoParams takes 0 arguments, 1 given"
+	var later *sql.Stmt
+	later, _ = db.Prepare(string(Count))
+	_, _ = later.Exec(1) // want "sqlty\\.NoParams takes 0 arguments, 1 given"
+	replaced, _ := db.Prepare(string(GetUser))
+	replaced = plain
+	_, _ = replaced.Exec("ada", 1)
+	shared, _ := db.Prepare(string(GetUser))
+	keep(&shared)
+	_, _ = shared.Exec("ada", 1)
+	for _, ranged := range []*sql.Stmt{plain} {
+		ranged, _ = db.Prepare(string(GetUser))
+		_, _ = ranged.Exec("ada", 1)
+	}
+	_, _ = global.Exec("ada", 1)
 	stmts := map[string]*sql.Stmt{}
 	stmts["user"], _ = db.Prepare(string(GetUser))
 	_, _ = stmts["user"].Exec("1")
@@ -53,6 +69,18 @@ func Prepared(ctx context.Context, db *sql.DB, tx *sql.Tx) {
 	_ = n
 	_, _ = db.Prepare(string(GetUser))
 }
+
+var global, _ = sql.OpenDB(nil).Prepare(string(GetUser))
+
+func keep(**sql.Stmt) {}
+
+type store struct{ stmt *sql.Stmt }
+
+func (s *store) users(db *sql.DB) { s.stmt, _ = db.Prepare(string(GetUser)) }
+
+func (s *store) rename() { _, _ = s.stmt.Exec("ada", 1) }
+
+func (s *store) renames(db *sql.DB) { s.stmt, _ = db.Prepare(string(Rename)) }
 
 type Row struct {
 	Email string

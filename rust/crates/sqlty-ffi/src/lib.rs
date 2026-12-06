@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Map, Value};
 use sqlty_project::{Checker, Disk, Workspace};
 use sqlty_python::rules::Rule;
-use sqlty_sql::analyzer::{route, TypeOverrides};
+use sqlty_sql::analyzer::TypeOverrides;
 
 /// The configuration and schemas under a directory.
 pub struct Project(Mutex<Result<Workspace, String>>);
@@ -55,9 +55,8 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
 
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
 /// that file's settings: what the wasm engine's `query` op answers, offsets in UTF-16 code
-/// units of `sql`, plus `dialect` (the canonical name of the dialect the query is read in,
-/// its database's when its first line names one), `warnings` (what the configuration and
-/// schemas could not read, each once per project), and each column's and parameter's `go_type`: the type its `types`
+/// units of `sql`, plus `warnings` (what the configuration and schemas could not read, each
+/// once per project), and each column's and parameter's `go_type`: the type its `types`
 /// entry names, by SQL type or by `table.column` for a column, else `null`; `{"error": ...}`
 /// when the project or the query could not be read.
 ///
@@ -84,7 +83,6 @@ pub unsafe extern "C" fn sqlty_query(
             &rules,
             &sqlty_wasm::Asked::default(),
         );
-        answer["dialect"] = json!(route(sql, settings.dialect, settings.schema.as_deref()).0);
         answer["warnings"] = json!(workspace.warnings());
         let own: Vec<(String, String)> = settings
             .types

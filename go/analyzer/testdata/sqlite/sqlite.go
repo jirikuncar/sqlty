@@ -28,7 +28,7 @@ type Wrong struct {
 	Score  float32
 }
 
-var GetWrong = sqlty.SQL[Wrong, func(active int64)](`SELECT id, active, score FROM users WHERE active = ?`) // want "column `id` is INT in SQLite, but sqlite\\.Wrong\\.ID is int32: use int64 or int in Go" "column `active` is BOOLEAN in SQLite, but sqlite\\.Wrong\\.Active is int64: use bool in Go" "column `score` is FLOAT in SQLite, but sqlite\\.Wrong\\.Score is float32: use float64 in Go" "\\[param-type-mismatch\\] parameter 1 is BOOLEAN in SQLite, but `active` in P is int64: use bool in Go"
+var GetWrong = sqlty.SQL[Wrong, func(active int64, email []int)](`SELECT id, active, score FROM users WHERE active = ? AND email = ?`) // want "column `id` is INT in SQLite, but sqlite\\.Wrong\\.ID is int32: use int64 or int in Go" "column `active` is BOOLEAN in SQLite, but sqlite\\.Wrong\\.Active is int64: use bool in Go" "column `score` is FLOAT in SQLite, but sqlite\\.Wrong\\.Score is float32: use float64 in Go" "\\[param-type-mismatch\\] parameter 2 is TEXT in SQLite, but `email` in P is \\[\\]int: use string or \\[\\]byte in Go"
 
 func Use(ctx context.Context, db *sql.DB) {
 	stmt, _ := db.PrepareContext(ctx, string(GetUser))

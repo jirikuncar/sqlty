@@ -49,7 +49,8 @@ Choose go-jet if you want to build queries in Go. Choose SQLTy for raw SQL with 
 
 ### Can I check go-jet queries with SQLTy?
 
-No. SQLTy checks SQL strings in `sqlty.SQL[R, P]` constants and pgx calls, not builder expressions.
+No. SQLTy checks SQL strings in `sqlty.SQL[R, P]` constants and pgx and `database/sql` calls,
+not builder expressions.
 
 ## Sources
 

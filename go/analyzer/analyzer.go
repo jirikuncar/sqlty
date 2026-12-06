@@ -81,6 +81,7 @@ func run(outer *analysis.Pass) (any, error) {
 	pass := *outer
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }
 	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}, prepared: map[*types.Var]types.Type{}}
+	s.collectPrepared()
 	inspect(s)
 	for _, d := range found {
 		if fieldFixed(d) && len(s.scans[s.fixed[d.SuggestedFixes[0].TextEdits[0].Pos]]) > 1 {
@@ -222,8 +223,6 @@ func inspect(s *scope) {
 			switch e := node.(type) {
 			case *ast.Ident, *ast.SelectorExpr:
 				return true
-			case *ast.AssignStmt:
-				s.prepare(e)
 			case *ast.CallExpr:
 				checkCall(s, e)
 				if isConversion(pass, e) && pass.TypesInfo.Types[e].Value == nil {
@@ -511,7 +510,7 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 			if !fitsOverride(base, *qp.GoType) {
 				report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in [types], but `%s` in P is %s", placeholder(q.Dialect, qp.Index), shortName(*qp.GoType), v.Name(), typeName(v.Type()))
 			}
-		} else if want := columnTypes(q.Dialect, engine.Column{SQLType: qp.SQLType}); want != nil && !accepts(base, want, encodes) {
+		} else if want := paramTypes(q.Dialect, qp.SQLType); want != nil && !accepts(base, want, encodes) {
 			report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in %s, but `%s` in P is %s: use %s in Go", placeholder(q.Dialect, qp.Index), *qp.SQLType, dialectName(q.Dialect), v.Name(), typeName(v.Type()), strings.Join(want, " or "))
 		}
 	}
@@ -580,27 +579,54 @@ func checkArgs(pass *analysis.Pass, call *ast.CallExpr, p types.Type, args []ast
 	}
 }
 
-func (s *scope) prepare(assign *ast.AssignStmt) {
-	if len(assign.Lhs) != 2 || len(assign.Rhs) != 1 {
+func (s *scope) collectPrepared() {
+	for _, file := range s.pass.Files {
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.AssignStmt:
+				s.assigned(n.Lhs, n.Rhs)
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(n.Names))
+				for i, id := range n.Names {
+					names[i] = id
+				}
+				s.assigned(names, n.Values)
+			case *ast.RangeStmt:
+				s.written(n.Key, nil)
+				s.written(n.Value, nil)
+			case *ast.UnaryExpr:
+				if n.Op == token.AND {
+					s.written(n.X, nil)
+				}
+			}
+			return true
+		})
+	}
+}
+
+func (s *scope) assigned(lhs, rhs []ast.Expr) {
+	if len(rhs) == 0 {
 		return
 	}
-	call, ok := assign.Rhs[0].(*ast.CallExpr)
-	if !ok || !prepares(s.pass, call) {
+	if call, ok := ast.Unparen(rhs[0]).(*ast.CallExpr); ok && len(lhs) == 2 && len(rhs) == 1 && prepares(s.pass, call) {
+		p, _ := queryParams(s.pass, call.Args[len(call.Args)-1])
+		s.written(lhs[0], p)
 		return
 	}
-	lhs := assign.Lhs[0]
-	if sel, ok := lhs.(*ast.SelectorExpr); ok {
-		lhs = sel.Sel
+	for _, e := range lhs {
+		s.written(e, nil)
 	}
-	id, ok := lhs.(*ast.Ident)
+}
+
+func (s *scope) written(e ast.Expr, p types.Type) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
 	if !ok {
 		return
 	}
 	v, ok := s.pass.TypesInfo.ObjectOf(id).(*types.Var)
-	if !ok {
+	if !ok || v.Parent() == s.pass.Pkg.Scope() {
 		return
 	}
-	p, _ := queryParams(s.pass, call.Args[len(call.Args)-1])
 	if prev, seen := s.prepared[v]; seen && (prev == nil || p == nil || !types.Identical(prev, p)) {
 		p = nil
 	}

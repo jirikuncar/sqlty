@@ -3,6 +3,7 @@ package analyzer
 import (
 	"fmt"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/jirikuncar/sqlty/go/engine"
@@ -64,6 +65,10 @@ var databaseSQLTypes = map[string]map[string][]string{
 		"TIMESTAMP":        {"time.Time", "string"},
 		"TIME":             {"string"},
 	},
+}
+
+var bindsToo = map[string]map[string][]string{
+	"sqlite": {"BOOLEAN": {"int64", "int"}},
 }
 
 func goTypes(dialect, sqlType string) []string {
@@ -213,6 +218,14 @@ func columnTypes(dialect string, c engine.Column) []string {
 	return nil
 }
 
+func paramTypes(dialect string, sqlType *string) []string {
+	want := columnTypes(dialect, engine.Column{SQLType: sqlType})
+	if want == nil {
+		return nil
+	}
+	return slices.Concat(want, bindsToo[dialect][*sqlType])
+}
+
 // GoType is the Go type a field scanning column c of a query in dialect is best declared
 // as, such as *string for a nullable TEXT; "" when sqlty does not know one.
 func GoType(dialect string, c engine.Column) string {
@@ -232,13 +245,13 @@ func fitsOverride(t types.Type, spelled string) bool {
 	return full == spelled || canonical(t) == spelled || canonical(t.Underlying()) == spelled || types.IsInterface(t)
 }
 
-var dialectNames = map[string]string{"mysql": "MySQL", "sqlite": "SQLite"}
+var dialectNames = map[string]string{"postgres": "PostgreSQL", "mysql": "MySQL", "sqlite": "SQLite"}
 
 func dialectName(dialect string) string {
 	if name, ok := dialectNames[dialect]; ok {
 		return name
 	}
-	return "PostgreSQL"
+	return dialect
 }
 
 func shortName(spelled string) string {

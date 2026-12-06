@@ -109,8 +109,8 @@ parameter when it is a `driver.Valuer`, as every `pgtype` type is.
 
 `database/sql` runs the query as `string(q)` too, on PostgreSQL, MySQL or SQLite. The
 analyzer checks the arguments of `Query`, `QueryRow` and `Exec`, and of their `Context`
-forms, on a `*sql.DB`, `*sql.Tx` or `*sql.Conn`, and on a `*sql.Stmt` that `Prepare` or
-`PrepareContext` assigned from a query in the same package:
+forms, on a `*sql.DB`, `*sql.Tx` or `*sql.Conn`, and on a local `*sql.Stmt` variable that
+`Prepare` or `PrepareContext` assigned from a query:
 
 ```go
 rows, err := db.QueryContext(ctx, string(users.GetUser), "ada@example.com")
@@ -119,10 +119,11 @@ stmt, err := db.PrepareContext(ctx, string(users.AddUser))
 _, err = stmt.ExecContext(ctx, "bob@example.com", nil)
 ```
 
-A `*sql.Stmt` prepared from queries with different `P` is not checked, nor are the
-arguments of a call that passes a `sql.Named` or `sql.Out`. `R` is checked against the
-query, but not against the `Scan` that reads its rows: `database/sql` scans columns by
-position into the arguments of `Scan`.
+A `*sql.Stmt` held in a field or a package variable is not checked, nor is a local one that
+is assigned anything else or has its address taken, nor are the arguments of a call that
+passes a `sql.Named` or `sql.Out`. `R` is checked against the query, but not against the
+`Scan` that reads its rows: `database/sql` scans columns by position into the arguments of
+`Scan`.
 
 For MySQL or SQLite, set the dialect and write `?` placeholders:
 
@@ -145,14 +146,14 @@ fields take the types the drivers scan, which differ by dialect:
 |---|---|---|---|
 | `BIGINT` | `int64`, `int` | `int64`, `int` | `int64`, `int`, as every integer type |
 | `INT` | `int32` or wider | `int32` or wider; `INT UNSIGNED` `uint32` or wider, `int64` | `int64`, `int` |
-| `BOOLEAN` | `bool` | `bool` or an integer, as `TINYINT(1)` | `bool` |
+| `BOOLEAN` | `bool` | `bool` or an integer, as `TINYINT(1)` | `bool`; a parameter also `int64`, `int` |
 | `DECIMAL` | `pgtype.Numeric`, `float64`, `string` | `string`, `[]byte`, `float64` | `float64`, `string` |
 | `TEXT`, `VARCHAR`, `ENUM` | `string`, `[]byte` | `string`, `[]byte` | `string`, `[]byte` |
 | `BLOB`, `BYTEA` | `[]byte` | `[]byte`, `string` | `[]byte`, `string` |
 | `DATETIME`, `TIMESTAMP`, `DATE` | `time.Time` | `time.Time` with `parseTime=true`, `string`, `[]byte` | `time.Time`, `string` |
-| `JSON` | | `[]byte`, `string` | `string`, `[]byte` |
+| `JSON` | any type, as pgx decodes JSON | `[]byte`, `string` | `string`, `[]byte` |
 
-`[types]` overrides an entry of any dialect.
+Other dialects take the PostgreSQL column, and `[types]` overrides an entry of any dialect.
 
 ## Configure the schema
 
