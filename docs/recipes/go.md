@@ -134,21 +134,26 @@ arguments of sqlx's `Get`, `Select`, `Queryx`, `QueryRowx` and `MustExec` (and t
 destination of each `Get` and `Select`:
 
 ```go
-var users []users.User
-err := sqlx.SelectContext(ctx, db, &users, string(users.ListUsers))
+var posts []users.UserPosts
+err := sqlx.SelectContext(ctx, db, &posts, string(users.ListUserPosts))
+var user users.User
 err = pgxscan.Get(ctx, pool, &user, string(users.GetUser), "ada@example.com")
 ```
 
-A destination is a pointer to `R`, to a slice of `R` or of `*R`, or to another struct or
-value. Each column must have a field, named as the library names it: a `db` tag, else the
-lowercased field name in sqlx (`CreatedAt` is `createdat`) and the snake-case name in scany
-(`created_at`). A destination other than `R` is also checked for the column types and
-nullability; `R` is checked at the query.
+`Get` takes a pointer to one row, `Select` a pointer to a slice of rows or of row
+pointers; a row is `R`, another struct, or one value, and scany also scans a
+`map[string]T`. Each column must have a field, named as the library names it: a `db` tag,
+else the lowercased field name in sqlx (`CreatedAt` is `createdat`) and the snake-case name
+in scany (`created_at`), with the fields of embedded structs, and those of a nested or
+tagged embedded struct prefixed with its name and a `.`. A row other than `R` is also
+checked for the column types and nullability; `R` is checked at the query, also when another
+package declares it.
 
-sqlx's `NamedExec` and `NamedQuery` take `:name` placeholders. Name the parameters of `P` in
-the order they first appear, and pass a struct, a pointer or a slice of structs, or a map
-literal with constant keys: each `:name` must be a field (a `db` tag, else the lowercased
-name) or a key of the map, of the type `P` gives it.
+sqlx's `NamedExec` and `NamedQuery` take `:name` placeholders, and the other calls numbered
+ones. Name the parameters of `P` in the order the placeholders first appear, and pass a
+struct, a pointer to one, a slice of them, or a map literal with constant keys: each `:name`
+must be a field (a `db` tag, else the lowercased name) or a key of the map, of the type `P`
+gives it. sqlx reads `::` as an escaped `:`, so a named query casts with `CAST(x AS type)`.
 
 ```go
 var Rename = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`

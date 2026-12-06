@@ -3,6 +3,7 @@ package sqlxscany
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/georgysavva/scany/v2/pgxscan"
 	"github.com/georgysavva/scany/v2/sqlscan"
@@ -71,10 +72,11 @@ func Sqlx(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
 	_ = db.QueryRowx(string(GetUser), 1)
 	db.MustExec(string(Count))
 	_, _ = db.NamedExec(string(Rename), Renamed{ID: 1})
-	_, _ = db.NamedExecContext(ctx, string(Rename), &[]Renamed{{ID: 1}})
-	_, _ = tx.NamedQuery(string(Rename), WrongName{}) // want "\\[param-count-mismatch\\] `:name` is not in the fields of sqlxscany\\.WrongName" "\\[param-type-mismatch\\] `:id` is string, but func\\(name \\*string, id int64\\) expects int64"
+	_, _ = db.NamedExecContext(ctx, string(Rename), []*Renamed{{ID: 1}})
+	_, _ = db.NamedExec(string(Rename), &[]Renamed{{ID: 1}}) // want "sqlx binds :name placeholders from a struct, a map or a slice of them, not \\*\\[\\]sqlxscany\\.Renamed"
+	_, _ = tx.NamedQuery(string(Rename), WrongName{})        // want "\\[param-count-mismatch\\] `:name` is not in the fields of sqlxscany\\.WrongName" "\\[param-type-mismatch\\] `:id` is string, but func\\(name \\*string, id int64\\) expects int64"
 	_, _ = sqlx.NamedExec(db, string(Rename), map[string]any{"name": nil, "id": 1})
-	_, _ = db.NamedExec(string(Rename), map[string]any{"id": 1}) // want "`:name` is not in the keys of the map"
+	_, _ = db.NamedExec(string(Rename), map[string]any{"id": 1})                // want "`:name` is not in the keys of the map"
 	_, _ = db.NamedExec(string(Rename), map[string]any{"name": nil, "id": "1"}) // want "`:id` is string, but func\\(name \\*string, id int64\\) expects int64"
 	key := "id"
 	_, _ = db.NamedExec(string(Rename), map[string]any{key: 1, "name": nil})
@@ -82,8 +84,25 @@ func Sqlx(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
 	args := map[string]any{}
 	_, _ = db.NamedExec(string(Rename), args)
 	_, _ = db.NamedExec(string(Count), Renamed{})
-	_, _ = db.NamedExec(string(GetUser), Renamed{})
+	_, _ = db.NamedExec(string(GetUser), Renamed{})                          // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
+	_, _ = db.NamedExec(string(Spent), map[string]any{"name": nil, "id": 1}) // want "sqlx reads :: as an escaped `:`"
+	_ = db.Get(&us, string(GetUser), 1)                                      // want "query returns 3 columns, but sqlx scans one value into \\[\\]sqlxscany\\.User"
+	_ = db.Select(&u, string(GetUser), 1)                                    // want "\\[column-count-mismatch\\] sqlx\\.Select scans rows into a slice, not sqlxscany\\.User"
+	var row map[string]any
+	_ = db.Get(&row, string(GetUser), 1) // want "query returns 3 columns, but sqlx scans one value into map\\[string\\]any"
+	var at time.Time
+	_ = db.Get(&at, string(Now))
+	var e Embedded
+	_ = db.Get(&e, string(GetUser), 1)
+	var prefixed Prefixed
+	_ = db.Get(&prefixed, string(GetUser), 1) // want "column `id` has no field in sqlxscany\\.Prefixed" "column `email` has no field in sqlxscany\\.Prefixed"
+	var shadowed Shadowed
+	_ = db.Get(&shadowed, string(GetUser), 1)
+	var nested Nested
+	_ = db.Get(&nested, string(GetUser), 1)
 	_ = db.Get(&u, sqlx.Rebind(sqlx.DOLLAR, "SELECT 1"))
+	_ = db.Get(&short, string(sqlty.SQL[Short, sqlty.NoParams](`SELECT email FROM users`)))                     // want "column `email` has no field in sqlxscany\\.Short$" "Short\\.ID matches no column" "column `email` has no field in sqlxscany\\.Short, as sqlx"
+	_, _ = db.NamedExec(string(sqlty.SQL[sqlty.NoRows, func()](`DELETE FROM users WHERE id = :id`)), Renamed{}) // want "query takes 1 parameters, but P func\\(\\) has 0"
 }
 
 func Scany(ctx context.Context, pool *pgxpool.Pool, db *sql.DB) {
@@ -93,8 +112,55 @@ func Scany(ctx context.Context, pool *pgxpool.Pool, db *sql.DB) {
 	_ = sqlscan.Get(ctx, db, &u, string(GetUser), 1)
 	var shorts []Short
 	_ = pgxscan.Select(ctx, pool, &shorts, string(GetUser), "1") // want "argument `id` is string" "Short\\.ID is int32" "column `email` has no field in sqlxscany\\.Short, as scany names fields \\(`field_name`\\)" "column `created_at` has no field in sqlxscany\\.Short, as scany names fields"
-	_ = sqlscan.Select(ctx, db, &shorts, string(Rename), nil, 1)
+	_ = sqlscan.Select(ctx, db, &shorts, string(Rename), nil, 1) // want "the query has :name placeholders, which only sqlx's Named functions bind"
+	var row map[string]any
+	_ = pgxscan.Get(ctx, pool, &row, string(GetUser), 1)
+	var at time.Time
+	_ = pgxscan.Get(ctx, pool, &at, string(Now)) // want "column `now` has no field in time\\.Time, as scany names fields"
 	_ = sqlscan.Select(ctx, db, &shorts, string(Everything))
+}
+
+var Spent = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`UPDATE users SET name = :name WHERE id = :id AND email <> 'a'::text`)
+
+var Now = sqlty.SQL[time.Time, sqlty.NoParams](`SELECT now()`)
+
+type Base struct {
+	ID    int64
+	Email string
+}
+
+type Embedded struct {
+	*Base
+	CreatedAt string `db:"created_at"`
+}
+
+type Prefixed struct {
+	Base      `db:"base"`
+	CreatedAt string `db:"created_at"`
+}
+
+type Audit struct {
+	ID string
+}
+
+type Shadowed struct {
+	Audit
+	ID        int64
+	Email     string
+	CreatedAt string `db:"created_at"`
+	unread    int
+}
+
+type Team struct {
+	Name string
+	Head *Team
+}
+
+type Nested struct {
+	ID        int64
+	Email     string
+	CreatedAt string `db:"created_at"`
+	Team      Team
 }
 
 var Everything = sqlty.SQL[Short, sqlty.NoParams](`SELECT * FROM nowhere`) // want "\\[unknown-table\\]"
