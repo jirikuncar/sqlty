@@ -294,3 +294,6 @@ would promise.
 `sqlty check .` exits 1 when a rule of severity `error` fires, so it fits a CI job or a pre-commit
 hook: see [CI and pre-commit](../recipes/ci.md). Your type checker (mypy, pyright
 or ty) then sees the row type of each `SQL[T]` query.
+
+While you edit, `sqlty check --watch .` keeps running and checks again whenever a Python
+file, a schema, a query file or a configuration changes. Ctrl+C stops it.

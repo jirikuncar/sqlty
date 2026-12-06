@@ -14,8 +14,10 @@ pub mod native;
 mod open;
 mod output;
 pub mod server;
+mod watch;
 
-pub use host::{Host, EXIT_ERROR, EXIT_FOUND};
+pub use host::{Changes, Host, EXIT_ERROR, EXIT_FOUND, EXIT_INTERRUPTED};
+pub use watch::Changes as FileChanges;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -1010,12 +1012,67 @@ fn check(
         add_ignores(host, common, args, severities.clone())?;
     }
     let mut workspace = open_workspace(host, common, severities, None, true)?;
-    report_unreadable(host, &workspace);
+    if !args.watch {
+        return check_workspace(host, common, args, workspace);
+    }
+    let roots = workspace.watched();
+    let mut changes = host.watch(&roots)?;
+    check_workspace_kept(host, common, args, &mut workspace)?;
+    host.flush();
+    for changed in &mut changes {
+        if !workspace.changed()? && !changed.iter().any(|path| reread(path)) {
+            continue;
+        }
+        if args.output_format.for_reader() {
+            host.out("\x1b[2J\x1b[H");
+        }
+        check_workspace_kept(host, common, args, &mut workspace)?;
+        host.flush();
+    }
+    Ok(EXIT_INTERRUPTED)
+}
+
+fn reread(path: &Path) -> bool {
+    let named = |names: &[&str]| {
+        path.file_name()
+            .is_some_and(|name| names.iter().any(|n| name == *n))
+    };
+    let extension = |extensions: &[&str]| {
+        path.extension()
+            .is_some_and(|ext| extensions.iter().any(|e| ext == *e))
+    };
+    named(&[".gitignore", ".ignore"]) || extension(&["toml", "sql", "yaml", "yml"])
+}
+
+fn check_workspace(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    mut workspace: Workspace,
+) -> Result<i32, String> {
+    let code = check_workspace_kept(host, common, args, &mut workspace)?;
+    if host.exits() {
+        #[expect(
+            clippy::mem_forget,
+            reason = "the process exits next, and freeing a large workspace delays it"
+        )]
+        std::mem::forget(workspace);
+    }
+    Ok(code)
+}
+
+fn check_workspace_kept(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    workspace: &mut Workspace,
+) -> Result<i32, String> {
+    report_unreadable(host, workspace);
     let query_files = workspace.query_files()?;
-    warn_all(host, &workspace);
+    warn_all(host, workspace);
     let files = workspace.files().to_vec();
     if args.show_files || args.show_settings {
-        show_files_or_settings(host, &mut workspace, &files, &query_files, args)?;
+        show_files_or_settings(host, workspace, &files, &query_files, args)?;
         return Ok(0);
     }
     let mut unreadable = !workspace.unreadable().is_empty();
@@ -1035,7 +1092,7 @@ fn check(
             };
             fix_files(
                 host,
-                &mut workspace,
+                workspace,
                 &files,
                 (common.verbose > 0).then_some(stream),
             )?
@@ -1043,16 +1100,16 @@ fn check(
         false => 0,
     };
     let palette = Palette::new(host, args.color, args.output_format);
-    let mut reports = module_reports(&mut workspace, &files)?;
+    let mut reports = module_reports(workspace, &files)?;
     let show_types = common.verbose > 0 && text_output && !common.quiet;
     let (types, unreadable_queries) =
-        query_file_reports(host, &mut workspace, &query_files, &mut reports, show_types)?;
+        query_file_reports(host, workspace, &query_files, &mut reports, show_types)?;
     unreadable |= unreadable_queries;
     for (path, found, text) in schema_files {
         push_reports(&mut reports, &path, found, &text);
     }
-    warn_all(host, &workspace);
-    let baselined = match baseline(&workspace, args)? {
+    warn_all(host, workspace);
+    let baselined = match baseline(workspace, args)? {
         Some(baseline) => {
             let baselined = baseline.apply(host, &reports)?;
             if baseline.update && !common.quiet {
@@ -1070,7 +1127,7 @@ fn check(
     };
     let (errors, warnings, shown) = print_reports(
         host,
-        &mut workspace,
+        workspace,
         args,
         (common.quiet, palette),
         (&reports, baselined.as_deref()),
@@ -1090,13 +1147,6 @@ fn check(
     }
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
-    }
-    if host.exits() {
-        #[expect(
-            clippy::mem_forget,
-            reason = "the process exits next, and freeing a large workspace delays it"
-        )]
-        std::mem::forget(workspace);
     }
     Ok(
         if !args.exit_zero && (errors > 0 || (args.error_on_warning && warnings > 0)) {

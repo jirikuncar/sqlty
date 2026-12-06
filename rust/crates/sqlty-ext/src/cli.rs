@@ -97,6 +97,19 @@ impl sqlty_cli::Host for PyHost {
         self.stream("stdout", text);
     }
 
+    fn flush(&mut self) {
+        self.call(|py| {
+            py.import("sys")?.getattr("stdout")?.call_method0("flush")?;
+            Ok(())
+        });
+    }
+
+    fn watch(&mut self, roots: &[PathBuf]) -> Result<sqlty_cli::Changes, String> {
+        let interrupted = || Python::attach(|py| py.check_signals().is_err());
+        sqlty_cli::FileChanges::new(roots, Box::new(interrupted))
+            .map(|changes| Box::new(changes) as sqlty_cli::Changes)
+    }
+
     fn err(&mut self, text: &str) {
         self.stream("stderr", text);
     }

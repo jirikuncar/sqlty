@@ -32,6 +32,7 @@ clap_complete = "4.6.12"
 clap_complete_nushell = "4.6.3"
 anstyle = "1.0.14"
 anstyle-query = "1.1.5"
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 
 # musl's allocator makes `check` about five times slower on all cores.
 [target.'cfg(target_env = "musl")'.dependencies]

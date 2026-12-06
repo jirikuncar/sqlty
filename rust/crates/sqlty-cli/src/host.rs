@@ -9,6 +9,11 @@ use sqlty_python::types::stdlib::Version;
 pub const EXIT_FOUND: i32 = 1;
 /// Bad usage or configuration, a missing path, a file that is not UTF-8, or a crash.
 pub const EXIT_ERROR: i32 = 2;
+/// `check --watch` stopped by Ctrl+C.
+pub const EXIT_INTERRUPTED: i32 = 130;
+
+/// Batches of changed paths, for `check --watch`.
+pub type Changes = Box<dyn Iterator<Item = Vec<PathBuf>>>;
 
 pub(crate) const DOCS_URL: &str = "https://sqlty.kuncar.dev/";
 
@@ -54,6 +59,14 @@ pub trait Host {
     /// Whether the process ends after the command, so freeing its memory only delays the exit.
     fn exits(&self) -> bool {
         false
+    }
+    /// Write out what [`Host::out`] buffered, before `check --watch` waits for changes.
+    fn flush(&mut self) {}
+    /// The batches of paths changed under `roots`, for `check --watch`; the iterator ends
+    /// on Ctrl+C.
+    fn watch(&mut self, roots: &[PathBuf]) -> Result<Changes, String> {
+        crate::watch::Changes::new(roots, Box::new(|| false))
+            .map(|changes| Box::new(changes) as Changes)
     }
 }
 

@@ -257,6 +257,7 @@ sqlty check [OPTIONS] [PATHS]...
 | `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `--show-files` | Print the files sqlty would check, and exit |
 | `--show-settings` | Print the settings of the first file sqlty would check, and exit |
+| `-W, --watch` | Keep running: check again when a checked file, schema, query file or configuration changes. Concise and full output clear the screen before each check; other formats print one document per check. Ctrl+C exits 130 |
 <!-- /generated:cli-options-check -->
 
 With `--statistics`, the last line counts the queries of the checked files:
