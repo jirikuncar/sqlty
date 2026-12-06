@@ -16,6 +16,7 @@ foldhash.workspace = true
 rayon = "1.12"
 sqlparser.workspace = true
 recursive.workspace = true
+stacker = "0.1"
 regex.workspace = true
 rustc-hash.workspace = true
 sqlty-rules.workspace = true
