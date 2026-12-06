@@ -581,7 +581,10 @@ impl<'a> Analyzer<'a> {
         if self.dialect == SqlDialect::Postgres && self.diag.enabled() && !args.is_empty() {
             let mut typed = Vec::with_capacity(args.len());
             for arg in &args {
-                typed.push(self.expr(arg, scope)?);
+                typed.push(match shallow(arg, 3) {
+                    true => self.expr(arg, scope)?,
+                    false => Typed::UNKNOWN,
+                });
             }
             self.check_argument_types(func, &typed);
         }
@@ -719,5 +722,18 @@ fn name_span(expr: &Expr) -> Span {
         Expr::CompoundIdentifier(parts) => Span::union_iter(parts.iter().map(|part| part.span)),
         Expr::Function(function) => function.name.span(),
         _ => Span::empty(),
+    }
+}
+
+fn shallow(expr: &Expr, depth: usize) -> bool {
+    match expr {
+        Expr::Identifier(_) | Expr::CompoundIdentifier(_) | Expr::Value(_) => true,
+        Expr::Function(func) => {
+            matches!(&func.args, FunctionArguments::None)
+                || matches!(&func.args, FunctionArguments::List(list) if list.args.is_empty())
+        }
+        Expr::Cast { expr, .. } | Expr::Nested(expr) => depth > 0 && shallow(expr, depth - 1),
+        Expr::Array(array) => depth > 0 && array.elem.iter().all(|e| shallow(e, depth - 1)),
+        _ => false,
     }
 }
