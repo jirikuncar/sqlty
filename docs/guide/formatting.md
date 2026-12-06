@@ -89,6 +89,30 @@ sqruff = "warn"
 
 ## Configuration
 
-sqruff reads no configuration file here, so the layout is the same on every machine.
-The dialect is the project's `dialect`; one sqruff has no grammar for is formatted as
-ANSI SQL.
+`sqlty format` and the `sqruff` rule read the sqruff configuration in the directory of
+`sqlty.toml` or `pyproject.toml`: `.sqlfluff`, `.sqruff`, `.sqruff.ini`, `pyproject.toml`
+(`[tool.sqruff]`, `[tool.sqlfluff]`) and `sqruff.toml`, so the `.sql` files sqruff lints
+and the queries in your code follow one layout. Files in other directories, your home
+directory included, are not read, so CI and your machine agree:
+
+```ini
+# .sqruff
+[sqruff]
+rules = core,ST02
+exclude_rules = CP02
+
+[sqruff:indentation]
+tab_space_size = 2
+```
+
+Its layout settings, such as `tab_space_size`, apply to `sqlty format`, and its `rules`,
+`exclude_rules` and rule options to the `sqruff` rule. sqlty keeps three settings its own:
+
+- The dialect is the project's `dialect`, whatever the file says; one sqruff has no grammar
+  for is formatted as ANSI SQL.
+- Queries are read as plain SQL (`templater = raw`): sqlty protects the placeholders itself.
+- `sqlty format` runs only the layout rules, and the `sqruff` rule never runs them.
+
+With no configuration file, `sqlty format` runs sqruff's layout rules and the `sqruff`
+rule its core rules, with sqruff's defaults. sqlty reads the file once per run, so `sqlty
+server` and `check --watch` see an edit when they restart.

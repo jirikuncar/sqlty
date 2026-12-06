@@ -14,7 +14,7 @@
 //! let style = ImportStyle::parse(None).unwrap();
 //! let source = "q = \"\"\"--sql\nselect id,name from users where id=%s\"\"\"\n";
 //! assert_eq!(
-//!     format_source(source, "postgres", &style),
+//!     format_source(source, "postgres", &style, None),
 //!     "q = \"\"\"--sql\nselect\n    id,\n    name\nfrom users\nwhere id = %s\"\"\"\n",
 //! );
 //! ```
@@ -28,6 +28,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -35,7 +36,7 @@ use regex::Regex;
 use sqlty_python::edit::{apply_edits, Edit};
 use sqlty_python::locate::Queries;
 use sqlty_python::rewriter::ImportStyle;
-use sqruff_lib::core::config::FluffConfig;
+use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 
@@ -52,10 +53,16 @@ fn too_long(query: &str) -> bool {
     words + query.chars().filter(char::is_ascii_punctuation).count() > MAX_TOKENS
 }
 
-/// `source` with its query strings laid out in `dialect`; a query sqruff cannot parse, or
-/// of more than 4096 tokens, is left as it is.
-pub fn format_source(source: &str, dialect: &str, style: &ImportStyle) -> String {
-    with_linter(dialect, "rules = layout", |linter| {
+/// `source` with its query strings laid out in `dialect`, with the layout settings of the
+/// sqruff configuration in `project`; a query sqruff cannot parse, or of more than 4096
+/// tokens, is left as it is.
+pub fn format_source(
+    source: &str,
+    dialect: &str,
+    style: &ImportStyle,
+    project: Option<&Path>,
+) -> String {
+    with_linter(dialect, Mode::Format, project, |linter| {
         format_with(linter, source, style)
     })
 }
@@ -96,8 +103,9 @@ pub struct Finding {
     pub query_start: usize,
 }
 
-/// What sqruff's core rules, less its layout rules (`sqlty format` owns layout), find in
-/// the query strings of `source`, in `dialect`. A finding on a placeholder is dropped.
+/// What sqruff's rules, less its layout rules (`sqlty format` owns layout), find in the
+/// query strings of `source`, in `dialect`: the core rules, or those the sqruff
+/// configuration in `project` selects. A finding on a placeholder is dropped.
 ///
 /// ```
 /// use sqlty_format::lint_source;
@@ -105,12 +113,17 @@ pub struct Finding {
 ///
 /// let style = ImportStyle::parse(None).unwrap();
 /// let source = "q = \"--sql\\nSELECT a FROM t GROUP BY 1 ORDER BY a\"\n";
-/// let [found] = &lint_source(source, "postgres", &style)[..] else { panic!() };
+/// let [found] = &lint_source(source, "postgres", &style, None)[..] else { panic!() };
 /// assert_eq!(found.code, "AM06");
 /// assert_eq!(&source[found.span.clone()], "ORDER BY a");
 /// ```
-pub fn lint_source(source: &str, dialect: &str, style: &ImportStyle) -> Vec<Finding> {
-    with_linter(dialect, "rules = core\nexclude_rules = layout", |linter| {
+pub fn lint_source(
+    source: &str,
+    dialect: &str,
+    style: &ImportStyle,
+    project: Option<&Path>,
+) -> Vec<Finding> {
+    with_linter(dialect, Mode::Lint, project, |linter| {
         lint_with(linter, source, style)
     })
 }
@@ -209,36 +222,91 @@ fn format_query(linter: &Linter, query: &str) -> Option<String> {
     Some(format!("{lead}{}{trail}", indented.join("\n")))
 }
 
-fn with_linter<T>(dialect: &str, rules: &'static str, f: impl FnOnce(&Linter) -> T) -> T {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Mode {
+    Lint,
+    Format,
+}
+
+fn with_linter<T>(
+    dialect: &str,
+    mode: Mode,
+    project: Option<&Path>,
+    f: impl FnOnce(&Linter) -> T,
+) -> T {
+    type Key = (String, Mode, Option<PathBuf>);
     thread_local! {
-        static LINTERS: RefCell<HashMap<(String, &'static str), Rc<Linter>>> = RefCell::default();
+        static LINTERS: RefCell<HashMap<Key, Rc<Linter>>> = RefCell::default();
     }
     let linter = LINTERS.with_borrow_mut(|linters| {
         Rc::clone(
             linters
-                .entry((dialect.to_string(), rules))
-                .or_insert_with(|| Rc::new(linter(dialect, rules))),
+                .entry((dialect.to_string(), mode, project.map(Path::to_path_buf)))
+                .or_insert_with(|| Rc::new(linter(dialect, mode, project))),
         )
     });
     f(&linter)
 }
 
 #[expect(clippy::expect_used, reason = "the raw templater is built in")]
-fn linter(dialect: &str, rules: &str) -> Linter {
-    Linter::new(config(dialect, rules), None, None, false).expect("the raw templater exists")
+fn linter(dialect: &str, mode: Mode, project: Option<&Path>) -> Linter {
+    let config = project
+        .and_then(|project| project_config(dialect, mode, project))
+        .unwrap_or_else(|| config(dialect, mode));
+    Linter::new(config, None, None, false).expect("the raw templater exists")
 }
 
 #[expect(
     clippy::expect_used,
     reason = "the source is written here, in a dialect sqruff knows"
 )]
-fn config(dialect: &str, rules: &str) -> FluffConfig {
+fn config(dialect: &str, mode: Mode) -> FluffConfig {
+    let rules = match mode {
+        Mode::Lint => "rules = core\nexclude_rules = layout",
+        Mode::Format => "rules = layout",
+    };
     let dialect = sqruff_dialect(dialect);
     FluffConfig::try_from_source(
         &format!("[sqruff]\ndialect = {dialect}\ntemplater = raw\n{rules}\n"),
         None,
     )
     .expect("sqruff knows every sqlty dialect")
+}
+
+fn project_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConfig> {
+    let mut raw = ConfigLoader.try_load_config_at_path(project).ok()?;
+    if raw.is_empty() {
+        return None;
+    }
+    let core = raw
+        .entry("core".to_string())
+        .or_insert_with(|| Value::Map(Default::default()))
+        .as_map_mut()?;
+    let string = |text: &str| Value::String(text.into());
+    core.insert("dialect".to_string(), string(sqruff_dialect(dialect)));
+    core.insert("templater".to_string(), string("raw"));
+    let excluded = match core.get("exclude_rules") {
+        Some(Value::String(rules)) => rules.to_string(),
+        Some(Value::Array(rules)) => rules
+            .iter()
+            .filter_map(Value::as_string)
+            .collect::<Vec<_>>()
+            .join(","),
+        _ => String::new(),
+    };
+    match mode {
+        Mode::Lint => {
+            let excluded = [excluded.as_str(), "layout"].join(",");
+            core.insert(
+                "exclude_rules".to_string(),
+                string(excluded.trim_start_matches(',')),
+            );
+        }
+        Mode::Format => {
+            core.insert("rules".to_string(), string("layout"));
+        }
+    }
+    catch_unwind(AssertUnwindSafe(|| FluffConfig::new(raw, None, None))).ok()
 }
 
 fn sqruff_dialect(dialect: &str) -> &str {
