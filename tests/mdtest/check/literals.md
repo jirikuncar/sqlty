@@ -3,7 +3,8 @@
 A field annotated with a `Literal` is compared with the values its query column can take.
 `literal-mismatch` (error) reports values the annotation misses; `redundant-literal`
 (off by default) reports values it lists that the column never takes. A field that takes
-values by class (`str`, `int`, `Any`, an enum class) is never reported.
+values by class (`str`, `int`, `Any`, an enum class) is never reported, except a
+`str` enum field of a Pydantic model.
 
 ```toml
 [tool.sqlty]
@@ -124,6 +125,74 @@ unknown = SQL[Unknown]("--sql\nSELECT id::TEXT AS name, note FROM orders")
 rows = fetch("SELECT id, status FROM orders", tuple[int, Literal["pending"]])
 rows = fetch("SELECT id, status FROM orders", tuple[int, Literal["pending", "paid", "refunded"]])
 rows = fetch("SELECT id, status FROM orders", tuple[int, str])
+```
+
+## `str` enum fields of a Pydantic model
+
+Pydantic validates a field typed with a `str` enum by value, so it is compared with the
+column's values like a `Literal` of them: a value the class misses fails validation. A
+`TypedDict`, `NamedTuple` or dataclass field keeps its class: the driver returns a `str`
+there, and a psycopg-registered enum maps by member name. Members are read from the class
+body of the module, as for parameters; a `_missing_` hook accepts other values, so its class
+is not compared.
+
+```python
+import enum
+
+import pydantic
+from sqlty import SQL
+
+
+class Mood(enum.StrEnum):
+    SAD = "sad"
+    OK = "ok"
+
+
+class AllMoods(enum.StrEnum):
+    SAD = "sad"
+    OK = "ok"
+    HAPPY = "happy"
+
+
+class Counted(enum.StrEnum):
+    SAD = enum.auto()
+
+
+class Lenient(enum.StrEnum):
+    SAD = "sad"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "Lenient":
+        return cls.SAD
+
+
+class Person(pydantic.BaseModel):
+    mood: Mood
+
+
+class Forgiving(pydantic.BaseModel):
+    mood: Lenient
+
+
+class Maybe(pydantic.BaseModel):
+    mood: Mood | None
+
+
+class Covered(pydantic.BaseModel):
+    mood: AllMoods
+
+
+class Unread(pydantic.BaseModel):
+    mood: Counted
+
+
+# error: [literal-mismatch] "Person.mood is Literal['sad', 'ok'] but query column 'mood' can be 'happy'"
+person = SQL[Person]("--sql\nSELECT mood FROM orders")
+# error: [literal-mismatch] "Maybe.mood is Literal['sad', 'ok'] | None but query column 'mood' can be 'happy'"
+maybe = SQL[Maybe]("--sql\nSELECT mood FROM orders")
+covered = SQL[Covered]("--sql\nSELECT mood FROM orders")
+unread = SQL[Unread]("--sql\nSELECT mood FROM orders")
+forgiving = SQL[Forgiving]("--sql\nSELECT mood FROM orders")
 ```
 
 ## redundant-literal

@@ -35,7 +35,7 @@ pub struct SourceTypes<'a, 's> {
     names: OnceCell<Option<ModuleTypes<&'s Source>>>,
     classes: RefCell<HashMap<String, Option<String>>>,
     constants: RefCell<HashMap<String, Option<String>>>,
-    enums: OnceCell<HashMap<&'s str, StrEnum<'s>>>,
+    enums: OnceCell<HashMap<&'s str, crate::types::symbols::StrEnum<'s>>>,
     bound: RefCell<HashMap<Scope, HashMap<&'a str, usize>>>,
 }
 
@@ -186,7 +186,11 @@ impl<'a, 's> SourceTypes<'a, 's> {
         found
     }
 
-    fn str_enum(&self, class: &str, stack: &[Scope]) -> Option<&StrEnum<'s>> {
+    fn str_enum(
+        &self,
+        class: &str,
+        stack: &[Scope],
+    ) -> Option<&crate::types::symbols::StrEnum<'s>> {
         let source = self.source?;
         if self.binds(stack, class)
             || source.rebound(class)
@@ -201,9 +205,10 @@ impl<'a, 's> SourceTypes<'a, 's> {
                 .body()
                 .iter()
                 .filter_map(|stmt| match stmt {
-                    ast::Stmt::ClassDef(node) => {
-                        Some((node.name.as_str(), str_enum_members(node, self.imported)?))
-                    }
+                    ast::Stmt::ClassDef(node) => Some((
+                        node.name.as_str(),
+                        crate::types::symbols::str_enum_members(node, self.imported)?,
+                    )),
                     _ => None,
                 })
                 .collect()
@@ -231,42 +236,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
             _ => None,
         }
     }
-}
-
-type StrEnum<'s> = Vec<(&'s str, String)>;
-
-fn str_enum_members<'s>(node: &'s ast::StmtClassDef, imported: &Table) -> Option<StrEnum<'s>> {
-    let bases: Vec<String> = node
-        .bases()
-        .iter()
-        .map(|base| {
-            let name = dotted(base).unwrap_or_default();
-            qualified(Some(name.clone()), imported).unwrap_or(name)
-        })
-        .collect();
-    let has = |name: &str| bases.iter().any(|base| base == name);
-    if !(has("enum.StrEnum") || (has("str") && has("enum.Enum"))) {
-        return None;
-    }
-    let mut members = Vec::new();
-    for stmt in &node.body {
-        let (target, value) = match stmt {
-            ast::Stmt::Assign(assign) if assign.targets.len() == 1 => {
-                (&assign.targets[0], assign.value.as_ref())
-            }
-            ast::Stmt::FunctionDef(def) if def.name.as_str() == "__new__" => return None,
-            ast::Stmt::Expr(_) | ast::Stmt::Pass(_) | ast::Stmt::FunctionDef(_) => continue,
-            _ => return None,
-        };
-        match (target, value) {
-            (Expr::Name(name), _) if name.id.starts_with('_') => {}
-            (Expr::Name(name), Expr::StringLiteral(value)) => {
-                members.push((name.id.as_str(), value.value.to_str().to_string()));
-            }
-            _ => return None,
-        }
-    }
-    (!members.is_empty()).then_some(members)
 }
 
 impl ArgTypes for SourceTypes<'_, '_> {
