@@ -176,6 +176,17 @@ pub struct CheckArgs {
     /// Print the settings of the first file sqlty would check, and exit
     #[arg(long)]
     pub show_settings: bool,
+    /// Keep running: check again when a checked file, schema, query file or configuration
+    /// changes
+    ///
+    /// Concise and full output clear the screen before each check; other formats print one
+    /// document per check. Ctrl+C exits 130
+    #[arg(
+        long,
+        short = 'W',
+        conflicts_with_all = ["show_files", "show_settings", "add_ignore", "update_baseline"]
+    )]
+    pub watch: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]

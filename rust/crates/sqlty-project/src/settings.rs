@@ -382,7 +382,7 @@ impl Directory {
         })
     }
 
-    pub(crate) fn named(&self) -> impl Iterator<Item = (&str, &Arc<FileSettings>)> {
+    pub fn named(&self) -> impl Iterator<Item = (&str, &Arc<FileSettings>)> {
         std::iter::once((analyzer::DEFAULT, &self.own)).chain(
             self.databases
                 .iter()

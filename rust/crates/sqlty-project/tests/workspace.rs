@@ -1459,3 +1459,25 @@ fn reads_a_path_key_of_the_configuration() {
     );
     assert_eq!(project().configured_path("baseline"), Ok(None));
 }
+
+#[test]
+fn watched_is_the_checked_paths_and_the_directories_of_their_schemas() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"db/schema.sql\"\n",
+        ),
+        (
+            "/repo/db/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("/repo/app/q.py", "x = 1\n"),
+    ]);
+    workspace.check_all().expect("checks");
+    assert_eq!(
+        workspace.read_files(),
+        [PathBuf::from("/repo"), PathBuf::from("/repo/db/schema.sql")]
+    );
+    assert!(!workspace.excluded(Path::new("/repo/app/q.py")));
+    assert_eq!(workspace.watched(), [PathBuf::from("/repo")]);
+}

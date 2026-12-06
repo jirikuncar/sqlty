@@ -309,9 +309,61 @@ impl Workspace {
         }
     }
 
+    /// The directories a file watcher watches for `check --watch`: the checked paths, the
+    /// directory of each configuration and those of its schema and query files.
+    pub fn watched(&mut self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = self.paths.iter().map(|path| self.absolute(path)).collect();
+        for (base, schemas) in self.configured_files() {
+            found.extend(base);
+            found.extend(schemas.iter().map(|file| parent(file).to_path_buf()));
+        }
+        found.sort();
+        found.dedup();
+        let nested: Vec<PathBuf> = (found.iter())
+            .filter(|path| {
+                found
+                    .iter()
+                    .any(|other| other != *path && path.starts_with(other))
+            })
+            .cloned()
+            .collect();
+        found.retain(|path| !nested.contains(path));
+        found
+    }
+
+    /// The schema files of the configurations of the checked files, and their directories.
+    pub fn read_files(&mut self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = (self.configured_files().into_iter())
+            .flat_map(|(base, schemas)| base.into_iter().chain(schemas))
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    fn configured_files(&mut self) -> Vec<(Option<PathBuf>, Vec<PathBuf>)> {
+        for path in self.order.clone() {
+            let _ = self.directory(&path);
+        }
+        let directories = self
+            .directories
+            .values()
+            .filter_map(|made| made.as_ref().ok());
+        directories
+            .flat_map(|directory| directory.named().map(|(_, settings)| settings))
+            .map(|settings| (settings.base.clone(), settings.schema_files.clone()))
+            .collect()
+    }
+
+    /// Whether the walk leaves `path` out: an exclude or an ignore file names it.
+    pub fn excluded(&self, path: &Path) -> bool {
+        self.discovery.is_excluded(path).unwrap_or(false)
+    }
+
     /// Read again the configurations, schemas and modules after an editor's file watcher
     /// reports a change: it watches only some files, and a checkout changes any of them.
-    pub fn changed(&mut self) -> Result<(), String> {
+    /// Whether a module was added, removed or changed.
+    pub fn changed(&mut self) -> Result<bool, String> {
         self.directories.clear();
         self.configs
             .get_mut()
@@ -349,6 +401,7 @@ impl Workspace {
                 Err(why) => self.unreadable.push((path, why)),
             }
         }
+        let moved = stale || order != self.order;
         if stale || order.len() < self.modules.len() {
             let kept: HashSet<&PathBuf> = order.iter().collect();
             self.modules.retain(|path, _| kept.contains(path));
@@ -356,7 +409,7 @@ impl Workspace {
             self.configured.clear();
         }
         self.order = order;
-        Ok(())
+        Ok(moved)
     }
 
     fn module(&self, path: &Path, text: Arc<str>, parse: bool) -> Module {

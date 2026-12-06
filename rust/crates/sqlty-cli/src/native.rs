@@ -257,6 +257,10 @@ impl Host for Native {
         let _ = std::io::stdout().lock().write_all(text.as_bytes());
     }
 
+    fn flush(&mut self) {
+        let _ = std::io::stdout().flush();
+    }
+
     fn err(&mut self, text: &str) {
         let _ = std::io::stdout().flush();
         let _ = std::io::stderr().lock().write_all(text.as_bytes());
