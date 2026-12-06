@@ -23,6 +23,7 @@ sqlty-config.workspace = true
 sqlty-rules.workspace = true
 sqlty-sql.workspace = true
 regex.workspace = true
+foldhash.workspace = true
 memchr = "2.8"
 unicode-normalization.workspace = true
 thiserror.workspace = true
