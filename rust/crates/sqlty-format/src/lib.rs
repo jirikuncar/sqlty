@@ -289,6 +289,10 @@ fn project_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConf
         .clone()
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "sqruff's loader nests every key under a section"
+)]
 fn read_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConfig> {
     let mut raw = ConfigLoader.try_load_config_at_path(project).ok()?;
     if raw.is_empty() {
@@ -297,7 +301,8 @@ fn read_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConfig>
     let core = raw
         .entry("core".to_string())
         .or_insert_with(|| Value::Map(Default::default()))
-        .as_map_mut()?;
+        .as_map_mut()
+        .expect("sqruff reads `[sqruff]` keys into the `core` map");
     let string = |text: &str| Value::String(text.into());
     core.insert("dialect".to_string(), string(sqruff_dialect(dialect)));
     core.insert("templater".to_string(), string("raw"));

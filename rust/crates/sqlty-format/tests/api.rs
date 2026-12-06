@@ -175,20 +175,44 @@ fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
     }
 }
 
-#[test]
-fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
-    let project = std::env::temp_dir().join(format!("sqlty-bad-sqruff-{}", std::process::id()));
+fn lint_in(files: &[(&str, &str)], source: &str) -> Vec<&'static str> {
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(files, &mut hasher);
+    let project = std::env::temp_dir().join(format!(
+        "sqlty-sqruff-{}-{:x}",
+        std::process::id(),
+        std::hash::Hasher::finish(&hasher)
+    ));
     std::fs::create_dir_all(&project).expect("the directory is created");
-    std::fs::write(
-        project.join(".sqruff.ini"),
-        "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = 1\n",
-    )
-    .expect("the file is written");
-    let source = "q = \"--sql\\nselect a from t group by 1 order by a\"\n";
-    let found: Vec<_> = lint_source(source, "postgres", &style(), Some(&project))
+    for (name, text) in files {
+        std::fs::write(project.join(name), text).expect("the file is written");
+    }
+    let found = lint_source(source, "postgres", &style(), Some(&project))
         .into_iter()
         .map(|found| found.code)
         .collect();
     std::fs::remove_dir_all(&project).expect("the directory is removed");
-    assert_eq!(found, ["AM06"]);
+    found
+}
+
+const UNUSED_ALIAS: &str = "q = \"--sql\\nselect a from t t1 group by 1 order by a\"\n";
+
+#[test]
+fn a_project_without_a_sqruff_configuration_gets_the_core_rules() {
+    assert_eq!(lint_in(&[], UNUSED_ALIAS), ["AL05", "AM06"]);
+}
+
+#[test]
+fn exclude_rules_is_read_as_a_list_too() {
+    let config = "[sqruff]\nexclude_rules = [\"AL05\"]\n";
+    assert_eq!(lint_in(&[("sqruff.toml", config)], UNUSED_ALIAS), ["AM06"]);
+}
+
+#[test]
+fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
+    let config = "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = 1\n";
+    assert_eq!(
+        lint_in(&[(".sqruff.ini", config)], UNUSED_ALIAS),
+        ["AL05", "AM06"]
+    );
 }
