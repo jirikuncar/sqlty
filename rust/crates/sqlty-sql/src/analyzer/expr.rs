@@ -4,7 +4,7 @@ use sqlparser::ast::{
 };
 
 use crate::catalog::{fold, FunctionReturn, SchemaColumn};
-use crate::diagnostics::Rule;
+use crate::diagnostics::{Rule, NO_HOST_TYPE};
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
@@ -352,7 +352,7 @@ impl<'a> Analyzer<'a> {
             } else {
                 self.diag.record(
                     Rule::UnknownType,
-                    format!("type `{data_type}` has no Python type"),
+                    format!("type `{data_type}` has no {NO_HOST_TYPE}"),
                 );
             }
         }

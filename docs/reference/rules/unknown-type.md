@@ -13,7 +13,7 @@ Default severity: **warn**
 
 ## What it does
 
-Reports a type that has no Python type: the target of a cast (`x::mood`), or the declared type of a schema column (`geometry`). Enum and domain types declared in the schema are known.
+Reports a type that has no Python type: the target of a cast (`x::mood`), or the declared type of a schema column (`geometry`). Enum and domain types declared in the schema are known. The ESLint plugin names TypeScript types instead, and `sqlty-vet` Go types.
 
 A column the rule reports is untyped because of its type, not because sqlty
 cannot type the expression: an unknown function is
