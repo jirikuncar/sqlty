@@ -113,8 +113,8 @@ where
             }
         }
         for uri in stale {
-            let current = shared.background().contains_key(&uri);
-            if !current && !shared.documents().contains_key(&uri) {
+            let documents = shared.documents();
+            if !documents.contains_key(&uri) && !shared.background().contains_key(&uri) {
                 shared.publish(uri, Vec::new(), None);
             }
         }
@@ -141,8 +141,9 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
             .iter()
             .map(|d| crate::editor::diagnostic(d, &uri, &index))
             .collect();
+        let documents = shared.documents();
         shared.background().insert(uri.clone(), published.clone());
-        if !shared.documents().contains_key(&uri) {
+        if !documents.contains_key(&uri) {
             shared.publish(uri, published, None);
         }
     }
@@ -208,8 +209,8 @@ where
             highlight::reading(document.completion.as_ref(), &text),
             schema(document),
         );
-    drop(documents);
     shared.publish(uri, published, Some(version));
+    drop(documents);
     if !unchanged {
         shared.refresh();
     }
