@@ -1,21 +1,43 @@
 package analyzer_test
 
 import (
+	"encoding/gob"
+	"io"
 	"path/filepath"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/jirikuncar/sqlty/go/analyzer"
 	"github.com/jirikuncar/sqlty/go/engine"
 )
 
+func withoutFacts() *analysis.Analyzer {
+	a := *analyzer.Analyzer
+	a.FactTypes = nil
+	return &a
+}
+
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb")
+	analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed")
+}
+
+func TestQueriesOfOtherPackages(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./sqlxscany/queries", "./sqlxscany/importer")
+}
+
+func TestFactsSurviveTheEncodingVetStoresThemIn(t *testing.T) {
+	for _, fact := range analyzer.Analyzer.FactTypes {
+		fact.AFact()
+		if err := gob.NewEncoder(io.Discard).Encode(fact); err != nil {
+			t.Errorf("%T: %v", fact, err)
+		}
+	}
 }
 
 func TestSuggestedFixes(t *testing.T) {
-	analysistest.RunWithSuggestedFixes(t, analysistest.TestData(), analyzer.Analyzer, "./fixes", "./fixes/app", "./fixes/exposed")
+	analysistest.RunWithSuggestedFixes(t, analysistest.TestData(), withoutFacts(), "./fixes", "./fixes/app", "./fixes/exposed")
 }
 
 func TestABadConfigurationIsAnInternalError(t *testing.T) {
@@ -23,7 +45,7 @@ func TestABadConfigurationIsAnInternalError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	analysistest.Run(t, dir, analyzer.Analyzer, "./src")
+	analysistest.Run(t, dir, withoutFacts(), "./src")
 }
 
 func TestGoTypeIsTheFirstTypeAColumnScansInto(t *testing.T) {

@@ -101,13 +101,15 @@ func check(source string) map[string]any {
 	pkg, _ := config.Check(file.Name.Name, fset, []*ast.File{file}, info)
 	severities, _, _ := engine.Open("").Severities("")
 	pass := &analysis.Pass{
-		Analyzer:   analyzer.Analyzer,
-		Fset:       fset,
-		Files:      []*ast.File{file},
-		Pkg:        pkg,
-		TypesInfo:  info,
-		TypesSizes: types.SizesFor("gc", "amd64"),
-		ResultOf:   map[*analysis.Analyzer]any{},
+		Analyzer:         analyzer.Analyzer,
+		Fset:             fset,
+		Files:            []*ast.File{file},
+		Pkg:              pkg,
+		TypesInfo:        info,
+		TypesSizes:       types.SizesFor("gc", "amd64"),
+		ResultOf:         map[*analysis.Analyzer]any{},
+		ExportObjectFact: func(types.Object, analysis.Fact) {},
+		ImportObjectFact: func(types.Object, analysis.Fact) bool { return false },
 		Report: func(d analysis.Diagnostic) {
 			rule := d.Category
 			message := strings.TrimPrefix(d.Message, "["+rule+"] ")
