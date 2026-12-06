@@ -168,7 +168,7 @@ func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *as
 		if answer, err := engine.Open("").Query("", sql); err == nil && answer.Columns != nil {
 			q.Columns = answer.Columns
 			for _, c := range answer.Columns {
-				q.Types = append(q.Types, analyzer.GoType(c))
+				q.Types = append(q.Types, analyzer.GoType(answer.Dialect, c))
 			}
 		}
 		out = append(out, q)

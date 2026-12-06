@@ -80,5 +80,6 @@ No. `sqlty.SQL` and `pgxq` are plain Go; only `sqlty-vet` links the engine.
 
 ### Which databases does the analyzer support?
 
-PostgreSQL with pgx v5. A query run as `string(q)` through `conn.Query`, `QueryRow`,
-`Exec` or `Batch.Queue` is checked too.
+PostgreSQL with pgx v5, and PostgreSQL, MySQL and SQLite with `database/sql`. A query run
+as `string(q)` through pgx's `conn.Query`, `QueryRow`, `Exec` or `Batch.Queue`, or through
+`database/sql`'s `Query`, `QueryRow`, `Exec` and their `Context` forms, is checked too.

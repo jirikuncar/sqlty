@@ -105,6 +105,55 @@ or a type of string kind, `INTERVAL` a `time.Duration`, `INET` a `netip.Prefix`,
 on. A type of your own is accepted for any column when it is a `sql.Scanner`, and for any
 parameter when it is a `driver.Valuer`, as every `pgtype` type is.
 
+## Run it with `database/sql`
+
+`database/sql` runs the query as `string(q)` too, on PostgreSQL, MySQL or SQLite. The
+analyzer checks the arguments of `Query`, `QueryRow` and `Exec`, and of their `Context`
+forms, on a `*sql.DB`, `*sql.Tx` or `*sql.Conn`, and on a `*sql.Stmt` that `Prepare` or
+`PrepareContext` assigned from a query in the same package:
+
+```go
+rows, err := db.QueryContext(ctx, string(users.GetUser), "ada@example.com")
+
+stmt, err := db.PrepareContext(ctx, string(users.AddUser))
+_, err = stmt.ExecContext(ctx, "bob@example.com", nil)
+```
+
+A `*sql.Stmt` prepared from queries with different `P` is not checked, nor are the
+arguments of a call that passes a `sql.Named` or `sql.Out`. `R` is checked against the
+query, but not against the `Scan` that reads its rows: `database/sql` scans columns by
+position into the arguments of `Scan`.
+
+For MySQL or SQLite, set the dialect and write `?` placeholders:
+
+`sqlty.toml`:
+
+```toml
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+```go
+var GetUser = sqlty.SQL[User, func(email string)](`
+	SELECT id, email, name, created_at FROM users WHERE email = ?`)
+```
+
+A nullable column takes a pointer or a `sql.Null*` type, such as `sql.NullString`. Other
+fields take the types the drivers scan, which differ by dialect:
+
+| Column | PostgreSQL (pgx) | MySQL ([go-sql-driver/mysql](https://github.com/go-sql-driver/mysql)) | SQLite ([mattn/go-sqlite3](https://github.com/mattn/go-sqlite3), [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)) |
+|---|---|---|---|
+| `BIGINT` | `int64`, `int` | `int64`, `int` | `int64`, `int`, as every integer type |
+| `INT` | `int32` or wider | `int32` or wider; `INT UNSIGNED` `uint32` or wider, `int64` | `int64`, `int` |
+| `BOOLEAN` | `bool` | `bool` or an integer, as `TINYINT(1)` | `bool` |
+| `DECIMAL` | `pgtype.Numeric`, `float64`, `string` | `string`, `[]byte`, `float64` | `float64`, `string` |
+| `TEXT`, `VARCHAR`, `ENUM` | `string`, `[]byte` | `string`, `[]byte` | `string`, `[]byte` |
+| `BLOB`, `BYTEA` | `[]byte` | `[]byte`, `string` | `[]byte`, `string` |
+| `DATETIME`, `TIMESTAMP`, `DATE` | `time.Time` | `time.Time` with `parseTime=true`, `string`, `[]byte` | `time.Time`, `string` |
+| `JSON` | | `[]byte`, `string` | `string`, `[]byte` |
+
+`[types]` overrides an entry of any dialect.
+
 ## Configure the schema
 
 The analyzer reads the same configuration as `sqlty check`: the nearest `sqlty.toml`, or
@@ -146,11 +195,11 @@ entry of its SQL type.
 ```console
 $ go vet -vettool=$(which sqlty-vet) ./...
 broken/broken.go:19:60: [unknown-column] column `emial` does not exist in `users`; did you mean `email`?
-broken/broken.go:19:48: [column-type-mismatch] column `id` is BIGINT, but broken.User.ID is int32: use int64 or int
+broken/broken.go:19:48: [column-type-mismatch] column `id` is BIGINT in PostgreSQL, but broken.User.ID is int32: use int64 or int in Go
 broken/broken.go:19:48: [column-name-mismatch] broken.User.Email matches no column of the query (looked for `email`)
 broken/broken.go:19:48: [nullable-mismatch] column `nick` can be NULL, but broken.User.Nick is string: use *string
 broken/broken.go:19:48: [column-name-mismatch] column `emial` has no field in broken.User
-broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT, but `id` in P is string: use int64 or int
+broken/broken.go:19:48: [param-type-mismatch] parameter $1 is BIGINT in PostgreSQL, but `id` in P is string: use int64 or int in Go
 broken/broken.go:66:38: [param-type-mismatch] argument `id` is int, but func(id string) expects string
 ```
 
@@ -216,7 +265,7 @@ The release follows the action's commit, so pinning the action to a commit SHA p
 
 It runs on Linux and macOS runners.
 
-Each finding is reported at the query, or at the `pgxq` call for its arguments. `[rules]`
+Each finding is reported at the query, or at the call for its arguments. `[rules]`
 sets the severity of every rule: `ignore` turns one off, and any other severity fails
 `go vet`, which has no warnings. What it reports:
 
@@ -224,12 +273,12 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 |------|------|
 | [`unknown-table`](../reference/rules/unknown-table.md), [`unknown-column`](../reference/rules/unknown-column.md), ... | The SQL rules of `sqlty check`, with the severities of `[rules]` |
 | [`column-name-mismatch`](../reference/rules/column-name-mismatch.md) | A column has no field of `R`, a field matches no column, or a later field takes its column. Fields match columns as `pgx.RowToStructByName` matches them: the `db` tag, else the name ignoring case and underscores, with the fields of embedded structs |
-| [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold every value of the column's type: an `int32` for a `BIGINT`. Types the table does not know, interfaces and `pgtype` types are accepted |
+| [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold every value of the column's type in the dialect: an `int32` for a `BIGINT`. Types the table does not know, interfaces and `pgtype` types are accepted |
 | [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type. |
 | [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer (off by default) |
 | [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or a row type for one without, or one value such as `int64` for a query of several columns |
-| [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq` call passes another number of arguments than `P` |
-| [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a `pgxq` call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
+| [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx or `database/sql` call passes another number of arguments than `P` |
+| [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
 | [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked (off by default) |
 
 ## Run it in golangci-lint
