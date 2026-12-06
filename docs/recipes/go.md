@@ -125,6 +125,43 @@ passes a `sql.Named` or `sql.Out`. `R` is checked against the query, but not aga
 `Scan` that reads its rows: `database/sql` scans columns by position into the arguments of
 `Scan`.
 
+## Run it with sqlx or scany
+
+[sqlx](https://github.com/jmoiron/sqlx) and [scany](https://github.com/georgysavva/scany)
+scan rows into your structs. The analyzer checks their calls given `string(q)`: the
+arguments of sqlx's `Get`, `Select`, `Queryx`, `QueryRowx` and `MustExec` (and their
+`Context` forms), and of scany's `pgxscan` and `sqlscan` `Get` and `Select`, and the
+destination of each `Get` and `Select`:
+
+```go
+var users []users.User
+err := sqlx.SelectContext(ctx, db, &users, string(users.ListUsers))
+err = pgxscan.Get(ctx, pool, &user, string(users.GetUser), "ada@example.com")
+```
+
+A destination is a pointer to `R`, to a slice of `R` or of `*R`, or to another struct or
+value. Each column must have a field, named as the library names it: a `db` tag, else the
+lowercased field name in sqlx (`CreatedAt` is `createdat`) and the snake-case name in scany
+(`created_at`). A destination other than `R` is also checked for the column types and
+nullability; `R` is checked at the query.
+
+sqlx's `NamedExec` and `NamedQuery` take `:name` placeholders. Name the parameters of `P` in
+the order they first appear, and pass a struct, a pointer or a slice of structs, or a map
+literal with constant keys: each `:name` must be a field (a `db` tag, else the lowercased
+name) or a key of the map, of the type `P` gives it.
+
+```go
+var Rename = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`
+	UPDATE users SET name = :name WHERE id = :id`)
+
+_, err = db.NamedExec(string(Rename), map[string]any{"name": nil, "id": 1})
+```
+
+A map built at run time is not checked, nor are prepared statements (`Preparex`,
+`PrepareNamed`), `sqlx.In` or a custom `NameMapper`.
+
+## MySQL and SQLite
+
 For MySQL or SQLite, set the dialect and write `?` placeholders:
 
 `sqlty.toml`:

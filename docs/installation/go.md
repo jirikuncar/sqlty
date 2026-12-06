@@ -82,4 +82,5 @@ No. `sqlty.SQL` and `pgxq` are plain Go; only `sqlty-vet` links the engine.
 
 PostgreSQL with pgx v5, and PostgreSQL, MySQL and SQLite with `database/sql`. A query run
 as `string(q)` through pgx's `conn.Query`, `QueryRow`, `Exec` or `Batch.Queue`, or through
-`database/sql`'s `Query`, `QueryRow`, `Exec` and their `Context` forms, is checked too.
+`database/sql`'s `Query`, `QueryRow`, `Exec` and their `Context` forms, or through sqlx and
+scany, is checked too.
