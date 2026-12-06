@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use sqlparser::ast::{
-    Expr, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator, LimitClause, OnConflictAction,
-    OnInsert, Query, Select, SelectItem, SetExpr, SqliteOnConflict, Statement, TableFactor,
-    TableWithJoins, Value,
+    Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator, LimitClause,
+    OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr, SqliteOnConflict, Statement,
+    TableFactor, TableWithJoins, Value,
 };
 
 use super::ast::{conjuncts, strip};
@@ -58,7 +58,13 @@ impl Analyzer<'_> {
             Statement::Update(update) if update.from.is_none() && update.table.joins.is_empty() => {
                 self.target_rows(stmt, update.selection.as_ref())
             }
-            Statement::Delete(delete) if delete.using.is_none() => {
+            Statement::Delete(delete)
+                if delete.using.is_none()
+                    && delete.tables.is_empty()
+                    && matches!(&delete.from,
+                        FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)
+                            if from.len() == 1 && from[0].joins.is_empty()) =>
+            {
                 let rows = self.target_rows(stmt, delete.selection.as_ref());
                 rows.limited(delete.limit.as_ref().and_then(count))
             }
@@ -168,10 +174,10 @@ impl Analyzer<'_> {
                         }
                     }
                     JoinConstraint::Using(columns) => {
-                        for name in columns {
-                            let Some(ident) = name.0.last().and_then(|part| part.as_ident()) else {
-                                return Rows::Unknown;
-                            };
+                        let idents = columns
+                            .iter()
+                            .filter_map(|name| name.0.last().and_then(|part| part.as_ident()));
+                        for ident in idents {
                             let column = fold(ident, self.dialect);
                             let Some(left) = (0..at).find(|&i| {
                                 self.column_of(
@@ -198,9 +204,6 @@ impl Analyzer<'_> {
                 }
                 at += 1;
             }
-        }
-        if at != scope.len() {
-            return Rows::Unknown;
         }
         for conjunct in selection.into_iter().flat_map(conjuncts) {
             self.add_pin(conjunct, scope, None, &mut pins);
@@ -312,9 +315,6 @@ impl Analyzer<'_> {
 
     fn target_rows(&self, stmt: &Statement, selection: Option<&Expr>) -> Rows {
         let scope = dml_scope(stmt, self.dialect);
-        if scope.len() != 1 {
-            return Rows::Unknown;
-        }
         let mut pins = Pins::default();
         for conjunct in selection.into_iter().flat_map(conjuncts) {
             self.add_pin(conjunct, &scope, None, &mut pins);

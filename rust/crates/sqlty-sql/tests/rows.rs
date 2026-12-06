@@ -62,6 +62,23 @@ const CASES: &[(&str, Rows)] = &[
     ("DELETE FROM users WHERE email = $1 RETURNING id", AtMostOne),
     ("DELETE FROM users WHERE name = $1 RETURNING id", Many),
     ("CREATE TABLE t (a INT)", Unknown),
+    ("(SELECT name FROM users WHERE id = $1)", AtMostOne),
+    ("SELECT name FROM users GROUP BY ALL", Unknown),
+    ("SELECT u.name FROM (users u JOIN teams t ON t.id = u.team_id) WHERE u.id = $1", Unknown),
+    ("SELECT u.name FROM users u JOIN teams t USING (missing) WHERE u.id = $1", Unknown),
+    ("SELECT u.name FROM users u NATURAL JOIN teams t WHERE u.id = $1", Unknown),
+    ("SELECT u.name FROM users u CROSS JOIN teams t WHERE u.id = $1 AND t.id = $2", AtMostOne),
+    ("SELECT name FROM users WHERE $1 = id", AtMostOne),
+    ("SELECT name FROM users LIMIT $1", Many),
+    ("SELECT name FROM users LIMIT 'a'", Many),
+    ("SELECT name FROM users LIMIT 1 + 1", Many),
+    ("SELECT u.name FROM users u LEFT JOIN teams t ON u.team_id = t.id WHERE u.id = $1", AtMostOne),
+    ("SELECT u.name FROM users u LEFT JOIN teams t USING (id) WHERE u.id = $1", AtMostOne),
+    ("SELECT t.name FROM teams t LEFT JOIN users u ON u.team_id = t.id WHERE t.id = $1", Many),
+    ("SELECT u.name FROM users u JOIN LATERAL generate_series(1, u.id) g ON true WHERE u.id = $1", Unknown),
+    ("", Unknown),
+    ("SELECT u.name FROM users u, generate_series(1, 2) g WHERE u.id = $1", Unknown),
+    ("UPDATE users SET name = $1 FROM teams WHERE users.team_id = teams.id RETURNING users.name", Unknown),
 ];
 
 #[test]
@@ -87,6 +104,10 @@ fn mysql_filters_rows_with_having_alone() {
     let (schema, _) = analyzer::load_schema_with_skipped(SCHEMA, "mysql");
     let rows = |sql: &str| analyzer::parse(sql, "mysql").rows(Some(&schema));
     assert_eq!(rows("SELECT name FROM users HAVING name <> ''"), Many);
+    assert_eq!(
+        rows("DELETE users FROM users JOIN teams ON teams.id = users.team_id WHERE users.id = 1"),
+        Unknown
+    );
 }
 
 #[test]
