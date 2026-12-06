@@ -11,6 +11,7 @@ mod aliases;
 mod api;
 mod arguments;
 pub(crate) mod ast;
+mod cardinality;
 mod column_rules;
 mod complete;
 mod context;
@@ -90,6 +91,7 @@ pub use api::{
     load_schemas_on_pool, param_conflicts, parse, parse_error, returns_rows, row_type,
     statement_ranges, Parsed,
 };
+pub use cardinality::Rows;
 pub use complete::{complete, Completions};
 pub use databases::{database_name, route, route_named, unknown_database, unknown_named, DEFAULT};
 pub use definition::{definition, Definition};

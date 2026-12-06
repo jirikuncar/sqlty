@@ -29,6 +29,22 @@ pub struct Common {
     /// Default: [tool.sqlty] schema per project
     #[arg(long)]
     pub schema: Vec<String>,
+    /// The Python environment imported helpers, row types and the Python version are read
+    /// from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a
+    /// sys.prefix directory (/usr)
+    ///
+    /// Default: [tool.sqlty] python, relative to its file, else VIRTUAL_ENV, a Conda
+    /// environment, the nearest .venv, then python3 from PATH; the wheel uses the
+    /// interpreter it runs in. Relative to the current directory
+    #[arg(long, value_name = "PATH", visible_alias = "venv")]
+    pub python: Option<PathBuf>,
+    /// The Python version the sources are read as: which standard-library modules exist,
+    /// and closed TypedDicts from 3.15
+    ///
+    /// Default: [tool.sqlty] python-version, else the lower bound of requires-python, else
+    /// the Python environment's
+    #[arg(long, value_name = "VERSION", value_parser = sqlty_python::config::PYTHON_VERSIONS)]
+    pub python_version: Option<String>,
     /// Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE
     ///
     /// The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or
@@ -101,6 +117,21 @@ pub struct CheckArgs {
     /// Apply the fixable rules (see `sqlty rule`), write the files, then report what remains
     #[arg(long)]
     pub fix: bool,
+    /// Add a sqlty: ignore[rule] comment for every diagnostic, then report what remains
+    ///
+    /// A comment goes on the line each diagnostic is reported on, merged into its
+    /// sqlty: ignore[...] comment; a line inside a multi-line string or ended by a
+    /// backslash takes none and stays reported
+    #[arg(long, conflicts_with_all = ["fix", "show_files", "show_settings"])]
+    pub add_ignore: bool,
+    /// Report only the diagnostics this baseline file does not hold
+    ///
+    /// Relative to the current directory. Default: [tool.sqlty] baseline
+    #[arg(long, value_name = "PATH")]
+    pub baseline: Option<PathBuf>,
+    /// Write every diagnostic to the baseline file, replacing it, then check against it
+    #[arg(long, conflicts_with_all = ["fix", "add_ignore", "show_files", "show_settings"])]
+    pub update_baseline: bool,
     /// Exit 0 even when an error-severity diagnostic is reported
     #[arg(long)]
     pub exit_zero: bool,

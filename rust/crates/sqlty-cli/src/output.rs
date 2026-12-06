@@ -119,6 +119,8 @@ pub(crate) struct JsonDiagnostic {
     pub(crate) related: Vec<JsonRelated>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub(crate) breaking: Option<Breaking>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) baselined: Option<bool>,
     #[serde(skip)]
     pub(crate) description: Option<String>,
 }
@@ -157,6 +159,7 @@ pub(crate) fn json_diagnostic(path: &Path, diag: &Diagnostic, lines: &Lines<'_>)
             })
             .collect(),
         breaking: None,
+        baselined: None,
         description: None,
     }
 }
@@ -299,6 +302,10 @@ pub(crate) fn sarif_result(row: &JsonDiagnostic) -> SarifResult {
             })
             .collect(),
         properties: row.breaking.clone(),
+        baseline_state: row.baselined.map(|known| match known {
+            true => "unchanged",
+            false => "new",
+        }),
     }
 }
 
@@ -364,6 +371,8 @@ pub(crate) struct SarifResult {
     pub(crate) related_locations: Vec<RelatedLocation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) properties: Option<Breaking>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) baseline_state: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -490,7 +499,7 @@ pub(crate) fn gitlab_report(host: &dyn Host, rows: &[JsonDiagnostic]) -> Vec<Git
         .collect()
 }
 
-fn normalize(path: &Path) -> std::path::PathBuf {
+pub(crate) fn normalize(path: &Path) -> std::path::PathBuf {
     let mut out = std::path::PathBuf::new();
     for component in path.components() {
         match component {

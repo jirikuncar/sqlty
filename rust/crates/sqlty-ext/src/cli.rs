@@ -18,6 +18,8 @@ pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>, exits: bool) -> PyResult<
             info.getattr("minor")?.extract()?,
         ),
         extra_roots: sys.getattr("path")?.extract()?,
+        interpreter: sys.getattr("executable")?.extract()?,
+        chosen_by: "running",
         error: None,
         exits,
     };
@@ -57,6 +59,8 @@ unsafe extern "C" {
 struct PyHost {
     python: Version,
     extra_roots: Vec<PathBuf>,
+    interpreter: PathBuf,
+    chosen_by: &'static str,
     error: Option<PyErr>,
     exits: bool,
 }
@@ -145,6 +149,21 @@ impl sqlty_cli::Host for PyHost {
 
     fn extra_roots(&self) -> Vec<PathBuf> {
         self.extra_roots.clone()
+    }
+
+    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String> {
+        let absolute = sqlty_python::project::normalized(&self.cwd().join(path));
+        let found = sqlty_cli::native::Environment::at(&absolute, chosen_by == "--python")
+            .map_err(|why| format!("{chosen_by} {}: {why}", path.display()))?;
+        self.python = found.version;
+        self.extra_roots = found.path;
+        self.interpreter = found.interpreter;
+        self.chosen_by = chosen_by;
+        Ok(())
+    }
+
+    fn environment(&self) -> (PathBuf, &'static str) {
+        (self.interpreter.clone(), self.chosen_by)
     }
 
     fn distribution(&self) -> &'static str {

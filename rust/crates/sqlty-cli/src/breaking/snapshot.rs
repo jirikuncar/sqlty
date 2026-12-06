@@ -269,6 +269,7 @@ impl Snapshot {
                     .unwrap_or(Format::Auto),
                 base: None,
                 version,
+                version_from: "environment",
             }));
         }
         let directories = get("directories")?

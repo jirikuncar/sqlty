@@ -622,6 +622,13 @@ impl<'a> Module<'a, '_> {
         let Some(params) = self.params(query) else {
             return Vec::new();
         };
+        if call.driver == Some("sqlalchemy")
+            && !["postgres", "postgresql", "sqlite", "mysql"]
+                .iter()
+                .any(|reads| self.dialect().eq_ignore_ascii_case(reads))
+        {
+            return Vec::new();
+        }
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let positional = params.iter().all(|p| p.name.is_none());
         let mut args: Vec<&Param> = Vec::new();
@@ -645,13 +652,15 @@ impl<'a> Module<'a, '_> {
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
         let percent = call
             .driver
-            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy" | "django"));
         if let (Some(driver), false, false) = (percent, named, positional) {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
         }
-        if let Some(driver) = percent.filter(|_| {
+        let foreign = percent
+            .filter(|driver| *driver != "django" || !self.dialect().eq_ignore_ascii_case("sqlite"));
+        if let Some(driver) = foreign.filter(|_| {
             let found =
                 percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
             let read = if named {
@@ -1448,6 +1457,20 @@ fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) 
         .collect()
 }
 
+fn first_row_reported(reads: &[NoRows], analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .iter()
+        .filter(|(_, method, _, _)| {
+            matches!(*method, "fetchone" | "fetchrow" | "fetchval" | "scalar")
+        })
+        .filter(|(_, _, query, _)| analyses.rows(query) == analyzer::Rows::Many)
+        .filter_map(|(line, method, _, span)| {
+            let message = format!("`{method}` reads the first row of a query that can return many");
+            reported(Rule::FirstRowOfMany, message, *line, *span, run)
+        })
+        .collect()
+}
+
 fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
     tuple_rows
         .into_iter()
@@ -1683,6 +1706,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         return out;
     }
     let mut tuple_rows = tuple_rows_reported(tuple_rows, run);
+    if run.settings.rules.is_enabled(Rule::FirstRowOfMany) {
+        tuple_rows.extend(first_row_reported(&no_rows, &analyses, run));
+    }
     if run.settings.rules.is_enabled(Rule::RowTypeWithoutRows) {
         tuple_rows.extend(no_rows_reported(no_rows, &analyses, run));
     }

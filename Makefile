@@ -154,6 +154,7 @@ go-lib:  ## The engine as a static library for the Go module (rust/target/releas
 .PHONY: go-test
 go-test: go-lib  ## The Go module's tests; fails on any statement they leave unrun
 	mkdir -p $(dir $(GO_COVER))
+	cd go/analyzer/testdata && go mod download
 	cd go && go vet ./... && go test -count=1 -coverpkg=./... -coverprofile=$(GO_COVER) ./...
 	cd go && go tool cover -func=$(GO_COVER) | awk '!/100.0%$$/ { short = 1; print } END { exit short }'
 

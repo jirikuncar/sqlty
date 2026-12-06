@@ -30,9 +30,11 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 22] = [
+pub const TOOL_KEYS: [&str; 25] = [
     "dialect",
     "driver",
+    "python",
+    "python-version",
     "schema",
     "queries",
     "query-format",
@@ -53,10 +55,22 @@ pub const TOOL_KEYS: [&str; 22] = [
     "format-command",
     "extend",
     "databases",
+    "baseline",
 ];
 
 /// The values `row-style` takes.
 pub const ROW_STYLES: [&str; 5] = ["tuple", "namedtuple", "typeddict", "dataclass", "pydantic"];
+
+/// The values `python-version` takes: the Python versions sqlty reads sources as.
+pub const PYTHON_VERSIONS: [&str; 6] = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"];
+
+/// `(major, minor)` of a `python-version` value, `None` unless it is one of
+/// [`PYTHON_VERSIONS`].
+pub fn python_version(value: &str) -> Option<(u8, u8)> {
+    PYTHON_VERSIONS.contains(&value).then_some(())?;
+    let (major, minor) = value.split_once('.')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
 
 /// The values `query-format` takes.
 pub const QUERY_FORMATS: [&str; 6] = ["auto", "aiosql", "sqlc", "pugsql", "pgtyped", "file"];
@@ -185,7 +199,7 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     {
         return fail("[tool.sqlty] max-query-variants must be a positive integer".into());
     }
-    for key in ["dialect", "import-style", "extend"] {
+    for key in ["dialect", "import-style", "extend", "python", "baseline"] {
         if table.get(key).is_some_and(|value| !value.is_str()) {
             return fail(format!("[tool.sqlty] {key} must be a string"));
         }
@@ -198,6 +212,15 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
         return fail(format!(
             "[tool.sqlty] row-style must be one of: {}",
             ROW_STYLES.join(", ")
+        ));
+    }
+    if table
+        .get("python-version")
+        .is_some_and(|version| version.as_str().and_then(python_version).is_none())
+    {
+        return fail(format!(
+            "[tool.sqlty] python-version must be one of: {}",
+            PYTHON_VERSIONS.join(", ")
         ));
     }
     if table
