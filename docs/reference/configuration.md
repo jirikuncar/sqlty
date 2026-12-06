@@ -476,6 +476,11 @@ the element's own override: in SQLite, where an ORM decodes the JSON text it
 stores, `INT[]` and `ARRAY_DATE` become `list[int]` and `list[datetime.date]`
 with `DATE = "datetime.date"`.
 
+For Go, the value is a Go type: an import path and a name such as
+`"github.com/google/uuid.UUID"`, or a built-in type such as `"int64"`; see
+[Go](../recipes/go.md#configure-the-schema). Python and Go read the same table, so a project
+with both keeps a configuration file for each.
+
 `rewrite` and `check --fix` import the module a type names (`import app.models` for
 `app.models.Status`), as they import `datetime`. `strip` leaves that import, since
 it reads no configuration.

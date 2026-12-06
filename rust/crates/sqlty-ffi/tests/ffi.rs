@@ -75,10 +75,10 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null},
-                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null},
+                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "go_type": null},
+                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "go_type": null},
             ],
-            "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null}],
+            "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "go_type": null}],
             "diagnostics": [],
             "warnings": [],
         })
@@ -144,4 +144,55 @@ fn a_panic_is_an_error_with_a_bug_report_link() {
         found.starts_with("sqlty crashed: boom; please report it at https://"),
         "{found}"
     );
+}
+
+#[test]
+fn a_column_or_parameter_has_the_go_type_its_types_entry_names() {
+    let (root, project) = open_project(
+        "types",
+        &[
+            (
+                "sqlty.toml",
+                "schema = \"schema.sql\"\n\n[types]\nuuid = \"github.com/google/uuid.UUID\"\n\
+                 BOOLEAN = \"int\"\n\"users.id\" = \"example.com/app.UserID\"\n\"users.n\" = \"int\"\n\n\
+                 [deprecated-columns]\n\"users.token\" = {}\n",
+            ),
+            (
+                "schema.sql",
+                "CREATE TABLE users (id BIGINT PRIMARY KEY, token UUID NOT NULL, n INT NOT NULL, m INT);",
+            ),
+        ],
+    );
+    let file = path(&root, "users.go");
+    let answer = query(
+        project,
+        &file,
+        b"SELECT id, token, m FROM users WHERE token = $1 AND $2",
+    );
+    let go = |kind: &str| -> Vec<Value> {
+        let found = answer[kind].as_array().expect("a list");
+        found.iter().map(|item| item["go_type"].clone()).collect()
+    };
+    assert_eq!(
+        go("columns"),
+        [
+            json!("example.com/app.UserID"),
+            json!("github.com/google/uuid.UUID"),
+            Value::Null
+        ]
+    );
+    assert_eq!(
+        go("params"),
+        [json!("github.com/google/uuid.UUID"), json!("int")]
+    );
+    let bad = open_project(
+        "bad-types",
+        &[("sqlty.toml", "[types]\n\"NOT A TYPE\" = \"int\"\n")],
+    );
+    assert!(query(bad.1, &path(&bad.0, "q.go"), b"SELECT 1")["error"]
+        .as_str()
+        .expect("an error")
+        .contains("`NOT A TYPE` is not a SQL type"));
+    unsafe { sqlty_close(project) };
+    unsafe { sqlty_close(bad.1) };
 }

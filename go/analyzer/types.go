@@ -161,3 +161,16 @@ func GoType(c engine.Column) string {
 	}
 	return want[0]
 }
+
+func fitsOverride(t types.Type, spelled string) bool {
+	t = types.Unalias(t)
+	full := types.TypeString(t, func(p *types.Package) string { return p.Path() })
+	return full == spelled || canonical(t) == spelled || canonical(t.Underlying()) == spelled || types.IsInterface(t)
+}
+
+func shortName(spelled string) string {
+	if slash := strings.LastIndexByte(spelled, '/'); slash >= 0 {
+		return spelled[slash+1:]
+	}
+	return spelled
+}

@@ -120,6 +120,23 @@ schema = "schema.sql"
 severity of the rules, as for Python: see [Configuration](../reference/configuration.md).
 A schema file that cannot be read is reported at the first query, as `sqlty: ...`.
 
+`[types]` names the Go type of a SQL type or a column, written as its import path and
+name, or as a built-in type:
+
+`sqlty.toml`:
+
+```toml
+[types]
+UUID = "github.com/google/uuid.UUID"
+"users.id" = "example.com/app/users.UserID"
+NUMERIC = "float64"
+```
+
+A field or parameter must then have that type, its pointer for a nullable column, or a
+type whose underlying type it names; `BOOLEAN = "int"` accepts a `type Flag int`. A
+`table.column` key types that column wherever a query reads it, and a parameter takes the
+entry of its SQL type.
+
 ## Run it in go vet
 
 `brew install jirikuncar/sqlty/sqlty-vet` installs `sqlty-vet` on its own, without
