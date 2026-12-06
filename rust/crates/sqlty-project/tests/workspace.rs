@@ -1543,6 +1543,14 @@ fn an_edit_checks_again_the_modules_that_read_it() {
             "from . import User\nfrom sqlty import SQL\n\nby_id = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
         ),
         ("/repo/lib/rows.py", "from app.models import User as User\n"),
+        ("/repo/p1/c1.py", "from lib.rows import User as User\n"),
+        ("/repo/p2/c2.py", "from p1.c1 import User as User\n"),
+        ("/repo/p3/c3.py", "from p2.c2 import User as User\n"),
+        ("/repo/p4/c4.py", "from p3.c3 import User as User\n"),
+        (
+            "/repo/p5/c5.py",
+            "from p4.c4 import User\nfrom sqlty import SQL\n\nby_name = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
         (
             "/repo/svc/q.py",
             "from lib.rows import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
@@ -1566,10 +1574,11 @@ fn an_edit_checks_again_the_modules_that_read_it() {
     let edited = "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: str\n    name: str | None\n";
     assert!(workspace.update(Path::new("/repo/app/models.py"), edited));
     let both = vec!["column-type-mismatch", "redundant-optional"];
-    let expected: BTreeMap<String, Vec<&str>> = ["direct", "package", "q", "relative", "sibling"]
-        .into_iter()
-        .map(|name| (name.to_string(), both.clone()))
-        .collect();
+    let expected: BTreeMap<String, Vec<&str>> =
+        ["c5", "direct", "package", "q", "relative", "sibling"]
+            .into_iter()
+            .map(|name| (name.to_string(), both.clone()))
+            .collect();
     assert_eq!(found(&mut workspace), expected);
     let nullable = "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT 'a' AS id, NULL AS name\")\n";
     assert!(workspace.update(Path::new("/repo/app/other.py"), nullable));

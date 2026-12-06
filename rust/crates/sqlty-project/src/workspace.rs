@@ -327,16 +327,16 @@ impl Workspace {
                 return;
             }
             let named: Vec<String> = words.iter().map(|word| regex::escape(word)).collect();
-            let Ok(pattern) = regex::Regex::new(&format!(r"\b(?:{})\b", named.join("|"))) else {
-                break;
-            };
+            let pattern = regex::Regex::new(&format!(r"\b(?:{})\b", named.join("|"))).ok();
             let modules = &self.modules;
             let stale: Vec<PathBuf> = pool().install(|| {
                 (self.checked.par_iter())
                     .map(|(path, _)| path)
                     .filter(|path| {
                         let module = &modules[*path];
-                        (!words.is_empty() && pattern.is_match(&module.text))
+                        (!words.is_empty()
+                            && (pattern.as_ref())
+                                .is_none_or(|pattern| pattern.is_match(&module.text)))
                             || (packages.iter()).any(|package| module.resolved.starts_with(package))
                     })
                     .cloned()
