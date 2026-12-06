@@ -578,6 +578,13 @@ impl<'a> Analyzer<'a> {
             }
         }
         let args = positional_args(&func.args);
+        if self.dialect == SqlDialect::Postgres && self.diag.enabled() && !args.is_empty() {
+            let mut typed = Vec::with_capacity(args.len());
+            for arg in &args {
+                typed.push(self.expr(arg, scope)?);
+            }
+            self.check_argument_types(func, &typed);
+        }
         if self.dialect == SqlDialect::Sqlite
             && matches!(name.as_str(), "MIN" | "MAX")
             && args.len() >= 2

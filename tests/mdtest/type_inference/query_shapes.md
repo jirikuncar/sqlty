@@ -1047,14 +1047,15 @@ SELECT coalesce((ptt.q)."*", 1) AS n FROM ptt
 Name rules:
 
 ```python
-# error: [unsupported-syntax] "expression `RANGE_MERGE(i)` is not typed"
+# error: [rejected-query] "no PostgreSQL `range_merge` takes (INT)"
 q1 = '--sql\nSELECT RANGE_MERGE(i) AS x FROM f'
+# error: [rejected-query] "no PostgreSQL `stddev` takes (INTERVAL)"
 q2 = '--sql\nSELECT STDDEV(iv) AS x FROM f'
-# error: [unsupported-syntax] "expression `SQRT(tx)` is not typed"
+# error: [rejected-query] "no PostgreSQL `sqrt` takes (TEXT)"
 q3 = '--sql\nSELECT SQRT(tx) AS x FROM f'
 # error: [unsupported-syntax] "expression `TIMEZONE('UTC', dt)` is not typed"
 q4 = "--sql\nSELECT TIMEZONE('UTC', dt) AS x FROM f"
-# error: [unsupported-syntax] "expression `DATE_TRUNC('day', tx)` is not typed"
+# error: [rejected-query] "no PostgreSQL `date_trunc` takes (unknown, TEXT)"
 q5 = "--sql\nSELECT DATE_TRUNC('day', tx) AS x FROM f"
 q6 = '--sql\nSELECT LTRIM(vb) AS x FROM f'
 # error: [unsupported-syntax] "expression `RANDOM(1.5::FLOAT8, 2.5::FLOAT8)` is not typed"
