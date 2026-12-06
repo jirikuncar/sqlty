@@ -113,6 +113,7 @@ Its layout settings, such as `tab_space_size`, apply to `sqlty format`, and its 
 - Queries are read as plain SQL (`templater = raw`): sqlty protects the placeholders itself.
 - `sqlty format` runs only the layout rules, and the `sqruff` rule never runs them.
 
-With no configuration file, `sqlty format` runs sqruff's layout rules and the `sqruff`
-rule its core rules, with sqruff's defaults. sqlty reads the file once per run, so `sqlty
-server` and `check --watch` see an edit when they restart.
+With no configuration file, or one sqruff cannot read, `sqlty format` runs sqruff's layout
+rules and the `sqruff` rule its core rules, with sqruff's defaults. sqlty reads the file
+once per run, so `sqlty server` and `check --watch` see an edit when they restart. The
+playground and the Python API (`sqlty.core`) have no project directory and use the defaults.

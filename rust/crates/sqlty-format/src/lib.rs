@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
 use sqlty_python::edit::{apply_edits, Edit};
@@ -238,21 +238,21 @@ fn with_linter<T>(
     thread_local! {
         static LINTERS: RefCell<HashMap<Key, Rc<Linter>>> = RefCell::default();
     }
+    let configured = project.filter(|project| project_config(dialect, mode, project).is_some());
+    let key = (dialect.to_string(), mode, configured.map(Path::to_path_buf));
     let linter = LINTERS.with_borrow_mut(|linters| {
-        Rc::clone(
-            linters
-                .entry((dialect.to_string(), mode, project.map(Path::to_path_buf)))
-                .or_insert_with(|| Rc::new(linter(dialect, mode, project))),
-        )
+        Rc::clone(linters.entry(key).or_insert_with(|| {
+            let config = configured
+                .and_then(|project| project_config(dialect, mode, project))
+                .unwrap_or_else(|| config(dialect, mode));
+            Rc::new(linter(config))
+        }))
     });
     f(&linter)
 }
 
 #[expect(clippy::expect_used, reason = "the raw templater is built in")]
-fn linter(dialect: &str, mode: Mode, project: Option<&Path>) -> Linter {
-    let config = project
-        .and_then(|project| project_config(dialect, mode, project))
-        .unwrap_or_else(|| config(dialect, mode));
+fn linter(config: FluffConfig) -> Linter {
     Linter::new(config, None, None, false).expect("the raw templater exists")
 }
 
@@ -274,6 +274,22 @@ fn config(dialect: &str, mode: Mode) -> FluffConfig {
 }
 
 fn project_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConfig> {
+    type Key = (String, Mode, PathBuf);
+    static CONFIGS: LazyLock<Mutex<HashMap<Key, Option<FluffConfig>>>> =
+        LazyLock::new(Mutex::default);
+    let key = (dialect.to_string(), mode, project.to_path_buf());
+    let mut configs = CONFIGS.lock().unwrap_or_else(PoisonError::into_inner);
+    configs
+        .entry(key)
+        .or_insert_with(|| {
+            catch_unwind(|| read_config(dialect, mode, project))
+                .ok()
+                .flatten()
+        })
+        .clone()
+}
+
+fn read_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConfig> {
     let mut raw = ConfigLoader.try_load_config_at_path(project).ok()?;
     if raw.is_empty() {
         return None;
@@ -306,7 +322,9 @@ fn project_config(dialect: &str, mode: Mode, project: &Path) -> Option<FluffConf
             core.insert("rules".to_string(), string("layout"));
         }
     }
-    catch_unwind(AssertUnwindSafe(|| FluffConfig::new(raw, None, None))).ok()
+    let config = FluffConfig::new(raw, None, None);
+    linter(config.clone()).rules().ok()?;
+    Some(config)
 }
 
 fn sqruff_dialect(dialect: &str) -> &str {

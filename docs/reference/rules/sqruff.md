@@ -69,5 +69,6 @@ sqlty reads the sqruff configuration (`.sqlfluff`, `.sqruff`, `.sqruff.ini`,
 `pyproject.toml` or `sqruff.toml`) in the directory of `sqlty.toml` or `pyproject.toml`,
 and none outside it, so CI and your machine agree. Its `rules`, `exclude_rules` and rule
 options apply; the dialect stays the project's, and layout rules stay with `sqlty format`.
+The playground has no project directory and runs the core rules.
 See [Configuration](../../guide/formatting.md#configuration). `# sqlty: ignore[sqruff]` on the line a query's string
 starts silences all its findings.

@@ -174,3 +174,21 @@ fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
         );
     }
 }
+
+#[test]
+fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
+    let project = std::env::temp_dir().join(format!("sqlty-bad-sqruff-{}", std::process::id()));
+    std::fs::create_dir_all(&project).expect("the directory is created");
+    std::fs::write(
+        project.join(".sqruff.ini"),
+        "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = 1\n",
+    )
+    .expect("the file is written");
+    let source = "q = \"--sql\\nselect a from t group by 1 order by a\"\n";
+    let found: Vec<_> = lint_source(source, "postgres", &style(), Some(&project))
+        .into_iter()
+        .map(|found| found.code)
+        .collect();
+    std::fs::remove_dir_all(&project).expect("the directory is removed");
+    assert_eq!(found, ["AM06"]);
+}
