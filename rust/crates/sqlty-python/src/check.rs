@@ -1442,6 +1442,20 @@ fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) 
         .collect()
 }
 
+fn first_row_reported(reads: &[NoRows], analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .iter()
+        .filter(|(_, method, _, _)| {
+            matches!(*method, "fetchone" | "fetchrow" | "fetchval" | "scalar")
+        })
+        .filter(|(_, _, query, _)| analyses.rows(query) == analyzer::Rows::Many)
+        .filter_map(|(line, method, _, span)| {
+            let message = format!("`{method}` reads the first row of a query that can return many");
+            reported(Rule::FirstRowOfMany, message, *line, *span, run)
+        })
+        .collect()
+}
+
 fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
     tuple_rows
         .into_iter()
@@ -1677,6 +1691,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         return out;
     }
     let mut tuple_rows = tuple_rows_reported(tuple_rows, run);
+    if run.settings.rules.is_enabled(Rule::FirstRowOfMany) {
+        tuple_rows.extend(first_row_reported(&no_rows, &analyses, run));
+    }
     if run.settings.rules.is_enabled(Rule::RowTypeWithoutRows) {
         tuple_rows.extend(no_rows_reported(no_rows, &analyses, run));
     }
