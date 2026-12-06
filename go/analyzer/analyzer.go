@@ -470,7 +470,11 @@ func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, 
 		}
 		reportFixed(pass, at.Pos(), "redundant-optional", fixes, fmt.Sprintf("column `%s` is never NULL: %s can be %s", c.Name, name, typeName(base)))
 	}
-	if want := columnTypes(c); want != nil && !accepts(base, want, scans) {
+	if c.GoType != nil {
+		if !fitsOverride(base, *c.GoType) {
+			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in [types], but %s is %s", c.Name, shortName(*c.GoType), name, typeName(base))
+		}
+	} else if want := columnTypes(c); want != nil && !accepts(base, want, scans) {
 		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s, but %s is %s: use %s", c.Name, *c.SQLType, name, typeName(base), strings.Join(want, " or "))
 	}
 }
@@ -500,7 +504,11 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 	for _, qp := range q.Params {
 		v := tuple.At(qp.Index - 1)
 		base, _ := nullable(v.Type())
-		if want := columnTypes(engine.Column{SQLType: qp.SQLType}); want != nil && !accepts(base, want, encodes) {
+		if qp.GoType != nil {
+			if !fitsOverride(base, *qp.GoType) {
+				report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s in [types], but `%s` in P is %s", qp.Index, shortName(*qp.GoType), v.Name(), typeName(v.Type()))
+			}
+		} else if want := columnTypes(engine.Column{SQLType: qp.SQLType}); want != nil && !accepts(base, want, encodes) {
 			report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s, but `%s` in P is %s: use %s", qp.Index, *qp.SQLType, v.Name(), typeName(v.Type()), strings.Join(want, " or "))
 		}
 	}

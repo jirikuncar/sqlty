@@ -530,7 +530,8 @@ impl TypeOverrides {
         modules
     }
 
-    fn for_type(&self, sql_type: &str) -> Option<&str> {
+    /// The type a SQL type name, such as `NUMERIC(10, 2)`, is overridden with.
+    pub fn for_type(&self, sql_type: &str) -> Option<&str> {
         self.types.get(base_name(sql_type)).map(String::as_str)
     }
 

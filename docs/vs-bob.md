@@ -27,6 +27,7 @@ structs in `go vet`, from the schema files, with no generated code.
 | Databases | PostgreSQL, MySQL, SQLite | PostgreSQL |
 | Dynamic queries | Builder, and mods on generated queries | Not checked |
 | Nullability overrides | `name:type:nullable` annotations | Inferred, no overrides |
+| Type overrides | `name:type` annotations per query | `[types]` by SQL type or column |
 | Cursor, nested rows | `Cursor`, nested to-one/to-many by column prefix | `Each`; embedded structs only |
 | Lint rules | None | Over 80 |
 
@@ -39,7 +40,7 @@ structs in `go vet`, from the schema files, with no generated code.
 
 - A full ORM and builder for dynamic queries.
 - Three databases and `database/sql`.
-- Nested result mapping and annotations for nullability and types.
+- Nested result mapping and nullability annotations.
 
 ## Which should you choose?
 
@@ -48,7 +49,7 @@ and you want them checked without generated code or containers.
 
 ## What SQLTy is missing
 
-- `database/sql`, MySQL, SQLite, type overrides and nested result structs.
+- `database/sql`, MySQL, SQLite and nested result structs.
 
 ## Common questions
 
