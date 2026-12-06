@@ -315,7 +315,10 @@ class Contact(TypedDict):
 q = SQL[Contact]("--sql\nSELECT 'a@b.co'::TEXT AS email, 'red'::TEXT AS color")
 ```
 
-A Pydantic model validates an enum by value, so its enum fields are not compared.
+A Pydantic model validates an enum by value, so a field typed with a `str` enum the module
+defines is compared as a `Literal` of its members' values
+([`literal-mismatch`](../reference/rules/literal-mismatch.md)); other enum fields are not
+compared.
 A class with an unknown base, a decorator, a `metaclass=` or other keyword, type
 parameters, or a `__get_pydantic_core_schema__` hook is unknown and never reported.
 
