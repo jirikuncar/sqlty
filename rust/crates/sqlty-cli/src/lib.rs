@@ -1020,28 +1020,44 @@ fn check(
     check_workspace_kept(host, common, args, &mut workspace)?;
     host.flush();
     for changed in &mut changes {
-        if !workspace.changed()? && !changed.iter().any(|path| reread(path)) {
-            continue;
+        let read = |workspace: &mut Workspace| -> Result<bool, String> {
+            let schemas = workspace.read_files();
+            let baseline = baseline(workspace, args)?.map(|known| known.path);
+            Ok(workspace.changed()?
+                || changed.iter().any(|path| {
+                    schemas.contains(path)
+                        || baseline.as_ref().is_some_and(|known| path.ends_with(known))
+                        || configures(path)
+                        || (is_sql(path) && !workspace.excluded(path))
+                }))
+        };
+        let checked = read(&mut workspace).and_then(|changed| {
+            if changed {
+                if args.output_format.for_reader() && host.is_terminal() {
+                    host.out("\x1b[2J\x1b[H");
+                }
+                check_workspace_kept(host, common, args, &mut workspace)?;
+            }
+            Ok(())
+        });
+        if let Err(why) = checked {
+            host.err(&format!("sqlty: error: {why}\n"));
         }
-        if args.output_format.for_reader() {
-            host.out("\x1b[2J\x1b[H");
-        }
-        check_workspace_kept(host, common, args, &mut workspace)?;
         host.flush();
     }
     Ok(EXIT_INTERRUPTED)
 }
 
-fn reread(path: &Path) -> bool {
-    let named = |names: &[&str]| {
-        path.file_name()
-            .is_some_and(|name| names.iter().any(|n| name == *n))
-    };
-    let extension = |extensions: &[&str]| {
-        path.extension()
-            .is_some_and(|ext| extensions.iter().any(|e| ext == *e))
-    };
-    named(&[".gitignore", ".ignore"]) || extension(&["toml", "sql", "yaml", "yml"])
+fn configures(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    sqlty_config::CONFIG_FILES.contains(&name) || matches!(name, ".gitignore" | ".ignore")
+}
+
+fn is_sql(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "sql")
 }
 
 fn check_workspace(

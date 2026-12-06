@@ -78,7 +78,7 @@ impl Host for Scripted {
     }
 
     fn is_terminal(&self) -> bool {
-        false
+        true
     }
 
     fn version(&self) -> String {
@@ -159,11 +159,22 @@ fn session() -> Vec<Vec<Step>> {
             Some("[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"app/c.py\"]\n"),
         )],
         vec![("app/ignored.txt", Some("x"))],
+        vec![(
+            "pyproject.toml",
+            Some("[tool.sqlty]\nschema = \"db/schema.ddl\"\nextend-exclude = [\"app/c.*\"]\n"),
+        )],
+        vec![("app/c.sql", Some("SELECT 1"))],
+        vec![(
+            "db/schema.ddl",
+            Some("CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL);"),
+        )],
     ]
 }
 
 fn check(host: &mut Scripted, args: &[&str]) -> i32 {
-    let args = ["sqlty", "check", "."].iter().chain(args);
+    let args = ["sqlty", "check", ".", "--color", "never"]
+        .iter()
+        .chain(args);
     run(args.map(OsString::from), host)
 }
 
@@ -173,7 +184,7 @@ fn each_change_prints_what_a_fresh_check_prints() {
     assert_eq!(check(&mut watched, &["--watch"]), EXIT_INTERRUPTED);
     let runs: Vec<&str> = watched.out.split("<run>\n").collect();
 
-    let mut fresh = host("fresh", Vec::new());
+    let mut fresh = host("session", Vec::new());
     let mut expected = Vec::new();
     check(&mut fresh, &[]);
     expected.push(std::mem::take(&mut fresh.out));
@@ -181,14 +192,38 @@ fn each_change_prints_what_a_fresh_check_prints() {
         for (path, text) in &step {
             apply(&fresh.root, path, *text);
         }
-        if step.iter().all(|(path, _)| path.ends_with(".txt")) {
+        if step
+            .iter()
+            .all(|(path, _)| path.ends_with(".txt") || path.ends_with("c.sql"))
+        {
+            expected.push(String::new());
             continue;
         }
         check(&mut fresh, &[]);
         expected.push(format!("\x1b[2J\x1b[H{}", std::mem::take(&mut fresh.out)));
     }
     expected.push(String::new());
-    assert_eq!(runs, expected);
+    for (index, (run, fresh)) in runs.iter().zip(&expected).enumerate() {
+        assert_eq!(run, fresh, "run {index}");
+    }
+    assert_eq!(runs.len(), expected.len());
+}
+
+#[test]
+fn an_error_is_reported_and_the_watch_goes_on() {
+    let broken = "[tool.sqlty]\nschema = \"schema.sql\"\nuntyped = \"skp\"\n";
+    let mut watched = host(
+        "broken",
+        vec![
+            vec![("pyproject.toml", Some(broken))],
+            vec![("pyproject.toml", Some(FILES[0].1))],
+            vec![("app/a.py", Some(UNKNOWN))],
+        ],
+    );
+    assert_eq!(check(&mut watched, &["--watch"]), EXIT_INTERRUPTED);
+    let runs: Vec<&str> = watched.out.split("<run>\n").collect();
+    assert!(runs[1].contains("sqlty: error:"), "{}", runs[1]);
+    assert!(runs[3].contains("[unknown-column]"), "{}", runs[3]);
 }
 
 #[test]

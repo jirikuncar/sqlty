@@ -562,6 +562,34 @@ def _settings(path: Path, *flags: str) -> dict:
     return tomllib.loads(_out("check", "--show-settings", *flags, str(path)))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGINT is not delivered to a child on Windows")
+def test_check_watch_checks_again_and_exits_130_on_ctrl_c(tmp_path) -> None:
+    import signal
+    import time
+
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT PRIMARY KEY);")
+    (tmp_path / "q.py").write_text('q = SQL[tuple[int]]("--sql\\nSELECT id FROM users")\n')
+    out = tmp_path / "out.txt"
+
+    def wait_for(text: str) -> None:
+        deadline = time.monotonic() + 20
+        while text not in out.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+    with out.open("w") as stdout:
+        command = [sys.executable, "-m", "sqlty", "check", "--watch", "--output-format", "json", "."]
+        child = subprocess.Popen(command, cwd=tmp_path, stdout=stdout, stderr=subprocess.STDOUT)
+        wait_for("[]")
+        (tmp_path / "q.py").write_text('q = SQL[tuple[int]]("--sql\\nSELECT idd FROM users")\n')
+        wait_for("unknown-column")
+        child.send_signal(signal.SIGINT)
+        code = child.wait(timeout=20)
+
+    assert code == 130
+    assert "unknown-column" in out.read_text()
+
+
 def _threaded(argv: list[str], threads: str, cwd: Path) -> tuple[int, str, str]:
     env = {**os.environ, "RAYON_NUM_THREADS": threads}
     found = subprocess.run(

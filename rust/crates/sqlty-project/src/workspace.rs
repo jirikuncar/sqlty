@@ -313,31 +313,9 @@ impl Workspace {
     /// directory of each configuration and those of its schema and query files.
     pub fn watched(&mut self) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = self.paths.iter().map(|path| self.absolute(path)).collect();
-        let directories: Vec<Arc<Directory>> = (self
-            .directories
-            .values()
-            .filter_map(|made| made.clone().ok()))
-        .collect();
-        for directory in directories {
-            for (_, settings) in directory.named() {
-                let base = settings
-                    .base
-                    .clone()
-                    .unwrap_or_else(|| self.flags.cwd.clone());
-                found.extend(
-                    settings
-                        .schema_files
-                        .iter()
-                        .map(|file| parent(file).to_path_buf()),
-                );
-                found.extend(
-                    settings
-                        .queries
-                        .iter()
-                        .map(|query| parent(&base.join(query)).to_path_buf()),
-                );
-                found.push(base);
-            }
+        for (base, schemas) in self.configured_files() {
+            found.extend(base);
+            found.extend(schemas.iter().map(|file| parent(file).to_path_buf()));
         }
         found.sort();
         found.dedup();
@@ -351,6 +329,35 @@ impl Workspace {
             .collect();
         found.retain(|path| !nested.contains(path));
         found
+    }
+
+    /// The schema files of the configurations of the checked files, and their directories.
+    pub fn read_files(&mut self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = (self.configured_files().into_iter())
+            .flat_map(|(base, schemas)| base.into_iter().chain(schemas))
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    fn configured_files(&mut self) -> Vec<(Option<PathBuf>, Vec<PathBuf>)> {
+        for path in self.order.clone() {
+            let _ = self.directory(&path);
+        }
+        let directories = self
+            .directories
+            .values()
+            .filter_map(|made| made.as_ref().ok());
+        directories
+            .flat_map(|directory| directory.named().map(|(_, settings)| settings))
+            .map(|settings| (settings.base.clone(), settings.schema_files.clone()))
+            .collect()
+    }
+
+    /// Whether the walk leaves `path` out: an exclude or an ignore file names it.
+    pub fn excluded(&self, path: &Path) -> bool {
+        self.discovery.is_excluded(path).unwrap_or(false)
     }
 
     /// Read again the configurations, schemas and modules after an editor's file watcher

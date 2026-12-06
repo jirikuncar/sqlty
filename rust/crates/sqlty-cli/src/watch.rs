@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -49,10 +49,8 @@ impl Iterator for Changes {
             if (self.interrupted)() {
                 return None;
             }
-            match self.events.recv_timeout(POLL) {
-                Ok(paths) => break paths,
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return None,
+            if let Ok(paths) = self.events.recv_timeout(POLL) {
+                break paths;
             }
         };
         let first = Instant::now();
