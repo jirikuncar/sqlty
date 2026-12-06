@@ -776,10 +776,10 @@ impl<'a> Module<'a, '_> {
                 ) {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 } else if let Some(problem) = arg
-                    .text
-                    .as_deref()
+                    .texts
+                    .iter()
                     .filter(|_| postgres && !param.cast && arg.kind.as_deref() == Some("str"))
-                    .and_then(|text| rejected_text(param, text))
+                    .find_map(|text| rejected_text(param, text))
                 {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 }
@@ -1211,7 +1211,7 @@ impl<'a> Module<'a, '_> {
                     Param {
                         key,
                         kind,
-                        text: None,
+                        texts: Vec::new(),
                     }
                 })
                 .collect();
@@ -1531,7 +1531,7 @@ fn driver_calls_in<'a, 't>(
                         .map(|(i, kind)| Param {
                             key: Key::Index(i + 1),
                             kind,
-                            text: None,
+                            texts: Vec::new(),
                         })
                         .collect(),
                 ),
