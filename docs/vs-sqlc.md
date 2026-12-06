@@ -33,7 +33,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
 | Lint | `sqlc vet`: rules you write in CEL | Over 80 built-in rules, many with fixes |
 | Breaking changes | `sqlc verify`, against queries pushed to sqlc's hosted service | `sqlty breaking`, against a git revision or a snapshot, locally |
-| Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5; TypeScript and JavaScript templates, as an [ESLint plugin](recipes/eslint.md) |
+| Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5 and `database/sql`; TypeScript and JavaScript templates, as an [ESLint plugin](recipes/eslint.md) |
 | Editor | Generated code is plain Python | Language server, VS Code extension, playground |
 
 ## The same query in both
@@ -117,7 +117,7 @@ polyglot repo can check the same `.sql` files sqlc generates Go from.
 
 In Go, sqlc generates the functions you call, while SQLTy for Go (preview) checks
 `sqlty.SQL[R, P]` constants and your own structs in `go vet`, with no generated code. It runs
-them with pgx v5 through `pgxq`, and supports only PostgreSQL.
+them with pgx v5 through `pgxq`, or with `database/sql` on PostgreSQL, MySQL and SQLite.
 
 ## What SQLTy is missing
 
@@ -125,8 +125,6 @@ them with pgx v5 through `pgxq`, and supports only PostgreSQL.
 - Named row classes for every query: `rewrite` writes one only for a module-level query that
   `sqlty.drivers` helpers alone run ([`row-style`](reference/configuration.md#row-style)); for
   the others you write the class yourself.
-- Cardinality: sqlc's `:one`/`:many` is declared, while SQLTy doesn't yet report `fetchone()` on a
-  query that returns many rows.
 
 ## Common questions
 

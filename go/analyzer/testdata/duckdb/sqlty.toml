@@ -1,0 +1,2 @@
+dialect = "duckdb"
+schema = "schema.sql"

@@ -1855,6 +1855,7 @@ dependencies = [
  "serde_json",
  "sqlty-project",
  "sqlty-python",
+ "sqlty-sql",
  "sqlty-wasm",
 ]
 

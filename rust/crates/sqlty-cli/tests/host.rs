@@ -53,6 +53,14 @@ impl Host for Crashing {
         Vec::new()
     }
 
+    fn use_environment(&mut self, _: &Path, _: &'static str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn environment(&self) -> (PathBuf, &'static str) {
+        (PathBuf::new(), "")
+    }
+
     fn distribution(&self) -> &'static str {
         "native"
     }

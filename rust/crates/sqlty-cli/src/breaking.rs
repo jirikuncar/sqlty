@@ -45,6 +45,10 @@ pub struct Args {
     /// directory
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
+    /// The Python environment both revisions are read with: an interpreter, a virtual
+    /// environment or a sys.prefix directory, relative to the current directory
+    #[arg(long, value_name = "PATH", visible_alias = "venv")]
+    python: Option<PathBuf>,
     /// The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by
     /// --save, a directory of snapshots (each checked), or a schema .sql file or directory
     /// (forward only, as it has no queries)
@@ -510,6 +514,9 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         return Err("sqlty breaking needs --against, --save or both".to_string());
     }
     enter_project(host, args.project.as_deref())?;
+    if let Some(python) = &args.python {
+        host.use_environment(python, "--python")?;
+    }
     let cwd = host.cwd();
     let start = args
         .project

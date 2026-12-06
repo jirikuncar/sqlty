@@ -1,0 +1,7 @@
+[tool.sqlty]
+schema = "../schema.sql"
+python = "../env"
+
+[[tool.sqlty.functions]]
+import-path = "dbhelp.fetch"
+query-param = "sql"
