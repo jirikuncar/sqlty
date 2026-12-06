@@ -106,10 +106,11 @@ fn catalogs(dialect: SqlDialect) -> &'static [&'static Catalog] {
 /// The overloads of the built-in function `name` of `dialect`, case-insensitively; empty
 /// for a function the catalog does not list. O(log n) in the size of the catalog.
 pub fn signatures(dialect: SqlDialect, name: &str) -> &'static [Signature] {
+    let name = name.to_ascii_lowercase();
     for catalog in catalogs(dialect) {
         let all = catalog.signatures;
-        let start = all.partition_point(|s| cmp_folded(s.name, name).is_lt());
-        let end = start + all[start..].partition_point(|s| cmp_folded(s.name, name).is_eq());
+        let start = all.partition_point(|s| s.name < name.as_str());
+        let end = start + all[start..].partition_point(|s| s.name == name);
         if start < end {
             return &all[start..end];
         }
