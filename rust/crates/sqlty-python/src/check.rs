@@ -617,6 +617,13 @@ impl<'a> Module<'a, '_> {
         let Some(params) = self.params(query) else {
             return Vec::new();
         };
+        if call.driver == Some("sqlalchemy")
+            && !["postgres", "postgresql", "sqlite", "mysql"]
+                .iter()
+                .any(|reads| self.dialect().eq_ignore_ascii_case(reads))
+        {
+            return Vec::new();
+        }
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let positional = params.iter().all(|p| p.name.is_none());
         let mut args: Vec<&Param> = Vec::new();

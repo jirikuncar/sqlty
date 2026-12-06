@@ -465,6 +465,63 @@ def rename(conn: psycopg.Connection) -> None:
     conn.execute("--sql\nUPDATE users SET name = %s WHERE id = %s", ("a",))
 ```
 
+## SQLAlchemy `text()`
+
+`execute(text(query), {...})` of a connection or session, blocking or async, checks a dict
+literal against the query's `:name` parameters, like a psycopg `%(name)s` dict. A query
+named before the call is followed through `text()`, and a dict that is not a literal is
+not checked.
+
+```python
+from typing import Any
+
+import sqlalchemy
+from sqlalchemy import Connection, text
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+from sqlty import SQL
+
+
+def find(conn: Connection, session: Session, values: dict[str, Any]) -> None:
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    session.execute(text(SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id = :id")), {"id": b"1"})
+    # error: [param-count-mismatch] "call is missing parameter 'age'"
+    conn.execute(sqlalchemy.text("UPDATE users SET age = :age WHERE id = :id"), parameters={"id": 1})
+    stmt = text("SELECT id FROM users WHERE name = :name")
+    # error: [param-type-mismatch] "parameter 'name' expects str, got int"
+    session.execute(stmt, params={"name": 1})
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), values)
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), [{"id": 1}, {"id": 2}])
+    conn.execute(text("SELECT id FROM users"))
+    conn.execute(sqlalchemy.literal_column("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+
+
+async def find_async(session: AsyncSession) -> None:
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await session.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+```
+
+### A dialect that does not read `:name`
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+```python
+from sqlalchemy import Connection, text
+
+
+def find(conn: Connection) -> None:
+    # error:
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+```
+
 ## The `sqlty.drivers.psycopg` helpers
 
 `execute` and `scalar` are checked like the connection methods, so a query's

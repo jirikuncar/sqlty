@@ -1,7 +1,7 @@
 //! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a
 //! receiver the file shows is a psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or
-//! cursor, and the `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and
-//! `sqlty.drivers.rustmy` helpers.
+//! cursor, `execute(text(query), params)` of SQLAlchemy, and the `sqlty.drivers.psycopg`,
+//! `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` helpers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -98,7 +98,7 @@ pub struct DriverCall {
     pub query: String,
     /// The arguments for the placeholders, empty when none are passed, `None` when not spelled out.
     pub params: Option<Vec<Param>>,
-    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg` or `rustmy`.
+    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg`, `rustmy` or `sqlalchemy`.
     pub driver: &'static str,
     /// The type of a single value passed where the driver takes a sequence or mapping.
     pub single: Option<String>,
@@ -131,9 +131,16 @@ fn class_driver(name: &str) -> Option<&'static str> {
 
 /// Whether `text` can hold a driver call at all, checked before parsing.
 pub fn may_hold(text: &str) -> bool {
-    ["psycopg", "sqlite3", "aiosqlite", "asyncpg", "rustmy"]
-        .iter()
-        .any(|driver| text.contains(driver))
+    [
+        "psycopg",
+        "sqlite3",
+        "aiosqlite",
+        "asyncpg",
+        "rustmy",
+        "sqlalchemy",
+    ]
+    .iter()
+    .any(|driver| text.contains(driver))
         && ["execute", "fetch", "scalar"]
             .iter()
             .any(|method| text.contains(method))
@@ -241,6 +248,22 @@ impl<'a> Finder<'a, '_> {
         else {
             return;
         };
+        if attr == "execute" {
+            if let Some(query) = args
+                .first()
+                .and_then(|first| self.text_query(first, &chain))
+            {
+                let arg = args
+                    .get(1)
+                    .or_else(|| keyword(call, "parameters"))
+                    .or_else(|| keyword(call, "params"));
+                if arg.is_some_and(|arg| matches!(arg, Expr::Dict(_))) {
+                    self.reads_rows = None;
+                    self.calls(call, &args[0], arg, "sqlalchemy", Some(query), stack, false);
+                }
+                return;
+            }
+        }
         let Some(driver) = self.driver(receiver.id.as_str(), &chain) else {
             return;
         };
@@ -319,6 +342,23 @@ impl<'a> Finder<'a, '_> {
                 );
             }
         }
+    }
+
+    fn text_query(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
+        let first = match first {
+            Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
+            first => first,
+        };
+        let text = first.as_call_expr()?;
+        let name = self.types.qualified(&text.func)?;
+        if !matches!(
+            name.as_str(),
+            "sqlalchemy.text" | "sqlalchemy.sql.text" | "sqlalchemy.sql.expression.text"
+        ) || text.arguments.args.len() != 1
+        {
+            return None;
+        }
+        self.query_of(&text.arguments.args[0], chain)
     }
 
     fn query_of(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
