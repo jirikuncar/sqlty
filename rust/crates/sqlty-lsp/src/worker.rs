@@ -58,7 +58,7 @@ fn answer_waiting(shared: &Shared, uri: &Uri, checked: Option<i32>) {
     let waiting = shared
         .documents()
         .get_mut(uri)
-        .filter(|d| Some(d.version) == checked)
+        .filter(|d| d.diagnostics.is_some() || Some(d.version) == checked)
         .and_then(|d| d.waiting.take());
     for request in waiting.into_iter().flatten() {
         shared.read(request);
