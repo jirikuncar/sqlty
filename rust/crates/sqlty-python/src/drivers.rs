@@ -258,6 +258,7 @@ impl<'a> Finder<'a, '_> {
                     .or_else(|| keyword(call, "parameters"))
                     .or_else(|| keyword(call, "params"));
                 if arg.is_some_and(|arg| matches!(arg, Expr::Dict(_))) {
+                    self.reads_rows = None;
                     self.calls(call, &args[0], arg, "sqlalchemy", Some(query), stack, false);
                 }
                 return;

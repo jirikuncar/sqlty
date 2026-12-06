@@ -506,6 +506,22 @@ async def find_async(session: AsyncSession) -> None:
     await session.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
 ```
 
+### A dialect that does not read `:name`
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+```python
+from sqlalchemy import Connection, text
+
+
+def find(conn: Connection) -> None:
+    # error:
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+```
+
 ## The `sqlty.drivers.psycopg` helpers
 
 `execute` and `scalar` are checked like the connection methods, so a query's

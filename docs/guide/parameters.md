@@ -152,8 +152,8 @@ awaited), or annotated with a driver class, directly or through an alias, a `typ
 statement or a `NewType` the file binds once, with or without a row type
 (`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
 The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
-SQLAlchemy's `execute(text(query), {...})` on any receiver is checked when the dict is a
-literal.
+SQLAlchemy's `execute(text(query), {...})` on a receiver named by a variable is checked when
+the dict is a literal and the dialect reads `:name` (`postgres`, `sqlite`, `mysql`).
 A call with no parameters is a `param-count-mismatch` when the query has
 placeholders, and a single value passed as the parameters,
 `execute(query, user_id)`, is a `param-type-mismatch`: the driver wants a
