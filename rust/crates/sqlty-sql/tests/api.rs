@@ -42,7 +42,25 @@ fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
     assert!(columns.is_none() && params.is_none());
     let error = analyzer::parse_error(&chain, "postgres").unwrap_or_default();
     assert!(error.contains("set operations"), "{error}");
-    let accepted = vec!["SELECT 1"; 1000].join(" UNION ");
+    for nested in [
+        format!("SELECT ({chain})"),
+        format!("SELECT * FROM ({chain}) t"),
+        format!("SELECT 1 WHERE 1 IN ({chain})"),
+    ] {
+        assert!(analyzer::analyze_query(&nested, "postgres", None)
+            .0
+            .is_none());
+    }
+    let mut stacked = vec!["SELECT 1"; 500].join(" UNION ");
+    for _ in 0..20 {
+        stacked = format!(
+            "({stacked}) UNION {}",
+            vec!["SELECT 1"; 500].join(" UNION ")
+        );
+    }
+    let error = analyzer::parse_error(&stacked, "postgres").unwrap_or_default();
+    assert!(error.contains("set operations"), "{error}");
+    let accepted = vec!["SELECT 1"; 1001].join(" UNION ");
     assert!(analyzer::analyze_query(&accepted, "postgres", None)
         .0
         .is_some());
