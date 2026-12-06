@@ -15,6 +15,7 @@ The analyzer clones its state at every SELECT, subquery, CTE and `CASE` branch. 
 - The per-CTE analyzer clone is dropped before the outer analyzer gains the CTE, because a live copy would force each insert to copy all CTEs so far. [rust/crates/sqlty-sql/src/analyzer/query.rs:236](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/query.rs#L236)
 - The analyzer hashes expressions structurally with `FxHasher` instead of SipHash, because hash flooding does not apply to a query being analyzed. [rust/crates/sqlty-sql/src/analyzer/hashing.rs:1](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/hashing.rs#L1)
 - Expression keys are two independent 64-bit hashes (128 bits), so distinct expressions of one query collide with negligible probability. Facts hold these keys instead of cloned expressions, because cloning every sub-expression of a condition costs more than the lookups save. [rust/crates/sqlty-sql/src/analyzer/hashing.rs:14](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/hashing.rs#L14)
+- The second hash is foldhash's quality hasher with a fixed seed: a different algorithm from Fx keeps the halves independent, and the fixed seed makes a collision reproducible across runs. SipHash gave the same at several times the cost.
 
 ## Consequences
 
