@@ -2,8 +2,9 @@
 //! walk forks at `if`, `match` and conditional expressions, drops the paths that return
 //! or raise, and evaluates the query on each path.
 
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use ruff_python_ast::visitor::{self, Visitor};
@@ -98,7 +99,7 @@ impl<'a> Path<'a> {
         env.insert(name.to_string(), bound);
         Path {
             env,
-            conds: self.kept(&HashSet::from([name.to_string()])),
+            conds: self.kept(&HashSet::from_iter([name.to_string()])),
         }
     }
 
@@ -498,7 +499,7 @@ struct Condition {
 
 struct Module<'a> {
     scan: compose::Scan<'a>,
-    marker: HashSet<String>,
+    marker: std::collections::HashSet<String>,
     frame: Rc<Frame<'a>>,
     retested: HashSet<Rc<str>>,
 }
@@ -1603,7 +1604,7 @@ fn strings(pattern: &Pattern, source: &str) -> Option<HashSet<String>> {
     match pattern {
         Pattern::MatchValue(node) => match node.value.as_ref() {
             Expr::StringLiteral(literal) => {
-                Some(HashSet::from([crate::parse::text(literal, source)]))
+                Some(HashSet::from_iter([crate::parse::text(literal, source)]))
             }
             _ => None,
         },
@@ -1739,7 +1740,7 @@ mod tests {
                 .map(|(name, outcome)| {
                     (
                         *name,
-                        (*outcome, Rc::new(HashSet::from([name.to_string()]))),
+                        (*outcome, Rc::new(HashSet::from_iter([name.to_string()]))),
                     )
                 })
                 .collect()

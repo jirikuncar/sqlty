@@ -1,7 +1,8 @@
 //! The user-defined row types of a source and their fields, all from the syntax tree.
 
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ruff_python_ast::{Expr, Operator, Stmt, StmtClassDef, TypeParam};

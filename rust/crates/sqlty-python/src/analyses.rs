@@ -1,5 +1,5 @@
+use foldhash::HashSet;
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use foldhash::HashMap;

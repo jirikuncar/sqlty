@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -960,7 +960,9 @@ impl Workspace {
     }
 
     /// [`module::statistics`] of every module, in order, on all cores.
-    pub fn statistics_all(&mut self) -> Result<Vec<HashMap<&'static str, usize>>, String> {
+    pub fn statistics_all(
+        &mut self,
+    ) -> Result<Vec<std::collections::HashMap<&'static str, usize>>, String> {
         let work = self.prepared()?;
         pool().install(|| {
             work.par_iter()

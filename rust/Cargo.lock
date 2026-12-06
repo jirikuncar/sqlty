@@ -1993,6 +1993,7 @@ dependencies = [
 name = "sqlty-project"
 version = "0.10.0"
 dependencies = [
+ "foldhash",
  "rayon",
  "regex",
  "sqlty-format",

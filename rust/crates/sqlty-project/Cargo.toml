@@ -12,6 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+foldhash.workspace = true
 sqlty-sql.workspace = true
 sqlty-python.workspace = true
 sqlty-format.workspace = true

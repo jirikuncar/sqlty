@@ -1,6 +1,6 @@
 //! The names the annotations of a module go through, read from source.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use ruff_python_ast::token::TokenKind;
@@ -174,8 +174,8 @@ impl Source {
 
     /// The module-level aliases a row type may be named through: `type Row = ...` (not
     /// generic), `Row: TypeAlias = ...`, and `Row = tuple[...]` or `Row = OtherRow`.
-    pub fn type_aliases(&self) -> HashMap<&str, &Expr> {
-        let mut aliases = HashMap::new();
+    pub fn type_aliases(&self) -> std::collections::HashMap<&str, &Expr> {
+        let mut aliases = std::collections::HashMap::new();
         let row = |value: &Expr| match value {
             Expr::Name(_) | Expr::Attribute(_) => true,
             Expr::Subscript(sub) => matches!(
