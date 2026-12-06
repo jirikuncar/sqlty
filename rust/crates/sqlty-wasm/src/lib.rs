@@ -738,10 +738,8 @@ pub fn query(
     let diagnostic = |rule: Rule, message: String, span: Range<usize>, fix: Option<String>| {
         let severity = rules.severity(rule);
         (severity != Severity::Ignore).then(|| {
-            let message = match rule {
-                Rule::UnknownType => {
-                    message.replace(sqlty_sql::diagnostics::NO_HOST_TYPE, language.types())
-                }
+            let message = match message.strip_suffix(sqlty_sql::diagnostics::NO_HOST_TYPE) {
+                Some(head) if rule == Rule::UnknownType => format!("{head}{}", language.types()),
                 _ => message,
             };
             let (start, end) = (units.at(span.start), units.at(span.end));

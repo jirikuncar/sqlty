@@ -547,3 +547,14 @@ fn unknown_type_names_the_types_of_the_language_checked() {
         "column `t.p` has type `ADDRESS`, which has no Go type"
     );
 }
+
+#[test]
+fn unknown_type_keeps_a_column_named_like_the_language() {
+    let schema = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (\"Python type\" address);";
+    let sql = "SELECT \"Python type\" FROM t";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema, "language": "go"}));
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "column `t.Python type` has type `ADDRESS`, which has no Go type"
+    );
+}

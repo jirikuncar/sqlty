@@ -51,6 +51,8 @@ export type QueryRequest = Omit<Source, "source"> & {
   typescript?: { driver?: "pg" | "postgres" | "mysql2" | "better-sqlite3"; types?: Record<string, string> };
   /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
   values?: ({ text: string } | { null: true })[][];
+  /** The language whose types `unknown-type` names: `typescript` when `typescript` is set, else `python`. */
+  language?: "python" | "typescript" | "go";
 };
 /** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
