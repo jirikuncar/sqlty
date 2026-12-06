@@ -179,6 +179,7 @@ pub(crate) fn wraps(
         let bare = scan.bare_call(group);
         if (psycopg && bare.is_none() && scan.in_composed_sql(group.tokens[0]))
             || scan.in_case_pattern(group.tokens[0])
+            || scan.in_model_raw(group.tokens[0])
         {
             continue;
         }

@@ -647,7 +647,7 @@ impl<'a> Module<'a, '_> {
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
         let percent = call
             .driver
-            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy" | "django"));
         if let (Some(driver), false, false) = (percent, named, positional) {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");

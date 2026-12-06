@@ -42,7 +42,8 @@ const RUSTMY: [&str; 8] = [
     "PreparedCursor",
     "PreparedDictCursor",
 ];
-const CURSORS: [(&str, &str); 4] = [
+const CURSORS: [(&str, &str); 5] = [
+    ("django.db.backends.utils.CursorWrapper", "django"),
     ("psycopg.Cursor", "psycopg"),
     ("psycopg.AsyncCursor", "psycopg"),
     ("sqlite3.Cursor", "sqlite3"),
@@ -55,7 +56,7 @@ const BUNDLED: [(&str, &str); 2] = [
 const BUNDLED_ASYNCPG: &str = "sqlty.drivers.asyncpg.";
 fn methods(driver: &str) -> &'static [&'static str] {
     match driver {
-        "psycopg" | "sqlite3" | "rustmy" => &["execute", "executemany"],
+        "psycopg" | "sqlite3" | "rustmy" | "django" => &["execute", "executemany"],
         "aiosqlite" => &[
             "execute",
             "executemany",
@@ -138,18 +139,29 @@ pub fn may_hold(text: &str) -> bool {
         "asyncpg",
         "rustmy",
         "sqlalchemy",
+        "django",
     ]
     .iter()
     .any(|driver| text.contains(driver))
-        && ["execute", "fetch", "scalar"]
+        && ["execute", "fetch", "scalar", "raw"]
             .iter()
             .any(|method| text.contains(method))
+}
+
+fn is_raw(attr: &ruff_python_ast::ExprAttribute) -> bool {
+    attr.attr.as_str() == "raw"
+        && attr
+            .value
+            .as_attribute_expr()
+            .is_some_and(|manager| manager.attr.as_str() == "objects")
 }
 
 fn wanted(call: &ExprCall, helpers: bool) -> bool {
     match call.func.as_ref() {
         Expr::Attribute(attr) => {
-            (any_method(attr.attr.as_str()) && matches!(*attr.value, Expr::Name(_))) || helpers
+            (any_method(attr.attr.as_str()) && matches!(*attr.value, Expr::Name(_)))
+                || is_raw(attr)
+                || helpers
         }
         Expr::Name(_) => helpers,
         _ => false,
@@ -240,6 +252,17 @@ impl<'a> Finder<'a, '_> {
             return;
         }
         let args = &call.arguments.args;
+        if call.func.as_attribute_expr().is_some_and(is_raw) {
+            if let Some((first, query)) = args
+                .first()
+                .filter(|_| !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
+                .and_then(|first| Some((first, self.query_of(first, &chain)?)))
+            {
+                let arg = args.get(1).or_else(|| keyword(call, "params"));
+                self.calls(call, first, arg, "django", Some(query), stack, false);
+            }
+            return;
+        }
         let Some((attr, receiver)) = call
             .func
             .as_attribute_expr()
@@ -315,7 +338,8 @@ impl<'a> Finder<'a, '_> {
             return;
         }
         let name = match driver {
-            "psycopg" => "params",
+            "django" if attr == "executemany" => "param_list",
+            "psycopg" | "django" => "params",
             "rustmy" if attr == "executemany" => "seq_of_args",
             "rustmy" => "args",
             _ => "parameters",
@@ -653,6 +677,16 @@ impl<'a> Finder<'a, '_> {
         }
         match call.func.as_ref() {
             Expr::Attribute(attr) if matches!(attr.attr.as_str(), "cursor" | "acquire") => {
+                let base = match attr.value.as_ref() {
+                    Expr::Subscript(sub) => &sub.value,
+                    base => base,
+                };
+                if matches!(
+                    self.types.qualified(base).as_deref(),
+                    Some("django.db.connection" | "django.db.connections")
+                ) {
+                    return Some("django");
+                }
                 match attr.value.as_ref() {
                     Expr::Name(base) => self.driver(base.id.as_str(), chain),
                     _ => None,
