@@ -14,8 +14,8 @@ use super::resolve::{
     TypingAliases, QUALIFIERS,
 };
 use super::stdlib::{stdlib_class, Version};
-use super::symbols::{Index, ModuleTypes, Source};
-use super::ty::{consistent, is_subclass, is_subtype, Promotions, Ty};
+use super::symbols::{str_enum_members, Index, ModuleTypes, Source};
+use super::ty::{consistent, is_subclass, is_subtype, Lit, Promotions, Ty};
 use crate::frozen::Table;
 use crate::unparse::unparse;
 
@@ -830,6 +830,45 @@ fn without_enums(types: &Dict<Option<Ty>>, version: Version) -> Dict<Option<Ty>>
         .collect()
 }
 
+fn str_enums_as_literals(
+    types: &Dict<Option<Ty>>,
+    source: &Source,
+    module: &str,
+) -> Dict<Option<Ty>> {
+    let enums: HashMap<&str, Vec<Lit>> = source
+        .body()
+        .iter()
+        .filter_map(|stmt| {
+            let node = stmt.as_class_def_stmt()?;
+            let members = str_enum_members(node, &source.imports)?;
+            let values = members.into_iter().map(|(_, value)| Lit::Str(value));
+            Some((node.name.as_str(), values.collect()))
+        })
+        .collect();
+    let literal = |tp: &Ty| match tp {
+        Ty::Class(class) if class.module == module => enums
+            .get(class.name.as_str())
+            .map(|values| Ty::Literal(values.clone())),
+        _ => None,
+    };
+    types
+        .iter()
+        .map(|(name, tp)| {
+            let tp = tp.as_ref().map(|tp| match tp {
+                Ty::Union(members) => {
+                    let members: Vec<Ty> = members
+                        .iter()
+                        .map(|member| literal(member).unwrap_or_else(|| member.clone()))
+                        .collect();
+                    Ty::Union(members)
+                }
+                tp => literal(tp).unwrap_or_else(|| tp.clone()),
+            });
+            (name, tp)
+        })
+        .collect()
+}
+
 fn lineage(
     node: usize,
     all: &[ClassNode<'_>],
@@ -1034,6 +1073,10 @@ pub fn extract_type_definitions(
         let resolver = source.resolver(known_types);
         info.field_types = key_types(&nodes, &resolver, source, &names);
         if pydantic {
+            let local = module
+                .filter(|module| !module.is_empty())
+                .unwrap_or("__main__");
+            info.field_types = str_enums_as_literals(&info.field_types, source, local);
             info.field_types = without_enums(&info.field_types, source.version);
         }
         for n in &nodes {

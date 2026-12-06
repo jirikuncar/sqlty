@@ -75,7 +75,11 @@ q = SQL[Order]("--sql\nSELECT id, status FROM orders")
 ```
 
 An annotation that takes values by class is never reported: `str` (or `int` for an
-integer column), `Any`, `object`, or an enum class. A column whose values are unknown,
+integer column), `Any`, `object`, or an enum class. The exception is a Pydantic model
+field typed with a `str` enum the module defines, which Pydantic validates by value: it is
+compared as a `Literal` of its members' values. A `TypedDict`, `NamedTuple` or dataclass
+field keeps the class, as the driver returns a `str` there and a registered psycopg enum
+maps by member name. A column whose values are unknown,
 such as `name::TEXT` or any column without a schema, is never reported either: sqlty
 only reports what the schema or the query proves. A set larger than 32 values is not
 tracked and the column is plain `str` or `int`.
