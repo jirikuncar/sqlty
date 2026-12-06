@@ -1509,3 +1509,86 @@ fn reread_updates_known_modules_and_leaves_new_ones_to_changed() {
     assert_eq!(workspace.reread(&[q]), None);
     fs::remove_dir_all(&root).expect("removes");
 }
+
+#[test]
+fn an_edit_checks_again_the_modules_that_read_it() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\nrules = { redundant-optional = \"warn\" }\n",
+        ),
+        (
+            "/repo/schema.sql",
+            "CREATE TABLE users (id INTEGER NOT NULL, name TEXT NOT NULL);",
+        ),
+        ("/repo/app/__init__.py", "from .models import User\n"),
+        (
+            "/repo/app/models.py",
+            "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: int\n    name: str\n",
+        ),
+        (
+            "/repo/app/direct.py",
+            "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/app/relative.py",
+            "from . import models\nfrom sqlty import SQL\n\nq = SQL[models.User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/app/package.py",
+            "from app import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/app/sibling.py",
+            "from . import User\nfrom sqlty import SQL\n\nby_id = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        ("/repo/lib/rows.py", "from app.models import User as User\n"),
+        ("/repo/p1/c1.py", "from lib.rows import User as User\n"),
+        ("/repo/p2/c2.py", "from p1.c1 import User as User\n"),
+        ("/repo/p3/c3.py", "from p2.c2 import User as User\n"),
+        ("/repo/p4/c4.py", "from p3.c3 import User as User\n"),
+        (
+            "/repo/p5/c5.py",
+            "from p4.c4 import User\nfrom sqlty import SQL\n\nby_name = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/svc/q.py",
+            "from lib.rows import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        ("/repo/app/other.py", "x = 1\n"),
+    ]);
+    let found = |workspace: &mut Workspace| {
+        let files = workspace.files().to_vec();
+        let checked = workspace.check_all().expect("checks");
+        files
+            .iter()
+            .zip(checked)
+            .filter(|(_, found)| !found.is_empty())
+            .map(|(path, found)| {
+                let name = path.file_stem().expect("named").to_string_lossy();
+                (name.into_owned(), rules(&found))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(found(&mut workspace), BTreeMap::new());
+    let edited = "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: str\n    name: str | None\n";
+    assert!(workspace.update(Path::new("/repo/app/models.py"), edited));
+    let both = vec!["column-type-mismatch", "redundant-optional"];
+    let expected: BTreeMap<String, Vec<&str>> =
+        ["c5", "direct", "package", "q", "relative", "sibling"]
+            .into_iter()
+            .map(|name| (name.to_string(), both.clone()))
+            .collect();
+    assert_eq!(found(&mut workspace), expected);
+    let nullable = "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT 'a' AS id, NULL AS name\")\n";
+    assert!(workspace.update(Path::new("/repo/app/other.py"), nullable));
+    let refuted = found(&mut workspace);
+    assert_eq!(refuted["direct"], ["column-type-mismatch"]);
+    assert!(!refuted.contains_key("other"));
+    let init =
+        "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: bytes\n    name: str\n";
+    assert!(workspace.update(Path::new("/repo/app/__init__.py"), init));
+    let redefined = found(&mut workspace);
+    assert_eq!(redefined["sibling"], ["column-type-mismatch"]);
+    assert_eq!(redefined["relative"], ["column-type-mismatch"]);
+}

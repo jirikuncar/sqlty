@@ -45,6 +45,10 @@ maximum of `--repeats` runs (RSS from `wait4` of that child).
 - `lsp_highlight`: the semantic tokens of that module, total of 20 requests.
 - The `lsp_*` times are the median of 3 servers, since one server's
   latency varies by up to 60% from run to run on a CI runner; `lsp_open`'s RSS is the largest.
+- `watch_py_edit`, `watch_schema_edit`: `sqlty check --watch --output-format json` from a
+  write of the 100-query module, or of the schema, to the result it prints, median of 10
+  writes each, then of 3 watchers. A `.py` write checks again only the modules that may
+  read it.
 - On Linux the requests also report `cpu_s`, the server's CPU time over them, and the
   budget compares that instead of `wall_s`: the round trip adds the client's JSON parsing
   and thread wake-ups, which read up to 40% apart between GitHub runner types after
