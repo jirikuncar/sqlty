@@ -8,7 +8,7 @@ use sqlparser::ast::{Expr, Ident, Spanned, TableFactor, TableWithJoins};
 use sqlparser::tokenizer::Span;
 
 use crate::catalog::{fold, folded, lowercase};
-use crate::diagnostics::{NameDiagnostic, Related, Rule};
+use crate::diagnostics::{NameDiagnostic, Related, Rule, NO_HOST_TYPE};
 use crate::highlight::Highlight;
 use crate::signatures::{set_returning, signatures};
 
@@ -964,9 +964,9 @@ fn list(names: &[&str]) -> String {
 
 fn untyped_column_message(column: &str, sql_type: &str) -> String {
     if sql_type.is_empty() {
-        format!("column `{column}` has no declared type, so it has no Python type")
+        format!("column `{column}` has no declared type, so it has no {NO_HOST_TYPE}")
     } else {
-        format!("column `{column}` has type `{sql_type}`, which has no Python type")
+        format!("column `{column}` has type `{sql_type}`, which has no {NO_HOST_TYPE}")
     }
 }
 

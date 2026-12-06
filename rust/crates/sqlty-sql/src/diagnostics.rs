@@ -12,6 +12,10 @@ use sqlparser::tokenizer::Span;
 
 pub use sqlty_rules::Rule;
 
+/// What an `unknown-type` message ends with; a host checking another language names its
+/// own types in its place.
+pub const NO_HOST_TYPE: &str = "Python type";
+
 /// One reason a table, column, function, type or construct is not typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NameDiagnostic {
