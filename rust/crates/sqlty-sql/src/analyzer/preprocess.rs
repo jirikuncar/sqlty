@@ -58,18 +58,23 @@ pub(super) struct Read {
 pub(super) fn parse_placeholders(sql: &str, dialect: SqlDialect) -> Option<Read> {
     #[cfg(test)]
     PARSES.with(|n| n.set(n.get() + 1));
+    checked(parse_sql(dialect, sql).ok()?, sql, dialect)
+}
+
+fn checked(stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
     stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
-        checked(parse_sql(dialect, sql).ok()?, sql, dialect)
+        prepared(stmts, sql, dialect)
     })
 }
 
-fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
+fn prepared(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
     let mut walk = Prepare {
         sql,
         dialect,
         bare_functions: dialect == SqlDialect::Postgres && names_bare_function(sql),
         integers: spells_integers(sql).then(|| line_starts(sql)),
         depth: 0,
+        chained: 0,
         placeholders: Some(Vec::new()),
     };
     let mut placeholders = Vec::new();
@@ -96,6 +101,7 @@ struct Prepare<'a> {
     bare_functions: bool,
     integers: Option<Vec<usize>>,
     depth: usize,
+    chained: usize,
     placeholders: Option<Vec<(Location, String)>>,
 }
 
@@ -103,11 +109,17 @@ impl VisitorMut for Prepare<'_> {
     type Break = ();
 
     fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
-        if set_operations(&query.body) > MAX_DEPTH {
+        self.chained += set_operations(&query.body);
+        if self.chained > MAX_DEPTH {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
         }
+    }
+
+    fn post_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
+        self.chained -= set_operations(&query.body);
+        ControlFlow::Continue(())
     }
 
     fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
@@ -412,21 +424,30 @@ pub(super) enum TooDeep {
 }
 
 pub(super) fn too_deep(stmts: Vec<Statement>) -> Option<TooDeep> {
-    struct Depth(usize);
+    struct Depth {
+        nested: usize,
+        chained: usize,
+    }
     impl Visitor for Depth {
         type Break = TooDeep;
 
         fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<TooDeep> {
-            if set_operations(&query.body) > MAX_DEPTH {
+            self.chained += set_operations(&query.body);
+            if self.chained > MAX_DEPTH {
                 ControlFlow::Break(TooDeep::SetOperations)
             } else {
                 ControlFlow::Continue(())
             }
         }
 
+        fn post_visit_query(&mut self, query: &Query) -> ControlFlow<TooDeep> {
+            self.chained -= set_operations(&query.body);
+            ControlFlow::Continue(())
+        }
+
         fn pre_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<TooDeep> {
-            self.0 += 1;
-            if self.0 > MAX_DEPTH {
+            self.nested += 1;
+            if self.nested > MAX_DEPTH {
                 ControlFlow::Break(TooDeep::Expressions)
             } else {
                 ControlFlow::Continue(())
@@ -434,18 +455,21 @@ pub(super) fn too_deep(stmts: Vec<Statement>) -> Option<TooDeep> {
         }
 
         fn post_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<TooDeep> {
-            self.0 -= 1;
+            self.nested -= 1;
             ControlFlow::Continue(())
         }
     }
-    let mut depth = Depth(0);
-    let found = stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
-        stmts
+    let mut depth = Depth {
+        nested: 0,
+        chained: 0,
+    };
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        let found = stmts
             .iter()
-            .find_map(|stmt| stmt.visit(&mut depth).break_value())
-    });
-    discard(stmts);
-    found
+            .find_map(|stmt| stmt.visit(&mut depth).break_value());
+        discard(stmts);
+        found
+    })
 }
 
 fn set_operations(body: &SetExpr) -> usize {
@@ -468,8 +492,11 @@ fn discard(mut stmts: Vec<Statement>) {
         fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
             let mut pending = vec![std::mem::replace(&mut *query.body, empty())];
             while let Some(body) = pending.pop() {
-                if let SetExpr::SetOperation { left, right, .. } = body {
-                    pending.extend([*left, *right]);
+                match body {
+                    SetExpr::SetOperation { left, right, .. } => pending.extend([*left, *right]),
+                    mut operand => {
+                        let _ = VisitMut::visit(&mut operand, self);
+                    }
                 }
             }
             ControlFlow::Continue(())
