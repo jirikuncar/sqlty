@@ -89,8 +89,6 @@ LITERALS = [
 FUNCTIONS = [
     "SUM({})",
     "AVG({})",
-    "MIN({})",
-    "MAX({})",
     "ABS({})",
     "UPPER({})",
     "LOWER({})",
