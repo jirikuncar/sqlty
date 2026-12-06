@@ -14,16 +14,17 @@ Default severity: **ignore**
 ## What it does
 
 Reports a call that reads only the first row of a query when the query can return
-more than one: `fetchone()` of a psycopg, sqlite3 or aiosqlite `execute(...)`,
+more than one: `fetchone()` of a psycopg, sqlite3, aiosqlite or rustmy `execute(...)`,
 asyncpg's `fetchrow` and `fetchval`, and the `scalar`, `fetchrow` and `fetchval`
 helpers of `sqlty.drivers`.
 
 A query returns at most one row when it aggregates without `GROUP BY`, has
 `LIMIT 1` or `FETCH FIRST ROW ONLY`, inserts one row, or when its conditions fix
-every column of a primary key, `UNIQUE` constraint or unique index of each table
-it reads, to a constant, a parameter or a column of a table already fixed. An
-`OR`, `IN` or range condition fixes nothing. A query that reads a table whose keys
-are unknown, a CTE, or a set operation is not reported.
+every column of a primary key, `UNIQUE` constraint, unique index or SQLite `rowid`
+of each table it reads, or every `GROUP BY` column, to a constant, a parameter or a
+column of a table already fixed. An `OR`, `IN`, range or function call fixes nothing.
+A query that reads a table whose keys are unknown, a CTE, a set operation or a
+`ROLLUP`, `CUBE` or `GROUPING SETS` is not reported.
 
 ```toml
 [tool.sqlty]

@@ -102,6 +102,39 @@ async def run(conn: Any) -> None:
     await fetchrow(conn, SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = $1"), 1)
 ```
 
+## rustmy
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+```python
+import rustmy
+from sqlty import SQL
+from sqlty.drivers.rustmy import scalar
+
+with rustmy.connect(host="localhost", database="app") as conn:
+    with conn.cursor() as cur:
+        # error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
+        cur.execute("SELECT name FROM users WHERE name = %s", ("a",)).fetchone()
+        cur.execute("SELECT name FROM users WHERE id = %s", (1,)).fetchone()
+    # error: [first-row-of-many] "`scalar` reads the first row of a query that can return many"
+    scalar(conn, SQL[tuple[str]]("-- sql\nSELECT name FROM users"))
+```
+
+## Grouped by a fixed column
+
+```python
+import psycopg
+
+conn = psycopg.connect("")
+conn.execute("SELECT team_id, count(*) FROM users WHERE team_id = %s GROUP BY team_id", (1,)).fetchone()
+# error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
+conn.execute("SELECT team_id, count(*) FROM users GROUP BY team_id").fetchone()
+conn.execute("SELECT count(*) FROM users WHERE id = %s GROUP BY ROLLUP (team_id)", (1,)).fetchone()
+```
+
 ## aiosqlite awaited cursor
 
 ```toml
@@ -118,6 +151,7 @@ async def run() -> None:
     # error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
     await (await db.execute("SELECT name FROM users", ())).fetchone()
     await (await db.execute("SELECT name FROM users WHERE id = ?", (1,))).fetchone()
+    await (await db.execute("SELECT name FROM users WHERE rowid = ?", (1,))).fetchone()
 ```
 
 ## Unknown keys are not reported

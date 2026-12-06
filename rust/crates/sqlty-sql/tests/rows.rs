@@ -17,7 +17,12 @@ const CASES: &[(&str, Rows)] = &[
     ("SELECT 1 WHERE $1", AtMostOne),
     ("SELECT count(*) FROM users", One),
     ("SELECT count(*) FROM users HAVING count(*) > 1", AtMostOne),
+    ("SELECT 1 FROM users HAVING count(*) > 1", AtMostOne),
     ("SELECT team_id, count(*) FROM users GROUP BY team_id", Many),
+    ("SELECT team_id, count(*) FROM users WHERE team_id = $1 GROUP BY team_id", AtMostOne),
+    ("SELECT u.team_id, count(*) FROM users u WHERE u.team_id = $1 GROUP BY u.team_id, u.name", Many),
+    ("SELECT count(*) FROM users WHERE id = $1 GROUP BY ROLLUP (team_id)", Unknown),
+    ("SELECT name FROM users WHERE id = $1 GROUP BY name", AtMostOne),
     ("SELECT name FROM users", Many),
     ("SELECT name FROM users WHERE id = $1", AtMostOne),
     ("SELECT name FROM users u WHERE u.email = 'a@b.c'", AtMostOne),
@@ -78,6 +83,13 @@ fn each_statement_returns_the_rows_its_keys_and_clauses_allow() {
 }
 
 #[test]
+fn mysql_filters_rows_with_having_alone() {
+    let (schema, _) = analyzer::load_schema_with_skipped(SCHEMA, "mysql");
+    let rows = |sql: &str| analyzer::parse(sql, "mysql").rows(Some(&schema));
+    assert_eq!(rows("SELECT name FROM users HAVING name <> ''"), Many);
+}
+
+#[test]
 fn sqlite_reads_its_own_conflict_clauses() {
     let (schema, _) = analyzer::load_schema_with_skipped(SCHEMA, "sqlite");
     let rows = |sql: &str| analyzer::parse(sql, "sqlite").rows(Some(&schema));
@@ -86,5 +98,7 @@ fn sqlite_reads_its_own_conflict_clauses() {
         AtMostOne
     );
     assert_eq!(rows("SELECT name FROM users WHERE id = ?"), AtMostOne);
+    assert_eq!(rows("SELECT name FROM users WHERE rowid = ?"), AtMostOne);
+    assert_eq!(rows("SELECT kind FROM events WHERE _rowid_ = ?"), AtMostOne);
     assert_eq!(rows("SELECT name FROM users LIMIT 5, 1"), AtMostOne);
 }

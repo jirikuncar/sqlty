@@ -12,7 +12,7 @@ use super::dml::dml_scope;
 use super::fanout::pins;
 use super::grouping::has_aggregate;
 use super::sources::Scope;
-use super::Inferred;
+use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
 
 /// How many rows a statement returns.
@@ -104,15 +104,22 @@ impl Analyzer<'_> {
         if self.set_returning_items(&select.projection) > 0 {
             return Ok(Rows::Unknown);
         }
-        let grouped = match &select.group_by {
-            GroupByExpr::Expressions(keys, _) => !keys.is_empty(),
-            GroupByExpr::All(_) => true,
+        let group_by = match &select.group_by {
+            GroupByExpr::Expressions(keys, modifiers) if modifiers.is_empty() => keys.as_slice(),
+            _ => return Ok(Rows::Unknown),
         };
-        let aggregating = select.projection.iter().any(|item| {
-            matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                if has_aggregate(expr))
-        });
-        if !grouped && (aggregating || select.having.is_some()) {
+        if group_by
+            .iter()
+            .any(|key| matches!(key, Expr::Rollup(_) | Expr::Cube(_) | Expr::GroupingSets(_)))
+        {
+            return Ok(Rows::Unknown);
+        }
+        let aggregating = select.having.as_ref().is_some_and(has_aggregate)
+            || select.projection.iter().any(|item| {
+                matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
+                    if has_aggregate(expr))
+            });
+        if group_by.is_empty() && aggregating {
             return Ok(match select.having {
                 Some(_) => Rows::AtMostOne,
                 None => Rows::One,
@@ -132,10 +139,16 @@ impl Analyzer<'_> {
             return Ok(Rows::Unknown);
         }
         let (analyzer, scope) = self.scope_of(&select.from)?;
-        Ok(analyzer.pinned(&select.from, select.selection.as_ref(), &scope))
+        Ok(analyzer.pinned(&select.from, select.selection.as_ref(), group_by, &scope))
     }
 
-    fn pinned(&self, from: &[TableWithJoins], selection: Option<&Expr>, scope: &Scope) -> Rows {
+    fn pinned(
+        &self,
+        from: &[TableWithJoins],
+        selection: Option<&Expr>,
+        group_by: &[Expr],
+        scope: &Scope,
+    ) -> Rows {
         let mut pins = Pins::default();
         let mut at = 0;
         for table in from {
@@ -192,7 +205,15 @@ impl Analyzer<'_> {
         for conjunct in selection.into_iter().flat_map(conjuncts) {
             self.add_pin(conjunct, scope, None, &mut pins);
         }
-        self.resolve(scope, &pins)
+        self.resolve(scope, &pins, group_by)
+    }
+
+    fn key_column(&self, expr: &Expr, scope: &Scope) -> Option<(usize, String)> {
+        let (node, column) = self.column_of(expr, scope)?;
+        match (self.dialect, column.as_str()) {
+            (SqlDialect::Sqlite, "oid" | "_rowid_") => Some((node, "rowid".to_string())),
+            _ => Some((node, column)),
+        }
     }
 
     fn add_pin(&self, conjunct: &Expr, scope: &Scope, outer: Option<usize>, pins: &mut Pins) {
@@ -205,7 +226,7 @@ impl Analyzer<'_> {
             return;
         };
         let keeps = |node: usize| outer.is_none_or(|right| right == node);
-        match (self.column_of(left, scope), self.column_of(right, scope)) {
+        match (self.key_column(left, scope), self.key_column(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => {
                 if keeps(b.0) {
                     pins.follows.push((a.0, b.clone()));
@@ -224,11 +245,16 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve(&self, scope: &Scope, pins: &Pins) -> Rows {
+    fn resolve(&self, scope: &Scope, pins: &Pins, group_by: &[Expr]) -> Rows {
         let mut keys = Vec::with_capacity(scope.len());
         for source in scope {
             match self.keys_of(source.table.named()) {
-                Some(found) => keys.push(found),
+                Some(mut found) => {
+                    if self.dialect == SqlDialect::Sqlite {
+                        found.push(vec!["rowid".to_string()]);
+                    }
+                    keys.push(found);
+                }
                 None => return Rows::Unknown,
             }
         }
@@ -257,7 +283,12 @@ impl Analyzer<'_> {
                 }
             }
         }
-        if one.iter().all(|&known| known) {
+        let grouped_by_fixed = !group_by.is_empty()
+            && group_by.iter().all(|key| {
+                self.key_column(key, scope)
+                    .is_some_and(|(node, column)| known.contains(&(node, column.as_str())))
+            });
+        if grouped_by_fixed || one.iter().all(|&known| known) {
             Rows::AtMostOne
         } else {
             Rows::Many
@@ -288,7 +319,7 @@ impl Analyzer<'_> {
         for conjunct in selection.into_iter().flat_map(conjuncts) {
             self.add_pin(conjunct, &scope, None, &mut pins);
         }
-        self.resolve(&scope, &pins)
+        self.resolve(&scope, &pins, &[])
     }
 }
 

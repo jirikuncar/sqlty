@@ -1443,11 +1443,10 @@ fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) 
 }
 
 fn first_row_reported(reads: &[NoRows], analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
-    let mut seen = HashSet::new();
     reads
         .iter()
-        .filter(|(_, method, _, span)| {
-            matches!(*method, "fetchone" | "fetchrow" | "fetchval" | "scalar") && seen.insert(*span)
+        .filter(|(_, method, _, _)| {
+            matches!(*method, "fetchone" | "fetchrow" | "fetchval" | "scalar")
         })
         .filter(|(_, _, query, _)| analyses.rows(query) == analyzer::Rows::Many)
         .filter_map(|(line, method, _, span)| {
