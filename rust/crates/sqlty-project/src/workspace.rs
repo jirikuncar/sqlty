@@ -311,16 +311,26 @@ impl Workspace {
         true
     }
 
-    /// Read again the modules at `paths` that the workspace checks; `None` when one is
-    /// new, gone or not UTF-8, which [`Workspace::changed`] reads instead.
+    /// Read again the modules at `paths` that the workspace checks, and those linked to
+    /// them; `None` when one is new, gone or not UTF-8, which [`Workspace::changed`] reads
+    /// instead.
     pub fn reread(&mut self, paths: &[PathBuf]) -> Option<bool> {
+        let mut known: HashMap<&Path, Vec<&PathBuf>> = HashMap::new();
+        for (path, module) in &self.modules {
+            known.entry(&module.resolved).or_default().push(path);
+        }
         let mut texts = Vec::with_capacity(paths.len());
         for path in paths {
-            let known = self
-                .order
-                .iter()
-                .find(|known| self.absolute(known) == *path)?;
-            texts.push((known.clone(), self.decoded(path).ok()?));
+            let text = self.decoded(path).ok()?;
+            let modules = known.get(self.resolved(path).as_path())?;
+            texts.extend(
+                modules
+                    .iter()
+                    .map(|module| ((*module).clone(), text.clone())),
+            );
+        }
+        if texts.len() > 1 {
+            self.index = None;
         }
         let mut changed = false;
         for (path, text) in texts {

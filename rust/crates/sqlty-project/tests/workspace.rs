@@ -1497,6 +1497,15 @@ fn reread_updates_known_modules_and_leaves_new_ones_to_changed() {
     let new = root.join("new.py");
     fs::write(&new, "y = 1\n").expect("writes");
     assert_eq!(workspace.reread(&[new]), None);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("q.py", root.join("link.py")).expect("links");
+        let mut workspace = open_disk(&root);
+        fs::write(&q, "x = 3\n").expect("writes");
+        assert_eq!(workspace.reread(std::slice::from_ref(&q)), Some(true));
+        assert_eq!(workspace.text(&root.join("link.py")), Some("x = 3\n"));
+    }
     fs::write(&q, [0xff]).expect("writes");
     assert_eq!(workspace.reread(&[q]), None);
+    fs::remove_dir_all(&root).expect("removes");
 }
