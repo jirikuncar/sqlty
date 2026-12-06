@@ -21,7 +21,7 @@ func (*Project) Close() {}
 // Query types sql with the page's settings.
 func (*Project) Query(_, sql string) (*Query, error) {
 	var q Query
-	if err := ask(map[string]any{"op": "query", "sql": sql}, &q); err != nil {
+	if err := ask(map[string]any{"op": "query", "sql": sql, "language": "go"}, &q); err != nil {
 		return nil, err
 	}
 	q.inBytes(sql)
