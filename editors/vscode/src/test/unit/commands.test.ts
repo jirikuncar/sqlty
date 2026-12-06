@@ -56,6 +56,12 @@ function found(rule: string, line = 0): Diagnostic {
   return diagnostic;
 }
 
+function canceled(): Error {
+  const error = new Error("Canceled");
+  error.name = "Canceled";
+  return error;
+}
+
 beforeEach(() => {
   calls.length = 0;
   window.activeTextEditor = undefined;
@@ -86,6 +92,26 @@ test("a source action applies the edit the server offers", async () => {
     "showInformationMessage",
     "sqlty: source.format.sqlty changes nothing in this file.",
   ]);
+  provider.dispose();
+  disposable.dispose();
+});
+
+test("a source action asks again when its request is cancelled, and fails on other errors", async () => {
+  const disposable = registerCommands(host());
+  editor("x");
+  const edit = { changes: 1 };
+  const answers: unknown[] = [canceled(), [{ kind: { value: "source.rewrite.sqlty" }, edit }]];
+  const provider = commands.registerCommand("vscode.executeCodeActionProvider", () => {
+    const answer = answers.shift();
+    if (answer instanceof Error) {
+      throw answer;
+    }
+    return answer;
+  });
+  await commands.executeCommand("sqlty.rewrite");
+  assert.deepEqual(calls.at(-1), ["workspace.applyEdit", edit]);
+  answers.push(new Error("broken"));
+  await assert.rejects(commands.executeCommand("sqlty.rewrite"), /broken/);
   provider.dispose();
   disposable.dispose();
 });
