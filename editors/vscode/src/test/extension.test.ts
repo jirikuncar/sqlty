@@ -172,6 +172,20 @@ suite("sqlty", () => {
     await vscode.commands.executeCommand("workbench.action.files.revert");
   });
 
+  test("wraps the queries of a file while another extension registers a code action provider", async () => {
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const uri = vscode.Uri.joinPath(folder.uri, "wrap.py");
+    const document = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(document);
+    await diagnostics(uri, (found) => found.length > 0);
+
+    const rewrite = vscode.commands.executeCommand("sqlty.rewrite");
+    vscode.languages.registerCodeActionsProvider("*", { provideCodeActions: () => [] }).dispose();
+    await rewrite;
+    assert.match(document.getText(), /^q = SQL\[tuple\[int \| None\]\]/m);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  });
+
   test("registers every command it contributes", async () => {
     const extension = vscode.extensions.getExtension("jirikuncar.sqlty");
     const contributed: { command: string; category: string }[] =
