@@ -181,13 +181,14 @@ impl Shared {
                     return;
                 };
                 let uri = params.text_document.uri;
-                let removed = self.documents().remove(&uri);
-                if let Some(document) = removed {
+                let mut documents = self.documents();
+                if let Some(document) = documents.remove(&uri) {
+                    let background = self.background().get(&uri).cloned();
+                    self.publish(uri, background.unwrap_or_default(), None);
+                    drop(documents);
                     for request in document.waiting.into_iter().flatten() {
                         self.read(request);
                     }
-                    let background = self.background().get(&uri).cloned();
-                    self.publish(uri, background.unwrap_or_default(), None);
                 }
             }
             DidSaveTextDocument::METHOD => {
