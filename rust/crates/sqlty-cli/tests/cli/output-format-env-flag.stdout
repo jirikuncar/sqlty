@@ -1,0 +1,4 @@
+app/queries.py:5: [unknown-column] column `nope` does not exist in `users`
+app/queries.py:7: [narrow-type] SQL[tuple[str]] should be SQL[tuple[int | None]]
+app/queries.py:11: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
+Found 2 error(s), 1 warning(s)

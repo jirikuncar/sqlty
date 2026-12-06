@@ -23,10 +23,11 @@ structs in `go vet`, from the schema files, with no generated code.
 |---|---|---|
 | Approach | Generated ORM, query builder and query functions | Your structs and SQL constants, checked |
 | Needs a database | Yes for PostgreSQL and MySQL: testcontainers | No |
-| Drivers | `database/sql`, pgx | pgx v5 |
-| Databases | PostgreSQL, MySQL, SQLite | PostgreSQL |
+| Drivers | `database/sql`, pgx | pgx v5, `database/sql` |
+| Databases | PostgreSQL, MySQL, SQLite | PostgreSQL, MySQL, SQLite |
 | Dynamic queries | Builder, and mods on generated queries | Not checked |
 | Nullability overrides | `name:type:nullable` annotations | Inferred, no overrides |
+| Type overrides | `name:type` annotations per query | `[types]` by SQL type or column |
 | Cursor, nested rows | `Cursor`, nested to-one/to-many by column prefix | `Each`; embedded structs only |
 | Lint rules | None | Over 80 |
 
@@ -38,8 +39,7 @@ structs in `go vet`, from the schema files, with no generated code.
 ## Where bob is stronger
 
 - A full ORM and builder for dynamic queries.
-- Three databases and `database/sql`.
-- Nested result mapping and annotations for nullability and types.
+- Nested result mapping and nullability annotations.
 
 ## Which should you choose?
 
@@ -48,7 +48,7 @@ and you want them checked without generated code or containers.
 
 ## What SQLTy is missing
 
-- `database/sql`, MySQL, SQLite, type overrides and nested result structs.
+- Nested result structs.
 
 ## Common questions
 

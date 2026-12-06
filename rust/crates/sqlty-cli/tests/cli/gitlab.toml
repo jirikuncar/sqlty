@@ -1,0 +1,3 @@
+bin.name = "sqlty"
+args = ["check", "--output-format", "gitlab", "app/queries.py"]
+status.code = 1

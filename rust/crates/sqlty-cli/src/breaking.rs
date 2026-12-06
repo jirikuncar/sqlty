@@ -18,8 +18,13 @@ use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
 use crate::args::OutputFormat;
+use crate::color::{ColorChoice, Palette};
+use crate::full::full;
 use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
-use crate::output::{github_annotation, json_diagnostic, pretty, sarif_log, Breaking, Lines};
+use crate::open::enter_project;
+use crate::output::{
+    github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, Breaking, Lines,
+};
 
 mod revision;
 mod snapshot;
@@ -33,6 +38,17 @@ pub use snapshot::Snapshot;
 pub struct Args {
     /// Files or directories to check, in both revisions (default: current directory)
     paths: Vec<PathBuf>,
+    /// Find the repository from DIR and check DIR when no path is named; the sqlty
+    /// executable outside a Python environment looks for the project's .venv from DIR
+    ///
+    /// Paths on the command line, --against and --save stay relative to the current
+    /// directory
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
+    /// The Python environment both revisions are read with: an interpreter, a virtual
+    /// environment or a sys.prefix directory, relative to the current directory
+    #[arg(long, value_name = "PATH", visible_alias = "venv")]
+    python: Option<PathBuf>,
     /// The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by
     /// --save, a directory of snapshots (each checked), or a schema .sql file or directory
     /// (forward only, as it has no queries)
@@ -52,12 +68,18 @@ pub struct Args {
     /// Print nothing; only the exit code tells
     #[arg(short, long)]
     quiet: bool,
-    /// How findings are printed: text (the default), json (an array of objects with file,
+    /// How findings are printed: concise (the default; text is an alias), full (concise,
+    /// then the source lines with what it reports underlined), json (an array of objects with file,
     /// line, rule, severity, message, direction and against), github (GitHub Actions
-    /// annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code
-    /// scanning)
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    output_format: OutputFormat,
+    /// annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code
+    /// scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT
+    #[arg(long, value_enum, default_value_t = OutputFormat::Concise)]
+    pub output_format: OutputFormat,
+    /// Color concise and full output: auto (the default) colors a terminal, never with
+    /// NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab
+    /// output is never colored
+    #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
+    pub color: ColorChoice,
 }
 
 /// Which revision's queries are checked against which schema.
@@ -491,8 +513,16 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     if args.against.is_none() && args.save.is_none() {
         return Err("sqlty breaking needs --against, --save or both".to_string());
     }
+    enter_project(host, args.project.as_deref())?;
+    if let Some(python) = &args.python {
+        host.use_environment(python, "--python")?;
+    }
     let cwd = host.cwd();
-    let root = repository(&cwd).or_else(|error| {
+    let start = args
+        .project
+        .as_ref()
+        .map_or(cwd.clone(), |project| cwd.join(project));
+    let root = repository(&start).or_else(|error| {
         let revision = args.head.is_some()
             || args
                 .against
@@ -500,11 +530,11 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
                 .is_some_and(|against| !cwd.join(against).exists());
         match revision {
             true => Err(error),
-            false => Ok(std::fs::canonicalize(&cwd).unwrap_or(cwd.clone())),
+            false => Ok(std::fs::canonicalize(&start).unwrap_or(start.clone())),
         }
     })?;
     let named = match args.paths.is_empty() {
-        true => vec![cwd.clone()],
+        true => vec![start],
         false => args.paths.iter().map(|path| cwd.join(path)).collect(),
     };
     let paths = named
@@ -584,7 +614,8 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         }
     }
     if !args.quiet {
-        report(host, &findings, label, args.output_format);
+        let palette = Palette::new(host, args.color, args.output_format);
+        report(host, &findings, label, (args.output_format, palette));
     }
     let error = findings
         .iter()
@@ -592,7 +623,12 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     Ok(if error { EXIT_FOUND } else { 0 })
 }
 
-fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputFormat) {
+fn report(
+    host: &mut dyn Host,
+    findings: &[Finding],
+    head: &str,
+    (format, palette): (OutputFormat, Palette),
+) {
     let message = |finding: &Finding| {
         let title = match finding.direction {
             Direction::Backward => format!(
@@ -615,7 +651,7 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
         )
     };
     match format {
-        OutputFormat::Json | OutputFormat::Sarif => {
+        OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
             let mut lines = HashMap::new();
             let rows: Vec<_> = findings
                 .iter()
@@ -624,8 +660,10 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                         .entry(finding.text.as_ptr())
                         .or_insert_with(|| Lines::new(&finding.text));
                     let mut row = json_diagnostic(&finding.path, &finding.diagnostic, lines);
-                    if format == OutputFormat::Sarif {
-                        row.message = message(finding);
+                    match format {
+                        OutputFormat::Sarif => row.message = message(finding),
+                        OutputFormat::Gitlab => row.description = Some(message(finding)),
+                        _ => {}
                     }
                     row.breaking = Some(Breaking {
                         direction: finding.direction.name(),
@@ -636,6 +674,7 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                 .collect();
             match format {
                 OutputFormat::Json => host.out(&pretty(&rows)),
+                OutputFormat::Gitlab => host.out(&pretty(&gitlab_report(host, &rows))),
                 _ => host.out(&pretty(&sarif_log(&host.version(), &rows))),
             }
         }
@@ -657,19 +696,34 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                 ));
             }
         }
-        OutputFormat::Text => {
+        OutputFormat::Concise | OutputFormat::Full => {
+            let mut lines = HashMap::new();
             for finding in findings {
                 let diagnostic = &finding.diagnostic;
-                host.out(&format!(
-                    "{}:{}: [{}] {}\n",
-                    finding.path.display(),
-                    diagnostic.line,
-                    diagnostic.rule.name(),
+                let header = format!(
+                    "{} {} {}",
+                    palette.location(&finding.path, diagnostic.line),
+                    palette.rule(diagnostic.rule.name(), diagnostic.severity),
                     message(finding)
-                ));
+                );
+                match format {
+                    OutputFormat::Full => {
+                        let lines = lines
+                            .entry(finding.text.as_ptr())
+                            .or_insert_with(|| Lines::new(&finding.text));
+                        let shown = full(&header, &finding.path, diagnostic, lines, palette);
+                        host.out(&shown);
+                    }
+                    _ => host.out(&format!("{header}\n")),
+                }
             }
             if !findings.is_empty() {
-                host.out(&format!("Found {} breaking change(s)\n", findings.len()));
+                let worst = findings
+                    .iter()
+                    .map(|finding| finding.diagnostic.severity)
+                    .min_by_key(|severity| *severity != Severity::Error);
+                let found = format!("Found {} breaking change(s)", findings.len());
+                host.out(&format!("{}\n", palette.summary(&found, worst)));
             }
         }
     }

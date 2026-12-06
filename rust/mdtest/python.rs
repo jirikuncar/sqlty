@@ -179,6 +179,7 @@ struct Run<'s> {
     row_style: RowStyle,
     param_types: bool,
     closed_params: bool,
+    version: (u8, u8),
     rules: RuleConfig,
     variants: Option<usize>,
     coerce: HashSet<String>,
@@ -211,6 +212,10 @@ impl<'s> Run<'s> {
             .get("project")
             .and_then(|project| project.get("requires-python"))
             .and_then(toml::Value::as_str);
+        let explicit = section
+            .str_setting("python-version")
+            .and_then(config::python_version)
+            .or(requires.and_then(lower_bound));
         Ok(Run {
             section,
             dialect,
@@ -226,7 +231,8 @@ impl<'s> Run<'s> {
                 .str_setting("row-style")
                 .and_then(RowStyle::parse)
                 .unwrap_or_default(),
-            closed_params: requires.is_some_and(requires_closed),
+            closed_params: explicit.is_some_and(|version| version >= (3, 15)),
+            version: explicit.unwrap_or(VERSION),
             rules: RuleConfig::from_overrides(rules).map_err(|e| e.to_string())?,
             variants: flag("preview", true).then(|| {
                 let max = section.setting("max-query-variants");
@@ -374,7 +380,7 @@ impl<'s> Run<'s> {
     }
 
     fn rows(&self, text: &str) -> String {
-        let Some(source) = Source::new(text, VERSION) else {
+        let Some(source) = Source::new(text, self.version) else {
             return "None".to_string();
         };
         let index = self.helpers.as_ref().map(|index| index.types());
@@ -396,7 +402,7 @@ impl<'s> Run<'s> {
     }
 
     fn fix(&self, text: &str) -> Result<String, String> {
-        let parsed = Source::new(text, VERSION);
+        let parsed = Source::new(text, self.version);
         let fixed = fixer::fix_module(
             text,
             parsed.as_ref(),
@@ -411,9 +417,9 @@ impl<'s> Run<'s> {
     fn typed(&self, text: &str, mut written: String) -> Result<String, String> {
         let options = self.options(false)?;
         if written != text {
-            written = json_types::add_json_types(&written, &options, self.json_types, VERSION);
+            written = json_types::add_json_types(&written, &options, self.json_types, self.version);
         }
-        written = row_types::add_row_types(text, &written, &options, self.row_style, VERSION);
+        written = row_types::add_row_types(text, &written, &options, self.row_style, self.version);
         if self.param_types {
             written = params::add_param_types(&written, &options, self.closed_params);
         }
@@ -448,7 +454,7 @@ impl<'s> Run<'s> {
             helpers: self.helpers.as_deref(),
             variants: self.variants,
         };
-        let parsed = Source::new(text, VERSION).map(Arc::new);
+        let parsed = Source::new(text, self.version).map(Arc::new);
         let found = check::module(text, parsed.as_ref(), &run);
         let ignores = match &parsed {
             Some(parsed) => suppress::ignores(parsed),
@@ -488,7 +494,7 @@ impl<'s> Run<'s> {
             let tags = sqlty_python::tagged::Tags::default();
             return Ok(locate::Queries::tagged(text, &tags, self.dialect));
         }
-        let starts: Vec<usize> = Source::new(text, VERSION)
+        let starts: Vec<usize> = Source::new(text, self.version)
             .map(|parsed| {
                 check::sites(&parsed, self.helpers.as_deref(), None, None)
                     .into_iter()
@@ -602,13 +608,12 @@ fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     Some(index.build())
 }
 
-fn requires_closed(requires: &str) -> bool {
+fn lower_bound(requires: &str) -> Option<(u8, u8)> {
     let bound = regex::Regex::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)").unwrap();
-    let closed = bound.captures_iter(requires).any(|found| {
-        let part = |i: usize| found[i].parse::<u32>().unwrap();
-        (part(1), part(2)) >= (3, 15)
-    });
-    closed
+    bound
+        .captures_iter(requires)
+        .map(|found| (found[1].parse().unwrap(), found[2].parse().unwrap()))
+        .min()
 }
 
 fn row_lines(name: &str, info: &TypeInfo) -> Vec<String> {

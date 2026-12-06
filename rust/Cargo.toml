@@ -73,6 +73,17 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage_nightly)"] }
 unused_lifetimes = "warn"
 unused_qualifications = "warn"
 
+# Debug builds compile sqruff's and the schema loader's patterns at regex's opt-level 0,
+# which made a format test take 17 s; tests and coverage run at opt-level 3 regex.
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3
+
 # Wheels published to PyPI: `maturin build --profile dist`. Plain `release` (what `uv sync`
 # and `maturin develop --release` use) stays quick to rebuild.
 # No panic = "abort": PyO3 turns panics into Python exceptions.

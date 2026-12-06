@@ -1,0 +1,6 @@
+schema = "../schema.sql"
+
+[types]
+UUID = "example.com/testdata/overrides.Token"
+"users.id" = "example.com/testdata/overrides.UserID"
+BOOLEAN = "int"

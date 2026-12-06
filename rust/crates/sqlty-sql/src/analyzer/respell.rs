@@ -241,12 +241,16 @@ fn may_respell(sql: &str, token: &Token, dialect: SqlDialect) -> bool {
         Kind::Close => dialect == SqlDialect::Postgres,
         Kind::Other => match dialect {
             SqlDialect::MySql => text == "!",
-            SqlDialect::Postgres => text == "^" || text == "?",
+            SqlDialect::Postgres => {
+                text == "^" || text == "?" || (text == "<" && sql[token.end..].starts_with('+'))
+            }
             _ => false,
         },
         Kind::Open | Kind::Comma => false,
     }
 }
+
+const KEEPS_TRAILING_SIGN: &str = "~!@#%^&|`?";
 
 const WHOLE: [&str; 7] = ["^@", "?|", "?||", "?&", "?-", "?-|", "?#"];
 
@@ -266,6 +270,11 @@ fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
     let mut end = i;
     while operator_char(end + 1) && joined(end + 1) {
         end += 1;
+    }
+    if !sql[tokens[i].start..tokens[end].end].contains(|c| KEEPS_TRAILING_SIGN.contains(c)) {
+        while end > i && matches!(&sql[tokens[end].start..tokens[end].end], "+" | "-") {
+            end -= 1;
+        }
     }
     let operator = &sql[tokens[i].start..tokens[end].end];
     (end > i && !WHOLE.contains(&operator)).then(|| {

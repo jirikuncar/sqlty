@@ -63,7 +63,7 @@ class {cls} < Formula
   end
 
   def install
-    bin.install "{installed}"
+{install}
   end
 
   test do
@@ -76,14 +76,15 @@ FORMULAE = {
         "Type checker and linter for raw SQL in Python",
         "sqlty-cli-{system}-{version}.tgz",
         REGISTRY + "/@sqlty/cli-{system}/-/cli-{system}-{version}.tgz",
-        "bin/sqlty",
+        '    bin.install "bin/sqlty"\n'
+        '    generate_completions_from_executable(bin/"sqlty", "generate-shell-completion")',
         'assert_equal "sqlty #{version}\\n", shell_output("#{bin}/sqlty version")',
     ),
     "sqlty-vet": (
         "Check raw SQL in Go code against a database schema under go vet",
         "sqlty-vet-{system}.tar.gz",
         RELEASES + "/go/v{version}/sqlty-vet-{system}.tar.gz",
-        "sqlty-vet",
+        '    bin.install "sqlty-vet"',
         'assert_match "sqlty-vet version", shell_output("#{bin}/sqlty-vet -V=full")',
     ),
 }
@@ -152,7 +153,7 @@ def vet(binaries: Path, out: Path) -> list[Path]:
 def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
     formulae = {}
     for formula in wanted:
-        desc, file, url, installed, test = FORMULAE[formula]
+        desc, file, url, install, test = FORMULAE[formula]
         stanzas = {}
         for target, (platform, arch) in TARGETS.items():
             if platform == "win32":
@@ -164,7 +165,7 @@ def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
             cls=formula.title().replace("-", ""),
             desc=desc,
             version=version,
-            installed=installed,
+            install=install,
             test=test,
             **stanzas,
         )

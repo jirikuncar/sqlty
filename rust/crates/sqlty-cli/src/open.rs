@@ -17,6 +17,17 @@ pub(crate) fn pure(path: &Path) -> PathBuf {
     }
 }
 
+pub(crate) fn enter_project(host: &mut dyn Host, project: Option<&Path>) -> Result<(), String> {
+    let Some(project) = project else {
+        return Ok(());
+    };
+    if !host.cwd().join(project).is_dir() {
+        return Err(format!("--project {}: not a directory", project.display()));
+    }
+    host.find_environment_from(project);
+    Ok(())
+}
+
 pub(crate) fn open_workspace(
     host: &mut dyn Host,
     common: &Common,
@@ -24,6 +35,7 @@ pub(crate) fn open_workspace(
     untyped: Option<String>,
     parse: bool,
 ) -> Result<Workspace, String> {
+    enter_project(host, common.project.as_deref())?;
     let files = Shared(host.files());
     let cwd = host.cwd();
     let config_file = match &common.config_file {
@@ -54,6 +66,10 @@ pub(crate) fn open_workspace(
     }
     flags.dialect.clone_from(&common.dialect);
     flags.untyped = untyped;
+    flags.python_version = common
+        .python_version
+        .as_deref()
+        .and_then(sqlty_python::config::python_version);
     let strings = |value: Option<&toml::Value>| -> Option<Vec<String>> {
         let items = value?.as_array()?.iter();
         Some(
@@ -91,12 +107,25 @@ pub(crate) fn open_workspace(
     }
     let mut paths: Vec<PathBuf> = common.paths.iter().map(|path| pure(path)).collect();
     if paths.is_empty() {
-        paths.push(PathBuf::from("."));
+        paths.push(common.project.as_deref().map_or(PathBuf::from("."), pure));
+    }
+    match &common.python {
+        Some(python) => host.use_environment(python, "--python")?,
+        None => {
+            let directories: Vec<PathBuf> = paths.iter().map(|path| cwd.join(path)).collect();
+            if let Some(python) = flags.common_path("python", &directories, &discovery)? {
+                let chosen_by = match flags.overrides.contains_key("python") {
+                    true => "--config",
+                    false => "python",
+                };
+                host.use_environment(&python, chosen_by)?;
+            }
+        }
     }
     let options = Options {
+        version: flags.python_version.unwrap_or(host.python()),
         flags,
         discovery,
-        version: host.python(),
         extra_roots: host.extra_roots(),
         force_exclude: common.force_exclude,
         parse,

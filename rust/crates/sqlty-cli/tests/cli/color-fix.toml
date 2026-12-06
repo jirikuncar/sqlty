@@ -1,0 +1,3 @@
+bin.name = "sqlty"
+args = ["check", "--fix", "--color", "always", "s.py"]
+fs.sandbox = true

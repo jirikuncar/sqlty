@@ -33,7 +33,9 @@ fn same(source: &str) -> Result<(), TestCaseError> {
          try:\n    expected = ast.unparse(ast.parse({}, mode='eval').body)\n\
          except (SyntaxError, ValueError):\n    expected = None\n\
          assert expected is None or expected == {once}, (expected, {once})\n\
-         assert expected is None or expected == {twice}, (expected, {twice})\n",
+         try:\n    again = None if expected is None else ast.unparse(ast.parse(expected, mode='eval').body)\n\
+         except (SyntaxError, ValueError):\n    again = None\n\
+         assert expected is None or again == {twice}, (again, {twice})\n",
         python::literal(source)
     );
     python::run(&script).map_err(|error| TestCaseError::fail(format!("{error}\n{source}")))

@@ -155,6 +155,7 @@ pub(crate) fn format_name(format: Format) -> &'static str {
         Format::Aiosql => "aiosql",
         Format::Sqlc => "sqlc",
         Format::Pugsql => "pugsql",
+        Format::Pgtyped => "pgtyped",
         Format::File => "file",
     }
 }
@@ -268,6 +269,7 @@ impl Snapshot {
                     .unwrap_or(Format::Auto),
                 base: None,
                 version,
+                version_from: "environment",
             }));
         }
         let directories = get("directories")?

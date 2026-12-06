@@ -26,8 +26,11 @@ fn sqlty(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, Stri
         .args(args)
         .current_dir(root)
         .env_remove("SQLTY_CONFIG_FILE")
+        .env_remove("SQLTY_OUTPUT_FORMAT")
         .env_remove("VIRTUAL_ENV")
         .env_remove("CONDA_PREFIX")
+        .env_remove("FORCE_COLOR")
+        .env_remove("NO_COLOR")
         .envs(env.iter().copied())
         .output()
         .expect("runs");
@@ -148,6 +151,138 @@ fn walks_as_the_discovery_flags_say() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
+#[test]
+fn finds_the_python_environment_from_the_project() {
+    let config = (
+        "pkg/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\n\
+         [[tool.sqlty.functions]]\nimport-path = \"dbhelp.fetch\"\nquery-param = \"sql\"\n",
+    );
+    let files = [
+        config,
+        ("pkg/schema.sql", SCHEMA.1),
+        ("pkg/.venv/pyvenv.cfg", "version = 3.13.0\n"),
+        (
+            "pkg/.venv/lib/python3.13/site-packages/dbhelp.py",
+            "def fetch(sql): ...\n",
+        ),
+        (
+            "pkg/app/q.py",
+            "from dbhelp import fetch\nfetch(\"SELECT nope FROM users\")\n",
+        ),
+    ];
+    let root = project("venv", &files);
+    let (code, out, err) = sqlty(&root, &["check", "--project", "pkg"], &[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.starts_with("pkg/app/q.py:2: [unknown-column]"), "{out}");
+    let (code, out, err) = sqlty(&root, &["check", "pkg"], &[]);
+    assert_eq!((code, out.as_str()), (0, ""), "{err}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn breaking_runs_in_the_project() {
+    let config = (
+        "pkg/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\n",
+    );
+    let files = [
+        config,
+        ("pkg/schema.sql", "CREATE TABLE users (id INT, bio TEXT);"),
+        ("pkg/old.sql", "CREATE TABLE users (id INT);"),
+        ("pkg/app/a.py", "q = \"--sql\\nSELECT bio FROM users\"\n"),
+        ("other/b.py", "q = \"--sql\\nSELECT nope FROM users\"\n"),
+    ];
+    let root = project("breaking-project", &files);
+    let args = ["breaking", "--project", "pkg", "--against", "pkg/old.sql"];
+    let (code, out, err) = sqlty(&root, &args, &[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.starts_with("app/a.py:1: "), "{out}");
+    let args = [
+        "breaking",
+        "--project",
+        "missing",
+        "--against",
+        "pkg/old.sql",
+    ];
+    let (code, _, err) = sqlty(&root, &args, &[]);
+    assert_eq!(
+        (code, err.as_str()),
+        (2, "sqlty: error: --project missing: not a directory\n")
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reads_sources_as_the_python_version_it_resolves() {
+    let files = [
+        ("pyproject.toml", "[tool.sqlty]\n"),
+        ("app/q.py", ""),
+        (
+            "old/pyproject.toml",
+            "[project]\nrequires-python = \">=3.11,<4\"\n[tool.sqlty]\n",
+        ),
+        ("old/q.py", ""),
+        (
+            "legacy/pyproject.toml",
+            "[project]\nrequires-python = \">=3.8\"\n[tool.sqlty]\n",
+        ),
+        ("legacy/q.py", ""),
+        (".venv/pyvenv.cfg", "version_info = 3.13.1\n"),
+    ];
+    let root = project("python-version", &files);
+    let shown = |args: &[&str]| {
+        let (code, out, err) = sqlty(&root, &[&["check", "--show-settings"], args].concat(), &[]);
+        assert_eq!(code, 0, "{err}");
+        out.lines()
+            .find(|line| line.starts_with("python-version"))
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(shown(&["app"]), "python-version = \"3.13\"  # environment");
+    assert_eq!(
+        shown(&["old"]),
+        "python-version = \"3.11\"  # requires-python"
+    );
+    assert_eq!(
+        shown(&["legacy"]),
+        "python-version = \"3.10\"  # requires-python"
+    );
+    assert_eq!(
+        shown(&["--python-version", "3.15", "old"]),
+        "python-version = \"3.15\"  # --python-version"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn checks_row_types_with_the_standard_library_of_the_python_version() {
+    let row = "import annotationlib\nfrom typing import TypedDict\nfrom sqlty import SQL\n\
+        class Row(TypedDict):\n    a: annotationlib.Format\n\
+        q = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS a\")\n";
+    let files = [
+        (
+            "old/pyproject.toml",
+            "[tool.sqlty]\npython-version = \"3.13\"\n",
+        ),
+        ("old/q.py", row),
+        (
+            "new/pyproject.toml",
+            "[project]\nrequires-python = \">=3.14\"\n[tool.sqlty]\n",
+        ),
+        ("new/q.py", row),
+    ];
+    let root = project("stdlib-version", &files);
+    let (code, out, err) = sqlty(&root, &["check", "old", "new"], &[]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(
+        out,
+        "new/q.py:6: [column-type-mismatch] Row.a is annotationlib.Format but query column 'a' infers int\n\
+         Found 1 error(s)\n"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
 const OLD_SCHEMA: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
 const NEW_SCHEMA: &str = "CREATE TABLE users (id INT, handle TEXT);\n";
 const NEW_CODE: &str = "handles = \"--sql\\nSELECT handle FROM users\"\n";
@@ -215,6 +350,99 @@ fn reports_a_breaking_change_as_a_github_annotation() {
     assert_eq!((code, err.as_str()), (1, ""));
     assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     assert!(out.contains("column `handle` does not exist"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn colors_a_breaking_change_and_its_summary() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-color", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--color", "always"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(
+        out.starts_with("\x1b[1mapp/q.py:1:\x1b[0m \x1b[1m\x1b[31m[unknown-column]\x1b[0m"),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("\x1b[1m\x1b[31mFound 1 breaking change(s)\x1b[0m\n"),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn shows_the_source_of_a_breaking_change_in_full() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-full", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--output-format", "full"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!(
+        out,
+        "app/q.py:1: [unknown-column] column `handle` does not exist in `users` \
+         (backward: the queries of snapshot.json against the schema of the working tree)\n \
+         --> app/q.py:1:26\n  |\n\
+         1 | handles = \"--sql\\nSELECT handle FROM users\"\n  \
+         |                          ^^^^^^\n\n\
+         Found 1 breaking change(s)\n"
+    );
+    let colored = breaking(&root, &[&args[..], &["--color", "always"]].concat());
+    assert!(
+        colored.1.contains("\x1b[1m\x1b[31m^^^^^^\x1b[0m"),
+        "{}",
+        colored.1
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-gitlab", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["--against", "snapshot.json", "--output-format", "gitlab"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (1, ""));
+    let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    std::fs::rename(root.join("snapshot.json"), root.join("base.json")).expect("renames");
+    let moved = breaking(
+        &root,
+        &["--against", "base.json", "--output-format", "gitlab"],
+    );
+    let moved: serde_json::Value = serde_json::from_str(&moved.1).expect("JSON");
+    assert_eq!(moved[0]["fingerprint"], report[0]["fingerprint"]);
+    assert_eq!(report[0]["check_name"], "unknown-column");
+    assert_eq!(report[0]["severity"], "major");
+    assert_eq!(report[0]["location"]["path"], "app/q.py");
+    assert!(
+        report[0]["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("(backward: the queries of snapshot.json")),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reports_a_breaking_change_in_the_format_the_environment_names() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
+    let root = project("breaking-env-format", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let args = ["breaking", "--against", "snapshot.json"];
+    let (code, out, err) = sqlty(&root, &args, &[("SQLTY_OUTPUT_FORMAT", "github")]);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
@@ -418,7 +646,7 @@ fn migrations_are_judged_against_the_schema_of_the_baseline() {
 
 #[test]
 fn a_snapshot_names_the_query_format_of_its_files() {
-    for format in ["auto", "aiosql", "sqlc", "pugsql", "file"] {
+    for format in ["auto", "aiosql", "sqlc", "pugsql", "pgtyped", "file"] {
         let config =
             format!("[tool.sqlty]\nschema = \"schema.sql\"\nquery-format = \"{format}\"\n");
         let root = project(&format!("format-{format}"), &[("schema.sql", NEW_SCHEMA)]);
@@ -762,5 +990,151 @@ fn fades_an_unused_cte() {
     assert_eq!(code, 0);
     let published = messages.last().expect("diagnostics");
     assert!(published.contains(r#""tags":[1]"#), "{published}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+const IGNORED_CODE: &str = "from sqlty import SQL\n\
+    \n\
+    one = SQL[tuple[str]](\"--sql\\nSELECT id FROM users\")\n\
+    two = SQL[tuple[int]](\"--sql\\nSELECT nope FROM users\")  # sqlty: ignore[unknown-column]\n\
+    three = SQL[tuple[int]](\"--sql\\nSELECT * FROM users\")  # noqa: E501\n\
+    many = SQL[tuple[int]](\"\"\"--sql\n\
+    SELECT nope FROM users\"\"\")\n\
+    long = SQL[tuple[int]](\"--sql\\nSELECT nope \" \\\n    \"FROM users\")\n";
+
+#[test]
+fn adds_an_ignore_comment_for_every_diagnostic_it_can() {
+    let config = (
+        "pyproject.toml",
+        "[tool.sqlty]\nschema = \"db/\"\nqueries = [\"sql/\"]\n\n\
+         [tool.sqlty.rules]\nunused-ignore = \"warn\"\ntenant-scope = \"warn\"\n",
+    );
+    let files = [
+        config,
+        ("db/001.sql", "CREATE TABLE users (id INT NOT NULL);\n"),
+        (
+            "db/002.sql",
+            "ALTER TABLE users ENABLE ROW LEVEL SECURITY;\r\n\
+             CREATE POLICY t ON users USING (id = current_setting('app.user')::int);\r\n",
+        ),
+        (
+            "sql/users.sql",
+            "-- name: broken\nSELECT nope FROM users; -- note\n",
+        ),
+        (
+            "app/q.py",
+            &format!("\u{feff}{}", IGNORED_CODE.replace('\n', "\r\n")),
+        ),
+    ];
+    let root = project("add-ignore", &files);
+    let (code, out, err) = sqlty(&root, &["check", "--add-ignore"], &[]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert_eq!(
+        err,
+        "app/q.py:6: no ignore comment fits here (the line ends inside a string or continues); not suppressed\n\
+         app/q.py:8: no ignore comment fits here (the line ends inside a string or continues); not suppressed\n"
+    );
+    assert_eq!(
+        out,
+        "Added 5 ignore comment(s) in 3 file(s)\n\
+         app/q.py:6: [tenant-scope] `users` is read without `users.id = <parameter>`\n\
+         app/q.py:6: [unknown-column] column `nope` does not exist in `users`\n\
+         app/q.py:8: [tenant-scope] `users` is read without `users.id = <parameter>`\n\
+         app/q.py:8: [unknown-column] column `nope` does not exist in `users`\n\
+         Found 2 error(s), 2 warning(s)\n"
+    );
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("reads");
+    let expected = IGNORED_CODE
+        .replace(
+            "FROM users\")\ntwo",
+            "FROM users\")  # sqlty: ignore[narrow-type, tenant-scope]\ntwo",
+        )
+        .replace(
+            "ignore[unknown-column]",
+            "ignore[tenant-scope, unknown-column]",
+        )
+        .replace(
+            "  # noqa",
+            "  # sqlty: ignore[select-star, tenant-scope]  # noqa",
+        );
+    assert_eq!(
+        read("app/q.py"),
+        format!("\u{feff}{}", expected.replace('\n', "\r\n"))
+    );
+    assert_eq!(
+        read("sql/users.sql"),
+        "-- name: broken\nSELECT nope FROM users; -- note  -- sqlty: ignore[tenant-scope, unknown-column]\n"
+    );
+    assert!(read("db/002.sql").starts_with(
+        "ALTER TABLE users ENABLE ROW LEVEL SECURITY;  -- sqlty: ignore[tenant-policy]\r\n"
+    ));
+    let (code, out, _) = sqlty(&root, &["check", "--add-ignore", "-q"], &[]);
+    assert_eq!((code, out.as_str()), (1, ""));
+    assert_eq!(read("sql/users.sql").matches("sqlty: ignore").count(), 1);
+    write(&root, "app/s.py", "s = 1  # sqlty: ignore[select-star]\n");
+    let json = [
+        "check",
+        "--add-ignore",
+        "--output-format",
+        "json",
+        "app/s.py",
+    ];
+    let (code, out, err) = sqlty(&root, &json, &[]);
+    assert_eq!(
+        (code, err.as_str()),
+        (0, "Added 0 ignore comment(s) in 0 file(s)\n")
+    );
+    assert!(out.contains("\"rule\": \"unused-ignore\""), "{out}");
+    assert_eq!(read("app/s.py"), "s = 1  # sqlty: ignore[select-star]\n");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reports_only_the_diagnostics_the_baseline_does_not_hold() {
+    let config = (
+        "pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\nbaseline = \"sqlty-baseline.json\"\n",
+    );
+    let bad = "q = \"--sql\\nSELECT nope FROM users\"\n";
+    let root = project("baseline", &[config, SCHEMA, ("app/a.py", &bad.repeat(2))]);
+    let (code, out, err) = sqlty(&root, &["check", "--update-baseline", "-q"], &[]);
+    assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+    let check = |expected: &str| {
+        let (_, out, _) = sqlty(&root, &["check", "--output-format", "concise"], &[]);
+        assert_eq!(out, expected);
+    };
+    write(
+        &root,
+        "app/a.py",
+        &format!("x = 1\n\nif x:\n    {bad}{bad}"),
+    );
+    check("");
+    write(&root, "app/a.py", &format!("{bad}{bad}{bad}"));
+    check(
+        "app/a.py:3: [unknown-column] column `nope` does not exist in `users`\nFound 1 error(s)\n",
+    );
+    write(&root, "app/a.py", bad);
+    check("");
+    write(
+        &root,
+        "app/a.py",
+        &format!("{}  # sqlty: ignore[unknown-column]\n{bad}", bad.trim_end()),
+    );
+    check("");
+    let (code, out, _) = sqlty(&root, &["check", "--update-baseline"], &[]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "Wrote 1 diagnostic(s) to sqlty-baseline.json\n")
+    );
+    write(&root, "app/a.py", &bad.repeat(2));
+    check(
+        "app/a.py:2: [unknown-column] column `nope` does not exist in `users`\nFound 1 error(s)\n",
+    );
+    std::fs::rename(root.join("app/a.py"), root.join("app/b.py")).expect("renames");
+    check(
+        "app/b.py:1: [unknown-column] column `nope` does not exist in `users`\n\
+         app/b.py:2: [unknown-column] column `nope` does not exist in `users`\n\
+         Found 2 error(s)\n",
+    );
     std::fs::remove_dir_all(&root).expect("removes");
 }
