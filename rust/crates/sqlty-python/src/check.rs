@@ -647,13 +647,15 @@ impl<'a> Module<'a, '_> {
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
         let percent = call
             .driver
-            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy" | "django"));
         if let (Some(driver), false, false) = (percent, named, positional) {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
         }
-        if let Some(driver) = percent.filter(|_| {
+        let foreign = percent
+            .filter(|driver| *driver != "django" || !self.dialect().eq_ignore_ascii_case("sqlite"));
+        if let Some(driver) = foreign.filter(|_| {
             let found =
                 percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
             let read = if named {

@@ -232,6 +232,15 @@ impl<'s> Scan<'s> {
         bare.then(|| (name.start..self.tokens[close].span.end, name.end))
     }
 
+    pub(crate) fn in_model_raw(&self, first: usize) -> bool {
+        let text = |i: usize| &self.text[self.tokens[i].span.clone()];
+        first >= 2
+            && self.tokens[first - 1].kind == Kind::Op
+            && text(first - 1) == "("
+            && self.tokens[first - 2].kind == Kind::Name
+            && text(first - 2).ends_with(".objects.raw")
+    }
+
     pub(crate) fn in_composed_sql(&self, first: usize) -> bool {
         let call = |i: usize| {
             self.tokens[i].kind == Kind::Name
