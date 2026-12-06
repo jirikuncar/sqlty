@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{BinaryOperator, CastKind, Expr, Ident, Value as SqlValue, ValueWithSpan};
@@ -40,7 +42,9 @@ fn quote(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32 & 0xff)),
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02x}", c as u32 & 0xff);
+            }
             c => out.push(c),
         }
     }

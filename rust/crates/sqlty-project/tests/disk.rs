@@ -1,8 +1,9 @@
 //! What `Disk` reads of the file system: links, file contents and paths that do not exist.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use sqlty_project::Disk;
+use sqlty_project::{Disk, Shared};
 use sqlty_python::project::{Files, Kind, Listing, Read};
 
 #[cfg(unix)]
@@ -51,6 +52,24 @@ fn reads_files_and_resolves_the_part_that_exists() {
     assert!(matches!(missing, Read::Missing));
     assert!(matches!(unlisted, Listing::Missing));
     assert_eq!(resolved, canonical.join("missing/b.py"));
+}
+
+#[test]
+fn text_drops_a_leading_byte_order_mark() {
+    let root = std::env::temp_dir().join(format!("sqlty-bom-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("bom.py"), "\u{feff}x = 1\n").unwrap();
+    std::fs::write(root.join("plain.py"), "x = 1\n").unwrap();
+    let files = Shared(Arc::new(Disk));
+    let texts = [
+        files.text(&root.join("bom.py")),
+        files.text(&root.join("plain.py")),
+    ];
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        texts,
+        [Some("x = 1\n".to_string()), Some("x = 1\n".to_string())]
+    );
 }
 
 #[test]
