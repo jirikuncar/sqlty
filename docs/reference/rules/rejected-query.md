@@ -21,7 +21,8 @@ a string literal that is not valid input for the type it is compared with or wri
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EXTRACT`
 in SQLite, in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
-whose expressions do not lead the `ORDER BY`, and in PostgreSQL, MySQL and SQLite a
+whose expressions do not lead the `ORDER BY` and a call of a built-in function whose argument
+types fit none of its overloads (`sum(name)` of a `text` column), and in PostgreSQL, MySQL and SQLite a
 subquery whose number of columns its place does not take: one for a scalar subquery, the
 left side's for `IN`, `= ANY` and a row. In PostgreSQL and SQLite it also reports an
 aggregate in `WHERE`, `JOIN ... ON`, `GROUP BY`, `FILTER` or another aggregate, a window
