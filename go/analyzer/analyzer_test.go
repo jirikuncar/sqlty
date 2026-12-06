@@ -11,7 +11,7 @@ import (
 )
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides")
+	analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb")
 }
 
 func TestSuggestedFixes(t *testing.T) {
@@ -38,7 +38,7 @@ func TestGoTypeIsTheFirstTypeAColumnScansInto(t *testing.T) {
 		{engine.Column{SQLType: &decimal, Nullable: &yes}, "pgtype.Numeric"},
 		{engine.Column{SQLType: &unknown}, ""},
 	} {
-		if got := analyzer.GoType(c.column); got != c.want {
+		if got := analyzer.GoType("postgres", c.column); got != c.want {
 			t.Errorf("GoType(%s) = %q, want %q", *c.column.SQLType, got, c.want)
 		}
 	}

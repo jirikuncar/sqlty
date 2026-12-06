@@ -22,8 +22,8 @@ structs you scan it into, in `go vet`.
 |---|---|---|
 | You write | Go builder calls | SQL |
 | Needs a database | Yes, to generate | No |
-| Drivers | `database/sql`; pgx v5 on an experimental branch | pgx v5 |
-| Databases | PostgreSQL, MySQL, SQLite, CockroachDB, MariaDB | PostgreSQL |
+| Drivers | `database/sql`; pgx v5 on an experimental branch | pgx v5, `database/sql` |
+| Databases | PostgreSQL, MySQL, SQLite, CockroachDB, MariaDB | PostgreSQL, MySQL, SQLite |
 | Wrong destination struct | No error, empty result | `column-name-mismatch` in `go vet` |
 | Dynamic queries | First class | Not checked |
 
@@ -35,7 +35,7 @@ structs you scan it into, in `go vet`.
 ## Where go-jet is stronger
 
 - Dynamic queries built in Go.
-- Five databases and `database/sql`.
+- Five databases.
 
 ## Which should you choose?
 
@@ -43,13 +43,14 @@ Choose go-jet if you want to build queries in Go. Choose SQLTy for raw SQL with 
 
 ## What SQLTy is missing
 
-- `database/sql`, MySQL, SQLite.
+- CockroachDB and MariaDB as dialects of their own.
 
 ## Common questions
 
 ### Can I check go-jet queries with SQLTy?
 
-No. SQLTy checks SQL strings in `sqlty.SQL[R, P]` constants and pgx calls, not builder expressions.
+No. SQLTy checks SQL strings in `sqlty.SQL[R, P]` constants and pgx and `database/sql` calls,
+not builder expressions.
 
 ## Sources
 

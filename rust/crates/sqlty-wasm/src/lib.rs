@@ -677,7 +677,8 @@ fn cached(
 }
 
 /// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
-/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
+/// UTF-16 code units, and `dialect`, the canonical name of the dialect it is read in (its
+/// database's when its first line names one). The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
 /// placeholder in `values`, what a host may send for it: `{"text": ...}` as the server reads it, or
 /// `{"null": true}`; the first one the parameter rejects is a `param-type-mismatch`
 /// diagnostic that names its placeholder as `param`.
@@ -695,6 +696,9 @@ pub fn query(
     let values = &asked.values;
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
+    let named = routed
+        .parse::<analyzer::SqlDialect>()
+        .map_or(routed, |dialect| dialect.name());
     let parsed = parse(sql, routed);
     let nullable = |nullability: Nullability| match nullability {
         Nullability::Nullable => Some(true),
@@ -722,7 +726,7 @@ pub fn query(
             0..sql.len(),
             None,
         );
-        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>()});
+        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
     let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
@@ -792,6 +796,7 @@ pub fn query(
             found
         }).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
+        "dialect": named,
     })
 }
 

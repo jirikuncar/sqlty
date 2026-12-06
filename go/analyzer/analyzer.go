@@ -62,12 +62,13 @@ func isNoRows(t types.Type) bool {
 }
 
 type scope struct {
-	pass    *analysis.Pass
-	scans   map[*types.Var]map[bool]bool
-	fixed   map[token.Pos]*types.Var
-	decls   map[token.Pos]decl
-	read    map[types.Object]bool
-	exposed map[*types.TypeName]bool
+	pass     *analysis.Pass
+	scans    map[*types.Var]map[bool]bool
+	fixed    map[token.Pos]*types.Var
+	decls    map[token.Pos]decl
+	read     map[types.Object]bool
+	exposed  map[*types.TypeName]bool
+	prepared map[*types.Var]types.Type
 }
 
 type decl struct {
@@ -79,7 +80,8 @@ func run(outer *analysis.Pass) (any, error) {
 	var found []analysis.Diagnostic
 	pass := *outer
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }
-	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}}
+	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}, prepared: map[*types.Var]types.Type{}}
+	s.collectPrepared()
 	inspect(s)
 	for _, d := range found {
 		if fieldFixed(d) && len(s.scans[s.fixed[d.SuggestedFixes[0].TextEdits[0].Pos]]) > 1 {
@@ -222,7 +224,7 @@ func inspect(s *scope) {
 			case *ast.Ident, *ast.SelectorExpr:
 				return true
 			case *ast.CallExpr:
-				checkCall(pass, e)
+				checkCall(s, e)
 				if isConversion(pass, e) && pass.TypesInfo.Types[e].Value == nil {
 					report(pass, e.Args[0].Pos(), "dynamic-query", "query is not a constant string, so it is not checked")
 				}
@@ -427,7 +429,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but its row type %s is one value", len(q.Columns), typeName(r))
 			return
 		}
-		checkField(pass, at, q.Columns[0], "R", r, nil)
+		checkField(pass, at, q.Dialect, q.Columns[0], "R", r, nil)
 		return
 	}
 	if slices.ContainsFunc(q.Columns, func(c engine.Column) bool { return c.Name == "*" }) {
@@ -445,7 +447,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 		}
 		scanned[i] = f.v
 		s.scanned(f.v, q.Columns[i])
-		checkField(pass, at, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), s.declared(at, f.v))
+		checkField(pass, at, q.Dialect, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), s.declared(at, f.v))
 	}
 	for i, c := range q.Columns {
 		if scanned[i] == nil {
@@ -454,7 +456,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 	}
 }
 
-func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, t types.Type, typ ast.Expr) {
+func checkField(pass *analysis.Pass, at ast.Expr, dialect string, c engine.Column, name string, t types.Type, typ ast.Expr) {
 	base, canNull := nullable(t)
 	if c.Nullable != nil && *c.Nullable && !canNull {
 		var fixes []analysis.SuggestedFix
@@ -474,8 +476,8 @@ func checkField(pass *analysis.Pass, at ast.Expr, c engine.Column, name string, 
 		if !fitsOverride(base, *c.GoType) {
 			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in [types], but %s is %s", c.Name, shortName(*c.GoType), name, typeName(base))
 		}
-	} else if want := columnTypes(c); want != nil && !accepts(base, want, scans) {
-		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s, but %s is %s: use %s", c.Name, *c.SQLType, name, typeName(base), strings.Join(want, " or "))
+	} else if want := columnTypes(dialect, c); want != nil && !accepts(base, want, scans) {
+		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use %s in Go", c.Name, *c.SQLType, dialectName(dialect), name, typeName(base), strings.Join(want, " or "))
 	}
 }
 
@@ -506,12 +508,19 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 		base, _ := nullable(v.Type())
 		if qp.GoType != nil {
 			if !fitsOverride(base, *qp.GoType) {
-				report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s in [types], but `%s` in P is %s", qp.Index, shortName(*qp.GoType), v.Name(), typeName(v.Type()))
+				report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in [types], but `%s` in P is %s", placeholder(q.Dialect, qp.Index), shortName(*qp.GoType), v.Name(), typeName(v.Type()))
 			}
-		} else if want := columnTypes(engine.Column{SQLType: qp.SQLType}); want != nil && !accepts(base, want, encodes) {
-			report(pass, at.Pos(), "param-type-mismatch", "parameter $%d is %s, but `%s` in P is %s: use %s", qp.Index, *qp.SQLType, v.Name(), typeName(v.Type()), strings.Join(want, " or "))
+		} else if want := paramTypes(q.Dialect, qp.SQLType); want != nil && !accepts(base, want, encodes) {
+			report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in %s, but `%s` in P is %s: use %s in Go", placeholder(q.Dialect, qp.Index), *qp.SQLType, dialectName(q.Dialect), v.Name(), typeName(v.Type()), strings.Join(want, " or "))
 		}
 	}
+}
+
+func placeholder(dialect string, index int) string {
+	if dialect == "mysql" || dialect == "sqlite" {
+		return strconv.Itoa(index)
+	}
+	return "$" + strconv.Itoa(index)
 }
 
 func takesQuery(fn *types.Func) bool {
@@ -520,36 +529,108 @@ func takesQuery(fn *types.Func) bool {
 		return true
 	case "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgxpool":
 		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Queue"}, fn.Name())
+	case "database/sql":
+		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Prepare"}, strings.TrimSuffix(fn.Name(), "Context"))
 	}
 	return false
 }
 
-func checkCall(pass *analysis.Pass, call *ast.CallExpr) {
+func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
+	fn, ok := callee(pass, call).(*types.Func)
+	return ok && fn.Pkg() != nil && fn.Pkg().Path() == "database/sql" && strings.HasPrefix(fn.Name(), "Prepare")
+}
+
+func checkCall(s *scope, call *ast.CallExpr) {
+	pass := s.pass
 	fn, ok := callee(pass, call).(*types.Func)
 	if !ok || fn.Pkg() == nil || !takesQuery(fn) || call.Ellipsis.IsValid() {
 		return
 	}
-	for i, arg := range call.Args {
-		p, ok := queryParams(pass, arg)
-		if !ok {
-			continue
-		}
-		tuple, ok := params(p)
-		args := call.Args[i+1:]
-		if !ok || slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
-			return
-		}
-		if len(args) != tuple.Len() {
-			report(pass, call.Pos(), "param-count-mismatch", "%s takes %d arguments, %d given", typeName(p), tuple.Len(), len(args))
-			return
-		}
-		for j, a := range args {
-			if t := pass.TypesInfo.TypeOf(a); !fits(pass, a, tuple.At(j).Type()) {
-				report(pass, a.Pos(), "param-type-mismatch", "argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
-			}
+	if strings.HasPrefix(fn.FullName(), "(*database/sql.Stmt).") {
+		recv, _ := object(pass, ast.Unparen(call.Fun).(*ast.SelectorExpr).X).(*types.Var)
+		if p := s.prepared[recv]; p != nil {
+			checkArgs(pass, call, p, call.Args[fn.Signature().Params().Len()-1:])
 		}
 		return
 	}
+	for i, arg := range call.Args {
+		if p, ok := queryParams(pass, arg); ok {
+			if !prepares(pass, call) {
+				checkArgs(pass, call, p, call.Args[i+1:])
+			}
+			return
+		}
+	}
+}
+
+func checkArgs(pass *analysis.Pass, call *ast.CallExpr, p types.Type, args []ast.Expr) {
+	tuple, ok := params(p)
+	if !ok || slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
+		return
+	}
+	if len(args) != tuple.Len() {
+		report(pass, call.Pos(), "param-count-mismatch", "%s takes %d arguments, %d given", typeName(p), tuple.Len(), len(args))
+		return
+	}
+	for j, a := range args {
+		if t := pass.TypesInfo.TypeOf(a); !fits(pass, a, tuple.At(j).Type()) {
+			report(pass, a.Pos(), "param-type-mismatch", "argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
+		}
+	}
+}
+
+func (s *scope) collectPrepared() {
+	for _, file := range s.pass.Files {
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.AssignStmt:
+				s.assigned(n.Lhs, n.Rhs)
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(n.Names))
+				for i, id := range n.Names {
+					names[i] = id
+				}
+				s.assigned(names, n.Values)
+			case *ast.RangeStmt:
+				s.written(n.Key, nil)
+				s.written(n.Value, nil)
+			case *ast.UnaryExpr:
+				if n.Op == token.AND {
+					s.written(n.X, nil)
+				}
+			}
+			return true
+		})
+	}
+}
+
+func (s *scope) assigned(lhs, rhs []ast.Expr) {
+	if len(rhs) == 0 {
+		return
+	}
+	if call, ok := ast.Unparen(rhs[0]).(*ast.CallExpr); ok && len(lhs) == 2 && len(rhs) == 1 && prepares(s.pass, call) {
+		p, _ := queryParams(s.pass, call.Args[len(call.Args)-1])
+		s.written(lhs[0], p)
+		return
+	}
+	for _, e := range lhs {
+		s.written(e, nil)
+	}
+}
+
+func (s *scope) written(e ast.Expr, p types.Type) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return
+	}
+	v, ok := s.pass.TypesInfo.ObjectOf(id).(*types.Var)
+	if !ok || v.Parent() == s.pass.Pkg.Scope() {
+		return
+	}
+	if prev, seen := s.prepared[v]; seen && (prev == nil || p == nil || !types.Identical(prev, p)) {
+		p = nil
+	}
+	s.prepared[v] = p
 }
 
 func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
@@ -562,7 +643,16 @@ func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 
 func isOption(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/jackc/pgx/v5"
+	if !ok || n.Obj().Pkg() == nil {
+		return false
+	}
+	switch n.Obj().Pkg().Path() {
+	case "github.com/jackc/pgx/v5":
+		return true
+	case "database/sql":
+		return n.Obj().Name() == "NamedArg" || n.Obj().Name() == "Out"
+	}
+	return false
 }
 
 func fits(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {

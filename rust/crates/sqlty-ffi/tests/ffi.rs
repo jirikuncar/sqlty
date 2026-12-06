@@ -80,6 +80,7 @@ fn a_query_is_read_with_the_settings_of_its_file() {
             ],
             "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "go_type": null}],
             "diagnostics": [],
+            "dialect": "postgres",
             "warnings": [],
         })
     );
@@ -195,4 +196,32 @@ fn a_column_or_parameter_has_the_go_type_its_types_entry_names() {
         .contains("`NOT A TYPE` is not a SQL type"));
     unsafe { sqlty_close(project) };
     unsafe { sqlty_close(bad.1) };
+}
+
+#[test]
+fn a_query_answers_the_dialect_it_is_read_in() {
+    let (root, project) = open_project(
+        "dialect",
+        &[
+            (
+                "sqlty.toml",
+                "dialect = \"MySQL\"\nschema = \"app.sql\"\n\n\
+                 [databases.cache]\ndialect = \"sqlite\"\nschema = \"cache.sql\"\n",
+            ),
+            ("app.sql", "CREATE TABLE users (id BIGINT PRIMARY KEY);"),
+            ("cache.sql", "CREATE TABLE entries (key TEXT PRIMARY KEY);"),
+        ],
+    );
+    let file = path(&root, "users.go");
+    assert_eq!(
+        query(project, &file, b"SELECT id FROM users")["dialect"],
+        "mysql"
+    );
+    let routed = query(
+        project,
+        &file,
+        b"-- sqlty: db=cache\nSELECT key FROM entries",
+    );
+    assert_eq!(routed["dialect"], "sqlite");
+    unsafe { sqlty_close(project) };
 }

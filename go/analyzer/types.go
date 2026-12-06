@@ -3,20 +3,89 @@ package analyzer
 import (
 	"fmt"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/jirikuncar/sqlty/go/engine"
 )
 
-func goTypes(sqlType string) []string {
+var databaseSQLTypes = map[string]map[string][]string{
+	"mysql": {
+		"TINYINT(1)":  {"bool", "int8", "int16", "int32", "int64", "int"},
+		"BOOLEAN":     {"bool", "int8", "int16", "int32", "int64", "int"},
+		"TINYINT":     {"int8", "int16", "int32", "int64", "int"},
+		"SMALLINT":    {"int16", "int32", "int64", "int"},
+		"MEDIUMINT":   {"int32", "int64", "int"},
+		"INT":         {"int32", "int64", "int"},
+		"BIGINT":      {"int64", "int"},
+		"YEAR":        {"int16", "int32", "int64", "int"},
+		"UTINYINT":    {"byte", "uint16", "uint32", "uint64", "uint", "int16", "int32", "int64", "int"},
+		"USMALLINT":   {"uint16", "uint32", "uint64", "uint", "int32", "int64", "int"},
+		"UMEDIUMINT":  {"uint32", "uint64", "uint", "int32", "int64", "int"},
+		"UINT":        {"uint32", "uint64", "uint", "int64", "int"},
+		"UBIGINT":     {"uint64", "uint"},
+		"BIT":         {"[]byte"},
+		"FLOAT":       {"float32", "float64"},
+		"DOUBLE":      {"float64"},
+		"DECIMAL":     {"string", "[]byte", "float64"},
+		"CHAR":        {"string", "[]byte"},
+		"VARCHAR":     {"string", "[]byte"},
+		"TEXT":        {"string", "[]byte"},
+		"ENUM":        {"string", "[]byte"},
+		"SET":         {"string", "[]byte"},
+		"JSON":        {"[]byte", "string"},
+		"BINARY":      {"[]byte", "string"},
+		"VARBINARY":   {"[]byte", "string"},
+		"BLOB":        {"[]byte", "string"},
+		"DATE":        {"time.Time", "string", "[]byte"},
+		"DATETIME":    {"time.Time", "string", "[]byte"},
+		"TIMESTAMPTZ": {"time.Time", "string", "[]byte"},
+		"TIME":        {"string", "[]byte"},
+	},
+	"sqlite": {
+		"INT":              {"int64", "int"},
+		"TINYINT":          {"int64", "int"},
+		"SMALLINT":         {"int64", "int"},
+		"MEDIUMINT":        {"int64", "int"},
+		"BIGINT":           {"int64", "int"},
+		"UNSIGNED_BIG_INT": {"int64", "int"},
+		"BOOLEAN":          {"bool"},
+		"FLOAT":            {"float64"},
+		"DOUBLE":           {"float64"},
+		"DOUBLE_PRECISION": {"float64"},
+		"DECIMAL":          {"float64", "string"},
+		"CHAR":             {"string", "[]byte"},
+		"VARCHAR":          {"string", "[]byte"},
+		"TEXT":             {"string", "[]byte"},
+		"JSON":             {"string", "[]byte"},
+		"UUID":             {"string", "[]byte"},
+		"VARBINARY":        {"[]byte", "string"},
+		"DATE":             {"time.Time", "string"},
+		"DATETIME":         {"time.Time", "string"},
+		"TIMESTAMP":        {"time.Time", "string"},
+		"TIME":             {"string"},
+	},
+}
+
+var bindsToo = map[string]map[string][]string{
+	"sqlite": {"BOOLEAN": {"int64", "int"}},
+}
+
+func goTypes(dialect, sqlType string) []string {
 	if elem, ok := strings.CutPrefix(sqlType, "ARRAY<"); ok {
 		var out []string
-		for _, e := range goTypes(strings.TrimSuffix(elem, ">")) {
+		for _, e := range goTypes(dialect, strings.TrimSuffix(elem, ">")) {
 			out = append(out, "[]"+e)
 		}
 		return out
 	}
 	name, _, _ := strings.Cut(sqlType, "(")
+	if byName, ok := databaseSQLTypes[dialect]; ok {
+		if want, ok := byName[sqlType]; ok {
+			return want
+		}
+		return byName[name]
+	}
 	switch name {
 	case "BIGINT", "BIGSERIAL":
 		return []string{"int64", "int"}
@@ -136,11 +205,11 @@ func hasMethod(t types.Type, name string, params, results int) bool {
 	return sig.Params().Len() == params && sig.Results().Len() == results
 }
 
-func columnTypes(c engine.Column) []string {
+func columnTypes(dialect string, c engine.Column) []string {
 	if c.SQLType == nil {
 		return nil
 	}
-	if want := goTypes(*c.SQLType); want != nil {
+	if want := goTypes(dialect, *c.SQLType); want != nil {
 		return want
 	}
 	if c.PythonType != nil && (strings.HasPrefix(*c.PythonType, "typing.Literal['") || strings.HasPrefix(*c.PythonType, `typing.Literal["`)) {
@@ -149,10 +218,18 @@ func columnTypes(c engine.Column) []string {
 	return nil
 }
 
-// GoType is the Go type a field scanning column c is best declared as, such as *string for
-// a nullable TEXT; "" when sqlty does not know one.
-func GoType(c engine.Column) string {
-	want := columnTypes(c)
+func paramTypes(dialect string, sqlType *string) []string {
+	want := columnTypes(dialect, engine.Column{SQLType: sqlType})
+	if want == nil {
+		return nil
+	}
+	return slices.Concat(want, bindsToo[dialect][*sqlType])
+}
+
+// GoType is the Go type a field scanning column c of a query in dialect is best declared
+// as, such as *string for a nullable TEXT; "" when sqlty does not know one.
+func GoType(dialect string, c engine.Column) string {
+	want := columnTypes(dialect, c)
 	if want == nil {
 		return ""
 	}
@@ -166,6 +243,15 @@ func fitsOverride(t types.Type, spelled string) bool {
 	t = types.Unalias(t)
 	full := types.TypeString(t, func(p *types.Package) string { return p.Path() })
 	return full == spelled || canonical(t) == spelled || canonical(t.Underlying()) == spelled || types.IsInterface(t)
+}
+
+var dialectNames = map[string]string{"postgres": "PostgreSQL", "mysql": "MySQL", "sqlite": "SQLite"}
+
+func dialectName(dialect string) string {
+	if name, ok := dialectNames[dialect]; ok {
+		return name
+	}
+	return dialect
 }
 
 func shortName(spelled string) string {
