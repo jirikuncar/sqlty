@@ -21,7 +21,8 @@ use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
 use super::params::{conflicts, params_in, skipped, styles, Param, Read};
 use super::preprocess::{
-    parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
+    parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, TooDeep,
+    MAX_DEPTH,
 };
 use super::star_expand::statement_stars;
 use super::text_names::Offsets;
@@ -279,10 +280,15 @@ impl Parsed {
         }
         Some(
             match Parser::parse_sql(self.dialect.parser_dialect().as_ref(), &self.input.source) {
-                Ok(stmts) if too_deep(&stmts) => {
-                    format!("expressions nest more than {MAX_DEPTH} levels deep")
-                }
-                Ok(_) => "unsupported in this dialect".to_string(),
+                Ok(stmts) => match too_deep(stmts) {
+                    Some(TooDeep::Expressions) => {
+                        format!("expressions nest more than {MAX_DEPTH} levels deep")
+                    }
+                    Some(TooDeep::SetOperations) => {
+                        format!("a chain of more than {MAX_DEPTH} set operations")
+                    }
+                    None => "unsupported in this dialect".to_string(),
+                },
                 Err(err) => {
                     let text = err.to_string();
                     text.strip_prefix("sql parser error: ")
