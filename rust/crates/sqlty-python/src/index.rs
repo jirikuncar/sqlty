@@ -92,6 +92,16 @@ impl Module {
         }
     }
 
+    /// The Python version the module is read as.
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    /// The module name it is read as.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Whether the module imports a name `as` another, which may alias a helper.
     pub fn imports_as(&self) -> bool {
         *self

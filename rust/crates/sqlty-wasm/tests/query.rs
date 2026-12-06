@@ -25,6 +25,7 @@ fn query_types_bare_sql_and_its_parameters() {
             ],
             "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null}],
             "diagnostics": [],
+            "dialect": "postgres",
         })
     );
 }
@@ -109,6 +110,7 @@ fn query_gives_constants_their_sql_type() {
         ask(&json!({"op": "query", "sql": "SELECT 1.5 AS f, NULL AS z", "dialect": "clickhouse"}));
     assert_eq!(answer["columns"][0]["sql_type"], "DOUBLE");
     assert_eq!(answer["columns"][1]["sql_type"], Value::Null);
+    assert_eq!(answer["dialect"], "clickhouse");
 }
 
 #[test]

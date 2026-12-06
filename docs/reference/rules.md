@@ -42,6 +42,7 @@ stale-type = "error"
 | [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
 | [`nullable-not-in`](rules/nullable-not-in.md) | Query | warn | yes | NOT IN over a subquery column or list that can hold NULL |
 | [`cross-join`](rules/cross-join.md) | Query | warn | no | Table joined by no condition, a Cartesian product |
+| [`first-row-of-many`](rules/first-row-of-many.md) | Query | ignore | no | Call reads only the first row of a query that can return many |
 | [`unknown-table`](rules/unknown-table.md) | Names | error | yes | Table the schema does not define |
 | [`unknown-column`](rules/unknown-column.md) | Names | error | yes | Column the table does not have |
 | [`deprecated-column`](rules/deprecated-column.md) | Names | warn | no | Query reads a column scheduled for removal |
@@ -140,6 +141,17 @@ q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-ty
 
 Enable [`unused-ignore`](rules/unused-ignore.md) to report comments that suppress
 nothing, so accepted cases do not outlive their reason.
+
+To adopt sqlty on an existing codebase, `sqlty check --add-ignore` writes the comment for
+every diagnostic it reports, merged into a line's `# sqlty: ignore[...]` (and `-- sqlty:
+ignore[...]` in `.sql` files), so the next `sqlty check` passes and only new problems
+show up. A line that ends inside a string, such as the first line of a triple-quoted
+query, or with a `\` continuation, a line inside a SQL string or comment, and a line whose
+comment is a `# type:` comment take none, and their diagnostics stay reported. It edits
+schema and migration files too: a tool that checksums applied migrations (Flyway, for
+one) sees them change, so commit those edits with care or check the migrations apart.
+To leave the sources alone, record the diagnostics in a
+[baseline file](../recipes/ci.md#adopt-sqlty-with-a-baseline) instead.
 
 ## Rule groups
 

@@ -22,11 +22,11 @@ parameter types, nullability and call arguments, as a `go vet` analyzer.
 | | sqlvet 1.2 | [SQLTy for Go](recipes/go.md) (preview) |
 |---|---|---|
 | Runs as | Its own CLI | `go vet` analyzer, golangci-lint plugin |
-| Calls checked | `database/sql`, sqlx, gorm, gorp | pgx v5 |
+| Calls checked | `database/sql`, sqlx, gorm, gorp | pgx v5, `database/sql`, sqlx, scany |
 | Names, syntax | Yes | Yes, with did-you-mean |
 | Row and argument types | No (a TODO in its README) | Yes |
 | Schema | One DDL file | DDL files, directories, migrations |
-| Dialects | PostgreSQL syntax | PostgreSQL |
+| Dialects | PostgreSQL syntax | PostgreSQL, MySQL, SQLite |
 | Rules | About 5 | Over 80 |
 
 ## Where SQLTy is stronger
@@ -36,15 +36,15 @@ parameter types, nullability and call arguments, as a `go vet` analyzer.
 
 ## Where sqlvet is stronger
 
-- It checks `database/sql`, sqlx, gorm and gorp calls.
+- It checks gorm and gorp calls.
 
 ## Which should you choose?
 
-On pgx, choose SQLTy. On `database/sql`, sqlx or gorm, sqlvet works today.
+On pgx, `database/sql`, sqlx or scany, choose SQLTy. On gorm, sqlvet works today.
 
 ## What SQLTy is missing
 
-- `database/sql`, sqlx and gorm calls.
+- gorm and gorp calls.
 
 ## Common questions
 
