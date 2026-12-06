@@ -123,6 +123,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`format-command`](#format-command) | list of strings | none | `rewrite`, `check --fix` | Formatter run on each file `rewrite` or `check --fix` changes, with the path appended |
 | [`extend`](#extend) | string | none | `rewrite`, `strip`, `check`, magic codec | Another configuration file this one is applied on top of, relative to this file |
 | [`databases`](#databases) | table of tables | `{}` | `rewrite`, `check` | Named databases, each with its own `dialect`, `schema` and the files it applies to |
+| [`baseline`](#baseline) | path | none | `check` | Baseline file of accepted diagnostics, relative to this file: `check` reports only the others, `check --update-baseline` writes it |
 | [`exclude`](#exclude-and-extend-exclude) | list of globs | see [Default excludes](#exclude-and-extend-exclude) | `rewrite`, `strip`, `check` | Globs skipped while walking a directory; replaces the default list |
 | [`extend-exclude`](#exclude-and-extend-exclude) | list of globs | `[]` | `rewrite`, `strip`, `check` | Globs skipped in addition to `exclude` or the defaults |
 | [`respect-gitignore`](#respect-gitignore) | boolean | `true` | `rewrite`, `strip`, `check` | Skip the files `.gitignore` ignores while walking a directory |
@@ -727,6 +728,21 @@ fetch("SELECT n FROM events", tuple[str])
 
 A query that names its database, `--sql sqlty:db=default` say, keeps it. Completion and
 hover in a helper's query still read the file's database.
+
+## `baseline`
+
+A JSON file of the diagnostics the project accepts, relative to this file (not the
+schema `sqlty breaking --against` compares with):
+
+```toml
+[tool.sqlty]
+baseline = "sqlty-baseline.json"
+```
+
+`sqlty check` reports only the diagnostics the file does not hold, and
+`sqlty check --update-baseline` writes it; `--baseline PATH` overrides it. See
+[Adopt sqlty with a baseline](../recipes/ci.md#adopt-sqlty-with-a-baseline). The editor
+shows every diagnostic.
 
 ## `exclude` and `extend-exclude`
 

@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use sqlty_project::{Flags, Options, Shared, Workspace};
-use sqlty_python::project::{normalized, Discovery};
+use sqlty_python::project::Discovery;
 
 use crate::args::Common;
 use crate::host::{warn_all, Host};
@@ -112,20 +112,8 @@ pub(crate) fn open_workspace(
     match &common.python {
         Some(python) => host.use_environment(python, "--python")?,
         None => {
-            let mut chosen = None;
-            for path in &paths {
-                let found = flags.python(&normalized(&cwd.join(path)), &discovery)?;
-                match (&chosen, found) {
-                    (None, found) => chosen = Some(found),
-                    (Some(known), found) if *known == found => {}
-                    _ => {
-                        return Err("the paths name different Python environments \
-                                    (python); check them separately or pass --python"
-                            .to_string())
-                    }
-                }
-            }
-            if let Some(python) = chosen.flatten() {
+            let directories: Vec<PathBuf> = paths.iter().map(|path| cwd.join(path)).collect();
+            if let Some(python) = flags.common_path("python", &directories, &discovery)? {
                 let chosen_by = match flags.overrides.contains_key("python") {
                     true => "--config",
                     false => "python",

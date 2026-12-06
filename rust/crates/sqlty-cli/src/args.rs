@@ -124,6 +124,14 @@ pub struct CheckArgs {
     /// backslash takes none and stays reported
     #[arg(long, conflicts_with_all = ["fix", "show_files", "show_settings"])]
     pub add_ignore: bool,
+    /// Report only the diagnostics this baseline file does not hold
+    ///
+    /// Relative to the current directory. Default: [tool.sqlty] baseline
+    #[arg(long, value_name = "PATH")]
+    pub baseline: Option<PathBuf>,
+    /// Write every diagnostic to the baseline file, replacing it, then check against it
+    #[arg(long, conflicts_with_all = ["fix", "add_ignore", "show_files", "show_settings"])]
+    pub update_baseline: bool,
     /// Exit 0 even when an error-severity diagnostic is reported
     #[arg(long)]
     pub exit_zero: bool,

@@ -4,6 +4,7 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
 mod args;
+mod baseline;
 mod breaking;
 mod color;
 mod complete;
@@ -32,6 +33,7 @@ use sqlty_python::report;
 use sqlty_python::rules::{Rule, Severity};
 
 use crate::args::{Change, CheckArgs, Common, OutputFormat};
+use crate::baseline::Baseline;
 use crate::color::Palette;
 use crate::host::{report_unreadable, warn_all, DOCS_URL};
 use crate::open::{open_workspace, pure};
@@ -785,6 +787,22 @@ fn add_ignores(
     Ok(())
 }
 
+fn baseline(workspace: &Workspace, args: &CheckArgs) -> Result<Option<Baseline>, String> {
+    let path = match &args.baseline {
+        Some(path) => Some(path.clone()),
+        None => workspace.configured_path("baseline")?,
+    };
+    match (path, args.update_baseline) {
+        (Some(path), update) => Ok(Some(Baseline { path, update })),
+        (None, true) => Err(
+            "--update-baseline needs a baseline file: pass --baseline PATH or \
+                             set baseline in [tool.sqlty]"
+                .to_string(),
+        ),
+        (None, false) => Ok(None),
+    }
+}
+
 fn reject_conflicting_exit_flags(args: &CheckArgs) -> Result<(), String> {
     if args.error_on_warning && (args.exit_zero || args.exit_zero_on_warning) {
         let other = if args.exit_zero {
@@ -890,20 +908,29 @@ fn print_reports(
     workspace: &mut Workspace,
     args: &CheckArgs,
     (quiet, palette): (bool, Palette),
-    reports: &[Report],
+    (reports, baselined): (&[Report], Option<&[bool]>),
 ) -> Result<(usize, usize, Vec<JsonDiagnostic>), String> {
     let (mut errors, mut warnings) = (0, 0);
     let mut shown = Vec::new();
     let mut lines = std::collections::HashMap::new();
-    for (path, diag, text) in reports {
-        errors += usize::from(diag.severity == Severity::Error);
-        warnings += usize::from(diag.severity == Severity::Warn);
+    for (at, (path, diag, text)) in reports.iter().enumerate() {
+        let known = baselined.map(|baselined| baselined[at]);
+        let keep = matches!(args.output_format, OutputFormat::Json | OutputFormat::Sarif);
+        if known == Some(true) && !keep {
+            continue;
+        }
+        if known != Some(true) {
+            errors += usize::from(diag.severity == Severity::Error);
+            warnings += usize::from(diag.severity == Severity::Warn);
+        }
         match args.output_format {
             OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
                 let lines = lines
                     .entry(text.as_ptr())
                     .or_insert_with(|| Lines::new(text));
-                shown.push(json_diagnostic(path, diag, lines));
+                let mut row = json_diagnostic(path, diag, lines);
+                row.baselined = known;
+                shown.push(row);
             }
             OutputFormat::Github => host.out(&format!("{}\n", github_annotation(path, diag))),
             format if format.for_reader() && !quiet => {
@@ -1025,12 +1052,28 @@ fn check(
         push_reports(&mut reports, &path, found, &text);
     }
     warn_all(host, &workspace);
+    let baselined = match baseline(&workspace, args)? {
+        Some(baseline) => {
+            let baselined = baseline.apply(host, &reports)?;
+            if baseline.update && !common.quiet {
+                let written = baselined.iter().filter(|known| **known).count();
+                let shown = baseline.shown(host);
+                let summary = format!("Wrote {written} diagnostic(s) to {shown}\n");
+                match text_output {
+                    true => host.out(&summary),
+                    false => host.err(&summary),
+                }
+            }
+            Some(baselined)
+        }
+        None => None,
+    };
     let (errors, warnings, shown) = print_reports(
         host,
         &mut workspace,
         args,
         (common.quiet, palette),
-        &reports,
+        (&reports, baselined.as_deref()),
     )?;
     for line in types {
         host.out(&format!("{line}\n"));

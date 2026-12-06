@@ -193,6 +193,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "Named databases, each with its own `dialect`, `schema` and the files it applies to",
     ),
+    "baseline": KeyDoc(
+        "path",
+        "none",
+        "`check`",
+        "Baseline file of accepted diagnostics, relative to this file: `check` reports only the others, `check --update-baseline` writes it",
+    ),
     "exclude": KeyDoc(
         "list of globs",
         "see [Default excludes](#exclude-and-extend-exclude)",

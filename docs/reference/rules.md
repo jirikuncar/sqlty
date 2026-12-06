@@ -149,6 +149,8 @@ query, or with a `\` continuation, a line inside a SQL string or comment, and a 
 comment is a `# type:` comment take none, and their diagnostics stay reported. It edits
 schema and migration files too: a tool that checksums applied migrations (Flyway, for
 one) sees them change, so commit those edits with care or check the migrations apart.
+To leave the sources alone, record the diagnostics in a
+[baseline file](../recipes/ci.md#adopt-sqlty-with-a-baseline) instead.
 
 ## Rule groups
 

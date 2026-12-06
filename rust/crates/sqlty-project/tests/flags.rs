@@ -142,11 +142,46 @@ fn reads_the_python_key_against_the_file_or_the_current_directory() {
         let assignments: Vec<String> = assignments.iter().map(ToString::to_string).collect();
         let flags =
             Flags::new(&root, None, false, &assignments, Vec::new(), &files).expect("flags");
-        flags.python(&root.join("app"), &discovery).expect("loads")
+        flags
+            .path("python", &root.join("app"), &discovery)
+            .expect("loads")
     };
     assert_eq!(python(&[]), Some(root.join("app/.venv")));
     assert_eq!(python(&["python = \"env\""]), Some(root.join("env")));
     let flags = Flags::new(&root, None, true, &[], Vec::new(), &files).expect("flags");
-    assert_eq!(flags.python(&root.join("app"), &discovery), Ok(None));
+    assert_eq!(
+        flags.path("python", &root.join("app"), &discovery),
+        Ok(None)
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_path_key_is_common_to_the_directories_or_an_error() {
+    let root = std::env::temp_dir().join(format!("sqlty-flags-common-{}", std::process::id()));
+    for (directory, baseline) in [("a", "b.json"), ("b", "b.json"), ("c", "c.json")] {
+        std::fs::create_dir_all(root.join(directory)).expect("creates");
+        std::fs::write(
+            root.join(directory).join("sqlty.toml"),
+            format!("baseline = \"../{baseline}\"\n"),
+        )
+        .expect("writes");
+    }
+    let files = Shared(Arc::new(Disk));
+    let discovery = Discovery::new(Box::new(Disk), &root);
+    let flags = Flags::new(&root, None, false, &[], Vec::new(), &files).expect("flags");
+    let common = |directories: &[&str]| {
+        let directories: Vec<_> = directories.iter().map(|path| root.join(path)).collect();
+        flags.common_path("baseline", &directories, &discovery)
+    };
+    assert_eq!(common(&["a", "b"]), Ok(Some(root.join("b.json"))));
+    assert_eq!(
+        common(&["a", "c"]),
+        Err(
+            "the paths configure different baseline values; check them separately or pass \
+             --baseline"
+                .to_string()
+        )
+    );
     std::fs::remove_dir_all(&root).expect("removes");
 }
