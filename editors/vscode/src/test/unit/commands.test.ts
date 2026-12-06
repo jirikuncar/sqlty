@@ -96,7 +96,7 @@ test("a source action applies the edit the server offers", async () => {
   disposable.dispose();
 });
 
-test("a source action asks again when its request is cancelled, and fails on other errors", async () => {
+test("a source action asks again when its request is cancelled, up to three times", async () => {
   const disposable = registerCommands(host());
   editor("x");
   const edit = { changes: 1 };
@@ -112,6 +112,9 @@ test("a source action asks again when its request is cancelled, and fails on oth
   assert.deepEqual(calls.at(-1), ["workspace.applyEdit", edit]);
   answers.push(new Error("broken"));
   await assert.rejects(commands.executeCommand("sqlty.rewrite"), /broken/);
+  answers.push(canceled(), canceled(), canceled(), "unasked");
+  await assert.rejects(commands.executeCommand("sqlty.rewrite"), /Canceled/);
+  assert.deepEqual(answers, ["unasked"]);
   provider.dispose();
   disposable.dispose();
 });

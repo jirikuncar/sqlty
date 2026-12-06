@@ -56,6 +56,7 @@ async function sourceAction(host: Host, kind: string): Promise<void> {
 async function wholeFileActions(
   document: vscode.TextDocument,
   kind: string,
+  attempts = 3,
 ): Promise<vscode.CodeAction[]> {
   const whole = new vscode.Range(0, 0, document.lineCount, 0);
   try {
@@ -66,8 +67,8 @@ async function wholeFileActions(
       kind,
     );
   } catch (error) {
-    if (error instanceof Error && error.name === "Canceled") {
-      return wholeFileActions(document, kind);
+    if (attempts > 1 && error instanceof Error && error.name === "Canceled") {
+      return wholeFileActions(document, kind, attempts - 1);
     }
     throw error;
   }
