@@ -1481,3 +1481,22 @@ fn watched_is_the_checked_paths_and_the_directories_of_their_schemas() {
     assert!(!workspace.excluded(Path::new("/repo/app/q.py")));
     assert_eq!(workspace.watched(), [PathBuf::from("/repo")]);
 }
+
+#[test]
+fn reread_updates_known_modules_and_leaves_new_ones_to_changed() {
+    let root = disk_project(
+        "reread",
+        &[("pyproject.toml", "[tool.sqlty]\n"), ("q.py", "x = 1\n")],
+    );
+    let mut workspace = open_disk(&root);
+    let q = root.join("q.py");
+    assert_eq!(workspace.reread(std::slice::from_ref(&q)), Some(false));
+    fs::write(&q, "x = 2\n").expect("writes");
+    assert_eq!(workspace.reread(std::slice::from_ref(&q)), Some(true));
+    assert_eq!(workspace.text(&q), Some("x = 2\n"));
+    let new = root.join("new.py");
+    fs::write(&new, "y = 1\n").expect("writes");
+    assert_eq!(workspace.reread(&[new]), None);
+    fs::write(&q, [0xff]).expect("writes");
+    assert_eq!(workspace.reread(&[q]), None);
+}

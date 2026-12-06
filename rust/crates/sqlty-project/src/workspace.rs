@@ -271,14 +271,15 @@ impl Workspace {
         self.schemas.warnings()
     }
 
-    /// Replace the text of the module at `path`, as an editor's buffer does.
-    pub fn update(&mut self, path: &Path, text: &str) {
+    /// Replace the text of the module at `path`, as an editor's buffer does; whether it
+    /// changed.
+    pub fn update(&mut self, path: &Path, text: &str) -> bool {
         if self
             .modules
             .get(path)
             .is_some_and(|module| *module.text == *text)
         {
-            return;
+            return false;
         }
         let module = self.module(path, Arc::from(text), true);
         let version = self.version_at(&module.resolved);
@@ -307,6 +308,25 @@ impl Workspace {
         if self.modules.insert(path.to_path_buf(), module).is_none() {
             self.order.push(path.to_path_buf());
         }
+        true
+    }
+
+    /// Read again the modules at `paths` that the workspace checks; `None` when one is
+    /// new, gone or not UTF-8, which [`Workspace::changed`] reads instead.
+    pub fn reread(&mut self, paths: &[PathBuf]) -> Option<bool> {
+        let mut texts = Vec::with_capacity(paths.len());
+        for path in paths {
+            let known = self
+                .order
+                .iter()
+                .find(|known| self.absolute(known) == *path)?;
+            texts.push((known.clone(), self.decoded(path).ok()?));
+        }
+        let mut changed = false;
+        for (path, text) in texts {
+            changed |= self.update(&path, &text);
+        }
+        Some(changed)
     }
 
     /// The directories a file watcher watches for `check --watch`: the checked paths, the

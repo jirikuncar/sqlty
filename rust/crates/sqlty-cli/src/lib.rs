@@ -1023,7 +1023,12 @@ fn check(
         let read = |workspace: &mut Workspace| -> Result<bool, String> {
             let schemas = workspace.read_files();
             let baseline = baseline(workspace, args)?.map(|known| known.path);
-            Ok(workspace.changed()?
+            let python = changed.iter().all(|path| is_python(path));
+            let modules = match python.then(|| workspace.reread(&changed)).flatten() {
+                Some(changed) => changed,
+                None => workspace.changed()?,
+            };
+            Ok(modules
                 || changed.iter().any(|path| {
                     schemas.contains(path)
                         || baseline.as_ref().is_some_and(|known| path.ends_with(known))
@@ -1054,6 +1059,10 @@ fn configures(path: &Path) -> bool {
         .and_then(|name| name.to_str())
         .unwrap_or_default();
     sqlty_config::CONFIG_FILES.contains(&name) || matches!(name, ".gitignore" | ".ignore")
+}
+
+fn is_python(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "py")
 }
 
 fn is_sql(path: &Path) -> bool {

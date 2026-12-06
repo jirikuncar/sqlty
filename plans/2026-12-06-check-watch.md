@@ -1,6 +1,6 @@
 # `sqlty check --watch`
 
-> **Status:** Stage 1 in review; stages 2 and 3 to do.
+> **Status:** Stage 1 shipped ([#1948](https://github.com/jirikuncar/sqlty/pull/1948)); stage 2 in review; stage 3 to do.
 
 Issue [#1867](https://github.com/jirikuncar/sqlty/issues/1867). `check --watch` keeps
 running after the first check and checks again when a watched file changes.
