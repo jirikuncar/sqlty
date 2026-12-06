@@ -564,6 +564,49 @@ def find(pk: int, typed: CursorWrapper) -> None:
     User.objects.raw("--sql\nSELECT id, name FROM users WHERE id = %s", [pk, 2])
 ```
 
+### A module that only imports its models
+
+```python
+from app.models import User
+
+
+def find(pk: int) -> None:
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    User.objects.raw("SELECT id FROM users WHERE id = %s", [pk, 2])
+```
+
+### A local name shadows `django.db.connection`
+
+```python
+import sqlite3
+
+from django.db import connection
+
+
+def find(connection: sqlite3.Connection) -> None:
+    cursor = connection.cursor()
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    cursor.execute("SELECT id FROM users WHERE id = ?", (1, 2))
+```
+
+### Django on SQLite also reads `?`
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+from django.db import connection
+
+
+def find(pk: int) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT id FROM users WHERE id = ?", [pk])
+        # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+        cursor.execute("SELECT id FROM users WHERE id = ? AND age = %s", [pk])
+```
+
 ## The `sqlty.drivers.psycopg` helpers
 
 `execute` and `scalar` are checked like the connection methods, so a query's

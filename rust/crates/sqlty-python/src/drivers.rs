@@ -1,6 +1,7 @@
 //! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a
 //! receiver the file shows is a psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or
-//! cursor, `execute(text(query), params)` of SQLAlchemy, and the `sqlty.drivers.psycopg`,
+//! cursor, a Django cursor and `Model.objects.raw(query, params)`,
+//! `execute(text(query), params)` of SQLAlchemy, and the `sqlty.drivers.psycopg`,
 //! `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` helpers.
 
 use std::collections::{HashMap, HashSet};
@@ -99,7 +100,7 @@ pub struct DriverCall {
     pub query: String,
     /// The arguments for the placeholders, empty when none are passed, `None` when not spelled out.
     pub params: Option<Vec<Param>>,
-    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg`, `rustmy` or `sqlalchemy`.
+    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg`, `rustmy`, `sqlalchemy` or `django`.
     pub driver: &'static str,
     /// The type of a single value passed where the driver takes a sequence or mapping.
     pub single: Option<String>,
@@ -146,6 +147,7 @@ pub fn may_hold(text: &str) -> bool {
         && ["execute", "fetch", "scalar", "raw"]
             .iter()
             .any(|method| text.contains(method))
+        || text.contains(".objects.raw(")
 }
 
 fn is_raw(attr: &ruff_python_ast::ExprAttribute) -> bool {
@@ -677,20 +679,20 @@ impl<'a> Finder<'a, '_> {
         }
         match call.func.as_ref() {
             Expr::Attribute(attr) if matches!(attr.attr.as_str(), "cursor" | "acquire") => {
+                if let Expr::Name(base) = attr.value.as_ref() {
+                    if let Some(driver) = self.driver(base.id.as_str(), chain) {
+                        return Some(driver);
+                    }
+                }
                 let base = match attr.value.as_ref() {
                     Expr::Subscript(sub) => &sub.value,
                     base => base,
                 };
-                if matches!(
+                matches!(
                     self.types.qualified(base).as_deref(),
                     Some("django.db.connection" | "django.db.connections")
-                ) {
-                    return Some("django");
-                }
-                match attr.value.as_ref() {
-                    Expr::Name(base) => self.driver(base.id.as_str(), chain),
-                    _ => None,
-                }
+                )
+                .then_some("django")
             }
             _ => None,
         }

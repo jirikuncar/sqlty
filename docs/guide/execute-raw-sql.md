@@ -285,7 +285,7 @@ def name_of(user_id: int) -> list[tuple[str]]:
 ```
 
 A cursor of `connection` or `connections[...]` has its parameters checked like a psycopg
-one, and so does `Model.objects.raw(query, params)`. `rewrite` leaves a query passed
+one, and so does `Model.objects.raw(query, params)`; on SQLite, Django also reads `?`. `rewrite` leaves a query passed
 straight to `raw()` unwrapped: `raw()` yields model instances, not the tuples `SQL[T]`
 would promise.
 
