@@ -183,23 +183,101 @@ impl<'a, 's> SourceTypes<'a, 's> {
         self.classes.borrow_mut().insert(name, found.clone());
         found
     }
+
+    fn str_enum(&self, class: &str, stack: &[Scope]) -> Option<Vec<(&'s str, String)>> {
+        let source = self.source?;
+        if class.contains('.') || self.binds(stack, class) || source.rebound(class) {
+            return None;
+        }
+        let node = source.body().iter().find_map(|stmt| match stmt {
+            ast::Stmt::ClassDef(node) if node.name.as_str() == class => Some(node),
+            _ => None,
+        })?;
+        str_enum_members(node, self.imported)
+    }
+
+    fn enum_texts(&self, expr: &Expr, stack: &[Scope]) -> Option<Vec<String>> {
+        match expr {
+            Expr::Name(name) => {
+                let (scopes, kind, _) = self.variable(stack, name.id.as_str())?;
+                let members = self.str_enum(&kind?, scopes)?;
+                Some(members.into_iter().map(|(_, value)| value).collect())
+            }
+            Expr::Attribute(attr) => {
+                let Expr::Name(class) = attr.value.as_ref() else {
+                    return None;
+                };
+                let members = self.str_enum(class.id.as_str(), stack)?;
+                let (_, value) = members
+                    .into_iter()
+                    .find(|(member, _)| *member == attr.attr.as_str())?;
+                Some(vec![value])
+            }
+            _ => None,
+        }
+    }
+}
+
+fn str_enum_members<'s>(
+    node: &'s ast::StmtClassDef,
+    imported: &Table,
+) -> Option<Vec<(&'s str, String)>> {
+    let bases: Vec<String> = node
+        .bases()
+        .iter()
+        .map(|base| {
+            let name = dotted(base).unwrap_or_default();
+            qualified(Some(name.clone()), imported).unwrap_or(name)
+        })
+        .collect();
+    let has = |name: &str| bases.iter().any(|base| base == name);
+    if !(has("enum.StrEnum") || (has("str") && has("enum.Enum"))) {
+        return None;
+    }
+    let mut members = Vec::new();
+    for stmt in &node.body {
+        let (target, value) = match stmt {
+            ast::Stmt::Assign(assign) if assign.targets.len() == 1 => {
+                (&assign.targets[0], assign.value.as_ref())
+            }
+            ast::Stmt::Expr(_) | ast::Stmt::Pass(_) | ast::Stmt::FunctionDef(_) => continue,
+            _ => return None,
+        };
+        match (target, value) {
+            (Expr::Name(name), _) if name.id.starts_with('_') => {}
+            (Expr::Name(name), Expr::StringLiteral(value)) => {
+                members.push((name.id.as_str(), value.value.to_str().to_string()));
+            }
+            _ => return None,
+        }
+    }
+    (!members.is_empty()).then_some(members)
 }
 
 impl ArgTypes for SourceTypes<'_, '_> {
-    fn arg_text(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
+    fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String> {
+        if let Some(texts) = self.enum_texts(expr, stack) {
+            return texts;
+        }
         let name = match expr {
-            Expr::StringLiteral(text) => return Some(text.value.to_str().to_string()),
+            Expr::StringLiteral(text) => return vec![text.value.to_str().to_string()],
             Expr::Name(name) => name.id.as_str(),
-            _ => return None,
+            _ => return Vec::new(),
         };
-        let (scopes, _, _) = self.variable(stack, name)?;
+        let Some((scopes, _, _)) = self.variable(stack, name) else {
+            return Vec::new();
+        };
         let scope = scopes.last().copied().unwrap_or(0);
-        let text = self.scan.texts.get(&(scope, name))?;
-        self.bound_once(scope, name)
-            .then(|| text.value.to_str().to_string())
+        match self.scan.texts.get(&(scope, name)) {
+            Some(text) if self.bound_once(scope, name) => vec![text.value.to_str().to_string()],
+            _ => Vec::new(),
+        }
     }
 
     fn arg_type(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
+        if self.enum_texts(expr, stack).is_some() {
+            return Some("str".to_string());
+        }
         let name = match expr {
             Expr::NoneLiteral(_) => "None",
             Expr::List(ast::ExprList { elts: items, .. })
