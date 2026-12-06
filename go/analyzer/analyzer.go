@@ -88,6 +88,7 @@ type scope struct {
 	exposed  map[*types.TypeName]bool
 	prepared map[*types.Var]types.Type
 	queries  map[types.Object]string
+	remapped func() bool
 }
 
 type decl struct {
@@ -100,6 +101,7 @@ func run(outer *analysis.Pass) (any, error) {
 	pass := *outer
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }
 	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}, prepared: map[*types.Var]types.Type{}, queries: map[types.Object]string{}}
+	s.remapped = sync.OnceValue(func() bool { return remaps(&pass) })
 	s.collectPrepared()
 	inspect(s)
 	for _, d := range found {
@@ -431,7 +433,7 @@ var (
 	snakeRest  = regexp.MustCompile("([a-z0-9])([A-Z])")
 	sqlxNaming = &naming{"sqlx", strings.ToLower, func(t types.Type) bool {
 		st, _ := t.Underlying().(*types.Struct)
-		return scanner(t) || !slices.ContainsFunc(slices.Collect(st.Fields()), (*types.Var).Exported)
+		return scanner(t) || !slices.ContainsFunc(slices.Collect(st.Fields()), func(f *types.Var) bool { return f.Exported() || f.Embedded() })
 	}}
 	scany = &naming{"scany", func(name string) string {
 		return strings.ToLower(snakeRest.ReplaceAllString(snakeFirst.ReplaceAllString(name, "${1}_${2}"), "${1}_${2}"))
@@ -506,7 +508,7 @@ func checkDest(pass *analysis.Pass, at ast.Expr, q *engine.Query, r, dest types.
 			return
 		}
 		row = slice.Elem()
-		if elem, ok := row.(*types.Pointer); ok {
+		if elem, ok := row.(*types.Pointer); ok && (by == sqlxNaming || isStruct(elem.Elem()) && !scanner(elem.Elem())) {
 			row = elem.Elem()
 		}
 	}
@@ -667,16 +669,32 @@ func takesQuery(fn *types.Func) bool {
 	return false
 }
 
-func scansInto(fn *types.Func) *naming {
+func isStruct(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Struct)
+	return ok
+}
+
+func (s *scope) scansInto(fn *types.Func) *naming {
 	switch fn.Pkg().Path() {
 	case sqlxPath:
-		if name := strings.TrimSuffix(fn.Name(), "Context"); name == "Get" || name == "Select" {
+		if name := strings.TrimSuffix(fn.Name(), "Context"); (name == "Get" || name == "Select") && !s.remapped() {
 			return sqlxNaming
 		}
 	case pgxscanPath, sqlscanPath:
-		return scany
+		if fn.Signature().Recv() == nil {
+			return scany
+		}
 	}
 	return nil
+}
+
+func remaps(pass *analysis.Pass) bool {
+	for _, obj := range pass.TypesInfo.Uses {
+		if obj.Pkg() != nil && obj.Pkg().Path() == sqlxPath && slices.Contains([]string{"Unsafe", "MapperFunc", "NameMapper", "Mapper"}, obj.Name()) {
+			return true
+		}
+	}
+	return false
 }
 
 func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
@@ -709,7 +727,7 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		if !named {
 			checkArgs(pass, call, p, call.Args[i+1:])
 		}
-		by := scansInto(fn)
+		by := s.scansInto(fn)
 		if !named && by == nil {
 			return
 		}
@@ -733,9 +751,9 @@ func checkCall(s *scope, call *ast.CallExpr) {
 func placeholders(pass *analysis.Pass, call *ast.CallExpr, q *engine.Query, named bool) bool {
 	byName := slices.ContainsFunc(q.Params, func(qp engine.Param) bool { return qp.Name != nil })
 	switch {
-	case named && len(q.Params) > 0 && !byName:
+	case named && slices.ContainsFunc(q.Params, func(qp engine.Param) bool { return qp.Name == nil }):
 		report(pass, call.Pos(), "param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters")
-	case !named && byName:
+	case !named && byName && q.Dialect != "sqlite":
 		report(pass, call.Pos(), "param-count-mismatch", "the query has :name placeholders, which only sqlx's Named functions bind")
 	default:
 		return true

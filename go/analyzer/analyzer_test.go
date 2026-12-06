@@ -20,7 +20,7 @@ func withoutFacts() *analysis.Analyzer {
 }
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany")
+	analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed")
 }
 
 func TestQueriesOfOtherPackages(t *testing.T) {

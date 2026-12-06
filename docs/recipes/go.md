@@ -163,7 +163,9 @@ _, err = db.NamedExec(string(Rename), map[string]any{"name": nil, "id": 1})
 ```
 
 A map built at run time is not checked, nor are prepared statements (`Preparex`,
-`PrepareNamed`), `sqlx.In` or a custom `NameMapper`.
+`PrepareNamed`) or `sqlx.In`. Destinations are not checked through a scany `API` of your own,
+nor in a package that names sqlx's `Unsafe`, `Mapper`, `MapperFunc` or `NameMapper`; a
+mapper set in another package is not seen.
 
 ## MySQL and SQLite
 

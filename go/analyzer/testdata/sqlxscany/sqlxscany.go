@@ -100,6 +100,11 @@ func Sqlx(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
 	_ = db.Get(&shadowed, string(GetUser), 1)
 	var nested Nested
 	_ = db.Get(&nested, string(GetUser), 1)
+	var wrapped Wrapped
+	_ = db.Get(&wrapped, string(GetUser), 1)
+	_, _ = db.NamedExec(string(Mixed), Renamed{}) // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
+	var names []*string
+	_ = db.Select(&names, string(Names)) // want "column `name` can be NULL, but string is string"
 	_ = db.Get(&u, sqlx.Rebind(sqlx.DOLLAR, "SELECT 1"))
 	_ = db.Get(&short, string(sqlty.SQL[Short, sqlty.NoParams](`SELECT email FROM users`)))                     // want "column `email` has no field in sqlxscany\\.Short$" "Short\\.ID matches no column" "column `email` has no field in sqlxscany\\.Short, as sqlx"
 	_, _ = db.NamedExec(string(sqlty.SQL[sqlty.NoRows, func()](`DELETE FROM users WHERE id = :id`)), Renamed{}) // want "query takes 1 parameters, but P func\\(\\) has 0"
@@ -116,11 +121,30 @@ func Scany(ctx context.Context, pool *pgxpool.Pool, db *sql.DB) {
 	var row map[string]any
 	_ = pgxscan.Get(ctx, pool, &row, string(GetUser), 1)
 	var at time.Time
+	var names []*string
+	_ = pgxscan.Select(ctx, pool, &names, string(Names))
+	var users []*User
+	_ = pgxscan.Select(ctx, pool, &users, string(GetUser), 1)
+	api, _ := pgxscan.NewAPI(nil)
+	var short Short
+	_ = api.Get(ctx, pool, &short, string(GetUser), 1)
 	_ = pgxscan.Get(ctx, pool, &at, string(Now)) // want "column `now` has no field in time\\.Time, as scany names fields"
 	_ = sqlscan.Select(ctx, db, &shorts, string(Everything))
 }
 
 var Spent = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`UPDATE users SET name = :name WHERE id = :id AND email <> 'a'::text`)
+
+var Mixed = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`UPDATE users SET name = :name WHERE id = $2`)
+
+var Names = sqlty.SQL[*string, sqlty.NoParams](`SELECT name FROM users`)
+
+type base struct {
+	ID        int64
+	Email     string
+	CreatedAt string `db:"created_at"`
+}
+
+type Wrapped struct{ base }
 
 var Now = sqlty.SQL[time.Time, sqlty.NoParams](`SELECT now()`)
 
