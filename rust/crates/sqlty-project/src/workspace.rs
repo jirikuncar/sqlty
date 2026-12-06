@@ -460,13 +460,14 @@ impl Workspace {
                             .iter()
                             .any(|file| self.files.canonical(file) == resolved);
                     if owned {
-                        path = base.strip_prefix(&self.flags.cwd).map_or_else(
-                            |_| base.clone(),
-                            |relative| match relative.as_os_str().is_empty() {
-                                true => PathBuf::from("."),
-                                false => relative.to_path_buf(),
-                            },
-                        );
+                        path =
+                            base.strip_prefix(&self.flags.cwd)
+                                .map_or(base.clone(), |relative| {
+                                    match relative.as_os_str().is_empty() {
+                                        true => PathBuf::from("."),
+                                        false => relative.to_path_buf(),
+                                    }
+                                });
                     }
                 }
             }
