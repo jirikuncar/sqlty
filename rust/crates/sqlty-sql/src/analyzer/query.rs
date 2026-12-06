@@ -21,6 +21,7 @@ use super::expr::is_field_star;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
+use super::misplaced_calls::window_definitions;
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
@@ -232,6 +233,9 @@ impl<'a> Analyzer<'a> {
                     self.check_clause_names(select, &keys)?;
                     self.check_distinct_on(select, &keys);
                 }
+                if let (SetExpr::Select(select), true) = (body, self.diag.enabled()) {
+                    self.check_windows(select, &keys);
+                }
                 let columns = self.set_columns(body)?;
                 if let Some(columns) = &columns {
                     self.check_positions("ORDER BY", keys, columns);
@@ -269,6 +273,7 @@ impl<'a> Analyzer<'a> {
         {
             analyzer.check_references_besides(key, &scope, self.aliases_in_keys(&aliases));
         }
+        analyzer.check_order_grouping(select, keys, &scope);
         Ok(())
     }
 
@@ -329,7 +334,19 @@ impl<'a> Analyzer<'a> {
             if let (Some(having), SqlDialect::Postgres) = (&select.having, self.dialect) {
                 analyzer.check_references(having, &scope);
             }
+            if self.dialect == SqlDialect::Postgres {
+                for spec in window_definitions(select).filter_map(|(spec, _)| spec) {
+                    for expr in spec
+                        .partition_by
+                        .iter()
+                        .chain(spec.order_by.iter().map(|key| &key.expr))
+                    {
+                        analyzer.check_references(expr, &scope);
+                    }
+                }
+            }
             analyzer.check_grouping(select, &scope);
+            analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_cross_join(select, &scope);
             analyzer.check_comparisons(select, &scope);
@@ -968,7 +985,7 @@ fn aliases(select: &Select) -> Vec<&str> {
         .collect()
 }
 
-fn names_result_column(key: &Expr, select: &Select) -> bool {
+pub(super) fn names_result_column(key: &Expr, select: &Select) -> bool {
     match key {
         Expr::Value(value) => matches!(value.value, Value::Number(..)),
         Expr::Identifier(ident) => select.projection.iter().any(|item| match item {

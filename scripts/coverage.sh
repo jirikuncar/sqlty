@@ -66,14 +66,25 @@ python_package() {
   )
 }
 
+workspace=(--workspace --exclude sqlty-ext)
+
 crate() {
-  local package
+  local package select
   package=$(sed -n 's/^name = "\(.*\)"/\1/p;T;q' "rust/crates/$1/Cargo.toml")
-  (cd rust && cargo llvm-cov clean --profraw-only && cargo llvm-cov $runner --no-report -p "$package" "${build_only[@]}")
+  select=(-p "$package" "${build_only[@]}")
+  if [[ $runner == nextest ]]; then
+    [[ -z ${COVERAGE_BUILD_ONLY:-} ]] || return 0
+    select=("${workspace[@]}" -E "package($package)")
+  fi
+  (cd rust && cargo llvm-cov clean --profraw-only && cargo llvm-cov $runner --no-report "${select[@]}")
   [[ -z ${COVERAGE_BUILD_ONLY:-} ]] || return 0
   report "$1"
   gate "$1"
 }
+
+if [[ -n ${COVERAGE_BUILD_ONLY:-} && $runner == nextest ]]; then
+  (cd rust && cargo llvm-cov nextest --no-report "${workspace[@]}" "${build_only[@]}")
+fi
 
 for package; do
   running=$package start=$SECONDS

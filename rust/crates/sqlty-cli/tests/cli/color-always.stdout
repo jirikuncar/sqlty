@@ -1,0 +1,5 @@
+[1mapp/queries.py:5:[0m [1m[31m[unknown-column][0m column `nope` does not exist in `users`
+[1mapp/queries.py:7:[0m [1m[31m[narrow-type][0m SQL[tuple[str]] should be SQL[tuple[int | None]]
+[1mapp/queries.py:9:[0m [1m[33m[stale-rewrite][0m Source has --sql strings that aren't wrapped in SQL[T]
+[1mapp/queries.py:11:[0m [1m[33m[fstring-skipped][0m f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
+[1m[31mFound 2 error(s), 2 warning(s)[0m

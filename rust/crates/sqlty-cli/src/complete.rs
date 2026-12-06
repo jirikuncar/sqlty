@@ -45,7 +45,7 @@ pub fn location(value: &str) -> Result<Location, String> {
 }
 
 /// Print what completes at `location`, read with the settings `check` gives its file and
-/// the helpers of `common.paths` (default: the file's directory).
+/// the helpers of `common.paths` (default: `--project`, else the file's directory).
 pub fn run(
     host: &mut dyn Host,
     location: &Location,
@@ -63,9 +63,10 @@ pub fn run(
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty());
+        let default = common.project.as_deref().or(parent);
         common
             .paths
-            .push(parent.unwrap_or(Path::new(".")).to_path_buf());
+            .push(default.unwrap_or(Path::new(".")).to_path_buf());
     }
     common.paths.insert(0, path.clone());
     let mut workspace = open_workspace(host, &common, severities, None, true)?;

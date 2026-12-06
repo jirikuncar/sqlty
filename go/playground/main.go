@@ -101,13 +101,15 @@ func check(source string) map[string]any {
 	pkg, _ := config.Check(file.Name.Name, fset, []*ast.File{file}, info)
 	severities, _, _ := engine.Open("").Severities("")
 	pass := &analysis.Pass{
-		Analyzer:   analyzer.Analyzer,
-		Fset:       fset,
-		Files:      []*ast.File{file},
-		Pkg:        pkg,
-		TypesInfo:  info,
-		TypesSizes: types.SizesFor("gc", "amd64"),
-		ResultOf:   map[*analysis.Analyzer]any{},
+		Analyzer:         analyzer.Analyzer,
+		Fset:             fset,
+		Files:            []*ast.File{file},
+		Pkg:              pkg,
+		TypesInfo:        info,
+		TypesSizes:       types.SizesFor("gc", "amd64"),
+		ResultOf:         map[*analysis.Analyzer]any{},
+		ExportObjectFact: func(types.Object, analysis.Fact) {},
+		ImportObjectFact: func(types.Object, analysis.Fact) bool { return false },
 		Report: func(d analysis.Diagnostic) {
 			rule := d.Category
 			message := strings.TrimPrefix(d.Message, "["+rule+"] ")
@@ -168,7 +170,7 @@ func queries(fset *token.FileSet, pkg *types.Package, info *types.Info, file *as
 		if answer, err := engine.Open("").Query("", sql); err == nil && answer.Columns != nil {
 			q.Columns = answer.Columns
 			for _, c := range answer.Columns {
-				q.Types = append(q.Types, analyzer.GoType(c))
+				q.Types = append(q.Types, analyzer.GoType(answer.Dialect, c))
 			}
 		}
 		out = append(out, q)

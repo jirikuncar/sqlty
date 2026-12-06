@@ -1,0 +1,4 @@
+bin.name = "sqlty"
+args = ["check", "--output-format", "gitlab", "--ignore", "stale-rewrite", "app"]
+env.add.CI_PROJECT_DIR = "app"
+status.code = 1

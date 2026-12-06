@@ -16,13 +16,15 @@ use crate::host::Host;
 /// Run `sqlty` with the arguments of this process; the exit code.
 pub fn main() -> i32 {
     let args: Vec<OsString> = std::env::args_os().collect();
-    let executable = std::env::current_exe().and_then(std::fs::canonicalize);
+    let executable = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_default();
     let cwd = std::env::current_dir().unwrap_or_default();
-    let environment = Environment::find(&executable.unwrap_or_default(), &cwd, |name| {
-        std::env::var_os(name)
-    });
+    let environment = Environment::find(&executable, &cwd, |name| std::env::var_os(name));
     let mut host = Native {
-        environment: &environment,
+        executable,
+        environment,
+        chosen_by: "discovered",
     };
     let code = crate::run(args, &mut host);
     let _ = std::io::stdout().flush();
@@ -76,10 +78,36 @@ impl Environment {
         Self::read(scripts, true)
     }
 
+    /// The environment `--python PATH` or `python` names: an interpreter (`python*`), a
+    /// virtual environment or a `sys.prefix` directory. The interpreter is run for its
+    /// version only when `ask`, since a configuration may come from the checked code.
+    pub fn at(path: &Path, ask: bool) -> Result<Self, String> {
+        let named = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("python"));
+        if path.is_file() && named {
+            let scripts = path.parent().unwrap_or(Path::new("."));
+            return Ok(Self {
+                interpreter: path.to_path_buf(),
+                ..Self::read(scripts, ask)
+            });
+        }
+        let scripts = scripts_of(path);
+        let interpreter = INTERPRETERS.iter().any(|name| scripts.join(name).is_file());
+        match path.is_dir() && (path.join("pyvenv.cfg").is_file() || interpreter) {
+            true => Ok(Self::read(&scripts, ask)),
+            false => Err(
+                "not a Python environment; expected an interpreter, a virtual \
+                 environment or a sys.prefix directory"
+                    .to_string(),
+            ),
+        }
+    }
+
     fn read(scripts: &Path, ask: bool) -> Self {
         let prefix = scripts.parent().unwrap_or(scripts);
-        let interpreter = ["python", "python3", "python.exe"]
-            .into_iter()
+        let interpreter = INTERPRETERS
+            .iter()
             .map(|name| scripts.join(name))
             .find(|path| path.is_file())
             .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }));
@@ -118,6 +146,8 @@ fn scripts_of(prefix: &Path) -> PathBuf {
 const DIST_INFO: &str = concat!("sqlty-", env!("CARGO_PKG_VERSION"), ".dist-info");
 
 const DEFAULT_VERSION: Version = (3, 14);
+
+const INTERPRETERS: [&str; 3] = ["python", "python3", "python.exe"];
 
 fn site_packages(prefix: &Path) -> Option<PathBuf> {
     let libs: Vec<PathBuf> = std::fs::read_dir(prefix)
@@ -216,11 +246,13 @@ fn pth_paths(site: &Path) -> Vec<PathBuf> {
     found
 }
 
-struct Native<'a> {
-    environment: &'a Environment,
+struct Native {
+    executable: PathBuf,
+    environment: Environment,
+    chosen_by: &'static str,
 }
 
-impl Host for Native<'_> {
+impl Host for Native {
     fn out(&mut self, text: &str) {
         let _ = std::io::stdout().lock().write_all(text.as_bytes());
     }
@@ -274,6 +306,32 @@ impl Host for Native<'_> {
 
     fn extra_roots(&self) -> Vec<PathBuf> {
         self.environment.path.clone()
+    }
+
+    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String> {
+        let absolute = sqlty_python::project::normalized(&self.cwd().join(path));
+        self.environment = Environment::at(&absolute, chosen_by == "--python")
+            .map_err(|why| format!("{chosen_by} {}: {why}", path.display()))?;
+        self.chosen_by = chosen_by;
+        Ok(())
+    }
+
+    fn environment(&self) -> (PathBuf, &'static str) {
+        (self.environment.interpreter.clone(), self.chosen_by)
+    }
+
+    fn find_environment_from(&mut self, directory: &Path) {
+        let directory = sqlty_python::project::normalized(&self.cwd().join(directory));
+        self.environment =
+            Environment::find(&self.executable, &directory, |name| std::env::var_os(name));
+    }
+
+    fn distribution(&self) -> &'static str {
+        "native"
+    }
+
+    fn is_terminal(&self) -> bool {
+        std::io::IsTerminal::is_terminal(&std::io::stdout())
     }
 
     fn version(&self) -> String {

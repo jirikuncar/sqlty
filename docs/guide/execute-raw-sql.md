@@ -61,8 +61,8 @@ separately, in its own placeholder style:
 | psycopg2 | `%s`, `%(name)s` | a tuple, or a dict for `%(name)s` | no |
 | asyncpg | `$1`, `$2` | positional arguments after the query | yes |
 | rustmy | `%s`, `%(name)s` | a tuple, a dict for `%(name)s`, or a single value | yes |
-| SQLAlchemy `text()` | `:name` | a dict | no |
-| Django `connection.cursor()` | `%s` | a list or tuple | no |
+| SQLAlchemy `text()` | `:name` | a dict | yes |
+| Django `connection.cursor()`, `raw()` | `%s`, `%(name)s` | a list or tuple, or a dict for `%(name)s` | yes |
 
 A single value still goes in a sequence, `(user_id,)` and not `(user_id)`, except
 with rustmy, which binds it to the query's one placeholder.
@@ -244,7 +244,15 @@ by_email = SQL[User]("--sql\nSELECT id, name FROM users WHERE mail = :email")
 
 def find(conn: Connection, name: str) -> list[User]:
     return [User(*row) for row in conn.execute(text(by_name), {"name": name})]
+
+
+def find_typo(conn: Connection, name: str) -> list[User]:
+    # error: [extra-param] "call passes extra parameter 'nmae'"
+    # error: [param-count-mismatch] "call is missing parameter 'name'"
+    return [User(*row) for row in conn.execute(text(by_name), {"nmae": name})]
 ```
+
+The dict is checked when it is a literal, like a psycopg `%(name)s` dict.
 
 ORMs may convert some values before your code sees them, such as SQLite dates to
 `datetime.date`. [Drivers and ORMs](drivers-and-orms.md) lists those and what to
@@ -267,7 +275,19 @@ def names() -> list[tuple[str]]:
         # error: [unknown-table] "table `accounts` is not defined in the schema"
         cursor.execute("--sql\nSELECT name FROM accounts")
         return cursor.fetchall()
+
+
+def name_of(user_id: int) -> list[tuple[str]]:
+    with connection.cursor() as cursor:
+        # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+        cursor.execute(SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = %s"), [user_id, 2])
+        return cursor.fetchall()
 ```
+
+A cursor of `connection` or `connections[...]` has its parameters checked like a psycopg
+one, and so does `Model.objects.raw(query, params)`; on SQLite, Django also reads `?`. `rewrite` leaves a query passed
+straight to `raw()` unwrapped: `raw()` yields model instances, not the tuples `SQL[T]`
+would promise.
 
 ## Check every query in CI
 

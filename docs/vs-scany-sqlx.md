@@ -22,8 +22,8 @@ complement each other: SQLTy checks, the scanner runs.
 | | scany 2.1 / sqlx 1.4 | [SQLTy for Go](recipes/go.md) (preview) |
 |---|---|---|
 | When a mismatch shows | At runtime ("missing destination name") | In `go vet` |
-| Drivers | `database/sql` and pgx (scany); `database/sql` (sqlx) | pgx v5 through `pgxq` and direct pgx calls |
-| Named parameters | sqlx `:name` | Not yet |
+| Drivers | `database/sql` and pgx (scany); `database/sql` (sqlx) | pgx v5 through `pgxq` and direct pgx calls; `database/sql`, sqlx and scany calls |
+| Named parameters | sqlx `:name` | sqlx `:name`, checked against the struct fields or map keys |
 | `IN` lists | `sqlx.In` | `= ANY($1)` |
 | Nested structs | scany: nested and prefixed | Embedded by value, as pgx |
 
@@ -34,23 +34,26 @@ complement each other: SQLTy checks, the scanner runs.
 
 ## Where scany and sqlx are stronger
 
-- `database/sql` and any database.
-- Named parameters, `In` expansion and nested structs.
+- Any database, and scanning rows into structs on `database/sql`.
+- `In` expansion and nested structs.
 
 ## Which should you choose?
 
-Keep scany or sqlx if you are on `database/sql`. On pgx v5, `pgxq` scans rows into the same
-structs that SQLTy checks.
+Use both: keep scany or sqlx to scan rows, and SQLTy checks their calls. On pgx v5, `pgxq`
+also scans rows into the same structs that SQLTy checks.
 
 ## What SQLTy is missing
 
-- Checks of scany and sqlx calls, `database/sql`, named parameters, MySQL and SQLite.
+- Prepared statements of sqlx (`Preparex`, `PrepareNamed`), `sqlx.In` and a custom
+  `NameMapper` or scany `WithFieldNameMapper`.
 
 ## Common questions
 
 ### Does SQLTy check scany or sqlx calls?
 
-Not yet. It checks queries run through `pgxq` or pgx's own `Query`, `QueryRow`, `Exec` and `Batch.Queue`.
+Yes. It checks the arguments of sqlx's `Get`, `Select`, `Queryx`, `QueryRowx`, `MustExec`,
+`NamedExec` and `NamedQuery`, and of scany's `Get` and `Select`, and the struct each
+`Get` and `Select` scans into, named as each library names fields.
 
 ## Sources
 

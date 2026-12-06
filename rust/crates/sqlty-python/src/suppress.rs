@@ -1,7 +1,7 @@
 //! `# sqlty: ignore` comments, and the diagnostics they suppress; `-- sqlty: ignore` in
 //! `.sql` files.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -11,9 +11,11 @@ use ruff_python_parser::{lexer, Mode};
 
 use crate::chars::is_word;
 use crate::diagnostic::{Diagnostic, Reported};
+use crate::edit::{apply_edits, Edit};
 use crate::lines::Lines;
 use crate::rules::{Rule, RuleConfig};
 use crate::types::symbols::Source;
+use sqlty_sql::highlight::Highlight;
 
 /// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment, or `-- sqlty: ignore` in a
 /// `.sql` file.
@@ -320,4 +322,96 @@ fn apply_marked(
         }
     }
     kept
+}
+
+static TYPE_COMMENT: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#\s*type:"));
+
+/// `text` with an ignore comment naming `rules` on each of their lines: merged into the
+/// line's `sqlty: ignore[...]`, put before another comment, or appended. `#` comments for
+/// Python, `--` for a `.sql` file. The lines no comment can go on are returned instead:
+/// one inside a multi-line string or comment, ended by `\` in Python, or whose comment is
+/// a `# type:` comment, which type checkers read only at the start of a comment.
+pub fn add_ignores(
+    text: &str,
+    rules: &BTreeMap<usize, BTreeSet<&str>>,
+    sql: bool,
+) -> (String, Vec<usize>) {
+    let lines = Lines::new(text);
+    let marker = if sql { "--" } else { "#" };
+    let mut comments: HashMap<usize, Range<usize>> = HashMap::new();
+    let mut inside: HashSet<usize> = HashSet::new();
+    if sql {
+        for ignore in sql_ignores(text, &[]) {
+            comments.insert(ignore.line, ignore.span.0..ignore.span.1);
+        }
+        for (range, kind) in sqlty_sql::highlight::highlight(text, "postgres", None) {
+            if matches!(kind, Highlight::String | Highlight::Comment) {
+                inside.extend(lines.line(range.start)..lines.line(range.end));
+            }
+        }
+    } else {
+        let mut tokens = lexer::lex(text, Mode::Module);
+        loop {
+            let kind = tokens.next_token();
+            let range = tokens.current_range();
+            let (start, end) = (range.start().to_usize(), range.end().to_usize());
+            match kind {
+                TokenKind::EndOfFile => break,
+                TokenKind::Comment => {
+                    comments.insert(lines.line(start), start..end);
+                }
+                TokenKind::String | TokenKind::FStringMiddle | TokenKind::TStringMiddle => {
+                    inside.extend(lines.line(start)..lines.line(end));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut edits = Vec::new();
+    let mut skipped = Vec::new();
+    for (&line, names) in rules {
+        let row = lines.start(line, text.len())..lines.start(line + 1, text.len());
+        let body = text[row.clone()].trim_end_matches(['\n', '\r']);
+        let comment = comments.get(&line).map(|span| (span, &text[span.clone()]));
+        let continued = !sql && comment.is_none() && body.ends_with('\\');
+        let typed = comment.is_some_and(|(_, written)| TYPE_COMMENT.is_match(written));
+        if inside.contains(&line) || continued || typed {
+            skipped.push(line);
+            continue;
+        }
+        let existing = comment.and_then(|(span, written)| {
+            let rules = match sql {
+                true => sql_ignores(written, &[]).into_iter().next()?.rules,
+                false => rules_of(written)?,
+            };
+            Some((span, rules))
+        });
+        match (existing, comment) {
+            (Some((_, None)), _) => {}
+            (Some((span, Some(named))), _) => {
+                let mut all: BTreeSet<&str> = named.iter().map(String::as_str).collect();
+                all.extend(names);
+                let joined = all.into_iter().collect::<Vec<_>>().join(", ");
+                let written = format!("{marker} sqlty: ignore[{joined}]");
+                let end = text[span.clone()]
+                    .find(']')
+                    .map_or(span.end, |at| span.start + at + 1);
+                edits.push(Edit::new(span.start..end, written));
+            }
+            (None, Some((span, _))) => {
+                let joined = names.iter().copied().collect::<Vec<_>>().join(", ");
+                let written = format!("{marker} sqlty: ignore[{joined}]  ");
+                edits.push(Edit::new(span.start..span.start, written));
+            }
+            (None, None) => {
+                let joined = names.iter().copied().collect::<Vec<_>>().join(", ");
+                let at = row.start + body.len();
+                edits.push(Edit::new(
+                    at..at,
+                    format!("  {marker} sqlty: ignore[{joined}]"),
+                ));
+            }
+        }
+    }
+    (apply_edits(text, edits).0, skipped)
 }

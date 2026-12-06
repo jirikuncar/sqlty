@@ -34,6 +34,13 @@ not exist is an error. Each file uses `[tool.sqlty]` from the
 nearest `pyproject.toml` above it that has one; see
 [Configuration](configuration.md). Command-line flags override it.
 
+`--project DIR` lets a monorepo task runner check one package without `cd`:
+`sqlty check --project packages/api` checks that directory when no path is
+named. The `sqlty` executable installed outside a Python environment (npm,
+Homebrew) looks for the project's `.venv` from it. Paths named on the command
+line, `--config-file`, `-c`, the excludes and the paths sqlty prints stay
+relative to the current directory.
+
 ## Configuration flags
 
 To run sqlty on a project without editing its `pyproject.toml`, pass the
@@ -105,8 +112,11 @@ tool such as pre-commit passes file names.
 | Option | Description |
 |--------|-------------|
 | `PATHS ...` | Files or directories (default: .); each file uses its nearest sqlty.toml, pyproject.toml or Cargo.toml. A project's config or schema file stands for the whole project |
+| `--project DIR` | Check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths sqlty prints |
 | `--dialect DIALECT` | SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb. Default: [tool.sqlty] dialect, else postgres |
 | `--schema SCHEMA` | Schema .sql file, directory or glob for every path; repeat for several. Default: [tool.sqlty] schema per project |
+| `--python PATH` | The Python environment imported helpers, row types and the Python version are read from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a sys.prefix directory (/usr). Default: [tool.sqlty] python, relative to its file, else VIRTUAL_ENV, a Conda environment, the nearest .venv, then python3 from PATH; the wheel uses the interpreter it runs in. Relative to the current directory |
+| `--python-version {3.10,3.11,3.12,3.13,3.14,3.15}` | The Python version the sources are read as: which standard-library modules exist, and closed TypedDicts from 3.15. Default: [tool.sqlty] python-version, else the lower bound of requires-python, else the Python environment's |
 | `--config-file PATH` | Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE. The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such as sqlty.toml; its relative paths are relative to the current directory |
 | `--isolated` | Ignore every configuration file; use the defaults and command-line flags |
 | `-c, --config KEY=VALUE` | Override a configuration key with a TOML assignment; repeat for several. For example `-c 'dialect = "mysql"'` or `-c 'rules.select-star = "ignore"'`. Paths are relative to the current directory |
@@ -209,6 +219,22 @@ queries.py:2: [narrow-type] SQL[tuple[int, str]] should be SQL[tuple[int, str, s
 Found 1 error(s)
 ```
 
+`--output-format full` adds the source lines under each diagnostic, with what it
+reports underlined, its related locations and its fix:
+
+```text
+queries.py:2: [narrow-type] SQL[tuple[int, str]] should be SQL[tuple[int, str, str]]
+ --> queries.py:2:9
+  |
+2 | q = SQL[tuple[int, str]]("--sql\nSELECT id, name, email FROM users")
+  |         ^^^^^^^^^^^^^^^
+  = fix:
+2 - q = SQL[tuple[int, str]]("--sql\nSELECT id, name, email FROM users")
+2 + q = SQL[tuple[int, str, str]]("--sql\nSELECT id, name, email FROM users")
+
+Found 1 error(s)
+```
+
 <!-- generated:cli-usage-check -->
 ```text
 sqlty check [OPTIONS] [PATHS]...
@@ -219,12 +245,16 @@ sqlty check [OPTIONS] [PATHS]...
 | Option | Description |
 |--------|-------------|
 | `--fix` | Apply the fixable rules (see `sqlty rule`), write the files, then report what remains |
+| `--add-ignore` | Add a sqlty: ignore[rule] comment for every diagnostic, then report what remains. A comment goes on the line each diagnostic is reported on, merged into its sqlty: ignore[...] comment; a line inside a multi-line string or ended by a backslash takes none and stays reported |
+| `--baseline PATH` | Report only the diagnostics this baseline file does not hold. Relative to the current directory. Default: [tool.sqlty] baseline |
+| `--update-baseline` | Write every diagnostic to the baseline file, replacing it, then check against it |
 | `--exit-zero` | Exit 0 even when an error-severity diagnostic is reported |
 | `--exit-zero-on-warning` | Exit 0 when no diagnostic has severity error (the default). Cannot be combined with --error-on-warning |
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
 | `--statistics` | After the summary, print how many queries were typed, partially typed, unparsed and skipped |
 | `--explain` | Under a type diagnostic, print the inference rule behind each column's type. The rule's id, reference and reasoning, for the type and the nullability |
-| `--output-format {text,json,github,sarif}` | How diagnostics are printed. text: file:line: [rule] message (the default); json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning. Summaries, --statistics and --explain are text only |
+| `--output-format {concise,full,json,github,sarif,gitlab}` | How diagnostics are printed. concise: file:line: [rule] message (the default; text is an alias); full: concise, then the source lines with what it reports underlined, the related locations and the fix; json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are concise and full only. Env: SQLTY_OUTPUT_FORMAT |
+| `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `--show-files` | Print the files sqlty would check, and exit |
 | `--show-settings` | Print the settings of the first file sqlty would check, and exit |
 <!-- /generated:cli-options-check -->
@@ -305,12 +335,15 @@ sqlty breaking [OPTIONS] [PATHS]...
 | Option | Description |
 |--------|-------------|
 | `PATHS ...` | Files or directories to check, in both revisions (default: current directory) |
+| `--project DIR` | Find the repository from DIR and check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --against and --save stay relative to the current directory |
+| `--python PATH` | The Python environment both revisions are read with: an interpreter, a virtual environment or a sys.prefix directory, relative to the current directory |
 | `--against BASELINE` | The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by --save, a directory of snapshots (each checked), or a schema .sql file or directory (forward only, as it has no queries) |
 | `--save PATH` | Write a snapshot of --head (its settings, schema and Python files) to PATH, a baseline for a later --against |
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |
 | `--direction {backward,forward,both}` | backward: queries of --against on the schema of --head (migrate first); forward: queries of --head on the schema of --against (deploy first) |
 | `-q, --quiet` | Print nothing; only the exit code tells |
-| `--output-format {text,json,github,sarif}` | How findings are printed: text (the default), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code scanning) |
+| `--output-format {concise,full,json,github,sarif,gitlab}` | How findings are printed: concise (the default; text is an alias), full (concise, then the source lines with what it reports underlined), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT |
+| `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
 | `-h, --help` | Print help (see a summary with '-h') |
 <!-- /generated:cli-options-breaking -->
 
@@ -366,29 +399,32 @@ fixes, completion, hover, signature help and go to definition as you type. See [
 
 <!-- generated:cli-usage-server -->
 ```text
-sqlty server
+sqlty server [OPTIONS]
 ```
 <!-- /generated:cli-usage-server -->
 
 <!-- generated:cli-options-server -->
 | Option | Description |
 |--------|-------------|
+| `--python PATH` | The Python environment the sources are read with: an interpreter, a virtual environment or a sys.prefix directory, relative to the current directory |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-server -->
 
 ## `sqlty version`
 
-Print `sqlty <version>` and exit. `sqlty --version` does the same.
+Print `sqlty <version>` and exit. `sqlty --version` does the same. `--output-format json` prints
+the version, the commit sqlty is built from and the target, for tools that read them.
 
 <!-- generated:cli-usage-version -->
 ```text
-sqlty version
+sqlty version [OPTIONS]
 ```
 <!-- /generated:cli-usage-version -->
 
 <!-- generated:cli-options-version -->
 | Option | Description |
 |--------|-------------|
+| `--output-format {text,json}` | text: sqlty VERSION; json: the version, the commit it is built from and the target |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-version -->
 
@@ -403,4 +439,7 @@ sqlty version
 | Variable | Effect |
 |----------|--------|
 | `SQLTY_CONFIG_FILE` | Default for `--config-file`; ignored with `--isolated` |
+| `SQLTY_OUTPUT_FORMAT` | Default for `--output-format` of `check` and `breaking`: `concise` (or `text`), `full`, `json`, `github`, `sarif` or `gitlab`; the flag wins |
+| `NO_COLOR` | Any non-empty value turns off color for `--color auto`, the default |
+| `FORCE_COLOR` | Any non-empty value colors concise and full output for `--color auto` when standard output is not a terminal; `NO_COLOR` wins |
 | `SQLTY_NO_MAGIC` | Any non-empty value (even `0`) stops `sqlty.magic` from registering the magic codec on import |

@@ -13,9 +13,9 @@ Default severity: **error**
 
 ## What it does
 
-Reports a column that a grouped query selects without grouping by it or
-aggregating it. A query is grouped by a `GROUP BY`, or by an aggregate such as
-`count(*)` in its select list.
+Reports a column that a grouped query selects, filters in `HAVING` or sorts by in `ORDER BY`
+without grouping by it or aggregating it. A query is grouped by a `GROUP BY`, a `HAVING`, or an
+aggregate such as `count(*)` in its select list.
 
 ```toml
 [tool.sqlty]
@@ -36,6 +36,8 @@ from sqlty import SQL
 
 # error: [ungrouped-column] "column `orders.total` must appear in GROUP BY or be used in an aggregate function"
 q = SQL[tuple[str, int]]("--sql\nSELECT status, total FROM orders GROUP BY status")
+# error: [ungrouped-column] "column `orders.total` must appear in GROUP BY or be used in an aggregate function"
+r = SQL[tuple[str, int]]("--sql\nSELECT status, count(*) FROM orders GROUP BY status ORDER BY total")
 ```
 
 A column is grouped when a key names it, by position (`GROUP BY 1`) or by its

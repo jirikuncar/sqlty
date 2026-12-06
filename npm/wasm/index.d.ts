@@ -159,13 +159,14 @@ export type JsonShape =
   | { object: { name: string; value: JsonValue; optional: boolean }[] };
 export type JsonValue = { shape: JsonShape; nullable: boolean };
 
-/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
+/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`; `dialect` is the canonical name of the dialect the query is read in. */
 export type QueryAnswer = {
   returns_rows: boolean;
   columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
   /** A `param-type-mismatch` names the placeholder of the value as `param`. */
   diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
+  dialect: string;
 };
 
 export type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";

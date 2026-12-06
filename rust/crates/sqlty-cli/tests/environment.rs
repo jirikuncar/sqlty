@@ -125,11 +125,18 @@ fn finds_the_environment_of_the_project_outside_one() {
         std::fs::write(&python, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
         std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
         let found = Environment::find(&npm, &cwd, none);
-        assert_eq!((found.interpreter, found.version), (python, (3, 14)));
+        assert_eq!(
+            (found.interpreter, found.version),
+            (python.clone(), (3, 14))
+        );
+        let configured = Environment::at(&project.join(".venv"), false).unwrap();
+        assert_eq!(configured.interpreter, python);
         assert!(
             !marker.exists(),
             "ran the interpreter of the checkout's .venv"
         );
+        Environment::at(&python, true).unwrap();
+        assert!(marker.exists(), "asked --python for its version");
     }
     std::fs::remove_dir_all(project.join(".venv")).unwrap();
     assert_eq!(
