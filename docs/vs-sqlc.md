@@ -125,8 +125,6 @@ them with pgx v5 through `pgxq`, or with `database/sql` on PostgreSQL, MySQL and
 - Named row classes for every query: `rewrite` writes one only for a module-level query that
   `sqlty.drivers` helpers alone run ([`row-style`](reference/configuration.md#row-style)); for
   the others you write the class yourself.
-- Cardinality: sqlc's `:one`/`:many` is declared, while SQLTy doesn't yet report `fetchone()` on a
-  query that returns many rows.
 
 ## Common questions
 
