@@ -50,6 +50,48 @@ q = SQL[tuple[str]]("--sql\nSELECT make_interval(days => 1)::text")
 r = SQL[tuple[str]]("--sql\nSELECT row_to_json(u.*)::text FROM users u")
 ```
 
+## PostgreSQL argument types
+
+A call whose argument types fit no overload of the right count, after PostgreSQL's implicit
+casts, is `rejected-query`. A parameter, a string literal or a value of a type sqlty does not
+read fits any overload, and so do polymorphic and variadic parameters and a function the
+schema defines.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, born DATE, at TIME, tags TEXT[]);
+CREATE FUNCTION upper(n INT) RETURNS INT LANGUAGE sql AS $$ SELECT n $$;
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "no PostgreSQL `sum` takes (TEXT)"
+a = SQL("--sql\nSELECT sum(name) AS a FROM users")
+# error: [rejected-query] "no PostgreSQL `avg` takes (DATE)"
+b = SQL("--sql\nSELECT avg(born) AS a FROM users")
+# error: [rejected-query] "no PostgreSQL `length` takes (TEXT, unknown)"
+c = SQL("--sql\nSELECT length(name, 2) AS a FROM users")
+# error: [rejected-query] "no PostgreSQL `abs` takes (TEXT)"
+d = SQL("--sql\nSELECT abs(name) AS a FROM users")
+# error: [rejected-query] "no PostgreSQL `array_length` takes (TEXT, unknown)"
+e = SQL("--sql\nSELECT array_length(name, 1) AS a FROM users")
+aggregates = SQL("--sql\nSELECT max(name), sum(id), avg(id), round(avg(id), 2), sum(at) FROM users")
+rows = SQL(
+    "--sql\nSELECT concat(id, name), length(name), abs(id), to_char(born, 'YYYY'), "
+    "coalesce(name, 'x'), array_length(tags, 1), upper(id) FROM users WHERE lower(name) = %(name)s"
+)
+```
+
 ## A `substr` the schema defines
 
 ```toml

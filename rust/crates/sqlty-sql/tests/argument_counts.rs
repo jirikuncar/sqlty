@@ -143,3 +143,55 @@ fn a_mismatched_call_in_the_select_list_explains_its_untyped_column() {
         assert_eq!(rules, [Rule::ArgumentCountMismatch], "{sql}");
     }
 }
+
+#[test]
+fn postgres_reports_argument_types_no_overload_takes() {
+    let schema = load_schema_with_skipped(
+        "CREATE TABLE t (n TEXT, d DATE, t TIME, m MONEY, u UUID, i INT, a INT[]);",
+        "postgres",
+    )
+    .0;
+    let rejected = |sql: &str, dialect: &str| -> Vec<String> {
+        parse(sql, dialect)
+            .analyze_with_diagnostics(Some(&schema))
+            .1
+            .into_iter()
+            .filter(|found| found.rule == Rule::RejectedQuery)
+            .map(|found| found.message)
+            .collect()
+    };
+    for (sql, expected) in [
+        (
+            "SELECT sum(n) FROM t",
+            Some("no PostgreSQL `sum` takes (TEXT)"),
+        ),
+        (
+            "SELECT abs(t) FROM t",
+            Some("no PostgreSQL `abs` takes (TIME)"),
+        ),
+        (
+            "SELECT lower(m) FROM t",
+            Some("no PostgreSQL `lower` takes (MONEY)"),
+        ),
+        (
+            "SELECT upper(u) FROM t",
+            Some("no PostgreSQL `upper` takes (UUID)"),
+        ),
+        ("SELECT to_char(t, 'x') FROM t", None),
+        ("SELECT sum(m) FROM t", None),
+        ("SELECT array_length(a, 1) FROM t", None),
+        ("SELECT sum(i) FILTER (WHERE i > 1) FROM t", None),
+        ("SELECT now()", None),
+        ("SELECT lower(n, 1) FROM t", None),
+    ] {
+        assert_eq!(
+            rejected(sql, "postgres"),
+            expected.into_iter().map(String::from).collect::<Vec<_>>(),
+            "{sql}"
+        );
+    }
+    assert_eq!(
+        rejected("SELECT sum(n) FROM t", "sqlite"),
+        Vec::<String>::new()
+    );
+}
