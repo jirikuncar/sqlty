@@ -1021,13 +1021,12 @@ fn check(
     host.flush();
     for changed in &mut changes {
         let read = |workspace: &mut Workspace| -> Result<bool, String> {
+            if let Some(changed) = workspace.reread(&changed) {
+                return Ok(changed);
+            }
             let schemas = workspace.read_files();
             let baseline = baseline(workspace, args)?.map(|known| known.path);
-            let modules = match workspace.reread(&changed) {
-                Some(changed) => changed,
-                None => workspace.changed()?,
-            };
-            Ok(modules
+            Ok(workspace.changed()?
                 || changed.iter().any(|path| {
                     schemas.contains(path)
                         || baseline.as_ref().is_some_and(|known| path.ends_with(known))
