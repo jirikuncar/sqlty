@@ -270,8 +270,8 @@ a = SQL[tuple[int], tuple[Literal["PAID"]]]("-- sql\nSELECT id FROM orders WHERE
 An `enum.StrEnum` member, or a member of an `Enum` that also subclasses `str`, is sent as
 its value, so it is checked like a literal of it. A variable typed with the class may be
 any member: a member whose value the column rejects is reported. Members are read from
-the class body of the module; an `auto()` or non-string value, a plain `Enum`, and a class
-of another module give nothing to compare, and so does an annotated member.
+the class body of the module; an `auto()` or non-string value, an annotated member, a
+`__new__`, a plain `Enum`, and a class of another module give nothing to compare.
 
 ```python
 import enum
@@ -295,6 +295,7 @@ class Status(enum.StrEnum):
 class Known(str, Enum):
     PENDING = "pending"
     PAID = "paid"
+    LOST = "lost"
 
 
 class Counted(StrEnum):
@@ -314,6 +315,15 @@ class Empty(StrEnum):
     pass
 
 
+class Shouted(StrEnum):
+    PAID = "paid"
+
+    def __new__(cls, value: str) -> "Shouted":
+        member = str.__new__(cls, value.upper())
+        member._value_ = value
+        return member
+
+
 by_status = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE status = %s")
 
 
@@ -323,14 +333,16 @@ def find(conn: psycopg.Connection, status: Status, known: Known, counted: Counte
     conn.execute(by_status, (Status.PENDING,))
     # error: [param-type-mismatch] "parameter 1 is 'refunded', not one of 'paid', 'pending'"
     conn.execute(by_status, (status,))
-    conn.execute(by_status, (known,))
     conn.execute(by_status, (Known.PAID,))
+    # error: [param-type-mismatch] "parameter 1 is 'lost', not one of 'paid', 'pending'"
+    conn.execute(by_status, (Known.LOST,))
     conn.execute(by_status, (counted,))
     conn.execute(by_status, (named,))
     conn.execute(by_status, (Named.REFUNDED,))
     conn.execute(by_status, (Typed.REFUNDED,))
     conn.execute(by_status, (Empty.PENDING,))
     conn.execute(by_status, (Status.MISSING,))
+    conn.execute(by_status, (Shouted.PAID,))
     # error: [param-type-mismatch] "parameter 1 is 'refunded', not one of 'paid', 'pending'"
     execute(conn, by_status, (Status.REFUNDED,))
 ```

@@ -29,7 +29,7 @@ and checks them statically, before the code runs and without a database.
 | Rows seen by the type checker | `list[T]`, `T \| None`, `R1` | `T` through the [`sqlty.drivers.asyncpg`](guide/execute-raw-sql.md) helpers; a plain `conn.fetch` returns asyncpg's untyped `Record` |
 | Row types | `tuple`, `NamedTuple` | `TypedDict`, `NamedTuple`, dataclass, Pydantic, `Protocol` |
 | Column names | `NameMismatchError` for a `NamedTuple` | [`column-name-mismatch`](reference/rules/column-name-mismatch.md) |
-| Enums | `StrEnum` values compared with `pg_enum` | A `Literal` of the values; `StrEnum` fields accepted without comparing values |
+| Enums | `StrEnum` values compared with `pg_enum` | A `Literal` of the values; `StrEnum` parameters compared, fields accepted without comparing values |
 | JSON | `JsonType`, decoded with `json` or orjson | `str` with [`driver = "asyncpg"`](reference/configuration.md#driver), as asyncpg loads it |
 | Ranges, geometric types | `asyncpg.Range[T]`, `asyncpg.Point` | `asyncpg.Range[T]`, `asyncpg.Point` and the like, with `driver = "asyncpg"` |
 | t-strings | `{1}` is the ordinal of `$1` | `{value}` is a parameter |
@@ -69,7 +69,7 @@ because its parameter is a `LiteralString`.
 
 - Typed rows from asyncpg's own methods: `conn.fetch` returns `Record`, so typed rows need the
   `sqlty.drivers.asyncpg` helpers.
-- Comparing `StrEnum` values with `CREATE TYPE ... AS ENUM`.
+- Comparing `StrEnum` row fields with `CREATE TYPE ... AS ENUM`.
 - A check against the live database.
 
 ## Common questions

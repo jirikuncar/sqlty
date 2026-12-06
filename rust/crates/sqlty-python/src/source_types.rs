@@ -35,6 +35,7 @@ pub struct SourceTypes<'a, 's> {
     names: OnceCell<Option<ModuleTypes<&'s Source>>>,
     classes: RefCell<HashMap<String, Option<String>>>,
     constants: RefCell<HashMap<String, Option<String>>>,
+    enums: OnceCell<HashMap<&'s str, StrEnum<'s>>>,
     bound: RefCell<HashMap<Scope, HashMap<&'a str, usize>>>,
 }
 
@@ -56,6 +57,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
             names: OnceCell::new(),
             classes: RefCell::default(),
             constants: RefCell::default(),
+            enums: OnceCell::new(),
             bound: RefCell::default(),
         }
     }
@@ -184,16 +186,29 @@ impl<'a, 's> SourceTypes<'a, 's> {
         found
     }
 
-    fn str_enum(&self, class: &str, stack: &[Scope]) -> Option<Vec<(&'s str, String)>> {
+    fn str_enum(&self, class: &str, stack: &[Scope]) -> Option<&StrEnum<'s>> {
         let source = self.source?;
-        if class.contains('.') || self.binds(stack, class) || source.rebound(class) {
+        if self.binds(stack, class)
+            || source.rebound(class)
+            || stack
+                .iter()
+                .any(|&scope| self.scan.generics.contains(&(scope, class)))
+        {
             return None;
         }
-        let node = source.body().iter().find_map(|stmt| match stmt {
-            ast::Stmt::ClassDef(node) if node.name.as_str() == class => Some(node),
-            _ => None,
-        })?;
-        str_enum_members(node, self.imported)
+        let enums = self.enums.get_or_init(|| {
+            source
+                .body()
+                .iter()
+                .filter_map(|stmt| match stmt {
+                    ast::Stmt::ClassDef(node) => {
+                        Some((node.name.as_str(), str_enum_members(node, self.imported)?))
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        enums.get(class)
     }
 
     fn enum_texts(&self, expr: &Expr, stack: &[Scope]) -> Option<Vec<String>> {
@@ -201,7 +216,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
             Expr::Name(name) => {
                 let (scopes, kind, _) = self.variable(stack, name.id.as_str())?;
                 let members = self.str_enum(&kind?, scopes)?;
-                Some(members.into_iter().map(|(_, value)| value).collect())
+                Some(members.iter().map(|(_, value)| value.clone()).collect())
             }
             Expr::Attribute(attr) => {
                 let Expr::Name(class) = attr.value.as_ref() else {
@@ -209,19 +224,18 @@ impl<'a, 's> SourceTypes<'a, 's> {
                 };
                 let members = self.str_enum(class.id.as_str(), stack)?;
                 let (_, value) = members
-                    .into_iter()
+                    .iter()
                     .find(|(member, _)| *member == attr.attr.as_str())?;
-                Some(vec![value])
+                Some(vec![value.clone()])
             }
             _ => None,
         }
     }
 }
 
-fn str_enum_members<'s>(
-    node: &'s ast::StmtClassDef,
-    imported: &Table,
-) -> Option<Vec<(&'s str, String)>> {
+type StrEnum<'s> = Vec<(&'s str, String)>;
+
+fn str_enum_members<'s>(node: &'s ast::StmtClassDef, imported: &Table) -> Option<StrEnum<'s>> {
     let bases: Vec<String> = node
         .bases()
         .iter()
@@ -240,6 +254,7 @@ fn str_enum_members<'s>(
             ast::Stmt::Assign(assign) if assign.targets.len() == 1 => {
                 (&assign.targets[0], assign.value.as_ref())
             }
+            ast::Stmt::FunctionDef(def) if def.name.as_str() == "__new__" => return None,
             ast::Stmt::Expr(_) | ast::Stmt::Pass(_) | ast::Stmt::FunctionDef(_) => continue,
             _ => return None,
         };
