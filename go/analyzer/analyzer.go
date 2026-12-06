@@ -459,7 +459,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 		return
 	}
 	if !q.ReturnsRows {
-		report(pass, at.Pos(), "column-count-mismatch", "statement returns no rows: use sqlty.NoRows for %s", typeName(r))
+		report(pass, at.Pos(), "row-type-without-rows", "statement returns no rows: use sqlty.NoRows for %s", typeName(r))
 		return
 	}
 	st, ok := r.Underlying().(*types.Struct)

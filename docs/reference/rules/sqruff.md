@@ -61,6 +61,7 @@ sqruff = "warn"
 ```
 
 sqruff's layout rules are left out: [`sqlty format`](../../guide/formatting.md)
-lays out queries. sqruff reads no configuration file here, so the rules are the
+lays out queries. Only the Python checks (`sqlty check`, `sqlty server` and the
+playground) run this rule: the ESLint plugin and `sqlty-vet` ignore it. sqruff reads no configuration file here, so the rules are the
 same on every machine. `# sqlty: ignore[sqruff]` on the line a query's string
 starts silences all its findings.
