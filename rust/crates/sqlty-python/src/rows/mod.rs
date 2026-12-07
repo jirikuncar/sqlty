@@ -200,10 +200,9 @@ fn tuple_classes(row: &str) -> Vec<(usize, String, bool)> {
     if !row.bytes().any(|byte| byte.is_ascii_uppercase()) {
         return Vec::new();
     }
-    let Some(parsed) = crate::parse::expression(row) else {
-        return Vec::new();
-    };
-    let Expr::Subscript(sub) = parsed.syntax().body.as_ref() else {
+    let parsed = crate::parse::expression(row);
+    let Some(Expr::Subscript(sub)) = parsed.as_ref().map(|parsed| parsed.syntax().body.as_ref())
+    else {
         return Vec::new();
     };
     slice_items(&sub.slice)

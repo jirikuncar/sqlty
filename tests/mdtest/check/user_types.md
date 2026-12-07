@@ -213,6 +213,14 @@ short = SQL[tuple[int, Flat | None]]("--sql\nSELECT id, p FROM shapes")
 # a class sqlty cannot read is not compared, but must still admit NULL
 # error: [nullable-mismatch] "tuple[int, Missing] item 1 is Missing but query column 'p' can be NULL"
 unknown = SQL[tuple[int, Missing]]("--sql\nSELECT id, p FROM shapes")
+
+# a union row, an unread query and an item past the last column are not compared
+# error: [unchecked-row-type] "row type tuple[int, Wrong | None] | Point is a union, which sqlty cannot check against the query"
+union = SQL[tuple[int, Wrong | None] | Point]("--sql\nSELECT id, p FROM shapes")
+# error: [unknown-table] "table `nowhere` is not defined in the schema"
+unread = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM nowhere")
+# error: [narrow-type] "SQL[tuple[int, Wrong | None]] should be SQL[tuple[int]]"
+longer = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id FROM shapes")
 ```
 
 A class imported from another module is checked the same way.
