@@ -179,9 +179,71 @@ first = SQL[First]("--sql\nSELECT id, p FROM shapes")
 # error: [nullable-mismatch] "Wrapped.p.x is int but composite point2 field 'x' can be NULL"
 wrapped = SQL[Wrapped]("--sql\nSELECT id, p FROM shapes")
 
-# a class item of a tuple row type takes a composite column
-item = SQL[tuple[int, Point | None]]("--sql\nSELECT id, p FROM shapes")
-# error: [narrow-type] "SQL[tuple[int, Point]] should be SQL[tuple[int, tuple[int | None, int | None] | None]]"
-required = SQL[tuple[int, Point]]("--sql\nSELECT id, p FROM shapes")
 written = SQL[tuple[int, tuple[int | None, int | None] | None]]("--sql\nSELECT id, p FROM shapes")
+```
+
+A class item of `SQL[tuple[...]]` is checked against the composite the same way,
+field by field, and can be NULL when the composite column can.
+
+```python
+from typing import NamedTuple, Optional
+from sqlty import SQL
+
+class Point(NamedTuple):
+    x: int | None
+    y: int | None
+
+class Wrong(NamedTuple):
+    x: int
+    y: str | None
+
+class Flat(NamedTuple):
+    x: int | None
+
+item = SQL[tuple[int, Point | None]]("--sql\nSELECT id, p FROM shapes")
+optional = SQL[tuple[int, Optional[Point]]]("--sql\nSELECT id, p FROM shapes")
+# error: [nullable-mismatch] "tuple[int, Point] item 1 is Point but query column 'p' can be NULL"
+required = SQL[tuple[int, Point]]("--sql\nSELECT id, p FROM shapes")
+# error: [column-type-mismatch] "Wrong.y is str but composite point2 field 'y' infers int"
+# error: [nullable-mismatch] "Wrong.x is int but composite point2 field 'x' can be NULL"
+bad = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM shapes")
+# error: [column-count-mismatch] "Flat has 1 fields but composite point2 has 2 fields"
+short = SQL[tuple[int, Flat | None]]("--sql\nSELECT id, p FROM shapes")
+```
+
+A class imported from another module is checked the same way.
+
+`models.py`:
+
+```python
+from typing import NamedTuple
+
+class Wrong(NamedTuple):
+    x: int | None
+    y: str | None
+```
+
+```python
+from models import Wrong
+from sqlty import SQL
+
+# error: [column-type-mismatch] "Wrong.y is str but composite point2 field 'y' infers int"
+bad = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM shapes")
+```
+
+### A class named in `types`
+
+A class named for the composite in `types` is checked too.
+
+```toml
+[tool.sqlty.types]
+POINT2 = "models.Wrong"
+```
+
+```python
+from models import Wrong
+from sqlty import SQL
+
+# error: [column-type-mismatch] "Wrong.y is str but composite point2 field 'y' infers int"
+bad = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM shapes")
 ```
