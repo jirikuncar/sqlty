@@ -47,17 +47,17 @@ CREATE TABLE events (id INTEGER PRIMARY KEY, day DATE NOT NULL, note TEXT);
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "CASE types INT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types INT and DATE"
 q = SQL("--sql\nSELECT CASE WHEN id > 1 THEN 1 ELSE day END FROM events")
-# error: [rejected-query] "argument types TEXT and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types TEXT and INT"
 r = SQL("--sql\nSELECT coalesce(note, id) FROM events")
-# error: [rejected-query] "parameter `x` types INT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match parameter `x` types INT and DATE"
 t = SQL("--sql\nSELECT note FROM events WHERE id = %(x)s OR day = %(x)s")
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"
 s = SQL("--sql\nSELECT *")
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "PostgreSQL rejects a query that skips parameter $2"
 u = SQL("--sql\nSELECT note FROM events WHERE id = $1 AND day > $3")
-# error: [rejected-query] "operator does not exist: DATE > INT"
+# error: [rejected-query] "PostgreSQL has no operator DATE > INT"
 v = SQL("--sql\nSELECT note FROM events WHERE day > 5")
 # error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
 w = SQL("--sql\nSELECT note FROM events WHERE id = 'a'")
