@@ -22,7 +22,7 @@
 
 use toml::{Table, Value};
 
-use sqlty_rules::{Rule, Severity};
+use sqlty_rules::{Group, Rule, Severity};
 use sqlty_sql::Dialect;
 
 /// The files a host looks for in each directory, in this order; the closest one with a
@@ -436,9 +436,10 @@ fn check_rules(rules: &Value, key: &str, place: &str) -> Result<(), String> {
     let Some(rules) = rules.as_table() else {
         return Err(format!("{key} must be a table of rule = severity"));
     };
-    let names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+    let mut names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+    names.push("schema-style");
     for (rule, value) in rules {
-        if Rule::parse(rule).is_none() {
+        if Rule::parse(rule).is_none() && Group::parse(rule).is_none() {
             return Err(format!(
                 "unknown rule '{rule}' in {place}{}; run `sqlty rule` for the list",
                 suggest(rule, &names)

@@ -52,6 +52,9 @@ pub enum Group {
     Params,
     /// What a migration locks, as `sqlty breaking` reports it.
     Migration,
+    /// The types and statements new schema statements should prefer, as `sqlty breaking`
+    /// reports them; off by default.
+    SchemaStyle,
     /// Rules about `# sqlty: ignore` comments.
     Suppression,
     /// Failures of sqlty itself.
@@ -68,9 +71,28 @@ impl Group {
             Group::Rewrite => "Rewrite",
             Group::Params => "Params",
             Group::Migration => "Migration",
+            Group::SchemaStyle => "Schema style",
             Group::Suppression => "Suppression",
             Group::Internal => "Internal",
         }
+    }
+}
+
+impl Group {
+    /// The group a `[tool.sqlty.rules]` key names, which sets every rule of it: only
+    /// `schema-style`, whose rules are off by default.
+    pub fn parse(name: &str) -> Option<Group> {
+        match name {
+            "schema-style" => Some(Group::SchemaStyle),
+            _ => None,
+        }
+    }
+
+    /// The rules of the group, in the order of [`Rule::ALL`].
+    pub fn rules(self) -> impl Iterator<Item = Rule> {
+        Rule::ALL
+            .into_iter()
+            .filter(move |rule| rule.group() == self)
     }
 }
 

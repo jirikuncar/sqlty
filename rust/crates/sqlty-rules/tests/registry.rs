@@ -95,6 +95,7 @@ fn severities_and_groups_have_names() {
         "Rewrite",
         "Params",
         "Migration",
+        "Schema style",
         "Suppression",
         "Internal",
     ] {

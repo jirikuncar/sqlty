@@ -547,6 +547,25 @@ fn a_snapshot_saved_before_databases_were_recorded_knows_the_default_one() {
 }
 
 #[test]
+fn a_rule_group_key_turns_on_the_schema_style_rules() {
+    let root = project("style", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
+    save_snapshot(&root);
+    write(&root, "migrations/0002.sql", EVENTS);
+    let quiet = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(quiet, (0, String::new(), String::new()));
+    let style =
+        "[tool.sqlty]\nschema = \"migrations/\"\n[tool.sqlty.rules]\nschema-style = \"warn\"\n";
+    write(&root, "pyproject.toml", style);
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.starts_with("migrations/0002.sql:1: [prefer-timestamptz]"),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_database_the_baseline_lacks_has_no_migrations_to_judge() {
     let root = project("lacks", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
     save_snapshot(&root);

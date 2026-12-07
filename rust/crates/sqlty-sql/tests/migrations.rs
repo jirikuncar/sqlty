@@ -1,5 +1,6 @@
 //! `migrations::check`: what each statement of a migration locks or breaks.
 
+use sqlty_rules::Group;
 use sqlty_sql::migrations::{check, check_with, lock_timeout_ms, Finding, Rule};
 
 const USERS: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(100), \
@@ -13,6 +14,7 @@ fn rules(baseline: &str, migration: &str) -> Vec<Rule> {
         .remove(0)
         .into_iter()
         .map(|f| f.rule)
+        .filter(|rule| rule.group() != Group::SchemaStyle)
         .collect()
 }
 
