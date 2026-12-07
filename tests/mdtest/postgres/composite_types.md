@@ -1,7 +1,8 @@
 # Composite types
 
 A column of a composite type (`CREATE TYPE ... AS (...)`) is a `tuple` of its fields
-in declaration order. Every field can be NULL: a composite field has no `NOT NULL`.
+in declaration order. Every field can be NULL: a composite field has no `NOT NULL`, unless
+its type is a domain that rejects NULL.
 
 ```toml
 [tool.sqlty]
@@ -71,4 +72,28 @@ CREATE TABLE u (h home);
 SELECT p, h FROM t, u
 -- columns: p: tuple[int | None, str | None] | None (COUPLE)
 -- columns: h: tuple[int | None, str | None] | None (COUPLE)
+```
+
+## A field of a domain that rejects NULL
+
+PostgreSQL checks a domain's `NOT NULL` and `CHECK (VALUE IS NOT NULL)` when it builds the
+composite, so such a field is never NULL. A `CHECK` that a NULL passes, an `OR` arm and an
+array of the domain leave it nullable.
+
+`schema.sql`:
+
+```sql
+CREATE DOMAIN required AS INT NOT NULL;
+CREATE DOMAIN checked AS TEXT CONSTRAINT present CHECK (VALUE IS NOT NULL AND VALUE <> '');
+CREATE DOMAIN inherited AS required CHECK (VALUE > 0);
+CREATE DOMAIN positive AS INT CHECK (VALUE > 0);
+CREATE DOMAIN either AS INT CHECK (VALUE IS NOT NULL OR VALUE > 0);
+CREATE DOMAIN defaulted AS INT DEFAULT NULL CHECK (VALUE > 0);
+CREATE TYPE item AS (a required, b checked, c inherited, d positive, e either, f defaulted, g required[]);
+CREATE TABLE items (it item NOT NULL);
+```
+
+```sql
+SELECT it FROM items
+-- columns: it: tuple[int, str, int, int | None, int | None, int | None, list[int] | None] (ITEM)
 ```

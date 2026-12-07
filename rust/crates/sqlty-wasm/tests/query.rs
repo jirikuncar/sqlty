@@ -586,7 +586,8 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
 #[test]
 fn a_composite_column_lists_its_fields_for_go() {
     let schema = "CREATE DOMAIN zip AS INT CHECK (VALUE > 0); \
-        CREATE TYPE address AS (city TEXT, code zip); \
+        CREATE DOMAIN street AS TEXT NOT NULL; \
+        CREATE TYPE address AS (city TEXT, code zip, line street); \
         CREATE TYPE person AS (name TEXT, homes address[]); \
         CREATE TABLE t (id INT, who person);";
     let answer = |language: &str| {
@@ -604,6 +605,7 @@ fn a_composite_column_lists_its_fields_for_go() {
         json!([
             {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true},
             {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true},
+            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false},
         ])
     );
     assert_eq!(answer("python")["columns"][1].get("fields"), None);

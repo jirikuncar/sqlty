@@ -372,9 +372,9 @@ Only annotated attributes count; methods and properties are not read.
 ## Composite columns
 
 A column of a PostgreSQL composite type (`CREATE TYPE point2 AS (x int, y int)`)
-is typed as a `tuple` of its fields, `tuple[int | None, int | None]`: composite
-fields can always be NULL, and nested composites and arrays of them are typed the
-same way. psycopg returns the column as text unless you register the type;
+is typed as a `tuple` of its fields, `tuple[int | None, int | None]`: a composite
+field can be NULL unless its type is a domain with `NOT NULL` or `CHECK (VALUE IS NOT NULL)`,
+and nested composites and arrays of them are typed the same way. psycopg returns the column as text unless you register the type;
 `register_composite` then builds the class you give it. When a field of your row
 type, or an item of `SQL[tuple[...]]`, is annotated with a row type (`NamedTuple`,
 dataclass, `TypedDict`, Pydantic model), or with `list[...]` of one for an array of

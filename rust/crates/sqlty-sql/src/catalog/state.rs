@@ -76,7 +76,7 @@ impl Rel {
 
 #[derive(Clone)]
 pub(super) enum TypeDef {
-    Domain(DataType, Option<Vec<Value>>),
+    Domain(DataType, Option<Vec<Value>>, bool),
     Enum(Vec<String>),
     Composite(Vec<(String, DataType)>),
     Unknown,
@@ -102,7 +102,7 @@ pub(super) enum RawReturn {
 pub(super) enum OpKind {
     Table(Box<CreateTable>, Vec<Like>),
     View(Box<CreateView>, bool),
-    Domain(ObjectName, DataType, Option<Vec<Value>>),
+    Domain(ObjectName, DataType, Option<Vec<Value>>, bool),
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
     AlterType(AlterType),

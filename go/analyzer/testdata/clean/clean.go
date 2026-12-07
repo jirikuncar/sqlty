@@ -180,6 +180,17 @@ type Contact struct {
 
 var GetContact = sqlty.SQL[Contact, sqlty.NoParams]("SELECT id, home, work, past, who FROM contacts")
 
+type Tag struct {
+	Name string
+	Note *string
+}
+
+type Tagged struct {
+	Tag Tag
+}
+
+var GetTag = sqlty.SQL[Tagged, sqlty.NoParams]("SELECT tag FROM tagged")
+
 var HomeText = sqlty.SQL[string, sqlty.NoParams]("SELECT home FROM contacts")
 
 var PastText = sqlty.SQL[[]string, sqlty.NoParams]("SELECT past FROM contacts")
