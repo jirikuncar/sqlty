@@ -127,6 +127,8 @@ schema = "schema.sql"
 ```sql
 CREATE TYPE point2 AS (x INTEGER, y INTEGER);
 CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2);
+CREATE TYPE seg AS (a point2, b point2);
+CREATE TABLE segs (s seg);
 ```
 
 ```python
@@ -221,6 +223,17 @@ union = SQL[tuple[int, Wrong | None] | Point]("--sql\nSELECT id, p FROM shapes")
 unread = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM nowhere")
 # error: [narrow-type] "SQL[tuple[int, Wrong | None]] should be SQL[tuple[int]]"
 longer = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id FROM shapes")
+# error: [row-type-without-rows] "SQL[tuple[int, Wrong | None]] should be SQL: the statement returns no rows"
+none = SQL[tuple[int, Wrong | None]]("--sql\nDELETE FROM shapes WHERE id = 1")
+
+class Seg(NamedTuple):
+    a: Point | None
+    b: Wrong | None
+
+# a composite field of a composite is compared with the class it names
+# error: [column-type-mismatch] "Seg.b.y is str but composite point2 field 'y' infers int"
+# error: [nullable-mismatch] "Seg.b.x is int but composite point2 field 'x' can be NULL"
+nested = SQL[tuple[Seg | None]]("--sql\nSELECT s FROM segs")
 ```
 
 A class imported from another module is checked the same way.
