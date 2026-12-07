@@ -28,9 +28,13 @@ minutes cold), each job with its own `rust/target` cache.
 
 ## Checks
 
-- Locally: every crate's gate passes with the same uncovered-line counts as the floors;
-  the 11 crates at once take 79 s on 4 cores against ~190 s (tests + reports) in a row.
-- On the PR: CI wall time and the Rust, Python 3.15 and build job times against #1954.
+- Full-lane run 47935960996 (cold `coverage` cache), every job green: build 2m50, then
+  the 11 crates at once in 66 s (the old job ran them in a row, ~5 min with reports);
+  Python 3.15 coverage 3m39. CI wall 9.2 min against a queue-lane median of 6.5 min
+  (12 runs, 12-06/07): the build and the artifact hop now precede the Python tests.
+- Expected with main's cache: build ~1.5 min (90 s here with warm dependencies), so
+  Python 3.15 ends near today's wall. To measure after merge.
+- One artifact download took 2m47 (others 7-18 s).
 
 ## Not done
 
