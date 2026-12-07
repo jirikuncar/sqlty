@@ -196,7 +196,7 @@ pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
         .collect()
 }
 
-fn tuple_classes(row: &str) -> Vec<(usize, String, bool)> {
+fn tuple_classes(row: &str) -> Vec<(usize, Written)> {
     if !row.bytes().any(|byte| byte.is_ascii_uppercase()) {
         return Vec::new();
     }
@@ -209,10 +209,10 @@ fn tuple_classes(row: &str) -> Vec<(usize, String, bool)> {
         .iter()
         .enumerate()
         .filter_map(|(index, item)| {
-            let (class, optional) = written_class(item, row)?;
-            let last = class.rsplit('.').next().unwrap_or_default();
+            let written = written_class(item, row)?;
+            let last = written.class.rsplit('.').next().unwrap_or_default();
             last.starts_with(char::is_uppercase)
-                .then_some((index, class, optional))
+                .then_some((index, written))
         })
         .collect()
 }
@@ -252,7 +252,7 @@ impl<'a> Check<'a> {
         let classes: Vec<String> = tuples
             .iter()
             .flat_map(|query| tuple_classes(&query.1))
-            .map(|(_, class, _)| class)
+            .map(|(_, written)| written.class)
             .collect();
         ctx.tuples = tuples;
         if let Some(index) = settings.index {
@@ -356,7 +356,8 @@ impl<'a> Check<'a> {
             return;
         };
         let mut found = Vec::new();
-        for (index, class, optional) in tuple_classes(row) {
+        for (index, written) in tuple_classes(row) {
+            let class = written.class.clone();
             let Some(column) = columns.get(index) else {
                 continue;
             };
@@ -364,21 +365,27 @@ impl<'a> Check<'a> {
             let row_valued = column
                 .python_type
                 .as_deref()
-                .is_some_and(|tp| tp.starts_with("tuple["));
+                .is_some_and(|tp| tp.trim_start_matches("list[").starts_with("tuple["));
             if row_valued
                 && column.nullable == Some(true)
-                && !optional
+                && !written.optional
                 && rules.is_enabled(Rule::NullableMismatch)
             {
                 found.push((
                     Rule::NullableMismatch,
                     format!(
-                        "{row} item {index} is {class} but query column '{}' can be NULL",
+                        "{row} item {index} is {} but query column '{}' can be NULL",
+                        written.display(),
                         column.name
                     ),
                 ));
             }
-            let Some(sql_type) = column.sql_type.as_deref().filter(|tp| !tp.is_empty()) else {
+            let Some(sql_type) = column
+                .sql_type
+                .as_deref()
+                .and_then(|tp| array_items(tp, written.lists))
+                .filter(|tp| !tp.is_empty())
+            else {
                 continue;
             };
             let (Some(info), Some(fields)) = (
@@ -714,26 +721,67 @@ fn json_diagnostics(
 fn row_type_of<'d>(
     annotation: Option<&Annotation>,
     defs: &'d Dict<Arc<TypeInfo>>,
-) -> Option<&'d Arc<TypeInfo>> {
+) -> Option<(&'d Arc<TypeInfo>, usize)> {
     let annotation = annotation?;
-    let (class, _) = written_class(&annotation.expr, &annotation.source)?;
-    defs.get(&class)
+    let written = written_class(&annotation.expr, &annotation.source)?;
+    Some((defs.get(&written.class)?, written.lists))
 }
 
-fn written_class(expr: &Expr, source: &str) -> Option<(String, bool)> {
+struct Written {
+    class: String,
+    optional: bool,
+    lists: usize,
+}
+
+impl Written {
+    fn display(&self) -> String {
+        format!(
+            "{}{}{}",
+            "list[".repeat(self.lists),
+            self.class,
+            "]".repeat(self.lists)
+        )
+    }
+}
+
+fn written_class(expr: &Expr, source: &str) -> Option<Written> {
+    let optional = |inner: &Expr| {
+        Some(Written {
+            optional: true,
+            ..written_class(inner, source)?
+        })
+    };
     match expr {
         Expr::BinOp(op) if op.op == Operator::BitOr && op.right.is_none_literal_expr() => {
-            Some((written_class(&op.left, source)?.0, true))
+            optional(&op.left)
         }
         Expr::BinOp(op) if op.op == Operator::BitOr && op.left.is_none_literal_expr() => {
-            Some((written_class(&op.right, source)?.0, true))
+            optional(&op.right)
         }
         Expr::Subscript(sub) if unparse(&sub.value, source).ends_with("Optional") => {
-            Some((written_class(&sub.slice, source)?.0, true))
+            optional(&sub.slice)
         }
-        Expr::Name(_) | Expr::Attribute(_) => Some((unparse(expr, source), false)),
+        Expr::Subscript(sub) if unparse(&sub.value, source) == "list" => {
+            let item = written_class(&sub.slice, source)?;
+            Some(Written {
+                optional: false,
+                lists: item.lists + 1,
+                ..item
+            })
+        }
+        Expr::Name(_) | Expr::Attribute(_) => Some(Written {
+            class: unparse(expr, source),
+            optional: false,
+            lists: 0,
+        }),
         _ => None,
     }
+}
+
+fn array_items(sql_type: &str, lists: usize) -> Option<&str> {
+    (0..lists).try_fold(sql_type, |sql_type, _| {
+        sql_type.strip_prefix("ARRAY<")?.strip_suffix('>')
+    })
 }
 
 fn truthy(text: Option<&str>) -> bool {
@@ -899,7 +947,10 @@ impl Structural<'_> {
             .as_deref()
             .filter(|tp| !tp.is_empty())
             .zip(row_type_of(annotation, self.defs))
-            .and_then(|(sql_type, nested)| Some((sql_type, nested, (self.composite)(sql_type)?)));
+            .and_then(|(sql_type, (nested, lists))| {
+                let sql_type = array_items(sql_type, lists)?;
+                Some((sql_type, nested, (self.composite)(sql_type)?))
+            });
         if let Some((sql_type, nested, fields)) = composite {
             let label = format!("{type_name}.{field}");
             let composite = format!("composite {}", sql_type.to_lowercase());
