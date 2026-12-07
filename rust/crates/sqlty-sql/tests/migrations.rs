@@ -1364,3 +1364,42 @@ fn a_backfill_names_a_writer_that_leaves_its_column_out() {
         ["fills `copy.a`, which `q0` inserts into `copy` without"]
     );
 }
+
+#[test]
+fn new_statements_are_judged_against_the_schema_style() {
+    use Rule::*;
+    let style = |migration: &str| -> Vec<Rule> {
+        check(USERS, &[migration])
+            .remove(0)
+            .into_iter()
+            .map(|f| f.rule)
+            .filter(|rule| rule.group() == Group::SchemaStyle)
+            .collect()
+    };
+    for (migration, expected) in [
+        (
+            "CREATE DOMAIN email AS TEXT CHECK (VALUE LIKE '%@%')",
+            &[DomainCheck][..],
+        ),
+        ("CREATE DOMAIN email AS TEXT", &[]),
+        ("DROP SCHEMA reporting CASCADE", &[DropSchemaOrDatabase]),
+        ("DROP DATABASE scratch", &[DropSchemaOrDatabase]),
+        (
+            "CREATE TABLE t (id SERIAL, name VARCHAR(5)[], fn REGOPER, c REGCLASS)",
+            &[PreferIdentity, PreferText, RegTypeColumn],
+        ),
+        (
+            "CREATE TABLE t (id INT, PRIMARY KEY (id))",
+            &[PreferIdentity],
+        ),
+        ("CREATE TABLE t (a INT, b INT, PRIMARY KEY (a, b))", &[]),
+        ("CREATE TABLE t (id INT PRIMARY KEY REFERENCES teams)", &[]),
+        (
+            "ALTER TABLE users ALTER COLUMN bio TYPE TIMESTAMP",
+            &[PreferTimestamptz],
+        ),
+        ("ALTER TABLE users ADD COLUMN at TIMESTAMPTZ", &[]),
+    ] {
+        assert_eq!(style(migration), expected, "{migration}");
+    }
+}

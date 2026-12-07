@@ -164,11 +164,7 @@ fn judge_type(column: &str, data_type: &DataType, report: &mut impl FnMut(Rule, 
 
 fn element(data_type: &DataType) -> &DataType {
     match data_type {
-        DataType::Array(
-            ArrayElemTypeDef::AngleBracket(inner)
-            | ArrayElemTypeDef::SquareBracket(inner, _)
-            | ArrayElemTypeDef::Parenthesis(inner),
-        ) => element(inner),
+        DataType::Array(ArrayElemTypeDef::SquareBracket(inner, _)) => element(inner),
         _ => data_type,
     }
 }
