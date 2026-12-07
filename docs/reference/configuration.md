@@ -406,6 +406,8 @@ Example: [`examples/06_param_types/`](https://github.com/jirikuncar/sqlty/tree/m
 values write a generated class instead, named after the query's target (`GET_USER` gets
 `GetUserRow`): a `typing.NamedTuple`, a `typing.TypedDict`, a `@dataclasses.dataclass` or a
 `pydantic.BaseModel`. It is written as `json-types` writes its classes, and `strip` removes it.
+A PostgreSQL composite column gets a class of the same form named after its type, in any
+query they wrap ([Composite columns](../guide/row-types.md#composite-columns)).
 See [Generated row classes](../guide/row-types.md#generated-row-classes).
 
 ```toml

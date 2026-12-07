@@ -1316,11 +1316,18 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
 fn names_row_class(annotated: &str, inferred: &str) -> bool {
     let class = annotated.strip_suffix(" | None").unwrap_or(annotated);
     let row = inferred.strip_suffix(" | None").unwrap_or(inferred);
+    if let (Some(class), Some(row)) = (list_item(class), list_item(row)) {
+        return names_row_class(class, row);
+    }
     let is_class = class.chars().next().is_some_and(char::is_uppercase)
         && class
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '.');
     is_class && row.starts_with("tuple[")
+}
+
+fn list_item(text: &str) -> Option<&str> {
+    text.strip_prefix("list[")?.strip_suffix(']')
 }
 
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {

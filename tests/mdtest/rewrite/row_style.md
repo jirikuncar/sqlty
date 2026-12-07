@@ -830,6 +830,178 @@ rows = execute(conn, users).fetchall()
 # rewritten-file: rows = execute(conn, users).fetchall()
 ```
 
+## One class per composite type
+
+A composite column gets a class named after its type, shared by every query that reads it,
+whichever way the query is run: `register_composite` builds it in psycopg. Nested
+composites and arrays of them are typed the same way. A query wrapped before keeps its
+`tuple`.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE address AS (street TEXT, city TEXT, zip INT);
+CREATE TYPE person AS (name TEXT, home address);
+CREATE TABLE contacts (id INT PRIMARY KEY, home address NOT NULL, work address, past address[], who person);
+```
+
+```python
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+GET = "--sql\nSELECT id, home, work, past, who FROM contacts"
+rows = execute(conn, GET).fetchall()
+home = cur.execute("--sql\nSELECT home FROM contacts")
+kept = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nSELECT work FROM contacts")
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Address(typing.NamedTuple):
+# rewritten-file:     street: str | None
+# rewritten-file:     city: str | None
+# rewritten-file:     zip: int | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Person(typing.NamedTuple):
+# rewritten-file:     name: str | None
+# rewritten-file:     home: Address | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class GetRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:     home: Address
+# rewritten-file:     work: Address | None
+# rewritten-file:     past: list[Address] | None
+# rewritten-file:     who: Person | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: GET = SQL[GetRow]("--sql\nSELECT id, home, work, past, who FROM contacts")
+# rewritten-file: rows = execute(conn, GET).fetchall()
+# rewritten-file: home = cur.execute(SQL[tuple[Address]]("--sql\nSELECT home FROM contacts"))
+# rewritten-file: kept = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nSELECT work FROM contacts")
+```
+
+### `check` accepts the classes, and `strip` removes them
+
+```python
+import typing
+
+from sqlty import SQL
+
+
+# sqlty: generated
+class Address(typing.NamedTuple):
+    street: str | None
+    city: str | None
+    zip: int | None
+
+
+home = SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM contacts")
+# error:
+# stripped: home = "--sql\nSELECT home, past FROM contacts"
+```
+
+### `check --fix` reuses a class when a query changes
+
+```python
+import typing
+
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+class Address(typing.NamedTuple):
+    street: str | None
+    city: str | None
+    zip: int | None
+
+
+# sqlty: generated
+class GetRow(typing.NamedTuple):
+    id: int
+
+
+GET = SQL[GetRow]("--sql\nSELECT id, work FROM contacts")
+rows = execute(conn, GET).fetchall()
+# fixed: import typing
+# fixed:
+# fixed: from sqlty import SQL
+# fixed: from sqlty.drivers.psycopg import execute
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class Address(typing.NamedTuple):
+# fixed:     street: str | None
+# fixed:     city: str | None
+# fixed:     zip: int | None
+# fixed:
+# fixed:
+# fixed: # sqlty: generated
+# fixed: class GetRow(typing.NamedTuple):
+# fixed:     id: int
+# fixed:     work: Address | None
+# fixed:
+# fixed:
+# fixed: GET = SQL[GetRow]("--sql\nSELECT id, work FROM contacts")
+# fixed: rows = execute(conn, GET).fetchall()
+```
+
+### Each style
+
+```toml
+[tool.sqlty]
+row-style = "pydantic"
+```
+
+```python
+from sqlty.drivers.psycopg import execute
+
+GET = "--sql\nSELECT home FROM contacts"
+rows = execute(conn, GET).fetchall()
+# rewritten-file: import pydantic
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Address(pydantic.BaseModel):
+# rewritten-file:     street: str | None
+# rewritten-file:     city: str | None
+# rewritten-file:     zip: int | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class GetRow(pydantic.BaseModel):
+# rewritten-file:     home: Address
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: GET = SQL[GetRow]("--sql\nSELECT home FROM contacts")
+# rewritten-file: rows = execute(conn, GET).fetchall()
+```
+
+### A composite whose field names cannot be fields keeps its `tuple`
+
+`schema.sql`:
+
+```sql
+CREATE TYPE pair AS (count INT, "class" TEXT);
+CREATE TABLE t (p pair);
+```
+
+```python
+q = cur.execute("--sql\nSELECT p FROM t")
+# rewritten-file: from sqlty import SQL
+# rewritten-file: q = cur.execute(SQL[tuple[tuple[int | None, str | None] | None]]("--sql\nSELECT p FROM t"))
+```
+
 ## `tuple`, the default, writes no class
 
 ```toml
