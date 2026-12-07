@@ -792,29 +792,6 @@ pub fn query(
             }
         }
     }
-    if let Some(columns) = columns
-        .as_ref()
-        .filter(|_| postgres && language == Language::Go)
-    {
-        let composite = |python: &str| {
-            let element = python.strip_prefix("list[").unwrap_or(python);
-            element.starts_with("tuple[") && !element.ends_with(", ...]")
-        };
-        diagnostics.extend(
-            columns
-                .iter()
-                .filter(|column| column.python_type.as_deref().is_some_and(composite))
-                .filter_map(|column| Some((column, column.sql_type.as_deref()?)))
-                .filter_map(|(column, ty)| {
-                    let message = format!(
-                        "column `{}` has type `{ty}`, which has no {}",
-                        column.name,
-                        language.types()
-                    );
-                    diagnostic(Rule::UnknownType, message, 0..sql.len(), None)
-                }),
-        );
-    }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(
@@ -839,6 +816,9 @@ pub fn query(
             if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.column(column, sql_type));
             }
+            if let Some(fields) = sql_type.filter(|_| language == Language::Go).and_then(|sql_type| composite_fields(sql_type, named, schema?, 0)) {
+                found["fields"] = fields;
+            }
             found
         }).collect::<Vec<_>>()),
         "params": params.iter().map(|param| {
@@ -856,6 +836,41 @@ pub fn query(
         "diagnostics": diagnostics,
         "dialect": named,
     })
+}
+
+fn composite_fields(
+    sql_type: &str,
+    dialect: &str,
+    schema: &SchemaData,
+    depth: usize,
+) -> Option<Value> {
+    let mut element = sql_type;
+    while let Some(inner) = element
+        .strip_prefix("ARRAY<")
+        .and_then(|e| e.strip_suffix('>'))
+    {
+        element = inner;
+    }
+    let fields = analyzer::composite_columns(element, dialect, schema).filter(|_| depth < 32)?;
+    Some(json!(fields
+        .iter()
+        .map(|field| {
+            let mut found = json!({
+                "name": field.name,
+                "sql_type": field.sql_type,
+                "python_type": field.python_type,
+                "nullable": true,
+            });
+            if let Some(fields) = field
+                .sql_type
+                .as_deref()
+                .and_then(|sql_type| composite_fields(sql_type, dialect, schema, depth + 1))
+            {
+                found["fields"] = fields;
+            }
+            found
+        })
+        .collect::<Vec<_>>()))
 }
 
 fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Option<String> {

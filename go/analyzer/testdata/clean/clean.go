@@ -159,6 +159,33 @@ func Use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Prepare(ctx, "by_id", string(GetByID))
 }
 
+type Address struct {
+	Street *string
+	Zip    *int32
+	note   string
+}
+
+type Person struct {
+	Name *string
+	Home *Address
+}
+
+type Contact struct {
+	ID   int64
+	Home Address
+	Work *Address
+	Past []*Address
+	Who  Person
+}
+
+var GetContact = sqlty.SQL[Contact, sqlty.NoParams]("SELECT id, home, work, past, who FROM contacts")
+
+var HomeText = sqlty.SQL[string, sqlty.NoParams]("SELECT home FROM contacts")
+
+var PastText = sqlty.SQL[[]string, sqlty.NoParams]("SELECT past FROM contacts")
+
+var PastRaw = sqlty.SQL[[]byte, sqlty.NoParams]("SELECT past FROM contacts")
+
 // Generic takes its row and parameter types from the caller.
 func Generic[R, P any]() sqlty.SQL[R, P] {
 	return "SELECT id, email FROM users WHERE id = $1"
