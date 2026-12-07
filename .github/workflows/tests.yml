@@ -157,10 +157,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - parallel:
-          - name: Install Rust toolchain
-            run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools-preview
+      # Before the installs, which would start their own install of it.
+      - name: Install Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools-preview
 
+      - parallel:
           - name: Install cargo-llvm-cov and cargo-nextest
             uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
             with:
@@ -331,6 +332,14 @@ jobs:
       # extension crate's Rust tests.
       - name: Run the tests and check coverage
         run: scripts/coverage.sh python
+
+      - name: DEBUG profiles
+        if: failure()
+        run: |
+          ls rust/target/cov/python | wc -l
+          ls -la rust/target/cov/python | head -20
+          ls -la rust/target/debug src/sqlty/*.so
+          md5sum rust/target/debug/lib_core.so src/sqlty/*.so
 
       - name: Summarize the test times
         if: always()
