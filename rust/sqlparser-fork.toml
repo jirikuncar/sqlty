@@ -1,0 +1,2 @@
+[patch.crates-io]
+sqlparser = { git = "https://github.com/jirikuncar/datafusion-sqlparser-rs", rev = "34652d3755214310ace3da654b58cad4f8ed4c91" }
