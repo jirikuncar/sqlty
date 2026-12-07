@@ -197,6 +197,9 @@ pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
 }
 
 fn tuple_classes(row: &str) -> Vec<(usize, String, bool)> {
+    if !row.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return Vec::new();
+    }
     let Some(parsed) = crate::parse::expression(row) else {
         return Vec::new();
     };
@@ -245,8 +248,8 @@ impl<'a> Check<'a> {
         ctx.own_defs = ctx.type_defs.clone();
         let (tuples, queries): (Vec<RowQuery>, Vec<RowQuery>) = queries
             .into_iter()
-            .chain(named)
             .partition(|query| query.1.starts_with("tuple["));
+        let queries: Vec<RowQuery> = queries.into_iter().chain(named).collect();
         let classes: Vec<String> = tuples
             .iter()
             .flat_map(|query| tuple_classes(&query.1))
@@ -358,17 +361,13 @@ impl<'a> Check<'a> {
             let Some(column) = columns.get(index) else {
                 continue;
             };
-            let Some(sql_type) = column.sql_type.as_deref().filter(|tp| !tp.is_empty()) else {
-                continue;
-            };
-            let (Some(info), Some(fields)) = (
-                self.type_defs.get(&class).cloned(),
-                self.composite(sql_type),
-            ) else {
-                continue;
-            };
             let rules = self.settings.rules;
-            if column.nullable == Some(true)
+            let row_valued = column
+                .python_type
+                .as_deref()
+                .is_some_and(|tp| tp.starts_with("tuple["));
+            if row_valued
+                && column.nullable == Some(true)
                 && !optional
                 && rules.is_enabled(Rule::NullableMismatch)
             {
@@ -380,6 +379,15 @@ impl<'a> Check<'a> {
                     ),
                 ));
             }
+            let Some(sql_type) = column.sql_type.as_deref().filter(|tp| !tp.is_empty()) else {
+                continue;
+            };
+            let (Some(info), Some(fields)) = (
+                self.type_defs.get(&class).cloned(),
+                self.composite(sql_type),
+            ) else {
+                continue;
+            };
             let defs = self
                 .imported_defs
                 .get(&class)

@@ -209,6 +209,10 @@ required = SQL[tuple[int, Point]]("--sql\nSELECT id, p FROM shapes")
 bad = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM shapes")
 # error: [column-count-mismatch] "Flat has 1 fields but composite point2 has 2 fields"
 short = SQL[tuple[int, Flat | None]]("--sql\nSELECT id, p FROM shapes")
+
+# a class sqlty cannot read is not compared, but must still admit NULL
+# error: [nullable-mismatch] "tuple[int, Missing] item 1 is Missing but query column 'p' can be NULL"
+unknown = SQL[tuple[int, Missing]]("--sql\nSELECT id, p FROM shapes")
 ```
 
 A class imported from another module is checked the same way.
@@ -246,4 +250,7 @@ from sqlty import SQL
 
 # error: [column-type-mismatch] "Wrong.y is str but composite point2 field 'y' infers int"
 bad = SQL[tuple[int, Wrong | None]]("--sql\nSELECT id, p FROM shapes")
+# error: [narrow-type] "SQL[tuple[int, Wrong]] should be SQL[tuple[int, Wrong | None]]"
+# error: [column-type-mismatch] "Wrong.y is str but composite point2 field 'y' infers int"
+required = SQL[tuple[int, Wrong]]("--sql\nSELECT id, p FROM shapes")
 ```
