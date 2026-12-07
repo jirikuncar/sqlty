@@ -741,10 +741,7 @@ impl<'a> Module<'a, '_> {
             let Some(param) = find(&arg.key) else {
                 continue;
             };
-            let label = match &arg.key {
-                Key::Index(index) => format!("parameter {index}"),
-                Key::Name(name) => format!("parameter '{name}'"),
-            };
+            let label = format!("parameter {}", key_text(&arg.key));
             let annotated = declared
                 .and_then(|declared| declared.iter().find(|(key, _)| *key == arg.key))
                 .map(|(_, members)| members);
