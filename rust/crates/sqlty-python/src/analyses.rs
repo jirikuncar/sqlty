@@ -1,8 +1,7 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::rc::Rc;
 
-use foldhash::HashMap;
+use foldhash::{HashMap, HashSet};
 
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
