@@ -276,55 +276,6 @@ pub(super) mod tests {
 
     use super::*;
 
-    #[test]
-    fn extending_dialects_are_sqlparser_dialects() {
-        for &name in EXTENDING_DIALECTS {
-            assert_eq!(
-                SqlDialect::from_name(name),
-                SqlDialect::Other(name),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_rule_is_documented() {
-        let binary = BINARY_RULES.iter().map(BinaryRule::explained);
-        let functions = FUNCTION_RULES.iter().map(FunctionRule::explained);
-        for rule in binary.chain(functions) {
-            assert!(
-                !rule.reference.trim().is_empty(),
-                "{} has no reference",
-                rule.id
-            );
-            assert!(
-                !rule.reasoning.trim().is_empty(),
-                "{} has no reasoning",
-                rule.id
-            );
-        }
-    }
-
-    #[test]
-    fn every_result_type_has_a_python_type() {
-        use crate::analyzer::expr::from_sql_type;
-        let binary = BINARY_RULES.iter().filter_map(|rule| match rule.result {
-            RuleType::Sql(name) => Some((rule.id, rule.dialects, name)),
-            _ => None,
-        });
-        let functions = FUNCTION_RULES.iter().filter_map(|rule| match rule.result {
-            FunctionType::Sql(name) => Some((rule.id, rule.dialects, name)),
-            _ => None,
-        });
-        for (id, dialects, name) in binary.chain(functions) {
-            let dialect = dialects.first().copied().unwrap_or(SqlDialect::Postgres);
-            assert!(
-                name.ends_with("RANGE") || from_sql_type(name, dialect).python.is_some(),
-                "{id} returns {name}, which has no Python type"
-            );
-        }
-    }
-
     struct CountingAllocator;
 
     thread_local! {

@@ -111,6 +111,69 @@ fn python_types_are_those_columns_take() {
     assert!(!types.contains("None]"));
 }
 
+const STDLIB: [&str; 18] = [
+    "int",
+    "float",
+    "str",
+    "bytes",
+    "bool",
+    "decimal.Decimal",
+    "datetime.date",
+    "datetime.time",
+    "datetime.datetime",
+    "datetime.timedelta",
+    "uuid.UUID",
+    "ipaddress.IPv4Address",
+    "ipaddress.IPv6Address",
+    "ipaddress.IPv4Interface",
+    "ipaddress.IPv6Interface",
+    "ipaddress.IPv4Network",
+    "ipaddress.IPv6Network",
+    "typing.Any",
+];
+
+fn well_formed(python: &str) -> bool {
+    let mut members = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    for (at, c) in python.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            '|' if depth == 0 => {
+                members.push(python[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    members.push(python[start..].trim());
+    if members.len() > 1 {
+        let distinct: std::collections::BTreeSet<_> = members.iter().collect();
+        return distinct.len() == members.len()
+            && members.iter().all(|m| *m == "None" || well_formed(m));
+    }
+    if let Some((key, value)) = python
+        .strip_prefix("dict[")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .and_then(|pair| pair.split_once(", "))
+    {
+        return well_formed(key) && well_formed(value);
+    }
+    python
+        .strip_prefix("tuple[")
+        .and_then(|rest| rest.strip_suffix(", ...]"))
+        .map_or_else(|| STDLIB.contains(&python), well_formed)
+}
+
+#[test]
+fn every_python_type_is_well_formed() {
+    for python in analyzer::python_types() {
+        assert!(well_formed(python), "{python}");
+    }
+    assert!(!well_formed("int | int"));
+    assert!(!well_formed("dict[str, Money]"));
+}
+
 #[test]
 fn result_stars_list_the_stars_that_shape_rows() {
     let stars = |sql: &str| analyzer::parse(sql, "postgres").result_stars();
