@@ -3,6 +3,6 @@
 # module strings; `sqlty._core` is sqlty-ext's API).
 # Lower a count whenever a test moves to the public API, until the line can go.
 sqlty-cli 3
-sqlty-ext 6
+sqlty-ext 5
 sqlty-python 16
 sqlty-sql 27
