@@ -44,6 +44,23 @@ impl Index {
     fn reads(&self, column: &str) -> bool {
         self.columns.contains(&column)
     }
+
+    fn serves(&self, probe: Probe) -> bool {
+        match probe {
+            Probe::Column(column) => self.finds(column),
+            Probe::Lower(column) => {
+                self.method == Method::BTree && self.expression && self.columns[0] == column
+            }
+            Probe::None => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Probe {
+    Column(&'static str),
+    Lower(&'static str),
+    None,
 }
 
 #[derive(Debug)]
@@ -62,11 +79,14 @@ fn create(d: &mut Draw<'_>, name: String) -> (String, Index) {
         Method::Trigram,
         Method::Words,
     ]);
-    let columns = match method {
+    let mut columns = match method {
         Method::BTree => d.subset(&COLUMNS, 1, 2),
         _ => vec![d.pick(&COLUMNS)],
     };
     let expression = method == Method::Words || (method == Method::BTree && d.int(0, 3) == 0);
+    if expression {
+        columns.truncate(1);
+    }
     let constraint = method == Method::BTree && !expression && d.int(0, 3) == 0;
     let index = Index {
         name: name.clone(),
@@ -101,7 +121,7 @@ fn schema(d: &mut Draw<'_>) -> (String, Vec<Index>) {
     let mut indexes: Vec<Index> = Vec::new();
     for step in 0..d.int(0, 7) {
         match d.int(0, 5) {
-            0 | 1 | 2 => {
+            0..=2 => {
                 let (statement, index) = create(d, format!("i{step}"));
                 sql.push_str(&statement);
                 indexes.push(index);
@@ -144,21 +164,30 @@ fn like(d: &mut Draw<'_>, indexes: &[Index]) -> (String, Option<&'static str>) {
     let op = d.pick(&["LIKE", "ILIKE", "NOT LIKE"]);
     let pattern = d.pick(&["'%x'", "'_x'", "'x%'", "'%' || 'x'"]);
     let on = |index: &&Index| index.table == table;
+    let (extra, probed) = match d.int(0, 3) {
+        0 => (" AND id = 1".to_string(), true),
+        1 => {
+            let other = d.pick(&COLUMNS);
+            let held = indexes.iter().filter(on).any(|index| index.reads(other));
+            (format!(" AND {other} = 'v'"), held)
+        }
+        _ => (String::new(), false),
+    };
     let wildcard = op != "NOT LIKE" && (pattern.starts_with("'%") || pattern.starts_with("'_"));
     let led = indexes.iter().filter(on).any(|index| index.leads(column));
     let other = indexes.iter().filter(on).any(|index| {
         matches!(index.method, Method::Trigram | Method::Words) && index.reads(column)
     });
-    let expected = (wildcard && led && !other).then_some("leading-wildcard-like");
+    let expected = (wildcard && led && !other && !probed).then_some("leading-wildcard-like");
     (
-        format!("SELECT id FROM {table} WHERE {column} {op} {pattern}"),
+        format!("SELECT id FROM {table} WHERE {column} {op} {pattern}{extra}"),
         expected,
     )
 }
 
 fn or_join(d: &mut Draw<'_>, indexes: &[Index]) -> (String, Option<&'static str>) {
     let kind = d.pick(&["JOIN", "LEFT JOIN", "RIGHT JOIN"]);
-    let mut drawn: Vec<(String, [Option<&str>; 2])> = Vec::new();
+    let mut drawn: Vec<(String, [Probe; 2])> = Vec::new();
     for _ in 0..d.int(2, 3) {
         let (left, right) = (d.pick(&COLUMNS), d.pick(&COLUMNS));
         let op = d.pick(&["=", "=", ">=", "<>"]);
@@ -166,28 +195,32 @@ fn or_join(d: &mut Draw<'_>, indexes: &[Index]) -> (String, Option<&'static str>
             0 => (
                 format!("lower(a.{left})"),
                 format!("b.{right}"),
-                [None, Some(right)],
+                [Probe::Lower(left), Probe::Column(right)],
             ),
             1 => (
                 format!("a.{left}"),
                 format!("lower(b.{right})"),
-                [Some(left), None],
+                [Probe::Column(left), Probe::Lower(right)],
             ),
             _ => (
                 format!("a.{left}"),
                 format!("b.{right}"),
-                [Some(left), Some(right)],
+                [Probe::Column(left), Probe::Column(right)],
             ),
         };
+        let (text, swapped) = (format!("{l} {op} {r}"), format!("{r} {op} {l}"));
         let text = match d.bool() {
-            true => format!("{l} {op} {r}"),
-            false => format!("{r} {op} {l}"),
+            true => text,
+            false => swapped.clone(),
         };
-        if drawn.iter().all(|(seen, _)| *seen != text) {
-            drawn.push((text, if op == "=" { probe } else { [None, None] }));
+        if drawn
+            .iter()
+            .all(|(seen, _)| *seen != text && *seen != swapped)
+        {
+            drawn.push((text, if op == "=" { probe } else { [Probe::None; 2] }));
         }
     }
-    let probes: Vec<[Option<&str>; 2]> = drawn.iter().map(|(_, probe)| *probe).collect();
+    let probes: Vec<[Probe; 2]> = drawn.iter().map(|(_, probe)| *probe).collect();
     let branches: Vec<String> = drawn.into_iter().map(|(text, _)| text).collect();
     let equality = d.int(0, 4) == 0;
     let condition = match equality {
@@ -196,11 +229,9 @@ fn or_join(d: &mut Draw<'_>, indexes: &[Index]) -> (String, Option<&'static str>
     };
     let served = |side: usize| {
         probes.iter().all(|probe| {
-            probe[side].is_some_and(|column| {
-                indexes
-                    .iter()
-                    .any(|index| index.table == TABLES[side] && index.finds(column))
-            })
+            indexes
+                .iter()
+                .any(|index| index.table == TABLES[side] && index.serves(probe[side]))
         })
     };
     let inner = match kind {
@@ -291,7 +322,10 @@ fn server_plans_agree_with_the_index_rules() {
             .batch_execute(&format!(
                 "DROP SCHEMA IF EXISTS idx CASCADE; CREATE SCHEMA idx; SET search_path TO idx, {trigrams};
                  SET enable_seqscan = off;
-                 {}",
+                 {}
+                 INSERT INTO a SELECT g, g::text, g::text, g::text FROM generate_series(1, 1000) g;
+                 INSERT INTO b SELECT * FROM a;
+                 ANALYZE a; ANALYZE b;",
                 case.schema
             ))
             .expect("the schema loads");
@@ -348,6 +382,10 @@ fn probes_lead(plan: &str, leading: &[(String, String)]) -> bool {
         };
         let mut words = condition.split_whitespace();
         let (column, op) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-        op == "=" && leading.iter().any(|(name, first)| name == index && first == column)
+        let expression = |first: &str| first.is_empty() && column.starts_with("lower(");
+        op == "="
+            && leading
+                .iter()
+                .any(|(name, first)| name == index && (first == column || expression(first)))
     })
 }
