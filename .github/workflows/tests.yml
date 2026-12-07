@@ -333,14 +333,6 @@ jobs:
       - name: Run the tests and check coverage
         run: scripts/coverage.sh python
 
-      - name: DEBUG profiles
-        if: failure()
-        run: |
-          ls rust/target/cov/python | wc -l
-          ls -la rust/target/cov/python | head -20
-          ls -la rust/target/debug src/sqlty/*.so
-          md5sum rust/target/debug/lib_core.so src/sqlty/*.so
-
       - name: Summarize the test times
         if: always()
         run: scripts/coverage.sh summary

@@ -70,7 +70,7 @@ python_package() {
   run=(uv run --no-sync)
   export COVERAGE_FILE=$PWD/.coverage
   uv pip install --no-deps "$ci"/sqlty-*.whl
-  [[ -e $target/debug/lib_core.so ]] || cp src/sqlty/_core.*.so "$target/debug/lib_core.so"
+  [[ -e $target/debug/lib_core.so ]] || install -m 755 src/sqlty/_core.*.so "$target/debug/lib_core.so"
   uv run --no-sync coverage erase
   local pytest=(uv run --no-sync pytest --cov --cov-append --cov-fail-under=0)
   "${pytest[@]}" -m "not timing and not pg" --junit-xml="$reports/python.xml"
