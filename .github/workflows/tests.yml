@@ -78,25 +78,73 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust, rust-doctests, rust-package, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
+    needs: [changes, coverage-build, rust, python-coverage, rust-doctests, rust-package, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: test "$FAILED" = false
 
-  # Each affected crate's own tests, gated on the lines they never run (scripts/coverage.sh),
-  # one after another on one target dir.
-  rust:
-    name: Rust
+  # One build with coverage for every package's tests: the extension as an editable wheel and
+  # the tests of every crate as a nextest archive (scripts/coverage.sh build). A push to main
+  # only builds, for the cache; the test jobs need no cache.
+  coverage-build:
+    name: Build with coverage
     needs: changes
-    if: needs.changes.outputs.crates != ''
+    if: needs.changes.outputs.crates != '' || needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     env:
       # Coverage builds on nightly for `#[coverage(off)]`.
       RUSTUP_TOOLCHAIN: nightly-2026-11-01
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        with:
+          python-version: "3.15"
+          rust-cache-key: coverage
+          toolchain: nightly-2026-11-01
+          components: llvm-tools-preview
+
+      - parallel:
+          - name: Install the dependencies
+            run: uv sync --only-group dev --no-install-project
+
+          - name: Install cargo-llvm-cov and cargo-nextest
+            uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+            with:
+              tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
+
+      - name: Build the extension and the tests
+        run: scripts/coverage.sh build
+
+      # The archive is compressed already.
+      - name: Upload the build
+        if: needs.changes.outputs.lane != 'main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-build
+          path: |
+            rust/target/ci/
+            rust/target/debug/lib_core.so
+            src/sqlty/_core.*.so
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Each affected crate's own tests from the archive, at once, each gated on the lines they
+  # never run (scripts/coverage.sh).
+  rust:
+    name: Rust
+    needs: [changes, coverage-build]
+    if: needs.changes.outputs.crates != '' && needs.changes.outputs.lane != 'main'
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-11-01
       CRATES: ${{ needs.changes.outputs.crates }}
-      LANE: ${{ needs.changes.outputs.lane }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,16 +160,61 @@ jobs:
             with:
               tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
 
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: rust -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: coverage-build
 
-      - name: Run the tests and check coverage
-        env:
-          COVERAGE_BUILD_ONLY: ${{ env.LANE == 'main' && '1' || '' }}
-        run: scripts/coverage.sh $CRATES
+      - name: Extract the tests
+        run: scripts/coverage.sh extract
+
+      - parallel:
+          - name: sqlty-bench
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-bench ')
+            run: scripts/coverage.sh sqlty-bench
+
+          - name: sqlty-cli
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-cli ')
+            run: scripts/coverage.sh sqlty-cli
+
+          - name: sqlty-config
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-config ')
+            run: scripts/coverage.sh sqlty-config
+
+          - name: sqlty-ffi
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-ffi ')
+            run: scripts/coverage.sh sqlty-ffi
+
+          - name: sqlty-format
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-format ')
+            run: scripts/coverage.sh sqlty-format
+
+          - name: sqlty-lsp
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-lsp ')
+            run: scripts/coverage.sh sqlty-lsp
+
+          - name: sqlty-project
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-project ')
+            run: scripts/coverage.sh sqlty-project
+
+          - name: sqlty-python
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-python ')
+            run: scripts/coverage.sh sqlty-python
+
+          - name: sqlty-rules
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-rules ')
+            run: scripts/coverage.sh sqlty-rules
+
+          - name: sqlty-sql
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-sql ')
+            run: scripts/coverage.sh sqlty-sql
+
+          - name: sqlty-wasm
+            if: contains(format(' {0} ', env.CRATES), ' sqlty-wasm ')
+            run: scripts/coverage.sh sqlty-wasm
+
+      - name: Summarize the test times
+        if: always()
+        run: scripts/coverage.sh summary
 
   rust-doctests:
     name: Rust doctests
@@ -176,20 +269,12 @@ jobs:
           cargo package --locked -p sqlty-rules -p sqlty-sql -p sqlty-config -p sqlty-python \
             -p sqlty-format -p sqlty-project -p sqlty-lsp -p sqlty-cli --manifest-path rust/Cargo.toml
 
-  test:
-    name: Test Python ${{ matrix.python-version }}
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
+  # The tests of the Python package and the extension, on the extension built with coverage.
+  python-coverage:
+    name: Test Python 3.15
+    needs: [changes, coverage-build]
+    if: needs.changes.outputs.python == 'true' && needs.changes.outputs.lane != 'main'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version:
-          - "3.14"
-          - "3.15"
-        include:
-          - python-version: "3.15"
-            coverage: true
-      fail-fast: false
 
     services:
       postgres:
@@ -206,61 +291,103 @@ jobs:
 
     env:
       SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
-      # The pull request lanes test on the newest Python only.
-      SKIP: ${{ !matrix.coverage && needs.changes.outputs.light == 'true' }}
-      TEST: ${{ needs.changes.outputs.lane != 'main' }}
+      RUSTUP_TOOLCHAIN: nightly-2026-11-01
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.SKIP != 'true'
         with:
           persist-credentials: false
 
       - uses: $/.github/actions/setup
-        if: env.SKIP != 'true'
         with:
-          python-version: ${{ matrix.python-version }}
-          rust-cache-key: python-${{ matrix.python-version }}
-          # Coverage builds on nightly for `#[coverage(off)]`.
-          toolchain: ${{ matrix.coverage && 'nightly-2026-11-01' || '' }}
-          components: ${{ matrix.coverage && 'llvm-tools-preview' || '' }}
+          python-version: "3.15"
+          toolchain: nightly-2026-11-01
+          components: llvm-tools-preview
+          rust-cache: false
 
       - parallel:
           - name: Install the dependencies
-            if: env.SKIP != 'true'
             run: uv sync --all-groups --no-install-project
 
           - name: Install cargo-llvm-cov and cargo-nextest
-            if: env.SKIP != 'true'
             uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
             with:
-              tool: ${{ matrix.coverage && 'cargo-llvm-cov@0.9.1,' || '' }}nextest@0.9.148
+              tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
+
+          - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: coverage-build
+
+      - name: Extract the tests
+        run: scripts/coverage.sh extract
 
       # The `pg` tests too, each worker on its own database (tests/conftest.py), then the
       # extension crate's Rust tests.
       - name: Run the tests and check coverage
-        if: matrix.coverage
-        env:
-          RUSTUP_TOOLCHAIN: nightly-2026-11-01
-          COVERAGE_BUILD_ONLY: ${{ env.TEST != 'true' && '1' || '' }}
         run: scripts/coverage.sh python
 
+      - name: Summarize the test times
+        if: always()
+        run: scripts/coverage.sh summary
+
+  # The oldest Python, in the queue and nightly; a push to main only builds, for the cache.
+  test:
+    name: Test Python 3.14
+    needs: changes
+    if: needs.changes.outputs.python == 'true' && needs.changes.outputs.light != 'true'
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      TEST: ${{ needs.changes.outputs.lane != 'main' }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        with:
+          python-version: "3.14"
+          rust-cache-key: python-3.14
+
+      - parallel:
+          - name: Install the dependencies
+            run: uv sync --all-groups --no-install-project
+
+          - name: Install cargo-nextest
+            uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+            with:
+              tool: nextest@0.9.148
+
       - name: Build Rust extension
-        if: ${{ !matrix.coverage && env.SKIP != 'true' }}
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
       # The extension crate's Rust tests build while pytest runs; the timing tests run alone.
       - parallel:
           - name: Run tests
-            if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
+            if: env.TEST == 'true'
             run: uv run pytest
 
           - name: Run the extension's Rust tests
-            if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
+            if: env.TEST == 'true'
             run: uv run cargo nextest run -p sqlty-core --manifest-path rust/Cargo.toml
 
       - name: Run timing tests
-        if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
+        if: env.TEST == 'true'
         run: uv run pytest -m timing -n 0 -p no:randomly
 
   # The guides alone: the tests that read them and their mdtests, without the Python matrix.

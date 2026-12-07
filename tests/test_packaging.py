@@ -179,7 +179,11 @@ def test_supported_pythons_agree() -> None:
 
     assert len(supported) == 2, "sqlty supports the two latest CPython releases"
     assert project["requires-python"] == f">={supported[0]}"
-    assert tests["test"]["strategy"]["matrix"]["python-version"] == supported
+    tested = [
+        next(s for s in tests[job]["steps"] if s.get("uses", "").endswith("/actions/setup"))
+        for job in ("test", "python-coverage")
+    ]
+    assert [setup["with"]["python-version"] for setup in tested] == supported
     importable = [*supported, f"{supported[-1]}t"]
     assert interpreters.split() == importable
     assert f"for v in {' '.join(importable)};" in imported

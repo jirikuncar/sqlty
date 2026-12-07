@@ -23,6 +23,9 @@ inputs:
   save-cache:
     description: Pull requests restore main's caches; only main writes them.
     default: ${{ github.ref == 'refs/heads/main' }}
+  rust-cache:
+    description: Jobs that build no Rust need no rust/target.
+    default: "true"
 
 runs:
   using: composite
@@ -53,6 +56,7 @@ runs:
         [ -z "$TARGETS" ] || rustup target add $TARGETS
 
     - name: Cache Rust build artifacts
+      if: inputs.rust-cache == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: rust -> target

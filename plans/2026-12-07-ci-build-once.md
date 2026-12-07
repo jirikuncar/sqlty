@@ -1,53 +1,44 @@
 # Build each package once per CI run
 
-Goal: in one Tests run, each artifact is compiled by one job and handed to the jobs that
-use it as a workflow artifact, instead of every job restoring a Rust cache and building it
-again. Jobs keep their `changes` conditions; a job whose consumers are all skipped is
-skipped too.
+Goal: in one Tests run, the coverage gates compile the engine once and pass the build to
+the jobs that test it, instead of each job restoring a Rust cache and building it again.
+Every test step keeps its `changes` condition.
 
-## What builds what today (merge-queue run 47839919623)
+## Before
 
-| Artifact | Built by | Build time each |
-|---|---|---|
-| `sqlty._core`, debug, cp314 | Test 3.14, Docs, Fidelity, VS Code | 31-40 s (warm cache) |
-| `sqlty._core`, debug, cp314t / abi3t | Threads 3.14t, Threads 3.15t | ~40 s (with tests) |
-| `sqlty._core`, debug, abi3t | Test 3.15 builds the instrumented one only | in 188 s coverage step |
-| `sqlty._core`, release | Bench | 106 s |
-| wheel + sdist (maturin floor) | Package 3.14, 3.15 | 171 s |
-| workspace, instrumented | Rust | 2m23-4m45 |
-| workspace, stable test (doctests) | Rust doctests (#1954) | 2.4 min job |
-| each published crate, verify | Rust packages | 2.5-4.5 min job |
-| `sqlty-sql`/`sqlty-python` wasm32 debug | WebAssembly | 34 s |
-| `sqlty-sql`/`-python`/`-lsp` wasip1 debug | WebAssembly | 34 s |
-| `sqlty-wasm`, wasm profile | WebAssembly (`make playground`) | in 153 s |
-| `libsqlty_ffi.a`, release | Go | in 147 s |
+The Rust job built the workspace with coverage (2m23-4m45) and ran the crates in a row;
+Test Python 3.15 built the extension with coverage again (`maturin develop`, ~30 s warm,
+minutes cold), each job with its own `rust/target` cache.
 
-Each job also restores a multi-GB `rust/target` cache (10-20 s) to make its own build cheap.
+## Design
 
-## Proposal
+- `Build with coverage` (the only Rust cache of the gates): `scripts/coverage.sh build`
+  builds under `cargo llvm-cov show-env`, so both builds share `rust/target`:
+  - the extension as an editable wheel (`maturin pep517 build-wheel --editable`);
+  - every crate's tests as one nextest archive (`cargo nextest archive --workspace`).
 
-1. `build-ext`: `maturin build` one debug cp314 wheel and `upload-artifact` it. Test 3.14,
-   Docs, Fidelity and VS Code download and `uv pip install` it, and drop `setup`'s Rust
-   toolchain and cache. The abi3t and cp314t builds have one consumer each (Test 3.15
-   builds an instrumented one; Threads 3.14t, 3.15t), so they stay where they are.
-2. Bench keeps its release build (one consumer). Package keeps its sdist-to-wheel build: it
-   tests packaging itself.
-3. WebAssembly: drop the wasm32-unknown-unknown debug check, which `make wasm` repeats for
-   `sqlty-wasm` and all its engine crates; keep wasip1 (other target, other crate set).
-4. Rust: doctests under `cargo llvm-cov` on the instrumented build in the Rust job, as a
-   parallel step after the build, instead of a second (stable) workspace build.
-5. Rust packages: `cargo package` verifies each crate in its own resolve (6 rebuilds of
-   `sqlty-sql`); run it in the queue lane only, or `--no-verify` on PRs.
-6. Only build jobs restore and (on main) save a Rust cache; consumers carry none.
+  It uploads both as the `coverage-build` artifact; on `main` it only builds, for the cache.
+- `Rust`: extracts the archive to `rust/target`, the path it was built at (`env!` paths such
+  as `CARGO_BIN_EXE_sqlty` hold), then runs each affected crate as a parallel step. Each
+  step has its own profile dir and nextest store, so the gates of `coverage-floors.txt`
+  stay per crate.
+- `Test Python 3.15`: installs the editable wheel, runs pytest and `sqlty-core`'s tests from
+  the archive, then the Python and `sqlty-ext` gates.
+- Test Python 3.14 (queue, nightly) is its own job and keeps its own build.
 
-## Effect (expected, to measure on the PR)
+## Checks
 
-- Runner time: 3 fewer extension builds, 4 fewer cache restores, one fewer workspace build.
-- Wall time: consumers start after `build-ext` (setup + ~35 s build + upload), so Python
-  jobs start ~1 min later but skip their own 30-40 s build and cache restore; net +-30 s.
-  The critical path stays the Rust and Go jobs.
+- Locally: every crate's gate passes with the same uncovered-line counts as the floors;
+  the 11 crates at once take 79 s on 4 cores against ~190 s (tests + reports) in a row.
+- On the PR: CI wall time and the Rust, Python 3.15 and build job times against #1954.
+
+## Not done
+
+Docs, Fidelity and VS Code still build their own debug cp314 extension (one consumer per
+lane outside the queue). Doctests and `cargo package` keep their own stable builds.
 
 ## Risks
 
-- One failed build fails every consumer at once (today each job fails on its own).
-- Doctests on nightly under coverage could behave differently from stable.
+- A failed build fails every consumer at once.
+- The artifact is ~650 MB; upload and download add to the critical path.
+- `sqlty-sql`'s scaling tests share the runner with the other crates' steps.

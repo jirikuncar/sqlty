@@ -60,8 +60,11 @@ test-e2e:  ## End-to-end tests only
 	uv run pytest tests/e2e/ -v
 
 .PHONY: test-coverage
-test-coverage:  ## Each package's own tests with coverage and its gate (PACKAGES="python sqlty-sql" for some); needs a nightly toolchain with llvm-tools and cargo-llvm-cov
+test-coverage:  ## Each package's own tests with coverage and its gate (PACKAGES="python sqlty-sql" for some); needs a nightly toolchain with llvm-tools, cargo-llvm-cov and cargo-nextest
+	scripts/coverage.sh build
+	scripts/coverage.sh extract
 	scripts/coverage.sh $(PACKAGES)
+	scripts/coverage.sh summary
 
 .PHONY: update-mdtest
 update-mdtest:  ## Update mdtest assertions with actual values

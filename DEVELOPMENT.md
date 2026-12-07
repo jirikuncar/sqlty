@@ -145,17 +145,20 @@ in `.mergify.yml` keeps them from testing in place), the nightly run and a run b
 every dependent crate and every other job. A push to `main`, tested in the queue already,
 only builds what the light lane builds, so its caches stay warm; the nightly run warms the
 others.
-Jobs that share their setup share a job: one `Rust` job runs the gate of each affected
-crate in a row on one target dir (the doctests and `cargo package` get jobs of their own,
-as their builds would share its cores); the PostgreSQL and
+The coverage gates build once: `Build with coverage` builds the extension and every
+crate's tests with coverage, the only Rust cache of the gates, and passes them on as an
+artifact. `Rust` runs each affected crate's tests from it at once, as steps of their own,
+and `Test Python 3.15` runs pytest and the extension crate's tests on it (the doctests
+and `cargo package` build in jobs of their own, on the stable toolchain).
+Jobs that share their setup share a job: the PostgreSQL and
 MySQL comparisons share a job and run at once; the performance budget and CodSpeed share a
 release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
 package, except the crates in `scripts/coverage-floors.txt`, whose tests may not miss
-more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
-of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
+more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` builds, then runs
+the gate of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
 
 A release publishes the wheels and binaries `main` built from the same inputs (the
 `Release` workflow finds them by a hash of those inputs), and builds them only when
