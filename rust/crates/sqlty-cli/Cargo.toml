@@ -37,5 +37,8 @@ anstyle = "1.0.14"
 anstyle-query = "1.1.5"
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libmimalloc-sys = { workspace = true, features = ["extended"] }
+
 [dev-dependencies]
 trycmd = "1.2.1"
