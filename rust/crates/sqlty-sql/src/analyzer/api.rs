@@ -506,6 +506,21 @@ impl Parsed {
                 });
             }
         }
+        if self.dialect == SqlDialect::Postgres {
+            for (rule, message, span) in super::security::findings(stmt, self.input.text()) {
+                let _at = analyzer.diag.at(span);
+                analyzer.diag.warn(NameDiagnostic {
+                    rule,
+                    message,
+                    span: None,
+                    replacement: None,
+                    table: None,
+                    column: None,
+                    shadowed_by: None,
+                    related: Vec::new(),
+                });
+            }
+        }
         if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
@@ -686,7 +701,7 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
-fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
+pub(super) fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())
         .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))

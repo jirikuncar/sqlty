@@ -38,6 +38,9 @@ fn sql_rules_list_every_name() {
             "foreign-key-mismatch",
             "tenant-scope",
             "rejected-query",
+            "server-access",
+            "set-role",
+            "weak-credential-hash",
         ]
     );
 }

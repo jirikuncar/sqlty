@@ -60,6 +60,7 @@ mod resolve;
 mod respell;
 mod result_keys;
 mod scope;
+mod security;
 mod signature_help;
 mod sources;
 mod sql_type;

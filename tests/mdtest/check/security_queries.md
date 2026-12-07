@@ -1,0 +1,83 @@
+# Lint: queries that reach past the database or change their privileges
+
+`server-access`, `set-role` and `weak-credential-hash` judge every PostgreSQL query,
+with or without a schema.
+
+```toml
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+security = "warn"
+```
+
+## Server access
+
+```python
+from sqlty import SQL
+
+# error: [server-access] "`dblink_exec` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"
+a = SQL("--sql\nSELECT public.dblink_exec('host=x', 'DELETE FROM t')")
+# error: [server-access] "`lo_export` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"
+b = SQL("--sql\nSELECT lo_export(42, '/tmp/out')")
+# error: [server-access] "`COPY` reads or writes a file on the database server, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"
+c = SQL("--sql\nCOPY (SELECT 1) TO '/tmp/out.csv'")
+d = SQL("--sql\nCOPY users TO STDOUT")
+e = SQL("--sql\nSELECT pg_sleep(1)")
+f = SQL("--sql\nSELECT program FROM copies")
+# error: [server-access] "`dblink` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"
+g = SQL("--sql\nSELECT * FROM dblink('dbname=x', 'SELECT id FROM t') AS t(id int)")
+# error: [server-access] "`pg_ls_dir` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"
+h = SQL("--sql\nSELECT name FROM pg_ls_dir('.') AS name")
+```
+
+## Role changes
+
+```python
+from sqlty import SQL
+
+# error: [set-role] "`SET SESSION ROLE admin` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or `SET LOCAL ROLE` inside a transaction"
+a = SQL("--sql\nSET SESSION ROLE admin")
+# error: [set-role] "`SET SESSION AUTHORIZATION admin` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or `SET LOCAL ROLE` inside a transaction"
+b = SQL("--sql\nSET SESSION AUTHORIZATION admin")
+c = SQL("--sql\nSET SESSION AUTHORIZATION DEFAULT")
+d = SQL("--sql\nSET ROLE NONE")
+e = SQL("--sql\nRESET ROLE")
+f = SQL("--sql\nSELECT role FROM members")
+# error: [set-role] "`SET role = admin` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or `SET LOCAL ROLE` inside a transaction"
+g = SQL("--sql\nSET role = admin")
+h = SQL("--sql\nSET LOCAL role = admin")
+# error: [set-role] "`set_config('role', ..., false)` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or pass `true` to scope it to the transaction"
+i = SQL("--sql\nSELECT set_config('role', %s, false)")
+j = SQL("--sql\nSELECT set_config('role', %s, true)")
+k = SQL("--sql\nSELECT set_config('app.user', %s, false)")
+```
+
+## Weak hashes of credentials
+
+```python
+from sqlty import SQL
+
+# error: [weak-credential-hash] "`password` is written as `md5()`, which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt"
+a = SQL("--sql\nUPDATE users SET password = md5(%s) WHERE id = %s")
+# error: [weak-credential-hash] "`password` is written as `digest(..., 'sha1')`, which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt"
+b = SQL("--sql\nINSERT INTO users (id, password) VALUES (%s, encode(digest(%s, 'sha1'), 'hex'))")
+# error: [weak-credential-hash] "`u.passwd` is compared with `sha1()`, which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt"
+c = SQL("--sql\nSELECT id FROM users AS u WHERE sha1(%s) <> u.passwd")
+d = SQL("--sql\nSELECT id FROM users WHERE email_md5 = md5(%s)")
+e = SQL("--sql\nSELECT id FROM users WHERE password = digest(%s, 'sha256')")
+f = SQL("--sql\nINSERT INTO users SELECT md5(%s)")
+g = SQL("--sql\nUPDATE users SET secretary_id = md5(%s) WHERE id = %s")
+```
+
+## Other dialects
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+```python
+from sqlty import SQL
+
+# error:
+a = SQL("-- sql\nSET ROLE admin")
+```

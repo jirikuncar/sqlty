@@ -3,7 +3,7 @@
 {% set rule = page.meta.summary if page.meta and page.meta.summary and page.url[:16] == "reference/rules/" else none %}
 {% set heading = page.meta.title if page.meta and page.meta.title else page.title | striptags %}
 {% set title = config.site_name ~ ": type checker and linter for raw SQL" if home else ((heading ~ " rule" if rule else heading) ~ " - " ~ config.site_name if heading else config.site_name) %}
-{% set command = "sqlty breaking migration" if rule and page.meta.group in ["migration", "schema-style", "security"] else "sqlty check" %}
+{% set command = "sqlty breaking migration" if rule and page.meta.origin == "Migration" and page.meta.group != "names" else "sqlty check" %}
 {% set description = page.meta.description if page.meta and page.meta.description else (heading ~ ": " ~ rule ~ ". " ~ {"error": "A " ~ command ~ " rule that reports an error by default.", "warn": "A " ~ command ~ " rule that warns by default.", "ignore": "A " ~ command ~ " rule, off by default."}[page.meta.severity] if rule else config.site_description) %}
 {% block site_meta %}
   {{ super() | replace('content="' ~ (config.site_description | e) ~ '"', 'content="' ~ (description | e) ~ '"') }}
