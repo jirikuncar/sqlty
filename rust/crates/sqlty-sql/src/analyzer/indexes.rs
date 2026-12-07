@@ -1,0 +1,235 @@
+use std::ops::ControlFlow;
+
+use sqlparser::ast::{
+    visit_expressions, BinaryOperator, Expr, Join, JoinConstraint, JoinOperator, Select, Spanned,
+    Value,
+};
+
+use super::ast::conjuncts;
+use super::context::Analyzer;
+use super::dialect::SqlDialect;
+use super::sources::{join_constraint, table_source, Scope};
+use crate::catalog::{Index, IndexMethod};
+use crate::diagnostics::{NameDiagnostic, Rule};
+
+struct ColumnAt {
+    reference: String,
+    table: String,
+    column: String,
+}
+
+impl Analyzer<'_> {
+    pub(super) fn check_leading_wildcard(&self, expr: &Expr, scope: &Scope) {
+        let (Expr::Like {
+            negated: false,
+            any: false,
+            expr: subject,
+            pattern,
+            ..
+        }
+        | Expr::ILike {
+            negated: false,
+            any: false,
+            expr: subject,
+            pattern,
+            ..
+        }) = expr
+        else {
+            return;
+        };
+        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+            return;
+        }
+        let Some(wildcard) = leading_wildcard(pattern) else {
+            return;
+        };
+        let Some((found, column)) = self.locate_table_column(subject, scope) else {
+            return;
+        };
+        let indexes = self.schema.indexes(&found.table);
+        let name = column.name.as_str();
+        let holds = |index: &Index| {
+            index
+                .columns
+                .iter()
+                .any(|part| part.as_deref().is_none_or(|part| part == name))
+        };
+        let leads = |index: &Index| {
+            index.method == IndexMethod::Ordered
+                && index.columns.first().and_then(Option::as_deref) == Some(name)
+        };
+        if !indexes.iter().any(leads)
+            || indexes
+                .iter()
+                .any(|index| index.method == IndexMethod::Other && holds(index))
+        {
+            return;
+        }
+        let _at = self.diag.at(subject.span().union(&pattern.span()));
+        self.diag.warn(NameDiagnostic::new(
+            Rule::LeadingWildcardLike,
+            format!(
+                "a pattern starting with `{wildcard}` cannot use the B-tree index on `{}.{name}`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it",
+                found.reference
+            ),
+        ));
+    }
+
+    pub(super) fn check_or_joins(&self, select: &Select, scope: &Scope) {
+        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+            return;
+        }
+        for join in select.from.iter().flat_map(|from| &from.joins) {
+            self.check_or_join(join, scope);
+        }
+    }
+
+    fn check_or_join(&self, join: &Join, scope: &Scope) {
+        let Some(JoinConstraint::On(on)) = join_constraint(join) else {
+            return;
+        };
+        let (left_inner, right_inner) = match join.join_operator {
+            JoinOperator::Join(_) | JoinOperator::Inner(_) => (true, true),
+            JoinOperator::Left(_) | JoinOperator::LeftOuter(_) => (false, true),
+            JoinOperator::Right(_) | JoinOperator::RightOuter(_) => (true, false),
+            _ => return,
+        };
+        let right = table_source(&join.relation, self.dialect).reference;
+        let inner = |side: &String| match *side == right {
+            true => right_inner,
+            false => left_inner,
+        };
+        let parts = conjuncts(on);
+        let ors: Vec<(&Expr, Vec<&Expr>)> = parts
+            .iter()
+            .map(|part| (*part, branches(part)))
+            .filter(|(_, branches)| branches.len() > 1)
+            .collect();
+        if ors.is_empty() {
+            return;
+        }
+        let pair = |columns: &[&ColumnAt]| -> Option<(String, String)> {
+            let first = &columns.first()?.reference;
+            let other = columns.iter().find(|c| c.reference != *first)?;
+            columns
+                .iter()
+                .all(|c| c.reference == *first || c.reference == other.reference)
+                .then(|| (first.clone(), other.reference.clone()))
+        };
+        let hashable = parts.iter().any(|part| {
+            matches!(
+                part,
+                Expr::BinaryOp {
+                    op: BinaryOperator::Eq,
+                    ..
+                }
+            ) && self
+                .columns_of(part, scope)
+                .is_some_and(|columns| pair(&columns.iter().collect::<Vec<_>>()).is_some())
+        });
+        if hashable {
+            return;
+        }
+        for (part, branches) in ors {
+            let Some(branch_columns) = branches
+                .iter()
+                .map(|branch| self.columns_of(branch, scope))
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let columns: Vec<&ColumnAt> = branch_columns.iter().flatten().collect();
+            let Some((one, two)) = pair(&columns) else {
+                continue;
+            };
+            let sides: Vec<&ColumnAt> = [one, two]
+                .iter()
+                .filter(|side| inner(side))
+                .filter_map(|side| columns.iter().copied().find(|c| c.reference == *side))
+                .collect();
+            let served = |side: &ColumnAt| {
+                let indexes = self.schema.indexes(&side.table);
+                branch_columns.iter().all(|branch| {
+                    branch
+                        .iter()
+                        .filter(|c| c.reference == side.reference)
+                        .any(|c| {
+                            indexes.iter().any(|index| {
+                                index.columns.iter().flatten().any(|name| *name == c.column)
+                            })
+                        })
+                })
+            };
+            if sides.is_empty() || sides.iter().any(|side| served(side)) {
+                continue;
+            }
+            let named = sides
+                .iter()
+                .map(|c| format!("`{}`", c.table.rsplit('.').next().unwrap_or(&c.table)))
+                .collect::<Vec<_>>()
+                .join(" or ");
+            let _at = self.diag.at(part.span());
+            self.diag.warn(NameDiagnostic::new(
+                Rule::UnindexedOrJoin,
+                format!(
+                    "`OR` in this join condition leaves PostgreSQL only a nested loop, and no index of {named} serves every branch, so each row is compared with every row of the other table: index a column of each branch, or write one join per branch"
+                ),
+            ));
+        }
+    }
+
+    fn columns_of(&self, expr: &Expr, scope: &Scope) -> Option<Vec<ColumnAt>> {
+        let mut found = Vec::new();
+        let walked = visit_expressions(expr, |expr| {
+            if matches!(expr, Expr::Subquery(_) | Expr::Exists { .. }) {
+                return ControlFlow::Break(());
+            }
+            if matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+                let Some((at, column)) = self.locate_table_column(expr, scope) else {
+                    return ControlFlow::Break(());
+                };
+                found.push(ColumnAt {
+                    reference: at.reference.into_owned(),
+                    table: at.table.into_owned(),
+                    column: column.name.clone(),
+                });
+            }
+            ControlFlow::Continue(())
+        });
+        walked.is_continue().then_some(found)
+    }
+}
+
+fn leading_wildcard(pattern: &Expr) -> Option<char> {
+    match pattern {
+        Expr::Nested(inner) | Expr::Cast { expr: inner, .. } => leading_wildcard(inner),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::StringConcat,
+            ..
+        } => leading_wildcard(left),
+        Expr::Value(value) => match &value.value {
+            Value::SingleQuotedString(text) => {
+                text.chars().next().filter(|c| matches!(c, '%' | '_'))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn branches(expr: &Expr) -> Vec<&Expr> {
+    match expr {
+        Expr::Nested(inner) => branches(inner),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Or,
+            right,
+        } => {
+            let mut found = branches(left);
+            found.extend(branches(right));
+            found
+        }
+        _ => vec![expr],
+    }
+}

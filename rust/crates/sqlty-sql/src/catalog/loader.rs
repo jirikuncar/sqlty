@@ -146,6 +146,13 @@ impl Loader {
                 self.change_table(key, |table| table.unique.push(unique.clone()));
                 false
             }
+            OpKind::Index(name, index) => {
+                let Some(key) = self.table_key(name, &path) else {
+                    return false;
+                };
+                self.change_table(key, |table| table.indexes.push(index.clone()));
+                false
+            }
             OpKind::RowTrigger(trigger) => {
                 let Some(key) = self.table_key(&trigger.table, &path) else {
                     return false;
@@ -212,10 +219,10 @@ impl Loader {
         self.skipped.push((kind, create.name.to_string()));
         self.set_relation(
             key,
-            Some(Rel::Table(RawTable {
+            Some(Rel::Table(Box::new(RawTable {
                 unknown: true,
                 ..RawTable::default()
-            })),
+            }))),
         );
     }
 
@@ -278,7 +285,7 @@ impl Loader {
         }
         if create.query.is_none() && !table.columns.is_empty() {
             self.define(&key, table_comment(create), false);
-            self.set_relation(key, Some(Rel::Table(table)));
+            self.set_relation(key, Some(Rel::Table(Box::new(table))));
         }
         true
     }
@@ -743,6 +750,9 @@ impl Loader {
                         for table in self.relations.values_mut() {
                             if let Rel::Table(table) = table {
                                 table.unique.retain(|key| key.name.as_ref() != Some(&index));
+                                table
+                                    .indexes
+                                    .retain(|raw| raw.name.as_ref() != Some(&index));
                             }
                         }
                     }

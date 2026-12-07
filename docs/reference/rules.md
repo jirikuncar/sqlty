@@ -121,6 +121,8 @@ stale-type = "error"
 | [`user-editable-policy`](rules/user-editable-policy.md) | Security | ignore | no | Row-level security policy trusts `user_metadata` from the JWT |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
+| [`leading-wildcard-like`](rules/leading-wildcard-like.md) | Query | ignore | no | LIKE pattern starting with a wildcard on a column only a B-tree index covers |
+| [`unindexed-or-join`](rules/unindexed-or-join.md) | Query | ignore | no | OR in a join condition that no index serves, a nested loop over both tables |
 <!-- /generated:rules -->
 
 `nullable-mismatch` and `redundant-optional` check nullability; see

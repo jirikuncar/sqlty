@@ -35,6 +35,7 @@ mod functions;
 mod grouping;
 mod hashing;
 mod hover;
+mod indexes;
 mod inference;
 mod input;
 mod json;

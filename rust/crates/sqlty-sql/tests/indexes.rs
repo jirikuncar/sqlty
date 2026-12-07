@@ -1,0 +1,137 @@
+//! The indexes a schema creates, as the query rules that read them see them.
+
+use sqlty_sql::analyzer;
+use sqlty_sql::diagnostics::Rule;
+
+fn reported(dialect: &str, schema: &str, sql: &str) -> Vec<Rule> {
+    let schema = analyzer::load_schema_with_skipped(schema, dialect).0;
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .map(|found| found.rule)
+        .filter(|rule| matches!(rule, Rule::LeadingWildcardLike | Rule::UnindexedOrJoin))
+        .collect()
+}
+
+const USERS: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, email TEXT);";
+const LIKE: &str = "SELECT id FROM users WHERE name LIKE '%a'";
+
+#[rustfmt::skip]
+const LIKES: &[(&str, &str, bool)] = &[
+    ("postgres", "CREATE INDEX users_name ON users (name);", true),
+    ("postgres", "CREATE INDEX nowhere_a ON nowhere (a); CREATE INDEX users_name ON users (name);", true),
+    ("postgres", "CREATE INDEX users_name ON users USING btree (name DESC);", true),
+    ("postgres", "CREATE INDEX users_name ON users USING hash (name);", true),
+    ("postgres", "CREATE INDEX users_name ON users (name) WHERE id > 0;", true),
+    ("postgres", "ALTER TABLE users ADD CONSTRAINT users_name UNIQUE (name);", true),
+    ("postgres", "ALTER TABLE users RENAME COLUMN email TO name_old; ALTER TABLE users RENAME COLUMN name TO email; ALTER TABLE users RENAME COLUMN name_old TO name; CREATE INDEX users_email ON users (email);", false),
+    ("postgres", "CREATE INDEX users_email ON users (email); ALTER TABLE users RENAME COLUMN email TO mail; ALTER TABLE users RENAME COLUMN name TO email; ALTER TABLE users RENAME COLUMN mail TO name;", true),
+    ("postgres", "CREATE INDEX users_name ON users (name); DROP INDEX users_name;", false),
+    ("postgres", "CREATE INDEX users_name ON users (name); DROP INDEX IF EXISTS public.users_name;", false),
+    ("postgres", "CREATE INDEX users_name ON users (name); ALTER TABLE users DROP COLUMN name; ALTER TABLE users ADD COLUMN name TEXT;", false),
+    ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_name_trgm ON users USING gin (name gin_trgm_ops);", false),
+    ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_lower ON users USING gist (lower(name) gist_trgm_ops);", false),
+    ("postgres", "CREATE INDEX users_lower ON users (lower(name));", false),
+    ("postgres", "CREATE INDEX users_both ON users (email, name);", false),
+    ("mysql", "CREATE INDEX users_name ON users (name);", false),
+    ("sqlite", "CREATE INDEX users_name ON users (name);", false),
+    ("duckdb", "CREATE INDEX users_name ON users (name);", false),
+];
+
+#[test]
+fn a_leading_wildcard_is_reported_on_a_column_only_ordered_indexes_lead() {
+    let failures: Vec<String> = LIKES
+        .iter()
+        .filter(|&&(dialect, ddl, expected)| {
+            let found = reported(dialect, &format!("{USERS}{ddl}"), LIKE);
+            found.contains(&Rule::LeadingWildcardLike) != expected
+        })
+        .map(|(dialect, ddl, expected)| format!("{dialect} {ddl}: expected {expected}"))
+        .collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[rustfmt::skip]
+const PATTERNS: &[(&str, bool)] = &[
+    ("SELECT id FROM users WHERE name ILIKE '_a'", true),
+    ("SELECT id FROM users WHERE name LIKE ('%' || 'a')", true),
+    ("SELECT id FROM users WHERE name LIKE '%a'::text", true),
+    ("SELECT id FROM users WHERE name LIKE 'a%'", false),
+    ("SELECT id FROM users WHERE name NOT LIKE '%a'", false),
+    ("SELECT id FROM users WHERE name LIKE $1", false),
+    ("SELECT id FROM users WHERE 'x' LIKE '%a'", false),
+    ("SELECT id FROM users WHERE name LIKE email", false),
+    ("SELECT name FROM named WHERE name LIKE '%a'", false),
+];
+
+#[test]
+fn only_a_pattern_that_starts_with_a_wildcard_is_reported() {
+    let schema = format!("{USERS}CREATE INDEX users_name ON users (name); CREATE VIEW named AS SELECT name FROM users;");
+    let failures: Vec<&str> = PATTERNS
+        .iter()
+        .filter(|&&(sql, expected)| {
+            reported("postgres", &schema, sql).contains(&Rule::LeadingWildcardLike) != expected
+        })
+        .map(|(sql, _)| *sql)
+        .collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn a_mysql_drop_index_forgets_the_index() {
+    let schema = format!(
+        "{USERS}CREATE INDEX users_name ON users (name); ALTER TABLE users DROP INDEX users_name;"
+    );
+    let schema = analyzer::load_schema_with_skipped(&schema, "postgres").0;
+    let (_, found) = analyzer::analyze_with_diagnostics(LIKE, "postgres", Some(&schema));
+    assert!(found
+        .iter()
+        .all(|found| found.rule != Rule::LeadingWildcardLike));
+}
+
+const ORDERS: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT); CREATE TABLE orders (id INT PRIMARY KEY, user_id INT, ref TEXT);";
+
+#[rustfmt::skip]
+const JOINS: &[(&str, &str, bool)] = &[
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = o.ref", true),
+    ("CREATE INDEX ON orders (user_id); CREATE INDEX ON orders (ref);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = o.ref", false),
+    ("CREATE INDEX ON users (name);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = o.ref", false),
+    ("CREATE INDEX ON users (name);", "SELECT u.id FROM users u LEFT JOIN orders o ON u.id = o.user_id OR u.name = o.ref", true),
+    ("CREATE INDEX ON users (name);", "SELECT u.id FROM orders o LEFT JOIN users u ON u.id = o.user_id OR u.name = o.ref", false),
+    ("CREATE INDEX ON users (name);", "SELECT u.id FROM users u RIGHT JOIN orders o ON u.id = o.user_id OR u.name = o.ref", false),
+    ("CREATE INDEX ON users (name);", "SELECT u.id FROM orders o RIGHT JOIN users u ON u.id = o.user_id OR u.name = o.ref", true),
+    ("", "SELECT u.id FROM users u FULL JOIN orders o ON u.id = o.user_id OR u.name = o.ref", false),
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.id AND (u.id = o.user_id OR u.name = o.ref)", false),
+    ("", "SELECT u.id FROM users u JOIN orders o ON (u.id = o.user_id OR u.name = o.ref) AND u.id > 1", true),
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = (SELECT 'a')", false),
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id", false),
+    ("", "SELECT u.id FROM users u JOIN orders o ON (u.id = o.user_id OR (u.name = o.ref))", true),
+    ("CREATE INDEX ON users (name);", "SELECT users.id FROM users LEFT JOIN orders ON users.id = orders.user_id OR users.name = orders.ref", true),
+    ("CREATE VIEW refs AS SELECT id, ref FROM orders;", "SELECT u.id FROM users u JOIN refs r ON u.id = r.id OR u.name = r.ref", false),
+    ("", "SELECT u.id FROM orders o LEFT JOIN (SELECT id, name FROM users) u ON u.id = o.user_id OR u.name = o.ref", false),
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id = 1 OR u.name = 'a'", false),
+    ("", "SELECT u.id FROM users u JOIN nowhere n ON u.id = n.a OR u.name = n.b", false),
+    ("", "WITH n AS (SELECT 1 AS a, 'x' AS b) SELECT u.id FROM users u JOIN n ON u.id = n.a OR u.name = n.b", false),
+    ("", "SELECT u.id FROM users u JOIN orders o USING (id)", false),
+];
+
+#[test]
+fn an_or_join_is_reported_when_no_inner_side_has_an_index_for_every_branch() {
+    let failures: Vec<String> = JOINS
+        .iter()
+        .filter(|&&(ddl, sql, expected)| {
+            let found = reported("postgres", &format!("{ORDERS}{ddl}"), sql);
+            found.contains(&Rule::UnindexedOrJoin) != expected
+        })
+        .map(|(ddl, sql, expected)| format!("{ddl} {sql}: expected {expected}"))
+        .collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn an_or_join_is_judged_on_postgresql_only() {
+    let sql = JOINS[0].1;
+    for dialect in ["mysql", "sqlite", "duckdb"] {
+        assert_eq!(reported(dialect, ORDERS, sql), [], "{dialect}");
+    }
+}

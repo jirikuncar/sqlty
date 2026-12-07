@@ -41,6 +41,8 @@ fn sql_rules_list_every_name() {
             "server-access",
             "set-role",
             "weak-credential-hash",
+            "leading-wildcard-like",
+            "unindexed-or-join",
         ]
     );
 }

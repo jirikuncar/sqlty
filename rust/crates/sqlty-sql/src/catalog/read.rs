@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Statement,
+    ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, IndexType, Statement,
     UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
@@ -16,9 +16,9 @@ use super::alter::changes_columns;
 use super::columns::{add_values, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
-use super::state::{Commented, Loader, Op, OpKind, Taint, TypeDef, ViewTyper};
+use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
-use super::{Catalog, NameIndex, SkippedObject};
+use super::{Catalog, Index, IndexMethod, NameIndex, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
@@ -492,9 +492,34 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
             .as_ref()
             .and_then(|name| name.0.last()?.as_ident());
         let key = unique_key(name, &index.columns, dialect);
-        if let (true, None, Some(key)) = (index.unique, &index.predicate, key) {
-            push(OpKind::UniqueIndex(parts(&index.table_name, dialect), key));
-        }
+        let ordered = index
+            .using
+            .as_ref()
+            .is_none_or(|using| matches!(using, IndexType::BTree | IndexType::Hash));
+        let columns = index
+            .columns
+            .iter()
+            .map(|column| match &column.column.expr {
+                Expr::Identifier(ident) => Some(fold(ident, dialect)),
+                _ => None,
+            });
+        let table = parts(&index.table_name, dialect);
+        push(match (index.unique, &index.predicate, key) {
+            (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
+            _ => OpKind::Index(
+                table,
+                RawIndex {
+                    name: name.map(|name| fold(name, dialect)),
+                    index: Index {
+                        columns: columns.collect(),
+                        method: match ordered {
+                            true => IndexMethod::Ordered,
+                            false => IndexMethod::Other,
+                        },
+                    },
+                },
+            ),
+        });
     }
 }
 

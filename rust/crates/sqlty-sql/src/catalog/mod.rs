@@ -111,6 +111,18 @@ pub(crate) struct ForeignKey {
     pub referred: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IndexMethod {
+    Ordered,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Index {
+    pub columns: Vec<Option<String>>,
+    pub method: IndexMethod,
+}
+
 #[derive(Clone, Debug)]
 struct TableRelation {
     columns: Vec<SchemaColumn>,
@@ -120,6 +132,7 @@ struct TableRelation {
     foreign_keys: Vec<ForeignKey>,
     declared_foreign_keys: Vec<ForeignKey>,
     unique: Vec<Vec<String>>,
+    indexes: Vec<Index>,
     row_security: bool,
     force_row_security: bool,
     row_security_at: Range<usize>,
@@ -160,7 +173,7 @@ impl TableRelation {
 
 #[derive(Clone, Debug)]
 enum Relation {
-    Table(TableRelation),
+    Table(Box<TableRelation>),
     View(Vec<Column>),
     Unknown,
 }
@@ -652,6 +665,18 @@ impl Catalog {
                 .chain(unique)
                 .collect(),
         )
+    }
+
+    pub(crate) fn indexes(&self, name: &str) -> Vec<Index> {
+        let ordered = |columns: Vec<&str>| Index {
+            columns: columns.into_iter().map(|c| Some(c.to_string())).collect(),
+            method: IndexMethod::Ordered,
+        };
+        let own = self
+            .table_entry(name)
+            .map_or(&[][..], |(_, table)| &table.indexes);
+        let keys = self.unique_keys(name).into_iter().flatten().map(ordered);
+        keys.chain(own.iter().cloned()).collect()
     }
 
     pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {

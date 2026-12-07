@@ -511,7 +511,7 @@ impl<'a> Resolver<'a> {
     pub(super) fn relation(&self, key: &str, rel: &Rel) -> Relation {
         match rel {
             Rel::Table(table) if table.unknown => Relation::Unknown,
-            Rel::Table(table) => Relation::Table(
+            Rel::Table(table) => Relation::Table(Box::new(
                 TableRelation {
                     columns: table
                         .columns
@@ -586,6 +586,18 @@ impl<'a> Resolver<'a> {
                         })
                         .map(|key| key.columns.clone())
                         .collect(),
+                    indexes: table
+                        .indexes
+                        .iter()
+                        .filter(|raw| {
+                            raw.index
+                                .columns
+                                .iter()
+                                .flatten()
+                                .all(|name| table.columns.iter().any(|c| c.name == *name))
+                        })
+                        .map(|raw| raw.index.clone())
+                        .collect(),
                     row_security: table.row_security,
                     force_row_security: table.force_row_security,
                     row_security_at: table.row_security_at.clone(),
@@ -593,7 +605,7 @@ impl<'a> Resolver<'a> {
                     by_name: Vec::new(),
                 }
                 .indexed(),
-            ),
+            )),
             Rel::View(columns) => Relation::View(columns.clone()),
         }
     }
