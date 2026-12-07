@@ -153,6 +153,18 @@ impl Loader {
                 self.change_table(key, |table| table.indexes.push(index.clone()));
                 false
             }
+            OpKind::RenameIndex(old, new) => {
+                for table in self.relations.values_mut() {
+                    if let Rel::Table(table) = table {
+                        let unique = table.unique.iter_mut().map(|key| &mut key.name);
+                        let names = unique.chain(table.indexes.iter_mut().map(|raw| &mut raw.name));
+                        for name in names.flatten().filter(|name| *name == old) {
+                            *name = new.clone();
+                        }
+                    }
+                }
+                false
+            }
             OpKind::RowTrigger(trigger) => {
                 let Some(key) = self.table_key(&trigger.table, &path) else {
                     return false;

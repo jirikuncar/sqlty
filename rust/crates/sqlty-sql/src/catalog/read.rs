@@ -1,10 +1,10 @@
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, IndexType, Statement,
-    UserDefinedTypeRepresentation,
+    visit_expressions, AlterIndexOperation, ColumnOption, ColumnOptionDef, CommentObject,
+    CreateTable, Expr, IndexType, Statement, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -492,17 +492,25 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
             .as_ref()
             .and_then(|name| name.0.last()?.as_ident());
         let key = unique_key(name, &index.columns, dialect);
-        let ordered = index
-            .using
-            .as_ref()
-            .is_none_or(|using| matches!(using, IndexType::BTree | IndexType::Hash));
-        let columns = index
-            .columns
-            .iter()
-            .map(|column| match &column.column.expr {
-                Expr::Identifier(ident) => Some(fold(ident, dialect)),
-                _ => None,
+        let method = match index.using {
+            None | Some(IndexType::BTree) => IndexMethod::BTree,
+            Some(IndexType::Hash) => IndexMethod::Hash,
+            Some(_) => IndexMethod::Other,
+        };
+        let parts_of = index.columns.iter().map(|column| &column.column.expr);
+        let columns = parts_of.clone().map(|expr| match expr {
+            Expr::Identifier(ident) => Some(fold(ident, dialect)),
+            _ => None,
+        });
+        let mut reads = Vec::new();
+        for expr in parts_of.filter(|expr| !matches!(expr, Expr::Identifier(_))) {
+            let _ = visit_expressions(expr, |expr| {
+                if let Expr::Identifier(ident) = expr {
+                    reads.push(fold(ident, dialect));
+                }
+                ControlFlow::<()>::Continue(())
             });
+        }
         let table = parts(&index.table_name, dialect);
         push(match (index.unique, &index.predicate, key) {
             (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
@@ -512,10 +520,8 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
                     name: name.map(|name| fold(name, dialect)),
                     index: Index {
                         columns: columns.collect(),
-                        method: match ordered {
-                            true => IndexMethod::Ordered,
-                            false => IndexMethod::Other,
-                        },
+                        reads,
+                        method,
                     },
                 },
             ),
@@ -584,6 +590,16 @@ pub(super) fn read_alter_or_drop(
             }
             ("table", _) => {}
             ("type", Some(Statement::AlterType(alter))) => push(OpKind::AlterType(alter)),
+            (
+                "index",
+                Some(Statement::AlterIndex {
+                    name,
+                    operation: AlterIndexOperation::RenameIndex { index_name },
+                }),
+            ) => push(OpKind::RenameIndex(
+                parts(&name, dialect).pop().unwrap_or_default(),
+                parts(&index_name, dialect).pop().unwrap_or_default(),
+            )),
             ("policy", Some(Statement::AlterPolicy(alter))) if dialect == SqlDialect::Postgres => {
                 let table = parts(&alter.table_name, dialect);
                 push(OpKind::Policy(table, Box::new(Change::Alter(alter))));

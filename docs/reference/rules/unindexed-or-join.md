@@ -1,7 +1,7 @@
 ---
-order: 482
+order: 174
 group: "query"
-severity: "ignore"
+severity: "warn"
 fixable: false
 summary: "OR in a join condition that no index serves, a nested loop over both tables"
 origin: "SQL"
@@ -9,20 +9,19 @@ origin: "SQL"
 
 # unindexed-or-join
 
-Default severity: **ignore**
+Default severity: **warn**
 
 ## What it does
 
 Reports a PostgreSQL join condition `A OR B` between two tables when, for each table that
-could be the inner side of a nested loop, some branch names no column of it that an index
-holds, and no equality beside the `OR` lets PostgreSQL hash the join.
+could be the inner side of a nested loop, some branch does not compare (`=`, `<`, `<=`, `>`,
+`>=`) a bare column of it that leads a B-tree or hash index with the other table, and no
+equality beside the `OR` relating the joined table to the others lets PostgreSQL hash the
+join.
 
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
-
-[tool.sqlty.rules]
-unindexed-or-join = "warn"
 ```
 
 `schema.sql`:
@@ -44,7 +43,9 @@ q = SQL[tuple[int, int]]("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON
 
 PostgreSQL hashes or merges a join only on an equality that every row must meet, and an `OR`
 offers none, so a nested loop is left. With an index on a column of every branch, the inner
-side is read by combining those indexes (a `BitmapOr`) once per outer row. Without one, each
+side is read by combining those indexes (a `BitmapOr`) once per outer row. An index whose
+first column is not the compared one, or a branch that wraps the column (`lower(o.ref)`) or
+compares with `<>`, leaves that branch to a scan. Without one, each
 outer row reads the whole inner table: the join costs the product of the two table sizes.
 
 ## How to fix
@@ -54,12 +55,13 @@ Index the missing column on one side, here `CREATE INDEX ON orders (ref)` or
 
 ## Configuration
 
-Off by default: the rule trusts the schema files to list every index, and a nested loop over
-two small tables costs nothing. Turn it on where they do:
+A warning by default: the query is correct, only slow on large tables. It reads the indexes
+the schema files create, so an index made elsewhere goes unseen. Turn it off for small
+tables or such schemas:
 
 ```toml
 [tool.sqlty.rules]
-unindexed-or-join = "warn"
+unindexed-or-join = "ignore"
 ```
 
 PostgreSQL only. In a `LEFT JOIN` only the joined table can be the inner side, in a

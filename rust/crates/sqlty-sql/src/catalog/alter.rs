@@ -408,9 +408,7 @@ pub(super) fn alter_op(
                         table
                             .foreign_keys
                             .retain(|fk| !fk.key.columns.contains(&name));
-                        table
-                            .indexes
-                            .retain(|raw| !raw.index.columns.contains(&Some(name.clone())));
+                        table.indexes.retain(|raw| !raw.index.holds(&name));
                         table.checks.retain(|check| !reads(check, &name, dialect));
                         policies::drop_column(&mut table.policies, &name, dialect);
                     }
@@ -520,7 +518,7 @@ pub(super) fn alter_op(
             drop_foreign_key(table, &name);
             drop_unique(table, &name);
         }
-        AlterTableOperation::DropIndex { name } => drop_unique(table, &fold(name, dialect)),
+        AlterTableOperation::DropIndex { name } => drop_index(table, &fold(name, dialect)),
         AlterTableOperation::DropForeignKey { name, .. } => {
             drop_foreign_key(table, &fold(name, dialect));
         }
@@ -567,11 +565,14 @@ fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {
             *column = new.to_string();
         }
     }
-    let indexed = table
-        .indexes
-        .iter_mut()
-        .flat_map(|raw| &mut raw.index.columns);
-    for column in indexed.flatten().filter(|column| *column == old) {
+    let indexed = table.indexes.iter_mut().flat_map(|raw| {
+        raw.index
+            .columns
+            .iter_mut()
+            .flatten()
+            .chain(&mut raw.index.reads)
+    });
+    for column in indexed.filter(|column| *column == old) {
         *column = new.to_string();
     }
 }
@@ -596,6 +597,10 @@ pub(super) fn drop_unique(table: &mut RawTable, name: &str) {
         Some(own) => own != name,
         None => named,
     });
+}
+
+pub(super) fn drop_index(table: &mut RawTable, name: &str) {
+    drop_unique(table, name);
     table
         .indexes
         .retain(|raw| raw.name.as_deref() != Some(name));

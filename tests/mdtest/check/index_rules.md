@@ -1,6 +1,6 @@
 # Lint: queries no index of the schema can serve
 
-Two opt-in PostgreSQL rules read the indexes the schema files create. `leading-wildcard-like`
+Two PostgreSQL rules read the indexes the schema files create. `leading-wildcard-like`
 reports a pattern that starts with a wildcard on a column a B-tree index leads, and
 `unindexed-or-join` an `OR` join whose branches no index of either table serves.
 
@@ -11,8 +11,6 @@ dialect = "postgres"
 
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
-leading-wildcard-like = "warn"
-unindexed-or-join = "warn"
 ```
 
 `schema.sql`:
@@ -41,7 +39,7 @@ from sqlty import SQL
 
 # error[44:60]: [leading-wildcard-like] "a pattern starting with `%` cannot use the B-tree index on `users.name`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it"
 a = SQL("--sql\nSELECT id FROM users WHERE name LIKE '%son'")
-# error: [leading-wildcard-like] "a pattern starting with `_` cannot use the B-tree index on `u.email`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it"
+# error: [leading-wildcard-like] "a pattern starting with `_` cannot use the B-tree index on `users.email`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it"
 b = SQL("--sql\nSELECT u.id FROM users u WHERE u.email ILIKE '_x' || 'y'")
 ```
 
@@ -64,14 +62,17 @@ f = SQL("--sql\nSELECT id FROM orders WHERE note LIKE '%son'")
 ## An `OR` between two tables in a join
 
 With an `OR`, PostgreSQL can neither hash nor merge the join. A nested loop stays fast while
-the inner table has an index on a column of every branch; `users` has one on `id` and on
-`name`, and `orders` on `user_id` and, second in a two-column index, `note`.
+the inner table has an index led by the compared column of every branch; `users` has one on
+`id` and on `name`, and `orders` on `user_id`. Second in a two-column index, `orders.note`
+does not count: PostgreSQL would read the whole index for every outer row.
 
 ```python
 from sqlty import SQL
 
 # error: [unindexed-or-join] "`OR` in this join condition leaves PostgreSQL only a nested loop, and no index of `users` or `orders` serves every branch, so each row is compared with every row of the other table: index a column of each branch, or write one join per branch"
 a = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id OR u.bio = o.ref")
+# error: [unindexed-or-join] "`OR` in this join condition leaves PostgreSQL only a nested loop, and no index of `orders` or `users` serves every branch, so each row is compared with every row of the other table: index a column of each branch, or write one join per branch"
+b = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.note = u.bio")
 ```
 
 In a `LEFT JOIN` only the joined table can be the inner side, so the index on `users.name` does
@@ -85,15 +86,15 @@ a = SQL("--sql\nSELECT u.id, o.id FROM users u LEFT JOIN orders o ON u.id = o.us
 ```
 
 Not reported: one table serves every branch, here `users` in an inner join and in a `RIGHT
-JOIN`, and `orders` through the second column of its index; an equality beside the `OR` that
-PostgreSQL hashes on; and a branch over a derived table, which sqlty doesn't judge.
+JOIN`, and `orders` with a range comparison its index serves; an equality beside the `OR`
+that PostgreSQL hashes on; and a branch over a derived table, which sqlty doesn't judge.
 
 ```python
 from sqlty import SQL
 
 a = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = o.ref")
 b = SQL("--sql\nSELECT u.id, o.id FROM users u RIGHT JOIN orders o ON u.id = o.user_id OR u.name = o.ref")
-c = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.note = u.bio")
+c = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.total >= u.id")
 d = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.total AND (u.bio = o.ref OR u.nick = o.ref)")
 e = SQL("--sql\nSELECT u.id, t.n FROM users u JOIN (SELECT total AS n, ref FROM orders) t ON u.id = t.n OR u.bio = t.ref")
 # error:

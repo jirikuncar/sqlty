@@ -118,6 +118,7 @@ pub(super) enum OpKind {
     RowTrigger(RowTrigger),
     UniqueIndex(Vec<String>, RawUnique),
     Index(Vec<String>, RawIndex),
+    RenameIndex(String, String),
     DropTrigger(Vec<String>, Option<Vec<String>>),
     Extension(String, Option<String>),
     Policy(Vec<String>, Box<policies::Change>),

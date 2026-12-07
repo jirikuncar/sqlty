@@ -18,6 +18,11 @@ struct ColumnAt {
     column: String,
 }
 
+struct Branch {
+    columns: Vec<ColumnAt>,
+    probes: Vec<usize>,
+}
+
 impl Analyzer<'_> {
     pub(super) fn check_leading_wildcard(&self, expr: &Expr, scope: &Scope) {
         let (Expr::Like {
@@ -48,29 +53,27 @@ impl Analyzer<'_> {
         };
         let indexes = self.schema.indexes(&found.table);
         let name = column.name.as_str();
-        let holds = |index: &Index| {
-            index
-                .columns
-                .iter()
-                .any(|part| part.as_deref().is_none_or(|part| part == name))
-        };
-        let leads = |index: &Index| {
-            index.method == IndexMethod::Ordered
-                && index.columns.first().and_then(Option::as_deref) == Some(name)
-        };
-        if !indexes.iter().any(leads)
+        let leading: Vec<&Index> = indexes.iter().filter(|index| index.leads(name)).collect();
+        if leading.is_empty()
             || indexes
                 .iter()
-                .any(|index| index.method == IndexMethod::Other && holds(index))
+                .any(|index| index.method == IndexMethod::Other && index.holds(name))
         {
             return;
         }
+        let kind = match leading
+            .iter()
+            .any(|index| index.method == IndexMethod::BTree)
+        {
+            true => "B-tree",
+            false => "hash",
+        };
         let _at = self.diag.at(subject.span().union(&pattern.span()));
         self.diag.warn(NameDiagnostic::new(
             Rule::LeadingWildcardLike,
             format!(
-                "a pattern starting with `{wildcard}` cannot use the B-tree index on `{}.{name}`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it",
-                found.reference
+                "a pattern starting with `{wildcard}` cannot use the {kind} index on `{}.{name}`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it",
+                short(&found.table)
             ),
         ));
     }
@@ -105,40 +108,22 @@ impl Analyzer<'_> {
             .map(|part| (*part, branches(part)))
             .filter(|(_, branches)| branches.len() > 1)
             .collect();
-        if ors.is_empty() {
-            return;
-        }
-        let pair = |columns: &[&ColumnAt]| -> Option<(String, String)> {
-            let first = &columns.first()?.reference;
-            let other = columns.iter().find(|c| c.reference != *first)?;
-            columns
+        if ors.is_empty()
+            || parts
                 .iter()
-                .all(|c| c.reference == *first || c.reference == other.reference)
-                .then(|| (first.clone(), other.reference.clone()))
-        };
-        let hashable = parts.iter().any(|part| {
-            matches!(
-                part,
-                Expr::BinaryOp {
-                    op: BinaryOperator::Eq,
-                    ..
-                }
-            ) && self
-                .columns_of(part, scope)
-                .is_some_and(|columns| pair(&columns.iter().collect::<Vec<_>>()).is_some())
-        });
-        if hashable {
+                .any(|part| self.joins_by_equality(part, &right, scope))
+        {
             return;
         }
         for (part, branches) in ors {
-            let Some(branch_columns) = branches
+            let Some(branches) = branches
                 .iter()
-                .map(|branch| self.columns_of(branch, scope))
+                .map(|branch| self.branch(branch, scope))
                 .collect::<Option<Vec<_>>>()
             else {
                 continue;
             };
-            let columns: Vec<&ColumnAt> = branch_columns.iter().flatten().collect();
+            let columns: Vec<&ColumnAt> = branches.iter().flat_map(|b| &b.columns).collect();
             let Some((one, two)) = pair(&columns) else {
                 continue;
             };
@@ -149,15 +134,12 @@ impl Analyzer<'_> {
                 .collect();
             let served = |side: &ColumnAt| {
                 let indexes = self.schema.indexes(&side.table);
-                branch_columns.iter().all(|branch| {
-                    branch
-                        .iter()
-                        .filter(|c| c.reference == side.reference)
-                        .any(|c| {
-                            indexes.iter().any(|index| {
-                                index.columns.iter().flatten().any(|name| *name == c.column)
-                            })
-                        })
+                branches.iter().all(|branch| {
+                    let mut probes = branch.probes.iter().filter_map(|&i| branch.columns.get(i));
+                    probes.any(|probe| {
+                        probe.reference == side.reference
+                            && indexes.iter().any(|index| index.leads(&probe.column))
+                    })
                 })
             };
             if sides.is_empty() || sides.iter().any(|side| served(side)) {
@@ -165,7 +147,7 @@ impl Analyzer<'_> {
             }
             let named = sides
                 .iter()
-                .map(|c| format!("`{}`", c.table.rsplit('.').next().unwrap_or(&c.table)))
+                .map(|c| format!("`{}`", short(&c.table)))
                 .collect::<Vec<_>>()
                 .join(" or ");
             let _at = self.diag.at(part.span());
@@ -176,6 +158,70 @@ impl Analyzer<'_> {
                 ),
             ));
         }
+    }
+
+    fn joins_by_equality(&self, part: &Expr, right: &str, scope: &Scope) -> bool {
+        let Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Eq,
+            right: other,
+        } = part
+        else {
+            return false;
+        };
+        let side = |expr: &Expr| {
+            let columns = self.columns_of(expr, scope).unwrap_or_default();
+            let first = columns.first().map(|c| c.reference.clone());
+            first.filter(|first| columns.iter().all(|c| c.reference == *first))
+        };
+        match (side(left), side(other)) {
+            (Some(one), Some(two)) => one != two && (one == right || two == right),
+            _ => false,
+        }
+    }
+
+    fn branch(&self, expr: &Expr, scope: &Scope) -> Option<Branch> {
+        let mut columns = Vec::new();
+        let mut probes = Vec::new();
+        for part in conjuncts(expr) {
+            let compared = match part {
+                Expr::BinaryOp {
+                    left,
+                    op:
+                        BinaryOperator::Eq
+                        | BinaryOperator::Lt
+                        | BinaryOperator::LtEq
+                        | BinaryOperator::Gt
+                        | BinaryOperator::GtEq,
+                    right,
+                } => Some((left, right)),
+                _ => None,
+            };
+            let Some((left, right)) = compared else {
+                columns.extend(self.columns_of(part, scope)?);
+                continue;
+            };
+            let (left, right) = (&**left, &**right);
+            let (one, two) = (
+                self.columns_of(left, scope)?,
+                self.columns_of(right, scope)?,
+            );
+            let start = columns.len();
+            for (bare, own, other, at) in [
+                (left, &one, &two, start),
+                (right, &two, &one, start + one.len()),
+            ] {
+                if matches!(bare, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+                    let fresh = own
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, probe)| other.iter().all(|c| c.reference != probe.reference));
+                    probes.extend(fresh.map(|(i, _)| at + i));
+                }
+            }
+            columns.extend(one.into_iter().chain(two));
+        }
+        Some(Branch { columns, probes })
     }
 
     fn columns_of(&self, expr: &Expr, scope: &Scope) -> Option<Vec<ColumnAt>> {
@@ -198,6 +244,19 @@ impl Analyzer<'_> {
         });
         walked.is_continue().then_some(found)
     }
+}
+
+fn pair(columns: &[&ColumnAt]) -> Option<(String, String)> {
+    let first = &columns.first()?.reference;
+    let other = columns.iter().find(|c| c.reference != *first)?;
+    columns
+        .iter()
+        .all(|c| c.reference == *first || c.reference == other.reference)
+        .then(|| (first.clone(), other.reference.clone()))
+}
+
+fn short(table: &str) -> &str {
+    table.rsplit('.').next().unwrap_or(table)
 }
 
 fn leading_wildcard(pattern: &Expr) -> Option<char> {

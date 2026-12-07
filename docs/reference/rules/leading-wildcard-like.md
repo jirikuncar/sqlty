@@ -1,27 +1,24 @@
 ---
-order: 481
+order: 176
 group: "query"
-severity: "ignore"
+severity: "warn"
 fixable: false
-summary: "LIKE pattern starting with a wildcard on a column only a B-tree index covers"
+summary: "LIKE pattern starting with a wildcard on a column only B-tree or hash indexes lead"
 origin: "SQL"
 ---
 
 # leading-wildcard-like
 
-Default severity: **ignore**
+Default severity: **warn**
 
 ## What it does
 
 Reports `LIKE` or `ILIKE` with a pattern that starts with `%` or `_`, on a PostgreSQL column
-that a B-tree index leads, when no other kind of index covers the column.
+that a B-tree or hash index leads, when no GIN, GiST or other index reads the column.
 
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
-
-[tool.sqlty.rules]
-leading-wildcard-like = "warn"
 ```
 
 `schema.sql`:
@@ -58,13 +55,14 @@ collation or a `text_pattern_ops` index.
 
 ## Configuration
 
-Off by default: the rule trusts the schema files to list every index, and a scan of a small
-table costs nothing. Turn it on where they do:
+A warning by default: the query is correct, only slow on a large table. It reads the indexes
+the schema files create, so an index made elsewhere goes unseen. Turn it off for small
+tables or such schemas:
 
 ```toml
 [tool.sqlty.rules]
-leading-wildcard-like = "warn"
+leading-wildcard-like = "ignore"
 ```
 
-PostgreSQL only. A pattern held in a parameter, a column without an index and a column
-any GIN, GiST or expression index covers are not reported.
+PostgreSQL only. A pattern held in a parameter, a column no B-tree or hash index leads, and
+a column a GIN, GiST or other index reads, alone or in an expression, are not reported.

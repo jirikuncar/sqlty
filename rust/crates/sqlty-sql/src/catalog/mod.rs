@@ -113,14 +113,31 @@ pub(crate) struct ForeignKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IndexMethod {
-    Ordered,
+    BTree,
+    Hash,
     Other,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Index {
     pub columns: Vec<Option<String>>,
+    pub reads: Vec<String>,
     pub method: IndexMethod,
+}
+
+impl Index {
+    pub(crate) fn holds(&self, column: &str) -> bool {
+        self.columns
+            .iter()
+            .flatten()
+            .chain(&self.reads)
+            .any(|name| name == column)
+    }
+
+    pub(crate) fn leads(&self, column: &str) -> bool {
+        self.method != IndexMethod::Other
+            && self.columns.first().and_then(Option::as_deref) == Some(column)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -670,7 +687,8 @@ impl Catalog {
     pub(crate) fn indexes(&self, name: &str) -> Vec<Index> {
         let ordered = |columns: Vec<&str>| Index {
             columns: columns.into_iter().map(|c| Some(c.to_string())).collect(),
-            method: IndexMethod::Ordered,
+            reads: Vec::new(),
+            method: IndexMethod::BTree,
         };
         let own = self
             .table_entry(name)

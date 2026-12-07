@@ -32,6 +32,13 @@ const LIKES: &[(&str, &str, bool)] = &[
     ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_name_trgm ON users USING gin (name gin_trgm_ops);", false),
     ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_lower ON users USING gist (lower(name) gist_trgm_ops);", false),
     ("postgres", "CREATE INDEX users_lower ON users (lower(name));", false),
+    ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_lower ON users (lower(name));", true),
+    ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_mail ON users USING gin (to_tsvector('english', email));", true),
+    ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_both ON users USING gin (to_tsvector('english', name || email)); ALTER TABLE users DROP COLUMN email;", true),
+    ("postgres", "CREATE INDEX users_name ON users (name); CREATE INDEX users_both ON users USING gin (to_tsvector('english', name || email)); ALTER TABLE users RENAME COLUMN email TO mail;", false),
+    ("postgres", "CREATE VIEW named AS SELECT name FROM users; CREATE INDEX users_name ON users (name); ALTER INDEX users_name RENAME TO users_by_name; DROP INDEX users_by_name;", false),
+    ("postgres", "CREATE INDEX users_name ON users (name); ALTER INDEX users_name RENAME TO users_by_name; DROP INDEX users_name;", true),
+    ("postgres", "CREATE INDEX users_name ON users (name); ALTER TABLE users DROP CONSTRAINT IF EXISTS users_name;", true),
     ("postgres", "CREATE INDEX users_both ON users (email, name);", false),
     ("mysql", "CREATE INDEX users_name ON users (name);", false),
     ("sqlite", "CREATE INDEX users_name ON users (name);", false),
@@ -78,7 +85,7 @@ fn only_a_pattern_that_starts_with_a_wildcard_is_reported() {
 }
 
 #[test]
-fn a_mysql_drop_index_forgets_the_index() {
+fn an_alter_table_drop_index_forgets_the_index() {
     let schema = format!(
         "{USERS}CREATE INDEX users_name ON users (name); ALTER TABLE users DROP INDEX users_name;"
     );
@@ -105,6 +112,14 @@ const JOINS: &[(&str, &str, bool)] = &[
     ("", "SELECT u.id FROM users u JOIN orders o ON (u.id = o.user_id OR u.name = o.ref) AND u.id > 1", true),
     ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = (SELECT 'a')", false),
     ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id", false),
+    ("CREATE INDEX ON orders (user_id); CREATE INDEX ON orders (id, ref);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = o.ref", true),
+    ("CREATE INDEX ON orders (user_id); CREATE INDEX ON orders (ref);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR o.ref <> u.name", true),
+    ("CREATE INDEX ON orders (user_id); CREATE INDEX ON orders (ref);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR lower(o.ref) = u.name", true),
+    ("CREATE INDEX ON orders (user_id); CREATE INDEX ON orders (ref);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR o.ref >= u.name", false),
+    ("CREATE INDEX ON orders (user_id); CREATE INDEX ON orders (ref);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR (o.ref = u.name AND o.id > 1)", false),
+    ("CREATE INDEX ON orders (user_id);", "SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR o.ref IS NULL", true),
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id + o.id = 3 AND (u.id = o.user_id OR u.name = o.ref)", true),
+    ("", "SELECT u.id FROM users u JOIN orders o ON u.id = o.id JOIN orders p ON u.id = o.user_id AND (p.id = u.id OR p.ref = u.name)", true),
     ("", "SELECT u.id FROM users u JOIN orders o ON (u.id = o.user_id OR (u.name = o.ref))", true),
     ("CREATE INDEX ON users (name);", "SELECT users.id FROM users LEFT JOIN orders ON users.id = orders.user_id OR users.name = orders.ref", true),
     ("CREATE VIEW refs AS SELECT id, ref FROM orders;", "SELECT u.id FROM users u JOIN refs r ON u.id = r.id OR u.name = r.ref", false),
