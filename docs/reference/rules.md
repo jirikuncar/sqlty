@@ -37,7 +37,7 @@ stale-type = "error"
 | [`mysql-sql-marker`](rules/mysql-sql-marker.md) | Query | warn | yes | --sql marker with the MySQL dialect, which MySQL rejects; run sqlty check --fix |
 | [`inline-sql-comment`](rules/inline-sql-comment.md) | Query | warn | yes | "--sql SELECT ..." is a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix |
 | [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
-| [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's core lint rules in a query |
+| [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
 | [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
 | [`nullable-not-in`](rules/nullable-not-in.md) | Query | warn | yes | NOT IN over a subquery column or list that can hold NULL |

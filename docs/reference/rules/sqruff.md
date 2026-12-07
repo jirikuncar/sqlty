@@ -3,7 +3,7 @@ order: 160
 group: "query"
 severity: "ignore"
 fixable: false
-summary: "Finding of sqruff's core lint rules in a query"
+summary: "Finding of sqruff's lint rules in a query"
 origin: "Python"
 ---
 
@@ -13,8 +13,9 @@ Default severity: **ignore**
 
 ## What it does
 
-Reports what the core lint rules of [sqruff](https://github.com/quarylabs/sqruff)
-find in a query, in the project's dialect. The message starts with the sqruff
+Reports what the lint rules of [sqruff](https://github.com/quarylabs/sqruff)
+find in a query, in the project's dialect: its core rules, or those the project's
+sqruff configuration selects. The message starts with the sqruff
 rule code, such as `AM06`, and the underline is the part of the query it is about.
 
 ```toml
@@ -62,6 +63,12 @@ sqruff = "warn"
 
 sqruff's layout rules are left out: [`sqlty format`](../../guide/formatting.md)
 lays out queries. Only the Python checks (`sqlty check`, `sqlty server` and the
-playground) run this rule: the ESLint plugin and `sqlty-vet` ignore it. sqruff reads no configuration file here, so the rules are the
-same on every machine. `# sqlty: ignore[sqruff]` on the line a query's string
+playground) run this rule: the ESLint plugin and `sqlty-vet` ignore it.
+
+sqlty reads the sqruff configuration (`.sqlfluff`, `.sqruff`, `.sqruff.ini`,
+`pyproject.toml` or `sqruff.toml`) in the directory of `sqlty.toml` or `pyproject.toml`,
+and none outside it, so CI and your machine agree. Its `rules`, `exclude_rules` and rule
+options apply; the dialect stays the project's, and layout rules stay with `sqlty format`.
+The playground has no project directory and runs the core rules.
+See [Configuration](../../guide/formatting.md#configuration). `# sqlty: ignore[sqruff]` on the line a query's string
 starts silences all its findings.

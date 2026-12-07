@@ -21,14 +21,14 @@ fn style() -> ImportStyle {
 }
 
 fn lint(source: &str) -> Vec<(&'static str, &str)> {
-    lint_source(source, "postgres", &style())
+    lint_source(source, "postgres", &style(), None)
         .into_iter()
         .map(|found| (found.code, &source[found.span]))
         .collect()
 }
 
 fn format(source: &str) -> String {
-    format_source(source, "postgres", &style())
+    format_source(source, "postgres", &style(), None)
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn a_query_in_a_t_string_is_not_linted() {
 fn every_dialect_is_one_sqruff_knows() {
     let source = "q = \"\"\"--sql\nselect a,b from t\"\"\"\n";
     for dialect in sqlty_sql::Dialect::NAMES {
-        let formatted = format_source(source, dialect, &style());
+        let formatted = format_source(source, dialect, &style(), None);
         assert_ne!(formatted, source, "{dialect} is not laid out");
     }
 }
@@ -146,6 +146,7 @@ fn checked(source: &str, parsed: bool) -> Vec<(String, usize)> {
         has_schema: false,
         helpers: None,
         variants: None,
+        project: None,
     };
     let module = parsed
         .then(|| Source::new(source, (3, 14)).map(Arc::new))
@@ -172,4 +173,46 @@ fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
             "parsed: {parsed}"
         );
     }
+}
+
+fn lint_in(files: &[(&str, &str)], source: &str) -> Vec<&'static str> {
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(files, &mut hasher);
+    let project = std::env::temp_dir().join(format!(
+        "sqlty-sqruff-{}-{:x}",
+        std::process::id(),
+        std::hash::Hasher::finish(&hasher)
+    ));
+    std::fs::create_dir_all(&project).expect("the directory is created");
+    for (name, text) in files {
+        std::fs::write(project.join(name), text).expect("the file is written");
+    }
+    let found = lint_source(source, "postgres", &style(), Some(&project))
+        .into_iter()
+        .map(|found| found.code)
+        .collect();
+    std::fs::remove_dir_all(&project).expect("the directory is removed");
+    found
+}
+
+const UNUSED_ALIAS: &str = "q = \"--sql\\nselect a from t t1 group by 1 order by a\"\n";
+
+#[test]
+fn a_project_without_a_sqruff_configuration_gets_the_core_rules() {
+    assert_eq!(lint_in(&[], UNUSED_ALIAS), ["AL05", "AM06"]);
+}
+
+#[test]
+fn exclude_rules_is_read_as_a_list_too() {
+    let config = "[sqruff]\nexclude_rules = [\"AL05\"]\n";
+    assert_eq!(lint_in(&[("sqruff.toml", config)], UNUSED_ALIAS), ["AM06"]);
+}
+
+#[test]
+fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
+    let config = "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = 1\n";
+    assert_eq!(
+        lint_in(&[(".sqruff.ini", config)], UNUSED_ALIAS),
+        ["AL05", "AM06"]
+    );
 }

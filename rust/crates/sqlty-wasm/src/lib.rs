@@ -450,7 +450,7 @@ pub fn run(request: &str) -> String {
             })
         }
         SourceOp::Format => {
-            json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
+            json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
         SourceOp::Query => query(sql, dialect, options.schema, &rules, &request.asked),
         SourceOp::Severities => json!({ "severities": Rule::ALL
@@ -583,6 +583,7 @@ fn checked(
         has_schema,
         helpers: None,
         variants,
+        project: None,
     };
     let module = Source::new(source, VERSION).map(Arc::new);
     let found = sqlty_format::pipeline::check_module(source, module.as_ref(), &pipeline);
