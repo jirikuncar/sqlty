@@ -28,6 +28,9 @@ call passes:
   column, or compared with it by `=` or `IN` only. PostgreSQL and SQLite only,
   as MySQL compares without case. For a PostgreSQL `CHAR(n)` column, trailing
   spaces don't count, as the server drops them.
+- A row class (`NamedTuple`, dataclass, `TypedDict`, Pydantic model), or
+  `list[...]` of one, for a parameter of a PostgreSQL composite type is
+  compared with the composite's fields: their count, names and types.
 
 A type alias (`X = T`, `X: TypeAlias = T` or `type X = T`, in the module or
 imported) is checked as the type `T` it names. Each member of a union

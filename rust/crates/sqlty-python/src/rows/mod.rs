@@ -140,6 +140,43 @@ impl Check<'_> {
         Some(fields.into_iter().map(RowColumn::from).collect())
     }
 
+    pub(crate) fn composite_param(&self, annotation: &Expr, sql_type: &str) -> Vec<String> {
+        let Some(written) = written_class(annotation, &self.source.text) else {
+            return Vec::new();
+        };
+        let Some(sql_type) = array_items(sql_type, written.lists) else {
+            return Vec::new();
+        };
+        let Some(fields) = self.composite(sql_type) else {
+            return Vec::new();
+        };
+        let class = written.class;
+        let imported = self
+            .settings
+            .index
+            .filter(|_| !self.type_defs.contains(&class))
+            .and_then(|index| index.row_type(self.source, &class));
+        let (info, defs) = match &imported {
+            Some(imported) => (Arc::clone(&imported.info), &*imported.defs),
+            None => match self.type_defs.get(&class) {
+                Some(info) => (Arc::clone(info), &self.type_defs),
+                None => return Vec::new(),
+            },
+        };
+        let structural = Structural {
+            rules: self.settings.rules,
+            defs,
+            composite: &|sql_type: &str| self.composite(sql_type),
+        };
+        let composite = format!("composite {}", sql_type.to_lowercase());
+        structural
+            .diagnostics(&class, &info, &fields, &composite)
+            .into_iter()
+            .filter(|(rule, _)| !matches!(rule, Rule::NullableMismatch | Rule::RedundantOptional))
+            .map(|(_, message)| message)
+            .collect()
+    }
+
     fn specialize(&mut self, name: &str) {
         let Some(parsed) = crate::parse::expression(name) else {
             return;

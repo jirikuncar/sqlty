@@ -1016,6 +1016,11 @@ impl<'a> Module<'a, '_> {
                 }
             }
             for member in union_members(annotation) {
+                let composite = member
+                    .filter(|_| std::ptr::eq(annotation_text, &*self.source.text) && !param.cast)
+                    .zip(param.sql_type.as_deref())
+                    .map(|(member, sql_type)| self.ctx.composite_param(member, sql_type));
+                found.extend(composite.unwrap_or_default());
                 let actual = annotation_type(member, &source.imports);
                 if actual.as_deref() != Some("None") && !(typed && !param.cast) {
                     continue;

@@ -194,6 +194,63 @@ u_i = SQL[tuple[str], Union[tuple[bytes], tuple[bytes]]]("--sql\nSELECT name FRO
 u_j = SQL[tuple[str], NoParams | tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
 ```
 
+### Composite parameters
+
+A row class, or `list[...]` of one, given for a parameter of a composite type is compared with
+the composite's fields like a row type: count, names and types. Nullability is not
+compared, as a composite field takes `NULL` and a value alike.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE point2 AS (x INTEGER, y INTEGER);
+CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2, ps point2[]);
+```
+
+```python
+from typing import NamedTuple, TypedDict
+
+from sqlty import SQL
+
+
+class Point(NamedTuple):
+    x: int
+    y: int | None
+
+
+class Wrong(NamedTuple):
+    x: str | None
+    y: int | None
+
+
+class Flat(NamedTuple):
+    x: int | None
+
+
+class Renamed(NamedTuple):
+    a: int | None
+    y: int | None
+
+
+class ByName(TypedDict):
+    p: Wrong | None
+
+
+ok = SQL[None, tuple[Point]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+ok_list = SQL[None, tuple[list[Point]]]("--sql\nINSERT INTO shapes (id, ps) VALUES (1, %s)")
+# error: [params-type-mismatch] "Wrong.x is str but composite point2 field 'x' infers int"
+bad = SQL[None, tuple[Wrong | None]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+# error: [params-type-mismatch] "Flat has 1 fields but composite point2 has 2 fields"
+short = SQL[None, tuple[Flat]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+# error: [params-type-mismatch] "Renamed.a doesn't match composite point2 field 'x'"
+renamed = SQL[None, tuple[Renamed]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+# error: [params-type-mismatch] "Wrong.x is str but composite point2 field 'x' infers int"
+bad_list = SQL[None, tuple[list[Wrong]]]("--sql\nINSERT INTO shapes (id, ps) VALUES (1, %s)")
+# error: [params-type-mismatch] "Wrong.x is str but composite point2 field 'x' infers int"
+by_name = SQL[None, ByName]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %(p)s)")
+cast = SQL[None, tuple[Wrong]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s::point2)")
+```
+
 ### Aliases and bases from other modules
 
 `P` named by an alias is compared as the type the alias declares: `X = T`,
