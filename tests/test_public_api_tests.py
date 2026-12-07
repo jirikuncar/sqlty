@@ -78,4 +78,5 @@ def test_every_rust_test_form_counts() -> None:
         "proptest! {",
     ]
     assert [bool(RUST_TEST.search(form)) for form in forms] == [True] * len(forms)
-    assert not RUST_TEST.search("#[cfg(test)]")
+    for other in ["#[cfg(test)]", "#[test_helper]", "#[attest]", "// #[test]", "proptest_config!"]:
+        assert not RUST_TEST.search(other), other

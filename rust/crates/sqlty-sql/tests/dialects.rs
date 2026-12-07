@@ -13,13 +13,13 @@ fn extending_dialects_are_sqlparser_dialects() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/rules/dialects.toml"))
         .unwrap();
     let dialects: toml::Table = text.parse().unwrap();
+    let sqlparser_only = |name: &str| matches!(name.parse::<Dialect>(), Ok(dialect @ Dialect::Other(_)) if dialect.name() == name);
     assert!(!dialects.is_empty());
     for name in dialects.keys() {
-        let dialect = name.parse::<Dialect>();
-        assert!(
-            matches!(dialect, Ok(dialect @ Dialect::Other(_)) if dialect.name() == name),
-            "{name}"
-        );
+        assert!(sqlparser_only(name), "{name}");
+    }
+    for name in ["postgres", "tsql", "Generic", "nope"] {
+        assert!(!sqlparser_only(name), "{name}");
     }
 }
 

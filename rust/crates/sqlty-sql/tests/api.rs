@@ -172,6 +172,8 @@ fn every_python_type_is_well_formed() {
     }
     assert!(!well_formed("int | int"));
     assert!(!well_formed("dict[str, Money]"));
+    assert!(!well_formed("tuple[Money, ...]"));
+    assert!(!well_formed("int | None | int"));
 }
 
 #[test]

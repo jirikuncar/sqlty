@@ -39,6 +39,8 @@ fn a_target_with_every_class_name_taken_gets_untyped_params() {
         .collect();
     let source = format!("from sqlty import SQL\n{taken}q = {QUERY}\n");
     assert!(typed(&source).contains("q = SQL[tuple[int], typing.Any]("));
+    let one_free = source.replace("QParams42 = 1\n", "");
+    assert!(typed(&one_free).contains("q = SQL[tuple[int], QParams42]("));
 }
 
 #[test]
@@ -54,6 +56,8 @@ fn a_target_that_spells_no_class_name_gets_a_json_prefix() {
         typed.contains("class JsonParams(typing.TypedDict):"),
         "{typed}"
     );
+    let named = self::typed(&format!("from sqlty import SQL\nq = {QUERY}\n"));
+    assert!(!named.contains("class Json"), "{named}");
 }
 
 #[test]
