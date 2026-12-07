@@ -16,24 +16,22 @@ pub(super) fn lookup_key<'a, K: Borrow<str> + Hash + Eq, T>(
         return map.get_key_value(name).map(|(key, _)| key.borrow());
     }
     let schemas = std::iter::once("pg_catalog").chain(path.iter().map(String::as_str));
-    let mut buf = [0u8; 128];
-    for schema in schemas {
-        let len = schema.len() + 1 + name.len();
-        let found = if len <= buf.len() {
-            buf[..schema.len()].copy_from_slice(schema.as_bytes());
-            buf[schema.len()] = b'.';
-            buf[schema.len() + 1..len].copy_from_slice(name.as_bytes());
-            std::str::from_utf8(&buf[..len])
-                .ok()
-                .and_then(|key| map.get_key_value(key))
-        } else {
-            map.get_key_value(format!("{schema}.{name}").as_str())
-        };
-        if let Some((key, _)) = found {
-            return Some(key.borrow());
+    KEY.with_borrow_mut(|key| {
+        for schema in schemas {
+            key.clear();
+            key.push_str(schema);
+            key.push('.');
+            key.push_str(name);
+            if let Some((found, _)) = map.get_key_value(key.as_str()) {
+                return Some(found.borrow());
+            }
         }
-    }
-    None
+        None
+    })
+}
+
+thread_local! {
+    static KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
 pub(super) fn type_key(dt: &DataType, dialect: SqlDialect) -> Option<String> {

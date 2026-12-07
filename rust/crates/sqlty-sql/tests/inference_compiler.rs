@@ -292,7 +292,7 @@ reasoning = "Wider."
 fn function_rules_become_their_own_table() {
     let code = compile_one("rules/common/a.inference.toml", FUNCTION).unwrap();
     assert!(code.contains("pub(crate) static FUNCTION_RULES: &[FunctionRule] = &["));
-    assert!(code.contains(r#""SUM" => &FUNCTION_RULES[0..1]"#));
+    assert!(code.contains(r#"("SUM", 0, 1),"#));
     assert!(code.contains("result: FunctionType::Sql(\"BIGINT\")"));
     assert!(code.contains("nullability: FunctionNullability::Aggregate"));
     let known = FUNCTION
