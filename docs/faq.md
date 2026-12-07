@@ -151,7 +151,8 @@ on a live PostgreSQL server. sqlty infers the types from casts or a schema and
 checks them statically, with no database, for PostgreSQL, MySQL, SQLite and
 DuckDB, and it also infers nullability. asyncpg_typed types the rows of asyncpg's
 own methods (sqlty through its `sqlty.drivers.asyncpg` helpers) and compares `StrEnum`
-values with the database, which sqlty doesn't yet.
+fields of any row type with the database, which sqlty does for parameters and Pydantic
+fields.
 See [asyncpg_typed](vs-asyncpg-typed.md).
 
 ## Which Python versions are supported?

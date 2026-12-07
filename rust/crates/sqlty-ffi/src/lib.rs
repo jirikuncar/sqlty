@@ -81,7 +81,10 @@ pub unsafe extern "C" fn sqlty_query(
             settings.dialect,
             settings.schema.as_deref(),
             &rules,
-            &sqlty_wasm::Asked::default(),
+            &sqlty_wasm::Asked {
+                language: Some(sqlty_wasm::Language::Go),
+                ..sqlty_wasm::Asked::default()
+            },
         );
         answer["warnings"] = json!(workspace.warnings());
         let own: Vec<(String, String)> = settings

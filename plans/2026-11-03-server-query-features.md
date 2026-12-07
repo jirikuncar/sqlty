@@ -69,7 +69,8 @@ detected query strings with sqruff, which neither `sqlfluff` nor `sqruff` does i
 Python string on its own.
 
 - `rust/crates/sqlty-format` embeds `sqruff-lib` with its layout rules and the raw
-  templater, and reads no sqruff configuration file. It is its own crate so the WebAssembly
+  templater, and reads the sqruff configuration files of the project directory only
+  ([#1852](https://github.com/jirikuncar/sqlty/issues/1852)). It is its own crate so the WebAssembly
   engine and the no-I/O crates do not link it.
 - A query is formatted when it is one plain triple-quoted literal without a backslash, so
   its text is the source text. The marker line, the first line's indentation and the

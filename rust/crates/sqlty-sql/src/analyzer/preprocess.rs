@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
-    ObjectName, OnInsert, SetExpr, Statement, Value, ValueWithSpan, Visit, VisitMut, Visitor,
-    VisitorMut,
+    ObjectName, OnInsert, Query, SetExpr, Statement, Value, ValueWithSpan, Values, Visit, VisitMut,
+    Visitor, VisitorMut,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
@@ -58,30 +58,36 @@ pub(super) struct Read {
 pub(super) fn parse_placeholders(sql: &str, dialect: SqlDialect) -> Option<Read> {
     #[cfg(test)]
     PARSES.with(|n| n.set(n.get() + 1));
-    let stmts = Parser::parse_sql(dialect.parser_dialect().as_ref(), sql).ok()?;
-    checked(stmts, sql, dialect)
+    checked(parse_sql(dialect, sql).ok()?, sql, dialect)
 }
 
-fn checked(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
-    if stmts.iter().any(|stmt| rejected_statement(stmt, dialect)) {
-        return None;
-    }
+fn checked(stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        prepared(stmts, sql, dialect)
+    })
+}
+
+fn prepared(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
     let mut walk = Prepare {
         sql,
         dialect,
         bare_functions: dialect == SqlDialect::Postgres && names_bare_function(sql),
         integers: spells_integers(sql).then(|| line_starts(sql)),
         depth: 0,
+        chained: 0,
         placeholders: Some(Vec::new()),
     };
     let mut placeholders = Vec::new();
-    for stmt in &mut stmts {
-        if stmt.visit(&mut walk).is_break() {
-            return None;
-        }
+    let broke = stmts.iter_mut().any(|stmt| {
+        let broke = stmt.visit(&mut walk).is_break();
         if let Some(first) = walk.placeholders.take() {
             placeholders = first;
         }
+        broke
+    });
+    if broke || stmts.iter().any(|stmt| rejected_statement(stmt, dialect)) {
+        discard(stmts);
+        return None;
     }
     Some(Read {
         stmts,
@@ -95,11 +101,26 @@ struct Prepare<'a> {
     bare_functions: bool,
     integers: Option<Vec<usize>>,
     depth: usize,
+    chained: usize,
     placeholders: Option<Vec<(Location, String)>>,
 }
 
 impl VisitorMut for Prepare<'_> {
     type Break = ();
+
+    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
+        self.chained += set_operations(&query.body);
+        if self.chained > MAX_DEPTH {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn post_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
+        self.chained -= set_operations(&query.body);
+        ControlFlow::Continue(())
+    }
 
     fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
         self.depth += 1;
@@ -247,7 +268,8 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         .ok()?;
     loop {
         let mut parser = Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens.clone());
-        let stmt = parser.parse_statement().ok()?;
+        let stmt =
+            stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || parser.parse_statement()).ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
             return checked(vec![stmt], &sql, SqlDialect::Postgres).map(|read| read.stmts);
         }
@@ -384,27 +406,113 @@ pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
 
 pub(super) const MAX_DEPTH: usize = 1000;
 
-pub(super) fn too_deep(stmts: &[Statement]) -> bool {
-    struct Depth(usize);
-    impl Visitor for Depth {
-        type Break = ();
+const PARSE_RED_ZONE: usize = 2 << 20;
+const PARSE_SEGMENT: usize = 8 << 20;
 
-        fn pre_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<()> {
-            self.0 += 1;
-            if self.0 > MAX_DEPTH {
-                ControlFlow::Break(())
+pub(super) fn parse_sql(
+    dialect: SqlDialect,
+    sql: &str,
+) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
+    })
+}
+
+pub(super) enum TooDeep {
+    Expressions,
+    SetOperations,
+}
+
+pub(super) fn too_deep(stmts: Vec<Statement>) -> Option<TooDeep> {
+    struct Depth {
+        nested: usize,
+        chained: usize,
+    }
+    impl Visitor for Depth {
+        type Break = TooDeep;
+
+        fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<TooDeep> {
+            self.chained += set_operations(&query.body);
+            if self.chained > MAX_DEPTH {
+                ControlFlow::Break(TooDeep::SetOperations)
             } else {
                 ControlFlow::Continue(())
             }
         }
 
-        fn post_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<()> {
-            self.0 -= 1;
+        fn post_visit_query(&mut self, query: &Query) -> ControlFlow<TooDeep> {
+            self.chained -= set_operations(&query.body);
+            ControlFlow::Continue(())
+        }
+
+        fn pre_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<TooDeep> {
+            self.nested += 1;
+            if self.nested > MAX_DEPTH {
+                ControlFlow::Break(TooDeep::Expressions)
+            } else {
+                ControlFlow::Continue(())
+            }
+        }
+
+        fn post_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<TooDeep> {
+            self.nested -= 1;
             ControlFlow::Continue(())
         }
     }
-    let mut depth = Depth(0);
-    stmts.iter().any(|stmt| stmt.visit(&mut depth).is_break())
+    let mut depth = Depth {
+        nested: 0,
+        chained: 0,
+    };
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+        let found = stmts
+            .iter()
+            .find_map(|stmt| stmt.visit(&mut depth).break_value());
+        discard(stmts);
+        found
+    })
+}
+
+fn set_operations(body: &SetExpr) -> usize {
+    let mut pending = vec![body];
+    let mut count = 0;
+    while let Some(body) = pending.pop() {
+        if let SetExpr::SetOperation { left, right, .. } = body {
+            count += 1;
+            pending.extend([&**left, &**right]);
+        }
+    }
+    count
+}
+
+fn discard(mut stmts: Vec<Statement>) {
+    struct Unchain;
+    impl VisitorMut for Unchain {
+        type Break = ();
+
+        fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
+            let mut pending = vec![std::mem::replace(&mut *query.body, empty())];
+            while let Some(body) = pending.pop() {
+                match body {
+                    SetExpr::SetOperation { left, right, .. } => pending.extend([*left, *right]),
+                    mut operand => {
+                        let _ = VisitMut::visit(&mut operand, self);
+                    }
+                }
+            }
+            ControlFlow::Continue(())
+        }
+    }
+    for stmt in &mut stmts {
+        let _ = stmt.visit(&mut Unchain);
+    }
+}
+
+fn empty() -> SetExpr {
+    SetExpr::Values(Values {
+        explicit_row: false,
+        value_keyword: false,
+        rows: Vec::new(),
+    })
 }
 
 fn foreign(data_type: &DataType, dialect: SqlDialect) -> bool {

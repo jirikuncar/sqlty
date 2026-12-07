@@ -1,8 +1,9 @@
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use sqlty_python::config;
 use sqlty_python::project::{self, normalized, Discovery, Files, FindError, Listing};
-use sqlty_python::rules::Rule;
+use sqlty_python::rules::{Group, Rule};
 use sqlty_python::types::stdlib::Version;
 use toml::{Table, Value};
 
@@ -76,8 +77,9 @@ impl Flags {
         let mut overrides = parse_overrides(assignments)?;
         let schema = overrides.remove("schema");
         for (rule, severity) in &severities {
-            if Rule::parse(rule).is_none() {
-                let names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+            if Rule::parse(rule).is_none() && Group::parse(rule).is_none() {
+                let mut names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+                names.extend(Group::KEYS.map(|(key, _)| key));
                 return Err(format!(
                     "--{severity}: unknown rule '{rule}'{}; run `sqlty rule` for the list",
                     config::suggest(rule, &names)
@@ -317,7 +319,9 @@ pub fn repr(text: &str) -> String {
                 out.push('\\');
                 out.push(char);
             }
-            char if char.is_control() => out.push_str(&format!("\\x{:02x}", char as u32)),
+            char if char.is_control() => {
+                let _ = write!(out, "\\x{:02x}", char as u32);
+            }
             char => out.push(char),
         }
     }

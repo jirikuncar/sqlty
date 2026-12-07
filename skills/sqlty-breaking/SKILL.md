@@ -74,6 +74,10 @@ migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes
 | `dropped-delete-action` | add a key with the same `ON DELETE` action first, or delete the rows in the application |
 | `backfill-without-writer` | deploy code that writes the column in every `INSERT` of the table and every `UPDATE` of its source, then backfill |
 
+The `schema-style` rules (`prefer-identity`, `prefer-text`, `prefer-timestamptz`,
+`domain-check`, `reg-type-column`, `drop-schema-or-database`) are off unless
+`schema-style = "warn"` or the rule is set in `rules`; follow the fix their message names.
+
 Every `schema` of the configuration is judged, each `[tool.sqlty.databases]` entry
 included, with the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
 match the migration's path (`include = ["migrations/**"]`, relative to the

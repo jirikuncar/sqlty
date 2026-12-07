@@ -17,11 +17,18 @@ mod python;
 #[path = "../../../mdtest/sql.rs"]
 mod sql;
 
+use std::path::Path;
+
 use sqlty_python::check;
 use sqlty_python::rewriter::ImportStyle;
 
-fn lint(text: &str, dialect: &str, style: &ImportStyle) -> Vec<check::Lint> {
-    sqlty_format::lint_source(text, dialect, style)
+fn lint(
+    text: &str,
+    dialect: &str,
+    style: &ImportStyle,
+    project: Option<&Path>,
+) -> Vec<check::Lint> {
+    sqlty_format::lint_source(text, dialect, style, project)
         .into_iter()
         .map(|found| check::Lint {
             message: format!("{}: {}", found.code, found.message),

@@ -260,6 +260,9 @@ select-star = "ignore"
 column-name-mismatch = "error"
 ```
 
+`schema-style` sets every rule of the [schema style](../migration-safety.md#house-style)
+group; a rule's own key wins over it.
+
 A rule with options takes a table, its severity in `severity`:
 
 ```toml

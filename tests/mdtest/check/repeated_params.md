@@ -46,11 +46,11 @@ PostgreSQL gives a parameter the type of its first use, a cast included, and rej
 later use of another type category: `operator does not exist: text = integer`.
 
 ```python
-# error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match parameter `x` types INT and TEXT"
 a = "--sql\nDELETE FROM person WHERE id = %(x)s OR first_name = %(x)s"
-# error: [rejected-query] "parameter 1 types TEXT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match parameter 1 types TEXT and DATE"
 b = "--sql\nDELETE FROM person WHERE first_name = $1 OR born = $1"
-# error: [rejected-query] "parameter `x` types TEXT and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match parameter `x` types TEXT and INT"
 c = "--sql\nDELETE FROM person WHERE %(x)s::text IS NULL OR id = %(x)s"
 ```
 
@@ -83,7 +83,7 @@ from sqlty import SQL
 
 def execute(query: Annotated[LiteralString, SQL], /, **params: object) -> None: ...
 
-# error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match parameter `x` types INT and TEXT"
 execute("DELETE FROM person WHERE id = %(x)s OR first_name = %(x)s", x=1)
 ```
 
@@ -97,7 +97,7 @@ queries = ["queries.sql"]
 
 ```sql
 -- name: forget
--- error: [rejected-query] "parameter `x` types INT and TEXT cannot be matched"
+-- error: [rejected-query] "PostgreSQL cannot match parameter `x` types INT and TEXT"
 DELETE FROM person WHERE id = :x OR first_name = :x;
 ```
 

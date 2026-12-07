@@ -756,3 +756,40 @@ fn constants(body: &[Stmt]) -> HashMap<String, Binding> {
     }
     found
 }
+
+pub type StrEnum<'s> = Vec<(&'s str, String)>;
+
+pub fn str_enum_members<'s>(node: &'s StmtClassDef, imported: &Table) -> Option<StrEnum<'s>> {
+    let bases: Vec<String> = node
+        .bases()
+        .iter()
+        .map(|base| {
+            let name = crate::scopes::dotted(base).unwrap_or_default();
+            crate::scopes::qualified(Some(name.clone()), imported).unwrap_or(name)
+        })
+        .collect();
+    let has = |name: &str| bases.iter().any(|base| base == name);
+    if !(has("enum.StrEnum") || (has("str") && has("enum.Enum"))) {
+        return None;
+    }
+    let mut members = Vec::new();
+    for stmt in &node.body {
+        let (target, value) = match stmt {
+            Stmt::Assign(assign) if assign.targets.len() == 1 => {
+                (&assign.targets[0], assign.value.as_ref())
+            }
+            Stmt::FunctionDef(def) if matches!(def.name.as_str(), "__new__" | "_missing_") => {
+                return None
+            }
+            Stmt::Expr(_) | Stmt::Pass(_) | Stmt::FunctionDef(_) => continue,
+            _ => return None,
+        };
+        match (target, value) {
+            (Expr::Name(name), Expr::StringLiteral(value)) if !name.id.starts_with('_') => {
+                members.push((name.id.as_str(), value.value.to_str().to_string()));
+            }
+            _ => return None,
+        }
+    }
+    (!members.is_empty()).then_some(members)
+}

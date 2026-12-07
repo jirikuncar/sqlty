@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rayon::prelude::*;
 use sqlty_python::calls::Helper;
 use sqlty_python::checker::{self, Diagnostic, SiteKind};
+use sqlty_python::diagnostic::Found;
 use sqlty_python::index::{
     defines_helpers, helpers_of, Builder, HelperIndex, Module as Indexed, Roots,
 };
@@ -23,6 +24,8 @@ use crate::flags::Flags;
 use crate::module::{self, check_module, Checker};
 use crate::pool::{pool, STACK_RED_ZONE, STACK_SEGMENT};
 use crate::settings::{Directory, FileSettings, Function, Schemas};
+
+const READER_ROUNDS: usize = 4;
 
 const SCRIPTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
@@ -97,6 +100,7 @@ pub struct Workspace {
     order: Vec<PathBuf>,
     modules: HashMap<PathBuf, Module>,
     unreadable: Vec<(PathBuf, String)>,
+    checked: HashMap<PathBuf, Arc<Found>>,
     index: Option<Arc<HelperIndex>>,
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
@@ -190,6 +194,7 @@ impl Workspace {
             order: Vec::new(),
             modules: HashMap::new(),
             unreadable: Vec::new(),
+            checked: HashMap::new(),
             index: None,
             configured: HashMap::new(),
             resolved: Mutex::default(),
@@ -268,17 +273,21 @@ impl Workspace {
 
     /// What the schemas and configurations could not read since the last call.
     pub fn warnings(&self) -> Vec<String> {
+        for warning in sqlty_format::warnings() {
+            self.schemas.warn(warning);
+        }
         self.schemas.warnings()
     }
 
-    /// Replace the text of the module at `path`, as an editor's buffer does.
-    pub fn update(&mut self, path: &Path, text: &str) {
+    /// Replace the text of the module at `path`, as an editor's buffer does; whether it
+    /// changed.
+    pub fn update(&mut self, path: &Path, text: &str) -> bool {
         if self
             .modules
             .get(path)
             .is_some_and(|module| *module.text == *text)
         {
-            return;
+            return false;
         }
         let module = self.module(path, Arc::from(text), true);
         let version = self.version_at(&module.resolved);
@@ -299,19 +308,135 @@ impl Workspace {
             });
         self.configured.clear();
         if kept {
+            self.forget_readers(path, &module);
             let (names, source) = (&module.names, &module.source);
             self.index = self.index.take().map(|index| index.replaced(names, source));
         } else {
             self.index = None;
+            self.checked.clear();
         }
         if self.modules.insert(path.to_path_buf(), module).is_none() {
             self.order.push(path.to_path_buf());
         }
+        true
+    }
+
+    fn forget_readers(&mut self, path: &Path, module: &Module) {
+        self.checked.remove(path);
+        let (mut words, mut packages) = (HashSet::new(), Vec::new());
+        reached(module, &mut words, &mut packages);
+        for _ in 0..READER_ROUNDS {
+            if self.checked.is_empty() || (words.is_empty() && packages.is_empty()) {
+                return;
+            }
+            let named: Vec<String> = words.iter().map(|word| regex::escape(word)).collect();
+            let pattern = regex::Regex::new(&format!(r"\b(?:{})\b", named.join("|"))).ok();
+            let modules = &self.modules;
+            let stale: Vec<PathBuf> = pool().install(|| {
+                (self.checked.par_iter())
+                    .map(|(path, _)| path)
+                    .filter(|path| {
+                        let module = &modules[*path];
+                        (!words.is_empty()
+                            && (pattern.as_ref())
+                                .is_none_or(|pattern| pattern.is_match(&module.text)))
+                            || (packages.iter()).any(|package| module.resolved.starts_with(package))
+                    })
+                    .cloned()
+                    .collect()
+            });
+            (words, packages) = (HashSet::new(), Vec::new());
+            for path in &stale {
+                self.checked.remove(path);
+                reached(&self.modules[path], &mut words, &mut packages);
+            }
+        }
+        self.checked.clear();
+    }
+
+    /// Read again the modules at `paths` that the workspace checks, and those linked to
+    /// them; `None` when one is new, gone or not UTF-8, which [`Workspace::changed`] reads
+    /// instead.
+    pub fn reread(&mut self, paths: &[PathBuf]) -> Option<bool> {
+        let mut known: HashMap<&Path, Vec<&PathBuf>> = HashMap::new();
+        for (path, module) in &self.modules {
+            known.entry(&module.resolved).or_default().push(path);
+        }
+        let mut texts = Vec::with_capacity(paths.len());
+        for path in paths {
+            let text = self.decoded(path).ok()?;
+            let modules = known.get(self.resolved(path).as_path())?;
+            texts.extend(
+                modules
+                    .iter()
+                    .map(|module| ((*module).clone(), text.clone())),
+            );
+        }
+        if texts.len() > 1 {
+            self.index = None;
+        }
+        let mut changed = false;
+        for (path, text) in texts {
+            changed |= self.update(&path, &text);
+        }
+        Some(changed)
+    }
+
+    /// The directories a file watcher watches for `check --watch`: the checked paths, the
+    /// directory of each configuration and those of its schema and query files.
+    pub fn watched(&mut self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = self.paths.iter().map(|path| self.absolute(path)).collect();
+        for (base, schemas) in self.configured_files() {
+            found.extend(base);
+            found.extend(schemas.iter().map(|file| parent(file).to_path_buf()));
+        }
+        found.sort();
+        found.dedup();
+        let nested: Vec<PathBuf> = (found.iter())
+            .filter(|path| {
+                found
+                    .iter()
+                    .any(|other| other != *path && path.starts_with(other))
+            })
+            .cloned()
+            .collect();
+        found.retain(|path| !nested.contains(path));
+        found
+    }
+
+    /// The schema files of the configurations of the checked files, and their directories.
+    pub fn read_files(&mut self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = (self.configured_files().into_iter())
+            .flat_map(|(base, schemas)| base.into_iter().chain(schemas))
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    fn configured_files(&mut self) -> Vec<(Option<PathBuf>, Vec<PathBuf>)> {
+        for path in self.order.clone() {
+            let _ = self.directory(&path);
+        }
+        let directories = self
+            .directories
+            .values()
+            .filter_map(|made| made.as_ref().ok());
+        directories
+            .flat_map(|directory| directory.named().map(|(_, settings)| settings))
+            .map(|settings| (settings.base.clone(), settings.schema_files.clone()))
+            .collect()
+    }
+
+    /// Whether the walk leaves `path` out: an exclude or an ignore file names it.
+    pub fn excluded(&self, path: &Path) -> bool {
+        self.discovery.is_excluded(path).unwrap_or(false)
     }
 
     /// Read again the configurations, schemas and modules after an editor's file watcher
     /// reports a change: it watches only some files, and a checkout changes any of them.
-    pub fn changed(&mut self) -> Result<(), String> {
+    /// Whether a module was added, removed or changed.
+    pub fn changed(&mut self) -> Result<bool, String> {
         self.directories.clear();
         self.configs
             .get_mut()
@@ -349,14 +474,16 @@ impl Workspace {
                 Err(why) => self.unreadable.push((path, why)),
             }
         }
+        let moved = stale || order != self.order;
         if stale || order.len() < self.modules.len() {
             let kept: HashSet<&PathBuf> = order.iter().collect();
             self.modules.retain(|path, _| kept.contains(path));
             self.index = None;
             self.configured.clear();
         }
+        self.checked.clear();
         self.order = order;
-        Ok(())
+        Ok(moved)
     }
 
     fn module(&self, path: &Path, text: Arc<str>, parse: bool) -> Module {
@@ -608,7 +735,7 @@ impl Workspace {
             .map(|(path, diagnostics, text)| {
                 let shown = path
                     .strip_prefix(&cwd)
-                    .map_or(path.clone(), Path::to_path_buf);
+                    .map_or_else(|_| path.clone(), Path::to_path_buf);
                 (shown, diagnostics, text)
             })
             .collect();
@@ -667,7 +794,7 @@ impl Workspace {
                         found.insert(
                             resolved
                                 .strip_prefix(&cwd)
-                                .map_or(file.clone(), Path::to_path_buf),
+                                .map_or_else(|_| file.clone(), Path::to_path_buf),
                         );
                     }
                 }
@@ -810,42 +937,37 @@ impl Workspace {
     /// `redundant-optional` reports another module's query refutes.
     pub fn check_all(&mut self) -> Result<Vec<Vec<Diagnostic>>, String> {
         let work = self.prepared()?;
-        let found: Vec<_> = pool().install(|| {
+        let checked = &self.checked;
+        let fresh: Vec<_> = pool().install(|| {
             work.par_iter()
                 .with_max_len(1)
+                .filter(|(path, ..)| !checked.contains_key(path))
                 .map(|(path, settings, helpers)| {
                     stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
                         let module = &self.modules[path];
                         let checker = Checker::of(settings, Some(helpers));
                         let parsed = module.parsed();
                         let name = parsed.as_ref().and_then(|parsed| parsed.module.clone());
-                        Ok(check_module(
-                            &module.text,
-                            parsed.as_ref(),
-                            name.as_deref(),
-                            &checker,
-                        ))
+                        let found =
+                            check_module(&module.text, parsed.as_ref(), name.as_deref(), &checker);
+                        (path.clone(), Arc::new(found))
                     })
                 })
-                .collect::<Result<_, String>>()
-        })?;
-        let needed: HashSet<_> = found
-            .iter()
-            .flat_map(|found| found.needed.iter().cloned())
+                .collect()
+        });
+        self.checked.extend(fresh);
+        let found: Vec<&Found> = (work.iter())
+            .map(|(path, ..)| &*self.checked[path])
             .collect();
+        let needed: HashSet<_> = found.iter().flat_map(|found| &found.needed).collect();
         Ok(found
             .into_iter()
             .map(|found| {
-                found
-                    .diagnostics
-                    .into_iter()
+                (found.diagnostics.iter())
                     .filter(|reported| {
-                        reported
-                            .redundant
-                            .as_ref()
-                            .is_none_or(|key| !needed.contains(key))
+                        (reported.redundant.as_ref()).is_none_or(|key| !needed.contains(key))
                     })
-                    .map(|reported| reported.diagnostic)
+                    .map(|reported| reported.diagnostic.clone())
                     .collect()
             })
             .collect())
@@ -1069,7 +1191,7 @@ impl Workspace {
                                 .renames
                                 .iter()
                                 .find(|(renamed, _)| renamed == name)
-                                .map_or(name.clone(), |(_, original)| original.clone()),
+                                .map_or_else(|| name.clone(), |(_, original)| original.clone()),
                             None => format!("${}", param.index),
                         };
                         let python_type = param.python_type.as_deref().unwrap_or("Any");
@@ -1202,6 +1324,16 @@ fn walk(discovery: &Discovery, root: &Path) -> Result<Vec<PathBuf>, FindError> {
         .collect();
     found.par_sort();
     Ok(found)
+}
+
+fn reached(module: &Module, words: &mut HashSet<String>, packages: &mut Vec<PathBuf>) {
+    if module.resolved.ends_with("__init__.py") {
+        packages.push(parent(&module.resolved).to_path_buf());
+    }
+    for name in &module.names {
+        let mut parts = name.rsplit('.').filter(|part| *part != "__init__");
+        words.extend(parts.next().map(str::to_string));
+    }
 }
 
 fn parent(path: &Path) -> &Path {

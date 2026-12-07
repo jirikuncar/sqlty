@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use sqlty_python::check::{self, Lint, Run};
@@ -21,19 +22,26 @@ pub struct Pipeline<'a> {
     pub helpers: Option<&'a HelperIndex>,
     /// `max-query-variants`.
     pub variants: Option<usize>,
+    /// The directory whose sqruff configuration the linter reads.
+    pub project: Option<&'a Path>,
 }
 
 /// `text` checked with the SQL linter wired in, before `# sqlty: ignore` comments apply.
 pub fn check_module(text: &str, parsed: Option<&Arc<Source>>, pipeline: &Pipeline<'_>) -> Found {
     let lint = |text: &str| {
-        lint_source(text, pipeline.dialect, &pipeline.settings.options.style)
-            .into_iter()
-            .map(|found| Lint {
-                message: format!("{}: {}", found.code, found.message),
-                span: found.span,
-                query_start: found.query_start,
-            })
-            .collect()
+        lint_source(
+            text,
+            pipeline.dialect,
+            &pipeline.settings.options.style,
+            pipeline.project,
+        )
+        .into_iter()
+        .map(|found| Lint {
+            message: format!("{}: {}", found.code, found.message),
+            span: found.span,
+            query_start: found.query_start,
+        })
+        .collect()
     };
     let run = Run {
         settings: pipeline.settings,

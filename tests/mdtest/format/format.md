@@ -84,3 +84,30 @@ select `a`,b from t limit 1"""
 # formatted:     b
 # formatted: from t limit 1"""
 ```
+
+## The project's sqruff configuration
+
+`.sqruff.ini` sets the layout; its rules are for the lint, so the formatter still runs
+only layout rules.
+
+`.sqruff.ini`:
+
+```ini
+[sqruff]
+rules = CP01
+exclude_rules = AL05
+
+[sqruff:indentation]
+tab_space_size = 2
+```
+
+```python
+q = """--sql
+select a,b from t t1 where x=1"""
+# formatted: q = """--sql
+# formatted: select
+# formatted:   a,
+# formatted:   b
+# formatted: from t t1
+# formatted: where x = 1"""
+```
