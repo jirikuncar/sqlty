@@ -1027,11 +1027,15 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
         "/// The rules of the function `name` (upper case), in the order they are tried.\n",
     );
     out.push_str("pub(crate) fn function_rules(name: &str) -> &'static [FunctionRule] {\n");
-    out.push_str("    match name {\n");
+    out.push_str(
+        "    FUNCTION_NAMES\n        .binary_search_by(|(known, _, _)| known.cmp(&name))\n",
+    );
+    out.push_str("        .map_or(&[], |at| &FUNCTION_RULES[FUNCTION_NAMES[at].1..FUNCTION_NAMES[at].2])\n}\n\n");
+    out.push_str("static FUNCTION_NAMES: &[(&str, usize, usize)] = &[\n");
     for (name, start, end) in &ranges {
-        let _ = writeln!(out, "        {name:?} => &FUNCTION_RULES[{start}..{end}],");
+        let _ = writeln!(out, "    ({name:?}, {start}, {end}),");
     }
-    out.push_str("        _ => &[],\n    }\n}\n");
+    out.push_str("];\n");
     out
 }
 
