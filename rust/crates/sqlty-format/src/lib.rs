@@ -293,8 +293,6 @@ pub struct Configuration {
     pub rules: String,
     /// The rules the lint leaves out, layout among them.
     pub exclude_rules: String,
-    /// What sqlty ignores of the files, or why it cannot read them.
-    pub warnings: Vec<String>,
 }
 
 /// The sqruff configuration of `project` the `sqruff` rule runs with for `dialect`.
@@ -310,7 +308,6 @@ pub fn configuration(dialect: &str, project: Option<&Path>) -> Configuration {
             files: Vec::new(),
             rules: "core".to_string(),
             exclude_rules: "layout".to_string(),
-            warnings: Vec::new(),
         },
     }
 }
@@ -340,27 +337,52 @@ fn loaded(dialect: &str, mode: Mode, project: &Path) -> Arc<Loaded> {
     )
 }
 
+fn defaults(dialect: &str, warning: String) -> Loaded {
+    WARNINGS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(warning);
+    Loaded {
+        config: None,
+        described: configuration(dialect, None),
+    }
+}
+
+static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// What sqlty ignored of the sqruff configurations it read since the last call, or why it
+/// could not read them.
+pub fn warnings() -> Vec<String> {
+    std::mem::take(&mut *WARNINGS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
 #[expect(
     clippy::expect_used,
     reason = "the files were read one by one, and sqruff nests every key under a section"
 )]
 fn read_config(dialect: &str, mode: Mode, project: &Path) -> Loaded {
     let mut described = configuration(dialect, None);
+    let mut dialect_from = project.to_path_buf();
     for name in FILES {
         let path = project.join(name);
         match ConfigLoader.try_load_config_at_path(&path) {
             Ok(found) if found.is_empty() => {}
-            Ok(_) => described.files.push(name.to_string()),
-            Err(error) => {
+            Ok(found) => {
+                if found
+                    .get("core")
+                    .and_then(|core| core.as_map()?.get("dialect"))
+                    .is_some()
+                {
+                    dialect_from = path;
+                }
                 described.files.push(name.to_string());
-                described.warnings.push(format!(
-                    "{}: sqruff cannot read it, so its defaults apply: {error}",
-                    path.display()
-                ));
-                return Loaded {
-                    config: None,
-                    described,
-                };
+            }
+            Err(error) => {
+                let path = path.display();
+                return defaults(
+                    dialect,
+                    format!("{path}: sqruff cannot read it, so its defaults apply: {error}"),
+                );
             }
         }
     }
@@ -378,19 +400,20 @@ fn read_config(dialect: &str, mode: Mode, project: &Path) -> Loaded {
         .or_insert_with(|| Value::Map(Default::default()))
         .as_map_mut()
         .expect("sqruff reads `[sqruff]` keys into the `core` map");
-    let dialect = sqruff_dialect(dialect);
-    if let Some(Value::String(set)) = core
+    let sqruff_dialect = sqruff_dialect(dialect);
+    let ignored = core
         .get("dialect")
-        .filter(|set| set.as_string() != Some(dialect))
-    {
-        described.warnings.push(format!(
-            "{}: sqruff dialect = {set} is ignored; queries are linted as {dialect}, \
-             the dialect of their database",
-            project.join(&described.files[0]).display()
-        ));
-    }
+        .and_then(Value::as_string)
+        .filter(|set| *set != sqruff_dialect)
+        .map(|set| {
+            format!(
+                "{}: sqruff dialect = {set} is ignored; queries are linted as \
+                 {sqruff_dialect}, the dialect of their database",
+                dialect_from.display()
+            )
+        });
     let string = |text: &str| Value::String(text.into());
-    core.insert("dialect".to_string(), string(dialect));
+    core.insert("dialect".to_string(), string(sqruff_dialect));
     core.insert("templater".to_string(), string("raw"));
     let listed = |value: Option<&Value>| match value {
         Some(Value::String(rules)) => rules.to_string(),
@@ -406,11 +429,9 @@ fn read_config(dialect: &str, mode: Mode, project: &Path) -> Loaded {
         .trim_start_matches(',')
         .to_string();
     let rules = listed(core.get("rules"));
-    described.rules = if rules.is_empty() {
-        "core".to_string()
-    } else {
-        rules
-    };
+    if !rules.is_empty() {
+        described.rules = rules;
+    }
     described.exclude_rules = excluded.clone();
     match mode {
         Mode::Lint => core.insert("exclude_rules".to_string(), string(&excluded)),
@@ -420,14 +441,23 @@ fn read_config(dialect: &str, mode: Mode, project: &Path) -> Loaded {
         let config = FluffConfig::new(raw, None, None);
         linter(config.clone()).rules().ok().map(|_| config)
     });
-    let config = built.ok().flatten();
-    if config.is_none() {
-        described.warnings.push(format!(
-            "{}: sqruff cannot build its rules from it, so its defaults apply",
-            project.join(&described.files[0]).display()
-        ));
+    let Some(config) = built.ok().flatten() else {
+        return defaults(
+            dialect,
+            format!(
+                "{}: sqruff cannot build its rules from the configuration, so its defaults apply",
+                project.display()
+            ),
+        );
+    };
+    WARNINGS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(ignored);
+    Loaded {
+        config: Some(config),
+        described,
     }
-    Loaded { config, described }
 }
 
 fn sqruff_dialect(dialect: &str) -> &str {

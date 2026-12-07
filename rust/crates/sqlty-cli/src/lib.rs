@@ -678,6 +678,7 @@ fn transform(
             }
         }
     }
+    warn_all(host, &workspace);
     let unreadable = !workspace.unreadable().is_empty();
     if change.check || change.diff {
         if changed > 0 {

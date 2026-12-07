@@ -273,6 +273,9 @@ impl Workspace {
 
     /// What the schemas and configurations could not read since the last call.
     pub fn warnings(&self) -> Vec<String> {
+        for warning in sqlty_format::warnings() {
+            self.schemas.warn(warning);
+        }
         self.schemas.warnings()
     }
 
@@ -902,13 +905,6 @@ impl Workspace {
             self.version,
         )
         .map(Arc::new);
-        if let Ok(directory) = &made {
-            for (_, settings) in directory.named() {
-                let Some(base) = &settings.base else { continue };
-                let found = sqlty_format::configuration(settings.dialect, Some(base));
-                found.warnings.into_iter().for_each(&mut warn);
-            }
-        }
         configs().push((key, made.clone()));
         made
     }

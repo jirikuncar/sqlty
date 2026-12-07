@@ -743,8 +743,9 @@ def test_format_and_check_read_the_projects_sqruff_configuration(
     )
     monkeypatch.chdir(tmp_path / "app")
 
+    ignored = "sqruff dialect = mysql is ignored; queries are linted as postgres"
     _, out, _ = _run(["check", "q.py"], capsys)
-    warned = caplog.text.count("sqruff dialect = mysql is ignored; queries are linted as postgres")
+    checked = caplog.text.count(ignored)
     _run(["format", "q.py"], capsys)
 
     assert [line.split(": ", 1)[1] for line in out.splitlines() if "[sqruff]" in line] == [
@@ -753,7 +754,7 @@ def test_format_and_check_read_the_projects_sqruff_configuration(
     assert (tmp_path / "app" / "q.py").read_text().startswith(
         "q = '''--sql\nselect\n  a,\n  b\nfrom t t1\nwhere x = 1'''\n"
     )
-    assert warned == 1
+    assert (checked, caplog.text.count(ignored)) == (1, 2)
     assert _settings(Path("q.py"))["sqruff"] == {
         "files": ["pyproject.toml"],
         "rules": "ST02",
