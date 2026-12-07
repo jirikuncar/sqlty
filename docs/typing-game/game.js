@@ -1,7 +1,7 @@
 import { load } from "../assets/playground/engine.js";
 import { load as loadGo } from "../assets/playground/go.js";
 import { judge } from "./judge.js";
-import { LEVELS, SCHEMA, SLOT } from "./levels.js";
+import { LEVELS, SCHEMA, SLOT, STORIES } from "./levels.js";
 
 const STORE = "sqlty-typing-game";
 const LANGUAGES = { python: "Python", typescript: "TypeScript", go: "Go" };
@@ -16,6 +16,8 @@ const $ = (selector) => document.querySelector(selector);
 const view = {
   progress: $("[data-progress]"),
   level: $("[data-level]"),
+  story: $("[data-story]"),
+  intro: $("[data-intro]"),
   language: $("[data-language]"),
   title: $("[data-title]"),
   task: $("[data-task]"),
@@ -71,7 +73,12 @@ function render() {
   solved = false;
   started = performance.now();
   hinted = false;
-  view.level.textContent = `${current + 1} / ${LEVELS.length}`;
+  const chapter = LEVELS.filter(({ story }) => story === level.story);
+  const first = LEVELS.indexOf(chapter[0]);
+  view.story.textContent = STORIES[level.story].title;
+  view.level.textContent = `${current - first + 1} / ${chapter.length}`;
+  view.intro.textContent = STORIES[level.story].intro;
+  view.intro.hidden = current !== first;
   view.language.textContent = LANGUAGES[level.language];
   view.language.dataset.language = level.language;
   view.title.textContent = level.title;
@@ -90,19 +97,30 @@ function render() {
 
 function renderProgress() {
   view.progress.replaceChildren(
-    ...LEVELS.map((level, index) => {
-      const step = document.createElement("button");
-      step.type = "button";
-      step.className = "step";
-      step.dataset.result = state.results[index] ?? "open";
-      if (index === current) step.setAttribute("aria-current", "step");
-      step.title = `${index + 1}. ${level.title}`;
-      step.setAttribute("aria-label", `Level ${index + 1}: ${level.title}, ${step.dataset.result}`);
-      step.onclick = () => {
-        current = index;
-        render();
-      };
-      return step;
+    ...STORIES.map((story, chapter) => {
+      const group = document.createElement("span");
+      group.className = "story-steps";
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", story.title);
+      group.title = story.title;
+      group.append(
+        ...LEVELS.flatMap((level, index) => {
+          if (level.story !== chapter) return [];
+          const step = document.createElement("button");
+          step.type = "button";
+          step.className = "step";
+          step.dataset.result = state.results[index] ?? "open";
+          if (index === current) step.setAttribute("aria-current", "step");
+          step.title = `${story.title}: ${level.title}`;
+          step.setAttribute("aria-label", `${level.title}, ${step.dataset.result}`);
+          step.onclick = () => {
+            current = index;
+            render();
+          };
+          return [step];
+        }),
+      );
+      return group;
     }),
   );
 }

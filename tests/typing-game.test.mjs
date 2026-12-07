@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { load as engine } from "../npm/wasm/engine.js";
 import { load } from "../docs/assets/playground/go.js";
 import { judge, source } from "../docs/typing-game/judge.js";
-import { LEVELS, SLOT } from "../docs/typing-game/levels.js";
+import { LEVELS, SLOT, STORIES } from "../docs/typing-game/levels.js";
 
 const sqlty = await engine(await readFile(new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url)));
 const wasm = await readFile(new URL("../docs/assets/playground/sqlty_go.wasm", import.meta.url));
@@ -16,7 +16,8 @@ for (const [index, level] of LEVELS.entries()) {
   test(`level ${index + 1}, ${level.title}: sqlty accepts the answer and rejects a wrong one`, () => {
     assert.equal(level.code.split(SLOT).length - 1, level.answers.length);
     assert.deepEqual(rules(level, level.answers), [], source(level, level.answers));
-    assert.notDeepEqual(rules(level, level.answers.map(() => "bytes")), []);
+    assert.notDeepEqual(rules(level, level.wrong ?? level.answers.map(() => "bytes")), []);
+    assert.ok(STORIES[level.story]);
   });
 }
 

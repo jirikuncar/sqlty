@@ -176,25 +176,29 @@ def typing_game(page: Page, url: str) -> None:
     page.goto(url.removesuffix("playground/") + "typing-game/")
     page.evaluate("localStorage.clear()")
     page.reload()
-    answers = page.evaluate("import('./levels.js').then((m) => m.LEVELS.map((l) => l.answers))")
+    levels = page.evaluate(
+        "import('./levels.js').then((m) => m.LEVELS.map(({ title, answers, wrong }) => ({ title, answers, wrong })))"
+    )
     page.wait_for_selector("[data-code] .slot")
     assert not page.is_visible("[data-task]")
     page.click("[data-clue]")
     assert page.is_visible("[data-task]")
-    for level, values in enumerate(answers):
-        page.wait_for_selector(f"[data-level]:text-is('{level + 1} / {len(answers)}')")
+    for level in levels:
+        page.wait_for_function(
+            f"document.querySelector('[data-title]').textContent === {json.dumps(level['title'])}"
+        )
         slots = page.locator("[data-code] .slot")
-        for slot in range(slots.count()):
-            slots.nth(slot).fill("bytes")
+        for slot, value in enumerate(level["wrong"] or ["bytes"] * slots.count()):
+            slots.nth(slot).fill(value)
         page.keyboard.press("Enter")
         page.wait_for_selector("[data-status][data-kind=error]", timeout=60_000)
-        for slot, value in enumerate(values):
+        for slot, value in enumerate(level["answers"]):
             slots.nth(slot).fill(value)
         page.keyboard.press("Enter")
         page.wait_for_selector("[data-status][data-kind=success]", timeout=60_000)
         page.keyboard.press("Enter")
     page.wait_for_selector("[data-end]:not([hidden])")
-    assert page.inner_text(".score").startswith(f"{len(answers)} "), page.inner_text(".score")
+    assert page.inner_text(".score").startswith(f"{len(levels)} "), page.inner_text(".score")
 
 
 def offline(page: Page, url: str) -> None:

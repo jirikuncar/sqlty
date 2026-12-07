@@ -69,7 +69,9 @@
     header img { width: 32px; height: 32px }
     .dark-only { display: none }
     @media (prefers-color-scheme: dark) { .dark-only { display: block } .light-only { display: none } }
-    [data-progress] { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap }
+    [data-progress] { display: flex; gap: 14px; margin-left: auto; flex-wrap: wrap }
+    .story-steps { display: flex; gap: 6px }
+    [data-intro] { margin: 8px 0 0; color: var(--muted); font-style: italic }
     .step {
       width: 18px; height: 18px; padding: 0;
       border: 1.5px solid var(--line); border-radius: 4px;
@@ -175,7 +177,8 @@
   </header>
   <main>
     <section class="card" data-play hidden>
-      <div class="meta"><span data-language></span><span data-level></span></div>
+      <div class="meta"><span data-language></span><span data-story></span><span data-level></span></div>
+      <p data-intro hidden></p>
       <div class="heading">
         <h1 data-title></h1>
         <button type="button" class="clue" data-clue aria-expanded="false" aria-controls="clue" title="Show a clue">?</button>
