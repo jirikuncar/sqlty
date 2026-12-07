@@ -86,14 +86,15 @@ array of the domain leave it nullable.
 CREATE DOMAIN required AS INT NOT NULL;
 CREATE DOMAIN checked AS TEXT CONSTRAINT present CHECK (VALUE IS NOT NULL AND VALUE <> '');
 CREATE DOMAIN inherited AS required CHECK (VALUE > 0);
+CREATE DOMAIN wrapped AS INT CHECK ((VALUE IS NOT NULL));
 CREATE DOMAIN positive AS INT CHECK (VALUE > 0);
 CREATE DOMAIN either AS INT CHECK (VALUE IS NOT NULL OR VALUE > 0);
 CREATE DOMAIN defaulted AS INT DEFAULT NULL CHECK (VALUE > 0);
-CREATE TYPE item AS (a required, b checked, c inherited, d positive, e either, f defaulted, g required[]);
+CREATE TYPE item AS (a required, b checked, c inherited, w wrapped, d positive, e either, f defaulted, g required[]);
 CREATE TABLE items (it item NOT NULL);
 ```
 
 ```sql
 SELECT it FROM items
--- columns: it: tuple[int, str, int, int | None, int | None, int | None, list[int] | None] (ITEM)
+-- columns: it: tuple[int, str, int, int, int | None, int | None, int | None, list[int] | None] (ITEM)
 ```
