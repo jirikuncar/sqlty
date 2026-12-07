@@ -109,6 +109,11 @@ stale-type = "error"
 | [`domain-check`](rules/domain-check.md) | Schema style | ignore | no | Migration creates a domain with a CHECK constraint |
 | [`reg-type-column`](rules/reg-type-column.md) | Schema style | ignore | no | Migration declares a column of an OID alias type `pg_upgrade` refuses |
 | [`drop-schema-or-database`](rules/drop-schema-or-database.md) | Schema style | ignore | no | Migration drops a schema or a database |
+| [`broad-grant`](rules/broad-grant.md) | Security | ignore | no | Migration grants to PUBLIC or grants ALL privileges |
+| [`privileged-role`](rules/privileged-role.md) | Security | ignore | no | Migration gives a role SUPERUSER, BYPASSRLS, CREATEROLE or REPLICATION |
+| [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |
+| [`security-definer-search-path`](rules/security-definer-search-path.md) | Security | ignore | no | SECURITY DEFINER function does not set its `search_path` |
+| [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that every row passes |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
 <!-- /generated:rules -->
@@ -187,6 +192,10 @@ To leave the sources alone, record the diagnostics in a
   statements against a house style, the types and statements PostgreSQL recommends.
   `schema-style = "warn"` in `[tool.sqlty.rules]` turns on every one of them; see
   [House style](../migration-safety.md#house-style).
+- **Security** rules are off by default: `sqlty breaking` reports new schema
+  statements that grant, create roles or define functions with more access than
+  intended. `security = "warn"` turns on every one of them; see
+  [Security](../migration-safety.md#security).
 - **Params** rules read the arguments a [query helper](../guide/helpers.md) or
   driver call passes for the query's placeholders, and the `P` of `SQL[R, P]`;
   see [Query parameters](../guide/parameters.md).

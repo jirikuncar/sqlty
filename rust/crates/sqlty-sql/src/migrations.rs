@@ -17,6 +17,7 @@
 //! INDEX` locks the table SHARE, `REINDEX` locks it SHARE and the index ACCESS EXCLUSIVE, and the
 //! others lock the table ACCESS EXCLUSIVE. All of them block writes.
 
+mod security;
 mod style;
 
 use std::ops::ControlFlow;
@@ -234,6 +235,7 @@ impl Model {
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
                 found.extend(style::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
+                found.extend(security::judge(parsed.as_ref(), &tokens, &span));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,

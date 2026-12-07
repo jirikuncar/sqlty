@@ -89,7 +89,9 @@ def _script(name: str) -> Any:
 def test_migration_safety_lists_every_migration_rule() -> None:
     text = (ROOT / "docs" / "migration-safety.md").read_text()
     listed = set(re.findall(r"^\| \[`([\w-]+)`\]\(reference/rules/\1\.md\) \|", text, re.M))
-    assert listed == {r.name for r in RULES.values() if r.group in {"Migration", "Schema style"}}
+    assert listed == {
+        r.name for r in RULES.values() if r.group in {"Migration", "Schema style", "Security"}
+    }
 
 
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -369,7 +371,8 @@ def test_page_fits_search_results(page: Path) -> None:
     meta = yaml.safe_load(text.split("---\n", 2)[1]) if text.startswith("---\n") else {}
     heading = meta.get("title") or re.search(r"^# (.+)$", text, re.M)[1]
     if page.parent == RULE_DOCS:
-        command = "sqlty breaking migration" if meta["group"] == "migration" else "sqlty check"
+        breaking = meta["group"] in {"migration", "schema-style", "security"}
+        command = "sqlty breaking migration" if breaking else "sqlty check"
         title = f"{heading} rule - SQLTy"
         description = (
             f"{heading}: {meta['summary']}. A {command} rule that reports an error by default."

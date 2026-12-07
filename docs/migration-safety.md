@@ -109,6 +109,20 @@ then reports what is left.
 | [`reg-type-column`](reference/rules/reg-type-column.md) | a `regproc` or other OID alias column that `pg_upgrade` refuses |
 | [`drop-schema-or-database`](reference/rules/drop-schema-or-database.md) | `DROP SCHEMA` and `DROP DATABASE`, for a separate, reviewed step |
 
+## Security
+
+These rules are off by default too, and on at once with `security = "warn"`: new
+statements that hand out more access than intended. Each page cites its
+[CWE](https://cwe.mitre.org/).
+
+| Rule | Reports |
+|------|---------|
+| [`broad-grant`](reference/rules/broad-grant.md) | a `GRANT` to `PUBLIC`, or of `ALL` privileges |
+| [`privileged-role`](reference/rules/privileged-role.md) | a role given `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION` |
+| [`role-password`](reference/rules/role-password.md) | a role password in a schema file |
+| [`security-definer-search-path`](reference/rules/security-definer-search-path.md) | a `SECURITY DEFINER` function without `SET search_path` |
+| [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that every row passes |
+
 ## What the schema tells it
 
 A linter that sees one migration file can't tell an empty table from one with a

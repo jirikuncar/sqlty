@@ -1450,3 +1450,37 @@ fn the_schema_style_fixes_change_only_the_type_of_a_new_column() {
         assert_eq!(fixed(migration), expected, "{migration}");
     }
 }
+
+#[test]
+fn new_statements_are_judged_for_security() {
+    use Rule::*;
+    let security = |migration: &str| -> Vec<Rule> {
+        check(USERS, &[migration])
+            .remove(0)
+            .into_iter()
+            .map(|f| f.rule)
+            .filter(|rule| rule.group() == Group::Security)
+            .collect()
+    };
+    for (migration, expected) in [
+        ("GRANT SELECT ON users TO PUBLIC", &[BroadGrant][..]),
+        ("GRANT ALL ON users TO app", &[BroadGrant]),
+        ("GRANT SELECT ON users TO app", &[]),
+        ("CREATE ROLE admin WITH SUPERUSER LOGIN PASSWORD 'x'", &[PrivilegedRole, RolePassword]),
+        ("ALTER ROLE app NOSUPERUSER PASSWORD NULL", &[]),
+        ("CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$", &[SecurityDefinerSearchPath]),
+        ("CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT 1 $$", &[]),
+        ("CREATE TABLE t (x int CHECK ((x > 0) OR true), CONSTRAINT c CHECK ('a' = 'a'))", &[ConstantCheck, ConstantCheck]),
+        ("CREATE TABLE t (x int CHECK (x > 0 OR x < 0), CHECK (x = x))", &[]),
+        ("CREATE TABLE t (x int CHECK (NULL = NULL), CHECK (x > 0 OR NULL))", &[ConstantCheck, ConstantCheck]),
+        ("CREATE PROCEDURE p() LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$", &[SecurityDefinerSearchPath]),
+        ("CREATE OR REPLACE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER COST 100 AS $$ SELECT 1 $$", &[SecurityDefinerSearchPath]),
+        ("CREATE ROLE app PASSWORD E'x'", &[RolePassword]),
+        ("CREATE USER MAPPING FOR app SERVER s OPTIONS (password 'p')", &[]),
+        ("GRANT ALL ON SCHEMA s TO app", &[BroadGrant]),
+        ("ALTER TABLE users ADD CONSTRAINT c CHECK (TRUE) NOT VALID", &[ConstantCheck]),
+        ("ALTER TABLE users ADD CONSTRAINT u UNIQUE (bio)", &[]),
+    ] {
+        assert_eq!(security(migration), expected, "{migration}");
+    }
+}

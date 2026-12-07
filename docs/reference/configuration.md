@@ -261,7 +261,8 @@ column-name-mismatch = "error"
 ```
 
 `schema-style` sets every rule of the [schema style](../migration-safety.md#house-style)
-group; a rule's own key wins over it.
+group, and `security` every rule of the [security](../migration-safety.md#security) group;
+a rule's own key wins over them.
 
 A rule with options takes a table, its severity in `severity`:
 
