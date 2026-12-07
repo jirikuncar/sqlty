@@ -30,7 +30,7 @@ use crate::rows::{
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
-use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::scopes::{class_of, dotted, is_scalar, Key, Node, Param, Scope};
 use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
@@ -990,6 +990,20 @@ impl<'a> Module<'a, '_> {
             known: Known::Imported,
             version: source.version,
         };
+        let takes = |expected: &str, declared: &Ty| {
+            let expected = expected.trim_end_matches(" | None");
+            declared.erase().members().iter().all(|member| {
+                let Ty::Class(class) = member else {
+                    return true;
+                };
+                let actual = match class.module.as_str() {
+                    "builtins" => class.name.clone(),
+                    module => format!("{module}.{}", class.name),
+                };
+                !is_scalar(&actual)
+                    || mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
+            })
+        };
         for (label, annotation, param, key) in pairs {
             let defined = info.and_then(|info| {
                 info.annotations
@@ -1016,22 +1030,6 @@ impl<'a> Module<'a, '_> {
                 }
             }
             for member in union_members(annotation) {
-                let takes = |expected: &str, declared: &Ty| {
-                    let expected = expected.trim_end_matches(" | None");
-                    declared.erase().members().iter().all(|member| {
-                        let Ty::Class(class) = member.base() else {
-                            return true;
-                        };
-                        if member.is_none() {
-                            return true;
-                        }
-                        let actual = match class.module.as_str() {
-                            "builtins" => class.name.clone(),
-                            module => format!("{module}.{}", class.name),
-                        };
-                        mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
-                    })
-                };
                 let composite = member
                     .filter(|_| std::ptr::eq(annotation_text, &*self.source.text) && !param.cast)
                     .zip(param.sql_type.as_deref())

@@ -210,7 +210,9 @@ CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2, ps point2[], m money2, s 
 ```
 
 ```python
-from typing import NamedTuple, TypedDict
+import datetime
+from enum import IntEnum
+from typing import Any, Literal, NamedTuple, TypedDict
 
 from sqlty import SQL
 
@@ -218,6 +220,20 @@ from sqlty import SQL
 class Point(NamedTuple):
     x: int
     y: int | str | None
+
+
+class Kind(IntEnum):
+    A = 1
+
+
+class Loose(NamedTuple):
+    x: Any
+    y: Kind | Literal[1] | None
+
+
+class Dated(NamedTuple):
+    x: int
+    y: datetime.date
 
 
 class Wrong(NamedTuple):
@@ -263,6 +279,10 @@ by_name = SQL[None, ByName]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %(p)s)
 # error: [params-type-mismatch] "Seg.b.x is bytes | None but composite point2 field 'x' expects int"
 nested = SQL[None, tuple[Seg]]("--sql\nINSERT INTO shapes (id, s) VALUES (1, %s)")
 numbers = SQL[None, tuple[Money]]("--sql\nINSERT INTO shapes (id, m) VALUES (1, %s)")
+# a type sqlty does not judge as a value, such as `Any` or an enum, fits
+loose = SQL[None, tuple[Loose]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+# error: [params-type-mismatch] "Dated.y is datetime.date but composite point2 field 'y' expects int"
+dated = SQL[None, tuple[Dated]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
 
 # a cast takes anything; a scalar, or a list depth that does not match, is not compared
 cast = SQL[None, tuple[Wrong]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s::point2)")
