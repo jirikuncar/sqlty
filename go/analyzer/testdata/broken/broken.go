@@ -79,6 +79,24 @@ type Extras struct {
 
 var ListExtras = sqlty.SQL[Extras, sqlty.NoParams]("SELECT feeling, span FROM extras") // want "column `feeling` is MOOD in PostgreSQL, but broken\\.Extras\\.Feeling is int: use string or \\[\\]byte in Go" "column `span` is INTERVAL in PostgreSQL, but broken\\.Extras\\.Span is string: use pgtype\\.Interval or time\\.Duration in Go"
 
+type Address struct {
+	Street string
+	Zip    *string
+}
+
+type Short struct {
+	Street *string
+}
+
+type Contact struct {
+	Home Address
+	Work Short
+	Past []int
+	Who  int
+}
+
+var GetContact = sqlty.SQL[Contact, sqlty.NoParams]("SELECT home, work, past, who FROM contacts") // want "\\[nullable-mismatch\\] column `home\\.street` can be NULL, but broken\\.Address\\.Street is string: use \\*string" "\\[column-type-mismatch\\] column `home\\.zip` is INT in PostgreSQL, but broken\\.Address\\.Zip is string: use int32 or int64 or int in Go" "\\[nullable-mismatch\\] column `work` can be NULL, but broken\\.Contact\\.Work is broken\\.Short: use \\*broken\\.Short" "\\[column-count-mismatch\\] composite ADDRESS has 2 fields, but broken\\.Short has 1 exported fields, scanned in order" "\\[column-type-mismatch\\] column `past` is ARRAY<ADDRESS> in PostgreSQL, but broken\\.Contact\\.Past is int: use a struct of its fields, string or \\[\\]byte in Go" "\\[column-type-mismatch\\] column `who` is PERSON in PostgreSQL, but broken\\.Contact\\.Who is int: use a struct of its fields, string or \\[\\]byte in Go"
+
 func Dynamic(table string) sqlty.SQL[User, sqlty.NoParams] {
 	return sqlty.SQL[User, sqlty.NoParams]("SELECT * FROM " + table) // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
 }

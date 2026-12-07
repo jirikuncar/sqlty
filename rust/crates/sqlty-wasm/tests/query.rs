@@ -573,12 +573,40 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
         assert_eq!(answer["diagnostics"], json!([]), "{driver}");
         assert_eq!(answer["columns"][0]["typescript"], typed, "{driver}");
     }
+    let plain = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address[]);";
     let go =
-        ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "language": "go"}));
+        ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": plain, "language": "go"}));
+    assert_eq!(go["diagnostics"], json!([]));
     assert_eq!(
-        go["diagnostics"][0]["message"],
-        "column `p` has type `ARRAY<ADDRESS>`, which has no Go type"
+        go["columns"][0]["fields"],
+        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true}])
     );
+}
+
+#[test]
+fn a_composite_column_lists_its_fields_for_go() {
+    let schema = "CREATE DOMAIN zip AS INT CHECK (VALUE > 0); \
+        CREATE TYPE address AS (city TEXT, code zip); \
+        CREATE TYPE person AS (name TEXT, homes address[]); \
+        CREATE TABLE t (id INT, who person);";
+    let answer = |language: &str| {
+        ask(
+            &json!({"op": "query", "sql": "SELECT id, who FROM t", "schema": schema, "language": language}),
+        )
+    };
+    let go = answer("go");
+    assert_eq!(go["columns"][0].get("fields"), None);
+    let who = &go["columns"][1]["fields"];
+    assert_eq!(who[0]["name"], "name");
+    assert_eq!(who[1]["sql_type"], "ARRAY<ADDRESS>");
+    assert_eq!(
+        who[1]["fields"],
+        json!([
+            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true},
+            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true},
+        ])
+    );
+    assert_eq!(answer("python")["columns"][1].get("fields"), None);
 }
 
 #[test]
