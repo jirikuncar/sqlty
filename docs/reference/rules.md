@@ -37,7 +37,7 @@ stale-type = "error"
 | [`mysql-sql-marker`](rules/mysql-sql-marker.md) | Query | warn | yes | --sql marker with the MySQL dialect, which MySQL rejects; run sqlty check --fix |
 | [`inline-sql-comment`](rules/inline-sql-comment.md) | Query | warn | yes | "--sql SELECT ..." is a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix |
 | [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
-| [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's core lint rules in a query |
+| [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
 | [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
 | [`nullable-not-in`](rules/nullable-not-in.md) | Query | warn | yes | NOT IN over a subquery column or list that can hold NULL |
@@ -103,6 +103,12 @@ stale-type = "error"
 | [`rerun-backfill`](rules/rerun-backfill.md) | Migration | warn | no | Migration copies rows in a way that fails or duplicates when run again |
 | [`dropped-delete-action`](rules/dropped-delete-action.md) | Migration | warn | no | Migration drops a foreign key with an ON DELETE or ON UPDATE action |
 | [`backfill-without-writer`](rules/backfill-without-writer.md) | Migration | warn | no | Migration backfills a column that the new code does not write |
+| [`prefer-identity`](rules/prefer-identity.md) | Schema style | ignore | no | Migration declares a serial column or a key narrower than `bigint` |
+| [`prefer-text`](rules/prefer-text.md) | Schema style | ignore | no | Migration declares a `varchar` column with a length |
+| [`prefer-timestamptz`](rules/prefer-timestamptz.md) | Schema style | ignore | no | Migration declares a timestamp column without a time zone |
+| [`domain-check`](rules/domain-check.md) | Schema style | ignore | no | Migration creates a domain with a CHECK constraint |
+| [`reg-type-column`](rules/reg-type-column.md) | Schema style | ignore | no | Migration declares a column of an OID alias type `pg_upgrade` refuses |
+| [`drop-schema-or-database`](rules/drop-schema-or-database.md) | Schema style | ignore | no | Migration drops a schema or a database |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
 <!-- /generated:rules -->
@@ -176,6 +182,10 @@ To leave the sources alone, record the diagnostics in a
   a schema is configured. The
   [name diagnostics guide](../guide/name-diagnostics.md) shows how to change them.
 - **Rewrite** rules compare the source with what `sqlty rewrite` would write.
+- **Schema style** rules are off by default: `sqlty breaking` judges new schema
+  statements against a house style, the types and statements PostgreSQL recommends.
+  `schema-style = "warn"` in `[tool.sqlty.rules]` turns on every one of them; see
+  [House style](../migration-safety.md#house-style).
 - **Params** rules read the arguments a [query helper](../guide/helpers.md) or
   driver call passes for the query's placeholders, and the `P` of `SQL[R, P]`;
   see [Query parameters](../guide/parameters.md).

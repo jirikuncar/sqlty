@@ -17,6 +17,8 @@
 //! INDEX` locks the table SHARE, `REINDEX` locks it SHARE and the index ACCESS EXCLUSIVE, and the
 //! others lock the table ACCESS EXCLUSIVE. All of them block writes.
 
+mod style;
+
 use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -241,6 +243,7 @@ impl Model {
                 if let Some(message) = parsed.as_ref().and_then(|parsed| self.unwritten(parsed)) {
                     report(Rule::BackfillWithoutWriter, message);
                 }
+                style::judge(parsed.as_ref(), &tokens, &mut report);
                 let judged = match &parsed {
                     Some(parsed) => self.judge(parsed, &mut report),
                     None => self.judge_tokens(&stmt, &tokens, &mut report),

@@ -47,7 +47,7 @@ execute("DELETE FROM users", (1,))
 
 async def main() -> None:
     await fetch("SELECT id FROM users WHERE id = $1 OR age = $1", 1)
-    # error: [rejected-query] "query skips parameter $1"
+    # error: [rejected-query] "PostgreSQL rejects a query that skips parameter $1"
     await fetch("SELECT id FROM users WHERE id = $2", 1)
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 0"
     await fetch("SELECT id FROM users WHERE id = $1")

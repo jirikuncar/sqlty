@@ -718,18 +718,17 @@ impl<'a> Analyzer<'a> {
     }
 
     fn warn_empty_star(&self, from: Option<&[TableWithJoins]>) {
-        if from.is_some_and(<[_]>::is_empty)
-            && matches!(
-                self.dialect,
-                SqlDialect::Postgres
-                    | SqlDialect::MySql
-                    | SqlDialect::Sqlite
-                    | SqlDialect::Other("duckdb")
-            )
-        {
+        let database = match self.dialect {
+            SqlDialect::Postgres => "PostgreSQL",
+            SqlDialect::MySql => "MySQL",
+            SqlDialect::Sqlite => "SQLite",
+            SqlDialect::Other("duckdb") => "DuckDB",
+            _ => return,
+        };
+        if from.is_some_and(<[_]>::is_empty) {
             self.diag.record(
                 Rule::RejectedQuery,
-                "`SELECT *` with no FROM selects no columns",
+                format!("{database} rejects `SELECT *` with no FROM: it selects no columns"),
             );
         }
     }

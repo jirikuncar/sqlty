@@ -91,6 +91,21 @@ A dropped or renamed column is not a rule of its own: `sqlty breaking` reports i
 where a query of the other revision still reads it. See
 [Breaking schema changes](guide/breaking-changes.md).
 
+## House style
+
+These rules are off by default, for teams that want new tables written one way.
+`schema-style = "warn"` in `[tool.sqlty.rules]` turns them all on; like the
+rules above, they judge only new statements, so existing tables are never reported.
+
+| Rule | Reports |
+|------|---------|
+| [`prefer-identity`](reference/rules/prefer-identity.md) | a `serial` column, or a `smallint` or `integer` key, for `BIGINT GENERATED ALWAYS AS IDENTITY` |
+| [`prefer-text`](reference/rules/prefer-text.md) | `varchar(n)`, for `TEXT` with a `CHECK` on its length |
+| [`prefer-timestamptz`](reference/rules/prefer-timestamptz.md) | `timestamp`, for `TIMESTAMPTZ` |
+| [`domain-check`](reference/rules/domain-check.md) | a domain with a `CHECK`, which every table using it pays for when it changes |
+| [`reg-type-column`](reference/rules/reg-type-column.md) | a `regproc` or other OID alias column that `pg_upgrade` refuses |
+| [`drop-schema-or-database`](reference/rules/drop-schema-or-database.md) | `DROP SCHEMA` and `DROP DATABASE`, for a separate, reviewed step |
+
 ## What the schema tells it
 
 A linter that sees one migration file can't tell an empty table from one with a

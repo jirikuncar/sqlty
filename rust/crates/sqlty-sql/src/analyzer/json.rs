@@ -383,8 +383,10 @@ impl<'a> Analyzer<'a> {
                 let mut element: Option<JsonValue> = None;
                 for arg in args {
                     let value = self.json_value(arg, scope)?;
-                    element =
-                        Some(element.map_or(value.clone(), |seen| JsonValue::unify(&seen, &value)));
+                    element = Some(match element {
+                        Some(seen) => JsonValue::unify(&seen, &value),
+                        None => value,
+                    });
                 }
                 let element = element.unwrap_or_else(|| JsonValue::new(JsonShape::Never, false));
                 JsonShape::Array(Box::new(element))

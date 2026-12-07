@@ -4,13 +4,14 @@ use serde::Deserialize;
 
 const MAX_RULES: usize = 128;
 
-const GROUPS: [(&str, &str); 8] = [
+const GROUPS: [(&str, &str); 9] = [
     ("row-type", "RowType"),
     ("query", "Query"),
     ("names", "Names"),
     ("rewrite", "Rewrite"),
     ("params", "Params"),
     ("migration", "Migration"),
+    ("schema-style", "SchemaStyle"),
     ("suppression", "Suppression"),
     ("internal", "Internal"),
 ];

@@ -5,7 +5,7 @@ use crate::edit::Edit;
 use crate::rules::{Rule, Severity};
 
 /// One finding of a check: where it points, how loudly it reports and the edits that fix it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Diagnostic {
     /// The rule that fired.
     pub rule: Rule,

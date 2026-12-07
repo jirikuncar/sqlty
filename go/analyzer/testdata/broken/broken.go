@@ -30,7 +30,7 @@ var Unknown = sqlty.SQL[Owner, sqlty.NoParams]("SELECT * FROM nope") // want "\\
 
 var Injected = sqlty.SQL[Owner, sqlty.NoParams]("SELECT * FROM \"t\r\n::warning::x\"") // want "\\[unknown-table\\] table `t\\\\r\\\\n::warning::x` is"
 
-var Rename = sqlty.SQL[User, func(name string, id int64)]("UPDATE users SET name = $1 WHERE id = $2") // want "\\[column-count-mismatch\\] statement returns no rows: use sqlty\\.NoRows for broken\\.User"
+var Rename = sqlty.SQL[User, func(name string, id int64)]("UPDATE users SET name = $1 WHERE id = $2") // want "\\[row-type-without-rows\\] statement returns no rows: use sqlty\\.NoRows for broken\\.User"
 
 var Delete = sqlty.SQL[sqlty.NoRows, func()]("DELETE FROM users WHERE id = $1") // want "\\[param-count-mismatch\\] query takes 1 parameters, but P func\\(\\) has 0"
 
@@ -105,4 +105,4 @@ type Twice struct {
 
 var GetTwice = sqlty.SQL[Twice, sqlty.NoParams]("SELECT email FROM users") // want "\\[column-name-mismatch\\] broken\\.Twice\\.Email is never scanned: Mail, after it, also matches column `email`"
 
-var Skipped = sqlty.SQL[sqlty.NoRows, func(name string, a, id int64)]("UPDATE users SET name = $1 WHERE id = $3") // want "\\[rejected-query\\] query skips parameter \\$2"
+var Skipped = sqlty.SQL[sqlty.NoRows, func(name string, a, id int64)]("UPDATE users SET name = $1 WHERE id = $3") // want "\\[rejected-query\\] PostgreSQL rejects a query that skips parameter \\$2"

@@ -321,7 +321,8 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold every value of the column's type in the dialect: an `int32` for a `BIGINT`. Types the table does not know, interfaces and `pgtype` types are accepted |
 | [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type. |
 | [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer (off by default) |
-| [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or a row type for one without, or one value such as `int64` for a query of several columns |
+| [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or one value such as `int64` for a query of several columns |
+| [`row-type-without-rows`](../reference/rules/row-type-without-rows.md) | `R` is a row type for a statement that returns no rows: use `sqlty.NoRows` |
 | [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx or `database/sql` call passes another number of arguments than `P` |
 | [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
 | [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked (off by default) |

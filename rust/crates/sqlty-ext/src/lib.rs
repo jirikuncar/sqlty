@@ -741,7 +741,7 @@ fn format_source(
 ) -> Result<String, Error> {
     detach(py, || {
         let style = ImportStyle::parse(import_style)?;
-        Ok(sqlty_format::format_source(source, dialect.0, &style))
+        Ok(sqlty_format::format_source(source, dialect.0, &style, None))
     })
 }
 
@@ -1617,6 +1617,7 @@ impl ModuleChecker<'_> {
             has_schema: self.has_schema,
             helpers,
             variants: self.config.variants,
+            project: None,
         };
         let mut found = sqlty_format::pipeline::check_module(source, parsed.as_ref(), &pipeline);
         if suppress {

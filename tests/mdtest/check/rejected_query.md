@@ -23,15 +23,15 @@ take the type of the other results. `SELECT *` with no `FROM` selects no columns
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "CASE types TEXT and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types TEXT and INT"
 a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END FROM t")
-# error: [rejected-query] "CASE types BOOLEAN and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types BOOLEAN and INT"
 b = SQL("--sql\nSELECT CASE WHEN b THEN true ELSE 1 END FROM t")
-# error: [rejected-query] "CASE types INTERVAL and TIME cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types INTERVAL and TIME"
 c = SQL("--sql\nSELECT CASE WHEN b THEN iv ELSE tm END FROM t")
-# error: [rejected-query] "argument types INT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types INT and DATE"
 d = SQL("--sql\nSELECT coalesce(i, d) FROM t")
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"
 e = SQL("--sql\nSELECT *")
 
 # The types promote.
@@ -55,15 +55,15 @@ CREATE TABLE d (j JSONB, js JSON, u UUID, tx TEXT, i INT, b BOOLEAN NOT NULL);
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "argument types JSONB and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types JSONB and TEXT"
 v1 = SQL("--sql\nSELECT coalesce(j, tx) FROM d")
-# error: [rejected-query] "argument types UUID and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types UUID and TEXT"
 v2 = SQL("--sql\nSELECT coalesce(u, tx) FROM d")
-# error: [rejected-query] "CASE types JSONB and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types JSONB and TEXT"
 v3 = SQL("--sql\nSELECT CASE WHEN b THEN j ELSE tx END FROM d")
-# error: [rejected-query] "argument types UUID and JSONB cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types UUID and JSONB"
 v4 = SQL("--sql\nSELECT coalesce(u, j) FROM d")
-# error: [rejected-query] "argument types JSON and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types JSON and INT"
 v5 = SQL("--sql\nSELECT coalesce(js, i) FROM d")
 
 v6 = SQL("--sql\nSELECT coalesce(j, js), coalesce(u, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'), coalesce(j, '{}'), coalesce(u, $1) FROM d")
@@ -92,33 +92,33 @@ CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, born DATE, active BO
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "operator does not exist: INT = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
 a = SQL("--sql\nSELECT id FROM users WHERE id = name")
-# error: [rejected-query] "operator does not exist: DATE > INT"
+# error: [rejected-query] "PostgreSQL has no operator DATE > INT"
 b = SQL("--sql\nSELECT id FROM users WHERE born > 5")
-# error: [rejected-query] "operator does not exist: BOOLEAN = INT"
+# error: [rejected-query] "PostgreSQL has no operator BOOLEAN = INT"
 c = SQL("--sql\nSELECT id FROM users WHERE active = 1")
-# error: [rejected-query] "operator does not exist: TEXT = INT"
+# error: [rejected-query] "PostgreSQL has no operator TEXT = INT"
 d = SQL("--sql\nSELECT id FROM users WHERE name = 5")
-# error: [rejected-query] "operator does not exist: ARRAY<TEXT> = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator ARRAY<TEXT> = TEXT"
 e = SQL("--sql\nSELECT id FROM users WHERE tags = name")
 # error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
 # error: [rejected-query] "`'b'` is not valid input for PostgreSQL `integer`"
 f = SQL("--sql\nSELECT id FROM users WHERE id IN ('a', 'b')")
-# error: [rejected-query] "operator does not exist: INT + TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT + TEXT"
 g = SQL("--sql\nSELECT id + name AS x FROM users")
-# error: [rejected-query] "operator does not exist: INT <= TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT <= TEXT"
 h = SQL("--sql\nSELECT id FROM users WHERE id BETWEEN 1 AND name")
-# error: [rejected-query] "operator does not exist: INT = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
 i = SQL("--sql\nSELECT u1.id FROM users u1 JOIN users u2 ON u1.id = u2.name")
 # error: [rejected-query] "`'abc'` is not valid input for PostgreSQL `uuid`"
 # error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
 # error: [rejected-query] "`'x'` is not valid input for PostgreSQL `numeric`"
 j = SQL("--sql\nSELECT id FROM users WHERE u = 'abc' OR active = 'maybe' OR n = 'x'")
-# error: [rejected-query] "operator does not exist: DATE < INTERVAL"
-# error: [rejected-query] "operator does not exist: DATE = TIME"
+# error: [rejected-query] "PostgreSQL has no operator DATE < INTERVAL"
+# error: [rejected-query] "PostgreSQL has no operator DATE = TIME"
 l = SQL("--sql\nSELECT id FROM users WHERE born = tm OR born < iv")
-# error: [rejected-query] "operator does not exist: TEXT - TEXT"
+# error: [rejected-query] "PostgreSQL has no operator TEXT - TEXT"
 k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE name - name = 'a'")
 ```
 
@@ -130,19 +130,19 @@ is rejected for naming a variable, which sqlty does not judge:
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "operator does not exist: TEXT LIKE INT"
+# error: [rejected-query] "PostgreSQL has no operator TEXT LIKE INT"
 a = SQL("--sql\nSELECT id FROM users WHERE name LIKE 5 OR name NOT LIKE 5")
-# error: [rejected-query] "operator does not exist: INT LIKE TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT LIKE TEXT"
 b = SQL("--sql\nSELECT id FROM users WHERE id LIKE 'a%'")
-# error: [rejected-query] "operator does not exist: DATE ILIKE TEXT"
+# error: [rejected-query] "PostgreSQL has no operator DATE ILIKE TEXT"
 c = SQL("--sql\nSELECT id FROM users WHERE born ILIKE name")
-# error: [rejected-query] "operator does not exist: INT = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
 d = SQL("--sql\nSELECT id FROM users WHERE id = ANY(ARRAY['a']) OR id = ALL(tags)")
 # error: [rejected-query] "`'a'` is not valid input for PostgreSQL `bigint`"
 e = SQL("--sql\nSELECT id FROM users LIMIT 'a' OFFSET 'a'")
-# error: [rejected-query] "LIMIT takes a bigint, not TEXT"
+# error: [rejected-query] "PostgreSQL takes a bigint for LIMIT, not TEXT"
 f = SQL("--sql\nSELECT id FROM users LIMIT (SELECT name FROM users LIMIT 1)")
-# error: [rejected-query] "OFFSET takes a bigint, not DATE"
+# error: [rejected-query] "PostgreSQL takes a bigint for OFFSET, not DATE"
 g = SQL("--sql\nSELECT id FROM users OFFSET (SELECT born FROM users LIMIT 1)")
 h = SQL("--sql\nSELECT id FROM users WHERE name LIKE 'a%' AND 'a' ILIKE name AND name LIKE %s")
 i = SQL("--sql\nSELECT id FROM users WHERE name = ANY('{a,b}') AND id = ANY(ARRAY[1, 2]) AND n = ANY(ARRAY[1.5])")
@@ -366,9 +366,9 @@ PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "PostgreSQL rejects a query that skips parameter $2"
 a = SQL("--sql\nSELECT i FROM t WHERE tx = $1 AND i > $3")
-# error: [rejected-query] "query skips parameters $1, $3-$5"
+# error: [rejected-query] "PostgreSQL rejects a query that skips parameters $1, $3-$5"
 b = SQL("--sql\nSELECT $2::int, $6::int, $2::int")
 c = SQL("--sql\nSELECT $2::int, $1::int")
 ```
@@ -401,7 +401,7 @@ dialect = "sqlite"
 from sqlty import SQL
 
 a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END, i = tx, i + 'a' FROM t WHERE i = 'a'")
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "SQLite rejects `SELECT *` with no FROM: it selects no columns"
 b = SQL("--sql\nSELECT *")
 # error: [rejected-query] "hex literal too big: 0x1FFFFFFFFFFFFFFFF"
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
@@ -447,7 +447,7 @@ dialect = "mysql"
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "MySQL rejects `SELECT *` with no FROM: it selects no columns"
 a = SQL("-- sql\nSELECT *")
 b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a', i LIKE 5 FROM t LIMIT 'a'")
 # error: [rejected-query] "MySQL rejects a subquery of 2 columns where 1 is expected"
@@ -466,11 +466,11 @@ dialect = "duckdb"
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "DuckDB rejects `SELECT *` with no FROM: it selects no columns"
 a = SQL("--sql\nSELECT *")
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "DuckDB rejects a query that skips parameter $2"
 b = SQL("--sql\nSELECT $1::int, $3::int")
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "DuckDB rejects a query that skips parameter $2"
 c = SQL("--sql\nSELECT ?1::int, ?3::int")
 ```
 

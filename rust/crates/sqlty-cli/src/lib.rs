@@ -224,6 +224,14 @@ fn show_settings(
     lines.push(format!("functions = {}", list(functions)));
     let queries = settings.queries.iter().map(|glob| quote(glob)).collect();
     lines.push(format!("queries = {}", list(queries)));
+    let sqruff = sqlty_format::configuration(settings.dialect, settings.base.as_deref());
+    let files = sqruff.files.iter().map(|file| quote(file)).collect();
+    lines.push(format!(
+        "sqruff = {{ files = {}, rules = {}, exclude_rules = {} }}",
+        list(files),
+        quote(&sqruff.rules),
+        quote(&sqruff.exclude_rules)
+    ));
     format!("{}\n", lines.join("\n"))
 }
 
@@ -670,6 +678,7 @@ fn transform(
             }
         }
     }
+    warn_all(host, &workspace);
     let unreadable = !workspace.unreadable().is_empty();
     if change.check || change.diff {
         if changed > 0 {
@@ -1021,13 +1030,12 @@ fn check(
     host.flush();
     for changed in &mut changes {
         let read = |workspace: &mut Workspace| -> Result<bool, String> {
+            if let Some(changed) = workspace.reread(&changed) {
+                return Ok(changed);
+            }
             let schemas = workspace.read_files();
             let baseline = baseline(workspace, args)?.map(|known| known.path);
-            let modules = match workspace.reread(&changed) {
-                Some(changed) => changed,
-                None => workspace.changed()?,
-            };
-            Ok(modules
+            Ok(workspace.changed()?
                 || changed.iter().any(|path| {
                     schemas.contains(path)
                         || baseline.as_ref().is_some_and(|known| path.ends_with(known))
