@@ -24,9 +24,9 @@ privileged-role = "warn"
 ```
 
 ```sql migration
--- error: [privileged-role] "gives the role `SUPERUSER`, which skip privileges or row-level security that guard the data: grant an application role only what it uses"
+-- error: [privileged-role] "gives the role `SUPERUSER`, which skips privileges or row-level security that guard the data: grant an application role only what it uses"
 CREATE ROLE admin SUPERUSER;
--- error: [privileged-role] "gives the role `BYPASSRLS`, which skip privileges or row-level security that guard the data: grant an application role only what it uses"
+-- error: [privileged-role] "gives the role `BYPASSRLS`, which skips privileges or row-level security that guard the data: grant an application role only what it uses"
 ALTER ROLE app BYPASSRLS;
 ```
 

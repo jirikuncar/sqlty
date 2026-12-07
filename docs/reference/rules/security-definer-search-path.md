@@ -23,7 +23,7 @@ security-definer-search-path = "warn"
 ```
 
 ```sql migration
--- error: [security-definer-search-path] "`user_count` runs `SECURITY DEFINER` with the caller's `search_path`, so a caller who can create objects in a schema on it runs their own code as the owner: add `SET search_path = pg_catalog, pg_temp`"
+-- error: [security-definer-search-path] "function `user_count` runs `SECURITY DEFINER` with the caller's `search_path`, so a caller who can create objects in a schema on it runs their own code as the owner: add `SET search_path = pg_catalog, pg_temp`"
 CREATE FUNCTION user_count() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS $$ SELECT count(*) FROM users $$;
 ```
 

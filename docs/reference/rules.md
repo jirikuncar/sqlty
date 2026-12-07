@@ -113,7 +113,7 @@ stale-type = "error"
 | [`privileged-role`](rules/privileged-role.md) | Security | ignore | no | Migration gives a role SUPERUSER, BYPASSRLS, CREATEROLE or REPLICATION |
 | [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |
 | [`security-definer-search-path`](rules/security-definer-search-path.md) | Security | ignore | no | SECURITY DEFINER function does not set its `search_path` |
-| [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that is true for every row |
+| [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that every row passes |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
 <!-- /generated:rules -->

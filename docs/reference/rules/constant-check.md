@@ -3,7 +3,7 @@ order: 469
 group: "security"
 severity: "ignore"
 fixable: false
-summary: "Migration adds a CHECK constraint that is true for every row"
+summary: "Migration adds a CHECK constraint that every row passes"
 origin: "Migration"
 ---
 
@@ -13,8 +13,9 @@ Default severity: **ignore**
 
 ## What it does
 
-Reports a new `CHECK` constraint, of a column or a table, that is always true: `TRUE`,
-a comparison of two equal literals such as `1 = 1`, or an `OR` with such a branch.
+Reports a new `CHECK` constraint, of a column or a table, that is true or null for every
+row, which PostgreSQL accepts alike: `TRUE`, `NULL`, a comparison of two equal literals
+such as `1 = 1` or of a literal with `NULL`, or an `OR` with such a branch.
 [CWE-571](https://cwe.mitre.org/data/definitions/571.html): expression is always
 true.
 
@@ -24,7 +25,7 @@ constant-check = "warn"
 ```
 
 ```sql migration
--- error: [constant-check] "`CHECK (total > 0 OR true)` is true for every row, so it rejects nothing: drop the part that is always true"
+-- error: [constant-check] "`CHECK (total > 0 OR true)` is true or null for every row, so it rejects nothing: drop the part that always holds"
 CREATE TABLE orders (id BIGINT PRIMARY KEY, total NUMERIC CHECK (total > 0 OR TRUE));
 ```
 

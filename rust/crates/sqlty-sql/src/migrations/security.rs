@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use sqlparser::ast::{
-    AlterTableOperation, BinaryOperator, ColumnOption, Expr, FunctionSecurity, GranteesType,
+    AlterTableOperation, BinaryOperator, ColumnOption, Expr, GrantObjects, GranteesType,
     Privileges, Statement, TableConstraint, Value,
 };
 
@@ -24,7 +24,33 @@ pub(super) fn judge(
         });
     };
     let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
-    if let ["create" | "alter", "role" | "user" | "group", _, options @ ..] = words.as_slice() {
+    let definer = match words.as_slice() {
+        ["create", "or", "replace", kind @ ("function" | "procedure"), rest @ ..]
+        | ["create", kind @ ("function" | "procedure"), rest @ ..] => Some((*kind, rest)),
+        _ => None,
+    };
+    if let Some((kind, rest)) = definer.filter(|(_, rest)| {
+        rest.windows(2).any(|pair| pair == ["security", "definer"])
+            && !rest.windows(2).any(|pair| pair == ["set", "search_path"])
+    }) {
+        let name: String = rest
+            .iter()
+            .take_while(|word| **word != "(")
+            .copied()
+            .collect();
+        report(
+            Rule::SecurityDefinerSearchPath,
+            format!(
+                "{kind} `{name}` runs `SECURITY DEFINER` with the caller's `search_path`, so a caller who can create objects in a schema on it runs their own code as the owner: add `SET search_path = pg_catalog, pg_temp`"
+            ),
+        );
+    }
+    let role = match words.as_slice() {
+        ["create" | "alter", "user", "mapping", ..] => None,
+        ["create" | "alter", "role" | "user" | "group", _, options @ ..] => Some(options),
+        _ => None,
+    };
+    if let Some(options) = role {
         let granted: Vec<String> = options
             .iter()
             .filter(|option| PRIVILEGED.contains(*option))
@@ -34,14 +60,15 @@ pub(super) fn judge(
             report(
                 Rule::PrivilegedRole,
                 format!(
-                    "gives the role `{}`, which skip privileges or row-level security that guard the data: grant an application role only what it uses",
-                    granted.join("`, `")
+                    "gives the role `{}`, which {} privileges or row-level security that guard the data: grant an application role only what it uses",
+                    granted.join("`, `"),
+                    if granted.len() == 1 { "skips" } else { "skip" }
                 ),
             );
         }
         let password = options
             .windows(2)
-            .any(|pair| pair[0] == "password" && pair[1].starts_with('\''));
+            .any(|pair| pair[0] == "password" && pair[1] != "null");
         if password {
             report(
                 Rule::RolePassword,
@@ -61,26 +88,16 @@ pub(super) fn judge(
                     "grants to `PUBLIC`, every role of the cluster, present and future: grant to the role that needs it".to_string(),
                 );
             } else if matches!(grant.privileges, Privileges::All { .. }) {
-                report(
-                    Rule::BroadGrant,
-                    "`GRANT ALL` also gives `TRUNCATE`, `REFERENCES` and `TRIGGER`: grant only the privileges the role uses, such as `SELECT, INSERT, UPDATE`".to_string(),
+                let tables = matches!(
+                    grant.objects,
+                    Some(GrantObjects::Tables(_) | GrantObjects::AllTablesInSchema { .. })
                 );
+                let message = match tables {
+                    true => "`GRANT ALL` also gives `TRUNCATE`, `REFERENCES` and `TRIGGER`: grant only the privileges the role uses, such as `SELECT, INSERT, UPDATE`",
+                    false => "`GRANT ALL` gives every privilege of the object, present and future: grant only the privileges the role uses",
+                };
+                report(Rule::BroadGrant, message.to_string());
             }
-        }
-        Some(Statement::CreateFunction(function))
-            if function.security == Some(FunctionSecurity::Definer)
-                && !function
-                    .set_params
-                    .iter()
-                    .any(|param| param.name.to_string().eq_ignore_ascii_case("search_path")) =>
-        {
-            report(
-                Rule::SecurityDefinerSearchPath,
-                format!(
-                    "`{}` runs `SECURITY DEFINER` with the caller's `search_path`, so a caller who can create objects in a schema on it runs their own code as the owner: add `SET search_path = pg_catalog, pg_temp`",
-                    function.name
-                ),
-            );
         }
         Some(Statement::CreateTable(create)) => {
             let column_checks = create.columns.iter().flat_map(|column| {
@@ -122,14 +139,14 @@ fn constant_check(expr: &Expr, report: &mut impl FnMut(Rule, String)) {
     if always_true(expr) {
         report(
             Rule::ConstantCheck,
-            format!("`CHECK ({expr})` is true for every row, so it rejects nothing: drop the part that is always true"),
+            format!("`CHECK ({expr})` is true or null for every row, so it rejects nothing: drop the part that always holds"),
         );
     }
 }
 
 fn always_true(expr: &Expr) -> bool {
     match expr {
-        Expr::Value(value) => value.value == Value::Boolean(true),
+        Expr::Value(value) => matches!(value.value, Value::Boolean(true) | Value::Null),
         Expr::Nested(inner) => always_true(inner),
         Expr::BinaryOp {
             left,
@@ -142,7 +159,8 @@ fn always_true(expr: &Expr) -> bool {
             right,
         } => matches!(
             (&**left, &**right),
-            (Expr::Value(a), Expr::Value(b)) if a.value == b.value && a.value != Value::Null
+            (Expr::Value(a), Expr::Value(b))
+                if a.value == b.value || a.value == Value::Null || b.value == Value::Null
         ),
         _ => false,
     }

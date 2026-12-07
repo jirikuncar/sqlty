@@ -121,7 +121,7 @@ statements that hand out more access than intended. Each page cites its
 | [`privileged-role`](reference/rules/privileged-role.md) | a role given `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION` |
 | [`role-password`](reference/rules/role-password.md) | a role password in a schema file |
 | [`security-definer-search-path`](reference/rules/security-definer-search-path.md) | a `SECURITY DEFINER` function without `SET search_path` |
-| [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that is true for every row |
+| [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that every row passes |
 
 ## What the schema tells it
 
