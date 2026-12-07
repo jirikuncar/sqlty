@@ -36,3 +36,14 @@ CREATE TABLE extras (
     ref OID NOT NULL,
     cost NUMERIC NOT NULL
 );
+
+CREATE TYPE address AS (street TEXT, zip INTEGER);
+CREATE TYPE person AS (name TEXT, home address);
+
+CREATE TABLE contacts (
+    id BIGINT NOT NULL,
+    home address NOT NULL,
+    work address,
+    past address[] NOT NULL,
+    who person NOT NULL
+);
