@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ci_changes", ROOT / "scripts" / "ci_changes.py")
@@ -219,3 +220,12 @@ def test_lint_builds_what_the_hooks_of_the_changed_files_need() -> None:
     assert f"extension=$(has '{hooks['sqlty-check-examples']['files']}')" in step["run"]
     assert f"extension=$(has '{hooks['sqlty-rewrite-examples']['files']}')" in step["run"]
     assert f"node=$(has '{hooks['vscode-check']['files']}')" in step["run"]
+
+
+def test_the_rust_job_runs_every_crate_but_the_extension() -> None:
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())["jobs"]
+    groups = [step["parallel"] for step in jobs["rust"]["steps"] if "parallel" in step]
+    steps = {step["name"]: (step["if"], step["run"]) for step in groups[-1]}
+    assert sorted(steps) == [crate for crate in CRATES if crate != "sqlty-ext"]
+    for name, step in steps.items():
+        assert step == (f"contains(format(' {{0}} ', env.CRATES), ' {name} ')", f"scripts/coverage.sh {name}")

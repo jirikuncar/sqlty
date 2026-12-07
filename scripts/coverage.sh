@@ -10,11 +10,16 @@ reports=$target/test-reports
 run=()
 
 build() {
+  (($#)) || set -- python $crates
+  local tests=(--workspace)
+  [[ $* != python ]] || tests=(-p sqlty-core)
   rm -rf "$ci" && mkdir -p "$ci"
   eval "$(cd rust && cargo llvm-cov show-env --sh)"
   (cd rust && cargo llvm-cov clean --workspace)
-  uv run --no-sync maturin pep517 build-wheel --editable --profile test --compatibility off --out "$ci"
-  (cd rust && uv run --no-sync cargo nextest archive --workspace --archive-file "$archive")
+  if [[ " $* " == *" python "* ]]; then
+    uv run --no-sync maturin pep517 build-wheel --editable --profile test --compatibility off --out "$ci"
+  fi
+  (cd rust && uv run --no-sync cargo nextest archive "${tests[@]}" --archive-file "$archive")
 }
 
 extract() {
@@ -84,7 +89,8 @@ crate() {
 }
 
 case ${1:-} in
-build | extract) "$1" ;;
+build) shift && build "$@" ;;
+extract) extract ;;
 summary) python3 scripts/slowest.py "$reports" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" ;;
 *)
   trap '[[ -z ${running:-} ]] || echo "$running $((SECONDS - start))" >>"$reports/times.txt"' EXIT

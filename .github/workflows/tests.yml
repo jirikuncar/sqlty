@@ -17,8 +17,9 @@ on:
 permissions:
   contents: read
 
-# Each job builds the extension once, with `maturin develop` on a cached target dir;
-# `uv run` must not sync, which would build it again through the release profile.
+# A job that builds the extension builds it once, with `maturin develop` on a cached target
+# dir (Test Python 3.15 installs the one built with coverage); `uv run` must not sync, which
+# would build it again through the release profile.
 env:
   UV_NO_SYNC: "1"
 
@@ -118,8 +119,12 @@ jobs:
             with:
               tool: cargo-llvm-cov@0.9.1,nextest@0.9.148
 
+      # The extension when Python runs; every crate's tests when a crate runs, else the extension's.
       - name: Build the extension and the tests
-        run: scripts/coverage.sh build
+        env:
+          PYTHON: ${{ needs.changes.outputs.python == 'true' && 'python' || '' }}
+          CRATES: ${{ needs.changes.outputs.crates }}
+        run: scripts/coverage.sh build $PYTHON $CRATES
 
       # The archive is compressed already.
       - name: Upload the build
