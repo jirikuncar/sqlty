@@ -17,9 +17,9 @@ build() {
   eval "$(cd rust && cargo llvm-cov show-env --sh)"
   (cd rust && cargo llvm-cov clean --workspace)
   if [[ " $* " == *" python "* ]]; then
-    uv run --no-sync maturin pep517 build-wheel --editable --profile test --compatibility off --out "$ci"
+    uv run --no-sync maturin pep517 build-wheel --editable --profile dev --compatibility off --out "$ci"
   fi
-  (cd rust && uv run --no-sync cargo nextest archive "${tests[@]}" --archive-file "$archive")
+  (cd rust && uv run --no-sync cargo nextest archive "${tests[@]}" --cargo-profile dev --archive-file "$archive")
 }
 
 extract() {
