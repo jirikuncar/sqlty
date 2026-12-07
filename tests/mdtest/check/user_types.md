@@ -126,7 +126,7 @@ schema = "schema.sql"
 
 ```sql
 CREATE TYPE point2 AS (x INTEGER, y INTEGER);
-CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2);
+CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2, ps point2[]);
 CREATE TYPE seg AS (a point2, b point2);
 CREATE TABLE segs (s seg);
 ```
@@ -234,6 +234,41 @@ class Seg(NamedTuple):
 # error: [column-type-mismatch] "Seg.b.y is str but composite point2 field 'y' infers int"
 # error: [nullable-mismatch] "Seg.b.x is int but composite point2 field 'x' can be NULL"
 nested = SQL[tuple[Seg | None]]("--sql\nSELECT s FROM segs")
+```
+
+`list[...]` of a class is compared with an array of composites, as an item of
+`SQL[tuple[...]]` or as a field.
+
+```python
+from typing import NamedTuple, TypedDict
+from sqlty import SQL
+
+class Point(NamedTuple):
+    x: int | None
+    y: int | None
+
+class Wrong(NamedTuple):
+    x: int
+    y: str | None
+
+class Shapes(TypedDict):
+    ps: list[Wrong] | None
+
+items = SQL[tuple[list[Point] | None]]("--sql\nSELECT ps FROM shapes")
+# error: [column-type-mismatch] "Wrong.y is str but composite point2 field 'y' infers int"
+# error: [nullable-mismatch] "Wrong.x is int but composite point2 field 'x' can be NULL"
+bad = SQL[tuple[list[Wrong] | None]]("--sql\nSELECT ps FROM shapes")
+# error: [nullable-mismatch] "tuple[list[Point]] item 0 is list[Point] but query column 'ps' can be NULL"
+required = SQL[tuple[list[Point]]]("--sql\nSELECT ps FROM shapes")
+# error: [column-type-mismatch] "Shapes.ps.y is str but composite point2 field 'y' infers int"
+# error: [nullable-mismatch] "Shapes.ps.x is int but composite point2 field 'x' can be NULL"
+field = SQL[Shapes]("--sql\nSELECT ps FROM shapes")
+
+# a list over a single composite, or a class over an array, is the narrow-type fix's
+# error: [narrow-type] "SQL[tuple[list[Point] | None]] should be SQL[tuple[tuple[int | None, int | None] | None]]"
+flat = SQL[tuple[list[Point] | None]]("--sql\nSELECT p FROM shapes")
+# error: [narrow-type] "SQL[tuple[Point | None]] should be SQL[tuple[list[tuple[int | None, int | None]] | None]]"
+single = SQL[tuple[Point | None]]("--sql\nSELECT ps FROM shapes")
 ```
 
 A class imported from another module is checked the same way.

@@ -794,7 +794,7 @@ pub fn query(
     }
     if let Some(columns) = columns
         .as_ref()
-        .filter(|_| postgres && language != Language::Python)
+        .filter(|_| postgres && language == Language::Go)
     {
         let composite = |python: &str| {
             let element = python.strip_prefix("list[").unwrap_or(python);

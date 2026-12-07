@@ -377,9 +377,9 @@ fields can always be NULL, and nested composites and arrays of them are typed th
 same way. psycopg returns the column as text unless you register the type;
 `register_composite` then builds the class you give it. When a field of your row
 type, or an item of `SQL[tuple[...]]`, is annotated with a row type (`NamedTuple`,
-dataclass, `TypedDict`, Pydantic model), `sqlty check` compares the composite's
-fields with it, as it compares query columns with a row type. To read the fields
-as columns instead, select `(p).*`.
+dataclass, `TypedDict`, Pydantic model), or with `list[...]` of one for an array of
+composites, `sqlty check` compares the composite's fields with it, as it compares
+query columns with a row type. To read the fields as columns instead, select `(p).*`.
 
 | Class | `register_composite(info, conn, ...)` |
 |-------|----------------------------------------|
@@ -387,7 +387,8 @@ as columns instead, select `(p).*`.
 | `NamedTuple`, dataclass | `factory=Point` |
 | `TypedDict`, Pydantic model | `make_object=lambda values, info: Point(**dict(zip(info.field_names, values)))` |
 
-To pass a dataclass, `TypedDict` or model as a parameter, also give `make_sequence`.
+To pass a dataclass, `TypedDict` or model as a parameter, also give `make_sequence`. A class in
+`SQL[R, P]` given for a composite parameter is compared with the composite's fields too.
 
 ```toml
 [tool.sqlty]
@@ -426,6 +427,12 @@ with psycopg.connect("dbname=app") as conn:
 
 A field type that does not match is reported with the composite's name:
 `Shape.p.y is str but composite point2 field 'y' infers int`.
+
+With [`row-style`](#generated-row-classes) set, `rewrite` and `check --fix` write a class
+per composite type in that style, named after the type (`point2` gets `Point2`), and every
+query of the file they change that reads the type as a `tuple` uses it, so psycopg needs
+one `register_composite` call per type. A composite with a field that cannot be a field
+name keeps its `tuple`. asyncpg returns a composite as a `Record`, not the class.
 
 ## Pydantic aliases and extra columns
 

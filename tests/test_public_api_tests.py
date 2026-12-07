@@ -4,7 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 LIMITS = ROOT / "scripts" / "internal-tests.txt"
-RUST_TEST = re.compile(r"^\s*#\[(?:\w+::)*test(?:_case)?\b", re.MULTILINE)
+RUST_TEST = re.compile(
+    r"^\s*(?:#\[(?:\w+::)*(?:\w+_)?(?:test(?:_case)?|rstest)\b|proptest!)", re.MULTILINE
+)
 
 
 def private(name: str) -> bool:
@@ -64,3 +66,17 @@ def test_no_new_tests_past_the_public_api() -> None:
 def test_limits_are_current() -> None:
     current = {name: n for name, n in counts().items() if n}
     assert limits() == current, f"set {LIMITS.name} to the current counts"
+
+
+def test_every_rust_test_form_counts() -> None:
+    forms = [
+        "#[test]",
+        "#[tokio::test]",
+        "#[test_case(1)]",
+        "#[wasm_bindgen_test]",
+        "#[rstest]",
+        "proptest! {",
+    ]
+    assert [bool(RUST_TEST.search(form)) for form in forms] == [True] * len(forms)
+    for other in ["#[cfg(test)]", "#[test_helper]", "#[attest]", "// #[test]", "proptest_config!"]:
+        assert not RUST_TEST.search(other), other

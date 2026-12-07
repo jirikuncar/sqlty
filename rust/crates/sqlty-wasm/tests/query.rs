@@ -549,7 +549,7 @@ fn unknown_type_names_the_types_of_the_language_checked() {
 }
 
 #[test]
-fn a_composite_is_a_tuple_in_python_and_has_no_type_in_other_languages() {
+fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     let schema = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address);";
     let answer = |asked: Value| {
         let mut request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": schema});
@@ -563,13 +563,16 @@ fn a_composite_is_a_tuple_in_python_and_has_no_type_in_other_languages() {
     assert_eq!(python["diagnostics"], json!([]));
     assert_eq!(python["columns"][0]["python_type"], "tuple[str | None]");
     let typescript = answer(json!({"typescript": {}}));
-    assert_eq!(
-        typescript["diagnostics"][0]["message"],
-        "column `p` has type `ADDRESS`, which has no TypeScript type"
-    );
+    assert_eq!(typescript["diagnostics"], json!([]));
     assert_eq!(typescript["columns"][0]["typescript"], "string | null");
     let arrays = "CREATE SCHEMA geo; CREATE TYPE geo.address AS (city TEXT); \
         CREATE TABLE t (p geo.address[]);";
+    for (driver, typed) in [("pg", "string | null"), ("postgres", "string[] | null")] {
+        let request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "typescript": {"driver": driver}});
+        let answer = ask(&request);
+        assert_eq!(answer["diagnostics"], json!([]), "{driver}");
+        assert_eq!(answer["columns"][0]["typescript"], typed, "{driver}");
+    }
     let go =
         ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "language": "go"}));
     assert_eq!(
