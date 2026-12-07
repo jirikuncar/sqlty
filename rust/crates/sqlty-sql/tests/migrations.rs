@@ -1437,6 +1437,14 @@ fn the_schema_style_fixes_change_only_the_type_of_a_new_column() {
         ("CREATE TABLE t PARTITION OF users FOR VALUES IN (1)", "CREATE TABLE t PARTITION OF users FOR VALUES IN (1)"),
         ("CREATE TABLE t", "CREATE TABLE t"),
         ("ALTER TABLE users ADD COLUMN at timestamp", "ALTER TABLE users ADD COLUMN at timestamptz"),
+        (
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS at timestamp",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS at timestamptz",
+        ),
+        (
+            "CREATE TABLE t (id SERIAL) PARTITION BY RANGE (id)",
+            "CREATE TABLE t (id SERIAL) PARTITION BY RANGE (id)",
+        ),
         ("UPDATE users SET bio = 'timestamp' WHERE id = 1", "UPDATE users SET bio = 'timestamp' WHERE id = 1"),
     ] {
         assert_eq!(fixed(migration), expected, "{migration}");

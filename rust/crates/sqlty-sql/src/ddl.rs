@@ -390,7 +390,7 @@ impl Statement<'_> {
                 })
                 .unwrap_or(sig.len());
             groups(open + 1, close)
-        } else if word(0, "alter") && word(1, "table") {
+        } else {
             groups(0, sig.len())
                 .into_iter()
                 .filter_map(|group| {
@@ -405,8 +405,6 @@ impl Statement<'_> {
                     Some(start..group.end)
                 })
                 .collect()
-        } else {
-            return Vec::new();
         };
         definitions
             .into_iter()
