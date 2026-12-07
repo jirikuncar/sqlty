@@ -55,6 +55,9 @@ pub enum Group {
     /// The types and statements new schema statements should prefer, as `sqlty breaking`
     /// reports them; off by default.
     SchemaStyle,
+    /// Schema statements that hand out more access than intended, as `sqlty breaking`
+    /// reports them; off by default.
+    Security,
     /// Rules about `# sqlty: ignore` comments.
     Suppression,
     /// Failures of sqlty itself.
@@ -72,6 +75,7 @@ impl Group {
             Group::Params => "Params",
             Group::Migration => "Migration",
             Group::SchemaStyle => "Schema style",
+            Group::Security => "Security",
             Group::Suppression => "Suppression",
             Group::Internal => "Internal",
         }
@@ -79,8 +83,8 @@ impl Group {
 }
 
 impl Group {
-    /// The group a `[tool.sqlty.rules]` key names, which sets every rule of it: only
-    /// `schema-style`, whose rules are off by default.
+    /// The group a `[tool.sqlty.rules]` key names, which sets every rule of it:
+    /// `schema-style` and `security`, whose rules are off by default.
     pub fn parse(name: &str) -> Option<Group> {
         Self::KEYS
             .iter()
@@ -89,7 +93,10 @@ impl Group {
     }
 
     /// The groups [`Group::parse`] reads, by the key that names them.
-    pub const KEYS: [(&'static str, Group); 1] = [("schema-style", Group::SchemaStyle)];
+    pub const KEYS: [(&'static str, Group); 2] = [
+        ("schema-style", Group::SchemaStyle),
+        ("security", Group::Security),
+    ];
 
     /// The rules of the group, in the order of [`Rule::ALL`].
     pub fn rules(self) -> impl Iterator<Item = Rule> {

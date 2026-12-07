@@ -843,3 +843,43 @@ CREATE TABLE logs (id SERIAL, at TIMESTAMP) PARTITION BY RANGE (at);
 -- fixed: ALTER TABLE events ALTER COLUMN until TYPE TIMESTAMP;
 -- fixed: CREATE TABLE logs (id SERIAL, at TIMESTAMP) PARTITION BY RANGE (at);
 ```
+
+## Security
+
+### Every rule of the group at once
+
+```toml
+[tool.sqlty.rules]
+security = "warn"
+```
+
+`against.sql`:
+
+```sql
+CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL);
+GRANT SELECT ON users TO PUBLIC;
+```
+
+```sql migration
+SET lock_timeout = '1s';
+GRANT SELECT ON users TO PUBLIC;
+-- error: [broad-grant] "`GRANT ALL` also gives `TRUNCATE`, `REFERENCES` and `TRIGGER`: grant only the privileges the role uses, such as `SELECT, INSERT, UPDATE`"
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO app;
+GRANT SELECT ON users TO app;
+-- error: [privileged-role] "gives the role `CREATEROLE`, `REPLICATION`, which skip privileges or row-level security that guard the data: grant an application role only what it uses"
+-- error: [role-password] "a password in a schema file is in the repository and every copy of it: set it outside the migrations, with `\password` or from a secret store"
+CREATE USER ops CREATEROLE REPLICATION ENCRYPTED PASSWORD 'SCRAM-SHA-256$4096:abc';
+CREATE ROLE app NOSUPERUSER PASSWORD NULL;
+ALTER ROLE app NOBYPASSRLS;
+-- error: [role-password] "a password in a schema file is in the repository and every copy of it: set it outside the migrations, with `\password` or from a secret store"
+ALTER USER app WITH PASSWORD 'x';
+CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY INVOKER AS $$ SELECT 1 $$;
+CREATE FUNCTION g() RETURNS int LANGUAGE sql SECURITY DEFINER SET SEARCH_PATH TO pg_catalog AS $$ SELECT 1 $$;
+-- error: [constant-check] "`CHECK (1 = 1)` is true for every row, so it rejects nothing: drop the part that is always true"
+-- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+ALTER TABLE users ADD CONSTRAINT always CHECK (1 = 1);
+-- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+ALTER TABLE users ADD CONSTRAINT never_null CHECK (NULL = NULL);
+-- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+ALTER TABLE users ADD CONSTRAINT email_set CHECK ((email <> '') OR (id < 0));
+```
