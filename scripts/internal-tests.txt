@@ -1,4 +1,4 @@
-# Tests that reach past a package's public API: `#[test]` functions in a crate's `src/`,
+# Tests that reach past a package's public API: `#[test]`, `#[wasm_bindgen_test]`, `#[rstest]` or `proptest!` in a crate's `src/`,
 # and uses of a private `sqlty._*` module or name in tests/test_*.py (imports, attributes,
 # module strings; `sqlty._core` is sqlty-ext's API).
 # Lower a count whenever a test moves to the public API, until the line can go.
