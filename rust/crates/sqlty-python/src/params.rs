@@ -493,17 +493,7 @@ fn is_identifier(text: &str) -> bool {
 }
 
 fn repr(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let escaped = text.replace('\\', "\\\\");
-    let escaped = match quote {
-        '\'' => escaped.replace('\'', "\\'"),
-        _ => escaped,
-    };
-    format!("{quote}{escaped}{quote}")
+    format!("'{text}'")
 }
 
 pub(crate) fn class_name(target: &str) -> String {
