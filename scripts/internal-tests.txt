@@ -4,5 +4,5 @@
 # Lower a count whenever a test moves to the public API, until the line can go.
 sqlty-cli 3
 sqlty-ext 6
-sqlty-python 16
+sqlty-python 14
 sqlty-sql 27
