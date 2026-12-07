@@ -95,9 +95,21 @@ fn severities_and_groups_have_names() {
         "Rewrite",
         "Params",
         "Migration",
+        "Schema style",
         "Suppression",
         "Internal",
     ] {
         assert!(names.contains(&group));
     }
+}
+
+#[test]
+fn a_group_key_names_the_rules_of_its_group() {
+    assert_eq!(Group::parse("schema-style"), Some(Group::SchemaStyle));
+    assert_eq!(Group::parse("migration"), None);
+    let rules: Vec<&str> = Group::SchemaStyle.rules().map(Rule::name).collect();
+    assert!(rules.contains(&"prefer-timestamptz"), "{rules:?}");
+    assert!(Group::SchemaStyle
+        .rules()
+        .all(|rule| rule.default_severity() == Severity::Ignore));
 }

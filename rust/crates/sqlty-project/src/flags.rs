@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use sqlty_python::config;
 use sqlty_python::project::{self, normalized, Discovery, Files, FindError, Listing};
-use sqlty_python::rules::Rule;
+use sqlty_python::rules::{Group, Rule};
 use sqlty_python::types::stdlib::Version;
 use toml::{Table, Value};
 
@@ -77,8 +77,9 @@ impl Flags {
         let mut overrides = parse_overrides(assignments)?;
         let schema = overrides.remove("schema");
         for (rule, severity) in &severities {
-            if Rule::parse(rule).is_none() {
-                let names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+            if Rule::parse(rule).is_none() && Group::parse(rule).is_none() {
+                let mut names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+                names.extend(Group::KEYS.map(|(key, _)| key));
                 return Err(format!(
                     "--{severity}: unknown rule '{rule}'{}; run `sqlty rule` for the list",
                     config::suggest(rule, &names)

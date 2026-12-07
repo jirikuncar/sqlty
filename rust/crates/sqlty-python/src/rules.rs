@@ -81,7 +81,7 @@ impl RuleConfig {
         overrides: Option<HashMap<String, String>>,
     ) -> Result<Self, RuleConfigError> {
         let mut entries: Vec<_> = overrides.unwrap_or_default().into_iter().collect();
-        entries.sort();
+        entries.sort_by_key(|(name, _)| (Group::parse(name).is_none(), name.clone()));
         let mut config = RuleConfig::default();
         for (rule_name, severity_name) in entries {
             if rule_name == LOCK_TIMEOUT_MAX {
@@ -91,15 +91,20 @@ impl RuleConfig {
                 config.lock_timeout_max = Some(severity_name);
                 continue;
             }
-            let rule = Rule::parse(&rule_name)
-                .ok_or_else(|| RuleConfigError::UnknownRule(rule_name.clone()))?;
+            let rules: Vec<Rule> = match (Rule::parse(&rule_name), Group::parse(&rule_name)) {
+                (Some(rule), _) => vec![rule],
+                (None, Some(group)) => group.rules().collect(),
+                (None, None) => return Err(RuleConfigError::UnknownRule(rule_name)),
+            };
             let severity = Severity::parse(&severity_name).ok_or({
                 RuleConfigError::UnknownSeverity {
                     rule: rule_name,
                     severity: severity_name,
                 }
             })?;
-            config.set(rule, severity);
+            for rule in rules {
+                config.set(rule, severity);
+            }
         }
         Ok(config)
     }
