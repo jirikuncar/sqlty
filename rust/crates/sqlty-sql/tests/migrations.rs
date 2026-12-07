@@ -1395,6 +1395,10 @@ fn new_statements_are_judged_against_the_schema_style() {
         ("CREATE TABLE t (a INT, b INT, PRIMARY KEY (a, b))", &[]),
         ("CREATE TABLE t (id INT PRIMARY KEY REFERENCES teams)", &[]),
         (
+            "CREATE TABLE t (id INT, PRIMARY KEY (id), FOREIGN KEY (id) REFERENCES teams)",
+            &[],
+        ),
+        (
             "ALTER TABLE users ALTER COLUMN bio TYPE TIMESTAMP",
             &[PreferTimestamptz],
         ),
