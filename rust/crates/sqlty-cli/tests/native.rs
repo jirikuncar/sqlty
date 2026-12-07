@@ -551,7 +551,7 @@ fn a_rule_group_key_turns_on_the_schema_style_rules() {
     let root = project("style", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
     save_snapshot(&root);
     write(&root, "migrations/0002.sql", EVENTS);
-    let quiet = breaking(&root, &["--against", "snapshot.json"]);
+    let quiet = breaking(&root, &["--against", "snapshot.json", "--fix"]);
     assert_eq!(quiet, (0, String::new(), String::new()));
     let style =
         "[tool.sqlty]\nschema = \"migrations/\"\n[tool.sqlty.rules]\nschema-style = \"warn\"\n";
