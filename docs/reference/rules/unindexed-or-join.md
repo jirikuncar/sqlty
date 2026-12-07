@@ -14,10 +14,10 @@ Default severity: **warn**
 ## What it does
 
 Reports a PostgreSQL join condition `A OR B` between two tables when, for each table that
-could be the inner side of a nested loop, some branch does not compare (`=`, `<`, `<=`, `>`,
-`>=`) a bare column of it that leads a B-tree or hash index with the other table, and no
-equality beside the `OR` relating the joined table to the others lets PostgreSQL hash the
-join.
+could be the inner side of a nested loop, some branch does not equate a bare column of it
+with the other table, where the column leads a B-tree or hash index or is in a `pg_trgm`
+index, and no equality beside the `OR` relating the joined table to the others lets
+PostgreSQL hash the join.
 
 ```toml
 [tool.sqlty]
@@ -44,8 +44,9 @@ q = SQL[tuple[int, int]]("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON
 PostgreSQL hashes or merges a join only on an equality that every row must meet, and an `OR`
 offers none, so a nested loop is left. With an index on a column of every branch, the inner
 side is read by combining those indexes (a `BitmapOr`) once per outer row. An index whose
-first column is not the compared one, or a branch that wraps the column (`lower(o.ref)`) or
-compares with `<>`, leaves that branch to a scan. Without one, each
+first column is not the compared one, a branch that wraps the column (`lower(o.ref)`), and a
+`<>` or a range comparison, which matches a large part of the table, leave that branch to a
+scan. Without one, each
 outer row reads the whole inner table: the join costs the product of the two table sizes.
 
 ## How to fix

@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use rayon::prelude::*;
 use sqlparser::ast::{
     visit_expressions, AlterIndexOperation, ColumnOption, ColumnOptionDef, CommentObject,
-    CreateTable, Expr, IndexType, Statement, UserDefinedTypeRepresentation,
+    CreateTable, Expr, IndexColumn, IndexType, Statement, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -495,6 +495,9 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
         let method = match index.using {
             None | Some(IndexType::BTree) => IndexMethod::BTree,
             Some(IndexType::Hash) => IndexMethod::Hash,
+            Some(IndexType::GIN | IndexType::GiST) if index.columns.iter().all(trigram) => {
+                IndexMethod::Trigram
+            }
             Some(_) => IndexMethod::Other,
         };
         let parts_of = index.columns.iter().map(|column| &column.column.expr);
@@ -527,6 +530,18 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
             ),
         });
     }
+}
+
+fn trigram(column: &IndexColumn) -> bool {
+    let class = column.operator_class.as_ref();
+    class
+        .and_then(|class| class.0.last()?.as_ident())
+        .is_some_and(|class| {
+            matches!(
+                class.value.to_ascii_lowercase().as_str(),
+                "gin_trgm_ops" | "gist_trgm_ops"
+            )
+        })
 }
 
 fn without_fk_action_columns(sql: &str) -> String {

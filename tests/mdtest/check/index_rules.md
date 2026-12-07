@@ -70,7 +70,8 @@ g = SQL("--sql\nSELECT id FROM users WHERE code LIKE '%son'")
 With an `OR`, PostgreSQL can neither hash nor merge the join. A nested loop stays fast while
 the inner table has an index led by the compared column of every branch; `users` has one on
 `id` and on `name`, and `orders` on `user_id`. Second in a two-column index, `orders.note`
-does not count: PostgreSQL would read the whole index for every outer row.
+does not count: PostgreSQL would read the whole index for every outer row. Nor does a range,
+which matches much of the table, or a repeated branch, which PostgreSQL folds away.
 
 ```python
 from sqlty import SQL
@@ -79,6 +80,9 @@ from sqlty import SQL
 a = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id OR u.bio = o.ref")
 # error: [unindexed-or-join] "`OR` in this join condition leaves PostgreSQL only a nested loop, and no index of `orders` or `users` serves every branch, so each row is compared with every row of the other table: index a column of each branch, or write one join per branch"
 b = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.note = u.bio")
+# error: [unindexed-or-join] "`OR` in this join condition leaves PostgreSQL only a nested loop, and no index of `users` or `orders` serves every branch, so each row is compared with every row of the other table: index a column of each branch, or write one join per branch"
+c = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name >= o.ref")
+d = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.bio = o.ref OR u.bio = o.ref")
 ```
 
 In a `LEFT JOIN` only the joined table can be the inner side, so the index on `users.name` does
@@ -92,7 +96,7 @@ a = SQL("--sql\nSELECT u.id, o.id FROM users u LEFT JOIN orders o ON u.id = o.us
 ```
 
 Not reported: one table serves every branch, here `users` in an inner join and in a `RIGHT
-JOIN`, and `orders` with a range comparison its index serves; an equality beside the `OR`
+JOIN`, and `users` through its index on `nick`; an equality beside the `OR`
 that PostgreSQL hashes on; and a branch over a derived table, which sqlty doesn't judge.
 
 ```python
@@ -100,7 +104,7 @@ from sqlty import SQL
 
 a = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.user_id OR u.name = o.ref")
 b = SQL("--sql\nSELECT u.id, o.id FROM users u RIGHT JOIN orders o ON u.id = o.user_id OR u.name = o.ref")
-c = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.total >= u.id")
+c = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.ref = u.nick")
 d = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.total AND (u.bio = o.ref OR u.nick = o.ref)")
 e = SQL("--sql\nSELECT u.id, t.n FROM users u JOIN (SELECT total AS n, ref FROM orders) t ON u.id = t.n OR u.bio = t.ref")
 # error:

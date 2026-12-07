@@ -1,5 +1,7 @@
 use std::ops::ControlFlow;
 
+use rustc_hash::FxHashSet;
+
 use sqlparser::ast::{
     visit_expressions, BinaryOperator, Expr, Join, JoinConstraint, JoinOperator, Select, Spanned,
     Value,
@@ -55,9 +57,10 @@ impl Analyzer<'_> {
         let name = column.name.as_str();
         let leading: Vec<&Index> = indexes.iter().filter(|index| index.leads(name)).collect();
         if leading.is_empty()
-            || indexes
-                .iter()
-                .any(|index| index.method == IndexMethod::Other && index.holds(name))
+            || indexes.iter().any(|index| {
+                matches!(index.method, IndexMethod::Trigram | IndexMethod::Other)
+                    && index.holds(name)
+            })
         {
             return;
         }
@@ -105,7 +108,12 @@ impl Analyzer<'_> {
         let parts = conjuncts(on);
         let ors: Vec<(&Expr, Vec<&Expr>)> = parts
             .iter()
-            .map(|part| (*part, branches(part)))
+            .map(|part| {
+                let mut seen = FxHashSet::default();
+                let mut found = branches(part);
+                found.retain(|branch| seen.insert(*branch));
+                (*part, found)
+            })
             .filter(|(_, branches)| branches.len() > 1)
             .collect();
         if ors.is_empty()
@@ -138,7 +146,7 @@ impl Analyzer<'_> {
                     let mut probes = branch.probes.iter().filter_map(|&i| branch.columns.get(i));
                     probes.any(|probe| {
                         probe.reference == side.reference
-                            && indexes.iter().any(|index| index.leads(&probe.column))
+                            && indexes.iter().any(|index| index.finds(&probe.column))
                     })
                 })
             };
@@ -184,20 +192,12 @@ impl Analyzer<'_> {
         let mut columns = Vec::new();
         let mut probes = Vec::new();
         for part in conjuncts(expr) {
-            let compared = match part {
-                Expr::BinaryOp {
-                    left,
-                    op:
-                        BinaryOperator::Eq
-                        | BinaryOperator::Lt
-                        | BinaryOperator::LtEq
-                        | BinaryOperator::Gt
-                        | BinaryOperator::GtEq,
-                    right,
-                } => Some((left, right)),
-                _ => None,
-            };
-            let Some((left, right)) = compared else {
+            let Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Eq,
+                right,
+            } = part
+            else {
                 columns.extend(self.columns_of(part, scope)?);
                 continue;
             };

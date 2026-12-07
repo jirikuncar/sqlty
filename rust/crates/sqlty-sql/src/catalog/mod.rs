@@ -115,6 +115,7 @@ pub(crate) struct ForeignKey {
 pub(crate) enum IndexMethod {
     BTree,
     Hash,
+    Trigram,
     Other,
 }
 
@@ -135,8 +136,16 @@ impl Index {
     }
 
     pub(crate) fn leads(&self, column: &str) -> bool {
-        self.method != IndexMethod::Other
+        matches!(self.method, IndexMethod::BTree | IndexMethod::Hash)
             && self.columns.first().and_then(Option::as_deref) == Some(column)
+    }
+
+    pub(crate) fn finds(&self, column: &str) -> bool {
+        match self.method {
+            IndexMethod::BTree | IndexMethod::Hash => self.leads(column),
+            IndexMethod::Trigram => self.columns.iter().flatten().any(|name| name == column),
+            IndexMethod::Other => false,
+        }
     }
 }
 

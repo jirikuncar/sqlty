@@ -21,11 +21,13 @@ Two cases from the #1328 epic comment, checked on PostgreSQL 16 before writing a
    `CREATE INDEX`) or hash index leads, and no index of another method reads it.
 3. `unindexed-or-join` (query, `warn`, PostgreSQL): a join condition `A OR B` over two
    tables, with no equality beside it relating the joined table to another, where neither
-   possible inner table has, for every branch, a bare column compared (`= < <= > >=`) with
-   the other table that leads a B-tree or hash index.
+   possible inner table has, for every branch, a bare column equated with the other table
+   that leads a B-tree or hash index or is in a `pg_trgm` index. Repeated branches count once.
 4. Rule pages (mdtest stories), `tests/mdtest/check/*.md`, Rust tests in
    `sqlty-sql/tests/`. Check: `cargo test -p sqlty-sql`, pytest on the new mdtests.
 5. `make bench-ab` against the merge base: neutral within noise, output identical.
+6. Fuzz: `rust/fuzz/tests/properties/indexes.rs`, a model of the generated DDL and a
+   PostgreSQL `EXPLAIN` oracle (`enable_seqscan = off`).
 
 Other dialects report nothing until their planners are checked the same way.
 
