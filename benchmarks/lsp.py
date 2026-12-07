@@ -19,6 +19,7 @@ REQUESTS = {
     "textDocument/completion": 20,
     "textDocument/definition": 100,
     "textDocument/semanticTokens/full": 20,
+    "textDocument/codeAction": 20,
 }
 DEADLINE_S = 300
 
@@ -135,16 +136,19 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
         server.diagnostics(uri, version)
         edits.append(time.perf_counter() - t)
 
+    whole = {
+        "start": {"line": 0, "character": 0},
+        "end": {"line": text.count("\n"), "character": 0},
+    }
     position = _position(text, f"FROM {table}")
     position["character"] += len("FROM t")
     times: dict[str, list[float]] = {method: [] for method in REQUESTS}
     cpu: dict[str, float] = {}
     for method, count in REQUESTS.items():
-        params = (
-            doc
-            if method.startswith("textDocument/semanticTokens")
-            else {**doc, "position": position}
-        )
+        params = {
+            "textDocument/semanticTokens/full": doc,
+            "textDocument/codeAction": {**doc, "range": whole, "context": {"diagnostics": []}},
+        }.get(method, {**doc, "position": position})
         start_cpu = cpu_s(server.process.pid)
         for _ in range(count):
             t = time.perf_counter()
@@ -170,6 +174,7 @@ def _measure(server: Server, root: Path, module: Path, table: str) -> dict[str, 
                 ("lsp_completion", "textDocument/completion"),
                 ("lsp_definition", "textDocument/definition"),
                 ("lsp_highlight", "textDocument/semanticTokens/full"),
+                ("lsp_code_action", "textDocument/codeAction"),
             ]
         },
     }

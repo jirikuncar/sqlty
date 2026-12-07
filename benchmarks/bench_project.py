@@ -261,9 +261,8 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
     repeats = SCENARIO_REPEATS
     pkg = root / synth.PKG
     texts = {f: f.read_text() for f in sorted(pkg.glob("mod*.py"))}
-    wrapped = [f for f, s in texts.items() if "SQL[" in s][:PRECOMMIT_FILES]
-    checked = [str(f.relative_to(root)) for f in wrapped]
-    out["precommit"] = measure([exe, "check", "-q", *checked], str(root), repeats)
+    checked = [str(f.relative_to(root)) for f, s in texts.items() if "SQL[" in s]
+    out["precommit"] = measure([exe, "check", "-q", *checked[:PRECOMMIT_FILES]], str(root), repeats)
     bare = [f for f, s in texts.items() if '= "--sql' in s][:PRECOMMIT_FILES]
     assert checked and bare
     runs = []
@@ -274,8 +273,8 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
     out["precommit_rewrite"] = summarize(runs)
     runs = []
     for _ in range(repeats):
-        runs.append(run_measured([exe, "check", "--fix", "-q", *checked], str(root)))
-        for f in wrapped:
+        runs.append(run_measured([exe, "check", "--fix", "-q", *map(str, bare)], str(root)))
+        for f in bare:
             f.write_text(texts[f])
     out["precommit_fix"] = summarize(runs)
 
