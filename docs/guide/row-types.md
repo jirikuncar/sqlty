@@ -388,7 +388,8 @@ query columns with a row type. To read the fields as columns instead, select `(p
 | `TypedDict`, Pydantic model | `make_object=lambda values, info: Point(**dict(zip(info.field_names, values)))` |
 
 To pass a dataclass, `TypedDict` or model as a parameter, also give `make_sequence`. A class in
-`SQL[R, P]` given for a composite parameter is compared with the composite's fields too.
+`SQL[R, P]` given for a composite parameter is compared with the composite's fields too, as is a
+tuple or an instance of the class passed to `execute`.
 
 ```toml
 [tool.sqlty]
