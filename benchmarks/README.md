@@ -29,12 +29,16 @@ Each is run in a fresh process; wall time is the median and peak RSS the
 maximum of `--repeats` runs (RSS from `wait4` of that child).
 
 - `check`: `sqlty check` over the project.
-- `rewrite_check`: `sqlty rewrite --check` (no files change).
+- `rewrite_check`, `strip_check`, `format_check`: `sqlty rewrite`, `strip` and `format`
+  with `--check` (no files change).
 - `breaking`: `sqlty breaking --against HEAD` after three new schema statements, at most
   three runs: each checks out the baseline.
 - `precommit`: `sqlty check` of 5 modules with queries, as a pre-commit hook passes them.
 - `precommit_rewrite`: `sqlty rewrite` of 5 modules with bare `--sql` strings, which it
   writes; they are restored after each run.
+- `precommit_fix`: `sqlty check --fix` of the 5 modules with bare `--sql` strings, which it
+  wraps; they are restored after each run.
+- `complete`: `sqlty complete` at a table name in a module of 100 queries.
 - `sql_files`: `sqlty check` of 500 aiosql query files (3 queries each) beside 200 modules.
 - `lsp_open`: `sqlty server` from `initialize` to the first diagnostics of an open
   module of 100 queries; RSS of the server.
@@ -43,6 +47,7 @@ maximum of `--repeats` runs (RSS from `wait4` of that child).
 - `lsp_hover`, `lsp_completion`, `lsp_definition`: request to response on a table name,
   total of 100 hovers, 20 completions and 100 definitions.
 - `lsp_highlight`: the semantic tokens of that module, total of 20 requests.
+- `lsp_code_action`: the code actions of the whole module, total of 20 requests.
 - The `lsp_*` times are the median of 3 servers, since one server's
   latency varies by up to 60% from run to run on a CI runner; `lsp_open`'s RSS is the largest.
 - `watch_py_edit`, `watch_schema_edit`: `sqlty check --watch --output-format json` from a
