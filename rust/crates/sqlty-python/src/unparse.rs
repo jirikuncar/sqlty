@@ -654,10 +654,7 @@ pub static LEGACY_FIELD_TEXT: AtomicBool = AtomicBool::new(false);
 /// `Interpolation.str`: the source of the expression of a t-string field, from the `{` to
 /// the `!`, `:` or `}` after it, without the `=` of a debug field and what follows it.
 pub fn interpolation_text(field: &InterpolatedElement, source: &str) -> String {
-    interpolation_text_as(field, source, LEGACY_FIELD_TEXT.load(Ordering::Relaxed))
-}
-
-fn interpolation_text_as(field: &InterpolatedElement, source: &str, legacy: bool) -> String {
+    let legacy = LEGACY_FIELD_TEXT.load(Ordering::Relaxed);
     let text = field_text_as(field, source, legacy);
     if legacy {
         return text

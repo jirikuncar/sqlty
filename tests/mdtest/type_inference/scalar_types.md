@@ -220,9 +220,9 @@ SELECT CAST(NULL AS SMALLINT) AS smallint, CAST(NULL AS INT) AS int, CAST(NULL A
 -- columns: interval: datetime.timedelta | None (INTERVAL)
 ```
 
-## MySQL spatial types elsewhere
+## A MySQL spatial type in PostgreSQL
 
-`bytes` is how PyMySQL reads MySQL's spatial types; PostgreSQL has no type of that name.
+PostgreSQL has no `GEOMETRYCOLLECTION` type, so it has no Python type there.
 
 ```toml
 [tool.sqlty]
