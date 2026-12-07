@@ -761,6 +761,8 @@ def save(conn: psycopg.Connection, point: Point, flat: Flat, other: object) -> N
     conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (flat,))
     # error: [param-type-mismatch] "parameter 1: Flat has 1 fields but composite point2 has 2 fields"
     conn.execute("INSERT INTO shapes (id, ps) VALUES (1, %s)", ([Flat(1)],))
+    # error: [param-type-mismatch] "parameter 'p': Flat has 1 fields but composite point2 has 2 fields"
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %(p)s)", {"p": Flat(1)})
     # error: [param-type-mismatch] "parameter 1: tuple has 1 item but composite point2 has 2 fields"
     run("INSERT INTO shapes (id, p) VALUES (1, %s)", ((1,),))
     conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s::point2)", ((1, 2, 3),))
