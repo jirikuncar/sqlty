@@ -1,14 +1,16 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{BinaryOperator, Expr, InTarget, Query, Value, Visit, Visitor};
+use sqlparser::ast::{BinaryOperator, Expr, InTarget, LimitClause, Query, Value, Visit, Visitor};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::query::Analyzer;
-use super::scope::Scope;
-use super::sql_type::type_base;
+use super::expr::from_sql_type;
+use super::sources::Scope;
+use super::sql_type::{array_element, type_base};
 use super::type_algebra::{is_arithmetic, numeric_rank, operand_type, python_kind};
 use super::typed::Typed;
 use crate::diagnostics::Rule;
+use crate::pg_input::rejected;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Category {
@@ -92,7 +94,7 @@ impl Visitor for UnknownFinder<'_> {
     }
 }
 
-fn untyped_string(expr: &Expr) -> Option<&str> {
+pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Nested(inner) => untyped_string(inner),
         Expr::Value(value) => match &value.value {
@@ -100,40 +102,6 @@ fn untyped_string(expr: &Expr) -> Option<&str> {
             _ => None,
         },
         _ => None,
-    }
-}
-
-fn parses_as(sql: &str, text: &str) -> bool {
-    let text = text.trim();
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    match sql {
-        "SMALLINT" | "INT" | "BIGINT" => {
-            unsigned.bytes().any(|b| b.is_ascii_digit())
-                && unsigned
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        }
-        "DECIMAL" | "NUMERIC" | "REAL" | "FLOAT" | "DOUBLE" => {
-            let word = unsigned.to_ascii_lowercase();
-            matches!(word.as_str(), "nan" | "inf" | "infinity")
-                || unsigned.bytes().any(|b| b.is_ascii_digit())
-                    && unsigned.bytes().all(|b| {
-                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'+' | b'-')
-                    })
-        }
-        "BOOLEAN" => {
-            let word = text.to_ascii_lowercase();
-            !word.is_empty()
-                && ["true", "false", "yes", "no", "on", "off", "1", "0"]
-                    .iter()
-                    .any(|full| full.starts_with(&word))
-        }
-        "UUID" => {
-            let hex = text.trim_start_matches('{').trim_end_matches('}');
-            hex.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-                && hex.bytes().filter(u8::is_ascii_hexdigit).count() == 32
-        }
-        _ => true,
     }
 }
 
@@ -153,13 +121,19 @@ impl Analyzer<'_> {
         }
         let (l, r) = (type_name(left.1), type_name(right.1));
         for (sql, (other, _)) in [(l, right), (r, left)] {
-            let (Some(sql), Some(text)) = (sql.map(type_base), untyped_string(other)) else {
+            let temporal = sql.and_then(category).is_some_and(|category| {
+                matches!(
+                    category,
+                    Category::Date | Category::Time | Category::Interval
+                )
+            });
+            if is_arithmetic(op) && temporal {
                 continue;
-            };
-            if !parses_as(sql, text) {
-                let message = format!("`'{text}'` is not valid input for type {sql}");
-                self.diag.record(Rule::RejectedQuery, message);
-                return;
+            }
+            if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
+                if self.check_input(sql, text) {
+                    return;
+                }
             }
         }
         let (Some(l), Some(r)) = (l, r) else {
@@ -169,9 +143,21 @@ impl Analyzer<'_> {
             return;
         };
         if !has_operator(op, lc, rc) {
-            let message = format!("operator does not exist: {l} {op} {r}");
+            let message = format!("PostgreSQL has no operator {l} {op} {r}");
             self.diag.record(Rule::RejectedQuery, message);
         }
+    }
+
+    pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
+        if self.dialect != SqlDialect::Postgres {
+            return false;
+        }
+        let Some(name) = rejected(sql, text) else {
+            return false;
+        };
+        let message = format!("`'{text}'` is not valid input for PostgreSQL `{name}`");
+        self.diag.record(Rule::RejectedQuery, message);
+        true
     }
 
     pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope) {
@@ -195,7 +181,8 @@ impl Analyzer<'_> {
                 target: InTarget::List(list),
                 ..
             } => {
-                let common = list.len() > 1;
+                let common =
+                    list.len() > 1 && !list.iter().all(|item| untyped_string(item).is_some());
                 for item in list {
                     if !(common
                         && (untyped_string(expr).is_some() || untyped_string(item).is_some()))
@@ -210,7 +197,105 @@ impl Analyzer<'_> {
                 compared(expr, low, &BinaryOperator::GtEq);
                 compared(expr, high, &BinaryOperator::LtEq);
             }
+            Expr::Like {
+                expr,
+                pattern,
+                any: false,
+                ..
+            } => self.check_like(expr, pattern, "LIKE", scope),
+            Expr::ILike {
+                expr,
+                pattern,
+                any: false,
+                ..
+            } => self.check_like(expr, pattern, "ILIKE", scope),
+            Expr::AnyOp {
+                left,
+                compare_op,
+                right,
+                ..
+            }
+            | Expr::AllOp {
+                left,
+                compare_op,
+                right,
+            } if is_comparison(compare_op) && !matches!(right.as_ref(), Expr::Subquery(_)) => {
+                if reads_unknown(left) || reads_unknown(right) {
+                    return;
+                }
+                let mark = self.diag.mark();
+                let (Ok(l), Ok(array)) = (self.expr(left, scope), self.expr(right, scope));
+                self.diag
+                    .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+                let Some(element) = array.sql().and_then(array_element) else {
+                    return;
+                };
+                if category(element) == Some(Category::Array) {
+                    return;
+                }
+                let element = from_sql_type(element, self.dialect);
+                self.check_operands((left, &l), compare_op, (right, &element));
+            }
             _ => {}
+        }
+    }
+
+    fn check_like(&self, text: &Expr, pattern: &Expr, op: &str, scope: &Scope) {
+        if reads_unknown(text) || reads_unknown(pattern) {
+            return;
+        }
+        let mark = self.diag.mark();
+        let (Ok(l), Ok(r)) = (self.expr(text, scope), self.expr(pattern, scope));
+        self.diag
+            .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+        let name = |expr: &Expr, typed: &Typed| match untyped_string(expr) {
+            Some(_) => Some("TEXT".to_string()),
+            None => type_name(typed).map(str::to_string),
+        };
+        let (Some(l), Some(r)) = (name(text, &l), name(pattern, &r)) else {
+            return;
+        };
+        let not_text = |name: &str| category(name).is_some_and(|c| c != Category::String);
+        if not_text(&l) || not_text(&r) {
+            let message = format!("PostgreSQL has no operator {l} {op} {r}");
+            self.diag.record(Rule::RejectedQuery, message);
+        }
+    }
+
+    pub(super) fn check_limit(&self, query: &Query, scope: &Scope) {
+        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+            return;
+        }
+        let counts: Vec<(&str, &Expr)> = match &query.limit_clause {
+            Some(LimitClause::LimitOffset { limit, offset, .. }) => limit
+                .iter()
+                .map(|limit| ("LIMIT", limit))
+                .chain(offset.iter().map(|offset| ("OFFSET", &offset.value)))
+                .collect(),
+            Some(LimitClause::OffsetCommaLimit { .. }) | None => Vec::new(),
+        };
+        let fetched = query
+            .fetch
+            .as_ref()
+            .and_then(|fetch| fetch.quantity.as_ref());
+        for (clause, count) in counts.into_iter().chain(fetched.map(|q| ("FETCH", q))) {
+            if let Some(text) = untyped_string(count) {
+                self.check_input("BIGINT", text);
+                continue;
+            }
+            if !matches!(count, Expr::Subquery(_)) && reads_unknown(count) {
+                continue;
+            }
+            let mark = self.diag.mark();
+            let Ok(typed) = self.expr(count, scope);
+            self.diag
+                .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+            let name = type_name(&typed)
+                .filter(|name| category(name).is_some_and(|category| category != Category::Number));
+            if let Some(name) = name {
+                let message = format!("PostgreSQL takes a bigint for {clause}, not {name}");
+                self.diag.record(Rule::RejectedQuery, message);
+            }
         }
     }
 }

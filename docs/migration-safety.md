@@ -91,6 +91,49 @@ A dropped or renamed column is not a rule of its own: `sqlty breaking` reports i
 where a query of the other revision still reads it. See
 [Breaking schema changes](guide/breaking-changes.md).
 
+## House style
+
+These rules are off by default, for teams that want new tables written one way.
+`schema-style = "warn"` in `[tool.sqlty.rules]` turns them all on; like the
+rules above, they judge only new statements, so existing tables are never reported.
+`sqlty breaking --fix` writes the mechanical fixes into the new statements of the
+working tree's migrations, `serial` to an identity and `timestamp` to `timestamptz`,
+then reports what is left.
+
+| Rule | Reports |
+|------|---------|
+| [`prefer-identity`](reference/rules/prefer-identity.md) | a `serial` column, or a `smallint` or `integer` key, for `BIGINT GENERATED ALWAYS AS IDENTITY` |
+| [`prefer-text`](reference/rules/prefer-text.md) | `varchar(n)`, for `TEXT` with a `CHECK` on its length |
+| [`prefer-timestamptz`](reference/rules/prefer-timestamptz.md) | `timestamp`, for `TIMESTAMPTZ` |
+| [`domain-check`](reference/rules/domain-check.md) | a domain with a `CHECK`, which every table using it pays for when it changes |
+| [`reg-type-column`](reference/rules/reg-type-column.md) | a `regproc` or other OID alias column that `pg_upgrade` refuses |
+| [`drop-schema-or-database`](reference/rules/drop-schema-or-database.md) | `DROP SCHEMA` and `DROP DATABASE`, for a separate, reviewed step |
+
+## Security
+
+These rules are off by default too, and on at once with `security = "warn"`: new
+statements that hand out more access than intended. Each page cites its
+[CWE](https://cwe.mitre.org/).
+
+| Rule | Reports |
+|------|---------|
+| [`broad-grant`](reference/rules/broad-grant.md) | a `GRANT` to `PUBLIC`, or of `ALL` privileges |
+| [`privileged-role`](reference/rules/privileged-role.md) | a role given `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION` |
+| [`role-password`](reference/rules/role-password.md) | a role password in a schema file |
+| [`security-definer-search-path`](reference/rules/security-definer-search-path.md) | a `SECURITY DEFINER` function without `SET search_path` |
+| [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that every row passes |
+
+Three more judge the queries themselves, in `sqlty check`, the ESLint plugin and
+`sqlty-vet`: [`server-access`](reference/rules/server-access.md) for `pg_read_file`,
+`COPY ... PROGRAM` and `dblink`, [`set-role`](reference/rules/set-role.md) for a role
+that stays on a pooled connection, and
+[`weak-credential-hash`](reference/rules/weak-credential-hash.md) for `md5` or `sha1`
+of a password column. Two more judge the row-level security policies of the schema,
+with [`tenant-policy`](reference/rules/tenant-policy.md):
+[`permissive-policy`](reference/rules/permissive-policy.md) for a policy that lets
+every row through, and [`user-editable-policy`](reference/rules/user-editable-policy.md)
+for one that trusts the `user_metadata` a user can change.
+
 ## What the schema tells it
 
 A linter that sees one migration file can't tell an empty table from one with a

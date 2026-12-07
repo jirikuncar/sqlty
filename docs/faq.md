@@ -128,7 +128,7 @@ to annotate, and [Execute raw SQL](guide/execute-raw-sql.md) shows each driver.
 ## Can I keep queries in `.sql` files?
 
 Yes. Point `queries` in `[tool.sqlty]` at your `.sql` files, and `sqlty check`
-runs the same rules on the named queries that aiosql, PugSQL and sqlc read. See
+runs the same rules on the named queries that aiosql, PugSQL, sqlc and PgTyped read. See
 [Queries in .sql files](guide/sql-files.md).
 
 ## How do I format SQL query strings in Python?
@@ -151,7 +151,8 @@ on a live PostgreSQL server. sqlty infers the types from casts or a schema and
 checks them statically, with no database, for PostgreSQL, MySQL, SQLite and
 DuckDB, and it also infers nullability. asyncpg_typed types the rows of asyncpg's
 own methods (sqlty through its `sqlty.drivers.asyncpg` helpers) and compares `StrEnum`
-values with the database, which sqlty doesn't yet.
+fields of any row type with the database, which sqlty does for parameters and Pydantic
+fields.
 See [asyncpg_typed](vs-asyncpg-typed.md).
 
 ## Which Python versions are supported?

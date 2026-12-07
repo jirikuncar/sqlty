@@ -127,6 +127,38 @@ database in the same pull request as the migration
 (`pg_dump --schema-only`, `sqlite3 app.db .schema`,
 `mysqldump --no-data`).
 
+## Adopt sqlty with a baseline
+
+To turn on sqlty, or promote a rule to `error`, on a codebase that already has
+diagnostics, record them in a baseline file and fail only on new ones:
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+baseline = "sqlty-baseline.json"
+```
+
+```bash
+$ sqlty check --update-baseline .
+Wrote 42 diagnostic(s) to sqlty-baseline.json
+$ sqlty check .
+```
+
+Commit the file. `sqlty check` then hides the diagnostics it holds and exits 0 unless a
+new one is found; `--baseline PATH` names a file without the config key. An entry holds
+the file, the rule and the shape of the reported range, not its line number, so editing
+the lines above a diagnostic, or changing the indentation of its line, keeps it accepted.
+Identical diagnostics in a file are counted, so a new copy of an accepted one is still
+reported. A renamed file reports its diagnostics again.
+
+Run `sqlty check --update-baseline .` again after fixing some: it replaces the file with
+what is left, sorted, so it merges cleanly between branches. Run it on the whole project,
+as it drops the entries of the files it does not check. An inline `# sqlty: ignore[...]`
+comment wins over the baseline, and the next update drops the entry it makes unused.
+JSON output marks each diagnostic with `baselined`, and SARIF output with
+`baselineState` (`unchanged` or `new`), and both keep the accepted ones. The editor and
+`sqlty server` still show every diagnostic.
+
 ## GitHub Actions
 
 ```yaml
@@ -199,6 +231,30 @@ SARIF Viewer read the same file.
 `sqlty check` step of [GitHub Actions](#github-actions) to fail the pull request.
 `sqlty breaking --output-format sarif` works too, with each finding's `direction` and
 `against` in its `properties`.
+
+## GitLab Code Quality
+
+```yaml
+# .gitlab-ci.yml
+sqlty:
+  image: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+  script:
+    - uv sync
+    - uv run sqlty check --output-format gitlab . > gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+```
+
+`--output-format gitlab` prints a
+[Code Quality report](https://docs.gitlab.com/ci/testing/code_quality/#code-quality-report-format):
+each diagnostic with its message, rule, severity (`major` for an error, `minor` for a
+warning), file and line. GitLab shows the findings in the merge request and its diff.
+Paths are relative to `CI_PROJECT_DIR` when it is set. Each fingerprint stays the same
+across runs while the file, rule and message do, so GitLab tells new findings from fixed
+ones. `artifacts: when: always` uploads the report when `sqlty check` fails the job.
+`sqlty breaking --output-format gitlab` works too.
 
 ## Keeping sources stripped
 

@@ -77,7 +77,8 @@ pub struct FileSettings {
     pub param_types: bool,
     /// `row-style`.
     pub row_style: RowStyle,
-    /// Whether `requires-python` rules out every Python before 3.15.
+    /// Whether the Python version, when set by `--python-version`, `python-version` or
+    /// `requires-python`, is 3.15 or later, so generated `TypedDict`s are closed.
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
     pub rules: HashMap<String, String>,
@@ -95,8 +96,12 @@ pub struct FileSettings {
     pub query_format: queries::Format,
     /// The directory of the configuration, which its paths are relative to.
     pub base: Option<PathBuf>,
-    /// The Python the sources are read as.
+    /// The Python the sources are read as: `--python-version`, else `python-version`, else
+    /// the lower bound of `requires-python`, else the environment's.
     pub version: Version,
+    /// Where [`FileSettings::version`] comes from: `--python-version`, `--config`,
+    /// `python-version`, `requires-python` or `environment`.
+    pub version_from: &'static str,
 }
 
 /// The schemas of a run, each loaded once, and what could not be read of them.
@@ -254,9 +259,10 @@ impl Directory {
             Some(entries) => schema_text(&entries_of(entries), &flags.cwd, files, schemas),
             None => read(&table),
         };
-        let closed = closed_params(base.as_deref().unwrap_or(&flags.cwd), files);
+        let requires = requires_python(base.as_deref().unwrap_or(&flags.cwd), files);
+        let python = (requires, version);
         let own_dialect = flags.dialect.as_deref();
-        let mut own = settings(&table, &label, flags, own_dialect, closed, &base, version)?;
+        let mut own = settings(&table, &label, flags, own_dialect, python, &base)?;
         let databases = table
             .get("databases")
             .and_then(Value::as_table)
@@ -309,7 +315,7 @@ impl Directory {
                 .dialect
                 .as_deref()
                 .filter(|_| !database.contains_key("dialect"));
-            let settings = settings(&merged, &label, flags, dialect, closed, &base, version)?;
+            let settings = settings(&merged, &label, flags, dialect, python, &base)?;
             functions.extend(entries(&database, Some(name)));
             let types = own_types(&merged, settings.dialect);
             named.push((name.clone(), settings, schema, types));
@@ -376,12 +382,17 @@ impl Directory {
         })
     }
 
-    pub(crate) fn named(&self) -> impl Iterator<Item = (&str, &Arc<FileSettings>)> {
+    pub fn named(&self) -> impl Iterator<Item = (&str, &Arc<FileSettings>)> {
         std::iter::once((analyzer::DEFAULT, &self.own)).chain(
             self.databases
                 .iter()
                 .map(|(name, settings)| (name.as_str(), settings)),
         )
+    }
+
+    /// The Python version the directory's sources are read as.
+    pub fn version(&self) -> Version {
+        self.own.version
     }
 
     /// The settings of the file at the resolved `path`: one per database and set of
@@ -555,9 +566,8 @@ fn settings(
     label: &str,
     flags: &Flags,
     dialect_flag: Option<&str>,
-    closed_params: bool,
+    (requires, environment): (Option<Version>, Version),
     base: &Option<PathBuf>,
-    version: Version,
 ) -> Result<FileSettings, String> {
     let text = |key: &str| table.get(key).and_then(Value::as_str);
     let choice = |key: &str| table.get(key).map(|value| value.as_str().unwrap_or(""));
@@ -598,6 +608,17 @@ fn settings(
         .parse()
         .expect("a known query-format");
     let variants = table.get("max-query-variants").and_then(Value::as_integer);
+    let configured = text("python-version").and_then(config::python_version);
+    let (explicit, version_from) = match (flags.python_version, configured, requires) {
+        (Some(version), _, _) => (Some(version), "--python-version"),
+        (None, Some(version), _) => match flags.overrides.contains_key("python-version") {
+            true => (Some(version), "--config"),
+            false => (Some(version), "python-version"),
+        },
+        (None, None, Some(version)) => (Some(version), "requires-python"),
+        (None, None, None) => (None, "environment"),
+    };
+    let version = explicit.unwrap_or(environment);
     Ok(FileSettings {
         dialect: dialect_flag
             .and_then(|name| name.parse::<sqlty_sql::Dialect>().ok())
@@ -617,7 +638,7 @@ fn settings(
             .get("param-types")
             .and_then(Value::as_bool)
             .unwrap_or(true),
-        closed_params,
+        closed_params: explicit.is_some_and(|version| version >= (3, 15)),
         rules: config::rule_entries(table.get("rules"))
             .into_iter()
             .collect(),
@@ -633,6 +654,7 @@ fn settings(
         query_format,
         base: base.clone(),
         version,
+        version_from,
     })
 }
 
@@ -676,7 +698,7 @@ pub(crate) fn entries_of(entries: &Value) -> Vec<String> {
     }
 }
 
-fn closed_params(directory: &Path, files: &Shared) -> bool {
+fn requires_python(directory: &Path, files: &Shared) -> Option<Version> {
     let mut current = Some(files.canonical(directory));
     while let Some(folder) = current {
         let found = files
@@ -687,18 +709,18 @@ fn closed_params(directory: &Path, files: &Shared) -> bool {
                 Some(project.get("requires-python")?.as_str()?.to_string())
             });
         if let Some(found) = found {
-            return requires_closed(&found);
+            return lower_bound(&found);
         }
         current = folder.parent().map(Path::to_path_buf);
     }
-    false
+    None
 }
 
-fn requires_closed(requires_python: &str) -> bool {
+fn lower_bound(requires_python: &str) -> Option<Version> {
     let bounds = sqlty_sql::regex(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
-    let closed = bounds.captures_iter(requires_python).any(|found| {
-        let (major, minor) = (found[1].parse::<u32>(), found[2].parse::<u32>());
-        matches!((major, minor), (Ok(major), Ok(minor)) if (major, minor) >= (3, 15))
-    });
-    closed
+    bounds
+        .captures_iter(requires_python)
+        .filter_map(|found| Some((found[1].parse().ok()?, found[2].parse().ok()?)))
+        .min()
+        .map(|bound: Version| bound.clamp((3, 10), (3, 15)))
 }

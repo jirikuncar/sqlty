@@ -41,6 +41,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 import lsp  # noqa: E402
 import synth  # noqa: E402
+import watch  # noqa: E402
 
 BASELINE = Path(__file__).parent / "baseline.json"
 SIZES = {
@@ -278,6 +279,9 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
                 key: (max if key == "rss_mb" else statistics.median)(run[name][key] for run in runs)
                 for key in metrics
             }
+        runs = [watch.measure(exe, root, editor, root / "schema.sql") for _ in range(repeats)]
+        for name in runs[0]:
+            out[name] = {"wall_s": statistics.median(run[name]["wall_s"] for run in runs)}
     finally:
         editor.unlink()
 

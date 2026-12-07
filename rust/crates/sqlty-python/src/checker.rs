@@ -19,7 +19,7 @@ use crate::header::import_edit;
 use crate::import_lines::{imported_names, Spelling};
 use crate::options::{Dialect, Options};
 use crate::rewriter::{type_modules, wrapper_imports, wraps, ImportStyle};
-use crate::rules::{Rule, RuleConfig, SQL_RULES};
+use crate::rules::{Group, Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::sql_marker::{
     after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
@@ -503,7 +503,11 @@ impl Checker<'_> {
         let (_, schema) = route(query, self.options.dialect.name(), self.options.schema);
         let has_schema = schema.is_some_and(|schema| !schema.is_empty());
         let analysis = self.analysis(query);
-        if let Some(diagnostic) = analysis.diagnostics.first() {
+        let cause = analysis
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.rule.group() != Group::Query);
+        if let Some(diagnostic) = cause {
             let hint = match diagnostic.rule {
                 Rule::UnknownFunction => "; cast its result, or declare the function in the schema",
                 Rule::UnknownType => "; declare the type in the schema",
@@ -1297,6 +1301,7 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
                     || covers_literal(a, i)
                     || literal_pair(a, i).is_some_and(|pair| pair.same_nullability)
                     || *i == "typing.Any"
+                    || names_row_class(a, i)
                     || (["list", "dict", "set", "frozenset", "tuple"].contains(&base)
                         && a.strip_prefix(base)
                             .and_then(|rest| rest.strip_prefix('['))
@@ -1306,6 +1311,16 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
         }
         _ => false,
     }
+}
+
+fn names_row_class(annotated: &str, inferred: &str) -> bool {
+    let class = annotated.strip_suffix(" | None").unwrap_or(annotated);
+    let row = inferred.strip_suffix(" | None").unwrap_or(inferred);
+    let is_class = class.chars().next().is_some_and(char::is_uppercase)
+        && class
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    is_class && row.starts_with("tuple[")
 }
 
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {

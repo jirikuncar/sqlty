@@ -8,13 +8,13 @@ use sqlparser::ast::{
 
 use crate::json::{JsonField, JsonShape, JsonValue};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, positional_args};
 use super::memo::{first_column, Reporting};
 use super::names::object_name;
+use super::sources::Scope;
 
-use super::query::Analyzer;
-use super::scope::Scope;
 use super::sql_type::array_element;
 use super::sql_type::type_base;
 use super::typed::Typed;
@@ -383,8 +383,10 @@ impl<'a> Analyzer<'a> {
                 let mut element: Option<JsonValue> = None;
                 for arg in args {
                     let value = self.json_value(arg, scope)?;
-                    element =
-                        Some(element.map_or(value.clone(), |seen| JsonValue::unify(&seen, &value)));
+                    element = Some(match element {
+                        Some(seen) => JsonValue::unify(&seen, &value),
+                        None => value,
+                    });
                 }
                 let element = element.unwrap_or_else(|| JsonValue::new(JsonShape::Never, false));
                 JsonShape::Array(Box::new(element))

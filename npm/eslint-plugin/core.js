@@ -212,7 +212,8 @@ const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/
  * the `sqlty.toml` table the file reads, in its place), `driver`, `overrides` and `target`.
  *
  * The answer has `problems`: offsets into the source, each with its `fix` edits; the row type
- * one (`rule: "row-type"`) also says whether it is `missing`. `columns`, `params` and `type`
+ * one (`rule: "row-type"`) also says whether it is `missing`, and a row type written on a
+ * statement that returns no rows is `row-type-without-rows`. `columns`, `params` and `type`
  * are what the engine read; `error` says why it could not.
  */
 export function check({ quasis, expressions, typeArguments, tag }, settings) {
@@ -247,6 +248,21 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     return { rule: found.rule, message: found.message, severity: found.severity, start: at.start, end: at.end, fix };
   });
   const result = { sql, columns: answer.columns, params: answer.params, problems };
+  if (!answer.returns_rows && typeArguments) {
+    const { severities } = engine({ op: "severities", dialect, config: request.config, settings: request.settings });
+    const severity = severities?.["row-type-without-rows"] ?? "error";
+    if (severity !== "ignore") {
+      const { start, end } = typeArguments;
+      problems.push({
+        rule: "row-type-without-rows",
+        message: "the statement returns no rows: remove the row type",
+        severity,
+        start,
+        end,
+        fix: [{ start, end, replacement: "" }],
+      });
+    }
+  }
   if (!answer.returns_rows || !answer.columns || problems.length) return result;
   const type = rowType(answer.columns, target);
   result.type = type;

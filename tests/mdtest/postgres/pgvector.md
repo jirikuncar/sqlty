@@ -27,11 +27,12 @@ SELECT embedding, draft FROM items
 -- columns: draft: str | None (VECTOR(3))
 
 -- Operators
--- `<->`, `<#>` and `<=>` give a distance; `+`, `-` and `*` work element by element.
-SELECT embedding <-> draft AS l2, embedding <=> '[1,2,3]'::vector AS cosine, embedding <#> embedding AS negative_inner, avg(embedding) AS centroid, embedding + embedding AS sum, embedding - draft AS difference, embedding * embedding AS product FROM items
+-- `<->`, `<#>`, `<=>` and `<+>` give a distance; `+`, `-` and `*` work element by element.
+SELECT embedding <-> draft AS l2, embedding <=> '[1,2,3]'::vector AS cosine, embedding <#> embedding AS negative_inner, embedding <+> draft AS l1, avg(embedding) AS centroid, embedding + embedding AS sum, embedding - draft AS difference, embedding * embedding AS product FROM items
 -- columns: l2: float | None (DOUBLE)
 -- columns: cosine: float (DOUBLE)
 -- columns: negative_inner: float (DOUBLE)
+-- columns: l1: float | None (DOUBLE)
 -- columns: centroid: str | None (VECTOR(3))
 -- columns: sum: str (VECTOR(3))
 -- columns: difference: str | None (VECTOR(3))
@@ -39,10 +40,17 @@ SELECT embedding <-> draft AS l2, embedding <=> '[1,2,3]'::vector AS cosine, emb
 -- rules: l2: postgres.vector.distance / postgres.vector.distance
 -- rules: cosine: postgres.vector.distance / postgres.vector.distance
 -- rules: negative_inner: postgres.vector.distance / postgres.vector.distance
+-- rules: l1: postgres.vector.distance / postgres.vector.distance
 -- rules: centroid: postgres.vector.average / postgres.vector.average
 -- rules: sum: postgres.vector.arithmetic / postgres.vector.arithmetic
 -- rules: difference: postgres.vector.arithmetic / postgres.vector.arithmetic
 -- rules: product: postgres.vector.arithmetic / postgres.vector.arithmetic
+
+-- Written without spaces, `<+>` is still one operator; `<+1` is `<` and a signed number.
+SELECT embedding<+>draft AS l1, id<+1 AS below, id<+-1 AS below_negative FROM items
+-- columns: l1: float | None (DOUBLE)
+-- columns: below: bool (BOOLEAN)
+-- columns: below_negative: bool (BOOLEAN)
 
 SELECT id, embedding <=> $1 AS distance, $2 <-> embedding AS l2 FROM items
 -- params: 1: str (VECTOR(3))

@@ -17,6 +17,7 @@ own referenced column, all of them against one row (one alias) of the referenced
 schema = "schema.sql"
 
 [tool.sqlty.rules]
+cross-join = "ignore"
 stale-type = "ignore"
 narrow-type = "ignore"
 ```
@@ -336,11 +337,13 @@ v4 = SQL[tuple[int]]("--sql\nWITH x AS (SELECT customer_id FROM orders) SELECT 1
 v5 = SQL[tuple[int]]("--sql\nSELECT 1 FROM (SELECT customer_id FROM orders) o JOIN products p ON p.id = o.customer_id")
 v6 = SQL[tuple[int]]("--sql\nSELECT s.id FROM shipments s WHERE s.from_region = 'eu'")
 v7 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id IN (SELECT id FROM products UNION SELECT id FROM customers)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
 v8 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id IN (SELECT * FROM products)")
 
 # Neither are row values of different lengths, which the database rejects.
 v9 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s, warehouses w WHERE (s.region, s.code) = (w.region)")
 v10 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s, warehouses w WHERE (s.region, s.code) = (w.region, w.code, 1)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 1 column where 2 are expected"
 v11 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s WHERE (s.region, s.code) IN (SELECT region FROM warehouses)")
 ```
 

@@ -6,7 +6,7 @@ use regex::Regex;
 
 pub const CURSOR: &str = "<CURSOR>";
 
-const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|error";
+const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|fixed|error";
 const PY_KINDS: &str =
     "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows";
 
@@ -443,7 +443,7 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
 /// Every Markdown file the suite reads: `mdtest_paths` of `pyproject.toml`.
 pub fn files(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for entry in ["tests/mdtest", "docs", "README.md", "skills"] {
+    for entry in ["tests/mdtest", "docs", "python/README.md", "skills"] {
         walk(&root.join(entry), &mut found);
     }
     found.sort();

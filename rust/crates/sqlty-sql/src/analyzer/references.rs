@@ -1,12 +1,16 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{AccessExpr, Expr, FunctionArg, FunctionArguments, Query, Visit, Visitor};
+use rustc_hash::FxHashSet;
+use sqlparser::ast::{
+    AccessExpr, Assignment, AssignmentTarget, Expr, FunctionArg, FunctionArguments, Query, Visit,
+    Visitor,
+};
 
+use super::context::Analyzer;
 use super::inference::function_rules;
 use super::memo::Reporting;
 use super::names::table_key;
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use crate::diagnostics::Rule;
 
 impl Analyzer<'_> {
@@ -21,7 +25,32 @@ impl Analyzer<'_> {
             .retain_since(mark, |rule| rule != Rule::DeprecatedColumn);
     }
 
+    pub(super) fn check_assigned(&self, assignment: &Assignment, scope: &Scope) {
+        let (AssignmentTarget::Tuple(columns), Expr::Subquery(query)) =
+            (&assignment.target, &assignment.value)
+        else {
+            return self.check_references(&assignment.value, scope);
+        };
+        self.check_row_subquery(query, columns.len(), scope);
+        self.check_references_in(
+            &assignment.value,
+            scope,
+            &[],
+            FxHashSet::from_iter([std::ptr::from_ref(query.as_ref())]),
+        );
+    }
+
     pub(super) fn check_references_besides(&self, expr: &Expr, scope: &Scope, aliases: &[&str]) {
+        self.check_references_in(expr, scope, aliases, FxHashSet::default());
+    }
+
+    fn check_references_in(
+        &self,
+        expr: &Expr,
+        scope: &Scope,
+        aliases: &[&str],
+        rows: FxHashSet<*const Query>,
+    ) {
         if !self.diag.enabled() {
             return;
         }
@@ -31,6 +60,7 @@ impl Analyzer<'_> {
             aliases,
             depth: 0,
             not_columns: Vec::new(),
+            rows,
         };
         let mark = self.diag.mark();
         let _ = expr.visit(&mut visitor);
@@ -49,6 +79,8 @@ impl Analyzer<'_> {
                     | Rule::PositionOutOfRange
                     | Rule::ColumnAliasCount
                     | Rule::RejectedQuery
+                    | Rule::NullableNotIn
+                    | Rule::CrossJoin
             )
         });
     }
@@ -60,6 +92,7 @@ struct References<'a, 's> {
     aliases: &'a [&'a str],
     depth: usize,
     not_columns: Vec<*const Expr>,
+    rows: FxHashSet<*const Query>,
 }
 
 impl Visitor for References<'_, '_> {
@@ -140,6 +173,9 @@ impl Visitor for References<'_, '_> {
         if self.depth == 0 {
             self.analyzer.name_compared_members(expr, self.scope);
             self.analyzer.check_operator(expr, self.scope);
+            self.analyzer.check_not_in(expr, self.scope);
+            self.analyzer
+                .check_subquery_width(expr, self.scope, &mut self.rows);
         }
         ControlFlow::Continue(())
     }

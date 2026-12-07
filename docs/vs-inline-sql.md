@@ -56,7 +56,6 @@ They can be installed side by side: Inline SQL for the other languages, SQLTy fo
 
 ## What SQLTy is missing
 
-- `--sql` highlighting in TypeScript, JavaScript, Rust and Go ([#1472](https://github.com/jirikuncar/sqlty/issues/1472)).
 - Highlighting strings without a marker.
 
 ## Common questions

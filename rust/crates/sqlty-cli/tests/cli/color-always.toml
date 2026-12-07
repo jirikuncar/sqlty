@@ -1,0 +1,3 @@
+bin.name = "sqlty"
+args = ["check", "--color", "always", "app/queries.py"]
+status.code = 1

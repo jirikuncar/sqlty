@@ -29,8 +29,9 @@ connection, when the file binds the receiver to `psycopg.connect(...)`,
 `sqlite3.connect(...)`, `aiosqlite.connect(...)`, `asyncpg.connect(...)`,
 `rustmy.connect(...)`, `rustmy.aio.connect(...)`, `rustmy.Pool(...)`,
 `rustmy.aio.create_pool(...)`, `<connection>.cursor()`, `<pool>.acquire()` or a
-driver class annotation, and the `execute` and
-`scalar` helpers of `sqlty.drivers.psycopg`. The query is a literal,
+driver class annotation, the `execute` and
+`scalar` helpers of `sqlty.drivers.psycopg`, a Django cursor and `Model.objects.raw`, and
+SQLAlchemy's `execute(text(query), {...})` with a dict literal. The query is a literal,
 `SQL[T]("...")` of one, or a name assigned once to one. A single value passed
 as a driver call's parameters, `execute(query, user_id)`, is reported too: the
 driver raises `TypeError` and wants a sequence, `(user_id,)`. sqlite3 (and so
@@ -50,7 +51,9 @@ from a checked module, a call of a known class (`date(...)`, `UUID(...)`). An ar
 text the server reads as the parameter's type, so on PostgreSQL a `str` literal, or a name
 bound once to one, is checked as the server reads it: text an integer, `numeric`, `real`,
 `double precision`, `boolean`, `uuid`, date, time or `interval` parameter rejects, such as
-`"abc"` for an integer, and a value outside an enum or `CHECK (col IN (...))`. Date, time
+`"abc"` for an integer, and a value outside an enum or `CHECK (col IN (...))`. A member of
+a `str` enum the module defines is checked as its value, and a name annotated with the
+class as each of its members' values. Date, time
 and interval text is reported only when it holds no value at all (`"not a date"`) or is an
 ISO date or time out of range (`"2026-02-30"`). Any other `str` is accepted, as are those
 of MySQL and SQLite. `int`, `float` and `Decimal` are

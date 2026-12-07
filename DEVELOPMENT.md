@@ -56,7 +56,7 @@ only when they or `skills/` change.
 | Layer | Location | What it tests |
 |-------|----------|---------------|
 | **Unit** | `tests/test_*.py` | Invariants over the mdtest corpus, bindings, fuzzing, docs |
-| **mdtest** | `tests/mdtest/`, `docs/`, `README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](.claude/rules/mdtest.md)), run by each crate's `tests/mdtest.rs` |
+| **mdtest** | `tests/mdtest/`, `docs/`, `python/README.md`, `skills/` | Type inference, rewrite, strip, lint ([format](.claude/rules/mdtest.md)), run by each crate's `tests/mdtest.rs` |
 | **E2E** | `tests/e2e/` | CLI in a subprocess, with `inline-snapshot` |
 | **Rust** | `rust/crates/*/` | Engine, CLI (`trycmd`), language server |
 
@@ -133,7 +133,7 @@ built extension (free-threaded Python, the database tests, the benchmarks and th
 package) are packages of their own, each owning the files it reads: a change to
 `tests/test_cli.py` runs none of them. So is `docs`, the Markdown of the guides: a
 change to it alone runs the tests that read them and the Markdown tests of `docs/` and
-`README.md`, not the Python matrix.
+`python/README.md`, not the Python matrix.
 The Docs, VS Code extension and Compatibility workflows have no `paths:` filter: their
 first job runs the same script and gates the rest on its `site`, `vscode` or `compat`
 output, so one list says what each reads.
@@ -146,9 +146,10 @@ every dependent crate and every other job. A push to `main`, tested in the queue
 only builds what the light lane builds, so its caches stay warm; the nightly run warms the
 others.
 Jobs that share their setup share a job: one `Rust` job runs the gate of each affected
-crate in a row on one target dir, with the doctests building beside it; the PostgreSQL
-and MySQL comparisons share a job and run at once; the performance budget and CodSpeed
-share a release build.
+crate in a row on one target dir, with the doctests building beside it (`cargo package`
+gets a job of its own, as it rebuilds the dependencies for each crate); the PostgreSQL and
+MySQL comparisons share a job and run at once; the performance budget and CodSpeed share a
+release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
@@ -162,7 +163,7 @@ A release publishes the wheels and binaries `main` built from the same inputs (t
 
 `sqlty-rules`, `sqlty-sql`, `sqlty-config` and `sqlty-cli` are publishable to crates.io,
 with `sqlty-python`, `sqlty-format`, `sqlty-project` and `sqlty-lsp`, which `sqlty-cli` needs
-and which describe themselves as internal with no stability promise. The `Rust` job runs
+and which describe themselves as internal with no stability promise. The `Rust packages` job runs
 `cargo package` on them, which builds each from its packaged files alone.
 `sqlty-rules/pages` links to `docs/reference/rules` and `sqlty-cli/skills` to `skills`, so
 the packages ship the rule pages and the Agent Skills; a checkout without symlinks, as on

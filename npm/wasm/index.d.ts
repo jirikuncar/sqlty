@@ -51,6 +51,8 @@ export type QueryRequest = Omit<Source, "source"> & {
   typescript?: { driver?: "pg" | "postgres" | "mysql2" | "better-sqlite3"; types?: Record<string, string> };
   /** Per placeholder, what a host may send for it: the text the server reads, or `null`. */
   values?: ({ text: string } | { null: true })[][];
+  /** The language whose types `unknown-type` names: `typescript` when `typescript` is set, else `python`. */
+  language?: "python" | "typescript" | "go";
 };
 /** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
@@ -159,13 +161,14 @@ export type JsonShape =
   | { object: { name: string; value: JsonValue; optional: boolean }[] };
 export type JsonValue = { shape: JsonShape; nullable: boolean };
 
-/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`. */
+/** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`; `dialect` is the canonical name of the dialect the query is read in. */
 export type QueryAnswer = {
   returns_rows: boolean;
   columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
   /** A `param-type-mismatch` names the placeholder of the value as `param`. */
   diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
+  dialect: string;
 };
 
 export type { CompletionList, Hover, SignatureHelp, Location, SemanticTokens, SemanticTokensLegend, LspDiagnostic, CodeAction } from "./lsp.js";

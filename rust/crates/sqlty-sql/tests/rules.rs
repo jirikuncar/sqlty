@@ -9,6 +9,8 @@ fn sql_rules_list_every_name() {
         names,
         [
             "missing-where",
+            "nullable-not-in",
+            "cross-join",
             "unknown-table",
             "unknown-column",
             "deprecated-column",
@@ -36,6 +38,9 @@ fn sql_rules_list_every_name() {
             "foreign-key-mismatch",
             "tenant-scope",
             "rejected-query",
+            "server-access",
+            "set-role",
+            "weak-credential-hash",
         ]
     );
 }

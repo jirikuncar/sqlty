@@ -23,15 +23,15 @@ take the type of the other results. `SELECT *` with no `FROM` selects no columns
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "CASE types TEXT and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types TEXT and INT"
 a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END FROM t")
-# error: [rejected-query] "CASE types BOOLEAN and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types BOOLEAN and INT"
 b = SQL("--sql\nSELECT CASE WHEN b THEN true ELSE 1 END FROM t")
-# error: [rejected-query] "CASE types INTERVAL and TIME cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types INTERVAL and TIME"
 c = SQL("--sql\nSELECT CASE WHEN b THEN iv ELSE tm END FROM t")
-# error: [rejected-query] "argument types INT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types INT and DATE"
 d = SQL("--sql\nSELECT coalesce(i, d) FROM t")
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"
 e = SQL("--sql\nSELECT *")
 
 # The types promote.
@@ -55,15 +55,15 @@ CREATE TABLE d (j JSONB, js JSON, u UUID, tx TEXT, i INT, b BOOLEAN NOT NULL);
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "argument types JSONB and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types JSONB and TEXT"
 v1 = SQL("--sql\nSELECT coalesce(j, tx) FROM d")
-# error: [rejected-query] "argument types UUID and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types UUID and TEXT"
 v2 = SQL("--sql\nSELECT coalesce(u, tx) FROM d")
-# error: [rejected-query] "CASE types JSONB and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types JSONB and TEXT"
 v3 = SQL("--sql\nSELECT CASE WHEN b THEN j ELSE tx END FROM d")
-# error: [rejected-query] "argument types UUID and JSONB cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types UUID and JSONB"
 v4 = SQL("--sql\nSELECT coalesce(u, j) FROM d")
-# error: [rejected-query] "argument types JSON and INT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types JSON and INT"
 v5 = SQL("--sql\nSELECT coalesce(js, i) FROM d")
 
 v6 = SQL("--sql\nSELECT coalesce(j, js), coalesce(u, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'), coalesce(j, '{}'), coalesce(u, $1) FROM d")
@@ -92,32 +92,118 @@ CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, born DATE, active BO
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "operator does not exist: INT = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
 a = SQL("--sql\nSELECT id FROM users WHERE id = name")
-# error: [rejected-query] "operator does not exist: DATE > INT"
+# error: [rejected-query] "PostgreSQL has no operator DATE > INT"
 b = SQL("--sql\nSELECT id FROM users WHERE born > 5")
-# error: [rejected-query] "operator does not exist: BOOLEAN = INT"
+# error: [rejected-query] "PostgreSQL has no operator BOOLEAN = INT"
 c = SQL("--sql\nSELECT id FROM users WHERE active = 1")
-# error: [rejected-query] "operator does not exist: TEXT = INT"
+# error: [rejected-query] "PostgreSQL has no operator TEXT = INT"
 d = SQL("--sql\nSELECT id FROM users WHERE name = 5")
-# error: [rejected-query] "operator does not exist: ARRAY<TEXT> = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator ARRAY<TEXT> = TEXT"
 e = SQL("--sql\nSELECT id FROM users WHERE tags = name")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
+# error: [rejected-query] "`'b'` is not valid input for PostgreSQL `integer`"
 f = SQL("--sql\nSELECT id FROM users WHERE id IN ('a', 'b')")
-# error: [rejected-query] "operator does not exist: INT + TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT + TEXT"
 g = SQL("--sql\nSELECT id + name AS x FROM users")
-# error: [rejected-query] "operator does not exist: INT <= TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT <= TEXT"
 h = SQL("--sql\nSELECT id FROM users WHERE id BETWEEN 1 AND name")
-# error: [rejected-query] "operator does not exist: INT = TEXT"
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
 i = SQL("--sql\nSELECT u1.id FROM users u1 JOIN users u2 ON u1.id = u2.name")
-# error: [rejected-query] "`'abc'` is not valid input for type UUID"
-# error: [rejected-query] "`'maybe'` is not valid input for type BOOLEAN"
-# error: [rejected-query] "`'x'` is not valid input for type DECIMAL"
+# error: [rejected-query] "`'abc'` is not valid input for PostgreSQL `uuid`"
+# error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `numeric`"
 j = SQL("--sql\nSELECT id FROM users WHERE u = 'abc' OR active = 'maybe' OR n = 'x'")
-# error: [rejected-query] "operator does not exist: DATE < INTERVAL"
-# error: [rejected-query] "operator does not exist: DATE = TIME"
+# error: [rejected-query] "PostgreSQL has no operator DATE < INTERVAL"
+# error: [rejected-query] "PostgreSQL has no operator DATE = TIME"
 l = SQL("--sql\nSELECT id FROM users WHERE born = tm OR born < iv")
-# error: [rejected-query] "operator does not exist: TEXT - TEXT"
+# error: [rejected-query] "PostgreSQL has no operator TEXT - TEXT"
 k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE name - name = 'a'")
+```
+
+`LIKE` and `ILIKE` take strings on both sides, even an untyped string literal on the left;
+`= ANY(array)` and `= ALL(array)` compare with the array's element type; `LIMIT`, `OFFSET` and
+`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input. A column there
+is rejected for naming a variable, which sqlty does not judge:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL has no operator TEXT LIKE INT"
+a = SQL("--sql\nSELECT id FROM users WHERE name LIKE 5 OR name NOT LIKE 5")
+# error: [rejected-query] "PostgreSQL has no operator INT LIKE TEXT"
+b = SQL("--sql\nSELECT id FROM users WHERE id LIKE 'a%'")
+# error: [rejected-query] "PostgreSQL has no operator DATE ILIKE TEXT"
+c = SQL("--sql\nSELECT id FROM users WHERE born ILIKE name")
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
+d = SQL("--sql\nSELECT id FROM users WHERE id = ANY(ARRAY['a']) OR id = ALL(tags)")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `bigint`"
+e = SQL("--sql\nSELECT id FROM users LIMIT 'a' OFFSET 'a'")
+# error: [rejected-query] "PostgreSQL takes a bigint for LIMIT, not TEXT"
+f = SQL("--sql\nSELECT id FROM users LIMIT (SELECT name FROM users LIMIT 1)")
+# error: [rejected-query] "PostgreSQL takes a bigint for OFFSET, not DATE"
+g = SQL("--sql\nSELECT id FROM users OFFSET (SELECT born FROM users LIMIT 1)")
+h = SQL("--sql\nSELECT id FROM users WHERE name LIKE 'a%' AND 'a' ILIKE name AND name LIKE %s")
+i = SQL("--sql\nSELECT id FROM users WHERE name = ANY('{a,b}') AND id = ANY(ARRAY[1, 2]) AND n = ANY(ARRAY[1.5])")
+j = SQL("--sql\nSELECT id FROM users LIMIT '5' OFFSET 1.5")
+k = SQL("--sql\nSELECT id FROM users WHERE name LIKE ANY(ARRAY['a', 'b'])")
+# error:
+```
+
+Dates, times and intervals are checked against PostgreSQL's input syntax, its special values
+such as `'infinity'` and `'today'` accepted, and so are both bounds of `BETWEEN` and the values
+written by `INSERT ... VALUES` and `UPDATE ... SET`:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "`'2026-13-45'` is not valid input for PostgreSQL `date`"
+# error: [rejected-query] "`'yesterday-ish'` is not valid input for PostgreSQL `date`"
+a = SQL("--sql\nSELECT id FROM users WHERE born = '2026-13-45' OR born = 'yesterday-ish'")
+# error: [rejected-query] "`'25:00'` is not valid input for PostgreSQL `time`"
+# error: [rejected-query] "`'forever'` is not valid input for PostgreSQL `interval`"
+b = SQL("--sql\nSELECT id FROM users WHERE tm < '25:00' OR iv > 'forever'")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
+c = SQL("--sql\nSELECT id FROM users WHERE born BETWEEN '2020-01-01' AND 'x'")
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
+# error: [rejected-query] "`'maybe'` is not valid input for PostgreSQL `boolean`"
+d = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('a', 'x', 'maybe'), (1, 'y', true)")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `date`"
+e = SQL("--sql\nUPDATE users SET born = 'x' WHERE id = 1")
+```
+
+A time or a lone number is not a date: PostgreSQL needs a year, a month and a day.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "`'12:30'` is not valid input for PostgreSQL `date`"
+# error: [rejected-query] "`'1.5'` is not valid input for PostgreSQL `date`"
+a = SQL("--sql\nSELECT id FROM users WHERE born = '12:30' OR born = '1.5'")
+# error: [rejected-query] "`'12:30'` is not valid input for PostgreSQL `date`"
+b = SQL("--sql\nSELECT id FROM users WHERE born IN ('12:30')")
+# error: [rejected-query] "`'12'` is not valid input for PostgreSQL `date`"
+c = SQL("--sql\nINSERT INTO users (id, name, active, born) VALUES (1, 'x', true, '12')")
+# error: [rejected-query] "`'2026'` is not valid input for PostgreSQL `date`"
+d = SQL("--sql\nUPDATE users SET born = '2026' WHERE id = 1")
+```
+
+Special values and valid text are accepted, and so is arithmetic with a date, time or
+interval, where a string literal can be an interval. An `IN` list that mixes strings with
+numbers takes their common type, and so does a multi-row `VALUES` with `ORDER BY`, `LIMIT` or
+`WITH`, so their strings are not checked against the column:
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT id FROM users WHERE born IN ('infinity', '-infinity', 'epoch', 'today utc', '2024-02-29')")
+b = SQL("--sql\nSELECT id FROM users WHERE tm = 'allballs' AND iv = '1 day' AND id IN ('1', 1.5)")
+c = SQL("--sql\nINSERT INTO users (id, name, active) VALUES ('1.5', 'x', 'yes'), (1.5, 'y', 'no') LIMIT 2")
+d = SQL("--sql\nUPDATE users SET born = 'today', id = '2' WHERE id = 1")
+e = SQL("--sql\nSELECT id FROM users WHERE born - '2020-01-01' > 0 AND tm + '.' > tm AND iv + '2 hours' > iv")
+f = SQL("--sql\nSELECT id FROM users WHERE born IN ('20261204', '2026-12-04 10:00', 'J2451187', '1999.008')")
+# error:
 ```
 
 Numbers promote, dates and timestamps compare, `time` casts to `interval`, a date plus an
@@ -135,6 +221,143 @@ e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') A
 # error:
 ```
 
+## Columns set twice and `DISTINCT ON` against `ORDER BY`
+
+PostgreSQL rejects a column named twice in an `INSERT` column list, `column "i" specified more
+than once`, or set twice by `UPDATE` or `ON CONFLICT DO UPDATE`, `multiple assignments to same
+column "i"`. A field of a composite column is not the column, so `p.a` and `q.a` are two
+targets.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects column `i` set more than once | related[32:33]: `i` is first set here"
+a = SQL("--sql\nINSERT INTO t (i, i, b, i) VALUES (1, 2, true, 3)")
+# error: [rejected-query] "PostgreSQL rejects column `i` set more than once"
+b = SQL("--sql\nUPDATE t SET i = i, i = 2 WHERE i = 1")
+# error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
+c = SQL("--sql\nUPDATE t SET (tx, i) = ('a', 1), tx = 'b' WHERE i = 1")
+# error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
+d = SQL("--sql\nINSERT INTO t (i, b) VALUES (1, true) ON CONFLICT (i) DO UPDATE SET tx = 'a', tx = 'b'")
+```
+
+`SELECT DISTINCT ON (...)` with an `ORDER BY` must start the `ORDER BY` with the `DISTINCT ON`
+expressions, in any order: `SELECT DISTINCT ON expressions must match initial ORDER BY
+expressions`. A key is matched by the output column or alias it names, or by its position;
+an expression other than a column is not compared, so a query with one is not judged:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"
+a = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t ORDER BY i")
+# error: [rejected-query] "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"
+b = SQL("--sql\nSELECT DISTINCT ON (tx, i) i FROM t ORDER BY i, d, tx")
+# error: [rejected-query] "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"
+c = SQL("--sql\nSELECT DISTINCT ON (2) i, tx FROM t ORDER BY i")
+c2 = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t ORDER BY tx DESC, i")
+c3 = SQL("--sql\nSELECT DISTINCT ON (tx, i) i FROM t ORDER BY i")
+c4 = SQL("--sql\nSELECT DISTINCT ON (x) i AS x FROM t AS u ORDER BY u.i, 1")
+c5 = SQL("--sql\nSELECT DISTINCT ON (lower(tx)) i FROM t ORDER BY lower(tx), i")
+c6 = SQL("--sql\nSELECT DISTINCT ON (tx) i FROM t")
+c7 = SQL("--sql\nSELECT DISTINCT ON (t.d) *, i FROM t ORDER BY 2")
+# error:
+```
+
+## Aggregate and window functions where SQL forbids them
+
+PostgreSQL computes aggregates after `WHERE`, `JOIN ... ON` and `GROUP BY`, and window functions
+after `HAVING`, so it rejects them there: `aggregate functions are not allowed in WHERE`. An
+aggregate takes neither in its arguments or `FILTER`, and `row_number`, `rank`, `lag` and the
+other window functions need `OVER`. A subquery is its own query, and an aggregate of outer
+columns only belongs to the outer query, so neither is judged. `rank(1) WITHIN GROUP (...)` is
+an aggregate.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+a = SQL("--sql\nSELECT i FROM t WHERE count(*) > 1")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in JOIN conditions"
+b = SQL("--sql\nSELECT t.i FROM t JOIN t AS u ON u.i = t.i AND max(u.i) = 1")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in GROUP BY"
+c = SQL("--sql\nSELECT count(*) FROM t GROUP BY tx || max(i)")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in aggregate arguments"
+d = SQL("--sql\nSELECT max(coalesce(count(*), 0)) FROM t")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in FILTER"
+e = SQL("--sql\nSELECT sum(i) FILTER (WHERE count(*) > 1) FROM t")
+# error: [rejected-query] "PostgreSQL rejects window function `row_number` without OVER"
+f = SQL("--sql\nSELECT row_number() FROM t")
+# error: [rejected-query] "PostgreSQL rejects window functions in WHERE"
+g = SQL("--sql\nSELECT i FROM t WHERE lag(i) OVER () > 1")
+# error: [rejected-query] "PostgreSQL rejects window functions in HAVING"
+h = SQL("--sql\nSELECT tx FROM t GROUP BY tx HAVING count(*) OVER () > 1")
+# error: [rejected-query] "PostgreSQL rejects window functions in aggregate arguments"
+k = SQL("--sql\nSELECT sum(rank() OVER (ORDER BY i)) FROM t")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in GROUP BY"
+l = SQL("--sql\nSELECT count(*) AS c FROM t GROUP BY c")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+m = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t WHERE count(t.i + o.i) > 1)")
+
+n1 = SQL("--sql\nSELECT tx, count(*), sum(count(*)) OVER (), rank() OVER (ORDER BY max(i)) FROM t GROUP BY tx HAVING count(*) > 1")
+n2 = SQL("--sql\nSELECT tx FROM t GROUP BY tx HAVING EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(t.i))")
+n3 = SQL("--sql\nSELECT rank(1) WITHIN GROUP (ORDER BY i), greatest(i, 1) FROM t WHERE greatest(i, 1) > 0 GROUP BY i")
+n4 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT max(i) FROM t) ORDER BY row_number() OVER ()")
+# error:
+```
+
+## Windows no `WINDOW` clause defines
+
+`OVER w` and `OVER (w ...)` name a window of the query's own `WINDOW` clause: `window "w" does
+not exist`. A subquery is its own query, so it does not see the outer `WINDOW`. PostgreSQL also
+resolves the windows and columns a `WINDOW` definition names, even when no call uses it.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+a = SQL("--sql\nSELECT sum(i) OVER w FROM t")
+# error: [rejected-query] "PostgreSQL rejects window `v`, which no WINDOW clause defines"
+b = SQL("--sql\nSELECT sum(i) OVER (v ORDER BY i) FROM t WINDOW w AS (PARTITION BY tx)")
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+c = SQL("--sql\nSELECT i FROM t WINDOW v AS (w ORDER BY i)")
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+d = SQL("--sql\nSELECT i FROM t ORDER BY sum(i) OVER w")
+# error: [rejected-query] "PostgreSQL rejects window `w`, which no WINDOW clause defines"
+e = SQL("--sql\nSELECT (SELECT sum(i) OVER w FROM t LIMIT 1) FROM t WINDOW w AS (ORDER BY i)")
+# error: [unknown-column] "column `nope` does not exist in `t`"
+f = SQL("--sql\nSELECT i FROM t WINDOW w AS (PARTITION BY nope)")
+
+g = SQL("--sql\nSELECT sum(i) OVER W, sum(i) OVER (w ORDER BY i) FROM t WINDOW w AS (PARTITION BY tx), v AS (w ORDER BY d)")
+# error:
+```
+
+## Subqueries with the wrong number of columns
+
+A scalar subquery returns one column; `IN`, `= ANY` and `= ALL` over a subquery, and a row
+compared with one, take as many columns as their left side:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
+a = SQL("--sql\nSELECT (SELECT i, tx FROM t LIMIT 1) AS a")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
+b = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT i, tx FROM t)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 8 columns where 1 is expected"
+c = SQL("--sql\nSELECT i FROM t WHERE i = ANY (SELECT * FROM t)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 1 column where 2 are expected"
+d = SQL("--sql\nSELECT i FROM t WHERE (i, tx) = (SELECT i FROM t LIMIT 1)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 3 columns where 2 are expected"
+e = SQL("--sql\nSELECT i FROM t WHERE (i, tx) NOT IN (SELECT i, tx, b FROM t)")
+# error: [rejected-query] "PostgreSQL rejects a subquery of 1 column where 2 are expected"
+h = SQL("--sql\nUPDATE t SET (i, tx) = (SELECT i FROM t LIMIT 1) WHERE i = 1")
+f = SQL("--sql\nSELECT i FROM t WHERE (i, tx) IN (SELECT i, tx FROM t) AND EXISTS (SELECT i, tx FROM t)")
+j = SQL("--sql\nSELECT i FROM t WHERE ROW(i, tx) = (SELECT i, tx FROM t LIMIT 1)")
+k = SQL("--sql\nUPDATE t SET (i, tx) = (SELECT i, tx FROM t LIMIT 1) WHERE i = 1")
+g = SQL("--sql\nSELECT i FROM t WHERE i = ALL (SELECT i FROM t UNION SELECT i FROM t)")
+```
+
 ## Numbered parameters that skip a number
 
 PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
@@ -143,9 +366,9 @@ PostgreSQL cannot type a `$n` the query does not use, so a gap below the highest
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "PostgreSQL rejects a query that skips parameter $2"
 a = SQL("--sql\nSELECT i FROM t WHERE tx = $1 AND i > $3")
-# error: [rejected-query] "query skips parameters $1, $3-$5"
+# error: [rejected-query] "PostgreSQL rejects a query that skips parameters $1, $3-$5"
 b = SQL("--sql\nSELECT $2::int, $6::int, $2::int")
 c = SQL("--sql\nSELECT $2::int, $1::int")
 ```
@@ -178,12 +401,40 @@ dialect = "sqlite"
 from sqlty import SQL
 
 a = SQL("--sql\nSELECT CASE WHEN b THEN tx ELSE i END, i = tx, i + 'a' FROM t WHERE i = 'a'")
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "SQLite rejects `SELECT *` with no FROM: it selects no columns"
 b = SQL("--sql\nSELECT *")
 # error: [rejected-query] "hex literal too big: 0x1FFFFFFFFFFFFFFFF"
 c = SQL("--sql\nSELECT 0x1FFFFFFFFFFFFFFFF")
 d = SQL[tuple[int, bytes]]("--sql\nSELECT 0xFFFFFFFFFFFFFFFF, X'AB'")
 e = SQL("--sql\nSELECT ?1, ?3")
+l = SQL("--sql\nSELECT i FROM t WHERE i LIKE 5 LIMIT 'a'")
+f = SQL("--sql\nINSERT INTO t (i, i, b) VALUES (1, 2, true)")
+g = SQL("--sql\nUPDATE t SET i = 1, i = 2 WHERE i = 1")
+# error: [rejected-query] "SQLite rejects a subquery of 2 columns where 1 is expected"
+s1 = SQL("--sql\nSELECT i FROM t WHERE i IN (SELECT i, tx FROM t)")
+# error: [rejected-query] "SQLite rejects a subquery of 1 column where 2 are expected"
+s2 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i FROM t LIMIT 1) = (i, tx)")
+s3 = SQL("--sql\nSELECT i FROM t WHERE (SELECT i, tx FROM t LIMIT 1) IN (SELECT i, tx FROM t) AND (i, tx) IS (SELECT i, tx FROM t)")
+```
+
+SQLite rejects an aggregate or window function where PostgreSQL does: `misuse of aggregate
+function count()`. Its `max(a, b)` is a scalar function.
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
+m1 = SQL("--sql\nSELECT i FROM t WHERE count(*) > 1")
+# error: [rejected-query] "SQLite rejects window function `ntile` without OVER"
+m2 = SQL("--sql\nSELECT ntile(2) FROM t")
+# error: [rejected-query] "SQLite rejects window functions in GROUP BY"
+m3 = SQL("--sql\nSELECT count(*) FROM t GROUP BY row_number() OVER ()")
+# error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
+m4 = SQL("--sql\nSELECT i FROM t WHERE json_group_array(i) IS NOT NULL")
+m5 = SQL("--sql\nSELECT max(i, 1), max(i), i AS tx FROM t WHERE max(i, 1) > 0 GROUP BY tx")
+# error: [rejected-query] "SQLite rejects window `w`, which no WINDOW clause defines"
+m6 = SQL("--sql\nSELECT sum(i) OVER w FROM t")
+m7 = SQL("--sql\nSELECT i FROM t WINDOW v AS (w ORDER BY nope)")
 ```
 
 ## MySQL
@@ -196,9 +447,13 @@ dialect = "mysql"
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "MySQL rejects `SELECT *` with no FROM: it selects no columns"
 a = SQL("-- sql\nSELECT *")
-b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a'")
+b = SQL("-- sql\nSELECT 1 = 'a', 1 + 'a', i LIKE 5 FROM t LIMIT 'a'")
+# error: [rejected-query] "MySQL rejects a subquery of 2 columns where 1 is expected"
+c = SQL("-- sql\nSELECT (SELECT i, tx FROM t LIMIT 1) AS a")
+# error: [rejected-query] "MySQL rejects a subquery of 1 column where 2 are expected"
+d = SQL("-- sql\nSELECT i FROM t WHERE (i, tx) IN (SELECT i FROM t)")
 ```
 
 ## DuckDB
@@ -211,11 +466,11 @@ dialect = "duckdb"
 ```python
 from sqlty import SQL
 
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "DuckDB rejects `SELECT *` with no FROM: it selects no columns"
 a = SQL("--sql\nSELECT *")
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "DuckDB rejects a query that skips parameter $2"
 b = SQL("--sql\nSELECT $1::int, $3::int")
-# error: [rejected-query] "query skips parameter $2"
+# error: [rejected-query] "DuckDB rejects a query that skips parameter $2"
 c = SQL("--sql\nSELECT ?1::int, ?3::int")
 ```
 

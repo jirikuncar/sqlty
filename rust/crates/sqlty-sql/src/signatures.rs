@@ -79,6 +79,10 @@ impl Signature {
         self.label.get(start..end)
     }
 
+    pub(crate) fn page(&self) -> &'static str {
+        self.page
+    }
+
     /// The page of the vendor documentation that describes the function.
     pub fn url(&self) -> String {
         format!("{}{}", self.docs, self.page)

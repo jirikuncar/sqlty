@@ -83,6 +83,10 @@ export const user = (id: number) =>
   sql<{ id: number; name: string; email: string | null }[]>`SELECT id, name, email FROM users WHERE id = ${id}`;
 ```
 
+A row type on a statement that returns no rows, such as an `INSERT`, `UPDATE` or `DELETE`
+without `RETURNING`, is [`row-type-without-rows`](../reference/rules/row-type-without-rows.md),
+and `eslint --fix` removes it.
+
 Each interpolation is a parameter (`$1`, `$2`, ...). JavaScript has no type
 arguments, so a `.js` file gets the SQL problems only.
 

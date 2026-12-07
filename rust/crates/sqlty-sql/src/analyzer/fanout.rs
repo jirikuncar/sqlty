@@ -10,11 +10,11 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
-use super::functions::function_name;
-use super::grouping::{has_aggregate, is_aggregate_call};
+use super::context::Analyzer;
+use super::functions::{function_name, is_aggregate_call};
+use super::grouping::has_aggregate;
 use super::names::table_key;
-use super::query::Analyzer;
-use super::scope::{join_constraint, Scope};
+use super::sources::{join_constraint, Scope};
 use crate::catalog::fold;
 use crate::column::Column;
 use crate::diagnostics::Rule;
@@ -145,7 +145,7 @@ impl Analyzer<'_> {
         }
     }
 
-    fn keys_of(&self, table: Option<&str>) -> Option<Vec<Vec<String>>> {
+    pub(super) fn keys_of(&self, table: Option<&str>) -> Option<Vec<Vec<String>>> {
         let table = table?;
         if self.virtual_columns(table).is_some() {
             return self.virtuals.key(table).map(|key| vec![key.to_vec()]);
@@ -158,7 +158,7 @@ impl Analyzer<'_> {
         )
     }
 
-    fn column_of(&self, expr: &Expr, scope: &Scope) -> Option<(usize, String)> {
+    pub(super) fn column_of(&self, expr: &Expr, scope: &Scope) -> Option<(usize, String)> {
         let expr = strip(expr);
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             return None;
@@ -190,7 +190,8 @@ impl Analyzer<'_> {
     }
 
     fn using_pairs(&self, using: &[Ident], right: &TableFactor, scope: &Scope, graph: &mut Graph) {
-        let Some(right) = super::scope::relation_name(right).and_then(|name| scope.position(&name))
+        let Some(right) =
+            super::sources::relation_name(right).and_then(|name| scope.position(&name))
         else {
             return;
         };
@@ -537,7 +538,7 @@ pub(super) fn join_conditions<'a>(
     }
 }
 
-fn pins(expr: &Expr, reference: &str) -> bool {
+pub(super) fn pins(expr: &Expr, reference: &str) -> bool {
     struct Find<'a> {
         reference: &'a str,
         depth: usize,

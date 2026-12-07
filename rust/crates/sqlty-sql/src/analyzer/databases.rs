@@ -1,24 +1,13 @@
-use std::sync::{Arc, LazyLock};
+use std::fmt::Write as _;
+use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::suggest::closest;
-use super::{Schema, SchemaData};
+use super::SchemaData;
 
 /// The name of the top-level database, which a marker may name like any other.
 pub const DEFAULT: &str = "default";
-
-/// The databases of a project with several: a query whose first line says `sqlty: db=NAME`
-/// is read with that database's dialect and schema.
-#[derive(Default)]
-pub struct Databases {
-    /// The name of the database the schema is.
-    pub name: String,
-    /// Whether the database has no schema: its queries are read without one.
-    pub absent: bool,
-    /// The other databases: name, dialect, and schema unless it has none.
-    pub others: Vec<(String, &'static str, Option<Schema>)>,
-}
 
 /// The database named on the first line of `sql`, a `--` comment holding `sqlty:` and then
 /// `db=NAME`; a line break may be escaped, as in source text.
@@ -29,7 +18,8 @@ pub fn database_name(sql: &str) -> Option<&str> {
 }
 
 /// The dialect and schema `sql` is read against: those of the database its first line
-/// names, else `dialect` and `schema`. A schema loaded without [`Databases`] is kept.
+/// names, else `dialect` and `schema`. A schema loaded without
+/// [`Databases`](super::Databases) is kept.
 pub fn route<'s>(
     sql: &str,
     dialect: &'s str,
@@ -61,7 +51,7 @@ pub fn route_named<'s>(
 
 /// Why the database `sql` names is not one of `schema`'s: the message of
 /// `unknown-database`, with the closest name when one is close. Without a schema or
-/// [`Databases`], only `default` is known.
+/// [`Databases`](super::Databases), only `default` is known.
 pub fn unknown_database(sql: &str, schema: Option<&SchemaData>) -> Option<String> {
     unknown_named(database_name(sql)?, schema)
 }
@@ -80,19 +70,7 @@ pub fn unknown_named(name: &str, schema: Option<&SchemaData>) -> Option<String> 
     }
     let mut message = format!("database `{name}` is not configured");
     if let Some(shown) = closest(name, &known) {
-        message.push_str(&format!("; did you mean `{shown}`?"));
+        let _ = write!(message, "; did you mean `{shown}`?");
     }
     Some(message)
-}
-
-impl SchemaData {
-    /// The databases this schema routes queries to, when it was loaded with them.
-    pub fn databases(&self) -> Option<&Databases> {
-        self.databases.as_deref()
-    }
-
-    /// This schema, routing queries to `databases`; it shares the tables of `schema`.
-    pub fn with_databases(schema: &SchemaData, databases: Databases) -> Schema {
-        Arc::new(schema.routed(databases))
-    }
 }

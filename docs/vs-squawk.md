@@ -26,7 +26,7 @@ migration runs.
 | Knows the existing schema | No: only tables created in the same transaction | Yes: every table and column of the baseline |
 | Type changes | Flags every `ALTER COLUMN ... TYPE` | Only those that rewrite the table, from the column's current type |
 | Dropped columns | Flags every drop | Flags a drop only when a query of the other revision still reads it |
-| Rules | Over 70, including schema style (`prefer-text-field`, `prefer-bigint-over-int`) | 17 migration rules, plus the query and row type rules |
+| Rules | Over 70, including schema style (`prefer-text-field`, `prefer-bigint-over-int`) | 17 migration rules, 6 opt-in schema style rules and 5 opt-in security rules, plus the query and row type rules |
 | Transactions | Follows `BEGIN` and `COMMIT`; `assume_in_transaction` for files a tool wraps in one | Follows `BEGIN` and `COMMIT` |
 | Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
 | PostgreSQL version | `--pg-version` | Not configurable |
@@ -60,9 +60,9 @@ Use both. They don't conflict, and Squawk's style rules complement SQLTy's conte
 
 ## What SQLTy is missing
 
-- Schema style rules (`prefer-text-field`, `prefer-timestamptz` and others).
 - A PostgreSQL version setting.
-- Fixes: SQLTy's migration rules report the problem but don't rewrite it.
+- Fixes for the lock rules: `sqlty breaking --fix` fixes only the `prefer-identity`
+  and `prefer-timestamptz` style rules.
 
 ## Common questions
 

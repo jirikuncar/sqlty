@@ -30,7 +30,7 @@ MARKDOWN = [
 
 def _corpus(kind: str) -> list[Any]:
     params = []
-    for md in [*MARKDOWN, ROOT / "README.md"]:
+    for md in [*MARKDOWN, ROOT / "python" / "README.md"]:
         for section in parse(md):
             settings = section.settings
             options = core.Settings(
@@ -62,7 +62,7 @@ def test_every_inference_rule_is_asserted() -> None:
     }
     asserted = {
         rule
-        for md in [*MARKDOWN, ROOT / "README.md"]
+        for md in [*MARKDOWN, ROOT / "python" / "README.md"]
         for line in re.findall(r"^-- rules: .*", md.read_text(), re.MULTILINE)
         for rule in line.split()
     }

@@ -25,6 +25,7 @@ use std::ops::Range;
 
 use super::complete::complete;
 use super::cursor_lex::{lex, Tok};
+use super::keywords::AFTER_SELECT;
 use super::result_keys::{result_keys, select_list, SelectList};
 use super::signature_help::unquoted;
 use super::{analyze_select, explain_select, SchemaData, SqlDialect};
@@ -364,23 +365,6 @@ impl SelectItem {
         }
     }
 }
-
-pub(super) const AFTER_SELECT: [&str; 14] = [
-    "FROM",
-    "INTO",
-    "WHERE",
-    "GROUP",
-    "HAVING",
-    "WINDOW",
-    "ORDER",
-    "LIMIT",
-    "OFFSET",
-    "FETCH",
-    "FOR",
-    "UNION",
-    "INTERSECT",
-    "EXCEPT",
-];
 
 fn select_item(tokens: &[Tok], at: usize) -> Option<SelectItem> {
     let list = select_list(tokens, first_select(tokens)?);

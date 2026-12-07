@@ -315,7 +315,10 @@ class Contact(TypedDict):
 q = SQL[Contact]("--sql\nSELECT 'a@b.co'::TEXT AS email, 'red'::TEXT AS color")
 ```
 
-A Pydantic model validates an enum by value, so its enum fields are not compared.
+A Pydantic model validates an enum by value, so a field typed with a `str` enum the module
+defines is compared as a `Literal` of its members' values
+([`literal-mismatch`](../reference/rules/literal-mismatch.md)); other enum fields are not
+compared.
 A class with an unknown base, a decorator, a `metaclass=` or other keyword, type
 parameters, or a `__get_pydantic_core_schema__` hook is unknown and never reported.
 
@@ -369,12 +372,22 @@ Only annotated attributes count; methods and properties are not read.
 ## Composite columns
 
 A column of a PostgreSQL composite type (`CREATE TYPE point2 AS (x int, y int)`)
-has no Python type of its own: psycopg returns it as text unless you register
-the type, and `register_composite` then builds the class you give it. When a
-field of your row type is annotated with a row type (`NamedTuple`, dataclass,
-`TypedDict`, Pydantic model), `sqlty check` compares the composite's fields with
-it, as it compares query columns with a row type. Composite fields can always
-be NULL. To read the fields as columns instead, select `(p).*`.
+is typed as a `tuple` of its fields, `tuple[int | None, int | None]`: composite
+fields can always be NULL, and nested composites and arrays of them are typed the
+same way. psycopg returns the column as text unless you register the type;
+`register_composite` then builds the class you give it. When a field of your row
+type, or an item of `SQL[tuple[...]]`, is annotated with a row type (`NamedTuple`,
+dataclass, `TypedDict`, Pydantic model), `sqlty check` compares the composite's
+fields with it, as it compares query columns with a row type. To read the fields
+as columns instead, select `(p).*`.
+
+| Class | `register_composite(info, conn, ...)` |
+|-------|----------------------------------------|
+| `tuple` | `factory=lambda *values: tuple(values)` |
+| `NamedTuple`, dataclass | `factory=Point` |
+| `TypedDict`, Pydantic model | `make_object=lambda values, info: Point(**dict(zip(info.field_names, values)))` |
+
+To pass a dataclass, `TypedDict` or model as a parameter, also give `make_sequence`.
 
 ```toml
 [tool.sqlty]
@@ -404,7 +417,6 @@ class Shape(TypedDict):
     id: int
     p: Point | None
 
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 query = SQL[Shape]("--sql\nSELECT id, p FROM shapes")
 
 with psycopg.connect("dbname=app") as conn:

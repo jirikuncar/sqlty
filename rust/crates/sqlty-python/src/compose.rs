@@ -7,7 +7,8 @@
 //! list as a literal), evaluation stops with [`Stop::Unread`] and the caller leaves the
 //! module to Python.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet};
+use std::fmt::Write as _;
 
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
@@ -101,10 +102,12 @@ impl<'a> Value<'a> {
                 out.push('i');
                 out.push_str(digits.as_deref().unwrap_or("?"));
             }
-            Value::Float(value) => out.push_str(&format!("f{:x}", value.to_bits())),
+            Value::Float(value) => {
+                let _ = write!(out, "f{:x}", value.to_bits());
+            }
             Value::Str(_) | Value::Declared(_) => {
                 let text = self.as_str().unwrap_or_default();
-                out.push_str(&format!("s{}:{text}", text.len()));
+                let _ = write!(out, "s{}:{text}", text.len());
             }
             Value::Bytes => out.push('b'),
             Value::Other => out.push('o'),
@@ -116,21 +119,23 @@ impl<'a> Value<'a> {
             Value::Dict(items) => {
                 out.push('{');
                 for (key, value) in items {
-                    out.push_str(&format!("{}:{key}", key.len()));
+                    let _ = write!(out, "{}:{key}", key.len());
                     value.key(out);
                 }
                 out.push('}');
             }
-            Value::Sql(text) => out.push_str(&format!("S{}:{text}", text.len())),
+            Value::Sql(text) => {
+                let _ = write!(out, "S{}:{text}", text.len());
+            }
             Value::Identifier(parts) => {
                 out.push('I');
                 for part in parts {
-                    out.push_str(&format!("{}:{part}", part.len()));
+                    let _ = write!(out, "{}:{part}", part.len());
                 }
                 out.push(';');
             }
             Value::Placeholder(name, code) => {
-                out.push_str(&format!("P{code}{}:{name}", name.len()));
+                let _ = write!(out, "P{code}{}:{name}", name.len());
             }
             Value::Composed(parts) => {
                 out.push('(');
@@ -164,7 +169,7 @@ impl<'a> Value<'a> {
                 if name.is_empty() {
                     out.push('%');
                 } else {
-                    out.push_str(&format!("%({name})"));
+                    let _ = write!(out, "%({name})");
                 }
                 out.push(*code);
             }
@@ -194,9 +199,9 @@ impl<'a> Value<'a> {
                 }
                 let quoted = text.replace('\'', "''");
                 if text.contains('\\') {
-                    out.push_str(&format!(" E'{}'", quoted.replace('\\', "\\\\")));
+                    let _ = write!(out, " E'{}'", quoted.replace('\\', "\\\\"));
                 } else {
-                    out.push_str(&format!("'{quoted}'"));
+                    let _ = write!(out, "'{quoted}'");
                 }
             }
             _ => return Err(Stop::Unread),

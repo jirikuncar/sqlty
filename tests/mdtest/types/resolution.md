@@ -409,6 +409,42 @@ class Model(BaseModel):
 # rows:   i: I -> ? lax
 ```
 
+### Python version
+
+`python-version`, or the lower bound of `requires-python`, picks the standard library: `annotationlib` is new in Python 3.14, so 3.13 does not have it.
+
+#### Python 3.13 lacks `annotationlib`
+
+```toml
+[tool.sqlty]
+python-version = "3.13"
+```
+
+```python
+import annotationlib
+from typing import TypedDict
+class Row(TypedDict):
+    a: annotationlib.Format
+# rows: Row TypedDict
+# rows:   a: annotationlib.Format -> ?
+```
+
+#### Python 3.14 has it
+
+```toml
+[project]
+requires-python = ">=3.14"
+```
+
+```python
+import annotationlib
+from typing import TypedDict
+class Row(TypedDict):
+    a: annotationlib.Format
+# rows: Row TypedDict
+# rows:   a: annotationlib.Format coerced=?
+```
+
 ## Special forms
 
 ```python

@@ -191,6 +191,11 @@ fn reports_unknown_keys_rules_and_severities() {
             "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"
         ));
     }
+    for version in ["python-version = \"3.9\"", "python-version = 3.12"] {
+        assert!(invalid(version)
+            .contains("python-version must be one of: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15"));
+    }
+    assert!(validate("python-version = \"3.12\"".parse().unwrap(), "sqlty.toml").is_ok());
     assert!(invalid("types = { DATE = 1 }").contains("types must be a table"));
     assert!(invalid("databases = 1").contains("databases must be a table of tables"));
     assert!(validate(
@@ -295,7 +300,7 @@ fn reports_values_of_the_wrong_type() {
     for (toml, message) in [
         ("dialet = 'mysql'", "unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?)"),
         ("preview = 1", "[tool.sqlty] preview must be true or false"),
-        ("query-format = 'sqlcc'", "unknown query-format 'sqlcc' (did you mean 'sqlc'?); expected one of: auto, aiosql, sqlc, pugsql, file"),
+        ("query-format = 'sqlcc'", "unknown query-format 'sqlcc' (did you mean 'sqlc'?); expected one of: auto, aiosql, sqlc, pugsql, pgtyped, file"),
         ("overrides = 1", "[tool.sqlty] overrides must be an array of tables"),
         ("[[overrides]]\ninclude = 'a'", "[[tool.sqlty.overrides]] include must be a list of glob strings"),
         ("functions = 1", "[tool.sqlty] functions must be an array of tables"),

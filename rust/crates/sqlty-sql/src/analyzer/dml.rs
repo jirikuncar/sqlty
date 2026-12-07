@@ -1,23 +1,26 @@
 use std::collections::HashSet;
 
+use rustc_hash::FxHashMap;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Expr, FromTable, Ident, Merge, MergeAction, MergeClauseKind,
-    ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Query, SelectItem, SetExpr,
-    SetOperator, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
+    ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Parens, Query, SelectItem,
+    SetExpr, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
 };
 
 use super::ast::selects_into;
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::sources::{table_scope, Scope, Source, Table};
+use super::writes::{assigned_values, written_rows};
 
 use super::facts::Facts;
 use super::facts::Learned;
 use super::names::{object_name, table_key};
-use super::query::Analyzer;
-use super::scope::{table_scope, Scope, Source, Table};
+use super::operand_types::untyped_string;
 use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;
-use crate::diagnostics::{Diagnostics, Rule};
+use crate::diagnostics::{Diagnostics, Related, Rule};
 
 pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
     match stmt {
@@ -396,6 +399,13 @@ impl Analyzer<'_> {
                         }
                         let mut rows = Vec::new();
                         written_rows(&source.body, &mut rows);
+                        if let SetExpr::Values(values) = source.body.as_ref() {
+                            let alone = source.with.is_none()
+                                && source.order_by.is_none()
+                                && source.limit_clause.is_none()
+                                && source.fetch.is_none();
+                            self.check_inserted_input(name, &listed, &values.rows, alone);
+                        }
                         for row in rows {
                             for (column, value) in listed.iter().zip(row) {
                                 self.check_written_value(name, column.as_deref(), value);
@@ -430,7 +440,8 @@ impl Analyzer<'_> {
                                 table_key(name, self.dialect).into_owned(),
                             ));
                             let check = |expr| analyzer.check_references(expr, &upsert);
-                            update.assignments.iter().for_each(|a| check(&a.value));
+                            let assigned = |a| analyzer.check_assigned(a, &upsert);
+                            update.assignments.iter().for_each(assigned);
                             update.selection.iter().for_each(check);
                             if checked.update {
                                 self.check_assigned_nulls(
@@ -476,7 +487,8 @@ impl Analyzer<'_> {
                         );
                     }
                 }
-                update.assignments.iter().for_each(|a| check(&a.value));
+                let assigned = |a| analyzer.check_assigned(a, &scope);
+                update.assignments.iter().for_each(assigned);
                 update.selection.iter().for_each(check);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
@@ -570,29 +582,45 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn listed(&self, table: &ObjectName, columns: &[ObjectName]) -> Vec<Option<String>> {
-        if columns.is_empty() {
-            let table = self.schema.table(&table_key(table, self.dialect));
-            let visible = table.into_iter().flatten().filter(|c| !c.invisible);
-            return visible.map(|column| Some(column.name.clone())).collect();
-        }
-        columns
-            .iter()
-            .map(|column| self.target_name(column))
-            .collect()
-    }
-
-    pub(super) fn target_name(&self, column: &ObjectName) -> Option<String> {
-        let ident = column.0.last().and_then(|part| part.as_ident())?;
-        Some(fold(ident, self.dialect))
-    }
-
     fn check_assigned_values(&self, table: &ObjectName, assignments: &[Assignment]) {
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
+            if let Some(text) = untyped_string(value) {
+                self.check_written_input(table, column.as_deref(), text);
+            }
             self.check_written_value(table, column.as_deref(), value);
             self.name_written_members(table, column.as_deref(), value);
         }
+    }
+
+    fn check_inserted_input(
+        &self,
+        table: &ObjectName,
+        listed: &[Option<String>],
+        rows: &[Parens<Vec<Expr>>],
+        alone: bool,
+    ) {
+        for (at, column) in listed.iter().enumerate() {
+            let texts = rows.iter().map(|row| row.get(at).and_then(untyped_string));
+            if !alone && texts.clone().any(|text| text.is_none()) {
+                continue;
+            }
+            for text in texts.flatten() {
+                if self.check_written_input(table, column.as_deref(), text) {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn check_written_input(&self, table: &ObjectName, column: Option<&str>, text: &str) -> bool {
+        if !self.judges_names() {
+            return false;
+        }
+        let key = table_key(table, self.dialect);
+        column
+            .and_then(|column| self.schema.column(&key, column).flatten())
+            .is_some_and(|column| self.check_input(&column.sql_type, text))
     }
 
     fn check_written_value(&self, table: &ObjectName, column: Option<&str>, value: &Expr) {
@@ -629,7 +657,39 @@ impl Analyzer<'_> {
         );
     }
 
+    fn check_repeated_targets(&self, columns: &[ObjectName]) {
+        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+            return;
+        }
+        let mut seen = FxHashMap::default();
+        let idents = columns
+            .iter()
+            .filter_map(|column| match column.0.as_slice() {
+                [part] => part.as_ident(),
+                _ => None,
+            });
+        for ident in idents {
+            let first = *seen.entry(fold(ident, self.dialect)).or_insert(ident.span);
+            if first != ident.span {
+                let _at = self.diag.at(ident.span);
+                self.diag.record_related(
+                    Rule::RejectedQuery,
+                    format!(
+                        "PostgreSQL rejects column `{}` set more than once",
+                        ident.value
+                    ),
+                    None,
+                    vec![Related::new(
+                        first,
+                        format!("`{}` is first set here", ident.value),
+                    )],
+                );
+            }
+        }
+    }
+
     fn check_target_columns(&self, table: &ObjectName, columns: &[ObjectName]) {
+        self.check_repeated_targets(columns);
         if !self.judges_names() {
             return;
         }
@@ -689,34 +749,6 @@ fn idents(name: &ObjectName) -> Option<Vec<Ident>> {
     name.0.iter().map(|part| part.as_ident().cloned()).collect()
 }
 
-pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
-    assignments
-        .iter()
-        .filter_map(|assignment| match &assignment.target {
-            AssignmentTarget::ColumnName(column) => Some(object_name(column)),
-            AssignmentTarget::Tuple(_) => None,
-        })
-        .collect()
-}
-
-pub(super) fn assigned_values(
-    assignments: &[Assignment],
-) -> impl Iterator<Item = (&ObjectName, &Expr)> {
-    assignments.iter().flat_map(|assignment| {
-        let targets = match &assignment.target {
-            AssignmentTarget::ColumnName(column) => std::slice::from_ref(column),
-            AssignmentTarget::Tuple(columns) => columns.as_slice(),
-        };
-        let values = match &assignment.value {
-            Expr::Tuple(values) => values.iter().collect(),
-            Expr::Nested(value) => vec![value.as_ref()],
-            value => vec![value],
-        };
-        let matched = targets.len() == values.len();
-        targets.iter().zip(values).filter(move |_| matched)
-    })
-}
-
 fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
     assignments
         .iter()
@@ -725,33 +757,4 @@ fn assigned_columns(assignments: &[Assignment]) -> Vec<ObjectName> {
             AssignmentTarget::Tuple(columns) => columns.clone(),
         })
         .collect()
-}
-
-pub(super) fn written_rows<'q>(body: &'q SetExpr, into: &mut Vec<Vec<&'q Expr>>) {
-    match body {
-        SetExpr::Values(values) => into.extend(values.rows.iter().map(|row| row.iter().collect())),
-        SetExpr::SetOperation {
-            op, left, right, ..
-        } => {
-            written_rows(left, into);
-            if *op == SetOperator::Union {
-                written_rows(right, into);
-            }
-        }
-        SetExpr::Query(query) => written_rows(&query.body, into),
-        body => {
-            let items: Option<Vec<&Expr>> = body
-                .as_select()
-                .into_iter()
-                .flat_map(|select| &select.projection)
-                .map(|item| match item {
-                    SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
-                        Some(expr)
-                    }
-                    _ => None,
-                })
-                .collect();
-            into.extend(items);
-        }
-    }
 }

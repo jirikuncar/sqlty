@@ -29,7 +29,9 @@ from pygments.lexers import get_lexer_by_name
 import sqlty
 from sqlty import _core
 from sqlty.core import Settings, check_source, rewrite_source
-from tests._core_views import RULES
+from tests._core_views import NAME_RULES, RULES
+
+POLICY_RULES = {"permissive-policy", "user-editable-policy"}
 
 ROOT = Path(__file__).resolve().parent.parent
 RULE_DOCS = ROOT / "docs" / "reference" / "rules"
@@ -89,7 +91,13 @@ def _script(name: str) -> Any:
 def test_migration_safety_lists_every_migration_rule() -> None:
     text = (ROOT / "docs" / "migration-safety.md").read_text()
     listed = set(re.findall(r"^\| \[`([\w-]+)`\]\(reference/rules/\1\.md\) \|", text, re.M))
-    assert listed == {r.name for r in RULES.values() if r.group == "Migration"}
+    assert listed == {
+        r.name
+        for r in RULES.values()
+        if r.group in {"Migration", "Schema style"}
+        or r.group == "Security"
+        and r.name not in {*NAME_RULES, *POLICY_RULES}
+    }
 
 
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -222,11 +230,22 @@ def test_playground_link_of_a_rule_example() -> None:
 
 def test_readme_playground_links_are_current() -> None:
     links = _script("playground_links")
-    text = (ROOT / "README.md").read_text()
+    text = (ROOT / "python" / "README.md").read_text()
     current = {links.encode(session) for session in filter(None, links.examples(text))}
     linked = re.findall(r"https://sqlty\.kuncar\.dev/playground/#([\w-]+)", text)
     assert linked
     assert set(linked) <= current
+
+
+def test_every_recipe_is_in_llms_txt() -> None:
+    sections = tomllib.loads((ROOT / "zensical.toml").read_text())["project"]["plugins"]["llmstxt"][
+        "sections"
+    ]
+    listed = {
+        p if isinstance(p, str) else next(iter(p)) for pages in sections.values() for p in pages
+    }
+    recipes = {f"recipes/{page.name}" for page in (ROOT / "docs" / "recipes").glob("*.md")}
+    assert recipes <= listed
 
 
 def test_config_key_docs_cover_every_key() -> None:
@@ -358,7 +377,8 @@ def test_page_fits_search_results(page: Path) -> None:
     meta = yaml.safe_load(text.split("---\n", 2)[1]) if text.startswith("---\n") else {}
     heading = meta.get("title") or re.search(r"^# (.+)$", text, re.M)[1]
     if page.parent == RULE_DOCS:
-        command = "sqlty breaking migration" if meta["group"] == "migration" else "sqlty check"
+        breaking = meta["origin"] == "Migration"
+        command = "sqlty breaking migration" if breaking else "sqlty check"
         title = f"{heading} rule - SQLTy"
         description = (
             f"{heading}: {meta['summary']}. A {command} rule that reports an error by default."

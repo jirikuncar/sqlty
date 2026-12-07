@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "files": {
+    "a.py": [
+      {
+        "rule": "unknown-column",
+        "lines": 0,
+        "start": 20,
+        "end": 24
+      }
+    ],
+    "b.py": [
+      {
+        "rule": "unknown-column",
+        "lines": 0,
+        "start": 20,
+        "end": 24
+      }
+    ]
+  }
+}

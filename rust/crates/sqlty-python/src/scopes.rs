@@ -46,8 +46,9 @@ pub struct Param {
     pub key: Key,
     /// Spelled as the engine spells parameter types: `int`, `datetime.date`, `list[int]`, `None`.
     pub kind: Option<String>,
-    /// The text of a `str` literal, or of a name bound once to one.
-    pub text: Option<String>,
+    /// Every text the value can be: a `str` literal, a name bound once to one, or the
+    /// values of a `str` enum member or class.
+    pub texts: Vec<String>,
 }
 
 /// Scope ids: 0 is the module, then each function and class in pre-order.

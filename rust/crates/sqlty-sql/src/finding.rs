@@ -11,4 +11,7 @@ pub struct Finding {
     pub message: String,
     /// The bytes of the statement in its file.
     pub span: Range<usize>,
+    /// The edits of its file that fix it, as byte ranges and their replacements; empty
+    /// when it has no fix.
+    pub fix: Vec<(Range<usize>, String)>,
 }

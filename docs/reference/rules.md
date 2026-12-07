@@ -37,9 +37,12 @@ stale-type = "error"
 | [`mysql-sql-marker`](rules/mysql-sql-marker.md) | Query | warn | yes | --sql marker with the MySQL dialect, which MySQL rejects; run sqlty check --fix |
 | [`inline-sql-comment`](rules/inline-sql-comment.md) | Query | warn | yes | "--sql SELECT ..." is a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix |
 | [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
-| [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's core lint rules in a query |
+| [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
 | [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
+| [`nullable-not-in`](rules/nullable-not-in.md) | Query | warn | yes | NOT IN over a subquery column or list that can hold NULL |
+| [`cross-join`](rules/cross-join.md) | Query | warn | no | Table joined by no condition, a Cartesian product |
+| [`first-row-of-many`](rules/first-row-of-many.md) | Query | ignore | no | Call reads only the first row of a query that can return many |
 | [`unknown-table`](rules/unknown-table.md) | Names | error | yes | Table the schema does not define |
 | [`unknown-column`](rules/unknown-column.md) | Names | error | yes | Column the table does not have |
 | [`deprecated-column`](rules/deprecated-column.md) | Names | warn | no | Query reads a column scheduled for removal |
@@ -100,6 +103,22 @@ stale-type = "error"
 | [`rerun-backfill`](rules/rerun-backfill.md) | Migration | warn | no | Migration copies rows in a way that fails or duplicates when run again |
 | [`dropped-delete-action`](rules/dropped-delete-action.md) | Migration | warn | no | Migration drops a foreign key with an ON DELETE or ON UPDATE action |
 | [`backfill-without-writer`](rules/backfill-without-writer.md) | Migration | warn | no | Migration backfills a column that the new code does not write |
+| [`prefer-identity`](rules/prefer-identity.md) | Schema style | ignore | yes | Migration declares a serial column or a key narrower than `bigint` |
+| [`prefer-text`](rules/prefer-text.md) | Schema style | ignore | no | Migration declares a `varchar` column with a length |
+| [`prefer-timestamptz`](rules/prefer-timestamptz.md) | Schema style | ignore | yes | Migration declares a timestamp column without a time zone |
+| [`domain-check`](rules/domain-check.md) | Schema style | ignore | no | Migration creates a domain with a CHECK constraint |
+| [`reg-type-column`](rules/reg-type-column.md) | Schema style | ignore | no | Migration declares a column of an OID alias type `pg_upgrade` refuses |
+| [`drop-schema-or-database`](rules/drop-schema-or-database.md) | Schema style | ignore | no | Migration drops a schema or a database |
+| [`broad-grant`](rules/broad-grant.md) | Security | ignore | no | Migration grants to PUBLIC or grants ALL privileges |
+| [`privileged-role`](rules/privileged-role.md) | Security | ignore | no | Migration gives a role SUPERUSER, BYPASSRLS, CREATEROLE or REPLICATION |
+| [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |
+| [`security-definer-search-path`](rules/security-definer-search-path.md) | Security | ignore | no | SECURITY DEFINER function does not set its `search_path` |
+| [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that every row passes |
+| [`server-access`](rules/server-access.md) | Security | ignore | no | Query reads server files, runs programs or reaches other databases |
+| [`set-role`](rules/set-role.md) | Security | ignore | no | Query changes the role or the user of the session |
+| [`weak-credential-hash`](rules/weak-credential-hash.md) | Security | ignore | no | Query hashes a credential column with md5 or sha1 |
+| [`permissive-policy`](rules/permissive-policy.md) | Security | ignore | no | Row-level security policy lets every row through |
+| [`user-editable-policy`](rules/user-editable-policy.md) | Security | ignore | no | Row-level security policy trusts `user_metadata` from the JWT |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
 <!-- /generated:rules -->
@@ -109,8 +128,9 @@ stale-type = "error"
 `redundant-literal` check `Literal` annotations against the values a column can
 take; see [Literal values](../guide/schema-inference.md#literal-values).
 
-`sqlty check --fix` applies the fixable rules; `sqlty rule NAME` prints the
-rule's page, the same page the table links to.
+`sqlty check --fix` applies the fixable rules, and `sqlty breaking --fix` those of
+the migration rules; `sqlty rule NAME` prints the rule's page, the same page the
+table links to.
 
 ## Inline suppression
 
@@ -139,6 +159,17 @@ q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-ty
 Enable [`unused-ignore`](rules/unused-ignore.md) to report comments that suppress
 nothing, so accepted cases do not outlive their reason.
 
+To adopt sqlty on an existing codebase, `sqlty check --add-ignore` writes the comment for
+every diagnostic it reports, merged into a line's `# sqlty: ignore[...]` (and `-- sqlty:
+ignore[...]` in `.sql` files), so the next `sqlty check` passes and only new problems
+show up. A line that ends inside a string, such as the first line of a triple-quoted
+query, or with a `\` continuation, a line inside a SQL string or comment, and a line whose
+comment is a `# type:` comment take none, and their diagnostics stay reported. It edits
+schema and migration files too: a tool that checksums applied migrations (Flyway, for
+one) sees them change, so commit those edits with care or check the migrations apart.
+To leave the sources alone, record the diagnostics in a
+[baseline file](../recipes/ci.md#adopt-sqlty-with-a-baseline) instead.
+
 ## Rule groups
 
 - **Row type** rules compare a [row type](../guide/row-types.md) (`TypedDict`,
@@ -162,6 +193,16 @@ nothing, so accepted cases do not outlive their reason.
   a schema is configured. The
   [name diagnostics guide](../guide/name-diagnostics.md) shows how to change them.
 - **Rewrite** rules compare the source with what `sqlty rewrite` would write.
+- **Schema style** rules are off by default: `sqlty breaking` judges new schema
+  statements against a house style, the types and statements PostgreSQL recommends.
+  `schema-style = "warn"` in `[tool.sqlty.rules]` turns on every one of them; see
+  [House style](../migration-safety.md#house-style).
+- **Security** rules are off by default: `sqlty breaking` reports new schema
+  statements that grant, create roles or define functions with more access than
+  intended, and `sqlty check` queries that reach the server's files, change their
+  role or hash a password weakly, and policies that let every row through or trust
+  `user_metadata`. `security = "warn"` turns on every one of them; see
+  [Security](../migration-safety.md#security).
 - **Params** rules read the arguments a [query helper](../guide/helpers.md) or
   driver call passes for the query's placeholders, and the `P` of `SQL[R, P]`;
   see [Query parameters](../guide/parameters.md).

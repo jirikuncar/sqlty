@@ -139,6 +139,31 @@ pub struct Asked {
     /// Per placeholder, the values a host may send for it.
     #[serde(default)]
     pub values: Vec<Vec<Value>>,
+    /// The language the host checks; TypeScript when `typescript` is set, else Python.
+    #[serde(default)]
+    pub language: Option<Language>,
+}
+
+/// A language a host checks queries in, which names the types messages speak of.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// `sqlty check` and the language server.
+    Python,
+    /// The ESLint plugin.
+    TypeScript,
+    /// `sqlty-vet`.
+    Go,
+}
+
+impl Language {
+    fn types(self) -> &'static str {
+        match self {
+            Language::Python => sqlty_sql::diagnostics::NO_HOST_TYPE,
+            Language::TypeScript => "TypeScript type",
+            Language::Go => "Go type",
+        }
+    }
 }
 
 fn untitled() -> String {
@@ -168,7 +193,8 @@ fn postgres() -> String {
 ///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
 ///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
-///   value.
+///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
+///   set, else `python`) names the types `unknown-type` says are missing.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
@@ -424,7 +450,7 @@ pub fn run(request: &str) -> String {
             })
         }
         SourceOp::Format => {
-            json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
+            json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
         SourceOp::Query => query(sql, dialect, options.schema, &rules, &request.asked),
         SourceOp::Severities => json!({ "severities": Rule::ALL
@@ -557,6 +583,7 @@ fn checked(
         has_schema,
         helpers: None,
         variants,
+        project: None,
     };
     let module = Source::new(source, VERSION).map(Arc::new);
     let found = sqlty_format::pipeline::check_module(source, module.as_ref(), &pipeline);
@@ -677,7 +704,8 @@ fn cached(
 }
 
 /// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
-/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
+/// UTF-16 code units, and `dialect`, the canonical name of the dialect it is read in (its
+/// database's when its first line names one). The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
 /// placeholder in `values`, what a host may send for it: `{"text": ...}` as the server reads it, or
 /// `{"null": true}`; the first one the parameter rejects is a `param-type-mismatch`
 /// diagnostic that names its placeholder as `param`.
@@ -693,8 +721,15 @@ pub fn query(
         found => found.and_then(Result::ok),
     };
     let values = &asked.values;
+    let language = asked.language.unwrap_or(match typescript {
+        Some(_) => Language::TypeScript,
+        None => Language::Python,
+    });
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
+    let named = routed
+        .parse::<analyzer::SqlDialect>()
+        .map_or(routed, |dialect| dialect.name());
     let parsed = parse(sql, routed);
     let nullable = |nullability: Nullability| match nullability {
         Nullability::Nullable => Some(true),
@@ -704,6 +739,10 @@ pub fn query(
     let diagnostic = |rule: Rule, message: String, span: Range<usize>, fix: Option<String>| {
         let severity = rules.severity(rule);
         (severity != Severity::Ignore).then(|| {
+            let message = match message.strip_suffix(sqlty_sql::diagnostics::NO_HOST_TYPE) {
+                Some(head) if rule == Rule::UnknownType => format!("{head}{}", language.types()),
+                _ => message,
+            };
             let (start, end) = (units.at(span.start), units.at(span.end));
             json!({
                 "rule": rule.name(),
@@ -722,7 +761,7 @@ pub fn query(
             0..sql.len(),
             None,
         );
-        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>()});
+        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
     let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
@@ -752,6 +791,29 @@ pub fn query(
                 diagnostics.push(found);
             }
         }
+    }
+    if let Some(columns) = columns
+        .as_ref()
+        .filter(|_| postgres && language != Language::Python)
+    {
+        let composite = |python: &str| {
+            let element = python.strip_prefix("list[").unwrap_or(python);
+            element.starts_with("tuple[") && !element.ends_with(", ...]")
+        };
+        diagnostics.extend(
+            columns
+                .iter()
+                .filter(|column| column.python_type.as_deref().is_some_and(composite))
+                .filter_map(|column| Some((column, column.sql_type.as_deref()?)))
+                .filter_map(|(column, ty)| {
+                    let message = format!(
+                        "column `{}` has type `{ty}`, which has no {}",
+                        column.name,
+                        language.types()
+                    );
+                    diagnostic(Rule::UnknownType, message, 0..sql.len(), None)
+                }),
+        );
     }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
@@ -792,6 +854,7 @@ pub fn query(
             found
         }).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
+        "dialect": named,
     })
 }
 

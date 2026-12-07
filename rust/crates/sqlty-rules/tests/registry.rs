@@ -72,7 +72,7 @@ fn the_registry_reads_the_pages() {
     assert!(Rule::SelectStar.fixable());
     assert!(!Rule::SelectStar.is_sql());
     assert!(Rule::SQL.iter().all(|rule| rule.is_sql()));
-    assert_eq!(Rule::SQL.len(), 28);
+    assert_eq!(Rule::SQL.len(), 33);
     assert!(Rule::ALL.iter().all(|rule| !rule.summary().is_empty()));
 }
 
@@ -95,9 +95,22 @@ fn severities_and_groups_have_names() {
         "Rewrite",
         "Params",
         "Migration",
+        "Schema style",
+        "Security",
         "Suppression",
         "Internal",
     ] {
         assert!(names.contains(&group));
     }
+}
+
+#[test]
+fn a_group_key_names_the_rules_of_its_group() {
+    assert_eq!(Group::parse("schema-style"), Some(Group::SchemaStyle));
+    assert_eq!(Group::parse("migration"), None);
+    let rules: Vec<&str> = Group::SchemaStyle.rules().map(Rule::name).collect();
+    assert!(rules.contains(&"prefer-timestamptz"), "{rules:?}");
+    assert!(Group::SchemaStyle
+        .rules()
+        .all(|rule| rule.default_severity() == Severity::Ignore));
 }

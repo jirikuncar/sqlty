@@ -6,9 +6,10 @@ use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
 use crate::editor::{diff, LineIndex};
+use crate::highlight;
 use crate::model::Workspace;
+use crate::requests::{FORMAT, REWRITE, STRIP};
 use crate::session::{Job, Settings, Shared};
-use crate::{highlight, FORMAT, REWRITE, STRIP};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
@@ -57,7 +58,7 @@ fn answer_waiting(shared: &Shared, uri: &Uri, checked: Option<i32>) {
     let waiting = shared
         .documents()
         .get_mut(uri)
-        .filter(|d| Some(d.version) == checked)
+        .filter(|d| d.diagnostics.is_some() || Some(d.version) == checked)
         .and_then(|d| d.waiting.take());
     for request in waiting.into_iter().flatten() {
         shared.read(request);
@@ -112,8 +113,8 @@ where
             }
         }
         for uri in stale {
-            let current = shared.background().contains_key(&uri);
-            if !current && !shared.documents().contains_key(&uri) {
+            let documents = shared.documents();
+            if !documents.contains_key(&uri) && !shared.background().contains_key(&uri) {
                 shared.publish(uri, Vec::new(), None);
             }
         }
@@ -140,8 +141,9 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
             .iter()
             .map(|d| crate::editor::diagnostic(d, &uri, &index))
             .collect();
+        let documents = shared.documents();
         shared.background().insert(uri.clone(), published.clone());
-        if !shared.documents().contains_key(&uri) {
+        if !documents.contains_key(&uri) {
             shared.publish(uri, published, None);
         }
     }
@@ -207,8 +209,8 @@ where
             highlight::reading(document.completion.as_ref(), &text),
             schema(document),
         );
-    drop(documents);
     shared.publish(uri, published, Some(version));
+    drop(documents);
     if !unchanged {
         shared.refresh();
     }

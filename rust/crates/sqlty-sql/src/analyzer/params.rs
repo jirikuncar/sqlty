@@ -16,15 +16,15 @@ use sqlparser::ast::{
 use crate::catalog::fold;
 use crate::placeholders::Styles;
 
+use super::context::{Analyzer, Memo, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
 use super::names::{object_name, table_key};
+use super::sources::{relations, Scope, Source};
 
-use super::query::{Analyzer, Memo};
 use super::registry::lookup;
-use super::scope::{relations, Scope, Source};
 use super::sql_type::array_element;
 use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
 use super::typed::Typed;
@@ -73,8 +73,6 @@ struct Hint {
     conflict: Option<(String, String)>,
     stored: bool,
 }
-
-pub(super) type Numbers = rustc_hash::FxHashMap<Location, usize>;
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
@@ -253,7 +251,10 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
 pub(super) fn styles(dialect: SqlDialect) -> Styles {
     Styles {
         question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
+        colon_names: matches!(
+            dialect,
+            SqlDialect::Sqlite | SqlDialect::Postgres | SqlDialect::MySql
+        ),
         sigil_names: dialect == SqlDialect::Sqlite,
         dollar_numbers: dialect == SqlDialect::Postgres,
         backslash_escapes: dialect == SqlDialect::MySql,
@@ -268,7 +269,7 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
             None => param.index.to_string(),
         };
         Some(format!(
-            "parameter {label} types {a} and {b} cannot be matched"
+            "PostgreSQL cannot match parameter {label} types {a} and {b}"
         ))
     })
 }
@@ -282,7 +283,12 @@ pub(super) fn skipped(
         stmt,
         Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
     );
-    if !parameterized || !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
+    let database = match dialect {
+        SqlDialect::Postgres => "PostgreSQL",
+        SqlDialect::Other("duckdb") => "DuckDB",
+        _ => return None,
+    };
+    if !parameterized {
         return None;
     }
     let mut used: Vec<usize> = placeholders
@@ -305,10 +311,15 @@ pub(super) fn skipped(
     };
     match gaps.as_slice() {
         [] => None,
-        [(from, to)] if from == to => Some(format!("query skips parameter ${from}")),
+        [(from, to)] if from == to => Some(format!(
+            "{database} rejects a query that skips parameter ${from}"
+        )),
         _ => {
             let gaps: Vec<String> = gaps.iter().map(text).collect();
-            Some(format!("query skips parameters {}", gaps.join(", ")))
+            Some(format!(
+                "{database} rejects a query that skips parameters {}",
+                gaps.join(", ")
+            ))
         }
     }
 }

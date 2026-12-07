@@ -22,15 +22,16 @@ pub trait ArgTypes {
     /// `psycopg.Connection` for `Connection` after `from psycopg import Connection`.
     fn qualified(&self, expr: &Expr) -> Option<String>;
 
-    /// The text of `expr` when it is a `str` literal, or a name `stack` binds once to one.
-    fn arg_text(&self, expr: &Expr, stack: &[Scope]) -> Option<String>;
+    /// The texts `expr` can be: a `str` literal, a name `stack` binds once to one, or the
+    /// values of a `str` enum member or of a variable typed with the enum class.
+    fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String>;
 
     /// What a check compares with the placeholder `key`: the type and literal text of `expr`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
         Param {
             key,
             kind: self.arg_type(expr, stack),
-            text: self.arg_text(expr, stack),
+            texts: self.arg_texts(expr, stack),
         }
     }
 

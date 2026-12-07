@@ -337,7 +337,11 @@ impl Client {
             .expect("the server answers")
     }
 
-    fn shutdown(mut self) -> Vec<String> {
+    fn shutdown(self) -> Vec<String> {
+        self.finish().into_iter().map(|n| n.method).collect()
+    }
+
+    fn finish(mut self) -> Vec<Notification> {
         assert_eq!(self.request("shutdown", Value::Null), Value::Null);
         self.notify("exit", Value::Null);
         let server = self.server.take().unwrap();
@@ -346,11 +350,7 @@ impl Client {
             Message::Notification(n) => Some(n),
             _ => None,
         });
-        self.pending
-            .drain(..)
-            .chain(rest)
-            .map(|n| n.method)
-            .collect()
+        self.pending.drain(..).chain(rest).collect()
     }
 }
 
@@ -1706,5 +1706,34 @@ fn a_cursor_past_the_last_line_or_after_wide_characters_is_located() {
         );
         assert_eq!(client.complete(uri, 99, 0), Value::Null);
         client.shutdown();
+    }
+}
+
+#[test]
+fn a_buffer_closed_as_its_check_ends_is_left_with_no_diagnostics() {
+    let client = Client::start(&json!({}));
+    let uris: Vec<String> = (0..100).map(|i| format!("file:///work/q{i}.py")).collect();
+    for uri in &uris {
+        RESUME.store(false, Ordering::SeqCst);
+        PAUSED.store(false, Ordering::SeqCst);
+        client.open(uri, "bad pause\n");
+        while !PAUSED.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        RESUME.store(true, Ordering::SeqCst);
+        client.notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut last = std::collections::HashMap::new();
+    for published in client.finish() {
+        if published.method == "textDocument/publishDiagnostics" {
+            last.insert(published.params["uri"].clone(), published.params);
+        }
+    }
+    for uri in &uris {
+        assert_eq!(last[&json!(uri)]["diagnostics"], json!([]), "{uri}");
     }
 }

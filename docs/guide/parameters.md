@@ -33,7 +33,7 @@ schema = "schema.sql"
 | pyformat | `%(name)s` | psycopg, MySQL drivers |
 | numeric | `$1`, `$2` | asyncpg, PostgreSQL |
 | qmark | `?`, `?1` | sqlite3, MySQL |
-| named | `:name` | sqlite3, SQLAlchemy's `text()` (`dialect = "sqlite"` or `"postgres"`) |
+| named | `:name` | sqlite3, SQLAlchemy's `text()` (`dialect = "sqlite"`, `"postgres"` or `"mysql"`) |
 
 `%%` is a literal `%`. A placeholder inside a string literal or a comment is
 text. `:name` is read as SQLAlchemy reads it: `::int` casts, array slices such as
@@ -152,6 +152,10 @@ awaited), or annotated with a driver class, directly or through an alias, a `typ
 statement or a `NewType` the file binds once, with or without a row type
 (`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
 The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
+A Django cursor of `connection` or `connections[...]` is checked like a psycopg one, and so is
+`Model.objects.raw(query, params)`.
+SQLAlchemy's `execute(text(query), {...})` on a receiver named by a variable is checked when
+the dict is a literal and the dialect reads `:name` (`postgres`, `sqlite`, `mysql`).
 A call with no parameters is a `param-count-mismatch` when the query has
 placeholders, and a single value passed as the parameters,
 `execute(query, user_id)`, is a `param-type-mismatch`: the driver wants a

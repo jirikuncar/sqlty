@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::parser::{Section, Unit};
@@ -43,10 +45,9 @@ const COMPLETIONS_SHOWN: usize = 10;
 const MAX_QUERY_VARIANTS: i64 = 64;
 
 /// sqruff's findings in a module, passed in so this harness need not depend on sqruff.
-pub type Lint = fn(&str, &str, &ImportStyle) -> Vec<check::Lint>;
+pub type Lint = fn(&str, &str, &ImportStyle, Option<&Path>) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
-pub type Format = fn(&str, &str, &ImportStyle) -> String;
-
+pub type Format = fn(&str, &str, &ImportStyle, Option<&Path>) -> String;
 /// The Python assertions; with `sqruff`, only those that need its linter or formatter.
 pub struct Python {
     pub sqruff: Option<(Lint, Format)>,
@@ -58,6 +59,9 @@ impl harness::Runner for Python {
             return unit.lang == "python"
                 && (kind == "formatted" || kind == "error" && lints(section));
         }
+        if unit.lang == "sql" && kind == "fixed" {
+            return unit.migration;
+        }
         if unit.lang == "sql" && kind != "error" {
             return sql::KINDS.contains(&kind) && section.setting("driver").is_some();
         }
@@ -66,6 +70,20 @@ impl harness::Runner for Python {
 
     fn compute(&self, section: &Section, unit: &Unit, kind: &str) -> Result<String, String> {
         let run = Run::new(section, self.sqruff)?;
+        if unit.migration {
+            let fixed = |text: &str| {
+                let edits = migration_diagnostics(section, &run, text)
+                    .into_iter()
+                    .flat_map(|diagnostic| diagnostic.fix)
+                    .collect();
+                sqlty_python::edit::apply_edits(text, edits).0
+            };
+            let once = fixed(&unit.text());
+            if fixed(&once) != once {
+                return Err(format!("fixing again changes the fixed migration:\n{once}"));
+            }
+            return Ok(once);
+        }
         if unit.lang == "sql" {
             return sql::compute(section, unit, kind, run.schema.as_ref());
         }
@@ -77,23 +95,7 @@ impl harness::Runner for Python {
         let text = unit.text();
         let own = run.schema.as_ref();
         let found = match (&run.against, unit.lang) {
-            _ if unit.migration => {
-                let baseline = section.files.get("against.sql").map_or("", String::as_str);
-                let style = ImportStyle::default();
-                let writers: Vec<(String, String)> = section
-                    .files
-                    .iter()
-                    .filter(|(path, _)| path.ends_with(".py"))
-                    .flat_map(|(path, text)| {
-                        sqlty_python::migrations::queries_of(path, text, &style, None)
-                    })
-                    .collect();
-                let files = [(text.as_str(), &run.rules)];
-                sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
+            _ if unit.migration => migration_diagnostics(section, &run, &text),
             _ if unit.schema => {
                 let types = sql::types(section, Vec::new());
                 let overrides = analyzer::TypeOverrides::new(&types, run.dialect)?;
@@ -157,6 +159,22 @@ impl harness::Runner for Python {
     }
 }
 
+fn migration_diagnostics(section: &Section, run: &Run, text: &str) -> Vec<Diagnostic> {
+    let baseline = section.files.get("against.sql").map_or("", String::as_str);
+    let style = ImportStyle::default();
+    let writers: Vec<(String, String)> = section
+        .files
+        .iter()
+        .filter(|(path, _)| path.ends_with(".py"))
+        .flat_map(|(path, text)| sqlty_python::migrations::queries_of(path, text, &style, None))
+        .collect();
+    let files = [(text, &run.rules)];
+    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 fn key(found: &Diagnostic) -> (usize, &'static str, String) {
     (found.line, found.rule.name(), found.message.clone())
 }
@@ -169,6 +187,18 @@ fn lints(section: &Section) -> bool {
         .is_some_and(|severity| severity != "ignore")
 }
 
+fn sqruff_project(section: &Section) -> Option<PathBuf> {
+    let text = section.files.get(".sqruff.ini")?;
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    let dir = std::env::temp_dir().join(format!("sqlty-mdtest-sqruff-{:x}", hasher.finish()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let partial = dir.join(format!(".sqruff.ini.{}", std::process::id()));
+    std::fs::write(&partial, text).unwrap();
+    std::fs::rename(&partial, dir.join(".sqruff.ini")).unwrap();
+    Some(dir)
+}
+
 struct Run<'s> {
     section: &'s Section,
     dialect: &'static str,
@@ -179,12 +209,14 @@ struct Run<'s> {
     row_style: RowStyle,
     param_types: bool,
     closed_params: bool,
+    version: (u8, u8),
     rules: RuleConfig,
     variants: Option<usize>,
     coerce: HashSet<String>,
     helpers: Option<Arc<HelperIndex>>,
     against: Option<Schema>,
     sqruff: Option<(Lint, Format)>,
+    project: Option<PathBuf>,
 }
 
 impl<'s> Run<'s> {
@@ -211,6 +243,10 @@ impl<'s> Run<'s> {
             .get("project")
             .and_then(|project| project.get("requires-python"))
             .and_then(toml::Value::as_str);
+        let explicit = section
+            .str_setting("python-version")
+            .and_then(config::python_version)
+            .or(requires.and_then(lower_bound));
         Ok(Run {
             section,
             dialect,
@@ -226,7 +262,8 @@ impl<'s> Run<'s> {
                 .str_setting("row-style")
                 .and_then(RowStyle::parse)
                 .unwrap_or_default(),
-            closed_params: requires.is_some_and(requires_closed),
+            closed_params: explicit.is_some_and(|version| version >= (3, 15)),
+            version: explicit.unwrap_or(VERSION),
             rules: RuleConfig::from_overrides(rules).map_err(|e| e.to_string())?,
             variants: flag("preview", true).then(|| {
                 let max = section.setting("max-query-variants");
@@ -246,6 +283,7 @@ impl<'s> Run<'s> {
                 .get("against.sql")
                 .map(|sql| analyzer::load_schema_with_skipped(sql, dialect).0),
             sqruff,
+            project: sqruff_project(section),
         })
     }
 
@@ -287,8 +325,9 @@ impl<'s> Run<'s> {
             "formatted" => {
                 let (_, format) = self.sqruff.ok_or("`# formatted:` runs in sqlty-format")?;
                 let style = self.style()?;
-                let formatted = parses(text, format(text, self.dialect, &style), false)?;
-                let again = format(&formatted, self.dialect, &style);
+                let project = self.project.as_deref();
+                let formatted = parses(text, format(text, self.dialect, &style, project), false)?;
+                let again = format(&formatted, self.dialect, &style, project);
                 if again != formatted {
                     return Err(format!(
                         "format is not idempotent; a second run gives:\n{again}"
@@ -374,7 +413,7 @@ impl<'s> Run<'s> {
     }
 
     fn rows(&self, text: &str) -> String {
-        let Some(source) = Source::new(text, VERSION) else {
+        let Some(source) = Source::new(text, self.version) else {
             return "None".to_string();
         };
         let index = self.helpers.as_ref().map(|index| index.types());
@@ -396,7 +435,7 @@ impl<'s> Run<'s> {
     }
 
     fn fix(&self, text: &str) -> Result<String, String> {
-        let parsed = Source::new(text, VERSION);
+        let parsed = Source::new(text, self.version);
         let fixed = fixer::fix_module(
             text,
             parsed.as_ref(),
@@ -411,9 +450,9 @@ impl<'s> Run<'s> {
     fn typed(&self, text: &str, mut written: String) -> Result<String, String> {
         let options = self.options(false)?;
         if written != text {
-            written = json_types::add_json_types(&written, &options, self.json_types, VERSION);
+            written = json_types::add_json_types(&written, &options, self.json_types, self.version);
         }
-        written = row_types::add_row_types(text, &written, &options, self.row_style, VERSION);
+        written = row_types::add_row_types(text, &written, &options, self.row_style, self.version);
         if self.param_types {
             written = params::add_param_types(&written, &options, self.closed_params);
         }
@@ -442,13 +481,15 @@ impl<'s> Run<'s> {
             settings: &settings,
             has_schema,
             lint: &|text: &str| match (self.sqruff, self.style()) {
-                (Some((lint, _)), Ok(style)) => lint(text, self.dialect, &style),
+                (Some((lint, _)), Ok(style)) => {
+                    lint(text, self.dialect, &style, self.project.as_deref())
+                }
                 _ => Vec::new(),
             },
             helpers: self.helpers.as_deref(),
             variants: self.variants,
         };
-        let parsed = Source::new(text, VERSION).map(Arc::new);
+        let parsed = Source::new(text, self.version).map(Arc::new);
         let found = check::module(text, parsed.as_ref(), &run);
         let ignores = match &parsed {
             Some(parsed) => suppress::ignores(parsed),
@@ -488,7 +529,7 @@ impl<'s> Run<'s> {
             let tags = sqlty_python::tagged::Tags::default();
             return Ok(locate::Queries::tagged(text, &tags, self.dialect));
         }
-        let starts: Vec<usize> = Source::new(text, VERSION)
+        let starts: Vec<usize> = Source::new(text, self.version)
             .map(|parsed| {
                 check::sites(&parsed, self.helpers.as_deref(), None, None)
                     .into_iter()
@@ -602,13 +643,12 @@ fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     Some(index.build())
 }
 
-fn requires_closed(requires: &str) -> bool {
+fn lower_bound(requires: &str) -> Option<(u8, u8)> {
     let bound = regex::Regex::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)").unwrap();
-    let closed = bound.captures_iter(requires).any(|found| {
-        let part = |i: usize| found[i].parse::<u32>().unwrap();
-        (part(1), part(2)) >= (3, 15)
-    });
-    closed
+    bound
+        .captures_iter(requires)
+        .map(|found| (found[1].parse().unwrap(), found[2].parse().unwrap()))
+        .min()
 }
 
 fn row_lines(name: &str, info: &TypeInfo) -> Vec<String> {

@@ -1,13 +1,16 @@
 use std::borrow::Cow;
 
 use sqlparser::ast::TrimWhereField;
-use sqlparser::ast::{AccessExpr, DataType, Expr, Ident, ObjectName, Query, SelectItem};
+use sqlparser::ast::{
+    AccessExpr, DataType, Expr, Ident, ObjectName, Query, SelectItem, TableAlias,
+};
 
 use crate::catalog::folded;
 
 use super::ast::leftmost_select;
 use super::dialect::SqlDialect;
 use super::text_names::ident_name;
+use crate::column::Column;
 
 pub(super) fn object_name(name: &ObjectName) -> String {
     name.0
@@ -183,5 +186,11 @@ pub(super) fn split_access<'e>(
             rest,
         ),
         _ => (Cow::Borrowed(root), chain),
+    }
+}
+
+pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect: SqlDialect) {
+    for (column, name) in columns.iter_mut().zip(&alias.columns) {
+        column.name = alias_name(&name.name, dialect);
     }
 }

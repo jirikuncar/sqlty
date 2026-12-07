@@ -741,7 +741,7 @@ fn format_source(
 ) -> Result<String, Error> {
     detach(py, || {
         let style = ImportStyle::parse(import_style)?;
-        Ok(sqlty_format::format_source(source, dialect.0, &style))
+        Ok(sqlty_format::format_source(source, dialect.0, &style, None))
     })
 }
 
@@ -1110,7 +1110,7 @@ fn check_source(
 /// Check the named queries of a `.sql` file: `unparsed-query` and the name rules of each
 /// statement, without those a `-- sqlty: ignore` comment on their line, or alone on its line
 /// above their statement, drops, with its `unused-ignore`. `query_format` is a `query-format`
-/// value (`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"`); `name` is the file name
+/// value (`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"`); `name` is the file name
 /// without its extension, the name of a query of a file without headers.
 ///
 /// Example:
@@ -1617,6 +1617,7 @@ impl ModuleChecker<'_> {
             has_schema: self.has_schema,
             helpers,
             variants: self.config.variants,
+            project: None,
         };
         let mut found = sqlty_format::pipeline::check_module(source, parsed.as_ref(), &pipeline);
         if suppress {

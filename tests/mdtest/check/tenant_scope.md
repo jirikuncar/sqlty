@@ -10,6 +10,9 @@ schema = "schema.sql"
 table = "public.orgs"
 exclude = ["audit_log.org_id"]
 columns = ["events.org"]
+
+[tool.sqlty.rules]
+cross-join = "ignore"
 ```
 
 `schema.sql`:

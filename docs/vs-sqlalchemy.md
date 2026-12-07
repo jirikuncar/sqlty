@@ -23,7 +23,7 @@ and SQLite, and the report is regenerated weekly.
 |---|---|---|
 | You write | Models and Python expressions, or `text()` | SQL strings |
 | Types come from | `Mapped[...]` annotations on your models | `CREATE TABLE` files and casts |
-| Raw SQL through `text()` | Untyped rows | Checked: unknown columns, row types |
+| Raw SQL through `text()` | Untyped rows | Checked: unknown columns, row types, parameters |
 | Dynamic queries | First class | `if`/`else` branches (preview) |
 | Migrations | Alembic | Reads Alembic's SQL output as the schema, and lints it |
 | Runtime | An ORM, connection pool and unit of work | Nothing: static analysis only |
@@ -57,7 +57,6 @@ Use both: keep the ORM, and check the `text()` queries with SQLTy. Alembic migra
 
 - Typed `text()` results: SQLTy checks the query, but `conn.execute(text(q))` still returns
   SQLAlchemy's untyped `Row`, so you build your row type yourself (`User(*row)`).
-- Parameter checks on `conn.execute(text(...), {...})` calls.
 - SQLAlchemy's value conversions: 36 of 235 rows differ, all documented in
   [Drivers and ORMs](guide/drivers-and-orms.md).
 

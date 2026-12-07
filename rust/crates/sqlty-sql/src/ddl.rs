@@ -336,6 +336,93 @@ impl Statement<'_> {
         Some(at(first)..at(last) + last.1.len())
     }
 
+    pub(crate) fn column_definitions<'s>(
+        &self,
+        sql: &'s str,
+    ) -> Vec<(String, Vec<(usize, &'s str)>)> {
+        let at = |piece: &Piece| piece.1.as_ptr() as usize - sql.as_ptr() as usize;
+        let sig: Vec<(usize, Kind, &'s str)> = self
+            .0
+            .iter()
+            .filter(|p| significant(p))
+            .map(|p| {
+                let start = at(p);
+                (start, p.0, &sql[start..start + p.1.len()])
+            })
+            .collect();
+        let word = |i: usize, w: &str| {
+            sig.get(i)
+                .is_some_and(|(_, kind, text)| *kind == Kind::Word && text.eq_ignore_ascii_case(w))
+        };
+        let groups = |from: usize, to: usize| {
+            let mut groups = Vec::new();
+            let (mut depth, mut start) = (0usize, from);
+            for (i, (_, _, text)) in sig.iter().enumerate().take(to).skip(from) {
+                match *text {
+                    "(" | "[" => depth += 1,
+                    ")" | "]" => depth = depth.saturating_sub(1),
+                    "," if depth == 0 => {
+                        groups.push(start..i);
+                        start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            groups.push(start..to);
+            groups
+        };
+        let definitions: Vec<std::ops::Range<usize>> = if word(0, "create") {
+            let Some(open) = sig.iter().position(|(_, _, text)| *text == "(") else {
+                return Vec::new();
+            };
+            if (0..open).any(|i| word(i, "as") || word(i, "of")) {
+                return Vec::new();
+            }
+            let mut depth = 0usize;
+            let close = (open..sig.len())
+                .find(|&i| {
+                    match sig[i].2 {
+                        "(" => depth += 1,
+                        ")" => depth = depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .unwrap_or(sig.len());
+            groups(open + 1, close)
+        } else {
+            groups(0, sig.len())
+                .into_iter()
+                .filter_map(|group| {
+                    let add = group.clone().find(|&i| word(i, "add"))?;
+                    let mut start = add + 1;
+                    if word(start, "column") {
+                        start += 1;
+                    }
+                    if word(start, "if") && word(start + 1, "not") && word(start + 2, "exists") {
+                        start += 3;
+                    }
+                    Some(start..group.end)
+                })
+                .collect()
+        };
+        definitions
+            .into_iter()
+            .filter_map(|range| {
+                let (_, kind, name) = sig.get(range.start).filter(|_| range.start < range.end)?;
+                let name = match kind {
+                    Kind::Word => name.to_lowercase(),
+                    _ => name.trim_matches('"').to_string(),
+                };
+                let tokens = sig[range.start + 1..range.end]
+                    .iter()
+                    .map(|(start, _, text)| (*start, *text))
+                    .collect();
+                Some((name, tokens))
+            })
+            .collect()
+    }
+
     pub(crate) fn has_word(&self, word: &str) -> bool {
         self.0.iter().any(|p| is_word(p, word))
     }

@@ -2,6 +2,8 @@ from tests._core_views import NAME_RULES, RULES
 
 DEFAULTS = {
     "missing-where": "warn",
+    "nullable-not-in": "warn",
+    "cross-join": "warn",
     "unknown-table": "error",
     "unknown-column": "error",
     "deprecated-column": "warn",
@@ -28,6 +30,9 @@ DEFAULTS = {
     "unproven-join": "ignore",
     "entity-mismatch": "ignore",
     "foreign-key-mismatch": "warn",
+    "server-access": "ignore",
+    "set-role": "ignore",
+    "weak-credential-hash": "ignore",
     "rejected-query": "error",
 }
 

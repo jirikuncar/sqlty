@@ -36,6 +36,37 @@ fn parse_errors_say_why() {
 }
 
 #[test]
+fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
+    let chain = vec!["SELECT 1"; 50_000].join(" UNION ");
+    let (columns, params) = analyzer::analyze_query(&chain, "postgres", None);
+    assert!(columns.is_none() && params.is_none());
+    let error = analyzer::parse_error(&chain, "postgres").unwrap_or_default();
+    assert!(error.contains("set operations"), "{error}");
+    for nested in [
+        format!("SELECT ({chain})"),
+        format!("SELECT * FROM ({chain}) t"),
+        format!("SELECT 1 WHERE 1 IN ({chain})"),
+    ] {
+        assert!(analyzer::analyze_query(&nested, "postgres", None)
+            .0
+            .is_none());
+    }
+    let mut stacked = vec!["SELECT 1"; 500].join(" UNION ");
+    for _ in 0..20 {
+        stacked = format!(
+            "({stacked}) UNION {}",
+            vec!["SELECT 1"; 500].join(" UNION ")
+        );
+    }
+    let error = analyzer::parse_error(&stacked, "postgres").unwrap_or_default();
+    assert!(error.contains("set operations"), "{error}");
+    let accepted = vec!["SELECT 1"; 1001].join(" UNION ");
+    assert!(analyzer::analyze_query(&accepted, "postgres", None)
+        .0
+        .is_some());
+}
+
+#[test]
 fn a_composite_type_lists_its_fields() {
     let schema =
         analyzer::load_schema_with_skipped("CREATE TYPE pair AS (a INT, b TEXT)", "postgres").0;

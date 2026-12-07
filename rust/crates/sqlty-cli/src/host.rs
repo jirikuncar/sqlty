@@ -9,6 +9,11 @@ use sqlty_python::types::stdlib::Version;
 pub const EXIT_FOUND: i32 = 1;
 /// Bad usage or configuration, a missing path, a file that is not UTF-8, or a crash.
 pub const EXIT_ERROR: i32 = 2;
+/// `check --watch` stopped by Ctrl+C.
+pub const EXIT_INTERRUPTED: i32 = 130;
+
+/// Batches of changed paths, for `check --watch`.
+pub type Changes = Box<dyn Iterator<Item = Vec<PathBuf>>>;
 
 pub(crate) const DOCS_URL: &str = "https://sqlty.kuncar.dev/";
 
@@ -32,15 +37,36 @@ pub trait Host {
     fn cwd(&self) -> PathBuf;
     /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
     fn env(&self, name: &str) -> Option<String>;
+    /// Whether standard output is a terminal, so `--color auto` colors it.
+    fn is_terminal(&self) -> bool;
     /// The Python the sources are read as.
     fn python(&self) -> Version;
     /// Where `[[tool.sqlty.functions]]` modules are also looked for: `sys.path`.
     fn extra_roots(&self) -> Vec<PathBuf>;
+    /// Look for the Python environment from `directory` (`--project`) instead of the
+    /// current directory; a host whose environment is its own interpreter keeps it.
+    fn find_environment_from(&mut self, _directory: &Path) {}
+    /// Read sources as the environment at `path` (`--python`, or `python` in the
+    /// configuration, as `chosen_by` says): an interpreter, a virtual environment or a
+    /// `sys.prefix` directory.
+    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String>;
+    /// The interpreter of the environment the sources are read as, and what chose it.
+    fn environment(&self) -> (PathBuf, &'static str);
     /// The version `sqlty version` prints and SARIF logs name as the tool's.
     fn version(&self) -> String;
+    /// How sqlty is installed, for `sqlty version`: `native` (the binary) or `wheel` (the package).
+    fn distribution(&self) -> &'static str;
     /// Whether the process ends after the command, so freeing its memory only delays the exit.
     fn exits(&self) -> bool {
         false
+    }
+    /// Write out what [`Host::out`] buffered, before `check --watch` waits for changes.
+    fn flush(&mut self) {}
+    /// The batches of paths changed under `roots`, for `check --watch`; the iterator ends
+    /// on Ctrl+C.
+    fn watch(&mut self, roots: &[PathBuf]) -> Result<Changes, String> {
+        crate::watch::Changes::new(roots, Box::new(|| false))
+            .map(|changes| Box::new(changes) as Changes)
     }
 }
 

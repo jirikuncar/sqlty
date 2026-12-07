@@ -10,6 +10,7 @@ paths:
   - "npm/wasm/example/**"
   - "docs/**/*.md"
   - "README.md"
+  - "python/README.md"
   - "examples/**"
   - "skills/**"
 ---

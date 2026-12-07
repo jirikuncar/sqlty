@@ -5,6 +5,7 @@
 //! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock};
@@ -130,7 +131,11 @@ fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reporte
                 one.diagnostic.line = call.line;
                 if !common.contains(&key) && !variant.lines.is_empty() {
                     let lines: Vec<String> = variant.lines.iter().map(usize::to_string).collect();
-                    one.diagnostic.message += &format!(" (variant: line {})", lines.join(", "));
+                    let _ = write!(
+                        one.diagnostic.message,
+                        " (variant: line {})",
+                        lines.join(", ")
+                    );
                 }
                 merged.push(one);
             }
@@ -469,7 +474,7 @@ pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
         values.sort();
         return Some(format!("is {spelled}, not one of {}", values.join(", ")));
     }
-    let name = crate::input::rejected(param.sql_type.as_deref()?, text)?;
+    let name = sqlty_sql::pg_input::rejected(param.sql_type.as_deref()?, text)?;
     Some(format!("is {spelled}, which is not valid input for {name}"))
 }
 
@@ -617,6 +622,13 @@ impl<'a> Module<'a, '_> {
         let Some(params) = self.params(query) else {
             return Vec::new();
         };
+        if call.driver == Some("sqlalchemy")
+            && !["postgres", "postgresql", "sqlite", "mysql"]
+                .iter()
+                .any(|reads| self.dialect().eq_ignore_ascii_case(reads))
+        {
+            return Vec::new();
+        }
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let positional = params.iter().all(|p| p.name.is_none());
         let mut args: Vec<&Param> = Vec::new();
@@ -640,13 +652,15 @@ impl<'a> Module<'a, '_> {
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
         let percent = call
             .driver
-            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy" | "django"));
         if let (Some(driver), false, false) = (percent, named, positional) {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
         }
-        if let Some(driver) = percent.filter(|_| {
+        let foreign = percent
+            .filter(|driver| *driver != "django" || !self.dialect().eq_ignore_ascii_case("sqlite"));
+        if let Some(driver) = foreign.filter(|_| {
             let found =
                 percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
             let read = if named {
@@ -767,10 +781,10 @@ impl<'a> Module<'a, '_> {
                 ) {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 } else if let Some(problem) = arg
-                    .text
-                    .as_deref()
+                    .texts
+                    .iter()
                     .filter(|_| postgres && !param.cast && arg.kind.as_deref() == Some("str"))
-                    .and_then(|text| rejected_text(param, text))
+                    .find_map(|text| rejected_text(param, text))
                 {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 }
@@ -1067,10 +1081,11 @@ impl<'a> Module<'a, '_> {
                 .find(&query)
                 .filter(|_| error.contains("found: {"))
             {
-                message.push_str(&format!(
+                let _ = write!(
+                    message,
                     "; `{}` is a `.format()` field: fill it with `sql.SQL(...).format(...)`, or pass a value as `%s`",
                     field.as_str()
-                ));
+                );
             }
             self.ctx.report(Rule::UnparsedQuery, message, line, span);
         }
@@ -1202,7 +1217,7 @@ impl<'a> Module<'a, '_> {
                     Param {
                         key,
                         kind,
-                        text: None,
+                        texts: Vec::new(),
                     }
                 })
                 .collect();
@@ -1442,6 +1457,20 @@ fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) 
         .collect()
 }
 
+fn first_row_reported(reads: &[NoRows], analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .iter()
+        .filter(|(_, method, _, _)| {
+            matches!(*method, "fetchone" | "fetchrow" | "fetchval" | "scalar")
+        })
+        .filter(|(_, _, query, _)| analyses.rows(query) == analyzer::Rows::Many)
+        .filter_map(|(line, method, _, span)| {
+            let message = format!("`{method}` reads the first row of a query that can return many");
+            reported(Rule::FirstRowOfMany, message, *line, *span, run)
+        })
+        .collect()
+}
+
 fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
     tuple_rows
         .into_iter()
@@ -1508,7 +1537,7 @@ fn driver_calls_in<'a, 't>(
                         .map(|(i, kind)| Param {
                             key: Key::Index(i + 1),
                             kind,
-                            text: None,
+                            texts: Vec::new(),
                         })
                         .collect(),
                 ),
@@ -1677,6 +1706,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         return out;
     }
     let mut tuple_rows = tuple_rows_reported(tuple_rows, run);
+    if run.settings.rules.is_enabled(Rule::FirstRowOfMany) {
+        tuple_rows.extend(first_row_reported(&no_rows, &analyses, run));
+    }
     if run.settings.rules.is_enabled(Rule::RowTypeWithoutRows) {
         tuple_rows.extend(no_rows_reported(no_rows, &analyses, run));
     }
