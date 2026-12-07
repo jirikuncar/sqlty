@@ -97,6 +97,8 @@ jobs:
     env:
       # Coverage builds on nightly for `#[coverage(off)]`.
       RUSTUP_TOOLCHAIN: nightly-2026-11-01
+      # Coverage reads its own mapping, not debug info, which would make the artifact 3 GB.
+      CARGO_PROFILE_TEST_DEBUG: "0"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,7 +136,6 @@ jobs:
           name: coverage-build
           path: |
             rust/target/ci/
-            rust/target/debug/lib_core.so
             src/sqlty/_core.*.so
           if-no-files-found: error
           retention-days: 1
