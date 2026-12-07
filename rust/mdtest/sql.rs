@@ -42,7 +42,11 @@ pub fn compute(
                 shapes
             }
         }
-        "rules" => analyzer::explain_select(&text, dialect, schema).map_or_else(none, |columns| {
+        "rules" => {
+            let Some(columns) = analyzer::explain_select(&text, dialect, schema) else {
+                return Ok(none());
+            };
+            untyped_rule_result(&text, dialect, schema, &columns)?;
             let id = |rule: Option<analyzer::RuleRef>| rule.map_or("-", |rule| rule.id);
             lines(columns.into_iter().map(|c| {
                 format!(
@@ -52,7 +56,7 @@ pub fn compute(
                     id(c.nullability_rule)
                 )
             }))
-        }),
+        }
         "params" => analyzer::analyze_params(&text, dialect, schema).map_or_else(none, |params| {
             lines(params.into_iter().map(|p| {
                 let null = match p.nullability {
@@ -70,6 +74,28 @@ pub fn compute(
         }),
         _ => return Err(format!("not a SQL assertion: {kind}")),
     })
+}
+
+fn untyped_rule_result(
+    text: &str,
+    dialect: &str,
+    schema: Option<&analyzer::SchemaData>,
+    rules: &[analyzer::ColumnRules],
+) -> Result<(), String> {
+    let columns = analyzer::analyze_select(text, dialect, schema).unwrap_or_default();
+    for (column, rules) in columns.iter().zip(rules) {
+        if let (Some(rule), Some(sql), None) =
+            (rules.type_rule, &column.sql_type, &column.python_type)
+        {
+            if !sql.ends_with("RANGE") {
+                return Err(format!(
+                    "{} returns {sql}, which has no Python type",
+                    rule.id
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn lines(lines: impl Iterator<Item = String>) -> String {

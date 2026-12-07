@@ -33,6 +33,7 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("sqlite", "UPDATE states SET level = 1 FROM tags WHERE tags.order_id = states.id RETURNING nope", &["[unsupported-syntax] column `nope` may come from tables joined to the target with FROM or USING, which sqlty does not read the columns of"]),
     ("postgres", "SELECT id FROM orders WHERE nope = 1 OR nope = 2", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
     ("postgres", "SELECT id FROM orders WHERE nope = (SELECT (1).x)", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
     ("postgres", "UPDATE states SET status = 'gone', level = 2 WHERE id = 1", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'", "[literal-write] `states.level` is 1, not 2"]),
@@ -712,6 +713,27 @@ fn explained(dialect: &str, sql: &str) -> Vec<String> {
 #[test]
 fn each_column_names_its_rules() {
     check(EXPLAINED, explained);
+}
+
+#[test]
+fn a_rule_cites_the_documentation_of_the_dialect() {
+    let reference = |dialect: &str| {
+        let columns = analyzer::explain_select("SELECT 1 + 2 AS s", dialect, None).unwrap();
+        columns[0].type_rule.unwrap().reference
+    };
+    assert_eq!(
+        reference("postgres"),
+        "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators"
+    );
+    assert_eq!(
+        reference("mysql"),
+        "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators"
+    );
+    let uncited = reference("clickhouse");
+    assert!(
+        uncited.contains("PostgreSQL 17") && uncited.contains("MySQL 8.4"),
+        "{uncited}"
+    );
 }
 
 fn defined(dialect: &str, ddl: &str) -> Vec<String> {

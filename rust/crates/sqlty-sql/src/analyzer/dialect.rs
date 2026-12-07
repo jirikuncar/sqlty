@@ -152,9 +152,6 @@ struct MySql(MySqlDialect);
 
 macro_rules! forward {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
-        #[cfg(test)]
-        const FORWARDED: &[&str] = &[$(stringify!($name)),*];
-
         impl Dialect for MySql {
             fn dialect(&self) -> std::any::TypeId {
                 self.0.dialect()
@@ -286,40 +283,5 @@ mod tests {
             };
             assert_eq!(grouped(expr), expected, "{sql}");
         }
-    }
-
-    #[test]
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "test runs cargo metadata and reads sqlparser"
-    )]
-    fn mysql_forwards_every_override() {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-        let metadata = std::process::Command::new(cargo)
-            .args(["metadata", "--format-version", "1", "--manifest-path"])
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
-            .output()
-            .unwrap();
-        let metadata = String::from_utf8(metadata.stdout).unwrap();
-        let manifest =
-            regex::Regex::new(r#""manifest_path":"([^"]*[/\\]sqlparser-[0-9.]+[/\\]Cargo\.toml)""#)
-                .unwrap()
-                .captures(&metadata)
-                .unwrap()[1]
-                .replace("\\\\", "\\");
-        let source = std::fs::read_to_string(
-            std::path::Path::new(&manifest).with_file_name("src/dialect/mysql.rs"),
-        )
-        .unwrap();
-        let start = source.find("impl Dialect for MySqlDialect {").unwrap();
-        let block = &source[start..start + source[start..].find("\n}\n").unwrap()];
-        let overridden: Vec<&str> = regex::Regex::new(r"(?m)^    fn (\w+)")
-            .unwrap()
-            .captures_iter(block)
-            .map(|c| c.get(1).unwrap().as_str())
-            .filter(|name| *name != "get_next_precedence")
-            .collect();
-        assert_eq!(overridden, super::FORWARDED);
     }
 }

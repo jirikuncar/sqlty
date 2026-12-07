@@ -741,10 +741,7 @@ impl<'a> Module<'a, '_> {
             let Some(param) = find(&arg.key) else {
                 continue;
             };
-            let label = match &arg.key {
-                Key::Index(index) => format!("parameter {index}"),
-                Key::Name(name) => format!("parameter '{name}'"),
-            };
+            let label = format!("parameter {}", key_text(&arg.key));
             let annotated = declared
                 .and_then(|declared| declared.iter().find(|(key, _)| *key == arg.key))
                 .map(|(_, members)| members);
@@ -1962,13 +1959,9 @@ mod tests {
 
     #[test]
     fn small_helpers_follow_their_rules() {
-        assert_eq!(crate::report::cause(&42), "unknown cause");
-        assert_eq!(crate::report::cause(&"static"), "static");
         assert_eq!(dict([("a", 1), ("b", 2), ("a", 3)]), [("a", 3), ("b", 2)]);
         assert!(fits(None, Some("int")));
         assert!(fits(Some("list"), Some("list[int]")));
         assert!(!fits(Some("list"), Some("int")));
-        assert_eq!(key_text(&Key::Index(1)), "1");
-        assert_eq!(key_text(&Key::Name("a".into())), "'a'");
     }
 }

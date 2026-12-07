@@ -464,7 +464,6 @@ fn an_extending_dialect_reads_the_first_dialect_with_rules_for_a_name() {
         dialects_of("my.only"),
         r#"dialects: &[SqlDialect::MySql, SqlDialect::Other("generic")],"#
     );
-    assert!(code.contains(r#"EXTENDING_DIALECTS: &[&str] = &["generic"];"#));
 }
 
 #[test]

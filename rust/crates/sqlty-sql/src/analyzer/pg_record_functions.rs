@@ -821,7 +821,18 @@ pub(super) fn record_columns(name: &str) -> Option<Columns> {
         .map(|at| FUNCTIONS[at].1)
 }
 
-#[test]
-fn functions_are_sorted() {
-    assert!(FUNCTIONS.is_sorted_by_key(|(name, _)| *name));
-}
+const _: () = {
+    let mut at = 1;
+    while at < FUNCTIONS.len() {
+        let (a, b) = (FUNCTIONS[at - 1].0.as_bytes(), FUNCTIONS[at].0.as_bytes());
+        let mut byte = 0;
+        while byte < a.len() && byte < b.len() && a[byte] == b[byte] {
+            byte += 1;
+        }
+        assert!(
+            byte < b.len() && (byte == a.len() || a[byte] < b[byte]),
+            "FUNCTIONS is not sorted"
+        );
+        at += 1;
+    }
+};
