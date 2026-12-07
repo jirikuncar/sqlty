@@ -1074,6 +1074,32 @@ fn open_disk(root: &Path) -> Workspace {
 }
 
 #[test]
+fn warns_about_the_sqruff_dialect_a_check_ignores() {
+    let root = disk_project(
+        "sqruff-dialect",
+        &[
+            ("sqlty.toml", "[rules]\nsqruff = \"warn\"\n"),
+            (".sqruff", "[sqruff]\ndialect = mysql\n"),
+        ],
+    );
+    let mut workspace = open_disk(&root);
+    let found = workspace
+        .check(&root.join("q.py"), "q = \"--sql\\nselect a from t t1\"\n")
+        .expect("checks");
+    let warnings = workspace.warnings();
+    fs::remove_dir_all(&root).expect("removes");
+    assert_eq!(rules(&found), ["sqruff"]);
+    assert_eq!(
+        warnings,
+        [format!(
+            "{}: sqruff dialect = mysql is ignored; queries are linted as postgres, the dialect \
+             of their database",
+            root.join(".sqruff").display()
+        )]
+    );
+}
+
+#[test]
 fn a_database_without_schema_files_has_no_schema_source() {
     let root = disk_project(
         "schema-sources",

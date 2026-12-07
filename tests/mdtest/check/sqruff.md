@@ -12,7 +12,7 @@ A finding on a placeholder is dropped, layout is left to sqlty format, and a
 suppression sits on the line the query starts.
 
 ```python
-# error[49:50]: [sqruff] "AL05: Alias 'U' is never used in SELECT statement."
+# error[49:50]: [sqruff] "AL05: Alias 'U' is never used in SELECT statement. (postgres)"
 q = "--sql\nSELECT 'a\\b' AS s, name FROM users u"
 
 a = "--sql\nSELECT a FROM t JOIN u ON t.id = u.id WHERE x = %(x)s AND y = %s"
@@ -57,7 +57,7 @@ capitalisation_policy = lower
 ```
 
 ```python
-# error: [sqruff] "ST02: Unnecessary CASE statement. Use COALESCE function instead."
+# error: [sqruff] "ST02: Unnecessary CASE statement. Use COALESCE function instead. (postgres, .sqruff.ini)"
 a = "--sql\nselect case when x is null then y else x end as z from t"
 # error: [sqruff] "CP01: Keywords must be lower case."
 b = "--sql\nSELECT id from users"

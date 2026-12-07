@@ -273,6 +273,9 @@ impl Workspace {
 
     /// What the schemas and configurations could not read since the last call.
     pub fn warnings(&self) -> Vec<String> {
+        for warning in sqlty_format::warnings() {
+            self.schemas.warn(warning);
+        }
         self.schemas.warnings()
     }
 

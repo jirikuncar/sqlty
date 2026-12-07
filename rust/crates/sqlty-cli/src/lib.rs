@@ -224,6 +224,14 @@ fn show_settings(
     lines.push(format!("functions = {}", list(functions)));
     let queries = settings.queries.iter().map(|glob| quote(glob)).collect();
     lines.push(format!("queries = {}", list(queries)));
+    let sqruff = sqlty_format::configuration(settings.dialect, settings.base.as_deref());
+    let files = sqruff.files.iter().map(|file| quote(file)).collect();
+    lines.push(format!(
+        "sqruff = {{ files = {}, rules = {}, exclude_rules = {} }}",
+        list(files),
+        quote(&sqruff.rules),
+        quote(&sqruff.exclude_rules)
+    ));
     format!("{}\n", lines.join("\n"))
 }
 
@@ -670,6 +678,7 @@ fn transform(
             }
         }
     }
+    warn_all(host, &workspace);
     let unreadable = !workspace.unreadable().is_empty();
     if change.check || change.diff {
         if changed > 0 {
