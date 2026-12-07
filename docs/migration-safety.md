@@ -96,6 +96,9 @@ where a query of the other revision still reads it. See
 These rules are off by default, for teams that want new tables written one way.
 `schema-style = "warn"` in `[tool.sqlty.rules]` turns them all on; like the
 rules above, they judge only new statements, so existing tables are never reported.
+`sqlty breaking --fix` writes the mechanical fixes into the new statements of the
+working tree's migrations, `serial` to an identity and `timestamp` to `timestamptz`,
+then reports what is left.
 
 | Rule | Reports |
 |------|---------|

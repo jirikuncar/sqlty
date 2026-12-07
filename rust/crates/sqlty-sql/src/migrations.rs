@@ -233,17 +233,18 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
+                found.extend(style::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,
                         message,
                         span: span.clone(),
+                        fix: Vec::new(),
                     });
                 };
                 if let Some(message) = parsed.as_ref().and_then(|parsed| self.unwritten(parsed)) {
                     report(Rule::BackfillWithoutWriter, message);
                 }
-                style::judge(parsed.as_ref(), &tokens, &mut report);
                 let judged = match &parsed {
                     Some(parsed) => self.judge(parsed, &mut report),
                     None => self.judge_tokens(&stmt, &tokens, &mut report),
@@ -371,6 +372,7 @@ impl Model {
                             "`{table}` is left without a replica identity: if it is published for logical replication, every `UPDATE` and `DELETE` of it fails until it has one; set `REPLICA IDENTITY USING INDEX` on a unique index first, or add the new primary key in the same transaction"
                         ),
                         span: span.clone(),
+                        fix: Vec::new(),
                     };
                     if session.transaction {
                         session.dropped_keys.push((table, finding));
@@ -455,6 +457,7 @@ impl Model {
                         "drops the foreign key of `{owner}` ({columns}) to `{referenced}` with `{actions}`: changing a row of `{referenced}` no longer changes its rows of `{owner}`; add a key with the same action first, or do it in the application"
                     ),
                     span,
+                    fix: Vec::new(),
                 }),
         );
         found.extend(session.dropped_keys.into_iter().map(|(_, finding)| finding));

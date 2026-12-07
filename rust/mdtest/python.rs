@@ -59,6 +59,9 @@ impl harness::Runner for Python {
             return unit.lang == "python"
                 && (kind == "formatted" || kind == "error" && lints(section));
         }
+        if unit.lang == "sql" && kind == "fixed" {
+            return unit.migration;
+        }
         if unit.lang == "sql" && kind != "error" {
             return sql::KINDS.contains(&kind) && section.setting("driver").is_some();
         }
@@ -67,6 +70,20 @@ impl harness::Runner for Python {
 
     fn compute(&self, section: &Section, unit: &Unit, kind: &str) -> Result<String, String> {
         let run = Run::new(section, self.sqruff)?;
+        if unit.migration {
+            let fixed = |text: &str| {
+                let edits = migration_diagnostics(section, &run, text)
+                    .into_iter()
+                    .flat_map(|diagnostic| diagnostic.fix)
+                    .collect();
+                sqlty_python::edit::apply_edits(text, edits).0
+            };
+            let once = fixed(&unit.text());
+            if fixed(&once) != once {
+                return Err(format!("fixing again changes the fixed migration:\n{once}"));
+            }
+            return Ok(once);
+        }
         if unit.lang == "sql" {
             return sql::compute(section, unit, kind, run.schema.as_ref());
         }
@@ -78,23 +95,7 @@ impl harness::Runner for Python {
         let text = unit.text();
         let own = run.schema.as_ref();
         let found = match (&run.against, unit.lang) {
-            _ if unit.migration => {
-                let baseline = section.files.get("against.sql").map_or("", String::as_str);
-                let style = ImportStyle::default();
-                let writers: Vec<(String, String)> = section
-                    .files
-                    .iter()
-                    .filter(|(path, _)| path.ends_with(".py"))
-                    .flat_map(|(path, text)| {
-                        sqlty_python::migrations::queries_of(path, text, &style, None)
-                    })
-                    .collect();
-                let files = [(text.as_str(), &run.rules)];
-                sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
+            _ if unit.migration => migration_diagnostics(section, &run, &text),
             _ if unit.schema => {
                 let types = sql::types(section, Vec::new());
                 let overrides = analyzer::TypeOverrides::new(&types, run.dialect)?;
@@ -156,6 +157,22 @@ impl harness::Runner for Python {
             })
             .collect())
     }
+}
+
+fn migration_diagnostics(section: &Section, run: &Run, text: &str) -> Vec<Diagnostic> {
+    let baseline = section.files.get("against.sql").map_or("", String::as_str);
+    let style = ImportStyle::default();
+    let writers: Vec<(String, String)> = section
+        .files
+        .iter()
+        .filter(|(path, _)| path.ends_with(".py"))
+        .flat_map(|(path, text)| sqlty_python::migrations::queries_of(path, text, &style, None))
+        .collect();
+    let files = [(text, &run.rules)];
+    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 fn key(found: &Diagnostic) -> (usize, &'static str, String) {

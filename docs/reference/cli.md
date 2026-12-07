@@ -343,6 +343,7 @@ sqlty breaking [OPTIONS] [PATHS]...
 | `--save PATH` | Write a snapshot of --head (its settings, schema and Python files) to PATH, a baseline for a later --against |
 | `--head REF` | The new revision (default: the working tree, uncommitted changes included) |
 | `--direction {backward,forward,both}` | backward: queries of --against on the schema of --head (migrate first); forward: queries of --head on the schema of --against (deploy first) |
+| `--fix` | Apply the fixes of the migration rules to the new statements of the working tree's migrations, write the files, then report what remains |
 | `-q, --quiet` | Print nothing; only the exit code tells |
 | `--output-format {concise,full,json,github,sarif,gitlab}` | How findings are printed: concise (the default; text is an alias), full (concise, then the source lines with what it reports underlined), json (an array of objects with file, line, rule, severity, message, direction and against), github (GitHub Actions annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT |
 | `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |

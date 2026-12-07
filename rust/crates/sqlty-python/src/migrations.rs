@@ -3,6 +3,7 @@
 
 use crate::checker::{query_sites, SiteKind};
 use crate::diagnostic::Diagnostic;
+use crate::edit::Edit;
 use crate::lines::Lines;
 use crate::options::ImportStyle;
 use crate::queries::{split, Format};
@@ -96,7 +97,9 @@ fn diagnosed(
             severity: rules.severity(finding.rule),
             line: lines.line(finding.span.start),
             span: finding.span,
-            fix: Vec::new(),
+            fix: (finding.fix.into_iter())
+                .map(|(range, replacement)| Edit::new(range, replacement))
+                .collect(),
             related: Vec::new(),
         })
         .collect();
