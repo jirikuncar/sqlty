@@ -427,6 +427,12 @@ with psycopg.connect("dbname=app") as conn:
 A field type that does not match is reported with the composite's name:
 `Shape.p.y is str but composite point2 field 'y' infers int`.
 
+With [`row-style`](#generated-row-classes) set, `rewrite` and `check --fix` write a class
+per composite type in that style, named after the type (`point2` gets `Point2`), and every
+query of the file they change that reads the type as a `tuple` uses it, so psycopg needs
+one `register_composite` call per type. A composite with a field that cannot be a field
+name keeps its `tuple`. asyncpg returns a composite as a `Record`, not the class.
+
 ## Pydantic aliases and extra columns
 
 A Pydantic model validates a row by alias, so a column is matched to a field by

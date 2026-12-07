@@ -112,7 +112,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`untyped`](#untyped) | `"skip"`, `"sentinel"` | `"skip"` | `rewrite` | Whether queries of unknown row type are wrapped as `SQL[UNTYPED]` |
 | [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not |
 | [`param-types`](#param-types) | `true`, `false` | `true` | `rewrite`, `check --fix` | Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]` |
-| [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class |
+| [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers, and a composite column, get as their type: `tuple`, or a generated class |
 | [`preview`](#preview) | boolean | `false` | `check` | Turn on features still in preview: query variants |
 | [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | With `preview`, the most variants of a query built in branches that `check` checks |
 | [`coerce-row-types`](#coerce-row-types) | list of strings | `[]` | `check` | `TypedDict`, `NamedTuple` and dataclass rows, as `module.Name`, the code validates with Pydantic |
@@ -406,6 +406,8 @@ Example: [`examples/06_param_types/`](https://github.com/jirikuncar/sqlty/tree/m
 values write a generated class instead, named after the query's target (`GET_USER` gets
 `GetUserRow`): a `typing.NamedTuple`, a `typing.TypedDict`, a `@dataclasses.dataclass` or a
 `pydantic.BaseModel`. It is written as `json-types` writes its classes, and `strip` removes it.
+A PostgreSQL composite column gets a class of the same form named after its type, whichever
+way the query is run ([Composite columns](../guide/row-types.md#composite-columns)).
 See [Generated row classes](../guide/row-types.md#generated-row-classes).
 
 ```toml

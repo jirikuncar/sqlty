@@ -238,6 +238,20 @@ impl Module {
         None
     }
 
+    pub(crate) fn existing(&self, name: &str, code: impl Fn(&str) -> String) -> Option<String> {
+        (1..100)
+            .map(|n| match n {
+                1 => name.to_string(),
+                n => format!("{name}{n}"),
+            })
+            .find(|candidate| {
+                let code = code(candidate);
+                self.existing
+                    .iter()
+                    .any(|(name, found)| name == candidate && *found == code.trim_end())
+            })
+    }
+
     pub(crate) fn with_classes(&self, source: &str) -> String {
         if self.new.is_empty() {
             return source.to_string();
