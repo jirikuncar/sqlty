@@ -883,3 +883,27 @@ ALTER TABLE users ADD CONSTRAINT nonempty CHECK (email = email);
 -- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
 ALTER TABLE users ADD CONSTRAINT email_set CHECK ((email <> '') OR (id < 0));
 ```
+
+## Row-level security policies
+
+```toml
+[tool.sqlty.rules]
+security = "warn"
+```
+
+```sql schema
+CREATE TABLE posts (id BIGINT PRIMARY KEY, author TEXT NOT NULL);
+ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
+-- error: [permissive-policy] "policy `anyone_writes` on `posts` has `WITH CHECK` true for every row, so it lets every role it applies to through: compare a column with the session, or drop the policy"
+CREATE POLICY anyone_writes ON posts FOR INSERT WITH CHECK (1 = 1 OR author = current_user);
+CREATE POLICY gate ON posts AS RESTRICTIVE USING (true);
+CREATE POLICY readers ON posts FOR SELECT USING (author = current_user);
+-- error: [permissive-policy] "policy `readers` on `posts` has `USING` true for every row, so it lets every role it applies to through: compare a column with the session, or drop the policy"
+ALTER POLICY readers ON posts USING (author = current_user OR true);
+CREATE POLICY nulls ON posts USING (NULL = NULL);
+-- error: [user-editable-policy] "policy `meta` on `posts` reads `user_metadata` from the JWT, which the user can change: read `app_metadata` or a table the user cannot write"
+CREATE POLICY meta ON posts USING (author = (auth.jwt() -> 'user_metadata' ->> 'name'));
+CREATE POLICY app ON posts USING (author = (auth.jwt() -> 'app_metadata' ->> 'name'));
+-- error: [user-editable-policy] "policy `raw` on `posts` reads `user_metadata` from the JWT, which the user can change: read `app_metadata` or a table the user cannot write"
+CREATE POLICY raw ON posts USING (author = (SELECT u.raw_user_meta_data ->> 'name' FROM auth.users AS u WHERE u.id = auth.uid()));
+```

@@ -128,7 +128,11 @@ Three more judge the queries themselves, in `sqlty check`, the ESLint plugin and
 `COPY ... PROGRAM` and `dblink`, [`set-role`](reference/rules/set-role.md) for a role
 that stays on a pooled connection, and
 [`weak-credential-hash`](reference/rules/weak-credential-hash.md) for `md5` or `sha1`
-of a password column.
+of a password column. Two more judge the row-level security policies of the schema,
+with [`tenant-policy`](reference/rules/tenant-policy.md):
+[`permissive-policy`](reference/rules/permissive-policy.md) for a policy that lets
+every row through, and [`user-editable-policy`](reference/rules/user-editable-policy.md)
+for one that trusts the `user_metadata` a user can change.
 
 ## What the schema tells it
 

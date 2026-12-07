@@ -31,6 +31,8 @@ from sqlty import _core
 from sqlty.core import Settings, check_source, rewrite_source
 from tests._core_views import NAME_RULES, RULES
 
+POLICY_RULES = {"permissive-policy", "user-editable-policy"}
+
 ROOT = Path(__file__).resolve().parent.parent
 RULE_DOCS = ROOT / "docs" / "reference" / "rules"
 EXAMPLES = sorted(p for p in (ROOT / "examples").glob("0*") if p.is_dir())
@@ -94,7 +96,7 @@ def test_migration_safety_lists_every_migration_rule() -> None:
         for r in RULES.values()
         if r.group in {"Migration", "Schema style"}
         or r.group == "Security"
-        and r.name not in NAME_RULES
+        and r.name not in {*NAME_RULES, *POLICY_RULES}
     }
 
 
@@ -375,7 +377,7 @@ def test_page_fits_search_results(page: Path) -> None:
     meta = yaml.safe_load(text.split("---\n", 2)[1]) if text.startswith("---\n") else {}
     heading = meta.get("title") or re.search(r"^# (.+)$", text, re.M)[1]
     if page.parent == RULE_DOCS:
-        breaking = meta["origin"] == "Migration" and meta["group"] != "names"
+        breaking = meta["origin"] == "Migration"
         command = "sqlty breaking migration" if breaking else "sqlty check"
         title = f"{heading} rule - SQLTy"
         description = (

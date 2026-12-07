@@ -19,7 +19,7 @@ const GROUPS: [(&str, &str); 10] = [
 
 const SEVERITIES: [(&str, &str); 3] = [("error", "Error"), ("warn", "Warn"), ("ignore", "Ignore")];
 
-const ORIGINS: [&str; 3] = ["SQL", "Python", "Migration"];
+const ORIGINS: [&str; 4] = ["SQL", "Python", "Migration", "Schema"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,7 +84,7 @@ fn parse<'a>(file: &'a str, text: &'a str) -> Result<Page<'a>, String> {
     let severity = lookup(&SEVERITIES, &front.severity, "severity")?;
     if !ORIGINS.contains(&front.origin.as_str()) {
         return Err(format!(
-            "unknown origin {:?} (expected SQL, Python or Migration)",
+            "unknown origin {:?} (expected SQL, Python, Migration or Schema)",
             front.origin
         ));
     }
