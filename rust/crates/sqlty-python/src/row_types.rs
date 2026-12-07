@@ -10,7 +10,7 @@
 //! When the query of a generated class changes, the same pass rewrites the class's fields to
 //! the query's columns, keeping its name and head, unless another query also uses it.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;

@@ -7,7 +7,7 @@
 //! list as a literal), evaluation stops with [`Stop::Unread`] and the caller leaves the
 //! module to Python.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::fmt::Write as _;
 
 use ruff_python_ast::visitor::{self, Visitor};
