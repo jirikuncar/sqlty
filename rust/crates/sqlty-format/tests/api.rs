@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use sqlty_format::pipeline::{check_module, suppressed, Pipeline};
-use sqlty_format::{format_source, lint_source};
+use sqlty_format::{configuration, format_source, lint_source, Configuration};
 use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rows;
@@ -167,7 +167,7 @@ fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
         assert_eq!(
             checked(source, parsed),
             [(
-                "AL05: Alias 'T1' is never used in SELECT statement.".to_string(),
+                "AL05: Alias 'T1' is never used in SELECT statement. (postgres)".to_string(),
                 1
             )],
             "parsed: {parsed}"
@@ -214,5 +214,40 @@ fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
     assert_eq!(
         lint_in(&[(".sqruff.ini", config)], UNUSED_ALIAS),
         ["AL05", "AM06"]
+    );
+}
+
+#[test]
+fn the_configuration_names_its_files_rules_and_what_it_ignores() {
+    let project =
+        std::env::temp_dir().join(format!("sqlty-sqruff-described-{}", std::process::id()));
+    std::fs::create_dir_all(&project).expect("the directory is created");
+    std::fs::write(
+        project.join(".sqruff"),
+        "[sqruff]\ndialect = mysql\nrules = core,ST02\nexclude_rules = AL05\n",
+    )
+    .expect("the file is written");
+    let found = configuration("postgres", Some(&project));
+    let unread = configuration("postgres", Some(&project.join("missing")));
+    std::fs::write(project.join("sqruff.toml"), "[sqruff\n").expect("the file is written");
+    let broken = configuration("duckdb", Some(&project));
+    std::fs::remove_dir_all(&project).expect("the directory is removed");
+    let path = project.join(".sqruff").display().to_string();
+    assert_eq!(
+        found,
+        Configuration {
+            files: vec![".sqruff".to_string()],
+            rules: "core,ST02".to_string(),
+            exclude_rules: "AL05,layout".to_string(),
+            warnings: vec![format!(
+                "{path}: sqruff dialect = mysql is ignored; queries are linted as postgres, the \
+                 dialect of their database"
+            )],
+        }
+    );
+    assert_eq!(unread, configuration("postgres", None));
+    assert_eq!(broken.files, [".sqruff", "sqruff.toml"]);
+    assert!(
+        broken.warnings[0].contains("sqruff.toml: sqruff cannot read it, so its defaults apply")
     );
 }

@@ -16,7 +16,8 @@ Default severity: **ignore**
 Reports what the lint rules of [sqruff](https://github.com/quarylabs/sqruff)
 find in a query, in the project's dialect: its core rules, or those the project's
 sqruff configuration selects. The message starts with the sqruff
-rule code, such as `AM06`, and the underline is the part of the query it is about.
+rule code, such as `AM06`, and ends with the sqruff dialect and the configuration files
+in effect; the underline is the part of the query it is about.
 
 ```toml
 [tool.sqlty.rules]
@@ -26,7 +27,7 @@ sqruff = "warn"
 ```python
 from sqlty import SQL
 
-# error: [sqruff] "AM06: Inconsistent column references in 'GROUP BY/ORDER BY' clauses."
+# error: [sqruff] "AM06: Inconsistent column references in 'GROUP BY/ORDER BY' clauses. (postgres)"
 query = SQL[tuple[str, int]]("""--sql
 SELECT name, COUNT(*) AS n
 FROM users

@@ -728,12 +728,13 @@ def test_exit_codes(command, source, tmp_path, monkeypatch, capsys) -> None:
 
 
 def test_format_and_check_read_the_projects_sqruff_configuration(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, caplog
 ) -> None:
     _project(
         tmp_path,
         'rules = { sqruff = "warn" }\n'
-        '[tool.sqruff]\nrules = "ST02"\n[tool.sqruff.indentation]\ntab_space_size = 2\n',
+        '[tool.sqruff]\ndialect = "mysql"\nrules = "ST02"\n'
+        "[tool.sqruff.indentation]\ntab_space_size = 2\n",
     )
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "q.py").write_text(
@@ -743,14 +744,21 @@ def test_format_and_check_read_the_projects_sqruff_configuration(
     monkeypatch.chdir(tmp_path / "app")
 
     _, out, _ = _run(["check", "q.py"], capsys)
+    warned = caplog.text.count("sqruff dialect = mysql is ignored; queries are linted as postgres")
     _run(["format", "q.py"], capsys)
 
     assert [line.split(": ", 1)[1] for line in out.splitlines() if "[sqruff]" in line] == [
-        "[sqruff] ST02: Unnecessary CASE statement. Use COALESCE function instead."
+        "[sqruff] ST02: Unnecessary CASE statement. Use COALESCE function instead. (postgres, pyproject.toml)"
     ]
     assert (tmp_path / "app" / "q.py").read_text().startswith(
         "q = '''--sql\nselect\n  a,\n  b\nfrom t t1\nwhere x = 1'''\n"
     )
+    assert warned == 1
+    assert _settings(Path("q.py"))["sqruff"] == {
+        "files": ["pyproject.toml"],
+        "rules": "ST02",
+        "exclude_rules": "layout",
+    }
 
 
 def test_check_exit_codes(tmp_path, monkeypatch, capsys) -> None:

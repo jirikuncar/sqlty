@@ -902,6 +902,13 @@ impl Workspace {
             self.version,
         )
         .map(Arc::new);
+        if let Ok(directory) = &made {
+            for (_, settings) in directory.named() {
+                let Some(base) = &settings.base else { continue };
+                let found = sqlty_format::configuration(settings.dialect, Some(base));
+                found.warnings.into_iter().for_each(&mut warn);
+            }
+        }
         configs().push((key, made.clone()));
         made
     }

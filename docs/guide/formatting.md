@@ -108,12 +108,20 @@ tab_space_size = 2
 Its layout settings, such as `tab_space_size`, apply to `sqlty format`, and its `rules`,
 `exclude_rules` and rule options to the `sqruff` rule. sqlty keeps three settings its own:
 
-- The dialect is the project's `dialect`, whatever the file says; one sqruff has no grammar
-  for is formatted as ANSI SQL.
+- The dialect is the project's `dialect`; a different `dialect` in the file is ignored with
+  a warning. One sqruff has no grammar for is formatted as ANSI SQL.
 - Queries are read as plain SQL (`templater = raw`): sqlty protects the placeholders itself.
 - `sqlty format` runs only the layout rules, and the `sqruff` rule never runs them.
 
-With no configuration file, or one sqruff cannot read, `sqlty format` runs sqruff's layout
-rules and the `sqruff` rule its core rules, with sqruff's defaults. sqlty reads the file
+With no configuration file, or one sqruff cannot read (sqlty warns), `sqlty format` runs
+sqruff's layout rules and the `sqruff` rule its core rules, with sqruff's defaults.
+`sqlty check --show-settings FILE` prints the configuration in effect, and each finding ends
+with the sqruff dialect and the files it came from:
+
+```text
+app/q.py:3:12: [sqruff] ST02: Unnecessary CASE statement. Use COALESCE function instead. (postgres, .sqruff)
+```
+
+sqlty reads the file
 once per run, so `sqlty server` and `check --watch` see an edit when they restart. The
 playground and the Python API (`sqlty.core`) have no project directory and use the defaults.
