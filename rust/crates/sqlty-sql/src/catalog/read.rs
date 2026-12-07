@@ -351,11 +351,10 @@ fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut
             stmt.domain_checks()
         };
         let is_value = |ident: &Ident| ident.value.eq_ignore_ascii_case("value");
-        for text in checks {
-            let Some(expr) = parse_part(&text).and_then(|mut parser| parser.parse_expr().ok())
-            else {
-                continue;
-            };
+        let parsed = checks
+            .iter()
+            .filter_map(|text| parse_part(text)?.parse_expr().ok());
+        for expr in parsed {
             not_null |= values::rejects_null(&expr, &is_value);
             add_values(&mut checked, values::check_values(&expr, &is_value));
         }
