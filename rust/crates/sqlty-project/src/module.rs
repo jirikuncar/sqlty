@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use sqlty_python::check;
@@ -27,6 +28,7 @@ pub struct Checker<'a> {
     dialect: &'static str,
     coerce: &'a HashSet<String>,
     variants: Option<usize>,
+    project: Option<&'a Path>,
 }
 
 impl<'a> Checker<'a> {
@@ -53,6 +55,7 @@ impl<'a> Checker<'a> {
             dialect,
             coerce,
             variants,
+            project: None,
         })
     }
 
@@ -65,7 +68,7 @@ impl<'a> Checker<'a> {
     pub fn of(settings: &'a FileSettings, helpers: Option<&'a HelperIndex>) -> Self {
         let rules = RuleConfig::from_overrides(Some(settings.rules.clone()))
             .expect("the configuration checks its rules");
-        Self::new(
+        let checker = Self::new(
             settings.dialect,
             settings.schema.as_deref(),
             settings.import_style.as_deref(),
@@ -75,7 +78,11 @@ impl<'a> Checker<'a> {
             &settings.coerce,
             settings.variants,
         )
-        .expect("the settings check the import style")
+        .expect("the settings check the import style");
+        Self {
+            project: settings.base.as_deref(),
+            ..checker
+        }
     }
 }
 
@@ -100,6 +107,7 @@ pub fn check_module(
         has_schema: checker.has_schema,
         helpers: checker.helpers,
         variants: checker.variants,
+        project: checker.project,
     };
     let found = sqlty_format::pipeline::check_module(text, parsed, &pipeline);
     sqlty_format::pipeline::suppressed(text, parsed, found, &checker.rules)
@@ -187,7 +195,12 @@ pub fn strip(text: &str, checker: &Checker<'_>) -> String {
 
 /// `text` as `sqlty format` writes it.
 pub fn format(text: &str, checker: &Checker<'_>) -> String {
-    sqlty_format::format_source(text, checker.dialect, &checker.options.style)
+    sqlty_format::format_source(
+        text,
+        checker.dialect,
+        &checker.options.style,
+        checker.project,
+    )
 }
 
 /// The byte offsets of the string literals the helper calls of `parsed` pass as their query.

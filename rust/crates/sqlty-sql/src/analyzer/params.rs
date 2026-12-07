@@ -269,7 +269,7 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
             None => param.index.to_string(),
         };
         Some(format!(
-            "parameter {label} types {a} and {b} cannot be matched"
+            "PostgreSQL cannot match parameter {label} types {a} and {b}"
         ))
     })
 }
@@ -283,7 +283,12 @@ pub(super) fn skipped(
         stmt,
         Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
     );
-    if !parameterized || !matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb")) {
+    let database = match dialect {
+        SqlDialect::Postgres => "PostgreSQL",
+        SqlDialect::Other("duckdb") => "DuckDB",
+        _ => return None,
+    };
+    if !parameterized {
         return None;
     }
     let mut used: Vec<usize> = placeholders
@@ -306,10 +311,15 @@ pub(super) fn skipped(
     };
     match gaps.as_slice() {
         [] => None,
-        [(from, to)] if from == to => Some(format!("query skips parameter ${from}")),
+        [(from, to)] if from == to => Some(format!(
+            "{database} rejects a query that skips parameter ${from}"
+        )),
         _ => {
             let gaps: Vec<String> = gaps.iter().map(text).collect();
-            Some(format!("query skips parameters {}", gaps.join(", ")))
+            Some(format!(
+                "{database} rejects a query that skips parameters {}",
+                gaps.join(", ")
+            ))
         }
     }
 }

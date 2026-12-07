@@ -533,7 +533,7 @@ impl Parsed {
     ///
     /// let sql = "SELECT 1 WHERE 1 = $1 OR now() = $1";
     /// let found = parse(sql, "postgres").param_conflicts(sql, None);
-    /// assert_eq!(found[0].message, "parameter 1 types INT and TIMESTAMPTZ cannot be matched");
+    /// assert_eq!(found[0].message, "PostgreSQL cannot match parameter 1 types INT and TIMESTAMPTZ");
     /// ```
     pub fn param_conflicts(&self, sql: &str, schema: Option<&SchemaData>) -> Vec<NameDiagnostic> {
         if !self.repeats_param(sql) {

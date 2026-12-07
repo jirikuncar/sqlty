@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use sqlty_format::pipeline::{check_module, suppressed, Pipeline};
-use sqlty_format::{format_source, lint_source};
+use sqlty_format::{configuration, format_source, lint_source, Configuration};
 use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rows;
@@ -21,14 +21,14 @@ fn style() -> ImportStyle {
 }
 
 fn lint(source: &str) -> Vec<(&'static str, &str)> {
-    lint_source(source, "postgres", &style())
+    lint_source(source, "postgres", &style(), None)
         .into_iter()
         .map(|found| (found.code, &source[found.span]))
         .collect()
 }
 
 fn format(source: &str) -> String {
-    format_source(source, "postgres", &style())
+    format_source(source, "postgres", &style(), None)
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn a_query_in_a_t_string_is_not_linted() {
 fn every_dialect_is_one_sqruff_knows() {
     let source = "q = \"\"\"--sql\nselect a,b from t\"\"\"\n";
     for dialect in sqlty_sql::Dialect::NAMES {
-        let formatted = format_source(source, dialect, &style());
+        let formatted = format_source(source, dialect, &style(), None);
         assert_ne!(formatted, source, "{dialect} is not laid out");
     }
 }
@@ -146,6 +146,7 @@ fn checked(source: &str, parsed: bool) -> Vec<(String, usize)> {
         has_schema: false,
         helpers: None,
         variants: None,
+        project: None,
     };
     let module = parsed
         .then(|| Source::new(source, (3, 14)).map(Arc::new))
@@ -166,10 +167,134 @@ fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
         assert_eq!(
             checked(source, parsed),
             [(
-                "AL05: Alias 'T1' is never used in SELECT statement.".to_string(),
+                "AL05: Alias 'T1' is never used in SELECT statement. (postgres)".to_string(),
                 1
             )],
             "parsed: {parsed}"
         );
     }
+}
+
+fn lint_in(files: &[(&str, &str)], source: &str) -> Vec<(&'static str, String)> {
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(files, &mut hasher);
+    let project = std::env::temp_dir().join(format!(
+        "sqlty-sqruff-{}-{:x}",
+        std::process::id(),
+        std::hash::Hasher::finish(&hasher)
+    ));
+    std::fs::create_dir_all(&project).expect("the directory is created");
+    for (name, text) in files {
+        std::fs::write(project.join(name), text).expect("the file is written");
+    }
+    let found = lint_source(source, "postgres", &style(), Some(&project))
+        .into_iter()
+        .map(|found| (found.code, found.message))
+        .collect();
+    std::fs::remove_dir_all(&project).expect("the directory is removed");
+    found
+}
+
+const UNUSED_ALIAS: &str = "q = \"--sql\\nselect a from t t1 group by 1 order by a\"\n";
+
+#[test]
+fn a_project_without_a_sqruff_configuration_gets_the_core_rules() {
+    let codes: Vec<_> = lint_in(&[], UNUSED_ALIAS)
+        .into_iter()
+        .map(|(code, _)| code)
+        .collect();
+    assert_eq!(codes, ["AL05", "AM06"]);
+}
+
+#[test]
+fn exclude_rules_is_read_as_a_list_too() {
+    let config = "[sqruff]\nexclude_rules = [\"AL05\"]\n";
+    assert_eq!(
+        lint_in(&[("sqruff.toml", config)], UNUSED_ALIAS),
+        [("AM06", "Inconsistent column references in 'GROUP BY/ORDER BY' clauses. (postgres, sqruff.toml)".to_string())]
+    );
+}
+
+#[test]
+fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
+    let config = "[sqruff]\nexclude_rules = AM06\n[sqruff:rules:capitalisation.keywords]\n\
+                  capitalisation_policy = 1\n";
+    assert_eq!(
+        lint_in(&[(".sqruff.ini", config)], UNUSED_ALIAS),
+        [
+            (
+                "AL05",
+                "Alias 'T1' is never used in SELECT statement. (postgres)".to_string()
+            ),
+            (
+                "AM06",
+                "Inconsistent column references in 'GROUP BY/ORDER BY' clauses. (postgres)"
+                    .to_string()
+            )
+        ]
+    );
+    assert!(sqlty_format::warnings().iter().any(|warning| warning
+        .ends_with("sqruff cannot build its rules from the configuration, so its defaults apply")));
+}
+
+#[test]
+fn the_configuration_names_its_files_and_rules_and_warns_once() {
+    let project =
+        std::env::temp_dir().join(format!("sqlty-sqruff-described-{}", std::process::id()));
+    std::fs::create_dir_all(&project).expect("the directory is created");
+    std::fs::write(project.join(".sqlfluff"), "[sqlfluff:rules]\nx = 1\n").expect("written");
+    std::fs::write(
+        project.join("sqruff.toml"),
+        "[sqruff]\ndialect = \"mysql\"\nrules = \"core,ST02\"\nexclude_rules = \"AL05\"\n",
+    )
+    .expect("written");
+    let found = configuration("postgres", Some(&project));
+    lint_source(UNUSED_ALIAS, "postgres", &style(), Some(&project));
+    let warned = sqlty_format::warnings();
+    let unread = configuration("postgres", Some(&project.join("missing")));
+    std::fs::write(project.join("sqruff.toml"), "[sqruff\n").expect("written");
+    let broken = configuration("duckdb", Some(&project));
+    let broken_warned = sqlty_format::warnings();
+    std::fs::remove_dir_all(&project).expect("the directory is removed");
+    assert_eq!(
+        found,
+        Configuration {
+            files: vec![".sqlfluff".to_string(), "sqruff.toml".to_string()],
+            rules: "core,ST02".to_string(),
+            exclude_rules: "AL05,layout".to_string(),
+        }
+    );
+    let mine = |warnings: Vec<String>| -> Vec<String> {
+        let project = project.display().to_string();
+        warnings
+            .into_iter()
+            .filter(|warning| warning.starts_with(&project))
+            .map(|warning| warning.replacen(&project, "", 1))
+            .collect()
+    };
+    assert_eq!(
+        mine(warned),
+        [
+            "/sqruff.toml: sqruff dialect = mysql is ignored; queries are linted as postgres, the \
+          dialect of their database"
+                .replace('/', std::path::MAIN_SEPARATOR_STR)
+        ]
+    );
+    assert_eq!(unread, configuration("postgres", None));
+    assert_eq!(broken, configuration("duckdb", None));
+    let [broken_warned] = &mine(broken_warned)[..] else {
+        panic!("one warning")
+    };
+    assert!(broken_warned.contains("sqruff.toml: sqruff cannot read it, so its defaults apply"));
+}
+
+#[test]
+fn a_configuration_of_rule_options_only_keeps_the_core_rules() {
+    let config = "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = lower\n";
+    let source = "q = \"--sql\\nSELECT a from t t1\"\n";
+    let codes: Vec<_> = lint_in(&[(".sqruff", config)], source)
+        .into_iter()
+        .map(|(code, _)| code)
+        .collect();
+    assert_eq!(codes, ["CP01", "AL05"]);
 }

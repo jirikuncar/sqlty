@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -109,7 +110,7 @@ impl<'a> Analyzer<'a> {
             let mut message = format!("table `{table}` is not defined in the schema");
             let meant = self.meant_table(table);
             if let Some(meant) = &meant {
-                message.push_str(&format!("; did you mean `{meant}`?"));
+                let _ = write!(message, "; did you mean `{meant}`?");
             }
             let fix = meant.zip(written).filter(|(meant, ident)| {
                 suggest::is_typo(table.rsplit('.').next().unwrap_or(table), meant)
@@ -152,7 +153,7 @@ impl<'a> Analyzer<'a> {
         let written = self.display_name(name);
         let mut message = format!("table function `{written}` is not known to sqlty");
         let replacement = suggest::misspelled(&builtin, &known).map(|closest| {
-            message.push_str(&format!("; did you mean `{closest}`?"));
+            let _ = write!(message, "; did you mean `{closest}`?");
             match name.0.as_slice() {
                 [schema, _] => format!("{schema}.{closest}"),
                 _ => closest.to_string(),
@@ -485,10 +486,10 @@ impl<'a> Analyzer<'a> {
         let name = table.rsplit('.').next().unwrap_or(table);
         let mut message = format!("`{name}.{column}` is deprecated");
         if let Some(replacement) = &deprecation.replacement {
-            message.push_str(&format!(": read `{replacement}` instead"));
+            let _ = write!(message, ": read `{replacement}` instead");
         }
         if let Some(date) = &deprecation.remove_after {
-            message.push_str(&format!(", it is removed after {date}"));
+            let _ = write!(message, ", it is removed after {date}");
         }
         self.diag.warn(NameDiagnostic {
             rule: Rule::DeprecatedColumn,
@@ -647,7 +648,7 @@ impl<'a> Analyzer<'a> {
                 let mut message =
                     format!("`{qualifier}` is not a table or alias in the FROM clause");
                 if let Some(meant) = Self::meant_source(qualifier, &all) {
-                    message.push_str(&format!("; did you mean `{meant}`?"));
+                    let _ = write!(message, "; did you mean `{meant}`?");
                 }
                 return self.diag.record_about(
                     Rule::UnknownTable,
@@ -689,7 +690,7 @@ impl<'a> Analyzer<'a> {
         };
         let replacement = suggestion.map(|(name, spelling)| {
             let shown = spelling.as_deref().unwrap_or(&name);
-            message.push_str(&format!("; did you mean `{shown}`?"));
+            let _ = write!(message, "; did you mean `{shown}`?");
             spelling.map(|spelling| {
                 let mut spelled: Vec<String> = qualifiers.iter().map(Ident::to_string).collect();
                 spelled.push(spelling);

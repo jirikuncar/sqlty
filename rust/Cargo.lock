@@ -1907,6 +1907,7 @@ dependencies = [
  "serde_json",
  "similar 3.2.1",
  "sqlty-config",
+ "sqlty-format",
  "sqlty-lsp",
  "sqlty-project",
  "sqlty-python",

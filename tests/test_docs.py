@@ -89,7 +89,7 @@ def _script(name: str) -> Any:
 def test_migration_safety_lists_every_migration_rule() -> None:
     text = (ROOT / "docs" / "migration-safety.md").read_text()
     listed = set(re.findall(r"^\| \[`([\w-]+)`\]\(reference/rules/\1\.md\) \|", text, re.M))
-    assert listed == {r.name for r in RULES.values() if r.group == "Migration"}
+    assert listed == {r.name for r in RULES.values() if r.group in {"Migration", "Schema style"}}
 
 
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:

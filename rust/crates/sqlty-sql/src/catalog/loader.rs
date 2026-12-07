@@ -827,7 +827,7 @@ impl Loader {
                 (
                     arg.name
                         .as_ref()
-                        .map_or(format!("column{}", i + 1), |n| fold(n, self.dialect)),
+                        .map_or_else(|| format!("column{}", i + 1), |n| fold(n, self.dialect)),
                     arg.data_type.clone(),
                 )
             })

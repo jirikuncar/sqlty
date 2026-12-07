@@ -38,7 +38,7 @@ fn query_reports_a_parameter_used_as_two_types() {
     assert_eq!(found["rule"], "rejected-query");
     assert_eq!(
         found["message"],
-        "parameter 1 types INT and TEXT cannot be matched"
+        "PostgreSQL cannot match parameter 1 types INT and TEXT"
     );
 }
 

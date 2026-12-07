@@ -5,6 +5,7 @@
 use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use ruff_python_ast::visitor::{self, Visitor};
@@ -125,12 +126,12 @@ impl<'a> Path<'a> {
     fn key(&self) -> String {
         let mut key = String::new();
         for (name, bound) in &self.env {
-            key.push_str(&format!("{}:{name}", name.len()));
+            let _ = write!(key, "{}:{name}", name.len());
             match &bound.value {
                 None => key.push('?'),
                 Some(value) => value.key(&mut key),
             }
-            key.push_str(&format!("{:?}", bound.lines));
+            let _ = write!(key, "{:?}", bound.lines);
         }
         key
     }

@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::parser::{Section, Unit};
@@ -43,10 +45,9 @@ const COMPLETIONS_SHOWN: usize = 10;
 const MAX_QUERY_VARIANTS: i64 = 64;
 
 /// sqruff's findings in a module, passed in so this harness need not depend on sqruff.
-pub type Lint = fn(&str, &str, &ImportStyle) -> Vec<check::Lint>;
+pub type Lint = fn(&str, &str, &ImportStyle, Option<&Path>) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
-pub type Format = fn(&str, &str, &ImportStyle) -> String;
-
+pub type Format = fn(&str, &str, &ImportStyle, Option<&Path>) -> String;
 /// The Python assertions; with `sqruff`, only those that need its linter or formatter.
 pub struct Python {
     pub sqruff: Option<(Lint, Format)>,
@@ -169,6 +170,18 @@ fn lints(section: &Section) -> bool {
         .is_some_and(|severity| severity != "ignore")
 }
 
+fn sqruff_project(section: &Section) -> Option<PathBuf> {
+    let text = section.files.get(".sqruff.ini")?;
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    let dir = std::env::temp_dir().join(format!("sqlty-mdtest-sqruff-{:x}", hasher.finish()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let partial = dir.join(format!(".sqruff.ini.{}", std::process::id()));
+    std::fs::write(&partial, text).unwrap();
+    std::fs::rename(&partial, dir.join(".sqruff.ini")).unwrap();
+    Some(dir)
+}
+
 struct Run<'s> {
     section: &'s Section,
     dialect: &'static str,
@@ -186,6 +199,7 @@ struct Run<'s> {
     helpers: Option<Arc<HelperIndex>>,
     against: Option<Schema>,
     sqruff: Option<(Lint, Format)>,
+    project: Option<PathBuf>,
 }
 
 impl<'s> Run<'s> {
@@ -252,6 +266,7 @@ impl<'s> Run<'s> {
                 .get("against.sql")
                 .map(|sql| analyzer::load_schema_with_skipped(sql, dialect).0),
             sqruff,
+            project: sqruff_project(section),
         })
     }
 
@@ -293,8 +308,9 @@ impl<'s> Run<'s> {
             "formatted" => {
                 let (_, format) = self.sqruff.ok_or("`# formatted:` runs in sqlty-format")?;
                 let style = self.style()?;
-                let formatted = parses(text, format(text, self.dialect, &style), false)?;
-                let again = format(&formatted, self.dialect, &style);
+                let project = self.project.as_deref();
+                let formatted = parses(text, format(text, self.dialect, &style, project), false)?;
+                let again = format(&formatted, self.dialect, &style, project);
                 if again != formatted {
                     return Err(format!(
                         "format is not idempotent; a second run gives:\n{again}"
@@ -448,7 +464,9 @@ impl<'s> Run<'s> {
             settings: &settings,
             has_schema,
             lint: &|text: &str| match (self.sqruff, self.style()) {
-                (Some((lint, _)), Ok(style)) => lint(text, self.dialect, &style),
+                (Some((lint, _)), Ok(style)) => {
+                    lint(text, self.dialect, &style, self.project.as_deref())
+                }
                 _ => Vec::new(),
             },
             helpers: self.helpers.as_deref(),

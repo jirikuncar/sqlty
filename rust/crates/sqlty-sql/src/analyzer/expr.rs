@@ -547,7 +547,7 @@ impl<'a> Analyzer<'a> {
         let Some((a, b)) = unmatched(types).filter(|_| self.dialect == SqlDialect::Postgres) else {
             return false;
         };
-        let message = format!("{what} types {a} and {b} cannot be matched");
+        let message = format!("PostgreSQL cannot match {what} types {a} and {b}");
         self.diag.record(Rule::RejectedQuery, message);
         true
     }

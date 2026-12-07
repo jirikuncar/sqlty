@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -69,7 +70,7 @@ pub fn unknown_named(name: &str, schema: Option<&SchemaData>) -> Option<String> 
     }
     let mut message = format!("database `{name}` is not configured");
     if let Some(shown) = closest(name, &known) {
-        message.push_str(&format!("; did you mean `{shown}`?"));
+        let _ = write!(message, "; did you mean `{shown}`?");
     }
     Some(message)
 }
