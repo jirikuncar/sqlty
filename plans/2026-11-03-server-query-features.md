@@ -35,7 +35,7 @@ only the schema and the parsed query: no connection, no execution.
 - A `*` item before the hovered one makes the index of its result column unknown, so it
   falls back to the name. DML statements (`INSERT ... SELECT`, `RETURNING`) get names only.
 - `locate::hover` maps the word back to the source; the server answers from the buffer's
-  last check, as completion does, never behind a check.
+  last check, as completion does, never behind a check but the buffer's first.
 - VS Code shows the hovers of every provider together, so the extension needs no switch;
   `initializationOptions.hover.enable = false` turns it off for other clients.
 - Not covered: functions and operators (stage 2 adds their signatures), parameters, and
@@ -69,7 +69,8 @@ detected query strings with sqruff, which neither `sqlfluff` nor `sqruff` does i
 Python string on its own.
 
 - `rust/crates/sqlty-format` embeds `sqruff-lib` with its layout rules and the raw
-  templater, and reads no sqruff configuration file. It is its own crate so the WebAssembly
+  templater, and reads the sqruff configuration files of the project directory only
+  ([#1852](https://github.com/jirikuncar/sqlty/issues/1852)). It is its own crate so the WebAssembly
   engine and the no-I/O crates do not link it.
 - A query is formatted when it is one plain triple-quoted literal without a backslash, so
   its text is the source text. The marker line, the first line's indentation and the

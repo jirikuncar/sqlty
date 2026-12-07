@@ -1,0 +1,2 @@
+dialect = "sqlite"
+schema = "../../sqlite/schema.sql"

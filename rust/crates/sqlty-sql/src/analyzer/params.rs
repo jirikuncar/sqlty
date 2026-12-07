@@ -10,21 +10,21 @@ use sqlparser::ast::{
 use sqlparser::ast::{
     BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr, FunctionArguments,
     JoinConstraint, JoinOperator, Select, SelectItem, SetExpr, SetOperator, SetQuantifier,
-    Statement, TableFactor, TableObject, TableWithJoins, Value,
+    Statement, TableFactor, TableObject, TableWithJoins, UnaryOperator, Value,
 };
 
 use crate::catalog::fold;
 use crate::placeholders::Styles;
 
+use super::context::{Analyzer, Memo, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
 use super::names::{object_name, table_key};
+use super::sources::{relations, Scope, Source};
 
-use super::query::{Analyzer, Memo};
 use super::registry::lookup;
-use super::scope::{relations, Scope, Source};
 use super::sql_type::array_element;
 use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
 use super::typed::Typed;
@@ -73,8 +73,6 @@ struct Hint {
     conflict: Option<(String, String)>,
     stored: bool,
 }
-
-pub(super) type Numbers = rustc_hash::FxHashMap<Location, usize>;
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
@@ -253,7 +251,10 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
 pub(super) fn styles(dialect: SqlDialect) -> Styles {
     Styles {
         question_marks: dialect != SqlDialect::Postgres,
-        colon_names: matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres),
+        colon_names: matches!(
+            dialect,
+            SqlDialect::Sqlite | SqlDialect::Postgres | SqlDialect::MySql
+        ),
         sigil_names: dialect == SqlDialect::Sqlite,
         dollar_numbers: dialect == SqlDialect::Postgres,
         backslash_escapes: dialect == SqlDialect::MySql,
@@ -268,9 +269,59 @@ pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
             None => param.index.to_string(),
         };
         Some(format!(
-            "parameter {label} types {a} and {b} cannot be matched"
+            "PostgreSQL cannot match parameter {label} types {a} and {b}"
         ))
     })
+}
+
+pub(super) fn skipped(
+    stmt: &Statement,
+    placeholders: &[(Location, String)],
+    dialect: SqlDialect,
+) -> Option<String> {
+    let parameterized = matches!(
+        stmt,
+        Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
+    );
+    let database = match dialect {
+        SqlDialect::Postgres => "PostgreSQL",
+        SqlDialect::Other("duckdb") => "DuckDB",
+        _ => return None,
+    };
+    if !parameterized {
+        return None;
+    }
+    let mut used: Vec<usize> = placeholders
+        .iter()
+        .map(|(_, text)| placeholder_number(text))
+        .collect::<Option<_>>()?;
+    used.sort_unstable();
+    used.dedup();
+    let mut next = 1;
+    let mut gaps = Vec::new();
+    for n in used {
+        if n > next {
+            gaps.push((next, n - 1));
+        }
+        next = n + 1;
+    }
+    let text = |&(from, to): &(usize, usize)| match from == to {
+        true => format!("${from}"),
+        false => format!("${from}-${to}"),
+    };
+    match gaps.as_slice() {
+        [] => None,
+        [(from, to)] if from == to => Some(format!(
+            "{database} rejects a query that skips parameter ${from}"
+        )),
+        _ => {
+            let gaps: Vec<String> = gaps.iter().map(text).collect();
+            Some(format!(
+                "{database} rejects a query that skips parameters {}",
+                gaps.join(", ")
+            ))
+        }
+    }
 }
 
 const MAX_PARAMS: usize = u16::MAX as usize;
@@ -349,6 +400,7 @@ impl<'a> Analyzer<'a> {
                     _ => None,
                 };
                 if let Some(selection) = &update.selection {
+                    analyzer.hint_condition(selection, out);
                     analyzer.walk_params(selection, &scope, out);
                 }
                 analyzer.params_assignments(&update.assignments, target.as_deref(), &scope, out);
@@ -360,6 +412,7 @@ impl<'a> Analyzer<'a> {
                 from.extend(delete.using.iter().flatten().cloned());
                 let (analyzer, scope) = self.scope_reading(&from);
                 if let Some(selection) = &delete.selection {
+                    analyzer.hint_condition(selection, out);
                     analyzer.walk_params(selection, &scope, out);
                 }
                 if let Some(limit) = &delete.limit {
@@ -444,6 +497,7 @@ impl<'a> Analyzer<'a> {
         }
         for join in select.from.iter().flat_map(|table| &table.joins) {
             if let Some(JoinConstraint::On(on)) = join_on(&join.join_operator) {
+                analyzer.hint_condition(on, out);
                 analyzer.walk_params(on, &scope, out);
             }
         }
@@ -454,6 +508,7 @@ impl<'a> Analyzer<'a> {
         }
         let filters = [&select.selection, &select.having, &select.qualify];
         for expr in filters.into_iter().flatten() {
+            analyzer.hint_condition(expr, out);
             analyzer.walk_params(expr, &scope, out);
         }
     }
@@ -508,6 +563,7 @@ impl<'a> Analyzer<'a> {
                 if let OnConflictAction::DoUpdate(update) = &conflict.action {
                     self.params_assignments(&update.assignments, Some(&table), &scope, out);
                     if let Some(selection) = &update.selection {
+                        self.hint_condition(selection, out);
                         self.walk_params(selection, &scope, out);
                     }
                 }
@@ -657,6 +713,12 @@ impl<'a> Analyzer<'a> {
             col.param_typed(self.dialect),
             Nullability::declared(col.not_null),
         );
+    }
+
+    fn hint_condition(&self, expr: &Expr, out: &mut Hints) {
+        if let (SqlDialect::Postgres, Some(index)) = (self.dialect, self.param_index(expr)) {
+            out.add(index, self.param_typed("BOOLEAN"), Nullability::Unknown);
+        }
     }
 
     fn hint_int(&self, expr: &Expr, out: &mut Hints) {
@@ -862,6 +924,18 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::And | BinaryOperator::Or,
+                right,
+            } => {
+                self.hint_condition(left, out);
+                self.hint_condition(right, out);
+            }
+            Expr::UnaryOp {
+                op: UnaryOperator::Not,
+                expr,
+            } => self.hint_condition(expr, out),
             Expr::BinaryOp { left, op, right } if self.dialect == SqlDialect::Postgres => {
                 self.hint_operand(left, op, right, true, scope, out);
                 self.hint_operand(right, op, left, false, scope, out);
@@ -891,6 +965,10 @@ impl<'a> Analyzer<'a> {
                     for when in conditions {
                         self.hint_pair(&when.condition, operand, false, scope, out);
                         self.hint_pair(operand, &when.condition, false, scope, out);
+                    }
+                } else {
+                    for when in conditions {
+                        self.hint_condition(&when.condition, out);
                     }
                 }
             }
@@ -969,6 +1047,9 @@ impl<'a> Analyzer<'a> {
     }
 
     fn function_params(&self, function: &Function, scope: &Scope, out: &mut Hints) {
+        if let Some(filter) = &function.filter {
+            self.hint_condition(filter, out);
+        }
         if let FunctionArguments::List(list) = &function.args {
             self.call_params(&function.name, &list.args, scope, out);
         }

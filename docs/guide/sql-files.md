@@ -20,7 +20,8 @@ CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NU
 `sqlty check` reads the named queries of the `.sql` files `queries` matches, and
 runs the same rules on them as on queries in Python strings. Projects that keep
 SQL in files, loaded with [aiosql](https://nackjicholson.github.io/aiosql/defining-sql-queries.html),
-[PugSQL](https://pugsql.org) or shared with [sqlc](https://docs.sqlc.dev/en/latest/reference/query-annotations.html),
+[PugSQL](https://pugsql.org) or shared with [sqlc](https://docs.sqlc.dev/en/latest/reference/query-annotations.html)
+or [PgTyped](https://pgtyped.dev/docs/sql-file),
 get their misspelled columns and unknown tables reported:
 
 ```sql
@@ -49,6 +50,7 @@ first header is no query.
 | `aiosql` | `-- name: get-user^` | `get_user`: `-` reads as `_` |
 | `sqlc` | `-- name: GetUser :one` | `GetUser` |
 | `pugsql` | `-- :name get_user :one` | `get_user` |
+| `pgtyped` | `/* @name GetUser */` | `GetUser` |
 | `file` | none | the file name: one query per file, as Squirrel and Prisma TypedSQL keep them |
 | `auto` (default) | the first header found | |
 
@@ -59,7 +61,12 @@ strings, and so are the placeholders of each format:
 | Format | Placeholder | Parameter |
 |--------|-------------|-----------|
 | `sqlc` | `@name`, `sqlc.arg(name)`, `sqlc.narg(name)` | `name` |
+| `sqlc` | `sqlc.slice(name)`, only as the list of `IN (...)` | `name`, a list |
 | `aiosql` | `:user.email` | attribute `email` of `user` |
+| `pgtyped` | `:name!` | `name` |
+| `pgtyped` | `:user` of `@param user -> (name, email)` | `user.name` and `user.email`, as `(:user.name, :user.email)` |
+| `pgtyped` | `:users` of `@param users -> ((name, email)...)` | the same, as one row of `VALUES` |
+| any | `IN :name` | `name`, a list |
 
 Placeholders inside strings and comments are left alone.
 
@@ -82,8 +89,16 @@ SELECT sqlc.embed(u), sqlc.embed(tm) FROM users u WHERE u.id = $1;
 
 The [name rules](../reference/rules.md#rule-groups) (`unknown-table`,
 `unknown-column`, `ambiguous-column`, ...),
-[`unparsed-query`](../reference/rules/unparsed-query.md) and
-[`select-star`](../reference/rules/select-star.md), with the severities
+[`unparsed-query`](../reference/rules/unparsed-query.md),
+[`select-star`](../reference/rules/select-star.md) and the rules that read one
+query: [`ungrouped-column`](../reference/rules/ungrouped-column.md),
+[`rejected-query`](../reference/rules/rejected-query.md),
+[`argument-count-mismatch`](../reference/rules/argument-count-mismatch.md),
+[`missing-where`](../reference/rules/missing-where.md),
+[`chasm-join`](../reference/rules/chasm-join.md),
+[`cross-join`](../reference/rules/cross-join.md),
+[`insert-missing-column`](../reference/rules/insert-missing-column.md) and
+[`insert-value-count`](../reference/rules/insert-value-count.md), with the severities
 `[tool.sqlty.rules]` and `overrides` give them. A file has no row types, so the
 rules that compare one with the query don't apply.
 

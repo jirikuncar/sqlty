@@ -33,11 +33,13 @@ id: int | INT | NonNull
 x: str | TEXT | NonNull
 shared: str | TEXT | Nullable
 y: str | TEXT | Nullable
+[cross-join] `b` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 SELECT b.* FROM a JOIN b ON true
 id: int | INT | NonNull
 y: str | TEXT | Nullable
 shared: str | TEXT | NonNull
+[cross-join] `b` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 SELECT * FROM a, b, c
 id: int | INT | NonNull
@@ -48,6 +50,8 @@ y: str | TEXT | Nullable
 shared: str | TEXT | NonNull
 id: int | INT | Nullable
 z: str | TEXT | NonNull
+[cross-join] `b` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
+[cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 SELECT * FROM (a JOIN b USING (id)) JOIN c USING (id)
 id: int | INT | NonNull

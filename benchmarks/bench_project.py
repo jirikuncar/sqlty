@@ -41,6 +41,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 import lsp  # noqa: E402
 import synth  # noqa: E402
+import watch  # noqa: E402
 
 BASELINE = Path(__file__).parent / "baseline.json"
 SIZES = {
@@ -202,7 +203,10 @@ def run(size: str, repeats: int, keep: str | None, exe: str) -> dict:
         metrics: dict[str, dict[str, float]] = {}
         proj = str(root)
         metrics["check"] = measure([exe, "check", "-q", proj], proj, repeats)
-        metrics["rewrite_check"] = measure([exe, "rewrite", "--check", "-q", proj], proj, repeats)
+        for command in ("rewrite", "strip", "format"):
+            metrics[f"{command}_check"] = measure(
+                [exe, command, "--check", "-q", proj], proj, repeats
+            )
         empty = root / "empty"
         empty.mkdir()
         for name in ("pyproject.toml", "schema.sql"):
@@ -267,17 +271,30 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
         for f in bare:
             f.write_text(texts[f])
     out["precommit_rewrite"] = summarize(runs)
+    runs = []
+    for _ in range(repeats):
+        runs.append(run_measured([exe, "check", "--fix", "-q", *map(str, bare)], str(root)))
+        for f in bare:
+            f.write_text(texts[f])
+    out["precommit_fix"] = summarize(runs)
 
     editor = pkg / "editor.py"
     synth.write_module(editor, queries=EDITOR_QUERIES, tables=spec["tables"])
-    table = "t" + editor.read_text().split("FROM t", 1)[1][:4]
+    text = editor.read_text()
+    table = "t" + text.split("FROM t", 1)[1][:4]
+    before = text[: text.index("FROM t") + len("FROM ")].split("\n")
+    cursor = f"{editor.relative_to(root)}:{len(before)}:{len(before[-1]) + 1}"
     try:
+        out["complete"] = measure([exe, "complete", "-q", cursor], str(root), repeats)
         runs = [lsp.measure(exe, root, editor, table) for _ in range(repeats)]
         for name, metrics in runs[0].items():
             out[name] = {
                 key: (max if key == "rss_mb" else statistics.median)(run[name][key] for run in runs)
                 for key in metrics
             }
+        runs = [watch.measure(exe, root, editor, root / "schema.sql") for _ in range(repeats)]
+        for name in runs[0]:
+            out[name] = {"wall_s": statistics.median(run[name]["wall_s"] for run in runs)}
     finally:
         editor.unlink()
 

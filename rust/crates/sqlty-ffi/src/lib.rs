@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Map, Value};
 use sqlty_project::{Checker, Disk, Workspace};
 use sqlty_python::rules::Rule;
+use sqlty_sql::analyzer::TypeOverrides;
 
 /// The configuration and schemas under a directory.
 pub struct Project(Mutex<Result<Workspace, String>>);
@@ -55,7 +56,9 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
 /// that file's settings: what the wasm engine's `query` op answers, offsets in UTF-16 code
 /// units of `sql`, plus `warnings` (what the configuration and schemas could not read, each
-/// once per project); `{"error": ...}` when the project or the query could not be read.
+/// once per project), and each column's and parameter's `go_type`: the type its `types`
+/// entry names, by SQL type or by `table.column` for a column, else `null`; `{"error": ...}`
+/// when the project or the query could not be read.
 ///
 /// # Safety
 ///
@@ -78,9 +81,41 @@ pub unsafe extern "C" fn sqlty_query(
             settings.dialect,
             settings.schema.as_deref(),
             &rules,
-            &sqlty_wasm::Asked::default(),
+            &sqlty_wasm::Asked {
+                language: Some(sqlty_wasm::Language::Go),
+                ..sqlty_wasm::Asked::default()
+            },
         );
         answer["warnings"] = json!(workspace.warnings());
+        let own: Vec<(String, String)> = settings
+            .types
+            .iter()
+            .filter(|(key, _)| !key.starts_with(['&', '!']))
+            .cloned()
+            .collect();
+        let overrides = TypeOverrides::new(&own, settings.dialect)?;
+        let inferred = sqlty_sql::analyzer::python_types();
+        let by_column: Vec<&str> = own
+            .iter()
+            .filter(|(key, value)| key.contains('.') && !inferred.contains(value.as_str()))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        for column in answer["columns"].as_array_mut().into_iter().flatten() {
+            let python = column["python_type"].as_str();
+            let by_type = column["sql_type"]
+                .as_str()
+                .and_then(|sql| overrides.for_type(sql));
+            let found = by_type
+                .filter(|value| python == Some(value))
+                .or_else(|| python.filter(|python| by_column.contains(python)));
+            column["go_type"] = json!(found);
+        }
+        for param in answer["params"].as_array_mut().into_iter().flatten() {
+            let found = param["sql_type"]
+                .as_str()
+                .and_then(|sql| overrides.for_type(sql));
+            param["go_type"] = json!(found);
+        }
         Ok(answer)
     })
 }

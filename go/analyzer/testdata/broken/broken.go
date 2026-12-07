@@ -16,7 +16,7 @@ type User struct {
 	Nick  string
 }
 
-var GetUser = sqlty.SQL[User, func(id string)](`SELECT id, emial, name AS nick FROM users WHERE id = $1`) // want "\\[column-type-mismatch\\] column `id` is BIGINT, but broken\\.User\\.ID is int32: use int64 or int" "\\[column-name-mismatch\\] broken\\.User\\.Email matches no column of the query \\(looked for `email`\\)" "\\[nullable-mismatch\\] column `nick` can be NULL, but broken\\.User\\.Nick is string: use \\*string" "\\[column-name-mismatch\\] column `emial` has no field in broken\\.User" "\\[param-type-mismatch\\] parameter \\$1 is BIGINT, but `id` in P is string: use int64 or int" "\\[unknown-column\\] column `emial` does not exist in `users`; did you mean `email`\\?"
+var GetUser = sqlty.SQL[User, func(id string)](`SELECT id, emial, name AS nick FROM users WHERE id = $1`) // want "\\[column-type-mismatch\\] column `id` is BIGINT in PostgreSQL, but broken\\.User\\.ID is int32: use int64 or int in Go" "\\[column-name-mismatch\\] broken\\.User\\.Email matches no column of the query \\(looked for `email`\\)" "\\[nullable-mismatch\\] column `nick` can be NULL, but broken\\.User\\.Nick is string: use \\*string" "\\[column-name-mismatch\\] column `emial` has no field in broken\\.User" "\\[param-type-mismatch\\] parameter \\$1 is BIGINT in PostgreSQL, but `id` in P is string: use int64 or int in Go" "\\[unknown-column\\] column `emial` does not exist in `users`; did you mean `email`\\?"
 
 type Owner struct {
 	Email *string
@@ -30,7 +30,7 @@ var Unknown = sqlty.SQL[Owner, sqlty.NoParams]("SELECT * FROM nope") // want "\\
 
 var Injected = sqlty.SQL[Owner, sqlty.NoParams]("SELECT * FROM \"t\r\n::warning::x\"") // want "\\[unknown-table\\] table `t\\\\r\\\\n::warning::x` is"
 
-var Rename = sqlty.SQL[User, func(name string, id int64)]("UPDATE users SET name = $1 WHERE id = $2") // want "\\[column-count-mismatch\\] statement returns no rows: use sqlty\\.NoRows for broken\\.User"
+var Rename = sqlty.SQL[User, func(name string, id int64)]("UPDATE users SET name = $1 WHERE id = $2") // want "\\[row-type-without-rows\\] statement returns no rows: use sqlty\\.NoRows for broken\\.User"
 
 var Delete = sqlty.SQL[sqlty.NoRows, func()]("DELETE FROM users WHERE id = $1") // want "\\[param-count-mismatch\\] query takes 1 parameters, but P func\\(\\) has 0"
 
@@ -56,7 +56,7 @@ var Implicit sqlty.SQL[Owner, sqlty.NoParams] = "SELECT nope FROM users" // want
 
 const Constant sqlty.SQL[Owner, sqlty.NoParams] = "SELECT nope2 FROM users" // want "\\[unknown-column\\] column `nope2`" "column `nope2` has no field" "Owner\\.Email matches no column"
 
-var Counted32 = sqlty.SQL[int32, sqlty.NoParams]("SELECT count(*) FROM users") // want "\\[column-type-mismatch\\] column `count` is BIGINT, but R is int32: use int64 or int"
+var Counted32 = sqlty.SQL[int32, sqlty.NoParams]("SELECT count(*) FROM users") // want "\\[column-type-mismatch\\] column `count` is BIGINT in PostgreSQL, but R is int32: use int64 or int in Go"
 
 var Pair = sqlty.SQL[int64, sqlty.NoParams]("SELECT id, email FROM users") // want "\\[column-count-mismatch\\] query returns 2 columns, but its row type int64 is one value"
 
@@ -77,7 +77,7 @@ type Extras struct {
 	Span    string
 }
 
-var ListExtras = sqlty.SQL[Extras, sqlty.NoParams]("SELECT feeling, span FROM extras") // want "column `feeling` is MOOD, but broken\\.Extras\\.Feeling is int: use string or \\[\\]byte" "column `span` is INTERVAL, but broken\\.Extras\\.Span is string: use pgtype\\.Interval or time\\.Duration"
+var ListExtras = sqlty.SQL[Extras, sqlty.NoParams]("SELECT feeling, span FROM extras") // want "column `feeling` is MOOD in PostgreSQL, but broken\\.Extras\\.Feeling is int: use string or \\[\\]byte in Go" "column `span` is INTERVAL in PostgreSQL, but broken\\.Extras\\.Span is string: use pgtype\\.Interval or time\\.Duration in Go"
 
 func Dynamic(table string) sqlty.SQL[User, sqlty.NoParams] {
 	return sqlty.SQL[User, sqlty.NoParams]("SELECT * FROM " + table) // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
@@ -104,3 +104,5 @@ type Twice struct {
 }
 
 var GetTwice = sqlty.SQL[Twice, sqlty.NoParams]("SELECT email FROM users") // want "\\[column-name-mismatch\\] broken\\.Twice\\.Email is never scanned: Mail, after it, also matches column `email`"
+
+var Skipped = sqlty.SQL[sqlty.NoRows, func(name string, a, id int64)]("UPDATE users SET name = $1 WHERE id = $3") // want "\\[rejected-query\\] PostgreSQL rejects a query that skips parameter \\$2"

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import sqlty
 from tests._core_views import RULES, main
 
 
@@ -163,7 +164,7 @@ def test_threads_do_not_change_the_output(tmp_path, monkeypatch, capsys, command
         ({"Cargo.toml": '[package.metadata.sqlty]\nuntyped = "nope"\n'}, ["check", "."], ["Cargo.toml: untyped must be 'skip' or 'sentinel'"]),
         ({"pyproject.toml": '[tool.sqlty]\nrespect-gitignore = "no"\n'}, ["check", "."], ["respect-gitignore must be true or false"]),
         ({"pyproject.toml": '[tool.sqlty]\nformat-command = "ruff format"\n'}, ["check", "."], ["format-command must be a list of strings"]),
-        ({"pyproject.toml": '[tool.sqlty]\njson-types = "pydantic"\n'}, ["rewrite", "."], ["json-types must be 'typing.Any' or 'typing.TypedDict'"]),
+        ({"pyproject.toml": '[tool.sqlty]\njson-types = "pydantic"\n'}, ["rewrite", "."], ["json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'"]),
         ({"pyproject.toml": '[tool.sqlty]\nquery-format = "aiosq"\n'}, ["check", "."], ["unknown query-format 'aiosq' (did you mean 'aiosql'?)"]),
     ],
     ids=["untyped", "import-style", "unknown-key", "unknown-rule", "severity", "snake-case-key", "sqlty-toml", "cargo-toml", "gitignore", "format-command", "json-types", "query-format"],
@@ -561,6 +562,34 @@ def _settings(path: Path, *flags: str) -> dict:
     return tomllib.loads(_out("check", "--show-settings", *flags, str(path)))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGINT is not delivered to a child on Windows")
+def test_check_watch_checks_again_and_exits_130_on_ctrl_c(tmp_path) -> None:
+    import signal
+    import time
+
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT PRIMARY KEY);")
+    (tmp_path / "q.py").write_text('q = SQL[tuple[int]]("--sql\\nSELECT id FROM users")\n')
+    out = tmp_path / "out.txt"
+
+    def wait_for(text: str) -> None:
+        deadline = time.monotonic() + 20
+        while text not in out.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+    with out.open("w") as stdout:
+        command = [sys.executable, "-m", "sqlty", "check", "--watch", "--output-format", "json", "."]
+        child = subprocess.Popen(command, cwd=tmp_path, stdout=stdout, stderr=subprocess.STDOUT)
+        wait_for("[]")
+        (tmp_path / "q.py").write_text('q = SQL[tuple[int]]("--sql\\nSELECT idd FROM users")\n')
+        wait_for("unknown-column")
+        child.send_signal(signal.SIGINT)
+        code = child.wait(timeout=20)
+
+    assert code == 130
+    assert "unknown-column" in out.read_text()
+
+
 def _threaded(argv: list[str], threads: str, cwd: Path) -> tuple[int, str, str]:
     env = {**os.environ, "RAYON_NUM_THREADS": threads}
     found = subprocess.run(
@@ -698,6 +727,41 @@ def test_exit_codes(command, source, tmp_path, monkeypatch, capsys) -> None:
     assert _run([command, "--diff", "q.py"], capsys)[0] == 0
 
 
+def test_format_and_check_read_the_projects_sqruff_configuration(
+    tmp_path, monkeypatch, capsys, caplog
+) -> None:
+    _project(
+        tmp_path,
+        'rules = { sqruff = "warn" }\n'
+        '[tool.sqruff]\ndialect = "mysql"\nrules = "ST02"\n'
+        "[tool.sqruff.indentation]\ntab_space_size = 2\n",
+    )
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "q.py").write_text(
+        "q = '''--sql\nselect a,b from t t1 where x=1'''\n"
+        "r = '''--sql\nselect case when x is null then y else x end as z from t'''\n"
+    )
+    monkeypatch.chdir(tmp_path / "app")
+
+    ignored = "sqruff dialect = mysql is ignored; queries are linted as postgres"
+    _, out, _ = _run(["check", "q.py"], capsys)
+    checked = caplog.text.count(ignored)
+    _run(["format", "q.py"], capsys)
+
+    assert [line.split(": ", 1)[1] for line in out.splitlines() if "[sqruff]" in line] == [
+        "[sqruff] ST02: Unnecessary CASE statement. Use COALESCE function instead. (postgres, pyproject.toml)"
+    ]
+    assert (tmp_path / "app" / "q.py").read_text().startswith(
+        "q = '''--sql\nselect\n  a,\n  b\nfrom t t1\nwhere x = 1'''\n"
+    )
+    assert (checked, caplog.text.count(ignored)) == (1, 2)
+    assert _settings(Path("q.py"))["sqruff"] == {
+        "files": ["pyproject.toml"],
+        "rules": "ST02",
+        "exclude_rules": "layout",
+    }
+
+
 def test_check_exit_codes(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "ok.py").write_text("x = 1\n")
     (tmp_path / "bad.py").write_text(
@@ -801,6 +865,54 @@ def test_version_flag_and_command(capsys: pytest.CaptureFixture[str]) -> None:
         code, out, _ = _run(argv, capsys)
         assert code == 0
         assert out.startswith("sqlty ")
+
+
+def test_version_json_names_the_wheel(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = _run(["version", "--output-format", "json"], capsys)
+    assert code == 0
+    found = json.loads(out)
+    assert (found["version"], found["target"]["distribution"]) == (sqlty.__version__, "wheel")
+    assert found["commit_info"].keys() == {"commit_hash", "commit_date"}
+
+
+@pytest.mark.parametrize(
+    ("shell", "values"),
+    [
+        ("bash", True),
+        ("elvish", False),
+        ("fish", True),
+        ("nushell", True),
+        ("powershell", False),
+        ("zsh", True),
+    ],
+)
+def test_shell_completion_covers_commands_and_rules(
+    shell: str, values: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _run(["generate-shell-completion", shell], capsys)
+    assert code == 0
+    assert "check" in out
+    assert ("select-star" in out) == values
+
+
+class _Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize(("no_color", "colored"), [("", True), ("1", False)])
+def test_check_colors_a_terminal(
+    tmp_path, monkeypatch, no_color: str, colored: bool
+) -> None:
+    (tmp_path / "q.py").write_text('dynamic = f"--sql\\nSELECT {column} FROM users"\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NO_COLOR", no_color)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+
+    with contextlib.redirect_stdout(_Terminal()) as out:
+        main(["check", "q.py"])
+
+    assert ("\x1b[1mq.py:1:\x1b[0m" in out.getvalue()) == colored
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1790,6 +1902,87 @@ def test_dialect_option_takes_every_dialect(tmp_path, monkeypatch, capsys) -> No
     assert "unknown dialect 'postgress' (did you mean 'postgres'?)" in err
 
 
+def test_check_project_checks_the_directory(tmp_path, monkeypatch, capsys) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (pkg / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);")
+    (pkg / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    (tmp_path / "other.py").write_text('q = "--sql\\nSELECT nope FROM elsewhere"\n')
+    monkeypatch.chdir(tmp_path)
+
+    code, out, _ = _run(["check", "--project", "pkg"], capsys)
+    assert (code, out.splitlines()[0]) == (
+        1,
+        f"{Path('pkg/q.py')}:1: [unknown-column] column `nope` does not exist in `users`",
+    )
+
+
+def test_check_show_settings_names_the_python_version(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\npython-version = "3.12"\n')
+    (tmp_path / "q.py").write_text("")
+    monkeypatch.chdir(tmp_path)
+
+    def version(*flags: str) -> str:
+        out = _run(["check", "--show-settings", *flags, "q.py"], capsys)[1]
+        return next(line for line in out.splitlines() if line.startswith("python-version"))
+
+    assert version() == 'python-version = "3.12"  # python-version'
+    assert version("--python-version", "3.15") == 'python-version = "3.15"  # --python-version'
+
+
+def test_check_python_reads_another_environment(tmp_path, monkeypatch, capsys) -> None:
+    site = tmp_path / "env" / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    (tmp_path / "env" / "pyvenv.cfg").write_text("version_info = 3.12.4\n")
+    (site / "dbhelp.py").write_text("def fetch(sql): ...\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.sqlty]\nschema = "schema.sql"\n\n'
+        '[[tool.sqlty.functions]]\nimport-path = "dbhelp.fetch"\nquery-param = "sql"\n'
+    )
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);")
+    (tmp_path / "q.py").write_text('from dbhelp import fetch\nfetch("SELECT nope FROM users")\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert _run(["check", "q.py"], capsys)[:2] == (0, "")
+    code, out, _ = _run(["check", "--python", "env", "q.py"], capsys)
+    assert (code, out.splitlines()[0]) == (
+        1,
+        "q.py:2: [unknown-column] column `nope` does not exist in `users`",
+    )
+    settings = _run(["check", "--show-settings", "--python", "env", "q.py"], capsys)[1]
+    assert 'python-version = "3.12"  # environment' in settings
+    assert _run(["check", "--python", "missing", "q.py"], capsys)[0] == 2
+
+
+def test_check_add_ignore_suppresses_the_diagnostics(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);")
+    (tmp_path / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert _run(["check", "--add-ignore", "q.py"], capsys)[:2] == (
+        0,
+        "Added 1 ignore comment(s) in 1 file(s)\n",
+    )
+    assert (tmp_path / "q.py").read_text() == (
+        'q = "--sql\\nSELECT nope FROM users"  # sqlty: ignore[unknown-column]\n'
+    )
+
+
+def test_check_baseline_hides_the_recorded_diagnostics(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INT NOT NULL);")
+    (tmp_path / "q.py").write_text('q = "--sql\\nSELECT nope FROM users"\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert _run(["check", "--baseline", "b.json", "--update-baseline", "q.py"], capsys)[:2] == (
+        0,
+        "Wrote 1 diagnostic(s) to b.json\n",
+    )
+    assert _run(["check", "--baseline", "b.json", "q.py"], capsys)[:2] == (0, "")
+
+
 def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "schema.sql"\n\n[tool.sqlty.rules]\nunknown-column = "error"\n'
@@ -1821,6 +2014,16 @@ def test_check_output_formats(tmp_path, monkeypatch, capsys) -> None:
         "::error file=q.py,line=2,title=sqlty unknown-column::column `nmae` does not exist in `users`\n"
     )
 
+    with pytest.raises(SystemExit):
+        main(["check", "--output-format", "full", "q.py"])
+    assert capsys.readouterr().out.splitlines()[:5] == [
+        "q.py:2: [unknown-column] column `nmae` does not exist in `users`",
+        " --> q.py:2:36",
+        "  |",
+        '2 | q = SQL[tuple[int]]("--sql\\nSELECT nmae FROM users")',
+        "  |                                    ^^^^",
+    ]
+
 
 def test_check_json_locates_fixes_by_character(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "q.py").write_text(
@@ -1842,6 +2045,30 @@ def test_check_json_locates_fixes_by_character(tmp_path, monkeypatch, capsys) ->
             "end": {"line": 2, "column": 25},
             "replacement": "tuple[float]",
         }
+    ]
+
+
+def test_check_gitlab_output_is_a_code_quality_report(tmp_path, monkeypatch, capsys) -> None:
+    import jsonschema
+
+    (tmp_path / "q.py").write_text(
+        'from sqlty import SQL\nq = SQL[tuple[int]]("--sql\\nSELECT 1.5::REAL")\n'
+        'd = f"--sql\\nSELECT {c}"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CI_PROJECT_DIR", raising=False)
+
+    with pytest.raises(SystemExit):
+        main(["check", "--output-format", "gitlab", "q.py"])
+    report = json.loads(capsys.readouterr().out)
+    schema = json.loads(
+        (Path(__file__).parent / "fixtures" / "gitlab-codeclimate-schema.json").read_text()
+    )
+    for issue in report:
+        jsonschema.validate(issue, schema)
+    assert [(i["check_name"], i["severity"], i["location"]) for i in report] == [
+        ("narrow-type", "major", {"path": "q.py", "lines": {"begin": 2}}),
+        ("fstring-skipped", "minor", {"path": "q.py", "lines": {"begin": 3}}),
     ]
 
 

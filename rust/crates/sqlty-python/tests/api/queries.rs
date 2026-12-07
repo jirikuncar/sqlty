@@ -47,7 +47,8 @@ fn placeholders_keep_their_length_and_skip_strings_and_casts() {
         (
             "SELECT u.*            , u.id FROM users u".to_string(),
             Vec::new(),
-            vec![(7..10, 19..20)]
+            vec![(7..10, 19..20)],
+            Vec::new()
         )
     );
     assert_eq!(
@@ -88,4 +89,51 @@ fn rarer_formats_and_checks() {
     let options = Options::new("postgres", None, None, false).unwrap();
     let found = check_queries("SELEC", Format::File, "q", &options, &rules);
     assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn pgtyped_expansions_map_back_to_their_placeholder() {
+    let source = "/**\n * @name AddUser\n * @param user -> (name, id)\n */\nINSERT INTO t AS x (name, id) VALUES :user RETURNING idd, x.id;\n/* @name Other */\nSELECT a FROM t WHERE a != :a! AND a = :b!\n/* @name Pair @param p -> (a!, b) */\nSELECT 1 WHERE :p!= :p!";
+    let [add, other, pair]: [NamedQuery; 3] =
+        split(source, Format::Auto, "stem").try_into().unwrap();
+    assert_eq!(add.name, "AddUser");
+    assert_eq!(
+        add.sql,
+        "INSERT INTO t AS x (name, id) VALUES (:user_name, :user_id) RETURNING idd, x.id;\n"
+    );
+    assert_eq!(
+        add.renames,
+        [
+            ("user_name".to_string(), "user.name".to_string()),
+            ("user_id".to_string(), "user.id".to_string())
+        ]
+    );
+    let expansion = add.sql.find("(:").unwrap()..add.sql.find(") R").unwrap() + 1;
+    let placeholder = source.find(":user").unwrap()..source.find(":user").unwrap() + 5;
+    assert_eq!(add.file_span(expansion.clone()), placeholder);
+    assert_eq!(
+        add.file_span(expansion.start + 1..expansion.start + 3),
+        placeholder
+    );
+    assert_eq!(other.sql, "SELECT a FROM t WHERE a != :a  AND a = :b \n");
+    assert_eq!(pair.sql, "SELECT 1 WHERE (:p_a, :p_b)!= (:p_a, :p_b) ");
+    let (schema, _) =
+        analyzer::load_schema_with_skipped("CREATE TABLE t (id INT, name TEXT)", "postgres");
+    let options = Options::new("postgres", Some(&schema), None, false).unwrap();
+    let found = check_queries(
+        source,
+        Format::Pgtyped,
+        "q",
+        &options,
+        &only(&[Rule::UnknownColumn]),
+    );
+    let idd = source.find("idd").unwrap();
+    assert_eq!(found[0].span, idd..idd + 3, "{found:?}");
+    let alias = source.find("x.id").unwrap();
+    let found = definition(source, Format::Auto, alias, "postgres", Some(&schema), None);
+    let declared = source.find("x (").unwrap();
+    assert_eq!(
+        found,
+        Some(analyzer::Definition::Query(declared..declared + 1))
+    );
 }

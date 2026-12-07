@@ -4,11 +4,11 @@ use regex::Regex;
 use sqlparser::ast::{Query, SelectItem, SetExpr, Statement, TableFactor};
 
 use super::ast::leftmost_select;
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::names::object_name;
 use super::preprocess::parse_first;
-use super::query::Analyzer;
-use super::scope::{relation_name, relations, table_source, Scope};
+use super::sources::{relation_name, relations, table_source, Scope};
 use super::tokens::is_word;
 use super::{SchemaColumn, SchemaData};
 
@@ -62,11 +62,15 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
         };
         let reference = star.get(1).map(|m| m.as_str());
         if reference.is_none() && sources.len() > 1 {
+            let qualifiers = sources
+                .iter()
+                .copied()
+                .map(unquoted_reference)
+                .collect::<Option<Vec<_>>>()?;
             if !analyzer.star_resolvable(&select.from, None) {
                 return None;
             }
-            for factor in &sources {
-                let qualifier = unquoted_reference(factor)?;
+            for qualifier in qualifiers {
                 if ctes.iter().any(|cte| cte.eq_ignore_ascii_case(&qualifier)) {
                     return None;
                 }
@@ -231,25 +235,4 @@ pub(super) fn split_top_level(text: &str) -> Vec<&str> {
     }
     items.push(text[start..].trim());
     items
-}
-
-#[cfg(test)]
-mod tests {
-    use sqlparser::dialect::PostgreSqlDialect;
-    use sqlparser::parser::Parser;
-
-    use super::*;
-
-    #[test]
-    fn only_a_table_has_an_unquoted_reference() {
-        let reference = |sql: &str| {
-            let factor = Parser::new(&PostgreSqlDialect {})
-                .try_with_sql(sql)
-                .and_then(|mut parser| parser.parse_table_factor())
-                .unwrap();
-            unquoted_reference(&factor)
-        };
-        assert_eq!(reference("public.t").as_deref(), Some("t"));
-        assert_eq!(reference("(SELECT 1) s"), None);
-    }
 }

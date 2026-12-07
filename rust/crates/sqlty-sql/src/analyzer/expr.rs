@@ -4,17 +4,18 @@ use sqlparser::ast::{
 };
 
 use crate::catalog::{fold, FunctionReturn, SchemaColumn};
-use crate::diagnostics::Rule;
+use crate::diagnostics::{Rule, NO_HOST_TYPE};
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{arg_list, extract_type, positional_args, Returns};
-use super::inference::{extension_name, function_rules, FunctionType};
+use super::functions::{arg_list, extract_type, positional_args};
+use super::inference::{extension_name, function_rules, FunctionType, Returns};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::operators::OperandTyping;
+use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
 use super::type_algebra::{
@@ -116,58 +117,6 @@ impl<'a> Analyzer<'a> {
         matches!(data_type, DataType::Custom(name, _) if self.schema.defines_type(&table_key(name, self.dialect)))
     }
 
-    pub(super) fn builtin_name(&self, name: &ObjectName) -> String {
-        let idents: Vec<&Ident> = name.0.iter().filter_map(|part| part.as_ident()).collect();
-        if self.dialect != SqlDialect::Postgres {
-            return match idents.as_slice() {
-                [only] => only.value.to_uppercase(),
-                _ => name.to_string().to_uppercase(),
-            };
-        }
-        let (bare, extension) = match idents.as_slice() {
-            [only] => (only, false),
-            [schema, last] => match fold(schema, self.dialect).as_str() {
-                "pg_catalog" => (last, false),
-                schema if self.schema.has_extension_schema(schema) => (last, true),
-                _ => return name.to_string().to_uppercase(),
-            },
-            _ => return name.to_string().to_uppercase(),
-        };
-        let folded = fold(bare, self.dialect);
-        if extension
-            && !function_rules(&folded.to_uppercase())
-                .iter()
-                .any(|rule| rule.extension != 0)
-        {
-            return name.to_string().to_uppercase();
-        }
-        if folded == folded.to_lowercase() {
-            folded.to_uppercase()
-        } else {
-            format!("\"{folded}\"")
-        }
-    }
-
-    pub(super) fn display_name(&self, name: &ObjectName) -> String {
-        if self.dialect != SqlDialect::Postgres {
-            return name.to_string().to_lowercase();
-        }
-        let parts: Vec<String> = name
-            .0
-            .iter()
-            .filter_map(|part| part.as_ident())
-            .map(|ident| {
-                let folded = fold(ident, self.dialect);
-                if folded == folded.to_lowercase() {
-                    folded
-                } else {
-                    format!("\"{folded}\"")
-                }
-            })
-            .collect();
-        parts.join(".")
-    }
-
     fn user_function(&self, name: &ObjectName, args: &FunctionArguments) -> Typed {
         match self
             .schema
@@ -185,16 +134,28 @@ impl<'a> Analyzer<'a> {
     #[recursive::recursive]
     pub(super) fn expr(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
         let typed = self.expr_typed(expr, scope)?;
-        Ok(
-            if self.dialect == SqlDialect::ClickHouse
-                && typed.sql() == Some("BOOLEAN")
-                && clickhouse_uint8(expr)
-            {
-                from_sql_type("UTINYINT", self.dialect)
-            } else {
-                typed
-            },
-        )
+        Ok(self.in_dialect(expr, typed))
+    }
+
+    pub(super) fn operator_typed(
+        &self,
+        (expr, left, op, right): (&Expr, &Expr, &BinaryOperator, &Expr),
+        typed: OperandTyping<'_>,
+    ) -> Inferred<Typed> {
+        let _at = self.diag.enabled().then(|| self.diag.at(name_span(expr)));
+        let result = self.binary_op_by(left, op, right, typed)?;
+        Ok(self.in_dialect(expr, result))
+    }
+
+    fn in_dialect(&self, expr: &Expr, typed: Typed) -> Typed {
+        if self.dialect == SqlDialect::ClickHouse
+            && typed.sql() == Some("BOOLEAN")
+            && clickhouse_uint8(expr)
+        {
+            from_sql_type("UTINYINT", self.dialect)
+        } else {
+            typed
+        }
     }
 
     fn expr_typed(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
@@ -391,7 +352,7 @@ impl<'a> Analyzer<'a> {
             } else {
                 self.diag.record(
                     Rule::UnknownType,
-                    format!("type `{data_type}` has no Python type"),
+                    format!("type `{data_type}` has no {NO_HOST_TYPE}"),
                 );
             }
         }
@@ -466,7 +427,7 @@ impl<'a> Analyzer<'a> {
                         }
                     }
                 }
-                AccessExpr::Dot(_) => typed,
+                AccessExpr::Dot(_) => Typed::UNKNOWN,
             };
         }
         let mut column = root.as_ref();
@@ -586,7 +547,7 @@ impl<'a> Analyzer<'a> {
         let Some((a, b)) = unmatched(types).filter(|_| self.dialect == SqlDialect::Postgres) else {
             return false;
         };
-        let message = format!("{what} types {a} and {b} cannot be matched");
+        let message = format!("PostgreSQL cannot match {what} types {a} and {b}");
         self.diag.record(Rule::RejectedQuery, message);
         true
     }
@@ -617,6 +578,16 @@ impl<'a> Analyzer<'a> {
             }
         }
         let args = positional_args(&func.args);
+        if self.dialect == SqlDialect::Postgres && self.diag.enabled() && !args.is_empty() {
+            let mut typed = Vec::with_capacity(args.len());
+            for arg in &args {
+                typed.push(match shallow(arg, 3) {
+                    true => self.expr(arg, scope)?,
+                    false => Typed::UNKNOWN,
+                });
+            }
+            self.check_argument_types(func, &typed);
+        }
         if self.dialect == SqlDialect::Sqlite
             && matches!(name.as_str(), "MIN" | "MAX")
             && args.len() >= 2
@@ -751,5 +722,18 @@ fn name_span(expr: &Expr) -> Span {
         Expr::CompoundIdentifier(parts) => Span::union_iter(parts.iter().map(|part| part.span)),
         Expr::Function(function) => function.name.span(),
         _ => Span::empty(),
+    }
+}
+
+fn shallow(expr: &Expr, depth: usize) -> bool {
+    match expr {
+        Expr::Identifier(_) | Expr::CompoundIdentifier(_) | Expr::Value(_) => true,
+        Expr::Function(func) => {
+            matches!(&func.args, FunctionArguments::None)
+                || matches!(&func.args, FunctionArguments::List(list) if list.args.is_empty())
+        }
+        Expr::Cast { expr, .. } | Expr::Nested(expr) => depth > 0 && shallow(expr, depth - 1),
+        Expr::Array(array) => depth > 0 && array.elem.iter().all(|e| shallow(e, depth - 1)),
+        _ => false,
     }
 }

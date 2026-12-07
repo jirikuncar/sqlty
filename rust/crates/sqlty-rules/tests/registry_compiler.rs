@@ -105,7 +105,7 @@ fn a_page_that_breaks_a_rule_names_the_file_and_the_rule() {
     let cases = [
         ("---\n\n#", "---\n#", "front matter must be followed by a blank line"),
         ("severity: \"warn\"", "severity: \"loud\"", "unknown severity \"loud\" (expected error, warn, ignore)"),
-        ("\"SQL\"", "\"rust\"", "unknown origin \"rust\" (expected SQL, Python or Migration)"),
+        ("\"SQL\"", "\"rust\"", "unknown origin \"rust\" (expected SQL, Python, Migration or Schema)"),
         (summary, "summary: \" \"", "the summary is empty"),
         ("# chasm-join", "# other", "the page must start with `# chasm-join`"),
         ("**warn**", "**error**", "missing the line `Default severity: **warn**`"),

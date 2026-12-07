@@ -43,6 +43,7 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static RESUME: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSTALL: AtomicBool = AtomicBool::new(false);
+static LOADED: AtomicBool = AtomicBool::new(false);
 
 struct Fake {
     root: PathBuf,
@@ -157,6 +158,10 @@ impl Workspace for Fake {
         Ok(text.replace("SQL(\"--sql", "\"--sql"))
     }
 
+    fn changed(&mut self) -> bool {
+        self.root.ends_with("kept")
+    }
+
     fn breaking(&mut self) -> Result<Vec<(PathBuf, Vec<Diagnostic>)>, String> {
         let Some(against) = &self.settings.against else {
             return Ok(Vec::new());
@@ -233,6 +238,9 @@ impl Client {
         let server = std::thread::spawn(move || {
             run(&server, move |root: &Path, settings: &Settings| {
                 count.fetch_add(1, Ordering::SeqCst);
+                while root.ends_with("loading") && !LOADED.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 if root.ends_with("broken") {
                     Err("schema.sql does not exist".to_string())
                 } else {
@@ -329,7 +337,11 @@ impl Client {
             .expect("the server answers")
     }
 
-    fn shutdown(mut self) -> Vec<String> {
+    fn shutdown(self) -> Vec<String> {
+        self.finish().into_iter().map(|n| n.method).collect()
+    }
+
+    fn finish(mut self) -> Vec<Notification> {
         assert_eq!(self.request("shutdown", Value::Null), Value::Null);
         self.notify("exit", Value::Null);
         let server = self.server.take().unwrap();
@@ -338,11 +350,7 @@ impl Client {
             Message::Notification(n) => Some(n),
             _ => None,
         });
-        self.pending
-            .drain(..)
-            .chain(rest)
-            .map(|n| n.method)
-            .collect()
+        self.pending.drain(..).chain(rest).collect()
     }
 }
 
@@ -562,7 +570,7 @@ fn a_failed_check_is_logged() {
 }
 
 #[test]
-fn saving_the_config_reloads_the_project() {
+fn saving_the_config_reloads_the_project_unless_it_reads_the_change() {
     for name in ["pyproject.toml", "sqlty.toml", "Cargo.toml"] {
         let mut client = Client::start(&json!({}));
         client.open_checked("file:///work/q.py", "bad\n");
@@ -575,6 +583,24 @@ fn saving_the_config_reloads_the_project() {
         assert_eq!(client.opened.load(Ordering::SeqCst), 2, "{name}");
         client.shutdown();
     }
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///kept/q.py", "bad\n");
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": "file:///kept/schema.sql", "type": 2}]}),
+    );
+    let checked = client.notification("textDocument/publishDiagnostics");
+    assert_eq!(checked["uri"], "file:///kept/q.py");
+    assert_eq!(client.opened.load(Ordering::SeqCst), 1);
+    client.open_checked("file:///work/q.py", "bad\n");
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": "file:///work/schema.sql", "type": 2}]}),
+    );
+    client.notification("textDocument/publishDiagnostics");
+    client.notification("textDocument/publishDiagnostics");
+    assert_eq!(client.opened.load(Ordering::SeqCst), 3);
+    client.shutdown();
 }
 
 #[test]
@@ -917,6 +943,48 @@ fn completion_is_answered_while_a_check_runs() {
 }
 
 #[test]
+fn requests_before_the_project_loads_are_answered_once_it_does() {
+    let folders = json!([{"uri": "file:///loading", "name": "loading"}]);
+    let client = Client::with(&json!({}), &folders, &Value::Null);
+    let uri = "file:///loading/q.py";
+    client.open(uri, "q = \"--sql\\nSELECT u. FROM users u\"\n");
+    client.open("file:///loading/closed.py", "x = 1\n");
+    let closed = json!({"uri": "file:///loading/closed.py"});
+    for (id, method, character) in [
+        (900, "textDocument/hover", 0),
+        (901, "textDocument/completion", 21),
+        (902, "textDocument/hover", 28),
+    ] {
+        let position = json!({"line": 0, "character": character});
+        let document = if id == 900 {
+            closed.clone()
+        } else {
+            json!({"uri": uri})
+        };
+        let params = json!({"textDocument": document, "position": position});
+        let request = Request::new(RequestId::from(id), method.to_string(), params);
+        client.connection.sender.send(request.into()).unwrap();
+    }
+    client.notify("textDocument/didClose", json!({"textDocument": closed}));
+    let mut answers = Vec::new();
+    while answers.len() < 3 {
+        if let Message::Response(response) = client.receive() {
+            answers.push((response.id, response.response_result.unwrap()));
+            LOADED.store(true, Ordering::SeqCst);
+        }
+    }
+    assert_eq!(answers[0], (RequestId::from(900), Value::Null));
+    assert_eq!(answers[1].0, RequestId::from(901));
+    assert_eq!(labels(&answers[1].1), json!(["id", "name"]));
+    assert_eq!(answers[2].0, RequestId::from(902));
+    assert_eq!(
+        answers[2].1["contents"]["value"],
+        "Table `public.users`\n- `id` `INT NOT NULL`\n- `name` `TEXT NULL`"
+    );
+    client.shutdown();
+}
+
+#[test]
 fn a_reload_swaps_the_schema_completion_reads() {
     let mut client = Client::start(&json!({}));
     let text = "q = \"--sql\\nSELECT * FROM gen\"\n";
@@ -1128,7 +1196,7 @@ fn semantic_tokens_color_the_sql_of_checked_strings() {
             (2, 0, 6, keyword),
             (2, 7, 1, number),
         ],
-        "in UTF-16 units, before the first check"
+        "in UTF-16 units"
     );
     assert_eq!(client.tokens("file:///nowhere/q.py"), Value::Null);
     client.notification("textDocument/publishDiagnostics");
@@ -1233,6 +1301,9 @@ impl Workspace for Plain {
     fn strip(&mut self, _: &Path, text: &str) -> Result<String, String> {
         Ok(text.to_string())
     }
+    fn changed(&mut self) -> bool {
+        false
+    }
 }
 
 #[test]
@@ -1276,6 +1347,8 @@ fn no_code_actions_without_current_diagnostics_or_a_fix() {
     assert!(client.logged().contains("crash"));
     assert_eq!(client.actions("file:///work/v.py", &json!(null)), json!([]));
     client.open_checked("file:///work/f.py", "bad nofix\n");
+    client.open_checked("file:///work/m.py", "amid\n");
+    assert_eq!(client.actions("file:///work/m.py", &json!(null)), json!([]));
     assert_eq!(client.actions("file:///work/f.py", &fix_all), json!([]));
     assert!(client.logged().ends_with("f.py: cannot fix"));
     client.shutdown();
@@ -1364,7 +1437,7 @@ fn a_check_of_an_older_version_is_dropped() {
         std::thread::sleep(Duration::from_millis(5));
     }
     client.change("file:///work/q.py", 2, "bad warned\n");
-    client.hover("file:///work/q.py", 0, 0);
+    client.hover("file:///nowhere/q.py", 0, 0);
     HOLD.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["version"], 2);
@@ -1384,7 +1457,7 @@ fn a_check_of_a_closed_buffer_is_dropped() {
         "textDocument/didClose",
         json!({"textDocument": {"uri": "file:///work/r.py"}}),
     );
-    client.hover("file:///work/q.py", 0, 0);
+    client.hover("file:///nowhere/q.py", 0, 0);
     RESUME.store(true, Ordering::SeqCst);
     let published = client.notification("textDocument/publishDiagnostics");
     assert_eq!(published["uri"], "file:///work/r.py");
@@ -1633,5 +1706,34 @@ fn a_cursor_past_the_last_line_or_after_wide_characters_is_located() {
         );
         assert_eq!(client.complete(uri, 99, 0), Value::Null);
         client.shutdown();
+    }
+}
+
+#[test]
+fn a_buffer_closed_as_its_check_ends_is_left_with_no_diagnostics() {
+    let client = Client::start(&json!({}));
+    let uris: Vec<String> = (0..100).map(|i| format!("file:///work/q{i}.py")).collect();
+    for uri in &uris {
+        RESUME.store(false, Ordering::SeqCst);
+        PAUSED.store(false, Ordering::SeqCst);
+        client.open(uri, "bad pause\n");
+        while !PAUSED.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        RESUME.store(true, Ordering::SeqCst);
+        client.notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut last = std::collections::HashMap::new();
+    for published in client.finish() {
+        if published.method == "textDocument/publishDiagnostics" {
+            last.insert(published.params["uri"].clone(), published.params);
+        }
+    }
+    for uri in &uris {
+        assert_eq!(last[&json!(uri)]["diagnostics"], json!([]), "{uri}");
     }
 }

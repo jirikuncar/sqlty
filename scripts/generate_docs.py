@@ -61,6 +61,18 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types",
     ),
+    "python": KeyDoc(
+        "path",
+        "discovered",
+        "`rewrite`, `check`",
+        "Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file",
+    ),
+    "python-version": KeyDoc(
+        '`"3.10"` to `"3.15"`',
+        "lower bound of `requires-python`, else the environment's",
+        "`rewrite`, `check`",
+        "Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15",
+    ),
     "schema": KeyDoc(
         "string or list of strings",
         "none",
@@ -71,10 +83,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "string or list of strings",
         "none",
         "`check`",
-        "`.sql` files of named queries (aiosql, sqlc, PugSQL), directories or globs, relative to the configuration file",
+        "`.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file",
     ),
     "query-format": KeyDoc(
-        '`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"`',
+        '`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"`',
         '`"auto"`',
         "`check`",
         "How `queries` files name their queries; `auto` reads each file's first header",
@@ -104,10 +116,10 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "Whether queries of unknown row type are wrapped as `SQL[UNTYPED]`",
     ),
     "json-types": KeyDoc(
-        '`"typing.Any"`, `"typing.TypedDict"`',
+        '`"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"`',
         '`"typing.Any"`',
         "`rewrite`, `check --fix`",
-        "How a JSON column of known shape is typed: `typing.Any`, or a generated `TypedDict`",
+        "How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not",
     ),
     "param-types": KeyDoc(
         "`true`, `false`",
@@ -119,7 +131,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         '`"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"`',
         '`"tuple"`',
         "`rewrite`, `check --fix`",
-        "What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class",
+        "What a query run only by `sqlty.drivers` helpers, and a composite column, get as their type: `tuple`, or a generated class",
     ),
     "preview": KeyDoc(
         "boolean",
@@ -180,6 +192,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`{}`",
         "`rewrite`, `check`",
         "Named databases, each with its own `dialect`, `schema` and the files it applies to",
+    ),
+    "baseline": KeyDoc(
+        "path",
+        "none",
+        "`check`",
+        "Baseline file of accepted diagnostics, relative to this file: `check` reports only the others, `check --update-baseline` writes it",
     ),
     "exclude": KeyDoc(
         "list of globs",

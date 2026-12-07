@@ -1,10 +1,12 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+use foldhash::{HashMap, HashSet};
 
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
     analyze_params, param_conflicts, parse, route, row_type, Column, Nullability, Param, Parsed,
+    Rows,
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -43,7 +45,9 @@ fn never_null(shape: &JsonShape) -> bool {
         | JsonShape::Boolean
         | JsonShape::Integer
         | JsonShape::Number
-        | JsonShape::String => true,
+        | JsonShape::String
+        | JsonShape::Strings(_)
+        | JsonShape::Integers(_) => true,
     }
 }
 
@@ -156,6 +160,10 @@ impl<'a> Analyses<'a> {
             .or_default()
             .params = Some(params.clone());
         params
+    }
+
+    pub(crate) fn rows(&self, query: &str) -> Rows {
+        self.of(query).parsed.rows(self.routed(query).1)
     }
 
     fn routed(&self, query: &str) -> (&'a str, Option<&'a SchemaData>) {

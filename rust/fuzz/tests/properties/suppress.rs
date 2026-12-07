@@ -78,31 +78,36 @@ fn class(text: &str) -> Class {
 }
 
 fn joined(lines: &[(usize, &str)]) -> Vec<Vec<usize>> {
-    let mut found = vec![Vec::new()];
+    let mut found: Vec<Vec<usize>> = Vec::new();
+    let mut after_cr = false;
     for &(index, ending) in lines {
-        found.last_mut().expect("a line").push(index);
-        if ending != "\r" {
-            found.push(Vec::new());
+        match found.last_mut() {
+            Some(line) if after_cr && LINES[index].0.is_empty() && ending.starts_with('\n') => {
+                line.push(index)
+            }
+            _ => found.push(vec![index]),
         }
+        after_cr = ending == "\r";
     }
-    found.retain(|line| !line.is_empty());
     found
 }
 
 type Model = Vec<(usize, usize, usize, Option<&'static [&'static str]>)>;
 
 fn model(lines: &[(usize, &str)], text: &str, statements: &[std::ops::Range<usize>]) -> Model {
+    let bytes = text.as_bytes();
     let line_of = |at: usize| {
-        text.as_bytes()[..at]
-            .iter()
-            .filter(|&&b| b == b'\n')
+        (0..at)
+            .filter(|&j| {
+                bytes[j] == b'\n' || (bytes[j] == b'\r' && bytes.get(j + 1) != Some(&b'\n'))
+            })
             .count()
             + 1
     };
     let lines = joined(lines);
     let text = |line: &Vec<usize>| -> String {
         let parts: Vec<_> = line.iter().map(|&index| LINES[index].0).collect();
-        parts.join("\r")
+        parts.concat()
     };
     let mut found = Vec::new();
     for (at, parts) in lines.iter().enumerate() {

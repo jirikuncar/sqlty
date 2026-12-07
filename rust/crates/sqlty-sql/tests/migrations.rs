@@ -1,5 +1,6 @@
 //! `migrations::check`: what each statement of a migration locks or breaks.
 
+use sqlty_rules::Group;
 use sqlty_sql::migrations::{check, check_with, lock_timeout_ms, Finding, Rule};
 
 const USERS: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(100), \
@@ -13,6 +14,7 @@ fn rules(baseline: &str, migration: &str) -> Vec<Rule> {
         .remove(0)
         .into_iter()
         .map(|f| f.rule)
+        .filter(|rule| rule.group() != Group::SchemaStyle)
         .collect()
 }
 
@@ -86,6 +88,16 @@ fn locks_of_each_statement() {
         ("ALTER TABLE users ALTER COLUMN flags TYPE varbit(2)", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN id TYPE numeric", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE INT8 USING id", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING (users.id)", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING CAST(id AS INT8)", &[]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING id::INT", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE SMALLINT USING id::INT2", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING id + 1", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING team_id", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN id TYPE BIGINT USING teams.team_id", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN email TYPE text USING email::varchar(50)", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN unknown TYPE text USING unknown", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN unknown TYPE text", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN odd TYPE text", &[TableRewrite]),
         ("ALTER TABLE users ADD CONSTRAINT fk FOREIGN KEY (team_id) REFERENCES teams (id)", &[ConstraintScan]),
@@ -135,7 +147,16 @@ fn messages_name_the_table_and_the_safe_way() {
             rule: Rule::MissingConcurrently,
             message: "`CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY`".to_string(),
             span: 25..54,
+            fix: Vec::new(),
         }]]
+    );
+    let using = check(
+        USERS,
+        &["SET lock_timeout = '2s';\nALTER TABLE users ALTER COLUMN bio TYPE text USING upper(bio);"],
+    );
+    assert_eq!(
+        using[0][0].message,
+        "`USING upper(bio)` on `bio` rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
     );
 }
 
@@ -433,6 +454,7 @@ fn an_enum_value_is_used_only_after_its_transaction_commits() {
             rule: Rule::EnumValueInTransaction,
             message: "'It''s' was added to `status` in this transaction: PostgreSQL refuses a new enum value until the transaction that added it commits, so `COMMIT` after `ADD VALUE`".to_string(),
             span: first_use..first_use + used.len(),
+            fix: Vec::new(),
         }]
     );
     let reported =
@@ -1227,10 +1249,12 @@ fn lock_timeout_is_asked_once_per_file() {
             rule: Rule::MissingLockTimeout,
             message: "takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it".to_string(),
             span: 0..34,
+            fix: Vec::new(),
         }], [Finding {
             rule: Rule::MissingLockTimeout,
             message: "takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it".to_string(),
             span: 0..34,
+            fix: Vec::new(),
         }]]
     );
     for set in [
@@ -1343,4 +1367,120 @@ fn a_backfill_names_a_writer_that_leaves_its_column_out() {
         found(&["INSERT INTO copy (id) VALUES (1)"], created),
         ["fills `copy.a`, which `q0` inserts into `copy` without"]
     );
+}
+
+#[test]
+fn new_statements_are_judged_against_the_schema_style() {
+    use Rule::*;
+    let style = |migration: &str| -> Vec<Rule> {
+        check(USERS, &[migration])
+            .remove(0)
+            .into_iter()
+            .map(|f| f.rule)
+            .filter(|rule| rule.group() == Group::SchemaStyle)
+            .collect()
+    };
+    for (migration, expected) in [
+        (
+            "CREATE DOMAIN email AS TEXT CHECK (VALUE LIKE '%@%')",
+            &[DomainCheck][..],
+        ),
+        ("CREATE DOMAIN email AS TEXT", &[]),
+        ("DROP SCHEMA reporting CASCADE", &[DropSchemaOrDatabase]),
+        ("DROP DATABASE scratch", &[DropSchemaOrDatabase]),
+        (
+            "CREATE TABLE t (id SERIAL, name VARCHAR(5)[], fn REGOPER, c REGCLASS)",
+            &[PreferIdentity, PreferText, RegTypeColumn],
+        ),
+        (
+            "CREATE TABLE t (id INT, PRIMARY KEY (id))",
+            &[PreferIdentity],
+        ),
+        ("CREATE TABLE t (a INT, b INT, PRIMARY KEY (a, b))", &[]),
+        ("CREATE TABLE t (id INT PRIMARY KEY REFERENCES teams)", &[]),
+        (
+            "CREATE TABLE t (id INT, PRIMARY KEY (id), FOREIGN KEY (id) REFERENCES teams)",
+            &[],
+        ),
+        (
+            "ALTER TABLE users ALTER COLUMN bio TYPE TIMESTAMP",
+            &[PreferTimestamptz],
+        ),
+        ("ALTER TABLE users ADD COLUMN at TIMESTAMPTZ", &[]),
+    ] {
+        assert_eq!(style(migration), expected, "{migration}");
+    }
+}
+
+#[test]
+fn the_schema_style_fixes_change_only_the_type_of_a_new_column() {
+    let fixed = |migration: &str| -> String {
+        let mut edits: Vec<_> = check(USERS, &[migration])
+            .remove(0)
+            .into_iter()
+            .flat_map(|finding| finding.fix)
+            .collect();
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut text = migration.to_string();
+        for (range, replacement) in edits {
+            text.replace_range(range, &replacement);
+        }
+        text
+    };
+    for (migration, expected) in [
+        (
+            "CREATE TABLE t (id SERIAL, at timestamp(3) without time zone, \"Ts\" TIMESTAMP)",
+            "CREATE TABLE t (id BIGINT GENERATED BY DEFAULT AS IDENTITY, at timestamptz(3), \"Ts\" TIMESTAMPTZ)",
+        ),
+        ("CREATE TABLE t (at TIMESTAMP(3)", "CREATE TABLE t (at TIMESTAMP(3)"),
+        ("CREATE TABLE t AS SELECT now()::timestamp AS at", "CREATE TABLE t AS SELECT now()::timestamp AS at"),
+        ("CREATE TABLE t PARTITION OF users FOR VALUES IN (1)", "CREATE TABLE t PARTITION OF users FOR VALUES IN (1)"),
+        ("CREATE TABLE t", "CREATE TABLE t"),
+        ("ALTER TABLE users ADD COLUMN at timestamp", "ALTER TABLE users ADD COLUMN at timestamptz"),
+        (
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS at timestamp",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS at timestamptz",
+        ),
+        (
+            "CREATE TABLE t (id SERIAL) PARTITION BY RANGE (id)",
+            "CREATE TABLE t (id SERIAL) PARTITION BY RANGE (id)",
+        ),
+        ("UPDATE users SET bio = 'timestamp' WHERE id = 1", "UPDATE users SET bio = 'timestamp' WHERE id = 1"),
+    ] {
+        assert_eq!(fixed(migration), expected, "{migration}");
+    }
+}
+
+#[test]
+fn new_statements_are_judged_for_security() {
+    use Rule::*;
+    let security = |migration: &str| -> Vec<Rule> {
+        check(USERS, &[migration])
+            .remove(0)
+            .into_iter()
+            .map(|f| f.rule)
+            .filter(|rule| rule.group() == Group::Security)
+            .collect()
+    };
+    for (migration, expected) in [
+        ("GRANT SELECT ON users TO PUBLIC", &[BroadGrant][..]),
+        ("GRANT ALL ON users TO app", &[BroadGrant]),
+        ("GRANT SELECT ON users TO app", &[]),
+        ("CREATE ROLE admin WITH SUPERUSER LOGIN PASSWORD 'x'", &[PrivilegedRole, RolePassword]),
+        ("ALTER ROLE app NOSUPERUSER PASSWORD NULL", &[]),
+        ("CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$", &[SecurityDefinerSearchPath]),
+        ("CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT 1 $$", &[]),
+        ("CREATE TABLE t (x int CHECK ((x > 0) OR true), CONSTRAINT c CHECK ('a' = 'a'))", &[ConstantCheck, ConstantCheck]),
+        ("CREATE TABLE t (x int CHECK (x > 0 OR x < 0), CHECK (x = x))", &[]),
+        ("CREATE TABLE t (x int CHECK (NULL = NULL), CHECK (x > 0 OR NULL))", &[ConstantCheck, ConstantCheck]),
+        ("CREATE PROCEDURE p() LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$", &[SecurityDefinerSearchPath]),
+        ("CREATE OR REPLACE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER COST 100 AS $$ SELECT 1 $$", &[SecurityDefinerSearchPath]),
+        ("CREATE ROLE app PASSWORD E'x'", &[RolePassword]),
+        ("CREATE USER MAPPING FOR app SERVER s OPTIONS (password 'p')", &[]),
+        ("GRANT ALL ON SCHEMA s TO app", &[BroadGrant]),
+        ("ALTER TABLE users ADD CONSTRAINT c CHECK (TRUE) NOT VALID", &[ConstantCheck]),
+        ("ALTER TABLE users ADD CONSTRAINT u UNIQUE (bio)", &[]),
+    ] {
+        assert_eq!(security(migration), expected, "{migration}");
+    }
 }

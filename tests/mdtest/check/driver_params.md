@@ -465,6 +465,148 @@ def rename(conn: psycopg.Connection) -> None:
     conn.execute("--sql\nUPDATE users SET name = %s WHERE id = %s", ("a",))
 ```
 
+## SQLAlchemy `text()`
+
+`execute(text(query), {...})` of a connection or session, blocking or async, checks a dict
+literal against the query's `:name` parameters, like a psycopg `%(name)s` dict. A query
+named before the call is followed through `text()`, and a dict that is not a literal is
+not checked.
+
+```python
+from typing import Any
+
+import sqlalchemy
+from sqlalchemy import Connection, text
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+from sqlty import SQL
+
+
+def find(conn: Connection, session: Session, values: dict[str, Any]) -> None:
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    session.execute(text(SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id = :id")), {"id": b"1"})
+    # error: [param-count-mismatch] "call is missing parameter 'age'"
+    conn.execute(sqlalchemy.text("UPDATE users SET age = :age WHERE id = :id"), parameters={"id": 1})
+    stmt = text("SELECT id FROM users WHERE name = :name")
+    # error: [param-type-mismatch] "parameter 'name' expects str, got int"
+    session.execute(stmt, params={"name": 1})
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), values)
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), [{"id": 1}, {"id": 2}])
+    conn.execute(text("SELECT id FROM users"))
+    conn.execute(sqlalchemy.literal_column("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+
+
+async def find_async(session: AsyncSession) -> None:
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await session.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+```
+
+### A dialect that does not read `:name`
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+```python
+from sqlalchemy import Connection, text
+
+
+def find(conn: Connection) -> None:
+    # error:
+    conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+```
+
+## Django
+
+A cursor of `django.db.connection` or of `connections[...]`, or annotated as Django's
+`CursorWrapper`, is checked like a psycopg one: `%s` takes a sequence and `%(name)s` a
+mapping, on every database backend. So is `Model.objects.raw(query, params)`.
+
+```python
+from django.db import connection, connections
+from django.db.backends.utils import CursorWrapper
+
+from app.models import User
+
+
+def find(pk: int, typed: CursorWrapper) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT id FROM users WHERE id = %s", [pk])
+        # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+        cursor.execute("SELECT id FROM users WHERE id = %s", [pk, 2])
+        # error: [param-type-mismatch] "parameters are a single int, which django rejects: pass a sequence, `(value,)`"
+        cursor.execute("SELECT id FROM users WHERE id = %s", pk)
+        # error: [param-count-mismatch] "query has placeholders other than `%s` and `%(name)s`, which django does not read (`$1`, `?`, `:name`)"
+        cursor.execute("SELECT id FROM users WHERE id = $1", [pk])
+        # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+        cursor.executemany("UPDATE users SET name = %s WHERE id = %s", [("a", 1), ("b",)])
+        # error: [extra-param] "call passes extra parameter 'idd'"
+        # error: [param-count-mismatch] "call is missing parameter 'id'"
+        cursor.execute("SELECT id FROM users WHERE id = %(id)s", {"idd": pk})
+    other = connections["replica"].cursor()
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    other.execute("SELECT id FROM users WHERE id = %s", [pk, 2])
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    typed.execute("SELECT id FROM users WHERE id = %s", params=[b"1"])
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    User.objects.raw("SELECT id, name FROM users WHERE id = %s", [pk, 2])
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    User.objects.raw("SELECT id, name FROM users WHERE id = %s", params=[b"1"])
+    User.objects.raw("SELECT id, name FROM users WHERE id = %s", [pk])
+    User.objects.raw(typed.query, [pk, 2])
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    User.objects.raw("--sql\nSELECT id, name FROM users WHERE id = %s", [pk, 2])
+```
+
+### A module that only imports its models
+
+```python
+from app.models import User
+
+
+def find(pk: int) -> None:
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    User.objects.raw("SELECT id FROM users WHERE id = %s", [pk, 2])
+```
+
+### A local name shadows `django.db.connection`
+
+```python
+import sqlite3
+
+from django.db import connection
+
+
+def find(connection: sqlite3.Connection) -> None:
+    cursor = connection.cursor()
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    cursor.execute("SELECT id FROM users WHERE id = ?", (1, 2))
+```
+
+### Django on SQLite also reads `?`
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+from django.db import connection
+
+
+def find(pk: int) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT id FROM users WHERE id = ?", [pk])
+        # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
+        cursor.execute("SELECT id FROM users WHERE id = ? AND age = %s", [pk])
+```
+
 ## The `sqlty.drivers.psycopg` helpers
 
 `execute` and `scalar` are checked like the connection methods, so a query's
@@ -515,4 +657,53 @@ from sqlty.drivers.psycopg import execute
 def run(conn: psycopg.Connection) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     execute(conn, "SELECT name FROM users WHERE id = %s AND age = %s", (1,))
+```
+
+## Rows read from a statement that returns none
+
+`row-type-without-rows` reports each way a driver reads rows from an `INSERT`, `UPDATE` or
+`DELETE` without `RETURNING`.
+
+```python
+import aiosqlite
+import asyncpg
+import psycopg
+import sqlite3
+from sqlty import SQL
+from sqlty.drivers.psycopg import execute, scalar
+
+conn = psycopg.connect("")
+q = "--sql\nDELETE FROM users WHERE id = %s"
+# error: [row-type-without-rows] "`fetchall` reads rows from a statement that returns none"
+gone = conn.execute(q, (1,)).fetchall()
+cur = conn.cursor()
+# error: [row-type-without-rows] "`fetchmany` reads rows from a statement that returns none"
+some = cur.execute(q, (1,)).fetchmany(2)
+# error: [row-type-without-rows] "iterates the rows of a statement that returns none"
+ids = [row for row in cur.execute(q, (1,))]
+# error: [row-type-without-rows] "`scalar` reads rows from a statement that returns none"
+one = scalar(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,))
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+first = execute(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,)).fetchone()
+execute(conn, "--sql\nDELETE FROM users WHERE id = %s", (1,))
+count = cur.execute(q, (1,)).rowcount
+
+lite = sqlite3.connect("db")
+# error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+lone = lite.execute("--sql\nUPDATE users SET age = 1 WHERE id = ?", (1,)).fetchone()
+
+async def main() -> None:
+    pg = await asyncpg.connect("")
+    # error: [row-type-without-rows] "`fetchrow` reads rows from a statement that returns none"
+    await pg.fetchrow("--sql\nDELETE FROM users WHERE id = $1", 1)
+    # error: [row-type-without-rows] "`fetchval` reads rows from a statement that returns none"
+    await pg.fetchval("--sql\nDELETE FROM users WHERE id = $1", 1)
+    # error: [row-type-without-rows] "`fetchmany` reads rows from a statement that returns none"
+    await pg.fetchmany("--sql\nDELETE FROM users WHERE id = $1", [(1,), (2,)])
+    await pg.fetchrow(SQL[tuple[int]]("--sql\nDELETE FROM users WHERE id = $1 RETURNING id"), 1)
+    db = await aiosqlite.connect("db")
+    # error: [row-type-without-rows] "`execute_fetchall` reads rows from a statement that returns none"
+    await db.execute_fetchall("--sql\nDELETE FROM users WHERE id = ?", (1,))
+    # error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
+    await (await db.execute("--sql\nDELETE FROM users WHERE id = ?", (1,))).fetchone()
 ```

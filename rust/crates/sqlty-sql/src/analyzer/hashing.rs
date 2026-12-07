@@ -1,6 +1,6 @@
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
 
+use foldhash::quality::FixedState;
 use rustc_hash::FxHasher;
 
 use sqlparser::ast::Expr;
@@ -12,8 +12,6 @@ impl ExprKey {
     pub(super) fn of(expr: &Expr) -> Self {
         let mut fast = FxHasher::default();
         expr.hash(&mut fast);
-        let mut strong = DefaultHasher::new();
-        expr.hash(&mut strong);
-        ExprKey(fast.finish(), strong.finish())
+        ExprKey(fast.finish(), FixedState::default().hash_one(expr))
     }
 }

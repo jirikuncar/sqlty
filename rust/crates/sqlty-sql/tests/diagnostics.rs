@@ -2,6 +2,7 @@
 //! each column, its parameters and inference rules, and what a schema defines or skips.
 
 use sqlty_sql::analyzer::{self, Schema};
+use sqlty_sql::diagnostics::Rule;
 
 const SCHEMA: &str = "
 CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers, note TEXT);
@@ -41,9 +42,15 @@ const CASES: &[Case] = &[
     ("sqlite", "INSERT INTO states (id, status) SELECT 1, 'gone' UNION ALL SELECT 2, 'open' EXCEPT SELECT 3, 'lost'", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'"]),
     ("postgres", "SELECT s.id FROM states s WHERE s.status IN ('gone', 'lost') AND level = 1", &["[unmatched-literal] `s.status` is never 'gone' or 'lost', so this WHERE matches no row"]),
     ("postgres", "DELETE FROM states WHERE 2 = level", &["[unmatched-literal] `states.level` is never 2, so this WHERE matches no row"]),
-    ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] parameter 1 types INT and TEXT cannot be matched"]),
-    ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] parameter `x` types INT and TEXT cannot be matched"]),
+    ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] PostgreSQL cannot match parameter 1 types INT and TEXT"]),
+    ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] PostgreSQL cannot match parameter `x` types INT and TEXT"]),
     ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
+    ("postgres", "DELETE FROM states WHERE status = $1 AND id > $3", &["[rejected-query] PostgreSQL rejects a query that skips parameter $2"]),
+    ("postgres", "SELECT $2::int, $6::int, $2::int", &["[rejected-query] PostgreSQL rejects a query that skips parameters $1, $3-$5"]),
+    ("duckdb", "SELECT ?1::int, ?3::int", &["[rejected-query] DuckDB rejects a query that skips parameter $2"]),
+    ("sqlite", "SELECT ?1, ?3", &[]),
+    ("postgres", "SELECT %s::int, $3::int", &[]),
+    ("postgres", "PREPARE p(int, int) AS SELECT $2", &[]),
     ("postgres", "UPDATE flags SET code = 'a', id = 2 WHERE code IN ('bc ', 'x')", &[]),
     ("postgres", "UPDATE flags SET code = 1 WHERE true", &[]),
     ("postgres", "DELETE FROM flags WHERE code = 'b'", &["[unmatched-literal] `flags.code` is never 'b', so this WHERE matches no row"]),
@@ -56,7 +63,7 @@ const CASES: &[Case] = &[
     ("postgres", "WITH RECURSIVE t(id, s) AS (SELECT 1, 'open' UNION ALL SELECT 2, 'shut' UNION ALL SELECT id + 1, s FROM t WHERE s = 'shut' AND id < 9) SELECT id FROM t", &[]),
     ("sqlite", "SELECT id FROM states WHERE status = 'gone' AND level IN ()", &["[unmatched-literal] `states.status` is never 'gone', so this WHERE matches no row"]),
     ("postgres", "UPDATE customers SET name = NULL WHERE id = 1", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
-    ("postgres", "UPDATE customers SET (name, email) = (email, NULL), (name) = (SELECT 'a', 'b') WHERE id = 1", &["[nullable-write] `customers.name` is NOT NULL, but `email` can be NULL"]),
+    ("postgres", "UPDATE customers SET (name, email) = (email, NULL), (name) = (SELECT 'a', 'b') WHERE id = 1", &["[rejected-query] PostgreSQL rejects column `name` set more than once", "[nullable-write] `customers.name` is NOT NULL, but `email` can be NULL", "[rejected-query] PostgreSQL rejects a subquery of 2 columns where 1 is expected"]),
     ("postgres", "UPDATE customers SET name = email WHERE email IS NOT NULL", &[]),
     ("postgres", "INSERT INTO customers (id, name) VALUES (1, (NULL)), (2, $1), (3, 'a')", &["[null-write] `customers.name` is NOT NULL, but NULL is written to it"]),
     ("postgres", "INSERT INTO order_items VALUES (1, 2, NULL::NUMERIC)", &["[null-write] `order_items.amount` is NOT NULL, but NULL is written to it"]),
@@ -74,7 +81,7 @@ const CASES: &[Case] = &[
     ("postgres", "INSERT INTO audited VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET name = NULL", &[]),
     ("postgres", "MERGE INTO audited a USING orders o ON a.id = o.id WHEN MATCHED THEN UPDATE SET name = NULL WHEN NOT MATCHED THEN INSERT VALUES (o.id, NULL)", &[]),
     ("sqlite", "UPDATE customers SET name = NULL WHERE id = 1", &[]),
-    ("sqlite", "WITH a AS (SELECT label FROM c), b AS (SELECT label FROM c), c AS (SELECT label FROM tags) SELECT a.label FROM a, b", &[]),
+    ("sqlite", "WITH a AS (SELECT label FROM c), b AS (SELECT label FROM c), c AS (SELECT label FROM tags) SELECT a.label FROM a CROSS JOIN b", &[]),
     ("sqlite", "WITH a AS (SELECT x FROM b), b AS (SELECT x FROM a) SELECT x FROM a", &["[unknown-table] table `a` is not defined in the schema"]),
     ("postgres", "UPDATE states SET status = 'shut', level = level, id = 2 WHERE id = 1", &[]),
     ("mysql", "UPDATE states SET status = 'gone' WHERE id = 1", &[]),
@@ -94,7 +101,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id, SUM(t.total) FROM orders o JOIN order_totals t ON t.order_id = o.id GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN orders o2 ON o2.id = i.order_id GROUP BY o.id", &[]),
     ("postgres", "SELECT * FROM orders o JOIN customers o ON o.id = o.id", &["[duplicate-alias] table name `o` is specified more than once"]),
-    ("postgres", "SELECT *", &["[rejected-query] `SELECT *` with no FROM selects no columns"]),
+    ("postgres", "SELECT *", &["[rejected-query] PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"]),
     ("sqlite", "SELECT EXTRACT(YEAR FROM '2024-01-01')", &["[rejected-query] SQLite has no EXTRACT; use strftime"]),
     ("postgres", "SELECT (o).* FROM orders o", &[]),
     ("postgres", "VALUES (1, 2) UNION ALL VALUES (3, 4)", &[]),
@@ -200,7 +207,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY 9) d ON d.order_id = o.id GROUP BY o.id", &["[position-out-of-range] GROUP BY position 9 is not in the select list (2 columns)", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.t) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT order_id, SUM(amount) AS t FROM payments GROUP BY $1) d ON d.order_id = o.id GROUP BY o.id", &["[ungrouped-column] column `payments.order_id` must appear in GROUP BY or be used in an aggregate function", "[fanout-aggregate] SUM(d.t) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT DISTINCT * FROM payments) d ON d.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
-    ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT amount FROM unnest(ARRAY[1]) AS amount) d ON true GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id CROSS JOIN (SELECT amount FROM unnest(ARRAY[1]) AS amount) d GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(d.n) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT COUNT(*) AS n FROM payments) d ON true GROUP BY o.id", &["[fanout-aggregate] SUM(d.n) aggregates d, whose rows repeat once per orders row"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (WITH x AS (SELECT 1) SELECT id, amount FROM payments) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row", "[unused-cte] CTE `x` is never read"]),
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT id, amount FROM payments UNION SELECT 1, 2) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
@@ -221,11 +228,11 @@ const CASES: &[Case] = &[
     ("mysql", "SELECT MyFn(1)", &["[unknown-function] function `myfn` is not known to sqlty, so its result is untyped"]),
     ("postgres", "SELECT * FROM lost", &["[unsupported-syntax] `*` reads view `lost`, whose columns are not typed"]),
     ("postgres", "SELECT 1 FROM orders o WHERE (o).* IS NOT NULL", &[]),
-    ("postgres", "SELECT CASE WHEN true THEN true ELSE 1 END", &["[rejected-query] CASE types BOOLEAN and INT cannot be matched"]),
-    ("postgres", "SELECT CASE WHEN true THEN now()::date ELSE 1 END", &["[rejected-query] CASE types DATE and INT cannot be matched"]),
-    ("postgres", "SELECT CASE WHEN true THEN INTERVAL '1 day' ELSE 1 END", &["[rejected-query] CASE types INTERVAL and INT cannot be matched"]),
-    ("postgres", "SELECT CASE WHEN true THEN '{}'::json ELSE 1 END", &["[rejected-query] CASE types JSON and INT cannot be matched"]),
-    ("postgres", "SELECT CASE WHEN true THEN gen_random_uuid() ELSE 1 END", &["[rejected-query] CASE types UUID and INT cannot be matched"]),
+    ("postgres", "SELECT CASE WHEN true THEN true ELSE 1 END", &["[rejected-query] PostgreSQL cannot match CASE types BOOLEAN and INT"]),
+    ("postgres", "SELECT CASE WHEN true THEN now()::date ELSE 1 END", &["[rejected-query] PostgreSQL cannot match CASE types DATE and INT"]),
+    ("postgres", "SELECT CASE WHEN true THEN INTERVAL '1 day' ELSE 1 END", &["[rejected-query] PostgreSQL cannot match CASE types INTERVAL and INT"]),
+    ("postgres", "SELECT CASE WHEN true THEN '{}'::json ELSE 1 END", &["[rejected-query] PostgreSQL cannot match CASE types JSON and INT"]),
+    ("postgres", "SELECT CASE WHEN true THEN gen_random_uuid() ELSE 1 END", &["[rejected-query] PostgreSQL cannot match CASE types UUID and INT"]),
     ("postgres", "SELECT CASE WHEN true THEN '1.2.3.4'::inet ELSE 1 END", &[]),
     ("postgres", "SELECT CASE WHEN true THEN 1 = 1 ELSE 'a' END", &[]),
     ("mysql", "SELECT \"nope\", @x, @@version, NoTe FROM orders", &[]),
@@ -251,11 +258,11 @@ const CASES: &[Case] = &[
     ("postgres", "UPDATE (SELECT 1) SET x = 1", &[]),
     ("postgres", "SELECT * FROM pg_class c", &[]),
     ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &["[unsupported-syntax] `*` reads aliased join, which sqlty does not read the columns of"]),
-    ("postgres", "SELECT * FROM generate_series(1, 2), unnest(ARRAY[1]), xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
+    ("postgres", "SELECT * FROM generate_series(1, 2) CROSS JOIN unnest(ARRAY[1]) CROSS JOIN xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
     ("postgres", "SELECT * FROM LATERAL (SELECT * FROM nowhere) AS x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &[]),
-    ("postgres", "SELECT * FROM json_array_elements('[1]'), json_each('{}'), jsonb_populate_record(NULL, '{}')", &["[unsupported-syntax] `*` reads table function jsonb_populate_record, which sqlty does not read the columns of"]),
-    ("postgres", "SELECT * FROM order_count(), order_count() AS c", &[]),
+    ("postgres", "SELECT * FROM json_array_elements('[1]') CROSS JOIN json_each('{}') CROSS JOIN jsonb_populate_record(NULL, '{}')", &["[unsupported-syntax] `*` reads table function jsonb_populate_record, which sqlty does not read the columns of"]),
+    ("postgres", "SELECT * FROM order_count() CROSS JOIN order_count() AS c", &[]),
     ("postgres", "SELECT 1 FROM orders o WHERE o.customer_id IN (SELECT id FROM payments UNION SELECT 1)", &[]),
     ("postgres", "SELECT 1 FROM orders o WHERE o.customer_id IN (SELECT o2.id FROM orders o2)", &["[foreign-key-mismatch] orders.customer_id references customers.id, not orders.id", "[entity-mismatch] orders.customer_id holds customers keys, orders.id holds orders keys"]),
     ("postgres", "SELECT g.*, COUNT(*) FROM generate_series(1, 2) g GROUP BY 1", &["[ungrouped-column] column `g.g` must appear in GROUP BY or be used in an aggregate function"]),
@@ -277,7 +284,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT 1 FROM pair_notes n WHERE (n.a, n.b) IN (SELECT p.a, p.a FROM pairs p)", &["[foreign-key-mismatch] pair_notes.b references pairs.b, not pairs.a", "[entity-mismatch] pair_notes.b holds customers keys, pairs.a holds orders keys", "[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
     ("postgres", "SELECT 1 FROM pair_notes n WHERE n.a IN (SELECT p.a FROM pairs p WHERE p.b = n.a)", &["[foreign-key-mismatch] pairs.b references customers.id, not pair_notes.a", "[entity-mismatch] pairs.b holds customers keys, pair_notes.a holds orders keys", "[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
     ("postgres", "SELECT * FROM orders o JOIN pairs q ON o.id = q.a JOIN pairs p ON p.a = q.b", &["[foreign-key-mismatch] pairs.a references orders.id, not pairs.b", "[entity-mismatch] pairs.a holds orders keys, pairs.b holds customers keys"]),
-    ("postgres", "SELECT 1 FROM orders o WHERE o.id IN (SELECT p.id FROM payments p) AND o.id IN (SELECT id, order_id FROM payments)", &["[entity-mismatch] orders.id holds orders keys, payments.id holds payments keys"]),
+    ("postgres", "SELECT 1 FROM orders o WHERE o.id IN (SELECT p.id FROM payments p) AND o.id IN (SELECT id, order_id FROM payments)", &["[rejected-query] PostgreSQL rejects a subquery of 2 columns where 1 is expected", "[entity-mismatch] orders.id holds orders keys, payments.id holds payments keys"]),
     ("databricks", "SELECT stack(1, 2, 3) AS (a, b) FROM orders GROUP BY id", &["[unknown-function] function `stack` is not known to sqlty, so its result is untyped"]),
     ("postgres", "SELECT *, COUNT(*) FROM unnest(ARRAY[1]) GROUP BY 1", &["[ungrouped-column] column `unnest.unnest` must appear in GROUP BY or be used in an aggregate function"]),
     ("postgres", "SELECT (SELECT c.name FROM customers c WHERE c.id = o.id GROUP BY c.id) FROM orders o", &["[entity-mismatch] customers.id holds customers keys, orders.id holds orders keys"]),
@@ -289,6 +296,16 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM orders, LATERAL generate_series(1, id) g", &[]),
     ("generic", "SELECT * FROM (VALUES (1)) v", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "SELECT 0o9, 0x1_2", &[]),
+    ("postgres", "SELECT o.id FROM orders o, (VALUES (1)) v (n), (SELECT count(*) AS c FROM tags) t, (VALUES (1), (2)) w (n) WHERE w.n = o.id", &[]),
+    ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b, (SELECT t.label FROM tags t FETCH FIRST 1 ROW ONLY) c, orders o", &[]),
+    ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b", &[]),
+    ("postgres", "SELECT o.id FROM orders o, (SELECT 1 AS n UNION SELECT 2) u", &["[cross-join] `u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
+    ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
+    ("postgres", "INSERT INTO tags (order_id, label) VALUES ('a', 'x'), ('b', 'y'), ('1', 'z')", &["[rejected-query] `'a'` is not valid input for PostgreSQL `integer`"]),
+    ("postgres", "INSERT INTO tags (order_id) VALUES ('1.5'), (1.5) LIMIT 2", &[]),
+    ("postgres", "SELECT ARRAY[o.id] = o.note, o.id / o.note, o.id = '1.5', o.note = 1, o.id::numeric = 'nan', o.id::numeric = '-1.5e3', o.id::numeric = 'x', TRUE = 'of', TRUE = '', TRUE = 1, gen_random_uuid() = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '{}'::jsonb = 1 FROM orders o", &["[rejected-query] PostgreSQL has no operator ARRAY<INT> = TEXT", "[rejected-query] PostgreSQL has no operator INT / TEXT", "[rejected-query] `'1.5'` is not valid input for PostgreSQL `integer`", "[rejected-query] PostgreSQL has no operator TEXT = INT", "[rejected-query] `'x'` is not valid input for PostgreSQL `numeric`", "[rejected-query] `''` is not valid input for PostgreSQL `boolean`", "[rejected-query] PostgreSQL has no operator BOOLEAN = INT", "[rejected-query] PostgreSQL has no operator JSONB = INT"]),
     ("generic", "WITH RECURSIVE r AS (TABLE orders UNION ALL SELECT * FROM r) SELECT * FROM r", &["[unsupported-syntax] a TABLE query is not typed"]),
     ("duckdb", "SELECT id FROM orders ORDER BY ALL", &[]),
     ("postgres", "SELECT 1 UNION (WITH c AS (SELECT 2) SELECT * FROM c)", &[]),
@@ -297,6 +314,66 @@ const CASES: &[Case] = &[
     ("sqlite", "SELECT * FROM generate_series(1, 3)", &["[unsupported-syntax] `*` reads table function generate_series, which sqlty does not read the columns of"]),
     ("duckdb", "SELECT * FROM range(3)", &["[unsupported-syntax] `*` reads table function range, which sqlty does not read the columns of"]),
     ("postgres", "SELECT all_orders()", &[]),
+    ("postgres", "SELECT id FROM orders WHERE note LIKE 5 OR id ILIKE 'a%' OR note LIKE 'a%' OR note LIKE %s OR note LIKE ANY(ARRAY['a'])", &["[rejected-query] PostgreSQL has no operator TEXT LIKE INT", "[rejected-query] PostgreSQL has no operator INT ILIKE TEXT"]),
+    ("postgres", "SELECT id FROM orders WHERE id = ANY(ARRAY['a']) OR id = ALL(ARRAY[ARRAY[1]]) OR id = ANY(%s) OR id = ANY('{1}') OR id = ANY(SELECT 1)", &["[rejected-query] PostgreSQL has no operator INT = TEXT"]),
+    ("postgres", "SELECT id FROM orders LIMIT 'a' OFFSET (SELECT note FROM orders LIMIT 1)", &["[rejected-query] `'a'` is not valid input for PostgreSQL `bigint`", "[rejected-query] PostgreSQL takes a bigint for OFFSET, not TEXT"]),
+    ("postgres", "SELECT id FROM orders OFFSET note FETCH FIRST %s ROWS ONLY", &[]),
+    ("postgres", "SELECT 1 UNION SELECT 2 LIMIT (SELECT note FROM orders LIMIT 1)", &["[rejected-query] PostgreSQL takes a bigint for LIMIT, not TEXT"]),
+    ("postgres", "SELECT id FROM orders OFFSET 1.5 FETCH FIRST (SELECT nope()) ROWS ONLY", &[]),
+    ("postgres", "SELECT id FROM orders LIMIT '5' OFFSET 1.5", &[]),
+    ("mysql", "SELECT id FROM orders WHERE note LIKE 5 LIMIT 1, 2", &[]),
+    ("postgres", "INSERT INTO tags (label, label) VALUES ('a', 'b')", &["[rejected-query] PostgreSQL rejects column `label` set more than once"]),
+    ("sqlite", "UPDATE tags SET label = 'a', label = 'b' WHERE order_id = 1", &[]),
+    ("postgres", "SELECT DISTINCT ON (note) id FROM orders ORDER BY id", &["[rejected-query] PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"]),
+    ("postgres", "SELECT DISTINCT ON (2) id, note FROM orders o ORDER BY o.id", &["[rejected-query] PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions"]),
+    ("postgres", "SELECT DISTINCT ON (n, id) id, (note) AS n FROM orders ORDER BY id, 2, customer_id", &[]),
+    ("postgres", "SELECT DISTINCT ON (id) id FROM orders ORDER BY id, note", &[]),
+    ("postgres", "SELECT DISTINCT ON (note) id FROM orders", &[]),
+    ("postgres", "SELECT DISTINCT ON (lower(note)) id FROM orders ORDER BY id", &[]),
+    ("postgres", "SELECT DISTINCT ON (note) id FROM orders ORDER BY lower(note)", &[]),
+    ("postgres", "SELECT DISTINCT ON (note) * FROM orders ORDER BY id", &[]),
+    ("postgres", "SELECT DISTINCT ON (note) *, id FROM orders ORDER BY 2", &[]),
+    ("postgres", "SELECT DISTINCT ON (9) id FROM orders ORDER BY id", &[]),
+    ("postgres", "SELECT DISTINCT ON (1) lower(note) FROM orders ORDER BY id", &[]),
+    ("postgres", "SELECT DISTINCT ON (note) id FROM orders UNION SELECT 1 ORDER BY 1", &[]),
+    ("sqlite", "SELECT DISTINCT id FROM orders ORDER BY note", &[]),
+    ("duckdb", "SELECT DISTINCT ON (note) id FROM orders ORDER BY id", &[]),
+    ("postgres", "SELECT sum(id) OVER w, sum(id) OVER (v ORDER BY id) FROM orders WHERE id > 0 HAVING count(*) > 0 WINDOW v AS (PARTITION BY note), u AS (x), s AS (w ORDER BY nope)", &["[rejected-query] PostgreSQL rejects window `w`, which no WINDOW clause defines", "[rejected-query] PostgreSQL rejects window `x`, which no WINDOW clause defines", "[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
+    ("sqlite", "SELECT sum(id) OVER w FROM orders WINDOW u AS (x)", &["[rejected-query] SQLite rejects window `w`, which no WINDOW clause defines"]),
+    ("mysql", "SELECT sum(id) OVER w FROM orders", &[]),
+    ("generic", "SELECT sum(id) OVER v FROM orders WINDOW w AS (PARTITION BY id), v AS w", &[]),
+    ("postgres", "SELECT customer_id FROM orders GROUP BY customer_id HAVING note = 'x' ORDER BY note, customer_id, 1, count(*)", &["[ungrouped-column] column `orders.note` must appear in GROUP BY or be used in an aggregate function"]),
+    ("postgres", "SELECT customer_id, * FROM orders GROUP BY customer_id ORDER BY note", &["[ungrouped-column] column `orders.note` must appear in GROUP BY or be used in an aggregate function", "[ungrouped-column] column `orders.id` must appear in GROUP BY or be used in an aggregate function"]),
+    ("postgres", "SELECT id FROM orders WHERE count(*) > 1", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT o.id FROM orders o JOIN payments p ON p.order_id = o.id AND sum(p.amount) > 1", &["[rejected-query] PostgreSQL rejects aggregate functions in JOIN conditions"]),
+    ("postgres", "SELECT count(*) AS n FROM orders GROUP BY n", &["[rejected-query] PostgreSQL rejects aggregate functions in GROUP BY"]),
+    ("postgres", "SELECT max(coalesce(count(*), 0)) FROM orders", &["[rejected-query] PostgreSQL rejects aggregate functions in aggregate arguments"]),
+    ("postgres", "SELECT string_agg(note, ',' ORDER BY max(id)) FILTER (WHERE row_number() OVER () > 1) FROM orders", &["[rejected-query] PostgreSQL rejects aggregate functions in aggregate arguments", "[rejected-query] PostgreSQL rejects window functions in FILTER"]),
+    ("postgres", "SELECT row_number() FROM orders", &["[rejected-query] PostgreSQL rejects window function `row_number` without OVER"]),
+    ("postgres", "SELECT note FROM orders GROUP BY note HAVING count(*) OVER () > 1", &["[rejected-query] PostgreSQL rejects window functions in HAVING"]),
+    ("postgres", "SELECT rank(1) WITHIN GROUP (ORDER BY id), sum(count(*)) OVER () FROM orders GROUP BY id", &[]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE p.order_id = max(o.id))", &[]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE count(p.id + o.id) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE sum(amount) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count(*) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count((SELECT o.id)) > 1)", &[]),
+    ("postgres", "SELECT id FROM orders WHERE pg_catalog.count(*) > 1 AND order_count() > 0", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE max(id, 1) > 0 AND json_group_array(id) IS NOT NULL", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("mysql", "SELECT id FROM orders WHERE count(*) > 1", &[]),
+    ("postgres", "SELECT DISTINCT ON (1) *, id FROM orders ORDER BY id", &[]),
+    ("postgres", "INSERT INTO tags (tags.label, label) VALUES ('a', 'b')", &[]),
+    ("postgres", "SELECT (SELECT id, note FROM orders LIMIT 1) AS a", &["[rejected-query] PostgreSQL rejects a subquery of 2 columns where 1 is expected"]),
+    ("postgres", "SELECT id FROM orders WHERE ((id, note)) = (SELECT id FROM orders LIMIT 1)", &["[rejected-query] PostgreSQL rejects a subquery of 1 column where 2 are expected"]),
+    ("postgres", "SELECT id FROM orders WHERE ROW(id, note) IN (SELECT id, note FROM orders) AND id = ANY (SELECT * FROM orders)", &["[rejected-query] PostgreSQL rejects a subquery of 3 columns where 1 is expected"]),
+    ("postgres", "SELECT id FROM orders WHERE ROW(id, note) = ANY (SELECT id, note FROM orders) AND EXISTS (SELECT id, note FROM orders)", &[]),
+    ("postgres", "SELECT id FROM orders WHERE id IN (SELECT * FROM lost)", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE (SELECT id FROM orders LIMIT 1) = (id, note)", &["[rejected-query] SQLite rejects a subquery of 1 column where 2 are expected"]),
+    ("sqlite", "SELECT (SELECT 1, 2) = (SELECT 1, 2), (SELECT 1, 2) IN (SELECT id, note FROM orders)", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE (SELECT 1, 2) IS (SELECT 1)", &["[rejected-query] SQLite rejects a subquery of 1 column where 2 are expected"]),
+    ("mysql", "SELECT id FROM orders WHERE (id, note) <=> (SELECT id, note FROM orders LIMIT 1)", &[]),
+    ("duckdb", "SELECT (SELECT id, note FROM orders LIMIT 1) AS a", &[]),
+    ("duckdb", "UPDATE orders SET (id, note) = (SELECT 1) WHERE id = 1", &[]),
+    ("sqlite", "SELECT id FROM orders WHERE (SELECT * FROM lost) = (SELECT 1, 2)", &[]),
 ];
 
 #[rustfmt::skip]
@@ -389,7 +466,7 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TABLE t (n SERIAL, s SMALLSERIAL, b BIGSERIAL, s2 SERIAL2)", &["n: int (INT)", "s: int (SMALLINT)", "b: int (BIGINT)", "s2: int (SMALLINT)"]),
     ("mysql", "CREATE TABLE t (n SERIAL)", &["n: int (UBIGINT)"]),
     ("postgres", "CREATE DOMAIN pos AS INT COLLATE \"C\" CHECK (VALUE > 0); CREATE TABLE t (n pos)", &["n: int | None (INT)"]),
-    ("postgres", "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TYPE pair AS (a INT, b TEXT); CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE t (m mood, p pair, x r)", &["m: typing.Literal['sad', 'ok'] | None (MOOD)", "p: None (PAIR)", "x: None (R)"]),
+    ("postgres", "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TYPE pair AS (a INT, b TEXT); CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE t (m mood, p pair, x r)", &["m: typing.Literal['sad', 'ok'] | None (MOOD)", "p: tuple[int | None, str | None] | None (PAIR)", "x: None (R)"]),
     ("postgres", "CREATE TYPE broken AS NOPE; CREATE TABLE t (id INT)", &["id: int | None (INT)", "skipped statement CREATE TYPE broken AS NOPE"]),
     ("postgres", "CREATE TABLE u (id INT); CREATE VIEW t AS SELECT id FROM u WITH LOCAL CHECK OPTION", &["id: int | None (INT)"]),
     ("postgres", "CREATE VIEW t AS SELECT FROM WHERE", &["*: None (None)", "skipped view t"]),
@@ -440,7 +517,7 @@ const SCHEMAS: &[Case] = &[
     ("mysql", "CREATE TABLE t (id INT NOT NULL); CREATE TABLE z (id INT); CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.id = 1; DROP TRIGGER tr", &["id: int (INT)"]),
     ("postgres", "CREATE TABLE p (id INT); CREATE TABLE o (k INT); CREATE TABLE a () INHERITS (p); CREATE TABLE t () INHERITS (p, a); CREATE TABLE b () INHERITS (o); ALTER TABLE p RENAME TO q; ALTER TABLE q ADD COLUMN z INT", &["id: int | None (INT)", "z: int | None (INT)"]),
     ("postgres", "CREATE TABLE u (id INT PRIMARY KEY); CREATE TABLE t (id INT, x INT); CREATE VIEW v AS SELECT 1 AS n; CREATE UNIQUE INDEX i ON t (id); DROP INDEX i; ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (x) REFERENCES u (id), DROP COLUMN IF EXISTS nope, ALTER COLUMN nope SET DEFAULT 1", &["id: int | None (INT)", "x: int | None (INT)"]),
-    ("postgres", "CREATE TYPE mood AS ENUM ('a'); CREATE TYPE other AS ENUM ('o'); ALTER TYPE mood RENAME TO m2; ALTER TYPE other RENAME TO o2; CREATE TYPE mood AS ENUM ('b'); CREATE TYPE pair AS (a INT); ALTER TYPE pair RENAME TO p2; CREATE TYPE pair AS (b TEXT); CREATE TABLE t (a mood, b m2, c pair, d p2)", &["a: typing.Literal['b'] | None (MOOD)", "b: typing.Literal['a'] | None (M2)", "c: None (PAIR)", "d: None (P2)"]),
+    ("postgres", "CREATE TYPE mood AS ENUM ('a'); CREATE TYPE other AS ENUM ('o'); ALTER TYPE mood RENAME TO m2; ALTER TYPE other RENAME TO o2; CREATE TYPE mood AS ENUM ('b'); CREATE TYPE pair AS (a INT); ALTER TYPE pair RENAME TO p2; CREATE TYPE pair AS (b TEXT); CREATE TABLE t (a mood, b m2, c pair, d p2)", &["a: typing.Literal['b'] | None (MOOD)", "b: typing.Literal['a'] | None (M2)", "c: tuple[str | None] | None (PAIR)", "d: tuple[int | None] | None (P2)"]),
     ("sqlite", "CREATE TABLE t (id INTEGER, x TEXT, PRIMARY KEY (id COLLATE nocase))", &["id: int | None (INT)", "x: str | None (TEXT)"]),
     ("sqlite", "CREATE VIRTUAL TABLE t USING fts5", &[]),
     ("duckdb", "CREATE TABLE t (a STRUCT(x INT, y INT))", &["a: dict[str, int] | None (STRUCT(x INT, y INT))"]),
@@ -458,6 +535,8 @@ const PARAMS: &[Case] = &[
     ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
     ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
     ("postgres", "DELETE FROM states WHERE id = $1 OR status || $1 = 'x'", &["1: int (INT) Unknown"]),
+    ("postgres", "DELETE FROM states WHERE status = $1 AND id > $3", &[]),
+    ("postgres", "SELECT $$%s$$, $2::int", &["1: None (None) Unknown", "2: int (INT) Unknown cast"]),
     ("postgres", "DELETE FROM states WHERE $1 = TIME '10:00' OR $1 = INTERVAL '1 hour'", &["1: datetime.time (TIME) Unknown"]),
     ("postgres", "UPDATE states SET status = $1 WHERE id = $1", &["1: int (INT) Nullable"]),
     ("postgres", "UPDATE states SET status = $1, level = $1", &["1: str (TEXT) Nullable"]),
@@ -691,4 +770,105 @@ fn a_quoted_table_is_fixed_in_its_quotes_and_a_cte_is_suggested() {
         replaced("WITH recent AS (SELECT 1) SELECT 1 FROM recnt", "postgres");
     assert!(message.ends_with("did you mean `recent`?"), "{message}");
     assert_eq!(replacement.as_deref(), Some("recent"));
+}
+
+#[test]
+fn a_nullable_not_in_is_fixed_as_not_exists_up_to_its_closing_parenthesis() {
+    let schema = schema("postgres");
+    let fixed = |sql: &str| {
+        let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
+        let found = found
+            .iter()
+            .find(|found| found.rule == Rule::NullableNotIn)
+            .expect("reported");
+        let span = found.span.clone().expect("a span");
+        found
+            .replacement
+            .as_ref()
+            .map(|with| format!("{}{with}{}", &sql[..span.start], &sql[span.end..]))
+    };
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label = 'a')").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t WHERE (t.label = 'a') AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, customers c WHERE NOT t.label = c.name)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t, customers c WHERE (NOT t.label = c.name) AND t.order_id = o.id)")
+    );
+    assert_eq!(
+        fixed("SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t CROSS JOIN customers c)").as_deref(),
+        Some("SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM tags t CROSS JOIN customers c WHERE t.order_id = o.id)")
+    );
+    for unfixed in [
+        "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT 'x' || order_id FROM tags)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags UNION SELECT NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t WHERE t.label IS NOT NULL OR t.label IS NULL)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders x ON x.note = t.label)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t ORDER BY 1)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT DISTINCT t.order_id FROM tags t)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t GROUP BY t.order_id)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT t.order_id FROM tags t, LATERAL (SELECT 1) l)",
+        "SELECT id FROM orders o WHERE o.id NOT IN (SELECT o.note)",
+        "SELECT id FROM orders o WHERE o.note NOT IN (SELECT t.label FROM tags t)",
+    ] {
+        assert_eq!(fixed(unfixed), None, "{unfixed}");
+    }
+}
+
+#[test]
+fn a_column_after_an_in_list_parameter_is_underlined_where_written() {
+    let schema = schema("postgres");
+    let sql = "SELECT id FROM orders WHERE id NOT IN :ids AND totl = :total";
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, "postgres", Some(&schema));
+    let span = found[0].span.clone().expect("a span");
+    assert_eq!(&sql[span], "totl");
+}
+
+#[rustfmt::skip]
+const SECURITY: &[Case] = &[
+    ("postgres", "SELECT pg_read_file('/etc/passwd')", &["server-access"]),
+    ("postgres", "SELECT * FROM dblink('dbname=x', 'SELECT 1') AS t(a int)", &["server-access"]),
+    ("postgres", "COPY orders FROM PROGRAM 'curl x'", &["server-access"]),
+    ("postgres", "COPY orders TO '/tmp/out'", &["server-access"]),
+    ("postgres", "COPY orders TO STDOUT", &[]),
+    ("postgres", "SET ROLE admin", &["set-role"]),
+    ("postgres", "SET LOCAL ROLE admin", &[]),
+    ("postgres", "SET role = admin", &["set-role"]),
+    ("postgres", "SET LOCAL role = admin", &[]),
+    ("postgres", "SET SESSION AUTHORIZATION admin", &["set-role"]),
+    ("postgres", "SET SESSION AUTHORIZATION DEFAULT", &[]),
+    ("postgres", "SELECT set_config('role', 'admin', false)", &["set-role"]),
+    ("postgres", "SELECT set_config('role', 'admin', true)", &[]),
+    ("postgres", "SELECT set_config(current_setting('x'), 'admin', false)", &[]),
+    ("postgres", "SELECT id FROM customers AS c WHERE c.password = md5($1)", &["weak-credential-hash"]),
+    ("postgres", "SELECT id FROM customers WHERE sha1($1) = password", &["weak-credential-hash"]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest($1, 'sha256')", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest($1, 2)", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest($1, $$md5$$)", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest(VARIADIC $1)", &[]),
+    ("postgres", "SELECT id FROM customers WHERE md5(name) = md5($1)", &[]),
+    ("postgres", "UPDATE customers SET passwd = encode(digest($1, 'MD5'), 'hex') WHERE id = 1", &["weak-credential-hash"]),
+    ("postgres", "INSERT INTO customers (id, password) VALUES (1, md5($1))", &["weak-credential-hash"]),
+    ("postgres", "INSERT INTO customers SELECT 1, md5($1)", &[]),
+    ("postgres", "SELECT lo_import FROM orders", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest(name, algo => 'md5') || current_user", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest(name, upper('md5'))", &[]),
+    ("postgres", "SELECT set_config(r => 'role', 'admin', false)", &[]),
+    ("mysql", "SELECT md5(password) FROM customers WHERE password = md5(?)", &[]),
+];
+
+fn security(dialect: &str, sql: &str) -> Vec<String> {
+    let schema = schema(dialect);
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .filter(|d| d.rule.group() == sqlty_rules::Group::Security)
+        .map(|d| d.rule.name().to_string())
+        .collect()
+}
+
+#[test]
+fn each_query_reports_what_reaches_past_the_database() {
+    check(SECURITY, security);
 }

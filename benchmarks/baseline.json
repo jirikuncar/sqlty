@@ -155,6 +155,12 @@
         "exit": 1,
         "rss_mb": 70.0,
         "wall_s": 0.183
+      },
+      "watch_py_edit": {
+        "wall_s": 0.0359
+      },
+      "watch_schema_edit": {
+        "wall_s": 0.2517
       }
     },
     "micro_us": {

@@ -322,7 +322,7 @@ fn name_diagnostics_name_their_table_and_column() {
 fn unknown_names_are_reported() {
     assert_eq!(rules("SELECT nope FROM a"), ["unknown-column"]);
     assert_eq!(rules("SELECT x.id FROM a"), ["unknown-table"]);
-    assert_eq!(rules("SELECT id FROM a, b"), ["ambiguous-column"]);
+    assert_eq!(rules("SELECT id FROM a CROSS JOIN b"), ["ambiguous-column"]);
     assert_eq!(rules("SELECT id FROM missing"), ["unknown-table"]);
     assert_eq!(rules("SELECT frob(n) FROM a"), ["unknown-function"]);
     assert_eq!(rules("SELECT n::mood FROM a"), ["unknown-type"]);
@@ -377,11 +377,11 @@ fn name_diagnostics_underline_the_name() {
         [("unknown-column", Some("\"nopé\""))]
     );
     assert_eq!(
-        underlined("SELECT id FROM a, b"),
+        underlined("SELECT id FROM a CROSS JOIN b"),
         [("ambiguous-column", Some("id"))]
     );
     assert_eq!(
-        underlined("SELECT id\nFROM a JOIN missing ON true"),
+        underlined("SELECT id\nFROM a CROSS JOIN missing"),
         [("unknown-table", Some("missing"))]
     );
     assert_eq!(
@@ -410,7 +410,7 @@ fn name_diagnostics_underline_the_name() {
 
 #[test]
 fn name_rules_need_a_schema() {
-    let found = analyze_with_diagnostics("SELECT nope, id FROM a, b", "postgres", None).1;
+    let found = analyze_with_diagnostics("SELECT nope, id FROM a CROSS JOIN b", "postgres", None).1;
     assert!(found.is_empty(), "{found:?}");
 }
 
@@ -1282,5 +1282,44 @@ fn tenant_scope_reads_mysql_joins_and_assignments() {
     assert_eq!(
         found("UPDATE projects p JOIN invoices i ON i.org_id = p.org_id SET p.id = ? WHERE p.org_id = ?"),
         Vec::<String>::new()
+    );
+}
+
+#[test]
+fn policies_that_open_a_table_or_trust_user_metadata_are_risks() {
+    let sql = "CREATE TABLE t (id INT, owner TEXT);
+        CREATE POLICY open ON t USING ((true));
+        CREATE POLICY fine ON t USING (owner = current_user);
+        CREATE POLICY one ON t FOR INSERT WITH CHECK (1 = 1);
+        CREATE POLICY nulls ON t USING (NULL = NULL OR owner = 'x');
+        CREATE POLICY gate ON t AS RESTRICTIVE USING (true);
+        CREATE POLICY meta ON t USING (owner = user_metadata);
+        CREATE POLICY weird ON t USING (owner = (SELECT 1));
+        CREATE POLICY raw ON t USING (owner = t.raw_user_meta_data);
+        CREATE POLICY other ON t USING (owner = t.owner);
+        CREATE VIEW v AS SELECT id FROM t;";
+    let (schema, _) = load_schema_with_skipped(sql, "postgres");
+    let found: Vec<(&str, String)> = schema
+        .policy_risks()
+        .into_iter()
+        .map(|found| {
+            (
+                found.rule.name(),
+                sql[found.span]
+                    .split_whitespace()
+                    .nth(2)
+                    .unwrap_or("")
+                    .to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("permissive-policy", "open".to_string()),
+            ("permissive-policy", "one".to_string()),
+            ("user-editable-policy", "meta".to_string()),
+            ("user-editable-policy", "raw".to_string()),
+        ]
     );
 }

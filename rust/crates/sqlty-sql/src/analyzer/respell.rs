@@ -1,6 +1,73 @@
 use super::dialect::SqlDialect;
 use super::tokens::{arguments, closing, Edit, Kind, Token};
 
+#[derive(Clone, Copy)]
+enum Keyword {
+    At,
+    Between,
+    Char,
+    Collation,
+    Exclude,
+    Interval,
+    Isnull,
+    JsonArray,
+    JsonExists,
+    JsonQuery,
+    JsonValue,
+    Lock,
+    Mod,
+    Sounds,
+    Substring,
+    Update,
+    XmlAttributes,
+    XmlElement,
+    XmlExists,
+    XmlParse,
+    XmlPi,
+    XmlRoot,
+    XmlSerialize,
+    XmlTable,
+}
+
+impl Keyword {
+    fn of(text: &str) -> Option<Self> {
+        let is = |name: &str| text.eq_ignore_ascii_case(name);
+        Some(match text.len() {
+            2 if is("AT") => Keyword::At,
+            3 if is("MOD") => Keyword::Mod,
+            4 if is("CHAR") => Keyword::Char,
+            4 if is("LOCK") => Keyword::Lock,
+            5 if is("XMLPI") => Keyword::XmlPi,
+            6 if is("ISNULL") => Keyword::Isnull,
+            6 if is("SOUNDS") => Keyword::Sounds,
+            6 if is("UPDATE") => Keyword::Update,
+            7 if is("BETWEEN") => Keyword::Between,
+            7 if is("EXCLUDE") => Keyword::Exclude,
+            7 if is("XMLROOT") => Keyword::XmlRoot,
+            8 if is("INTERVAL") => Keyword::Interval,
+            8 if is("XMLPARSE") => Keyword::XmlParse,
+            8 if is("XMLTABLE") => Keyword::XmlTable,
+            9 if is("COLLATION") => Keyword::Collation,
+            9 if is("SUBSTRING") => Keyword::Substring,
+            9 if is("XMLEXISTS") => Keyword::XmlExists,
+            10 if is("JSON_ARRAY") => Keyword::JsonArray,
+            10 if is("JSON_QUERY") => Keyword::JsonQuery,
+            10 if is("JSON_VALUE") => Keyword::JsonValue,
+            10 if is("XMLELEMENT") => Keyword::XmlElement,
+            11 if is("JSON_EXISTS") => Keyword::JsonExists,
+            12 if is("XMLSERIALIZE") => Keyword::XmlSerialize,
+            13 if is("XMLATTRIBUTES") => Keyword::XmlAttributes,
+            _ => return None,
+        })
+    }
+}
+
+struct Respell<'a> {
+    sql: &'a str,
+    tokens: &'a [Token],
+    dialect: SqlDialect,
+}
+
 pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
     if !matches!(
         dialect,
@@ -8,245 +75,297 @@ pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &
     ) {
         return;
     }
-    let word = |i: usize, name: &str| {
-        tokens
-            .get(i)
-            .is_some_and(|t| t.kind == Kind::Word && sql[t.start..t.end].eq_ignore_ascii_case(name))
+    let pass = Respell {
+        sql,
+        tokens,
+        dialect,
     };
-    let is = |i: usize, kind: Kind| tokens.get(i).is_some_and(|t| t.kind == kind);
-    let symbol = |i: usize, text: &str| {
-        tokens
-            .get(i)
-            .is_some_and(|t| t.kind == Kind::Other && &sql[t.start..t.end] == text)
-    };
-    for i in 0..tokens.len() {
-        let call = |name: &str| word(i, name) && is(i + 1, Kind::Open);
-        let starts_statement = i == 0 || symbol(i - 1, ";");
+    for (i, token) in tokens.iter().enumerate() {
+        let starts_statement = i == 0 || pass.symbol(i - 1, ";");
         if dialect == SqlDialect::Postgres && starts_statement {
             if let Some(edit) = set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
             {
                 edits.push(edit);
             }
         }
-        if is(i, Kind::Word) {
-            let (start, end) = (tokens[i].start, tokens[i].end);
-            if let Some(integer) = prefixed_integer(&sql[start..end], dialect) {
-                edits.push((start, end, integer));
-            }
-        }
-        if !may_respell(sql, &tokens[i], dialect) {
-            continue;
-        }
-        if dialect != SqlDialect::MySql
-            && word(i, "EXCLUDE")
-            && (word(i + 1, "GROUP")
-                || word(i + 1, "TIES")
-                || (word(i + 1, "CURRENT") && word(i + 2, "ROW"))
-                || (word(i + 1, "NO") && word(i + 2, "OTHERS")))
-        {
-            let last = if word(i + 1, "GROUP") || word(i + 1, "TIES") {
-                i + 1
-            } else {
-                i + 2
-            };
-            let frame = (0..i)
-                .rev()
-                .take_while(|&j| !matches!(tokens[j].kind, Kind::Open | Kind::Close))
-                .find(|&j| word(j, "ROWS") || word(j, "RANGE") || word(j, "GROUPS"));
-            match frame {
-                Some(start) if word(i + 1, "GROUP") || word(i + 1, "CURRENT") => edits.push((
-                    tokens[start].start,
-                    tokens[last].end,
-                    "ROWS BETWEEN 1 FOLLOWING AND 1 FOLLOWING".to_string(),
-                )),
-                _ => edits.push((tokens[i].start, tokens[last].end, String::new())),
-            }
-        } else if let Some(edit) = (dialect == SqlDialect::Postgres && is(i, Kind::Other))
-            .then(|| split_operator(sql, tokens, i))
-            .flatten()
-        {
-            edits.push(edit);
-        } else if dialect == SqlDialect::Postgres
-            && is(i, Kind::Close)
-            && symbol(i + 1, ".")
-            && symbol(i + 2, "*")
-        {
-            edits.push((tokens[i + 2].start, tokens[i + 2].end, "\"*\"".to_string()));
-        } else if matches!(dialect, SqlDialect::Sqlite | SqlDialect::Postgres)
-            && word(i, "ISNULL")
-            && !is(i + 1, Kind::Open)
-            && i > 0
-            && ends_operand(sql, &tokens[i - 1])
-        {
-            edits.push((tokens[i].start, tokens[i].end, "IS NULL".to_string()));
-        } else if word(i, "BETWEEN") && (word(i + 1, "SYMMETRIC") || word(i + 1, "ASYMMETRIC")) {
-            edits.push((tokens[i + 1].start, tokens[i + 1].end, String::new()));
-        } else if word(i, "AT") && word(i + 1, "LOCAL") {
-            let local = &tokens[i + 1];
-            edits.push((
-                local.start,
-                local.end,
-                "TIME ZONE current_setting('TimeZone')".to_string(),
-            ));
-        } else if word(i, "COLLATION") && word(i + 1, "FOR") && is(i + 2, Kind::Open) {
-            edits.push((
-                tokens[i].start,
-                tokens[i + 1].end,
-                "pg_collation_for".to_string(),
-            ));
-        } else if call("SUBSTRING") {
-            let inside = arguments(tokens, i + 1);
-            let similar = inside
-                .iter()
-                .find(|&&j| word(j, "SIMILAR") && !word(j + 1, "TO"));
-            let escape = inside.iter().find(|&&j| word(j, "ESCAPE"));
-            if let Some(&similar) = similar {
-                edits.push((
-                    tokens[similar].start,
-                    tokens[similar].end,
-                    "FROM".to_string(),
-                ));
-                if let Some(&escape) = escape {
-                    edits.push((tokens[escape].start, tokens[escape].end, "FOR".to_string()));
+        let text = &sql[token.start..token.end];
+        match token.kind {
+            Kind::Word => {
+                if let Some(integer) = prefixed_integer(text, dialect) {
+                    edits.push((token.start, token.end, integer));
+                }
+                if let Some(keyword) = Keyword::of(text) {
+                    pass.keyword(keyword, i, edits);
                 }
             }
-        } else if call("JSON_EXISTS") || call("JSON_QUERY") || call("JSON_VALUE") {
-            edits.extend(json_clauses(sql, tokens, i + 1, word(i, "JSON_EXISTS")));
-        } else if word(i, "UPDATE") && !word(i.wrapping_sub(1), "KEY") {
-            edits.extend(update_tables(sql, tokens, i));
-        } else if (call("XMLELEMENT") || call("XMLPI")) && word(i + 2, "NAME") {
-            edits.push((tokens[i + 2].start, tokens[i + 3].end, "''".to_string()));
-        } else if call("XMLATTRIBUTES") {
-            edits.push((tokens[i].start, tokens[i].end, "ROW".to_string()));
-            for j in arguments(tokens, i + 1) {
-                if word(j, "AS") {
-                    edits.push((tokens[j].start, tokens[j + 1].end, String::new()));
-                }
-            }
-        } else if call("XMLPARSE") {
-            for j in arguments(tokens, i + 1) {
-                if (word(j, "PRESERVE") || word(j, "STRIP")) && word(j + 1, "WHITESPACE") {
-                    edits.push((tokens[j].start, tokens[j + 1].end, String::new()));
-                }
-            }
-        } else if call("XMLSERIALIZE") && (word(i + 2, "DOCUMENT") || word(i + 2, "CONTENT")) {
-            edits.push((tokens[i].start, tokens[i + 2].end, "CAST(".to_string()));
-            for j in arguments(tokens, i + 1) {
-                if word(j, "NO") && word(j + 1, "INDENT") {
-                    edits.push((tokens[j].start, tokens[j + 1].end, String::new()));
-                } else if word(j, "INDENT") {
-                    edits.push((tokens[j].start, tokens[j].end, String::new()));
-                }
-            }
-        } else if call("XMLROOT") {
-            let inside = arguments(tokens, i + 1);
-            for &j in &inside {
-                if word(j, "VERSION") {
-                    edits.push((tokens[j].start, tokens[j].end, String::new()));
-                } else if word(j, "NO")
-                    && word(j + 1, "VALUE")
-                    && word(j.wrapping_sub(1), "VERSION")
-                {
-                    edits.push((tokens[j].start, tokens[j + 1].end, "NULL".to_string()));
-                } else if tokens[j].kind == Kind::Comma && word(j + 1, "STANDALONE") {
-                    let end = closing(tokens, i + 1).map_or(sql.len(), |close| tokens[close].start);
-                    edits.push((tokens[j].start, end, String::new()));
-                }
-            }
-        } else if call("XMLTABLE") {
-            edits.extend(xmltable_options(sql, tokens, i + 1));
-        } else if call("XMLEXISTS") {
-            for j in arguments(tokens, i + 1) {
-                if word(j, "PASSING") {
-                    edits.push((tokens[j].start, tokens[j].end, ",".to_string()));
-                }
-                if word(j, "BY") && (word(j + 1, "REF") || word(j + 1, "VALUE")) {
-                    edits.push((tokens[j].start, tokens[j + 1].end, String::new()));
-                }
-            }
-        } else if dialect == SqlDialect::MySql && call("CHAR") {
-            if let Some(&using) = arguments(tokens, i + 1).iter().find(|&&j| word(j, "USING")) {
-                edits.push((tokens[i].start, tokens[i].start, "CONVERT(".to_string()));
-                edits.push((tokens[using].start, tokens[using].start, ") ".to_string()));
-            }
-        } else if dialect == SqlDialect::MySql && word(i, "SOUNDS") && word(i + 1, "LIKE") {
-            edits.push((tokens[i].start, tokens[i + 1].end, "=".to_string()));
-        } else if dialect == SqlDialect::MySql
-            && word(i, "LOCK")
-            && word(i + 1, "IN")
-            && word(i + 2, "SHARE")
-            && word(i + 3, "MODE")
-        {
-            edits.push((tokens[i].start, tokens[i + 3].end, "FOR SHARE".to_string()));
-        } else if dialect == SqlDialect::MySql
-            && call("INTERVAL")
-            && arguments(tokens, i + 1)
-                .iter()
-                .any(|&j| tokens[j].kind == Kind::Comma)
-        {
-            edits.push((tokens[i].start, tokens[i].end, "`INTERVAL`".to_string()));
-        } else if dialect == SqlDialect::MySql && bang(sql, tokens, i) {
-            if let Some(end) = operand_end(sql, tokens, i + 1) {
-                edits.push((tokens[i].start, tokens[i].end, "(NOT ".to_string()));
-                edits.push((tokens[end].end, tokens[end].end, ")".to_string()));
-            }
-        } else if dialect == SqlDialect::MySql
-            && word(i, "MOD")
-            && i > 0
-            && ends_operand(sql, &tokens[i - 1])
-        {
-            edits.push((tokens[i].start, tokens[i].end, "%".to_string()));
-        } else if call("JSON_ARRAY") && word(i + 2, "SELECT") {
-            if let Some(close) = closing(tokens, i + 1) {
-                edits.push((tokens[i + 2].start, tokens[i + 2].start, "(".to_string()));
-                edits.push((tokens[close].start, tokens[close].start, ")".to_string()));
-            }
+            Kind::Other => pass.operator(text, i, edits),
+            Kind::Close => pass.star(i, edits),
+            Kind::Open | Kind::Comma => {}
         }
     }
 }
 
-const STARTS: &[&str] = &[
-    "AT",
-    "BETWEEN",
-    "CHAR",
-    "COLLATION",
-    "EXCLUDE",
-    "INTERVAL",
-    "ISNULL",
-    "JSON_ARRAY",
-    "JSON_EXISTS",
-    "JSON_QUERY",
-    "JSON_VALUE",
-    "LOCK",
-    "MOD",
-    "SOUNDS",
-    "SUBSTRING",
-    "UPDATE",
-    "XMLATTRIBUTES",
-    "XMLELEMENT",
-    "XMLEXISTS",
-    "XMLPARSE",
-    "XMLPI",
-    "XMLROOT",
-    "XMLSERIALIZE",
-    "XMLTABLE",
-];
+impl Respell<'_> {
+    fn word(&self, i: usize, name: &str) -> bool {
+        self.tokens.get(i).is_some_and(|t| {
+            t.kind == Kind::Word && self.sql[t.start..t.end].eq_ignore_ascii_case(name)
+        })
+    }
 
-fn may_respell(sql: &str, token: &Token, dialect: SqlDialect) -> bool {
-    let text = &sql[token.start..token.end];
-    match token.kind {
-        Kind::Word => STARTS
+    fn is(&self, i: usize, kind: Kind) -> bool {
+        self.tokens.get(i).is_some_and(|t| t.kind == kind)
+    }
+
+    fn symbol(&self, i: usize, text: &str) -> bool {
+        self.tokens
+            .get(i)
+            .is_some_and(|t| t.kind == Kind::Other && &self.sql[t.start..t.end] == text)
+    }
+
+    fn replace(&self, first: usize, last: usize, text: &str, edits: &mut Vec<Edit>) {
+        edits.push((
+            self.tokens[first].start,
+            self.tokens[last].end,
+            text.to_string(),
+        ));
+    }
+
+    fn operator(&self, text: &str, i: usize, edits: &mut Vec<Edit>) {
+        match self.dialect {
+            SqlDialect::Postgres
+                if text == "^"
+                    || text == "?"
+                    || (text == "<" && self.sql[self.tokens[i].end..].starts_with('+')) =>
+            {
+                edits.extend(split_operator(self.sql, self.tokens, i));
+            }
+            SqlDialect::MySql if bang(self.sql, self.tokens, i) => {
+                if let Some(end) = operand_end(self.sql, self.tokens, i + 1) {
+                    self.replace(i, i, "(NOT ", edits);
+                    insert(self.tokens[end].end, ")", edits);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn star(&self, i: usize, edits: &mut Vec<Edit>) {
+        if self.dialect == SqlDialect::Postgres
+            && self.symbol(i + 1, ".")
+            && self.symbol(i + 2, "*")
+        {
+            self.replace(i + 2, i + 2, "\"*\"", edits);
+        }
+    }
+
+    fn keyword(&self, keyword: Keyword, i: usize, edits: &mut Vec<Edit>) {
+        let (sql, tokens, dialect) = (self.sql, self.tokens, self.dialect);
+        let call = self.is(i + 1, Kind::Open);
+        let mysql = dialect == SqlDialect::MySql;
+        match keyword {
+            Keyword::Exclude if !mysql => self.exclude(i, edits),
+            Keyword::Isnull if !mysql && !call && i > 0 && ends_operand(sql, &tokens[i - 1]) => {
+                self.replace(i, i, "IS NULL", edits);
+            }
+            Keyword::Between if self.word(i + 1, "SYMMETRIC") || self.word(i + 1, "ASYMMETRIC") => {
+                self.replace(i + 1, i + 1, "", edits);
+            }
+            Keyword::At if self.word(i + 1, "LOCAL") => {
+                self.replace(i + 1, i + 1, "TIME ZONE current_setting('TimeZone')", edits);
+            }
+            Keyword::Collation if self.word(i + 1, "FOR") && self.is(i + 2, Kind::Open) => {
+                self.replace(i, i + 1, "pg_collation_for", edits);
+            }
+            Keyword::Substring if call => self.substring(i, edits),
+            Keyword::JsonExists | Keyword::JsonQuery | Keyword::JsonValue if call => {
+                let exists = matches!(keyword, Keyword::JsonExists);
+                edits.extend(json_clauses(sql, tokens, i + 1, exists));
+            }
+            Keyword::Update if !self.word(i.wrapping_sub(1), "KEY") => {
+                edits.extend(update_tables(sql, tokens, i));
+            }
+            Keyword::XmlElement | Keyword::XmlPi if call && self.word(i + 2, "NAME") => {
+                self.replace(i + 2, i + 3, "''", edits);
+            }
+            Keyword::XmlAttributes if call => self.xml_attributes(i, edits),
+            Keyword::XmlParse if call => self.xml_parse(i, edits),
+            Keyword::XmlSerialize
+                if call && (self.word(i + 2, "DOCUMENT") || self.word(i + 2, "CONTENT")) =>
+            {
+                self.xml_serialize(i, edits);
+            }
+            Keyword::XmlRoot if call => self.xml_root(i, edits),
+            Keyword::XmlTable if call => edits.extend(xmltable_options(sql, tokens, i + 1)),
+            Keyword::XmlExists if call => self.xml_exists(i, edits),
+            Keyword::Char if mysql && call => self.char_using(i, edits),
+            Keyword::Sounds if mysql && self.word(i + 1, "LIKE") => {
+                self.replace(i, i + 1, "=", edits);
+            }
+            Keyword::Lock
+                if mysql
+                    && self.word(i + 1, "IN")
+                    && self.word(i + 2, "SHARE")
+                    && self.word(i + 3, "MODE") =>
+            {
+                self.replace(i, i + 3, "FOR SHARE", edits);
+            }
+            Keyword::Interval
+                if mysql
+                    && call
+                    && arguments(tokens, i + 1)
+                        .iter()
+                        .any(|&j| tokens[j].kind == Kind::Comma) =>
+            {
+                self.replace(i, i, "`INTERVAL`", edits);
+            }
+            Keyword::Mod if mysql && i > 0 && ends_operand(sql, &tokens[i - 1]) => {
+                self.replace(i, i, "%", edits);
+            }
+            Keyword::JsonArray if call && self.word(i + 2, "SELECT") => {
+                if let Some(close) = closing(tokens, i + 1) {
+                    insert(tokens[i + 2].start, "(", edits);
+                    insert(tokens[close].start, ")", edits);
+                }
+            }
+            Keyword::At
+            | Keyword::Between
+            | Keyword::Char
+            | Keyword::Collation
+            | Keyword::Exclude
+            | Keyword::Interval
+            | Keyword::Isnull
+            | Keyword::JsonArray
+            | Keyword::JsonExists
+            | Keyword::JsonQuery
+            | Keyword::JsonValue
+            | Keyword::Lock
+            | Keyword::Mod
+            | Keyword::Sounds
+            | Keyword::Substring
+            | Keyword::Update
+            | Keyword::XmlAttributes
+            | Keyword::XmlElement
+            | Keyword::XmlExists
+            | Keyword::XmlParse
+            | Keyword::XmlPi
+            | Keyword::XmlRoot
+            | Keyword::XmlSerialize
+            | Keyword::XmlTable => {}
+        }
+    }
+
+    fn exclude(&self, i: usize, edits: &mut Vec<Edit>) {
+        let group = self.word(i + 1, "GROUP");
+        let last = if group || self.word(i + 1, "TIES") {
+            i + 1
+        } else if (self.word(i + 1, "CURRENT") && self.word(i + 2, "ROW"))
+            || (self.word(i + 1, "NO") && self.word(i + 2, "OTHERS"))
+        {
+            i + 2
+        } else {
+            return;
+        };
+        let frame = (0..i)
+            .rev()
+            .take_while(|&j| !matches!(self.tokens[j].kind, Kind::Open | Kind::Close))
+            .find(|&j| self.word(j, "ROWS") || self.word(j, "RANGE") || self.word(j, "GROUPS"));
+        match frame {
+            Some(start) if group || self.word(i + 1, "CURRENT") => {
+                self.replace(
+                    start,
+                    last,
+                    "ROWS BETWEEN 1 FOLLOWING AND 1 FOLLOWING",
+                    edits,
+                );
+            }
+            _ => self.replace(i, last, "", edits),
+        }
+    }
+
+    fn substring(&self, i: usize, edits: &mut Vec<Edit>) {
+        let inside = arguments(self.tokens, i + 1);
+        let similar = inside
             .iter()
-            .any(|start| start.len() == text.len() && start.eq_ignore_ascii_case(text)),
-        Kind::Close => dialect == SqlDialect::Postgres,
-        Kind::Other => match dialect {
-            SqlDialect::MySql => text == "!",
-            SqlDialect::Postgres => text == "^" || text == "?",
-            _ => false,
-        },
-        Kind::Open | Kind::Comma => false,
+            .find(|&&j| self.word(j, "SIMILAR") && !self.word(j + 1, "TO"));
+        if let Some(&similar) = similar {
+            self.replace(similar, similar, "FROM", edits);
+            if let Some(&escape) = inside.iter().find(|&&j| self.word(j, "ESCAPE")) {
+                self.replace(escape, escape, "FOR", edits);
+            }
+        }
+    }
+
+    fn xml_attributes(&self, i: usize, edits: &mut Vec<Edit>) {
+        self.replace(i, i, "ROW", edits);
+        for j in arguments(self.tokens, i + 1) {
+            if self.word(j, "AS") {
+                self.replace(j, j + 1, "", edits);
+            }
+        }
+    }
+
+    fn xml_parse(&self, i: usize, edits: &mut Vec<Edit>) {
+        for j in arguments(self.tokens, i + 1) {
+            if (self.word(j, "PRESERVE") || self.word(j, "STRIP")) && self.word(j + 1, "WHITESPACE")
+            {
+                self.replace(j, j + 1, "", edits);
+            }
+        }
+    }
+
+    fn xml_serialize(&self, i: usize, edits: &mut Vec<Edit>) {
+        self.replace(i, i + 2, "CAST(", edits);
+        for j in arguments(self.tokens, i + 1) {
+            if self.word(j, "NO") && self.word(j + 1, "INDENT") {
+                self.replace(j, j + 1, "", edits);
+            } else if self.word(j, "INDENT") {
+                self.replace(j, j, "", edits);
+            }
+        }
+    }
+
+    fn xml_root(&self, i: usize, edits: &mut Vec<Edit>) {
+        for j in arguments(self.tokens, i + 1) {
+            if self.word(j, "VERSION") {
+                self.replace(j, j, "", edits);
+            } else if self.word(j, "NO")
+                && self.word(j + 1, "VALUE")
+                && self.word(j.wrapping_sub(1), "VERSION")
+            {
+                self.replace(j, j + 1, "NULL", edits);
+            } else if self.tokens[j].kind == Kind::Comma && self.word(j + 1, "STANDALONE") {
+                let end = closing(self.tokens, i + 1)
+                    .map_or(self.sql.len(), |close| self.tokens[close].start);
+                edits.push((self.tokens[j].start, end, String::new()));
+            }
+        }
+    }
+
+    fn xml_exists(&self, i: usize, edits: &mut Vec<Edit>) {
+        for j in arguments(self.tokens, i + 1) {
+            if self.word(j, "PASSING") {
+                self.replace(j, j, ",", edits);
+            }
+            if self.word(j, "BY") && (self.word(j + 1, "REF") || self.word(j + 1, "VALUE")) {
+                self.replace(j, j + 1, "", edits);
+            }
+        }
+    }
+
+    fn char_using(&self, i: usize, edits: &mut Vec<Edit>) {
+        let arguments = arguments(self.tokens, i + 1);
+        if let Some(&using) = arguments.iter().find(|&&j| self.word(j, "USING")) {
+            insert(self.tokens[i].start, "CONVERT(", edits);
+            insert(self.tokens[using].start, ") ", edits);
+        }
     }
 }
+
+fn insert(at: usize, text: &str, edits: &mut Vec<Edit>) {
+    edits.push((at, at, text.to_string()));
+}
+
+const KEEPS_TRAILING_SIGN: &str = "~!@#%^&|`?";
 
 const WHOLE: [&str; 7] = ["^@", "?|", "?||", "?&", "?-", "?-|", "?#"];
 
@@ -266,6 +385,11 @@ fn split_operator(sql: &str, tokens: &[Token], i: usize) -> Option<Edit> {
     let mut end = i;
     while operator_char(end + 1) && joined(end + 1) {
         end += 1;
+    }
+    if !sql[tokens[i].start..tokens[end].end].contains(|c| KEEPS_TRAILING_SIGN.contains(c)) {
+        while end > i && matches!(&sql[tokens[end].start..tokens[end].end], "+" | "-") {
+            end -= 1;
+        }
     }
     let operator = &sql[tokens[i].start..tokens[end].end];
     (end > i && !WHOLE.contains(&operator)).then(|| {

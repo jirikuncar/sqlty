@@ -406,6 +406,31 @@ fn queries_of_another_dialect_are_counted_and_typed() {
 }
 
 #[test]
+fn types_a_sqlc_slice_as_a_list_of_the_compared_column() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\ndialect = \"mysql\"\nschema = \"schema.sql\"\n",
+        ),
+        (
+            "/repo/schema.sql",
+            "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL);",
+        ),
+    ]);
+    let sql = "-- name: ListUsers :many\nSELECT id FROM users WHERE id IN (sqlc.slice(ids));\n\n-- name: Named :many\nSELECT id FROM users WHERE id IN (sqlc.slice('ids')) AND name = @name;\n\n-- name: Misplaced :one\nSELECT id FROM users WHERE id = sqlc.slice(id);\n";
+    assert_eq!(
+        workspace
+            .query_types(Path::new("queries.sql"), sql)
+            .expect("types"),
+        [
+            "ListUsers(ids: list[int]) -> tuple[int]",
+            "Named(ids: list[int], name: str) -> tuple[int]",
+            "Misplaced(id: int) -> tuple[int]",
+        ]
+    );
+}
+
+#[test]
 fn warns_once_about_what_the_schemas_do_not_read() {
     let workspace = opened(&[
         (
@@ -537,7 +562,7 @@ fn writes_no_parameter_types_when_turned_off() {
 #[test]
 fn reports_invalid_settings() {
     for (config, error) in [
-        ("json-types = \"nope\"", "json-types must be 'typing.Any' or 'typing.TypedDict'"),
+        ("json-types = \"nope\"", "json-types must be 'typing.Any', 'typing.TypedDict' or 'sqlty.JSON'"),
         ("import-style = \"nope\"", "Unsupported import-style: 'nope'"),
         ("row-style = \"nope\"", "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"),
         ("schema = \"schema.sql\"\ntypes = { \"(\" = \"int\" }", "[tool.sqlty.types]: "),
@@ -1043,9 +1068,35 @@ fn open_disk(root: &Path) -> Workspace {
         version: (3, 14),
         extra_roots: Vec::new(),
         force_exclude: false,
-        parse: false,
+        parse: true,
     };
     Workspace::open(&[root.to_path_buf()], Shared(Arc::new(Disk)), options).expect("opens")
+}
+
+#[test]
+fn warns_about_the_sqruff_dialect_a_check_ignores() {
+    let root = disk_project(
+        "sqruff-dialect",
+        &[
+            ("sqlty.toml", "[rules]\nsqruff = \"warn\"\n"),
+            (".sqruff", "[sqruff]\ndialect = mysql\n"),
+        ],
+    );
+    let mut workspace = open_disk(&root);
+    let found = workspace
+        .check(&root.join("q.py"), "q = \"--sql\\nselect a from t t1\"\n")
+        .expect("checks");
+    let warnings = workspace.warnings();
+    fs::remove_dir_all(&root).expect("removes");
+    assert_eq!(rules(&found), ["sqruff"]);
+    assert_eq!(
+        warnings,
+        [format!(
+            "{}: sqruff dialect = mysql is ignored; queries are linted as postgres, the dialect \
+             of their database",
+            root.join(".sqruff").display()
+        )]
+    );
 }
 
 #[test]
@@ -1205,4 +1256,365 @@ fn a_query_file_has_a_completion_context_when_the_project_names_it() {
         Some("CREATE TABLE users (id INT);\nCREATE TABLE orders (id INT);")
     );
     assert!(other.is_none());
+}
+
+#[test]
+fn an_edit_keeps_the_helpers_of_other_modules_until_a_helper_changes() {
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n",
+        ),
+    ]);
+    let (db, other, usage) = (
+        Path::new("/repo/db.py"),
+        Path::new("/repo/other.py"),
+        Path::new("/repo/use.py"),
+    );
+    let call = "from db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let mut check = |path: &Path, text: &str| rules(&workspace.check(path, text).expect("checks"));
+    assert_eq!(check(usage, call), ["unknown-column"]);
+    assert!(check(other, "x = 1\n").is_empty());
+    assert!(check(other, "x = 2\n").is_empty());
+    assert_eq!(check(usage, call), ["unknown-column"]);
+    assert!(check(db, "def run(query: str) -> None: ...\n").is_empty());
+    assert!(check(usage, call).is_empty());
+}
+
+#[test]
+fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
+    let root = disk_project(
+        "changed",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+            ("app/a.py", "q = \"--sql\\nSELECT name FROM users\"\n"),
+        ],
+    );
+    let mut workspace = open_disk(&root);
+    let mut steps = Vec::new();
+    let mut change = |workspace: &mut Workspace, path: &str, text: Option<&str>| {
+        let path = root.join(path);
+        match text {
+            Some(text) => fs::write(&path, text).expect("writes"),
+            None => fs::remove_file(&path).expect("removes"),
+        }
+        workspace.changed().expect("reads");
+        let found = |workspace: &mut Workspace| -> Vec<Vec<&'static str>> {
+            (workspace.check_all().expect("checks").iter())
+                .map(|found| rules(found))
+                .collect()
+        };
+        let mut opened = open_disk(&root);
+        let read = (
+            workspace.files().to_vec(),
+            workspace.unreadable().to_vec(),
+            found(workspace),
+        );
+        let fresh = (
+            opened.files().to_vec(),
+            opened.unreadable().to_vec(),
+            found(&mut opened),
+        );
+        assert_eq!(read, fresh);
+        steps.push((read.1.len(), read.2));
+    };
+    let unknown = "q = \"--sql\\nSELECT nope FROM users\"\n";
+    let names = "CREATE TABLE users (id INT NOT NULL, name TEXT NOT NULL);";
+    let excluded = "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"app/a.py\"]\n";
+    change(&mut workspace, "schema.sql", Some(names));
+    fs::write(root.join("app/a.py"), unknown).expect("writes");
+    change(&mut workspace, "schema.sql", Some(names));
+    fs::write(root.join("app/c.py"), b"\xff").expect("writes");
+    change(&mut workspace, "app/b.py", Some(unknown));
+    change(&mut workspace, "pyproject.toml", Some(excluded));
+    let helper = "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n";
+    fs::write(root.join("app/db.py"), helper).expect("writes");
+    let call = "from app.db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    change(&mut workspace, "app/use.py", Some(call));
+    change(&mut workspace, "app/b.py", None);
+    fs::remove_dir_all(&root).expect("removes");
+    let unknown = vec!["unknown-column"];
+    assert_eq!(
+        steps,
+        [
+            (0, vec![vec!["stale-rewrite"]]),
+            (0, vec![unknown.clone()]),
+            (1, vec![unknown.clone(), unknown.clone()]),
+            (1, vec![unknown.clone()]),
+            (1, vec![unknown.clone(), vec![], unknown.clone()]),
+            (1, vec![vec![], unknown]),
+        ]
+    );
+}
+
+#[test]
+fn an_edit_reads_again_a_configured_function_reexported_from_the_edited_module() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n\n[[tool.sqlty.functions]]\nimport-path = \"app.api.fetch\"\nquery-param = \"query\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/app/__init__.py", ""),
+        ("/repo/app/api.py", "from app.db import fetch\n"),
+        ("/repo/app/db.py", "def fetch(query: str, other: str = \"\") -> list: ...\n"),
+    ]);
+    let usage = Path::new("/repo/app/use.py");
+    let call = "from app.api import fetch\n\nfetch(\"SELECT nope FROM users\")\n";
+    let found = workspace.check(usage, call).expect("checks");
+    assert_eq!(rules(&found), ["unknown-column"]);
+    let moved = "def fetch(other: str, query: str = \"\") -> list: ...\n";
+    workspace
+        .check(Path::new("/repo/app/db.py"), moved)
+        .expect("checks");
+    assert!(workspace.check(usage, call).expect("checks").is_empty());
+}
+
+#[test]
+fn an_edit_reads_a_module_name_two_files_share_as_a_fresh_open_does() {
+    let api = "def run(query: str) -> None: ...\n";
+    let package = "from db import run\n";
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n",
+        ),
+        ("/repo/api.py", api),
+        ("/repo/api/__init__.py", package),
+    ]);
+    let usage = Path::new("/repo/use.py");
+    let call = "from api import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let fresh = rules(&workspace.check(usage, call).expect("checks"));
+    for (path, text) in [("/repo/api/__init__.py", package), ("/repo/api.py", api)] {
+        workspace
+            .check(Path::new(path), &format!("{text}\n"))
+            .expect("checks");
+        assert_eq!(
+            rules(&workspace.check(usage, call).expect("checks")),
+            fresh,
+            "{path}"
+        );
+    }
+}
+
+const STDLIB_ROW: &str = "import annotationlib\nfrom typing import TypedDict\nfrom sqlty import SQL\nclass Row(TypedDict):\n    a: annotationlib.Format\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS a\")\n";
+
+#[test]
+fn reads_each_file_as_the_python_version_of_its_settings() {
+    let root = disk_project(
+        "python-version",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\npython-version = \"3.13\"\n",
+            ),
+            ("q.py", STDLIB_ROW),
+            (
+                "db.py",
+                "from typing import Annotated\nfrom sqlty import SQL\ndef run(q: Annotated[str, SQL]): ...\n",
+            ),
+        ],
+    );
+    let files = Shared(Arc::new(Disk));
+    let opened = |flags: Flags| {
+        let options = Options {
+            flags,
+            discovery: Discovery::new(Box::new(Disk), &root),
+            version: (3, 14),
+            extra_roots: Vec::new(),
+            force_exclude: false,
+            parse: true,
+        };
+        Workspace::open(std::slice::from_ref(&root), files.clone(), options).expect("opens")
+    };
+    let found = |workspace: &mut Workspace| {
+        let q = workspace
+            .files()
+            .iter()
+            .position(|path| path.ends_with("q.py"));
+        rules(&workspace.check_all().expect("checks")[q.expect("read")])
+    };
+    let mut workspace = opened(Flags::default());
+    let settings = workspace.settings(&root.join("q.py")).expect("settings");
+    assert_eq!(
+        (settings.version, settings.version_from),
+        ((3, 13), "python-version")
+    );
+    assert!(found(&mut workspace).is_empty());
+    workspace.update(&root.join("q.py"), &format!("{STDLIB_ROW}\n"));
+    assert!(found(&mut workspace).is_empty());
+    fs::write(root.join("q.py"), format!("{STDLIB_ROW}\n\n")).expect("writes");
+    workspace.changed().expect("reads");
+    assert!(found(&mut workspace).is_empty());
+
+    let assigned = ["python-version = \"3.14\"".to_string()];
+    let flags = Flags::new(&root, None, false, &assigned, Vec::new(), &files).expect("flags");
+    let mut workspace = opened(flags);
+    let settings = workspace.settings(&root.join("q.py")).expect("settings");
+    assert_eq!(settings.version_from, "--config");
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+
+    let flags = Flags {
+        python_version: Some((3, 14)),
+        ..Flags::default()
+    };
+    let mut workspace = opened(flags);
+    let settings = workspace.settings(&root.join("q.py")).expect("settings");
+    assert_eq!(
+        (settings.version, settings.version_from),
+        ((3, 14), "--python-version")
+    );
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reads_a_path_key_of_the_configuration() {
+    let workspace = opened(&[(
+        "/repo/pyproject.toml",
+        "[tool.sqlty]\nbaseline = \"b.json\"\n",
+    )]);
+    assert_eq!(
+        workspace.configured_path("baseline"),
+        Ok(Some(PathBuf::from("/repo/b.json")))
+    );
+    assert_eq!(project().configured_path("baseline"), Ok(None));
+}
+
+#[test]
+fn watched_is_the_checked_paths_and_the_directories_of_their_schemas() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"db/schema.sql\"\n",
+        ),
+        (
+            "/repo/db/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("/repo/app/q.py", "x = 1\n"),
+    ]);
+    workspace.check_all().expect("checks");
+    assert_eq!(
+        workspace.read_files(),
+        [PathBuf::from("/repo"), PathBuf::from("/repo/db/schema.sql")]
+    );
+    assert!(!workspace.excluded(Path::new("/repo/app/q.py")));
+    assert_eq!(workspace.watched(), [PathBuf::from("/repo")]);
+}
+
+#[test]
+fn reread_updates_known_modules_and_leaves_new_ones_to_changed() {
+    let root = disk_project(
+        "reread",
+        &[("pyproject.toml", "[tool.sqlty]\n"), ("q.py", "x = 1\n")],
+    );
+    let mut workspace = open_disk(&root);
+    let q = root.join("q.py");
+    assert_eq!(workspace.reread(std::slice::from_ref(&q)), Some(false));
+    fs::write(&q, "x = 2\n").expect("writes");
+    assert_eq!(workspace.reread(std::slice::from_ref(&q)), Some(true));
+    assert_eq!(workspace.text(&q), Some("x = 2\n"));
+    let new = root.join("new.py");
+    fs::write(&new, "y = 1\n").expect("writes");
+    assert_eq!(workspace.reread(&[new]), None);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("q.py", root.join("link.py")).expect("links");
+        let mut workspace = open_disk(&root);
+        fs::write(&q, "x = 3\n").expect("writes");
+        assert_eq!(workspace.reread(std::slice::from_ref(&q)), Some(true));
+        assert_eq!(workspace.text(&root.join("link.py")), Some("x = 3\n"));
+    }
+    fs::write(&q, [0xff]).expect("writes");
+    assert_eq!(workspace.reread(&[q]), None);
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn an_edit_checks_again_the_modules_that_read_it() {
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\nrules = { redundant-optional = \"warn\" }\n",
+        ),
+        (
+            "/repo/schema.sql",
+            "CREATE TABLE users (id INTEGER NOT NULL, name TEXT NOT NULL);",
+        ),
+        ("/repo/app/__init__.py", "from .models import User\n"),
+        (
+            "/repo/app/models.py",
+            "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: int\n    name: str\n",
+        ),
+        (
+            "/repo/app/direct.py",
+            "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/app/relative.py",
+            "from . import models\nfrom sqlty import SQL\n\nq = SQL[models.User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/app/package.py",
+            "from app import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/app/sibling.py",
+            "from . import User\nfrom sqlty import SQL\n\nby_id = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        ("/repo/lib/rows.py", "from app.models import User as User\n"),
+        ("/repo/p1/c1.py", "from lib.rows import User as User\n"),
+        ("/repo/p2/c2.py", "from p1.c1 import User as User\n"),
+        ("/repo/p3/c3.py", "from p2.c2 import User as User\n"),
+        ("/repo/p4/c4.py", "from p3.c3 import User as User\n"),
+        (
+            "/repo/p5/c5.py",
+            "from p4.c4 import User\nfrom sqlty import SQL\n\nby_name = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        (
+            "/repo/svc/q.py",
+            "from lib.rows import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
+        ),
+        ("/repo/app/other.py", "x = 1\n"),
+    ]);
+    let found = |workspace: &mut Workspace| {
+        let files = workspace.files().to_vec();
+        let checked = workspace.check_all().expect("checks");
+        files
+            .iter()
+            .zip(checked)
+            .filter(|(_, found)| !found.is_empty())
+            .map(|(path, found)| {
+                let name = path.file_stem().expect("named").to_string_lossy();
+                (name.into_owned(), rules(&found))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(found(&mut workspace), BTreeMap::new());
+    let edited = "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: str\n    name: str | None\n";
+    assert!(workspace.update(Path::new("/repo/app/models.py"), edited));
+    let both = vec!["column-type-mismatch", "redundant-optional"];
+    let expected: BTreeMap<String, Vec<&str>> =
+        ["c5", "direct", "package", "q", "relative", "sibling"]
+            .into_iter()
+            .map(|name| (name.to_string(), both.clone()))
+            .collect();
+    assert_eq!(found(&mut workspace), expected);
+    let nullable = "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT 'a' AS id, NULL AS name\")\n";
+    assert!(workspace.update(Path::new("/repo/app/other.py"), nullable));
+    let refuted = found(&mut workspace);
+    assert_eq!(refuted["direct"], ["column-type-mismatch"]);
+    assert!(!refuted.contains_key("other"));
+    let init =
+        "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: bytes\n    name: str\n";
+    assert!(workspace.update(Path::new("/repo/app/__init__.py"), init));
+    let redefined = found(&mut workspace);
+    assert_eq!(redefined["sibling"], ["column-type-mismatch"]);
+    assert_eq!(redefined["relative"], ["column-type-mismatch"]);
 }

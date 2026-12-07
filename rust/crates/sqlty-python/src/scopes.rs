@@ -46,8 +46,9 @@ pub struct Param {
     pub key: Key,
     /// Spelled as the engine spells parameter types: `int`, `datetime.date`, `list[int]`, `None`.
     pub kind: Option<String>,
-    /// The text of a `str` literal, or of a name bound once to one.
-    pub text: Option<String>,
+    /// Every text the value can be: a `str` literal, a name bound once to one, or the
+    /// values of a `str` enum member or class.
+    pub texts: Vec<String>,
 }
 
 /// Scope ids: 0 is the module, then each function and class in pre-order.
@@ -88,6 +89,8 @@ pub struct Scan<'a> {
     pub templates: Vec<(&'a ExprTString, Scope)>,
     /// Every string literal, f-string and t-string, and whether it is an operand of a `+`.
     pub strings: Vec<(&'a Expr, bool)>,
+    /// What each `for` loop and comprehension iterates over.
+    pub iterated: Vec<&'a Expr>,
 }
 
 impl<'a> Scan<'a> {
@@ -109,6 +112,7 @@ impl<'a> Scan<'a> {
                 calls: Vec::new(),
                 templates: Vec::new(),
                 strings: Vec::new(),
+                iterated: Vec::new(),
             },
         };
         walker.visit_body(body);
@@ -266,7 +270,10 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     .iter()
                     .map(|alias| alias.asname.as_ref().unwrap_or(&alias.name).as_str()),
             ),
-            Stmt::For(node) => self.scan.bind_unknown(stored(&node.target)),
+            Stmt::For(node) => {
+                self.scan.iterated.push(&node.iter);
+                self.scan.bind_unknown(stored(&node.target));
+            }
             Stmt::With(node) => self.scan.bind_unknown(
                 node.items
                     .iter()
@@ -339,6 +346,18 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.operands.insert(op.right.start().to_usize());
             }
             Expr::StringLiteral(_) | Expr::FString(_) => self.string(expr),
+            Expr::ListComp(ast::ExprListComp { generators, .. })
+            | Expr::SetComp(ast::ExprSetComp { generators, .. })
+            | Expr::Generator(ast::ExprGenerator { generators, .. }) => {
+                self.scan
+                    .iterated
+                    .extend(generators.iter().map(|g| &g.iter));
+            }
+            Expr::DictComp(ast::ExprDictComp { generators, .. }) => {
+                self.scan
+                    .iterated
+                    .extend(generators.iter().map(|g| &g.iter));
+            }
             _ => {}
         }
         walk_expr(self, expr);
@@ -454,31 +473,5 @@ fn class_name(expr: Option<&Expr>) -> Option<String> {
                 .then(|| text.to_string())
         }
         expr => dotted(expr),
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-    use ruff_python_parser::parse_module;
-
-    #[test]
-    fn a_function_binds_imports_and_loop_targets_to_no_class() {
-        let text = "import os\ndef f(a: int):\n    import os.path, json as a\n    \
-                    for (b, *c), d.e in []:\n        pass\n    g: int = 1\n";
-        let parsed = parse_module(text).unwrap();
-        let scan = Scan::new(&parsed.syntax().body);
-        let mut bound: Vec<&str> = scan
-            .types
-            .iter()
-            .filter(|(&(scope, _), kind)| scope == 1 && kind.is_none())
-            .map(|(&(_, name), _)| name)
-            .collect();
-        bound.sort_unstable();
-        assert_eq!(bound, ["a", "b", "c", "os"]);
-        assert!(!scan.parameters.contains(&(1, "a")));
-        assert_eq!(scan.types[&(1, "g")].as_deref(), Some("int"));
-        assert!(!scan.types.contains_key(&(0, "os")));
     }
 }

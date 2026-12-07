@@ -129,6 +129,13 @@ FROM users u LEFT JOIN orders o ON o.user_id = u.id
 -- json: b: [{total: number}]
 -- json: c: [{total: number}]
 -- json: unguarded: [{total: number | null}]
+
+-- A whole row, spelled `o` or `o.*`, is null-extended the same way.
+SELECT u.id, json_agg(o) AS a, json_agg(o.*) AS b, jsonb_agg(o.*) AS c
+FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id
+-- json: a: [{id: integer | null, user_id: integer | null, total: number | null, note: string | null} | null]
+-- json: b: [{id: integer | null, user_id: integer | null, total: number | null, note: string | null} | null]
+-- json: c: [{id: integer | null, user_id: integer | null, total: number | null, note: string | null} | null]
 ```
 
 ## Literals and coalesce
@@ -165,6 +172,20 @@ SELECT to_jsonb(name) AS name, to_jsonb(tags) AS tags, to_jsonb(home) AS home, t
 -- `row_to_json` is the same as `to_jsonb` of a row.
 SELECT row_to_json(o) AS doc FROM orders o
 -- json: doc: {id: integer, user_id: integer, total: number, note: string | null}
+
+-- `o.*` is the row `o`.
+SELECT row_to_json(o.*) AS a, to_json(o.*) AS b, to_jsonb(o.*) AS c FROM orders o
+-- json: a: {id: integer, user_id: integer, total: number, note: string | null}
+-- json: b: {id: integer, user_id: integer, total: number, note: string | null}
+-- json: c: {id: integer, user_id: integer, total: number, note: string | null}
+
+-- `o.*` is the row even where `o` also names a column.
+SELECT to_jsonb(id.*) AS a FROM orders id
+-- json: a: {id: integer, user_id: integer, total: number, note: string | null}
+
+-- `schema.table.*` is not read.
+SELECT row_to_json(public.orders.*) AS b FROM orders
+-- json: None
 
 -- jsonb_object_agg is a map
 SELECT jsonb_object_agg(name, id) AS ids, jsonb_object_agg(name, jsonb_build_object('bio', bio)) AS bios FROM users
@@ -212,6 +233,10 @@ FROM users
 SELECT jsonb_build_object('a', id) ->> 'a' AS a FROM users
 -- json: None
 -- columns: a: str | None (TEXT)
+
+-- A key the shape lists keeps a comparison on it NOT NULL.
+SELECT jsonb_build_object('a', id) -> 'a' = '1'::jsonb AS eq FROM users
+-- columns: eq: bool (BOOLEAN)
 ```
 
 ## Merging shapes
@@ -243,4 +268,52 @@ SELECT prefs FROM users
 -- Columns of unknown shape have none
 SELECT prefs, prefs || '{}'::jsonb AS merged, jsonb_set(prefs, '{a}', '1') AS updated FROM users
 -- json: None
+```
+
+## Enum labels and CHECK values
+
+A column of an enum type, or one a `CHECK (... IN (...))` limits, keeps its values inside the
+JSON built from it, as it does as a plain column: `"dog" | "cat"`.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE species AS ENUM ('dog', 'cat');
+CREATE TABLE pet (
+    id INTEGER PRIMARY KEY,
+    species species NOT NULL,
+    kind TEXT CHECK (kind IN ('a', 'b')),
+    legs INTEGER NOT NULL CHECK (legs IN (2, 4))
+);
+```
+
+```sql
+SELECT to_json(pet) AS pet FROM pet
+-- json: pet: {id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+
+SELECT to_jsonb(p) AS pet, row_to_json(p) AS row FROM pet p
+-- json: pet: {id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+-- json: row: {id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+
+SELECT json_build_object('species', species, 'kind', kind, 'legs', legs) AS pet FROM pet
+-- json: pet: {species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}
+
+SELECT jsonb_build_object('species', species) AS pet FROM pet
+-- json: pet: {species: "dog" | "cat"}
+
+SELECT json_agg(pet) AS pets, jsonb_agg(species) AS species FROM pet
+-- json: pets: [{id: integer, species: "dog" | "cat", kind: "a" | "b" | null, legs: 2 | 4}]
+-- json: species: ["dog" | "cat"]
+
+-- A literal is a string, and unrelated values widen
+SELECT jsonb_build_object('species', 'dog') AS pet FROM pet
+-- json: pet: {species: string}
+
+SELECT jsonb_build_array(species, 'x') AS a, jsonb_build_array(species, species) AS b FROM pet
+-- json: a: [string]
+-- json: b: ["dog" | "cat"]
+
+-- A WHERE narrows the labels as it does a column
+SELECT jsonb_build_object('kind', kind) AS pet FROM pet WHERE kind = 'a'
+-- json: pet: {kind: "a"}
 ```

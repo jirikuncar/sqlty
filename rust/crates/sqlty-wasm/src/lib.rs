@@ -31,7 +31,7 @@ use lsp_types::{CompletionList, PositionEncodingKind, Uri};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlty_editor::LineIndex;
+use sqlty_lsp::editor::LineIndex;
 use sqlty_python::breaking::breaking;
 use sqlty_python::checker::{query_sites, Diagnostic, SiteKind};
 use sqlty_python::config;
@@ -61,6 +61,7 @@ mod typescript;
 enum Op {
     Config,
     Project,
+    Schema,
     Legend,
     #[serde(untagged)]
     Source(SourceOp),
@@ -110,7 +111,9 @@ struct Request {
     #[serde(default)]
     files: HashMap<String, Option<String>>,
     #[serde(default)]
-    base: Option<String>,
+    entries: Vec<String>,
+    #[serde(default)]
+    listings: HashMap<String, Option<Vec<(String, bool)>>>,
     #[serde(default)]
     file: Option<String>,
     #[serde(default)]
@@ -122,7 +125,7 @@ struct Request {
     #[serde(default = "schema_files")]
     schema_files: Vec<(String, usize)>,
     #[serde(default)]
-    diagnostics: Vec<sqlty_editor::Diagnostic>,
+    diagnostics: Vec<sqlty_lsp::editor::Diagnostic>,
     #[serde(flatten)]
     asked: Asked,
 }
@@ -136,6 +139,31 @@ pub struct Asked {
     /// Per placeholder, the values a host may send for it.
     #[serde(default)]
     pub values: Vec<Vec<Value>>,
+    /// The language the host checks; TypeScript when `typescript` is set, else Python.
+    #[serde(default)]
+    pub language: Option<Language>,
+}
+
+/// A language a host checks queries in, which names the types messages speak of.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// `sqlty check` and the language server.
+    Python,
+    /// The ESLint plugin.
+    TypeScript,
+    /// `sqlty-vet`.
+    Go,
+}
+
+impl Language {
+    fn types(self) -> &'static str {
+        match self {
+            Language::Python => sqlty_sql::diagnostics::NO_HOST_TYPE,
+            Language::TypeScript => "TypeScript type",
+            Language::Go => "Go type",
+        }
+    }
 }
 
 fn untitled() -> String {
@@ -162,9 +190,11 @@ fn postgres() -> String {
 ///   which runs on every keystroke.
 /// - `query`: `columns`, `params` and `diagnostics` of the bare SQL `sql`, for a host in any
 ///   language; offsets into `sql`. With `schema_key`, `schema` is sent once, not per query.
-///   With `typescript` (`driver`, `pg` or `postgres`, and `types`, TypeScript types by
+///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
+///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
-///   value.
+///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
+///   set, else `python`) names the types `unknown-type` says are missing.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
@@ -178,6 +208,12 @@ fn postgres() -> String {
 ///   `{"need": path}` for a file `files` lacks, which the host reads and asks again with;
 ///   `{"warning": message}` for a `pyproject.toml` or `Cargo.toml` that is not TOML, which
 ///   `sqlty check` skips. The host passes the table as `settings`.
+/// - `schema`: the `files` the `schema` `entries` of a table name, as `sqlty check` reads
+///   them (a file, every `.sql` under a directory, or a glob), relative to the directory
+///   `path`, in order and each once; `{"need": path}` for a directory `listings` lacks
+///   (each `[name, is_directory]`, `null` for none), which the host lists and asks again
+///   with. With `file`, the table
+///   is the one that file reads, its database's keys and its overrides' rules applied.
 ///
 /// The editor ops answer as `sqlty server` does, in Language Server Protocol JSON with
 /// UTF-16 positions in the source, or in `sql` when sent: `complete`, `hover`, `signature`
@@ -217,15 +253,12 @@ pub fn run(request: &str) -> String {
                 Err(found) => error(found.to_string()),
             };
         }
-        Op::Project => return project(&request.path, &request.files).to_string(),
-        Op::Legend => return json!(sqlty_editor::legend()).to_string(),
+        Op::Project => return project(&request).to_string(),
+        Op::Schema => return schema(&request).to_string(),
+        Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
     };
     let settings = match &request.settings {
-        Some(table) => Ok(resolved(&routed(
-            table,
-            request.base.as_ref(),
-            request.file.as_ref(),
-        ))),
+        Some(table) => Ok(resolved(table)),
         None => settings(&request.config),
     };
     let mut settings = match settings {
@@ -355,7 +388,7 @@ pub fn run(request: &str) -> String {
         } else {
             locate::complete(&queries, offset, dialect, options.schema, 50)
         } {
-            Some(found) => completed(sqlty_editor::completion(found, &index, false)),
+            Some(found) => completed(sqlty_lsp::editor::completion(found, &index, false)),
             None => Value::Null,
         },
         SourceOp::Hover => json!(if bare {
@@ -363,13 +396,13 @@ pub fn run(request: &str) -> String {
         } else {
             locate::hover(&queries, offset, dialect, options.schema)
         }
-        .map(|found| sqlty_editor::hover(found, &index))),
+        .map(|found| sqlty_lsp::editor::hover(found, &index))),
         SourceOp::Signature => json!(if bare {
             analyzer::signature_help(sql, offset, dialect, options.schema)
         } else {
             locate::signature_help(&queries, offset, dialect, options.schema)
         }
-        .map(|found| sqlty_editor::signature_help(&found))),
+        .map(|found| sqlty_lsp::editor::signature_help(&found))),
         SourceOp::Definition => {
             let schema_sql = Some(request.schema.as_str()).filter(|sql| !sql.is_empty());
             let found = if bare {
@@ -383,7 +416,7 @@ pub fn run(request: &str) -> String {
                 .iter()
                 .map(|(file, start)| (file, schema_units.byte(*start)))
                 .collect();
-            json!(found.and_then(|found| sqlty_editor::location(
+            json!(found.and_then(|found| sqlty_lsp::editor::location(
                 found,
                 &uri,
                 &index,
@@ -392,7 +425,7 @@ pub fn run(request: &str) -> String {
                 &PositionEncodingKind::UTF16,
             )))
         }
-        SourceOp::Tokens => json!(sqlty_editor::tokens(
+        SourceOp::Tokens => json!(sqlty_lsp::editor::tokens(
             queries.highlights(dialect, schema.as_deref()),
             &LineIndex::new(source, &PositionEncodingKind::UTF16)
         )),
@@ -412,12 +445,12 @@ pub fn run(request: &str) -> String {
                 })
                 .collect();
             json!({
-                "diagnostics": found.iter().map(|found| sqlty_editor::diagnostic(found, &uri, &index)).collect::<Vec<_>>(),
-                "actions": found.iter().map(|found| sqlty_editor::quick_fix(found, &uri, None, &index)).collect::<Vec<_>>(),
+                "diagnostics": found.iter().map(|found| sqlty_lsp::editor::diagnostic(found, &uri, &index)).collect::<Vec<_>>(),
+                "actions": found.iter().map(|found| sqlty_lsp::editor::quick_fix(found, &uri, None, &index)).collect::<Vec<_>>(),
             })
         }
         SourceOp::Format => {
-            json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style) })
+            json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
         SourceOp::Query => query(sql, dialect, options.schema, &rules, &request.asked),
         SourceOp::Severities => json!({ "severities": Rule::ALL
@@ -550,6 +583,7 @@ fn checked(
         has_schema,
         helpers: None,
         variants,
+        project: None,
     };
     let module = Source::new(source, VERSION).map(Arc::new);
     let found = sqlty_format::pipeline::check_module(source, module.as_ref(), &pipeline);
@@ -670,7 +704,8 @@ fn cached(
 }
 
 /// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
-/// UTF-16 code units. The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
+/// UTF-16 code units, and `dialect`, the canonical name of the dialect it is read in (its
+/// database's when its first line names one). The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
 /// placeholder in `values`, what a host may send for it: `{"text": ...}` as the server reads it, or
 /// `{"null": true}`; the first one the parameter rejects is a `param-type-mismatch`
 /// diagnostic that names its placeholder as `param`.
@@ -681,9 +716,20 @@ pub fn query(
     rules: &RuleConfig,
     asked: &Asked,
 ) -> Value {
-    let (typescript, values) = (asked.typescript.as_ref(), &asked.values);
+    let typescript = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
+        Some(Err(error)) => return json!({ "error": error }),
+        found => found.and_then(Result::ok),
+    };
+    let values = &asked.values;
+    let language = asked.language.unwrap_or(match typescript {
+        Some(_) => Language::TypeScript,
+        None => Language::Python,
+    });
     let units = sqlty_python::utf16::Utf16::new(sql);
     let (routed, schema) = route(sql, dialect, schema);
+    let named = routed
+        .parse::<analyzer::SqlDialect>()
+        .map_or(routed, |dialect| dialect.name());
     let parsed = parse(sql, routed);
     let nullable = |nullability: Nullability| match nullability {
         Nullability::Nullable => Some(true),
@@ -693,6 +739,10 @@ pub fn query(
     let diagnostic = |rule: Rule, message: String, span: Range<usize>, fix: Option<String>| {
         let severity = rules.severity(rule);
         (severity != Severity::Ignore).then(|| {
+            let message = match message.strip_suffix(sqlty_sql::diagnostics::NO_HOST_TYPE) {
+                Some(head) if rule == Rule::UnknownType => format!("{head}{}", language.types()),
+                _ => message,
+            };
             let (start, end) = (units.at(span.start), units.at(span.end));
             json!({
                 "rule": rule.name(),
@@ -711,7 +761,7 @@ pub fn query(
             0..sql.len(),
             None,
         );
-        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>()});
+        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
     let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
@@ -742,6 +792,29 @@ pub fn query(
             }
         }
     }
+    if let Some(columns) = columns
+        .as_ref()
+        .filter(|_| postgres && language != Language::Python)
+    {
+        let composite = |python: &str| {
+            let element = python.strip_prefix("list[").unwrap_or(python);
+            element.starts_with("tuple[") && !element.ends_with(", ...]")
+        };
+        diagnostics.extend(
+            columns
+                .iter()
+                .filter(|column| column.python_type.as_deref().is_some_and(composite))
+                .filter_map(|column| Some((column, column.sql_type.as_deref()?)))
+                .filter_map(|(column, ty)| {
+                    let message = format!(
+                        "column `{}` has type `{ty}`, which has no {}",
+                        column.name,
+                        language.types()
+                    );
+                    diagnostic(Rule::UnknownType, message, 0..sql.len(), None)
+                }),
+        );
+    }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(
@@ -763,7 +836,7 @@ pub fn query(
                 "nullable": nullable(column.nullability),
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
-            if let Some(typescript) = typescript {
+            if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.column(column, sql_type));
             }
             found
@@ -775,12 +848,13 @@ pub fn query(
                 "sql_type": param.sql_type,
                 "nullable": nullable(param.nullability),
             });
-            if let Some(typescript) = typescript {
+            if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
             found
         }).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
+        "dialect": named,
     })
 }
 
@@ -815,6 +889,8 @@ fn json_shape(shape: &JsonShape) -> Value {
         JsonShape::Boolean => json!("boolean"),
         JsonShape::Integer | JsonShape::Number => json!("number"),
         JsonShape::String => json!("string"),
+        JsonShape::Strings(labels) => json!({"strings": labels}),
+        JsonShape::Integers(labels) => json!({"integers": labels}),
         JsonShape::Array(item) => json!({"array": value(item)}),
         JsonShape::Map(item) => json!({"map": value(item)}),
         JsonShape::Object(fields) => json!({"object": fields.iter().map(|field| json!({
@@ -846,7 +922,11 @@ fn constant_sql_type(python_type: &str) -> Option<&'static str> {
 
 fn completed(list: Value) -> Value {
     let mut list: CompletionList = serde_json::from_value(list).unwrap_or_default();
-    list.items = list.items.into_iter().map(sqlty_editor::resolve).collect();
+    list.items = list
+        .items
+        .into_iter()
+        .map(sqlty_lsp::editor::resolve)
+        .collect();
     json!(list)
 }
 
@@ -905,36 +985,61 @@ mod abi {
     }
 }
 
-fn routed(
-    table: &serde_json::Map<String, Value>,
-    base: Option<&String>,
-    file: Option<&String>,
-) -> serde_json::Map<String, Value> {
-    let (Some(base), Some(file)) = (base, file) else {
-        return table.clone();
-    };
-    let Ok(project) = serde_json::from_value::<toml::Table>(Value::Object(table.clone())) else {
-        return table.clone();
-    };
-    let missing = |_: &Path| Read::Missing;
-    let found = project::route(&project, Path::new(base), Path::new(file), &missing);
-    json!(project::file_table(&project, &found))
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
+impl project::Files for Request {
+    fn read(&self, path: &Path) -> Read {
+        match path.to_str().and_then(|path| self.files.get(path)) {
+            Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),
+            Some(None) => Read::Missing,
+            None => Read::Unread,
+        }
+    }
+
+    fn list(&self, path: &Path) -> project::Listing {
+        let kind = |dir: bool| match dir {
+            true => project::Kind::Dir,
+            false => project::Kind::File,
+        };
+        match path.to_str().and_then(|path| self.listings.get(path)) {
+            Some(Some(entries)) => project::Listing::Entries(
+                entries
+                    .iter()
+                    .map(|(name, dir)| (name.clone(), kind(*dir)))
+                    .collect(),
+            ),
+            Some(None) => project::Listing::Missing,
+            None => project::Listing::Unread,
+        }
+    }
 }
 
-fn project(directory: &str, files: &HashMap<String, Option<String>>) -> Value {
-    let read = |path: &Path| match path.to_str().and_then(|path| files.get(path)) {
-        Some(Some(text)) => Read::Text(text.as_bytes().to_vec()),
-        Some(None) => Read::Missing,
-        None => Read::Unread,
-    };
-    match project::find(Path::new(directory), &read) {
-        Ok(Some(found)) => json!({ "config": found.config.table, "file": found.file }),
+fn schema(request: &Request) -> Value {
+    match project::schema_files(&request.entries, Path::new(&request.path), request) {
+        Ok((files, _)) => json!({ "files": files }),
+        Err(error) => unfound(error),
+    }
+}
+
+fn project(request: &Request) -> Value {
+    match project::find(Path::new(&request.path), request) {
+        Ok(Some(found)) => {
+            let mut table = found.config.table;
+            if let Some(file) = &request.file {
+                let base = found.file.parent().unwrap_or(Path::new(""));
+                let missing = |_: &Path| Read::Missing;
+                let route = project::route(&table, base, Path::new(file), &missing);
+                table = project::file_table(&table, &route);
+            }
+            json!({ "config": table, "file": found.file })
+        }
         Ok(None) => Value::Null,
-        Err(FindError::Need(path)) => json!({ "need": path }),
-        Err(FindError::Syntax(message)) => json!({ "warning": message }),
-        Err(error) => json!({ "error": error.to_string() }),
+        Err(error) => unfound(error),
+    }
+}
+
+fn unfound(error: FindError) -> Value {
+    match error {
+        FindError::Need(path) => json!({ "need": path }),
+        FindError::Syntax(message) => json!({ "warning": message }),
+        error => json!({ "error": error.to_string() }),
     }
 }

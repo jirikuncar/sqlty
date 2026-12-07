@@ -94,6 +94,7 @@ pub(crate) struct Check<'a> {
     aliased: Vec<(RowQuery, &'a Expr)>,
     pub(crate) user_queries: Vec<RowQuery>,
     dicts: Vec<RowQuery>,
+    tuples: Vec<RowQuery>,
     found: Found,
     pub(crate) analyses: Analyses<'a>,
 }
@@ -137,6 +138,48 @@ impl Check<'_> {
         let fields =
             analyzer::composite_columns(sql_type, options.dialect.name(), options.schema?)?;
         Some(fields.into_iter().map(RowColumn::from).collect())
+    }
+
+    pub(crate) fn composite_param(
+        &self,
+        annotation: &Expr,
+        sql_type: &str,
+        takes: &Takes<'_>,
+    ) -> Vec<String> {
+        let Some(written) = written_class(annotation, &self.source.text) else {
+            return Vec::new();
+        };
+        let Some(sql_type) = array_items(sql_type, written.lists) else {
+            return Vec::new();
+        };
+        let Some(fields) = self.composite(sql_type) else {
+            return Vec::new();
+        };
+        let class = written.class;
+        let imported = self
+            .settings
+            .index
+            .filter(|_| !self.type_defs.contains(&class))
+            .and_then(|index| index.row_type(self.source, &class));
+        let (info, defs) = match &imported {
+            Some(imported) => (Arc::clone(&imported.info), &*imported.defs),
+            None => match self.type_defs.get(&class) {
+                Some(info) => (Arc::clone(info), &self.type_defs),
+                None => return Vec::new(),
+            },
+        };
+        let structural = Structural {
+            rules: &RuleConfig::default(),
+            defs,
+            composite: &|sql_type: &str| self.composite(sql_type),
+            takes: Some(takes),
+        };
+        let composite = format!("composite {}", sql_type.to_lowercase());
+        structural
+            .diagnostics(&class, &info, &fields, &composite)
+            .into_iter()
+            .map(|(_, message)| message)
+            .collect()
     }
 
     fn specialize(&mut self, name: &str) {
@@ -191,7 +234,28 @@ pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
 pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
     wrapped_queries(scan)
         .into_iter()
-        .filter(|(_, name, _, _)| !name.starts_with("tuple["))
+        .filter(|(_, name, _, _)| !name.starts_with("tuple[") || !tuple_classes(name).is_empty())
+        .collect()
+}
+
+fn tuple_classes(row: &str) -> Vec<(usize, Written)> {
+    if !row.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return Vec::new();
+    }
+    let parsed = crate::parse::expression(row);
+    let Some(Expr::Subscript(sub)) = parsed.as_ref().map(|parsed| parsed.syntax().body.as_ref())
+    else {
+        return Vec::new();
+    };
+    slice_items(&sub.slice)
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let written = written_class(item, row)?;
+            let last = written.class.rsplit('.').next().unwrap_or_default();
+            last.starts_with(char::is_uppercase)
+                .then_some((index, written))
+        })
         .collect()
 }
 
@@ -218,16 +282,27 @@ impl<'a> Check<'a> {
             aliased: Vec::new(),
             user_queries: Vec::new(),
             dicts: Vec::new(),
+            tuples: Vec::new(),
             found: Found::default(),
             analyses,
         };
         ctx.own_defs = ctx.type_defs.clone();
+        let (tuples, queries): (Vec<RowQuery>, Vec<RowQuery>) = queries
+            .into_iter()
+            .partition(|query| query.1.starts_with("tuple["));
         let queries: Vec<RowQuery> = queries.into_iter().chain(named).collect();
+        let classes: Vec<String> = tuples
+            .iter()
+            .flat_map(|query| tuple_classes(&query.1))
+            .map(|(_, written)| written.class)
+            .collect();
+        ctx.tuples = tuples;
         if let Some(index) = settings.index {
             let names = queries
                 .iter()
                 .map(|query| query.1.as_str())
-                .chain(params.iter().map(String::as_str));
+                .chain(params.iter().map(String::as_str))
+                .chain(classes.iter().map(String::as_str));
             for name in names {
                 if !ctx.type_defs.contains(name) {
                     if let Some(imported) = index.row_type(source, name) {
@@ -312,6 +387,70 @@ impl<'a> Check<'a> {
             if let Some(columns) = self.columns(query.as_deref()) {
                 duplicate_columns(self, &columns, query.as_deref(), (line, span));
             }
+        }
+        for query in std::mem::take(&mut self.tuples) {
+            self.tuple_items(&query);
+        }
+    }
+
+    fn tuple_items(&mut self, (line, row, query, span): &RowQuery) {
+        let Some(columns) = self.columns(query.as_deref()) else {
+            return;
+        };
+        let mut found = Vec::new();
+        for (index, written) in tuple_classes(row) {
+            let class = written.class.clone();
+            let Some(column) = columns.get(index) else {
+                continue;
+            };
+            let rules = self.settings.rules;
+            let row_valued = column
+                .python_type
+                .as_deref()
+                .is_some_and(|tp| tp.trim_start_matches("list[").starts_with("tuple["));
+            if row_valued
+                && column.nullable == Some(true)
+                && !written.optional
+                && rules.is_enabled(Rule::NullableMismatch)
+            {
+                found.push((
+                    Rule::NullableMismatch,
+                    format!(
+                        "{row} item {index} is {} but query column '{}' can be NULL",
+                        written.display(),
+                        column.name
+                    ),
+                ));
+            }
+            let Some(sql_type) = column
+                .sql_type
+                .as_deref()
+                .and_then(|tp| array_items(tp, written.lists))
+                .filter(|tp| !tp.is_empty())
+            else {
+                continue;
+            };
+            let (Some(info), Some(fields)) = (
+                self.type_defs.get(&class).cloned(),
+                self.composite(sql_type),
+            ) else {
+                continue;
+            };
+            let defs = self
+                .imported_defs
+                .get(&class)
+                .map_or(&self.type_defs, |defs| defs);
+            let structural = Structural {
+                rules,
+                defs,
+                composite: &|sql_type: &str| self.composite(sql_type),
+                takes: None,
+            };
+            let composite = format!("composite {}", sql_type.to_lowercase());
+            found.extend(structural.diagnostics(&class, &info, &fields, &composite));
+        }
+        for (rule, message) in found {
+            self.report(rule, message, *line, Some(*span));
         }
     }
 
@@ -422,6 +561,7 @@ fn check_structural(
                 rules: ctx.settings.rules,
                 defs,
                 composite: &|sql_type: &str| ctx.composite(sql_type),
+                takes: None,
             };
             structural.diagnostics(name, &info, &columns, "query")
         };
@@ -625,28 +765,67 @@ fn json_diagnostics(
 fn row_type_of<'d>(
     annotation: Option<&Annotation>,
     defs: &'d Dict<Arc<TypeInfo>>,
-) -> Option<&'d Arc<TypeInfo>> {
-    fn of<'d>(
-        expr: &Expr,
-        source: &str,
-        defs: &'d Dict<Arc<TypeInfo>>,
-    ) -> Option<&'d Arc<TypeInfo>> {
-        match expr {
-            Expr::BinOp(op) if op.op == Operator::BitOr && op.right.is_none_literal_expr() => {
-                of(&op.left, source, defs)
-            }
-            Expr::BinOp(op) if op.op == Operator::BitOr && op.left.is_none_literal_expr() => {
-                of(&op.right, source, defs)
-            }
-            Expr::Subscript(sub) if unparse(&sub.value, source).ends_with("Optional") => {
-                of(&sub.slice, source, defs)
-            }
-            Expr::Name(_) | Expr::Attribute(_) => defs.get(&unparse(expr, source)),
-            _ => None,
-        }
-    }
+) -> Option<(&'d Arc<TypeInfo>, usize)> {
     let annotation = annotation?;
-    of(&annotation.expr, &annotation.source, defs)
+    let written = written_class(&annotation.expr, &annotation.source)?;
+    Some((defs.get(&written.class)?, written.lists))
+}
+
+struct Written {
+    class: String,
+    optional: bool,
+    lists: usize,
+}
+
+impl Written {
+    fn display(&self) -> String {
+        format!(
+            "{}{}{}",
+            "list[".repeat(self.lists),
+            self.class,
+            "]".repeat(self.lists)
+        )
+    }
+}
+
+fn written_class(expr: &Expr, source: &str) -> Option<Written> {
+    let optional = |inner: &Expr| {
+        Some(Written {
+            optional: true,
+            ..written_class(inner, source)?
+        })
+    };
+    match expr {
+        Expr::BinOp(op) if op.op == Operator::BitOr && op.right.is_none_literal_expr() => {
+            optional(&op.left)
+        }
+        Expr::BinOp(op) if op.op == Operator::BitOr && op.left.is_none_literal_expr() => {
+            optional(&op.right)
+        }
+        Expr::Subscript(sub) if unparse(&sub.value, source).ends_with("Optional") => {
+            optional(&sub.slice)
+        }
+        Expr::Subscript(sub) if unparse(&sub.value, source) == "list" => {
+            let item = written_class(&sub.slice, source)?;
+            Some(Written {
+                optional: false,
+                lists: item.lists + 1,
+                ..item
+            })
+        }
+        Expr::Name(_) | Expr::Attribute(_) => Some(Written {
+            class: unparse(expr, source),
+            optional: false,
+            lists: 0,
+        }),
+        _ => None,
+    }
+}
+
+fn array_items(sql_type: &str, lists: usize) -> Option<&str> {
+    (0..lists).try_fold(sql_type, |sql_type, _| {
+        sql_type.strip_prefix("ARRAY<")?.strip_suffix('>')
+    })
 }
 
 fn truthy(text: Option<&str>) -> bool {
@@ -669,10 +848,13 @@ fn singular(kind: Kind) -> &'static str {
     }
 }
 
+type Takes<'a> = dyn Fn(&str, &Ty) -> bool + 'a;
+
 struct Structural<'a> {
     rules: &'a RuleConfig,
     defs: &'a Dict<Arc<TypeInfo>>,
     composite: &'a dyn Fn(&str) -> Option<Vec<RowColumn>>,
+    takes: Option<&'a Takes<'a>>,
 }
 
 impl Structural<'_> {
@@ -806,7 +988,48 @@ impl Structural<'_> {
         source: &str,
         item: &str,
     ) -> Vec<Finding> {
+        let annotation = info.annotations.get(field);
+        let composite = column
+            .sql_type
+            .as_deref()
+            .filter(|tp| !tp.is_empty())
+            .zip(row_type_of(annotation, self.defs))
+            .and_then(|(sql_type, (nested, lists))| {
+                let sql_type = array_items(sql_type, lists)?;
+                Some((sql_type, nested, (self.composite)(sql_type)?))
+            });
+        if let Some((sql_type, nested, fields)) = composite {
+            let label = format!("{type_name}.{field}");
+            let composite = format!("composite {}", sql_type.to_lowercase());
+            let item = format!("{source} {item}");
+            let declared = field_type(info, field);
+            let mut found = if self.takes.is_some() {
+                Vec::new()
+            } else {
+                nullability_diagnostics(&label, declared, column, self.rules, &item)
+            };
+            found.extend(self.diagnostics(&label, nested, &fields, &composite));
+            return found;
+        }
         let python_type = column.python_type.as_deref().filter(|tp| !tp.is_empty());
+        if let Some(takes) = self.takes {
+            let fits = python_type
+                .zip(field_type(info, field))
+                .is_none_or(|(expected, declared)| takes(expected, declared));
+            if fits {
+                return Vec::new();
+            }
+            let declared = info.annotations.get(field).map(Annotation::unparse);
+            return vec![(
+                Rule::ColumnTypeMismatch,
+                format!(
+                    "{type_name}.{field} is {} but {source} {item} '{}' expects {}",
+                    declared.unwrap_or_default(),
+                    column.name,
+                    python_type.unwrap_or_default().trim_end_matches(" | None")
+                ),
+            )];
+        }
         if !column.only_null()
             && python_type.is_some()
             && !check_type_compatibility(info, field, python_type)
@@ -836,7 +1059,6 @@ impl Structural<'_> {
             )];
         }
         let label = format!("{type_name}.{field}");
-        let annotation = info.annotations.get(field);
         let mut found = field_diagnostics(
             &label,
             field_type(info, field),
@@ -855,16 +1077,6 @@ impl Structural<'_> {
             },
             self.rules,
         ));
-        let nested = column
-            .sql_type
-            .as_deref()
-            .filter(|tp| column.python_type.is_none() && !tp.is_empty())
-            .zip(row_type_of(annotation, self.defs))
-            .and_then(|(sql_type, nested)| Some((sql_type, nested, (self.composite)(sql_type)?)));
-        if let Some((sql_type, nested, fields)) = nested {
-            let composite = format!("composite {}", sql_type.to_lowercase());
-            found.extend(self.diagnostics(&label, nested, &fields, &composite));
-        }
         found
     }
 }

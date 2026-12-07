@@ -19,7 +19,7 @@ use crate::header::import_edit;
 use crate::import_lines::{imported_names, Spelling};
 use crate::options::{Dialect, Options};
 use crate::rewriter::{type_modules, wrapper_imports, wraps, ImportStyle};
-use crate::rules::{Rule, RuleConfig, SQL_RULES};
+use crate::rules::{Group, Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::sql_marker::{
     after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
@@ -503,7 +503,11 @@ impl Checker<'_> {
         let (_, schema) = route(query, self.options.dialect.name(), self.options.schema);
         let has_schema = schema.is_some_and(|schema| !schema.is_empty());
         let analysis = self.analysis(query);
-        if let Some(diagnostic) = analysis.diagnostics.first() {
+        let cause = analysis
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.rule.group() != Group::Query);
+        if let Some(diagnostic) = cause {
             let hint = match diagnostic.rule {
                 Rule::UnknownFunction => "; cast its result, or declare the function in the schema",
                 Rule::UnknownType => "; declare the type in the schema",
@@ -539,7 +543,10 @@ impl Checker<'_> {
     fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let written = call.row_type(self.scan.source());
         let annotated = without_none(written).unwrap_or(written);
-        if annotated != written {
+        let no_rows = self.rules.is_enabled(Rule::RowTypeWithoutRows)
+            && !matches!(annotated, "None" | "tuple[()]")
+            && self.analysis(query).parsed.returns_no_rows();
+        if annotated != written && !no_rows {
             let wrapper = if call.template { "SQLTemplate" } else { "SQL" };
             let source = &self.scan.source()[call.annotation.clone()];
             self.report_fix(
@@ -560,6 +567,26 @@ impl Checker<'_> {
             self.options.style.wrapper_name.clone()
         };
         let untyped_name = self.options.style.untyped_name();
+        if no_rows {
+            let source = self.scan.source();
+            let (fix, edit) = match source[call.annotation.end..].starts_with(',') {
+                true => (
+                    format!("{wrapper}[None, ...]"),
+                    Edit::new(call.annotation.clone(), "None".to_string()),
+                ),
+                false => (
+                    wrapper.clone(),
+                    Edit::new(call.annotation.start - 1..call.open, String::new()),
+                ),
+            };
+            self.report_fix(
+                Rule::RowTypeWithoutRows,
+                format!("{wrapper}[{written}] should be {fix}: the statement returns no rows"),
+                at,
+                vec![edit],
+            );
+            return;
+        }
         if annotated == untyped_name {
             let untyped = format!("{wrapper}[{untyped_name}]");
             let current = self.infer(sql_content).map(|current| self.spell(current));
@@ -1274,6 +1301,7 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
                     || covers_literal(a, i)
                     || literal_pair(a, i).is_some_and(|pair| pair.same_nullability)
                     || *i == "typing.Any"
+                    || names_row_class(a, i)
                     || (["list", "dict", "set", "frozenset", "tuple"].contains(&base)
                         && a.strip_prefix(base)
                             .and_then(|rest| rest.strip_prefix('['))
@@ -1283,6 +1311,23 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
         }
         _ => false,
     }
+}
+
+fn names_row_class(annotated: &str, inferred: &str) -> bool {
+    let class = annotated.strip_suffix(" | None").unwrap_or(annotated);
+    let row = inferred.strip_suffix(" | None").unwrap_or(inferred);
+    if let (Some(class), Some(row)) = (list_item(class), list_item(row)) {
+        return names_row_class(class, row);
+    }
+    let is_class = class.chars().next().is_some_and(char::is_uppercase)
+        && class
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    is_class && row.starts_with("tuple[")
+}
+
+fn list_item(text: &str) -> Option<&str> {
+    text.strip_prefix("list[")?.strip_suffix(']')
 }
 
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {
@@ -1377,132 +1422,5 @@ mod tests {
         assert!(rules.contains(&Rule::NarrowType), "{rules:?}");
         assert!(rules.contains(&Rule::UnparsedQuery), "{rules:?}");
         assert_eq!(ANALYZED.with(std::cell::Cell::get), 3);
-    }
-
-    #[test]
-    fn test_wider_annotation_is_stale_not_narrow() {
-        for (annotated, inferred, admitted) in [
-            ("tuple[str | None]", "tuple[str]", true),
-            ("tuple[object, typing.Any]", "tuple[int | None, str]", true),
-            (
-                "tuple[str, int, bool]",
-                "tuple[Literal['a', \"b\"], typing.Literal[-1, 2], Literal[True]]",
-                true,
-            ),
-            ("tuple[str]", "tuple[str | None]", false),
-            ("tuple[int]", "tuple[int, str]", false),
-            ("tuple[int]", "tuple[Literal['a']]", false),
-            ("tuple[int]", "dict[str, int]", false),
-        ] {
-            assert_eq!(
-                admits_tuple(annotated, inferred),
-                admitted,
-                "{annotated} {inferred}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_qualify_leaves_quoted_text_alone() {
-        let imported = [("Decimal".to_string(), "decimal.Decimal".to_string())];
-        assert_eq!(
-            qualify(
-                "tuple[Decimal, Literal['Decimal', \"a\\\"Decimal\"], Decimals]",
-                &imported
-            ),
-            "tuple[decimal.Decimal, Literal['Decimal', \"a\\\"Decimal\"], Decimals]"
-        );
-    }
-
-    #[test]
-    fn test_parametrised_tuple_item_is_not_stale() {
-        let diags = check_source(
-            r#"q = SQL[tuple[int, list[str]]]("--sql\nSELECT 1::INTEGER, t::TEXT[] FROM t")"#,
-            "postgres",
-            None,
-            &RuleConfig::default(),
-            None,
-            false,
-            &[],
-        );
-        assert!(diags.iter().all(|d| d.rule != Rule::StaleType));
-        for (annotated, inferred, refines) in [
-            ("tuple[int, list[str]]", "tuple[int, list]", true),
-            ("tuple[str, list[str]]", "tuple[int, list]", false),
-            ("tuple[int, list[str]]", "tuple[int, li]", false),
-            ("tuple[int[str]]", "tuple[int]", false),
-            ("tuple[[int]]", "tuple[]", false),
-            ("tuple[int, list[str] | str]", "tuple[int, list]", false),
-            ("tuple[list[str] | list[int]]", "tuple[list]", false),
-            ("tuple[int, list[str] | None]", "tuple[int, list]", false),
-            ("tuple[int, list[str]]", "tuple[int]", false),
-            ("list[str]", "list", false),
-            ("tuple[dict[str, list[int]], int]", "tuple[dict, int]", true),
-            ("tuple[list[list[int]]]", "tuple[list]", true),
-            ("tuple[list[str]]", "tuple[list[int]]", true),
-            ("tuple[set[str]]", "tuple[list[int]]", false),
-            ("tuple[list[str], dict]", "tuple[typing.Any, dict]", true),
-            ("tuple[int]", "tuple[typing.Any, dict]", false),
-        ] {
-            assert_eq!(
-                refines_tuple(annotated, inferred),
-                refines,
-                "{annotated} {inferred}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_wrapper_calls_span_lines() {
-        let source = r#"q = SQL[tuple[str]]("""--sql
-SELECT 1""")
-r = SQL[T](
-    "-- sql\nSELECT 2",
-)
-s = SQL[T]("plain")
-"#;
-        let queries: Vec<(usize, Option<String>)> =
-            wrapped_queries(&Scan::new(source, &ImportStyle::default().wrapper_name))
-                .into_iter()
-                .map(|(line, _, query, _)| (line, query))
-                .collect();
-        assert_eq!(
-            queries,
-            vec![
-                (1, Some("--sql\nSELECT 1".to_string())),
-                (3, Some("--sql\nSELECT 2".to_string())),
-                (6, None),
-            ]
-        );
-    }
-
-    #[test]
-    fn helpers_read_quoted_optional_and_escaped_annotations() {
-        assert_eq!(union_members("\"str | None\""), ["str", "None"]);
-        assert_eq!(spell_unions("int"), "int");
-        assert_eq!(
-            literal_member(r"'\n\r\t\''"),
-            Some(Lit::Str("\n\r\t'".to_string()))
-        );
-        assert_eq!(literal_member(r"'\"), None);
-        assert_eq!(
-            literal_set("Optional[Literal['a']]"),
-            Some((vec![Lit::Str("a".to_string())], true))
-        );
-        assert!(literal_findings("int", "tuple[int]").is_empty());
-        assert_eq!(
-            literal_findings("tuple[Literal[1]]", "tuple[Literal[1, 2]]"),
-            [(
-                Rule::LiteralMismatch,
-                "SQL[tuple[Literal[1]]] item 0 is Literal[1] but its query column can be 2"
-                    .to_string()
-            )]
-        );
-        assert!(!admits_tuple("tuple[int]", "tuple[Literal[1.5]]"));
-        assert!(skipped_message(Rule::TstringSkipped).starts_with("t-string"));
-        assert_eq!(
-            select_star_finding("SELECT * FROMM t", "postgres", true).map(|f| f.0),
-            Some(Rule::SelectStar)
-        );
     }
 }

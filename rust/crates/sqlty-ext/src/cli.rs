@@ -18,6 +18,8 @@ pub(crate) fn cli(py: Python<'_>, args: Vec<OsString>, exits: bool) -> PyResult<
             info.getattr("minor")?.extract()?,
         ),
         extra_roots: sys.getattr("path")?.extract()?,
+        interpreter: sys.getattr("executable")?.extract()?,
+        chosen_by: "running",
         error: None,
         exits,
     };
@@ -57,6 +59,8 @@ unsafe extern "C" {
 struct PyHost {
     python: Version,
     extra_roots: Vec<PathBuf>,
+    interpreter: PathBuf,
+    chosen_by: &'static str,
     error: Option<PyErr>,
     exits: bool,
 }
@@ -91,6 +95,19 @@ impl PyHost {
 impl sqlty_cli::Host for PyHost {
     fn out(&mut self, text: &str) {
         self.stream("stdout", text);
+    }
+
+    fn flush(&mut self) {
+        self.call(|py| {
+            py.import("sys")?.getattr("stdout")?.call_method0("flush")?;
+            Ok(())
+        });
+    }
+
+    fn watch(&mut self, roots: &[PathBuf]) -> Result<sqlty_cli::Changes, String> {
+        let interrupted = || Python::attach(|py| py.check_signals().is_err());
+        sqlty_cli::FileChanges::new(roots, Box::new(interrupted))
+            .map(|changes| Box::new(changes) as sqlty_cli::Changes)
     }
 
     fn err(&mut self, text: &str) {
@@ -145,6 +162,34 @@ impl sqlty_cli::Host for PyHost {
 
     fn extra_roots(&self) -> Vec<PathBuf> {
         self.extra_roots.clone()
+    }
+
+    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String> {
+        let absolute = sqlty_python::project::normalized(&self.cwd().join(path));
+        let found = sqlty_cli::native::Environment::at(&absolute, chosen_by == "--python")
+            .map_err(|why| format!("{chosen_by} {}: {why}", path.display()))?;
+        self.python = found.version;
+        self.extra_roots = found.path;
+        self.interpreter = found.interpreter;
+        self.chosen_by = chosen_by;
+        Ok(())
+    }
+
+    fn environment(&self) -> (PathBuf, &'static str) {
+        (self.interpreter.clone(), self.chosen_by)
+    }
+
+    fn distribution(&self) -> &'static str {
+        "wheel"
+    }
+
+    fn is_terminal(&self) -> bool {
+        Python::attach(|py| {
+            py.import("sys")
+                .and_then(|sys| sys.getattr("stdout")?.call_method0("isatty"))
+                .and_then(|tty| tty.extract())
+                .unwrap_or(false)
+        })
     }
 
     fn version(&self) -> String {

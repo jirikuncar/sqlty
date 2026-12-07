@@ -1,8 +1,8 @@
 [project]
 name = "sqlty"
 dynamic = ["version"]
-description = "Type-safe raw SQL for Python: row and parameter types inferred from your SQL and schema, no ORM or database needed"
-readme = "README.md"
+description = "Type checker and linter for raw SQL in Python: row types, query rules and migration checks from your schema, no ORM or database needed"
+readme = "python/README.md"
 requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -127,8 +127,8 @@ bench = [
 # In parallel and in random order; `make test-timing` runs the `timing` tests alone.
 addopts = ["-p", "tests._mdtest.plugin", "-p", "tests._no_exec", "--cov-report=term-missing", "--cov-report=html", "-v", "-n", "auto", "-m", "not timing"]
 pythonpath = ["."]
-testpaths = ["tests", "docs", "README.md"]
-mdtest_paths = ["tests/mdtest", "docs", "README.md", "skills"]
+testpaths = ["tests", "docs", "python/README.md"]
+mdtest_paths = ["tests/mdtest", "docs", "python/README.md", "skills"]
 markers = [
     "e2e: end-to-end tests (subprocess + inline-snapshot)",
     "slow: slow tests that can be skipped with -m 'not slow'",
@@ -220,5 +220,6 @@ front-matter-title = ""
 # The logo and demo GIF need HTML for light/dark variants, width and centering.
 "README.md" = ["MD033"]
 "npm/*/README.md" = ["MD033"]
+"python/README.md" = ["MD033"]
 # The editors and panels of the playground are HTML that its script fills in.
 "docs/playground.md" = ["MD033"]

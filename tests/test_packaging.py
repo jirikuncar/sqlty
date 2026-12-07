@@ -241,6 +241,34 @@ def test_every_package_has_its_own_readme_and_keywords(manifest: str) -> None:
     assert len(package["keywords"]) <= 30
 
 
+@pytest.mark.parametrize(
+    "readme",
+    [
+        "README.md",
+        "python/README.md",
+        "npm/sqlty/README.md",
+        "npm/cli/README.md",
+        "npm/eslint-plugin/README.md",
+        "npm/wasm/README.md",
+        "editors/vscode/README.md",
+        "go/README.md",
+    ],
+)
+def test_every_published_readme_links_every_language(readme: str) -> None:
+    text = (ROOT / readme).read_text()
+
+    for language in ("python", "typescript", "go"):
+        assert f"https://sqlty.kuncar.dev/installation/{language}/" in text
+
+
+def test_pypi_readme_is_for_python() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    readme = (ROOT / project["readme"]).read_text()
+
+    assert "uvx sqlty check" in readme
+    assert readme != (ROOT / "README.md").read_text()
+
+
 def test_eslint_plugin_has_the_keywords_eslint_asks_for() -> None:
     package = json.loads((ROOT / "npm/eslint-plugin/package.json").read_text())
 
@@ -353,7 +381,11 @@ def test_homebrew_formulae_download_npm_and_the_release(tmp_path: Path) -> None:
         f'url "{releases}/go/v1.2.3/sqlty-vet-darwin-arm64.tar.gz"\n      sha256 "{vet_digest}"'
     ) in vet
     assert "win32" not in sqlty + vet
-    assert 'bin.install "bin/sqlty"\n' in sqlty
+    assert (
+        '    bin.install "bin/sqlty"\n'
+        '    generate_completions_from_executable(bin/"sqlty", "generate-shell-completion")\n'
+        "  end\n"
+    ) in sqlty
     assert 'bin.install "sqlty-vet"\n' in vet
     assert 'assert_equal "sqlty #{version}\\n", shell_output("#{bin}/sqlty version")' in sqlty
     assert 'shell_output("#{bin}/sqlty-vet -V=full")' in vet

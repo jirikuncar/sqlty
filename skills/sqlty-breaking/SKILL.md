@@ -1,6 +1,6 @@
 ---
 name: sqlty-breaking
-description: Check that a schema change or migration doesn't break the queries running during a rolling deploy, with sqlty breaking, and plan an expand and contract migration. Use when adding, dropping, renaming or changing a table or column, writing a migration, making a column nullable or NOT NULL, reading a sqlty breaking finding (backward or forward), or splitting a schema change into safe pull requests.
+description: Check that a schema change or migration doesn't break the queries running during a rolling deploy, with sqlty breaking, and plan an expand and contract migration. Use when adding, dropping, renaming or changing a table or column, writing a migration, making a column nullable or NOT NULL, deprecating a column, reading a sqlty breaking finding (backward or forward), or splitting a schema change into safe pull requests.
 ---
 
 # sqlty breaking
@@ -74,6 +74,14 @@ migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes
 | `dropped-delete-action` | add a key with the same `ON DELETE` action first, or delete the rows in the application |
 | `backfill-without-writer` | deploy code that writes the column in every `INSERT` of the table and every `UPDATE` of its source, then backfill |
 
+The `schema-style` rules (`prefer-identity`, `prefer-text`, `prefer-timestamptz`,
+`domain-check`, `reg-type-column`, `drop-schema-or-database`) are off unless
+`schema-style = "warn"` or the rule is set in `rules`; follow the fix their message names.
+The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
+`security-definer-search-path`, `constant-check`) are off unless `security = "warn"`.
+`sqlty breaking --against <rev> --fix` writes the `prefer-identity` and `prefer-timestamptz`
+fixes into the new statements of the working tree, then reports what remains.
+
 Every `schema` of the configuration is judged, each `[tool.sqlty.databases]` entry
 included, with the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
 match the migration's path (`include = ["migrations/**"]`, relative to the
@@ -133,7 +141,15 @@ Split a breaking change into pull requests that each pass `sqlty check` and
 - **Schema before the code that uses it.** Code that writes a column in the same
   pull request that adds it fails the forward check.
 - **Contract the code before the schema.** Stop reading and writing a column
-  before you drop it, or the running code fails.
+  before you drop it, or the running code fails. In pull request 5, after the
+  backfill that reads it, list it in `[tool.sqlty.deprecated-columns]`, so
+  `deprecated-column` reports a read added before the drop; remove the entry
+  with the column in 6:
+
+  ```toml
+  [tool.sqlty.deprecated-columns]
+  "users.name" = { use = "display_name", remove-after = "2027-02-20" }
+  ```
 
 Adding a column that nothing reads yet needs only steps 2 and 3. Dropping one
 needs steps 5 and 6.
@@ -178,8 +194,9 @@ COMMIT;
 Before you drop anything:
 
 - **Remove the last reader first.** Writes that keep the column consistent may
-  stay. Drop it once no deployed version reads it, self-hosted releases
-  included: check `--against` a directory with one snapshot per release.
+  stay, and `deprecated-column` reports only reads. Drop it once no deployed
+  version reads it, self-hosted releases included: check `--against` a
+  directory with one snapshot per release.
 - **Replace a foreign key's `ON DELETE` action** before you drop the column or
   constraint that carries it; `dropped-delete-action` reports the drop.
 - **Keep a SQL function that the previous release calls**, and drop it in the

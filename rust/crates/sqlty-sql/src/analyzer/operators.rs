@@ -1,10 +1,10 @@
 use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::inference::{binary_rules, operand, prefix_rules, BinaryRule, Operand, RuleType};
-use super::query::Analyzer;
-use super::scope::Scope;
+use super::sources::Scope;
 use super::type_algebra::{
     common_type, is_arithmetic, mysql_date_add, mysql_numeric_rank, numeric_rank, operand_type,
     rule_type, sqlite_numeric_rank, strip, NUMERIC_RANKS,
@@ -20,15 +20,30 @@ impl Analyzer<'_> {
         right: &Expr,
         scope: &Scope,
     ) -> Inferred<Typed> {
+        self.binary_op_by(left, op, right, &|expr| self.expr(expr, scope))
+    }
+
+    pub(super) fn binary_op_by(
+        &self,
+        left: &Expr,
+        op: &BinaryOperator,
+        right: &Expr,
+        typed: OperandTyping<'_>,
+    ) -> Inferred<Typed> {
         use BinaryOperator::*;
         let interval = matches!(left, Expr::Interval(_)) || matches!(right, Expr::Interval(_));
         if self.dialect == SqlDialect::MySql && matches!(op, Plus | Minus) && interval {
-            let (l, r) = (self.expr(left, scope)?, self.expr(right, scope)?);
+            let (l, r) = (typed(left)?, typed(right)?);
             if let Some(typed) = mysql_date_add(op, (left, &l), (right, &r)) {
                 return Ok(from_sql_type(typed, self.dialect));
             }
         }
-        let Some((rule, operands)) = self.binary_rule(left, op, right, scope)? else {
+        let (rule, operands) = self.binary_lookup(left, op, right, typed)?;
+        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown);
+        if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
+            self.check_operands((left, l), op, (right, r));
+        }
+        let Some(rule) = rule else {
             return Ok(Typed::UNKNOWN);
         };
         let reads = !matches!(
@@ -37,7 +52,7 @@ impl Analyzer<'_> {
         );
         let (l, r) = match operands {
             Some(operands) => operands,
-            None if reads => self.rule_operands(left, op, right, scope)?,
+            None if reads => self.rule_operands(left, op, right, typed)?,
             None => (Typed::UNKNOWN, Typed::UNKNOWN),
         };
         let rank = |t: &Typed| match self.dialect {
@@ -118,9 +133,9 @@ impl Analyzer<'_> {
         left: &Expr,
         op: &BinaryOperator,
         right: &Expr,
-        scope: &Scope,
+        typed: OperandTyping<'_>,
     ) -> Inferred<(Typed, Typed)> {
-        let (l, r) = (self.expr(left, scope)?, self.expr(right, scope)?);
+        let (l, r) = (typed(left)?, typed(right)?);
         if !is_arithmetic(op) {
             return Ok((l, r));
         }
@@ -139,22 +154,43 @@ impl Analyzer<'_> {
         right: &Expr,
         scope: &Scope,
     ) -> Inferred<Option<RuleMatch>> {
+        self.binary_rule_by(left, op, right, &|expr| self.expr(expr, scope))
+    }
+
+    pub(super) fn binary_rule_by(
+        &self,
+        left: &Expr,
+        op: &BinaryOperator,
+        right: &Expr,
+        typed: OperandTyping<'_>,
+    ) -> Inferred<Option<RuleMatch>> {
+        let (rule, operands) = self.binary_lookup(left, op, right, typed)?;
+        Ok(rule.map(|rule| (rule, operands)))
+    }
+
+    fn binary_lookup(
+        &self,
+        left: &Expr,
+        op: &BinaryOperator,
+        right: &Expr,
+        typed: OperandTyping<'_>,
+    ) -> Inferred<Lookup> {
         let rules = binary_rules(op);
         if rules.is_empty() {
-            return Ok(None);
+            return Ok((None, None));
         }
         let reads_left = rules.iter().any(BinaryRule::reads_left);
         let reads_right = rules.iter().any(BinaryRule::reads_right);
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
-            let typed = self.rule_operands(left, op, right, scope)?;
-            let (l, r) = (rule_operand(&typed.0), rule_operand(&typed.1));
+            let operands = self.rule_operands(left, op, right, typed)?;
+            let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
             let found = rules
                 .iter()
                 .find(|rule| rule.applies(self.dialect, self.schema.extensions(), l, r));
-            return Ok(found.map(|rule| (rule, Some(typed.clone()))));
+            return Ok((found, Some(operands)));
         }
         let side = |read: bool, expr: &Expr| -> Inferred<Option<Typed>> {
-            read.then(|| self.expr(expr, scope)).transpose()
+            read.then(|| typed(expr)).transpose()
         };
         let (l, r) = (side(reads_left, left)?, side(reads_right, right)?);
         let (l, r) = (
@@ -164,11 +200,13 @@ impl Analyzer<'_> {
         let found = rules
             .iter()
             .find(|rule| rule.applies(self.dialect, self.schema.extensions(), l, r));
-        Ok(found.map(|rule| (rule, None)))
+        Ok((found, None))
     }
 }
 
+pub(super) type OperandTyping<'t> = &'t dyn Fn(&Expr) -> Inferred<Typed>;
 type RuleMatch = (&'static BinaryRule, Option<(Typed, Typed)>);
+type Lookup = (Option<&'static BinaryRule>, Option<(Typed, Typed)>);
 
 fn rule_operand(typed: &Typed) -> Option<Operand> {
     operand(typed.sql().or_else(|| rule_type(typed)))

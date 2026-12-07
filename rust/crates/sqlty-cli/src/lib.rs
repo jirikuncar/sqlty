@@ -4,22 +4,30 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute), allow(unused_features))]
 
 mod args;
+mod baseline;
 mod breaking;
+mod color;
 mod complete;
+mod full;
 mod host;
 pub mod native;
 mod open;
 mod output;
 pub mod server;
+mod watch;
 
-pub use host::{Host, EXIT_ERROR, EXIT_FOUND};
+pub use host::{Changes, Host, EXIT_ERROR, EXIT_FOUND, EXIT_INTERRUPTED};
+pub use watch::Changes as FileChanges;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::parser::ValueSource;
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use sqlty_project::{FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::project::Read;
@@ -27,10 +35,12 @@ use sqlty_python::report;
 use sqlty_python::rules::{Rule, Severity};
 
 use crate::args::{Change, CheckArgs, Common, OutputFormat};
+use crate::baseline::Baseline;
+use crate::color::Palette;
 use crate::host::{report_unreadable, warn_all, DOCS_URL};
 use crate::open::{open_workspace, pure};
 use crate::output::{
-    github_annotation, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
+    github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
     JsonDiagnostic, Lines,
 };
 
@@ -104,6 +114,7 @@ enum Command {
     /// Explain a lint rule (sqlty rule stale-type), or list all rules
     Rule {
         /// Rule name, for example select-star
+        #[arg(value_parser = args::RuleName, hide_possible_values = true)]
         name: Option<String>,
     },
     /// Print an Agent Skill for coding agents, or install them all
@@ -120,12 +131,45 @@ enum Command {
     },
     /// Run the language server on stdin and stdout, for editors (diagnostics and fixes as
     /// you type)
-    Server,
+    Server {
+        /// The Python environment the sources are read with: an interpreter, a virtual
+        /// environment or a sys.prefix directory, relative to the current directory
+        #[arg(long, value_name = "PATH", visible_alias = "venv")]
+        python: Option<PathBuf>,
+    },
+    /// Print a completion script for SHELL: source it in the shell's startup file
+    #[command(hide = true)]
+    GenerateShellCompletion { shell: CompletionShell },
     /// Print version and exit
-    Version,
+    Version {
+        /// text: sqlty VERSION; json: the version, the commit it is built from and the target
+        #[arg(long, value_enum, default_value_t = VersionFormat::Text)]
+        output_format: VersionFormat,
+    },
 }
 
-fn show_settings(path: &Path, settings: &FileSettings) -> String {
+#[derive(Clone, Copy, ValueEnum)]
+enum CompletionShell {
+    Bash,
+    Elvish,
+    Fish,
+    Nushell,
+    #[value(name = "powershell")]
+    PowerShell,
+    Zsh,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum VersionFormat {
+    Text,
+    Json,
+}
+
+fn show_settings(
+    path: &Path,
+    settings: &FileSettings,
+    (python, chosen_by): (PathBuf, &str),
+) -> String {
     let quote = |text: &str| toml::Value::String(text.to_string()).to_string();
     let list = |items: Vec<String>| format!("[{}]", items.join(", "));
     let table = |pairs: Vec<(&String, &String)>| {
@@ -157,6 +201,14 @@ fn show_settings(path: &Path, settings: &FileSettings) -> String {
         lines.push(format!("base = {}", quote(&base.display().to_string())));
     }
     lines.push(format!("dialect = {}", quote(settings.dialect)));
+    let python = quote(&python.display().to_string());
+    lines.push(format!("python = {python}  # {chosen_by}"));
+    let (major, minor) = settings.version;
+    lines.push(format!(
+        "python-version = {}  # {}",
+        quote(&format!("{major}.{minor}")),
+        settings.version_from
+    ));
     lines.push(format!("schema = {}", settings.schema.is_some()));
     if let Some(style) = &settings.import_style {
         lines.push(format!("import-style = {}", quote(style)));
@@ -172,6 +224,14 @@ fn show_settings(path: &Path, settings: &FileSettings) -> String {
     lines.push(format!("functions = {}", list(functions)));
     let queries = settings.queries.iter().map(|glob| quote(glob)).collect();
     lines.push(format!("queries = {}", list(queries)));
+    let sqruff = sqlty_format::configuration(settings.dialect, settings.base.as_deref());
+    let files = sqruff.files.iter().map(|file| quote(file)).collect();
+    lines.push(format!(
+        "sqruff = {{ files = {}, rules = {}, exclude_rules = {} }}",
+        list(files),
+        quote(&sqruff.rules),
+        quote(&sqruff.exclude_rules)
+    ));
     format!("{}\n", lines.join("\n"))
 }
 
@@ -192,7 +252,7 @@ pub fn reference() -> Vec<Reference> {
     let mut commands = vec![&root];
     commands.extend(
         root.get_subcommands()
-            .filter(|command| command.get_name() != "help"),
+            .filter(|command| command.get_name() != "help" && !command.is_hide_set()),
     );
     commands
         .into_iter()
@@ -220,9 +280,11 @@ pub fn reference() -> Vec<Reference> {
 }
 
 fn invocation(arg: &clap::Arg) -> String {
+    let shown = !arg.is_hide_possible_values_set();
     let possible: Vec<String> = arg
         .get_possible_values()
         .iter()
+        .filter(|_| shown)
         .map(|value| value.get_name().to_string())
         .collect();
     let value = match (possible.is_empty(), arg.get_value_names()) {
@@ -278,18 +340,34 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         }
     };
     #[expect(clippy::expect_used, reason = "the matches are of the same command")]
-    let cli = Cli::from_arg_matches(&matches).expect("parsed by its own command");
+    let mut cli = Cli::from_arg_matches(&matches).expect("parsed by its own command");
+    let output_format = match (&mut cli.command, matches.subcommand()) {
+        (Some(Command::Check { check, .. }), Some((_, matches))) => {
+            Some((&mut check.output_format, matches))
+        }
+        (Some(Command::Breaking(args)), Some((_, matches))) => {
+            Some((&mut args.output_format, matches))
+        }
+        _ => None,
+    };
+    if let Some((format, matches)) = output_format {
+        if let Err(error) = output_format_from_env(host, format, matches) {
+            host.err(&error.render().to_string());
+            return error.exit_code();
+        }
+    }
     let severities = matches
         .subcommand()
         .map(|(_, matches)| severities(matches))
         .unwrap_or_default();
     let result = match cli.command {
-        _ if cli.version => version(host),
+        _ if cli.version => version(host, VersionFormat::Text),
         None => {
             host.out(&format!("{}\n", Cli::command().render_help()));
             Ok(0)
         }
-        Some(Command::Version) => version(host),
+        Some(Command::GenerateShellCompletion { shell }) => Ok(completion(host, shell)),
+        Some(Command::Version { output_format }) => version(host, output_format),
         Some(Command::Rule { name }) => Ok(rule(host, name.as_deref())),
         Some(Command::Skill {
             name,
@@ -321,12 +399,40 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
             json,
         }) => complete::run(host, &location, common, severities, json),
         Some(Command::Breaking(args)) => breaking::run(host, &args),
-        Some(Command::Server) => server::serve(host.python(), host.extra_roots()).map(|()| 0),
+        Some(Command::Server { python }) => python
+            .map_or(Ok(()), |python| host.use_environment(&python, "--python"))
+            .and_then(|()| server::serve(host.python(), host.extra_roots()))
+            .map(|()| 0),
     };
     result.unwrap_or_else(|error| {
         host.err(&format!("sqlty: error: {error}\n"));
         EXIT_ERROR
     })
+}
+
+fn output_format_from_env(
+    host: &dyn Host,
+    format: &mut OutputFormat,
+    matches: &ArgMatches,
+) -> Result<(), clap::Error> {
+    let Some(value) = host
+        .env("SQLTY_OUTPUT_FORMAT")
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
+    };
+    if matches.value_source("output_format") != Some(ValueSource::DefaultValue) {
+        return Ok(());
+    }
+    *format = OutputFormat::from_str(&value, false).map_err(|_| {
+        clap::Error::raw(
+            ErrorKind::InvalidValue,
+            format!(
+                "invalid value '{value}' for SQLTY_OUTPUT_FORMAT; expected one of: concise, full, json, github, sarif, gitlab\n"
+            ),
+        )
+    })?;
+    Ok(())
 }
 
 fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
@@ -347,9 +453,41 @@ fn severities(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-fn version(host: &mut dyn Host) -> Result<i32, String> {
+fn completion(host: &mut dyn Host, shell: CompletionShell) -> i32 {
+    use clap_complete::{Generator, Shell};
+    let generator: &dyn Generator = match shell {
+        CompletionShell::Bash => &Shell::Bash,
+        CompletionShell::Elvish => &Shell::Elvish,
+        CompletionShell::Fish => &Shell::Fish,
+        CompletionShell::Nushell => &clap_complete_nushell::Nushell,
+        CompletionShell::PowerShell => &Shell::PowerShell,
+        CompletionShell::Zsh => &Shell::Zsh,
+    };
+    let mut command = Cli::command().bin_name("sqlty");
+    command.build();
+    let mut script = Vec::new();
+    generator.generate(&command, &mut script);
+    host.out(&String::from_utf8_lossy(&script));
+    0
+}
+
+fn version(host: &mut dyn Host, format: VersionFormat) -> Result<i32, String> {
     let version = host.version();
-    host.out(&format!("sqlty {version}\n"));
+    match format {
+        VersionFormat::Text => host.out(&format!("sqlty {version}\n")),
+        VersionFormat::Json => host.out(&pretty(&serde_json::json!({
+            "version": version,
+            "commit_info": {
+                "commit_hash": option_env!("SQLTY_COMMIT_HASH"),
+                "commit_date": option_env!("SQLTY_COMMIT_DATE"),
+            },
+            "target": {
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "distribution": host.distribution(),
+            },
+        }))),
+    }
     Ok(0)
 }
 
@@ -540,6 +678,7 @@ fn transform(
             }
         }
     }
+    warn_all(host, &workspace);
     let unreadable = !workspace.unreadable().is_empty();
     if change.check || change.diff {
         if changed > 0 {
@@ -610,6 +749,71 @@ fn push_reports(reports: &mut Vec<Report>, path: &Path, found: Vec<Diagnostic>, 
     );
 }
 
+fn add_ignores(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    severities: Vec<(String, String)>,
+) -> Result<(), String> {
+    let mut workspace = open_workspace(host, common, severities, None, true)?;
+    let files = workspace.files().to_vec();
+    let query_files = workspace.query_files()?;
+    let mut reports = module_reports(&mut workspace, &files)?;
+    query_file_reports(host, &mut workspace, &query_files, &mut reports, false)?;
+    for (path, found, text) in workspace.schema_diagnostics()? {
+        push_reports(&mut reports, &path, found, &text);
+    }
+    let mut by_file: BTreeMap<&Path, (&str, BTreeMap<usize, BTreeSet<&str>>)> = BTreeMap::new();
+    for (path, diag, text) in &reports {
+        if matches!(diag.rule, Rule::InternalError | Rule::UnusedIgnore) {
+            continue;
+        }
+        let (_, lines) = by_file.entry(path).or_insert((text, BTreeMap::new()));
+        lines.entry(diag.line).or_default().insert(diag.rule.name());
+    }
+    let (mut added, mut changed) = (0, 0);
+    for (path, (text, lines)) in by_file {
+        let sql = path.extension().is_some_and(|extension| extension == "sql");
+        let text = text.replace("\r\n", "\n");
+        let (written, skipped) = sqlty_python::suppress::add_ignores(&text, &lines, sql);
+        for line in &skipped {
+            host.warn(&format!(
+                "{}:{line}: no ignore comment fits here (the line ends inside a string or \
+                 continues); not suppressed",
+                path.display()
+            ));
+        }
+        if written != text {
+            write_source(host, path, &written)?;
+            added += lines.len() - skipped.len();
+            changed += 1;
+        }
+    }
+    let summary = format!("Added {added} ignore comment(s) in {changed} file(s)\n");
+    match (common.quiet, args.output_format.for_reader()) {
+        (true, _) => {}
+        (false, true) => host.out(&summary),
+        (false, false) => host.err(&summary),
+    }
+    Ok(())
+}
+
+fn baseline(workspace: &Workspace, args: &CheckArgs) -> Result<Option<Baseline>, String> {
+    let path = match &args.baseline {
+        Some(path) => Some(path.clone()),
+        None => workspace.configured_path("baseline")?,
+    };
+    match (path, args.update_baseline) {
+        (Some(path), update) => Ok(Some(Baseline { path, update })),
+        (None, true) => Err(
+            "--update-baseline needs a baseline file: pass --baseline PATH or \
+                             set baseline in [tool.sqlty]"
+                .to_string(),
+        ),
+        (None, false) => Ok(None),
+    }
+}
+
 fn reject_conflicting_exit_flags(args: &CheckArgs) -> Result<(), String> {
     if args.error_on_warning && (args.exit_zero || args.exit_zero_on_warning) {
         let other = if args.exit_zero {
@@ -637,7 +841,7 @@ fn show_files_or_settings(
         }
     } else if let Some(path) = shown.first() {
         let settings = workspace.settings(path)?;
-        host.out(&show_settings(path, &settings));
+        host.out(&show_settings(path, &settings, host.environment()));
         warn_all(host, workspace);
     }
     Ok(())
@@ -714,37 +918,53 @@ fn print_reports(
     host: &mut dyn Host,
     workspace: &mut Workspace,
     args: &CheckArgs,
-    quiet: bool,
-    reports: &[Report],
+    (quiet, palette): (bool, Palette),
+    (reports, baselined): (&[Report], Option<&[bool]>),
 ) -> Result<(usize, usize, Vec<JsonDiagnostic>), String> {
     let (mut errors, mut warnings) = (0, 0);
     let mut shown = Vec::new();
     let mut lines = std::collections::HashMap::new();
-    for (path, diag, text) in reports {
-        errors += usize::from(diag.severity == Severity::Error);
-        warnings += usize::from(diag.severity == Severity::Warn);
+    for (at, (path, diag, text)) in reports.iter().enumerate() {
+        let known = baselined.map(|baselined| baselined[at]);
+        let keep = matches!(args.output_format, OutputFormat::Json | OutputFormat::Sarif);
+        if known == Some(true) && !keep {
+            continue;
+        }
+        if known != Some(true) {
+            errors += usize::from(diag.severity == Severity::Error);
+            warnings += usize::from(diag.severity == Severity::Warn);
+        }
         match args.output_format {
-            OutputFormat::Json | OutputFormat::Sarif => {
+            OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
                 let lines = lines
                     .entry(text.as_ptr())
                     .or_insert_with(|| Lines::new(text));
-                shown.push(json_diagnostic(path, diag, lines));
+                let mut row = json_diagnostic(path, diag, lines);
+                row.baselined = known;
+                shown.push(row);
             }
             OutputFormat::Github => host.out(&format!("{}\n", github_annotation(path, diag))),
-            OutputFormat::Text if !quiet => {
+            format if format.for_reader() && !quiet => {
                 let (rule, message) = (diag.rule.name(), &diag.message);
-                host.out(&format!(
-                    "{}:{}: [{rule}] {message}\n",
-                    path.display(),
-                    diag.line
-                ));
-                for related in &diag.related {
-                    host.out(&format!(
-                        "  {}:{}: note: {}\n",
-                        path.display(),
-                        related.line,
-                        related.message
-                    ));
+                let header = format!(
+                    "{} {} {message}",
+                    palette.location(path, diag.line),
+                    palette.rule(rule, diag.severity)
+                );
+                if format == OutputFormat::Full {
+                    let lines = lines
+                        .entry(text.as_ptr())
+                        .or_insert_with(|| Lines::new(text));
+                    host.out(&full::full(&header, path, diag, lines, palette));
+                } else {
+                    host.out(&format!("{header}\n"));
+                    for related in &diag.related {
+                        host.out(&format!(
+                            "  {} note: {}\n",
+                            palette.location(path, related.line),
+                            related.message
+                        ));
+                    }
                 }
                 if args.explain && EXPLAINED_RULES.contains(&rule) {
                     for line in workspace.explain(path, diag.line)? {
@@ -752,15 +972,21 @@ fn print_reports(
                     }
                 }
             }
-            OutputFormat::Text => {}
+            _ => {}
         }
     }
     Ok((errors, warnings, shown))
 }
 
-fn print_summary(host: &mut dyn Host, fixed_files: usize, errors: usize, warnings: usize) {
+fn print_summary(
+    host: &mut dyn Host,
+    palette: Palette,
+    fixed_files: usize,
+    (errors, warnings): (usize, usize),
+) {
     if fixed_files > 0 {
-        host.out(&format!("Fixed {fixed_files} file(s)\n"));
+        let fixed = format!("Fixed {fixed_files} file(s)");
+        host.out(&format!("{}\n", palette.summary(&fixed, None)));
     }
     if errors > 0 || warnings > 0 {
         let mut parts = Vec::new();
@@ -770,7 +996,17 @@ fn print_summary(host: &mut dyn Host, fixed_files: usize, errors: usize, warning
         if warnings > 0 {
             parts.push(format!("{warnings} warning(s)"));
         }
-        host.out(&format!("Found {}\n", parts.join(", ")));
+        let found = format!("Found {}", parts.join(", "));
+        host.out(&format!(
+            "{}\n",
+            palette.summary(
+                &found,
+                Some(match errors > 0 {
+                    true => Severity::Error,
+                    false => Severity::Warn,
+                })
+            )
+        ));
     }
 }
 
@@ -781,13 +1017,90 @@ fn check(
     severities: Vec<(String, String)>,
 ) -> Result<i32, String> {
     reject_conflicting_exit_flags(args)?;
+    if args.add_ignore {
+        add_ignores(host, common, args, severities.clone())?;
+    }
     let mut workspace = open_workspace(host, common, severities, None, true)?;
-    report_unreadable(host, &workspace);
+    if !args.watch {
+        return check_workspace(host, common, args, workspace);
+    }
+    let roots = workspace.watched();
+    let mut changes = host.watch(&roots)?;
+    check_workspace_kept(host, common, args, &mut workspace)?;
+    host.flush();
+    for changed in &mut changes {
+        let read = |workspace: &mut Workspace| -> Result<bool, String> {
+            if let Some(changed) = workspace.reread(&changed) {
+                return Ok(changed);
+            }
+            let schemas = workspace.read_files();
+            let baseline = baseline(workspace, args)?.map(|known| known.path);
+            Ok(workspace.changed()?
+                || changed.iter().any(|path| {
+                    schemas.contains(path)
+                        || baseline.as_ref().is_some_and(|known| path.ends_with(known))
+                        || configures(path)
+                        || (is_sql(path) && !workspace.excluded(path))
+                }))
+        };
+        let checked = read(&mut workspace).and_then(|changed| {
+            if changed {
+                if args.output_format.for_reader() && host.is_terminal() {
+                    host.out("\x1b[2J\x1b[H");
+                }
+                check_workspace_kept(host, common, args, &mut workspace)?;
+            }
+            Ok(())
+        });
+        if let Err(why) = checked {
+            host.err(&format!("sqlty: error: {why}\n"));
+        }
+        host.flush();
+    }
+    Ok(EXIT_INTERRUPTED)
+}
+
+fn configures(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    sqlty_config::CONFIG_FILES.contains(&name) || matches!(name, ".gitignore" | ".ignore")
+}
+
+fn is_sql(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "sql")
+}
+
+fn check_workspace(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    mut workspace: Workspace,
+) -> Result<i32, String> {
+    let code = check_workspace_kept(host, common, args, &mut workspace)?;
+    if host.exits() {
+        #[expect(
+            clippy::mem_forget,
+            reason = "the process exits next, and freeing a large workspace delays it"
+        )]
+        std::mem::forget(workspace);
+    }
+    Ok(code)
+}
+
+fn check_workspace_kept(
+    host: &mut dyn Host,
+    common: &Common,
+    args: &CheckArgs,
+    workspace: &mut Workspace,
+) -> Result<i32, String> {
+    report_unreadable(host, workspace);
     let query_files = workspace.query_files()?;
-    warn_all(host, &workspace);
+    warn_all(host, workspace);
     let files = workspace.files().to_vec();
     if args.show_files || args.show_settings {
-        show_files_or_settings(host, &mut workspace, &files, &query_files, args)?;
+        show_files_or_settings(host, workspace, &files, &query_files, args)?;
         return Ok(0);
     }
     let mut unreadable = !workspace.unreadable().is_empty();
@@ -798,7 +1111,7 @@ fn check(
         }
         return Ok(0);
     }
-    let text_output = args.output_format == OutputFormat::Text;
+    let text_output = args.output_format.for_reader();
     let fixed_files = match args.fix {
         true => {
             let stream: fn(&mut dyn Host, &str) = match text_output {
@@ -807,45 +1120,61 @@ fn check(
             };
             fix_files(
                 host,
-                &mut workspace,
+                workspace,
                 &files,
                 (common.verbose > 0).then_some(stream),
             )?
         }
         false => 0,
     };
-    let mut reports = module_reports(&mut workspace, &files)?;
+    let palette = Palette::new(host, args.color, args.output_format);
+    let mut reports = module_reports(workspace, &files)?;
     let show_types = common.verbose > 0 && text_output && !common.quiet;
     let (types, unreadable_queries) =
-        query_file_reports(host, &mut workspace, &query_files, &mut reports, show_types)?;
+        query_file_reports(host, workspace, &query_files, &mut reports, show_types)?;
     unreadable |= unreadable_queries;
     for (path, found, text) in schema_files {
         push_reports(&mut reports, &path, found, &text);
     }
-    warn_all(host, &workspace);
-    let (errors, warnings, shown) =
-        print_reports(host, &mut workspace, args, common.quiet, &reports)?;
+    warn_all(host, workspace);
+    let baselined = match baseline(workspace, args)? {
+        Some(baseline) => {
+            let baselined = baseline.apply(host, &reports)?;
+            if baseline.update && !common.quiet {
+                let written = baselined.iter().filter(|known| **known).count();
+                let shown = baseline.shown(host);
+                let summary = format!("Wrote {written} diagnostic(s) to {shown}\n");
+                match text_output {
+                    true => host.out(&summary),
+                    false => host.err(&summary),
+                }
+            }
+            Some(baselined)
+        }
+        None => None,
+    };
+    let (errors, warnings, shown) = print_reports(
+        host,
+        workspace,
+        args,
+        (common.quiet, palette),
+        (&reports, baselined.as_deref()),
+    )?;
     for line in types {
         host.out(&format!("{line}\n"));
     }
     match args.output_format {
         OutputFormat::Json => host.out(&pretty(&shown)),
         OutputFormat::Sarif => host.out(&pretty(&sarif_log(&host.version(), &shown))),
-        OutputFormat::Text | OutputFormat::Github => {}
+        OutputFormat::Gitlab => host.out(&pretty(&gitlab_report(host, &shown))),
+        _ => {}
     }
     let text = text_output && !common.quiet;
     if text {
-        print_summary(host, fixed_files, errors, warnings);
+        print_summary(host, palette, fixed_files, (errors, warnings));
     }
     if args.statistics && text {
         host.out(&format!("{}\n", statistics(&workspace.statistics_all()?)));
-    }
-    if host.exits() {
-        #[expect(
-            clippy::mem_forget,
-            reason = "the process exits next, and freeing a large workspace delays it"
-        )]
-        std::mem::forget(workspace);
     }
     Ok(
         if !args.exit_zero && (errors > 0 || (args.error_on_warning && warnings > 0)) {

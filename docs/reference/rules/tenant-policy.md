@@ -4,7 +4,7 @@ group: "names"
 severity: "warn"
 fixable: false
 summary: "Row-level security does not scope a tenant table for every role and command"
-origin: "Migration"
+origin: "Schema"
 ---
 
 # tenant-policy

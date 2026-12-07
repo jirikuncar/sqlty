@@ -5,25 +5,26 @@ use std::sync::Arc;
 
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{visit_expressions, Expr, Statement, Value};
-use sqlparser::parser::Parser;
+use sqlparser::ast::{visit_expressions, Expr, SetExpr, Statement, Value};
 use sqlparser::tokenizer::{Location, Span};
 
 use crate::diagnostics::Rule;
 use crate::diagnostics::{Diagnostics, NameDiagnostic};
-use crate::highlight::{Highlight, Offsets};
+use crate::highlight::Highlight;
 use crate::placeholders::{self, Rewritten, Styles};
 
+use super::context::{Analyzer, Memo, Numbers, Resolved};
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_in, styles, Numbers, Param, Read};
+use super::params::{conflicts, params_in, skipped, styles, Param, Read};
 use super::preprocess::{
-    parse_input_renumbered, parse_placeholders, parse_query, too_deep, Renumbered, MAX_DEPTH,
+    parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
+    TooDeep, MAX_DEPTH,
 };
-use super::query::{Analyzer, Memo, Resolved};
 use super::star_expand::statement_stars;
+use super::text_names::Offsets;
 use super::views::{empty, view_columns};
 use super::{Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nullability};
@@ -276,20 +277,23 @@ impl Parsed {
         if self.stmts.is_some() {
             return None;
         }
-        Some(
-            match Parser::parse_sql(self.dialect.parser_dialect().as_ref(), &self.input.source) {
-                Ok(stmts) if too_deep(&stmts) => {
+        Some(match parse_sql(self.dialect, &self.input.source) {
+            Ok(stmts) => match too_deep(stmts) {
+                Some(TooDeep::Expressions) => {
                     format!("expressions nest more than {MAX_DEPTH} levels deep")
                 }
-                Ok(_) => "unsupported in this dialect".to_string(),
-                Err(err) => {
-                    let text = err.to_string();
-                    text.strip_prefix("sql parser error: ")
-                        .unwrap_or(&text)
-                        .to_string()
+                Some(TooDeep::SetOperations) => {
+                    format!("a chain of more than {MAX_DEPTH} set operations")
                 }
+                None => "unsupported in this dialect".to_string(),
             },
-        )
+            Err(err) => {
+                let text = err.to_string();
+                text.strip_prefix("sql parser error: ")
+                    .unwrap_or(&text)
+                    .to_string()
+            }
+        })
     }
 
     /// [`returns_rows`] of the query.
@@ -306,6 +310,41 @@ impl Parsed {
             None => true,
             Some(stmts) => stmts.first().is_some_and(statement_returns_rows),
         }
+    }
+
+    /// Whether the query is a write without `RETURNING` or a schema change, which the
+    /// database runs without a result set: no driver can fetch rows from it. Not the
+    /// negation of [`Parsed::returns_rows`]: both are false for `SHOW`, `BEGIN` and SQL
+    /// that does not parse.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::parse;
+    ///
+    /// assert!(parse("DELETE FROM t", "postgres").returns_no_rows());
+    /// assert!(!parse("DELETE FROM t RETURNING id", "postgres").returns_no_rows());
+    /// assert!(!parse("SHOW search_path", "postgres").returns_no_rows());
+    /// ```
+    pub fn returns_no_rows(&self) -> bool {
+        use Statement::*;
+        self.first().is_some_and(|stmt| match stmt {
+            Insert(_) | Update(_) | Delete(_) | Merge(_) => !statement_returns_rows(stmt),
+            Query(query) => {
+                matches!(
+                    query.body.as_ref(),
+                    SetExpr::Insert(_)
+                        | SetExpr::Update(_)
+                        | SetExpr::Delete(_)
+                        | SetExpr::Merge(_)
+                ) && !statement_returns_rows(stmt)
+            }
+            CreateTable(_)
+            | CreateIndex(_)
+            | CreateView(_)
+            | AlterTable(_)
+            | Drop { .. }
+            | Truncate(_) => true,
+            _ => false,
+        })
     }
 
     /// [`analyze_select`] of the query, against `schema` as [`route`](super::route) chose it.
@@ -387,6 +426,24 @@ impl Parsed {
         (found.len() == sorted.len()).then(|| self.input.originals(&found))
     }
 
+    /// How many rows the query returns, against `schema` as [`route`](super::route) chose it.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::{parse, Rows};
+    ///
+    /// assert_eq!(parse("SELECT count(*) FROM t", "postgres").rows(None), Rows::One);
+    /// assert_eq!(parse("SELECT 1 LIMIT 1", "postgres").rows(None), Rows::AtMostOne);
+    /// assert_eq!(parse("SELECT a FROM t", "postgres").rows(None), Rows::Unknown);
+    /// ```
+    pub fn rows(&self, schema: Option<&SchemaData>) -> super::Rows {
+        let Some(stmt) = self.first() else {
+            return super::Rows::Unknown;
+        };
+        let analyzer = Analyzer::new(schema.unwrap_or_else(|| empty(self.dialect)), self.dialect);
+        let Ok(rows) = analyzer.statement_rows(stmt);
+        rows
+    }
+
     /// [`analyze_with_diagnostics`] of the query.
     pub fn analyze_with_diagnostics(
         &self,
@@ -449,6 +506,24 @@ impl Parsed {
                 });
             }
         }
+        if self.dialect == SqlDialect::Postgres {
+            for (rule, message, span) in super::security::findings(stmt, self.input.text()) {
+                let _at = analyzer.diag.at(span);
+                analyzer.diag.warn(NameDiagnostic {
+                    rule,
+                    message,
+                    span: None,
+                    replacement: None,
+                    table: None,
+                    column: None,
+                    shadowed_by: None,
+                    related: Vec::new(),
+                });
+            }
+        }
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
+            analyzer.diag.record(Rule::RejectedQuery, message);
+        }
         let mut found = analyzer.diag.located();
         let spans: Vec<Span> = found
             .iter()
@@ -473,7 +548,7 @@ impl Parsed {
     ///
     /// let sql = "SELECT 1 WHERE 1 = $1 OR now() = $1";
     /// let found = parse(sql, "postgres").param_conflicts(sql, None);
-    /// assert_eq!(found[0].message, "parameter 1 types INT and TIMESTAMPTZ cannot be matched");
+    /// assert_eq!(found[0].message, "PostgreSQL cannot match parameter 1 types INT and TIMESTAMPTZ");
     /// ```
     pub fn param_conflicts(&self, sql: &str, schema: Option<&SchemaData>) -> Vec<NameDiagnostic> {
         if !self.repeats_param(sql) {
@@ -626,14 +701,14 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
-fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
+pub(super) fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
     text.as_bytes()
         .windows(word.len())
         .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
 }
 
 /// The parameters of the first statement of `sql`, in order, with their inferred types.
-/// `None` when the query does not parse.
+/// `None` when the query does not parse, or skips a `$n` number PostgreSQL and DuckDB reject.
 ///
 /// Placeholders are read in every spelling `dialect` allows: `%s` and `%(name)s` always,
 /// `$1` always, `?` outside PostgreSQL (where it is only a placeholder when the query does
@@ -657,6 +732,7 @@ pub(super) fn params_of(
 ) -> Option<Vec<Param>> {
     let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
+    let numbered = rewritten.text == sql;
     let read = |rewritten: Rewritten| {
         #[cfg(test)]
         PARSED.with(|count| count.set(count.get() + 1));
@@ -707,6 +783,9 @@ pub(super) fn params_of(
             )
         }
     };
+    if numbered && skipped(stmt, placeholders, dialect).is_some() {
+        return None;
+    }
     Some(params_in(
         Read {
             stmt,

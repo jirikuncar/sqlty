@@ -44,6 +44,7 @@ mod config;
 
 use sqlty_python::checker;
 use sqlty_python::fixer;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::locate;
 use sqlty_python::params;
 use sqlty_python::queries;
@@ -467,7 +468,8 @@ fn analyze_columns(
 /// 1-based; `name` is set for named placeholders. `nullable` is False when the parameter is
 /// stored in a `NOT NULL` column, True for a nullable one, None when not known. `cast` is
 /// True when the type is that of an explicit cast, which accepts any value. Types are
-/// None when the context does not say. Returns None when the query doesn't parse.
+/// None when the context does not say. Returns None when the query doesn't parse, or skips
+/// a `$n` that PostgreSQL and DuckDB reject.
 #[pyfunction]
 #[pyo3(signature = (sql, *, dialect = DialectArg::POSTGRES, schema_sql = None))]
 fn analyze_params(
@@ -643,29 +645,37 @@ fn add_param_types(
     })
 }
 
-/// `source` with the `typing.Any` row items of JSON columns of known shape typed, a
-/// `TypedDict` per object below a `# sqlty: generated` line after the imports.
+/// `source` with the `typing.Any` row items of JSON columns typed as `json_types` says: a
+/// `TypedDict` per object of known shape below a `# sqlty: generated` line after the
+/// imports, and with `"sqlty.JSON"`, `sqlty.JSON` for JSON of unknown shape.
 ///
 /// Raises:
-///     ValueError: unsupported import_style
+///     ValueError: unsupported import_style or json_types
 #[pyfunction]
-#[pyo3(signature = (source, *, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
+#[pyo3(signature = (source, *, json_types, version, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None))]
 fn add_json_types(
     py: Python<'_>,
     source: &str,
+    json_types: &str,
     version: (u8, u8),
     dialect: DialectArg,
     schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
-) -> Result<String, Error> {
+) -> PyResult<String> {
+    let json_types = JsonTypes::parse(json_types).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "json_types must be one of: {}",
+            JsonTypes::NAMES.join(", ")
+        ))
+    })?;
     let dialect = dialect.0;
-    detach(py, || {
+    Ok(detach(py, || {
         let schema = schema(schema_sql, dialect);
         let options = Options::new(dialect, schema.as_deref(), import_style, false)?;
-        Ok(sqlty_python::json_types::add_json_types(
-            source, &options, version,
+        Ok::<_, Error>(sqlty_python::json_types::add_json_types(
+            source, &options, json_types, version,
         ))
-    })
+    })?)
 }
 
 /// `rewritten`, the `rewrite` or `check --fix` of `source`, with the queries it wrapped
@@ -731,7 +741,7 @@ fn format_source(
 ) -> Result<String, Error> {
     detach(py, || {
         let style = ImportStyle::parse(import_style)?;
-        Ok(sqlty_format::format_source(source, dialect.0, &style))
+        Ok(sqlty_format::format_source(source, dialect.0, &style, None))
     })
 }
 
@@ -1100,7 +1110,7 @@ fn check_source(
 /// Check the named queries of a `.sql` file: `unparsed-query` and the name rules of each
 /// statement, without those a `-- sqlty: ignore` comment on their line, or alone on its line
 /// above their statement, drops, with its `unused-ignore`. `query_format` is a `query-format`
-/// value (`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"`); `name` is the file name
+/// value (`"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"`); `name` is the file name
 /// without its extension, the name of a query of a file without headers.
 ///
 /// Example:
@@ -1607,6 +1617,7 @@ impl ModuleChecker<'_> {
             has_schema: self.has_schema,
             helpers,
             variants: self.config.variants,
+            project: None,
         };
         let mut found = sqlty_format::pipeline::check_module(source, parsed.as_ref(), &pipeline);
         if suppress {

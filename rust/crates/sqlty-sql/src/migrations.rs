@@ -17,6 +17,9 @@
 //! INDEX` locks the table SHARE, `REINDEX` locks it SHARE and the index ACCESS EXCLUSIVE, and the
 //! others lock the table ACCESS EXCLUSIVE. All of them block writes.
 
+mod security;
+mod style;
+
 use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -231,11 +234,14 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
+                found.extend(style::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
+                found.extend(security::judge(parsed.as_ref(), &tokens, &span));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,
                         message,
                         span: span.clone(),
+                        fix: Vec::new(),
                     });
                 };
                 if let Some(message) = parsed.as_ref().and_then(|parsed| self.unwritten(parsed)) {
@@ -368,6 +374,7 @@ impl Model {
                             "`{table}` is left without a replica identity: if it is published for logical replication, every `UPDATE` and `DELETE` of it fails until it has one; set `REPLICA IDENTITY USING INDEX` on a unique index first, or add the new primary key in the same transaction"
                         ),
                         span: span.clone(),
+                        fix: Vec::new(),
                     };
                     if session.transaction {
                         session.dropped_keys.push((table, finding));
@@ -452,6 +459,7 @@ impl Model {
                         "drops the foreign key of `{owner}` ({columns}) to `{referenced}` with `{actions}`: changing a row of `{referenced}` no longer changes its rows of `{owner}`; add a key with the same action first, or do it in the application"
                     ),
                     span,
+                    fix: Vec::new(),
                 }),
         );
         found.extend(session.dropped_keys.into_iter().map(|(_, finding)| finding));
@@ -1658,17 +1666,32 @@ impl Model {
             }
             AlterTableOperation::AlterColumn {
                 column_name,
-                op: AlterColumnOperation::SetDataType { data_type, .. },
+                op:
+                    AlterColumnOperation::SetDataType {
+                        data_type, using, ..
+                    },
             } => {
+                let column = name(column_name);
                 let old = self
                     .types
                     .get(table)
-                    .and_then(|columns| columns.get(&name(column_name)));
-                if !old.is_some_and(|old| keeps_storage(old, data_type)) {
+                    .and_then(|columns| columns.get(&column));
+                let typed = old.is_some_and(|old| keeps_storage(old, data_type));
+                let kept = old.is_some_and(|old| {
+                    using.as_ref().map_or(typed, |using| {
+                        keeps_value(using, &column, old)
+                            .is_some_and(|ty| keeps_storage(ty, data_type))
+                    })
+                });
+                if !kept {
+                    let change = match using {
+                        Some(using) if typed => format!("`USING {using}` on `{column_name}`"),
+                        _ => format!("changing `{column_name}` to {data_type}"),
+                    };
                     report(
                         Rule::TableRewrite,
                         format!(
-                            "changing `{column_name}` to {data_type} rewrites `{written}` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
+                            "{change} rewrites `{written}` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
                         ),
                     );
                 }
@@ -1965,7 +1988,25 @@ fn keeps_storage(old: &DataType, new: &DataType) -> bool {
             widens(old, new, |(p, s), (q, t)| s == t && q >= p)
         }
         (Some(Storage::Cidr), Some(Storage::Inet)) => true,
+        (Some(Storage::Integer(old)), Some(Storage::Integer(new))) => old == new,
         _ => false,
+    }
+}
+
+fn keeps_value<'a>(expr: &'a Expr, column: &str, old: &'a DataType) -> Option<&'a DataType> {
+    match expr {
+        Expr::Nested(inner) => keeps_value(inner, column, old),
+        Expr::Identifier(ident) => (name(ident) == column).then_some(old),
+        Expr::CompoundIdentifier(idents) => idents
+            .last()
+            .filter(|ident| name(ident) == column)
+            .map(|_| old),
+        Expr::Cast {
+            expr, data_type, ..
+        } => keeps_value(expr, column, old)
+            .filter(|ty| keeps_storage(ty, data_type))
+            .map(|_| data_type),
+        _ => None,
     }
 }
 
@@ -1979,6 +2020,7 @@ enum Storage {
     Numeric(Option<(u64, u64)>),
     Cidr,
     Inet,
+    Integer(u8),
 }
 
 impl Storage {
@@ -1993,6 +2035,9 @@ impl Storage {
                 })
             }
             DataType::VarBit(length) | DataType::BitVarying(length) => Storage::Varbit(*length),
+            DataType::SmallInt(_) | DataType::Int2(_) => Storage::Integer(2),
+            DataType::Int(_) | DataType::Integer(_) | DataType::Int4(_) => Storage::Integer(4),
+            DataType::BigInt(_) | DataType::Int8(_) => Storage::Integer(8),
             DataType::Numeric(info) | DataType::Decimal(info) => Storage::Numeric(match *info {
                 ExactNumberInfo::None => None,
                 ExactNumberInfo::Precision(p) => Some((p, 0)),

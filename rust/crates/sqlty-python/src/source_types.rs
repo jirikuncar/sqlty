@@ -1,8 +1,8 @@
 //! [`SourceTypes`] answers [`crate::arg_types::ArgTypes`] from a module's [`Scan`] and the
 //! names [`ModuleTypes`] resolves.
 
+use foldhash::{HashMap, HashSet};
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ruff_python_ast::{self as ast, Expr};
@@ -35,6 +35,7 @@ pub struct SourceTypes<'a, 's> {
     names: OnceCell<Option<ModuleTypes<&'s Source>>>,
     classes: RefCell<HashMap<String, Option<String>>>,
     constants: RefCell<HashMap<String, Option<String>>>,
+    enums: OnceCell<HashMap<&'s str, crate::types::symbols::StrEnum<'s>>>,
     bound: RefCell<HashMap<Scope, HashMap<&'a str, usize>>>,
 }
 
@@ -56,6 +57,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
             names: OnceCell::new(),
             classes: RefCell::default(),
             constants: RefCell::default(),
+            enums: OnceCell::new(),
             bound: RefCell::default(),
         }
     }
@@ -183,23 +185,83 @@ impl<'a, 's> SourceTypes<'a, 's> {
         self.classes.borrow_mut().insert(name, found.clone());
         found
     }
+
+    fn str_enum(
+        &self,
+        class: &str,
+        stack: &[Scope],
+    ) -> Option<&crate::types::symbols::StrEnum<'s>> {
+        let source = self.source?;
+        if self.binds(stack, class)
+            || source.rebound(class)
+            || stack
+                .iter()
+                .any(|&scope| self.scan.generics.contains(&(scope, class)))
+        {
+            return None;
+        }
+        let enums = self.enums.get_or_init(|| {
+            source
+                .body()
+                .iter()
+                .filter_map(|stmt| match stmt {
+                    ast::Stmt::ClassDef(node) => Some((
+                        node.name.as_str(),
+                        crate::types::symbols::str_enum_members(node, self.imported)?,
+                    )),
+                    _ => None,
+                })
+                .collect()
+        });
+        enums.get(class)
+    }
+
+    fn enum_texts(&self, expr: &Expr, stack: &[Scope]) -> Option<Vec<String>> {
+        match expr {
+            Expr::Name(name) => {
+                let (scopes, kind, _) = self.variable(stack, name.id.as_str())?;
+                let members = self.str_enum(&kind?, scopes)?;
+                Some(members.iter().map(|(_, value)| value.clone()).collect())
+            }
+            Expr::Attribute(attr) => {
+                let Expr::Name(class) = attr.value.as_ref() else {
+                    return None;
+                };
+                let members = self.str_enum(class.id.as_str(), stack)?;
+                let (_, value) = members
+                    .iter()
+                    .find(|(member, _)| *member == attr.attr.as_str())?;
+                Some(vec![value.clone()])
+            }
+            _ => None,
+        }
+    }
 }
 
 impl ArgTypes for SourceTypes<'_, '_> {
-    fn arg_text(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
+    fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String> {
+        if let Some(texts) = self.enum_texts(expr, stack) {
+            return texts;
+        }
         let name = match expr {
-            Expr::StringLiteral(text) => return Some(text.value.to_str().to_string()),
+            Expr::StringLiteral(text) => return vec![text.value.to_str().to_string()],
             Expr::Name(name) => name.id.as_str(),
-            _ => return None,
+            _ => return Vec::new(),
         };
-        let (scopes, _, _) = self.variable(stack, name)?;
+        let Some((scopes, _, _)) = self.variable(stack, name) else {
+            return Vec::new();
+        };
         let scope = scopes.last().copied().unwrap_or(0);
-        let text = self.scan.texts.get(&(scope, name))?;
-        self.bound_once(scope, name)
-            .then(|| text.value.to_str().to_string())
+        match self.scan.texts.get(&(scope, name)) {
+            Some(text) if self.bound_once(scope, name) => vec![text.value.to_str().to_string()],
+            _ => Vec::new(),
+        }
     }
 
     fn arg_type(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
+        if self.enum_texts(expr, stack).is_some() {
+            return Some("str".to_string());
+        }
         let name = match expr {
             Expr::NoneLiteral(_) => "None",
             Expr::List(ast::ExprList { elts: items, .. })

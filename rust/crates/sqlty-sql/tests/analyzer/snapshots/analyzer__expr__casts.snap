@@ -36,7 +36,7 @@ c: int | INT | Unknown
 [unknown-column] column `i` does not exist: the query has no FROM
 
 SELECT i::pair AS a
-a: ? | PAIR | Unknown
+a: tuple[int | None, str | None] | PAIR | Unknown
 [unknown-column] column `i` does not exist: the query has no FROM
 
 SELECT i::no_such_type AS a

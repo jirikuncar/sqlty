@@ -5,13 +5,16 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use sqlty_project::{FileSettings, Function, Workspace};
 use sqlty_python::index::HelperIndex;
+use sqlty_python::json_types::JsonTypes;
 use sqlty_python::queries::Format;
 use sqlty_python::row_types::RowStyle;
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Schema};
 
-use super::{configured, index_of, Against, File, Queries, Revision, Schemas};
+use super::revision::{
+    configured, index_of, parents, Against, File, Queries, Revision, Schemas, Types,
+};
 
 const FORMAT: u64 = 1;
 
@@ -19,7 +22,7 @@ const FORMAT: u64 = 1;
 pub struct Snapshot {
     /// How findings name it.
     pub label: String,
-    schemas: Vec<(Arc<str>, &'static str, super::Types)>,
+    schemas: Vec<(Arc<str>, &'static str, Types)>,
     directories: HashMap<String, Option<usize>>,
     databases: Option<HashMap<String, HashMap<String, usize>>>,
     files: Vec<File>,
@@ -81,7 +84,7 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
     }
     let mut directories: BTreeSet<PathBuf> = BTreeSet::from([PathBuf::from(".")]);
     for file in &files {
-        directories.extend(super::parents(&file.relative).map(Path::to_path_buf));
+        directories.extend(parents(&file.relative).map(Path::to_path_buf));
     }
     let mut by_directory = Map::new();
     let mut databases = Map::new();
@@ -152,6 +155,7 @@ pub(crate) fn format_name(format: Format) -> &'static str {
         Format::Aiosql => "aiosql",
         Format::Sqlc => "sqlc",
         Format::Pugsql => "pugsql",
+        Format::Pgtyped => "pgtyped",
         Format::File => "file",
     }
 }
@@ -250,7 +254,7 @@ impl Snapshot {
                 types,
                 import_style: text_of(entry, "import_style").map(str::to_string),
                 untyped: entry.get("untyped").and_then(Value::as_bool) == Some(true),
-                json_typed_dicts: false,
+                json_types: JsonTypes::Any,
                 row_style: RowStyle::Tuple,
                 param_types: true,
                 closed_params: false,
@@ -265,6 +269,7 @@ impl Snapshot {
                     .unwrap_or(Format::Auto),
                 base: None,
                 version,
+                version_from: "environment",
             }));
         }
         let directories = get("directories")?
@@ -340,7 +345,7 @@ impl Snapshot {
                 .iter()
                 .position(|(text, ..)| Arc::ptr_eq(text, sql));
         }
-        super::parents(relative)
+        parents(relative)
             .find_map(|directory| self.directories.get(&posix(directory)))
             .copied()
             .flatten()
@@ -418,7 +423,7 @@ impl Schemas for Snapshot {
                 false => Ok(Against::none(own)),
             };
         };
-        let named = super::parents(&probe).find_map(|at| databases.get(&posix(at)));
+        let named = parents(&probe).find_map(|at| databases.get(&posix(at)));
         let index = named.and_then(|named| named.get(name)).copied();
         self.against_schema(index, own)
     }

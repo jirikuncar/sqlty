@@ -26,8 +26,8 @@ structs, and `go vet` with the SQLTy analyzer checks them against your schema fi
 | Driver | pgx v4 | pgx v5 |
 | Nullability | Inferred, "rudimentary" by its own README: in a LEFT JOIN query, the `NOT NULL` `u.email` and `COUNT(*) OVER ()` came out as pointers | Inferred: only the joined side and nullable columns are optional |
 | Parameters | A struct once a query has 3 or more | A `func(...)` type; arguments checked at the call |
-| Type overrides | `--go-type` | Not yet |
-| Lint rules | None | Over 70, shared with Python |
+| Type overrides | `--go-type` | `[types]` in `sqlty.toml` |
+| Lint rules | None | Over 80, shared with Python |
 | Where it runs | `pggen gen` | `go vet`, golangci-lint |
 
 ## Where SQLTy is stronger
@@ -40,7 +40,6 @@ structs, and `go vet` with the SQLTy analyzer checks them against your schema fi
 
 - It is stable, and generated signatures need no analyzer. SQLTy for Go is a preview.
 - The database decides types, including extensions and composite types.
-- `--go-type` overrides.
 
 ## Which should you choose?
 
@@ -49,7 +48,7 @@ want your own structs, pgx v5 and no database in the build.
 
 ## What SQLTy is missing
 
-- Type overrides, named parameters, `database/sql`, MySQL and SQLite.
+- Named parameters.
 - A prebuilt `sqlty-vet` for Windows and Alpine Linux, and a golangci-lint plugin that builds
   without a checkout of the repository.
 

@@ -1,0 +1,50 @@
+[
+  {
+    "description": "column `nope` does not exist in `users`",
+    "check_name": "unknown-column",
+    "fingerprint": "0c1e18e254e01f06",
+    "severity": "major",
+    "location": {
+      "path": "app/queries.py",
+      "lines": {
+        "begin": 5
+      }
+    }
+  },
+  {
+    "description": "SQL[tuple[str]] should be SQL[tuple[int | None]]",
+    "check_name": "narrow-type",
+    "fingerprint": "2773a8d29b4817ed",
+    "severity": "major",
+    "location": {
+      "path": "app/queries.py",
+      "lines": {
+        "begin": 7
+      }
+    }
+  },
+  {
+    "description": "Source has --sql strings that aren't wrapped in SQL[T]",
+    "check_name": "stale-rewrite",
+    "fingerprint": "da4126d04ff59e98",
+    "severity": "minor",
+    "location": {
+      "path": "app/queries.py",
+      "lines": {
+        "begin": 9
+      }
+    }
+  },
+  {
+    "description": "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)",
+    "check_name": "fstring-skipped",
+    "fingerprint": "f6e611aade0e646d",
+    "severity": "minor",
+    "location": {
+      "path": "app/queries.py",
+      "lines": {
+        "begin": 11
+      }
+    }
+  }
+]

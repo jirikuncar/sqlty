@@ -35,6 +35,7 @@ SQL_KINDS: tuple[Kind, ...] = (
     "json",
     "params",
     "rules",
+    "fixed",
     "error",
 )
 PY_KINDS: tuple[Kind, ...] = (

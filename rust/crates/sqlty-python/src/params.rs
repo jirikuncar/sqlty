@@ -27,12 +27,13 @@ use crate::sql_marker::decode_escapes;
 use crate::tokens::{Kind, Token};
 
 const MARKER: &str = "# sqlty: generated";
-const MODULES: [&str; 7] = [
+const MODULES: [&str; 8] = [
     "dataclasses",
     "datetime",
     "decimal",
     "ipaddress",
     "pydantic",
+    "sqlty",
     "typing",
     "uuid",
 ];
@@ -235,6 +236,20 @@ impl Module {
             }
         }
         None
+    }
+
+    pub(crate) fn existing(&self, name: &str, code: impl Fn(&str) -> String) -> Option<String> {
+        (1..100)
+            .map(|n| match n {
+                1 => name.to_string(),
+                n => format!("{name}{n}"),
+            })
+            .find(|candidate| {
+                let code = code(candidate);
+                self.existing
+                    .iter()
+                    .any(|(name, found)| name == candidate && *found == code.trim_end())
+            })
     }
 
     pub(crate) fn with_classes(&self, source: &str) -> String {

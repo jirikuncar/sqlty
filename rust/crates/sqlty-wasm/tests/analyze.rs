@@ -118,11 +118,14 @@ fn analyze_reports_diagnostics_in_utf16_units() {
     let source = "é = SQL[tuple[int]](\"--sql\\nSELECT id FROM users u, users v\")\n";
     let answer = analyze(source);
     assert_eq!(
-        answer["diagnostics"][0]["related"],
-        json!([
+        answer["diagnostics"]
+            .as_array()
+            .and_then(|found| found.iter().find(|d| d["rule"] == "ambiguous-column"))
+            .map(|found| &found["related"]),
+        Some(&json!([
             {"start": 43, "end": 50, "message": "column `id` is here"},
             {"start": 52, "end": 59, "message": "column `id` is here"},
-        ])
+        ]))
     );
 }
 

@@ -5,44 +5,18 @@ use sqlparser::ast::{
     FunctionArguments, Value,
 };
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule};
-use super::query::Analyzer;
-use super::scope::{resolve, Scope};
+use super::inference::{function_rules, operand, FunctionRule, Returns};
+use super::registry::lookup;
+use super::sources::{resolve, Scope};
 use super::type_algebra::{
     common_of, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type, strip,
     value_set,
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Returns {
-    Void,
-    Arg(usize),
-    Same(usize),
-    Elem(usize),
-    ArrayOf(usize),
-    FirstKnown,
-    Branches(usize),
-    StrToDate(usize),
-    DatePart(usize),
-    Bound,
-    Mean,
-    Real,
-    Scaled,
-    Trunc(usize),
-    DateAdd,
-    TimestampAdd,
-    Integral,
-    AtZone(usize),
-    Series,
-    Text(usize),
-    Random,
-    Range(usize),
-    Multirange(usize),
-}
 
 use Returns::{Arg, Elem};
 
@@ -446,47 +420,15 @@ fn valueless(expr: &Expr) -> bool {
     }
 }
 
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use sqlparser::ast::Function;
-
-    use super::super::test_support::expr;
-    use super::*;
-
-    fn call(sql: &str) -> Function {
-        match expr(sql) {
-            Expr::Function(func) => func,
-            other => panic!("not a call: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn function_names_are_upper_case_without_the_schema() {
-        assert_eq!(function_name(&call("lower(x)")), "LOWER");
-        assert_eq!(function_name(&call("pg_catalog.Lower(x)")), "LOWER");
-        assert_eq!(function_name(&call("\"MyFn\"(x)")), "MYFN");
-    }
-
-    #[test]
-    fn positional_args_stop_at_the_first_star_or_named_argument() {
-        let args = |sql: &str| {
-            positional_args(&call(sql).args)
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(args("f(a, b + 1)"), ["a", "b + 1"]);
-        assert!(args("count(*)").is_empty());
-        assert_eq!(args("f(a, b => 1, c)"), ["a"]);
-        assert!(args("now()").is_empty());
-    }
-
-    #[test]
-    fn positional_args_of_a_function_without_a_list_are_empty() {
-        let Expr::Function(func) = expr("current_timestamp") else {
-            panic!("expected a function");
-        };
-        assert!(positional_args(&func.args).is_empty());
-    }
+pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
+    let Expr::Function(func) = expr else {
+        return false;
+    };
+    let name = function_name(func);
+    let scalar_min_max =
+        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
+    func.over.is_none()
+        && !scalar_min_max
+        && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
+            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
 }

@@ -40,7 +40,7 @@ use std::ops::Range;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
-use crate::analyzer::{SchemaData, SqlDialect};
+use crate::analyzer::{Offsets, SchemaData, SqlDialect};
 pub use crate::editor::Highlight;
 use crate::placeholders::percent_placeholders;
 
@@ -365,44 +365,6 @@ fn is_string(token: &Token) -> bool {
             | Token::UnicodeStringLiteral(_)
             | Token::HexStringLiteral(_)
     )
-}
-
-pub(crate) struct Offsets<'s> {
-    sql: &'s str,
-    lines: Vec<usize>,
-    line: usize,
-    column: usize,
-    at: usize,
-}
-
-impl<'s> Offsets<'s> {
-    pub(crate) fn new(sql: &'s str) -> Self {
-        let lines = std::iter::once(0)
-            .chain(sql.match_indices('\n').map(|(at, _)| at + 1))
-            .collect();
-        Offsets {
-            sql,
-            lines,
-            line: 0,
-            column: 0,
-            at: 0,
-        }
-    }
-
-    pub(crate) fn offset(&mut self, location: sqlparser::tokenizer::Location) -> Option<usize> {
-        let line = usize::try_from(location.line).ok()?.checked_sub(1)?;
-        let column = usize::try_from(location.column).ok()?.checked_sub(1)?;
-        let start = *self.lines.get(line)?;
-        if line != self.line || column < self.column {
-            (self.line, self.column, self.at) = (line, 0, start);
-        }
-        let Some((ahead, _)) = self.sql[self.at..].char_indices().nth(column - self.column) else {
-            return Some(self.sql.len());
-        };
-        self.column = column;
-        self.at += ahead;
-        Some(self.at)
-    }
 }
 
 const CALLED_KEYWORDS: [&str; 3] = ["LEFT", "REPLACE", "RIGHT"];

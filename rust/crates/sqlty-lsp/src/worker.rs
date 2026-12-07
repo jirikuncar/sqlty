@@ -5,11 +5,11 @@ use std::sync::mpsc::Receiver;
 use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
-use sqlty_editor::{diff, LineIndex};
-
+use crate::editor::{diff, LineIndex};
+use crate::highlight;
 use crate::model::Workspace;
+use crate::requests::{FORMAT, REWRITE, STRIP};
 use crate::session::{Job, Settings, Shared};
-use crate::{highlight, FORMAT, REWRITE, STRIP};
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
@@ -47,8 +47,21 @@ pub(crate) fn work<W, F>(
             }
         }
         for uri in checks.into_iter().rev() {
-            check(&mut workspaces, shared, uri);
+            let version = shared.documents().get(&uri).map(|d| d.version);
+            check(&mut workspaces, shared, uri.clone());
+            answer_waiting(shared, &uri, version);
         }
+    }
+}
+
+fn answer_waiting(shared: &Shared, uri: &Uri, checked: Option<i32>) {
+    let waiting = shared
+        .documents()
+        .get_mut(uri)
+        .filter(|d| d.diagnostics.is_some() || Some(d.version) == checked)
+        .and_then(|d| d.waiting.take());
+    for request in waiting.into_iter().flatten() {
+        shared.read(request);
     }
 }
 
@@ -88,14 +101,20 @@ where
     }
 
     fn reload(&mut self, shared: &Shared) {
-        let roots: Vec<PathBuf> = self.loaded.drain().map(|(root, _)| root).collect();
         let stale: Vec<Uri> = shared.background().drain().map(|(uri, _)| uri).collect();
+        let roots: Vec<PathBuf> = self.loaded.keys().cloned().collect();
         for root in roots {
-            self.load(root, shared);
+            let kept = (self.loaded.get_mut(&root))
+                .and_then(|loaded| loaded.as_mut().ok())
+                .is_some_and(Workspace::changed);
+            match self.loaded.get_mut(&root) {
+                Some(Ok(workspace)) if kept => publish_breaking(workspace, shared),
+                _ => self.load(root, shared),
+            }
         }
         for uri in stale {
-            let current = shared.background().contains_key(&uri);
-            if !current && !shared.documents().contains_key(&uri) {
+            let documents = shared.documents();
+            if !documents.contains_key(&uri) && !shared.background().contains_key(&uri) {
                 shared.publish(uri, Vec::new(), None);
             }
         }
@@ -120,10 +139,11 @@ fn publish_breaking<W: Workspace>(workspace: &mut W, shared: &Shared) {
         let index = LineIndex::new(&text, &shared.encoding);
         let published: Vec<_> = diagnostics
             .iter()
-            .map(|d| sqlty_editor::diagnostic(d, &uri, &index))
+            .map(|d| crate::editor::diagnostic(d, &uri, &index))
             .collect();
+        let documents = shared.documents();
         shared.background().insert(uri.clone(), published.clone());
-        if !shared.documents().contains_key(&uri) {
+        if !documents.contains_key(&uri) {
             shared.publish(uri, published, None);
         }
     }
@@ -170,7 +190,7 @@ where
     let index = LineIndex::new(&text, &shared.encoding);
     let published = diagnostics
         .iter()
-        .map(|d| sqlty_editor::diagnostic(d, &uri, &index))
+        .map(|d| crate::editor::diagnostic(d, &uri, &index))
         .collect();
     document.diagnostics = Some((version, diagnostics));
     let schema = |document: &crate::Document| {
@@ -189,8 +209,8 @@ where
             highlight::reading(document.completion.as_ref(), &text),
             schema(document),
         );
-    drop(documents);
     shared.publish(uri, published, Some(version));
+    drop(documents);
     if !unchanged {
         shared.refresh();
     }
@@ -226,7 +246,7 @@ where
     Some(CodeAction {
         title: title.to_string(),
         kind: Some(CodeActionKind::from(kind)),
-        edit: Some(sqlty_editor::versioned(
+        edit: Some(crate::editor::versioned(
             uri,
             Some(version),
             vec![OneOf::Left(edit)],

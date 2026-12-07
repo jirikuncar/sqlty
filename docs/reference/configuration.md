@@ -101,16 +101,18 @@ A directory with more than one file reads the first of `sqlty.toml`,
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
 | [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
+| [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
+| [`python-version`](#python-version) | `"3.10"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
-| [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL), directories or globs, relative to the configuration file |
-| [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
+| [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
+| [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
 | [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
 | [`overrides`](#overrides) | array of tables | `[]` | `check` | Rule severities for the files `include` matches and `exclude` does not, on top of `rules` |
 | [`import-style`](#import-style) | string | `"from sqlty import SQL"` | `rewrite`, `strip`, `check`, magic codec | How rewritten code imports and spells the wrapper |
 | [`untyped`](#untyped) | `"skip"`, `"sentinel"` | `"skip"` | `rewrite` | Whether queries of unknown row type are wrapped as `SQL[UNTYPED]` |
-| [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column of known shape is typed: `typing.Any`, or a generated `TypedDict` |
+| [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not |
 | [`param-types`](#param-types) | `true`, `false` | `true` | `rewrite`, `check --fix` | Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]` |
-| [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class |
+| [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers, and a composite column, get as their type: `tuple`, or a generated class |
 | [`preview`](#preview) | boolean | `false` | `check` | Turn on features still in preview: query variants |
 | [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | With `preview`, the most variants of a query built in branches that `check` checks |
 | [`coerce-row-types`](#coerce-row-types) | list of strings | `[]` | `check` | `TypedDict`, `NamedTuple` and dataclass rows, as `module.Name`, the code validates with Pydantic |
@@ -121,6 +123,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`format-command`](#format-command) | list of strings | none | `rewrite`, `check --fix` | Formatter run on each file `rewrite` or `check --fix` changes, with the path appended |
 | [`extend`](#extend) | string | none | `rewrite`, `strip`, `check`, magic codec | Another configuration file this one is applied on top of, relative to this file |
 | [`databases`](#databases) | table of tables | `{}` | `rewrite`, `check` | Named databases, each with its own `dialect`, `schema` and the files it applies to |
+| [`baseline`](#baseline) | path | none | `check` | Baseline file of accepted diagnostics, relative to this file: `check` reports only the others, `check --update-baseline` writes it |
 | [`exclude`](#exclude-and-extend-exclude) | list of globs | see [Default excludes](#exclude-and-extend-exclude) | `rewrite`, `strip`, `check` | Globs skipped while walking a directory; replaces the default list |
 | [`extend-exclude`](#exclude-and-extend-exclude) | list of globs | `[]` | `rewrite`, `strip`, `check` | Globs skipped in addition to `exclude` or the defaults |
 | [`respect-gitignore`](#respect-gitignore) | boolean | `true` | `rewrite`, `strip`, `check` | Skip the files `.gitignore` ignores while walking a directory |
@@ -170,6 +173,48 @@ The entries sit under [`types`](#types), which can replace any of them. Without
 that does not use a driver's classes never gets its import from `rewrite`. Other dialects
 ignore it.
 
+## `python`
+
+The Python environment sqlty reads: the modules of
+[`functions`](#functions) are found in its `site-packages`, and its interpreter gives
+the [Python version](#python-version) unless one is set. It is an interpreter
+(`".venv/bin/python3"`), a virtual environment (`".venv"`) or a `sys.prefix` directory
+(`"/usr"`), relative to this file. CLI: `--python PATH` (or `--venv`), relative to the
+current directory, which overrides this key.
+
+Without either, the `sqlty` executable looks for `VIRTUAL_ENV`, a Conda environment, the
+nearest `.venv`, then `python3` on `PATH`, and the Python package uses the interpreter
+it runs in. Set it when a repository has several environments or a CI image keeps its
+environment elsewhere:
+
+```toml
+[tool.sqlty]
+python = "services/api/.venv"
+```
+
+A path that is not an environment is an error, and so are paths whose configurations
+name different environments: check them separately or pass `--python`. sqlty runs the
+interpreter `--python` names when it needs its version, never one this key names, since
+the key may come from the code being checked; it reads the version from `pyvenv.cfg` or
+the `site-packages` path instead. `sqlty breaking` and `sqlty server` take `--python`
+only. `sqlty check --show-settings` prints the interpreter and what chose it.
+
+## `python-version`
+
+The Python version sqlty reads your sources as, one of `"3.10"` to `"3.15"`. It decides
+which standard-library modules exist (`annotationlib` from 3.14) and whether generated
+parameter `TypedDict`s are closed (3.15). CLI: `--python-version`, which overrides this
+key. Without either, sqlty takes the lower bound of `requires-python` in the nearest
+`pyproject.toml` that has one, then the version of the Python environment, so a project
+is checked for the oldest Python it supports:
+
+```toml
+[tool.sqlty]
+python-version = "3.12"
+```
+
+`sqlty check --show-settings` prints the version and where it comes from.
+
 ## `schema`
 
 A `.sql` file with `CREATE TABLE` statements, or a list of them, relative to
@@ -200,8 +245,8 @@ queries = ["sql/**/*.sql"]
 ## `query-format`
 
 How the `queries` files name their queries: `"aiosql"` (`-- name: get-user^`),
-`"sqlc"` (`-- name: GetUser :one`), `"pugsql"` (`-- :name get_user :one`) or
-`"file"` (no header: one query per file). `"auto"`, the default, reads each
+`"sqlc"` (`-- name: GetUser :one`), `"pugsql"` (`-- :name get_user :one`),
+`"pgtyped"` (`/* @name GetUser */`) or `"file"` (no header: one query per file). `"auto"`, the default, reads each
 file's first header, and picks `"file"` when it has none.
 
 ## `rules`
@@ -214,6 +259,10 @@ An unknown rule name or severity is an error.
 select-star = "ignore"
 column-name-mismatch = "error"
 ```
+
+`schema-style` sets every rule of the [schema style](../migration-safety.md#house-style)
+group, and `security` every rule of the [security](../migration-safety.md#security) group;
+a rule's own key wins over them.
 
 A rule with options takes a table, its severity in `severity`:
 
@@ -322,7 +371,8 @@ strings. `"sentinel"` wraps them as `SQL[UNTYPED](...)`. CLI:
 `"typing.Any"` (default) types a JSON column `typing.Any`. `"typing.TypedDict"` makes
 `rewrite` and `check --fix` type a JSON column whose shape the query spells out
 with generated `TypedDict`s, written after the imports under a
-`# sqlty: generated` line. `strip` removes them. See
+`# sqlty: generated` line. `strip` removes them. `"sqlty.JSON"` does the same and
+also types PostgreSQL JSON of unknown shape [`sqlty.JSON`](python-api.md#json). See
 [Generated TypedDicts](../guide/json-shapes.md#generated-typeddicts).
 
 ```toml
@@ -356,6 +406,8 @@ Example: [`examples/06_param_types/`](https://github.com/jirikuncar/sqlty/tree/m
 values write a generated class instead, named after the query's target (`GET_USER` gets
 `GetUserRow`): a `typing.NamedTuple`, a `typing.TypedDict`, a `@dataclasses.dataclass` or a
 `pydantic.BaseModel`. It is written as `json-types` writes its classes, and `strip` removes it.
+A PostgreSQL composite column gets a class of the same form named after its type, whichever
+way the query is run ([Composite columns](../guide/row-types.md#composite-columns)).
 See [Generated row classes](../guide/row-types.md#generated-row-classes).
 
 ```toml
@@ -429,6 +481,11 @@ every value of that SQL type a query returns: a column, a cast or an expression
 the element's own override: in SQLite, where an ORM decodes the JSON text it
 stores, `INT[]` and `ARRAY_DATE` become `list[int]` and `list[datetime.date]`
 with `DATE = "datetime.date"`.
+
+For Go, the value is a Go type: an import path and a name such as
+`"github.com/google/uuid.UUID"`, or a built-in type such as `"int64"`; see
+[Go](../recipes/go.md#configure-the-schema). Python and Go read the same table, so a project
+with both keeps a configuration file for each.
 
 `rewrite` and `check --fix` import the module a type names (`import app.models` for
 `app.models.Status`), as they import `datetime`. `strip` leaves that import, since
@@ -682,6 +739,21 @@ fetch("SELECT n FROM events", tuple[str])
 
 A query that names its database, `--sql sqlty:db=default` say, keeps it. Completion and
 hover in a helper's query still read the file's database.
+
+## `baseline`
+
+A JSON file of the diagnostics the project accepts, relative to this file (not the
+schema `sqlty breaking --against` compares with):
+
+```toml
+[tool.sqlty]
+baseline = "sqlty-baseline.json"
+```
+
+`sqlty check` reports only the diagnostics the file does not hold, and
+`sqlty check --update-baseline` writes it; `--baseline PATH` overrides it. See
+[Adopt sqlty with a baseline](../recipes/ci.md#adopt-sqlty-with-a-baseline). The editor
+shows every diagnostic.
 
 ## `exclude` and `extend-exclude`
 

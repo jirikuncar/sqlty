@@ -57,6 +57,15 @@ q = "--sql\nUPDATE users SET name = 'x' RETURNING id::INTEGER"
 # rewritten: q = SQL[tuple[int]]("--sql\nUPDATE users SET name = 'x' RETURNING id::INTEGER")
 ```
 
+A query passed straight to a Django manager's `raw()` is left alone too: `raw()` yields
+model instances, not the tuples `SQL[T]` would promise. Its SQL and parameters are still
+checked.
+
+```python
+users = User.objects.raw("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+# rewritten: users = User.objects.raw("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+```
+
 ## Single-quoted string
 
 ```python

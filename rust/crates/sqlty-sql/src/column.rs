@@ -3,6 +3,8 @@ use std::sync::Arc;
 use crate::json::JsonShape;
 use crate::values;
 
+pub(crate) const MAX_COLUMNS: usize = 4096;
+
 /// Whether a column can be NULL.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Nullability {

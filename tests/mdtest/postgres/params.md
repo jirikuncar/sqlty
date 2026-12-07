@@ -84,6 +84,18 @@ SELECT k FROM t WHERE k = %s AND k IN (SELECT a FROM (SELECT age AS a FROM users
 -- params: 3: int (INT)
 ```
 
+`IN :name` is a list parameter, as SQLAlchemy expands it, typed like `= ANY(:name)`:
+
+```sql
+SELECT id FROM users WHERE id IN :ids AND name NOT IN :names
+-- params: ids: list[int] (ARRAY<INT>)
+-- params: names: list[str] (ARRAY<TEXT>)
+
+SELECT id FROM users WHERE id IN (:id, 1) AND id IN (SELECT user_id FROM orders WHERE total > :total)
+-- params: id: int (INT)
+-- params: total: decimal.Decimal (DECIMAL(10, 2))
+```
+
 ## BETWEEN, IN, LIKE and ANY
 
 ```sql
@@ -254,6 +266,42 @@ SELECT %s::int, CAST(%s AS date), %s::text[], %s::uuid
 SELECT id FROM users LIMIT %s OFFSET %s
 -- params: 1: int (BIGINT)
 -- params: 2: int (BIGINT)
+```
+
+## Conditions
+
+A parameter that is a condition on its own is a boolean: PostgreSQL types `WHERE $1` as
+`boolean`, and rejects an integer there (`argument of WHERE must be type boolean`).
+
+```sql
+SELECT id, CASE WHEN $1 THEN name ELSE 'x' END AS display FROM users
+-- params: 1: bool (BOOLEAN)
+
+SELECT id FROM users WHERE $1 AND age > $2 OR NOT ($3)
+-- params: 1: bool (BOOLEAN)
+-- params: 2: int (INT)
+-- params: 3: bool (BOOLEAN)
+
+SELECT count(*) FILTER (WHERE %s) FROM users GROUP BY age HAVING %s
+-- params: 1: bool (BOOLEAN)
+-- params: 2: bool (BOOLEAN)
+
+SELECT 1 FROM users u JOIN orders o ON %s
+-- params: 1: bool (BOOLEAN)
+
+UPDATE users SET age = 1 WHERE %s
+-- params: 1: bool (BOOLEAN)
+
+DELETE FROM orders WHERE %s
+-- params: 1: bool (BOOLEAN)
+
+INSERT INTO users (id, name, uid) VALUES (1, 'a', gen_random_uuid())
+ON CONFLICT (id) DO UPDATE SET age = 1 WHERE %s
+-- params: 1: bool (BOOLEAN)
+
+-- A simple `CASE` compares its operand with its `WHEN` values instead:
+SELECT CASE age WHEN %s THEN 'one' END FROM users
+-- params: 1: int (INT)
 ```
 
 ## Function arguments

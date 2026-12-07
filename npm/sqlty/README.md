@@ -5,8 +5,8 @@
   </picture>
 </h1>
 
-Type-safe raw SQL for Python: row and parameter types inferred from your SQL and
-schema, no ORM or database needed.
+Type checker and linter for raw SQL in Python and `.sql` files: row types,
+query rules and migration checks from your schema, no ORM or database needed.
 
 ```console
 npx @sqlty/cli check
@@ -15,5 +15,8 @@ npx @sqlty/cli check
 This package runs the native `sqlty` executable built for your platform. It reads
 your project the way the `sqlty` Python package does, with the project's virtual
 environment (`VIRTUAL_ENV`, Conda, or the nearest `.venv`).
+
+Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
+[Go](https://sqlty.kuncar.dev/installation/go/) (preview).
 
 Documentation: <https://sqlty.kuncar.dev/>

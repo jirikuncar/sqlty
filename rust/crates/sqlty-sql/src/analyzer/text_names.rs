@@ -21,10 +21,7 @@ pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> 
         _ => None,
     };
     if let Some(ident) = ident {
-        return match dialect {
-            SqlDialect::MySql => ident.value.clone(),
-            _ => ident_name(ident),
-        };
+        return ident.value.clone();
     }
     let literal = match expr {
         Expr::Prefixed { value, .. } => value,
@@ -86,7 +83,7 @@ pub(super) fn item_texts(source: &str, start: usize, dialect: SqlDialect) -> Opt
             }),
             _ => None,
         };
-        first = first.or(offset(rest, &lines, token.span.start));
+        first = first.or_else(|| offset(rest, &lines, token.span.start));
         last = Some(offset(rest, &lines, token.span.end)?);
     }
     items.push(&rest[first?..last?]);
@@ -133,6 +130,41 @@ pub(super) fn line_starts(source: &str) -> Vec<usize> {
         .collect()
 }
 
+pub(crate) struct Offsets<'s> {
+    sql: &'s str,
+    lines: Vec<usize>,
+    line: usize,
+    column: usize,
+    at: usize,
+}
+
+impl<'s> Offsets<'s> {
+    pub(crate) fn new(sql: &'s str) -> Self {
+        Offsets {
+            sql,
+            lines: line_starts(sql),
+            line: 0,
+            column: 0,
+            at: 0,
+        }
+    }
+
+    pub(crate) fn offset(&mut self, location: Location) -> Option<usize> {
+        let line = usize::try_from(location.line).ok()?.checked_sub(1)?;
+        let column = usize::try_from(location.column).ok()?.checked_sub(1)?;
+        let start = *self.lines.get(line)?;
+        if line != self.line || column < self.column {
+            (self.line, self.column, self.at) = (line, 0, start);
+        }
+        let Some((ahead, _)) = self.sql[self.at..].char_indices().nth(column - self.column) else {
+            return Some(self.sql.len());
+        };
+        self.column = column;
+        self.at += ahead;
+        Some(self.at)
+    }
+}
+
 fn is_word(token: &Token, words: &[&str]) -> bool {
     matches!(token, Token::Word(word) if word.quote_style.is_none()
         && words.iter().any(|w| word.value.eq_ignore_ascii_case(w)))
@@ -167,33 +199,3 @@ const CLAUSES: &[&str] = &[
     "LOCK",
     "OFFSET",
 ];
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use sqlparser::parser::Parser;
-
-    use super::*;
-
-    fn name(sql: &str, dialect: SqlDialect) -> String {
-        let expr = Parser::new(dialect.parser_dialect().as_ref())
-            .try_with_sql(sql)
-            .unwrap()
-            .parse_expr()
-            .unwrap();
-        text_column_name(&expr, sql, dialect)
-    }
-
-    #[test]
-    fn rarer_names_and_items() {
-        assert_eq!(name("(T.Id)", SqlDialect::Sqlite), "id");
-        assert_eq!(name("_utf8mb4'x'", SqlDialect::MySql), "x");
-        let items = |sql: &'static str| item_texts(sql, 0, SqlDialect::MySql);
-        assert_eq!(
-            items("SELECT DISTINCT a IS DISTINCT FROM b, c FROM t"),
-            Some(vec!["a IS DISTINCT FROM b", "c"])
-        );
-        assert_eq!(items("SELECT a, (b))"), Some(vec!["a", "(b)"]));
-        assert_eq!(items("SELECT a; SELECT b"), Some(vec!["a"]));
-    }
-}

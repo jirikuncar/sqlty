@@ -6,6 +6,7 @@ Queries the analyzer reads rarely: the columns they return and the name rules `c
 
 ```toml
 [tool.sqlty.rules]
+cross-join = "ignore"
 entity-mismatch = "warn"
 stale-rewrite = "ignore"
 mysql-sql-marker = "ignore"
@@ -955,7 +956,7 @@ SELECT CAST(NULL AS p[])
 -- columns: p: list | None (ARRAY<P>)
 
 SELECT CAST(NULL AS pair[])
--- columns: pair: list | None (ARRAY<DUO>)
+-- columns: pair: list[tuple[int | None, str | None]] | None (ARRAY<DUO>)
 
 SELECT (c.arr)[1].x FROM c
 -- columns: x: None (None)
@@ -1031,7 +1032,7 @@ SELECT * FROM v3
 -- columns: *: None (None)
 
 SELECT (pt.p).f(1) FROM pt
--- columns: p: None (DUO)
+-- columns: p: None (None)
 
 SELECT 1 FROM pk2 WHERE pk2.x = pk2.y
 -- columns: ?column?: int (None)
@@ -1046,21 +1047,22 @@ SELECT coalesce((ptt.q)."*", 1) AS n FROM ptt
 Name rules:
 
 ```python
-# error: [unsupported-syntax] "expression `RANGE_MERGE(i)` is not typed"
+# error: [rejected-query] "no PostgreSQL `range_merge` takes (INT)"
 q1 = '--sql\nSELECT RANGE_MERGE(i) AS x FROM f'
+# error: [rejected-query] "no PostgreSQL `stddev` takes (INTERVAL)"
 q2 = '--sql\nSELECT STDDEV(iv) AS x FROM f'
-# error: [unsupported-syntax] "expression `SQRT(tx)` is not typed"
+# error: [rejected-query] "no PostgreSQL `sqrt` takes (TEXT)"
 q3 = '--sql\nSELECT SQRT(tx) AS x FROM f'
 # error: [unsupported-syntax] "expression `TIMEZONE('UTC', dt)` is not typed"
 q4 = "--sql\nSELECT TIMEZONE('UTC', dt) AS x FROM f"
-# error: [unsupported-syntax] "expression `DATE_TRUNC('day', tx)` is not typed"
+# error: [rejected-query] "no PostgreSQL `date_trunc` takes (unknown, TEXT)"
 q5 = "--sql\nSELECT DATE_TRUNC('day', tx) AS x FROM f"
 q6 = '--sql\nSELECT LTRIM(vb) AS x FROM f'
 # error: [unsupported-syntax] "expression `RANDOM(1.5::FLOAT8, 2.5::FLOAT8)` is not typed"
 q7 = '--sql\nSELECT RANDOM(1.5::float8, 2.5::float8) AS x FROM f'
-# error: [rejected-query] "argument types INT and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types INT and TEXT"
 q8 = '--sql\nSELECT COALESCE(i, tx) AS x FROM f'
-# error: [rejected-query] "argument types INT and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types INT and TEXT"
 q9 = '--sql\nSELECT COALESCE(c, tx) AS x FROM f'
 q10 = '--sql\nSELECT COALESCE(c, vb) AS x, CASE WHEN i > 0 THEN c ELSE vb END AS y FROM f'
 q11 = '--sql\nSELECT (SELECT 1) AS x FROM c LEFT JOIN p ON p.id = c.pid'
@@ -1073,7 +1075,7 @@ q16 = '--sql\nSELECT (SELECT p.name FROM p WHERE ((p.id) = c.pid)) AS x FROM c'
 q17 = '--sql\nSELECT (SELECT p.name FROM p WHERE public.p.id = c.pid) AS x FROM c'
 q18 = '--sql\nSELECT o.n AS x FROM c OUTER APPLY (SELECT count(*) AS n FROM p) o'
 q19 = '--sql\nSELECT o.n AS x FROM c LEFT JOIN (SELECT count(*) AS n FROM p) o ON (TRUE)'
-# error: [unsupported-syntax] "expression `c.id / 'a'` is not typed"
+# error: [rejected-query] "`'a'` is not valid input for PostgreSQL `integer`"
 q20 = "--sql\nSELECT c.id / (1) AS x, c.id / 'a' AS y FROM c"
 q21 = '--sql\nSELECT c.id + 1 AS x FROM c GROUP BY ROLLUP (c.id + 1)'
 q22 = '--sql\nSELECT c.id AS x FROM c WHERE c.id = ANY ((ARRAY[1, 2]))'
@@ -1118,7 +1120,7 @@ q44 = '--sql\nSELECT j.* FROM (f JOIN p ON true) AS j'
 q45 = '--sql\nSELECT * FROM (f JOIN p ON true) AS j'
 q46 = '--sql\nSELECT g.* FROM f, LATERAL generate_series(1, 2) AS g'
 q47 = '--sql\nSELECT * FROM f, LATERAL generate_series(1, 2) AS g'
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"
 q48 = '--sql\nSELECT *'
 # error: [unknown-table] "`nope` in `nope.*` is not a table or alias in the FROM clause"
 q49 = '--sql\nSELECT nope.*'
@@ -1139,7 +1141,7 @@ q61 = '--sql\nSELECT (p).a, (p).b FROM pt'
 q62 = '--sql\nSELECT c FROM gt'
 q63 = '--sql\nSELECT * FROM fv()'
 q64 = '--sql\nSELECT unnest(ARRAY[ARRAY[1, 2]]) AS x'
-# error: [rejected-query] "CASE types INT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types INT and DATE"
 q65 = '--sql\nSELECT CASE WHEN i > 0 THEN 1 ELSE dt END AS x FROM f'
 # error: [unknown-column] "column `nope` does not exist in `f`"
 q66 = '--sql\nSELECT percentile_disc(ARRAY[0.5]) WITHIN GROUP (ORDER BY nope) AS x FROM f'
@@ -1165,6 +1167,7 @@ q78 = '--sql\nSELECT x.* FROM f'
 # error: [unused-cte] "CTE `w` is never read"
 q79 = '--sql\nWITH w AS (SELECT DISTINCT i FROM f) SELECT * FROM (WITH w AS (SELECT i FROM f) SELECT * FROM w) x'
 q80 = '--sql\nSELECT 1 AS x FROM c WHERE c.pid IN (SELECT 1 UNION SELECT 2)'
+# error: [rejected-query] "PostgreSQL rejects a subquery of 2 columns where 1 is expected"
 q81 = '--sql\nSELECT 1 AS x FROM c WHERE c.pid IN (SELECT * FROM p)'
 q82 = '--sql\nSELECT i / (2) AS a, i / NULL AS b FROM f'
 q83 = '--sql\nSELECT 0xffffffffffffffffffffffffffffffffffffffff AS a'
@@ -1176,7 +1179,7 @@ q87 = '--sql\nSELECT CAST(NULL AS p[])'
 q88 = '--sql\nSELECT CAST(NULL AS pair[])'
 # error: [unsupported-syntax] "expression `(c.arr)[1].x` is not typed"
 q89 = '--sql\nSELECT (c.arr)[1].x FROM c'
-# error: [unknown-type] "column `pt.p` has type `DUO`, which has no Python type"
+# error: [unsupported-syntax] "expression `(pt.p).a.b` is not typed"
 q90 = '--sql\nSELECT (pt.p).a.b FROM pt'
 # error: [unknown-column] "column `nope` does not exist in `f`"
 q91 = '--sql\nSELECT NULLIF(nope, 1) FROM f'
@@ -1212,12 +1215,11 @@ q109 = '--sql\nSELECT * FROM p, unnest(ARRAY[1]) GROUP BY p.id'
 q110 = '--sql\nSELECT * FROM p, pg_nothing() GROUP BY p.id'
 # error: [unsupported-syntax] "`*` reads view `v3`, whose columns are not typed"
 q111 = '--sql\nSELECT * FROM v3'
-# error: [unknown-type] "column `pt.p` has type `DUO`, which has no Python type"
+# error: [unsupported-syntax] "expression `(pt.p).f(1)` is not typed"
 q112 = '--sql\nSELECT (pt.p).f(1) FROM pt'
 # error: [entity-mismatch] "pk2.x holds pk2.x keys, pk2.y holds pk2.y keys"
 q113 = '--sql\nSELECT 1 FROM pk2 WHERE pk2.x = pk2.y'
 q114 = '--sql\nSELECT x FROM pg_catalog.pg_nothing x'
-# error: [unknown-type] "column `ptt.q` has type `PR`, which has no Python type"
 q115 = '--sql\nSELECT coalesce((ptt.q)."*", 1) AS n FROM ptt'
 ```
 

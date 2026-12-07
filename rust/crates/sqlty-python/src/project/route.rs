@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
+use super::files::Files;
 use super::glob::{self, Globs};
-use super::Files;
 
 /// The database and override rules a file of a project is checked with.
 #[derive(Debug, Default, PartialEq)]

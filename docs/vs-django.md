@@ -23,9 +23,9 @@ SQLite, and the report is regenerated weekly.
 |---|---|---|
 | You write | Model querysets | SQL strings |
 | Types | Model fields; querysets are typed through django-stubs | Inferred from `CREATE TABLE` and casts |
-| Raw SQL (`cursor.execute`, `raw()`) | Unchecked, untyped tuples | Checked and typed |
+| Raw SQL (`cursor.execute`, `raw()`) | Unchecked, untyped tuples | Checked; `cursor.execute` rows typed |
 | Schema | Generated from models by migrations | Read from a schema dump |
-| Parameters | `%s` on every backend | Typed from where they sit; Django's `cursor.execute` calls aren't checked yet |
+| Parameters | `%s` on every backend | Checked on `cursor.execute` and `raw()` calls, typed from where they sit |
 
 ## Where SQLTy is stronger
 
@@ -46,7 +46,6 @@ Keep the ORM. Add SQLTy for the raw SQL your project already has.
 
 - Reading Django migrations directly. SQLTy needs SQL DDL, such as a `pg_dump --schema-only`
   or the output of `sqlmigrate`, which needs a database connection.
-- Parameter checks on Django's `cursor.execute` calls.
 - Typing of `Model.objects.raw()` results.
 
 ## Common questions

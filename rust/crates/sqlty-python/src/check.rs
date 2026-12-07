@@ -5,6 +5,7 @@
 //! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock};
@@ -29,14 +30,14 @@ use crate::rows::{
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
-use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::scopes::{class_of, dotted, is_scalar, Key, Node, Param, Scope};
 use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{bound_names, Source};
-use crate::types::ty::Lit;
+use crate::types::ty::{Lit, Ty};
 use crate::unparse::unparse;
 use crate::{drivers, module, templates};
 
@@ -130,7 +131,11 @@ fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reporte
                 one.diagnostic.line = call.line;
                 if !common.contains(&key) && !variant.lines.is_empty() {
                     let lines: Vec<String> = variant.lines.iter().map(usize::to_string).collect();
-                    one.diagnostic.message += &format!(" (variant: line {})", lines.join(", "));
+                    let _ = write!(
+                        one.diagnostic.message,
+                        " (variant: line {})",
+                        lines.join(", ")
+                    );
                 }
                 merged.push(one);
             }
@@ -469,7 +474,7 @@ pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
         values.sort();
         return Some(format!("is {spelled}, not one of {}", values.join(", ")));
     }
-    let name = crate::input::rejected(param.sql_type.as_deref()?, text)?;
+    let name = sqlty_sql::pg_input::rejected(param.sql_type.as_deref()?, text)?;
     Some(format!("is {spelled}, which is not valid input for {name}"))
 }
 
@@ -617,6 +622,13 @@ impl<'a> Module<'a, '_> {
         let Some(params) = self.params(query) else {
             return Vec::new();
         };
+        if call.driver == Some("sqlalchemy")
+            && !["postgres", "postgresql", "sqlite", "mysql"]
+                .iter()
+                .any(|reads| self.dialect().eq_ignore_ascii_case(reads))
+        {
+            return Vec::new();
+        }
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
         let positional = params.iter().all(|p| p.name.is_none());
         let mut args: Vec<&Param> = Vec::new();
@@ -640,13 +652,15 @@ impl<'a> Module<'a, '_> {
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
         let percent = call
             .driver
-            .filter(|driver| matches!(*driver, "psycopg" | "rustmy"));
+            .filter(|driver| matches!(*driver, "psycopg" | "rustmy" | "django"));
         if let (Some(driver), false, false) = (percent, named, positional) {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
         }
-        if let Some(driver) = percent.filter(|_| {
+        let foreign = percent
+            .filter(|driver| *driver != "django" || !self.dialect().eq_ignore_ascii_case("sqlite"));
+        if let Some(driver) = foreign.filter(|_| {
             let found =
                 percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
             let read = if named {
@@ -767,10 +781,10 @@ impl<'a> Module<'a, '_> {
                 ) {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 } else if let Some(problem) = arg
-                    .text
-                    .as_deref()
+                    .texts
+                    .iter()
                     .filter(|_| postgres && !param.cast && arg.kind.as_deref() == Some("str"))
-                    .and_then(|text| rejected_text(param, text))
+                    .find_map(|text| rejected_text(param, text))
                 {
                     found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
                 }
@@ -976,6 +990,20 @@ impl<'a> Module<'a, '_> {
             known: Known::Imported,
             version: source.version,
         };
+        let takes = |expected: &str, declared: &Ty| {
+            let expected = expected.trim_end_matches(" | None");
+            declared.erase().members().iter().all(|member| {
+                let Ty::Class(class) = member else {
+                    return true;
+                };
+                let actual = match class.module.as_str() {
+                    "builtins" => class.name.clone(),
+                    module => format!("{module}.{}", class.name),
+                };
+                !is_scalar(&actual)
+                    || mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
+            })
+        };
         for (label, annotation, param, key) in pairs {
             let defined = info.and_then(|info| {
                 info.annotations
@@ -1002,6 +1030,11 @@ impl<'a> Module<'a, '_> {
                 }
             }
             for member in union_members(annotation) {
+                let composite = member
+                    .filter(|_| std::ptr::eq(annotation_text, &*self.source.text) && !param.cast)
+                    .zip(param.sql_type.as_deref())
+                    .map(|(member, sql_type)| self.ctx.composite_param(member, sql_type, &takes));
+                found.extend(composite.unwrap_or_default());
                 let actual = annotation_type(member, &source.imports);
                 if actual.as_deref() != Some("None") && !(typed && !param.cast) {
                     continue;
@@ -1067,10 +1100,11 @@ impl<'a> Module<'a, '_> {
                 .find(&query)
                 .filter(|_| error.contains("found: {"))
             {
-                message.push_str(&format!(
+                let _ = write!(
+                    message,
                     "; `{}` is a `.format()` field: fill it with `sql.SQL(...).format(...)`, or pass a value as `%s`",
                     field.as_str()
-                ));
+                );
             }
             self.ctx.report(Rule::UnparsedQuery, message, line, span);
         }
@@ -1202,7 +1236,7 @@ impl<'a> Module<'a, '_> {
                     Param {
                         key,
                         kind,
-                        text: None,
+                        texts: Vec::new(),
                     }
                 })
                 .collect();
@@ -1426,6 +1460,35 @@ static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 type TupleRow = (usize, String, &'static str, Span);
+type NoRows = (usize, &'static str, String, Span);
+
+fn no_rows_reported(reads: Vec<NoRows>, analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .into_iter()
+        .filter(|(_, _, query, _)| analyses.of(query).parsed.returns_no_rows())
+        .filter_map(|(line, method, _, span)| {
+            let message = match method {
+                "iteration" => "iterates the rows of a statement that returns none".to_string(),
+                method => format!("`{method}` reads rows from a statement that returns none"),
+            };
+            reported(Rule::RowTypeWithoutRows, message, line, span, run)
+        })
+        .collect()
+}
+
+fn first_row_reported(reads: &[NoRows], analyses: &Analyses<'_>, run: &Run<'_>) -> Vec<Reported> {
+    reads
+        .iter()
+        .filter(|(_, method, _, _)| {
+            matches!(*method, "fetchone" | "fetchrow" | "fetchval" | "scalar")
+        })
+        .filter(|(_, _, query, _)| analyses.rows(query) == analyzer::Rows::Many)
+        .filter_map(|(line, method, _, span)| {
+            let message = format!("`{method}` reads the first row of a query that can return many");
+            reported(Rule::FirstRowOfMany, message, *line, *span, run)
+        })
+        .collect()
+}
 
 fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported> {
     tuple_rows
@@ -1446,15 +1509,19 @@ fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
-) -> (Vec<Call<'a>>, Vec<TupleRow>) {
+) -> (Vec<Call<'a>>, Vec<TupleRow>, Vec<NoRows>) {
     let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
+    let mut no_rows = Vec::new();
     if drivers::may_hold(text) {
         let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
             if let Some(class) = call.row_class.filter(|_| !sets_rows) {
                 tuple_rows.push((call.line, class, call.driver, call.query_span));
+            }
+            if let Some(method) = call.reads_rows {
+                no_rows.push((call.line, method, call.query.clone(), call.query_span));
             }
             driver_calls.push(Call {
                 line: call.line,
@@ -1489,7 +1556,7 @@ fn driver_calls_in<'a, 't>(
                         .map(|(i, kind)| Param {
                             key: Key::Index(i + 1),
                             kind,
-                            text: None,
+                            texts: Vec::new(),
                         })
                         .collect(),
                 ),
@@ -1506,7 +1573,7 @@ fn driver_calls_in<'a, 't>(
             });
         }
     }
-    (driver_calls, tuple_rows)
+    (driver_calls, tuple_rows, no_rows)
 }
 
 fn drop_params_read_by_drivers(found: &mut [Call<'_>], driver_calls: &[Call<'_>]) {
@@ -1630,7 +1697,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         run.variants,
         &types,
     );
-    let (driver_calls, tuple_rows) = driver_calls_in(source, &facts, &types);
+    let (driver_calls, tuple_rows, no_rows) = driver_calls_in(source, &facts, &types);
     drop_params_read_by_drivers(&mut found, &driver_calls);
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
     let (branched, found) = split_variants(found);
@@ -1657,7 +1724,13 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     if queries.is_empty() && found.is_empty() && driver_calls.is_empty() && declared.is_empty() {
         return out;
     }
-    let tuple_rows = tuple_rows_reported(tuple_rows, run);
+    let mut tuple_rows = tuple_rows_reported(tuple_rows, run);
+    if run.settings.rules.is_enabled(Rule::FirstRowOfMany) {
+        tuple_rows.extend(first_row_reported(&no_rows, &analyses, run));
+    }
+    if run.settings.rules.is_enabled(Rule::RowTypeWithoutRows) {
+        tuple_rows.extend(no_rows_reported(no_rows, &analyses, run));
+    }
 
     let rows: Vec<Option<String>> = found
         .iter()

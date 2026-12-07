@@ -7,9 +7,12 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::{Span, Token, Tokenizer};
 
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::names::table_key;
-use super::query::Analyzer;
+use super::sql_type::type_base;
+use super::type_algebra::numeric_rank;
+use super::typed::Typed;
 use crate::diagnostics::Rule;
 use crate::signatures::{signatures, Signature};
 
@@ -65,6 +68,44 @@ impl Analyzer<'_> {
         }
         let star = list.args.iter().any(|arg| star(arg) == Some(true));
         self.check_count(overloads, list.args.len(), star, func.name.span());
+    }
+
+    pub(super) fn check_argument_types(&self, func: &Function, args: &[Typed]) {
+        let name = self.builtin_name(&func.name);
+        let overloads = signatures(self.dialect, &name);
+        let kinds: Vec<Option<Kind>> = args.iter().map(argument_kind).collect();
+        if kinds.iter().all(Option::is_none) {
+            return;
+        }
+        let counted: Vec<&Signature> = overloads
+            .iter()
+            .filter(|s| s.accepts(kinds.len()))
+            .collect();
+        if self.dialect != SqlDialect::Postgres
+            || counted.is_empty()
+            || name == "COUNT"
+            || !func.within_group.is_empty()
+            || !matches!(&func.args, FunctionArguments::List(list) if list.args.iter().all(
+                |arg| matches!(arg, FunctionArg::Unnamed(FunctionArgExpr::Expr(_)))
+            ))
+            || self
+                .schema
+                .defines_function(&table_key(&func.name, self.dialect))
+            || counted.iter().any(|s| takes_kinds(s, &kinds))
+        {
+            return;
+        }
+        let written: Vec<&str> = args
+            .iter()
+            .map(|arg| arg.sql().unwrap_or("unknown"))
+            .collect();
+        let message = format!(
+            "no PostgreSQL `{}` takes ({})",
+            counted[0].name,
+            written.join(", ")
+        );
+        let _at = self.diag.at(func.name.span());
+        self.diag.record(Rule::RejectedQuery, message);
     }
 
     fn check_substring(&self, shorthand: bool, argument: Span, text: &str) {
@@ -158,5 +199,94 @@ fn name_before(text: &str, argument: Span, dialect: SqlDialect) -> Option<Span> 
             Some(token.span)
         }
         _ => None,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Number,
+    Text,
+    Boolean,
+    Date,
+    Time,
+    Interval,
+    Json,
+    Uuid,
+    Bytea,
+    Money,
+    Array,
+}
+
+fn argument_kind(typed: &Typed) -> Option<Kind> {
+    let sql = typed.sql()?;
+    if sql.starts_with("ARRAY") {
+        return Some(Kind::Array);
+    }
+    let base = type_base(sql);
+    Some(match base {
+        _ if numeric_rank(base).is_some() => Kind::Number,
+        "TEXT" | "VARCHAR" | "CHAR" => Kind::Text,
+        "BOOLEAN" => Kind::Boolean,
+        "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => Kind::Date,
+        "TIME" | "TIMETZ" => Kind::Time,
+        "INTERVAL" => Kind::Interval,
+        "JSON" | "JSONB" => Kind::Json,
+        "UUID" => Kind::Uuid,
+        "VARBINARY" => Kind::Bytea,
+        "MONEY" => Kind::Money,
+        _ => return None,
+    })
+}
+
+enum Takes {
+    Any,
+    Kind(Kind),
+    Arrays,
+    None,
+}
+
+fn parameter_takes(label: &str) -> Takes {
+    let written = label
+        .rsplit_once(": ")
+        .map_or(label, |(_, written)| written);
+    let written = written
+        .trim_matches(['[', ']', ' '])
+        .trim_end_matches(", ...");
+    match written {
+        "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision"
+        | "numeric_type" => Takes::Kind(Kind::Number),
+        "text" | "character varying" | "character" => Takes::Kind(Kind::Text),
+        "boolean" => Takes::Kind(Kind::Boolean),
+        "date" | "timestamp" | "timestamp with time zone" | "timestamp without time zone" => {
+            Takes::Kind(Kind::Date)
+        }
+        "interval" => Takes::Kind(Kind::Interval),
+        "json" | "jsonb" => Takes::Kind(Kind::Json),
+        "bytea" => Takes::Kind(Kind::Bytea),
+        "money" => Takes::Kind(Kind::Money),
+        "anyarray" | "anycompatiblearray" => Takes::Arrays,
+        "anyrange"
+        | "anymultirange"
+        | "anycompatiblerange"
+        | "anycompatiblemultirange"
+        | "anyenum" => Takes::None,
+        _ => Takes::Any,
+    }
+}
+
+fn takes_kinds(signature: &Signature, kinds: &[Option<Kind>]) -> bool {
+    kinds.iter().enumerate().all(|(index, &kind)| {
+        let label = signature
+            .parameter(index)
+            .and_then(|at| signature.parameter_label(at));
+        let (Some(kind), Some(label)) = (kind, label) else {
+            return true;
+        };
+        match parameter_takes(label) {
+            Takes::Any => true,
+            Takes::Kind(takes) => takes == kind || (kind, takes) == (Kind::Time, Kind::Interval),
+            Takes::Arrays => kind == Kind::Array,
+            Takes::None => false,
+        }
     })
 }

@@ -1,0 +1,4 @@
+bin.name = "sqlty"
+args = ["check", "--color", "never", "app/queries.py"]
+env.add.FORCE_COLOR = "1"
+status.code = 1

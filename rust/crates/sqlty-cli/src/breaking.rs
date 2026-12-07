@@ -1,4 +1,3 @@
-use std::borrow::BorrowMut;
 use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -8,22 +7,31 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use clap::ValueEnum;
-use sqlty_project::{Checker, FileSettings, Flags, Options, Shared, Workspace};
+use sqlty_project::{Checker, FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
-use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
+use sqlty_python::edit::{apply_edits, Edit};
+use sqlty_python::index::{HelperIndex, Module};
 use sqlty_python::migrations::{check_migrations_with, queries_of};
-use sqlty_python::project::{self, Discovery};
+use sqlty_python::project::{self, Read};
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
 use crate::args::OutputFormat;
+use crate::color::{ColorChoice, Palette};
+use crate::full::full;
 use crate::host::{report_unreadable, warn_all, Host, EXIT_FOUND};
-use crate::output::{github_annotation, json_diagnostic, pretty, sarif_log, Breaking, Lines};
+use crate::open::enter_project;
+use crate::output::{
+    github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, Breaking, Lines,
+};
 
+mod revision;
 mod snapshot;
 
+use revision::{dot, parents, relative};
+pub use revision::{Against, File, Queries, Revision, Schemas, Types};
 pub use snapshot::Snapshot;
 
 /// The arguments of `sqlty breaking`.
@@ -31,6 +39,17 @@ pub use snapshot::Snapshot;
 pub struct Args {
     /// Files or directories to check, in both revisions (default: current directory)
     paths: Vec<PathBuf>,
+    /// Find the repository from DIR and check DIR when no path is named; the sqlty
+    /// executable outside a Python environment looks for the project's .venv from DIR
+    ///
+    /// Paths on the command line, --against and --save stay relative to the current
+    /// directory
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
+    /// The Python environment both revisions are read with: an interpreter, a virtual
+    /// environment or a sys.prefix directory, relative to the current directory
+    #[arg(long, value_name = "PATH", visible_alias = "venv")]
+    python: Option<PathBuf>,
     /// The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by
     /// --save, a directory of snapshots (each checked), or a schema .sql file or directory
     /// (forward only, as it has no queries)
@@ -47,15 +66,25 @@ pub struct Args {
     /// queries of --head on the schema of --against (deploy first)
     #[arg(long, value_enum, default_value_t = Direction::Both)]
     direction: Direction,
+    /// Apply the fixes of the migration rules to the new statements of the working tree's
+    /// migrations, write the files, then report what remains
+    #[arg(long, conflicts_with = "head")]
+    fix: bool,
     /// Print nothing; only the exit code tells
     #[arg(short, long)]
     quiet: bool,
-    /// How findings are printed: text (the default), json (an array of objects with file,
+    /// How findings are printed: concise (the default; text is an alias), full (concise,
+    /// then the source lines with what it reports underlined), json (an array of objects with file,
     /// line, rule, severity, message, direction and against), github (GitHub Actions
-    /// annotations, each at its severity) or sarif (a SARIF 2.1.0 log, for GitHub code
-    /// scanning)
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    output_format: OutputFormat,
+    /// annotations, each at its severity), sarif (a SARIF 2.1.0 log, for GitHub code
+    /// scanning) or gitlab (a GitLab Code Quality report). Env: SQLTY_OUTPUT_FORMAT
+    #[arg(long, value_enum, default_value_t = OutputFormat::Concise)]
+    pub output_format: OutputFormat,
+    /// Color concise and full output: auto (the default) colors a terminal, never with
+    /// NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab
+    /// output is never colored
+    #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
+    pub color: ColorChoice,
 }
 
 /// Which revision's queries are checked against which schema.
@@ -107,186 +136,6 @@ pub struct Finding {
     pub diagnostic: Diagnostic,
     /// The text of the file.
     pub text: Arc<str>,
-}
-
-/// A Python file of a revision, or a `.sql` file of named queries (no `module`).
-pub struct File {
-    /// Relative to the revision's root.
-    pub relative: PathBuf,
-    /// The text, line endings read as `\n`.
-    pub text: Arc<str>,
-    /// The module name, `.__init__` for a package.
-    pub module: Option<String>,
-    /// The module names its helpers are imported by.
-    pub names: Vec<String>,
-    /// What it is checked with.
-    pub settings: Arc<FileSettings>,
-}
-
-/// The `types` of a configuration, sorted, so that equal overrides compare equal.
-pub type Types = Vec<(String, String)>;
-
-type Key = (Option<Arc<str>>, &'static str, Types);
-
-fn key_of(settings: &FileSettings) -> Key {
-    let (_, dialect, types) = settings.schema_key();
-    (settings.schema_sql.clone(), dialect, types.to_vec())
-}
-
-/// The schema another revision gives a file.
-pub struct Against {
-    key: Key,
-    schema: Option<Schema>,
-}
-
-impl Against {
-    fn of(settings: &FileSettings) -> Self {
-        Self {
-            key: key_of(settings),
-            schema: settings.schema.clone(),
-        }
-    }
-
-    fn none(own: &FileSettings) -> Self {
-        Self {
-            key: (None, own.dialect, own.types.clone()),
-            schema: None,
-        }
-    }
-
-    fn settings(self, own: &FileSettings) -> Option<FileSettings> {
-        if self.key == key_of(own) {
-            return None;
-        }
-        let (schema_sql, _, types) = self.key;
-        Some(FileSettings {
-            schema: self.schema,
-            schema_sql,
-            types,
-            ..own.clone()
-        })
-    }
-}
-
-/// A revision whose files are checked: a git revision or a snapshot.
-pub trait Queries {
-    /// The files, with their settings.
-    fn files(&mut self) -> Result<Vec<File>, String>;
-    /// The helpers a file with `settings` calls.
-    fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex>;
-}
-
-/// A revision whose schema the other revision's queries are checked against.
-pub trait Schemas {
-    /// The schema of the file `relative`, checked with `own`.
-    fn against(&mut self, relative: &Path, own: &FileSettings) -> Result<Against, String>;
-    /// The schema of the database `name` of the configuration of `directory`, for a
-    /// database no file of the head is checked against.
-    fn database(
-        &mut self,
-        directory: &Path,
-        name: &str,
-        own: &FileSettings,
-    ) -> Result<Against, String>;
-}
-
-/// A checkout of the project at one revision, read as `sqlty check` reads it.
-pub struct Revision<W> {
-    /// How findings name it.
-    pub label: String,
-    /// Its root.
-    pub root: PathBuf,
-    /// Its project.
-    pub workspace: W,
-}
-
-impl Revision<Workspace> {
-    /// `paths` (relative to `root`) of the checkout at `root`, read with no flags.
-    pub fn open(
-        label: &str,
-        root: &Path,
-        paths: &[PathBuf],
-        files: Shared,
-        version: Version,
-        extra_roots: Vec<PathBuf>,
-    ) -> Result<Self, String> {
-        let options = Options {
-            flags: Flags {
-                cwd: root.to_path_buf(),
-                ..Flags::default()
-            },
-            discovery: Discovery::new(Box::new(files.clone()), root),
-            version,
-            extra_roots,
-            force_exclude: false,
-            parse: true,
-        };
-        Ok(Self {
-            label: label.to_string(),
-            root: root.to_path_buf(),
-            workspace: Workspace::open(paths, files, options)?,
-        })
-    }
-}
-
-fn relative(root: &Path, path: &Path) -> PathBuf {
-    root.join(path)
-        .strip_prefix(root)
-        .map_or_else(|_| path.to_path_buf(), Path::to_path_buf)
-}
-
-impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
-    fn files(&mut self) -> Result<Vec<File>, String> {
-        let mut found = Vec::new();
-        let workspace: &mut Workspace = self.workspace.borrow_mut();
-        for path in workspace.files().to_vec() {
-            let names = workspace.names(&path).unwrap_or_default().to_vec();
-            let init = path.file_name().is_some_and(|name| name == "__init__.py");
-            let module = format!("{}{}", names[0], if init { ".__init__" } else { "" });
-            found.push(File {
-                relative: relative(&self.root, &path),
-                text: Arc::from(workspace.text(&path).unwrap_or("")),
-                module: Some(module),
-                names,
-                settings: workspace.settings(&path)?,
-            });
-        }
-        let disk = Shared(Arc::new(sqlty_project::Disk));
-        for path in workspace.query_files()? {
-            let text = disk.text(&self.root.join(&path)).unwrap_or_default();
-            found.push(File {
-                relative: relative(&self.root, &path),
-                text: Arc::from(text.replace("\r\n", "\n")),
-                module: None,
-                names: Vec::new(),
-                settings: workspace.settings(&path)?,
-            });
-        }
-        Ok(found)
-    }
-
-    fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
-        self.workspace.borrow_mut().helpers(settings)
-    }
-}
-
-impl<W: BorrowMut<Workspace>> Schemas for Revision<W> {
-    fn against(&mut self, relative: &Path, _own: &FileSettings) -> Result<Against, String> {
-        let path = self.root.join(relative);
-        let settings = self.workspace.borrow_mut().settings(&path)?;
-        Ok(Against::of(&settings))
-    }
-
-    fn database(
-        &mut self,
-        directory: &Path,
-        name: &str,
-        own: &FileSettings,
-    ) -> Result<Against, String> {
-        let path = self.root.join(directory).join("_");
-        let found = self.workspace.borrow_mut().database(&path, name)?;
-        Ok(found.map_or_else(|| Against::none(own), |settings| Against::of(&settings)))
-    }
 }
 
 /// A schema without queries, such as a dump or migrations: a baseline only forward.
@@ -664,52 +513,21 @@ fn migrations(
     Ok(findings)
 }
 
-pub(crate) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
-    let mut builder = Builder::new(version);
-    for file in files {
-        let Some(module) = &file.module else { continue };
-        let source = Arc::new(Module::new(Arc::clone(&file.text), module, version));
-        let helpers = match defines_helpers(&file.text) {
-            true => source.source().map(|parsed| helpers_of(parsed)),
-            false => None,
-        };
-        for name in &file.names {
-            builder.add_found(
-                name,
-                Arc::clone(&source),
-                &helpers.clone().unwrap_or_default(),
-            );
-        }
-    }
-    builder.build()
-}
-
-pub(crate) fn configured(index: &HelperIndex, settings: &FileSettings) -> Arc<HelperIndex> {
-    let mut forked = index.fork();
-    let read = |_: &Path| None;
-    for function in &settings.functions {
-        let roots = Roots {
-            paths: &[],
-            read: &read,
-        };
-        forked.register(
-            &function.import_path,
-            &function.query,
-            function.row.as_deref(),
-            roots,
-            function.database.as_deref(),
-        );
-    }
-    forked.build()
-}
-
 /// Runs `sqlty breaking`: [`EXIT_FOUND`] when a finding is an error, else 0.
 pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     if args.against.is_none() && args.save.is_none() {
         return Err("sqlty breaking needs --against, --save or both".to_string());
     }
+    enter_project(host, args.project.as_deref())?;
+    if let Some(python) = &args.python {
+        host.use_environment(python, "--python")?;
+    }
     let cwd = host.cwd();
-    let root = repository(&cwd).or_else(|error| {
+    let start = args
+        .project
+        .as_ref()
+        .map_or(cwd.clone(), |project| cwd.join(project));
+    let root = repository(&start).or_else(|error| {
         let revision = args.head.is_some()
             || args
                 .against
@@ -717,11 +535,11 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
                 .is_some_and(|against| !cwd.join(against).exists());
         match revision {
             true => Err(error),
-            false => Ok(std::fs::canonicalize(&cwd).unwrap_or(cwd.clone())),
+            false => Ok(std::fs::canonicalize(&start).unwrap_or(start.clone())),
         }
     })?;
     let named = match args.paths.is_empty() {
-        true => vec![cwd.clone()],
+        true => vec![start],
         false => args.paths.iter().map(|path| cwd.join(path)).collect(),
     };
     let paths = named
@@ -761,7 +579,7 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         let data = snapshot::save(&mut head)?;
         host.write(&cwd.join(save), data.as_bytes())?;
     }
-    let sets = match baselines.is_empty() {
+    let mut sets = match baselines.is_empty() {
         true => Vec::new(),
         false => migration_sets(&mut head)?,
     };
@@ -800,8 +618,19 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
             warn_all(host, &revision.workspace);
         }
     }
+    if args.fix && fix(host, &root, &findings)? {
+        findings.retain(|finding| finding.direction != Direction::Migration);
+        for set in &mut sets {
+            set.texts.take();
+        }
+        for baseline in &mut baselines {
+            let label = baseline.label().to_string();
+            findings.extend(migrations(&label, &sets, baseline.schemas())?);
+        }
+    }
     if !args.quiet {
-        report(host, &findings, label, args.output_format);
+        let palette = Palette::new(host, args.color, args.output_format);
+        report(host, &findings, label, (args.output_format, palette));
     }
     let error = findings
         .iter()
@@ -809,7 +638,37 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     Ok(if error { EXIT_FOUND } else { 0 })
 }
 
-fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputFormat) {
+fn fix(host: &mut dyn Host, root: &Path, findings: &[Finding]) -> Result<bool, String> {
+    let mut edits: HashMap<&Path, (&str, Vec<Edit>)> = HashMap::new();
+    let fixed = findings
+        .iter()
+        .filter(|finding| finding.direction == Direction::Migration);
+    for finding in fixed.filter(|finding| !finding.diagnostic.fix.is_empty()) {
+        let (_, file) = edits
+            .entry(&finding.path)
+            .or_insert_with(|| (&finding.text, Vec::new()));
+        file.extend(finding.diagnostic.fix.iter().cloned());
+    }
+    for (path, (text, edits)) in &edits {
+        let (fixed, _) = apply_edits(text, edits.clone());
+        let path = root.join(path);
+        let bom =
+            matches!(host.files().read(&path), Read::Text(raw) if raw.starts_with(b"\xef\xbb\xbf"));
+        let bom: &[u8] = if bom { b"\xef\xbb\xbf" } else { b"" };
+        host.write(&path, &[bom, fixed.as_bytes()].concat())?;
+    }
+    if !edits.is_empty() {
+        host.err(&format!("Fixed {} file(s)\n", edits.len()));
+    }
+    Ok(!edits.is_empty())
+}
+
+fn report(
+    host: &mut dyn Host,
+    findings: &[Finding],
+    head: &str,
+    (format, palette): (OutputFormat, Palette),
+) {
     let message = |finding: &Finding| {
         let title = match finding.direction {
             Direction::Backward => format!(
@@ -832,7 +691,7 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
         )
     };
     match format {
-        OutputFormat::Json | OutputFormat::Sarif => {
+        OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
             let mut lines = HashMap::new();
             let rows: Vec<_> = findings
                 .iter()
@@ -841,8 +700,10 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                         .entry(finding.text.as_ptr())
                         .or_insert_with(|| Lines::new(&finding.text));
                     let mut row = json_diagnostic(&finding.path, &finding.diagnostic, lines);
-                    if format == OutputFormat::Sarif {
-                        row.message = message(finding);
+                    match format {
+                        OutputFormat::Sarif => row.message = message(finding),
+                        OutputFormat::Gitlab => row.description = Some(message(finding)),
+                        _ => {}
                     }
                     row.breaking = Some(Breaking {
                         direction: finding.direction.name(),
@@ -853,6 +714,7 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                 .collect();
             match format {
                 OutputFormat::Json => host.out(&pretty(&rows)),
+                OutputFormat::Gitlab => host.out(&pretty(&gitlab_report(host, &rows))),
                 _ => host.out(&pretty(&sarif_log(&host.version(), &rows))),
             }
         }
@@ -874,19 +736,34 @@ fn report(host: &mut dyn Host, findings: &[Finding], head: &str, format: OutputF
                 ));
             }
         }
-        OutputFormat::Text => {
+        OutputFormat::Concise | OutputFormat::Full => {
+            let mut lines = HashMap::new();
             for finding in findings {
                 let diagnostic = &finding.diagnostic;
-                host.out(&format!(
-                    "{}:{}: [{}] {}\n",
-                    finding.path.display(),
-                    diagnostic.line,
-                    diagnostic.rule.name(),
+                let header = format!(
+                    "{} {} {}",
+                    palette.location(&finding.path, diagnostic.line),
+                    palette.rule(diagnostic.rule.name(), diagnostic.severity),
                     message(finding)
-                ));
+                );
+                match format {
+                    OutputFormat::Full => {
+                        let lines = lines
+                            .entry(finding.text.as_ptr())
+                            .or_insert_with(|| Lines::new(&finding.text));
+                        let shown = full(&header, &finding.path, diagnostic, lines, palette);
+                        host.out(&shown);
+                    }
+                    _ => host.out(&format!("{header}\n")),
+                }
             }
             if !findings.is_empty() {
-                host.out(&format!("Found {} breaking change(s)\n", findings.len()));
+                let worst = findings
+                    .iter()
+                    .map(|finding| finding.diagnostic.severity)
+                    .min_by_key(|severity| *severity != Severity::Error);
+                let found = format!("Found {} breaking change(s)", findings.len());
+                host.out(&format!("{}\n", palette.summary(&found, worst)));
             }
         }
     }
@@ -1042,17 +919,6 @@ fn parent(name: &Path) -> &Path {
     name.parent().map_or(Path::new("."), dot)
 }
 
-fn parents(path: &Path) -> impl Iterator<Item = &Path> {
-    path.ancestors().skip(1).map(dot)
-}
-
-fn dot(path: &Path) -> &Path {
-    match path.as_os_str().is_empty() {
-        true => Path::new("."),
-        false => path,
-    }
-}
-
 fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let path: Vec<Component<'_>> = path.components().collect();
     let base: Vec<Component<'_>> = base.components().collect();
@@ -1124,6 +990,7 @@ fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use super::revision::key_of;
     use super::*;
 
     const OLD_SCHEMA: &str = "CREATE TABLE users (id INT, bio TEXT);\n";

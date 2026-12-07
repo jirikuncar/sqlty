@@ -25,6 +25,7 @@ fn query_types_bare_sql_and_its_parameters() {
             ],
             "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null}],
             "diagnostics": [],
+            "dialect": "postgres",
         })
     );
 }
@@ -37,7 +38,7 @@ fn query_reports_a_parameter_used_as_two_types() {
     assert_eq!(found["rule"], "rejected-query");
     assert_eq!(
         found["message"],
-        "parameter 1 types INT and TEXT cannot be matched"
+        "PostgreSQL cannot match parameter 1 types INT and TEXT"
     );
 }
 
@@ -109,6 +110,7 @@ fn query_gives_constants_their_sql_type() {
         ask(&json!({"op": "query", "sql": "SELECT 1.5 AS f, NULL AS z", "dialect": "clickhouse"}));
     assert_eq!(answer["columns"][0]["sql_type"], "DOUBLE");
     assert_eq!(answer["columns"][1]["sql_type"], Value::Null);
+    assert_eq!(answer["dialect"], "clickhouse");
 }
 
 #[test]
@@ -267,6 +269,81 @@ fn query_answers_typescript_types_by_driver() {
 }
 
 #[test]
+fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
+    let mysql = "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind ENUM('a', 'b') NOT NULL, j JSON NOT NULL, t TIME NOT NULL, y YEAR NOT NULL, bits BIT(3) NOT NULL);";
+    let sqlite = "CREATE TABLE t (flag BOOLEAN NOT NULL, big BIGINT NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, raw BLOB NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), j JSON NOT NULL, x, y YEAR NOT NULL, bits BIT NOT NULL);";
+    let cases = [
+        (
+            "mysql",
+            mysql,
+            "SELECT flag, big, d, at, raw, kind, j, t, JSON_OBJECT('n', 1) AS o, y, bits FROM t",
+            [
+                "number",
+                "number",
+                "string",
+                "Date",
+                "Buffer",
+                "'a' | 'b'",
+                "unknown",
+                "string",
+                "{ n: number }",
+                "number",
+                "Buffer",
+            ],
+        ),
+        (
+            "sqlite",
+            sqlite,
+            "SELECT flag, big, d, at, raw, kind, j, x, json_object('n', 1) AS o, y, bits FROM t",
+            [
+                "number",
+                "number",
+                "number",
+                "string",
+                "Buffer",
+                "'a' | 'b'",
+                "string",
+                "unknown | null",
+                "string",
+                "number",
+                "string",
+            ],
+        ),
+    ];
+    for (dialect, schema, sql, expected) in cases {
+        let request = json!({"op": "query", "sql": sql, "schema": schema, "dialect": dialect, "typescript": {}});
+        let answer = ask(&request);
+        let found: Vec<_> = answer["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| column["typescript"].clone())
+            .collect();
+        assert_eq!(found, expected, "{dialect}");
+    }
+}
+
+#[test]
+fn query_rejects_a_typescript_driver_of_another_dialect() {
+    let cases = [
+        (
+            "mysql",
+            "pg",
+            "driver \"pg\" does not fit dialect \"mysql\"; use \"mysql2\"",
+        ),
+        (
+            "postgres",
+            "better-sqlite3",
+            "driver \"better-sqlite3\" does not fit dialect \"postgres\"; use \"postgres\"",
+        ),
+    ];
+    for (dialect, driver, error) in cases {
+        let request = json!({"op": "query", "sql": "SELECT 1", "dialect": dialect, "typescript": {"driver": driver}});
+        assert_eq!(ask(&request), json!({"error": error}));
+    }
+}
+
+#[test]
 fn query_answers_json_the_query_builds_as_its_typescript_type() {
     let sql = "SELECT json_build_object('id', id, 'two words', ARRAY[email], 'none', NULL) AS j, \
                jsonb_object_agg(name, email) AS m, '{}'::json AS o, json_agg(email) AS e FROM users GROUP BY id";
@@ -292,6 +369,37 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
     assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
     let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
     assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
+}
+
+#[test]
+fn query_answers_enum_labels_inside_json_as_typescript_literals() {
+    let schema = "CREATE TYPE species AS ENUM ('dog', 'cat', 'it''s'); \
+                  CREATE TABLE pet (species species NOT NULL, legs INT CHECK (legs IN (2, 4)), \
+                  kind TEXT CHECK (kind IN ('a', 'b')));";
+    let sql = "SELECT to_json(pet) AS pet, json_agg(legs) AS legs, \
+               json_build_object('kind', kind) AS kind FROM pet GROUP BY pet.*, kind";
+    let request = json!({"op": "query", "sql": sql, "schema": schema, "typescript": {"types": {}}});
+    let answer = ask(&request);
+    let typed: Vec<Value> = answer["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| column["typescript"].clone())
+        .collect();
+    assert_eq!(
+        typed,
+        [
+            json!(
+                "{ species: 'dog' | 'cat' | \"it's\"; legs: 2 | 4 | null; kind: 'a' | 'b' | null }"
+            ),
+            json!("(2 | 4 | null)[]"),
+            json!("{ kind: 'a' | 'b' | null }"),
+        ]
+    );
+    assert_eq!(
+        answer["columns"][2]["json"]["object"][0]["value"]["shape"],
+        json!({"strings": ["a", "b"]})
+    );
 }
 
 #[test]
@@ -413,4 +521,70 @@ fn query_judges_value_text_on_postgres_only_and_unless_ignored() {
         &json!({"op": "query", "sql": sql, "schema": schema, "dialect": "mysql", "config": config, "values": values}),
     );
     assert_eq!(answer["diagnostics"], json!([]));
+}
+
+#[test]
+fn unknown_type_names_the_types_of_the_language_checked() {
+    let schema = "CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE t (p r);";
+    let message = |asked: Value| {
+        let mut request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": schema});
+        request
+            .as_object_mut()
+            .expect("object")
+            .extend(asked.as_object().expect("object").clone());
+        ask(&request)["diagnostics"][0]["message"].clone()
+    };
+    assert_eq!(
+        message(json!({})),
+        "column `t.p` has type `R`, which has no Python type"
+    );
+    assert_eq!(
+        message(json!({"typescript": {}})),
+        "column `t.p` has type `R`, which has no TypeScript type"
+    );
+    assert_eq!(
+        message(json!({"language": "go"})),
+        "column `t.p` has type `R`, which has no Go type"
+    );
+}
+
+#[test]
+fn a_composite_is_a_tuple_in_python_and_has_no_type_in_other_languages() {
+    let schema = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address);";
+    let answer = |asked: Value| {
+        let mut request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": schema});
+        request
+            .as_object_mut()
+            .expect("object")
+            .extend(asked.as_object().expect("object").clone());
+        ask(&request)
+    };
+    let python = answer(json!({}));
+    assert_eq!(python["diagnostics"], json!([]));
+    assert_eq!(python["columns"][0]["python_type"], "tuple[str | None]");
+    let typescript = answer(json!({"typescript": {}}));
+    assert_eq!(
+        typescript["diagnostics"][0]["message"],
+        "column `p` has type `ADDRESS`, which has no TypeScript type"
+    );
+    assert_eq!(typescript["columns"][0]["typescript"], "string | null");
+    let arrays = "CREATE SCHEMA geo; CREATE TYPE geo.address AS (city TEXT); \
+        CREATE TABLE t (p geo.address[]);";
+    let go =
+        ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "language": "go"}));
+    assert_eq!(
+        go["diagnostics"][0]["message"],
+        "column `p` has type `ARRAY<ADDRESS>`, which has no Go type"
+    );
+}
+
+#[test]
+fn unknown_type_keeps_a_column_named_like_the_language() {
+    let schema = "CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE t (\"Python type\" r);";
+    let sql = "SELECT \"Python type\" FROM t";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema, "language": "go"}));
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "column `t.Python type` has type `R`, which has no Go type"
+    );
 }

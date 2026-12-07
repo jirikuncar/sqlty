@@ -1,107 +1,36 @@
-use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use sqlparser::ast::{
     AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
     SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
-    TableAlias, TableWithJoins, UnaryOperator, Value, With,
+    TableWithJoins, Value, With,
 };
 
 use sqlparser::tokenizer::Location;
 
-use crate::catalog::{fold, Lookup};
+use crate::catalog::fold;
+use crate::column::MAX_COLUMNS;
 use crate::diagnostics::{Diagnostics, Rule};
 use crate::json::JsonShape;
 use crate::values;
-use crate::MAX_COLUMNS;
 
 use super::aliases::Renamed;
 use super::ast::selects_into;
-use super::column_rules::Explained;
-use super::ctes::CteOrders;
+use super::context::{Analyzer, Memo, TypedCte};
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::is_field_star;
 use super::facts::Facts;
-use super::grouping::grouping_keys;
+use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
-use super::names::{alias_name, column_name, object_name};
-use super::params::Numbers;
-use super::scope::{any_merging_join, NameIndex, Scope, Table, Virtuals};
-use super::tenancy::{Carried, TenantSink};
+use super::misplaced_calls::window_definitions;
+use super::names::{alias_name, column_name, object_name, rename_columns};
+use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
-use super::{Inferred, SchemaData};
+use super::Inferred;
 use crate::column::{Column, Nullability};
 
-#[derive(Clone)]
-pub(super) struct Analyzer<'a> {
-    pub(super) schema: Rc<Lookup<'a>>,
-    pub(super) dialect: SqlDialect,
-    pub(super) virtuals: Virtuals,
-    pub(super) diag: Diagnostics,
-    pub(super) outer: Rc<Scope>,
-    pub(super) merged: Rc<[String]>,
-    pub(super) facts: Facts,
-    pub(super) explain: Option<Explained>,
-    pub(super) source: Option<Rc<str>>,
-    pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
-    pub(super) tenant_sink: Option<Rc<TenantSink>>,
-    pub(super) cte_orders: CteOrders,
-    pub(super) param_nulls: Rc<Cell<bool>>,
-    pub(super) numbers: Rc<Numbers>,
-    pub(super) memo: Option<Memo>,
-}
-
-#[derive(Default)]
-pub(super) struct Resolved {
-    ctes: OnceCell<(usize, Vec<TypedCte>)>,
-    pub(super) scope: OnceCell<TypedScope>,
-}
-
-pub(super) struct TypedScope {
-    pub(super) select: usize,
-    pub(super) merged: Rc<[String]>,
-    pub(super) virtuals: Option<Virtuals>,
-    pub(super) scope: Scope,
-}
-
-#[derive(Clone)]
-pub(super) enum Memo {
-    Record(Rc<Resolved>),
-    Replay(Rc<Resolved>),
-}
-
-pub(super) struct TypedCte {
-    seed: Option<Vec<Column>>,
-    columns: Vec<Column>,
-    key: Option<Vec<String>>,
-    carried: Option<Carried>,
-}
-
 impl<'a> Analyzer<'a> {
-    pub(super) fn new(schema: &'a SchemaData, dialect: SqlDialect) -> Self {
-        Analyzer {
-            schema: Rc::new(Lookup::new(schema)),
-            dialect,
-            virtuals: Virtuals::default(),
-            diag: Diagnostics::default(),
-            outer: Rc::default(),
-            merged: Rc::default(),
-            facts: Facts::default(),
-            explain: None,
-            source: None,
-            view_names: Rc::default(),
-            cte_orders: CteOrders::default(),
-            tenant_sink: None,
-            param_nulls: Rc::default(),
-            numbers: Rc::default(),
-            memo: None,
-        }
-    }
-
     pub(super) fn statement_columns(&self, stmt: &Statement) -> Inferred<Option<Vec<Column>>> {
         match stmt {
             Statement::Query(query) if selects_into(&query.body) => Ok(None),
@@ -302,11 +231,16 @@ impl<'a> Analyzer<'a> {
                 };
                 if let (SetExpr::Select(select), false) = (body, keys.is_empty()) {
                     self.check_clause_names(select, &keys)?;
+                    self.check_distinct_on(select, &keys);
+                }
+                if let (SetExpr::Select(select), true) = (body, self.diag.enabled()) {
+                    self.check_windows(select, &keys);
                 }
                 let columns = self.set_columns(body)?;
                 if let Some(columns) = &columns {
                     self.check_positions("ORDER BY", keys, columns);
                 }
+                self.check_limit(query, &Scope::new());
                 Ok(columns)
             }
         }
@@ -339,6 +273,7 @@ impl<'a> Analyzer<'a> {
         {
             analyzer.check_references_besides(key, &scope, self.aliases_in_keys(&aliases));
         }
+        analyzer.check_order_grouping(select, keys, &scope);
         Ok(())
     }
 
@@ -399,8 +334,21 @@ impl<'a> Analyzer<'a> {
             if let (Some(having), SqlDialect::Postgres) = (&select.having, self.dialect) {
                 analyzer.check_references(having, &scope);
             }
+            if self.dialect == SqlDialect::Postgres {
+                for spec in window_definitions(select).filter_map(|(spec, _)| spec) {
+                    for expr in spec
+                        .partition_by
+                        .iter()
+                        .chain(spec.order_by.iter().map(|key| &key.expr))
+                    {
+                        analyzer.check_references(expr, &scope);
+                    }
+                }
+            }
             analyzer.check_grouping(select, &scope);
+            analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
+            analyzer.check_cross_join(select, &scope);
             analyzer.check_comparisons(select, &scope);
             analyzer.check_tenant_select(select, &scope);
             if let Some(selection) = &select.selection {
@@ -770,18 +718,17 @@ impl<'a> Analyzer<'a> {
     }
 
     fn warn_empty_star(&self, from: Option<&[TableWithJoins]>) {
-        if from.is_some_and(<[_]>::is_empty)
-            && matches!(
-                self.dialect,
-                SqlDialect::Postgres
-                    | SqlDialect::MySql
-                    | SqlDialect::Sqlite
-                    | SqlDialect::Other("duckdb")
-            )
-        {
+        let database = match self.dialect {
+            SqlDialect::Postgres => "PostgreSQL",
+            SqlDialect::MySql => "MySQL",
+            SqlDialect::Sqlite => "SQLite",
+            SqlDialect::Other("duckdb") => "DuckDB",
+            _ => return,
+        };
+        if from.is_some_and(<[_]>::is_empty) {
             self.diag.record(
                 Rule::RejectedQuery,
-                "`SELECT *` with no FROM selects no columns",
+                format!("{database} rejects `SELECT *` with no FROM: it selects no columns"),
             );
         }
     }
@@ -991,36 +938,10 @@ fn set_operators<'b>(
     }
 }
 
-pub(super) fn position(key: &Expr, dialect: SqlDialect) -> Option<i64> {
-    match key {
-        Expr::Value(value) => match &value.value {
-            Value::Number(n, _) if dialect == SqlDialect::Other("duckdb") => n.parse().ok(),
-            Value::Number(n, _) => n.parse::<i32>().ok().map(i64::from),
-            _ => None,
-        },
-        Expr::Nested(expr) => position(expr, dialect),
-        Expr::UnaryOp {
-            op: UnaryOperator::Minus,
-            expr,
-        } => position(expr, dialect).map(|n| -n),
-        Expr::UnaryOp {
-            op: UnaryOperator::Plus,
-            expr,
-        } if dialect == SqlDialect::Sqlite => position(expr, dialect),
-        _ => None,
-    }
-}
-
 fn plural(count: usize, noun: &str) -> String {
     match count {
         1 => format!("1 {noun}"),
         _ => format!("{count} {noun}s"),
-    }
-}
-
-pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect: SqlDialect) {
-    for (column, name) in columns.iter_mut().zip(&alias.columns) {
-        column.name = alias_name(&name.name, dialect);
     }
 }
 
@@ -1063,7 +984,7 @@ fn aliases(select: &Select) -> Vec<&str> {
         .collect()
 }
 
-fn names_result_column(key: &Expr, select: &Select) -> bool {
+pub(super) fn names_result_column(key: &Expr, select: &Select) -> bool {
     match key {
         Expr::Value(value) => matches!(value.value, Value::Number(..)),
         Expr::Identifier(ident) => select.projection.iter().any(|item| match item {

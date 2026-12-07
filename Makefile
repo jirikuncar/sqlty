@@ -53,7 +53,7 @@ test-unit:  ## Unit tests only (no e2e, no mdtest)
 .PHONY: test-mdtest
 test-mdtest:  ## mdtests: each crate's assertions, then the codec's in pytest
 	cd rust && cargo test -p sqlty-sql -p sqlty-python -p sqlty-format --test mdtest
-	uv run pytest tests/mdtest/ docs/ README.md skills/ -q
+	uv run pytest tests/mdtest/ docs/ python/README.md skills/ -q
 
 .PHONY: test-e2e
 test-e2e:  ## End-to-end tests only
@@ -66,7 +66,7 @@ test-coverage:  ## Each package's own tests with coverage and its gate (PACKAGES
 .PHONY: update-mdtest
 update-mdtest:  ## Update mdtest assertions with actual values
 	cd rust && MDTEST_UPDATE=1 cargo test -p sqlty-sql -p sqlty-python -p sqlty-format --test mdtest
-	uv run pytest tests/mdtest/ docs/ README.md skills/ tests/test_docs.py --update-mdtest -v
+	uv run pytest tests/mdtest/ docs/ python/README.md skills/ tests/test_docs.py --update-mdtest -v
 
 # --- Benchmarks ---
 
@@ -154,6 +154,7 @@ go-lib:  ## The engine as a static library for the Go module (rust/target/releas
 .PHONY: go-test
 go-test: go-lib  ## The Go module's tests; fails on any statement they leave unrun
 	mkdir -p $(dir $(GO_COVER))
+	cd go/analyzer/testdata && go mod download
 	cd go && go vet ./... && go test -count=1 -coverpkg=./... -coverprofile=$(GO_COVER) ./...
 	cd go && go tool cover -func=$(GO_COVER) | awk '!/100.0%$$/ { short = 1; print } END { exit short }'
 

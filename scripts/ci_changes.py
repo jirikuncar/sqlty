@@ -18,7 +18,7 @@ PYTEST = [
     "tests/_mdtest/**",
     "tests/_no_exec.py",
 ]
-DOCS = ["docs/**.md", "*.md", ".github/*.md", ".vale.ini", ".vale/**"]
+DOCS = ["docs/**.md", "*.md", "python/README.md", ".github/*.md", ".vale.ini", ".vale/**"]
 DOCS_TESTS = [
     "tests/test_docs.py",
     "tests/test_core_invariants.py",
@@ -87,7 +87,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "skills/**",
             "pyproject.toml",
             "uv.lock",
-            "README.md",
+            "python/README.md",
             "LICENSE",
             "tests/check_dist.py",
             "scripts/stage_skills.sh",
@@ -153,7 +153,7 @@ CRATE_PATHS = {
     "sqlty-sql": ["editors/vscode/syntaxes/**"],
 }
 
-MDTEST = ["rust/mdtest/**", "tests/mdtest/**", "docs/*.md", "README.md", "skills/**"]
+MDTEST = ["rust/mdtest/**", "tests/mdtest/**", "docs/*.md", "python/README.md", "skills/**"]
 TEST_DATA = {"sqlty-sql": MDTEST, "sqlty-python": MDTEST, "sqlty-format": MDTEST}
 
 EVERYTHING = [

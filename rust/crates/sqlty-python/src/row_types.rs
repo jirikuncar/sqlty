@@ -9,8 +9,11 @@
 //!
 //! When the query of a generated class changes, the same pass rewrites the class's fields to
 //! the query's columns, keeping its name and head, unless another query also uses it.
+//!
+//! A PostgreSQL composite type gets a class too, named after the type, which every wrapped
+//! query that reads the type as a `tuple` uses, however it is run.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -119,6 +122,7 @@ pub fn add_row_types(
     if style == RowStyle::Tuple {
         return after.to_string();
     }
+    let after: &str = &composite_classes(before, after, options, style, version);
     let (Some(original), Some(source)) =
         (Source::new(before, version), Source::new(after, version))
     else {
@@ -127,8 +131,9 @@ pub fn add_row_types(
     let wrapper = options.style.wrapper_name.as_str();
     let scan = Scan::new(after, "");
     let spelling = Spelling::of(scan.source(), scan.imports());
+    let mut module = Module::of(&scan, false);
     let mut used = Vec::new();
-    let mut edits = refreshed(&source, options, &spelling, &mut used);
+    let mut edits = refreshed(&source, options, &spelling, &module, &mut used);
     let refreshed: Vec<String> = edits.iter().map(|edit| edit.replacement.clone()).collect();
     let plain: HashSet<&str> = assignments(original.body())
         .filter(|(_, value)| value.is_string_literal_expr())
@@ -140,7 +145,6 @@ pub fn add_row_types(
         stores: HashMap::new(),
     };
     uses.visit_body(source.body());
-    let mut module = Module::of(&scan, false);
     for (target, value) in assignments(source.body()) {
         let Some((row, query)) = wrapped(value, after, wrapper) else {
             continue;
@@ -200,10 +204,129 @@ pub fn add_row_types(
     }
 }
 
+fn composite_classes(
+    before: &str,
+    after: &str,
+    options: &Options<'_>,
+    style: RowStyle,
+    version: Version,
+) -> String {
+    let Some(source) = Source::new(after, version).filter(|_| before != after) else {
+        return after.to_string();
+    };
+    let wrapper = options.style.wrapper_name.as_str();
+    let scan = Scan::new(after, "");
+    let spelling = Spelling::of(scan.source(), scan.imports());
+    let mut module = Module::of(&scan, false);
+    let mut edits = Vec::new();
+    for (row, query) in wrapped_calls(source.body(), after, wrapper) {
+        let Some(items) = tuple_items(row, after).filter(|items| {
+            items
+                .iter()
+                .any(|item| unparse(item, after).contains("tuple["))
+        }) else {
+            continue;
+        };
+        let text = crate::parse::text(query, after);
+        let Some(columns) = analyzer::analyze_select(&text, options.dialect.name(), options.schema)
+        else {
+            continue;
+        };
+        for (item, column) in items.into_iter().zip(&columns) {
+            let display = column.display_type().map(|found| spelling.respell(found));
+            if display.as_deref() != Some(&*unparse(item, after)) {
+                continue;
+            }
+            let named = with_composites(column, options, style, &mut |sql_type, fields| {
+                let fields: Vec<(String, String)> = fields
+                    .into_iter()
+                    .map(|(field, found)| (field, spelling.respell(found)))
+                    .collect();
+                module.named(&class_name(sql_type), |name| style.class(name, &fields))
+            });
+            if let Some(named) = named {
+                edits.push(Edit::new(
+                    item.range().to_std_range(),
+                    spelling.respell(named),
+                ));
+            }
+        }
+    }
+    if edits.is_empty() {
+        return after.to_string();
+    }
+    with_imports(after, &module.with_classes(&apply_edits(after, edits).0))
+}
+
+type Fields = Vec<(String, String)>;
+
+fn with_composites(
+    column: &Column,
+    options: &Options<'_>,
+    style: RowStyle,
+    class: &mut dyn FnMut(&str, Fields) -> Option<String>,
+) -> Option<String> {
+    let display = column.display_type()?;
+    let mut sql_type = column.sql_type.as_deref()?;
+    while let Some(item) = sql_type
+        .strip_prefix("ARRAY<")
+        .and_then(|rest| rest.strip_suffix('>'))
+    {
+        sql_type = item;
+    }
+    let fields = analyzer::composite_columns(sql_type, options.dialect.name(), options.schema?)?;
+    if !fields.iter().all(|field| style.admits(&field.name)) {
+        return None;
+    }
+    let types: Option<Vec<String>> = fields.iter().map(Column::display_type).collect();
+    let tuple = format!("tuple[{}]", types?.join(", "));
+    if !display.contains(&tuple) {
+        return None;
+    }
+    let written: Option<Vec<(String, String)>> = fields
+        .iter()
+        .map(|field| {
+            let found =
+                with_composites(field, options, style, class).or_else(|| field.display_type());
+            Some((field.name.clone(), found?))
+        })
+        .collect();
+    let name = class(sql_type, written?)?;
+    Some(display.replacen(&tuple, &name, 1))
+}
+
+fn wrapped_calls<'a>(
+    body: &'a [Stmt],
+    text: &str,
+    wrapper: &str,
+) -> Vec<(&'a Expr, &'a ExprStringLiteral)> {
+    let mut calls = Wrapped {
+        text,
+        wrapper,
+        found: Vec::new(),
+    };
+    calls.visit_body(body);
+    calls.found
+}
+
+struct Wrapped<'a, 't> {
+    text: &'t str,
+    wrapper: &'t str,
+    found: Vec<(&'a Expr, &'a ExprStringLiteral)>,
+}
+
+impl<'a> Visitor<'a> for Wrapped<'a, '_> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        self.found.extend(wrapped(expr, self.text, self.wrapper));
+        walk_expr(self, expr);
+    }
+}
+
 fn refreshed(
     source: &Source,
     options: &Options<'_>,
     spelling: &Spelling,
+    module: &Module,
     used: &mut Vec<String>,
 ) -> Vec<Edit> {
     let text = &*source.text;
@@ -258,8 +381,16 @@ fn refreshed(
             .into_iter()
             .map(|column| {
                 let kept = written.iter().find(|(name, _)| *name == column.name);
+                let named = with_composites(&column, options, style, &mut |sql_type, fields| {
+                    let fields: Vec<(String, String)> = fields
+                        .into_iter()
+                        .map(|(field, found)| (field, spelling.respell(found)))
+                        .collect();
+                    module.existing(&class_name(sql_type), |name| style.class(name, &fields))
+                });
                 let spelled = match (column.display_type(), kept) {
                     (Some(found), Some((_, kept))) if found.starts_with(ANY) => kept.clone(),
+                    _ if named.is_some() => spelling.respell_noting(named?, &mut noted),
                     (found, _) => spelling.respell_noting(found?, &mut noted),
                 };
                 Some((column.name, spelled))

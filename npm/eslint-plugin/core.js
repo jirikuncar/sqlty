@@ -13,7 +13,7 @@ export const OPTIONS = {
     schema: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
     migrationsDir: { type: "string" },
     dialect: { type: "string" },
-    driver: { enum: ["pg", "postgres"] },
+    driver: { enum: ["pg", "postgres", "mysql2", "better-sqlite3"] },
     rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
     enforceType: { enum: ["fix", "suggest"] },
     overrides: {
@@ -136,17 +136,20 @@ export function cook(raw) {
 /**
  * The SQL of a template, its interpolations as `$1`, `$2`, ... (`?` in MySQL), and `range`,
  * the source range of a range of it. `quasis` are its texts as written, each with the source
- * offset of its start, and `expressions` the source ranges of its interpolations. A range in
- * an interpolation's placeholder is all of the interpolation. `at` is the offset into the SQL
- * of a source offset in a text, `undefined` elsewhere.
+ * offset of its start, or `pieces` of them where a fragment was spliced in, and `expressions`
+ * the source ranges of its interpolations. A range in an interpolation's placeholder is all of
+ * the interpolation. `at` is the offset into the SQL of a source offset in a text, `undefined`
+ * elsewhere.
  */
 export function compose(quasis, expressions, dialect = "postgres") {
   let sql = "";
   const segments = [];
-  quasis.forEach(({ raw, start }, i) => {
-    const { text, units } = cook(raw);
-    segments.push({ at: sql.length, length: text.length, start, units });
-    sql += text;
+  quasis.forEach((quasi, i) => {
+    for (const { raw, start } of quasi.pieces ?? [quasi]) {
+      const { text, units } = cook(raw);
+      segments.push({ at: sql.length, length: text.length, start, units });
+      sql += text;
+    }
     const expression = expressions[i];
     if (expression) {
       const placeholder = dialect === "mysql" ? "?" : `$${i + 1}`;
@@ -177,7 +180,8 @@ const AT = "2024-01-02T03:04:05.000Z";
 /**
  * What `driver` sends for the value `member` of a parameter of `sqlType`: `{ text }` as the
  * server reads it, `{ null: true }`, `{ error }` when the driver throws, `undefined` when it
- * is not judged (postgres.js 3.4 sends any value of a `boolean` parameter as `'t'` or `'f'`).
+ * is not judged (postgres.js 3.4 sends any value of a `boolean` parameter as `'t'` or `'f'`;
+ * only `null` is judged for `mysql2` and `better-sqlite3`).
  * A member is `{ string }`, `{ number }`, `{ bigint }`, `{ boolean }`,
  * `{ date: true }`, `{ null: true }` or `{ undefined: true }`.
  */
@@ -185,6 +189,7 @@ export function sent(member, sqlType, driver = "postgres") {
   const type = (sqlType ?? "").replace(/\(.*\)$/, "").trim();
   const [kind, value] = Object.entries(member)[0];
   if (kind === "null" || (kind === "undefined" && driver === "pg")) return { null: true };
+  if (driver !== "pg" && driver !== "postgres") return undefined;
   if (kind === "undefined") return { error: "is undefined, which postgres.js does not send" };
   if (driver === "postgres" && (type === "JSON" || type === "JSONB")) {
     if (kind === "bigint") return { error: `is ${value}n, which postgres.js cannot send as JSON` };
@@ -196,22 +201,25 @@ export function sent(member, sqlType, driver = "postgres") {
   return { text: kind === "date" ? AT : String(value) };
 }
 
+const DRIVERS = { mysql: "mysql2", sqlite: "better-sqlite3" };
 const normalized = (text) => text.replace(/[\s;,]+/g, "").replace(/'([^'"\\]*)'/g, '"$1"');
 
 /**
  * Check one template: `quasis` and `expressions` as `compose` takes them, `typeArguments` the
  * source range and `inner` text of its `<...>` if written (`inner` undefined when it cannot be
  * read, which leaves it unjudged), `tag` the source range of its tag.
- * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config`, `driver`,
- * `overrides` and `target`.
+ * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config` (or `project`,
+ * the `sqlty.toml` table the file reads, in its place), `driver`, `overrides` and `target`.
  *
  * The answer has `problems`: offsets into the source, each with its `fix` edits; the row type
- * one (`rule: "row-type"`) also says whether it is `missing`. `columns`, `params` and `type`
+ * one (`rule: "row-type"`) also says whether it is `missing`, and a row type written on a
+ * statement that returns no rows is `row-type-without-rows`. `columns`, `params` and `type`
  * are what the engine read; `error` says why it could not.
  */
 export function check({ quasis, expressions, typeArguments, tag }, settings) {
   const { engine, schema, target = {} } = settings;
   const dialect = settings.dialect ?? "postgres";
+  const driver = settings.driver ?? DRIVERS[dialect.toLowerCase()] ?? "postgres";
   const { sql, range } = compose(quasis, expressions, dialect);
   const request = {
     op: "query",
@@ -219,7 +227,8 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     schema_key: schema?.key,
     dialect,
     config: settings.config ?? "",
-    typescript: { driver: settings.driver, types: settings.overrides },
+    typescript: { driver, types: settings.overrides },
+    settings: settings.project,
   };
   let asked = request;
   let answer = engine(asked);
@@ -229,7 +238,7 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     answer = engine(asked);
   }
   if (answer.error) return { sql, error: answer.error, problems: [] };
-  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, asked, settings)].map((found) => {
+  const problems = [...answer.diagnostics, ...judged(expressions, answer.params, asked, { ...settings, driver })].map((found) => {
     const [start, end] = range(found.start, found.end);
     const fix = found.fix.map((edit) => {
       const [from, to] = range(edit.start, edit.end);
@@ -239,6 +248,21 @@ export function check({ quasis, expressions, typeArguments, tag }, settings) {
     return { rule: found.rule, message: found.message, severity: found.severity, start: at.start, end: at.end, fix };
   });
   const result = { sql, columns: answer.columns, params: answer.params, problems };
+  if (!answer.returns_rows && typeArguments) {
+    const { severities } = engine({ op: "severities", dialect, config: request.config, settings: request.settings });
+    const severity = severities?.["row-type-without-rows"] ?? "error";
+    if (severity !== "ignore") {
+      const { start, end } = typeArguments;
+      problems.push({
+        rule: "row-type-without-rows",
+        message: "the statement returns no rows: remove the row type",
+        severity,
+        start,
+        end,
+        fix: [{ start, end, replacement: "" }],
+      });
+    }
+  }
   if (!answer.returns_rows || !answer.columns || problems.length) return result;
   const type = rowType(answer.columns, target);
   result.type = type;
