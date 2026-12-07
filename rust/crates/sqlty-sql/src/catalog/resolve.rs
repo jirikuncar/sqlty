@@ -77,16 +77,7 @@ impl Loader {
         BUILDS.with(|count| count.set(count.get() + 1));
         let dialect = self.dialect;
         let path = self.search_path.clone();
-        let mut user_types: FxHashMap<String, UserType> = self
-            .types
-            .keys()
-            .filter_map(|key| Some((key.clone(), self.resolve_user_type(key, &path, 0)?)))
-            .collect();
-        for (old, new) in &self.type_aliases {
-            if let Some(user) = user_types.get(new).cloned() {
-                user_types.entry(old.clone()).or_insert(user);
-            }
-        }
+        let user_types = self.user_types(&path);
         let resolver = Resolver {
             types: &user_types,
             path: &path,
@@ -253,11 +244,51 @@ impl Loader {
         self.cache = Some(cache);
     }
 
+    fn user_types(&self, path: &[String]) -> FxHashMap<String, UserType> {
+        let mut composites: FxHashMap<String, Option<String>> = FxHashMap::default();
+        loop {
+            let mut user_types: FxHashMap<String, UserType> = self
+                .types
+                .keys()
+                .filter_map(|key| {
+                    Some((
+                        key.clone(),
+                        self.resolve_user_type(key, path, 0, &composites)?,
+                    ))
+                })
+                .collect();
+            for (old, new) in &self.type_aliases {
+                if let Some(user) = user_types.get(new).cloned() {
+                    user_types.entry(old.clone()).or_insert(user);
+                }
+            }
+            let resolver = Resolver {
+                types: &user_types,
+                path,
+                dialect: self.dialect,
+                overrides: &self.overrides,
+            };
+            let typed: FxHashMap<String, Option<String>> = self
+                .types
+                .iter()
+                .filter_map(|(key, def)| match def {
+                    TypeDef::Composite(fields) => Some((key.clone(), resolver.row(fields))),
+                    _ => None,
+                })
+                .collect();
+            if typed == composites {
+                return user_types;
+            }
+            composites = typed;
+        }
+    }
+
     pub(super) fn resolve_user_type(
         &self,
         key: &str,
         path: &[String],
         depth: usize,
+        composites: &FxHashMap<String, Option<String>>,
     ) -> Option<UserType> {
         let short = key.rsplit('.').next().unwrap_or(key).to_uppercase();
         Some(match self.types.get(key)? {
@@ -270,7 +301,7 @@ impl Loader {
             },
             TypeDef::Composite(_) => UserType {
                 sql_type: short,
-                python_type: None,
+                python_type: composites.get(key).cloned().flatten(),
                 allowed_values: None,
                 values: None,
             },
@@ -284,7 +315,7 @@ impl Loader {
                 let inner = type_key(base, self.dialect)
                     .filter(|_| depth < 16)
                     .and_then(|name| lookup_key(&self.types, path, &name))
-                    .and_then(|inner| self.resolve_user_type(inner, path, depth + 1));
+                    .and_then(|inner| self.resolve_user_type(inner, path, depth + 1, composites));
                 let mut user = inner.unwrap_or_else(|| UserType {
                     sql_type: canonical_type(base, self.dialect),
                     python_type: None,
@@ -337,6 +368,22 @@ impl<'a> Resolver<'a> {
     pub(super) fn user_type(&self, name: &str) -> Option<&'a UserType> {
         let types = self.types;
         lookup_key(types, self.path, name).and_then(|key| types.get(key))
+    }
+
+    fn row(&self, fields: &[(String, DataType)]) -> Option<String> {
+        let fields: Option<Vec<String>> = fields
+            .iter()
+            .map(|(_, ty)| {
+                let field = self.resolve(ty);
+                field
+                    .python_type
+                    .or_else(|| typed(field.sql_type, None, self.dialect).0)
+                    .map(|python| format!("{python} | None"))
+            })
+            .collect();
+        fields
+            .filter(|fields| !fields.is_empty())
+            .map(|fields| format!("tuple[{}]", fields.join(", ")))
     }
 
     pub(super) fn resolve(&self, dt: &DataType) -> Resolved<'a> {

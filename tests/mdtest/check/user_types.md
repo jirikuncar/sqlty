@@ -112,7 +112,7 @@ q = SQL[User]("--sql\nSELECT id, name, email FROM users")
 
 ## Composite columns
 
-A column of a composite type has no Python type of its own. When the row type's
+A column of a composite type is a `tuple` of its fields. When the row type's
 field names a row type (a `NamedTuple`, dataclass, `TypedDict` or model), the
 composite's fields are checked against it like query columns. Composite fields
 can always be NULL.
@@ -164,23 +164,24 @@ class Wrapped(TypedDict):
     id: int
     p: Optional[Wrong]
 
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 ok = SQL[Shape]("--sql\nSELECT id, p FROM shapes")
 # error: [column-type-mismatch] "BadShape.p.y is str but composite point2 field 'y' infers int"
 # error: [nullable-mismatch] "BadShape.p.x is int but composite point2 field 'x' can be NULL"
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 bad = SQL[BadShape]("--sql\nSELECT id, p FROM shapes")
 # error: [column-count-mismatch] "FlatShape.p has 1 fields but composite point2 has 2 fields"
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 short = SQL[FlatShape]("--sql\nSELECT id, p FROM shapes")
 
 # `None | Row` and `Optional[Row]` are read like `Row | None`
 # error: [column-type-mismatch] "First.p.y is str but composite point2 field 'y' infers int"
 # error: [nullable-mismatch] "First.p.x is int but composite point2 field 'x' can be NULL"
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 first = SQL[First]("--sql\nSELECT id, p FROM shapes")
 # error: [column-type-mismatch] "Wrapped.p.y is str but composite point2 field 'y' infers int"
 # error: [nullable-mismatch] "Wrapped.p.x is int but composite point2 field 'x' can be NULL"
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
 wrapped = SQL[Wrapped]("--sql\nSELECT id, p FROM shapes")
+
+# a class item of a tuple row type takes a composite column
+item = SQL[tuple[int, Point | None]]("--sql\nSELECT id, p FROM shapes")
+# error: [narrow-type] "SQL[tuple[int, Point]] should be SQL[tuple[int, tuple[int | None, int | None] | None]]"
+required = SQL[tuple[int, Point]]("--sql\nSELECT id, p FROM shapes")
+written = SQL[tuple[int, tuple[int | None, int | None] | None]]("--sql\nSELECT id, p FROM shapes")
 ```

@@ -956,7 +956,7 @@ SELECT CAST(NULL AS p[])
 -- columns: p: list | None (ARRAY<P>)
 
 SELECT CAST(NULL AS pair[])
--- columns: pair: list | None (ARRAY<DUO>)
+-- columns: pair: list[tuple[int | None, str | None]] | None (ARRAY<DUO>)
 
 SELECT (c.arr)[1].x FROM c
 -- columns: x: None (None)
@@ -1032,7 +1032,7 @@ SELECT * FROM v3
 -- columns: *: None (None)
 
 SELECT (pt.p).f(1) FROM pt
--- columns: p: None (DUO)
+-- columns: p: None (None)
 
 SELECT 1 FROM pk2 WHERE pk2.x = pk2.y
 -- columns: ?column?: int (None)
@@ -1179,7 +1179,7 @@ q87 = '--sql\nSELECT CAST(NULL AS p[])'
 q88 = '--sql\nSELECT CAST(NULL AS pair[])'
 # error: [unsupported-syntax] "expression `(c.arr)[1].x` is not typed"
 q89 = '--sql\nSELECT (c.arr)[1].x FROM c'
-# error: [unknown-type] "column `pt.p` has type `DUO`, which has no Python type"
+# error: [unsupported-syntax] "expression `(pt.p).a.b` is not typed"
 q90 = '--sql\nSELECT (pt.p).a.b FROM pt'
 # error: [unknown-column] "column `nope` does not exist in `f`"
 q91 = '--sql\nSELECT NULLIF(nope, 1) FROM f'
@@ -1215,12 +1215,11 @@ q109 = '--sql\nSELECT * FROM p, unnest(ARRAY[1]) GROUP BY p.id'
 q110 = '--sql\nSELECT * FROM p, pg_nothing() GROUP BY p.id'
 # error: [unsupported-syntax] "`*` reads view `v3`, whose columns are not typed"
 q111 = '--sql\nSELECT * FROM v3'
-# error: [unknown-type] "column `pt.p` has type `DUO`, which has no Python type"
+# error: [unsupported-syntax] "expression `(pt.p).f(1)` is not typed"
 q112 = '--sql\nSELECT (pt.p).f(1) FROM pt'
 # error: [entity-mismatch] "pk2.x holds pk2.x keys, pk2.y holds pk2.y keys"
 q113 = '--sql\nSELECT 1 FROM pk2 WHERE pk2.x = pk2.y'
 q114 = '--sql\nSELECT x FROM pg_catalog.pg_nothing x'
-# error: [unknown-type] "column `ptt.q` has type `PR`, which has no Python type"
 q115 = '--sql\nSELECT coalesce((ptt.q)."*", 1) AS n FROM ptt'
 ```
 

@@ -23,7 +23,8 @@ impl Analyzer<'_> {
         renamed: Renamed,
     ) {
         let composite = renamed == Renamed::Function
-            && matches!(columns, [column] if column.python_type.is_none());
+            && matches!(columns, [column] if column.python_type.is_none()
+                || column.sql_type.as_deref().is_some_and(|ty| self.schema.composite(&ty.to_lowercase()).is_some()));
         if alias.columns.is_empty() || composite || columns.iter().any(Column::is_unknown_star) {
             return;
         }

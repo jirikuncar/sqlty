@@ -208,12 +208,12 @@ SELECT nick FROM people WHERE nick IS NULL
 -- inferred: tuple[None]
 
 SELECT home FROM people WHERE home IS NULL
--- columns: home: None (ADDRESS)
+-- columns: home: tuple[str | None, int | None] | None (ADDRESS)
 
 SELECT * FROM people WHERE nick IS NULL
 -- columns: id: int (INT)
 -- columns: nick: str | None (TEXT)
--- columns: home: None (ADDRESS)
+-- columns: home: tuple[str | None, int | None] | None (ADDRESS)
 -- columns: born: datetime.date | None (DATE)
 
 SELECT nick FROM people WHERE nick IS NULL UNION ALL TABLE misc

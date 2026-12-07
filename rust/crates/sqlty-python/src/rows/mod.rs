@@ -806,6 +806,22 @@ impl Structural<'_> {
         source: &str,
         item: &str,
     ) -> Vec<Finding> {
+        let annotation = info.annotations.get(field);
+        let composite = column
+            .sql_type
+            .as_deref()
+            .filter(|tp| !tp.is_empty())
+            .zip(row_type_of(annotation, self.defs))
+            .and_then(|(sql_type, nested)| Some((sql_type, nested, (self.composite)(sql_type)?)));
+        if let Some((sql_type, nested, fields)) = composite {
+            let label = format!("{type_name}.{field}");
+            let composite = format!("composite {}", sql_type.to_lowercase());
+            let item = format!("{source} {item}");
+            let declared = field_type(info, field);
+            let mut found = nullability_diagnostics(&label, declared, column, self.rules, &item);
+            found.extend(self.diagnostics(&label, nested, &fields, &composite));
+            return found;
+        }
         let python_type = column.python_type.as_deref().filter(|tp| !tp.is_empty());
         if !column.only_null()
             && python_type.is_some()
@@ -836,7 +852,6 @@ impl Structural<'_> {
             )];
         }
         let label = format!("{type_name}.{field}");
-        let annotation = info.annotations.get(field);
         let mut found = field_diagnostics(
             &label,
             field_type(info, field),
@@ -855,16 +870,6 @@ impl Structural<'_> {
             },
             self.rules,
         ));
-        let nested = column
-            .sql_type
-            .as_deref()
-            .filter(|tp| column.python_type.is_none() && !tp.is_empty())
-            .zip(row_type_of(annotation, self.defs))
-            .and_then(|(sql_type, nested)| Some((sql_type, nested, (self.composite)(sql_type)?)));
-        if let Some((sql_type, nested, fields)) = nested {
-            let composite = format!("composite {}", sql_type.to_lowercase());
-            found.extend(self.diagnostics(&label, nested, &fields, &composite));
-        }
         found
     }
 }

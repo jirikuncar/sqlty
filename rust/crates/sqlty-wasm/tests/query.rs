@@ -525,7 +525,7 @@ fn query_judges_value_text_on_postgres_only_and_unless_ignored() {
 
 #[test]
 fn unknown_type_names_the_types_of_the_language_checked() {
-    let schema = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address);";
+    let schema = "CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE t (p r);";
     let message = |asked: Value| {
         let mut request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": schema});
         request
@@ -536,25 +536,55 @@ fn unknown_type_names_the_types_of_the_language_checked() {
     };
     assert_eq!(
         message(json!({})),
-        "column `t.p` has type `ADDRESS`, which has no Python type"
+        "column `t.p` has type `R`, which has no Python type"
     );
     assert_eq!(
         message(json!({"typescript": {}})),
-        "column `t.p` has type `ADDRESS`, which has no TypeScript type"
+        "column `t.p` has type `R`, which has no TypeScript type"
     );
     assert_eq!(
         message(json!({"language": "go"})),
-        "column `t.p` has type `ADDRESS`, which has no Go type"
+        "column `t.p` has type `R`, which has no Go type"
+    );
+}
+
+#[test]
+fn a_composite_is_a_tuple_in_python_and_has_no_type_in_other_languages() {
+    let schema = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address);";
+    let answer = |asked: Value| {
+        let mut request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": schema});
+        request
+            .as_object_mut()
+            .expect("object")
+            .extend(asked.as_object().expect("object").clone());
+        ask(&request)
+    };
+    let python = answer(json!({}));
+    assert_eq!(python["diagnostics"], json!([]));
+    assert_eq!(python["columns"][0]["python_type"], "tuple[str | None]");
+    let typescript = answer(json!({"typescript": {}}));
+    assert_eq!(
+        typescript["diagnostics"][0]["message"],
+        "column `p` has type `ADDRESS`, which has no TypeScript type"
+    );
+    assert_eq!(typescript["columns"][0]["typescript"], "string | null");
+    let arrays = "CREATE SCHEMA geo; CREATE TYPE geo.address AS (city TEXT); \
+        CREATE TABLE t (p geo.address[]);";
+    let go =
+        ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "language": "go"}));
+    assert_eq!(
+        go["diagnostics"][0]["message"],
+        "column `p` has type `ARRAY<ADDRESS>`, which has no Go type"
     );
 }
 
 #[test]
 fn unknown_type_keeps_a_column_named_like_the_language() {
-    let schema = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (\"Python type\" address);";
+    let schema = "CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE t (\"Python type\" r);";
     let sql = "SELECT \"Python type\" FROM t";
     let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema, "language": "go"}));
     assert_eq!(
         answer["diagnostics"][0]["message"],
-        "column `t.Python type` has type `ADDRESS`, which has no Go type"
+        "column `t.Python type` has type `R`, which has no Go type"
     );
 }

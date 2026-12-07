@@ -43,7 +43,6 @@ const QUERIES = [
   ["SELECT nme FROM users", true, ["unknown-column"]],
   ["SELECT nosuch(id) FROM users", true, ["unknown-function"]],
   ["SELECT id::mood FROM users", true, ["unknown-type"]],
-  ["SELECT home FROM contacts", true, ["unknown-type"]],
   ["SELECT id FROM users GROUP BY name", true, ["ungrouped-column"]],
   ["SELEC 1", true, ["unparsed-query"]],
   ["SELECT id FROM users WHERE name = $1 AND id > $3", true, ["rejected-query"]],
@@ -52,6 +51,12 @@ const QUERIES = [
   ["DELETE FROM users WHERE id = 1", false, []],
   ["UPDATE users SET name = 'a'", false, ["missing-where"]],
 ];
+
+test("a composite column is a tuple in Python and has no type in TypeScript and Go", async () => {
+  const sql = "SELECT home FROM contacts";
+  const found = { python: python(sql, true), typescript: await typescript(sql, true), go: go(sql, true) };
+  assert.deepEqual(found, { python: ["narrow-type"], typescript: ["unknown-type"], go: ["unknown-type"] });
+});
 
 for (const [sql, rowType, expected] of QUERIES) {
   test(`Python, TypeScript and Go report the same rules on ${sql}`, async () => {
