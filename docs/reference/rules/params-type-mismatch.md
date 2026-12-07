@@ -30,7 +30,8 @@ call passes:
   spaces don't count, as the server drops them.
 - A row class (`NamedTuple`, dataclass, `TypedDict`, Pydantic model), or
   `list[...]` of one, for a parameter of a PostgreSQL composite type is
-  compared with the composite's fields: their count, names and types.
+  compared with the composite's fields: their count, names, and each field's
+  type as a value passed for it. A class from another module's `P` is not.
 
 A type alias (`X = T`, `X: TypeAlias = T` or `type X = T`, in the module or
 imported) is checked as the type `T` it names. Each member of a union

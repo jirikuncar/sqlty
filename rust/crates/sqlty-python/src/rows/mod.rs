@@ -140,7 +140,12 @@ impl Check<'_> {
         Some(fields.into_iter().map(RowColumn::from).collect())
     }
 
-    pub(crate) fn composite_param(&self, annotation: &Expr, sql_type: &str) -> Vec<String> {
+    pub(crate) fn composite_param(
+        &self,
+        annotation: &Expr,
+        sql_type: &str,
+        takes: &Takes<'_>,
+    ) -> Vec<String> {
         let Some(written) = written_class(annotation, &self.source.text) else {
             return Vec::new();
         };
@@ -164,15 +169,15 @@ impl Check<'_> {
             },
         };
         let structural = Structural {
-            rules: self.settings.rules,
+            rules: &RuleConfig::default(),
             defs,
             composite: &|sql_type: &str| self.composite(sql_type),
+            takes: Some(takes),
         };
         let composite = format!("composite {}", sql_type.to_lowercase());
         structural
             .diagnostics(&class, &info, &fields, &composite)
             .into_iter()
-            .filter(|(rule, _)| !matches!(rule, Rule::NullableMismatch | Rule::RedundantOptional))
             .map(|(_, message)| message)
             .collect()
     }
@@ -439,6 +444,7 @@ impl<'a> Check<'a> {
                 rules,
                 defs,
                 composite: &|sql_type: &str| self.composite(sql_type),
+                takes: None,
             };
             let composite = format!("composite {}", sql_type.to_lowercase());
             found.extend(structural.diagnostics(&class, &info, &fields, &composite));
@@ -555,6 +561,7 @@ fn check_structural(
                 rules: ctx.settings.rules,
                 defs,
                 composite: &|sql_type: &str| ctx.composite(sql_type),
+                takes: None,
             };
             structural.diagnostics(name, &info, &columns, "query")
         };
@@ -841,10 +848,13 @@ fn singular(kind: Kind) -> &'static str {
     }
 }
 
+type Takes<'a> = dyn Fn(&str, &Ty) -> bool + 'a;
+
 struct Structural<'a> {
     rules: &'a RuleConfig,
     defs: &'a Dict<Arc<TypeInfo>>,
     composite: &'a dyn Fn(&str) -> Option<Vec<RowColumn>>,
+    takes: Option<&'a Takes<'a>>,
 }
 
 impl Structural<'_> {
@@ -993,11 +1003,33 @@ impl Structural<'_> {
             let composite = format!("composite {}", sql_type.to_lowercase());
             let item = format!("{source} {item}");
             let declared = field_type(info, field);
-            let mut found = nullability_diagnostics(&label, declared, column, self.rules, &item);
+            let mut found = if self.takes.is_some() {
+                Vec::new()
+            } else {
+                nullability_diagnostics(&label, declared, column, self.rules, &item)
+            };
             found.extend(self.diagnostics(&label, nested, &fields, &composite));
             return found;
         }
         let python_type = column.python_type.as_deref().filter(|tp| !tp.is_empty());
+        if let Some(takes) = self.takes {
+            let fits = python_type
+                .zip(field_type(info, field))
+                .is_none_or(|(expected, declared)| takes(expected, declared));
+            if fits {
+                return Vec::new();
+            }
+            let declared = info.annotations.get(field).map(Annotation::unparse);
+            return vec![(
+                Rule::ColumnTypeMismatch,
+                format!(
+                    "{type_name}.{field} is {} but {source} {item} '{}' expects {}",
+                    declared.unwrap_or_default(),
+                    column.name,
+                    python_type.unwrap_or_default().trim_end_matches(" | None")
+                ),
+            )];
+        }
         if !column.only_null()
             && python_type.is_some()
             && !check_type_compatibility(info, field, python_type)

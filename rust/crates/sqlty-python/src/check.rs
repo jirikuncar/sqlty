@@ -37,7 +37,7 @@ use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{bound_names, Source};
-use crate::types::ty::Lit;
+use crate::types::ty::{Lit, Ty};
 use crate::unparse::unparse;
 use crate::{drivers, module, templates};
 
@@ -1016,10 +1016,26 @@ impl<'a> Module<'a, '_> {
                 }
             }
             for member in union_members(annotation) {
+                let takes = |expected: &str, declared: &Ty| {
+                    let expected = expected.trim_end_matches(" | None");
+                    declared.erase().members().iter().all(|member| {
+                        let Ty::Class(class) = member.base() else {
+                            return true;
+                        };
+                        if member.is_none() {
+                            return true;
+                        }
+                        let actual = match class.module.as_str() {
+                            "builtins" => class.name.clone(),
+                            module => format!("{module}.{}", class.name),
+                        };
+                        mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
+                    })
+                };
                 let composite = member
                     .filter(|_| std::ptr::eq(annotation_text, &*self.source.text) && !param.cast)
                     .zip(param.sql_type.as_deref())
-                    .map(|(member, sql_type)| self.ctx.composite_param(member, sql_type));
+                    .map(|(member, sql_type)| self.ctx.composite_param(member, sql_type, &takes));
                 found.extend(composite.unwrap_or_default());
                 let actual = annotation_type(member, &source.imports);
                 if actual.as_deref() != Some("None") && !(typed && !param.cast) {

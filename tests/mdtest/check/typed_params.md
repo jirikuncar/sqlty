@@ -197,14 +197,16 @@ u_j = SQL[tuple[str], NoParams | tuple[int]]("--sql\nSELECT name FROM users WHER
 ### Composite parameters
 
 A row class, or `list[...]` of one, given for a parameter of a composite type is compared with
-the composite's fields like a row type: count, names and types. Nullability is not
-compared, as a composite field takes `NULL` and a value alike.
+the composite's fields as values passed for them: their count, names and types. A field takes
+`None`, a `str` the server coerces, and a number for any number type.
 
 `schema.sql`:
 
 ```sql
 CREATE TYPE point2 AS (x INTEGER, y INTEGER);
-CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2, ps point2[]);
+CREATE TYPE money2 AS (amount FLOAT8, cents INTEGER);
+CREATE TYPE seg AS (a point2, b point2);
+CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2, ps point2[], m money2, s seg);
 ```
 
 ```python
@@ -215,11 +217,11 @@ from sqlty import SQL
 
 class Point(NamedTuple):
     x: int
-    y: int | None
+    y: int | str | None
 
 
 class Wrong(NamedTuple):
-    x: str | None
+    x: bytes | None
     y: int | None
 
 
@@ -232,23 +234,61 @@ class Renamed(NamedTuple):
     y: int | None
 
 
+class Money(NamedTuple):
+    amount: int
+    cents: int | float
+
+
 class ByName(TypedDict):
     p: Wrong | None
 
 
+class Seg(NamedTuple):
+    a: Point | None
+    b: Wrong
+
+
 ok = SQL[None, tuple[Point]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
 ok_list = SQL[None, tuple[list[Point]]]("--sql\nINSERT INTO shapes (id, ps) VALUES (1, %s)")
-# error: [params-type-mismatch] "Wrong.x is str but composite point2 field 'x' infers int"
+# error: [params-type-mismatch] "Wrong.x is bytes | None but composite point2 field 'x' expects int"
 bad = SQL[None, tuple[Wrong | None]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
 # error: [params-type-mismatch] "Flat has 1 fields but composite point2 has 2 fields"
 short = SQL[None, tuple[Flat]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
 # error: [params-type-mismatch] "Renamed.a doesn't match composite point2 field 'x'"
 renamed = SQL[None, tuple[Renamed]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
-# error: [params-type-mismatch] "Wrong.x is str but composite point2 field 'x' infers int"
+# error: [params-type-mismatch] "Wrong.x is bytes | None but composite point2 field 'x' expects int"
 bad_list = SQL[None, tuple[list[Wrong]]]("--sql\nINSERT INTO shapes (id, ps) VALUES (1, %s)")
-# error: [params-type-mismatch] "Wrong.x is str but composite point2 field 'x' infers int"
+# error: [params-type-mismatch] "Wrong.x is bytes | None but composite point2 field 'x' expects int"
 by_name = SQL[None, ByName]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %(p)s)")
+# error: [params-type-mismatch] "Seg.b.x is bytes | None but composite point2 field 'x' expects int"
+nested = SQL[None, tuple[Seg]]("--sql\nINSERT INTO shapes (id, s) VALUES (1, %s)")
+numbers = SQL[None, tuple[Money]]("--sql\nINSERT INTO shapes (id, m) VALUES (1, %s)")
+
+# a cast takes anything; a scalar, or a list depth that does not match, is not compared
 cast = SQL[None, tuple[Wrong]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s::point2)")
+scalar = SQL[None, tuple[bytes]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+flat_list = SQL[None, tuple[list[Wrong]]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
+```
+
+A class imported from another module is compared the same way.
+
+`models.py`:
+
+```python
+from typing import NamedTuple
+
+
+class Wrong(NamedTuple):
+    x: bytes | None
+    y: int | None
+```
+
+```python
+from models import Wrong
+from sqlty import SQL
+
+# error: [params-type-mismatch] "Wrong.x is bytes | None but composite point2 field 'x' expects int"
+bad = SQL[None, tuple[Wrong]]("--sql\nINSERT INTO shapes (id, p) VALUES (1, %s)")
 ```
 
 ### Aliases and bases from other modules
