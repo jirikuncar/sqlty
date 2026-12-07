@@ -103,9 +103,9 @@ stale-type = "error"
 | [`rerun-backfill`](rules/rerun-backfill.md) | Migration | warn | no | Migration copies rows in a way that fails or duplicates when run again |
 | [`dropped-delete-action`](rules/dropped-delete-action.md) | Migration | warn | no | Migration drops a foreign key with an ON DELETE or ON UPDATE action |
 | [`backfill-without-writer`](rules/backfill-without-writer.md) | Migration | warn | no | Migration backfills a column that the new code does not write |
-| [`prefer-identity`](rules/prefer-identity.md) | Schema style | ignore | no | Migration declares a serial column or a key narrower than `bigint` |
+| [`prefer-identity`](rules/prefer-identity.md) | Schema style | ignore | yes | Migration declares a serial column or a key narrower than `bigint` |
 | [`prefer-text`](rules/prefer-text.md) | Schema style | ignore | no | Migration declares a `varchar` column with a length |
-| [`prefer-timestamptz`](rules/prefer-timestamptz.md) | Schema style | ignore | no | Migration declares a timestamp column without a time zone |
+| [`prefer-timestamptz`](rules/prefer-timestamptz.md) | Schema style | ignore | yes | Migration declares a timestamp column without a time zone |
 | [`domain-check`](rules/domain-check.md) | Schema style | ignore | no | Migration creates a domain with a CHECK constraint |
 | [`reg-type-column`](rules/reg-type-column.md) | Schema style | ignore | no | Migration declares a column of an OID alias type `pg_upgrade` refuses |
 | [`drop-schema-or-database`](rules/drop-schema-or-database.md) | Schema style | ignore | no | Migration drops a schema or a database |
@@ -118,8 +118,9 @@ stale-type = "error"
 `redundant-literal` check `Literal` annotations against the values a column can
 take; see [Literal values](../guide/schema-inference.md#literal-values).
 
-`sqlty check --fix` applies the fixable rules; `sqlty rule NAME` prints the
-rule's page, the same page the table links to.
+`sqlty check --fix` applies the fixable rules, and `sqlty breaking --fix` those of
+the migration rules; `sqlty rule NAME` prints the rule's page, the same page the
+table links to.
 
 ## Inline suppression
 

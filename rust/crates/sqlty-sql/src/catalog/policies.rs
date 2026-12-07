@@ -344,6 +344,7 @@ impl Catalog {
                 rule: sqlty_rules::Rule::TenantPolicy,
                 message,
                 span,
+                fix: Vec::new(),
             };
             if !table.force_row_security {
                 found.push(finding(

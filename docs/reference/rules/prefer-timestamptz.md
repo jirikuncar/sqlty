@@ -2,7 +2,7 @@
 order: 460
 group: "schema-style"
 severity: "ignore"
-fixable: false
+fixable: true
 summary: "Migration declares a timestamp column without a time zone"
 origin: "Migration"
 ---
@@ -46,6 +46,11 @@ prefer-timestamptz = "warn"
 -- error:
 CREATE TABLE events (id BIGINT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL);
 ```
+
+`sqlty breaking --fix` rewrites the type of a new `CREATE TABLE` or `ADD COLUMN`
+column, precision and array kept. It leaves `ALTER COLUMN ... TYPE` alone: the
+values already stored are read in the session's zone when converted, so choose the
+zone with `USING col AT TIME ZONE 'UTC'`.
 
 ## Configuration
 

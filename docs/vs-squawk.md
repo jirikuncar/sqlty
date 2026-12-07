@@ -61,7 +61,8 @@ Use both. They don't conflict, and Squawk's style rules complement SQLTy's conte
 ## What SQLTy is missing
 
 - A PostgreSQL version setting.
-- Fixes: SQLTy's migration rules report the problem but don't rewrite it.
+- Fixes for the lock rules: `sqlty breaking --fix` fixes only the `prefer-identity`
+  and `prefer-timestamptz` style rules.
 
 ## Common questions
 

@@ -9,9 +9,10 @@ use std::sync::Arc;
 use clap::ValueEnum;
 use sqlty_project::{Checker, FileSettings, Shared, Workspace};
 use sqlty_python::checker::Diagnostic;
+use sqlty_python::edit::{apply_edits, Edit};
 use sqlty_python::index::{HelperIndex, Module};
 use sqlty_python::migrations::{check_migrations_with, queries_of};
-use sqlty_python::project;
+use sqlty_python::project::{self, Read};
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
@@ -65,6 +66,10 @@ pub struct Args {
     /// queries of --head on the schema of --against (deploy first)
     #[arg(long, value_enum, default_value_t = Direction::Both)]
     direction: Direction,
+    /// Apply the fixes of the migration rules to the new statements of the working tree's
+    /// migrations, write the files, then report what remains
+    #[arg(long, conflicts_with = "head")]
+    fix: bool,
     /// Print nothing; only the exit code tells
     #[arg(short, long)]
     quiet: bool,
@@ -574,7 +579,7 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         let data = snapshot::save(&mut head)?;
         host.write(&cwd.join(save), data.as_bytes())?;
     }
-    let sets = match baselines.is_empty() {
+    let mut sets = match baselines.is_empty() {
         true => Vec::new(),
         false => migration_sets(&mut head)?,
     };
@@ -613,6 +618,16 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
             warn_all(host, &revision.workspace);
         }
     }
+    if args.fix && fix(host, &root, &findings)? {
+        findings.retain(|finding| finding.direction != Direction::Migration);
+        for set in &mut sets {
+            set.texts.take();
+        }
+        for baseline in &mut baselines {
+            let label = baseline.label().to_string();
+            findings.extend(migrations(&label, &sets, baseline.schemas())?);
+        }
+    }
     if !args.quiet {
         let palette = Palette::new(host, args.color, args.output_format);
         report(host, &findings, label, (args.output_format, palette));
@@ -621,6 +636,31 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         .iter()
         .any(|finding| finding.diagnostic.severity == Severity::Error);
     Ok(if error { EXIT_FOUND } else { 0 })
+}
+
+fn fix(host: &mut dyn Host, root: &Path, findings: &[Finding]) -> Result<bool, String> {
+    let mut edits: HashMap<&Path, (&str, Vec<Edit>)> = HashMap::new();
+    let fixed = findings
+        .iter()
+        .filter(|finding| finding.direction == Direction::Migration);
+    for finding in fixed.filter(|finding| !finding.diagnostic.fix.is_empty()) {
+        let (_, file) = edits
+            .entry(&finding.path)
+            .or_insert_with(|| (&finding.text, Vec::new()));
+        file.extend(finding.diagnostic.fix.iter().cloned());
+    }
+    for (path, (text, edits)) in &edits {
+        let (fixed, _) = apply_edits(text, edits.clone());
+        let path = root.join(path);
+        let bom =
+            matches!(host.files().read(&path), Read::Text(raw) if raw.starts_with(b"\xef\xbb\xbf"));
+        let bom: &[u8] = if bom { b"\xef\xbb\xbf" } else { b"" };
+        host.write(&path, &[bom, fixed.as_bytes()].concat())?;
+    }
+    if !edits.is_empty() {
+        host.err(&format!("Fixed {} file(s)\n", edits.len()));
+    }
+    Ok(!edits.is_empty())
 }
 
 fn report(

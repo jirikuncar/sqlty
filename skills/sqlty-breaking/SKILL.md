@@ -77,6 +77,8 @@ migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes
 The `schema-style` rules (`prefer-identity`, `prefer-text`, `prefer-timestamptz`,
 `domain-check`, `reg-type-column`, `drop-schema-or-database`) are off unless
 `schema-style = "warn"` or the rule is set in `rules`; follow the fix their message names.
+`sqlty breaking --against <rev> --fix` writes the `prefer-identity` and `prefer-timestamptz`
+fixes into the new statements of the working tree, then reports what remains.
 
 Every `schema` of the configuration is judged, each `[tool.sqlty.databases]` entry
 included, with the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
