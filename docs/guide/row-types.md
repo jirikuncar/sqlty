@@ -376,9 +376,10 @@ is typed as a `tuple` of its fields, `tuple[int | None, int | None]`: composite
 fields can always be NULL, and nested composites and arrays of them are typed the
 same way. psycopg returns the column as text unless you register the type;
 `register_composite` then builds the class you give it. When a field of your row
-type is annotated with a row type (`NamedTuple`, dataclass, `TypedDict`, Pydantic
-model), `sqlty check` compares the composite's fields with it, as it compares query
-columns with a row type. To read the fields as columns instead, select `(p).*`.
+type, or an item of `SQL[tuple[...]]`, is annotated with a row type (`NamedTuple`,
+dataclass, `TypedDict`, Pydantic model), `sqlty check` compares the composite's
+fields with it, as it compares query columns with a row type. To read the fields
+as columns instead, select `(p).*`.
 
 | Class | `register_composite(info, conn, ...)` |
 |-------|----------------------------------------|
