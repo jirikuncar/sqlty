@@ -2125,14 +2125,6 @@ mod tests {
     }
 
     #[test]
-    fn cache_hit_needs_the_same_sql_and_dialect() {
-        let mut cache = vec![entry("CREATE TABLE a (x INT)", "postgres")];
-        assert!(cache_hit(&mut cache, "CREATE TABLE a (x INT)", "mysql").is_none());
-        assert!(cache_hit(&mut cache, "CREATE TABLE a (y INT)", "postgres").is_none());
-        assert!(cache_hit(&mut [], "CREATE TABLE a (x INT)", "postgres").is_none());
-    }
-
-    #[test]
     fn cache_hit_finds_equal_text_at_another_address() {
         let mut cache = vec![entry("CREATE TABLE a (x INT)", "postgres")];
         let copy = String::from("CREATE TABLE a (x INT)");

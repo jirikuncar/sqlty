@@ -187,6 +187,17 @@ def test_a_query_without_a_schema_names_no_table() -> None:
     assert _core.analyze_select(sql, schema_sql=schema) == [("x", "int | None", "INT")]
 
 
+def test_a_loaded_schema_is_reused_only_for_the_same_text_and_dialect() -> None:
+    sql = "SELECT x FROM sqlty_ext_reused"
+    schema = "CREATE TABLE `sqlty_ext_reused` (x INT)"
+    assert _core.analyze_select(sql, dialect="postgres", schema_sql=schema) == [("x", None, None)]
+    assert _core.analyze_select(sql, dialect="mysql", schema_sql=schema) == [
+        ("x", "int | None", "INT")
+    ]
+    renamed = schema.replace("(x", "(y")
+    assert _core.analyze_select(sql, dialect="mysql", schema_sql=renamed) == [("x", None, None)]
+
+
 def test_skipped_objects_are_what_the_schema_could_not_parse() -> None:
     sql = "CREATE TABLE sqlty_ext_ok (x INT); CREATE TABLE sqlty_ext_bad (x INT,;"
     skipped = _core.schema_skipped_objects(sql)
