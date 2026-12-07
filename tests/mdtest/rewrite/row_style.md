@@ -1001,6 +1001,70 @@ q = cur.execute("--sql\nSELECT p FROM t")
 # rewritten-file: q = cur.execute(SQL[tuple[tuple[int | None, str | None] | None]]("--sql\nSELECT p FROM t"))
 ```
 
+### A name already taken, and items it leaves alone
+
+```python
+from sqlty import SQL
+
+Address = None
+home = cur.execute("--sql\nSELECT home FROM contacts")
+mine = SQL[tuple[tuple[str, str, int]]]("--sql\nSELECT home FROM contacts")
+broken = SQL[tuple[tuple[int]]]("--sql\nSELEC home")
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Address2(typing.NamedTuple):
+# rewritten-file:     street: str | None
+# rewritten-file:     city: str | None
+# rewritten-file:     zip: int | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: Address = None
+# rewritten-file: home = cur.execute(SQL[tuple[Address2]]("--sql\nSELECT home FROM contacts"))
+# rewritten-file: mine = SQL[tuple[tuple[str, str, int]]]("--sql\nSELECT home FROM contacts")
+# rewritten-file: broken = SQL[tuple[tuple[int]]]("--sql\nSELEC home")
+```
+
+### A composite field typed by an override, and a JSON field
+
+A composite with a JSON field keeps its `tuple`.
+
+```toml
+[tool.sqlty]
+row-style = "pydantic"
+
+[tool.sqlty.types]
+ADDRESS = "str"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TYPE address AS (street TEXT);
+CREATE TYPE person AS (name TEXT, home address);
+CREATE TYPE doc AS (body JSONB);
+CREATE TABLE t (who person, d doc);
+```
+
+```python
+x = cur.execute("--sql\nSELECT who, d FROM t")
+# rewritten-file: import pydantic
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class Person(pydantic.BaseModel):
+# rewritten-file:     name: str | None
+# rewritten-file:     home: str | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: x = cur.execute(SQL[tuple[Person | None, tuple[typing.Any | None] | None]]("--sql\nSELECT who, d FROM t"))
+```
+
 ## `tuple`, the default, writes no class
 
 ```toml

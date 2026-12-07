@@ -218,7 +218,6 @@ fn composite_classes(
     let scan = Scan::new(after, "");
     let spelling = Spelling::of(scan.source(), scan.imports());
     let mut module = Module::of(&scan, false);
-    let mut noted = Vec::new();
     let mut edits = Vec::new();
     for (row, query) in wrapped_calls(source.body(), after, wrapper) {
         let Some(items) = tuple_items(row, after).filter(|items| {
@@ -233,9 +232,6 @@ fn composite_classes(
         else {
             continue;
         };
-        if items.len() != columns.len() {
-            continue;
-        }
         for (item, column) in items.into_iter().zip(&columns) {
             let display = column.display_type().map(|found| spelling.respell(found));
             if display.as_deref() != Some(&*unparse(item, after)) {
@@ -244,11 +240,8 @@ fn composite_classes(
             let named = with_composites(column, options, style, &mut |sql_type, fields| {
                 let fields: Vec<(String, String)> = fields
                     .into_iter()
-                    .map(|(field, found)| (field, spelling.respell_noting(found, &mut noted)))
+                    .map(|(field, found)| (field, spelling.respell(found)))
                     .collect();
-                if !fields.iter().all(|(_, written)| style.builds(written)) {
-                    return None;
-                }
                 module.named(&class_name(sql_type), |name| style.class(name, &fields))
             });
             if let Some(named) = named {
@@ -262,16 +255,7 @@ fn composite_classes(
     if edits.is_empty() {
         return after.to_string();
     }
-    let typed = with_imports(after, &module.with_classes(&apply_edits(after, edits).0));
-    let missing: Vec<String> = spelling
-        .imports_of(&noted)
-        .into_iter()
-        .filter(|line| !has_import(&typed, line))
-        .collect();
-    match missing.is_empty() {
-        true => typed,
-        false => insert_imports(&typed, &missing),
-    }
+    with_imports(after, &module.with_classes(&apply_edits(after, edits).0))
 }
 
 type Fields = Vec<(String, String)>;
