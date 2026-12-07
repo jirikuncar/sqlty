@@ -100,13 +100,15 @@ impl Loader {
         let blocked = match &op.kind {
             OpKind::Table(create, likes) => !self.create_table(create, likes, &path),
             OpKind::View(view, table) => !self.create_view(view, *table, &path, force),
-            OpKind::Domain(name, base, values) => {
+            OpKind::Domain(name, base, values, not_null) => {
                 self.cache = None;
                 let key = self.new_key(name, &path);
                 self.type_aliases.remove(&key);
                 self.enum_labels.remove(&key);
-                self.types
-                    .insert(key, TypeDef::Domain(base.clone(), values.clone()));
+                self.types.insert(
+                    key,
+                    TypeDef::Domain(base.clone(), values.clone(), *not_null),
+                );
                 false
             }
             OpKind::Type(name, def) => {

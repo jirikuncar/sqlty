@@ -104,7 +104,8 @@ impl Loader {
                     fields
                         .iter()
                         .map(|(name, ty)| {
-                            resolver.column(name, name, ty, false, false, Checks::default())
+                            let not_null = resolver.not_null(ty);
+                            resolver.column(name, name, ty, not_null, false, Checks::default())
                         })
                         .collect(),
                 )),
@@ -298,20 +299,23 @@ impl Loader {
                 allowed_values: Some(labels.as_slice().into()),
                 values: (!labels.is_empty())
                     .then(|| labels.iter().cloned().map(Value::Str).collect()),
+                not_null: false,
             },
             TypeDef::Composite(_) => UserType {
                 sql_type: short,
                 python_type: composites.get(key).cloned().flatten(),
                 allowed_values: None,
                 values: None,
+                not_null: false,
             },
             TypeDef::Unknown => UserType {
                 sql_type: short,
                 python_type: None,
                 allowed_values: None,
                 values: None,
+                not_null: false,
             },
-            TypeDef::Domain(base, own) => {
+            TypeDef::Domain(base, own, not_null) => {
                 let inner = type_key(base, self.dialect)
                     .filter(|_| depth < 16)
                     .and_then(|name| lookup_key(&self.types, path, &name))
@@ -321,7 +325,9 @@ impl Loader {
                     python_type: None,
                     allowed_values: None,
                     values: None,
+                    not_null: false,
                 });
+                user.not_null |= *not_null;
                 user.python_type = narrowed(user.python_type, &user.sql_type, own.as_deref());
                 user.values = literal_values(user.python_type.as_deref());
                 user
@@ -374,16 +380,29 @@ impl<'a> Resolver<'a> {
         let fields: Option<Vec<String>> = fields
             .iter()
             .map(|(_, ty)| {
+                let not_null = self.not_null(ty);
                 let field = self.resolve(ty);
                 field
                     .python_type
                     .or_else(|| typed(field.sql_type, None, self.dialect).0)
-                    .map(|python| format!("{python} | None"))
+                    .map(|python| {
+                        if not_null {
+                            python
+                        } else {
+                            format!("{python} | None")
+                        }
+                    })
             })
             .collect();
         fields
             .filter(|fields| !fields.is_empty())
             .map(|fields| format!("tuple[{}]", fields.join(", ")))
+    }
+
+    pub(super) fn not_null(&self, dt: &DataType) -> bool {
+        type_key(dt, self.dialect)
+            .and_then(|name| self.user_type(&name))
+            .is_some_and(|user| user.not_null)
     }
 
     pub(super) fn resolve(&self, dt: &DataType) -> Resolved<'a> {
@@ -640,7 +659,8 @@ fn function(
                     columns
                         .iter()
                         .map(|(name, ty)| {
-                            resolver.column(name, name, ty, false, false, Checks::default())
+                            let not_null = resolver.not_null(ty);
+                            resolver.column(name, name, ty, not_null, false, Checks::default())
                         })
                         .collect(),
                 ),

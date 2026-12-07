@@ -81,6 +81,8 @@ pub(crate) struct UserType {
     pub allowed_values: Option<Arc<[String]>>,
     /// The values of a `Literal` `python_type`, as data.
     pub values: Option<Arc<[crate::values::Value]>>,
+    /// A domain that rejects NULL, which a composite field of it never holds.
+    pub not_null: bool,
 }
 
 #[derive(Clone, Debug)]

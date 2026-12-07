@@ -859,7 +859,7 @@ fn composite_fields(
                 "name": field.name,
                 "sql_type": field.sql_type,
                 "python_type": field.python_type,
-                "nullable": true,
+                "nullable": field.nullability != Nullability::NonNull,
             });
             if let Some(fields) = field
                 .sql_type

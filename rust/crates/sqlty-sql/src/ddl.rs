@@ -273,6 +273,19 @@ impl Statement<'_> {
         })
     }
 
+    pub(crate) fn domain_not_null(&self) -> bool {
+        let mut depth = 0usize;
+        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        pieces.windows(2).any(|pair| {
+            if is_punct(pair[0], "(") {
+                depth += 1;
+            } else if is_punct(pair[0], ")") {
+                depth = depth.saturating_sub(1);
+            }
+            depth == 0 && is_word(pair[0], "not") && is_word(pair[1], "null")
+        })
+    }
+
     pub(crate) fn domain_checks(&self) -> Vec<String> {
         let spots: Vec<usize> = (0..self.0.len())
             .filter(|&at| significant(&self.0[at]))
