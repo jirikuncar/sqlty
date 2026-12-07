@@ -408,6 +408,7 @@ pub(super) fn alter_op(
                         table
                             .foreign_keys
                             .retain(|fk| !fk.key.columns.contains(&name));
+                        table.unique.retain(|key| !key.columns.contains(&name));
                         table.indexes.retain(|raw| !raw.index.holds(&name));
                         table.checks.retain(|check| !reads(check, &name, dialect));
                         policies::drop_column(&mut table.policies, &name, dialect);

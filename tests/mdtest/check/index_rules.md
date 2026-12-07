@@ -24,6 +24,10 @@ CREATE INDEX users_nick ON users (nick);
 CREATE INDEX users_nick_trgm ON users USING gin (nick gin_trgm_ops);
 CREATE INDEX users_bio ON users (bio);
 DROP INDEX users_bio;
+ALTER TABLE users ADD COLUMN code TEXT;
+ALTER TABLE users ADD CONSTRAINT users_code UNIQUE (code);
+ALTER TABLE users DROP COLUMN code;
+ALTER TABLE users ADD COLUMN code TEXT;
 CREATE INDEX orders_user_id ON orders (user_id);
 CREATE INDEX orders_total_note ON orders (total, note);
 ```
@@ -44,8 +48,9 @@ b = SQL("--sql\nSELECT u.id FROM users u WHERE u.email ILIKE '_x' || 'y'")
 ```
 
 Not reported: a pattern anchored at the start, one held in a parameter, `NOT LIKE`, a column a
-trigram index also covers, a column with no index (the index on `bio` was dropped) and a
-column only a later part of an index holds.
+trigram index also covers, a column with no index (the index on `bio` was dropped, and
+`code` lost its unique key with the column it was added with) and a column only a later
+part of an index holds.
 
 ```python
 from sqlty import SQL
@@ -56,6 +61,7 @@ c = SQL("--sql\nSELECT id FROM users WHERE name NOT LIKE '%son'")
 d = SQL("--sql\nSELECT id FROM users WHERE nick LIKE '%son'")
 e = SQL("--sql\nSELECT id FROM users WHERE bio LIKE '%son'")
 f = SQL("--sql\nSELECT id FROM orders WHERE note LIKE '%son'")
+g = SQL("--sql\nSELECT id FROM users WHERE code LIKE '%son'")
 # error:
 ```
 
