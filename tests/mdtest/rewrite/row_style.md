@@ -906,7 +906,7 @@ home = SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM 
 # stripped: home = "--sql\nSELECT home, past FROM contacts"
 ```
 
-### `check --fix` reuses a class when a query changes
+### `check --fix` reuses a class when a query changes, under its own name
 
 ```python
 import typing
@@ -915,8 +915,11 @@ from sqlty import SQL
 from sqlty.drivers.psycopg import execute
 
 
+Address = None
+
+
 # sqlty: generated
-class Address(typing.NamedTuple):
+class Address2(typing.NamedTuple):
     street: str | None
     city: str | None
     zip: int | None
@@ -935,8 +938,11 @@ rows = execute(conn, GET).fetchall()
 # fixed: from sqlty.drivers.psycopg import execute
 # fixed:
 # fixed:
+# fixed: Address = None
+# fixed:
+# fixed:
 # fixed: # sqlty: generated
-# fixed: class Address(typing.NamedTuple):
+# fixed: class Address2(typing.NamedTuple):
 # fixed:     street: str | None
 # fixed:     city: str | None
 # fixed:     zip: int | None
@@ -945,7 +951,7 @@ rows = execute(conn, GET).fetchall()
 # fixed: # sqlty: generated
 # fixed: class GetRow(typing.NamedTuple):
 # fixed:     id: int
-# fixed:     work: Address | None
+# fixed:     work: Address2 | None
 # fixed:
 # fixed:
 # fixed: GET = SQL[GetRow]("--sql\nSELECT id, work FROM contacts")
