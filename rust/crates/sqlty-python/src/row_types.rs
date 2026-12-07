@@ -9,6 +9,9 @@
 //!
 //! When the query of a generated class changes, the same pass rewrites the class's fields to
 //! the query's columns, keeping its name and head, unless another query also uses it.
+//!
+//! A PostgreSQL composite type gets a class too, named after the type, which every wrapped
+//! query that reads the type as a `tuple` uses, however it is run.
 
 use foldhash::{HashMap, HashMapExt, HashSet};
 use std::sync::LazyLock;
@@ -208,30 +211,26 @@ fn composite_classes(
     style: RowStyle,
     version: Version,
 ) -> String {
-    let (Some(original), Some(source)) =
-        (Source::new(before, version), Source::new(after, version))
-    else {
+    let Some(source) = Source::new(after, version).filter(|_| before != after) else {
         return after.to_string();
     };
     let wrapper = options.style.wrapper_name.as_str();
-    let existing: HashSet<(String, String)> = wrapped_calls(original.body(), before, wrapper)
-        .into_iter()
-        .map(|(row, query)| (unparse(row, before), crate::parse::text(query, before)))
-        .collect();
     let scan = Scan::new(after, "");
     let spelling = Spelling::of(scan.source(), scan.imports());
     let mut module = Module::of(&scan, false);
     let mut noted = Vec::new();
     let mut edits = Vec::new();
     for (row, query) in wrapped_calls(source.body(), after, wrapper) {
-        let text = crate::parse::text(query, after);
-        if existing.contains(&(unparse(row, after), text.clone())) {
+        let Some(items) = tuple_items(row, after).filter(|items| {
+            items
+                .iter()
+                .any(|item| unparse(item, after).contains("tuple["))
+        }) else {
             continue;
-        }
-        let (Some(items), Some(columns)) = (
-            tuple_items(row, after),
-            analyzer::analyze_select(&text, options.dialect.name(), options.schema),
-        ) else {
+        };
+        let text = crate::parse::text(query, after);
+        let Some(columns) = analyzer::analyze_select(&text, options.dialect.name(), options.schema)
+        else {
             continue;
         };
         if items.len() != columns.len() {
@@ -297,6 +296,9 @@ fn with_composites(
     }
     let types: Option<Vec<String>> = fields.iter().map(Column::display_type).collect();
     let tuple = format!("tuple[{}]", types?.join(", "));
+    if !display.contains(&tuple) {
+        return None;
+    }
     let written: Option<Vec<(String, String)>> = fields
         .iter()
         .map(|field| {
@@ -306,9 +308,7 @@ fn with_composites(
         })
         .collect();
     let name = class(sql_type, written?)?;
-    display
-        .contains(&tuple)
-        .then(|| display.replacen(&tuple, &name, 1))
+    Some(display.replacen(&tuple, &name, 1))
 }
 
 fn wrapped_calls<'a>(

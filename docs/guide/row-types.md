@@ -429,8 +429,9 @@ A field type that does not match is reported with the composite's name:
 
 With [`row-style`](#generated-row-classes) set, `rewrite` and `check --fix` write a class
 per composite type in that style, named after the type (`point2` gets `Point2`), and every
-query they wrap that reads the type uses it, however the query is run. A query already
-wrapped keeps its `tuple`, and so does a composite with a field that cannot be a field name.
+query of the file they change that reads the type as a `tuple` uses it, so psycopg needs
+one `register_composite` call per type. A composite with a field that cannot be a field
+name keeps its `tuple`. asyncpg returns a composite as a `Record`, not the class.
 
 ## Pydantic aliases and extra columns
 

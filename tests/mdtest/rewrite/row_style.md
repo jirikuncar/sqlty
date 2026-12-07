@@ -832,10 +832,9 @@ rows = execute(conn, users).fetchall()
 
 ## One class per composite type
 
-A composite column gets a class named after its type, shared by every query that reads it,
-whichever way the query is run: `register_composite` builds it in psycopg. Nested
-composites and arrays of them are typed the same way. A query wrapped before keeps its
-`tuple`.
+A composite column gets a class named after its type, shared by every query of the file
+that reads it as a `tuple`, whichever way the query is run: `register_composite` builds it
+in psycopg, one class per type. Nested composites and arrays of them are typed the same way.
 
 `schema.sql`:
 
@@ -852,7 +851,7 @@ from sqlty.drivers.psycopg import execute
 GET = "--sql\nSELECT id, home, work, past, who FROM contacts"
 rows = execute(conn, GET).fetchall()
 home = cur.execute("--sql\nSELECT home FROM contacts")
-kept = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nSELECT work FROM contacts")
+wrapped = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nSELECT work FROM contacts")
 # rewritten-file: import typing
 # rewritten-file: from sqlty import SQL
 # rewritten-file: from sqlty.drivers.psycopg import execute
@@ -884,7 +883,7 @@ kept = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nSELE
 # rewritten-file: GET = SQL[GetRow]("--sql\nSELECT id, home, work, past, who FROM contacts")
 # rewritten-file: rows = execute(conn, GET).fetchall()
 # rewritten-file: home = cur.execute(SQL[tuple[Address]]("--sql\nSELECT home FROM contacts"))
-# rewritten-file: kept = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nSELECT work FROM contacts")
+# rewritten-file: wrapped = SQL[tuple[Address | None]]("--sql\nSELECT work FROM contacts")
 ```
 
 ### `check` accepts the classes, and `strip` removes them
