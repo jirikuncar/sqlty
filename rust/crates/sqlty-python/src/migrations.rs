@@ -41,8 +41,9 @@ pub fn check_migrations_with(
         .collect()
 }
 
-/// The schema checks of `sqlty check` (`tenant-policy`) of each of `files`, whose texts
-/// joined with `\n` are the SQL `schema` was loaded from, each with its rules.
+/// The schema checks of `sqlty check` (`tenant-policy` and the row-level security rules)
+/// of each of `files`, whose texts joined with `\n` are the SQL `schema` was loaded from,
+/// each with its rules.
 /// `-- sqlty: ignore[rule]` drops a diagnostic as in [`check_migrations`].
 ///
 /// Example:
@@ -63,7 +64,10 @@ pub fn check_schema(
     schema: &sqlty_sql::analyzer::SchemaData,
     files: &[(&str, &RuleConfig)],
 ) -> Vec<Vec<Diagnostic>> {
-    let mut findings = schema.tenant_policies().into_iter().peekable();
+    let mut findings = schema.tenant_policies();
+    findings.extend(schema.policy_risks());
+    findings.sort_by_key(|finding| finding.span.start);
+    let mut findings = findings.into_iter().peekable();
     let mut start = 0;
     files
         .iter()

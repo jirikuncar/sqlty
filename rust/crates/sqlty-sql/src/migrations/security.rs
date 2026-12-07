@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use sqlparser::ast::{
-    AlterTableOperation, BinaryOperator, ColumnOption, Expr, GrantObjects, GranteesType,
-    Privileges, Statement, TableConstraint, Value,
+    AlterTableOperation, ColumnOption, Expr, GrantObjects, GranteesType, Privileges, Statement,
+    TableConstraint,
 };
 
 use super::{Finding, Rule};
@@ -136,32 +136,10 @@ fn check_of(constraint: &TableConstraint) -> Option<&Expr> {
 }
 
 fn constant_check(expr: &Expr, report: &mut impl FnMut(Rule, String)) {
-    if always_true(expr) {
+    if crate::analyzer::ast::always_holds(expr, true) {
         report(
             Rule::ConstantCheck,
             format!("`CHECK ({expr})` is true or null for every row, so it rejects nothing: drop the part that always holds"),
         );
-    }
-}
-
-fn always_true(expr: &Expr) -> bool {
-    match expr {
-        Expr::Value(value) => matches!(value.value, Value::Boolean(true) | Value::Null),
-        Expr::Nested(inner) => always_true(inner),
-        Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Or,
-            right,
-        } => always_true(left) || always_true(right),
-        Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Eq,
-            right,
-        } => matches!(
-            (&**left, &**right),
-            (Expr::Value(a), Expr::Value(b))
-                if a.value == b.value || a.value == Value::Null || b.value == Value::Null
-        ),
-        _ => false,
     }
 }

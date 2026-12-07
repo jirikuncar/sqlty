@@ -18,6 +18,30 @@ pub(crate) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     }
 }
 
+pub(crate) fn always_holds(expr: &Expr, null: bool) -> bool {
+    let holds = |value: &Value| *value == Value::Boolean(true) || null && *value == Value::Null;
+    match expr {
+        Expr::Value(value) => holds(&value.value),
+        Expr::Nested(inner) => always_holds(inner, null),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Or,
+            right,
+        } => always_holds(left, null) || always_holds(right, null),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Eq,
+            right,
+        } => matches!(
+            (&**left, &**right),
+            (Expr::Value(a), Expr::Value(b))
+                if (a.value == b.value && a.value != Value::Null)
+                    || (null && (a.value == Value::Null || b.value == Value::Null))
+        ),
+        _ => false,
+    }
+}
+
 pub(crate) fn strip(expr: &Expr) -> &Expr {
     match expr {
         Expr::Nested(inner) => strip(inner),

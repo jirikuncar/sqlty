@@ -10,7 +10,7 @@ use sqlparser::ast::{
 
 use super::names::fold;
 use super::{short_name, Catalog, Policy, Relation, Tenancy};
-use crate::analyzer::ast::{conjuncts, strip};
+use crate::analyzer::ast::{always_holds, conjuncts, strip};
 use crate::analyzer::SqlDialect;
 
 #[derive(Clone)]
@@ -197,6 +197,30 @@ impl Policy {
     pub(super) fn at(&self) -> Range<usize> {
         self.at.clone()
     }
+}
+
+const USER_METADATA: [&str; 2] = ["user_metadata", "raw_user_meta_data"];
+
+fn reads_user_metadata(expr: &Expr) -> bool {
+    visit_expressions(expr, |expr| {
+        let named = match expr {
+            Expr::Value(value) => matches!(
+                &value.value,
+                sqlparser::ast::Value::SingleQuotedString(text) if USER_METADATA.contains(&text.as_str())
+            ),
+            Expr::Identifier(ident) => USER_METADATA.contains(&ident.value.to_lowercase().as_str()),
+            Expr::CompoundIdentifier(parts) => parts
+                .last()
+                .is_some_and(|part| USER_METADATA.contains(&part.value.to_lowercase().as_str())),
+            _ => false,
+        };
+        if named {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .is_break()
 }
 
 fn pinned(expr: &Expr, functions: &[String]) -> Vec<String> {
@@ -388,6 +412,51 @@ impl Catalog {
                     }
                 };
                 found.push(finding(policy.at(), message));
+            }
+        }
+        found.sort_by_key(|finding| (finding.span.start, finding.message.clone()));
+        found
+    }
+
+    /// Policies that let everyone through or trust what users can edit: `permissive-policy`
+    /// and `user-editable-policy` findings, sorted by position.
+    pub fn policy_risks(&self) -> Vec<crate::finding::Finding> {
+        use crate::finding::Finding;
+        let mut found = Vec::new();
+        for (key, relation) in &self.relations {
+            let Relation::Table(table) = relation else {
+                continue;
+            };
+            let name = short_name(key);
+            for policy in table
+                .policies
+                .iter()
+                .filter(|policy| !policy.name.is_empty())
+            {
+                let own = &policy.name;
+                let clauses = [("USING", &policy.using), ("WITH CHECK", &policy.with_check)];
+                let open = clauses
+                    .iter()
+                    .find(|(_, expr)| expr.as_ref().is_some_and(|expr| always_holds(expr, false)));
+                if let Some((clause, _)) = open.filter(|_| !policy.restrictive) {
+                    found.push(Finding {
+                        rule: sqlty_rules::Rule::PermissivePolicy,
+                        message: format!("policy `{own}` on `{name}` has `{clause}` true for every row, so it lets every role it applies to through: compare a column with the session, or drop the policy"),
+                        span: policy.at(),
+                        fix: Vec::new(),
+                    });
+                }
+                if clauses
+                    .iter()
+                    .any(|(_, expr)| expr.as_ref().is_some_and(reads_user_metadata))
+                {
+                    found.push(Finding {
+                        rule: sqlty_rules::Rule::UserEditablePolicy,
+                        message: format!("policy `{own}` on `{name}` reads `user_metadata` from the JWT, which the user can change: read `app_metadata` or a table the user cannot write"),
+                        span: policy.at(),
+                        fix: Vec::new(),
+                    });
+                }
             }
         }
         found.sort_by_key(|finding| (finding.span.start, finding.message.clone()));

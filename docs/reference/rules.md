@@ -117,6 +117,8 @@ stale-type = "error"
 | [`server-access`](rules/server-access.md) | Security | ignore | no | Query reads server files, runs programs or reaches other databases |
 | [`set-role`](rules/set-role.md) | Security | ignore | no | Query changes the role or the user of the session |
 | [`weak-credential-hash`](rules/weak-credential-hash.md) | Security | ignore | no | Query hashes a credential column with md5 or sha1 |
+| [`permissive-policy`](rules/permissive-policy.md) | Security | ignore | no | Row-level security policy lets every row through |
+| [`user-editable-policy`](rules/user-editable-policy.md) | Security | ignore | no | Row-level security policy trusts `user_metadata` from the JWT |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
 <!-- /generated:rules -->
@@ -198,7 +200,8 @@ To leave the sources alone, record the diagnostics in a
 - **Security** rules are off by default: `sqlty breaking` reports new schema
   statements that grant, create roles or define functions with more access than
   intended, and `sqlty check` queries that reach the server's files, change their
-  role or hash a password weakly. `security = "warn"` turns on every one of them; see
+  role or hash a password weakly, and policies that let every row through or trust
+  `user_metadata`. `security = "warn"` turns on every one of them; see
   [Security](../migration-safety.md#security).
 - **Params** rules read the arguments a [query helper](../guide/helpers.md) or
   driver call passes for the query's placeholders, and the `P` of `SQL[R, P]`;

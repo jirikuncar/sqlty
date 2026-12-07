@@ -1,5 +1,5 @@
 ---
-order: 475
+order: 478
 group: "suppression"
 severity: "warn"
 fixable: false
