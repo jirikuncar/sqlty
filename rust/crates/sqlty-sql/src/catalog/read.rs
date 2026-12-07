@@ -505,15 +505,20 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
             Expr::Identifier(ident) => Some(fold(ident, dialect)),
             _ => None,
         });
-        let mut reads = Vec::new();
-        for expr in parts_of.filter(|expr| !matches!(expr, Expr::Identifier(_))) {
-            let _ = visit_expressions(expr, |expr| {
-                if let Expr::Identifier(ident) = expr {
-                    reads.push(fold(ident, dialect));
-                }
-                ControlFlow::<()>::Continue(())
-            });
-        }
+        let identifiers = |exprs: &mut dyn Iterator<Item = &Expr>| {
+            let mut found = Vec::new();
+            for expr in exprs {
+                let _ = visit_expressions(expr, |expr| {
+                    if let Expr::Identifier(ident) = expr {
+                        found.push(fold(ident, dialect));
+                    }
+                    ControlFlow::<()>::Continue(())
+                });
+            }
+            found
+        };
+        let reads = identifiers(&mut parts_of.filter(|expr| !matches!(expr, Expr::Identifier(_))));
+        let predicate = identifiers(&mut index.predicate.iter());
         let table = parts(&index.table_name, dialect);
         push(match (index.unique, &index.predicate, key) {
             (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
@@ -521,6 +526,7 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
                 table,
                 RawIndex {
                     name: name.map(|name| fold(name, dialect)),
+                    predicate,
                     index: Index {
                         columns: columns.collect(),
                         reads,
@@ -612,7 +618,7 @@ pub(super) fn read_alter_or_drop(
                     operation: AlterIndexOperation::RenameIndex { index_name },
                 }),
             ) => push(OpKind::RenameIndex(
-                parts(&name, dialect).pop().unwrap_or_default(),
+                parts(&name, dialect),
                 parts(&index_name, dialect).pop().unwrap_or_default(),
             )),
             ("policy", Some(Statement::AlterPolicy(alter))) if dialect == SqlDialect::Postgres => {

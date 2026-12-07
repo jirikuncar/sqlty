@@ -11,10 +11,13 @@ use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
 use super::names::{lookup_key, type_key};
-use super::state::{u32_range, Loader, RawFunction, RawReturn, Rel, TypeDef};
+use super::state::{
+    primary_key, u32_range, Loader, RawFunction, RawReturn, RawTable, Rel, TypeDef,
+};
 use super::{
-    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, NameIndex, Relation,
-    SchemaColumn, Source, TableRelation, TypeOverrides, UserType, BUILTIN_SCHEMAS,
+    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, Index, IndexMethod,
+    NameIndex, Relation, SchemaColumn, Source, TableRelation, TypeOverrides, UserType,
+    BUILTIN_SCHEMAS,
 };
 
 type Keyed<T> = FxHashMap<Arc<str>, T>;
@@ -586,17 +589,15 @@ impl<'a> Resolver<'a> {
                         })
                         .map(|key| key.columns.clone())
                         .collect(),
-                    indexes: table
-                        .indexes
-                        .iter()
-                        .filter(|raw| {
-                            raw.index
+                    indexes: keys(table)
+                        .chain(table.indexes.iter().map(|raw| raw.index.clone()))
+                        .filter(|index| {
+                            index
                                 .columns
                                 .iter()
                                 .flatten()
                                 .all(|name| table.columns.iter().any(|c| c.name == *name))
                         })
-                        .map(|raw| raw.index.clone())
                         .collect(),
                     row_security: table.row_security,
                     force_row_security: table.force_row_security,
@@ -609,6 +610,16 @@ impl<'a> Resolver<'a> {
             Rel::View(columns) => Relation::View(columns.clone()),
         }
     }
+}
+
+fn keys(table: &RawTable) -> impl Iterator<Item = Index> + '_ {
+    let primary = Some(primary_key(table)).filter(|key| !key.is_empty());
+    let unique = table.unique.iter().map(|key| key.columns.clone());
+    primary.into_iter().chain(unique).map(|columns| Index {
+        columns: columns.into_iter().map(Some).collect(),
+        reads: Vec::new(),
+        method: IndexMethod::BTree,
+    })
 }
 
 fn reads_generated(expr: &Expr, columns: &[RawColumn]) -> bool {

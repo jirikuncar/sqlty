@@ -14,7 +14,9 @@ Default severity: **warn**
 ## What it does
 
 Reports `LIKE` or `ILIKE` with a pattern that starts with `%` or `_`, on a PostgreSQL column
-that a B-tree or hash index leads, when no GIN, GiST or other index reads the column.
+that a B-tree or hash index leads, when no GIN, GiST or other index reads the column. Only a
+`WHERE` conjunct of a query on one table is judged, and only when no other conjunct names an
+indexed column, which PostgreSQL could probe instead.
 
 ```toml
 [tool.sqlty]
@@ -64,5 +66,6 @@ tables or such schemas:
 leading-wildcard-like = "ignore"
 ```
 
-PostgreSQL only. A pattern held in a parameter, a column no B-tree or hash index leads, and
-a column a GIN, GiST or other index reads, alone or in an expression, are not reported.
+PostgreSQL only. A pattern held in a parameter or with an `ESCAPE` clause, a column no
+B-tree or hash index leads, and a column a GIN, GiST or other index reads, alone or in an
+expression, are not reported.

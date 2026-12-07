@@ -693,17 +693,9 @@ impl Catalog {
         )
     }
 
-    pub(crate) fn indexes(&self, name: &str) -> Vec<Index> {
-        let ordered = |columns: Vec<&str>| Index {
-            columns: columns.into_iter().map(|c| Some(c.to_string())).collect(),
-            reads: Vec::new(),
-            method: IndexMethod::BTree,
-        };
-        let own = self
-            .table_entry(name)
-            .map_or(&[][..], |(_, table)| &table.indexes);
-        let keys = self.unique_keys(name).into_iter().flatten().map(ordered);
-        keys.chain(own.iter().cloned()).collect()
+    pub(crate) fn indexes(&self, name: &str) -> &[Index] {
+        self.table_entry(name)
+            .map_or(&[], |(_, table)| &table.indexes)
     }
 
     pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {

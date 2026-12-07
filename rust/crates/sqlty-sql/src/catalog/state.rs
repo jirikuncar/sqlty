@@ -47,6 +47,7 @@ pub(super) struct RawUnique {
 #[derive(Clone, PartialEq)]
 pub(super) struct RawIndex {
     pub(super) name: Option<String>,
+    pub(super) predicate: Vec<String>,
     pub(super) index: Index,
 }
 
@@ -118,7 +119,7 @@ pub(super) enum OpKind {
     RowTrigger(RowTrigger),
     UniqueIndex(Vec<String>, RawUnique),
     Index(Vec<String>, RawIndex),
-    RenameIndex(String, String),
+    RenameIndex(Vec<String>, String),
     DropTrigger(Vec<String>, Option<Vec<String>>),
     Extension(String, Option<String>),
     Policy(Vec<String>, Box<policies::Change>),

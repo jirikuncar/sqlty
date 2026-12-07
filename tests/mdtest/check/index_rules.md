@@ -30,6 +30,8 @@ ALTER TABLE users DROP COLUMN code;
 ALTER TABLE users ADD COLUMN code TEXT;
 CREATE INDEX orders_user_id ON orders (user_id);
 CREATE INDEX orders_total_note ON orders (total, note);
+CREATE INDEX orders_lower_ref ON orders (lower(ref));
+CREATE TABLE tags (label TEXT, kind TEXT, PRIMARY KEY (kind, label));
 ```
 
 ## A pattern with a leading wildcard
@@ -62,6 +64,32 @@ d = SQL("--sql\nSELECT id FROM users WHERE nick LIKE '%son'")
 e = SQL("--sql\nSELECT id FROM users WHERE bio LIKE '%son'")
 f = SQL("--sql\nSELECT id FROM orders WHERE note LIKE '%son'")
 g = SQL("--sql\nSELECT id FROM users WHERE code LIKE '%son'")
+# error:
+```
+
+A primary key is led by its first declared column, here `kind`, and the pattern may sit in an
+`E''` or dollar-quoted string, or in a subquery:
+
+```python
+from sqlty import SQL
+
+# error: [leading-wildcard-like] "a pattern starting with `%` cannot use the B-tree index on `tags.kind`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it"
+a = SQL("--sql\nSELECT label FROM tags WHERE kind LIKE E'%x'")
+# error: [leading-wildcard-like] "a pattern starting with `%` cannot use the B-tree index on `users.name`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it"
+b = SQL("--sql\nSELECT id FROM orders WHERE user_id IN (SELECT id FROM users WHERE name LIKE $$%x$$)")
+```
+
+Not reported: another condition on an indexed column, which PostgreSQL probes first, a pattern
+with an `ESCAPE` clause, a later column of the key, and a query that joins tables, where the
+join decides how the table is read.
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT id FROM users WHERE name LIKE '%son' AND id = %s")
+b = SQL("--sql\nSELECT id FROM users WHERE name LIKE '%son!%' ESCAPE '!'")
+c = SQL("--sql\nSELECT kind FROM tags WHERE label LIKE '%x'")
+d = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON o.user_id = u.id WHERE u.name LIKE '%son'")
 # error:
 ```
 
@@ -107,5 +135,20 @@ b = SQL("--sql\nSELECT u.id, o.id FROM users u RIGHT JOIN orders o ON u.id = o.u
 c = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id OR o.ref = u.nick")
 d = SQL("--sql\nSELECT u.id, o.id FROM users u JOIN orders o ON u.id = o.total AND (u.bio = o.ref OR u.nick = o.ref)")
 e = SQL("--sql\nSELECT u.id, t.n FROM users u JOIN (SELECT total AS n, ref FROM orders) t ON u.id = t.n OR u.bio = t.ref")
+# error:
+```
+
+A branch can also probe with an `IN` list, an `IS NULL` on a B-tree column, or an expression
+an index holds, here `lower(o.ref)`. In an inner join the `WHERE` counts too: an equality
+there, or one that pins a key to a value, leaves a single row or a hash join.
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON o.user_id = u.id OR o.user_id IN (u.id, 0)")
+b = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON o.user_id = u.id OR o.user_id IS NULL")
+c = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON o.user_id = u.id OR lower(o.ref) = u.bio")
+d = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.bio = o.ref WHERE u.id = o.total")
+e = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON u.id = o.user_id OR u.bio = o.ref WHERE u.id = %s")
 # error:
 ```

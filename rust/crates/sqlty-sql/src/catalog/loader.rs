@@ -154,15 +154,14 @@ impl Loader {
                 false
             }
             OpKind::RenameIndex(old, new) => {
-                for table in self.relations.values_mut() {
-                    if let Rel::Table(table) = table {
-                        let unique = table.unique.iter_mut().map(|key| &mut key.name);
-                        let names = unique.chain(table.indexes.iter_mut().map(|raw| &mut raw.name));
-                        for name in names.flatten().filter(|name| *name == old) {
-                            *name = new.clone();
-                        }
+                let index = old.last().cloned().unwrap_or_default();
+                self.on_index(&index, old.iter().rev().nth(1), &path, |table| {
+                    let unique = table.unique.iter_mut().map(|key| &mut key.name);
+                    let names = unique.chain(table.indexes.iter_mut().map(|raw| &mut raw.name));
+                    for name in names.flatten().filter(|name| **name == index) {
+                        *name = new.clone();
                     }
-                }
+                });
                 false
             }
             OpKind::RowTrigger(trigger) => {
@@ -219,6 +218,41 @@ impl Loader {
             }
         };
         !blocked
+    }
+
+    fn on_index(
+        &mut self,
+        index: &str,
+        schema: Option<&String>,
+        path: &[String],
+        mut change: impl FnMut(&mut RawTable),
+    ) {
+        let holds = |table: &RawTable| {
+            let unique = table.unique.iter().map(|key| &key.name);
+            let mut names = unique.chain(table.indexes.iter().map(|raw| &raw.name));
+            names.any(|name| name.as_deref() == Some(index))
+        };
+        let schemas = match schema {
+            Some(schema) => std::slice::from_ref(schema),
+            None => path,
+        };
+        let owner = schemas.iter().find_map(|schema| {
+            let prefix = format!("{schema}.");
+            let mut tables = self
+                .relations
+                .iter()
+                .filter(|(key, _)| key.starts_with(&prefix));
+            tables
+                .any(|(_, rel)| rel.table().is_some_and(holds))
+                .then_some(prefix)
+        });
+        for (key, rel) in &mut self.relations {
+            if let Rel::Table(table) = rel {
+                if owner.as_ref().is_none_or(|prefix| key.starts_with(prefix)) {
+                    change(table);
+                }
+            }
+        }
     }
 
     pub(super) fn give_up(&mut self, create: &CreateTable, path: &[String]) {
@@ -759,14 +793,13 @@ impl Loader {
                     }
                     ObjectType::Index => {
                         let index = name_parts.last().cloned().unwrap_or_default();
-                        for table in self.relations.values_mut() {
-                            if let Rel::Table(table) = table {
-                                table.unique.retain(|key| key.name.as_ref() != Some(&index));
-                                table
-                                    .indexes
-                                    .retain(|raw| raw.name.as_ref() != Some(&index));
-                            }
-                        }
+                        let schema = name_parts.iter().rev().nth(1);
+                        self.on_index(&index, schema, path, |table| {
+                            table.unique.retain(|key| key.name.as_ref() != Some(&index));
+                            table
+                                .indexes
+                                .retain(|raw| raw.name.as_ref() != Some(&index));
+                        });
                     }
                     ObjectType::Type => {
                         if let Some(key) = self.lookup(&self.types, &name_parts, path) {

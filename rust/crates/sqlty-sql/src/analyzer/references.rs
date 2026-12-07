@@ -82,6 +82,7 @@ impl Analyzer<'_> {
                     | Rule::NullableNotIn
                     | Rule::CrossJoin
                     | Rule::LeadingWildcardLike
+                    | Rule::UnindexedOrJoin
             )
         });
     }
@@ -175,7 +176,6 @@ impl Visitor for References<'_, '_> {
             self.analyzer.name_compared_members(expr, self.scope);
             self.analyzer.check_operator(expr, self.scope);
             self.analyzer.check_not_in(expr, self.scope);
-            self.analyzer.check_leading_wildcard(expr, self.scope);
             self.analyzer
                 .check_subquery_width(expr, self.scope, &mut self.rows);
         }

@@ -409,7 +409,9 @@ pub(super) fn alter_op(
                             .foreign_keys
                             .retain(|fk| !fk.key.columns.contains(&name));
                         table.unique.retain(|key| !key.columns.contains(&name));
-                        table.indexes.retain(|raw| !raw.index.holds(&name));
+                        table.indexes.retain(|raw| {
+                            !raw.index.holds(&name) && !raw.predicate.contains(&name)
+                        });
                         table.checks.retain(|check| !reads(check, &name, dialect));
                         policies::drop_column(&mut table.policies, &name, dialect);
                     }
@@ -572,6 +574,7 @@ fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {
             .iter_mut()
             .flatten()
             .chain(&mut raw.index.reads)
+            .chain(&mut raw.predicate)
     });
     for column in indexed.filter(|column| *column == old) {
         *column = new.to_string();
