@@ -437,7 +437,7 @@ fn check_rules(rules: &Value, key: &str, place: &str) -> Result<(), String> {
         return Err(format!("{key} must be a table of rule = severity"));
     };
     let mut names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
-    names.push("schema-style");
+    names.extend(Group::KEYS.map(|(key, _)| key));
     for (rule, value) in rules {
         if Rule::parse(rule).is_none() && Group::parse(rule).is_none() {
             return Err(format!(

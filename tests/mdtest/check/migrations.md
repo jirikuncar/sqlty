@@ -805,7 +805,7 @@ SET lock_timeout = '1s';
 CREATE TABLE users (id SERIAL PRIMARY KEY, name VARCHAR(50));
 -- error: [prefer-identity] "key `id` is `smallint`, which runs out at 32767: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)"
 CREATE TABLE teams (id SMALLINT, name VARCHAR(50), PRIMARY KEY (id));
--- error: [prefer-identity] "key `id` is `int`, which runs out at 2147483647: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)"
+-- error: [prefer-identity] "identity `id` is `int`, which runs out at 2147483647: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)"
 -- error: [prefer-timestamptz] "`at` is `timestamp without time zone[]`, a time without its zone that each session reads in its own: declare it `TIMESTAMPTZ`"
 -- error: [reg-type-column] "`fn` is `regprocedure`, whose stored OIDs `pg_upgrade` cannot carry over, so it refuses the database: store an `oid` or the object's name"
 CREATE TABLE logs (id INT GENERATED ALWAYS AS IDENTITY, at TIMESTAMP WITHOUT TIME ZONE[], fn pg_catalog.regprocedure);
@@ -814,6 +814,10 @@ ALTER TABLE users ADD COLUMN seen_at TIMESTAMPTZ, ADD COLUMN owner REGCLASS, ADD
 -- error: [prefer-timestamptz] "`name` is `timestamp`, a time without its zone that each session reads in its own: declare it `TIMESTAMPTZ`"
 -- error: [table-rewrite] "changing `name` to TIMESTAMP rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
 ALTER TABLE users ADD COLUMN added_at TIMESTAMP(3), ALTER COLUMN name TYPE TIMESTAMP;
+CREATE TYPE region AS ENUM ('eu', 'us');
+CREATE TABLE memberships (user_id INT REFERENCES users, team_id INT REFERENCES teams, home region, PRIMARY KEY (user_id, team_id));
+CREATE TABLE profiles (user_id INT PRIMARY KEY REFERENCES users);
+CREATE TABLE settings (user_id INT, PRIMARY KEY (user_id), FOREIGN KEY (user_id) REFERENCES users);
 CREATE DOMAIN handle AS TEXT;
 -- error: [domain-check] "changing the `CHECK` of a domain checks every column of every table that uses it: put the `CHECK` on the table"
 CREATE DOMAIN positive AS INT NOT NULL CHECK (VALUE > 0);

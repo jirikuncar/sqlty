@@ -82,11 +82,14 @@ impl Group {
     /// The group a `[tool.sqlty.rules]` key names, which sets every rule of it: only
     /// `schema-style`, whose rules are off by default.
     pub fn parse(name: &str) -> Option<Group> {
-        match name {
-            "schema-style" => Some(Group::SchemaStyle),
-            _ => None,
-        }
+        Self::KEYS
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, group)| *group)
     }
+
+    /// The groups [`Group::parse`] reads, by the key that names them.
+    pub const KEYS: [(&'static str, Group); 1] = [("schema-style", Group::SchemaStyle)];
 
     /// The rules of the group, in the order of [`Rule::ALL`].
     pub fn rules(self) -> impl Iterator<Item = Rule> {

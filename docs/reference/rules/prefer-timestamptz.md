@@ -49,7 +49,8 @@ CREATE TABLE events (id BIGINT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL);
 
 ## Configuration
 
-Off by default. Turn it on alone, or with every [schema style](../../migration-safety.md#house-style) rule:
+Off by default: it reports a house style, not SQL that fails or blocks, so a
+team turns it on alone, or with every [schema style](../../migration-safety.md#house-style) rule:
 
 ```toml
 [tool.sqlty.rules]

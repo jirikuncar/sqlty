@@ -48,7 +48,8 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL CHECK (char_length
 
 ## Configuration
 
-Off by default. Turn it on alone, or with every [schema style](../../migration-safety.md#house-style) rule:
+Off by default: it reports a house style, not SQL that fails or blocks, so a
+team turns it on alone, or with every [schema style](../../migration-safety.md#house-style) rule:
 
 ```toml
 [tool.sqlty.rules]

@@ -47,7 +47,8 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL CHECK (email LIKE
 
 ## Configuration
 
-Off by default. Turn it on alone, or with every [schema style](../../migration-safety.md#house-style) rule:
+Off by default: it reports a house style, not SQL that fails or blocks, so a
+team turns it on alone, or with every [schema style](../../migration-safety.md#house-style) rule:
 
 ```toml
 [tool.sqlty.rules]

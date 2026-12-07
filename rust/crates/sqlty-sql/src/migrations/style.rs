@@ -13,7 +13,16 @@ const NARROW_INTEGERS: [(&str, u32); 5] = [
     ("int4", 2_147_483_647),
 ];
 
-const UPGRADABLE_REG_TYPES: [&str; 3] = ["regclass", "regrole", "regtype"];
+const REFUSED_REG_TYPES: [&str; 8] = [
+    "regcollation",
+    "regconfig",
+    "regdictionary",
+    "regnamespace",
+    "regoper",
+    "regoperator",
+    "regproc",
+    "regprocedure",
+];
 
 pub(super) fn judge(
     parsed: Option<&Statement>,
@@ -37,18 +46,25 @@ pub(super) fn judge(
     }
     match parsed {
         Some(Statement::CreateTable(create)) => {
-            let keys: Vec<String> = create
-                .constraints
-                .iter()
-                .filter_map(|constraint| match constraint {
-                    TableConstraint::PrimaryKey(key) => Some(&key.columns),
-                    _ => None,
-                })
-                .flatten()
-                .map(|column| column_name(&column.column.expr))
-                .collect();
+            let mut keys = Vec::new();
+            let mut referencing = Vec::new();
+            for constraint in &create.constraints {
+                match constraint {
+                    TableConstraint::PrimaryKey(key) => keys.extend(&key.columns),
+                    TableConstraint::ForeignKey(key) => {
+                        referencing.extend(key.columns.iter().map(name));
+                    }
+                    _ => {}
+                }
+            }
+            let key = match keys.as_slice() {
+                [column] => Some(column_name(&column.column.expr)),
+                _ => None,
+            };
             for column in &create.columns {
-                let keyed = keys.contains(&name(&column.name));
+                let column_name = name(&column.name);
+                let keyed =
+                    key.as_ref() == Some(&column_name) && !referencing.contains(&column_name);
                 judge_column(column, keyed, report);
             }
         }
@@ -82,11 +98,11 @@ fn judge_column(column: &ColumnDef, keyed: bool, report: &mut impl FnMut(Rule, S
             }
         )
     });
-    let primary = keyed
-        || column
-            .options
-            .iter()
-            .any(|option| matches!(option.option, ColumnOption::PrimaryKey(_)));
+    let has = |wanted: fn(&ColumnOption) -> bool| {
+        column.options.iter().any(|option| wanted(&option.option))
+    };
+    let primary = (keyed || has(|option| matches!(option, ColumnOption::PrimaryKey(_))))
+        && !has(|option| matches!(option, ColumnOption::ForeignKey(_)));
     let narrow = NARROW_INTEGERS
         .iter()
         .find(|(narrow, _)| *narrow == ty)
@@ -102,7 +118,8 @@ fn judge_column(column: &ColumnDef, keyed: bool, report: &mut impl FnMut(Rule, S
         report(
             Rule::PreferIdentity,
             format!(
-                "key `{column_name}` is `{ty}`, which runs out at {max}: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)"
+                "{} `{column_name}` is `{ty}`, which runs out at {max}: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)",
+                if primary { "key" } else { "identity" }
             ),
         );
     }
@@ -132,7 +149,7 @@ fn judge_type(column: &str, data_type: &DataType, report: &mut impl FnMut(Rule, 
                 .and_then(|part| part.as_ident())
                 .map(name)
                 .unwrap_or_default();
-            if ty.starts_with("reg") && !UPGRADABLE_REG_TYPES.contains(&ty.as_str()) {
+            if REFUSED_REG_TYPES.contains(&ty.as_str()) {
                 report(
                     Rule::RegTypeColumn,
                     format!(

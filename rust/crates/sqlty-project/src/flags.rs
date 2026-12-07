@@ -78,7 +78,8 @@ impl Flags {
         let schema = overrides.remove("schema");
         for (rule, severity) in &severities {
             if Rule::parse(rule).is_none() && Group::parse(rule).is_none() {
-                let names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+                let mut names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
+                names.extend(Group::KEYS.map(|(key, _)| key));
                 return Err(format!(
                     "--{severity}: unknown rule '{rule}'{}; run `sqlty rule` for the list",
                     config::suggest(rule, &names)
