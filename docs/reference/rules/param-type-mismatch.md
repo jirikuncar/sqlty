@@ -41,6 +41,12 @@ bind `%s` from a sequence and `%(name)s` from a mapping only, and reject a query
 with both: a mapping for `%s`, a sequence for `%(name)s` or a mixed query is
 reported.
 
+A value for a PostgreSQL composite parameter is compared with the composite's fields:
+a tuple literal, which psycopg sends as a record, by its item count and item types, and
+an instance of a row class (`NamedTuple`, dataclass, `TypedDict`, Pydantic model) or a
+list literal of them by the class's fields, as
+[`params-type-mismatch`](params-type-mismatch.md) compares a class in `P`.
+
 The fields of a `--sql` t-string are checked as well: psycopg sends each
 `{value}` as a parameter. A t-string with a field that changes the SQL, such as
 `{part:q}`, is not.

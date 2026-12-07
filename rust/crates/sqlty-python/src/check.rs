@@ -380,6 +380,21 @@ pub fn mismatch(
     problem()
 }
 
+fn field_takes(expected: &str, declared: &Ty, postgres: bool) -> bool {
+    let expected = expected.trim_end_matches(" | None");
+    declared.erase().members().iter().all(|member| {
+        let Ty::Class(class) = member else {
+            return true;
+        };
+        let actual = match class.module.as_str() {
+            "builtins" => class.name.clone(),
+            module => format!("{module}.{}", class.name),
+        };
+        !is_scalar(&actual)
+            || mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
+    })
+}
+
 fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
     match annotation {
         Expr::BinOp(op) if op.op == Operator::BitOr => {
@@ -761,6 +776,12 @@ impl<'a> Module<'a, '_> {
                         ),
                     ));
                 }
+            } else if let Some(problems) = self.composite_arg(arg, param, postgres) {
+                found.extend(
+                    problems
+                        .into_iter()
+                        .map(|problem| (Rule::ParamTypeMismatch, format!("{label}: {problem}"))),
+                );
             } else if arg.kind.as_deref() == Some("None") || (typed && !param.cast) {
                 let mut expected = param.python_type.as_deref();
                 if expected.is_none()
@@ -807,6 +828,60 @@ impl<'a> Module<'a, '_> {
             }
         }
         found
+    }
+
+    fn composite_arg(
+        &self,
+        arg: &Param,
+        param: &analyzer::Param,
+        postgres: bool,
+    ) -> Option<Vec<String>> {
+        let sql_type = param.sql_type.as_deref().filter(|_| !param.cast)?;
+        if let Some(items) = &arg.items {
+            let fields = self.ctx.composite(sql_type)?;
+            if items.len() != fields.len() {
+                return Some(vec![format!(
+                    "tuple has {} item{} but composite {} has {} field{}",
+                    items.len(),
+                    plural(items.len()),
+                    sql_type.to_lowercase(),
+                    fields.len(),
+                    plural(fields.len())
+                )]);
+            }
+            return Some(
+                items
+                    .iter()
+                    .zip(&fields)
+                    .filter_map(|(item, field)| {
+                        let problem = mismatch(
+                            field.python_type.as_deref(),
+                            None,
+                            item.as_deref(),
+                            postgres,
+                            false,
+                        )?;
+                        Some(format!(
+                            "composite {} field '{}' {problem}",
+                            sql_type.to_lowercase(),
+                            field.name
+                        ))
+                    })
+                    .collect(),
+            );
+        }
+        let mut class = arg.class.as_deref()?;
+        let mut lists = 0;
+        while let Some(item) = class
+            .strip_prefix("list[")
+            .and_then(|c| c.strip_suffix(']'))
+        {
+            class = item;
+            lists += 1;
+        }
+        let takes = |expected: &str, declared: &Ty| field_takes(expected, declared, postgres);
+        let problems = self.ctx.composite_value(class, lists, sql_type, &takes);
+        (!problems.is_empty()).then_some(problems)
     }
 
     fn declared_params(&mut self) {
@@ -987,20 +1062,7 @@ impl<'a> Module<'a, '_> {
             known: Known::Imported,
             version: source.version,
         };
-        let takes = |expected: &str, declared: &Ty| {
-            let expected = expected.trim_end_matches(" | None");
-            declared.erase().members().iter().all(|member| {
-                let Ty::Class(class) = member else {
-                    return true;
-                };
-                let actual = match class.module.as_str() {
-                    "builtins" => class.name.clone(),
-                    module => format!("{module}.{}", class.name),
-                };
-                !is_scalar(&actual)
-                    || mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
-            })
-        };
+        let takes = |expected: &str, declared: &Ty| field_takes(expected, declared, postgres);
         for (label, annotation, param, key) in pairs {
             let defined = info.and_then(|info| {
                 info.annotations
@@ -1234,6 +1296,8 @@ impl<'a> Module<'a, '_> {
                         key,
                         kind,
                         texts: Vec::new(),
+                        items: None,
+                        class: None,
                     }
                 })
                 .collect();
@@ -1554,6 +1618,8 @@ fn driver_calls_in<'a, 't>(
                             key: Key::Index(i + 1),
                             kind,
                             texts: Vec::new(),
+                            items: None,
+                            class: None,
                         })
                         .collect(),
                 ),
