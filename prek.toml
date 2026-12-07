@@ -66,6 +66,15 @@ files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/comment-baseline\.txt$'
 priority = 7
 
 [[repos.hooks]]
+id = "check-host-code"
+name = "Go and TypeScript host code only goes down (scripts/host-code-baseline.txt)"
+entry = "uv run python scripts/check_host_code.py"
+language = "system"
+pass_filenames = false
+files = '^(go|npm|editors|docs/assets/playground)/.*\.(go|ts|mts|tsx|js|mjs|cjs)$|^scripts/(check_host_code\.py|host-code-baseline\.txt)$'
+priority = 7
+
+[[repos.hooks]]
 id = "mypy"
 name = "mypy"
 entry = "uv run mypy --scripts-are-modules src"

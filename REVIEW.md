@@ -23,7 +23,7 @@ Reserve Important for findings that break behavior users rely on:
   "Check budget").
 - A guard weakened: coverage gate, no-exec harness, clippy lints, an mdtest
   assertion removed or loosened, a test skipped, xfailed or deleted to get green, a count
-  raised in `scripts/comment-baseline.txt`.
+  raised in `scripts/comment-baseline.txt` or `scripts/host-code-baseline.txt`.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
 Also Important: code the change adds or grows that makes the next change harder (see
@@ -105,6 +105,11 @@ Also Important: code the change adds or grows that makes the next change harder 
   lexer and parser, sqlparser, `ignore`, existing helpers and constants) and fixing
   the cause upstream over a workaround. A workaround names the upstream issue and
   when to drop it.
+- **Rust, not hosts.** Behavior added in Go or TypeScript/JavaScript (`go/`, `npm/`,
+  `editors/`, the playground) that another host would need too, such as SQL or type rules,
+  placeholders, severities or diagnostics, is Important: it belongs in the engine
+  (`sqlty-sql`, `sqlty-python`, `sqlty-editor`) behind `sqlty-wasm`/`sqlty-ffi`. Hosts only
+  read their language's syntax and call the engine (`scripts/check_host_code.py`).
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.

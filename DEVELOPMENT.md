@@ -40,6 +40,7 @@ runs only it). Each runs when the files it depends on change:
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
+| `scripts/check_host_code.py` (lowers `scripts/host-code-baseline.txt` in place) | Go, JavaScript and TypeScript files of `go/`, `npm/`, `editors/` and the playground |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
