@@ -95,7 +95,8 @@ checked file names, so checking an untrusted pull request is safe. The allowlist
 - Logic lives in the Rust engine, so every host shares it. Go (`go/`) and TypeScript or
   JavaScript (`npm/`, `editors/`, the playground) only adapt it to their language and editor:
   `scripts/check_host_code.py` lets a package's non-blank lines in
-  `scripts/host-code-baseline.txt` only fall. Tests, test data, demos and examples don't count.
+  `scripts/host-code-baseline.txt` only fall, and a new package only by what another lost.
+  Tests, test data, demos, examples, `.d.ts` files and `editors/vscode/scripts/` don't count.
 - No `Any` in Python or `any` in TypeScript that a type checker reads: use `object`/`unknown`,
   a `Protocol`, a type parameter or a named `cast`. A site with no alternative gets a row in
   [adr/0023](adr/0023-explicit-any.md) (`tests/test_explicit_any.py`).

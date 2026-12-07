@@ -11,7 +11,7 @@ BASELINE = ROOT / "scripts" / "host-code-baseline.txt"
 HOSTS = re.compile(r"^(go|npm|editors|docs/assets/playground)/.*\.(go|ts|mts|tsx|js|mjs|cjs)$")
 SKIPPED = re.compile(
     r"(_test\.go|\.test\.[mc]?[jt]s|\.d\.ts|/\.vscode-test\.mjs)$"
-    r"|/(test|tests|testdata|_badconfig|demo|example|fixture|scripts)/|^go/example/"
+    r"|/(test|tests|testdata|_badconfig|demo|example|fixture)/|^(go/example|editors/vscode/scripts)/"
 )
 
 
@@ -48,9 +48,9 @@ def main_baseline() -> dict[str, int] | None:
 
 def raised(baseline: dict[str, int], main: dict[str, int]) -> list[str]:
     errors = [
-        f"{p}: {c} lines allowed, {main.get(p, 0)} on main."
+        f"{p}: {c} lines allowed, {main[p]} on main."
         for p, c in baseline.items()
-        if c > main.get(p, 0)
+        if c > main.get(p, c)
     ]
     if sum(baseline.values()) > sum(main.values()):
         errors.append(f"{sum(baseline.values())} lines allowed, {sum(main.values())} on main.")

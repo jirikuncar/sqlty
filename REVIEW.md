@@ -108,7 +108,7 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Rust, not hosts.** Behavior added in Go or TypeScript/JavaScript (`go/`, `npm/`,
   `editors/`, the playground) that another host would need too, such as SQL or type rules,
   placeholders, severities or diagnostics, is Important: it belongs in the engine
-  (`sqlty-sql`, `sqlty-python`, `sqlty-editor`) behind `sqlty-wasm`/`sqlty-ffi`. Hosts only
+  (`sqlty-sql`, `sqlty-python`, `sqlty-lsp`) behind `sqlty-wasm`/`sqlty-ffi`. Hosts only
   read their language's syntax and call the engine (`scripts/check_host_code.py`).
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new

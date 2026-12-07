@@ -46,8 +46,8 @@ def test_counted_package(path: str, package: str | None) -> None:
 def test_a_baseline_may_not_rise_above_main() -> None:
     main = {"go/analyzer": 10, "npm/wasm": 5}
     assert check_host_code.raised({"go/analyzer": 9, "npm/wasm": 5}, main) == []
+    assert check_host_code.raised({"go/analyzer": 6, "npm/wasm": 5, "go/new": 3}, main) == []
     assert check_host_code.raised({"go/analyzer": 11, "npm/wasm": 4, "go/new": 1}, main) == [
         "go/analyzer: 11 lines allowed, 10 on main.",
-        "go/new: 1 lines allowed, 0 on main.",
         "16 lines allowed, 15 on main.",
     ]

@@ -31,7 +31,7 @@ For each `Any`, `any` or `cast` the diff adds, try the real type (`object`, `unk
 `Protocol`, a type parameter) and run the type checkers; report the ones that pass
 (REVIEW.md "No `Any`").
 
-For each line the diff adds under `go/`, `npm/`, `editors/` or the playground, ask whether
+For each line the diff adds under `go/`, `npm/`, `editors/` or `docs/assets/playground/`, ask whether
 another host needs it too; if so it belongs in Rust (REVIEW.md "Rust, not hosts").
 
 Read each changed function whole, with its callers and the other hosts of the same
