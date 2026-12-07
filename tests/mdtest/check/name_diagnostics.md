@@ -957,7 +957,7 @@ c = SQL[tuple[int]]("--sql\nSELECT id::percent FROM users")
 # error:
 d = SQL[tuple[int | None]]("--sql\nSELECT user_ids()")
 # error:
-e = SQL[tuple[object]]("--sql\nSELECT ROW('a', 'b')::address")
+e = SQL[tuple[tuple[str | None, str | None]]]("--sql\nSELECT ROW('a', 'b')::address")
 # error:
 f = SQL[tuple[object]]("--sql\nSELECT opaque()")
 # error: [unknown-function] "function `frobnicate` is not known to sqlty"
@@ -968,9 +968,8 @@ h = SQL[tuple[int]]("--sql\nSELECT id::shape FROM users")
 
 ## Composite fields
 
-A composite column has no Python type, so selecting it reports
-`unknown-type`. A field read from it, `(p).x`, has the field's type and is
-not reported.
+A composite column is a `tuple` of its fields, each of which can be NULL, and
+a field read from it, `(p).x`, has the field's type; neither is reported.
 
 ```toml
 [tool.sqlty]
@@ -993,8 +992,7 @@ from sqlty import SQL
 
 a = SQL[tuple[int | None]]("--sql\nSELECT (p).x AS x FROM shapes")
 b = SQL[tuple[int | None]]("--sql\nSELECT (shapes.p).y AS y FROM shapes")
-# error: [unknown-type] "column `shapes.p` has type `POINT2`, which has no Python type"
-c = SQL[tuple[object]]("--sql\nSELECT p FROM shapes")
+c = SQL[tuple[tuple[int | None, int | None] | None]]("--sql\nSELECT p FROM shapes")
 
 # A field of a whole-row reference, `(s).id`, has the column's type. The row
 # itself is not reported, like `NULL` and placeholders.

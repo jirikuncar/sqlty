@@ -59,7 +59,7 @@ SELECT (ARRAY[home])[1].zip FROM users
 SELECT (u).id, (u).name, (users).home FROM users AS u, users
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
--- columns: home: None (ADDRESS)
+-- columns: home: tuple[str | None, int | None] | None (ADDRESS)
 
 -- `(home).*` is a column for each field of the composite, which can be NULL as
 -- every field can. A whole row's `(u).*` is `u.*`.
@@ -72,7 +72,7 @@ SELECT (u).* FROM users AS u
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
 -- columns: tags: list[str] (ARRAY<TEXT>)
--- columns: home: None (ADDRESS)
+-- columns: home: tuple[str | None, int | None] | None (ADDRESS)
 
 -- An operator written right after the `)` of a parenthesized expression is not an expansion.
 SELECT (id + 1)*2 AS doubled FROM users WHERE (id, name)=(1, 'a') AND (id + 1)>2

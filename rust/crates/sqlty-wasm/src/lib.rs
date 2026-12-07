@@ -792,6 +792,29 @@ pub fn query(
             }
         }
     }
+    if let Some(columns) = columns
+        .as_ref()
+        .filter(|_| postgres && language != Language::Python)
+    {
+        let composite = |python: &str| {
+            let element = python.strip_prefix("list[").unwrap_or(python);
+            element.starts_with("tuple[") && !element.ends_with(", ...]")
+        };
+        diagnostics.extend(
+            columns
+                .iter()
+                .filter(|column| column.python_type.as_deref().is_some_and(composite))
+                .filter_map(|column| Some((column, column.sql_type.as_deref()?)))
+                .filter_map(|(column, ty)| {
+                    let message = format!(
+                        "column `{}` has type `{ty}`, which has no {}",
+                        column.name,
+                        language.types()
+                    );
+                    diagnostic(Rule::UnknownType, message, 0..sql.len(), None)
+                }),
+        );
+    }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(

@@ -241,7 +241,7 @@ fn unknown_type_names_go_types() {
     let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
     assert_eq!(
         answer["diagnostics"][0]["message"],
-        "column `t.p` has type `ADDRESS`, which has no Go type"
+        "column `p` has type `ADDRESS`, which has no Go type"
     );
     unsafe { sqlty_close(project) };
 }

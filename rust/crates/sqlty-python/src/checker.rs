@@ -1301,6 +1301,7 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
                     || covers_literal(a, i)
                     || literal_pair(a, i).is_some_and(|pair| pair.same_nullability)
                     || *i == "typing.Any"
+                    || names_row_class(a, i)
                     || (["list", "dict", "set", "frozenset", "tuple"].contains(&base)
                         && a.strip_prefix(base)
                             .and_then(|rest| rest.strip_prefix('['))
@@ -1310,6 +1311,19 @@ pub(crate) fn refines_tuple(annotated: &str, inferred: &str) -> bool {
         }
         _ => false,
     }
+}
+
+fn names_row_class(annotated: &str, inferred: &str) -> bool {
+    let (class, optional) = match annotated.strip_suffix(" | None") {
+        Some(class) => (class, true),
+        None => (annotated, false),
+    };
+    let row = inferred.strip_suffix(" | None").unwrap_or(inferred);
+    let is_class = class.chars().next().is_some_and(char::is_uppercase)
+        && class
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    is_class && row.starts_with("tuple[") && (optional || !inferred.ends_with(" | None"))
 }
 
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {

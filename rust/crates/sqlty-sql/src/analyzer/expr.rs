@@ -427,7 +427,7 @@ impl<'a> Analyzer<'a> {
                         }
                     }
                 }
-                AccessExpr::Dot(_) => typed,
+                AccessExpr::Dot(_) => Typed::UNKNOWN,
             };
         }
         let mut column = root.as_ref();
