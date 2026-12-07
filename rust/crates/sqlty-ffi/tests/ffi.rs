@@ -227,7 +227,7 @@ fn a_query_answers_the_dialect_it_is_read_in() {
 }
 
 #[test]
-fn unknown_type_names_go_types() {
+fn a_composite_column_lists_its_fields() {
     let (root, project) = open_project(
         "go-types",
         &[
@@ -239,9 +239,7 @@ fn unknown_type_names_go_types() {
         ],
     );
     let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
-    assert_eq!(
-        answer["diagnostics"][0]["message"],
-        "column `p` has type `ADDRESS`, which has no Go type"
-    );
+    assert_eq!(answer["diagnostics"], json!([]));
+    assert_eq!(answer["columns"][0]["fields"][0]["name"], "city");
     unsafe { sqlty_close(project) };
 }
