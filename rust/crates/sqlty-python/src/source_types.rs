@@ -1,8 +1,8 @@
 //! [`SourceTypes`] answers [`crate::arg_types::ArgTypes`] from a module's [`Scan`] and the
 //! names [`ModuleTypes`] resolves.
 
+use foldhash::{HashMap, HashSet};
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ruff_python_ast::{self as ast, Expr};
