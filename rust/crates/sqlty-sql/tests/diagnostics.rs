@@ -824,3 +824,51 @@ fn a_column_after_an_in_list_parameter_is_underlined_where_written() {
     let span = found[0].span.clone().expect("a span");
     assert_eq!(&sql[span], "totl");
 }
+
+#[rustfmt::skip]
+const SECURITY: &[Case] = &[
+    ("postgres", "SELECT pg_read_file('/etc/passwd')", &["server-access"]),
+    ("postgres", "SELECT * FROM dblink('dbname=x', 'SELECT 1') AS t(a int)", &["server-access"]),
+    ("postgres", "COPY orders FROM PROGRAM 'curl x'", &["server-access"]),
+    ("postgres", "COPY orders TO '/tmp/out'", &["server-access"]),
+    ("postgres", "COPY orders TO STDOUT", &[]),
+    ("postgres", "SET ROLE admin", &["set-role"]),
+    ("postgres", "SET LOCAL ROLE admin", &[]),
+    ("postgres", "SET role = admin", &["set-role"]),
+    ("postgres", "SET LOCAL role = admin", &[]),
+    ("postgres", "SET SESSION AUTHORIZATION admin", &["set-role"]),
+    ("postgres", "SET SESSION AUTHORIZATION DEFAULT", &[]),
+    ("postgres", "SELECT set_config('role', 'admin', false)", &["set-role"]),
+    ("postgres", "SELECT set_config('role', 'admin', true)", &[]),
+    ("postgres", "SELECT set_config(current_setting('x'), 'admin', false)", &[]),
+    ("postgres", "SELECT id FROM customers AS c WHERE c.password = md5($1)", &["weak-credential-hash"]),
+    ("postgres", "SELECT id FROM customers WHERE sha1($1) = password", &["weak-credential-hash"]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest($1, 'sha256')", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest($1, 2)", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest($1, $$md5$$)", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest(VARIADIC $1)", &[]),
+    ("postgres", "SELECT id FROM customers WHERE md5(name) = md5($1)", &[]),
+    ("postgres", "UPDATE customers SET passwd = encode(digest($1, 'MD5'), 'hex') WHERE id = 1", &["weak-credential-hash"]),
+    ("postgres", "INSERT INTO customers (id, password) VALUES (1, md5($1))", &["weak-credential-hash"]),
+    ("postgres", "INSERT INTO customers SELECT 1, md5($1)", &[]),
+    ("postgres", "SELECT lo_import FROM orders", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest(name, algo => 'md5') || current_user", &[]),
+    ("postgres", "SELECT id FROM customers WHERE password = digest(name, upper('md5'))", &[]),
+    ("postgres", "SELECT set_config(r => 'role', 'admin', false)", &[]),
+    ("mysql", "SELECT md5(password) FROM customers WHERE password = md5(?)", &[]),
+];
+
+fn security(dialect: &str, sql: &str) -> Vec<String> {
+    let schema = schema(dialect);
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .filter(|d| d.rule.group() == sqlty_rules::Group::Security)
+        .map(|d| d.rule.name().to_string())
+        .collect()
+}
+
+#[test]
+fn each_query_reports_what_reaches_past_the_database() {
+    check(SECURITY, security);
+}
