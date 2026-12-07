@@ -30,6 +30,9 @@ DEFAULTS = {
     "unproven-join": "ignore",
     "entity-mismatch": "ignore",
     "foreign-key-mismatch": "warn",
+    "server-access": "ignore",
+    "set-role": "ignore",
+    "weak-credential-hash": "ignore",
     "rejected-query": "error",
 }
 

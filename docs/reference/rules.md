@@ -114,6 +114,9 @@ stale-type = "error"
 | [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |
 | [`security-definer-search-path`](rules/security-definer-search-path.md) | Security | ignore | no | SECURITY DEFINER function does not set its `search_path` |
 | [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that every row passes |
+| [`server-access`](rules/server-access.md) | Security | ignore | no | Query reads server files, runs programs or reaches other databases |
+| [`set-role`](rules/set-role.md) | Security | ignore | no | Query changes the role or the user of the session |
+| [`weak-credential-hash`](rules/weak-credential-hash.md) | Security | ignore | no | Query hashes a credential column with md5 or sha1 |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
 | [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
 <!-- /generated:rules -->
@@ -194,7 +197,8 @@ To leave the sources alone, record the diagnostics in a
   [House style](../migration-safety.md#house-style).
 - **Security** rules are off by default: `sqlty breaking` reports new schema
   statements that grant, create roles or define functions with more access than
-  intended. `security = "warn"` turns on every one of them; see
+  intended, and `sqlty check` queries that reach the server's files, change their
+  role or hash a password weakly. `security = "warn"` turns on every one of them; see
   [Security](../migration-safety.md#security).
 - **Params** rules read the arguments a [query helper](../guide/helpers.md) or
   driver call passes for the query's placeholders, and the `P` of `SQL[R, P]`;

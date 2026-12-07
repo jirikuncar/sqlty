@@ -123,6 +123,13 @@ statements that hand out more access than intended. Each page cites its
 | [`security-definer-search-path`](reference/rules/security-definer-search-path.md) | a `SECURITY DEFINER` function without `SET search_path` |
 | [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that every row passes |
 
+Three more judge the queries themselves, in `sqlty check`, the ESLint plugin and
+`sqlty-vet`: [`server-access`](reference/rules/server-access.md) for `pg_read_file`,
+`COPY ... PROGRAM` and `dblink`, [`set-role`](reference/rules/set-role.md) for a role
+that stays on a pooled connection, and
+[`weak-credential-hash`](reference/rules/weak-credential-hash.md) for `md5` or `sha1`
+of a password column.
+
 ## What the schema tells it
 
 A linter that sees one migration file can't tell an empty table from one with a

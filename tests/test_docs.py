@@ -29,7 +29,7 @@ from pygments.lexers import get_lexer_by_name
 import sqlty
 from sqlty import _core
 from sqlty.core import Settings, check_source, rewrite_source
-from tests._core_views import RULES
+from tests._core_views import NAME_RULES, RULES
 
 ROOT = Path(__file__).resolve().parent.parent
 RULE_DOCS = ROOT / "docs" / "reference" / "rules"
@@ -90,7 +90,11 @@ def test_migration_safety_lists_every_migration_rule() -> None:
     text = (ROOT / "docs" / "migration-safety.md").read_text()
     listed = set(re.findall(r"^\| \[`([\w-]+)`\]\(reference/rules/\1\.md\) \|", text, re.M))
     assert listed == {
-        r.name for r in RULES.values() if r.group in {"Migration", "Schema style", "Security"}
+        r.name
+        for r in RULES.values()
+        if r.group in {"Migration", "Schema style"}
+        or r.group == "Security"
+        and r.name not in NAME_RULES
     }
 
 
@@ -371,7 +375,7 @@ def test_page_fits_search_results(page: Path) -> None:
     meta = yaml.safe_load(text.split("---\n", 2)[1]) if text.startswith("---\n") else {}
     heading = meta.get("title") or re.search(r"^# (.+)$", text, re.M)[1]
     if page.parent == RULE_DOCS:
-        breaking = meta["group"] in {"migration", "schema-style", "security"}
+        breaking = meta["origin"] == "Migration" and meta["group"] != "names"
         command = "sqlty breaking migration" if breaking else "sqlty check"
         title = f"{heading} rule - SQLTy"
         description = (
