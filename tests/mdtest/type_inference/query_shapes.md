@@ -1060,9 +1060,9 @@ q5 = "--sql\nSELECT DATE_TRUNC('day', tx) AS x FROM f"
 q6 = '--sql\nSELECT LTRIM(vb) AS x FROM f'
 # error: [unsupported-syntax] "expression `RANDOM(1.5::FLOAT8, 2.5::FLOAT8)` is not typed"
 q7 = '--sql\nSELECT RANDOM(1.5::float8, 2.5::float8) AS x FROM f'
-# error: [rejected-query] "argument types INT and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types INT and TEXT"
 q8 = '--sql\nSELECT COALESCE(i, tx) AS x FROM f'
-# error: [rejected-query] "argument types INT and TEXT cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match argument types INT and TEXT"
 q9 = '--sql\nSELECT COALESCE(c, tx) AS x FROM f'
 q10 = '--sql\nSELECT COALESCE(c, vb) AS x, CASE WHEN i > 0 THEN c ELSE vb END AS y FROM f'
 q11 = '--sql\nSELECT (SELECT 1) AS x FROM c LEFT JOIN p ON p.id = c.pid'
@@ -1120,7 +1120,7 @@ q44 = '--sql\nSELECT j.* FROM (f JOIN p ON true) AS j'
 q45 = '--sql\nSELECT * FROM (f JOIN p ON true) AS j'
 q46 = '--sql\nSELECT g.* FROM f, LATERAL generate_series(1, 2) AS g'
 q47 = '--sql\nSELECT * FROM f, LATERAL generate_series(1, 2) AS g'
-# error: [rejected-query] "`SELECT *` with no FROM selects no columns"
+# error: [rejected-query] "PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"
 q48 = '--sql\nSELECT *'
 # error: [unknown-table] "`nope` in `nope.*` is not a table or alias in the FROM clause"
 q49 = '--sql\nSELECT nope.*'
@@ -1141,7 +1141,7 @@ q61 = '--sql\nSELECT (p).a, (p).b FROM pt'
 q62 = '--sql\nSELECT c FROM gt'
 q63 = '--sql\nSELECT * FROM fv()'
 q64 = '--sql\nSELECT unnest(ARRAY[ARRAY[1, 2]]) AS x'
-# error: [rejected-query] "CASE types INT and DATE cannot be matched"
+# error: [rejected-query] "PostgreSQL cannot match CASE types INT and DATE"
 q65 = '--sql\nSELECT CASE WHEN i > 0 THEN 1 ELSE dt END AS x FROM f'
 # error: [unknown-column] "column `nope` does not exist in `f`"
 q66 = '--sql\nSELECT percentile_disc(ARRAY[0.5]) WITHIN GROUP (ORDER BY nope) AS x FROM f'

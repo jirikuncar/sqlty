@@ -105,4 +105,4 @@ type Twice struct {
 
 var GetTwice = sqlty.SQL[Twice, sqlty.NoParams]("SELECT email FROM users") // want "\\[column-name-mismatch\\] broken\\.Twice\\.Email is never scanned: Mail, after it, also matches column `email`"
 
-var Skipped = sqlty.SQL[sqlty.NoRows, func(name string, a, id int64)]("UPDATE users SET name = $1 WHERE id = $3") // want "\\[rejected-query\\] query skips parameter \\$2"
+var Skipped = sqlty.SQL[sqlty.NoRows, func(name string, a, id int64)]("UPDATE users SET name = $1 WHERE id = $3") // want "\\[rejected-query\\] PostgreSQL rejects a query that skips parameter \\$2"
