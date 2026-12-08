@@ -1,7 +1,16 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{Expr, MergeClauseKind, Spanned, Statement, TableFactor, Visit, Visitor};
+use sqlparser::ast::{
+    Expr, MergeClauseKind, ObjectName, ObjectNamePart, Spanned, Statement, TableFactor, Visit,
+    Visitor,
+};
 use sqlparser::tokenizer::Span;
+
+use super::names::table_key;
+use super::SqlDialect;
+use crate::catalog::{folded, Catalog};
+use crate::diagnostics::Rule;
+use crate::signatures::{signatures, Signature};
 
 /// The server versions a database runs on, from a specifier such as `">=14,<18"`.
 ///
@@ -77,9 +86,14 @@ impl Versions {
     }
 }
 
-pub(super) fn postgres_gaps(stmt: &Statement, versions: &Versions) -> Vec<(String, Span)> {
+pub(super) fn postgres_gaps(
+    stmt: &Statement,
+    versions: &Versions,
+    schema: Option<&Catalog>,
+) -> Vec<(Rule, String, Span)> {
     let mut gates = Gates {
         versions,
+        schema,
         found: Vec::new(),
     };
     let _ = stmt.visit(&mut gates);
@@ -88,19 +102,52 @@ pub(super) fn postgres_gaps(stmt: &Statement, versions: &Versions) -> Vec<(Strin
 
 struct Gates<'a> {
     versions: &'a Versions,
-    found: Vec<(String, Span)>,
+    schema: Option<&'a Catalog>,
+    found: Vec<(Rule, String, Span)>,
 }
 
 impl Gates<'_> {
     fn gate(&mut self, what: &str, added: u32, span: Span) {
+        self.report(Rule::UnsupportedSyntax, what, added, span);
+    }
+
+    fn report(&mut self, rule: Rule, what: &str, added: u32, span: Span) {
         if self.versions.lacks(&[added]) {
             self.found.push((
+                rule,
                 format!(
                     "{what} needs PostgreSQL {added}; this database allows {}",
                     self.versions
                 ),
                 span,
             ));
+        }
+    }
+
+    fn function(&mut self, name: &ObjectName) {
+        let fold = |part: &ObjectNamePart| {
+            part.as_ident()
+                .map(|ident| folded(ident, SqlDialect::Postgres).into_owned())
+        };
+        let builtin = match name.0.as_slice() {
+            [only] => fold(only),
+            [schema, only] if fold(schema).as_deref() == Some("pg_catalog") => fold(only),
+            _ => None,
+        };
+        let Some(builtin) = builtin else { return };
+        let added = signatures(SqlDialect::Postgres, &builtin)
+            .iter()
+            .filter(|signature| signature.name == builtin)
+            .map(Signature::since)
+            .min()
+            .unwrap_or(0);
+        if self.versions.lacks(&[added])
+            && !self.schema.is_some_and(|schema| {
+                schema.defines_function(&table_key(name, SqlDialect::Postgres))
+            })
+        {
+            let what = format!("function `{builtin}`");
+            self.report(Rule::UnknownFunction, &what, added, name.span());
         }
     }
 }
@@ -124,8 +171,15 @@ impl Visitor for Gates<'_> {
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        if let TableFactor::JsonTable { .. } = factor {
-            self.gate("`JSON_TABLE`", 17, Span::empty());
+        match factor {
+            TableFactor::JsonTable { .. } => self.gate("`JSON_TABLE`", 17, Span::empty()),
+            TableFactor::Table {
+                name,
+                args: Some(_),
+                ..
+            }
+            | TableFactor::Function { name, .. } => self.function(name),
+            _ => {}
         }
         ControlFlow::Continue(())
     }
@@ -137,6 +191,7 @@ impl Visitor for Gates<'_> {
         if let Some(treatment) = &function.null_treatment {
             self.gate(&format!("`{treatment}`"), 19, function.name.span());
         }
+        self.function(&function.name);
         ControlFlow::Continue(())
     }
 }

@@ -175,3 +175,54 @@ MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE RETURNI
 -- error:
 MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE RETURNING u.id;
 ```
+
+## Functions newer than the oldest version
+
+A built-in function the oldest allowed version lacks is `unknown-function`, naming the
+version that adds it. A function the schema defines with the same name is not reported.
+
+```toml
+[tool.sqlty]
+version = ">=14"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, tags JSONB);
+CREATE FUNCTION any_value(anyelement) RETURNS anyelement LANGUAGE sql AS 'SELECT $1';
+```
+
+```python
+# error[20:32]: [unknown-function] "function `regexp_count` needs PostgreSQL 15; this database allows >=14"
+a = "--sql\nSELECT regexp_count(name, 'a') AS n FROM users"
+# error: [unknown-function] "function `to_bin` needs PostgreSQL 17; this database allows >=14"
+b = "--sql\nSELECT pg_catalog.to_bin(id) AS b FROM users"
+# error: [unknown-function] "function `pg_input_error_info` needs PostgreSQL 16; this database allows >=14"
+c = "--sql\nSELECT message FROM pg_input_error_info('x', 'integer')"
+# error:
+d = "--sql\nSELECT any_value(name) AS n FROM users"
+```
+
+### A database's own functions
+
+A query a marker routes to a database is read against that database's functions.
+
+```toml
+[tool.sqlty.databases.legacy]
+schema = "legacy.sql"
+```
+
+`legacy.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+CREATE FUNCTION regexp_count(text, text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+```
+
+```python
+# error:
+a = "--sql sqlty:db=legacy\nSELECT regexp_count(name, 'a') AS n FROM users"
+# error: [unknown-function] "function `any_value` needs PostgreSQL 16; this database allows >=14"
+b = "--sql sqlty:db=legacy\nSELECT any_value(name) AS n FROM users"
+```

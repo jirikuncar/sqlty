@@ -216,3 +216,54 @@ fn the_oldest_version_is_the_highest_lower_bound() {
         );
     }
 }
+
+#[test]
+fn functions_the_oldest_version_lacks_are_unknown() {
+    let polyfill =
+        "CREATE FUNCTION any_value(anyelement) RETURNS anyelement LANGUAGE sql AS 'SELECT $1'";
+    let schema = SchemaData::with_databases(
+        &load_schema(polyfill, "postgres"),
+        Databases {
+            name: DEFAULT.to_string(),
+            absent: false,
+            others: Vec::new(),
+            versions: vec![(DEFAULT.to_string(), ">=14".parse().expect("specifier"))],
+        },
+    );
+    let unknown = |sql: &str| {
+        let found = parse(sql, "postgres").version_gaps(None, Some(&*schema));
+        found
+            .into_iter()
+            .map(|found| {
+                assert_eq!(found.rule, sqlty_sql::diagnostics::Rule::UnknownFunction);
+                (found.message, found.span.map(|span| sql[span].to_string()))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        unknown("SELECT pg_catalog.REGEXP_COUNT('a', 'a'), to_bin(1)"),
+        [
+            (
+                "function `regexp_count` needs PostgreSQL 15; this database allows >=14"
+                    .to_string(),
+                Some("pg_catalog.REGEXP_COUNT".to_string())
+            ),
+            (
+                "function `to_bin` needs PostgreSQL 17; this database allows >=14".to_string(),
+                Some("to_bin".to_string())
+            ),
+        ]
+    );
+    assert_eq!(
+        unknown("SELECT * FROM pg_input_error_info('x', 'int')"),
+        [(
+            "function `pg_input_error_info` needs PostgreSQL 16; this database allows >=14"
+                .to_string(),
+            Some("pg_input_error_info".to_string())
+        )]
+    );
+    assert_eq!(
+        unknown("SELECT any_value(1), \"Regexp_Count\"('a', 'a'), app.to_bin(1), now()"),
+        []
+    );
+}
