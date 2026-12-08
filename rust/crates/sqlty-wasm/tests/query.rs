@@ -839,3 +839,79 @@ fn go_types_follow_the_kind_of_each_sql_type() {
         ]
     );
 }
+
+#[test]
+fn typescript_types_follow_the_kind_of_each_sql_type() {
+    let types = |driver: &str, dialect: &str, schema: &str| -> Vec<String> {
+        let found = ask(
+            &json!({"op": "query", "sql": "SELECT * FROM k", "schema": schema, "dialect": dialect, "typescript": {"driver": driver}}),
+        );
+        found["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|column| {
+                format!(
+                    "{}: {}",
+                    column["sql_type"].as_str().unwrap(),
+                    column["typescript"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    let postgres = "CREATE TABLE k (a SMALLINT NOT NULL, b BIGINT NOT NULL, c OID NOT NULL, d REAL NOT NULL, \
+        e BOOLEAN NOT NULL, f TIMESTAMPTZ NOT NULL, g BYTEA NOT NULL, h JSONB NOT NULL, i INTERVAL NOT NULL, j POINT NOT NULL)";
+    assert_eq!(
+        types("pg", "postgres", postgres),
+        [
+            "SMALLINT: number",
+            "BIGINT: string",
+            "OID: number",
+            "FLOAT: number",
+            "BOOLEAN: boolean",
+            "TIMESTAMPTZ: Date",
+            "VARBINARY: Buffer",
+            "JSONB: unknown",
+            "INTERVAL: import(\"postgres-interval\").IPostgresInterval",
+            "POINT: string",
+        ]
+    );
+    assert_eq!(
+        types("postgres", "postgres", postgres)[8..],
+        ["INTERVAL: string", "POINT: string"]
+    );
+    assert_eq!(
+        types(
+            "pg",
+            "duckdb",
+            "CREATE TABLE k (a TINYINT NOT NULL, b UTINYINT NOT NULL, c DATETIME NOT NULL)"
+        ),
+        ["TINYINT: number", "UTINYINT: number", "DATETIME: Date"]
+    );
+    assert_eq!(
+        types(
+            "mysql2",
+            "mysql",
+            "CREATE TABLE k (a TINYINT(1) NOT NULL, b INT UNSIGNED NOT NULL, c DOUBLE NOT NULL, d DATETIME NOT NULL, \
+            e BIT(3) NOT NULL, f GEOMETRY NOT NULL, g DECIMAL(5,2) NOT NULL, h DOUBLE UNSIGNED NOT NULL)"
+        ),
+        [
+            "TINYINT(1): number",
+            "UINT: number",
+            "DOUBLE: number",
+            "DATETIME: Date",
+            "BIT(3): Buffer",
+            "GEOMETRY: unknown",
+            "DECIMAL(5, 2): string",
+            "UDOUBLE: number",
+        ]
+    );
+    assert_eq!(
+        types(
+            "better-sqlite3",
+            "sqlite",
+            "CREATE TABLE k (a INTEGER NOT NULL, b JSON NOT NULL, c BLOB NOT NULL, d JSONB NOT NULL, e PHOTOBLOB NOT NULL)"
+        ),
+        ["INT: number", "JSON: string", "VARBINARY: Buffer", "JSONB: Buffer", "PHOTOBLOB: Buffer"]
+    );
+}

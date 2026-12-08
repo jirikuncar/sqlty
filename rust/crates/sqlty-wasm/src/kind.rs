@@ -17,6 +17,7 @@ pub(crate) enum Kind {
     Network,
     MacAddr,
     Oid,
+    Geometry,
 }
 
 pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Kind> {
@@ -37,14 +38,17 @@ pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Kind> 
         "UMEDIUMINT" => int(24, false),
         "UINT" => int(32, false),
         "OID" => Some(Kind::Oid),
+        "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT" | "MULTILINESTRING"
+        | "MULTIPOLYGON" | "GEOMETRYCOLLECTION" => Some(Kind::Geometry),
         "UBIGINT" => int(64, false),
-        "FLOAT" => Some(Kind::Float { bits: 32 }),
-        "DOUBLE" | "DOUBLE_PRECISION" => Some(Kind::Float { bits: 64 }),
+        "FLOAT" | "UFLOAT" => Some(Kind::Float { bits: 32 }),
+        "DOUBLE" | "DOUBLE_PRECISION" | "UDOUBLE" => Some(Kind::Float { bits: 64 }),
         "DECIMAL" => Some(Kind::Decimal),
         "CHAR" | "VARCHAR" | "TEXT" | "CITEXT" | "NAME" | "ENUM" | "SET" => Some(Kind::Text),
         "BIT" if dialect == Some(SqlDialect::MySql) => Some(Kind::Bytes),
         "BINARY" | "VARBINARY" | "BLOB" => Some(Kind::Bytes),
-        "JSON" => Some(Kind::Json),
+        "JSONB" if dialect == Some(SqlDialect::Sqlite) => Some(Kind::Bytes),
+        "JSON" | "JSONB" => Some(Kind::Json),
         "DATE" => Some(Kind::Date),
         "TIME" => Some(Kind::Time),
         "DATETIME" | "TIMESTAMP" | "TIMESTAMPTZ" => Some(Kind::Timestamp),
