@@ -580,7 +580,8 @@ impl Parsed {
         let (Some((_, versions)), Some(stmt)) = (versions, self.first()) else {
             return Vec::new();
         };
-        let gaps = super::versions::postgres_gaps(stmt, versions, schema);
+        let routed = super::databases::route_named(Some(name), "", schema).1;
+        let gaps = super::versions::postgres_gaps(stmt, versions, routed);
         let spans: Vec<Span> = gaps.iter().map(|(.., span)| *span).collect();
         gaps.into_iter()
             .zip(self.bytes(&spans))

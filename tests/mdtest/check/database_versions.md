@@ -203,3 +203,26 @@ c = "--sql\nSELECT message FROM pg_input_error_info('x', 'integer')"
 # error:
 d = "--sql\nSELECT any_value(name) AS n FROM users"
 ```
+
+### A database's own functions
+
+A query a marker routes to a database is read against that database's functions.
+
+```toml
+[tool.sqlty.databases.legacy]
+schema = "legacy.sql"
+```
+
+`legacy.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+CREATE FUNCTION regexp_count(text, text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+```
+
+```python
+# error:
+a = "--sql sqlty:db=legacy\nSELECT regexp_count(name, 'a') AS n FROM users"
+# error: [unknown-function] "function `any_value` needs PostgreSQL 16; this database allows >=14"
+b = "--sql sqlty:db=legacy\nSELECT any_value(name) AS n FROM users"
+```

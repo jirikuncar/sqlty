@@ -89,7 +89,7 @@ impl Versions {
 pub(super) fn postgres_gaps(
     stmt: &Statement,
     versions: &Versions,
-    schema: &Catalog,
+    schema: Option<&Catalog>,
 ) -> Vec<(Rule, String, Span)> {
     let mut gates = Gates {
         versions,
@@ -102,7 +102,7 @@ pub(super) fn postgres_gaps(
 
 struct Gates<'a> {
     versions: &'a Versions,
-    schema: &'a Catalog,
+    schema: Option<&'a Catalog>,
     found: Vec<(Rule, String, Span)>,
 }
 
@@ -141,10 +141,10 @@ impl Gates<'_> {
             .map(Signature::since)
             .min()
             .unwrap_or(0);
-        if added > 0
-            && !self
-                .schema
-                .defines_function(&table_key(name, SqlDialect::Postgres))
+        if self.versions.lacks(&[added])
+            && !self.schema.is_some_and(|schema| {
+                schema.defines_function(&table_key(name, SqlDialect::Postgres))
+            })
         {
             let what = format!("function `{builtin}`");
             self.report(Rule::UnknownFunction, &what, added, name.span());

@@ -225,7 +225,7 @@ fn functions_the_oldest_version_lacks_are_unknown() {
         &load_schema(polyfill, "postgres"),
         Databases {
             name: DEFAULT.to_string(),
-            absent: true,
+            absent: false,
             others: Vec::new(),
             versions: vec![(DEFAULT.to_string(), ">=14".parse().expect("specifier"))],
         },
