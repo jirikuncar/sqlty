@@ -60,7 +60,7 @@ r[sql.schema.linear]
 Loading MUST stay linear in the number of statements: 4x the statements under 5x the
 allocations, with caps on retried bytes and written columns
 ([adr/0002](../adr/0002-schema-loading-stays-linear.md)).
-Verified by: rust/crates/sqlty-sql/tests/scaling.rs
+Verified by: rust/crates/sqlty-sql/src/catalog/mod.rs::statements_on_one_table_do_not_copy_it, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly
 
 r[sql.schema.absent]
 Without a schema, a query MUST still be typed from casts and literals; names and `*` are
@@ -71,8 +71,8 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/name_di
 
 r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
-the PostgreSQL, MySQL and SQLite dialects; `?` is not a placeholder in a PostgreSQL query
-that uses the JSONB `?` operator. `%` forms are replaced before parsing, as psycopg does.
+the PostgreSQL, MySQL and SQLite dialects. A PostgreSQL query that uses both a JSONB `?`
+operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
 Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/mysql/params.md, tests/mdtest/sqlite/params.md
 
 r[sql.placeholders.unknown-type]
@@ -98,10 +98,10 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/rewrite/contr
 
 r[sql.types.rules]
 Operators, functions, aggregates and JSON accessors MUST be typed by inference rules in
-`rust/crates/sqlty-sql/rules/*.inference.toml`. Every rule MUST cite the vendor
+`rust/crates/sqlty-sql/rules/<dialect>/*.inference.toml`. Every rule MUST cite the vendor
 documentation of the targeted version and give its reasoning; overlapping rules for the
 same operands are a build error; every rule is asserted by an mdtest.
-Verified by: tests/mdtest/type_inference/rule_coverage.md, tests/mdtest/type_inference/inference_rules.md
+Verified by: tests/mdtest/type_inference/rule_coverage.md, tests/mdtest/type_inference/inference_rules.md, rust/crates/sqlty-sql/tests/inference_compiler.rs
 
 r[sql.types.functions]
 A built-in function MUST be typed by its dialect's rules and catalog
@@ -167,7 +167,7 @@ Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_ana
 r[sql.analyze-once]
 A query MUST be parsed once and analyzed once per check, its analysis shared by every
 rule, its subqueries memoized ([adr/0005](../adr/0005-analyze-each-query-once.md)).
-Verified by: rust/crates/sqlty-sql/tests/scaling.rs
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_nested_subqueries
 
 ## Editor answers
 

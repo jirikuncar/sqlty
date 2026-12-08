@@ -14,11 +14,13 @@ Every analysis MUST run in one Rust engine (`rust/crates/sqlty-sql` for SQL,
 `rust/crates/sqlty-python` for Python source), which every surface calls; no surface may
 carry a second implementation of an analysis ([adr/0024](../adr/0024-host-code-stays-minimal.md)).
 Verified by: tests/hosts.test.mjs, tests/test_threads.py::test_check_modules_reports_what_check_source_does
+Status: divergent (D3, D4)
 
 r[core.engine.no-io]
 `sqlty-sql` and `sqlty-python` MUST NOT perform I/O; files, environments and clocks reach
-them through host traits.
-Verified by: rust/crates/sqlty-cli/tests/host.rs
+them through host traits; `cargo clippy` rejects a file, process, network or standard
+stream call there (`disallowed-methods`).
+Verified by: rust/crates/sqlty-sql/clippy.toml
 
 ## Inputs
 
@@ -28,7 +30,7 @@ files), `.sql` query files, settings (see [configuration.md](configuration.md)) 
 Python host, the source of modules it imports. The result MUST depend on nothing else: not
 on the network, the clock, environment variables other than those the CLI documents, or a
 database.
-Verified by: tests/test_threads.py::test_concurrent_calls_match_a_single_call
+Status: planned (a test that varies the clock and the environment; only thread order is tested, by tests/test_threads.py)
 
 r[core.inputs.unknown]
 What sqlty cannot resolve statically MUST be unknown, never guessed: an unknown type
@@ -65,7 +67,7 @@ r[core.panics]
 The engine MUST NOT panic on any input. A panic that happens anyway MUST surface as an
 `internal-error` diagnostic for the file in `check`, as a crash report with a prefilled
 issue link in the CLI, and as `internal-error` with a restarted engine in WebAssembly hosts.
-Verified by: rust/crates/sqlty-wasm/tests/failures.rs, docs/reference/rules/internal-error.md
+Verified by: rust/crates/sqlty-wasm/tests/failures.rs, rust/crates/sqlty-cli/tests/host.rs::a_panic_prints_a_bug_report_link, tests/playground.test.mjs
 
 r[core.threat-model]
 Trust boundaries are those of [THREAT_MODEL.md](../THREAT_MODEL.md); a change MUST keep
@@ -79,7 +81,3 @@ The Python package MUST run on the two latest CPython releases, their free-threa
 included, with no pure-Python fallback for the engine. Checked sources MAY target any
 Python from 3.10 to 3.15 ([`python-version`](../docs/reference/configuration.md#python-version)).
 Verified by: tests/test_packaging.py::test_supported_pythons_agree, tests/test_threads.py::test_free_threaded_build_runs_threads_in_parallel
-
-r[core.platform.rust]
-The engine MUST build with the Rust toolchain pinned in `rust-toolchain.toml`.
-Verified by: rust-toolchain.toml

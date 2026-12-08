@@ -44,7 +44,7 @@ The configuration keys are `dialect`, `version`, `driver`, `python`, `python-ver
 `format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
 `respect-gitignore`. A new key MUST be added here, to `KEY_DOCS` in
 `scripts/generate_docs.py`, and to every host that reads settings.
-Verified by: tests/test_docs.py, scripts/check_spec.py
+Verified by: tests/test_docs.py, tests/test_spec.py::test_the_specification_is_consistent
 
 r[config.databases]
 `[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `version` and
@@ -65,7 +65,8 @@ Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modul
 Verified by: rust/crates/sqlty-project/tests/disk.rs, tests/test_cli.py
 
 r[config.python-environment]
-The Python environment MUST be found from `python`, `--python`, `VIRTUAL_ENV`, a Conda
-environment, the nearest `.venv`, then `python3` on `PATH`, and only read (its version,
-`site-packages`), never run when it comes with the checkout.
+The Python environment MUST be found from `--python`, then the `python` key, `VIRTUAL_ENV`,
+a Conda environment, the nearest `.venv`, then `python3` on `PATH`; the Python package uses
+the interpreter it runs in. An environment that comes with the checkout MUST only be read
+(its version, `site-packages`), never run.
 Verified by: rust/crates/sqlty-cli/tests/environment.rs

@@ -84,7 +84,8 @@ Verified by: tests/playground.test.mjs
 ## Python API
 
 r[surfaces.python-api]
-`sqlty` exports `SQL`, `SQLTemplate`, `UNTYPED`, `JSON` and `row_form`; `sqlty.core`
+`sqlty` exports `SQL`, `SQLTemplate`, `Bound`, `NoParams`, `UNTYPED`, `JSON` and
+`row_form`; `sqlty.core`
 exports the functions in its `__all__`, each documented in
 [python-api.md](../docs/reference/python-api.md) with a runnable example. A public name
 MUST NOT change without a release note.

@@ -10,7 +10,7 @@ The parser MUST answer only where it reads source exactly as CPython's `ast.pars
 anything it cannot prove (byte order mark, NUL, surrogate escapes, grammar-changing
 `__future__` imports, CPython tokenizer limits, nesting past `MAX_DEPTH`, files over
 `MAX_LEN`) MUST be treated as unparsed ([adr/0009](../adr/0009-python-source-matches-cpython.md)).
-Verified by: tests/test_rust_unparse.py::test_expressions_of_the_package, tests/test_source.py
+Verified by: rust/crates/sqlty-python/tests/api/parse.rs::rejects_what_ast_rejects, rust/crates/sqlty-python/tests/api/parse.rs::accepts_what_ast_accepts, tests/test_rust_unparse.py::test_expressions_of_the_package
 Status: divergent (D1)
 
 r[python.source.unparsed]
@@ -80,8 +80,10 @@ Verified by: tests/mdtest/queries/named_queries.md
 
 r[python.sql.generic]
 `SQL[R, P]` MUST carry the row type `R` (covariant) and the parameter type `P`
-(contravariant, default `Any`); `SQLTemplate[R]` does the same for t-strings; `UNTYPED`
-marks a row type sqlty cannot infer; `sqlty.JSON` marks JSON of unknown shape.
+(contravariant, default `Any`); `NoParams` is the `P` of a query without parameters;
+`Bound` is a query bound to its arguments; `SQLTemplate[R]` does for t-strings what `SQL`
+does for strings; `UNTYPED` marks a row type sqlty cannot infer; `sqlty.JSON` marks JSON of
+unknown shape.
 Verified by: tests/test_typecheckers.py, docs/reference/python-api.md
 
 r[python.sql.row-forms]

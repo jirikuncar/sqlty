@@ -39,9 +39,9 @@ Verified by: tests/mdtest/check/lint_rules.md, tests/mdtest/check/security_queri
 r[diagnostics.rules.severity]
 SQL the database rejects, and code that fails at run time, MUST be `error` by default; SQL
 sqlty cannot type MUST be `warn`. A new rule MUST ship on; a rule that ships off (`ignore`)
-MUST name on its page the rule or workflow it conflicts with
+MUST say on its page why: the rule or workflow it conflicts with, a house style or
+deployment choice the team makes, or input sqlty cannot see or would misjudge
 ([CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults)).
-Verified by: docs/reference/rules.md
 Status: divergent (D7)
 
 r[diagnostics.rules.schema-needed]
@@ -103,7 +103,7 @@ r[diagnostics.exit]
 always exits 0 and `--error-on-warning` exits 1 on any `warn`. Usage and configuration
 errors, non-UTF-8 files and internal errors exit 2; `check --watch` stopped by Ctrl+C exits
 130.
-Verified by: rust/crates/sqlty-cli/tests/cli.rs, docs/reference/cli.md
+Verified by: rust/crates/sqlty-cli/tests/cli.rs
 
 ## Schema changes
 

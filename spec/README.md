@@ -76,9 +76,11 @@ Verified by: tests/mdtest/type_inference/placeholders.md
 
 `scripts/check_spec.py` (prek hook `check-spec`) fails when an identifier repeats, a
 `Verified by:` path or test does not exist, a requirement has neither a test nor a status,
-a divergence is referenced but not listed (or listed but unreferenced), or a lint rule
-group, configuration key, CLI command or WebAssembly operation exists in the code or
-reference docs without being named in the specification.
+a divergence is referenced but not listed (or listed but unreferenced), a line starting
+with `r[` is not a valid identifier, or a lint rule group, configuration key, CLI command
+or WebAssembly operation exists in the code or reference docs without being named in the
+requirement that lists them (`diagnostics.rules.groups`, `config.keys`,
+`surfaces.cli.commands`, `hosts.wasm.protocol`).
 
 ## Changing sqlty
 

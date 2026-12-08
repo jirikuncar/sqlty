@@ -27,17 +27,22 @@ def test_the_specification_is_consistent() -> None:
 # fmt: off
 @pytest.mark.parametrize(("old", "new", "problem"), [
     ("r[core.engine]\n", "r[core.purpose]\n", "r[core.purpose] is defined 2 times"),
+    ("r[core.engine]\n", "r[core.engine] \n", "not a requirement identifier: 'r[core.engine] '"),
     ("Verified by: tests/mdtest/check/no_markers.md\n", "Verified by: tests/mdtest/check/gone.md\n", "cites tests/mdtest/check/gone.md, which does not exist"),
+    ("Verified by: tests/mdtest/check/no_markers.md\n", "Verified by: ,\n", "cites '', which is not a path in the repository"),
+    ("Verified by: tests/mdtest/check/no_markers.md\n", "Verified by: ../outside\n", "cites '../outside', which is not a path in the repository"),
+    ("Verified by: tests/mdtest/check/no_markers.md\n", "Verified by: tests::test_x\n", "cites test test_x in tests, which is not a file"),
     ("tests/test_threads.py::test_free_threaded_build_runs_threads_in_parallel", "tests/test_threads.py::test_gone", "cites test test_gone, which tests/test_threads.py does not define"),
     ("Verified by: tests/mdtest/check/no_markers.md\n", "", "r[python.marker.no-marker] has neither `Verified by:` nor a status"),
     ("Status: divergent (D1)\n", "Status: someday\n", "has an unknown status: Status: someday"),
     ("Status: divergent (D1)\n", "Status: divergent (D99)\n", "D99 is cited but not listed in divergences.md"),
     ("Status: divergent (D1)\n", "", "D1 is listed but no requirement cites it"),
     ("`r[core.no-exec]`", "`r[core.gone]`", "r[core.gone] is cited but not defined"),
-    ("`respect-gitignore`", "`respect`", "configuration.md: configuration key `respect-gitignore` is not specified"),
-    ("`skill`, `server`", "`server`", "surfaces.md: CLI command `skill` is not specified"),
-    ("`tokens`,", "", "hosts.md: WebAssembly operation `tokens` is not specified"),
-    ("`suppression` or `internal`", "`internal`", "diagnostics.md: rule group `suppression` is not specified"),
+    ("`respect-gitignore`", "`respect`", "r[config.keys] does not name the configuration key `respect-gitignore`"),
+    ("`skill`, `server`", "`server`", "r[surfaces.cli.commands] does not name the CLI command `skill`"),
+    ("`tokens`,", "", "r[hosts.wasm.protocol] does not name the WebAssembly operation `tokens`"),
+    ("`suppression` or `internal`", "`internal`", "r[diagnostics.rules.groups] does not name the rule group `suppression`"),
+    ("r[config.keys]\n", "r[config.all-keys]\n", "r[config.keys] is missing: it lists every configuration key"),
 ])
 # fmt: on
 def test_problems_are_reported(tmp_path: Path, old: str, new: str, problem: str) -> None:

@@ -11,7 +11,7 @@ in `analyze_query`, schema already loaded) MUST take under 100 µs, the time Pos
 takes to type the same query over a Unix socket (Parse and Describe). The budget is for a
 machine whose calibration loop takes 20 ms and scales with it; it holds for every query
 kind `bench-ci` measures.
-Verified by: benchmarks/bench_project.py, benchmarks/baseline.json
+Verified by: benchmarks/bench_project.py
 
 r[perf.python]
 Python type inference (`check_source` minus the SQL time of its queries), averaged per
@@ -22,7 +22,7 @@ r[perf.linear]
 Time and memory MUST grow at most linearly with every input size: files, queries, tables,
 columns, statements, nesting depth and line length. Scaling tests compare ratios: 8x the
 input well under 64x the time; 1000 against 8000 files under 12x.
-Verified by: tests/test_performance.py::test_check_source_scales_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
+Verified by: tests/test_performance.py::test_wrapped_and_unwrapped_queries_scale_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, tests/test_performance.py::test_nested_expressions_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
 
 r[perf.completion]
 Completion, hover and signature help per keystroke MUST NOT grow with the number of
