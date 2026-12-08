@@ -1,12 +1,12 @@
 docs/assets/playground 1565
 editors/vscode 1090
 go 20
-go/analyzer 1192
+go/analyzer 1227
 go/cmd 9
-go/engine 199
+go/engine 201
 go/golangci 14
 go/pgxq 92
 go/playground 260
-npm/eslint-plugin 624
+npm/eslint-plugin 626
 npm/sqlty 21
 npm/wasm 181
