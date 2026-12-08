@@ -697,6 +697,10 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
     assert_eq!(pg["params"][0]["go"], json!(["int64", "int"]));
     assert_eq!(pg["params"][0]["placeholder"], "$1");
     assert_eq!(pg["database"], "PostgreSQL");
+    assert_eq!(
+        go("postgres", "SELECT mood FROM t")["columns"][0]["go"],
+        json!(["string", "[]byte"])
+    );
     let sqlite = go("sqlite", "SELECT ok FROM t WHERE ok = ?");
     assert_eq!(sqlite["columns"][0]["go"], json!(["bool"]));
     assert_eq!(sqlite["params"][0]["go"], json!(["bool", "int64", "int"]));
