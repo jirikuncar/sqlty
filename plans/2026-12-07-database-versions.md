@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stages 1 to 3 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001) and [#2002](https://github.com/jirikuncar/sqlty/pull/2002); stage 4 in review: `RETURNING old`/`new`.
+> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in review: removed functions.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -68,3 +68,18 @@ server than the app supports is typed and nothing is reported.
   table's declared nullability, not what `SET` and `WHERE` prove of the target; the whole
   row (`to_jsonb(old)`, `(old).name`) is neither typed nor version-checked; a subquery's own
   source named `old` in `RETURNING` is reported as the row version.
+
+## Stage 5
+
+- `pg_proc.dat` and the function tables of `func.sgml` of 14.0 to 17 show no documented
+  function whose result type changed; the changed results are record shapes of the
+  statistics and replication functions behind system views (`pg_get_replication_slots`), which
+  sqlty does not type. The documented functions removed are the exclusive backup ones of 15:
+  `pg_start_backup`, `pg_stop_backup`, `pg_is_in_backup`, `pg_backup_start_time`.
+- `Versions` keeps its upper bound; a call of a removed built-in is `unknown-function`
+  naming the version that removed it when an allowed version is at or after it, unless the
+  schema defines a function of that name. The list is hand-written in `analyzer/versions.rs`.
+- Gaps: a removed function stays untyped even when every allowed version has it
+  (`">=14,<15"`), and keeps the plain `unknown-function` too; 18's removal of
+  `pg_timezone_abbrevs()` (behind the view) and new or dropped overloads of a kept
+  function (`json_strip_nulls(json, bool)`, 18) are not checked.

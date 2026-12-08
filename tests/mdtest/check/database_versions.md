@@ -125,6 +125,39 @@ version = ">=14"
 f = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE"
 ```
 
+## Functions a later allowed version removed
+
+A built-in that an allowed version no longer has is `unknown-function` naming the version
+that removed it: PostgreSQL 15 dropped the exclusive backup functions.
+
+```toml
+[tool.sqlty]
+version = ">=14"
+```
+
+```python
+# error[20:35]: [unknown-function] "function `pg_start_backup` was removed in PostgreSQL 15; this database allows >=14"
+# error: [unknown-function] "function `pg_start_backup` is not known to sqlty"
+a = "--sql\nSELECT pg_start_backup('x') AS l"
+# error: [unknown-function] "function `pg_is_in_backup` was removed in PostgreSQL 15; this database allows >=14"
+# error: [unknown-function] "function `pg_catalog.pg_is_in_backup` is not known to sqlty"
+b = "--sql\nSELECT 1 AS x FROM users WHERE pg_catalog.pg_is_in_backup()"
+```
+
+### Every allowed version has it
+
+An upper bound before the removal allows no version without it.
+
+```toml
+[tool.sqlty]
+version = ">=14, <15"
+```
+
+```python
+# error: [unknown-function] "function `pg_start_backup` is not known to sqlty"
+a = "--sql\nSELECT pg_start_backup('x') AS l"
+```
+
 ## Without a schema
 
 ```toml

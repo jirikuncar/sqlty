@@ -143,8 +143,10 @@ The server versions the database runs on, as a specifier: `">=16"`, or `">=14,<1
 app that supports several releases. Clauses use `>=`, `>`, `<=`, `<`, `==` or `!=` and are
 joined by commas. Syntax the oldest allowed version lacks is
 [`unsupported-syntax`](rules/unsupported-syntax.md), and a built-in function it lacks is
-[`unknown-function`](rules/unknown-function.md), each naming the version that adds it.
-Without a lower bound, as without `version`, any version is allowed and nothing is reported.
+[`unknown-function`](rules/unknown-function.md), each naming the version that adds it. A
+built-in function a later allowed version removed is `unknown-function` too, naming the
+version that removed it. Without a lower bound any version is allowed, so only removed
+functions are reported; without `version` nothing is.
 
 ```toml
 [tool.sqlty]
@@ -157,7 +159,8 @@ PostgreSQL and SQLite are checked:
 
 - PostgreSQL: the syntax `MERGE` (15), `MERGE ... RETURNING`, `WHEN NOT MATCHED BY SOURCE`
   and `JSON_TABLE` (17), `RETURNING old`/`new` (18), and `IGNORE NULLS`/`RESPECT NULLS`
-  (19), and the functions added in 15 to 17, such as `regexp_count` (15) and `any_value` (16).
+  (19), the functions added in 15 to 17, such as `regexp_count` (15) and `any_value` (16),
+  and the exclusive backup functions 15 removed, such as `pg_start_backup`.
 - SQLite: the syntax `RETURNING` (3.35) and the `->` and `->>` operators (3.38), and the
   core functions added since 3.31, such as `iif` (3.32), the math functions (3.35) and
   `unixepoch` (3.38).
